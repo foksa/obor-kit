@@ -33,15 +33,16 @@ type Session struct {
 }
 
 // Owned is ss, session facts in log order, as recorded: each that the rule admits given the ones before it, a
-// confirmation of an earlier record (same agent and id, now with the transcript) in that record's place, so an
-// agent's sessions stay one per id. One fold over ss (the rule's rescans are a lookup in each of the fold's
+// confirmation of an earlier record (same agent and id, now with the transcript) in that record's place and a later
+// report of its transcript moving it there, so an agent's sessions stay one per id. One fold over ss (the rule's rescans are a lookup in each of the fold's
 // maps).
 func Owned(ss []Session) []Session { return FoldSessions(ss).All() }
 
 // SessionFold is one fold over a log's session facts: the records the ownership rule admitted in log order,
 // their (agent, id) by their place in it, each agent's current session and each session id's owners. It is the rule's
 // only implementation: a record joins when its (agent, id) is unknown and no other agent's current session is its id,
-// and a known one (agent, id) takes its record's place only when it is the session's confirmation record. Its zero
+// and a known one (agent, id) takes its record's place only when it is the session's confirmation record, or moves its
+// recorded transcript when it names another non-empty one (the same holder rule applies to both). Its zero
 // value is an empty log, so a fold built record by record keeps its index (serve's replay calls Add, so the index is
 // not rebuilt for every fact).
 type SessionFold struct {
@@ -74,7 +75,9 @@ func (f *SessionFold) init() {
 func (f SessionFold) All() []Session { return f.all }
 
 // Add folds s: whether the rule admits it. A new (agent, id) is appended; a confirmation replaces its record in place,
-// so its position (and with it every tie-break) stays.
+// so its position (and with it every tie-break) stays; a later report of a confirmed session with another transcript
+// (a resumed session that runs in a new file: the latest session-start is authoritative for its path) moves that
+// record's transcript only, its place, start and ownership as they were. An empty transcript never replaces one.
 func (f *SessionFold) Add(s Session) bool {
 	if s.Agent == "" || s.ID == "" {
 		return false
@@ -82,22 +85,25 @@ func (f *SessionFold) Add(s Session) bool {
 	f.init()
 	k := sessionKey{s.Agent, s.ID}
 	i, known := f.known[k]
-	if known && (f.all[i].Transcript != "" || s.Transcript == "") {
+	if known && (s.Transcript == "" || s.Transcript == f.all[i].Transcript) {
 		return false
 	}
 	if f.Holder(s.Agent, s.ID) != "" {
 		return false
 	}
-	if !known {
+	switch {
+	case !known:
 		f.all = append(f.all, s)
 		i = len(f.all) - 1
 		f.known[k] = i
 		if cur, ok := f.cur[s.Agent]; !ok || f.better(i, cur) {
 			f.setCurrent(i)
 		}
-		return true
+	case f.all[i].Transcript != "":
+		f.all[i].Transcript = s.Transcript
+	default:
+		f.confirm(i, s)
 	}
-	f.confirm(i, s)
 	return true
 }
 

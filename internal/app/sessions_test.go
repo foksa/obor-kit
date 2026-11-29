@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"net"
 	"os"
@@ -211,6 +212,79 @@ func TestSessionConfirmation(t *testing.T) {
 			t.Errorf("store: %+v (%v), want the confirmation alone", ss, err)
 		}
 	})
+}
+
+// A session restarted before its first brief runs in a new transcript (pi: the first start reports a path it never
+// writes, the resumed start a new one for the same id): the restart's report moves the recorded transcript, so the
+// brief's readers take the new file — the activity path (sessionPane, sessionFile) and the context size (sizeOf,
+// pastRead) — as does a replay and the store's reader; the session stays one record and the agent's current one, the
+// move logged once.
+func TestRestartedSessionReadsItsNewTranscript(t *testing.T) {
+	t.Parallel()
+	out := &bytes.Buffer{}
+	h, _ := seedSched(t, false, func(h *harness) { h.a.opt.Out = out })
+	h.a.opt.Kinds = func() agents.Kinds { return agents.WithPlugins([]agents.Kind{ctxKind{}}) }
+	reloadProj(t, h)
+	cfg := loadCfg(t, h.root)
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "2026-11-29T10-00-00_ses-1.jsonl"), filepath.Join(dir, "2026-11-29T10-05-00_ses-1.jsonl")
+	start := func(tr string, at int64) {
+		t.Helper()
+		if _, err := h.a.sessionCall(*wire.SessionRequest(h.root, store.Session{Agent: "pj-l-01", Kind: "ctxprobe",
+			ID: "ses-1", Transcript: tr, Pane: "w1:p1", Lane: "L-01", Task: "T-1", Started: at,
+			Source: "SessionStart hook"})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pane := port.Pane{ID: "w1:p1"}
+	read := func() (overlaid, file, kind string, past bool) {
+		h.a.mu.Lock()
+		o, _ := h.a.p.sessionPane(pane)
+		file, kind = h.a.sessionFile(h.a.p, pane)
+		r := h.a.sizeOf(h.a.p, "pj-l-01", pane)
+		h.a.mu.Unlock()
+		return o.Transcript, file, kind, h.a.pastRead(h.a.p, r, cfg.HandoffTokens())
+	}
+
+	start(first, 100) // the first start: its file never written
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Fatalf("precondition: the first start's transcript exists (%v)", err)
+	}
+	if o, file, kind, past := read(); o != first || file != first || kind != "ctxprobe" || past {
+		t.Fatalf("precondition: the readers take %q/%q (%s, past %v), want the first path, nothing read", o, file, kind, past)
+	}
+
+	// the restart: launch reports the session it resumed (no path), then the resumed session's start its new file
+	if err := h.a.Report(h.root, store.Session{Agent: "pj-l-01", Kind: "ctxprobe", ID: "ses-1", Pane: "w1:p1",
+		Lane: "L-01", Source: "launch"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(second, []byte(`{"type":"ctx-probe","tokens":900000,"at":"2026-11-29T10:06:00Z"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	start(second, 200)
+
+	o, file, kind, past := read()
+	eqs(t, o, second, "the activity readers' transcript (sessionPane)")
+	eqs(t, file, second, "the transcript read (sessionFile)")
+	eqs(t, kind, "ctxprobe", "the kind that reads it")
+	if !past {
+		t.Error("pastRead = false, want true: the context read is the new file's 900000 tokens")
+	}
+	eqs(t, strings.Join(h.sessions("pj-l-01"), ","), "ses-1 "+second, "one record, at the new path")
+	eqs(t, h.current("pj-l-01"), "ses-1", "the agent's current session")
+	line := "pj: pj-l-01's session ses-1 runs in " + second + " now, not " + first + ": its transcript is moved"
+	if n := strings.Count(out.String(), line); n != 1 {
+		t.Errorf("logged the move %d times, want once:\n%s", n, out)
+	}
+
+	reloadProj(t, h) // a replay of the log
+	if o, file, _, past := read(); o != second || file != second || !past {
+		t.Errorf("replay: the readers take %q/%q (past %v), want the new path", o, file, past)
+	}
+	if s, ok := store.CurrentAt(h.root, "pj-l-01"); !ok || s.ID != "ses-1" || s.Transcript != second {
+		t.Errorf("CurrentAt %+v %v, want ses-1 at the new path", s, ok)
+	}
 }
 
 // One session id belongs to one agent: an id that is another agent's current session is refused (nothing
