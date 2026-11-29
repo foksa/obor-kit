@@ -92,8 +92,8 @@ type Start struct {
 	MCPFile string
 	Resume  string // the session id to resume ("": fresh)
 	Prompt  string // the first prompt of a fresh start, one line ("": none)
-	// Name is the session's display name, for a kind that takes one on its command line (claude: --name; a name
-	// the args set wins): a launch's start names it "<project> <agent>". A kind whose start takes none (codex,
+	// Name is the session's display name, for a kind that takes one on its command line (claude: --name; pi: --name; a
+	// name the args set wins): a launch's start names it "<project> <agent>". A kind whose start takes none (codex,
 	// agy) ignores it. "" none.
 	Name string
 	Read ReadFile // reads a file an arg names (a config file); nil: none is read
@@ -106,7 +106,8 @@ type Start struct {
 	// hides nothing ignores it).
 	StrictMCP bool
 	// Check is a start built to check its wiring, not to launch: a kind that reads its CLI's live data answers
-	// without running it, and the caller writes none of the files the start names (obor setup mcp --model builds one).
+	// without running its agent (pi's model list is its CLI's no-agent form), and the caller writes none of the files
+	// the start names (obor setup mcp --model builds one).
 	Check bool
 	// TrimUser is every agent but a lead starting: the kind switches off its default part of the user's own
 	// settings (claude: the user's plugins, in Prepare's merged settings file; codex: -c features.plugins,
@@ -914,7 +915,8 @@ func (s Kinds) LaneRefusal(kind string, args []string, described map[string]Kind
 			return err.Error()
 		}
 	case Whole:
-		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check runs.
+		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check runs
+		// (pi's model list is the no-agent form its check reads).
 		noWrite := func(string, []byte) (string, error) { return "", nil }
 		if _, err := t.StartWhole(Start{Args: args, StrictMCP: true, Check: true, WriteState: noWrite}); err != nil {
 			return err.Error()

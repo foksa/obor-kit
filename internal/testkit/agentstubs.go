@@ -50,6 +50,16 @@ echo "obor test: a test ran the agent CLI ${0##*/}: a test's PATH holds stubs, n
 exit 1
 `
 
+// PiModels is pi's model list as the in-process pi kind's start checks it (`pi --list-models`'s shape: a provider, its
+// model, then the row's columns), in place of a run of the stub `pi`: a test's pi model names one of these ids, and a
+// test that adds a pi model adds it here.
+const PiModels = "provider      model                       context  max-out  thinking  images\n" +
+	"anthropic     claude-opus-5               1M       128K     yes       yes\n" +
+	"anthropic     claude-sonnet-5-5           1M       128K     yes       yes\n" +
+	"anthropic     claude-haiku-4-5            200K     64K      yes       yes\n" +
+	"opencode-go   deepseek-v4.1-flash         128K     64K      yes       no\n" +
+	"p             m                           128K     64K      yes       yes\n"
+
 // stubAgentCLIs puts agentStubDir first on PATH; Isolate calls it, and an Isolate run again keeps the one prefix.
 func stubAgentCLIs() {
 	dir := agentStubDir()
