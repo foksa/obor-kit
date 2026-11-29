@@ -174,6 +174,8 @@ function feed() {
 // A checkout option makes the project a git repository: "obor" (an obor checkout: bin/obor and a plugin.json named
 // obor) or "other" (plugin.json named other), entered at its main checkout or, with lane, at its lane worktree; each
 // bin/obor stub also logs its name (kit, main or lane) to <base>/who. noBin leaves the kit's bin/obor out.
+// ident sets the identity vars of the setup call (the start obor made); absent, it has none: the rig clears obor's
+// vars first and restores them at the test's end, so the runner's own env never decides.
 // model sets OBOR_OPENCODE_MODEL for the setup call (setup reads it first, before any await), version opencode's
 // version, resume OBOR_OPENCODE_RESUME (the resumed session's id; absent: unset, a fresh start), argv the process's
 // arguments (the spawned server's: opencode's TUI argv never reaches the plugin), parents each session's parentID in the
@@ -183,7 +185,7 @@ function feed() {
 // ("<hook> <path>", "" unset). tools is ctx.tool.list()'s answer (the plugin asks it for a name its mapping does not
 // know; absent: the context has no list), and mcp the servers ctx.mcp.list() reports (the runtime's {location, data};
 // absent: none connected).
-async function stubPlugin(t, { project = true, checkout = "", lane = false, mode = "allow", model, version = "2.2.0", switched, prompted = [], resume, argv, parents, gets = [], tools, mcp, noBin = false } = {}) {
+async function stubPlugin(t, { project = true, checkout = "", lane = false, mode = "allow", ident, model, version = "2.2.0", switched, prompted = [], resume, argv, parents, gets = [], tools, mcp, noBin = false } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "obor-oc-"));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const kit = path.join(base, "kit");
@@ -256,6 +258,18 @@ esac
   else process.env.OBOR_OPENCODE_RESUME = resume;
   const wasArgv = process.argv;
   if (argv) process.argv = [...wasArgv.slice(0, 2), ...argv];
+  // The identity (and retired) vars are a start's alone: cleared here and restored at the test's end, the runner's own
+  // env never deciding; ident sets the ones a start obor made has (setup reads them before its first await, and the
+  // hook stubs read the process env when they run).
+  const saved = {}; // var → its value, null when unset
+  for (const k of ["OBOR_AGENT", "OBOR_ROLE", "OBOR_LANE", "OBOR_PANE", ...Object.keys(ident ?? {})]) {
+    if (!(k in saved)) saved[k] = process.env[k] ?? null;
+    delete process.env[k];
+  }
+  Object.assign(process.env, ident);
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) v === null ? delete process.env[k] : (process.env[k] = v);
+  });
   const done = mod.default.setup({
     location: { directory: dir },
     app: { name: "cli", version, channel: "latest" },
@@ -312,13 +326,7 @@ test("guard: allow runs pre-tool-use with the Claude event; read is not sent", a
 });
 
 test("guard and session-start: obor hook sees the plugin process's identity vars (the pane's agent's, T-812)", async (t) => {
-  const saved = { OBOR_AGENT: process.env.OBOR_AGENT, OBOR_ROLE: process.env.OBOR_ROLE, OBOR_LANE: process.env.OBOR_LANE, HERDR_PANE_ID: process.env.HERDR_PANE_ID };
-  t.after(() => {
-    for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : (process.env[k] = v);
-  });
-  delete process.env.OBOR_AGENT;
-  Object.assign(process.env, { OBOR_ROLE: "lead", OBOR_LANE: "L-09", HERDR_PANE_ID: "w1:p1" });
-  const { hooked, calls } = await stubPlugin(t);
+  const { hooked, calls } = await stubPlugin(t, { ident: { OBOR_ROLE: "lead", OBOR_LANE: "L-09", HERDR_PANE_ID: "w1:p1" } });
   await hooked["tool:execute.before"]({ tool: "shell", sessionID: "s1", input: { command: "ls" } });
   await hooked["session:context"]({ sessionID: "s1", system: [] });
   const c = calls();
@@ -431,9 +439,19 @@ test("session-start: context appended on every context call, obor run once per s
   assert.deepEqual(event(c[0]), { hook_event_name: "SessionStart", session_id: "s2", transcript_path: token("s2"), cwd: dir, agent_kind: "opencode", source: "startup" });
 });
 
-test("setup outside an obor project registers nothing: no guard, no context, no session events", async (t) => {
+test("setup outside an obor project with no identity var registers nothing: no guard, no context, no session events", async (t) => {
   const { hooked } = await stubPlugin(t, { project: false });
   assert.deepEqual(hooked, {});
+});
+
+test("setup in a tree with no .obor/config.json but with obor's identity vars registers and runs the hooks: the Go hook finds the project", async (t) => {
+  const { hooked, calls, event, dir, token } = await stubPlugin(t, { project: false, ident: { OBOR_ROLE: "worker", OBOR_LANE: "L-01" } });
+  assert.equal(fs.existsSync(path.join(dir, ".obor", "config.json")), false, "the tree has no config");
+  assert.deepEqual(Object.keys(hooked).sort(), ["event:subscribe", "session:context", "session:prompt", "tool:execute.before"]);
+  await hooked["session:context"]({ sessionID: "s1", system: [] });
+  const c = calls();
+  assert.equal(c.length, 1, c.join("\n"));
+  assert.deepEqual(event(c[0]), { hook_event_name: "SessionStart", session_id: "s1", transcript_path: token("s1"), cwd: dir, agent_kind: "opencode", source: "startup" });
 });
 
 // the plugin's own kit runs in every directory, an obor checkout's main checkout and lane included (there is no
