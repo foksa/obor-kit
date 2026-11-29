@@ -288,9 +288,9 @@ func (s *Setup) usedKinds() (map[string]bool, error) {
 // its effective start args as its kind says (agents.MCPRegistration.Lane) — claude: a lane's start carries
 // --strict-mcp-config, so obor adds its --mcp-config (an explicit obor entry in kinds.claude.args wins); codex: launch
 // args on every start; opencode: the start's generated config (OPENCODE_CONFIG). The start it builds is a check
-// (agents.Start.Check): the kind runs no CLI, and obor writes none of the files it names. It starts no agent and runs
-// no `claude -p` (a headless run in a lane worktree inherits the worker role and its Stop hook). No handshake:
-// `obor setup mcp` runs it.
+// (agents.Start.Check): the kind runs no CLI but the no-agent form pi's model check reads (`pi --list-models`), and
+// obor writes none of the files it names. It starts no agent and runs no `claude -p` (a headless run in a lane worktree
+// inherits the worker role and its Stop hook). No handshake: `obor setup mcp` runs it.
 func (s *Setup) mcpLane(ctx context.Context, name string) error {
 	if err := s.load(); err != nil {
 		return err

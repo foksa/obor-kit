@@ -1,16 +1,19 @@
 // Package kind is pi as obor's kind protocol answers it (docs/agents/kind-protocol.md), built as the binary
-// obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js --model <provider/id> [--thinking <level>]`
-// (a resume adds --session-id <id>), then `--` and the prompt; the extension registers obor's MCP server at each start
-// and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter; -p/--print, --mode and the
-// subcommands that write the user's pi config denied; lines posted to the session's inbox; the turn, its context and a
-// limit's reset read from the session JSONL (turn.go). Handle is one request; the binary runs it on its stdin, a test
-// binary in process (testkit).
+// obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js [--model <provider/id>] [--thinking <level>]
+// [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; the model is checked against
+// `pi --list-models` (the last good list cached under ~/.obor/pi/models, models.go), and a model id written
+// `provider/id:level` gives its level as the effort when the start names none. The extension registers obor's MCP
+// server at each start and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter; -p/--print,
+// --mode and the subcommands that write the user's pi config denied; lines posted to the session's inbox; the turn, its
+// context and a limit's reset read from the session JSONL (turn.go). Handle is one request; the binary runs it on its
+// stdin, a test binary in process (testkit).
 package kind
 
 import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -63,7 +66,9 @@ type request struct {
 	Args    []string          `json:"args"`
 	Resume  string            `json:"resume"`
 	Prompt  string            `json:"prompt"`
+	Name    string            `json:"name"`
 	Effort  string            `json:"effort"`
+	Dir     string            `json:"dir"`
 	What    string            `json:"what"`
 	Tail    string            `json:"tail"`
 	First   string            `json:"first"`
@@ -96,8 +101,19 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
-// call this kind does not answer. A start that cannot be built is a reply with error, not an error.
-func Handle(call string, req []byte) ([]byte, error) {
+// call this kind does not answer. A start that cannot be built is a reply with error, not an error. A start's model
+// check runs `pi --list-models` live and keeps its answer as the cached list.
+func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, piModels, true) }
+
+// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (the start's check reads it, and
+// the cache it falls back to): an in-process kind with a fixed list runs no pi (internal/testkit's). A supplied list is
+// no live answer, so it is never stored as the cached one.
+func HandleModels(models func() ([]byte, error)) func(call string, req []byte) ([]byte, error) {
+	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false) }
+}
+
+// handle is Handle with models as the start's model list, kept as the cached list when store is set.
+func handle(call string, req []byte, models func() ([]byte, error), store bool) ([]byte, error) {
 	var in request
 	if err := json.Unmarshal(req, &in); err != nil {
 		return nil, fmt.Errorf("malformed request: %v", err)
@@ -110,9 +126,11 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "describe":
 		reply = describe()
 	case "start":
-		reply = start(in)
+		reply = start(in, models, store)
 	case "install":
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
+	case "project-warnings":
+		reply = map[string]any{"warnings": ProjectWarnings(in.Dir, os.ReadFile)}
 	case "turn":
 		reply = turn(in)
 	case "deliver":
@@ -136,7 +154,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 // such an argument as the forms agents type.
 // Transcript: the session JSONL under pi's default session dir
 // ({HOME}/.pi/agent/sessions, one dir per cwd), named <timestamp>_<session id>.jsonl. MCP: the extension registers
-// obor's server at each start (install's lane is per start); no file is written.
+// obor's server at each start (install's lane is per start); no file is written. Project warnings: a server of the
+// project's .pi/mcp.json that the project's committed MCP config does not declare, which a lane's guard denies
+// (project.go).
 func describe() map[string]any {
 	return map[string]any{
 		"name":    Name,
@@ -151,8 +171,9 @@ func describe() map[string]any {
 			"subcommands": []string{"install", "remove", "uninstall", "update", "config", "auth", "mcp"},
 			"always":      true,
 			"except":      []string{"--help", "-h", "--version", "-v", "--list-models", "--export", "list"}},
-		"transcript":   TranscriptGlob,
-		"inbox_record": []string{InboxVar},
+		"transcript":       TranscriptGlob,
+		"inbox_record":     []string{InboxVar},
+		"project_warnings": true,
 		"mcp_lane": map[string]any{"registered": true, "how": "-e " + Extension("{kit}") +
 			" (the extension registers " + filepath.Join("{kit}", "bin", "obor") + " mcp)"},
 	}
@@ -175,26 +196,49 @@ func deliver(in request) map[string]any {
 const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 
 // start: --approve, -e {kit}/pi/obor.js, the type's args but their --model/-m and --thinking (or the start's effort
-// replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --session-id <id> for a
-// resume, and `--` <prompt> for a first prompt. The model id is the config's id verbatim and must name its provider
-// (pi resolves `provider/id`; a bare pattern needs --provider). A resume passes --session-id, not --session: pi opens
-// the current directory's session of that id, or creates one under it, so a resume of an id with no file yet (pi writes
-// a session's file once it has a message) or of one made under another directory starts instead of exiting or asking
-// to fork it. A resume's id reaches the extension as ResumeVar; a fresh start has that variable empty (unset). No file
-// is written.
-func start(in request) map[string]any {
-	rest, model, argEffort := splitArgs(in.Args)
+// replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --name <name> when the
+// start has one, --session-id <id> for a resume, and `--` <prompt> for a first prompt. The model id is the config's id
+// verbatim and must name its provider (pi resolves `provider/id`; a bare pattern needs --provider). An id written
+// `provider/id:level` has its level read as the effort when the start names none; the --model carries the id without
+// it, and a level that is not one of pi's is refused as an effort is. When a model is named, the start's check reads
+// pi's model list (modelList) and refuses an id the list does not hold; a list it cannot read is a warning, not a
+// failure, and the cached list stands in for one that failed.
+// A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
+// under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
+// under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
+// ResumeVar; a fresh start has that variable empty (unset). A --name the args already carry is the start's (the args
+// win). No file is written.
+func start(in request, models func() ([]byte, error), store bool) map[string]any {
+	rest, raw, argEffort := splitArgs(in.Args)
+	model, level, hasLevel := splitLevel(raw)
 	effort := in.Effort
 	if effort == "" {
 		effort = argEffort
 	}
+	if effort == "" && hasLevel {
+		effort = level
+	}
 	switch {
+	case hasLevel && !slices.Contains(efforts, level):
+		return map[string]any{"error": fmt.Sprintf("effort %q is not one of pi's %s", level, strings.Join(efforts, ", "))}
 	case model == "" && effort != "":
 		return map[string]any{"error": fmt.Sprintf("effort %s needs a model id (models.<name>.id, provider/id)", effort)}
 	case effort != "" && !slices.Contains(efforts, effort):
 		return map[string]any{"error": fmt.Sprintf("effort %q is not one of pi's %s", effort, strings.Join(efforts, ", "))}
 	case model != "" && !strings.Contains(model, "/"):
 		return map[string]any{"error": fmt.Sprintf("model %s names no provider (models.<name>.id, provider/id)", model)}
+	}
+	var warns []string
+	if model != "" {
+		list, from, warn := modelList(in.Env["HOME"], models, store)
+		if warn != "" {
+			warns = append(warns, warn)
+		}
+		if len(list) > 0 {
+			if why := checkModel(list, model, from); why != "" {
+				return map[string]any{"error": why}
+			}
+		}
 	}
 	args := slices.Clone(fixedArgs)
 	if in.Kit != "" {
@@ -211,13 +255,36 @@ func start(in request) map[string]any {
 	if effort != "" {
 		args = append(args, "--thinking", effort)
 	}
+	if in.Name != "" && !namesSession(rest) {
+		args = append(args, "--name", in.Name)
+	}
 	if in.Resume != "" {
 		args = append(args, "--session-id", in.Resume)
 	}
 	if in.Prompt != "" {
 		args = append(args, "--", in.Prompt)
 	}
-	return map[string]any{"args": args, "env": map[string]string{ResumeVar: in.Resume}}
+	reply := map[string]any{"args": args, "env": map[string]string{ResumeVar: in.Resume}}
+	if len(warns) > 0 {
+		reply["warnings"] = warns
+	}
+	return reply
+}
+
+// splitLevel is a model id without pi's effort suffix: `provider/id:level` → `provider/id`, `level`, true; an id with
+// no colon is its own model. A suffix is the last colon's, as pi reads it.
+func splitLevel(id string) (model, level string, ok bool) {
+	if i := strings.LastIndex(id, ":"); i >= 0 {
+		return id[:i], id[i+1:], true
+	}
+	return id, "", false
+}
+
+// namesSession is whether args already name the session (--name/-n, with a word or =): the args' name is the start's.
+func namesSession(args []string) bool {
+	return slices.ContainsFunc(args, func(a string) bool {
+		return a == "--name" || a == "-n" || strings.HasPrefix(a, "--name=") || strings.HasPrefix(a, "-n=")
+	})
 }
 
 // splitArgs is args without their --model/-m and --thinking (with their word, or either spelling with =), and the

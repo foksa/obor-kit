@@ -341,17 +341,17 @@ func TestContextTimeout(t *testing.T) {
 	}
 }
 
-// TestStartRequest: start's request carries the version, the call, every field of the complete start (check, trim_user
-// and the project's override files as the start holds them, name → document; a lead's start: false and none) and the
-// manifest's env snapshot (closure 1 as data: the dir the plugin reads itself), in one call whose argv and env both
-// have the file's path substituted; an env var with a value the manifest's vars do not name is an error, while one
-// named empty is that start's own clear.
+// TestStartRequest: start's request carries the version, the call, every field of the complete start (check, trim_user,
+// the session's name and the project's override files as the start holds them, name → document; a lead's start: false
+// and none) and the manifest's env snapshot (closure 1 as data: the dir the plugin reads itself), in one call whose
+// argv and env both have the file's path substituted; an env var with a value the manifest's vars do not name is an
+// error, while one named empty is that start's own clear.
 func TestStartRequest(t *testing.T) {
 	k, state := kind(t, `cat >"$REQ"; echo '{"version":1,"args":["-c","{file:c.json}"],"env":{"STUB_CONFIG":"{file:c.json}"},"files":[{"name":"c.json","bytes":"x"}]}'`)
 	env := func(v string) string { return map[string]string{"HOME": "/home/u", "OTHER": "o"}[v] }
 	over := map[string]string{"stub_override.json": `{"k": null}`, "stub_override.toml": "k = 1\n"}
 	l, err := k.StartWhole(agents.Start{Kit: "/kit", Args: []string{"-m", "x"}, Prompt: "go", Effort: "high",
-		StrictMCP: true, Dir: "/lane", Env: env, Settings: map[string]any{"a": false}, Session: "s-1",
+		Name: "proj agent", StrictMCP: true, Dir: "/lane", Env: env, Settings: map[string]any{"a": false}, Session: "s-1",
 		WriteDirs: []string{"/reviews"}, TrimUser: true, Check: true, Overrides: over, Root: "/main"})
 	if err != nil {
 		t.Fatal(err)
@@ -370,6 +370,7 @@ func TestStartRequest(t *testing.T) {
 		Kit       string            `json:"kit"`
 		Args      []string          `json:"args"`
 		Prompt    string            `json:"prompt"`
+		Name      string            `json:"name"`
 		Effort    string            `json:"effort"`
 		StrictMCP bool              `json:"strict_mcp"`
 		TrimUser  bool              `json:"trim_user"`
@@ -386,7 +387,7 @@ func TestStartRequest(t *testing.T) {
 		t.Fatalf("request %s: %v", b, err)
 	}
 	if req.Version != 1 || req.Call != "start" || req.Kit != "/kit" || strings.Join(req.Args, " ") != "-m x" ||
-		req.Prompt != "go" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
+		req.Prompt != "go" || req.Name != "proj agent" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
 		req.Session != "s-1" || strings.Join(req.WriteDirs, " ") != "/reviews" {
 		t.Errorf("request %s", b)
 	}

@@ -160,7 +160,7 @@ func (k *Kind) start(in agents.Start) (startReply, error) {
 		return startReply{}, err
 	}
 	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": in.Args, "settings": in.Settings,
-		"resume": in.Resume, "prompt": in.Prompt, "effort": in.Effort, "strict_mcp": in.StrictMCP,
+		"resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort, "strict_mcp": in.StrictMCP,
 		"trim_user": in.TrimUser, "check": in.Check, "overrides": in.Overrides, "session": in.Session,
 		"write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
 	var r startReply

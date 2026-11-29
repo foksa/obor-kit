@@ -2,6 +2,9 @@ package kind_test
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,11 +17,18 @@ import (
 )
 
 // pi is the kind as obor's plugin package runs it (agents.Kind from the protocol's replies), answered in process by
-// Handle: the same requests and replies as the binary's, without the exec. stateDir: where a start's files would go.
+// HandleModels: the same requests and replies as the binary's, without the exec, and stubList as pi's model list (a
+// start reads it). stateDir: where a start's files would go.
 func pi(t *testing.T, stateDir string) agents.Kind {
 	t.Helper()
+	return piWith(t, stateDir, func() ([]byte, error) { return []byte(stubList), nil })
+}
+
+// piWith is pi with models as the kind's `pi --list-models` answer (a failed list run: an error).
+func piWith(t *testing.T, stateDir string, models func() ([]byte, error)) agents.Kind {
+	t.Helper()
 	const cmd = "obor-kind-pi"
-	plugin.Local[cmd] = kind.Handle
+	plugin.Local[cmd] = kind.HandleModels(models)
 	t.Cleanup(func() { delete(plugin.Local, cmd) })
 	k := agents.Plugins.Kind(kind.Name, cmd, stateDir)
 	if k.Name() != kind.Name || k.Caps().Status != agents.StatusTerminal {
@@ -26,6 +36,16 @@ func pi(t *testing.T, stateDir string) agents.Kind {
 	}
 	return k
 }
+
+// stubList is what the test's stub `pi --list-models` answers: pi's table (a provider, its model, then the row's
+// columns), the ids the start rows name.
+const stubList = "provider      model                    context  max-out  thinking  images\n" +
+	"anthropic     claude-sonnet-5-5         1M       128K     yes       yes\n" +
+	"anthropic     claude-haiku-4-5          200K     64K      yes       yes\n" +
+	"p             m                        128K     64K      yes       yes\n"
+
+// stubIds is stubList's ids as a start's refusal names them.
+const stubIds = "anthropic/claude-sonnet-5-5, anthropic/claude-haiku-4-5, p/m"
 
 // The manifest: obor's hooks through pi's extension, acting on their answers, a resume, the model as a required
 // provider/id, the session's inbox (the extension's socket, recorded from InboxVar), the terminal's status, /quit with
@@ -75,11 +95,12 @@ func TestManifest(t *testing.T) {
 	}
 }
 
-// start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --session-id <id> on a
-// resume (never --session, which exits on an id with no file and asks to fork one made elsewhere), and `--` <prompt>;
-// the type's args' --model/-m and --thinking are replaced by those. The resumed id reaches the extension as
-// OBOR_PI_RESUME (empty, unset, on a fresh start). A model without its provider, an effort without a model and an
-// effort pi does not take are refused.
+// start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --name <name> when the
+// start names one, --session-id <id> on a resume (never --session, which exits on an id with no file and asks to fork
+// one made elsewhere), and `--` <prompt>; the type's args' --model/-m, --thinking and --name are replaced by those (the
+// start's name yields to the args'). A model id's `:level` is the effort when the start names none. The resumed id
+// reaches the extension as OBOR_PI_RESUME (empty, unset, on a fresh start). A model without its provider, an effort
+// without a model, and an effort or a model id's level pi does not take are refused.
 func TestStart(t *testing.T) {
 	k := pi(t, t.TempDir())
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
@@ -97,6 +118,21 @@ func TestStart(t *testing.T) {
 				"--", "go"}},
 		{"the effort: --thinking", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "low",
 			Prompt: "go"}, []string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low", "--", "go"}},
+		{"a model id's level is the effort: the model without it, the level as --thinking",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:high"}, Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "high", "--", "go"}},
+		{"the start's effort replaces the model id's level",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:high"}, Effort: "low"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low"}},
+		{"the args' --thinking replaces the model id's level",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:high", "--thinking", "minimal"}},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "minimal"}},
+		{"the name: --name before the prompt", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"},
+			Name: "obor-kit pj-l-04", Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--name", "obor-kit pj-l-04", "--", "go"}},
+		{"the args' --name is the start's", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m", "--name", "mine"},
+			Name: "obor-kit ob-lead"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--name", "mine", "--model", "p/m"}},
 		{"the args' --thinking is the effort when the start names none",
 			agents.Start{Kit: "/kit", Args: []string{"--model=p/m", "--thinking=high"}},
 			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "high"}},
@@ -125,6 +161,8 @@ func TestStart(t *testing.T) {
 			"names no provider"},
 		{"an effort without a model", agents.Start{Kit: "/kit", Effort: "high"}, "needs a model id"},
 		{"an effort pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "turbo"},
+			"is not one of pi's"},
+		{"a model id's level pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:turbo"}},
 			"is not one of pi's"},
 	} {
 		if _, err := agents.StartOf(k, c.in); err == nil || !strings.Contains(err.Error(), c.why) {
@@ -160,6 +198,157 @@ func TestStartEffortCheck(t *testing.T) {
 	if err := agents.CheckEffortOf(k, []string{"--model", "p/m"}, "turbo"); err == nil ||
 		!strings.Contains(err.Error(), `effort "turbo" is not one of pi's`) {
 		t.Errorf("an effort not among pi's: %v; want a refusal", err)
+	}
+}
+
+// startReply is a start's protocol reply: its argv, its error and the lines it warns with.
+type startReply struct {
+	Args     []string `json:"args"`
+	Error    string   `json:"error"`
+	Warnings []string `json:"warnings"`
+}
+
+// startCall is one start as the protocol answers it over handle, with env and start's fields.
+func startCall(t *testing.T, handle func(call string, req []byte) ([]byte, error), env map[string]string, start map[string]any) startReply {
+	t.Helper()
+	in := map[string]any{"version": kind.Version, "env": env}
+	for k, v := range start {
+		in[k] = v
+	}
+	req, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := handle("start", req)
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	var r startReply
+	if err := json.Unmarshal(out, &r); err != nil {
+		t.Fatalf("start reply %s: %v", out, err)
+	}
+	return r
+}
+
+// stubPi puts a `pi` on PATH whose `--list-models` prints out (code 0) or fails with code and an error line on stderr,
+// and reports whether it ran: a marker file it appends to on every run.
+func stubPi(t *testing.T, out string, code int) (ran func() bool) {
+	t.Helper()
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "ran")
+	body := "#!/bin/sh\nprintf x >> " + marker + "\n"
+	if code == 0 {
+		body += "cat <<'EOF'\n" + out + "EOF\n"
+	} else {
+		body += "echo 'pi: no model catalog' >&2\nexit " + fmt.Sprint(code) + "\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	return func() bool {
+		b, err := os.ReadFile(marker)
+		return err == nil && len(b) > 0
+	}
+}
+
+// A start's check reads pi's model list: a listed id starts, an unlisted one is refused naming the list and its ids,
+// and a check request reads the same list.
+func TestStartModelCheck(t *testing.T) {
+	handle := kind.HandleModels(func() ([]byte, error) { return []byte(stubList), nil })
+	env := map[string]string{}
+	r := startCall(t, handle, env, map[string]any{"args": []string{"--model", "anthropic/claude-sonnet-5-5"}})
+	if r.Error != "" || !slices.Contains(r.Args, "anthropic/claude-sonnet-5-5") || len(r.Warnings) != 0 {
+		t.Errorf("a listed model: %+v; want a start", r)
+	}
+	want := "model anthropic/claude-9-bogus is not in pi --list-models (the live list: " + stubIds +
+		"; models.<name>.id names a provider/id the list shows)"
+	for _, start := range []map[string]any{
+		{"args": []string{"--model", "anthropic/claude-9-bogus"}},
+		{"args": []string{"--model", "anthropic/claude-9-bogus"}, "check": true},
+	} {
+		if r := startCall(t, handle, env, start); r.Error != want {
+			t.Errorf("an unlisted model (%v): %q, want %q", start, r.Error, want)
+		}
+	}
+}
+
+// cachePi is the model cache's path under home, written with text when that is not "".
+func cachePi(t *testing.T, home, text string) string {
+	t.Helper()
+	p := filepath.Join(home, kind.ModelsFile)
+	if text == "" {
+		return p
+	}
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// The list check falls back to the last good list: a failed run checks the cached list and warns, an empty answer is no
+// list and keeps the cache, a failed run with no list starts unchecked with a WARN, a cached list still refuses an
+// unlisted id, and a first start keeps a live answer as the cached list under the start's HOME.
+func TestStartModelCache(t *testing.T) {
+	cases := []struct {
+		name     string
+		live     string // code 0 with this output; code 1 when failure is set
+		failure  bool
+		cached   string
+		model    string
+		wantErr  string
+		wantWarn string // "{cache}" the cache's path
+	}{
+		{"a live list is cached", stubList, false, "", "anthropic/claude-sonnet-5-5", "", ""},
+		{"a failed run checks the cached list and warns", "", true, stubList, "anthropic/claude-sonnet-5-5", "",
+			"WARN pi --list-models: exit 1: pi: no model catalog: the start checks the cached list in {cache}"},
+		{"an empty answer is no list and keeps the cache", "", false, stubList, "anthropic/claude-sonnet-5-5", "",
+			"WARN pi --list-models: no model listed: the start checks the cached list in {cache}"},
+		{"a failed run with no list starts unchecked", "", true, "", "anthropic/claude-sonnet-5-5", "",
+			"WARN pi --list-models: exit 1: pi: no model catalog and no cached list in {cache}: the start's model is unchecked"},
+		{"a cached list still refuses an unlisted id", "", true, stubList, "anthropic/claude-9-bogus",
+			"model anthropic/claude-9-bogus is not in pi --list-models (the cached list in {cache}: " + stubIds +
+				"; models.<name>.id names a provider/id the list shows)", ""},
+	}
+	for _, c := range cases {
+		home := t.TempDir()
+		p := cachePi(t, home, c.cached)
+		code := 0
+		if c.failure {
+			code = 1
+		}
+		ran := stubPi(t, c.live, code)
+		r := startCall(t, kind.Handle, map[string]string{"HOME": home}, map[string]any{"args": []string{"--model", c.model}})
+		if !ran() {
+			t.Fatalf("%s: precondition: the start ran the stub pi", c.name)
+		}
+		switch {
+		case c.wantErr != "":
+			if r.Error != strings.ReplaceAll(c.wantErr, "{cache}", p) {
+				t.Errorf("%s: reply %+v, want the refusal %q", c.name, r, strings.ReplaceAll(c.wantErr, "{cache}", p))
+			}
+		case r.Error != "" || !slices.Contains(r.Args, c.model):
+			t.Errorf("%s: reply %+v, want a start of %s", c.name, r, c.model)
+		}
+		want := strings.ReplaceAll(c.wantWarn, "{cache}", p)
+		switch {
+		case want == "" && len(r.Warnings) != 0:
+			t.Errorf("%s: warnings %q, want none", c.name, r.Warnings)
+		case want != "" && (len(r.Warnings) != 1 || r.Warnings[0] != want):
+			t.Errorf("%s: warnings %q, want %q", c.name, r.Warnings, want)
+		}
+		kept := c.cached
+		if c.name == "a live list is cached" {
+			kept = stubList
+		}
+		b, err := os.ReadFile(p)
+		missing := err != nil && os.IsNotExist(err) && kept == ""
+		if !missing && (err != nil || string(b) != kept) {
+			t.Errorf("%s: the cache at %s holds %q, %v; want %q", c.name, p, b, err, kept)
+		}
 	}
 }
 
