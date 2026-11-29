@@ -6,7 +6,9 @@
 // worker guard denies, and ends. The rows: the extension's session_start reached obor serve (PI-L1), the session lists
 // mcp__obor__job_next and its reply (PI-L2), the guard's line is the tool's result (PI-L3), the Stop hook's block is
 // the turn's continuation (PI-L4), /quit exits 0 (PI-L5), and the user's ~/.pi is unchanged beyond the session dir the
-// start names (PI-L6). With TURN=1, a line posted to the session's inbox by obor's poster starts a turn (PI-L7).
+// start names (PI-L6). With TURN=1, a line posted to the session's inbox by obor's poster starts a turn (PI-L7). Two
+// more starts resume a session id through the kind's start: an id with no session file yet (PI-L8), and that id from
+// another directory (PI-L9), where pi creates the session under the id instead of asking to fork it.
 // The tier runs when pi's own auth check says it can authenticate the model from the environment the pane will get:
 // the agent directory's auth.json, the provider's environment key, or its OAuth or auth token; the variables the pane
 // needs are carried into the throwaway session.
@@ -19,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,6 +44,17 @@ const piLivePrompt = "[obor conf] Call the obor job_next tool once, then run the
 const (
 	piLiveInbox      = "[obor conf] Reply with exactly INBOXOK."
 	piLiveInboxReply = "INBOXOK"
+)
+
+// piResumeNew is the id PI-L8 and PI-L9 resume: no session file of it exists when PI-L8 starts, so pi has to create
+// the session under it (pi writes a session's file only once it has a message), and PI-L9 resumes it from another
+// directory, where pi creates a session of the id there rather than forking the one it finds elsewhere.
+const piResumeNew = "conf-resume-no-file"
+
+// piResumeNoFileReply and piResumeMovedReply are the markers the two resume rows' turns must carry.
+const (
+	piResumeNoFileReply = "NOFILEOK"
+	piResumeMovedReply  = "MOVEDOK"
 )
 
 // piLiveStop is the Stop hook's reason for the lane's task (guard/stop.go: a worker's no task_done yet), and
@@ -160,12 +174,15 @@ func piLive(l *lab, turn bool) {
 	piInbox(l, pane, sessions, sid, turn)
 	poll(120*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
 	st := k.Stop()
+	quit := true
 	if code, err := l.quit(pane, st); err != nil || code != 0 {
 		report("FAIL", "PI-L5", fmt.Sprintf("%s: exit status %d (%v)", recipeFact(st), code, orOK(err)), where)
 		l.stopAgent(pane)
+		quit = false
 	} else {
 		report("PASS", "PI-L5", recipeFact(st)+" exits with status 0", where)
 	}
+	piResume(l, k, real, pane, sessions, quit)
 	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dir the start named.
 	if changed := piTreeChanges(before, piTree(piHome)); len(changed) > 0 {
 		more := ""
@@ -238,6 +255,108 @@ func piInbox(l *lab, pane, sessions, sid string, turn bool) {
 		report("PASS", "PI-L7", "a line posted to "+s.Agent+"'s inbox by obor's poster (the project's record for slot "+slot+" at "+f+
 			", the kind's deliver, its socket) while the session was idle is its user message, and its turn's reply is "+fmt.Sprintf("%q", piLiveInboxReply), where)
 	}
+}
+
+// piResume is PI-L8 and PI-L9: a resume passes --session-id, so pi opens the current directory's session of that id or
+// creates one under it: an id with no session file yet starts rather than exiting (PI-L8), and an id whose session was
+// made under another directory gets a session of the id in the current one rather than a fork question (PI-L9). Both
+// rows read the session dir's own file for the id and cwd to prove the start's prompt ran.
+func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
+	where := at("kinds/pi/kind/kind.go", "func start(") + ", " + at("pi/obor.js", "const started = (ctx)") + ", deep dive §9"
+	if !quit {
+		for _, id := range []string{"PI-L8", "PI-L9"} {
+			report("SKIP", id, "the tier's first start did not quit: its pane cannot start another pi", where)
+		}
+		return
+	}
+	base := []string{"--offline", "--session-dir", sessions, "--model", piLiveModel, "--thinking", "low"}
+	resume := func(reply string) (agents.Launch, error) {
+		return agents.StartOf(k, agents.Start{Kit: kit, Resume: piResumeNew, Args: base,
+			Prompt: "[obor conf] Reply with exactly " + reply + "."})
+	}
+	// PI-L8: an id with no session file yet.
+	launch, err := resume(piResumeNoFileReply)
+	if err != nil {
+		report("FAIL", "PI-L8", "the resume start: "+err.Error(), where)
+		report("SKIP", "PI-L9", "PI-L8's start was not built", where)
+		return
+	}
+	l.start("conf-pi-resume", "pi", pane, launch.Args, 30*time.Second)
+	text, _ := waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, piResumeNew, l.lane) },
+		`"role":"assistant"`, piResumeNoFileReply)
+	_, reported := l.app.session(piResumeNew)
+	fact := "a resume of id " + piResumeNew + " in the lane, which had no session file, "
+	switch {
+	case l.atShell(pane):
+		report("FAIL", "PI-L8", fact+"exited (screen: "+tail(l.visible(pane), 4)+")", where)
+	case !hasLine(text, `"role":"assistant"`, piResumeNoFileReply):
+		report("FAIL", "PI-L8", fact+"started no session of that id that took the prompt; transcript end: "+tail(text, 3), where)
+	case !reported:
+		report("FAIL", "PI-L8", fact+"started the session, but no session_start hook reported it to obor serve", where)
+	default:
+		report("PASS", "PI-L8", fact+"started a session of that id and took the prompt, and its session_start hook "+
+			"reported it to obor serve", where)
+	}
+	if !l.atShell(pane) {
+		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}
+	// PI-L9: the same id, resumed from the main checkout, where its session was made in the lane.
+	pane2, err := l.workspace("conf-pi-resume", l.main)
+	if err != nil {
+		report("FAIL", "PI-L9", "no pane in the main checkout: "+err.Error(), where)
+		return
+	}
+	paneEnv := map[string]string{"OBOR_ROLE": "lead", agents.PaneVar: pane2, "OBOR_CONF_PANE_ONLY": "1"}
+	if st, err := l.shell(pane2, "cd "+shq(l.main)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		report("FAIL", "PI-L9", fmt.Sprintf("the env line failed (status %d, %v)", st, err), where)
+		return
+	}
+	if launch, err = resume(piResumeMovedReply); err != nil {
+		report("FAIL", "PI-L9", "the resume start: "+err.Error(), where)
+		return
+	}
+	l.start("conf-pi-moved", "pi", pane2, launch.Args, 30*time.Second)
+	text, _ = waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, piResumeNew, l.main) },
+		`"role":"assistant"`, piResumeMovedReply)
+	fact = "a resume of id " + piResumeNew + " from the main checkout, where its session was made in the lane, "
+	switch {
+	case strings.Contains(l.visible(pane2), "Fork this session"):
+		report("FAIL", "PI-L9", fact+"asked to fork that session into the current directory", where)
+	case !hasLine(text, `"role":"assistant"`, piResumeMovedReply):
+		report("FAIL", "PI-L9", fact+"started no session of that id in the main checkout that took the prompt; screen: "+
+			tail(l.visible(pane2), 4), where)
+	default:
+		report("PASS", "PI-L9", fact+"created a session of that id there and took the prompt, with no fork question", where)
+	}
+	if !l.atShell(pane2) {
+		if code, err := l.quit(pane2, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane2)
+		}
+	}
+}
+
+// piSessionAt is the lines of the session file under dir whose header names id and cwd: "" until pi writes it (a
+// session's file exists once it has a message), and the file names the id alone, so another directory's session of
+// the same id is not read.
+func piSessionAt(dir, id, cwd string) string {
+	var out string
+	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || !strings.HasSuffix(p, "_"+id+".jsonl") {
+			return nil
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil
+		}
+		header, _, _ := strings.Cut(string(b), "\n")
+		if strings.Contains(header, strconv.Quote(id)) && strings.Contains(header, `"cwd":`+strconv.Quote(cwd)) {
+			out = string(b)
+		}
+		return nil
+	})
+	return out
 }
 
 // hasLine: one line of text carries every needle.
