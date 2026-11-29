@@ -1,68 +1,92 @@
 #!/bin/sh
-# conformance-live: the nightly's live conformance tier for agy (commands.conformance_live, nightly.also_run). agy
-# updates itself, so "a live tier at each agy upgrade" is no event anyone sees: this runs `make conformance TIER=live
-# KIND=agy TURN=1` (one model call, so the session hooks, MCP and inbox checks run) only when `agy --version` differs
-# from the version its last green live run recorded (.obor/state/agy-live-version), and records the version only when
-# that run has a passing row and no fail or skip, so a red tier or an all-skip one (herdr missing) runs again at the
-# next nightly. The tier's WARN lines (each tool agy offers that the transport's table has no row for) are its
-# classify-me list: they are listed and counted, and neither block the record nor gate the nightly. The summary line
-# starts with the command's name, which is the line the nightly shows (make appends its failed-recipe trailer after it).
-# POSIX sh.
+# conformance-live: the nightly's live conformance tier for agy and pi (commands.conformance_live, nightly.also_run).
+# Each updates itself, so "a live tier at each upgrade" is no event anyone sees: for each kind this runs
+# `make conformance TIER=live KIND=<kind> TURN=1` (one model call, so the session hooks, MCP and inbox checks run) only
+# when `<kind> --version` differs from the version its last green live run recorded (.obor/state/<kind>-live-version),
+# and records the version only when that run has a passing row and no fail or skip, so a red tier or an all-skip one
+# (herdr missing) runs again at the next nightly. The tier's WARN lines (each tool the kind offers that the
+# transport's table has no row for) are its classify-me list: they are listed and counted, and neither block the record
+# nor gate the nightly. The summary line is the command's name and then each kind's outcome ("conformance_live: agy
+# <v> unchanged, live tier skipped; pi <v> live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn"), which is the line
+# the nightly shows (make appends its failed-recipe trailer after it). POSIX sh.
 set -eu
 
-# The record is the project's, not a worktree's: obor nightly runs this in its own worktree, and a lane typed into by
-# hand must read the same file. The main checkout is git's common dir's parent.
+# The records are the project's, not a worktree's: obor nightly runs this in its own worktree, and a lane typed into by
+# hand must read the same files. The main checkout is git's common dir's parent.
 root=$(git rev-parse --git-common-dir 2>/dev/null) || {
-  echo "FAIL not in a git checkout: there is no .obor/state to record agy's version in" >&2
+  echo "FAIL not in a git checkout: there is no .obor/state to record the live tiers' versions in" >&2
   exit 1
 }
 case $root in /*) ;; *) root=$(pwd)/$root ;; esac
 state=$(dirname "$root")/.obor/state
-record=$state/agy-live-version
 
-command -v agy > /dev/null 2>&1 || {
-  echo "conformance_live: agy not on PATH, live tier skipped"
-  exit 0
-}
-
-# The version is the first dotted number in the first line of `agy --version` ("1.5.14", "agy 1.5.14 (build 7)"); a
-# line with no number is the version as it is, so a format change re-runs the tier once rather than skipping it.
-line=$(agy --version 2>/dev/null | head -n 1 | tr -d '\r') || line=
-version=$(printf '%s\n' "$line" | sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}\).*/\1/p')
-[ -n "$version" ] || version=$line
-[ -n "$version" ] || {
-  echo "FAIL agy --version printed no version: there is nothing to compare the live tier's last run with" >&2
-  exit 1
-}
-
-if [ -f "$record" ] && [ "$(cat "$record")" = "$version" ]; then
-  echo "conformance_live: agy $version unchanged, live tier skipped"
-  exit 0
-fi
-
-mkdir -p "$state"
 rc=0
-log=$(make conformance TIER=live KIND=agy TURN=1 2>&1) || rc=$?
-if [ -n "$log" ]; then printf '%s\n' "$log"; fi
-summary=$(printf '%s\n' "$log" | grep '^conformance: ' | tail -n 1) || summary=
-# The run's counts (`conformance: N pass, N fail, N skip, N warn`) decide the record: an all-skip run exits 0 with no
-# pass, and recording it would skip the tier at that version until agy changes again.
-recorded=0
-counts=$(printf '%s\n' "$summary" | sed -n 's/^conformance: \([0-9][0-9]*\) pass, \([0-9][0-9]*\) fail, \([0-9][0-9]*\) skip, [0-9][0-9]* warn$/\1 \2 \3/p')
-if [ -n "$counts" ]; then
-  set -- $counts
-  if [ "$1" -ge 1 ] && [ "$2" -eq 0 ] && [ "$3" -eq 0 ]; then
-    printf '%s\n' "$version" > "$record"
-    recorded=1
+line=
+sep=
+
+# note adds a part to the summary line.
+note() {
+  line="$line$sep$1"
+  sep="; "
+}
+
+# live runs kind's live tier when its version changed, records a green one and notes the outcome.
+live() {
+  kind=$1
+  if ! command -v "$kind" > /dev/null 2>&1; then
+    note "$kind not on PATH, live tier skipped"
+    return 0
   fi
-fi
-if [ -n "$summary" ]; then
-  if [ "$recorded" -eq 1 ]; then
-    echo "conformance_live: agy $version live tier: $summary"
+
+  # The version is the first dotted number in the first line of `<kind> --version` ("1.7.0", "agy 1.5.14 (build 7)");
+  # a line with no number is the version as it is, so a format change re-runs the tier once rather than skipping it.
+  first=$("$kind" --version 2>/dev/null | head -n 1 | tr -d '\r') || first=
+  version=$(printf '%s\n' "$first" | sed -n 's/^[^0-9]*\([0-9][0-9]*\.[0-9][0-9]*\(\.[0-9][0-9]*\)\{0,1\}\).*/\1/p')
+  [ -n "$version" ] || version=$first
+  if [ -z "$version" ]; then
+    echo "FAIL $kind --version printed no version: there is nothing to compare the live tier's last run with" >&2
+    rc=1
+    note "$kind printed no version"
+    return 0
+  fi
+
+  record=$state/$kind-live-version
+  if [ -f "$record" ] && [ "$(cat "$record")" = "$version" ]; then
+    note "$kind $version unchanged, live tier skipped"
+    return 0
+  fi
+
+  mkdir -p "$state"
+  run=0
+  log=$(make conformance TIER=live KIND="$kind" TURN=1 2>&1) || run=$?
+  if [ -n "$log" ]; then printf '%s\n' "$log"; fi
+  summary=$(printf '%s\n' "$log" | grep '^conformance: ' | tail -n 1) || summary=
+  # The run's counts (`conformance: N pass, N fail, N skip, N warn`) decide the record: an all-skip run exits 0 with no
+  # pass, and recording it would skip the tier at that version until the kind changes again.
+  recorded=0
+  counts=$(printf '%s\n' "$summary" | sed -n 's/^conformance: \([0-9][0-9]*\) pass, \([0-9][0-9]*\) fail, \([0-9][0-9]*\) skip, [0-9][0-9]* warn$/\1 \2 \3/p')
+  if [ -n "$counts" ]; then
+    set -- $counts
+    if [ "$1" -ge 1 ] && [ "$2" -eq 0 ] && [ "$3" -eq 0 ]; then
+      printf '%s\n' "$version" > "$record"
+      recorded=1
+    fi
+  fi
+  if [ "$run" -ne 0 ]; then
+    rc=$run
+  fi
+  if [ -n "$summary" ]; then
+    if [ "$recorded" -eq 1 ]; then
+      note "$kind $version live tier: $summary"
+    else
+      note "$kind $version live tier not recorded: $summary"
+    fi
   else
-    echo "conformance_live: agy $version live tier not recorded: $summary"
+    note "$kind $version live tier not recorded: make conformance TIER=live KIND=$kind TURN=1 exited $run"
   fi
-else
-  echo "conformance_live: agy $version live tier not recorded: make conformance TIER=live KIND=agy TURN=1 exited $rc"
-fi
+}
+
+live agy
+live pi
+printf 'conformance_live: %s\n' "$line"
 exit "$rc"

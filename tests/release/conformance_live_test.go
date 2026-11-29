@@ -12,16 +12,16 @@ import (
 	"testing"
 )
 
-// conformance-live (commands.conformance_live, the nightly's non-gating line): agy updates itself, so its live
-// conformance tier runs only when `agy --version` differs from the version its last green live run recorded, and
-// prints the one line the nightly shows. The live tier is never run here: make is a stub that logs its argv and
-// prints a conformance summary, agy is a fake that prints a version, and git is a stub that answers the common-dir
-// lookup.
+// conformance-live (commands.conformance_live, the nightly's non-gating line): agy and pi update themselves, so each
+// one's live conformance tier runs only when `<kind> --version` differs from the version its last green live run
+// recorded, and the command prints the one line the nightly shows, one part per kind. No live tier is ever run here:
+// make is a stub that logs its argv and prints a conformance summary, agy and pi are fakes that print a version, and
+// git is a stub that answers the common-dir lookup.
 //
 // conformanceLiveFixture is a plain project dir (no git) for `make conformance-live`: the tree's Makefile and
-// scripts/conformance-live in it, its record under .obor/state (which the script finds through git), a stub make (a
-// live-fail file in Base makes it fail, a live-skip file makes every row skip), a stub dir where a test writes its
-// agy, and the stub git that answers the common-dir path.
+// scripts/conformance-live in it, its records under .obor/state (which the script finds through git), a stub make (a
+// live-fail file in Base makes it fail, a live-skip file makes every row skip), a stub dir where a test writes its agy
+// and pi, and the stub git that answers the common-dir path.
 type conformanceLiveFixture struct {
 	Base    string // the test's temp dir
 	Root    string // the plain project dir, <Base>/proj
@@ -87,14 +87,25 @@ func (f *conformanceLiveFixture) Exists(rel string) bool {
 	return err == nil
 }
 
-// agy writes the fixture's agy, whose --version prints line.
-func (f *conformanceLiveFixture) agy(t *testing.T, line string) {
+// tool writes the fixture's stub kind (agy, pi), whose --version prints line.
+func (f *conformanceLiveFixture) tool(t *testing.T, kind, line string) {
 	t.Helper()
-	writeExec(t, filepath.Join(f.stub, "agy"), "#!/bin/sh\necho '"+line+"'\n")
+	writeExec(t, filepath.Join(f.stub, kind), "#!/bin/sh\necho '"+line+"'\n")
+}
+
+// record writes kind's last green live version.
+func (f *conformanceLiveFixture) record(t *testing.T, kind, version string) {
+	t.Helper()
+	writeFile(t, f.Path(".obor/state/"+kind+"-live-version"), version+"\n")
+}
+
+// recorded is the version kind's live tier last recorded, "" when none did.
+func (f *conformanceLiveFixture) recorded(kind string) string {
+	return f.Read(".obor/state/" + kind + "-live-version")
 }
 
 // env is the fixture's environment: the stub dir first on PATH, then the test's own PATH without every directory that
-// holds an agy (the script must see the stub, or none, never the machine's).
+// holds an agy or a pi (the script must see the stub, or none, never the machine's).
 func (f *conformanceLiveFixture) env(t *testing.T) []string {
 	t.Helper()
 	var env []string
@@ -105,16 +116,16 @@ func (f *conformanceLiveFixture) env(t *testing.T) []string {
 	}
 	path := []string{f.stub}
 	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
-		if dir != "" && !hasAgy(dir) {
+		if dir != "" && !hasTool(dir, "agy") && !hasTool(dir, "pi") {
 			path = append(path, dir)
 		}
 	}
 	return append(env, "PATH="+strings.Join(path, string(os.PathListSeparator)))
 }
 
-// hasAgy reports whether dir holds an executable agy.
-func hasAgy(dir string) bool {
-	fi, err := os.Stat(filepath.Join(dir, "agy"))
+// hasTool reports whether dir holds an executable name.
+func hasTool(dir, name string) bool {
+	fi, err := os.Stat(filepath.Join(dir, name))
 	return err == nil && fi.Mode().IsRegular() && fi.Mode().Perm()&0o111 != 0
 }
 
@@ -141,45 +152,54 @@ func shell(t *testing.T, env []string, cmdline string) (string, bool) {
 	return strings.TrimSpace(string(out)), err == nil
 }
 
-// wantAgyVersion asserts the precondition that env's PATH finds the fixture's agy printing line.
-func (f *conformanceLiveFixture) wantAgyVersion(t *testing.T, env []string, line string) {
+// wantVersion asserts the precondition that env's PATH finds the fixture's kind printing line.
+func (f *conformanceLiveFixture) wantVersion(t *testing.T, env []string, kind, line string) {
 	t.Helper()
-	got, ok := shell(t, env, "agy --version")
+	got, ok := shell(t, env, kind+" --version")
 	if !ok || got != line {
-		t.Fatalf("precondition: agy --version = %q (ok %v), want the fixture's %q", got, ok, line)
+		t.Fatalf("precondition: %s --version = %q (ok %v), want the fixture's %q", kind, got, ok, line)
 	}
 }
 
 func TestOborKitConformanceLive(t *testing.T) {
 	t.Parallel()
-	t.Run("the version its last run recorded: one skip line, no make", func(t *testing.T) {
+	t.Run("the versions their last runs recorded: one skip line, no make", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.14")
-		writeFile(t, f.Path(".obor/state/agy-live-version"), "1.5.14\n")
+		f.tool(t, "agy", "1.5.14")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
 		env := f.env(t)
-		f.wantAgyVersion(t, env, "1.5.14")
+		f.wantVersion(t, env, "agy", "1.5.14")
+		f.wantVersion(t, env, "pi", "1.7.0")
 		out, failed := f.live(t, env)
 		if failed {
-			t.Fatalf("make conformance-live failed on an unchanged version:\n%s", out)
+			t.Fatalf("make conformance-live failed on unchanged versions:\n%s", out)
 		}
-		if got := strings.TrimSpace(out); got != "conformance_live: agy 1.5.14 unchanged, live tier skipped" {
-			t.Errorf("output %q, want the one skip line", got)
+		want := "conformance_live: agy 1.5.14 unchanged, live tier skipped; pi 1.7.0 unchanged, live tier skipped"
+		if got := strings.TrimSpace(out); got != want {
+			t.Errorf("output %q, want %q", got, want)
 		}
 		if f.Exists(f.makeLog) {
-			t.Errorf("the live tier ran on an unchanged version: make %q", readFileOr(f.makeLog))
+			t.Errorf("the live tier ran on unchanged versions: make %q", readFileOr(f.makeLog))
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.14\n" {
-			t.Errorf("the record is %q, want the version it held", got)
+		if got := f.recorded("agy"); got != "1.5.14\n" {
+			t.Errorf("agy's record is %q, want the version it held", got)
+		}
+		if got := f.recorded("pi"); got != "1.7.0\n" {
+			t.Errorf("pi's record is %q, want the version it held", got)
 		}
 	})
 	t.Run("a different version: the live tier, then the version recorded", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
-		writeFile(t, f.Path(".obor/state/agy-live-version"), "1.5.14\n")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
 		env := f.env(t)
-		f.wantAgyVersion(t, env, "1.5.15")
+		f.wantVersion(t, env, "agy", "1.5.15")
 		out, failed := f.live(t, env)
 		if failed {
 			t.Fatalf("make conformance-live failed:\n%s", out)
@@ -187,47 +207,78 @@ func TestOborKitConformanceLive(t *testing.T) {
 		if got := strings.TrimSpace(readFileOr(f.makeLog)); got != "conformance TIER=live KIND=agy TURN=1" {
 			t.Errorf("the live tier ran as make %q, want conformance TIER=live KIND=agy TURN=1", got)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.15\n" {
-			t.Errorf("the record is %q after the run, want the version it ran at", got)
+		if got := f.recorded("agy"); got != "1.5.15\n" {
+			t.Errorf("agy's record is %q after the run, want the version it ran at", got)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn" {
-			t.Errorf("the line the nightly shows is %q, want the live run's conformance summary", line)
+		want := "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn; pi 1.7.0 unchanged, live tier skipped"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
+		}
+	})
+	t.Run("pi's version changed: pi's live tier runs, agy's not", func(t *testing.T) {
+		t.Parallel()
+		f := newConformanceLiveFixture(t)
+		f.tool(t, "agy", "1.5.14")
+		f.tool(t, "pi", "1.7.1")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
+		env := f.env(t)
+		f.wantVersion(t, env, "pi", "1.7.1")
+		out, failed := f.live(t, env)
+		if failed {
+			t.Fatalf("make conformance-live failed:\n%s", out)
+		}
+		if got := strings.TrimSpace(readFileOr(f.makeLog)); got != "conformance TIER=live KIND=pi TURN=1" {
+			t.Errorf("the live tier ran as make %q, want conformance TIER=live KIND=pi TURN=1", got)
+		}
+		if got := f.recorded("pi"); got != "1.7.1\n" {
+			t.Errorf("pi's record is %q after the run, want the version it ran at", got)
+		}
+		want := "conformance_live: agy 1.5.14 unchanged, live tier skipped; pi 1.7.1 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
 		}
 	})
 	t.Run("a live run with WARN lines: recorded, the summary counts them", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
-		writeFile(t, f.Path(".obor/state/agy-live-version"), "1.5.14\n")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
 		writeFile(t, filepath.Join(f.Base, "live-warn"), "")
 		out, failed := f.live(t, f.env(t))
 		if failed {
 			t.Fatalf("WARN lines must not fail the line:\n%s", out)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.15\n" {
-			t.Errorf("the record is %q after a run with WARNs, want the version it ran at", got)
+		if got := f.recorded("agy"); got != "1.5.15\n" {
+			t.Errorf("agy's record is %q after a run with WARNs, want the version it ran at", got)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 3 warn" {
-			t.Errorf("the line the nightly shows is %q, want the summary with its WARNs counted", line)
+		want := "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 3 warn; pi 1.7.0 unchanged, live tier skipped"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
 		}
 	})
 	t.Run("an all-skip live run: not recorded, the next run retries", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
-		writeFile(t, f.Path(".obor/state/agy-live-version"), "1.5.14\n")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
 		writeFile(t, filepath.Join(f.Base, "live-skip"), "")
 		env := f.env(t)
-		f.wantAgyVersion(t, env, "1.5.15")
+		f.wantVersion(t, env, "agy", "1.5.15")
 		out, failed := f.live(t, env)
 		if failed {
 			t.Fatalf("an all-skip live run must not fail the line:\n%s", out)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.14\n" {
-			t.Errorf("the record is %q after an all-skip run at 1.5.15, want the version it held", got)
+		if got := f.recorded("agy"); got != "1.5.14\n" {
+			t.Errorf("agy's record is %q after an all-skip run at 1.5.15, want the version it held", got)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier not recorded: conformance: 0 pass, 0 fail, 13 skip, 0 warn" {
-			t.Errorf("the line the nightly shows is %q, want the all-skip summary marked not recorded", line)
+		want := "conformance_live: agy 1.5.15 live tier not recorded: conformance: 0 pass, 0 fail, 13 skip, 0 warn; pi 1.7.0 unchanged, live tier skipped"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
 		}
 		// The record still names the old version, so the next run does not skip the tier: this one runs it and records.
 		if err := os.Remove(filepath.Join(f.Base, "live-skip")); err != nil {
@@ -238,71 +289,85 @@ func TestOborKitConformanceLive(t *testing.T) {
 			t.Fatalf("the next live run failed:\n%s", out)
 		}
 		if got := strings.Count(readFileOr(f.makeLog), "conformance TIER=live KIND=agy TURN=1\n"); got != 2 {
-			t.Errorf("the live tier ran %d times, want the all-skip run and the retry", got)
+			t.Errorf("agy's live tier ran %d times, want the all-skip run and the retry", got)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.15\n" {
-			t.Errorf("the record is %q after the retry, want the version it ran at", got)
+		if got := f.recorded("agy"); got != "1.5.15\n" {
+			t.Errorf("agy's record is %q after the retry, want the version it ran at", got)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn" {
-			t.Errorf("the line the nightly shows is %q, want the retry's conformance summary", line)
+		want = "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn; pi 1.7.0 unchanged, live tier skipped"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
 		}
 	})
-	t.Run("never run: the live tier, then the version recorded", func(t *testing.T) {
+	t.Run("never run: both live tiers, then both versions recorded", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
-		if f.Exists(".obor/state/agy-live-version") {
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		if f.Exists(".obor/state/agy-live-version") || f.Exists(".obor/state/pi-live-version") {
 			t.Fatal("precondition: the fixture has no recorded version")
 		}
 		env := f.env(t)
-		f.wantAgyVersion(t, env, "1.5.15")
+		f.wantVersion(t, env, "agy", "1.5.15")
+		f.wantVersion(t, env, "pi", "1.7.0")
 		out, failed := f.live(t, env)
 		if failed {
 			t.Fatalf("make conformance-live failed with no recorded version:\n%s", out)
 		}
-		if got := strings.TrimSpace(readFileOr(f.makeLog)); got != "conformance TIER=live KIND=agy TURN=1" {
-			t.Errorf("the live tier ran as make %q, want conformance TIER=live KIND=agy TURN=1", got)
+		want := "conformance TIER=live KIND=agy TURN=1\nconformance TIER=live KIND=pi TURN=1"
+		if got := strings.TrimSpace(readFileOr(f.makeLog)); got != want {
+			t.Errorf("the live tiers ran as make %q, want %q", got, want)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.15\n" {
-			t.Errorf("the record is %q after the run, want the version it ran at", got)
+		if got := f.recorded("agy"); got != "1.5.15\n" {
+			t.Errorf("agy's record is %q after the run, want the version it ran at", got)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn" {
-			t.Errorf("the line the nightly shows is %q, want the live run's conformance summary", line)
+		if got := f.recorded("pi"); got != "1.7.0\n" {
+			t.Errorf("pi's record is %q after the run, want the version it ran at", got)
+		}
+		wantLine := "conformance_live: agy 1.5.15 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn; pi 1.7.0 live tier: conformance: 9 pass, 0 fail, 0 skip, 0 warn"
+		if line := decisionLine(out); line != wantLine {
+			t.Errorf("the line the nightly shows is %q, want %q", line, wantLine)
 		}
 	})
-	t.Run("no agy: one skip line, no make", func(t *testing.T) {
+	t.Run("neither tool: one skip line, no make", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
 		env := f.env(t)
-		if got, ok := shell(t, env, "command -v agy"); ok {
-			t.Fatalf("precondition: the fixture's PATH finds an agy at %q", got)
+		for _, kind := range []string{"agy", "pi"} {
+			if got, ok := shell(t, env, "command -v "+kind); ok {
+				t.Fatalf("precondition: the fixture's PATH finds a %s at %q", kind, got)
+			}
 		}
 		out, failed := f.live(t, env)
 		if failed {
-			t.Fatalf("make conformance-live failed with no agy:\n%s", out)
+			t.Fatalf("make conformance-live failed with no agy and no pi:\n%s", out)
 		}
-		if got := strings.TrimSpace(out); got != "conformance_live: agy not on PATH, live tier skipped" {
-			t.Errorf("output %q, want the one skip line", got)
+		want := "conformance_live: agy not on PATH, live tier skipped; pi not on PATH, live tier skipped"
+		if got := strings.TrimSpace(out); got != want {
+			t.Errorf("output %q, want %q", got, want)
 		}
 		if f.Exists(f.makeLog) {
-			t.Errorf("the live tier ran with no agy: make %q", readFileOr(f.makeLog))
+			t.Errorf("the live tier ran with no agy and no pi: make %q", readFileOr(f.makeLog))
 		}
-		if f.Exists(".obor/state/agy-live-version") {
-			t.Errorf("no agy was recorded: %q", f.Read(".obor/state/agy-live-version"))
+		if f.Exists(".obor/state/agy-live-version") || f.Exists(".obor/state/pi-live-version") {
+			t.Errorf("a version was recorded: agy %q, pi %q", f.recorded("agy"), f.recorded("pi"))
 		}
 	})
 	t.Run("a failed live run: the nightly's WARN line is the summary, the record unchanged", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
-		writeFile(t, f.Path(".obor/state/agy-live-version"), "1.5.14\n")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "agy", "1.5.14")
+		f.record(t, "pi", "1.7.0")
 		writeFile(t, filepath.Join(f.Base, "live-fail"), "")
 		out, failed := f.live(t, f.env(t))
 		if !failed {
 			t.Fatalf("a failed live run must fail the line:\n%s", out)
 		}
-		if line := decisionLine(out); line != "conformance_live: agy 1.5.15 live tier not recorded: conformance: 9 pass, 1 fail, 0 skip, 0 warn" {
-			t.Errorf("the line the nightly shows is %q, want the failed run's summary marked not recorded", line)
+		want := "conformance_live: agy 1.5.15 live tier not recorded: conformance: 9 pass, 1 fail, 0 skip, 0 warn; pi 1.7.0 unchanged, live tier skipped"
+		if line := decisionLine(out); line != want {
+			t.Errorf("the line the nightly shows is %q, want %q", line, want)
 		}
 		// make appends its failed-recipe trailer after the summary: a bare last line would lose it (the prefixed
 		// line is what nonGatingLine reads).
@@ -310,38 +375,41 @@ func TestOborKitConformanceLive(t *testing.T) {
 			t.Errorf("last line %q is not make's failed-recipe trailer:\n%s", last, out)
 		}
 		// A red run records nothing: the tier runs again at the next nightly, at the same version.
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.14\n" {
-			t.Errorf("the record is %q after a failed run at 1.5.15, want the version it held", got)
+		if got := f.recorded("agy"); got != "1.5.14\n" {
+			t.Errorf("agy's record is %q after a failed run at 1.5.15, want the version it held", got)
 		}
 	})
 	t.Run("a failed first run: no record", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
+		f.record(t, "pi", "1.7.0")
 		writeFile(t, filepath.Join(f.Base, "live-fail"), "")
 		if f.Exists(".obor/state/agy-live-version") {
-			t.Fatal("precondition: the fixture has no recorded version")
+			t.Fatal("precondition: the fixture has no recorded agy version")
 		}
 		out, failed := f.live(t, f.env(t))
 		if !failed {
 			t.Fatalf("a failed live run must fail the line:\n%s", out)
 		}
 		if f.Exists(".obor/state/agy-live-version") {
-			t.Errorf("a failed first run recorded %q, want no record", f.Read(".obor/state/agy-live-version"))
+			t.Errorf("a failed first run recorded %q, want no record", f.recorded("agy"))
 		}
 	})
-	t.Run("run in a lane worktree: the record is the main checkout's", func(t *testing.T) {
+	t.Run("run in a lane worktree: the records are the main checkout's", func(t *testing.T) {
 		t.Parallel()
 		f := newConformanceLiveFixture(t)
-		f.agy(t, "1.5.15")
+		f.tool(t, "agy", "1.5.15")
+		f.tool(t, "pi", "1.7.0")
 		// obor nightly runs the command in its own worktree: a plain lane dir whose git common dir is the main
-		// checkout's, so the record goes there.
+		// checkout's, so the records go there.
 		lane := filepath.Join(f.Base, "proj-wt", "L-01")
 		if err := os.MkdirAll(lane, 0o755); err != nil {
 			t.Fatal(err)
 		}
 		f.git(t, f.Path(".git"))
-		if f.Exists(".obor/state/agy-live-version") {
+		if f.Exists(".obor/state/agy-live-version") || f.Exists(".obor/state/pi-live-version") {
 			t.Fatal("precondition: the main checkout has no recorded version")
 		}
 		cmd := exec.Command("sh", f.Path("scripts/conformance-live"))
@@ -349,12 +417,17 @@ func TestOborKitConformanceLive(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("scripts/conformance-live in the lane: %v\n%s", err, out)
 		}
-		if got := f.Read(".obor/state/agy-live-version"); got != "1.5.15\n" {
-			t.Errorf("the main checkout's record is %q after the lane ran it, want the version it ran at", got)
+		if got := f.recorded("agy"); got != "1.5.15\n" {
+			t.Errorf("the main checkout's agy record is %q after the lane ran it, want the version it ran at", got)
+		}
+		if got := f.recorded("pi"); got != "1.7.0\n" {
+			t.Errorf("the main checkout's pi record is %q after the lane ran it, want the version it ran at", got)
 		}
 		// The worktree's own state dir would be reset and lost with it.
-		if _, err := os.Stat(filepath.Join(lane, ".obor", "state", "agy-live-version")); !os.IsNotExist(err) {
-			t.Error("the lane wrote the record into its own worktree, want the project's .obor/state")
+		for _, kind := range []string{"agy", "pi"} {
+			if _, err := os.Stat(filepath.Join(lane, ".obor", "state", kind+"-live-version")); !os.IsNotExist(err) {
+				t.Errorf("the lane wrote %s's record into its own worktree, want the project's .obor/state", kind)
+			}
 		}
 	})
 }

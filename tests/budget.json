@@ -185,7 +185,7 @@
       "git_procs": 0
     },
     "obor/tests/conformance": {
-      "full_s": 0.4,
+      "full_s": 0.7,
       "git_procs": 0
     },
     "obor/tests/conformance/stubmcp": {

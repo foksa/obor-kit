@@ -6,7 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { create, errorType, inboxLines, inboxPath, kitRoot, mcpServer, projectServers, resetOf, toolEvent } from "./obor.js";
+import { create, errorType, inboxLines, inboxPath, kitRoot, mcpServer, piPackage, projectServers, resetOf, runningVersion, toolEvent, versionWarning } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "pi", tool_name, tool_input });
@@ -51,11 +51,48 @@ test("kitRoot: the directory above pi/", () => {
   assert.equal(kitRoot(), path.dirname(path.dirname(fs.realpathSync(new URL("./obor.js", import.meta.url)))));
 });
 
+test("versionWarning: the verified pi is silent, any other names both", () => {
+  assert.equal(versionWarning("1.7.0", "1.7.0"), "");
+  assert.equal(versionWarning("", "1.7.0"), "");
+  assert.equal(versionWarning("1.7.0", ""), "");
+  assert.match(versionWarning("1.8.0", "1.7.0"), /this pi is 1\.8\.0; the extension was verified on 1\.7\.0/);
+});
+
+test("piPackage: pi's package above the launcher's entry, or a managed install's current release, and its version", (t) => {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "obor-pi-pkg-")));
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const pkg = path.join(base, "node_modules", "@earendil-works", "pi-coding-agent");
+  fs.mkdirSync(path.join(pkg, "dist", "bundle"), { recursive: true });
+  fs.writeFileSync(path.join(pkg, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.6.2" }));
+  const entry = path.join(pkg, "dist", "bundle", "cli.js");
+  fs.writeFileSync(entry, "");
+  assert.equal(piPackage(entry, {}), pkg);
+  assert.equal(runningVersion(entry, {}), "1.6.2");
+  assert.equal(piPackage(path.join(base, "nothing"), {}), "");
+  // argv[1] is the launcher's symlink (<install>/node_modules/.bin/pi), which pi's argv does not resolve: piPackage does
+  const link = path.join(base, "bin", "pi");
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.symlinkSync(entry, link);
+  assert.equal(piPackage(link, {}), pkg);
+  // a managed install: the launcher in <agent>/bin, its release under <agent>/install/releases/<current-version>
+  const install = path.join(base, "agent", "install");
+  const rel = path.join(install, "releases", "1.6.2", "node_modules", "@earendil-works", "pi-coding-agent");
+  fs.mkdirSync(rel, { recursive: true });
+  fs.writeFileSync(path.join(rel, "package.json"), JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.6.2" }));
+  fs.writeFileSync(path.join(install, "current-version"), "1.6.2\n");
+  const launcher = path.join(base, "agent", "bin", "pi");
+  fs.mkdirSync(path.dirname(launcher), { recursive: true });
+  fs.writeFileSync(launcher, "");
+  assert.equal(piPackage(launcher, {}), rel);
+});
+
 // rig is the extension against a stub kit: <base>/kit/bin/obor logs each call ("<hook> <event json>") and answers per
 // its mode (allow, deny, exit1, panic: an allow with a diagnostic line, block, answer, slow: an answer then six
 // seconds, late: an answer then past the hook's bound, stderr: an answer and a diagnostic line, hang: no answer, past
 // the bound); project writes .obor/config.json (and mcp, the project's .agents/mcp_config.json); noBin leaves bin/obor
-// out. env sets the start's vars: obor's identity vars are empty unless it names them, whatever the runner's own env
+// out. verified writes <kit>/pi/verified-version (the pi the extension was verified on) and piVersion answers the
+// running pi's version (unset: the real lookup, which finds no pi above a test's argv). env sets the start's vars:
+// obor's identity vars are empty unless it names them, whatever the runner's own env
 // holds. The fake pi records its handlers and MCP registrations, and fakes sendMessage's paths in pi 1.7.0
 // (agent-session.js sendCustomMessage): with triggerTurn false a message is an entry at once unless pi runs
 // (state.streaming), when it waits in pending until flush() (a turn's end, the run's end, a run that fails to start);
@@ -63,7 +100,7 @@ test("kitRoot: the directory above pi/", () => {
 // a handler context of session s1 (or id) whose branch is entries; ctx.isIdle is pi's: neither streaming nor
 // compacting. HOME is the rig's, so an inbox socket binds under it, never the runner's own ~/.obor; inbox() is each
 // hook call's OBOR_PI_INBOX ("" unset).
-function rig(t, { mode = "allow", project = true, mcp, noBin = false, env = {}, refuse = [] } = {}) {
+function rig(t, { mode = "allow", project = true, mcp, noBin = false, env = {}, refuse = [], verified, piVersion } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "obor-pi-"));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const kit = path.join(base, "kit");
@@ -99,6 +136,10 @@ esac
     fs.mkdirSync(path.join(dir, ".agents"));
     fs.writeFileSync(path.join(dir, ".agents", "mcp_config.json"), JSON.stringify({ mcpServers: mcp }));
   }
+  if (verified !== undefined) {
+    fs.mkdirSync(path.join(kit, "pi"), { recursive: true });
+    fs.writeFileSync(path.join(kit, "pi", "verified-version"), verified + "\n");
+  }
   const handlers = {};
   const servers = [];
   const notes = [];
@@ -119,7 +160,12 @@ esac
     },
   };
   const flush = () => entries.push(...pending.splice(0));
-  create(pi, { cwd: dir, kit, env: { ...process.env, OBOR_ROLE: "", OBOR_LANE: "", OBOR_PANE: "", HOME: base, ...env } });
+  create(pi, {
+    cwd: dir,
+    kit,
+    env: { ...process.env, OBOR_ROLE: "", OBOR_LANE: "", OBOR_PANE: "", HOME: base, ...env },
+    ...(piVersion ? { piVersion } : {}),
+  });
   const ctx = ({ id = "s1", entries = [] } = {}) => ({
     cwd: dir,
     ui: { notify: (line, level) => notes.push([level, line]) },
@@ -262,6 +308,21 @@ test("session_start: OBOR_PI_RESUME naming the session tells a resume, though pi
       ["s2", "startup"],
     ],
   );
+});
+
+test("session_start: a pi other than the verified one warns once; the verified one warns nothing", async (t) => {
+  const other = rig(t, { verified: "1.7.0", piVersion: () => "1.8.0" });
+  await other.handlers.session_start({}, other.ctx());
+  const versions = () => other.notes.map((n) => n[1]).filter((line) => /verified on 1\.7\.0/.test(line));
+  assert.equal(versions().length, 1, "one warning at the session's start");
+  assert.equal(other.notes[0][0], "warning");
+  assert.match(versions()[0], /this pi is 1\.8\.0; the extension was verified on 1\.7\.0/);
+  await other.handlers.session_start({}, other.ctx({ id: "s2" }));
+  assert.equal(versions().length, 1, "one warning per process, not per session");
+
+  const verified = rig(t, { verified: "1.7.0", piVersion: () => "1.7.0" });
+  await verified.handlers.session_start({}, verified.ctx());
+  assert.deepEqual(verified.notes, []);
 });
 
 // post writes lines to an inbox socket and waits for the server to close the connection.
