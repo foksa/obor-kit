@@ -247,8 +247,8 @@ func TestContext(t *testing.T) {
 	}
 }
 
-// A turn's error is limited when its text names a usage or rate limit: its reset from "Try again in ~N min.", a clock
-// time, or none; another error is no limit.
+// A turn's error is limited when its text names a usage or rate limit: its reset the extension wrote from the response
+// headers ("[obor reset <RFC 3339>]"), else from "Try again in ~N min.", a clock time, or none; another error is no limit.
 func TestReset(t *testing.T) {
 	k := pi(t, t.TempDir())
 	at := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
@@ -260,6 +260,13 @@ func TestReset(t *testing.T) {
 		{"Codex's minute count", "error", "You have hit your ChatGPT usage limit. Try again in ~45 min.", at.Add(45 * time.Minute), true},
 		{"Anthropic's 429 without a time", "error", "429 rate_limit_error: please slow down", time.Time{}, true},
 		{"a clock time", "error", "rate limit: try again at 6:30 PM", time.Date(2026, 11, 28, 18, 30, 0, 0, time.UTC), true},
+		{"the response headers' reset", "rate_limit_error",
+			`429 {"type":"error","error":{"type":"rate_limit_error"}} [obor reset 2026-11-29T15:30:06Z]`,
+			time.Date(2026, 11, 29, 15, 30, 6, 0, time.UTC), true},
+		{"the headers' reset before a minute count", "error", "429 usage limit. Try again in ~45 min. [obor reset 2026-11-29T15:30:06Z]",
+			time.Date(2026, 11, 29, 15, 30, 6, 0, time.UTC), true},
+		{"a marker that does not parse falls to the text's time", "error", "429 usage limit [obor reset soon] Try again in ~10 min.",
+			at.Add(10 * time.Minute), true},
 		{"another error", "error", "connection refused", time.Time{}, false},
 	} {
 		got, limited := k.Reset(c.err, c.details, at)
