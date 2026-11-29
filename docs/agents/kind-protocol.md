@@ -24,7 +24,8 @@ file yet, or one made under another directory, starts instead of exiting or aski
 extension's per-session socket (`${HOME}/.obor/pi/<session>.sock`, named in the session-start hook's env as
 `OBOR_PI_INBOX`, the kind's `inbox_record`): `deliver` posts one line there and the extension hands it to pi as a
 custom message (pi appends it, or queues it while it runs) and wakes the session for a turn. Its model id is checked
-against `pi --list-models` run with the type's args in the start's dir (one file per key under `~/.obor/pi`), and a
+against `pi --list-models` run with the type's args and the selected model in the start's dir (one file per key under
+`~/.obor/pi`, the model in the key), and a
 model the list lacks is a start warning, not a refusal (pi itself is the authority on what it can run); the session it
 opens is named by the start's `name` (`--name`), and a project `.pi/mcp.json` server the project's committed MCP
 config does not declare is a warning (`project-warnings`). `pi/verified-version` names the pi the extension was verified on: a session's start

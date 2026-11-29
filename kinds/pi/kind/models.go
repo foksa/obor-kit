@@ -21,18 +21,18 @@ import (
 type model struct{ id string }
 
 // ModelsDir is where a start keeps its cached `pi --list-models` output, relative to HOME: one file per key
-// (`models-<hash>`, ModelsCache), since a list made with another configuration's args or in another dir is no answer
-// for this start.
+// (`models-<hash>`, ModelsCache), since a list made with another configuration's args or model or in another dir is no
+// answer for this start.
 const ModelsDir = ".obor/pi"
 
 // modelsLimit bounds `pi --list-models`: the list is local (the form runs no agent) and answers well under a second,
 // and the cap keeps a hung pi under the start call's own 5 s.
 const modelsLimit = 4 * time.Second
 
-// piModels is `pi --list-models` on the agent's PATH with args (the type's, minus the model and the effort) and in dir
-// (the start's), in its own process group (a wrapper that leaves a child behind is killed with it): its table, or an
-// error naming the failure (a non-zero exit with its stderr's last line, a timeout, no `pi` on PATH). The error holds
-// no arg value: the CLI's line may echo one (--api-key's key) and is redacted.
+// piModels is `pi --list-models` on the agent's PATH with args (the type's and the start's model, minus the effort) and
+// in dir (the start's), in its own process group (a wrapper that leaves a child behind is killed with it): its table,
+// or an error naming the failure (a non-zero exit with its stderr's last line, a timeout, no `pi` on PATH). The error
+// holds no arg value: the CLI's line may echo one (--api-key's key) and is redacted.
 func piModels(args []string, dir string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), modelsLimit)
 	defer cancel()
@@ -103,14 +103,20 @@ func parseModels(out []byte) []model {
 // sizeRE is a token count of pi's table: a number, with K or M for thousands or millions.
 var sizeRE = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[KM]?$`)
 
-// modelList is the list a start's check reads: `pi --list-models` with args (the type's, minus the model and the
-// effort) in dir (the start's), kept as this key's cached list when store is set, else that key's last good list. from
-// names where the list came from (checkModel's warning says so). warn is the line the start logs: a live check that
-// gave no list at all and no cached one (the model goes unchecked), or one that falls back to the cache. A live answer
-// with no model in it is no list and replaces no cache.
-func modelList(home, dir string, args []string, models func([]string, string) ([]byte, error), store bool) (list []model, from, warn string) {
-	p := ModelsCache(home, dir, args)
-	out, err := models(args, dir)
+// modelList is the list a start's check reads: `pi --list-models` with args (the type's, minus the effort) and the
+// start's model, in dir (the start's), kept as this key's cached list when store is set, else that key's last good
+// list. The model is in the run because pi binds an inline --api-key to the provider it names, and a list without it
+// holds no model that key makes available; it is in the key so a list made for another model is never read. from names
+// where the list came from (checkModel's warning says so). warn is the line the start logs: a live check that gave no
+// list at all and no cached one (the model goes unchecked), or one that falls back to the cache. A live answer with no
+// model in it is no list and replaces no cache.
+func modelList(home, dir string, args []string, model string, models func([]string, string) ([]byte, error), store bool) (list []model, from, warn string) {
+	p := ModelsCache(home, dir, args, model)
+	run := args
+	if model != "" {
+		run = append(slices.Clone(args), "--model", model)
+	}
+	out, err := models(run, dir)
 	if err == nil {
 		if list = parseModels(out); len(list) > 0 {
 			if store {
@@ -131,23 +137,24 @@ func modelList(home, dir string, args []string, models func([]string, string) ([
 	return nil, "", fmt.Sprintf("WARN pi --list-models: %v and %s: the start's model is unchecked", err, where)
 }
 
-// ModelsCache is the file of home's cached model list for a start with dir whose list runs with args ("" : no HOME,
-// so no cache). The name holds the key's hash alone, so no arg value or dir reaches a file name or a message: a list
-// another configuration made is never read.
-func ModelsCache(home, dir string, args []string) string {
+// ModelsCache is the file of home's cached model list for a start with dir whose list runs with args and model ("" : no
+// HOME, so no cache). The name holds the key's hash alone, so no arg value, dir or model reaches a file name or a
+// message: a list another configuration made is never read.
+func ModelsCache(home, dir string, args []string, model string) string {
 	if home == "" {
 		return ""
 	}
-	return filepath.Join(home, filepath.FromSlash(ModelsDir), "models-"+modelsKey(dir, args))
+	return filepath.Join(home, filepath.FromSlash(ModelsDir), "models-"+modelsKey(dir, args, model))
 }
 
-// modelsKey is a start's cache key: a hash of dir and the args the list runs with.
-func modelsKey(dir string, args []string) string {
+// modelsKey is a start's cache key: a hash of dir, the args the list runs with and its model.
+func modelsKey(dir string, args []string, model string) string {
 	h := sha256.New()
 	h.Write([]byte("dir\x00" + dir + "\x00"))
 	for _, a := range args {
 		h.Write([]byte("arg\x00" + a + "\x00"))
 	}
+	h.Write([]byte("model\x00" + model + "\x00"))
 	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
@@ -185,7 +192,8 @@ func cachedModels(p string) ([]byte, bool) {
 }
 
 // keepModels writes out as p's cached model list: best effort (a cache obor cannot write is no start's failure),
-// through a temp file and a rename, so a start reading it at the same time reads a whole list or none.
+// through a temp file and a rename, so a start reading it at the same time reads a whole list or none. The unkeyed
+// `models` in its dir names no key's list and is removed with the write: no start reads it.
 func keepModels(p string, out []byte) {
 	if p == "" {
 		return
@@ -211,6 +219,7 @@ func keepModels(p string, out []byte) {
 		return
 	}
 	os.Rename(name, p)
+	os.Remove(filepath.Join(dir, "models"))
 }
 
 // idsMax bounds the ids a start's warning names: pi's own list fits, and a list that outgrows it is cut rather than

@@ -252,36 +252,47 @@ func stubPi(t *testing.T, out string, code int) (ran func() bool) {
 	}
 }
 
-// A start's check reads pi's model list run with the type's args in the start's dir: a model an --api-key arg lists is
-// no warning, a model in no list is one warning and the start's argv stays as it is (pi is the authority), and no
+// A start's check reads pi's model list run with the type's args and the selected model in the start's dir: pi binds an
+// --api-key to the provider the model names and lists no model that key makes available without one, so a key's model
+// is no warning, a model in no list is one warning and the start's argv stays as it is (pi is the authority), and no
 // warning holds an arg value.
 func TestStartModelCheck(t *testing.T) {
 	const key = "sk-test-4f9c"
-	secretList := "provider  model  context  max-out  thinking  images\n" +
-		"secret    model-a  1M  128K  yes  yes\n"
+	const baseList = "provider  model  context  max-out  thinking  images\n" +
+		"p         m      128K     64K      yes       yes\n"
+	const keyList = baseList + "anthropic  claude-sonnet-5-5  1M  128K  yes  yes\n"
+	// list is pi's rule: an --api-key binds to the provider the --model names, and a list without a --model adds no
+	// provider its key makes available.
+	list := func(args []string) []byte {
+		i := slices.Index(args, "--model")
+		if i+1 < len(args) && slices.Contains(args, key) && strings.HasPrefix(args[i+1], "anthropic/") {
+			return []byte(keyList)
+		}
+		return []byte(baseList)
+	}
+	if out := list([]string{"--api-key", key}); strings.Contains(string(out), "anthropic") {
+		t.Fatalf("precondition: the stub lists the key's provider without a --model, which pi does not: %q", out)
+	}
 	var gotArgs []string
 	var gotDir string
 	handle := kind.HandleModels(func(args []string, dir string) ([]byte, error) {
 		gotArgs, gotDir = args, dir
-		if slices.Contains(args, key) {
-			return []byte(secretList), nil
-		}
-		return []byte(stubList), nil
+		return list(args), nil
 	})
 	dir := t.TempDir()
 	r := startCall(t, handle, map[string]string{}, map[string]any{
-		"dir": dir, "args": []string{"--api-key", key, "--model", "secret/model-a"}, "prompt": "go"})
-	wantArgs := []string{"--approve", "--api-key", key, "--model", "secret/model-a", "--", "go"}
+		"dir": dir, "args": []string{"--api-key", key, "--model", "anthropic/claude-sonnet-5-5"}, "prompt": "go"})
+	wantArgs := []string{"--approve", "--api-key", key, "--model", "anthropic/claude-sonnet-5-5", "--", "go"}
 	if r.Error != "" || len(r.Warnings) != 0 || !slices.Equal(r.Args, wantArgs) {
 		t.Errorf("a model an --api-key arg lists: %+v; want the start with no warning", r)
 	}
-	if !slices.Equal(gotArgs, []string{"--api-key", key}) || gotDir != dir {
-		t.Errorf("the list ran with %q in %q; want the type's args without --model and the start's dir", gotArgs, gotDir)
+	if !slices.Equal(gotArgs, []string{"--api-key", key, "--model", "anthropic/claude-sonnet-5-5"}) || gotDir != dir {
+		t.Errorf("the list ran with %q in %q; want the type's args and the start's model in the start's dir", gotArgs, gotDir)
 	}
 	const otherKey = "sk-test-8a1b"
 	r = startCall(t, handle, map[string]string{}, map[string]any{
 		"dir": dir, "args": []string{"--api-key", otherKey, "--model", "anthropic/claude-9-bogus"}, "prompt": "go"})
-	want := "WARN model anthropic/claude-9-bogus is not in pi --list-models (the live list: " + stubIds +
+	want := "WARN model anthropic/claude-9-bogus is not in pi --list-models (the live list: p/m" +
 		"; models.<name>.id names a provider/id the list shows)"
 	if r.Error != "" || !slices.Equal(r.Warnings, []string{want}) {
 		t.Errorf("an unlisted model: %+v; want one warning %q", r, want)
@@ -296,13 +307,17 @@ func TestStartModelCheck(t *testing.T) {
 	}
 }
 
-// The cached list is the start's key alone: a list another configuration's args or dir made is not read.
+// The cached list is the start's key alone: a list another configuration's args, dir or model made is not read.
 func TestStartModelCacheKeyed(t *testing.T) {
 	const args = "--api-key"
+	const model = "anthropic/claude-sonnet-5-5"
 	home, dir, other := t.TempDir(), t.TempDir(), t.TempDir()
-	mine := kind.ModelsCache(home, dir, []string{args, "this-key"})
-	theirs := []string{args, "other-key"}
-	theirFiles := []string{kind.ModelsCache(home, dir, theirs), kind.ModelsCache(home, other, []string{args, "this-key"})}
+	mine := kind.ModelsCache(home, dir, []string{args, "this-key"}, model)
+	theirFiles := []string{
+		kind.ModelsCache(home, dir, []string{args, "other-key"}, model),
+		kind.ModelsCache(home, other, []string{args, "this-key"}, model),
+		kind.ModelsCache(home, dir, []string{args, "this-key"}, "p/m"),
+	}
 	for _, p := range theirFiles {
 		if p == mine {
 			t.Fatalf("precondition: two configurations share one cache path %q", p)
@@ -316,7 +331,7 @@ func TestStartModelCacheKeyed(t *testing.T) {
 	}
 	stubPi(t, "", 1) // the live list fails: only this start's cached list may stand in
 	r := startCall(t, kind.Handle, map[string]string{"HOME": home}, map[string]any{
-		"dir": dir, "args": []string{args, "this-key", "--model", "anthropic/claude-sonnet-5-5"}})
+		"dir": dir, "args": []string{args, "this-key", "--model", model}})
 	want := "WARN pi --list-models: exit 1: pi: no model catalog and no cached list in " + mine +
 		": the start's model is unchecked"
 	if r.Error != "" || !slices.Equal(r.Warnings, []string{want}) {
@@ -346,11 +361,11 @@ func TestStartModelWarningRedactsArgs(t *testing.T) {
 	}
 }
 
-// cachePi is the model cache's path under home for a start with no dir and no args, written with text when that is not
-// "".
-func cachePi(t *testing.T, home, text string) string {
+// cachePi is the model cache's path under home for a start with no dir, no args and model, written with text when that
+// is not "".
+func cachePi(t *testing.T, home, model, text string) string {
 	t.Helper()
-	p := kind.ModelsCache(home, "", nil)
+	p := kind.ModelsCache(home, "", nil, model)
 	if text == "" {
 		return p
 	}
@@ -389,7 +404,14 @@ func TestStartModelCache(t *testing.T) {
 	}
 	for _, c := range cases {
 		home := t.TempDir()
-		p := cachePi(t, home, c.cached)
+		p := cachePi(t, home, c.model, c.cached)
+		legacy := filepath.Join(home, filepath.FromSlash(kind.ModelsDir), "models")
+		if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(legacy, []byte(stubList), 0o644); err != nil {
+			t.Fatal(err)
+		}
 		code := 0
 		if c.failure {
 			code = 1
@@ -409,14 +431,20 @@ func TestStartModelCache(t *testing.T) {
 		if !slices.Equal(r.Warnings, want) {
 			t.Errorf("%s: warnings %q, want %q", c.name, r.Warnings, want)
 		}
+		wrote := c.name == "a live list is cached"
 		kept := c.cached
-		if c.name == "a live list is cached" {
+		if wrote {
 			kept = stubList
 		}
 		b, err := os.ReadFile(p)
 		missing := err != nil && os.IsNotExist(err) && kept == ""
 		if !missing && (err != nil || string(b) != kept) {
 			t.Errorf("%s: the cache at %s holds %q, %v; want %q", c.name, p, b, err, kept)
+		}
+		if wrote {
+			if _, err := os.Stat(legacy); !os.IsNotExist(err) {
+				t.Errorf("%s: the unkeyed models file survived the keyed write: %v", c.name, err)
+			}
 		}
 	}
 }
