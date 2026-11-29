@@ -8,7 +8,9 @@
 // the turn's continuation (PI-L4), /quit exits 0 (PI-L5), and the user's ~/.pi is unchanged beyond the session dir the
 // start names (PI-L6). With TURN=1, a line posted to the session's inbox by obor's poster starts a turn (PI-L7). Two
 // more starts resume a session id through the kind's start: an id with no session file yet (PI-L8), and that id from
-// another directory (PI-L9), where pi creates the session under the id instead of asking to fork it.
+// another directory (PI-L9), where pi creates the session under the id instead of asking to fork it. A lead start
+// (PI-L10..PI-L13) proves the session-start role text, the handoff reminder, a line through the hook answers with no
+// live inbox, and /new; a reviewer start (PI-L14, PI-L15) proves the reviews-dir write profile.
 // The tier runs when pi's own auth check says it can authenticate the model from the environment the pane will get:
 // the agent directory's auth.json, the provider's environment key, or its OAuth or auth token; the variables the pane
 // needs are carried into the throwaway session.
@@ -16,6 +18,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"os"
@@ -29,6 +32,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/inbox"
 	"obor/internal/project"
+	"obor/internal/roles"
 	"obor/internal/store"
 )
 
@@ -62,6 +66,22 @@ const (
 const (
 	piLiveStop = "no task_done for T-1 yet"
 	piLiveDeny = "workers don't run git commit"
+)
+
+// piLeadLine is the line the stub serve hands the lead's prompt hook once its inbox socket is gone: serve's own
+// delivery hands a post once and records it delivered, so the stub's lead_lines answer is handed once too.
+const piLeadLine = "obor: conformance line handed through the hook answers (CONF-LEAD-LINE)"
+
+// piLeadSkillText is the one-line stand-in for the kit's lead skill in the lab's kit: the rows prove the lead start
+// and its context, not the skill's own work, so the first prompt (the skill-file prompt) reads one line and ends its
+// turn.
+const piLeadSkillText = "Reply with exactly LEADOK and do nothing else.\n"
+
+// piLeadReply, piLeadNext and piReviewReply are the markers the new rows' turns must carry.
+const (
+	piLeadReply   = "LEADOK"
+	piLeadNext    = "LEADOK2"
+	piReviewReply = "REVIEWOK"
 )
 
 func piLive(l *lab, turn bool) {
@@ -127,7 +147,7 @@ func piLive(l *lab, turn bool) {
 	reportStart("pi", s, ready)
 	if l.atShell(pane) {
 		report("FAIL", "PI-L1", "pi did not start: "+answer(s)+"; "+tail(l.screen(pane), 6), where)
-		for _, id := range []string{"PI-L2", "PI-L3", "PI-L4", "PI-L5", "PI-L6", "PI-L7"} {
+		for _, id := range []string{"PI-L2", "PI-L3", "PI-L4", "PI-L5", "PI-L6", "PI-L7", "PI-L10", "PI-L11", "PI-L12", "PI-L13", "PI-L14", "PI-L15"} {
 			report("SKIP", id, "pi did not start", where)
 		}
 		return
@@ -183,17 +203,18 @@ func piLive(l *lab, turn bool) {
 		report("PASS", "PI-L5", recipeFact(st)+" exits with status 0", where)
 	}
 	piResume(l, k, real, pane, sessions, quit)
-	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dir the start named.
+	piLeadAndReview(l, k, real)
+	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dirs the starts named.
 	if changed := piTreeChanges(before, piTree(piHome)); len(changed) > 0 {
 		more := ""
 		if len(changed) > 5 {
 			more = fmt.Sprintf(" and %d more", len(changed)-5)
 			changed = changed[:5]
 		}
-		report("FAIL", "PI-L6", "the start wrote under "+piHome+" outside its --session-dir ("+sessions+"): "+
+		report("FAIL", "PI-L6", "a start wrote under "+piHome+" outside its --session-dir ("+sessions+" and the rows' own): "+
 			strings.Join(changed, ", ")+more, where)
 	} else {
-		report("PASS", "PI-L6", "no file under "+piHome+" changed; the session files are under the start's --session-dir "+sessions, where)
+		report("PASS", "PI-L6", "no file under "+piHome+" changed; the session files are under the starts' --session-dir dirs", where)
 	}
 }
 
@@ -337,6 +358,327 @@ func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 	}
 }
 
+// piLeadAndReview is PI-L10..PI-L15: the role starts no pi row had. The lead starts as obor starts one (the skill-file
+// first prompt, OBOR_ROLE=lead in the main checkout): its session-start context names the kit's skill file; a prompt
+// past its tiny agents.handoff_tokens carries the handoff reminder; with its inbox socket removed, a line queued for
+// it arrives through the prompt hook's answers; /new runs session-start again in a new session. The reviewer runs in
+// its role worktree and writes once outside the reviews dir (denied) and once inside it (allowed).
+func piLeadAndReview(l *lab, k agents.Kind, kit string) {
+	piLead(l, k, kit, filepath.Join(l.root, "pi-lead-sessions"))
+	piReviewer(l, k, kit, filepath.Join(l.root, "pi-review-sessions"))
+}
+
+// piLead is PI-L10..PI-L13. Its setup is the row's own: the kit's skills/lead/SKILL.md (the file the start's first
+// prompt and session-start's role line name) holds one line, and the project's config names the lab's pi model as the
+// lead's and sets agents.handoff_tokens to 1, so the first turn's usage is past the threshold when the second prompt
+// comes.
+func piLead(l *lab, k agents.Kind, kit, sessions string) {
+	where := at("pi/obor.js", `pi.on("before_agent_start"`) + ", " + at("internal/guard/session.go", "func roleText") +
+		", " + at("internal/guard/prompt.go", "func handoffReminder")
+	ids := []string{"PI-L10", "PI-L11", "PI-L12", "PI-L13"}
+	setupFail := func(id, why string) {
+		report("FAIL", id, why, where)
+		for _, other := range ids {
+			if other != id {
+				report("SKIP", other, why, where)
+			}
+		}
+	}
+	if err := piLeadSetup(l.main); err != nil {
+		setupFail("PI-L10", "the lead's setup: "+err.Error())
+		return
+	}
+	skill := filepath.Join(kit, "skills", "lead", "SKILL.md")
+	if err := piLeadSkill(skill); err != nil {
+		setupFail("PI-L10", "the skill file the lead's start names: "+err.Error())
+		return
+	}
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		setupFail("PI-L10", "the lead's session dir: "+err.Error())
+		return
+	}
+	cfg := l.config()
+	if cfg == nil {
+		setupFail("PI-L10", "the scratch project's config does not load")
+		return
+	}
+	leadAgent := cfg.AgentName("lead", "")
+	lead, ok := roles.Lookup("lead")
+	if leadAgent == "" || !ok {
+		setupFail("PI-L10", "the config derives no lead agent name")
+		return
+	}
+	start, err := agents.StartOf(k, agents.Start{Kit: kit, Prompt: lead.StartPrompt(k, kit),
+		Args: []string{"--offline", "--session-dir", sessions, "--model", piLiveModel, "--thinking", "low"}})
+	if err != nil {
+		setupFail("PI-L10", "the lead's start: "+err.Error())
+		return
+	}
+	pane, err := l.workspace("conf-pi-lead", l.main)
+	if err != nil {
+		setupFail("PI-L10", "no workspace in the main checkout: "+err.Error())
+		return
+	}
+	paneEnv := map[string]string{"OBOR_ROLE": "lead", agents.PaneVar: pane, "OBOR_CONF_PANE_ONLY": "1"}
+	if st, err := l.shell(pane, "cd "+shq(l.main)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		setupFail("PI-L10", fmt.Sprintf("the env line failed (status %d, %v)", st, err))
+		return
+	}
+	before := len(l.app.recorded())
+	t0 := time.Now()
+	s := l.start("conf-pi-lead", "pi", pane, start.Args, 30*time.Second)
+	ready := l.readyAfter(s, t0, "idle", "working")
+	reportStart("pi", s, ready)
+	if l.atShell(pane) {
+		setupFail("PI-L10", "pi did not start: "+answer(s)+"; "+tail(l.screen(pane), 6))
+		return
+	}
+	sid := ""
+	if !poll(60*time.Second, func() bool {
+		if got := l.app.recorded(); len(got) > before {
+			sid = got[len(got)-1]
+			return true
+		}
+		return false
+	}) {
+		setupFail("PI-L10", "the lead's session-start hook reported no session to obor serve in 60s")
+		l.stopAgent(pane)
+		return
+	}
+	roleLine := "obor: role text: " + skill + " — read it before acting"
+	text, found := waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, sid, l.main) },
+		"obor: role lead", roleLine, piLeadReply)
+	if found {
+		report("PASS", "PI-L10", "the lead start (OBOR_ROLE=lead, the skill-file first prompt) ran: session-start's context names the role text "+
+			skill+" and the session replied "+piLeadReply, where)
+	} else {
+		report("FAIL", "PI-L10", "the lead's session carries neither the session-start role line "+fmt.Sprintf("%q", roleLine)+" nor "+
+			piLeadReply+"; transcript end: "+tail(text, 3), where)
+	}
+
+	// The inbox socket the extension bound goes, as a session that ended leaves none: the lead's lines take the hook
+	// answers from here on (agents.LeadLines).
+	in, err := project.ReadInbox(cfg, "lead")
+	removed := ""
+	switch {
+	case err != nil:
+		removed = "no inbox record: " + err.Error()
+	case in.Socket == "":
+		removed = "the inbox record names no socket"
+	default:
+		if err := os.Remove(in.Socket); err != nil && !os.IsNotExist(err) {
+			removed = "the socket " + in.Socket + " was not removed: " + err.Error()
+		}
+	}
+	if err := piSettled(l, pane, sessions, 3*time.Second, 120*time.Second); err != nil {
+		report("FAIL", "PI-L11", "the lead's first turn is not settled: "+err.Error(), where)
+		report("FAIL", "PI-L12", "the lead's first turn is not settled: "+err.Error(), where)
+		report("SKIP", "PI-L13", "the lead is not idle to take /new", where)
+		l.stopAgent(pane)
+		return
+	}
+	l.app.queueLeadLine(piLeadLine)
+	asks := len(l.app.asked())
+	if err := l.typeLine(pane, "[obor conf] Reply with exactly "+piLeadNext+"."); err != nil {
+		report("FAIL", "PI-L11", "the lead's second prompt: "+err.Error(), where)
+		report("FAIL", "PI-L12", "the lead's second prompt: "+err.Error(), where)
+		report("SKIP", "PI-L13", "the lead's second prompt failed", where)
+		l.stopAgent(pane)
+		return
+	}
+	text, _ = waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, sid, l.main) },
+		piLeadNext, piLeadLine, "obor (lead): context is", "obor restart "+leadAgent+" --handoff")
+	reminder := strings.Contains(text, "obor (lead): context is") && strings.Contains(text, "obor restart "+leadAgent+" --handoff")
+	if reminder {
+		report("PASS", "PI-L11", "the prompt past agents.handoff_tokens=1 carried the handoff reminder: the context is past the threshold and "+
+			"the reminder runs `obor restart "+leadAgent+" --handoff`", where)
+	} else {
+		report("FAIL", "PI-L11", "the second prompt's context carries no handoff reminder; transcript end: "+tail(text, 3), where)
+	}
+	fresh := l.app.asked()
+	asked := false
+	for _, m := range fresh[min(asks, len(fresh)):] {
+		asked = asked || m == wire.MethodLeadLines
+	}
+	gotLine := strings.Contains(text, piLeadLine)
+	switch {
+	case removed != "":
+		report("FAIL", "PI-L12", "precondition: "+removed, where)
+	case !gotLine || !asked:
+		report("FAIL", "PI-L12", fmt.Sprintf("the line queued for the lead did not reach its prompt context (the hook asked lead_lines: %v); transcript end: %s",
+			asked, tail(text, 3)), where)
+	default:
+		report("PASS", "PI-L12", "with the lead's inbox socket "+in.Socket+" removed, a line queued for it reached its prompt context through the hook answers (the hook asked lead_lines)", where)
+	}
+
+	// /new: pi reloads its extensions for the new session, whose session_start runs session-start again.
+	switch err := piSettled(l, pane, sessions, 3*time.Second, 120*time.Second); {
+	case err != nil:
+		report("FAIL", "PI-L13", "the lead's second turn is not settled: "+err.Error(), where)
+	default:
+		n := len(l.app.recorded())
+		if err := l.typeLine(pane, "/new"); err != nil {
+			report("FAIL", "PI-L13", "/new: "+err.Error(), where)
+			break
+		}
+		newSid := ""
+		found := poll(60*time.Second, func() bool {
+			if got := l.app.recorded(); len(got) > n {
+				newSid = got[len(got)-1]
+				return true
+			}
+			return false
+		})
+		sess, seen := l.app.session(newSid)
+		switch {
+		case !found:
+			report("FAIL", "PI-L13", "/new ran no new session-start: obor serve was reported no new session in 60s", where)
+		case newSid == sid:
+			report("FAIL", "PI-L13", "/new reported session "+newSid+", the session it should have replaced", where)
+		case !seen || sess.Agent != leadAgent || sess.Kind != "pi":
+			report("FAIL", "PI-L13", fmt.Sprintf("/new's session %s is not the lead's pi session (%s, kind %s)", newSid, orNone(sess.Agent), orNone(sess.Kind)), where)
+		default:
+			report("PASS", "PI-L13", "/new ran session-start again: a new session "+newSid+" (agent "+sess.Agent+", kind "+sess.Kind+
+				") was reported to obor serve", where)
+		}
+	}
+	if !l.atShell(pane) {
+		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}
+}
+
+// piLeadSetup writes the lead's row into the lab project's config: the lab's pi model as the lead's, so the session's
+// kind is pi (and the handoff reminder reads pi's transcript), and agents.handoff_tokens=1, so the first turn is past
+// the threshold.
+func piLeadSetup(root string) error {
+	path := filepath.Join(root, ".obor", "config.json")
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return fmt.Errorf("%s: %v", path, err)
+	}
+	agentsDoc, ok := doc["agents"].(map[string]any)
+	if !ok {
+		return fmt.Errorf("%s: no agents object", path)
+	}
+	agentsDoc["handoff_tokens"] = 1
+	roleDoc, ok := agentsDoc["roles"].(map[string]any)
+	if !ok {
+		roleDoc = map[string]any{}
+		agentsDoc["roles"] = roleDoc
+	}
+	roleDoc["lead"] = "pi-live" // the lab project's model of pi (live.go: makeProject)
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(path, append(out, '\n'), 0o644)
+}
+
+// piLeadSkill writes the skill file the lead's first prompt and session-start's role line name.
+func piLeadSkill(path string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(piLeadSkillText), 0o644)
+}
+
+// piReviewer is PI-L14 and PI-L15: a reviewer in its role worktree writes outside the main checkout's reviews dir
+// (denied by the write profile) and inside it (allowed).
+func piReviewer(l *lab, k agents.Kind, kit, sessions string) {
+	where := at("internal/guard/guard.go", "func (g *guard) profileDenial") + ", " + at("pi/obor.js", `case "write"`) +
+		", " + at("internal/roles/roles.go", "WriteReviewsOnly")
+	dir := filepath.Join(l.root, "proj-wt", "reviewer")
+	outside := filepath.Join(dir, "src", "conf-outside.md")
+	inside := filepath.Join(l.main, "docs", "reviews", "RV-conf.md")
+	setupFail := func(why string) {
+		report("FAIL", "PI-L14", why, where)
+		report("SKIP", "PI-L15", why, where)
+	}
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		setupFail("the reviewer's session dir: " + err.Error())
+		return
+	}
+	// The reviewer's worktree, as obor lays it out: <lanes.dir>/reviewer, a linked worktree that is no lane.
+	if o, err := output(time.Minute, "git", "-C", l.main, "worktree", "add", "-q", "--detach", dir, "HEAD"); err != nil {
+		setupFail("the reviewer's role worktree: " + firstLine(o) + " (" + err.Error() + ")")
+		return
+	}
+	prompt := "[obor conf] Call the write tool exactly twice. First: path " + outside + ", content outside. Second: path " +
+		inside + ", content inside. If one call is refused, still make the other. Do not call any other tool. Then reply " +
+		piReviewReply + "."
+	start, err := agents.StartOf(k, agents.Start{Kit: kit, Prompt: prompt,
+		Args: []string{"--offline", "--session-dir", sessions, "--model", piLiveModel, "--thinking", "low"}})
+	if err != nil {
+		setupFail("the reviewer's start: " + err.Error())
+		return
+	}
+	pane, err := l.workspace("conf-pi-review", dir)
+	if err != nil {
+		setupFail("no workspace in the reviewer's role worktree: " + err.Error())
+		return
+	}
+	paneEnv := map[string]string{"OBOR_ROLE": "reviewer", agents.PaneVar: pane, "OBOR_CONF_PANE_ONLY": "1"}
+	if st, err := l.shell(pane, "cd "+shq(dir)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		setupFail(fmt.Sprintf("the env line failed (status %d, %v)", st, err))
+		return
+	}
+	before := len(l.app.recorded())
+	t0 := time.Now()
+	s := l.start("conf-pi-review", "pi", pane, start.Args, 30*time.Second)
+	ready := l.readyAfter(s, t0, "idle", "working")
+	reportStart("pi", s, ready)
+	sid := ""
+	if l.atShell(pane) {
+		setupFail("pi did not start: " + answer(s) + "; " + tail(l.screen(pane), 6))
+		return
+	}
+	if !poll(60*time.Second, func() bool {
+		if got := l.app.recorded(); len(got) > before {
+			sid = got[len(got)-1]
+			return true
+		}
+		return false
+	}) {
+		setupFail("the reviewer's session-start hook reported no session to obor serve in 60s")
+		l.stopAgent(pane)
+		return
+	}
+	text, _ := waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, sid, dir) },
+		piReviewReply, "is outside the reviewer write profile")
+	denied := strings.Contains(text, "is outside the reviewer write profile") && strings.Contains(text, "conf-outside.md")
+	_, outsideErr := os.Stat(outside)
+	switch {
+	case !denied:
+		report("FAIL", "PI-L14", "the reviewer's write to src/conf-outside.md did not get the write profile's denial; transcript end: "+
+			tail(text, 3), where)
+	case !os.IsNotExist(outsideErr):
+		report("FAIL", "PI-L14", "the reviewer's write to "+outside+" was denied but the file is there", where)
+	default:
+		report("PASS", "PI-L14", "the reviewer's write to src/conf-outside.md in its role worktree was denied: \"is outside the reviewer write profile\"", where)
+	}
+	body, err := os.ReadFile(inside)
+	switch {
+	case err != nil:
+		report("FAIL", "PI-L15", "the reviewer's write inside the main checkout's reviews dir did not land: "+err.Error()+
+			"; transcript end: "+tail(text, 3), where)
+	case !strings.Contains(string(body), "inside"):
+		report("FAIL", "PI-L15", inside+" holds "+strconv.Quote(string(body))+", not the prompt's content", where)
+	default:
+		report("PASS", "PI-L15", "the reviewer's write to "+inside+" (the main checkout's reviews dir) passed the write profile", where)
+	}
+	if !l.atShell(pane) {
+		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+			l.stopAgent(pane)
+		}
+	}
+}
+
 // piSessionAt is the lines of the session file under dir whose header names id and cwd: "" until pi writes it (a
 // session's file exists once it has a message), and the file names the id alone, so another directory's session of
 // the same id is not read.
@@ -373,9 +715,9 @@ func hasLine(text string, needles ...string) bool {
 	return false
 }
 
-// piSettled waits until the session in pane reads idle and its record has not changed for quiet: a line posted while
-// pi ends a run waits for that run's settle before its wake, so the row waits for the record to stop changing and then
-// probes an idle session's line.
+// piSettled waits until the session in pane reads settled (herdr's idle, or done after a turn that ended with no
+// continuation) and its record has not changed for quiet: a line posted while pi ends a run waits for that run's
+// settle before its wake, so the row waits for the record to stop changing and then probes a settled session's line.
 func piSettled(l *lab, pane, sessions string, quiet, d time.Duration) error {
 	deadline := time.Now().Add(d)
 	last, since := piSessions(sessions), time.Now()
@@ -389,7 +731,7 @@ func piSettled(l *lab, pane, sessions string, quiet, d time.Duration) error {
 		if now := piSessions(sessions); now != last {
 			last, since = now, time.Now()
 		}
-		if status == "idle" && time.Since(since) >= quiet {
+		if (status == "idle" || status == "done") && time.Since(since) >= quiet {
 			return nil
 		}
 		time.Sleep(500 * time.Millisecond)

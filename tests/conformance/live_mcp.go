@@ -177,13 +177,15 @@ func (l *lab) envOf(name string) string {
 }
 
 // stubServe is the lab's stand-in for obor serve on the project's app socket: the real `obor mcp` asks it, and it
-// answers job_next with a JobReply naming mcpJob and mcpMarker, every other method with an empty reply (a hook's call
-// is not the case's subject). asked records every method, so a FAIL can say whether a client reached the server.
+// answers job_next with a JobReply naming mcpJob and mcpMarker, and lead_lines with the queued lead line once (a lead
+// whose inbox socket is gone takes its lines through its hooks); every other method gets an empty reply (a hook's
+// call is not the case's subject). asked records every method, so a FAIL can say whether a client reached the server.
 type stubServe struct {
 	ln       net.Listener
 	mu       sync.Mutex
 	methods  []string
 	sessions []store.Session // its session requests' sessions (a SessionStart hook's record), in order
+	lead     string          // the line its lead_lines answer hands, once ("" none): a lead takes its lines through its hooks
 }
 
 // startStubServe listens on the project's app socket (<main>/.obor/state/serve.sock) until the lab closes.
@@ -235,11 +237,18 @@ func (s *stubServe) answer(c net.Conn) {
 			s.sessions = append(s.sessions, *r.Session)
 		}
 	}
+	lead := ""
+	if req.Method == wire.MethodLeadLines {
+		lead, s.lead = s.lead, "" // one post's worth: serve hands its lines once and records them delivered
+	}
 	s.mu.Unlock()
 	ans := wire.Answer{}
 	if req.Method == wire.MethodJobNext {
 		b, _ := json.Marshal(wire.JobReply{State: "job", Job: mcpJob, Task: "T-1", Attempt: 1, Step: "work", Text: mcpMarker})
 		ans.Reply = string(b)
+	}
+	if lead != "" {
+		ans.Reply = lead
 	}
 	b, _ := json.Marshal(ans)
 	_, _ = c.Write(append(b, '\n'))
@@ -272,6 +281,16 @@ func (s *stubServe) session(id string) (store.Session, bool) {
 		}
 	}
 	return store.Session{}, false
+}
+
+// queueLeadLine queues text as its lead_lines answer, handed once: the lab's lead takes its lines through its hooks.
+func (s *stubServe) queueLeadLine(text string) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lead = text
 }
 
 // asked is every method the stub serve was asked, in order.
