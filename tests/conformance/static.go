@@ -519,19 +519,57 @@ func piStatic() {
 	ids := map[string]string{
 		"PI-S1": at(piGo, "func describe(") + ", " + at(piGo, "var efforts") + ", pi-probes P1, P8",
 		"PI-S2": "pi/obor.js, pi/obor.test.js",
+		"PI-S3": "pi/obor.js, pi/verified-version, tests/conformance/pi_paths.mjs",
 	}
 	// The extension's tests run wherever node is, pi installed or not: they are its behaviour's only test.
 	nodeTests("PI-S2", "pi/obor.js", "pi/obor.test.js", ids["PI-S2"])
-	path, _, ok := tool("pi", map[string]string{"PI-S1": ids["PI-S1"]})
+	path, version, ok := tool("pi", map[string]string{"PI-S1": ids["PI-S1"], "PI-S3": ids["PI-S3"]})
 	if !ok {
 		return
 	}
-	help, err := output(30*time.Second, path, "--help")
-	if err != nil {
+	if help, err := output(30*time.Second, path, "--help"); err != nil {
 		report("FAIL", "PI-S1", "pi --help failed: "+firstLine(help+err.Error()), ids["PI-S1"])
+	} else {
+		piS1(help, ids["PI-S1"])
+	}
+	piS3(path, version, ids["PI-S3"])
+}
+
+// piS3: the path the guard checks for a write or an edit is the path the installed pi writes: piPath against the
+// installed pi's resolveToCwd (dist/core/tools/path-utils.js), over the forms toolEvent maps
+// (tests/conformance/pi_paths.mjs). A row that finds no pi package to read FAILs: it proves nothing.
+func piS3(path, version, where string) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		report("SKIP", "PI-S3", "node is not installed", where)
 		return
 	}
-	piS1(help, ids["PI-S1"])
+	verified := verifiedPiVersion()
+	if verified == "" {
+		report("FAIL", "PI-S3", "pi/verified-version names no pi version: the row has nothing to check pi against", where)
+		return
+	}
+	o, err := output(60*time.Second, node, "tests/conformance/pi_paths.mjs", path)
+	if err != nil {
+		report("FAIL", "PI-S3", "tests/conformance/pi_paths.mjs: "+firstLine(o+err.Error()), where)
+		return
+	}
+	var r piPathsResult
+	if err := json.Unmarshal([]byte(o), &r); err != nil {
+		report("FAIL", "PI-S3", "tests/conformance/pi_paths.mjs printed no rows: "+firstLine(o), where)
+		return
+	}
+	status, fact := piPathsVerdict(r, version, verified)
+	report(status, "PI-S3", fact, where)
+}
+
+// verifiedPiVersion is the pi version pi/verified-version names ("" when it names none).
+func verifiedPiVersion() string {
+	b, err := os.ReadFile("pi/verified-version")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
 }
 
 // piS1: the flags the kind's start and its live tier use, the --thinking levels and the headless subcommands are

@@ -26,13 +26,14 @@ extension's per-session socket (`${HOME}/.obor/pi/<session>.sock`, named in the 
 custom message (pi appends it, or queues it while it runs) and wakes the session for a turn. Its model id is checked
 against `pi --list-models` (the last good list cached under `~/.obor/pi/models`), the session it opens is named by the
 start's `name` (`--name`), and a project `.pi/mcp.json` server the project's committed MCP config does not declare is a
-warning (`project-warnings`). pi ignores `trim_user`:
-its agents keep the user's extensions, packages and skills (decisions 2026-11-28; pi's extensions are its features); a
-project turns one off in its `.pi/settings.json`. From a tool it is headless whatever its arguments (pi starts print
-mode whenever stdin or stdout is no TTY), so the guard denies a pi command unless its first argument is one of its
-`except` forms, which run no agent: `--help`, `-h`, `--version`, `-v`, `--list-models`, `--export` or `list`; the other
-headless forms (`-p`/`--print`, `--mode`, the config subcommands) still deny after such a first argument, so an
-ambiguous mix fails closed.
+warning (`project-warnings`). `pi/verified-version` names the pi the extension was verified on: a session's start
+warns once when the running pi is not that one, since a pi update may move a hook's event or a path rule. pi ignores
+`trim_user`: its agents keep the user's extensions, packages and skills (decisions 2026-11-28; pi's extensions are its
+features); a project turns one off in its `.pi/settings.json`. From a tool it is headless whatever its arguments (pi
+starts print mode whenever stdin or stdout is no TTY), so the guard denies a pi command unless its first argument is
+one of its `except` forms, which run no agent: `--help`, `-h`, `--version`, `-v`, `--list-models`, `--export` or
+`list`; the other headless forms (`-p`/`--print`, `--mode`, the config subcommands) still deny after such a first
+argument, so an ambiguous mix fails closed.
 
 ## Register one
 

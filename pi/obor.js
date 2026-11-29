@@ -8,7 +8,8 @@
 //	tool_call                   → pre-tool-use (toolEvent's map); exit 0 allows, exit 2 is {block: true, reason} with
 //	                              obor's line, and every other outcome blocks
 //	session_start               → session-start (its output is the session's context, added at its first run); the
-//	                              session's inbox binds first and that hook's env names it
+//	                              session's inbox binds first and that hook's env names it; a pi other than the one
+//	                              this extension was verified on (pi/verified-version) warns once
 //	session_shutdown            → closes that inbox
 //	input + before_agent_start  → user-prompt-submit (its context added to the run as a hidden message); a line typed
 //	                              into a busy session (input's streamingBehavior) gets its context appended to its text;
@@ -93,6 +94,10 @@ const OBOR_SERVER = "obor";
 // helper (rg, fd) into pi's user-global agent bin directory when it is missing, a write and a network fetch the guard
 // never sees.
 const PASS = new Set(["read", "ls", "codemode", "tool_search"]);
+// PACKAGES are pi's package names: a package.json above the pi launcher's entry names one of them.
+const PACKAGES = ["@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-agent"];
+// VERIFIED_FILE is the pi this extension's hooks were verified on, one version line beside this file.
+const VERIFIED_FILE = "verified-version";
 // UNICODE_SPACES is pi's set of spaces (utils/paths.js): a write or an edit path gets a plain space in each one's place.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 // RESET_FORMS are the headers a provider's limit names its reset in, most binding first: a subscription's quota in
@@ -111,6 +116,76 @@ const RESET_FORMS = [
 // kitRoot is the kit: this file's real path, two levels up (<kit>/pi/obor.js).
 export function kitRoot() {
   return path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+}
+
+// piPackage is the installed pi package dir of entry, a file the pi launcher runs (this extension's process.argv[1], or
+// the pi executable): the package dir named by PI_PACKAGE_DIR, one of pi's package names above entry's real path (a
+// source checkout, an npm or managed install), or a managed install's current release (an install/current-version below
+// an ancestor, or PI_MANAGED_INSTALL_ROOT). "" when there is none (a compiled binary carries no package).
+export function piPackage(entry, env = process.env) {
+  // isPi: dir's package.json names pi (its dist or a checkout).
+  const isPi = (dir) => {
+    try {
+      return PACKAGES.includes(JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).name);
+    } catch {
+      return false;
+    }
+  };
+  // release: a managed install root's current release dir (install/current-version names its version).
+  const release = (root) => {
+    if (!root) return "";
+    try {
+      return path.join(root, "releases", fs.readFileSync(path.join(root, "current-version"), "utf8").trim());
+    } catch {
+      return "";
+    }
+  };
+  // under: every package name below root's node_modules.
+  const under = (dirs, root) => {
+    if (root) for (const name of PACKAGES) dirs.push(path.join(root, "node_modules", name));
+  };
+  const dirs = [];
+  if (env.PI_PACKAGE_DIR) dirs.push(env.PI_PACKAGE_DIR);
+  under(dirs, release(env.PI_MANAGED_INSTALL_ROOT ?? ""));
+  let real = "";
+  try {
+    real = fs.realpathSync(entry ?? "");
+  } catch {}
+  for (let d = real ? path.dirname(real) : ""; d; d = path.dirname(d)) {
+    dirs.push(d);
+    under(dirs, d);
+    under(dirs, release(path.join(d, "install")));
+    if (path.dirname(d) === d) break;
+  }
+  return dirs.find(isPi) ?? "";
+}
+
+// runningVersion is the version of the pi running this extension ("" when its package cannot be read).
+export function runningVersion(entry = process.argv[1], env = process.env) {
+  const dir = piPackage(entry, env);
+  try {
+    return String(JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8")).version ?? "");
+  } catch {
+    return "";
+  }
+}
+
+// verifiedVersion is the pi this extension was verified on (VERIFIED_FILE beside it), "" when it cannot be read.
+export function verifiedVersion() {
+  try {
+    return fs.readFileSync(path.join(kitRoot(), "pi", VERIFIED_FILE), "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+
+// versionWarning is the session start's one warning when the running pi is not the verified one: a pi that moved a
+// hook's event or a path rule makes the guard check something pi no longer does, and pi/obor.test.js plus the static
+// tier's row (make conformance TIER=static KIND=pi) re-check both. "" when the versions agree or either is unknown.
+export function versionWarning(running, verified) {
+  if (!running || !verified || running === verified) return "";
+  return `obor: this pi is ${running}; the extension was verified on ${verified}: its hooks may not match this pi — ` +
+    `run make conformance TIER=static KIND=pi`;
 }
 
 // projectRoot is the directory at or above dir that holds .obor/config.json; "" outside an obor project.
@@ -433,21 +508,24 @@ function guardBlock(r, kit) {
   return { block: true, reason: `obor: guard failed (${how}${first ? ": " + first : ""}); denied — run: make -C ${kit} build` };
 }
 
-// create wires the extension into pi for the session of cwd (kit: the kit whose bin/obor runs, env: the start's env).
+// create wires the extension into pi for the session of cwd (kit: the kit whose bin/obor runs, env: the start's env;
+// piVersion: the running pi's version, runningVersion in a real start).
 // Exported for the tests; pi calls the default export.
-export function create(pi, { cwd, kit, env }) {
+export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }) {
   // obor's own start: the Go hooks find the project (the main checkout, through the git common dir) and stand down
   // outside one, so the extension does not gate on cwd's tree, which in a lane may lack the uncommitted config. Its root
   // is the cwd, where the start put the agent, so the project's MCP file is still read.
   const root = projectRoot(cwd) || (oborStarted(env) ? cwd : "");
   if (!root) return;
   const resumed = env[RESUME_VAR] ?? "";
+  const verified = verifiedVersion(); // the pi this extension was verified on, once per start
 
   // warn shows a line in pi's UI (the last handler's ctx); before the first one, lines wait for session_start. live is
   // the last handler's ctx too: the inbox asks it whether pi is idle.
   let ui = null;
   let live = null;
   const waiting = [];
+  let versionWarned = false; // the session start's one version warning has gone out
   const warn = (line) => {
     if (typeof ui?.notify === "function") {
       try {
@@ -629,6 +707,12 @@ export function create(pi, { cwd, kit, env }) {
     "session_start",
     safe("session_start", async (_e, ctx) => {
       for (const line of waiting.splice(0)) warn(line);
+      // Once: a pi other than the verified one may have moved an event or a path rule (versionWarning).
+      if (!versionWarned) {
+        versionWarned = true;
+        const line = versionWarning(await piVersion(), verified);
+        if (line) warn(line);
+      }
       await started(ctx);
     }),
   );
