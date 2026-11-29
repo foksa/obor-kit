@@ -538,9 +538,9 @@ test("stop-failure: a run whose last assistant message ended on an error runs st
   ]);
 });
 
-// resetOf: the first form in RESET_FORMS that parses, its header name's case ignored; a value that does not parse is
-// the next form's; a retry-after is seconds from now, or its HTTP date; "" when no form parses.
-test("resetOf: each header form, a case-ignored name, an HTTP date and an unparsable value", () => {
+// resetOf: the latest time among the reset headers present, each form read (a retry-after as seconds from now or its
+// HTTP date), its header name's case ignored; a value that does not parse is ignored; "" when no form parses.
+test("resetOf: each header form, the latest reset wins, a case-ignored name, an HTTP date and an unparsable value", () => {
   const now = Date.parse("2026-11-29T15:00:00Z");
   assert.equal(resetOf({ "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
   assert.equal(resetOf({ "Anthropic-RateLimit-Requests-Reset": "2026-11-29T15:01:00Z" }, now), "2026-11-29T15:01:00Z");
@@ -548,7 +548,9 @@ test("resetOf: each header form, a case-ignored name, an HTTP date and an unpars
   assert.equal(resetOf({ "retry-after": "120" }, now), "2026-11-29T15:02:00Z");
   assert.equal(resetOf({ "retry-after": "Sun, 29 Nov 2026 15:02:00 GMT" }, now), "2026-11-29T15:02:00Z");
   assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "soon", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
-  assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-12-01T16:40:00Z", "the subscription's quota is the binding one");
+  assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-12-01T16:40:00Z", "the subscription's quota is the latest");
+  assert.equal(resetOf({ "anthropic-ratelimit-tokens-reset": "2026-11-29T15:00:05Z", "retry-after": "600" }, now), "2026-11-29T15:10:00Z", "a later retry-after outlasts the token bucket's reset");
+  assert.equal(resetOf({ "retry-after": "600", "anthropic-ratelimit-unified-reset": "1796143200" }, now), "2026-12-01T16:40:00Z", "a later subscription quota outlasts retry-after");
   assert.equal(resetOf({}, now), "");
   assert.equal(resetOf({ "retry-after": "later" }, now), "");
 });
