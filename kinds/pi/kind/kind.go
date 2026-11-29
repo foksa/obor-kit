@@ -3,7 +3,8 @@
 // [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; the model is checked against
 // `pi --list-models` run with the type's args and the selected model in the start's dir, one cached list per key (the
 // model included) under ~/.obor/pi (models.go), and a model the list lacks is a start warning, never a refusal; a model
-// id written `provider/id:level` gives its level as the effort when the start names none. The extension registers
+// id written `provider/id:level` gives its level as the effort when the start names none and the suffix is one of pi's
+// levels, any other suffix being part of the id. The extension registers
 // obor's MCP server at each start and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter;
 // -p/--print, --mode and the subcommands that write the user's pi config denied; lines posted to the session's inbox;
 // the turn, its context and a limit's reset read from the session JSONL (turn.go). Handle is one request; the binary
@@ -201,14 +202,14 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 // replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --name <name> when the
 // start has one, --session-id <id> for a resume, and `--` <prompt> for a first prompt. The model id is the config's id
 // verbatim and must name its provider (pi resolves `provider/id`; a bare pattern needs --provider). An id written
-// `provider/id:level` has its level read as the effort when the start names none; the --model carries the id without
-// it, and a level that is not one of pi's is refused as an effort is. When a model is named, the start's check reads
-// pi's model list (modelList), run with the type's args minus the effort and the start's --model (pi binds an inline
-// --api-key to the provider that model names, and a list without one holds no model the key makes available; the prompt
-// and the resume are the start's own fields, never its args) and in the start's dir, so that a model an arg such as
-// --api-key makes available is listed; an id the list does not hold is a warning, not a refusal (pi itself is the
-// authority on what it can run), and so is a list it cannot read, with that key's cached list standing in for one that
-// failed.
+// `provider/id:level` has its level read as the effort when the start names none and the suffix is one of pi's levels;
+// the --model carries the id without it. Any other suffix is part of the id, as pi's model-resolver reads it. When a
+// model is named, the start's check reads pi's model list (modelList), run with the type's args minus the effort and
+// the start's --model (pi binds an inline --api-key to the provider that model names, and a list without one holds no
+// model the key makes available; the prompt and the resume are the start's own fields, never its args) and in the
+// start's dir, so that a model an arg such as --api-key makes available is listed; an id the list does not hold is a
+// warning, not a refusal (pi itself is the authority on what it can run), and so is a list it cannot read, with that
+// key's cached list standing in for one that failed.
 // A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
 // under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
 // under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
@@ -225,8 +226,6 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 		effort = level
 	}
 	switch {
-	case hasLevel && !slices.Contains(efforts, level):
-		return map[string]any{"error": fmt.Sprintf("effort %q is not one of pi's %s", level, strings.Join(efforts, ", "))}
 	case model == "" && effort != "":
 		return map[string]any{"error": fmt.Sprintf("effort %s needs a model id (models.<name>.id, provider/id)", effort)}
 	case effort != "" && !slices.Contains(efforts, effort):
@@ -277,10 +276,10 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 	return reply
 }
 
-// splitLevel is a model id without pi's effort suffix: `provider/id:level` → `provider/id`, `level`, true; an id with
-// no colon is its own model. A suffix is the last colon's, as pi reads it.
+// splitLevel is a model id without pi's thinking level: `provider/id:level` → `provider/id`, `level`, true when the
+// suffix is one of pi's levels; any other suffix is part of the id, as pi's model-resolver reads it (splitThinkingSuffix).
 func splitLevel(id string) (model, level string, ok bool) {
-	if i := strings.LastIndex(id, ":"); i >= 0 {
+	if i := strings.LastIndex(id, ":"); i >= 0 && slices.Contains(efforts, id[i+1:]) {
 		return id[:i], id[i+1:], true
 	}
 	return id, "", false

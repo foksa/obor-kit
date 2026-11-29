@@ -23,7 +23,9 @@ file yet, or one made under another directory, starts instead of exiting or aski
 `OBOR_PI_RESUME`, the session JSONL under `~/.pi/agent/sessions` is its transcript, and its inbox is the
 extension's per-session socket (`${HOME}/.obor/pi/<session>.sock`, named in the session-start hook's env as
 `OBOR_PI_INBOX`, the kind's `inbox_record`): `deliver` posts one line there and the extension hands it to pi as a
-custom message (pi appends it, or queues it while it runs) and wakes the session for a turn. Its model id is checked
+custom message (pi appends it, or queues it while it runs) and wakes the session for a turn. A model id's `:level`
+suffix is its effort when the start names none and the suffix is one of pi's levels, any other suffix being part of the
+id (pi's `splitThinkingSuffix`). Its model id is checked
 against `pi --list-models` run with the type's args and the selected model in the start's dir (one file per key under
 `~/.obor/pi`, the model in the key), and a
 model the list lacks is a start warning, not a refusal (pi itself is the authority on what it can run); the session it
