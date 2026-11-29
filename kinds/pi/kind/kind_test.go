@@ -98,9 +98,10 @@ func TestManifest(t *testing.T) {
 // start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --name <name> when the
 // start names one, --session-id <id> on a resume (never --session, which exits on an id with no file and asks to fork
 // one made elsewhere), and `--` <prompt>; the type's args' --model/-m, --thinking and --name are replaced by those (the
-// start's name yields to the args'). A model id's `:level` is the effort when the start names none. The resumed id
-// reaches the extension as OBOR_PI_RESUME (empty, unset, on a fresh start). A model without its provider, an effort
-// without a model, and an effort or a model id's level pi does not take are refused.
+// start's name yields to the args'). A model id's `:level` is the effort when the start names none and the suffix is
+// one of pi's levels; any other suffix is part of the id. The resumed id reaches the extension as OBOR_PI_RESUME
+// (empty, unset, on a fresh start). A model without its provider, an effort without a model, and an effort pi does not
+// take are refused.
 func TestStart(t *testing.T) {
 	k := pi(t, t.TempDir())
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
@@ -119,8 +120,18 @@ func TestStart(t *testing.T) {
 		{"the effort: --thinking", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "low",
 			Prompt: "go"}, []string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low", "--", "go"}},
 		{"a model id's level is the effort: the model without it, the level as --thinking",
-			agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:high"}, Prompt: "go"},
-			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "high", "--", "go"}},
+			agents.Start{Kit: "/kit", Args: []string{"--model", "anthropic/x:high"}, Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/x", "--thinking", "high", "--", "go"}},
+		{"a suffix that is not a level is part of the id: `:0` stays, no --thinking",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "amazon-bedrock/anthropic.claude-v1:0"}, Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "amazon-bedrock/anthropic.claude-v1:0", "--", "go"}},
+		{"a level after a suffix that is not one: the last suffix is the level, the earlier colon part of the model",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "amazon-bedrock/anthropic.claude-v1:0:high"}, Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "amazon-bedrock/anthropic.claude-v1:0",
+				"--thinking", "high", "--", "go"}},
+		{"a model id with a non-level suffix is verbatim", agents.Start{Kit: "/kit",
+			Args: []string{"--model", "ollama/qwen3:8b"}, Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "ollama/qwen3:8b", "--", "go"}},
 		{"the start's effort replaces the model id's level",
 			agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:high"}, Effort: "low"},
 			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low"}},
@@ -161,8 +172,6 @@ func TestStart(t *testing.T) {
 			"names no provider"},
 		{"an effort without a model", agents.Start{Kit: "/kit", Effort: "high"}, "needs a model id"},
 		{"an effort pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "turbo"},
-			"is not one of pi's"},
-		{"a model id's level pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m:turbo"}},
 			"is not one of pi's"},
 	} {
 		if _, err := agents.StartOf(k, c.in); err == nil || !strings.Contains(err.Error(), c.why) {
