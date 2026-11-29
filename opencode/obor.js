@@ -76,18 +76,21 @@
 //
 // The plugin's process is the pane's agent (--standalone, obor's opencode base args: its own server in the pane's
 // process), so its env is the agent's start env: obor hook gets it whole, the identity vars (OBOR_ROLE, OBOR_LANE,
-// HERDR_PANE_ID) included, as Claude's and Codex's hooks do (OC-L2).
+// OBOR_PANE) included, as Claude's and Codex's hooks do (OC-L2).
 //
 // The kit is this plugin's, in every directory: each start's generated config (OPENCODE_CONFIG) names the
 // launching kit's plugin package dir (<kit>/opencode, this file its main), so the kit that started the agent runs its
 // hooks; no rule picks another one.
 //
-// Outside an obor project (no .obor/config.json above the directory) every hook is a no-op. A hook's answer is the
-// stdout it printed before HOOK_TIMEOUT_MS, a cut after it keeping what came before; a hook's stderr warns through the
-// plugin's console (the guard's denials are its thrown lines; on an allow or a cut its stderr is a diagnostic), and so
-// does a non-guard hook's transport failure; the guard allows a call only on exit 0 and denies on every other outcome
-// (exit 2 with obor's reason; any other exit, a kill by a signal, a timeout or a missing binary with a repair hint),
-// as the Hook transport contract says (docs/agents/kind-protocol.md).
+// Which directory gets the hooks: an obor start's (an identity var is set) any directory's, the Go hooks reading the
+// project from the main checkout and standing down outside one, so a lane whose tree has no committed
+// .obor/config.json still gets them; anyone else's only inside an obor project (a .obor/config.json at or above the
+// directory), and nothing outside one. A hook's answer is the stdout it printed before HOOK_TIMEOUT_MS, a cut after it
+// keeping what came before; a hook's stderr warns through the plugin's console (the guard's denials are its thrown
+// lines; on an allow or a cut its stderr is a diagnostic), and so does a non-guard hook's transport failure; the guard
+// allows a call only on exit 0 and denies on every other outcome (exit 2 with obor's reason; any other exit, a kill by
+// a signal, a timeout or a missing binary with a repair hint), as the Hook transport contract says
+// (docs/agents/kind-protocol.md).
 //
 // A session is the agent's only when the store names no parent for it (ctx.session.get, asked once per session before
 // the plugin runs session-start, binds an inbox or records it): a subagent's session, whose context hook can run before
@@ -141,6 +144,15 @@ function inProject(dir) {
     if (fs.existsSync(path.join(d, ".obor", "config.json"))) return true;
     if (path.dirname(d) === d) return false;
   }
+}
+
+// IDENTITY are the vars an obor start sets from the agent's identity (agents.RoleVar, LaneVar, PaneVar); one of them
+// means obor started this opencode, so its tree and its project need not agree.
+const IDENTITY = ["OBOR_ROLE", "OBOR_LANE", "OBOR_PANE"];
+
+// oborStarted reports whether obor started the opencode running this plugin.
+function oborStarted(env) {
+  return IDENTITY.some((k) => String(env?.[k] ?? "") !== "");
 }
 
 function shellQuote(s) {
@@ -613,7 +625,9 @@ async function setup(ctx) {
   const resumed = process.env[RESUME_VAR] ?? "";
   const env = { ...process.env };
   const cwd = ctx.location?.directory || process.cwd();
-  if (!inProject(cwd)) return;
+  // obor's own start: the Go hooks find the project (the main checkout, through the git common dir) and stand down
+  // outside one, so the plugin does not gate on the directory's tree, which in a lane may lack the uncommitted config.
+  if (!inProject(cwd) && !oborStarted(env)) return;
   const kit = kitRoot();
   const sessions = sessionHooks(path.resolve(cwd), (id) => tokensPath(id, env));
   const context = new Map(); // session → its session-start run: the context text

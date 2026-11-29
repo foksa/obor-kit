@@ -55,7 +55,8 @@ test("kitRoot: the directory above pi/", () => {
 // its mode (allow, deny, exit1, panic: an allow with a diagnostic line, block, answer, slow: an answer then six
 // seconds, late: an answer then past the hook's bound, stderr: an answer and a diagnostic line, hang: no answer, past
 // the bound); project writes .obor/config.json (and mcp, the project's .agents/mcp_config.json); noBin leaves bin/obor
-// out. The fake pi records its handlers and MCP registrations, and fakes sendMessage's paths in pi 1.7.0
+// out. env sets the start's vars: obor's identity vars are empty unless it names them, whatever the runner's own env
+// holds. The fake pi records its handlers and MCP registrations, and fakes sendMessage's paths in pi 1.7.0
 // (agent-session.js sendCustomMessage): with triggerTurn false a message is an entry at once unless pi runs
 // (state.streaming), when it waits in pending until flush() (a turn's end, the run's end, a run that fails to start);
 // with triggerTurn true it is a wake (wakes; a steer while streaming). state.refuse makes sendMessage throw. ctx(…) is
@@ -118,7 +119,7 @@ esac
     },
   };
   const flush = () => entries.push(...pending.splice(0));
-  create(pi, { cwd: dir, kit, env: { ...process.env, HOME: base, ...env } });
+  create(pi, { cwd: dir, kit, env: { ...process.env, OBOR_ROLE: "", OBOR_LANE: "", OBOR_PANE: "", HOME: base, ...env } });
   const ctx = ({ id = "s1", entries = [] } = {}) => ({
     cwd: dir,
     ui: { notify: (line, level) => notes.push([level, line]) },
@@ -607,10 +608,20 @@ test("a registration pi refuses warns and is no registered name", async (t) => {
   assert.equal(events("pre-tool-use")[0].tool_input.mcp_server, "docs");
 });
 
-test("outside an obor project the extension registers nothing: every hook is a no-op", (t) => {
+test("outside an obor project, a start with no identity var registers nothing: every hook is a no-op", (t) => {
   const { handlers, servers } = rig(t, { project: false });
   assert.deepEqual(handlers, {});
   assert.deepEqual(servers, []);
+});
+
+test("an obor start in a tree with no .obor/config.json registers and runs the hooks: the Go hook finds the project", async (t) => {
+  const { handlers, servers, ctx, events, dir } = rig(t, { project: false, env: { OBOR_ROLE: "worker", OBOR_LANE: "L-01" } });
+  assert.equal(fs.existsSync(path.join(dir, ".obor", "config.json")), false, "the tree has no config");
+  assert.deepEqual(servers.map(([n]) => n), ["obor"]);
+  await handlers.session_start({}, ctx());
+  const got = events("session-start");
+  assert.equal(got.length, 1, JSON.stringify(got));
+  assert.equal(got[0].cwd, dir);
 });
 
 // The two probes below run past the extension's hook bound, so they start when this file loads and run beside the

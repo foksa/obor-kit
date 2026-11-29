@@ -42,11 +42,13 @@
 //
 // pi loads this file with `-e <kit>/pi/obor.js` (jiti, in pi's own Node): plain JS, node built-ins only. Its process is
 // the pane's agent, so its env is the start's: obor hook gets it whole, the identity vars (OBOR_ROLE, OBOR_LANE,
-// HERDR_PANE_ID) included. pi's own MCP client starts each stdio server with that env plus the entry's env.
+// OBOR_PANE) included. pi's own MCP client starts each stdio server with that env plus the entry's env.
 //
 // An uncaught throw in a handler ends pi's TUI, so every handler catches (safe): a failure warns and gives no answer,
-// except tool_call's, which blocks. Outside an obor project (no .obor/config.json at or above the cwd) the extension
-// registers nothing: every hook is a no-op. A hook's answer is the stdout it printed before HOOK_TIMEOUT_MS, a cut
+// except tool_call's, which blocks. Which start gets the hooks: obor's own (an identity var is set) in every directory,
+// the Go hooks reading the project from the main checkout and standing down outside one, so a lane whose tree has no
+// committed .obor/config.json still gets them; anyone else's only inside an obor project (a .obor/config.json at or
+// above the cwd), and nothing outside one. A hook's answer is the stdout it printed before HOOK_TIMEOUT_MS, a cut
 // after it keeping what came before; a hook's stderr warns in pi's UI (the guard's denials are its block's reasons; on
 // an allow or a cut its stderr is a diagnostic), and so does a non-guard hook's transport failure; the guard allows a
 // call only on exit 0.
@@ -117,6 +119,15 @@ export function projectRoot(dir) {
     if (fs.existsSync(path.join(d, ".obor", "config.json"))) return d;
     if (path.dirname(d) === d) return "";
   }
+}
+
+// IDENTITY are the vars an obor start sets from the agent's identity (agents.RoleVar, LaneVar, PaneVar); one of them
+// means obor started this pi, so its tree and its project need not agree.
+const IDENTITY = ["OBOR_ROLE", "OBOR_LANE", "OBOR_PANE"];
+
+// oborStarted reports whether obor started the pi running this extension.
+function oborStarted(env) {
+  return IDENTITY.some((k) => String(env?.[k] ?? "") !== "");
 }
 
 // toolName is pi's spelling of a server name in its tools' names (mcp__<server>__<tool>): every character other than
@@ -425,7 +436,10 @@ function guardBlock(r, kit) {
 // create wires the extension into pi for the session of cwd (kit: the kit whose bin/obor runs, env: the start's env).
 // Exported for the tests; pi calls the default export.
 export function create(pi, { cwd, kit, env }) {
-  const root = projectRoot(cwd);
+  // obor's own start: the Go hooks find the project (the main checkout, through the git common dir) and stand down
+  // outside one, so the extension does not gate on cwd's tree, which in a lane may lack the uncommitted config. Its root
+  // is the cwd, where the start put the agent, so the project's MCP file is still read.
+  const root = projectRoot(cwd) || (oborStarted(env) ? cwd : "");
   if (!root) return;
   const resumed = env[RESUME_VAR] ?? "";
 
