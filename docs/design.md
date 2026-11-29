@@ -20,10 +20,10 @@ read in place from the kit (projects keep only short `docs/agents/<role>.md` stu
 - **Hooks:** no-op when the project has no `.obor/config.json`; **no herdr calls, no network**; fast (< 200 ms
   typical; a timed-out PreToolUse hook does *not* block, so speed is part of correctness). They find the project via
   stdin `cwd` → `git rev-parse --git-common-dir`, never `CLAUDE_PROJECT_DIR` (stays at the session-start dir).
-- Hooks cover Claude Code panes, OpenCode lanes (through its plugin, "opencode lanes" below) and agy panes (through
-  the kind's transport, "agy lanes" below); Codex lanes have none and rely on their sandbox + the worker prompt; the integrator's
-  review at accept (placement against `docs/module-map.md`) is the real control for every lane. The Edit/Write guard is
-  a backstop, not a sandbox.
+- Hooks cover Claude Code panes, OpenCode lanes (through its plugin, "opencode lanes" below), agy panes (through
+  the kind's transport, "agy lanes" below) and pi panes (through the kind's extension, "pi lanes" below); Codex lanes
+  have none and rely on their sandbox + the worker prompt; the integrator's review at accept (placement against
+  `docs/module-map.md`) is the real control for every lane. The Edit/Write guard is a backstop, not a sandbox.
 - No `git push`, ever, from any obor script (agents: only leads listed in `rules.may_push`).
 
 ## Change rules (owner 2026-11-05; docs/research/architecture-advice-fable.md, docs/reviews/DD-architecture.md)
@@ -1103,3 +1103,47 @@ fails for an unknown model or an effort the model lacks before agy runs; a resum
 custom model from agy's settings (`customModels`) that `agy models` leaves out is refused at the start. The manifest's
 `not_ready` matches the notice agy shows when it still runs another model. Stop: `/exit`. The context size is the conversation's `transcript.jsonl`
 (`~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/`).
+
+## pi lanes
+pi is a kit kind, `kinds/pi`, answered in process like OpenCode and agy; its hook transport is `pi/obor.js`, an
+extension a start loads with `-e <kit>/pi/obor.js` (plain JS in pi's own Node, no build step). It holds no obor rule:
+each pi event becomes the Claude Code hook event JSON and runs `<kit>/bin/obor hook <name>`, the pane's env included.
+`tool_call` → `pre-tool-use` (`bash`, `write` and `edit` as the guard's shell and write events, an
+`mcp__<server>__<tool>` call as `mcp`; `read`, `ls`, `codemode` and `tool_search` pass; `grep`, `find` and any other
+tool go as `unguarded` with obor's reason); exit 2 is `{block: true, reason}` and every other outcome blocks, and the
+checked absolute path is written back as pi's `path` (a path pi would normalize differently is denied). `session_start`
+→ `session-start` (once per session, its output the session's context on the first run; the session's inbox binds
+first and the hook's env names it). `input` and `before_agent_start` → `user-prompt-submit`, its context in one hidden
+message (a line typed into a busy session gets it appended to its text). `agent_before_settle` → `stop`: a block
+appends the reason as a custom message and asks for one more run, whose own settle carries `stop_hook_active` (an
+aborted run skips the hook). `agent_settled` whose last assistant message ended on an error → `stop-failure` with the
+errorMessage. Every handler catches, because an uncaught throw ends pi's TUI: a failure warns and answers nothing,
+except `tool_call`'s, which blocks.
+The extension registers MCP servers at every start: obor's (`<kit>/bin/obor mcp` with `OBOR_NO_SELF_HOST=1`, exposure
+direct) and the project's `.agents/mcp_config.json` servers, which pi does not read itself; no file is written (the
+manifest's `install` is `mcp: {where: "start"}`). The user's own `~/.pi/agent/mcp.json` and a trusted `.pi/mcp.json` still
+load, so the guard denies a lane's call on a server the project does not list; a server name's `-` comes back `_` in a
+tool's name, so the transport matches the registered names, not the prefix. The extension is also the session's inbox:
+a socket `${HOME}/.obor/pi/<session>.sock` (none over 103 bytes) bound before the hook, its path recorded through
+`OBOR_PI_INBOX` (the manifest's `inbox_record`), one JSON line per post (`deliver`); each line is a shown custom
+message, and one hidden wake starts a turn at once when pi is idle, or at its settle when busy (a failed bind leaves
+the lines typed).
+A start: `pi --approve -e <kit>/pi/obor.js`, then `agents.kinds.pi.args`, the model (`--model <provider/id>`), its
+effort (`--thinking <level>`) when one is set, `--session <id>` on a resume, and `--` with the first prompt.
+`--approve` trusts the project for the run only: a lane's worktree is a new path every start, and herdr reports the
+trust dialog as idle, not blocked. A model that names no provider, or an effort outside pi's `off minimal low medium
+high xhigh max`, refuses the start; pi clamps a level the model lacks. A resume's id reaches the extension as
+`OBOR_PI_RESUME` (a fresh start leaves it unset), since pi's `session_start` says `startup` either way. `trim_user`,
+the override files and `write_dirs` are ignored: the user's own extensions, packages and skills stay (owner 2026-11-28,
+the documented exception; a project turns one off in its `.pi/settings.json`, which pi ranks above the user's), pi has
+no write sandbox so the guard is the only write control, and a per-start config has no file: `--agent-dir` would also
+move `auth.json`. `turn` reads the session JSONL
+(`${HOME}/.pi/agent/sessions/*/<timestamp>_<session id>.jsonl`; the session-start event carries the real file):
+`context` is the last assistant usage (`input + cacheRead + cacheWrite`), `last` the last assistant message's end
+and, on an error, its reason and text, `session` the header line, and `reset` the limit's text (a limit whose text
+names no reset, an Anthropic 429, leaves serve its 30-minute fallback). Stop: `/quit` with one Enter; `ctrl+u` clears
+the input (never `ctrl+c`, whose second press exits). Status is the terminal, which herdr detects with no integration.
+pi picks print mode whenever stdin or stdout is no TTY, so the guard denies every pi a tool starts, whatever its
+arguments, unless its first argument runs no agent (`--help`, `-h`, `--version`, `-v`, `--list-models`, `--export`,
+`list`); `-p`/`--print`, `--mode`'s `json` and `rpc`, the subcommands that write the user's config and the multi-letter
+short options (`-np`, `-ne`) deny after such an argument too.
