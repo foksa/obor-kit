@@ -28,7 +28,10 @@ suffix is its effort when the start names none and the suffix is one of pi's lev
 id (pi's `splitThinkingSuffix`). Its model id is checked
 against `pi --list-models` run with the type's args and the selected model in the start's dir (one file per key under
 `~/.obor/pi`, the model in the key), and a
-model the list lacks is a start warning, not a refusal (pi itself is the authority on what it can run); the session it
+model the list lacks is a start warning, not a refusal (pi itself is the authority on what it can run); the list runs
+with the launch's `--approve` (the launch trusts the project) and a check start with no dir runs no list, while a session
+flag in the args (`--continue`/`-c`, `--resume`/`-r`, `--session`, `--session-id`, `--fork`, `--no-session`; `--session-dir`
+is not one) is refused, since the start owns them; the session it
 opens is named by the start's `name` (`--name`), and a project `.pi/mcp.json` server the project's committed MCP
 config does not declare is a warning (`project-warnings`). `pi/verified-version` names the pi the extension was verified on: a session's start
 warns once when the running pi is not that one, since a pi update may move a hook's event or a path rule. pi ignores

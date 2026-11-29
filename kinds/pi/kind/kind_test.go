@@ -99,7 +99,9 @@ func TestManifest(t *testing.T) {
 // start names one, --session-id <id> on a resume (never --session, which exits on an id with no file and asks to fork
 // one made elsewhere), and `--` <prompt>; the type's args' --model/-m, --thinking and --name are replaced by those (the
 // start's name yields to the args'). A model id's `:level` is the effort when the start names none and the suffix is
-// one of pi's levels; any other suffix is part of the id. The resumed id reaches the extension as OBOR_PI_RESUME
+// one of pi's levels; any other suffix is part of the id. A session flag in the args (--continue/-c, --resume/-r,
+// --session, --session-id, --fork, --no-session, word or =) is refused, since the start owns them; --session-dir is not
+// one and passes. The resumed id reaches the extension as OBOR_PI_RESUME
 // (empty, unset, on a fresh start). A model without its provider, an effort without a model, and an effort pi does not
 // take are refused.
 func TestStart(t *testing.T) {
@@ -156,6 +158,9 @@ func TestStart(t *testing.T) {
 			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m"}},
 		{"no kit: no extension to load", agents.Start{Args: []string{"--model", "p/m"}, Prompt: "go"},
 			[]string{"--approve", "--model", "p/m", "--", "go"}},
+		{"--session-dir is not a session flag: it passes",
+			agents.Start{Kit: "/kit", Args: []string{"--session-dir", "/tmp/s", "--model", "p/m"}},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--session-dir", "/tmp/s", "--model", "p/m"}},
 	} {
 		c.in.WriteState = write
 		l, err := agents.StartOf(k, c.in)
@@ -173,6 +178,10 @@ func TestStart(t *testing.T) {
 		{"an effort without a model", agents.Start{Kit: "/kit", Effort: "high"}, "needs a model id"},
 		{"an effort pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "turbo"},
 			"is not one of pi's"},
+		{"a session flag, word form", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m", "-c"}},
+			"arg -c selects pi's session"},
+		{"a session flag, = form", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m", "--session=01a2"}},
+			"arg --session selects pi's session"},
 	} {
 		if _, err := agents.StartOf(k, c.in); err == nil || !strings.Contains(err.Error(), c.why) {
 			t.Errorf("%s: %v; want %q", c.name, err, c.why)
@@ -313,6 +322,54 @@ func TestStartModelCheck(t *testing.T) {
 		if strings.Contains(w, otherKey) {
 			t.Errorf("a warning holds the --api-key value: %q", w)
 		}
+	}
+}
+
+// The list runs as the launch trusts the project: `pi --approve --list-models …`, so a provider a project extension
+// registers is listed too and the launch's own model is no false warning.
+func TestStartModelListTrustsProject(t *testing.T) {
+	dir := t.TempDir()
+	argvFile := filepath.Join(dir, "argv")
+	body := "#!/bin/sh\nprintf '%s\\n' \"$*\" > " + argvFile + "\ncat <<'EOF'\n" + stubList + "EOF\n"
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	r := startCall(t, kind.Handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
+		"args": []string{"--model", "anthropic/claude-sonnet-5-5"}})
+	b, err := os.ReadFile(argvFile)
+	if err != nil {
+		t.Fatalf("precondition: the start ran the stub pi: %v", err)
+	}
+	if got, want := strings.Fields(string(b)), []string{"--approve", "--list-models", "--model", "anthropic/claude-sonnet-5-5"}; !slices.Equal(got, want) {
+		t.Errorf("the list ran as %q; want %q", got, want)
+	}
+	if r.Error != "" || len(r.Warnings) != 0 {
+		t.Errorf("start = %+v; want no warning (the list holds the model)", r)
+	}
+}
+
+// A check start with no dir (the effort check, obor config validate) runs no list: nobody reads its answer and its env
+// is no pane's; a check with a dir (setup mcp's) still reads the list, since the start it checks will run there.
+func TestStartCheckRunsNoList(t *testing.T) {
+	var dirs []string
+	handle := kind.HandleModels(func(args []string, dir string) ([]byte, error) {
+		dirs = append(dirs, dir)
+		return []byte(stubList), nil
+	})
+	r := startCall(t, handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
+		"args": []string{"--model", "p/m"}, "effort": "low", "check": true})
+	if r.Error != "" || !slices.Contains(r.Args, "--model") {
+		t.Errorf("the effort check = %+v; want the start's argv", r)
+	}
+	if len(dirs) != 0 {
+		t.Errorf("a check with no dir ran the list in %q; want none", dirs)
+	}
+	dir := t.TempDir()
+	r = startCall(t, handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
+		"args": []string{"--model", "p/m"}, "dir": dir, "check": true})
+	if r.Error != "" || !slices.Equal(dirs, []string{dir}) {
+		t.Errorf("a check with a dir ran the list in %q, reply %+v; want one run in %q", dirs, r, dir)
 	}
 }
 
