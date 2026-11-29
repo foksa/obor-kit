@@ -538,14 +538,16 @@ test("stop-failure: a run whose last assistant message ended on an error runs st
   ]);
 });
 
-// resetOf: the latest time among the reset headers present, each form read (a retry-after as seconds from now or its
-// HTTP date), its header name's case ignored; a value that does not parse is ignored; "" when no form parses.
+// resetOf: the latest time among the reset headers present, each form read (a retry-after as seconds or milliseconds
+// from now, or its HTTP date), its header name's case ignored; a value that does not parse is ignored; "" when no form
+// parses.
 test("resetOf: each header form, the latest reset wins, a case-ignored name, an HTTP date and an unparsable value", () => {
   const now = Date.parse("2026-11-29T15:00:00Z");
   assert.equal(resetOf({ "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
   assert.equal(resetOf({ "Anthropic-RateLimit-Requests-Reset": "2026-11-29T15:01:00Z" }, now), "2026-11-29T15:01:00Z");
   assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200" }, now), "2026-12-01T16:40:00Z");
   assert.equal(resetOf({ "retry-after": "120" }, now), "2026-11-29T15:02:00Z");
+  assert.equal(resetOf({ "retry-after-ms": "120000" }, now), "2026-11-29T15:02:00Z");
   assert.equal(resetOf({ "retry-after": "Sun, 29 Nov 2026 15:02:00 GMT" }, now), "2026-11-29T15:02:00Z");
   assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "soon", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
   assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-12-01T16:40:00Z", "the subscription's quota is the latest");
@@ -607,6 +609,17 @@ test("stop-failure: no error response's reset keeps the details as they were; a 
   await cleared.handlers.after_provider_response({ status: 200, headers: { "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" } }, cleared.ctx({ entries }));
   await cleared.handlers.agent_settled({ aborted: false }, cleared.ctx({ entries }));
   assert.deepEqual(cleared.events("stop-failure").map((e) => e.error_details), [details]);
+});
+
+// A 429 whose text names no error type is still a limit: pi's Codex provider rethrows the retry delay alone, so the
+// settled error is "rate_limit" (kinds/pi/kind/turn.go's limitRE matches it).
+test("stop-failure: an error after a 429 whose text names no type reports rate_limit", async (t) => {
+  const { handlers, ctx, events } = rig(t);
+  const details = "Server requested 120s retry delay (max: 60s)";
+  const entries = [assistant("error", { errorMessage: details })];
+  await handlers.after_provider_response({ status: 429, headers: {} }, ctx({ entries }));
+  await handlers.agent_settled({ aborted: false }, ctx({ entries }));
+  assert.deepEqual(events("stop-failure").map((e) => [e.error, e.error_details]), [["rate_limit", details]]);
 });
 
 test("stop-failure: a run that ended well runs none", async (t) => {
