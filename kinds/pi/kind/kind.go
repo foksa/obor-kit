@@ -1,7 +1,8 @@
 // Package kind is pi as obor's kind protocol answers it (docs/agents/kind-protocol.md), built as the binary
 // obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js [--model <provider/id>] [--thinking <level>]
 // [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; the model is checked against
-// `pi --list-models` (the last good list cached under ~/.obor/pi/models, models.go), and a model id written
+// `pi --list-models` run with the type's args in the start's dir, one cached list per key under ~/.obor/pi (models.go),
+// and a model the list lacks is a start warning, never a refusal; a model id written
 // `provider/id:level` gives its level as the effort when the start names none. The extension registers obor's MCP
 // server at each start and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter; -p/--print,
 // --mode and the subcommands that write the user's pi config denied; lines posted to the session's inbox; the turn, its
@@ -105,15 +106,15 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // check runs `pi --list-models` live and keeps its answer as the cached list.
 func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, piModels, true) }
 
-// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (the start's check reads it, and
-// the cache it falls back to): an in-process kind with a fixed list runs no pi (internal/testkit's). A supplied list is
-// no live answer, so it is never stored as the cached one.
-func HandleModels(models func() ([]byte, error)) func(call string, req []byte) ([]byte, error) {
+// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (the start's check reads it with
+// the type's args and the start's dir), and so the cache it falls back to: an in-process kind with a fixed list runs no
+// pi (internal/testkit's). A supplied list is no live answer, so it is never stored as the cached one.
+func HandleModels(models func(args []string, dir string) ([]byte, error)) func(call string, req []byte) ([]byte, error) {
 	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false) }
 }
 
 // handle is Handle with models as the start's model list, kept as the cached list when store is set.
-func handle(call string, req []byte, models func() ([]byte, error), store bool) ([]byte, error) {
+func handle(call string, req []byte, models func([]string, string) ([]byte, error), store bool) ([]byte, error) {
 	var in request
 	if err := json.Unmarshal(req, &in); err != nil {
 		return nil, fmt.Errorf("malformed request: %v", err)
@@ -201,14 +202,16 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 // verbatim and must name its provider (pi resolves `provider/id`; a bare pattern needs --provider). An id written
 // `provider/id:level` has its level read as the effort when the start names none; the --model carries the id without
 // it, and a level that is not one of pi's is refused as an effort is. When a model is named, the start's check reads
-// pi's model list (modelList) and refuses an id the list does not hold; a list it cannot read is a warning, not a
-// failure, and the cached list stands in for one that failed.
+// pi's model list (modelList), run with the type's args minus the model and the effort (the prompt and the resume are
+// the start's own fields, never its args) and in the start's dir, so that a model an arg such as --api-key makes
+// available is listed; an id the list does not hold is a warning, not a refusal (pi itself is the authority on what it
+// can run), and so is a list it cannot read, with that key's cached list standing in for one that failed.
 // A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
 // under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
 // under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
 // ResumeVar; a fresh start has that variable empty (unset). A --name the args already carry is the start's (the args
 // win). No file is written.
-func start(in request, models func() ([]byte, error), store bool) map[string]any {
+func start(in request, models func([]string, string) ([]byte, error), store bool) map[string]any {
 	rest, raw, argEffort := splitArgs(in.Args)
 	model, level, hasLevel := splitLevel(raw)
 	effort := in.Effort
@@ -230,13 +233,13 @@ func start(in request, models func() ([]byte, error), store bool) map[string]any
 	}
 	var warns []string
 	if model != "" {
-		list, from, warn := modelList(in.Env["HOME"], models, store)
+		list, from, warn := modelList(in.Env["HOME"], in.Dir, rest, models, store)
 		if warn != "" {
 			warns = append(warns, warn)
 		}
 		if len(list) > 0 {
 			if why := checkModel(list, model, from); why != "" {
-				return map[string]any{"error": why}
+				warns = append(warns, "WARN "+why)
 			}
 		}
 	}
