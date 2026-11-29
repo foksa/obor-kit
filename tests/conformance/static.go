@@ -555,7 +555,7 @@ func piS1(help, where string) {
 		return
 	}
 	var gone []string
-	for _, f := range []string{"--approve", "--extension", "--model", "--thinking", "--session", "--session-dir", "--offline"} {
+	for _, f := range []string{"--approve", "--extension", "--model", "--thinking", "--session-id", "--session-dir", "--offline"} {
 		if !hasOption(help, f) {
 			gone = append(gone, f)
 		}

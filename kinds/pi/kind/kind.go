@@ -1,6 +1,6 @@
 // Package kind is pi as obor's kind protocol answers it (docs/agents/kind-protocol.md), built as the binary
 // obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js --model <provider/id> [--thinking <level>]`
-// (a resume adds --session <id>), then `--` and the prompt; the extension registers obor's MCP server at each start
+// (a resume adds --session-id <id>), then `--` and the prompt; the extension registers obor's MCP server at each start
 // and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter; -p/--print, --mode and the
 // subcommands that write the user's pi config denied; lines posted to the session's inbox; the turn, its context and a
 // limit's reset read from the session JSONL (turn.go). Handle is one request; the binary runs it on its stdin, a test
@@ -175,10 +175,13 @@ func deliver(in request) map[string]any {
 const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 
 // start: --approve, -e {kit}/pi/obor.js, the type's args but their --model/-m and --thinking (or the start's effort
-// replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --session <id> for a
+// replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --session-id <id> for a
 // resume, and `--` <prompt> for a first prompt. The model id is the config's id verbatim and must name its provider
-// (pi resolves `provider/id`; a bare pattern needs --provider). A resume's id reaches the extension as ResumeVar; a
-// fresh start has that variable empty (unset). No file is written.
+// (pi resolves `provider/id`; a bare pattern needs --provider). A resume passes --session-id, not --session: pi opens
+// the current directory's session of that id, or creates one under it, so a resume of an id with no file yet (pi writes
+// a session's file once it has a message) or of one made under another directory starts instead of exiting or asking
+// to fork it. A resume's id reaches the extension as ResumeVar; a fresh start has that variable empty (unset). No file
+// is written.
 func start(in request) map[string]any {
 	rest, model, argEffort := splitArgs(in.Args)
 	effort := in.Effort
@@ -209,7 +212,7 @@ func start(in request) map[string]any {
 		args = append(args, "--thinking", effort)
 	}
 	if in.Resume != "" {
-		args = append(args, "--session", in.Resume)
+		args = append(args, "--session-id", in.Resume)
 	}
 	if in.Prompt != "" {
 		args = append(args, "--", in.Prompt)

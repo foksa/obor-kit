@@ -75,10 +75,11 @@ func TestManifest(t *testing.T) {
 	}
 }
 
-// start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --session <id> on a
-// resume, and `--` <prompt>; the type's args' --model/-m and --thinking are replaced by those. The resumed id reaches
-// the extension as OBOR_PI_RESUME (empty, unset, on a fresh start). A model without its provider, an effort without a
-// model and an effort pi does not take are refused.
+// start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --session-id <id> on a
+// resume (never --session, which exits on an id with no file and asks to fork one made elsewhere), and `--` <prompt>;
+// the type's args' --model/-m and --thinking are replaced by those. The resumed id reaches the extension as
+// OBOR_PI_RESUME (empty, unset, on a fresh start). A model without its provider, an effort without a model and an
+// effort pi does not take are refused.
 func TestStart(t *testing.T) {
 	k := pi(t, t.TempDir())
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
@@ -90,9 +91,9 @@ func TestStart(t *testing.T) {
 		{"fresh, prompt: --approve, -e, model, then -- and the prompt",
 			agents.Start{Kit: "/kit", Args: []string{"--model", "anthropic/claude-sonnet-5-5"}, Prompt: "go"},
 			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/claude-sonnet-5-5", "--", "go"}},
-		{"a resume: --session before --, its prompt after",
+		{"a resume: --session-id before --, its prompt after",
 			agents.Start{Kit: "/kit", Args: []string{"--model", "anthropic/claude-sonnet-5-5"}, Resume: "01a2", Prompt: "go"},
-			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/claude-sonnet-5-5", "--session", "01a2",
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/claude-sonnet-5-5", "--session-id", "01a2",
 				"--", "go"}},
 		{"the effort: --thinking", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "low",
 			Prompt: "go"}, []string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low", "--", "go"}},
