@@ -16,9 +16,13 @@
 //	session_compact(_failed)    → the inbox's wake, owed when lines came while pi compacted
 //	agent_before_settle         → stop: a block appends the reason as a custom_message and asks for one more run
 //	                              (continue: true); the stop that ends that run carries stop_hook_active: true
+//	after_provider_response     → keeps the last error response's reset (an anthropic-ratelimit-*-reset, retry-after
+//	                              or a subscription's unified-reset header) for the stop-failure that error ends the
+//	                              turn with; a response that is not an error clears it
 //	agent_settled               → stop-failure when the session's last assistant message ended on an error
-//	                              (stopReason "error"), with its errorMessage; a run that ended so runs no stop; the
-//	                              inbox's wake, owed when lines came while pi ran
+//	                              (stopReason "error"), with its errorMessage, the error's type and the last error
+//	                              response's reset; a run that ended so runs no stop; the inbox's wake, owed when
+//	                              lines came while pi ran
 //
 // The session's inbox (agents.Caps.Inbox): before a session's session-start the extension binds a unix socket for it
 // (${HOME}/.obor/pi/<session>.sock, none over a socket path's 103 bytes) and puts its path in that hook's env
@@ -89,6 +93,18 @@ const OBOR_SERVER = "obor";
 const PASS = new Set(["read", "ls", "codemode", "tool_search"]);
 // UNICODE_SPACES is pi's set of spaces (utils/paths.js): a write or an edit path gets a plain space in each one's place.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
+// RESET_FORMS are the headers a provider's limit names its reset in, most binding first: a subscription's quota in
+// Unix seconds (anthropic-ratelimit-unified-reset), the token buckets' next window in RFC 3339, and retry-after in
+// seconds last (Anthropic sends the ratelimit headers on every response; the token buckets come before the request
+// bucket, since a token limit outlasts a request one).
+const RESET_FORMS = [
+  ["anthropic-ratelimit-unified-reset", "epoch"],
+  ["anthropic-ratelimit-tokens-reset", "time"],
+  ["anthropic-ratelimit-input-tokens-reset", "time"],
+  ["anthropic-ratelimit-output-tokens-reset", "time"],
+  ["anthropic-ratelimit-requests-reset", "time"],
+  ["retry-after", "seconds"],
+];
 
 // kitRoot is the kit: this file's real path, two levels up (<kit>/pi/obor.js).
 export function kitRoot() {
@@ -319,6 +335,46 @@ export function lastAssistant(ctx) {
   return null;
 }
 
+// headerOf is headers' value for name, its case ignored (pi hands after_provider_response the response's headers as a
+// record, their names lowercased).
+function headerOf(headers, name) {
+  for (const [k, v] of Object.entries(headers ?? {})) {
+    if (String(k).toLowerCase() === name) return String(v ?? "").trim();
+  }
+  return "";
+}
+
+// resetOf is the reset a provider's response headers name, as an RFC 3339 time ("" when they name none): the first
+// form in RESET_FORMS that parses, a retry-after in seconds counted from now (its Unix milliseconds, so the tests can
+// fix it). An epoch is in seconds (agents.ResetIn's ten digits).
+export function resetOf(headers, now = Date.now()) {
+  const at = (d) => (d instanceof Date && Number.isFinite(d.getTime()) && d.getTime() > 0 ? d : null);
+  for (const [name, form] of RESET_FORMS) {
+    const v = headerOf(headers, name);
+    if (!v) continue;
+    let d;
+    if (form === "epoch" && /^\d{9,11}(?:\.\d+)?$/.test(v)) d = new Date(Number(v) * 1000);
+    else if (form === "seconds" && /^\d+(?:\.\d+)?$/.test(v)) d = new Date(now + Number(v) * 1000);
+    else d = new Date(v); // an RFC 3339 time, or either form's HTTP date
+    if ((d = at(d))) return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+  }
+  return "";
+}
+
+// errorType is the provider's error type an error message names, "" when it names none: Anthropic's message is the
+// SDK's `429 {"type":"error","error":{"type":"rate_limit_error",…}}`, so the type is the body's error.type.
+export function errorType(details) {
+  const text = String(details ?? "");
+  const i = text.indexOf("{");
+  if (i < 0) return "";
+  try {
+    const t = JSON.parse(text.slice(i))?.error?.type;
+    return typeof t === "string" ? t : "";
+  } catch {
+    return "";
+  }
+}
+
 // runHook runs `bin/obor hook <name>` with the event on stdin and env (OBOR_NO_SELF_HOST: the kit's own build runs,
 // more: a call's own variables): {code, signal, stdout, stderr} (code null when a signal ended it), or {failed: why}.
 export function runHook(kit, name, event, cwd, env, more = {}) {
@@ -509,6 +565,7 @@ export function create(pi, { cwd, kit, env }) {
       const { id } = sessionOf(ctx);
       starts.delete(id);
       contextGiven.delete(id);
+      resets.delete(id);
       const b = inboxes.get(id);
       if (!b) return;
       inboxes.delete(id);
@@ -628,17 +685,36 @@ export function create(pi, { cwd, kit, env }) {
   pi.on("session_compact", safe("session_compact", compacted));
   pi.on("session_compact_failed", safe("session_compact_failed", compacted));
 
+  // resets is each session's last error response's reset, as resetOf reads it ("" when the response named none). pi
+  // fires after_provider_response for a response before the turn's message is written, so an error that ends the run
+  // is reported with the reset of the response that caused it; a response that is not an error clears it.
+  const resets = new Map(); // session id → RFC 3339 reset
+  pi.on(
+    "after_provider_response",
+    safe("after_provider_response", async (e, ctx) => {
+      const { id } = sessionOf(ctx);
+      if (Number(e.status) >= 400) resets.set(id, resetOf(e.headers));
+      else resets.delete(id);
+    }),
+  );
+
   // agent_settled: final. It ends any continuation (an aborted run skips agent_before_settle), sends the wake lines
   // that came during the run owe (pi starts it once the settled handlers are done), and a run whose last assistant
-  // message ended on an error is a stop-failure.
+  // message ended on an error is a stop-failure, with the response's reset (the form kinds/pi/kind/turn.go reads
+  // first) and the provider's error type.
   pi.on(
     "agent_settled",
     safe("agent_settled", async (_e, ctx) => {
-      continuing.delete(sessionOf(ctx).id);
+      const { id } = sessionOf(ctx);
+      continuing.delete(id);
       wake();
       const m = lastAssistant(ctx);
       if (m?.stopReason !== "error") return;
-      await ask("stop-failure", { ...base("StopFailure", ctx), error: "unknown", error_details: String(m.errorMessage ?? "") }, ctx);
+      const details = String(m.errorMessage ?? "");
+      const reset = resets.get(id) ?? "";
+      resets.delete(id);
+      await ask("stop-failure", { ...base("StopFailure", ctx), error: errorType(details) || "unknown",
+        error_details: reset ? (details ? `${details} [obor reset ${reset}]` : `[obor reset ${reset}]`) : details }, ctx);
     }),
   );
 }

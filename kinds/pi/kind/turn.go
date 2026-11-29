@@ -113,8 +113,13 @@ var limitRE = regexp.MustCompile(`(?i)rate.?limit|\b429\b|usage.?limit|quota|too
 // minutesRE is a reset named as a duration: Codex's "Try again in ~120 min.".
 var minutesRE = regexp.MustCompile(`(?i)try again in ~?(\d+)\s*min`)
 
-// Reset reads a turn's error: limited when the text names a usage or rate limit, its reset the time the text names
-// (a clock time or epoch as agents.ResetIn reads it, else "Try again in ~N min."), zero when it names none.
+// headerReset is the reset the extension appends to a stop-failure's details from the last error response's headers:
+// "[obor reset 2026-11-29T15:30:06Z]" (pi/obor.js's resetOf, after_provider_response).
+var headerReset = regexp.MustCompile(`\[obor reset ([^\]\s]+)\]`)
+
+// Reset reads a turn's error: limited when the text names a usage or rate limit, its reset the time the text names (the
+// extension's response-header reset first, then a clock time or epoch as agents.ResetIn reads it, else "Try again in
+// ~N min."), zero when it names none.
 func Reset(errText, details string, at time.Time) (time.Time, bool) {
 	text := errText + " " + details
 	if !limitRE.MatchString(text) {
@@ -123,11 +128,16 @@ func Reset(errText, details string, at time.Time) (time.Time, bool) {
 	return resetAt(details, at), true
 }
 
-// resetAt is the reset text names, from at: a clock time or epoch (agents.ResetIn), else a count of minutes. Zero:
-// the text names none, or at is unknown.
+// resetAt is the reset text names, from at: the extension's response-header reset, a clock time or epoch
+// (agents.ResetIn), else a count of minutes. Zero: the text names none, or at is unknown.
 func resetAt(text string, at time.Time) time.Time {
 	if at.IsZero() {
 		return time.Time{}
+	}
+	if m := headerReset.FindStringSubmatch(text); m != nil {
+		if t, err := time.Parse(time.RFC3339, m[1]); err == nil {
+			return t
+		}
 	}
 	if t := agents.ResetIn(text, at); !t.IsZero() {
 		return t

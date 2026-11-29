@@ -6,7 +6,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { create, inboxLines, inboxPath, kitRoot, mcpServer, projectServers, toolEvent } from "./obor.js";
+import { create, errorType, inboxLines, inboxPath, kitRoot, mcpServer, projectServers, resetOf, toolEvent } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "pi", tool_name, tool_input });
@@ -139,6 +139,7 @@ test("load: obor's MCP server (the kit's bin/obor mcp, direct) and every hook ar
   const { handlers, servers, kit } = rig(t);
   assert.deepEqual(servers, [["obor", { command: path.join(kit, "bin", "obor"), args: ["mcp"], env: { OBOR_NO_SELF_HOST: "1" }, exposure: "direct" }]]);
   assert.deepEqual(Object.keys(handlers).sort(), [
+    "after_provider_response",
     "agent_before_settle",
     "agent_settled",
     "before_agent_start",
@@ -473,6 +474,75 @@ test("stop-failure: a run whose last assistant message ended on an error runs st
   assert.deepEqual(events("stop-failure"), [
     { hook_event_name: "StopFailure", session_id: "s1", transcript_path: "/sessions/x_s1.jsonl", cwd: dir, agent_kind: "pi", error: "unknown", error_details: "You have hit your ChatGPT usage limit (plus plan). Try again in ~12 min." },
   ]);
+});
+
+// resetOf: the first form in RESET_FORMS that parses, its header name's case ignored; a value that does not parse is
+// the next form's; a retry-after is seconds from now, or its HTTP date; "" when no form parses.
+test("resetOf: each header form, a case-ignored name, an HTTP date and an unparsable value", () => {
+  const now = Date.parse("2026-11-29T15:00:00Z");
+  assert.equal(resetOf({ "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
+  assert.equal(resetOf({ "Anthropic-RateLimit-Requests-Reset": "2026-11-29T15:01:00Z" }, now), "2026-11-29T15:01:00Z");
+  assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200" }, now), "2026-12-01T16:40:00Z");
+  assert.equal(resetOf({ "retry-after": "120" }, now), "2026-11-29T15:02:00Z");
+  assert.equal(resetOf({ "retry-after": "Sun, 29 Nov 2026 15:02:00 GMT" }, now), "2026-11-29T15:02:00Z");
+  assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "soon", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-11-29T15:30:06Z");
+  assert.equal(resetOf({ "anthropic-ratelimit-unified-reset": "1796143200", "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, now), "2026-12-01T16:40:00Z", "the subscription's quota is the binding one");
+  assert.equal(resetOf({}, now), "");
+  assert.equal(resetOf({ "retry-after": "later" }, now), "");
+});
+
+// errorType: the provider error body's type; a message that is no JSON body names none.
+test("errorType: the body's error.type, else none", () => {
+  assert.equal(errorType(`429 {"type":"error","error":{"type":"rate_limit_error","message":"slow down"}}`), "rate_limit_error");
+  assert.equal(errorType("connection refused"), "");
+  assert.equal(errorType(`429 {"type":"error"`), "");
+  assert.equal(errorType(""), "");
+});
+
+// after_provider_response fires before the turn's message and its agent_settled, so a run that ended on an error is
+// reported with the reset that error response's headers named, in the form kinds/pi/kind/turn.go reads first, and the
+// provider's error type in place of "unknown".
+test("stop-failure: an error response's reset header (each form) goes in error_details, its type in error", async (t) => {
+  const details = `429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your account's rate limit."}}`;
+  const entries = [assistant("error", { errorMessage: details })];
+  const cases = [
+    ["the token buckets' RFC 3339", { "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" }, () => "2026-11-29T15:30:06Z"],
+    ["a subscription's epoch", { "anthropic-ratelimit-unified-reset": "1796143200" }, () => "2026-12-01T16:40:00Z"],
+    [
+      "retry-after's seconds",
+      { "retry-after": "120" },
+      (reset) => {
+        const ms = Date.parse(reset) - Date.now();
+        assert.ok(ms > 110000 && ms <= 120000, `reset ${reset} is ${ms} ms from now`);
+        return reset;
+      },
+    ],
+  ];
+  for (const [name, headers, reset] of cases) {
+    const { handlers, ctx, events } = rig(t);
+    await handlers.after_provider_response({ status: 429, headers }, ctx({ entries }));
+    await handlers.agent_settled({ aborted: false }, ctx({ entries }));
+    const [ev] = events("stop-failure");
+    assert.equal(ev.error, "rate_limit_error", name);
+    const want = reset(ev.error_details.match(/\[obor reset (\S+)\]$/)?.[1] ?? "");
+    assert.equal(ev.error_details, `${details} [obor reset ${want}]`, name);
+  }
+});
+
+// A response that is not an error clears the last error response's reset, and a stop-failure with no reset response
+// keeps the old details and error.
+test("stop-failure: no error response's reset keeps the details as they were; a success clears an earlier one", async (t) => {
+  const plain = rig(t);
+  const details = "429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}";
+  const entries = [assistant("error", { errorMessage: details })];
+  await plain.handlers.after_provider_response({ status: 429, headers: {} }, plain.ctx({ entries }));
+  await plain.handlers.agent_settled({ aborted: false }, plain.ctx({ entries }));
+  assert.deepEqual(plain.events("stop-failure").map((e) => [e.error, e.error_details]), [["rate_limit_error", details]]);
+  const cleared = rig(t);
+  await cleared.handlers.after_provider_response({ status: 429, headers: { "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" } }, cleared.ctx({ entries }));
+  await cleared.handlers.after_provider_response({ status: 200, headers: { "anthropic-ratelimit-tokens-reset": "2026-11-29T15:30:06Z" } }, cleared.ctx({ entries }));
+  await cleared.handlers.agent_settled({ aborted: false }, cleared.ctx({ entries }));
+  assert.deepEqual(cleared.events("stop-failure").map((e) => e.error_details), [details]);
 });
 
 test("stop-failure: a run that ended well runs none", async (t) => {
