@@ -101,8 +101,9 @@ const VERIFIED_FILE = "verified-version";
 // UNICODE_SPACES is pi's set of spaces (utils/paths.js): a write or an edit path gets a plain space in each one's place.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 // RESET_FORMS are the headers a provider's limit names its reset in: a subscription's quota in Unix seconds
-// (anthropic-ratelimit-unified-reset), a bucket's next window in RFC 3339, and retry-after in seconds or an HTTP date
-// (Anthropic sends the ratelimit headers on every response). A response may carry several; resetOf takes the latest.
+// (anthropic-ratelimit-unified-reset), a bucket's next window in RFC 3339, and retry-after in seconds or an HTTP date,
+// or retry-after-ms in milliseconds (Anthropic sends the ratelimit headers on every response). A response may carry
+// several; resetOf takes the latest.
 const RESET_FORMS = [
   ["anthropic-ratelimit-unified-reset", "epoch"],
   ["anthropic-ratelimit-tokens-reset", "time"],
@@ -110,6 +111,7 @@ const RESET_FORMS = [
   ["anthropic-ratelimit-output-tokens-reset", "time"],
   ["anthropic-ratelimit-requests-reset", "time"],
   ["retry-after", "seconds"],
+  ["retry-after-ms", "millis"],
 ];
 
 // kitRoot is the kit: this file's real path, two levels up (<kit>/pi/obor.js).
@@ -430,16 +432,18 @@ function headerOf(headers, name) {
 }
 
 // resetOf is the reset a provider's response headers name, as an RFC 3339 time ("" when they name none): the latest
-// time among every reset header present and retry-after, a retry-after in seconds counted from now (its Unix
-// milliseconds, so the tests can fix it) or an HTTP date. Waking late is harmless; waking early stops the agent again.
-// An epoch is in seconds (agents.ResetIn's ten digits).
+// time among every reset header present and retry-after, a retry-after in seconds or milliseconds counted from now
+// (its Unix milliseconds, so the tests can fix it) or an HTTP date. Waking late is harmless; waking early stops the
+// agent again. An epoch is in seconds (agents.ResetIn's ten digits).
 export function resetOf(headers, now = Date.now()) {
-  // at is value's time in form ("" when it does not parse); an epoch or seconds value that fits its form's digits is
-  // counted in that unit, anything else is read as a time (an RFC 3339 time, or either form's HTTP date).
+  // at is value's time in form ("" when it does not parse); an epoch, seconds or milliseconds value that fits its
+  // form's digits is counted in that unit, anything else is read as a time (an RFC 3339 time, or either form's HTTP
+  // date).
   const at = (value, form) => {
     let d;
     if (form === "epoch" && /^\d{9,11}(?:\.\d+)?$/.test(value)) d = new Date(Number(value) * 1000);
     else if (form === "seconds" && /^\d+(?:\.\d+)?$/.test(value)) d = new Date(now + Number(value) * 1000);
+    else if (form === "millis" && /^\d+$/.test(value)) d = new Date(now + Number(value));
     else d = new Date(value);
     return d instanceof Date && Number.isFinite(d.getTime()) && d.getTime() > 0 ? d : null;
   };
@@ -788,23 +792,24 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
   pi.on("session_compact", safe("session_compact", compacted));
   pi.on("session_compact_failed", safe("session_compact_failed", compacted));
 
-  // resets is each session's last error response's reset, as resetOf reads it ("" when the response named none). pi
-  // fires after_provider_response for a response before the turn's message is written, so an error that ends the run
-  // is reported with the reset of the response that caused it; a response that is not an error clears it.
-  const resets = new Map(); // session id → RFC 3339 reset
+  // resets is each session's last error response's status and reset, as resetOf reads it ("" when the response named
+  // none). pi fires after_provider_response for a response before the turn's message is written, so an error that ends
+  // the run is reported with the status and reset of the response that caused it; a response that is not an error
+  // clears it.
+  const resets = new Map(); // session id → {status, reset}
   pi.on(
     "after_provider_response",
     safe("after_provider_response", async (e, ctx) => {
       const { id } = sessionOf(ctx);
-      if (Number(e.status) >= 400) resets.set(id, resetOf(e.headers));
+      if (Number(e.status) >= 400) resets.set(id, { status: Number(e.status), reset: resetOf(e.headers) });
       else resets.delete(id);
     }),
   );
 
   // agent_settled: final. It ends any continuation (an aborted run skips agent_before_settle), sends the wake lines
   // that came during the run owe (pi starts it once the settled handlers are done), and a run whose last assistant
-  // message ended on an error is a stop-failure, with the response's reset (the form kinds/pi/kind/turn.go reads
-  // first) and the provider's error type.
+  // message ended on an error is a stop-failure, with the response's reset (the form kinds/pi/kind/turn.go reads) and
+  // the provider's error type: a 429 whose text names no type is a limit, "rate_limit" (Claude's stop word).
   pi.on(
     "agent_settled",
     safe("agent_settled", async (_e, ctx) => {
@@ -814,9 +819,11 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
       const m = lastAssistant(ctx);
       if (m?.stopReason !== "error") return;
       const details = String(m.errorMessage ?? "");
-      const reset = resets.get(id) ?? "";
+      const last = resets.get(id) ?? {};
       resets.delete(id);
-      await ask("stop-failure", { ...base("StopFailure", ctx), error: errorType(details) || "unknown",
+      const reset = last.reset ?? "";
+      await ask("stop-failure", { ...base("StopFailure", ctx),
+        error: errorType(details) || (last.status === 429 ? "rate_limit" : "unknown"),
         error_details: reset ? (details ? `${details} [obor reset ${reset}]` : `[obor reset ${reset}]`) : details }, ctx);
     }),
   );

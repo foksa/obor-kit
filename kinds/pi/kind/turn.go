@@ -117,9 +117,9 @@ var minutesRE = regexp.MustCompile(`(?i)try again in ~?(\d+)\s*min`)
 // "[obor reset 2026-11-29T15:30:06Z]" (pi/obor.js's resetOf, after_provider_response).
 var headerReset = regexp.MustCompile(`\[obor reset ([^\]\s]+)\]`)
 
-// Reset reads a turn's error: limited when the text names a usage or rate limit, its reset the time the text names (the
-// extension's response-header reset first, then a clock time or epoch as agents.ResetIn reads it, else "Try again in
-// ~N min."), zero when it names none.
+// Reset reads a turn's error: limited when the text names a usage or rate limit, its reset the later of the
+// extension's response-header reset and the time the text names (a clock time or epoch as agents.ResetIn reads it,
+// else "Try again in ~N min."), zero when it names none. Waking late is harmless; waking early stops the agent again.
 func Reset(errText, details string, at time.Time) (time.Time, bool) {
 	text := errText + " " + details
 	if !limitRE.MatchString(text) {
@@ -128,24 +128,29 @@ func Reset(errText, details string, at time.Time) (time.Time, bool) {
 	return resetAt(details, at), true
 }
 
-// resetAt is the reset text names, from at: the extension's response-header reset, a clock time or epoch
-// (agents.ResetIn), else a count of minutes. Zero: the text names none, or at is unknown.
+// resetAt is the reset text names, from at, the later of the extension's response-header reset and a time the text
+// names itself (a clock time or epoch, agents.ResetIn, else a count of minutes). Zero: the text names none, or at is
+// unknown.
 func resetAt(text string, at time.Time) time.Time {
 	if at.IsZero() {
 		return time.Time{}
 	}
+	var header time.Time
 	if m := headerReset.FindStringSubmatch(text); m != nil {
 		if t, err := time.Parse(time.RFC3339, m[1]); err == nil {
-			return t
+			header = t
 		}
 	}
-	if t := agents.ResetIn(text, at); !t.IsZero() {
-		return t
-	}
-	if m := minutesRE.FindStringSubmatch(text); m != nil {
-		if n, err := strconv.Atoi(m[1]); err == nil {
-			return at.Add(time.Duration(n) * time.Minute)
+	named := agents.ResetIn(text, at)
+	if named.IsZero() {
+		if m := minutesRE.FindStringSubmatch(text); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil {
+				named = at.Add(time.Duration(n) * time.Minute)
+			}
 		}
 	}
-	return time.Time{}
+	if named.After(header) {
+		return named
+	}
+	return header
 }
