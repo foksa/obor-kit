@@ -76,6 +76,16 @@ otherwise.
 - First Codex start in a new repo shows a "Trust this folder?" dialog → `herdr agent start` reports `agent_not_ready`
   (blocked); answer it (Enter = trust) once per repo.
 
+## pi
+- pi loads one context file per directory, the first of `AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`,
+  `CLAUDE.MD` → a `CLAUDE.md` beside an `AGENTS.md` is not loaded (2026-11-28): keep the project's rules in
+  `AGENTS.md`, and let `CLAUDE.md` point to it for the CLIs that read it.
+- pi started from a tool runs headless: it picks print mode whenever stdin or stdout is no TTY → the guard denies
+  every pi a tool starts, `-p` or not, unless its first argument runs no agent (`--help`, `--version`, `--list-models`,
+  `--export`, `list`), so run pi only in its herdr pane, through obor (2026-11-28).
+- A pane started by hand sits on pi's "Trust project folder?" dialog, which herdr reports as idle, not blocked →
+  obor's starts carry `--approve`; answer a hand start's dialog in its pane (2026-11-28).
+
 ## Prompt cache and context size
 - An idle pane is free, but its next prompt after cache expiry re-reads the whole context at full price → keep
   sessions short: every dispatch starts a fresh worker, the reviewer gets a fresh session per review
