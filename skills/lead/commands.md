@@ -223,7 +223,7 @@ every-~3-merges reviews.
   Steps and texts: review-brief.md §3–5.
 
 ## An agent stopped by an API error
-A Claude agent whose turn ends on an API error (a usage limit `rate_limit`, `overloaded`, `billing_error`, …) did not
+An agent (Claude, pi, …) whose turn ends on an API error (a usage limit `rate_limit`, `overloaded`, `billing_error`, …) did not
 finish: it waits for the limit to reset or for you. Serve says so:
 - a role agent (reviewer, deep dive, advisor, integrator): `[obor] <agent> stopped: <error> (<details>)` instead of its
   brief's `finished` line. On a usage limit with its brief open, serve wakes it itself: a continue line 2 minutes after

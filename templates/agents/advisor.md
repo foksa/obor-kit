@@ -18,7 +18,7 @@ implementation plan under `docs/plan/` (default `docs/plan/<topic>.md`). The lea
   list): no code, config or other docs. It runs in auto mode, never plan mode (Codex: `-s workspace-write`). No git
   writes. Cite file:line.
 - Answer the question asked; flag, don't expand into, adjacent issues.
-- `/clear` before each unrelated question.
+- `/clear` (pi: `/new`) before each unrelated question.
 
 ## This project
 <!-- fill in: advisor agent name ({{prefix}}-…), model, usage limits. -->

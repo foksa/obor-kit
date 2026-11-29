@@ -46,7 +46,7 @@ Paths without a prefix are in this repo. `pi:` is the installed pi:
 | `caps.project_plugin` | claude only | — | n/a | — |
 | `caps.model_arg` | opencode, agy | yes (`kind.go:144`) | no | — |
 | `caps.version_var` | opencode only (version in a lane's plugin marker, `internal/guard/session.go:104-110`) | none: pi exports no version variable to the extension's env (source: only `PI_MODEL`, `PI_PROVIDER`, `PI_SESSION_*` in its bash env) | minor (cosmetic, lanes only) | the extension could pass its own variable to session-start (S: `pi/obor.js`, `kind.go`); not worth a task |
-| `caps.app` | `claude-code` / — / — / `antigravity` | "" (pi reports no OSC 7501 status: no `7501`/`program_status` in pi's dist); hc and Rex use the pane label | no | — |
+| `caps.app` | `claude-code` / — / — / `antigravity` | `pi`: pi 1.7.0 reports OSC 7501 status (`pi-tui/dist/terminal.js`; corrected after the v0.48.1 deep dives), and `agents.ByApp` maps `pi` by name | no | — |
 | `efforts` | per kind | `off minimal low medium high xhigh max` (`kind.go:41`) | partly | a model id written `provider/id:level` (pi's own form, `pi --help`) keeps the suffix in `--model` and is not read as the effort (`kind.go:222-245`): S, `kinds/pi/kind/kind.go` |
 | `vars`, `env` | per kind | `OBOR_PI_RESUME`; `HOME` (`kind.go:146-147`) | no | — |
 | `stop` | per kind | `/quit`, `ctrl+u` (`kind.go:148`) | no | — |

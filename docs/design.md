@@ -1129,10 +1129,13 @@ a socket `${HOME}/.obor/pi/<session>.sock` (none over 103 bytes) bound before th
 message, and one hidden wake starts a turn at once when pi is idle, or at its settle when busy (a failed bind leaves
 the lines typed).
 A start: `pi --approve -e <kit>/pi/obor.js`, then `agents.kinds.pi.args`, the model (`--model <provider/id>`), its
-effort (`--thinking <level>`) when one is set, `--session <id>` on a resume, and `--` with the first prompt.
+effort (`--thinking <level>`) when one is set, `--name "<project> <agent>"`, `--session-id <id>` on a resume (pi opens
+that session, or creates it under that id), and `--` with the first prompt.
 `--approve` trusts the project for the run only: a lane's worktree is a new path every start, and herdr reports the
 trust dialog as idle, not blocked. A model that names no provider, or an effort outside pi's `off minimal low medium
-high xhigh max`, refuses the start; pi clamps a level the model lacks. A resume's id reaches the extension as
+high xhigh max`, refuses the start; pi clamps a level the model lacks. A model id that ends in `:<level>` (pi's own
+form, a suffix that is one of those levels) gives the level as the effort; any other `:` stays part of the id
+(Bedrock's `…-v1:0`). A model missing from `pi --list-models`, run in the launch's args and dir, is a warning only. A resume's id reaches the extension as
 `OBOR_PI_RESUME` (a fresh start leaves it unset), since pi's `session_start` says `startup` either way. `trim_user`,
 the override files and `write_dirs` are ignored: the user's own extensions, packages and skills stay (owner 2026-11-28,
 the documented exception; a project turns one off in its `.pi/settings.json`, which pi ranks above the user's), pi has
@@ -1140,8 +1143,8 @@ no write sandbox so the guard is the only write control, and a per-start config 
 move `auth.json`. `turn` reads the session JSONL
 (`${HOME}/.pi/agent/sessions/*/<timestamp>_<session id>.jsonl`; the session-start event carries the real file):
 `context` is the last assistant usage (`input + cacheRead + cacheWrite`), `last` the last assistant message's end
-and, on an error, its reason and text, `session` the header line, and `reset` the limit's text (a limit whose text
-names no reset, an Anthropic 429, leaves serve its 30-minute fallback). Stop: `/quit` with one Enter; `ctrl+u` clears
+and, on an error, its reason and text, `session` the header line, and `reset` the later of the error response's reset headers (the extension appends them; `retry-after` included)
+and the text's own reset; a 429 is a limit whatever its text. Stop: `/quit` with one Enter; `ctrl+u` clears
 the input (never `ctrl+c`, whose second press exits). Status is the terminal, which herdr detects with no integration.
 pi picks print mode whenever stdin or stdout is no TTY, so the guard denies every pi a tool starts, whatever its
 arguments, unless its first argument runs no agent (`--help`, `-h`, `--version`, `-v`, `--list-models`, `--export`,
