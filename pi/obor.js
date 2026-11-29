@@ -100,10 +100,9 @@ const PACKAGES = ["@earendil-works/pi-coding-agent", "@mariozechner/pi-coding-ag
 const VERIFIED_FILE = "verified-version";
 // UNICODE_SPACES is pi's set of spaces (utils/paths.js): a write or an edit path gets a plain space in each one's place.
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
-// RESET_FORMS are the headers a provider's limit names its reset in, most binding first: a subscription's quota in
-// Unix seconds (anthropic-ratelimit-unified-reset), the token buckets' next window in RFC 3339, and retry-after in
-// seconds last (Anthropic sends the ratelimit headers on every response; the token buckets come before the request
-// bucket, since a token limit outlasts a request one).
+// RESET_FORMS are the headers a provider's limit names its reset in: a subscription's quota in Unix seconds
+// (anthropic-ratelimit-unified-reset), a bucket's next window in RFC 3339, and retry-after in seconds or an HTTP date
+// (Anthropic sends the ratelimit headers on every response). A response may carry several; resetOf takes the latest.
 const RESET_FORMS = [
   ["anthropic-ratelimit-unified-reset", "epoch"],
   ["anthropic-ratelimit-tokens-reset", "time"],
@@ -430,21 +429,27 @@ function headerOf(headers, name) {
   return "";
 }
 
-// resetOf is the reset a provider's response headers name, as an RFC 3339 time ("" when they name none): the first
-// form in RESET_FORMS that parses, a retry-after in seconds counted from now (its Unix milliseconds, so the tests can
-// fix it). An epoch is in seconds (agents.ResetIn's ten digits).
+// resetOf is the reset a provider's response headers name, as an RFC 3339 time ("" when they name none): the latest
+// time among every reset header present and retry-after, a retry-after in seconds counted from now (its Unix
+// milliseconds, so the tests can fix it) or an HTTP date. Waking late is harmless; waking early stops the agent again.
+// An epoch is in seconds (agents.ResetIn's ten digits).
 export function resetOf(headers, now = Date.now()) {
-  const at = (d) => (d instanceof Date && Number.isFinite(d.getTime()) && d.getTime() > 0 ? d : null);
+  // at is value's time in form ("" when it does not parse); an epoch or seconds value that fits its form's digits is
+  // counted in that unit, anything else is read as a time (an RFC 3339 time, or either form's HTTP date).
+  const at = (value, form) => {
+    let d;
+    if (form === "epoch" && /^\d{9,11}(?:\.\d+)?$/.test(value)) d = new Date(Number(value) * 1000);
+    else if (form === "seconds" && /^\d+(?:\.\d+)?$/.test(value)) d = new Date(now + Number(value) * 1000);
+    else d = new Date(value);
+    return d instanceof Date && Number.isFinite(d.getTime()) && d.getTime() > 0 ? d : null;
+  };
+  let latest = null;
   for (const [name, form] of RESET_FORMS) {
     const v = headerOf(headers, name);
-    if (!v) continue;
-    let d;
-    if (form === "epoch" && /^\d{9,11}(?:\.\d+)?$/.test(v)) d = new Date(Number(v) * 1000);
-    else if (form === "seconds" && /^\d+(?:\.\d+)?$/.test(v)) d = new Date(now + Number(v) * 1000);
-    else d = new Date(v); // an RFC 3339 time, or either form's HTTP date
-    if ((d = at(d))) return d.toISOString().replace(/\.\d{3}Z$/, "Z");
+    const d = v ? at(v, form) : null;
+    if (d && (!latest || d.getTime() > latest.getTime())) latest = d;
   }
-  return "";
+  return latest ? latest.toISOString().replace(/\.\d{3}Z$/, "Z") : "";
 }
 
 // errorType is the provider's error type an error message names, "" when it names none: Anthropic's message is the
