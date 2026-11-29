@@ -43,7 +43,8 @@ const (
 // realKit builds the repository's own obor as a kit in the scratch dir: bin/obor (the kit's shim) runs bin/obor-real
 // (CONF_OBOR_BIN copies a binary already built; unset, ./cmd/obor is built) and opencode/ and pi/ hold the shipped
 // transports, so every driver's registration points at the real `obor mcp` and the plugin's hooks run the same
-// binary. The kit is built once per lab.
+// binary. A hook call's stdin is also recorded by the lab's stub (bin/obor-stub, out/): the event the shipped
+// transport sent, which a row reads through realRecords. The kit is built once per lab.
 func (l *lab) realKit() (string, error) {
 	if l.real == "" && l.realErr == nil {
 		l.realErr = l.makeRealKit()
@@ -71,7 +72,30 @@ func (l *lab) makeRealKit() error {
 	} else if o, err := output(3*time.Minute, "go", "build", "-o", exe, "./cmd/obor"); err != nil {
 		return fmt.Errorf("go build ./cmd/obor: %v: %s", err, o)
 	}
-	wrapper := "#!/bin/bash\nexec \"$(dirname \"$0\")/obor-real\" \"$@\"\n"
+	if err := os.MkdirAll(filepath.Join(dir, "out"), 0o755); err != nil {
+		return err
+	}
+	stub, err := os.ReadFile(filepath.Join(l.kit, "bin", "obor-stub"))
+	if err != nil {
+		return fmt.Errorf("the lab kit's stub: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "obor-stub"), stub, 0o755); err != nil {
+		return err
+	}
+	// bin/obor is obor-real, except a hook call: its stdin is the event the shipped transport sent, recorded by the
+	// stub's hook mode before obor answers it.
+	wrapper := "#!/bin/bash\n" +
+		"d=\"$(dirname \"$0\")\"\n" +
+		"if [ \"$1\" = hook ]; then\n" +
+		"  f=\"$d/hook-$$.json\"\n" +
+		"  cat > \"$f\"\n" +
+		"  \"$d/obor-stub\" hook \"$2\" < \"$f\" > /dev/null\n" +
+		"  \"$d/obor-real\" \"$@\" < \"$f\"\n" +
+		"  c=$?\n" +
+		"  rm -f \"$f\"\n" +
+		"  exit $c\n" +
+		"fi\n" +
+		"exec \"$d/obor-real\" \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "obor"), []byte(wrapper), 0o755); err != nil {
 		return err
 	}

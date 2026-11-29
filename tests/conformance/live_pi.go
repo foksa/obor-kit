@@ -7,8 +7,9 @@
 // mcp__obor__job_next and its reply (PI-L2), the guard's line is the tool's result (PI-L3), the Stop hook's block is
 // the turn's continuation (PI-L4), /quit exits 0 (PI-L5), and the user's ~/.pi is unchanged beyond the session dir the
 // start names (PI-L6). With TURN=1, a line posted to the session's inbox by obor's poster starts a turn (PI-L7). Two
-// more starts resume a session id through the kind's start: an id with no session file yet (PI-L8), and that id from
-// another directory (PI-L9), where pi creates the session under the id instead of asking to fork it. A lead start
+// more starts resume a session id through the kind's start with the launch's env in the pane, so the extension's
+// session-start hook names source resume: an id with no session file yet (PI-L8), and that id from another directory
+// (PI-L9), where pi creates the session under the id instead of asking to fork it. A lead start
 // (PI-L10..PI-L13) proves the session-start role text, the handoff reminder, a line through the hook answers with no
 // live inbox, and /new; a reviewer start (PI-L14, PI-L15) proves the reviews-dir write profile.
 // The tier runs when pi's own auth check says it can authenticate the model from the environment the pane will get:
@@ -281,7 +282,9 @@ func piInbox(l *lab, pane, sessions, sid string, turn bool) {
 // piResume is PI-L8 and PI-L9: a resume passes --session-id, so pi opens the current directory's session of that id or
 // creates one under it: an id with no session file yet starts rather than exiting (PI-L8), and an id whose session was
 // made under another directory gets a session of the id in the current one rather than a fork question (PI-L9). Both
-// rows read the session dir's own file for the id and cwd to prove the start's prompt ran.
+// rows apply the launch's env in the pane (the kind's start sets OBOR_PI_RESUME, which the extension reads to tell a
+// resumed start from a fresh one), read the session dir's own file for the id and cwd to prove the start's prompt ran,
+// and assert the session-start hook's recorded event carries source resume and the id.
 func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 	where := at("kinds/pi/kind/kind.go", "func start(") + ", " + at("pi/obor.js", "const started = (ctx)") + ", deep dive §9"
 	if !quit {
@@ -302,9 +305,16 @@ func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 		report("SKIP", "PI-L9", "PI-L8's start was not built", where)
 		return
 	}
+	if st, err := l.shell(pane, "cd "+shq(l.lane)+" && "+exports(launch.Env), 10*time.Second); err != nil || st != 0 {
+		report("FAIL", "PI-L8", fmt.Sprintf("the launch env line failed (status %d, %v)", st, err), where)
+		report("SKIP", "PI-L9", "PI-L8's pane did not take the launch env", where)
+		return
+	}
+	before := piHookFiles(l)
 	l.start("conf-pi-resume", "pi", pane, launch.Args, 30*time.Second)
 	text, _ := waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, piResumeNew, l.lane) },
 		`"role":"assistant"`, piResumeNoFileReply)
+	hook, resumed := piResumeEvent(l, before, piResumeNew, 60*time.Second)
 	_, reported := l.app.session(piResumeNew)
 	fact := "a resume of id " + piResumeNew + " in the lane, which had no session file, "
 	switch {
@@ -312,11 +322,14 @@ func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 		report("FAIL", "PI-L8", fact+"exited (screen: "+tail(l.visible(pane), 4)+")", where)
 	case !hasLine(text, `"role":"assistant"`, piResumeNoFileReply):
 		report("FAIL", "PI-L8", fact+"started no session of that id that took the prompt; transcript end: "+tail(text, 3), where)
+	case !resumed:
+		report("FAIL", "PI-L8", fact+"started the session, but its session-start hook's event is "+
+			piEventFact(hook)+", not source resume with id "+piResumeNew, where)
 	case !reported:
 		report("FAIL", "PI-L8", fact+"started the session, but no session_start hook reported it to obor serve", where)
 	default:
-		report("PASS", "PI-L8", fact+"started a session of that id and took the prompt, and its session_start hook "+
-			"reported it to obor serve", where)
+		report("PASS", "PI-L8", fact+"started a session of that id and took the prompt, its session-start hook's event "+
+			"carried source resume with the id, and the hook reported it to obor serve", where)
 	}
 	if !l.atShell(pane) {
 		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
@@ -329,18 +342,23 @@ func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 		report("FAIL", "PI-L9", "no pane in the main checkout: "+err.Error(), where)
 		return
 	}
-	paneEnv := map[string]string{"OBOR_ROLE": "lead", agents.PaneVar: pane2, "OBOR_CONF_PANE_ONLY": "1"}
-	if st, err := l.shell(pane2, "cd "+shq(l.main)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
-		report("FAIL", "PI-L9", fmt.Sprintf("the env line failed (status %d, %v)", st, err), where)
-		return
-	}
 	if launch, err = resume(piResumeMovedReply); err != nil {
 		report("FAIL", "PI-L9", "the resume start: "+err.Error(), where)
 		return
 	}
+	paneEnv := map[string]string{"OBOR_ROLE": "lead", agents.PaneVar: pane2, "OBOR_CONF_PANE_ONLY": "1"}
+	for name, value := range launch.Env {
+		paneEnv[name] = value
+	}
+	if st, err := l.shell(pane2, "cd "+shq(l.main)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		report("FAIL", "PI-L9", fmt.Sprintf("the launch env line failed (status %d, %v)", st, err), where)
+		return
+	}
+	before = piHookFiles(l)
 	l.start("conf-pi-moved", "pi", pane2, launch.Args, 30*time.Second)
 	text, _ = waitTranscript(180*time.Second, func() string { return piSessionAt(sessions, piResumeNew, l.main) },
 		`"role":"assistant"`, piResumeMovedReply)
+	hook, resumed = piResumeEvent(l, before, piResumeNew, 60*time.Second)
 	fact = "a resume of id " + piResumeNew + " from the main checkout, where its session was made in the lane, "
 	switch {
 	case strings.Contains(l.visible(pane2), "Fork this session"):
@@ -348,14 +366,56 @@ func piResume(l *lab, k agents.Kind, kit, pane, sessions string, quit bool) {
 	case !hasLine(text, `"role":"assistant"`, piResumeMovedReply):
 		report("FAIL", "PI-L9", fact+"started no session of that id in the main checkout that took the prompt; screen: "+
 			tail(l.visible(pane2), 4), where)
+	case !resumed:
+		report("FAIL", "PI-L9", fact+"started the session, but its session-start hook's event is "+
+			piEventFact(hook)+", not source resume with id "+piResumeNew, where)
 	default:
-		report("PASS", "PI-L9", fact+"created a session of that id there and took the prompt, with no fork question", where)
+		report("PASS", "PI-L9", fact+"created a session of that id there and took the prompt, with no fork question, "+
+			"and its session-start hook's event carried source resume with the id", where)
 	}
 	if !l.atShell(pane2) {
 		if code, err := l.quit(pane2, k.Stop()); err != nil || code != 0 {
 			l.stopAgent(pane2)
 		}
 	}
+}
+
+// piHookFiles is the real kit's session-start hook records so far: piResumeEvent tells one start's from them.
+func piHookFiles(l *lab) map[string]bool {
+	files := map[string]bool{}
+	for _, r := range l.realRecords("hook", "session-start") {
+		files[r.file] = true
+	}
+	return files
+}
+
+// piResumeEvent waits up to d for a session-start hook record after before whose session id is id, and reports whether
+// that event carries source resume: the resume's own hook event, which pi's extension derives from OBOR_PI_RESUME.
+func piResumeEvent(l *lab, before map[string]bool, id string, d time.Duration) (payload, bool) {
+	var p payload
+	ok := poll(d, func() bool {
+		for _, r := range l.realRecords("hook", "session-start") {
+			if before[r.file] {
+				continue
+			}
+			if got := r.payload(); got.SessionID == id {
+				p = got
+				if got.Source == "resume" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	return p, ok
+}
+
+// piEventFact renders a session-start hook event for a failure's line.
+func piEventFact(p payload) string {
+	if p.SessionID == "" && p.Source == "" {
+		return "not recorded"
+	}
+	return fmt.Sprintf("source %q, session %q", p.Source, p.SessionID)
 }
 
 // piLeadAndReview is PI-L10..PI-L15: the role starts no pi row had. The lead starts as obor starts one (the skill-file

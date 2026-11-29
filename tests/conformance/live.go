@@ -907,6 +907,17 @@ func chain(ps []proc, n int) string {
 
 // records are the stub records of mode (and name, "*" any) written since the last fresh.
 func (l *lab) records(mode, name string) []record {
+	return recordsIn(filepath.Join(l.kit, "out"), mode, name)
+}
+
+// realRecords are the real kit's records of mode (and name, "*" any): the hook calls the repository's own obor answered,
+// recorded by the stub behind realKit's bin/obor shim (out).
+func (l *lab) realRecords(mode, name string) []record {
+	return recordsIn(filepath.Join(l.root, "real", "out"), mode, name)
+}
+
+// recordsIn are dir's records of mode (and name, "*" any), sorted.
+func recordsIn(dir, mode, name string) []record {
 	pattern := mode + "-*.json"
 	if name != "*" {
 		pattern = mode + "-" + name + "-*.json"
@@ -914,7 +925,7 @@ func (l *lab) records(mode, name string) []record {
 			pattern = mode + "-[0-9]*.json"
 		}
 	}
-	files, _ := filepath.Glob(filepath.Join(l.kit, "out", pattern))
+	files, _ := filepath.Glob(filepath.Join(dir, pattern))
 	sort.Strings(files)
 	var rs []record
 	for _, f := range files {
