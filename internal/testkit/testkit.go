@@ -41,7 +41,9 @@ import (
 func init() {
 	plugin.Local[config.KitKinds[ockind.Name]] = ockind.Handle
 	plugin.Local[config.KitKinds[agykind.Name]] = agykind.HandleModels(func() ([]byte, error) { return []byte(AgyModels), nil })
-	plugin.Local[config.KitKinds[pikind.Name]] = pikind.HandleModels(func() ([]byte, error) { return []byte(PiModels), nil })
+	plugin.Local[config.KitKinds[pikind.Name]] = pikind.HandleModels(func([]string, string) ([]byte, error) {
+		return []byte(PiModels), nil
+	})
 }
 
 // AgyModels is the model list the in-process agy kind's start checks against, in `agy models`'s shape (one slug, a tab
