@@ -29,14 +29,16 @@ const ModelsDir = ".obor/pi"
 // and the cap keeps a hung pi under the start call's own 5 s.
 const modelsLimit = 4 * time.Second
 
-// piModels is `pi --list-models` on the agent's PATH with args (the type's and the start's model, minus the effort) and
-// in dir (the start's), in its own process group (a wrapper that leaves a child behind is killed with it): its table,
-// or an error naming the failure (a non-zero exit with its stderr's last line, a timeout, no `pi` on PATH). The error
-// holds no arg value: the CLI's line may echo one (--api-key's key) and is redacted.
+// piModels is `pi --approve --list-models` on the agent's PATH with args (the type's and the start's model, minus the
+// effort) and in dir (the start's), in its own process group (a wrapper that leaves a child behind is killed with it):
+// its table, or an error naming the failure (a non-zero exit with its stderr's last line, a timeout, no `pi` on PATH).
+// The error holds no arg value: the CLI's line may echo one (--api-key's key) and is redacted. --approve is the
+// launch's own trust: without it a project extension's provider is not listed, and the start warns about a model its
+// launch runs.
 func piModels(args []string, dir string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), modelsLimit)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, Name, append([]string{"--list-models"}, args...)...)
+	cmd := exec.CommandContext(ctx, Name, append(append(slices.Clone(fixedArgs), "--list-models"), args...)...)
 	if dir != "" {
 		cmd.Dir = dir
 	}

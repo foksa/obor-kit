@@ -1,7 +1,8 @@
 // Package kind is pi as obor's kind protocol answers it (docs/agents/kind-protocol.md), built as the binary
 // obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js [--model <provider/id>] [--thinking <level>]
-// [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; the model is checked against
-// `pi --list-models` run with the type's args and the selected model in the start's dir, one cached list per key (the
+// [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; a session flag in the args is refused,
+// since the start owns them; the model is checked against `pi --list-models` run with the launch's --approve, the type's
+// args and the selected model in the start's dir (a check start with no dir runs no list), one cached list per key (the
 // model included) under ~/.obor/pi (models.go), and a model the list lacks is a start warning, never a refusal; a model
 // id written `provider/id:level` gives its level as the effort when the start names none and the suffix is one of pi's
 // levels, any other suffix being part of the id. The extension registers
@@ -79,6 +80,7 @@ type request struct {
 	At      string            `json:"at"`
 	Text    string            `json:"text"`
 	Record  string            `json:"record"`
+	Check   bool              `json:"check"` // the start checks its wiring, not a launch: a check with no dir runs no list
 }
 
 // Main is the binary: call args[0] with the request on stdin, its reply on stdout; a request it cannot read, or an
@@ -104,7 +106,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
 // call this kind does not answer. A start that cannot be built is a reply with error, not an error. A start's model
-// check runs `pi --list-models` live and keeps its answer as the cached list.
+// check runs `pi --list-models` live and keeps its answer as the cached list, but for a check start with no dir.
 func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, piModels, true) }
 
 // HandleModels is Handle with models as pi's model list in place of `pi --list-models` (the start's check reads it with
@@ -200,22 +202,30 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 
 // start: --approve, -e {kit}/pi/obor.js, the type's args but their --model/-m and --thinking (or the start's effort
 // replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --name <name> when the
-// start has one, --session-id <id> for a resume, and `--` <prompt> for a first prompt. The model id is the config's id
-// verbatim and must name its provider (pi resolves `provider/id`; a bare pattern needs --provider). An id written
-// `provider/id:level` has its level read as the effort when the start names none and the suffix is one of pi's levels;
-// the --model carries the id without it. Any other suffix is part of the id, as pi's model-resolver reads it. When a
-// model is named, the start's check reads pi's model list (modelList), run with the type's args minus the effort and
-// the start's --model (pi binds an inline --api-key to the provider that model names, and a list without one holds no
-// model the key makes available; the prompt and the resume are the start's own fields, never its args) and in the
-// start's dir, so that a model an arg such as --api-key makes available is listed; an id the list does not hold is a
-// warning, not a refusal (pi itself is the authority on what it can run), and so is a list it cannot read, with that
-// key's cached list standing in for one that failed.
+// start has one, --session-id <id> for a resume, and `--` <prompt> for a first prompt. A session flag in the args
+// (--continue/-c, --resume/-r, --session, --session-id, --fork, --no-session, word or =) is refused: the start owns
+// them, and pi exits on --session-id beside one or, on a fresh start, --continue opens the directory's last session;
+// --session-dir is not one. The model id is the config's id verbatim and must name its provider (pi resolves
+// `provider/id`; a bare pattern needs --provider). An id written `provider/id:level` has its level read as the effort
+// when the start names none and the suffix is one of pi's levels; the --model carries the id without it. Any other
+// suffix is part of the id, as pi's model-resolver reads it. When a model is named, the start's check reads pi's model
+// list (modelList), run with the launch's --approve, the type's args minus the effort and the start's --model (pi binds
+// an inline --api-key to the provider that model names, and a list without one holds no model the key makes available;
+// the prompt and the resume are the start's own fields, never its args) and in the start's dir, so that a model an arg
+// such as --api-key makes available is listed; an id the list does not hold is a warning, not a refusal (pi itself is
+// the authority on what it can run), and so is a list it cannot read, with that key's cached list standing in for one
+// that failed. A check start with no dir (the effort check) runs no list: its answer is not read, and its env is no
+// pane's.
 // A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
 // under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
 // under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
 // ResumeVar; a fresh start has that variable empty (unset). A --name the args already carry is the start's (the args
 // win). No file is written.
 func start(in request, models func([]string, string) ([]byte, error), store bool) map[string]any {
+	if f := sessionFlag(in.Args); f != "" {
+		return map[string]any{"error": fmt.Sprintf("arg %s selects pi's session; obor starts and resumes it (remove it from "+
+			"agents.kinds.pi.args or the model's args)", f)}
+	}
 	rest, raw, argEffort := splitArgs(in.Args)
 	model, level, hasLevel := splitLevel(raw)
 	effort := in.Effort
@@ -234,7 +244,7 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 		return map[string]any{"error": fmt.Sprintf("model %s names no provider (models.<name>.id, provider/id)", model)}
 	}
 	var warns []string
-	if model != "" {
+	if model != "" && !(in.Check && in.Dir == "") {
 		list, from, warn := modelList(in.Env["HOME"], in.Dir, rest, model, models, store)
 		if warn != "" {
 			warns = append(warns, warn)
@@ -283,6 +293,23 @@ func splitLevel(id string) (model, level string, ok bool) {
 		return id[:i], id[i+1:], true
 	}
 	return id, "", false
+}
+
+// sessionArgs are pi's own session-selecting flags (pi --help): the start passes --session-id on a resume and names the
+// session with --name, so the args carry none of them; --session-dir is not one.
+var sessionArgs = []string{"--continue", "-c", "--resume", "-r", "--session", "--session-id", "--fork", "--no-session"}
+
+// sessionFlag is the session flag arg names, as the word or before its = ("" none): a start refuses it rather than
+// letting pi exit on a conflicting --session-id or open the directory's last session on a fresh start.
+func sessionFlag(args []string) string {
+	for _, a := range args {
+		for _, f := range sessionArgs {
+			if a == f || strings.HasPrefix(a, f+"=") {
+				return f
+			}
+		}
+	}
+	return ""
 }
 
 // namesSession is whether args already name the session (--name/-n, with a word or =): the args' name is the start's.

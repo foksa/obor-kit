@@ -916,7 +916,7 @@ func (s Kinds) LaneRefusal(kind string, args []string, described map[string]Kind
 		}
 	case Whole:
 		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check runs
-		// (pi's model list is the no-agent form its check reads).
+		// (pi's model list, a no-agent form, is skipped for a check with no dir).
 		noWrite := func(string, []byte) (string, error) { return "", nil }
 		if _, err := t.StartWhole(Start{Args: args, StrictMCP: true, Check: true, WriteState: noWrite}); err != nil {
 			return err.Error()
