@@ -34,7 +34,8 @@ const refusedMark = "session already held by "
 
 // sessionCall answers the socket's session request: fact session, once per (agent, id) — a repeat (a resume, a second
 // report of one session) records nothing and gets the same reply, except the confirmation of a session obor chose
-// before its start, which fills in its transcript. One session id belongs to one agent: an id that is
+// before its start, which fills in its transcript, and a report of a confirmed session with another transcript (a
+// resumed session in a new file: the latest report's path is the session's), which moves it. One session id belongs to one agent: an id that is
 // another agent's current session is refused, nothing recorded, the two agents logged.
 func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	if c.Session == nil || c.Session.Agent == "" || c.Session.ID == "" {
@@ -48,7 +49,20 @@ func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodSession, c.Root)
 	}
-	if p.recordedTranscript(s.Agent, s.ID) != "" {
+	// A confirmed session's later report: a repeat (no transcript, the same one, or an id another agent holds now)
+	// records nothing; a new transcript (a resumed session in a new file) is recorded, the latest report's path.
+	if was := p.recordedTranscript(s.Agent, s.ID); was != "" {
+		if s.Transcript == "" || s.Transcript == was || p.holder(s.Agent, s.ID) != "" {
+			return reply, nil
+		}
+		if s.Started == 0 {
+			s.Started = a.opt.Now().Unix()
+		}
+		if !a.recordLocked(p, event.Record{Task: store.SessionTask, Step: store.StepSession, Kind: event.KindFact}, s) {
+			return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodSession, p.name)
+		}
+		a.logf("%s: %s's session %s runs in %s now, not %s: its transcript is moved", p.name, s.Agent, s.ID,
+			s.Transcript, was)
 		return reply, nil
 	}
 	if holder := p.holder(s.Agent, s.ID); holder != "" {
@@ -96,7 +110,8 @@ func (a *App) Report(root string, s store.Session) error {
 
 // foldSession folds r, a session fact, when the ownership rule admits it (one session id belongs to one agent; a
 // log that holds a duplicate has one owner on replay, the earlier — except the confirmation of the id obor chose,
-// which takes its record's place with the transcript it reports). The fold keeps its index, so a replay
+// which takes its record's place with the transcript it reports, and a later transcript of a confirmed session, which
+// moves its record's). The fold keeps its index, so a replay
 // is one pass over the log, not one rebuild per fact.
 func (p *proj) foldSession(r event.Record) {
 	if r.Task != store.SessionTask || r.Kind != event.KindFact || r.Step != store.StepSession {

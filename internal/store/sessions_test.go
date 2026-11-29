@@ -4,6 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -62,6 +64,98 @@ func TestOwnedConfirmation(t *testing.T) {
 	if f.Add(Session{Agent: "a", ID: "x", Transcript: "/t/x.jsonl", Started: 30}) {
 		t.Error("a repeat of the confirmed record is admitted")
 	}
+}
+
+// a confirmed session's later start with another transcript (a resumed session in a new file) moves its record's
+// transcript: the fold ends on the new path, live and on a replay of the stored log (CurrentAt, TranscriptAt,
+// ReadSessionsAt); its place, start and the agent's current session stay; a later report with no path keeps it;
+// another agent's report of the id changes nothing.
+func TestSessionTranscriptMoves(t *testing.T) {
+	t.Parallel()
+	a1 := Session{Agent: "a", ID: "x", Transcript: "/t/A.jsonl", Pane: "w1:p1", Started: 10}
+	y := Session{Agent: "a", ID: "y", Transcript: "/t/y.jsonl", Started: 20}
+	b2 := Session{Agent: "a", ID: "x", Transcript: "/t/B.jsonl", Pane: "w1:p9", Started: 30}
+	f := FoldSessions([]Session{a1})
+	if got := f.Transcript("a", "x"); got != "/t/A.jsonl" {
+		t.Fatalf("precondition: x's transcript %q, want A", got)
+	}
+	if !f.Add(b2) {
+		t.Fatal("start(x, B) after start(x, A) is not admitted")
+	}
+	if got := f.All(); len(got) != 1 || got[0].Transcript != "/t/B.jsonl" || got[0].Started != 10 || got[0].Pane != "w1:p1" {
+		t.Errorf("records %+v, want x alone with B, its start and pane as recorded", got)
+	}
+	if s, ok := f.Current("a"); !ok || s.ID != "x" || s.Transcript != "/t/B.jsonl" {
+		t.Errorf("a's current %+v %v, want x at B", s, ok)
+	}
+	if f.Add(Session{Agent: "a", ID: "x", Started: 40}) || f.Transcript("a", "x") != "/t/B.jsonl" {
+		t.Errorf("a report with no path: transcript %q, want B kept and nothing admitted", f.Transcript("a", "x"))
+	}
+	if f.Add(b2) {
+		t.Error("a repeat of B is admitted")
+	}
+
+	t.Run("the current session stays", func(t *testing.T) {
+		t.Parallel()
+		f := FoldSessions([]Session{a1, y})
+		if s, _ := f.Current("a"); s.ID != "y" {
+			t.Fatalf("precondition: a's current %q, want y", s.ID)
+		}
+		if !f.Add(b2) {
+			t.Fatal("start(x, B) is not admitted")
+		}
+		if s, _ := f.Current("a"); s.ID != "y" {
+			t.Errorf("a's current %q after x's later start, want y (a path report does not reorder)", s.ID)
+		}
+		if got := f.Transcript("a", "x"); got != "/t/B.jsonl" {
+			t.Errorf("x's transcript %q, want B", got)
+		}
+		if got := Owned([]Session{a1, y, b2}); len(got) != 2 || got[0].ID != "x" || got[0].Transcript != "/t/B.jsonl" {
+			t.Errorf("owned %+v, want x (at B) then y", got)
+		}
+	})
+
+	t.Run("another agent's report changes nothing", func(t *testing.T) {
+		t.Parallel()
+		f := FoldSessions([]Session{a1})
+		if f.Add(Session{Agent: "b", ID: "x", Transcript: "/t/B.jsonl", Started: 30}) {
+			t.Error("b's report of a's current session x is admitted")
+		}
+		if got := f.Transcript("a", "x"); got != "/t/A.jsonl" {
+			t.Errorf("a's x at %q after b's report, want A", got)
+		}
+		if s, _ := f.Current("a"); s.Transcript != "/t/A.jsonl" {
+			t.Errorf("a's current %+v, want x at A", s)
+		}
+	})
+
+	t.Run("a replay of the stored log ends on the latest path", func(t *testing.T) {
+		t.Parallel()
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Dir(File(root)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		db, err := OpenRW(File(root))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now()
+		putSessions(t, db, []Session{a1, b2, {Agent: "a", ID: "x", Started: 40},
+			{Agent: "b", ID: "x", Transcript: "/t/C.jsonl", Started: 50}}, []time.Time{at, at, at, at})
+		db.Close()
+		if s, ok := CurrentAt(root, "a"); !ok || s.ID != "x" || s.Transcript != "/t/B.jsonl" {
+			t.Errorf("CurrentAt(a) %+v %v, want x at B", s, ok)
+		}
+		if got := TranscriptAt(root, "x"); got != "/t/B.jsonl" {
+			t.Errorf("TranscriptAt(x) %q, want B", got)
+		}
+		if ss, err := ReadSessionsAt(root); err != nil || len(ss) != 1 || ss[0].Transcript != "/t/B.jsonl" {
+			t.Errorf("ReadSessionsAt %+v (%v), want x alone at B", ss, err)
+		}
+		if _, ok := CurrentAt(root, "b"); ok {
+			t.Error("b has a session: its report of a's x was admitted")
+		}
+	})
 }
 
 // the fold keeps every rule of the scans it replaces, one case each: the timestamp tie (of two at one second,
@@ -152,7 +246,7 @@ func admitsSlow(ss []Session, s Session) bool {
 		return false
 	}
 	for _, r := range ss {
-		if r.Agent == s.Agent && r.ID == s.ID && (r.Transcript != "" || s.Transcript == "") {
+		if r.Agent == s.Agent && r.ID == s.ID && (s.Transcript == "" || s.Transcript == r.Transcript) {
 			return false
 		}
 	}
@@ -192,7 +286,12 @@ func ownedSlow(ss []Session) []Session {
 		placed := false
 		for i := range out {
 			if out[i].Agent == s.Agent && out[i].ID == s.ID {
-				out[i], placed = s, true
+				if out[i].Transcript != "" { // a confirmed session's new transcript: the record's path alone
+					out[i].Transcript = s.Transcript
+				} else {
+					out[i] = s
+				}
+				placed = true
 				break
 			}
 		}
@@ -204,7 +303,7 @@ func ownedSlow(ss []Session) []Session {
 }
 
 // the fold's one pass is the scans it replaces, on every log of four records over a small alphabet (agent ×
-// session × start × transcript: 16 kinds of record): the same owned records in the same order, and the current
+// session × start × transcript: 24 kinds of record): the same owned records in the same order, and the current
 // session it keeps each agent's newest by Current's rule. One Add held to its scan on every log of three, the size
 // a per-call fold can afford.
 func TestOwnedMatchesTheScan(t *testing.T) {
@@ -213,7 +312,7 @@ func TestOwnedMatchesTheScan(t *testing.T) {
 	for _, agent := range []string{"a", "b"} {
 		for _, id := range []string{"x", "y"} {
 			for _, started := range []int64{10, 20} {
-				for _, transcript := range []string{"", "/t"} {
+				for _, transcript := range []string{"", "/t", "/u"} {
 					kinds = append(kinds, Session{Agent: agent, ID: id, Started: started, Transcript: transcript})
 				}
 			}
