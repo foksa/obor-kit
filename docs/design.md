@@ -799,9 +799,10 @@ and tests have one split, not tiers.
 
 ## Stable channel (owner 2026-10-30)
 Other projects never run obor from this repo's main checkout (every merge here would change their live tooling).
-They use one kit per machine, `~/.obor/kit`: a checkout at the newest release tag, made and moved by `install.sh`
-(RELEASING.md), with `obor` linked into `~/.local/bin`. A release is tagged only after its merges are reviewed and
-verified; adopting leads hear of it by `obor send`. A project's serve picks a new kit up at `obor serve restart`.
+They use one kit per machine, `~/.obor/kit`: a link to the newest release tag's installed tree (`~/.obor/kits/<tag>`),
+made and moved by `install.sh` (RELEASING.md), with `obor` linked into `~/.local/bin`. A release is tagged only after
+its merges are reviewed and verified; adopting leads hear of it by `obor send`. A project's serve picks a new kit up at
+`obor serve restart`.
 
 ## Shipping the binary (bin/obor the only bash)
 `bin/obor` is a small self-contained bash shim (no other kit file sourced):

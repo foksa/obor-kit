@@ -134,11 +134,15 @@ case ":$PATH:" in
   *) echo "export PATH=\"$bindir:\$PATH\"" ;;
 esac
 
-# The trees of earlier releases go once no link names them: this one and the one before it stay, the pair the binary
-# cache keeps too (a rollback's tree and its binary).
+# The trees of earlier releases: one goes once it is neither the link's target nor its previous target and its install
+# is 14 days old (the tree's mtime; find counts whole 24-hour periods, so +13 is 14 days or more). A session that loaded
+# an extension from a tree keeps running that tree until it restarts, so a younger tree stays beside the link: the next
+# start of that agent runs ~/.obor/kit instead.
 for d in "$kits"/v*; do
   [ -d "$d" ] && [ ! -L "$d" ] || continue
-  [ "$d" = "$new" ] || [ "$d" = "$old" ] || rm -rf "$d"
+  [ "$d" = "$new" ] || [ "$d" = "$old" ] && continue
+  [ -n "$(find "$d" -prune -mtime +13 2> /dev/null)" ] || continue
+  rm -rf "$d"
 done
 
 echo "obor installed: $installed (kit $kit at $tag)"

@@ -44,7 +44,9 @@
 //
 // pi loads this file with `-e <kit>/pi/obor.js` (jiti, in pi's own Node): plain JS, node built-ins only. Its process is
 // the pane's agent, so its env is the start's: obor hook gets it whole, the identity vars (OBOR_ROLE, OBOR_LANE,
-// OBOR_PANE) included. pi's own MCP client starts each stdio server with that env plus the entry's env.
+// OBOR_PANE) included. pi's own MCP client starts each stdio server with that env plus the entry's env. kitRoot makes a
+// session's kit the link ~/.obor/kit while that link resolves to this file's tree, so the hooks run the tree an install
+// put beside it, not the one the session loaded.
 //
 // An uncaught throw in a handler ends pi's TUI, so every handler catches (safe): a failure warns and gives no answer,
 // except tool_call's, which blocks. Which start gets the hooks: obor's own (an identity var is set) in every directory,
@@ -78,6 +80,8 @@ const RESUME_VAR = "OBOR_PI_RESUME";
 // INBOX_VAR names the session's inbox socket in the session-start hook's env (kinds/pi/kind.InboxVar, the manifest's
 // inbox_record).
 const INBOX_VAR = "OBOR_PI_INBOX";
+// KIT_LINK is the installed kit's link: the place a repair line sends a session whose kit tree an install removed.
+const KIT_LINK = "~/.obor/kit";
 // SOCKET_MAX is the longest unix socket path every platform binds (macOS's sun_path is 104 bytes, its NUL included).
 const SOCKET_MAX = 103;
 // LINE_TYPE is an inbox line's custom message type; WAKE_TYPE the wake's, whose text WAKE starts with `[obor ` (an
@@ -115,9 +119,16 @@ const RESET_FORMS = [
   ["retry-after-ms", "millis"],
 ];
 
-// kitRoot is the kit: this file's real path, two levels up (<kit>/pi/obor.js).
-export function kitRoot() {
-  return path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+// kitRoot is the kit a session runs: ~/.obor/kit (env's HOME) when the link resolves to this file's kit (the installed
+// kit), so a session follows the next install's tree; else this file's real path, two levels up (a dev checkout).
+export function kitRoot(env = process.env) {
+  const resolved = path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+  const link = env.HOME ? path.join(env.HOME, ".obor", "kit") : "";
+  try {
+    return link && fs.realpathSync(link) === resolved ? link : resolved;
+  } catch {
+    return resolved;
+  }
 }
 
 // piPackage is the installed pi package dir of entry, a file the pi launcher runs (this extension's process.argv[1], or
@@ -475,7 +486,7 @@ export function errorType(details) {
 // more: a call's own variables): {code, signal, stdout, stderr} (code null when a signal ended it), or {failed: why}.
 export function runHook(kit, name, event, cwd, env, more = {}) {
   const bin = path.join(kit, "bin", "obor");
-  if (!fs.existsSync(bin)) return Promise.resolve({ failed: `no ${bin}` });
+  if (!fs.existsSync(bin)) return Promise.resolve({ failed: `no ${bin}; the installed kit is ${KIT_LINK}` });
   return new Promise((resolve) => {
     let stdout = "", stderr = "", done = false;
     const finish = (r) => {

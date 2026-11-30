@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
-import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox } from "./obor.js";
+import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "opencode", tool_name, tool_input });
@@ -137,6 +137,16 @@ for (const [name, text, want] of patchCases) {
 test("patchPaths: a non-empty patch naming no file throws; an empty one names none", () => {
   assert.throws(() => patchPaths("*** Begin Patch\n@@\n-x\n+y\n*** End Patch"), /^Error: obor: cannot read the patch's files; denied$/);
   assert.deepEqual(patchPaths(""), []);
+});
+
+test("kitRoot: the installed kit's link while it resolves to this file's tree, else this file's dir", (t) => {
+  const resolved = path.dirname(path.dirname(fs.realpathSync(new URL("./obor.js", import.meta.url))));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "obor-oc-home-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  assert.equal(kitRoot({ HOME: home }), resolved, "no link: a dev checkout's own dir");
+  fs.mkdirSync(path.join(home, ".obor"));
+  fs.symlinkSync(resolved, path.join(home, ".obor", "kit"));
+  assert.equal(kitRoot({ HOME: home }), path.join(home, ".obor", "kit"), "a link to this file's tree: the link's path");
 });
 
 // feed is a stand-in for opencode's ctx.event.subscribe(): an async iterable the test emits into; emit's promise
@@ -299,7 +309,7 @@ esac
 test("the default export is the 2.x entry only", async (t) => {
   const { mod } = await stubPlugin(t);
   assert.deepEqual(Object.keys(mod.default).sort(), ["id", "setup"]);
-  assert.deepEqual(Object.keys(mod).sort(), ["bindInbox", "claudeError", "connectedServers", "default", "errorDetails", "hasRow", "inboxLines", "inboxPath", "modelRef", "modelSwitch", "patchPaths", "promptContext", "sessionHooks", "stopBlock", "toClaudeEvents", "tokensPath", "toolEvents"]);
+  assert.deepEqual(Object.keys(mod).sort(), ["bindInbox", "claudeError", "connectedServers", "default", "errorDetails", "hasRow", "inboxLines", "inboxPath", "kitRoot", "modelRef", "modelSwitch", "patchPaths", "promptContext", "sessionHooks", "stopBlock", "toClaudeEvents", "tokensPath", "toolEvents"]);
 });
 
 test("setup: the guard, the context, the prompt and the session events through its tool, session and event hooks", async (t) => {
@@ -844,8 +854,8 @@ test("a non-guard hook's transport failure warns once with the repair; the guard
   try {
     await hooked["session:context"]({ sessionID: "s1", system: [] });
     const real = fs.realpathSync(kit);
-    assert.deepEqual(errs, [`obor: the session-start hook failed (no ${path.join(real, "bin", "obor")}); obor may not have recorded it — run: make -C ${real} build`]);
-    await assert.rejects(hooked["tool:execute.before"]({ tool: "write", sessionID: "s1", input: { path: "x" } }), /^Error: obor: guard unavailable \(no .*\/bin\/obor\); denied — run: make -C /);
+    assert.deepEqual(errs, [`obor: the session-start hook failed (no ${path.join(real, "bin", "obor")}; the installed kit is ~/.obor/kit); obor may not have recorded it — run: make -C ${real} build`]);
+    await assert.rejects(hooked["tool:execute.before"]({ tool: "write", sessionID: "s1", input: { path: "x" } }), /^Error: obor: guard unavailable \(no .*\/bin\/obor; the installed kit is ~\/\.obor\/kit\); denied — run: make -C /);
     assert.equal(errs.length, 1, "the guard's failure is its thrown answer, not a second warning");
   } finally {
     console.error = orig;

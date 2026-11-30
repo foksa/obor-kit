@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/internal/testkit"
 )
@@ -29,6 +30,13 @@ type installFixture struct {
 
 func newInstallFixture(t *testing.T) *installFixture {
 	t.Helper()
+	return newInstallFixtureVersions(t, "0.1.0", "0.2.0")
+}
+
+// newInstallFixtureVersions is the kit source repo with those release tags (in order), its bare clone, the release
+// download dir, the install script and a temp HOME.
+func newInstallFixtureVersions(t *testing.T, versions ...string) *installFixture {
+	t.Helper()
 	f := &installFixture{
 		Project:  testkit.New(t),
 		download: filepath.Join(testkit.Dir(t), "download"),
@@ -37,7 +45,7 @@ func newInstallFixture(t *testing.T) *installFixture {
 	f.src = f.Root
 	f.bare = filepath.Join(filepath.Dir(f.download), "kit.git")
 	f.script = treePath(t, "install.sh")
-	for _, v := range []string{"0.1.0", "0.2.0"} {
+	for _, v := range versions {
 		f.commitVersion(t, v)
 	}
 	f.Git(filepath.Dir(f.bare), "clone", "-q", "--bare", f.src, f.bare)
@@ -163,6 +171,66 @@ func TestInstallUpgrades(t *testing.T) {
 	}
 	if !f.Exists(filepath.Join(f.home, ".obor", "bin", shimAsset("0.3.0"))) {
 		t.Errorf("the v0.3.0 release binary was not fetched into ~/.obor/bin")
+	}
+}
+
+// installVersion commits version v, pushes its tag to the fixture's bare repo and installs the kit.
+func (f *installFixture) installVersion(t *testing.T, v string) {
+	t.Helper()
+	f.commitVersion(t, v)
+	f.Git(f.src, "push", "-q", f.bare, "v"+v)
+	if rc, stdout, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("install v%s: exit %d\nstdout: %s\nstderr: %s", v, rc, stdout, stderr)
+	}
+}
+
+// Sessions loaded from a versioned tree run that tree until they restart, so three installs in a row keep the first
+// tree while it is younger than 14 days, though no link names it.
+func TestInstallKeepsAYoungOldTree(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t, "0.1.0")
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\n%s", rc, stderr)
+	}
+	for _, v := range []string{"0.2.0", "0.3.0"} {
+		f.installVersion(t, v)
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != filepath.Join(f.home, ".obor", "kits", "v0.3.0") {
+		t.Fatalf("~/.obor/kit -> %q (%v), want the v0.3.0 tree", target, err)
+	}
+	if fi, err := os.Stat(filepath.Join(f.home, ".obor", "kits", "v0.1.0")); err != nil || !fi.IsDir() {
+		t.Errorf("the v0.1.0 tree is gone after three installs: no link names it, but it is younger than 14 days (%v)", err)
+	}
+}
+
+// A tree older than 14 days goes once no link names it; the link's previous target stays whatever its age (the pair a
+// rollback keeps), so a session still running that tree loses nothing.
+func TestInstallPrunesTreesOlderThanFourteenDays(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t, "0.1.0")
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("first install: exit %d\n%s", rc, stderr)
+	}
+	first := filepath.Join(f.home, ".obor", "kits", "v0.1.0")
+	if fi, err := os.Stat(first); err != nil || !fi.IsDir() {
+		t.Fatalf("precondition: the v0.1.0 tree is installed (%v)", err)
+	}
+	older := time.Now().Add(-20 * 24 * time.Hour)
+	if err := os.Chtimes(first, older, older); err != nil {
+		t.Fatal(err)
+	}
+	// The second install's previous target is the aged v0.1.0: it stays.
+	f.installVersion(t, "0.2.0")
+	if fi, err := os.Stat(first); err != nil || !fi.IsDir() {
+		t.Errorf("the previous target's tree is gone after the install (%v)", err)
+	}
+	// The third install's previous target is v0.2.0: the aged v0.1.0 goes.
+	f.installVersion(t, "0.3.0")
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Errorf("the v0.1.0 tree is still there after 20 days with no link naming it: %v", err)
+	}
+	if fi, err := os.Stat(filepath.Join(f.home, ".obor", "kits", "v0.2.0")); err != nil || !fi.IsDir() {
+		t.Errorf("the previous target's tree v0.2.0 is gone after the install (%v)", err)
 	}
 }
 
