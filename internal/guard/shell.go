@@ -44,8 +44,9 @@ import (
 // Known bypasses (accidents, not an adversary): aliases and functions from the user's shell or git config (also
 // git -c alias.<x>=…); scripts run from a file (they are not read: test scripts contain git commits of their
 // fixtures); variables set by a command's output or by an earlier Bash call; interpreters (python, node, …) and
-// other writers not listed above; commands the parser rejects (the statements before the syntax error are still
-// checked, and the rejection is recorded in `.obor/state/unparsed.jsonl`); commands fed on stdin
+// other writers not listed above; commands the parser rejects (denied for every restricted role, with the parser's
+// error; each is recorded in `.obor/state/unparsed.jsonl` first, and the lead's call is checked as far as it parsed);
+// commands fed on stdin
 // (`echo git push | sh`, `echo git | xargs -I X X push`) and an unresolved command word whose verb is itself
 // unresolved or hidden in a substitution — the git pre-push hook is the backstop for pushes.
 
@@ -69,7 +70,8 @@ func (g *guard) script(src, cwd string, depth int) {
 	s.run(src)
 }
 
-// run parses src and walks it in this shell (eval): its cd and variables apply here.
+// run parses src and walks it in this shell (eval): its cd and variables apply here. A parse error is recorded, then
+// denied for a restricted role; the lead's call is walked as far as it parsed.
 func (s *shell) run(src string) {
 	if s.depth > maxDepth {
 		return
@@ -81,6 +83,10 @@ func (s *shell) run(src string) {
 	for st, err := range p.StmtsSeq(strings.NewReader(src)) {
 		if err != nil {
 			s.g.recordUnparsed(err)
+			if s.g.restricted {
+				deny("a Bash command the parser rejects (" + err.Error() + "): rewrite it as a command bash parses " +
+					"(split it, or put it in a file under the probe/scratch dir)")
+			}
 			break
 		}
 		stmts = append(stmts, st)
