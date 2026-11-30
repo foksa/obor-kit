@@ -28,11 +28,12 @@ import (
 // needs no acknowledgement ("…; waiting on owner: <why> — dispatch what does not need them"), and neither the idle
 // line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
 // the key in force), a plain obor idle "<why>", or ownerWaitMax after it began. The lead's own dispatch, brief or
-// review request keeps it in force. A wait begun while idle holds that key: no line goes for it and the ack leaves
-// idleAck alone. The wait is its own lifetime, keyed by its record's seq: once it expires its reminder (the ping with
-// the wait's age, and the owner told the project is idle) goes once for that wait, whatever acknowledgement, line or
-// ping its key had before it (idlePing). A key a wait does not hold, still open when the wait ends, gets the idle line
-// and the ping as any other.
+// review request keeps it in force. A wait begun while idle holds that key: no line goes for it, and its fold drops an
+// earlier acknowledgement of that key (an acknowledgement during the wait ends it and stays). The wait is its own
+// lifetime, keyed by its record's seq: once it expires its reminder (the ping with the wait's age, and the owner told
+// the project is idle) goes once for that wait, whatever acknowledgement, line or ping its key had before it (idlePing),
+// and the key is open again to every reader (obor idle, status, the idle rules) until a new acknowledgement. A key a
+// wait does not hold, still open when the wait ends, gets the idle line and the ping as any other.
 
 // idlePingAfter is how long after its line an unacknowledged idle state waits before the ping.
 const idlePingAfter = 30 * time.Minute
@@ -96,7 +97,8 @@ type idle struct {
 }
 
 // foldIdle folds r: the acknowledgement of an idle state, which begins an owner-wait (Owner) or ends the one in
-// force (any other).
+// force (any other). A wait begun on a key supersedes an earlier acknowledgement of it, so the readers (idleOpen,
+// idleText, status) see the key open again once the wait expires, as its reminder does.
 func (p *proj) foldIdle(r event.Record) {
 	if r.Task != event.IdleTask || r.Kind != event.KindFact || r.Step != event.StepIdleAck {
 		return
@@ -113,6 +115,11 @@ func (p *proj) foldIdle(r event.Record) {
 	p.folded.ownerWait = ownerWait{}
 	if d.Owner {
 		p.folded.ownerWait = ownerWait{seq: r.Seq, at: event.RecordTime(r), key: d.Key, why: d.Why, by: d.By}
+		if d.Key != 0 && p.folded.idleAck.Key == d.Key {
+			// the wait holds the key from here: an acknowledgement before it no longer answers it, so once the wait
+			// expires its key is open to every reader, as its reminder says (an ack during the wait ends it, below)
+			p.folded.idleAck = idleAck{}
+		}
 	} else if d.Key != 0 {
 		p.folded.idleAck = d
 	}
@@ -337,7 +344,8 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 //
 // The wait is its own lifetime: what its key had before it (an acknowledgement, a line, a ping) does not count against
 // its reminder, and a second wait on the same key reminds again. An acknowledgement after it began (plain or typed)
-// ends it, and the fold drops the wait, so any acknowledgement seen beside a wait is older than it. The ping's key and
+// ends it, and the fold drops the wait; one from before it the fold dropped when the wait began on its key, so acked is
+// never true beside a wait that holds the key. The ping's key and
 // the reminder's never meet: a wait's seq is an idle.ack fact's, never an end record's.
 func idlePing(idle bool, end int64, acked bool, lined time.Time, w ownerWait, waiting bool,
 	now time.Time) (key int64, since time.Time, due bool) {

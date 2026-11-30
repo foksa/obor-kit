@@ -240,6 +240,7 @@ func TestOwnerWaitReminder(t *testing.T) {
 		keys   []string   // their Of kinds, in order
 		waits  int        // the owner's notifications that the lead waits on them
 		idles  int        // and that the project is idle
+		acked  string     // at the end, the acknowledgement obor idle and status show ("": the key open, unacknowledged)
 	}{
 		{name: "key acked before the wait: the reminder",
 			before: append(lined, ack("a1"), wait("o1")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
@@ -250,10 +251,13 @@ func TestOwnerWaitReminder(t *testing.T) {
 			waits: 1, idles: 2},
 		{name: "a plain ack during the wait ends it: no reminder",
 			before: append(held, pass(time.Hour), ack("a1")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
-			waits: 1},
+			waits: 1, acked: "nothing next"},
 		{name: "the owner's typed prompt during the wait ends it: no reminder",
 			before: append(held, pass(time.Hour), typed), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
-			waits: 1},
+			waits: 1, acked: "the owner's prompt ended the wait on owner: " + why},
+		{name: "RV-295 reopened status: a typed ack of the key, a second wait on it, expired: the reminder, the key open",
+			before: append(held, pass(time.Hour), typed, wait("o2")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines: []string{again("12h")}, keys: []string{ruleIdlePing}, waits: 2, idles: 1},
 		{name: "a wait begun busy, then a new key: its idle line and ping at 12 h, one reminder",
 			before: []lineStep{dispatch, pass(0), wait("o1"), merged, pass(0), pass(idleSettle)},
 			after:  []lineStep{pass(12 * time.Hour), pass(idleSettle), pass(idlePingAfter), pass(time.Hour)},
@@ -318,6 +322,17 @@ func TestOwnerWaitReminder(t *testing.T) {
 				}
 				if w != c.waits || idle != c.idles {
 					t.Errorf("notifications %q: %d waits, %d idle; want %d, %d", h.panes.notes, w, idle, c.waits, c.idles)
+				}
+				// what obor idle and status show after it: the reminder's key open, or the ack made during the wait
+				shown, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, "show")})
+				st := h.a.Status().Project.Idle
+				switch {
+				case err != nil || st == nil:
+					t.Errorf("obor idle %q, %v; status idle %+v: want the idle state", shown, err, st)
+				case c.acked == "" && (!strings.HasPrefix(shown, "IDLE, not acknowledged since ") || st.Acked || st.Why != ""):
+					t.Errorf("obor idle %q, status %+v: want the key open, not acknowledged", shown, st)
+				case c.acked != "" && (shown != "IDLE: "+c.acked || !st.Acked || st.Why != c.acked):
+					t.Errorf("obor idle %q, status %+v: want acknowledged %q", shown, st, c.acked)
 				}
 			})
 		}
