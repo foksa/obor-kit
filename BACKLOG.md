@@ -29,6 +29,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (lead 11-30, at the next release's ship) obor send axis-alies and axis-maps: move the project rules in their `agents.kinds.*.job_note` into AGENTS.md and drop the key (T-1681: obor adds the kind's own note; validate warns); `obor setup agents` drops their kit kinds' `plugin` lines.
 - (owner 11-27; owner 11-30 build it, 12 h bound) `obor idle --owner`: T-1683 (prep `docs/research/idle-owner-prep.md`); owner's phone check after it merges.
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
 - (lead 11-24) agy's cli.log (`~/.gemini/antigravity-cli/cli.log`) is shared by every session: look for a per-session log setting.
