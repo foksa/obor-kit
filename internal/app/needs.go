@@ -111,7 +111,7 @@ func needsRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (int6
 		act := action{line: p.needsLine(r, n, now)}
 		if n == 0 { // the owner's toast rides the key's first line; a repeat does not toast again
 			title, body := needsToast(p, r)
-			act.after = func(ctx context.Context) { a.toast(ctx, title, body) }
+			act.after = func(ctx context.Context) { a.toast(ctx, p, title, body) }
 		}
 		return needsKey(r.Seq, n), act, true
 	}

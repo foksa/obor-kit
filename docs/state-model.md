@@ -291,11 +291,18 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   observation: the task's facts stay, but every elapsed-time baseline drops
   (`quietSince` and so the stall's escalation, blocked, lost; `seenWrite` stays) and the next good read starts new
   ones, so no unobserved interval counts. Kernel steps (dispatch, drive, task_done) read git themselves.
-- The owner's herdr toast for a needs-you (the needs rule's first line of a key) and for a stopped role agent's alarm
-  is a rule action's best-effort `after`: the line records first, and herdr's `shown`/`reason` changes nothing
-  after it — a toast not shown (`busy`, `rate_limited`, `disabled`, `no_foreground_client`) or any error is logged
-  once and dropped, never retried and no failed action. (The idle ping's `call` is unchanged.) Old
-  `notify.*`/`alarm.*` records replay and fold as nothing.
+- The owner's toast is best effort: a needs-you's first line, a stopped role agent's alarm and a blocked agent's wait
+  (rule `blocked`) toast as their rule action's `after`; `obor idle --owner` toasts after its ack fact. The line (or
+  the ack) records first, and the terminal's `shown`/`reason` changes nothing after it — a toast not shown (`busy`,
+  `rate_limited`, `disabled`, `no_foreground_client`) or any error is logged and dropped, never retried and no failed
+  action; the idle ping's `call` keeps its failure as the rule's, tried again on the next pass. Each toast's delivery
+  result is logged once per title and outcome in a serve's log, naming the terminal it went through, so a shown,
+  in-app-only or silent toast is visible too. Old `notify.*`/`alarm.*` records replay and fold as nothing.
+- Rule `blocked` (`blocked.go`): one toast per wait for each agent pane the identity table resolves whose terminal
+  status is `blocked`, keyed by the agent and the moment the observation of its blocked status began (serve's live
+  observation of the pane, as its identity and timers are: not a record). The body is the pane's note or the first
+  line of the question the screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
+  needs-you{blocked} toasts it already.
 
 ## Transitions
 
@@ -469,8 +476,9 @@ fields) outside a `fold*` function or a helper only folds call, naming the file,
   afresh.
 - **In-memory waits and claims**: the integrator's idle wait before a fresh start (`idleWait`), the
   rule pass's live state (`rules`: each rule's key, since when it holds — the idle line's settle window — and
-  its failures in a row; a restart starts it again), a
-  waiting task's last refusal (`waitLine`), a lane without a pane (`nopane`), a fresh
+  its failures in a row; a restart starts it again), the blocked rule's toasts by agent and the wait's observed
+  start (`blocked`, with the observation it keys on) and the toast results logged so far, by title and outcome
+  (`toasts`), a waiting task's last refusal (`waitLine`), a lane without a pane (`nopane`), a fresh
   brief's last failed stop (`roleFail`), whether serve read git for a close the log lacks (`closeRead`), and
   the admissions in force (`admits`: `config_set`'s and `review_close`'s; `roleworktree.go`: a replay starts with none).
 
