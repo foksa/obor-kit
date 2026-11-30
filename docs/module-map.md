@@ -138,7 +138,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 
 | file | concern | entry function |
 |---|---|---|
-| `activity.go` | the agents' own activity, the watchdogs' evidence: transcripts' last write and last turn, child processes under a pane's agent | `agentFiles.Activity` |
+| `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
@@ -329,6 +329,11 @@ on a file missing from this table or a listed file that is gone); the entry is t
   (`gitio.go`: `realGit`, the one adapter over real git), so its decision tests run on `fakegit_test.go`'s fake; the
   workflow contract table (`testkit.WorkflowContract`, run on internal/app's `FakeWorkflow` too) and the real-git cases
   are behind `//go:build integration` (`workflow_integration_test.go`, `scratch_integration_test.go`, `gitlock_integration_test.go`).
+- `activity`: the agents' own record of their work, the watchdogs' evidence, as the core's `AgentActivity` port: `Files`
+  (`activity.go`) reads each agent's transcript (its last write, and `lastTurn` from the file's tail a chunk at a time)
+  and the machine's process table (`background.ReadProcs`), with a pane's process info from the terminal
+  (`Options.Info`); `ErrUnknown` is the child check's "cannot tell", never idle. serve builds it; the core reads no file
+  or process table for activity.
 - `launch`: start, stop (the kill sequence) and restart an agent CLI in its pane (`Launcher`, panes via
   `app.PaneControl`, the agent's start itself the terminal's `port.AgentStarter`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
   `RestartLock`); `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`

@@ -17,7 +17,6 @@ import (
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/review"
-	"obor/internal/background"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -71,23 +70,16 @@ type Options struct {
 	Binary func() (NewBinary, bool)
 	// Follow is how often the binary watch asks Binary (30 s): its own timer, herdr connected or not.
 	Follow time.Duration
-	// Activity is what the agents themselves record of their work, the watchdogs' evidence (activity.go; nil: the
-	// agents' files under Home and the process table, with each pane's process info from Info).
+	// Activity is what the agents themselves record of their work, the watchdogs' evidence (internal/activity in
+	// production; nil: nothing known, which is never idle).
 	Activity AgentActivity
 	// Kinds are the agent kinds of the config the last merge-loop pass loaded: the watchdogs' kind lookups read them
 	// at each use, so a kind added by a config edit counts from the next pass, as in the terminal adapter that reads
 	// the same value (nil: the kinds of the config at the project's load, never refreshed).
 	Kinds func() agents.Kinds
-	// Home is the user's home holding the agents' transcripts: .claude/projects and .codex/sessions
-	// ("" : os.UserHomeDir).
-	Home string
-	// Info is the terminal's process info of one pane (Activity's child-process check; nil: unknown activity).
-	Info func(ctx context.Context, pane string) (port.ProcessInfo, error)
 	// Screen is a pane's visible text, its last lines, as the terminal shows it: what a blocked pane asks a person
 	// (nil: a blocked needs-you carries no question).
 	Screen func(ctx context.Context, pane string, lines int) (string, error)
-	// Procs is the machine's process table (Activity's child-process check; nil: background.ReadProcs).
-	Procs func(ctx context.Context) ([]background.Proc, error)
 	// Restore restarts the project's labelled panes that run no agent, after the terminal connection came back
 	// (restore.go; nil: never).
 	Restore port.Restorer

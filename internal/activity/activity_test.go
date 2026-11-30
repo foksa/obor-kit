@@ -1,4 +1,4 @@
-package app
+package activity
 
 import (
 	"context"
@@ -60,7 +60,7 @@ func TestTurn(t *testing.T) {
 	hugeEnd := write("huge.jsonl", started+output(10)+`{"type":"event_msg","payload":{"type":"task_complete","turn_id":"t1","error":{"message":"`+huge+`","codex_error_info":"usage_limit_exceeded"}}}`+"\n")
 	noTurn := write("noturn.jsonl", strings.Repeat(output(10<<10), 60)+`{"type":"event_msg","payload":{"type":"task_comp`)
 
-	f := &agentFiles{home: home}
+	f := &Files{home: home}
 	hit := agents.Turn{ID: "t1", Error: "usage_limit_exceeded", Details: "try again at 6:30 PM", Ended: true}
 	t2 := agents.Turn{ID: "t2"}
 	for _, tc := range []struct {
@@ -120,7 +120,7 @@ func TestActivity(t *testing.T) {
 	claude := write(".claude/projects/-proj-wt-L-01/5e1d0c2b-aaaa.jsonl", at)
 	write(".claude/projects/-proj-wt-L-01/other.jsonl", at.Add(time.Hour))
 	codex := write(".codex/sessions/2026/10/24/rollout-2026-10-24T15-05-17-01a1-cdx.jsonl", at.Add(time.Minute))
-	f := &agentFiles{home: home}
+	f := &Files{home: home}
 	for _, tc := range []struct {
 		name  string
 		pane  port.Pane
@@ -181,7 +181,7 @@ func TestBusy(t *testing.T) {
 		{"the shell has the foreground", port.ProcessInfo{ShellPID: shell, FgPGID: shell},
 			[]background.Proc{{PID: 1, PPID: 0, PGID: 1}, {PID: 80, PPID: 1, PGID: 80}}, false},
 	} {
-		f := &agentFiles{
+		f := &Files{
 			info:  func(context.Context, string) (port.ProcessInfo, error) { return tc.info, nil },
 			procs: func(context.Context) ([]background.Proc, error) { return tc.procs, nil },
 		}
@@ -204,17 +204,17 @@ func TestBusyUnknown(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name  string
-		files agentFiles
+		files Files
 		want  string // what the error says
 	}{
-		{"the foreground group is 0", agentFiles{info: info(0), procs: procs()}, "foreground process group is 0"},
-		{"the agent's pid is not in ps", agentFiles{info: info(2),
+		{"the foreground group is 0", Files{info: info(0), procs: procs()}, "foreground process group is 0"},
+		{"the agent's pid is not in ps", Files{info: info(2),
 			procs: procs(background.Proc{PID: 1, PPID: 0, PGID: 1}, background.Proc{PID: 70, PPID: 1, PGID: 70})},
 			"pid 2 is not in ps"},
-		{"ps itself fails", agentFiles{info: info(2),
+		{"ps itself fails", Files{info: info(2),
 			procs: func(context.Context) ([]background.Proc, error) { return nil, errors.New("ps: permission denied") }},
 			"ps: permission denied"},
-		{"the terminal gives no process info", agentFiles{}, "the terminal gives no process info"},
+		{"the terminal gives no process info", Files{}, "the terminal gives no process info"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			busy, err := tc.files.Busy(context.Background(), port.Pane{ID: "w1:p1"})
@@ -225,7 +225,7 @@ func TestBusyUnknown(t *testing.T) {
 	}
 	// A terminal's own process-info error is passed on as it is: the caller treats it as unknown too.
 	some := fmt.Errorf("pane w1:p1: gone")
-	f := agentFiles{info: func(context.Context, string) (port.ProcessInfo, error) { return port.ProcessInfo{}, some }}
+	f := Files{info: func(context.Context, string) (port.ProcessInfo, error) { return port.ProcessInfo{}, some }}
 	if _, err := f.Busy(context.Background(), port.Pane{ID: "w1:p1"}); !errors.Is(err, some) {
 		t.Errorf("Busy = %v, want the terminal's error", err)
 	}

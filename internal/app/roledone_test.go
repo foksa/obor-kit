@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -422,7 +423,16 @@ func TestRoleDoneOpenCodeRecordedTranscript(t *testing.T) {
 	t.Parallel()
 	h, _ := newIdentHarness(t)
 	h.withLead()
-	h.a.activity = &agentFiles{home: t.TempDir()}
+	h.panes.activityFn = func(_ agents.Kind, p port.Pane) (time.Time, bool) {
+		if p.Transcript == "" {
+			return time.Time{}, false
+		}
+		fi, err := os.Stat(p.Transcript)
+		if err != nil {
+			return time.Time{}, false
+		}
+		return fi.ModTime(), true
+	}
 	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{}), nil }
 	h.snap.Panes = append(h.snap.Panes,
 		port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Agent: "opencode", Label: "pj-advisor", Status: "idle"},

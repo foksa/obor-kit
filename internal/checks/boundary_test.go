@@ -52,7 +52,7 @@ var layerOf = map[string]string{
 
 	"internal/herdr": adapter, "internal/hc": adapter, "internal/rex": adapter, "internal/herdrapp": adapter, "internal/checks": adapter,
 	"internal/launch": adapter, "internal/mcp": adapter, "internal/guard": adapter, "internal/setup": adapter,
-	"internal/service": adapter,
+	"internal/service": adapter, "internal/activity": adapter,
 
 	"internal/view": view,
 
@@ -194,6 +194,9 @@ func TestBoundaryRules(t *testing.T) {
 		{"internal/config", "internal/agents", true},
 		{"internal/launch", "internal/agents/claude", true},
 		{"internal/app", "internal/agents", true},
+		{"internal/activity", "internal/app/port", true},
+		{"internal/activity", "internal/background", true},
+		{"internal/app", "internal/activity", false},
 		{"internal/view", "internal/app", false},
 		{"internal/web", "internal/app", false},
 		{"internal/app/describe", "internal/app", false},
