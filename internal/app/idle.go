@@ -29,8 +29,10 @@ import (
 // line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
 // the key in force), a plain obor idle "<why>", or ownerWaitMax after it began. The lead's own dispatch, brief or
 // review request keeps it in force. A wait begun while idle holds that key: no line goes for it and the ack leaves
-// idleAck alone, so once the wait expires the ping fires with the wait's age and the owner is told the project is
-// idle; a key still open then gets the idle line and the ping as any other.
+// idleAck alone. The wait is its own lifetime, keyed by its record's seq: once it expires its reminder (the ping with
+// the wait's age, and the owner told the project is idle) goes once for that wait, whatever acknowledgement, line or
+// ping its key had before it (idlePing). A key a wait does not hold, still open when the wait ends, gets the idle line
+// and the ping as any other.
 
 // idlePingAfter is how long after its line an unacknowledged idle state waits before the ping.
 const idlePingAfter = 30 * time.Minute
@@ -294,24 +296,60 @@ func idleOwnerRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) 
 	return n.end, action{line: idleOwnerLine(n.last, w.why)}, ok && waiting && !w.holds(n.end)
 }
 
-// idlePingRule is the ping's rule: idlePingAfter after the key's line, still open and no owner-wait in force, the
-// owner's notification and the line again. A key the wait held counts its line as the wait itself: once the wait
-// expires the ping carries the wait's age.
+// idlePingRule is the ping's rule (idlePing decides it): the owner's notification and the idle line again, with its
+// age.
 func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
-	n, ok := p.idleOpen(cfgOf(fx))
+	n := p.idleNow(cfgOf(fx))
+	ok := n.ok && p.out.Lead() != ""
+	acked := p.folded.idleAck.Key == n.end
 	w, waiting := p.ownerWaitAt(now)
 	lined, did := p.folded.did[event.Of{Kind: ruleIdle, Seq: n.end}]
-	if w.holds(n.end) {
-		lined, did = w.at, true
-	}
 	a.mu.Unlock()
-	if !ok || waiting || !did || now.Sub(lined) < idlePingAfter {
+	if !did {
+		lined = time.Time{}
+	}
+	key, since, due := idlePing(ok, n.end, acked, lined, w, waiting, now)
+	if !due {
 		return 0, action{}, false
 	}
 	title, body := "obor: "+p.name+" is idle", strings.TrimPrefix(idleLine(n.last), "[obor] ")
-	return n.end, action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(lined)) + ")",
+	return key, action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(since)) + ")",
 		call: func(ctx context.Context) error { return a.panes.Notify(ctx, title, body) }}, true
+}
+
+// idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once) and when its
+// age counts from. idle: nothing in flight and the project has a lead; end: the idle key (0: no end yet); acked: an
+// acknowledgement names it; lined: when its idle line went (zero: none); w: the last owner-wait (seq 0: none, or one
+// an acknowledgement ended), waiting: in force (begun less than ownerWaitMax ago).
+//
+//	| at now                                                   | ping                                          |
+//	|----------------------------------------------------------|-----------------------------------------------|
+//	| busy, no lead, or no end yet                             | none                                          |
+//	| an owner-wait in force                                   | none                                          |
+//	| an expired wait that began idle on this key (holds it)   | the wait's reminder: keyed by the wait's seq, |
+//	|                                                          | aged from the wait, once per wait             |
+//	| otherwise (no wait, or one begun busy or on another key):|                                               |
+//	|   the key acknowledged                                   | none                                          |
+//	|   its idle line idlePingAfter ago                        | the ping: keyed by the idle key, aged from    |
+//	|                                                          | the line, once per key                        |
+//	|   its line younger, or none                              | none                                          |
+//
+// The wait is its own lifetime: what its key had before it (an acknowledgement, a line, a ping) does not count against
+// its reminder, and a second wait on the same key reminds again. An acknowledgement after it began (plain or typed)
+// ends it, and the fold drops the wait, so any acknowledgement seen beside a wait is older than it. The ping's key and
+// the reminder's never meet: a wait's seq is an idle.ack fact's, never an end record's.
+func idlePing(idle bool, end int64, acked bool, lined time.Time, w ownerWait, waiting bool,
+	now time.Time) (key int64, since time.Time, due bool) {
+	switch {
+	case !idle || end == 0 || waiting:
+		return 0, time.Time{}, false
+	case w.holds(end):
+		return w.seq, w.at, true
+	case acked || lined.IsZero() || now.Sub(lined) < idlePingAfter:
+		return 0, time.Time{}, false
+	}
+	return end, lined, true
 }
 
 // idleLine is the lead's line for the idle state that followed last.

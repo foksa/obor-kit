@@ -183,6 +183,160 @@ func TestIdleRules(t *testing.T) {
 	}
 }
 
+// The owner-wait's 12 h reminder (idlePing), one table: what the key had before the wait, what happened during it,
+// and what goes at 12 h. The wait is its own lifetime, keyed by its record's seq: an ack or a ping of its key from
+// before it does not stop its reminder, an ack during it ends it, and each wait reminds once. Every row runs twice:
+// as it is, and with serve restarted (its log replayed) just before the 12 h.
+func TestOwnerWaitReminder(t *testing.T) {
+	t.Parallel()
+	const why = "the API key"
+	pass := func(d time.Duration) lineStep {
+		return func(_ *testing.T, h *harness) {
+			h.now = h.now.Add(d)
+			h.a.rulePass(context.Background(), rules, withAppCfg(h.a, &Loop{}))
+		}
+	}
+	env := func(h *harness, call string) wire.Envelope {
+		return wire.Envelope{Root: h.root, Role: "lead", Agent: "pj-lead", CallID: call}
+	}
+	wait := func(call string) lineStep {
+		return func(t *testing.T, h *harness) {
+			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, call), Owner: true, Why: why}); err != nil ||
+				got != "WAITING ON OWNER: "+why {
+				t.Fatalf("obor idle --owner: %q, %v", got, err)
+			}
+		}
+	}
+	ack := func(call string) lineStep {
+		return func(t *testing.T, h *harness) {
+			if got, err := h.a.idleCall(wire.IdleReq{Envelope: env(h, call), Why: "nothing next"}); err != nil ||
+				got != "ACKED idle: nothing next" {
+				t.Fatalf("obor idle: %q, %v", got, err)
+			}
+		}
+	}
+	typed := func(t *testing.T, h *harness) {
+		if got, err := h.a.ownerTypedCall(wire.OwnerTypedReq{Envelope: env(h, "t1")}); err != nil ||
+			got != "ENDED wait on owner: "+why {
+			t.Fatalf("owner_typed: %q, %v", got, err)
+		}
+	}
+	dispatch := func(t *testing.T, h *harness) {
+		addRecord(t, h, "T-1", event.StepDispatched, event.KindFact, event.Dispatch{Lane: "L-01", Dir: h.lane("L-01"),
+			Agent: "pj-l-01", Branch: "task/T-1", Target: "main"})
+	}
+	merged := taskMerged("T-1", "")
+	line := idleLine("T-1 merged (outside obor serve)")
+	owner := idleOwnerLine("T-1 merged (outside obor serve)", why)
+	again := func(age string) string { return line + " (again, " + age + ")" }
+	// lined: T-1 merged and its idle line out; held: T-1 merged and a wait begun on its key before its line.
+	lined := []lineStep{merged, pass(0), pass(idleSettle)}
+	held := []lineStep{merged, pass(0), wait("o1")}
+	cases := []struct {
+		name   string
+		before []lineStep // up to the restart
+		after  []lineStep // from the restart on
+		lines  []string   // the idle rules' lines, in order
+		keys   []string   // their Of kinds, in order
+		waits  int        // the owner's notifications that the lead waits on them
+		idles  int        // and that the project is idle
+	}{
+		{name: "key acked before the wait: the reminder",
+			before: append(lined, ack("a1"), wait("o1")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines: []string{line, again("12h")}, keys: []string{ruleIdle, ruleIdlePing}, waits: 1, idles: 1},
+		{name: "key pinged at 30 min before the wait, unacked: the reminder",
+			before: append(lined, pass(idlePingAfter), wait("o1")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines: []string{line, again("30m"), again("12h")}, keys: []string{ruleIdle, ruleIdlePing, ruleIdlePing},
+			waits: 1, idles: 2},
+		{name: "a plain ack during the wait ends it: no reminder",
+			before: append(held, pass(time.Hour), ack("a1")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			waits: 1},
+		{name: "the owner's typed prompt during the wait ends it: no reminder",
+			before: append(held, pass(time.Hour), typed), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			waits: 1},
+		{name: "a wait begun busy, then a new key: its idle line and ping at 12 h, one reminder",
+			before: []lineStep{dispatch, pass(0), wait("o1"), merged, pass(0), pass(idleSettle)},
+			after:  []lineStep{pass(12 * time.Hour), pass(idleSettle), pass(idlePingAfter), pass(time.Hour)},
+			lines:  []string{owner, line, again("30m")}, keys: []string{ruleIdleOwner, ruleIdle, ruleIdlePing},
+			waits: 1, idles: 1},
+		{name: "a second wait on the key after the first expired: a second reminder",
+			before: append(held, pass(12*time.Hour), wait("o2")), after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines: []string{again("12h"), again("12h")}, keys: []string{ruleIdlePing, ruleIdlePing}, waits: 2, idles: 2},
+		{name: "RV-295 previously acked: a wait, its key's line, an ack, a second wait on the key: the reminder",
+			before: []lineStep{wait("o1"), merged, pass(0), pass(idleSettle), ack("a1"), wait("o2")},
+			after:  []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines:  []string{owner, again("12h")}, keys: []string{ruleIdleOwner, ruleIdlePing}, waits: 2, idles: 1},
+		{name: "RV-295 already pinged: a wait expired, its key's line and ping, a second wait on the key: the reminder",
+			before: []lineStep{wait("o1"), merged, pass(0), pass(idleSettle), pass(12 * time.Hour), pass(idleSettle),
+				pass(idlePingAfter), wait("o2")},
+			after: []lineStep{pass(12 * time.Hour), pass(time.Hour)},
+			lines: []string{owner, line, again("30m"), again("12h")},
+			keys:  []string{ruleIdleOwner, ruleIdle, ruleIdlePing, ruleIdlePing}, waits: 2, idles: 2},
+	}
+	for _, c := range cases {
+		for _, restart := range []bool{false, true} {
+			t.Run(c.name+"/restart "+strconv.FormatBool(restart), func(t *testing.T) {
+				t.Parallel()
+				h := ruleHarness(t)
+				for _, s := range c.before {
+					s(t, h)
+				}
+				if restart {
+					restartRig(t, h)
+				}
+				for _, s := range c.after {
+					s(t, h)
+				}
+				ofs, lines := ruleLines(t, h)
+				var keys []string
+				for _, of := range ofs {
+					keys = append(keys, of.Kind)
+				}
+				if !slices.Equal(lines, c.lines) || !slices.Equal(keys, c.keys) {
+					t.Errorf("lines %q (%v), want %q (%v)", lines, keys, c.lines, c.keys)
+				}
+				waits := ownerWaitSeqs(t, h.root)
+				for i, of := range ofs {
+					if slices.Contains(ofs[:i], of) {
+						t.Errorf("two lines of one key %v: %q", of, lines)
+					}
+					if reminder := strings.HasSuffix(lines[i], "(again, 12h)"); reminder != slices.Contains(waits, of.Seq) {
+						t.Errorf("line %q keyed by %v, the owner-waits %v: want a 12 h reminder keyed by its wait alone",
+							lines[i], of, waits)
+					}
+				}
+				var w, idle int
+				for _, n := range h.panes.notes {
+					switch {
+					case strings.HasPrefix(n, "obor: pj waits on you: "):
+						w++
+					case strings.HasPrefix(n, "obor: pj is idle: "):
+						idle++
+					default:
+						t.Errorf("notification %q, want a wait's or the idle one", n)
+					}
+				}
+				if w != c.waits || idle != c.idles {
+					t.Errorf("notifications %q: %d waits, %d idle; want %d, %d", h.panes.notes, w, idle, c.waits, c.idles)
+				}
+			})
+		}
+	}
+}
+
+// ownerWaitSeqs is the seqs of root's owner-waits (idle.ack facts with owner set).
+func ownerWaitSeqs(t *testing.T, root string) []int64 {
+	t.Helper()
+	var seqs []int64
+	for _, r := range readLog(t, root) {
+		var d idleAck
+		if r.Task == event.IdleTask && r.Step == event.StepIdleAck && json.Unmarshal(r.Data, &d) == nil && d.Owner {
+			seqs = append(seqs, r.Seq)
+		}
+	}
+	return seqs
+}
+
 // The worker start rule's condition, one table (condition → action). T-1 on L-01, its worker pj-l-01's
 // pane w1:p1 labelled, at its shell unless the case's worker runs: a worker job outstanding, no block, no claim and no
 // project pause start pj-l-01 there without --fresh, with that job's wake, keyed by the dispatch fact; a model's pause
