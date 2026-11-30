@@ -774,17 +774,18 @@ func newTestApp(opt Options, panes *fakePanes, lanes *fakeLanes) *App {
 // in-memory herdr (fakePanes) and lane table. setup builds the prior state; the event is the first action after it.
 
 type fakePanes struct {
-	busy      bool
-	busyErr   error
-	last      time.Time // the transcript's last write (zero: unknown)
-	screen    string    // what Screen shows
-	screenErr error
-	screens   []string // the panes Screen was asked about
-	notifyFn  func() error
-	notes     []string
-	asked     []string // the panes Busy was asked about
-	turn      agents.Turn
-	turned    bool // Turn knows turn
+	busy       bool
+	busyErr    error
+	last       time.Time                                      // the transcript's last write (zero: unknown)
+	activityFn func(agents.Kind, port.Pane) (time.Time, bool) // Activity's answer (nil: last, known when set)
+	screen     string                                         // what Screen shows
+	screenErr  error
+	screens    []string // the panes Screen was asked about
+	notifyFn   func() error
+	notes      []string
+	asked      []string // the panes Busy was asked about
+	turn       agents.Turn
+	turned     bool // Turn knows turn
 	// Snapshot's answer: snap when an error does not come first (nil snap, nil err: "not in the table", as for the
 	// table's rows); after runs once the answer is read, before it returns (a stream event landing in between);
 	// snaps counts the calls.
@@ -824,12 +825,15 @@ func (f *fakePanes) Busy(_ context.Context, pane port.Pane) (bool, error) {
 	return f.busy, f.busyErr
 }
 
-func (f *fakePanes) Activity(agents.Kind, port.Pane) (time.Time, bool) {
+func (f *fakePanes) Activity(k agents.Kind, pane port.Pane) (time.Time, bool) {
+	if f.activityFn != nil {
+		return f.activityFn(k, pane)
+	}
 	return f.last, !f.last.IsZero()
 }
 
 // Transcript is the path the test's pane reports, if any (the fake panes have no session id: the file's lookup is
-// agentFiles').
+// the activity adapter's).
 func (f *fakePanes) Transcript(_ agents.Kind, pane port.Pane) string { return pane.Transcript }
 
 // Screen is what the pane shows, its last lines raw (lines is honoured, as herdr's pane.read does): the question a

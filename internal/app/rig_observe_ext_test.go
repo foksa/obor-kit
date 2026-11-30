@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io/fs"
 	"net"
+	"obor/internal/activity"
 	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -28,7 +29,7 @@ type rig struct {
 	t     *testing.T
 	root  string // the project "pj"
 	wt    string // its lanes' parent dir
-	home  string // Options.Home: the agents' home beside them (a transcript a test needs goes here)
+	home  string // the activity adapter's Home: the agents' home beside them (a transcript a test needs goes here)
 	lanes *fakeLanes
 	clock *clock
 
@@ -528,7 +529,7 @@ func quietProcs(context.Context) ([]background.Proc, error) {
 	return []background.Proc{{PID: 2, PPID: 1, PGID: 2}}, nil
 }
 
-// procsFn is the machine's process table as the app's activity reads it (Options.Procs).
+// procsFn is the machine's process table as the activity adapter reads it (activity.Options.Procs).
 func (r *rig) procsFn(context.Context) ([]background.Proc, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -546,8 +547,9 @@ func (r *rig) start() {
 	r.out = &syncBuf{}
 	r.app = app.New(app.Options{Root: r.root, Tick: rigTick(r.t), Retry: 5 * time.Millisecond,
 		StepRetry: 5 * time.Millisecond, StepRetryMax: 40 * time.Millisecond,
-		Now: r.clock.Now, Out: r.out, Info: at.Info, Screen: at.Screen, Procs: r.procsFn, Refresh: port.Refreshed,
-		Home: r.home, Loop: r.loop, Restore: r.restore}, at.Panes, r.lanes)
+		Now: r.clock.Now, Out: r.out,
+		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: r.procsFn}), Screen: at.Screen,
+		Refresh: port.Refreshed, Loop: r.loop, Restore: r.restore}, at.Panes, r.lanes)
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel, r.done = cancel, make(chan struct{})
 	go func() {
