@@ -89,6 +89,17 @@ func Notify(ctx context.Context, path string, r Req) error {
 	return err
 }
 
+// Register sends a hook's inbox registration r to the app listening at path: one dial, never retried, under its
+// method's deadline (the table's Inbox, 1 s; OBOR_CALL_DEADLINE or a test's WaitsKey when set) or ctx's, the earlier,
+// so a stale socket or a silent serve costs the hook at most that before its own requests, whose deadlines and retries
+// are their own. Its error: the app's refusal or the transport's.
+func Register(ctx context.Context, path string, r *InboxReq) error {
+	_, d := waitsFor(ctx, MethodInbox)
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	return Notify(ctx, path, r)
+}
+
 // Once is Notify with the reply line: one attempt, never retried (a read such as where, whose caller decides on its
 // own what a serve that is not there means). Absent: no app listens at path.
 func Once(ctx context.Context, path string, r Req) (string, error) {
@@ -108,7 +119,8 @@ const (
 	verdictDeadline     = 15 * time.Second // a CLI verdict, an MCP tool's call
 	turnDeadline        = 8 * time.Second  // a hook's turn and SessionStart (session) calls
 	stopFailureDeadline = 5 * time.Second  // the StopFailure hook's stopped call
-	leadLinesDeadline   = 3 * time.Second  // the prompt and stop hooks' inbox call, the lead's lead_lines and owner_typed calls
+	leadLinesDeadline   = 3 * time.Second  // the lead's lead_lines and owner_typed calls
+	inboxDeadline       = 1 * time.Second  // a hook's inbox registration (Register): one attempt, never retried
 	pruneDeadline       = 90 * time.Second // obor prune: one git call per branch, over a thousand the first time
 	driveDeadline       = 75 * time.Second // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
 )
@@ -124,8 +136,8 @@ const (
 // shorter ones a test puts on a call's context under WaitsKey, so a serve restart it wants to survive costs it tens of
 // milliseconds instead of seconds.
 type Waits struct {
-	Verdict, Turn, StopFailure, LeadLines, Prune, Drive time.Duration
-	RetryWait, Margin                                   time.Duration
+	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive time.Duration
+	RetryWait, Margin                                          time.Duration
 }
 
 // WaitsKey is the context key of a call's waits: a test gives one call short ones with
@@ -138,6 +150,7 @@ var waits = Waits{
 	Turn:        turnDeadline,
 	StopFailure: stopFailureDeadline,
 	LeadLines:   leadLinesDeadline,
+	Inbox:       inboxDeadline,
 	Prune:       pruneDeadline,
 	Drive:       driveDeadline,
 	RetryWait:   askRetryWait,
@@ -151,8 +164,10 @@ func (w Waits) deadline(method string) time.Duration {
 		return w.Turn
 	case MethodStopped:
 		return w.StopFailure
-	case MethodLeadLines, MethodOwnerTyped, MethodInbox:
+	case MethodLeadLines, MethodOwnerTyped:
 		return w.LeadLines
+	case MethodInbox:
+		return w.Inbox
 	case MethodPrune:
 		return w.Prune
 	case MethodDrive:

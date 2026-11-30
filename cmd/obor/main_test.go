@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -736,12 +737,13 @@ func TestTurnHooks(t *testing.T) {
 	}
 }
 
-// Every prompt and stop hook, and SessionStart, registers its session's inbox first (one inbox request before anything
-// else it asks serve): the agent, its role, the event's session and the record from the hook's environment, whatever
-// the kind (Claude's messaging socket, OpenCode's and pi's plugin variable) and whichever branch the hook then takes —
-// a lead's prompt that is no owner's (an obor line, testdata/prompt-inbox-line.json), a worker's obor job prompt, a
-// lead's and a worker's stop in an active stop loop, a worker's stop with background tasks running, a worker's stop
-// its pending task_done blocks. Only SessionStart's says began.
+// Every prompt and stop hook, SessionStart and StopFailure, registers its session's inbox first (one inbox request
+// before anything else it asks serve): the agent, its role, the event's session and the record from the hook's
+// environment, whatever the kind (Claude's messaging socket, OpenCode's and pi's plugin variable, whose turn that ends
+// on an error reaches the same stop-failure branch) and whichever branch the hook then takes — a lead's prompt that is
+// no owner's (an obor line, testdata/prompt-inbox-line.json), a worker's obor job prompt, a lead's and a worker's stop
+// in an active stop loop, a worker's stop with background tasks running, a worker's stop its pending task_done blocks,
+// a worker's and a lead's stop failure (its stopped request after it). Only SessionStart's says began.
 func TestHooksRegisterTheInbox(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -770,6 +772,7 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 	worker := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
 	running := map[string]any{"background_tasks": []map[string]any{{"status": "running"}}}
 	active := map[string]any{"stop_hook_active": true}
+	failed := map[string]any{"error": "rate_limit", "error_details": "429 Too Many Requests"}
 	rows := []struct {
 		name, hook, cwd, input string
 		env                    []string
@@ -783,6 +786,8 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 		{"a worker's stop in an active loop", "stop", lane, event("Stop", lane, active), worker, "pj-l-01", "worker"},
 		{"a worker's stop with background tasks", "stop", lane, event("Stop", lane, running), worker, "pj-l-01", "worker"},
 		{"a lead's session start", "session-start", p.Root, event("SessionStart", p.Root, nil), lead, "pj-lead", "lead"},
+		{"a worker's stop failure", "stop-failure", lane, event("StopFailure", lane, failed), worker, "pj-l-01", "worker"},
+		{"a lead's stop failure", "stop-failure", p.Root, event("StopFailure", p.Root, failed), lead, "pj-lead", "lead"},
 	}
 	dir, err := os.MkdirTemp("", "reg") // short: a unix socket path is limited
 	if err != nil {
@@ -813,7 +818,87 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 				t.Errorf("%s, %s: inbox request %+v (record %+v); want %s's (role %s), session sid-1, socket %s, began only "+
 					"at its session start", kind.name, r.name, c, c.Record, r.agent, r.role, sock)
 			}
+			// A stop failure's own request still follows its registration (its branch: stopFailure).
+			if r.hook == "stop-failure" && (len(m) != before+2 || m[before+1] != wire.MethodStopped ||
+				calls[before+1].Error != "rate_limit") {
+				t.Errorf("%s, %s: serve got %v; want the registration, then one stopped request", kind.name, r.name, m[before:])
+			}
 		}
+	}
+}
+
+// A serve that never answers the inbox registration (a stale socket's listener, a serve stuck on it) costs the hook
+// one attempt of at most a second (wire.Register's bound), and the session request after it still gets its own
+// deadline: answered 2 s after it was sent, past the registration's bound, it is recorded (no "not recorded" line).
+func TestInboxRegistrationIsBounded(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t)
+	lane := p.LaneDir("L-01")
+	sock := wire.SocketPath(p.Root)
+	if err := os.MkdirAll(filepath.Dir(sock), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	var mu sync.Mutex
+	var methods []string
+	var at []time.Time
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				r := bufio.NewReader(c)
+				b, _ := r.ReadBytes('\n')
+				var req struct {
+					Method string `json:"method"`
+				}
+				_ = json.Unmarshal(b, &req)
+				mu.Lock()
+				methods, at = append(methods, req.Method), append(at, time.Now())
+				mu.Unlock()
+				if req.Method == wire.MethodInbox {
+					_, _ = io.Copy(io.Discard, r) // silent: never answers, holds the connection until the caller drops it
+					return
+				}
+				time.Sleep(2 * time.Second) // past the registration's bound, inside the session's own deadline
+				_, _ = c.Write([]byte(`{"reply":"SESSION pj-l-01 sid-9"}` + "\n"))
+			}()
+		}
+	}()
+	dir, err := os.MkdirTemp("", "reg") // short: a unix socket path is limited
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	env := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01", "OBOR_LANE=L-01", "OBOR_STATE_HOME=" + t.TempDir(),
+		"CLAUDE_CODE_MESSAGING_SOCKET=" + filepath.Join(dir, "s.sock")}
+	event, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": lane, "session_id": "sid-9",
+		"transcript_path": "/claude/projects/x/sid-9.jsonl", "source": "startup"})
+
+	rc, _, stderr, took := shimRun(t, lane, string(event), env, oborBin, "hook", "session-start")
+	if rc != 0 {
+		t.Fatalf("exit %d, %s", rc, stderr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(methods) != 2 || methods[0] != wire.MethodInbox || methods[1] != wire.MethodSession {
+		t.Fatalf("serve got %v; want the inbox registration, then the session", methods)
+	}
+	if gap := at[1].Sub(at[0]); gap > 1500*time.Millisecond {
+		t.Errorf("the session request came %v after the registration; want the registration given up within 1 s", gap)
+	}
+	if strings.Contains(stderr, "not recorded") {
+		t.Errorf("stderr %q: the session request, answered in 2 s, was cut short; want its own deadline", stderr)
+	}
+	if took > 9*time.Second {
+		t.Errorf("the hook took %v; want it under its 10 s timeout with margin", took)
 	}
 }
 
