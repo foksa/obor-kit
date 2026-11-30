@@ -8,16 +8,12 @@ import (
 	"obor/internal/agents"
 )
 
-// OverrideFile is agy's override file (agents.OverrideDir: .obor/agy/), in agy's own settings format: laid over the
-// user's saved settings for every start (whole on a trimmed start; without modeKeys and agentMode on a lead's start).
-const OverrideFile = "settings_override.json"
-
-// modeKeys are the agy settings keys that set a permission mode, omitted from the project's override on a lead's start
-// so a lead keeps plain auto mode while taking the override's permissions and other keys.
-var modeKeys = []string{"toolPermission"}
-
 // UserSettingsFile is the user's saved agy settings, relative to HOME.
 const UserSettingsFile = ".gemini/antigravity-cli/settings.json"
+
+// ProjectConfig is the manifest's project_config, the file a setting for agy's agents belongs in: agy keeps no project
+// settings file, so it is the user's saved settings.
+const ProjectConfig = "~/" + UserSettingsFile
 
 // MCPRule is the permission rule that lets obor's MCP tools run with no prompt (the workspace server is named obor).
 const MCPRule = "mcp(obor/*)"
@@ -44,46 +40,27 @@ func UserSettings(env map[string]string, read func(string) ([]byte, error)) map[
 }
 
 // Settings is a start's --settings document. agy lays it over the user's saved settings by top-level key, a key it
-// names replacing the saved value whole, so each key it names is the user's saved value with over laid over it (a JSON
-// Merge Patch) and obor's entries last:
-//   - every key over names (on a lead's start, without modeKeys: the lead takes the override's permissions and other
-//     keys, never its permission or agent mode; a key over deletes, null, is left out so the saved value applies);
-//   - toolPermission "always-proceed" on a lane start (a worker's or the drive agent's: lane), unless the override
-//     names that key: agy's allow rules cannot cover a compound command's every part, so its own permission dialog
-//     would ask for a lane's checks and read-only shell (docs/research/agy-probes.md P12), while obor's hooks
-//     (hook.go, whose deny is final) guard every call;
+// names replacing the saved value whole, so each key it names is obor's entry:
+//   - toolPermission "always-proceed" on a lane start (a worker's or the drive agent's: lane): agy's allow rules
+//     cannot cover a compound command's every part, so its own permission dialog would ask for a lane's checks and
+//     read-only shell (docs/research/agy-probes.md P12), while obor's hooks (hook.go, whose deny is final) guard
+//     every call;
 //   - agentMode "auto" for every agent, a lead too (auto mode runs commands in agy's sandbox and has its reviewer
 //     approve, with no prompt, the re-run of one the sandbox refused: a socket, the network, a write outside the
-//     workspace; docs/research/agy-probes.md P11), obor's hooks (hook.go) guarding every call; a trimmed start's
-//     override names the mode it wants instead, and a lead's never applies (so a lead is always auto);
-//   - permissions, its allow list gaining MCPRule and CommandRule, and on a trimmed start TemplatesRule(kit) (kit "":
-//     none);
+//     workspace; docs/research/agy-probes.md P11), obor's hooks (hook.go) guarding every call;
+//   - permissions, the user's allow list gaining MCPRule and CommandRule, and on a trimmed start TemplatesRule(kit)
+//     (kit ""): none;
 //   - trustedWorkspaces gaining dir when dir is a worktree obor made for the agent (a lane's or a role's: dir is not
 //     root): agy trusts by exact path and loads the workspace's MCP config and hooks only in a folder trusted when it
 //     starts, so a lane at agy's trust dialog would run without obor's server even once it is answered. A start in
 //     root leaves the key to the saved value: trusting the main checkout is the owner's answer to agy's dialog.
-func Settings(user, over map[string]any, lead, lane bool, dir, root, kit string) map[string]any {
-	if lead && len(over) > 0 {
-		over = maps.Clone(over)
-		for _, k := range modeKeys {
-			delete(over, k)
-		}
-	}
-	merged := agents.MergePatch(user, over)
+func Settings(user map[string]any, lead, lane bool, dir, root, kit string) map[string]any {
 	out := map[string]any{}
-	for k := range over {
-		if v, ok := merged[k]; ok {
-			out[k] = v
-		}
-	}
-	if _, named := over["toolPermission"]; lane && !named {
+	if lane {
 		out["toolPermission"] = "always-proceed"
 	}
 	out["agentMode"] = "auto"
-	if mode := over["agentMode"]; !lead && mode != nil {
-		out["agentMode"] = mode
-	}
-	perms, _ := merged["permissions"].(map[string]any)
+	perms, _ := user["permissions"].(map[string]any)
 	perms = maps.Clone(perms)
 	if perms == nil {
 		perms = map[string]any{}
@@ -95,7 +72,7 @@ func Settings(user, over map[string]any, lead, lane bool, dir, root, kit string)
 	perms["allow"] = with(perms["allow"], rules...)
 	out["permissions"] = perms
 	if dir != "" && root != "" && filepath.Clean(dir) != filepath.Clean(root) {
-		out["trustedWorkspaces"] = with(merged["trustedWorkspaces"], filepath.Clean(dir))
+		out["trustedWorkspaces"] = with(user["trustedWorkspaces"], filepath.Clean(dir))
 	}
 	return out
 }

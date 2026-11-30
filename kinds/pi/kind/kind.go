@@ -183,6 +183,7 @@ func describe() map[string]any {
 		"transcript":       TranscriptGlob,
 		"inbox_record":     []string{InboxVar},
 		"project_warnings": true,
+		"project_config":   ProjectConfig,
 		"mcp_lane": map[string]any{"registered": true, "how": "-e " + Extension("{kit}") +
 			" (the extension registers " + filepath.Join("{kit}", "bin", "obor") + " mcp)"},
 	}

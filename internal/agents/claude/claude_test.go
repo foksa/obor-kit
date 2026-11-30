@@ -130,17 +130,16 @@ const (
 	userFile     = "/home/u/.claude.json"
 	projSettings = "/lane/" + claude.SettingsFile
 	stateFile    = "/state/settings/pj-l-01.json"
-	mcpFile      = "/state/mcp/pj-l-01.json"
 )
 
-// in is a worker's start (trimmed, obor's two settings) of agent pj-l-01 in /lane of the project /main with the
-// override files overrides, the user's home /home/u (or env's own variables).
-func (m *machine) in(overrides, env map[string]string) agents.Start {
+// in is a worker's start (trimmed, obor's two settings) of agent pj-l-01 in /lane of the project /main, the user's
+// home /home/u (or env's own variables).
+func (m *machine) in(env map[string]string) agents.Start {
 	if env == nil {
 		env = map[string]string{"HOME": "/home/u"}
 	}
 	m.state = map[string]string{}
-	return agents.Start{Args: []string{"--model", "opus"}, Agent: "pj-l-01", TrimUser: true, Overrides: overrides,
+	return agents.Start{Args: []string{"--model", "opus"}, Agent: "pj-l-01", TrimUser: true,
 		Dir: "/lane", Root: "/main", Env: func(k string) string { return env[k] },
 		Read: func(path string) ([]byte, error) {
 			if b, ok := m.files[path]; ok {
@@ -169,15 +168,11 @@ func (m *machine) written(t *testing.T, name string) string {
 	return string(b)
 }
 
-// start is the whole start (agents.StartOf) of in with a settings override (""; none): its argv and the settings
-// file it wrote, the one state file.
-func (m *machine) start(t *testing.T, override string, env map[string]string) (argv []string, file string) {
+// start is the whole start (agents.StartOf) of a worker's start: its argv and the settings file it wrote, the one
+// state file.
+func (m *machine) start(t *testing.T, env map[string]string) (argv []string, file string) {
 	t.Helper()
-	var overrides map[string]string
-	if override != "" {
-		overrides = map[string]string{claude.SettingsOverride: override}
-	}
-	l, err := agents.StartOf(kind(t), m.in(overrides, env))
+	l, err := agents.StartOf(kind(t), m.in(env))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,8 +193,7 @@ func hooks(commands ...string) string {
 
 // A start that trims the user's settings (every agent but a lead) loads the project's settings and one settings
 // file obor writes, never the user's source: the file is the user's settings.json with the user's plugins off (the
-// project's and obor's own left alone), without what the project's settings set, with the project's
-// settings_override.json laid over it as a merge patch (what it sets stays), and obor's own settings.
+// project's and obor's own left alone), without what the project's settings set, and obor's own settings.
 func TestStartSettingsFile(t *testing.T) {
 	const obor = `"autoMemoryEnabled":false,`
 	const remote = `,"remoteControlAtStartup":false`
@@ -207,64 +201,42 @@ func TestStartSettingsFile(t *testing.T) {
 	const line = `"statusLine":{"command":"line.sh","type":"command"}`
 	user := `{"env":{"A":"1","B":"2"},` + line + `,` + hooks(herdr, x) + `,"enabledPlugins":{"a@m":true,"b@m":true}}`
 	for _, c := range []struct {
-		name     string
-		files    map[string]string
-		override string
-		env      map[string]string
-		want     string // the settings file
+		name  string
+		files map[string]string
+		env   map[string]string
+		want  string // the settings file
 	}{
-		{"no override file, the project enables b: env, statusLine and both hooks kept, a off",
-			map[string]string{userSettings: user, projSettings: `{"enabledPlugins":{"b@m":true}}`}, "", nil,
+		{"the project enables b: env, statusLine and both hooks kept, a off",
+			map[string]string{userSettings: user, projSettings: `{"enabledPlugins":{"b@m":true}}`}, nil,
 			`{` + obor + `"enabledPlugins":{"a@m":false},"env":{"A":"1","B":"2"},` + hooks(herdr, x) + remote + `,` + line + `}`},
-		{"the override empties SessionStart: no user SessionStart hook, the Stop hook kept",
-			map[string]string{userSettings: `{"hooks":{"SessionStart":[{"hooks":[{"command":"/bin/x.sh","type":"command"}]}],` +
-				`"Stop":[{"hooks":[{"command":"keep.sh","type":"command"}]}]}}`},
-			`{"hooks": {"SessionStart": []}}`, nil,
-			`{` + obor + `"hooks":{"SessionStart":[],"Stop":[{"hooks":[{"command":"keep.sh","type":"command"}]}]}` + remote + `}`},
-		{"the override sets an env variable, the project sets statusLine, the user has both: env from the override, no statusLine",
-			map[string]string{userSettings: `{"env":{"A":"1","MAX_THINKING_TOKENS":"128000"},` + line + `}`,
-				projSettings: `{"statusLine":{"command":"proj.sh","type":"command"}}`},
-			`{"env": {"MAX_THINKING_TOKENS": "8000"}}`, nil,
-			`{` + obor + `"env":{"A":"1","MAX_THINKING_TOKENS":"8000"}` + remote + `}`},
-		{"the override switches one user plugin back on: the other stays off",
-			map[string]string{userSettings: `{"enabledPlugins":{"improve@improve":true,"b@m":true}}`},
-			`{"enabledPlugins": {"improve@improve": true}}`, nil,
-			`{` + obor + `"enabledPlugins":{"b@m":false,"improve@improve":true}` + remote + `}`},
-		{"a null of the override deletes the user's key, a list of it replaces the user's",
-			map[string]string{userSettings: `{"env":{"A":"1","B":"2"},` + line + `,"permissions":{"allow":["Bash(ls)"]}}`},
-			`{"env": {"A": null}, "statusLine": null, "permissions": {"allow": ["Bash(go)"]}}`, nil,
-			`{` + obor + `"env":{"B":"2"},"permissions":{"allow":["Bash(go)"]}` + remote + `}`},
 		{"the project sets one env variable: not in the file, the other variable stays",
-			map[string]string{userSettings: `{"env":{"A":"1","B":"2"}}`, projSettings: `{"env":{"A":"9"}}`}, "", nil,
+			map[string]string{userSettings: `{"env":{"A":"1","B":"2"}}`, projSettings: `{"env":{"A":"9"}}`}, nil,
 			`{` + obor + `"env":{"B":"2"}` + remote + `}`},
-		{"the project's local settings set a key of obor's and of the override's: obor's is left to them, the override's stays",
-			map[string]string{"/lane/" + claude.LocalSettingsFile: `{"autoMemoryEnabled":true,"model":"opus"}`},
-			`{"model": "sonnet", "effortLevel": "low"}`, nil,
-			`{"effortLevel":"low","model":"sonnet"` + remote + `}`},
+		{"the project's local settings set a key of obor's: obor's is left to them",
+			map[string]string{"/lane/" + claude.LocalSettingsFile: `{"autoMemoryEnabled":true,"model":"opus"}`}, nil,
+			`{"remoteControlAtStartup":false}`},
 		{"the project sets hooks and permission lists too: the user's lists stay (Claude adds them up), its scalar goes",
 			map[string]string{userSettings: `{` + hooks(herdr) + `,"permissions":{"allow":["Bash(ls)"],"defaultMode":"auto"}}`,
-				projSettings: `{` + hooks("proj.sh") + `,"permissions":{"allow":["Bash(go)"],"defaultMode":"plan"}}`}, "", nil,
+				projSettings: `{` + hooks("proj.sh") + `,"permissions":{"allow":["Bash(go)"],"defaultMode":"plan"}}`}, nil,
 			`{` + obor + hooks(herdr) + `,"permissions":{"allow":["Bash(ls)"]}` + remote + `}`},
-		{"the override sets a key obor sets: obor's own stands", nil, `{"autoMemoryEnabled": true, "effortLevel": "low"}`, nil,
-			`{` + obor + `"effortLevel":"low"` + remote + `}`},
 		{"a user settings file that does not parse: as none",
-			map[string]string{userSettings: `{"enabledPlugins":`}, "", nil, `{"autoMemoryEnabled":false` + remote + `}`},
+			map[string]string{userSettings: `{"enabledPlugins":`}, nil, `{"autoMemoryEnabled":false` + remote + `}`},
 		{"no home in the environment: nothing of the user's is read",
-			map[string]string{".claude/settings.json": `{"env":{"A":"1"}}`}, "", map[string]string{},
+			map[string]string{".claude/settings.json": `{"env":{"A":"1"}}`}, map[string]string{},
 			`{"autoMemoryEnabled":false` + remote + `}`},
 		{"the user's settings under $CLAUDE_CONFIG_DIR",
-			map[string]string{"/cfg/settings.json": `{"env":{"A":"1"}}`, userSettings: `{"env":{"B":"2"}}`}, "",
+			map[string]string{"/cfg/settings.json": `{"env":{"A":"1"}}`, userSettings: `{"env":{"B":"2"}}`},
 			map[string]string{"HOME": "/home/u", "CLAUDE_CONFIG_DIR": "/cfg"}, `{` + obor + `"env":{"A":"1"}` + remote + `}`},
 		{"obor's own plugin stays on, a plugin the user has off stays off",
-			map[string]string{userSettings: `{"enabledPlugins":{"obor@obor-kit":true,"x@dev":true,"off@m":false}}`}, "", nil,
+			map[string]string{userSettings: `{"enabledPlugins":{"obor@obor-kit":true,"x@dev":true,"off@m":false}}`}, nil,
 			`{` + obor + `"enabledPlugins":{"obor@obor-kit":true,"off@m":false,"x@dev":false}` + remote + `}`},
 		{"a number of the user's is written as it stands",
-			map[string]string{userSettings: `{"big":12345678901234567890,"cleanupPeriodDays":30}`}, "", nil,
+			map[string]string{userSettings: `{"big":12345678901234567890,"cleanupPeriodDays":30}`}, nil,
 			`{` + obor + `"big":12345678901234567890,"cleanupPeriodDays":30` + remote + `}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := machine{files: c.files}
-			argv, file := m.start(t, c.override, c.env)
+			argv, file := m.start(t, c.env)
 			if want := []string{"--model", "opus", "--setting-sources", "project,local", "--settings", stateFile}; !slices.Equal(argv, want) {
 				t.Errorf("argv %q, want %q", argv, want)
 			}
@@ -281,143 +253,47 @@ func TestStartSettingsFile(t *testing.T) {
 	}
 }
 
-// A role agent's start (trimmed, not a lane) with claude_override.json naming mcpServers is strict on an MCP file
-// obor writes: the user's servers (~/.claude.json's own and those it holds for the project's root) with the override
-// laid over them, the project's approved .mcp.json servers and obor's own. Without mcpServers in it the start is as
-// without the file. A lane's start builds the file from the approved project servers instead (TestStartMCPOverrideLane).
-func TestStartMCPOverride(t *testing.T) {
-	k := kind(t)
-	user := `{"mcpServers":{"blender":{"command":"b"},"x":{"command":"x"}},` +
-		`"projects":{"/main":{"mcpServers":{"local":{"command":"l"}}},"/other":{"mcpServers":{"far":{"command":"f"}}}}}`
-	m := machine{files: map[string]string{userFile: user,
-		"/lane/.mcp.json": `{"mcpServers":{"proj":{"command":"p"},"unapproved":{"command":"u"}}}`,
-		projSettings:      `{"enabledMcpjsonServers":["proj"]}`}}
-	in := m.in(map[string]string{claude.MCPOverride: `{"mcpServers": {"blender": null}}`}, nil)
-	in.Kit, in.Prompt = "/kit", "go"
-	l, err := agents.StartOf(k, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"--model", "opus", "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "project,local",
-		"--settings", stateFile, "--", "go"}; !slices.Equal(l.Args, want) {
-		t.Errorf("argv\n %q\nwant\n %q", l.Args, want)
-	}
-	var ours map[string]map[string]any
-	if err := json.Unmarshal([]byte(claude.MCPConfig("/kit")), &ours); err != nil {
-		t.Fatal(err)
-	}
-	obor, _ := json.Marshal(ours["mcpServers"]["obor"])
-	want := `{"mcpServers":{"local":{"command":"l"},"obor":` + string(obor) + `,"proj":{"command":"p"},"x":{"command":"x"}}}`
-	if got := m.written(t, claude.StateMCP("pj-l-01")); got != want {
-		t.Errorf("the MCP file\n %s\nwant (blender gone, x and the project root's local server kept, the approved .mcp.json server, obor's)\n %s", got, want)
-	}
-
-	// no mcpServers in the file: no MCP file, the lane's start strict on the inline config of the project's approved
-	// .mcp.json server and obor's
-	in = m.in(map[string]string{claude.MCPOverride: `{"numStartups": 3}`}, nil)
-	in.Kit, in.StrictMCP = "/kit", true
-	if l, err = agents.StartOf(k, in); err != nil {
-		t.Fatal(err)
-	}
-	inline, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
-		"obor": ours["mcpServers"]["obor"], "proj": map[string]any{"command": "p"}}})
-	if want := []string{"--model", "opus", "--mcp-config", string(inline), "--strict-mcp-config", "--setting-sources",
-		"project,local", "--settings", stateFile}; !slices.Equal(l.Args, want) {
-		t.Errorf("an override without mcpServers: argv %q, want %q", l.Args, want)
-	}
-	if _, wrote := m.state[claude.StateMCP("pj-l-01")]; wrote {
-		t.Errorf("an override without mcpServers wrote an MCP file: %v", m.state)
-	}
-	checker := k.(agents.OverrideChecker)
-	if got, want := checker.OverrideWarnings(in), []string{"claude_override.json: numStartups: only mcpServers applies"}; !slices.Equal(got, want) {
-		t.Errorf("OverrideWarnings = %q, want %q", got, want)
-	}
-	if got := checker.OverrideWarnings(m.in(map[string]string{claude.MCPOverride: `{"mcpServers": {}}`}, nil)); len(got) != 0 {
-		t.Errorf("OverrideWarnings of mcpServers alone = %q, want none", got)
-	}
-}
-
-// A lane's start (StrictMCP) with claude_override.json naming mcpServers builds its MCP file from the project's
-// approved .mcp.json servers with the override laid over them, then obor's own: the user's servers never reach it.
-// A role agent with the same override keeps the user's servers (TestStartMCPOverride), and a lane with no override
-// stays strict on the inline config of the approved servers and obor's alone.
-func TestStartMCPOverrideLane(t *testing.T) {
+// A lane's start (StrictMCP) is strict on the inline config of the project's approved .mcp.json servers and obor's:
+// the user's own servers never reach it, and no state file of servers is written.
+func TestStartMCPLane(t *testing.T) {
 	k := kind(t)
 	user := `{"mcpServers":{"blender":{"command":"b"},"x":{"command":"x"}},` +
 		`"projects":{"/main":{"mcpServers":{"local":{"command":"l"}}}}}`
 	m := machine{files: map[string]string{userFile: user,
 		"/lane/.mcp.json": `{"mcpServers":{"proj":{"command":"p"},"unapproved":{"command":"u"}}}`,
 		projSettings:      `{"enabledMcpjsonServers":["proj"]}`}}
-	override := `{"mcpServers": {"mine": {"command": "m"}, "obor": {"command": "fake"}}}`
 	var ours map[string]map[string]any
 	if err := json.Unmarshal([]byte(claude.MCPConfig("/kit")), &ours); err != nil {
 		t.Fatal(err)
 	}
-	obor, _ := json.Marshal(ours["mcpServers"]["obor"])
-
-	// a lane: the approved project server and the override's, obor's own last (the override's obor entry loses).
-	in := m.in(map[string]string{claude.MCPOverride: override}, nil)
+	in := m.in(nil)
 	in.Kit, in.Prompt, in.StrictMCP = "/kit", "go", true
 	l, err := agents.StartOf(k, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := []string{"--model", "opus", "--mcp-config", mcpFile, "--strict-mcp-config", "--setting-sources", "project,local",
-		"--settings", stateFile, "--", "go"}; !slices.Equal(l.Args, want) {
-		t.Errorf("argv\n %q\nwant\n %q", l.Args, want)
-	}
-	oborEntry := `"obor":` + string(obor)
-	want := `{"mcpServers":{"mine":{"command":"m"},` + oborEntry + `,"proj":{"command":"p"}}}`
-	if got := m.written(t, claude.StateMCP("pj-l-01")); got != want {
-		t.Errorf("a lane's MCP file\n %s\nwant (the user's blender, x and local absent, the approved proj and the override's mine in, obor's own last)\n %s",
-			got, want)
-	}
-
-	// a role agent with the same override: the user's servers stay (the override still only removes and adds).
-	role := m.in(map[string]string{claude.MCPOverride: override}, nil)
-	role.Kit, role.Prompt = "/kit", "go"
-	if _, err := agents.StartOf(k, role); err != nil {
-		t.Fatal(err)
-	}
-	want = `{"mcpServers":{"blender":{"command":"b"},"local":{"command":"l"},"mine":{"command":"m"},` + oborEntry +
-		`,"proj":{"command":"p"},"x":{"command":"x"}}}`
-	if got := m.written(t, claude.StateMCP("pj-l-01")); got != want {
-		t.Errorf("a role agent's MCP file\n %s\nwant (the user's blender, x and local kept)\n %s", got, want)
-	}
-
-	// a lane with no override: no MCP file, strict on the inline config of the approved server and obor's.
-	bare := m.in(nil, nil)
-	bare.Kit, bare.StrictMCP = "/kit", true
-	l, err = agents.StartOf(k, bare)
 	if err != nil {
 		t.Fatal(err)
 	}
 	inline, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{
 		"obor": ours["mcpServers"]["obor"], "proj": map[string]any{"command": "p"}}})
 	if want := []string{"--model", "opus", "--mcp-config", string(inline), "--strict-mcp-config", "--setting-sources",
-		"project,local", "--settings", stateFile}; !slices.Equal(l.Args, want) {
-		t.Errorf("a lane's start without an override: argv %q, want %q", l.Args, want)
-	}
-	if _, wrote := m.state[claude.StateMCP("pj-l-01")]; wrote {
-		t.Errorf("a lane's start without an override wrote an MCP file: %v", m.state)
+		"project,local", "--settings", stateFile, "--", "go"}; !slices.Equal(l.Args, want) {
+		t.Errorf("argv\n %q\nwant\n %q", l.Args, want)
 	}
 }
 
-// A lead's start (not trimmed) on the same machine and project, override files and all: the args alone, no
-// --setting-sources, no --settings, no MCP file and no state file.
+// A lead's start (not trimmed) on the same machine and project: the args alone, no --setting-sources, no --settings
+// and no state file.
 func TestStartLeadKeepsTheUserSettings(t *testing.T) {
 	m := machine{files: map[string]string{userSettings: `{"enabledPlugins":{"a@m":true},` + hooks("/bin/x.sh") + `}`,
 		userFile: `{"mcpServers":{"blender":{"command":"b"}}}`}}
-	overrides := map[string]string{claude.SettingsOverride: `{"env": {"A": "1"}}`, claude.MCPOverride: `{"mcpServers": {"blender": null}}`}
-	worker := m.in(overrides, nil)
+	worker := m.in(nil)
 	l, err := agents.StartOf(kind(t), worker)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(m.state) != 2 || !slices.Contains(l.Args, "--setting-sources") || !slices.Contains(l.Args, "--strict-mcp-config") {
-		t.Fatalf("precondition: a worker's start with these override files writes two files: %q, %v", l.Args, m.state)
+	if len(m.state) != 1 || !slices.Contains(l.Args, "--setting-sources") {
+		t.Fatalf("precondition: a worker's start writes its settings file: %q, %v", l.Args, m.state)
 	}
-	lead := m.in(overrides, nil)
+	lead := m.in(nil)
 	lead.Agent, lead.TrimUser, lead.Settings, lead.Kit, lead.Prompt = "pj-lead", false, nil, "/kit", "go"
 	if l, err = agents.StartOf(kind(t), lead); err != nil {
 		t.Fatal(err)

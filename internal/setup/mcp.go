@@ -326,11 +326,7 @@ func (s *Setup) mcpLane(ctx context.Context, name string) error {
 	if _, whole := k.(agents.Whole); whole {
 		start.Kit = s.Kit
 	}
-	overrides, err := s.cfg.Overrides(lt.Kind)
-	var built agents.Launch
-	if err == nil {
-		built, err = lt.Launch("worker", overrides, start)
-	}
+	built, err := lt.Launch("worker", start)
 	if err != nil {
 		s.say("WARN mcp model %s (%s): %v", name, lt.Kind, err)
 		return project.Failf("mcp model %s", name)

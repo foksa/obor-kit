@@ -888,58 +888,39 @@ func TestRetestJoin(t *testing.T) {
 	}
 }
 
-// obor config validate reads the project's override files (.obor/<kind>/): a file that does not parse fails, naming
-// it (a compiled kind's and the OpenCode plugin kind's); a file of another name there, a key of claude_override.json
-// other than mcpServers and a hook Codex's hooks override adds to the user's are warnings; clean files say nothing.
-func TestValidateOverrideFiles(t *testing.T) {
+// obor config validate warns on a file left in a kind's .obor/<kind>/ dir, naming the config file its setting belongs
+// in; a dir that names no kind, and a kind's dir with no file, say nothing.
+func TestValidateLeftoverOverrideFiles(t *testing.T) {
 	p := newProject(t)
-	home := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(home, ".codex"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(home, ".codex", "hooks.json"), []byte(`{"hooks": {"Stop": [{"hooks": [{"command": "a.sh"}]}]}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	p.Config(set("agents.roles.integrator", "opus"))
 	run := func() []string {
 		t.Helper()
-		p.Config(set("agents.roles.integrator", "opus"))
 		c, unknown, err := config.LoadForValidate(p.Root)
 		if err != nil {
 			t.Fatal(err)
 		}
-		warns, fails := c.Validate(config.ValidateOptions{Overlap: spec.Overlap, Trunk: trunks("main"),
-			Env: func(k string) string { return map[string]string{"HOME": home}[k] }})
+		warns, fails := c.Validate(config.ValidateOptions{Overlap: spec.Overlap, Trunk: trunks("main")})
 		return append(append(warns, unknown...), fails...)
 	}
-	p.Write(".obor/claude/settings_override.json", `{"hooks": {"SessionStart": []}}`)
-	p.Write(".obor/claude/claude_override.json", `{"mcpServers": {"blender": null}}`)
-	p.Write(".obor/codex/config_override.toml", "model_reasoning_effort = \"low\"\n")
-	p.Write(".obor/codex/hooks_override.json", `{"hooks": {"Stop": []}}`)
-	p.Write(".obor/opencode/opencode_override.json", `{"plugins": ["-herdr.opencode"]}`)
 	if got := run(); len(got) != 0 {
-		t.Fatalf("precondition: clean override files validate clean: %q", got)
+		t.Fatalf("precondition: a project with no .obor/<kind>/ dir validates clean: %q", got)
 	}
 
-	p.Write(".obor/claude/claude_override.json", `{"mcpServers": {"blender": null}, "numStartups": 1}`)
-	p.Write(".obor/claude/settings.json", `{}`)
-	p.Write(".obor/codex/config_override.toml", "model_reasoning_effort = \n")
-	p.Write(".obor/codex/hooks_override.json", `{"hooks": {"Stop": [{"hooks": [{"command": "a.sh"}, {"command": "new.sh"}]}]}}`)
-	p.Write(".obor/opencode/opencode_override.json", `{"plugins": `)
+	p.Write(".obor/claude/settings_override.json", `{"hooks": {"SessionStart": []}}`)
+	p.Write(".obor/codex/config_override.toml", "model_reasoning_effort = \"low\"\n")
+	p.Write(".obor/agy/settings_override.json", `{"toolPermission": "always-proceed"}`)
+	p.Write(".obor/opencode/opencode_override.json", `{"plugins": ["-herdr.opencode"]}`)
+	p.Write(".obor/notakind/leftover.json", `{}`)
 	got := run()
 	want := []string{
-		"WARN .obor/claude/settings.json: no override file of claude (it takes settings_override.json, claude_override.json): nothing reads it",
-		"WARN .obor/claude/claude_override.json: numStartups: only mcpServers applies",
-		"WARN .obor/codex/hooks_override.json: adds a Stop hook: Codex runs none from an override; add it to the project's own Codex hooks instead",
-		"FAIL .obor/codex/config_override.toml: does not parse: ",
-		"FAIL .obor/opencode/opencode_override.json: does not parse: ",
+		// agy keeps no project settings file: its saved settings are where the setting lives.
+		"WARN .obor/agy/settings_override.json: obor no longer reads it; move the setting to ~/.gemini/antigravity-cli/settings.json",
+		"WARN .obor/claude/settings_override.json: obor no longer reads it; move the setting to .claude/settings.json",
+		"WARN .obor/codex/config_override.toml: obor no longer reads it; move the setting to .codex/config.toml",
+		"WARN .obor/opencode/opencode_override.json: obor no longer reads it; move the setting to opencode.json",
 	}
-	if len(got) != len(want) {
-		t.Fatalf("validate =\n %q\nwant\n %q", got, want)
-	}
-	for i, w := range want {
-		if got[i] != w && !(strings.HasSuffix(w, "does not parse: ") && strings.HasPrefix(got[i], w) && len(got[i]) > len(w)) {
-			t.Errorf("line %d: %q, want %q", i, got[i], w)
-		}
+	if !slices.Equal(got, want) {
+		t.Errorf("validate =\n %q\nwant\n %q", got, want)
 	}
 }
 

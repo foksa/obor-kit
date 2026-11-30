@@ -39,8 +39,8 @@ func opencode(t *testing.T, stateDir string) agents.Kind {
 // answers, and its inbox (TestDeliver).
 func TestKind(t *testing.T) {
 	k := opencode(t, t.TempDir())
-	if got := agents.OverrideFiles(k); !slices.Equal(got, []string{"opencode_override.json"}) {
-		t.Errorf("OverrideFiles = %q, want the manifest's override_files, opencode_override.json", got)
+	if got := agents.ProjectConfigOf(k); got != "opencode.json" {
+		t.Errorf("ProjectConfigOf = %q, want the manifest's project_config, opencode.json", got)
 	}
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
 	for _, c := range []struct {
@@ -381,10 +381,9 @@ func TestStartEnvNamesTheGeneratedConfig(t *testing.T) {
 	}
 }
 
-// A lead's start (untrimmed), a role agent's (trimmed) and a lane's (trimmed and strict) name three generated configs,
-// and two starts of one kind in one dir the same one: the project's override file changes the trimmed config and a
-// lane's trim its own, so the starts of one project never write one path with different bytes. Each start's env names
-// the file it wrote.
+// A lead's start (untrimmed) and a role agent's (trimmed) name the one generated config, obor's own, and a lane's
+// (trimmed and strict) its own file per start dir, which a project's starts never write with different bytes. Each
+// start's env names the file it wrote, and two starts in one dir name the same file.
 func TestStartNamesOneFilePerContent(t *testing.T) {
 	k := opencode(t, t.TempDir())
 	xdg := t.TempDir()
@@ -408,7 +407,6 @@ func TestStartNamesOneFilePerContent(t *testing.T) {
 			return got.path, nil
 		}
 		in.Kit, in.Env, in.WriteState = "/kit", env, write
-		in.Overrides = map[string]string{kind.OverrideFile: `{"plugins": ["-herdr.opencode"]}`}
 		l, err := agents.StartOf(k, in)
 		if err != nil {
 			t.Fatal(err)
@@ -420,18 +418,18 @@ func TestStartNamesOneFilePerContent(t *testing.T) {
 	}
 	lane := agents.Start{TrimUser: true, StrictMCP: true, Dir: "/lane/L-01"}
 	lead, role, worker, again := startOf(agents.Start{}), startOf(agents.Start{TrimUser: true}), startOf(lane), startOf(lane)
-	if lead.name != kind.ConfigFile || role.name != kind.TrimmedConfigFile || worker.name != kind.LaneConfigFile("/lane/L-01") {
+	if lead.name != kind.ConfigFile || role.name != kind.ConfigFile || worker.name != kind.LaneConfigFile("/lane/L-01") {
 		t.Errorf("lead wrote %q, role agent %q, worker %q; want %q, %q and %q", lead.name, role.name, worker.name,
-			kind.ConfigFile, kind.TrimmedConfigFile, kind.LaneConfigFile("/lane/L-01"))
+			kind.ConfigFile, kind.ConfigFile, kind.LaneConfigFile("/lane/L-01"))
 	}
-	if bytes.Equal(lead.bytes, role.bytes) {
-		t.Fatal("precondition: the override file changes a trimmed start's config")
+	if !bytes.Equal(lead.bytes, role.bytes) {
+		t.Errorf("a role agent's config differs from a lead's:\n%s\n%s", role.bytes, lead.bytes)
 	}
 	if bytes.Equal(role.bytes, worker.bytes) {
-		t.Fatal("precondition: a lane's trim changes its config")
+		t.Fatal("precondition: a lane's start changes its config")
 	}
-	if lead.path == role.path || role.path == worker.path || lead.path == worker.path {
-		t.Errorf("lead, role agent and worker name %q, %q, %q: want three files", lead.path, role.path, worker.path)
+	if role.path == worker.path {
+		t.Errorf("a role agent and a worker name one path %q", worker.path)
 	}
 	if again.name != worker.name || again.path != worker.path {
 		t.Errorf("two lane starts name %q and %q: want one file", worker.path, again.path)
@@ -572,40 +570,6 @@ func TestMainRefuses(t *testing.T) {
 	}
 }
 
-// userConfig is a user's OpenCode config dir under a fresh XDG_CONFIG_HOME: opencode.json (with comments and
-// trailing commas) holding a setting and two MCP servers. started is the generated config of a start from kit /kit with
-// in as the rest of the start (its dir, lane flags and override files), read back.
-func userConfig(t *testing.T) (started func(in agents.Start) (map[string]any, []byte)) {
-	t.Helper()
-	xdg := t.TempDir()
-	file := filepath.Join(xdg, "opencode", "opencode.json")
-	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, []byte(`{"default_agent": "plan", // mine
-		"mcp": {"servers": {
-			"herd": {"type": "local", "command": ["/h/bin/herd", "mcp"], "environment": {"HERD_NO_SELF_HOST": "1"}},
-			"docs": {"type": "remote", "url": "https://docs.example/mcp"},},},}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	k := opencode(t, t.TempDir())
-	env := func(v string) string { return map[string]string{"XDG_CONFIG_HOME": xdg, "HOME": "/nowhere"}[v] }
-	return func(in agents.Start) (map[string]any, []byte) {
-		t.Helper()
-		var b []byte
-		in.Kit, in.Env = "/kit", env
-		in.WriteState = func(name string, data []byte) (string, error) { b = data; return "/state/" + name, nil }
-		if _, err := agents.StartOf(k, in); err != nil {
-			t.Fatal(err)
-		}
-		var doc map[string]any
-		if err := json.Unmarshal(b, &doc); err != nil {
-			t.Fatalf("the generated config: %v: %s", err, b)
-		}
-		return doc, b
-	}
-}
-
 // servers of a generated config.
 func serversOf(doc map[string]any) map[string]any {
 	mcp, _ := doc["mcp"].(map[string]any)
@@ -613,71 +577,37 @@ func serversOf(doc map[string]any) map[string]any {
 	return s
 }
 
-// the override file is laid over the user's own config as a merge patch, and the result is the generated config's
-// base: OpenCode's own plugin removal is in its plugins after obor's plugin, a key it sets wins over the user's, a
-// server it only marks disabled is the user's whole definition with disabled true (OpenCode ignores a bare one),
-// the user's other server and keys stay, and obor's server is not the file's to replace.
-func TestOverrideFileIsMergedOverTheUserConfig(t *testing.T) {
-	started := userConfig(t)
-	trimmed := func(override string) (map[string]any, []byte) {
-		return started(agents.Start{TrimUser: true, Overrides: map[string]string{kind.OverrideFile: override}})
+// a lead's start (not trimmed) and a role agent's (trimmed) write obor's own config unchanged, whatever the user's
+// config holds.
+func TestStartConfigIsOborsOwn(t *testing.T) {
+	k := opencode(t, t.TempDir())
+	xdg := t.TempDir()
+	file := filepath.Join(xdg, "opencode", "opencode.json")
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	doc, _ := trimmed(`{"plugins": ["-herdr.opencode"]}`)
-	if want := []any{"file:///kit/opencode", "-herdr.opencode"}; !reflect.DeepEqual(doc["plugins"], want) {
-		t.Errorf("plugins = %v, want %v", doc["plugins"], want)
+	if err := os.WriteFile(file, []byte(`{"default_agent": "plan", "mcp": {"servers": {"herd": {"type": "local"}}}}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	if s := serversOf(doc); doc["default_agent"] != "plan" || len(s) != 3 || s["herd"] == nil || s["docs"] == nil {
-		t.Errorf("the override names plugins alone: default_agent %v, servers %v, want the user's own beside obor's", doc["default_agent"], s)
-	}
-
-	doc, _ = trimmed(`{"default_agent": "build", "mcp": {"timeout": 5, "servers": {
-		"herd": {"disabled": true}, "docs": null, "mine": {"type": "local", "command": ["m"]},
-		"obor": {"type": "local", "command": ["not-obor"]}}}}`)
-	if doc["default_agent"] != "build" {
-		t.Errorf("default_agent = %v, want the override's build", doc["default_agent"])
-	}
-	mcp, _ := doc["mcp"].(map[string]any)
-	s := serversOf(doc)
-	herd := map[string]any{"type": "local", "command": []any{"/h/bin/herd", "mcp"},
-		"environment": map[string]any{"HERD_NO_SELF_HOST": "1"}, "disabled": true}
-	if !reflect.DeepEqual(s["herd"], herd) {
-		t.Errorf("mcp.servers.herd = %v, want the user's definition with disabled: %v", s["herd"], herd)
-	}
-	mine, _ := s["mine"].(map[string]any)
-	obor, _ := s["obor"].(map[string]any)
-	if _, docs := s["docs"]; docs || mcp["timeout"] != 5.0 || len(s) != 3 || mine["type"] != "local" ||
-		!reflect.DeepEqual(obor["command"], []any{"/kit/bin/obor", "mcp"}) {
-		t.Errorf("mcp = %v: want the override's timeout and server, no docs (null), and obor's own server", mcp)
-	}
-	if want := []any{"file:///kit/opencode"}; !reflect.DeepEqual(doc["plugins"], want) {
-		t.Errorf("plugins = %v, want %v", doc["plugins"], want)
-	}
-}
-
-// a lead's start (not trimmed) writes obor's own config unchanged, whatever the user's config and the project's
-// override file hold, and so does a trimmed start of a project with no override file; the same override on a trimmed
-// start does change the file.
-func TestLeadStartConfigIsUnchanged(t *testing.T) {
-	started := userConfig(t)
-	const override = `{"plugins": ["-herdr.opencode"]}`
-	file := map[string]string{kind.OverrideFile: override}
-	if _, b := started(agents.Start{TrimUser: true, Overrides: file}); bytes.Equal(b, kind.Config("/kit")) {
-		t.Fatal("precondition: the override file changes a trimmed start's config")
-	}
-	if _, b := started(agents.Start{Overrides: file}); !bytes.Equal(b, kind.Config("/kit")) {
-		t.Errorf("a lead's config:\n%s\nwant obor's own:\n%s", b, kind.Config("/kit"))
-	}
-	if _, b := started(agents.Start{TrimUser: true}); !bytes.Equal(b, kind.Config("/kit")) {
-		t.Errorf("a trimmed start's config with no override file:\n%s\nwant obor's own:\n%s", b, kind.Config("/kit"))
+	env := func(v string) string { return map[string]string{"XDG_CONFIG_HOME": xdg, "HOME": "/nowhere"}[v] }
+	for name, in := range map[string]agents.Start{"a lead's": {}, "a role agent's": {TrimUser: true}} {
+		var b []byte
+		in.Kit, in.Env = "/kit", env
+		in.WriteState = func(name string, data []byte) (string, error) { b = data; return "/state/" + name, nil }
+		if _, err := agents.StartOf(k, in); err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(b, kind.Config("/kit")) {
+			t.Errorf("%s config:\n%s\nwant obor's own:\n%s", name, b, kind.Config("/kit"))
+		}
 	}
 }
 
 // A lane's agent (a worker, the owner's drive agent) keeps the user's own MCP servers out of its context: the
 // generated config holds each server of the user's that the project's own opencode.json(c) in the start dir does not
-// define and the override file does not declare as the user's whole definition with disabled true (OpenCode ignores a
-// bare one; a null there deletes the key and the user's file still loads, so the lane disables it), obor's own server
-// and plugin stay, and a user server named obor is obor's. A lead's start and a role agent's (trimmed, no lane) leave
-// the user's servers to load.
+// define as the user's whole definition with disabled true (OpenCode ignores a bare one), obor's own server and plugin
+// stay, and a user server named obor is obor's. A lead's start and a role agent's (trimmed, no lane) leave the user's
+// servers to load.
 func TestLaneStartDisablesTheUsersServers(t *testing.T) {
 	k := opencode(t, t.TempDir())
 	xdg := t.TempDir()
@@ -732,26 +662,6 @@ func TestLaneStartDisablesTheUsersServers(t *testing.T) {
 	}
 	if want := []any{"file:///kit/opencode"}; !reflect.DeepEqual(doc["plugins"], want) {
 		t.Errorf("a worker's plugins = %v, want %v", doc["plugins"], want)
-	}
-	doc, _ = start(agents.Start{TrimUser: true, StrictMCP: true, Overrides: map[string]string{kind.OverrideFile: `{"mcp": {"servers": {
-		"a": {"type": "local", "command": ["/p/a"]}}}}`}})
-	a, _ = serversOf(doc)["a"].(map[string]any)
-	_, disabled := a["disabled"]
-	if disabled || !reflect.DeepEqual(a["command"], []any{"/p/a"}) || a["environment"] == nil {
-		t.Errorf("an override naming a: mcp.servers.a = %v, want the override's command, the lane's trim no word on it", a)
-	}
-	// An override's null deletes the key (the merge) and OpenCode still loads the user's file: a lane disables a as if
-	// the override declared nothing, and the project's own b stays on.
-	doc, _ = start(agents.Start{TrimUser: true, StrictMCP: true, Overrides: map[string]string{kind.OverrideFile: `{"mcp": {"servers": {
-		"a": null}}}}`}})
-	s = serversOf(doc)
-	a, _ = s["a"].(map[string]any)
-	if want := map[string]any{"type": "local", "command": []any{"/u/a", "mcp"},
-		"environment": map[string]any{"A": "1"}, "disabled": true}; !reflect.DeepEqual(a, want) {
-		t.Errorf("an override's null for a: mcp.servers.a = %v, want the user's whole definition with disabled: true: %v", a, want)
-	}
-	if b, _ := s["b"].(map[string]any); b["disabled"] != nil {
-		t.Errorf("an override's null for a: mcp.servers.b = %v, want the project's own on (no disabled)", b)
 	}
 	if _, b := start(agents.Start{}); !bytes.Equal(b, kind.Config("/kit")) {
 		t.Errorf("a lead's config:\n%s\nwant obor's own:\n%s", b, kind.Config("/kit"))

@@ -1,5 +1,5 @@
 // Package claude is the Claude Code bridge (agents.Kind): its start argv (--settings, obor's --mcp-config on a strict
-// start, --resume), the settings file and the MCP file of a start that trims the user's settings, its quit, its
+// start, --resume), the settings file of a start that trims the user's settings, its quit, its
 // headless flag, its plugin manifest, its transcripts and its session inbox.
 package claude
 
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -78,8 +77,7 @@ func oborServer(kit string) map[string]any {
 const serversKey = "mcpServers"
 
 // Start is the type's args (with in.Effort: their --effort replaced by --effort <effort>), then
-// --strict-mcp-config for a lane's agent (in.StrictMCP: once, also when the args name it) or `--mcp-config
-// <in.MCPFile> --strict-mcp-config` for a start with Prepare's MCP file (the file's servers alone), then the
+// --strict-mcp-config for a lane's agent (in.StrictMCP: once, also when the args name it), then the
 // settings: --settings <in.Settings> as inline JSON, or for a start with Prepare's settings file `--setting-sources
 // project,local --settings <in.SettingsFile>` (Claude loads the project's settings and that file, never the
 // user's own, so what the file leaves out of the user's settings is off; --setting-sources as the args name it,
@@ -97,10 +95,7 @@ const serversKey = "mcpServers"
 func (kind) Start(in agents.Start) []string {
 	proj, _ := projectSettings(in)
 	args := withEffort(in.Args, in.Effort)
-	switch {
-	case in.MCPFile != "":
-		args = withStrict(append(args, "--mcp-config", in.MCPFile))
-	case in.StrictMCP:
+	if in.StrictMCP {
 		args = withStrict(args)
 	}
 	if in.SettingsFile != "" {
@@ -142,6 +137,9 @@ func (kind) Start(in agents.Start) []string {
 
 // SettingsFile is the project's committed settings file, relative to the start dir.
 const SettingsFile = ".claude/settings.json"
+
+// ProjectConfig (agents.ProjectConfig) is the file a setting for Claude's agents belongs in.
+func (kind) ProjectConfig() string { return SettingsFile }
 
 // settings are the keys of a project's settings file (nil: no file, or one that does not parse).
 type settings map[string]json.RawMessage
@@ -189,25 +187,13 @@ func (s settings) unset(want map[string]any) map[string]any {
 // LocalSettingsFile is the project's own uncommitted settings file, relative to the start dir.
 const LocalSettingsFile = ".claude/settings.local.json"
 
-// StateSettings is the settings file of agent's start, as a name in the project's state dir; StateMCP its MCP file.
+// StateSettings is the settings file of agent's start, as a name in the project's state dir.
 func StateSettings(agent string) string { return "settings/" + agent + ".json" }
-func StateMCP(agent string) string      { return "mcp/" + agent + ".json" }
-
-// SettingsOverride and MCPOverride are Claude's override files (agents.OverrideDir): the first is merged over the
-// user's settings.json, the second's mcpServers over the MCP servers of the user's ~/.claude.json (a role agent's
-// start) or the project's approved .mcp.json servers (a lane's).
-const (
-	SettingsOverride = "settings_override.json"
-	MCPOverride      = "claude_override.json"
-)
-
-func (kind) OverrideFiles() []string { return []string{SettingsOverride, MCPOverride} }
 
 // Prepare (agents.Preparer) is a start that trims the user's settings (in.TrimUser: every agent but a lead) made
 // ready: its settings file (merged, in.Settings in it) written as StateSettings(in.Agent) with in.WriteState,
-// replacing the agent's last one, and named in in.SettingsFile for Start; and, when MCPOverride names mcpServers, its
-// MCP file (servers) written as StateMCP(in.Agent) and named in in.MCPFile. Any other start is in as given. An error:
-// the start names no agent or no state writer, or a file cannot be written (it names the file).
+// replacing the agent's last one, and named in in.SettingsFile for Start. Any other start is in as given. An error:
+// the start names no agent or no state writer, or the file cannot be written (it names the file).
 func (kind) Prepare(in agents.Start) (agents.Start, error) {
 	if !in.TrimUser {
 		return in, nil
@@ -215,28 +201,16 @@ func (kind) Prepare(in agents.Start) (agents.Start, error) {
 	if in.Agent == "" || in.WriteState == nil {
 		return in, errors.New("claude: a start that trims the user's settings names no agent or no state dir for its settings file")
 	}
-	write := func(name string, doc map[string]any) (string, error) {
-		var b bytes.Buffer
-		enc := json.NewEncoder(&b)
-		enc.SetEscapeHTML(false)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(doc); err != nil {
-			return "", fmt.Errorf("claude: the file %s: %v", name, err)
-		}
-		path, err := in.WriteState(name, b.Bytes())
-		if err != nil {
-			return "", fmt.Errorf("claude: writing the file %s of the state dir: %v", name, err)
-		}
-		return path, nil
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(merged(in)); err != nil {
+		return in, fmt.Errorf("claude: the file %s: %v", StateSettings(in.Agent), err)
 	}
-	settingsFile, err := write(StateSettings(in.Agent), merged(in))
+	settingsFile, err := in.WriteState(StateSettings(in.Agent), b.Bytes())
 	if err != nil {
-		return in, err
-	}
-	if patch, ok := in.Override(MCPOverride)[serversKey].(map[string]any); ok {
-		if in.MCPFile, err = write(StateMCP(in.Agent), map[string]any{serversKey: servers(in, patch)}); err != nil {
-			return in, err
-		}
+		return in, fmt.Errorf("claude: writing the file %s of the state dir: %v", StateSettings(in.Agent), err)
 	}
 	in.SettingsFile, in.Settings = settingsFile, nil
 	return in, nil
@@ -253,7 +227,6 @@ func userDir(in agents.Start) string { return agents.UserDir(in, "CLAUDE_CONFIG_
 //   - the default: every plugin it enables set false (obor's own stays);
 //   - every entry the project's settings set (in.Dir's SettingsFile and LocalSettingsFile) dropped (dropSet): the file
 //     ranks above the project's, the user's settings rank below them;
-//   - SettingsOverride laid over it (agents.MergePatch): what it sets stays, whatever the project's settings set;
 //   - in.Settings, obor's own keys, without those the project's settings set.
 //
 // The user's skills and the skills Claude syncs from claude.ai do not load without the user source.
@@ -277,71 +250,7 @@ func merged(in agents.Start) map[string]any {
 			dropSet(own, set)
 		}
 	}
-	return agents.MergePatch(agents.MergePatch(user, in.Override(SettingsOverride)), own)
-}
-
-// servers are the MCP servers of a start whose MCPOverride names mcpServers (patch), by name. A lane's start
-// (in.StrictMCP) builds them from the servers of in.Dir's .mcp.json the project's settings approve
-// (enableAllProjectMcpServers: all; else those enabledMcpjsonServers names; a disabledMcpjsonServers name never
-// joins), with patch laid over them (agents.MergePatch: a null removes a server). A role agent's start builds them
-// from the user's own (the top-level mcpServers of the user's .claude.json, then those it holds for the project's
-// root, in.Root) with patch laid over them, then the approved project servers. Either way obor's own comes last
-// (with a kit), so an entry named obor of the user's or the override's does not replace it. The start is strict, so
-// these are all it loads.
-func servers(in agents.Start, patch map[string]any) map[string]any {
-	if in.StrictMCP {
-		out := agents.MergePatch(approvedServers(in), patch)
-		if in.Kit != "" {
-			out["obor"] = oborServer(in.Kit)
-		}
-		return out
-	}
-	user := map[string]any{}
-	if file := userFile(in); file != "" {
-		doc := objectFile(in.Read, file)
-		user, _ = doc[serversKey].(map[string]any)
-		projects, _ := doc["projects"].(map[string]any)
-		if project, ok := projects[in.Root].(map[string]any); ok && in.Root != "" {
-			local, _ := project[serversKey].(map[string]any)
-			user = agents.MergePatch(user, local)
-		}
-	}
-	out := agents.MergePatch(user, patch)
-	for name, def := range approvedServers(in) {
-		out[name] = def
-	}
-	if in.Kit != "" {
-		out["obor"] = oborServer(in.Kit)
-	}
-	return out
-}
-
-// userFile is the user's .claude.json, where Claude keeps the user's MCP servers: in $CLAUDE_CONFIG_DIR when the
-// start's environment sets it, else in $HOME ("": it names neither).
-func userFile(in agents.Start) string {
-	if in.Env == nil {
-		return ""
-	}
-	dir := in.Env("CLAUDE_CONFIG_DIR")
-	if dir == "" {
-		dir = in.Env("HOME")
-	}
-	if dir == "" {
-		return ""
-	}
-	return filepath.Join(dir, ".claude.json")
-}
-
-// OverrideWarnings (agents.OverrideChecker): a key of MCPOverride other than mcpServers (nothing reads it).
-func (kind) OverrideWarnings(in agents.Start) []string {
-	var out []string
-	doc := in.Override(MCPOverride)
-	for _, k := range slices.Sorted(maps.Keys(doc)) {
-		if k != serversKey {
-			out = append(out, MCPOverride+": "+k+": only "+serversKey+" applies")
-		}
-	}
-	return out
+	return agents.MergePatch(user, own)
 }
 
 // dropSet drops from file every entry set sets: where both hold an object under a key, entry by entry the same way

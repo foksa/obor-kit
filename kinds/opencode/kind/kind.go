@@ -2,8 +2,8 @@
 // reference plugin kind, built as the binary obor-kind-opencode (kinds/opencode). --prompt, a resume with --session,
 // /exit with its popup's second Enter, `opencode run`/`acp`/`serve`/`api` denied, obor's MCP server and plugin (<kit>/opencode, its hook
 // transport, which acts on the hooks' answers, and its session inbox: InboxVar) in each start's generated config
-// (OPENCODE_CONFIG: obor's entries on the user's own config with the project's override file laid over it, a lane's
-// start disabling the user's own MCP servers too and clearing the shell's inline config, ConfigContentVar; override.go), lines
+// (OPENCODE_CONFIG: obor's entries, a lane's start disabling the user's own MCP servers too and clearing the shell's
+// inline config, ConfigContentVar; config.go), lines
 // posted to the session's inbox (deliver), the session's context size from the plugin's token file (TranscriptGlob). Handle is one request; the binary runs it on its stdin, a test binary in
 // process (testkit).
 package kind
@@ -57,13 +57,9 @@ const ConfigContentVar = "OPENCODE_CONFIG_CONTENT"
 // skills, and the project's .claude/skills): "1" on a trimmed start. .agents/skills and .opencode/skills still load.
 const SkillsVar = "OPENCODE_DISABLE_CLAUDE_CODE_SKILLS"
 
-// ConfigFile is the generated config's name in the project's state dir, for an untrimmed start (a lead's).
+// ConfigFile is the generated config's name in the project's state dir, for a start that is no lane's (a lead's, a
+// role's).
 const ConfigFile = "opencode.json"
-
-// TrimmedConfigFile is the generated config's name in the project's state dir, for a start that trims the user's
-// settings (every agent but a lead): the project's override file changes that config, so a project's lead and its
-// other agents write two files, never one path with different bytes.
-const TrimmedConfigFile = "opencode-trimmed.json"
 
 // LaneConfigFile is the generated config's name in the project's state dir, for a lane's agent (a worker, the drive
 // agent) starting in dir: its config disables the user's own MCP servers and keeps the project's own, which are the
@@ -96,17 +92,15 @@ type request struct {
 	TrimUser bool              `json:"trim_user"`
 	// StrictMCP is a lane's agent (agents.Start.StrictMCP: a worker, the owner's drive agent): its generated config
 	// disables the user's own MCP servers.
-	StrictMCP bool `json:"strict_mcp"`
-	// Overrides are the project's override files, name → document (OverrideFile).
-	Overrides map[string]string `json:"overrides"`
-	Dir       string            `json:"dir"`
-	What      string            `json:"what"`
-	Tail      string            `json:"tail"`
-	Error     string            `json:"error"`
-	Details   string            `json:"details"`
-	At        string            `json:"at"`
-	Text      string            `json:"text"`
-	Record    string            `json:"record"`
+	StrictMCP bool   `json:"strict_mcp"`
+	Dir       string `json:"dir"`
+	What      string `json:"what"`
+	Tail      string `json:"tail"`
+	Error     string `json:"error"`
+	Details   string `json:"details"`
+	At        string `json:"at"`
+	Text      string `json:"text"`
+	Record    string `json:"record"`
 }
 
 // Main is the binary: call args[0] with the request on stdin, its reply on stdout; a request it cannot read, or an
@@ -171,8 +165,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 // ValueOpts: opencode --help). Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
 // session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
-// generated config. Env: the variables that place the user's config dir, which a start with an
-// override file reads. Override files: OverrideFile.
+// generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
+// the project's own config file, which every start's generated config gives way to.
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -190,7 +184,7 @@ func describe() map[string]any {
 		"mcp_lane": map[string]any{"registered": true, "how": ConfigVar + " (the start's generated config: " +
 			filepath.Join("{kit}", "bin", "obor") + " mcp, plugin " + filepath.Join("{kit}", Name) + ")"},
 		"project_warnings": true,
-		"override_files":   []string{OverrideFile},
+		"project_config":   ProjectConfig,
 	}
 }
 
@@ -255,38 +249,21 @@ func start(in request) map[string]any {
 	}
 	files := []map[string]string{}
 	if in.Kit != "" {
-		name, conf, err := startConfig(in)
-		if err != nil {
-			return map[string]any{"error": err.Error()}
-		}
+		name, conf := startConfig(in)
 		env[ConfigVar] = "{file:" + name + "}"
 		files = append(files, map[string]string{"name": name, "bytes": string(conf)})
 	}
 	return map[string]any{"args": args, "env": env, "files": files}
 }
 
-// startConfig is a start's generated config: its name in the state dir and its bytes. A lead's start (untrimmed) is
-// obor's own; a trimmed one (every other agent) is the user's own config with the project's override file laid over it;
-// a lane's (StrictMCP: a worker, the drive agent) also disables the user's own MCP servers. A trim whose override file
-// does not parse is the start's error, naming it.
-func startConfig(in request) (name string, conf []byte, err error) {
-	var over map[string]any
-	if in.TrimUser {
-		if doc, ok := in.Overrides[OverrideFile]; ok {
-			if over, err = agents.ParseOverride(OverrideFile, doc); err != nil {
-				return "", nil, fmt.Errorf("%s: does not parse: %v", OverrideFile, err)
-			}
-		}
+// startConfig is a start's generated config: its name in the state dir and its bytes. A lane's (StrictMCP: a worker,
+// the drive agent) disables the user's own MCP servers; every other start's is obor's own entries.
+func startConfig(in request) (name string, conf []byte) {
+	if in.StrictMCP {
+		c := config{kit: in.Kit, userDir: UserDir(in.Env), read: os.ReadFile, lane: true, dir: in.Dir}
+		return LaneConfigFile(in.Dir), c.bytes()
 	}
-	c := config{kit: in.Kit, over: over, userDir: UserDir(in.Env), read: os.ReadFile}
-	switch {
-	case in.StrictMCP:
-		c.lane, c.dir = true, in.Dir
-		return LaneConfigFile(in.Dir), c.bytes(), nil
-	case in.TrimUser:
-		return TrimmedConfigFile, c.bytes(), nil
-	}
-	return ConfigFile, Config(in.Kit), nil
+	return ConfigFile, Config(in.Kit)
 }
 
 // splitModel is args without their --model/-m (with its word, or either spelling with =), and the model they named.

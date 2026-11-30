@@ -2,8 +2,8 @@
 // the binary obor-kind-agy (kinds/agy). A start is `agy --settings <file> [args] --model … [--effort …] -i <prompt>`
 // (a resume: --conversation <id>), the model and effort checked against agy's own `agy models` first (a resume's
 // too: its argv carries the model; the `slug<TAB>label` lines kept as the last good list for a check that gives none
-// or fails), the settings file the user's saved settings with the project's override file and obor's entries laid
-// over them (settings.go); obor's MCP server and hooks through the project's committed .agents/mcp_config.json and
+// or fails), the settings file the user's saved settings with obor's entries laid over them (settings.go); obor's MCP
+// server and hooks through the project's committed .agents/mcp_config.json and
 // .agents/hooks.json (install's where: project; the hooks' transport is hook.go); /exit with one Enter; `agy acp`,
 // -p/--print and --prompt denied; prompts typed, lines sent with agentapi to a session an obor command recorded
 // (deliver.go); the context read from the conversation's transcript.jsonl. Handle is one request; the binary runs it on
@@ -64,7 +64,6 @@ type request struct {
 	Effort    string            `json:"effort"`
 	TrimUser  bool              `json:"trim_user"`
 	StrictMCP bool              `json:"strict_mcp"` // a lane's start (a worker's or the drive agent's): Settings' lane
-	Overrides map[string]string `json:"overrides"`  // the project's override files, name → document (OverrideFile)
 	WriteDirs []string          `json:"write_dirs"`
 	Dir       string            `json:"dir"`
 	Root      string            `json:"root"`
@@ -176,7 +175,7 @@ func describe() map[string]any {
 		"inbox_record": InboxRecord,
 		"mcp_lane": map[string]any{"registered": true, "static": true,
 			"how": MCPFile + " (the project's committed workspace config: obor mcp on the agent's PATH)"},
-		"override_files": []string{OverrideFile},
+		"project_config": ProjectConfig,
 	}
 }
 
@@ -186,8 +185,8 @@ func describe() map[string]any {
 // word> --effort <effort>; without: the slug alone, or the args' own --effort), --add-dir per write dir, then
 // --conversation <id> for a resume, else -i <prompt> for a first prompt.
 // The settings file is SettingsFile's name in the state dir, its content Settings of the user's saved settings (read
-// from the request's HOME), the project's override file and the start (its dir, root and kit; a lane start's
-// toolPermission always-proceed). An effort with no model is the start's error: agy's --effort selects a variant of a
+// from the request's HOME) and the start (its dir, root and kit; a lane start's toolPermission always-proceed). An
+// effort with no model is the start's error: agy's --effort selects a variant of a
 // model named by its base. A model check with no list (a
 // live check that gave none and no cached list) is a reply's warning: the ref goes to agy unchecked. A fallback to the
 // cached list is checked, and warned about unless the live check timed out. In an obor project
@@ -225,15 +224,8 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 			}
 		}
 	}
-	var over map[string]any
-	if doc, ok := in.Overrides[OverrideFile]; ok {
-		var err error
-		if over, err = agents.ParseOverride(OverrideFile, doc); err != nil {
-			return map[string]any{"error": OverrideFile + ": does not parse: " + err.Error()}
-		}
-	}
 	name := SettingsFile(lead(in), in.Dir)
-	settings := Settings(UserSettings(in.Env, read), over, lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
+	settings := Settings(UserSettings(in.Env, read), lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
 	b, _ := json.MarshalIndent(settings, "", "  ")
 	args := append([]string{"--settings", "{file:" + name + "}"}, rest...)
 	switch {

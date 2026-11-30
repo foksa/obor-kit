@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -9,8 +8,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"obor/internal/agents"
 )
 
 func writeProject(t *testing.T, cfg, local string) string {
@@ -349,71 +346,6 @@ func TestLaunchArgs(t *testing.T) {
 	}
 	if len(opus.Args) != 4 {
 		t.Errorf("Launch changed the model's args: %q", opus.Args)
-	}
-}
-
-// The project's override files of a kind are the files its kind names that the project's root has in .obor/<kind>/,
-// each document as written; a file of another name there, another kind's and a kind with none are not in them, and a
-// file that does not parse is an error naming it. Launch hands them to the kind on every start: a worker's Claude
-// settings file holds the override's env key beside obor's own, a Claude lead's start writes none.
-func TestOverrides(t *testing.T) {
-	root := writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`}}`, "")
-	write := func(rel, text string) {
-		t.Helper()
-		file := filepath.Join(root, rel)
-		if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(file, []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	const settings, config = `{"env": {"KIND": "k"}}`, "model_reasoning_effort = \"low\"\n"
-	write(".obor/claude/settings_override.json", settings)
-	write(".obor/claude/notes.md", "not an override file")
-	write(".obor/codex/config_override.toml", config)
-	c, err := Load(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for kind, want := range map[string]map[string]string{
-		"claude": {"settings_override.json": settings}, "codex": {"config_override.toml": config}, "opencode": nil, "nokind": nil,
-	} {
-		if got, err := c.Overrides(kind); err != nil || !reflect.DeepEqual(got, want) {
-			t.Errorf("Overrides(%s) = %q, %v, want %q", kind, got, err, want)
-		}
-	}
-
-	opus, _ := c.Model("opus")
-	files := map[string]string{}
-	in := agents.Start{Agent: "pj-rev", WriteState: func(name string, data []byte) (string, error) {
-		files[name] = string(data)
-		return "/state/" + name, nil
-	}}
-	overrides, _ := c.Overrides("claude")
-	l, err := opus.Launch("reviewer", overrides, in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if want := "--permission-mode auto --model opus --setting-sources project,local --settings /state/settings/pj-rev.json"; strings.Join(l.Args, " ") != want {
-		t.Errorf("a reviewer's launch args %q, want %q", l.Args, want)
-	}
-	var file any
-	if err := json.Unmarshal([]byte(files["settings/pj-rev.json"]), &file); err != nil {
-		t.Fatalf("settings file %q of %v: %v", files["settings/pj-rev.json"], files, err)
-	}
-	if want := `{"autoMemoryEnabled":false,"env":{"KIND":"k"},"remoteControlAtStartup":false}`; Compact(file) != want {
-		t.Errorf("a reviewer's settings file %s, want %s", Compact(file), want)
-	}
-	clear(files)
-	if l, err = opus.Launch("lead", overrides, in); err != nil || len(files) != 0 ||
-		strings.Join(l.Args, " ") != "--permission-mode auto --model opus" {
-		t.Errorf("a lead's launch: args %q, files %v, err %v; want the model's args alone and no file", l.Args, files, err)
-	}
-
-	write(".obor/codex/hooks_override.json", `{"hooks": `)
-	if got, err := c.Overrides("codex"); err == nil || got != nil || !strings.Contains(err.Error(), filepath.Join(".obor", "codex", "hooks_override.json")+": does not parse") {
-		t.Errorf("a file that does not parse: Overrides = %q, %v, want an error naming it", got, err)
 	}
 }
 

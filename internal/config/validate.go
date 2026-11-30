@@ -29,10 +29,7 @@ var (
 // merge.by_path.no_check glob overlapping a rule's glob, an agent named like another lane).
 // Shapes are checked by the load (types by Load, unknown keys by LoadForValidate); these are the checks a typed decode cannot make.
 func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
-	v := &validator{c: c, d: &c.Data, env: o.Env, trunkExists: o.Trunk}
-	if v.env == nil {
-		v.env = os.Getenv
-	}
+	v := &validator{c: c, d: &c.Data, trunkExists: o.Trunk}
 	v.top()
 	v.fixedCommands()
 	v.models()
@@ -52,7 +49,7 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.laneEnv()
 	v.terminal()
 	v.projectFiles()
-	v.overrideFiles()
+	v.leftoverOverrides()
 	for _, w := range TrackedLinkWarnings(c.LaneLinks(), o.Tracked) {
 		v.warns = append(v.warns, "WARN "+w)
 	}
@@ -114,46 +111,29 @@ func (v *validator) projectFiles() {
 	}
 }
 
-// overrideFiles: the project's override files (agents.OverrideDir of each kind that takes some, a plugin kind as
-// pluginKind described it). A file that does not parse fails; a file of another name in the dir (nothing reads it)
-// and each of the kind's own notes on the files of a worker's start (agents.OverrideChecker) are warnings.
-func (v *validator) overrideFiles() {
+// leftoverOverrides: a file in a kind's `.obor/<kind>/` dir, which nothing reads: each is a warning naming the kind's
+// config file its setting belongs in (agents.ProjectConfig).
+func (v *validator) leftoverOverrides() {
 	if v.c.Root == "" {
 		return
 	}
 	for _, name := range v.c.kinds.Names() {
+		dir := filepath.Join(".obor", name)
+		entries, _ := os.ReadDir(filepath.Join(v.c.Root, dir))
 		k, _ := v.c.Kind(name)
 		if d := v.described[name]; d != nil {
 			k = d
 		}
-		files := agents.OverrideFiles(k)
-		if len(files) == 0 {
-			continue
+		move := "the CLI's project config file"
+		if f := agents.ProjectConfigOf(k); f != "" {
+			move = f
 		}
-		dir := agents.OverrideDir(name)
-		entries, _ := os.ReadDir(filepath.Join(v.c.Root, dir))
-		overrides := map[string]string{}
 		for _, e := range entries {
-			rel := filepath.Join(dir, e.Name())
-			if !slices.Contains(files, e.Name()) {
-				v.warns = append(v.warns, "WARN "+rel+": no override file of "+name+" (it takes "+strings.Join(files, ", ")+"): nothing reads it")
+			if e.IsDir() {
 				continue
 			}
-			b, err := os.ReadFile(filepath.Join(v.c.Root, rel))
-			if err == nil {
-				_, err = agents.ParseOverride(e.Name(), string(b))
-			}
-			if err != nil {
-				v.fails = append(v.fails, "FAIL "+rel+": does not parse: "+err.Error())
-				continue
-			}
-			overrides[e.Name()] = string(b)
-		}
-		if c, ok := k.(agents.OverrideChecker); ok {
-			in := agents.Start{TrimUser: true, Overrides: overrides, Root: v.c.Root, Dir: v.c.Root, Read: os.ReadFile, Env: v.env}
-			for _, w := range c.OverrideWarnings(in) {
-				v.warns = append(v.warns, "WARN "+filepath.Join(dir, w))
-			}
+			v.warns = append(v.warns, "WARN "+filepath.Join(dir, e.Name())+
+				": obor no longer reads it; move the setting to "+move)
 		}
 	}
 }
@@ -161,9 +141,6 @@ func (v *validator) overrideFiles() {
 // ValidateOptions are what Validate cannot know itself; a nil func skips its check.
 type ValidateOptions struct {
 	Overlap func(a, b string) bool // two path globs may match a common path (spec.Overlap)
-	// Env is the environment that places the user's own CLI config (HOME, CODEX_HOME, …), which a kind's notes on
-	// the project's override files compare them with; nil: the process's.
-	Env func(string) string
 	// Tracked: git tracks the path in the main checkout (lanes.links entries are noted when it does); nil: skipped.
 	Tracked func(path string) bool
 	// Trunk: refs/heads/<branch> resolves in the main checkout (merge.target_branch's check); nil: asks git, and a
@@ -176,7 +153,6 @@ type validator struct {
 	d     *Data
 	warns []string
 	fails []string
-	env   func(string) string // ValidateOptions.Env
 	// trunkExists is ValidateOptions.Trunk
 	trunkExists func(branch string) bool
 	// described are the plugin kinds as their describe answered (pluginKind), for the model refs' efforts

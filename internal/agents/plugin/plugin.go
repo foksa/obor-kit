@@ -52,9 +52,9 @@ type Manifest struct {
 	MCPLane     MCPLane   `json:"mcp_lane"`
 	// ProjectWarnings: the kind answers project-warnings (obor config validate's notes on the project's CLI files).
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
-	// OverrideFiles are the names of the kind's override files in the project's .obor/<name>/ (agents.Overridable):
-	// obor reads them and hands them to start as overrides.
-	OverrideFiles []string `json:"override_files,omitempty"`
+	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
+	// project's root; "": none.
+	ProjectConfig string `json:"project_config,omitempty"`
 }
 
 // Caps are agents.Caps as the manifest spells them; Status and Transcript come from the manifest's status and
@@ -141,11 +141,6 @@ func parse(name string, b []byte) (*manifest, error) {
 	if _, ok := hookTransports[m.Caps.Hooks]; !ok {
 		return nil, fmt.Errorf("manifest caps.hooks %q is none of none, native, plugin", m.Caps.Hooks)
 	}
-	for _, f := range m.OverrideFiles {
-		if f == "" || filepath.Base(f) != f {
-			return nil, fmt.Errorf("manifest override_files: %q is no file name", f)
-		}
-	}
 	var err error
 	if nr := m.NotReady; nr != nil {
 		if nr.Call == (nr.Pattern != "") {
@@ -176,7 +171,7 @@ type cache struct {
 func CacheFile(stateDir, name string) string { return filepath.Join(stateDir, "kinds", name+".json") }
 
 // Kind is a plugin kind: agents.Kind (and agents.Whole, agents.Fallible, agents.ArgsChecker, agents.ProjectChecker,
-// agents.Overridable, agents.Current) by
+// agents.ProjectConfig, agents.Current) by
 // running its command.
 type Kind struct {
 	name, command, stateDir string
@@ -287,8 +282,8 @@ func executable(command string) (os.FileInfo, error) {
 }
 
 // AsNow (agents.Current) is k for one start: its manifest as a call that runs the command gets it (described again
-// when the command changed), fixed in the kind returned, so the start's override files and its start call are of one
-// manifest. An error: no manifest, or the changed command's describe failed.
+// when the command changed), fixed in the kind returned, so what the start asks of the kind and its start call are of
+// one manifest. An error: no manifest, or the changed command's describe failed.
 func (k *Kind) AsNow() (agents.Kind, error) {
 	m, err := k.manifest()
 	if err != nil {
@@ -420,12 +415,12 @@ func (k *Kind) Efforts() []string {
 	return nil
 }
 
-// OverrideFiles (agents.Overridable) are the manifest's override_files.
-func (k *Kind) OverrideFiles() []string {
+// ProjectConfig (agents.ProjectConfig) is the manifest's project_config.
+func (k *Kind) ProjectConfig() string {
 	if m := k.cached(); m != nil {
-		return m.OverrideFiles
+		return m.ProjectConfig
 	}
-	return nil
+	return ""
 }
 
 func (k *Kind) Vars() []string {

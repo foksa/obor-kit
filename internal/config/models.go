@@ -1,10 +1,7 @@
 package config
 
 import (
-	"errors"
 	"fmt"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -278,45 +275,6 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 	return nil
 }
 
-// Overrides are the project's override files of kind (agents.Start.Overrides): each file its kind names
-// (agents.OverrideFiles) that the project's root has in agents.OverrideDir(kind), name → document. nil: the kind
-// takes none, or the project has none. An error: a file there that cannot be read, or one that does not parse
-// (agents.ParseOverride); it names the file, and no agent of the kind starts on it.
-func (c *Config) Overrides(kind string) (map[string]string, error) {
-	k, ok := c.Kind(kind)
-	if !ok {
-		return nil, nil
-	}
-	return c.OverridesOf(k)
-}
-
-// OverridesOf is Overrides of the kind k as given: the files k names, not the config's kind of its name (a start's
-// kind, agents.AsNow).
-func (c *Config) OverridesOf(k agents.Kind) (map[string]string, error) {
-	if c.Root == "" {
-		return nil, nil
-	}
-	var out map[string]string
-	for _, name := range agents.OverrideFiles(k) {
-		rel := filepath.Join(agents.OverrideDir(k.Name()), name)
-		b, err := os.ReadFile(filepath.Join(c.Root, rel))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err == nil {
-			_, err = agents.ParseOverride(name, string(b))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s: does not parse: %v", rel, err)
-		}
-		if out == nil {
-			out = map[string]string{}
-		}
-		out[name] = string(b)
-	}
-	return out, nil
-}
-
 // Launch is a start of this model as its kind builds it (agents.StartOf: one call of a plugin kind): in, the
 // launch boundary's complete start (kit, effort, dir, write dirs, resume or first prompt, session, env, readers and
 // writer), with the model's args, the settings and a lane's strictness. The args with effort: the kind sets it
@@ -324,24 +282,22 @@ func (c *Config) OverridesOf(k agents.Kind) (map[string]string, error) {
 // server and the project's approved .mcp.json servers, none of the user's). Every agent but a lead starts with
 // {"remoteControlAtStartup":false,"autoMemoryEnabled":false} (only the lead on the phone, and only the lead keeps
 // auto memory) and trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings off); a
-// lead's start keeps the user's own settings untrimmed. overrides
-// (Config.Overrides; none: the kind's defaults alone) are handed to every start, and each kind decides whether a lead's
-// start applies them (agy applies them; claude, codex and opencode apply them only when TrimUser). role is the agent's
-// (roles.Role.Name; "": none). A kind obor has no bridge for: the args alone, no env. What the env does not set the
-// start unsets (agents.Kinds.StartVars): an earlier OpenCode start's model never carries into another kind's.
+// lead's start keeps the user's own settings untrimmed. role is the agent's (roles.Role.Name; "": none). A kind obor
+// has no bridge for: the args alone, no env. What the env does not set the start unsets (agents.Kinds.StartVars): an
+// earlier OpenCode start's model never carries into another kind's.
 // An error: the start cannot carry the effort, or a kind's start failed.
-func (m Model) Launch(role string, overrides map[string]string, in agents.Start) (agents.Launch, error) {
+func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
 	k, ok := m.kinds.Lookup(m.Kind)
 	if !ok {
 		return agents.Launch{Args: append([]string(nil), m.Args...)}, nil
 	}
-	return m.LaunchOf(k, role, overrides, in)
+	return m.LaunchOf(k, role, in)
 }
 
 // LaunchOf is Launch as the kind k builds it, k the model's kind as the start has it (agents.AsNow), not the
 // config's.
-func (m Model) LaunchOf(k agents.Kind, role string, overrides map[string]string, in agents.Start) (agents.Launch, error) {
-	in.Args, in.Settings, in.StrictMCP, in.TrimUser, in.Overrides = m.Args, nil, roles.LaneBound(role), role != "lead", overrides
+func (m Model) LaunchOf(k agents.Kind, role string, in agents.Start) (agents.Launch, error) {
+	in.Args, in.Settings, in.StrictMCP, in.TrimUser = m.Args, nil, roles.LaneBound(role), role != "lead"
 	if in.TrimUser {
 		in.Settings = map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
 	}

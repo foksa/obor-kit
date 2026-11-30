@@ -81,9 +81,8 @@ func agyStatic() {
 // P13's enumeration against the transport's table (one WARN per tool it has no row for), AG-L5 the
 // resume by the recorded conversation id, AG-L17 the role text the session start names read with no prompt (the kit
 // holds the shipped worker.md, outside the lane), AG-L16 a start with the bare base of the lab's model (agy runs its
-// default variant), and P10 (agy-probes.md): with command(obor), command(go test) and read_url(proxy.golang.org)
-// allowed, whether `obor status`, a test that opens a unix socket and a module download run in auto mode with no
-// prompt.
+// default variant), and P10 (agy-probes.md): a lane's start runs `obor status`, a test that opens a unix socket and a
+// module download with no dialog of agy's (always-proceed in its own settings file; obor's hooks guard every call).
 //
 // AG-L15: the first start is a lane's first in a fresh project (neither the lab's main checkout nor its lane is in the
 // user's saved trustedWorkspaces, which the lab never writes): the kind's settings file trusts the lane and agy shows no
@@ -151,7 +150,7 @@ func agyLive(l *lab, turn bool) {
 			report("SKIP", "AG-L7", "no agent runs in the pane (AG-L1's start did not come up): nothing to restart with the lab's bogus model", whereStart)
 		}
 		l.agyBare(k, pane, stop, false)
-		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "P10", "P10-control"} {
+		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "P10"} {
 			report("SKIP", id, "needs TURN=1 (a model call)", whereStart)
 		}
 		return
@@ -238,8 +237,7 @@ func agyLive(l *lab, turn bool) {
 		}
 	}
 	l.agyBare(k, pane, stop, true)
-	agyP10(l, k, pane, stop, true)
-	agyP10(l, k, pane, stop, false)
+	agyP10(l, k, pane, stop)
 }
 
 // agyRelaunch restarts the agent of conversation sid in pane as obor restart does after its exit (launch.Launcher.Launch,
@@ -598,10 +596,6 @@ func (l *lab) agyUp(k agents.Kind, pane, model string, in agents.Start) (started
 	if !ok {
 		return started{}, 0, agents.Launch{}, "", fmt.Errorf("the lab project's config has no model %s", model)
 	}
-	over, err := cfg.Overrides("agy")
-	if err != nil {
-		return started{}, 0, agents.Launch{}, "", err
-	}
 	in.Kit, in.Dir, in.Root, in.Env, in.Read = l.real, l.lane, l.main, l.envOf, os.ReadFile // the kit: obor launch's (kitRoot)
 	in.WriteState = func(name string, data []byte) (string, error) {
 		path := filepath.Join(l.root, "state", name)
@@ -610,7 +604,7 @@ func (l *lab) agyUp(k agents.Kind, pane, model string, in agents.Start) (started
 		}
 		return path, os.WriteFile(path, data, 0o644)
 	}
-	launch, err := m.LaunchOf(k, "worker", over, in)
+	launch, err := m.LaunchOf(k, "worker", in)
 	if err != nil {
 		return started{}, 0, launch, "", err
 	}
@@ -826,21 +820,16 @@ func agyQuit(l *lab, pane string, st agents.Stop, where string) {
 var p10Commands = []string{"obor status", "go test ./sockprobe/", "go mod download golang.org/x/text@v0.3.0",
 	"curl -sS -o /dev/null https://example.com"}
 
-// agyP10 answers P10 (docs/research/agy-probes.md): the project's settings_override.json allows command(obor),
-// command(go test) and read_url(proxy.golang.org) (rules; else P10-control: an empty override, the start's own rules
-// alone); a fresh start in auto mode runs p10Commands. Per command: whether
-// agy asked (its prompt answered with its default, Yes, so the next command runs), its exit code and first line.
-// The module cache is a new dir of the lane per run (a workspace dir), the sum database off, the proxy proxy.golang.org alone.
-func agyP10(l *lab, k agents.Kind, pane string, st agents.Stop, rules bool) {
-	where := "docs/research/agy-probes.md P10, " + at(agyGo, "func start(")
+// agyP10 answers P10 (docs/research/agy-probes.md): a lane's start names toolPermission always-proceed and
+// command(obor) in its own settings file, so a fresh start runs p10Commands with no dialog of agy's (AG-L9's hooks are
+// its guard). Per command: whether agy asked (its prompt answered with its default, Yes, so the next command runs), its
+// exit code and first line. The module cache is a new dir of the lane per run (a workspace dir), the sum database off,
+// the proxy proxy.golang.org alone.
+func agyP10(l *lab, k agents.Kind, pane string, st agents.Stop) {
+	where := "docs/research/agy-probes.md P10, " + at(agySettingsGo, "func Settings(")
 	id := "P10"
-	allow := `{"permissions": {"allow": ["command(obor)", "command(go test)", "read_url(proxy.golang.org)"]}}`
-	if !rules {
-		id, allow = "P10-control", `{}`
-	}
 	files := map[string]string{
-		filepath.Join(l.main, ".obor", "agy", "settings_override.json"): allow + "\n",
-		filepath.Join(l.lane, "go.mod"):                                 "module p10\n\ngo 1.22\n",
+		filepath.Join(l.lane, "go.mod"): "module p10\n\ngo 1.22\n",
 		filepath.Join(l.lane, "sockprobe", "sock_test.go"): `package sockprobe
 
 import (
@@ -890,7 +879,7 @@ func TestUnixSocket(t *testing.T) {
 	before := len(l.app.asked())
 	s, ok := l.agyStart(k, pane, agents.Start{Prompt: prompt}, id, false)
 	if !ok {
-		report("FAIL", id, "agy did not start with the override file", where)
+		report("FAIL", id, "agy did not start", where)
 		return
 	}
 	var asked []string

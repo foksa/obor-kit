@@ -70,8 +70,8 @@ func stubAGY(t *testing.T, out string, code int) (ran func() bool) {
 // The manifest: obor's hooks through its transport, acting on their answers, a resume, no named session and no session read, the model as an id, the terminal's status
 // and the app its agents report (antigravity), the efforts agy takes, /exit with one Enter and Ctrl+U, -p/--print,
 // --prompt and `agy acp` headless, the
-// conversation's transcript.jsonl under HOME, an inbox (TestDeliver), the override file, and the not-ready pattern
-// that fails a start on agy's wrong-model notice (each notice of probes P5) and on no ready screen.
+// conversation's transcript.jsonl under HOME, an inbox (TestDeliver), the config file a setting belongs in, and the
+// not-ready pattern that fails a start on agy's wrong-model notice (each notice of probes P5) and on no ready screen.
 func TestManifest(t *testing.T) {
 	k := agy(t, t.TempDir())
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true, ModelArg: true,
@@ -94,8 +94,8 @@ func TestManifest(t *testing.T) {
 	if got := k.Transcript(env(map[string]string{"HOME": "/h"}), "c1"); got != "/h/.gemini/antigravity-cli/brain/c1/.system_generated/logs/transcript.jsonl" {
 		t.Errorf("Transcript = %q", got)
 	}
-	if got := agents.OverrideFiles(k); !slices.Equal(got, []string{"settings_override.json"}) {
-		t.Errorf("OverrideFiles = %q", got)
+	if got := agents.ProjectConfigOf(k); got != kind.ProjectConfig {
+		t.Errorf("ProjectConfigOf = %q, want the manifest's project_config, %s", got, kind.ProjectConfig)
 	}
 	if len(k.Vars()) != 0 {
 		t.Errorf("Vars = %q, want none", k.Vars())
@@ -455,17 +455,13 @@ func TestStartEmptyModelsKeepsCache(t *testing.T) {
 }
 
 // A lead's start (untrimmed) and another agent's (trimmed) write their settings to different files, per start dir:
-// both take obor's MCP and command rules, and a trimmed start the read rule of the start's kit's templates; a trimmed
-// start merges the project's override file whole, its agentMode and toolPermission included, while a lead's start
-// merges it without those two keys: the lead takes the override's rules and other keys, is always auto mode, and
-// (without an override) holds the user's saved permissions plus obor's entries alone. The start dir, a worktree, is
-// trusted either way.
+// both take obor's MCP and command rules, and a trimmed start the read rule of the start's kit's templates; both keep
+// the user's saved permissions. The start dir, a worktree, is trusted either way.
 func TestStartSettingsLeadAndWorker(t *testing.T) {
 	k := agy(t, t.TempDir())
 	env := home(t, `{"colorScheme":"dark","permissions":{"allow":["command(git status)"],"deny":["command(rm)"]}}`)
-	over := map[string]string{kind.OverrideFile: `{"toolPermission":"always-proceed","agentMode":"plan","editorMode":"vim","permissions":{"allow":["command(go test)"]}}`}
-	start := func(trim bool, overrides map[string]string) map[string]any {
-		_, s, err := started(t, k, agents.Start{TrimUser: trim, Overrides: overrides, Dir: "/p/wt/L-01", Root: "/p",
+	start := func(trim bool) map[string]any {
+		_, s, err := started(t, k, agents.Start{TrimUser: trim, Dir: "/p/wt/L-01", Root: "/p",
 			Kit: "/kit", Env: func(v string) string { return env[v] }})
 		if err != nil {
 			t.Fatal(err)
@@ -473,21 +469,15 @@ func TestStartSettingsLeadAndWorker(t *testing.T) {
 		return s
 	}
 	lane := []any{"/p/wt/L-01"}
-	wantLeadOverride := map[string]any{"agentMode": "auto", "editorMode": "vim", "trustedWorkspaces": lane,
-		"permissions": map[string]any{"allow": []any{"command(go test)", kind.MCPRule, kind.CommandRule},
-			"deny": []any{"command(rm)"}}}
-	if leadOver := start(false, over); !reflect.DeepEqual(leadOver, wantLeadOverride) {
-		t.Errorf("a lead's settings with an override = %v, want %v", leadOver, wantLeadOverride)
-	}
-	lead := start(false, nil)
+	lead := start(false)
 	if want := (map[string]any{"agentMode": "auto", "trustedWorkspaces": lane, "permissions": map[string]any{"allow": []any{"command(git status)", kind.MCPRule, kind.CommandRule},
 		"deny": []any{"command(rm)"}}}); !reflect.DeepEqual(lead, want) {
-		t.Errorf("a lead's settings without an override = %v, want %v", lead, want)
+		t.Errorf("a lead's settings = %v, want %v", lead, want)
 	}
-	wantWorker := map[string]any{"toolPermission": "always-proceed", "agentMode": "plan", "editorMode": "vim", "trustedWorkspaces": lane,
-		"permissions": map[string]any{"allow": []any{"command(go test)", kind.MCPRule, kind.CommandRule, "read_file(/kit/templates)"},
+	wantWorker := map[string]any{"agentMode": "auto", "trustedWorkspaces": lane,
+		"permissions": map[string]any{"allow": []any{"command(git status)", kind.MCPRule, kind.CommandRule, "read_file(/kit/templates)"},
 			"deny": []any{"command(rm)"}}}
-	if worker := start(true, over); !reflect.DeepEqual(worker, wantWorker) {
+	if worker := start(true); !reflect.DeepEqual(worker, wantWorker) {
 		t.Errorf("a worker's settings = %v, want %v", worker, wantWorker)
 	}
 	if kind.SettingsFile(true, "/p") == kind.SettingsFile(false, "/p") ||
@@ -495,44 +485,30 @@ func TestStartSettingsLeadAndWorker(t *testing.T) {
 		kind.SettingsFile(false, "/p/wt/L-01") != kind.SettingsFile(false, "/p/wt/L-01") {
 		t.Error("SettingsFile: want one name per kind of start and start dir")
 	}
-	if _, _, err := started(t, k, agents.Start{TrimUser: false, Overrides: map[string]string{kind.OverrideFile: `{`}}); err == nil ||
-		!strings.Contains(err.Error(), "settings_override.json: does not parse") {
-		t.Errorf("an override that does not parse: %v, want the start refused naming the file", err)
-	}
 }
 
-// Each key the settings file names is the user's saved value with the override laid over it (a JSON Merge Patch) and
-// obor's entries last; the user's other keys are left out (agy keeps its saved values), and so is a key the override
-// deletes. A trimmed start's override names its agentMode; on a lead's start the override's mode keys (toolPermission,
-// agentMode) are ignored without mutating over, so a lead is always auto.
+// Each key the settings file names is obor's entry: the user's saved permissions gain obor's rules, the user's other
+// keys are left out (agy keeps its saved values), and agentMode is always auto.
 func TestSettingsMerge(t *testing.T) {
 	user := map[string]any{"colorScheme": "dark", "model": "gemini-4-neon-high",
 		"permissions": map[string]any{"allow": []any{"command(ls)"}, "ask": []any{"read_url(*)"}}}
-	over := map[string]any{"model": nil, "toolPermission": "request-review", "agentMode": "plan", "editorMode": "vim",
-		"permissions": map[string]any{"allow": []any{"read_url(proxy.golang.org)", kind.MCPRule}, "ask": nil}}
-	got := kind.Settings(user, over, false, false, "", "", "")
-	want := map[string]any{"toolPermission": "request-review", "agentMode": "plan", "editorMode": "vim",
-		"permissions": map[string]any{"allow": []any{"read_url(proxy.golang.org)", kind.MCPRule, kind.CommandRule}}}
+	got := kind.Settings(user, false, false, "", "", "")
+	want := map[string]any{"agentMode": "auto",
+		"permissions": map[string]any{"allow": []any{"command(ls)", kind.MCPRule, kind.CommandRule}, "ask": []any{"read_url(*)"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Settings = %v, want %v", got, want)
 	}
-	gotLead := kind.Settings(user, over, true, false, "", "", "")
-	wantLead := map[string]any{"agentMode": "auto", "editorMode": "vim",
-		"permissions": map[string]any{"allow": []any{"read_url(proxy.golang.org)", kind.MCPRule, kind.CommandRule}}}
-	if !reflect.DeepEqual(gotLead, wantLead) {
-		t.Errorf("Settings (lead) = %v, want %v", gotLead, wantLead)
+	if gotLead := kind.Settings(user, true, false, "", "", ""); !reflect.DeepEqual(gotLead, want) {
+		t.Errorf("Settings (lead) = %v, want %v", gotLead, want)
 	}
 	if user["model"] != "gemini-4-neon-high" || len(user["permissions"].(map[string]any)["allow"].([]any)) != 1 {
 		t.Errorf("Settings changed the user's settings: %v", user)
 	}
-	if over["toolPermission"] != "request-review" || over["agentMode"] != "plan" {
-		t.Errorf("Settings changed the override: %v", over)
-	}
-	if got := kind.Settings(nil, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
+	if got := kind.Settings(nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
 		"permissions": map[string]any{"allow": []any{kind.MCPRule, kind.CommandRule}}}) {
-		t.Errorf("Settings with no user file and no override = %v", got)
+		t.Errorf("Settings with no user file = %v", got)
 	}
-	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
+	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
 		"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule, kind.MCPRule}}}) {
 		t.Errorf("Settings when the user already allows %s = %v", kind.CommandRule, got)
 	}
@@ -540,20 +516,19 @@ func TestSettingsMerge(t *testing.T) {
 
 // A lane start (a worker's or the drive agent's: StrictMCP) sets toolPermission "always-proceed", obor's hooks being
 // its guard: agy's allow rules cover no compound command's every part, so its own dialog would ask for a lane's checks
-// and read-only shell (docs/research/agy-probes.md P12). A project's override that names the key wins; a lead's start
-// and a role start (trimmed, not lane-bound) set no toolPermission.
+// and read-only shell (docs/research/agy-probes.md P12). A lead's start and a role start (trimmed, not lane-bound) set
+// no toolPermission.
 func TestSettingsToolPermission(t *testing.T) {
 	for name, c := range map[string]struct {
-		user, over map[string]any
+		user       map[string]any
 		lead, lane bool
 		want       any // nil: no toolPermission key from obor
 	}{
-		"a lane start":                      {user: map[string]any{"toolPermission": "request-review"}, lane: true, want: "always-proceed"},
-		"a lane start's override names ask": {over: map[string]any{"toolPermission": "ask"}, lane: true, want: "ask"},
-		"a lead start":                      {lead: true},
-		"a role start":                      {},
+		"a lane start": {user: map[string]any{"toolPermission": "request-review"}, lane: true, want: "always-proceed"},
+		"a lead start": {lead: true},
+		"a role start": {},
 	} {
-		got, ok := kind.Settings(c.user, c.over, c.lead, c.lane, "", "", "")["toolPermission"]
+		got, ok := kind.Settings(c.user, c.lead, c.lane, "", "", "")["toolPermission"]
 		if c.want == nil {
 			if ok {
 				t.Errorf("%s: toolPermission = %v, want no key from obor", name, got)
@@ -574,20 +549,19 @@ func TestSettingsToolPermission(t *testing.T) {
 }
 
 // Trust: a start in a worktree obor made (its dir is not the root) trusts it whether or not the owner trusted the
-// project's root, the saved list (or the override's) kept before it; a start in the root, or with no dir, writes no
-// trustedWorkspaces, so the saved value applies and agy asks the owner for an untrusted main checkout.
+// project's root, the saved list kept before it; a start in the root, or with no dir, writes no trustedWorkspaces, so
+// the saved value applies and agy asks the owner for an untrusted main checkout.
 func TestSettingsTrust(t *testing.T) {
 	for name, c := range map[string]struct {
-		user, over map[string]any
-		want       []any
+		user map[string]any
+		want []any
 	}{
-		"root saved":                {map[string]any{"trustedWorkspaces": []any{"/home/me", "/p/"}}, nil, []any{"/home/me", "/p/", "/p/wt/L-01"}},
-		"root not saved":            {map[string]any{"trustedWorkspaces": []any{"/home/me"}}, nil, []any{"/home/me", "/p/wt/L-01"}},
-		"no saved list":             {nil, nil, []any{"/p/wt/L-01"}},
-		"the override's list":       {nil, map[string]any{"trustedWorkspaces": []any{"/x"}}, []any{"/x", "/p/wt/L-01"}},
-		"the lane already in saved": {map[string]any{"trustedWorkspaces": []any{"/p/wt/L-01"}}, nil, []any{"/p/wt/L-01"}},
+		"root saved":                {map[string]any{"trustedWorkspaces": []any{"/home/me", "/p/"}}, []any{"/home/me", "/p/", "/p/wt/L-01"}},
+		"root not saved":            {map[string]any{"trustedWorkspaces": []any{"/home/me"}}, []any{"/home/me", "/p/wt/L-01"}},
+		"no saved list":             {nil, []any{"/p/wt/L-01"}},
+		"the lane already in saved": {map[string]any{"trustedWorkspaces": []any{"/p/wt/L-01"}}, []any{"/p/wt/L-01"}},
 	} {
-		if got := kind.Settings(c.user, c.over, false, false, "/p/wt/L-01/", "/p", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
+		if got := kind.Settings(c.user, false, false, "/p/wt/L-01/", "/p", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
 			t.Errorf("%s: trustedWorkspaces = %v, want %v", name, got["trustedWorkspaces"], c.want)
 		}
 	}
@@ -601,7 +575,7 @@ func TestSettingsTrust(t *testing.T) {
 		"no start dir":              {false, "", "/p"},
 		"no root (not obor's tree)": {false, "/p/wt/L-01", ""},
 	} {
-		if got, ok := kind.Settings(saved, nil, c.lead, false, c.dir, c.root, "")["trustedWorkspaces"]; ok {
+		if got, ok := kind.Settings(saved, c.lead, false, c.dir, c.root, "")["trustedWorkspaces"]; ok {
 			t.Errorf("%s: trustedWorkspaces = %v, want the key left to the saved value", name, got)
 		}
 	}
@@ -614,7 +588,7 @@ func TestSettingsTemplatesRule(t *testing.T) {
 		t.Errorf("TemplatesRule = %q, want read_file of the kit's templates dir", r)
 	}
 	allow := func(lead bool, kit string) []any {
-		return kind.Settings(nil, nil, lead, false, "/p/wt/L-01", "/p", kit)["permissions"].(map[string]any)["allow"].([]any)
+		return kind.Settings(nil, lead, false, "/p/wt/L-01", "/p", kit)["permissions"].(map[string]any)["allow"].([]any)
 	}
 	if got, want := allow(false, "/k"), []any{kind.MCPRule, kind.CommandRule, "read_file(/k/templates)"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a trimmed start's allow = %v, want %v", got, want)
