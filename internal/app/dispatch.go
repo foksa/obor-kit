@@ -84,7 +84,7 @@ func (a *App) dispatchCall(ctx context.Context, c wire.DispatchReq) (string, err
 		defer a.submitMu.Unlock()
 		return a.moveTask(p, fx, c)
 	}
-	reply, err = a.dispatchTask(ctx, p, fx, c)
+	reply, err = a.dispatchTask(ctx, p, fx, c, false)
 	var nl noLaneError
 	if errors.As(err, &nl) {
 		reply, err = a.waitLane(p, c, nl)
@@ -247,8 +247,9 @@ func callerOf(c wire.Envelope) string {
 
 // dispatchTask passes c's refusals (under a.verdicts) and records fact dispatch for
 // it: the reply DISPATCHED <task> → <lane> (starting) and the lanes still idle (idleNote). With c.After not all merged
-// it records fact waiting instead (waitTask). A refusal records nothing.
-func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.DispatchReq) (string, error) {
+// it records fact waiting instead (waitTask). A refusal records nothing. queued: serve starts the request its waiting
+// fact recorded (waitDispatch); the fact says so, so it does not end an owner-wait in force.
+func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.DispatchReq, queued bool) (string, error) {
 	a.mu.Lock()
 	merging, pause := p.merging, p.paused(a.opt.Now())
 	a.mu.Unlock()
@@ -361,7 +362,7 @@ func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.Dispat
 	agent := cfg.AgentName("worker", l.Name) // derived (a lane pane's old label is no name of the worker)
 	caller := callerOf(c.Envelope)
 	d := event.Dispatch{Lane: l.Name, Dir: l.Dir, Agent: agent, Branch: branch, Target: target, Redo: redo, Force: c.Force,
-		Level: c.Level, Types: c.Types, Effort: effort, Type: ref,
+		Level: c.Level, Types: c.Types, Effort: effort, Type: ref, Queued: queued,
 		Caller: caller, Call: c.CallID,
 		Reply: fmt.Sprintf("DISPATCHED %s → %s (starting)", c.Task, l.Name) + typeNote(typ) + effortNote(effort) +
 			idleNote(ls, l.Name, held) + note}
