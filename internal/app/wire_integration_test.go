@@ -95,6 +95,7 @@ var shortWaits = wire.Waits{
 	Turn:        100 * time.Millisecond,
 	StopFailure: 100 * time.Millisecond,
 	LeadLines:   30 * time.Millisecond,
+	Inbox:       30 * time.Millisecond,
 	Prune:       2 * time.Second,
 	Drive:       2 * time.Second,
 	RetryWait:   5 * time.Millisecond,
