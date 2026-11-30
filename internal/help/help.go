@@ -38,8 +38,8 @@ var Commands = []Command{
 		"work on a branch by hand in an interactive agent: a new drive on a free lane (<T-xx>: a drive's agent started again)", "tasks"},
 	{"land", `obor land <T-xx|name> ["<summary>"]`,
 		"submit a drive's branch: the gate, the integrator and the merge as for any task", "tasks"},
-	{"idle", `obor idle ["<why nothing is in flight>"]`,
-		"show the idle state, or acknowledge it with why nothing is in flight", "tasks"},
+	{"idle", `obor idle ["<why nothing is in flight>"] | obor idle --owner "<what you wait on>"`,
+		"show the idle state, or acknowledge it with why nothing is in flight; --owner: wait on the owner (until their next prompt, your next dispatch, brief or review request, or 12 h)", "tasks"},
 	{"review", `obor review | obor review start [--after <T-a>[,<T-b>…]] [--note "<text>"] | obor review --rm` +
 		` | obor review close …`,
 		"the review state (no argument), a review request now or after tasks merge, ending it; close is the review's own step", "reviews"},

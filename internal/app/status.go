@@ -164,7 +164,9 @@ func (a *App) Status() wire.Status {
 		}
 		if n := p.idleNow(cfg); n.ok && n.end != 0 { // the first end keys it and ages it; before that there is nothing to show
 			ps.Idle = &wire.IdleStatus{Since: n.at.Unix(), Last: n.last}
-			if ack := p.folded.idleAck; ack.Key == n.end {
+			if w, waiting := p.ownerWaitAt(now); waiting { // an owner-wait covers every key while it is in force
+				ps.Idle.Acked, ps.Idle.Why = true, ownerWaitText(w)
+			} else if ack := p.folded.idleAck; ack.Key == n.end {
 				ps.Idle.Acked, ps.Idle.Why = true, ack.Why
 			}
 		}

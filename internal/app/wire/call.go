@@ -55,6 +55,7 @@ const (
 	MethodEvents      = "events"       // EventsReq
 	MethodWhere       = "where"        // WhereReq
 	MethodLeadLines   = "lead_lines"   // LeadLinesReq
+	MethodOwnerTyped  = "owner_typed"  // OwnerTypedReq
 )
 
 // The MCP job tools' socket methods: `obor mcp` sends each tool call as one request (JobNextReq, TaskDoneReq,

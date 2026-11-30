@@ -90,7 +90,8 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
 - **Never end a turn unwired:** dispatch the next task, or answer serve's idle line — `obor idle "<why nothing>"`
   (`[obor] idle: nothing in flight (last: …) — dispatch next, or obor idle "<why nothing>"`, `commands.md`). A watch
   stays for "when T-xx merges, do X"; the idle line is for "nothing is left" (30 minutes unanswered: a second line and
-  the owner is notified).
+  the owner is notified). Waiting on the owner: `obor idle --owner "<what you wait on>"` once; new idle lines then need
+  no answer until the owner's next prompt, your next dispatch, brief or review request, or 12 h.
 
 ## Watch
 A merge you must act on (restart serve after it, a step by hand): `obor watch T-xx --note "<what to do>"`, instead of a

@@ -888,6 +888,15 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
 - **Delivery** is one function in serve (`deliver`, each merge-loop pass): the oldest line per agent, the lead's queued lines as one post per target, one per row; a post's result settles exactly the lines its intent names. The lines
   survive a restart (the log) and a crash may deliver one twice, never not at all; `obor status` lists the ones
   not delivered yet, and one waiting over 24 h is the project's needs-you. Mechanics: `docs/state-model.md` row 47.
+- **The idle line** (`skills/lead/commands.md` § obor idle): once the pipeline has stayed empty for a minute,
+  `[obor] idle: nothing in flight (last: …) — dispatch next, or obor idle "<why nothing>"`, once per record that ended
+  work; still unacknowledged 30 min later, the line again and the owner's herdr notification. An owner-wait
+  (`obor idle --owner "<why>"`, idle or not) notifies the owner once (`obor: <project> waits on you`), and while it is
+  in force a new state's line is `[obor] idle: nothing in flight (last: …); waiting on owner: <why> — dispatch what
+  does not need them`, which needs no acknowledgement: no second line, no idle notification. It ends at the owner's
+  typed prompt (the lead's prompt hook reports it on a kind with `caps.typed_prompts`: Claude, OpenCode, pi; not agy,
+  whose line turns carry the last typed prompt, nor Codex, which runs no hooks), the lead's next dispatch, brief or
+  review request, a plain `obor idle "<why>"`, or 12 h after it began. State: `docs/state-model.md` row 56.
 - **A needs-you reaches the lead** (the herdr notification reaches the owner, the lead is the one who acts):
   each needs-you fact in force, once, queues the line `[obor] needs-you <task> (<lane>): <cause, one line> → <the
   commands that answer it>` to the lead (row 47).

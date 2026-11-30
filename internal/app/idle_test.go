@@ -22,7 +22,7 @@ func idleRefusal(t *testing.T, a *App, p *proj) string {
 	if n.ok {
 		t.Fatal("idleNow says the pipeline is idle, want a refusal")
 	}
-	return p.idleText(n)
+	return p.idleText(n, a.opt.Now())
 }
 
 // Every condition that keeps the pipeline from being idle is named by its refusal: the task, the review or the agent
@@ -190,7 +190,7 @@ func TestIdleNowFreshProject(t *testing.T) {
 	r := newReviewRigWith(t, false)
 	r.a.mu.Lock()
 	n := r.p.idleNow(loadCfg(t, r.p.root))
-	text := r.p.idleText(n)
+	text := r.p.idleText(n, r.a.opt.Now())
 	r.a.mu.Unlock()
 	if !n.ok || n.end != 0 || n.last != "no merge yet" {
 		t.Fatalf("idle %+v, want idle with no end and last \"no merge yet\"", n)

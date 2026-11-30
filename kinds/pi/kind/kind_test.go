@@ -55,7 +55,7 @@ const stubIds = "anthropic/claude-sonnet-5-5, anthropic/claude-haiku-4-5, p/m"
 // under HOME, and obor's MCP server registered per start by the extension.
 func TestManifest(t *testing.T) {
 	k := pi(t, t.TempDir())
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
 		NamedSession: true, Transcript: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
