@@ -5,7 +5,6 @@ last). Nobody reads this file at session start: look a line up when its symptom 
 milestone deep dive sweeps it: lines whose code is gone or fixed are deleted, cheap fixes join that milestone's fix
 wave (owner 2026-11-11).
 
-- (RV-172 design, accepted) `checks.ScratchFF` still embeds `Scratch.Cfg` and `Lane.Cfg`, set once from the same pointer by its constructor (T-1161); drop the second stored pointer on a later touch if that stays simpler.
 - (RV-162, accepted) (RV-162, accepted, constructed) pruning an integrator's only old verdict can change its verdicts > StartRow.Verdicts stop predicate on replay; needs an idle integrator running 30 days despite the stop rule
 - (RV-161, accepted) an unparseable per-lane name (run-changed-<not a lane>) is removed though the spec said it stays; no writer makes such a name (likelihood: none today)
 - (RV-151, accepted) herdr adapter decodes an omitted launch_pending as false (launched): true for herdr 0.9.5 (live H-L12/H-L13); a herdr that stops sending the field would fall back to listing evidence — recheck the probe on each herdr upgrade (likelihood: low, at upgrade only; fix: a version check, ~10 lines)
