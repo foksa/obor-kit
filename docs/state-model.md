@@ -445,8 +445,14 @@ nothing changed the spec in between, and writes the old text as a new rev if ano
 `proj` holds two kinds of state. **Folded**: what a replay of the event log alone rebuilds (`proj.folded`, plus the
 parts `registry`, `outbox` and `nightlyState` declare as theirs); only folds write it, live code reads it. **Live**:
 the rest (timers, the scratch token, held steps, refused-dispatch lines), started afresh by a restart. A fold may
-only reset a live entry the record ends (`waitLine`, the stall timer, `retry`). Two named exceptions
-(`internal/app/app.go`): `setLanes` ends `active`/`woke` from a lanes read, and `lr`'s write state.
+only reset a live entry the record ends (`waitLine`, the stall timer, `retry`). The writes outside a fold are the
+named exceptions, one reason each in `internal/checks` (`foldedWriteExceptions`): `setLanes`' clear of
+`active`/`woke` from a lanes read, `lr`'s write state, the load's drop of unconfigured lanes' rows, the nightly's
+`running` and `unsettled`, a review request's `held`, and the states table's verdict rules registered by `init`.
+
+`TestOnlyAFoldWritesFoldedState` (`internal/checks`) holds the rule: it type-checks `internal/app` with `go/types`
+and fails on a write (an assignment, `++`/`--`, `delete`, `clear`, or a write through a pointer taken from those
+fields) outside a `fold*` function or a helper only folds call, naming the file, line and this section.
 
 ## Not recorded (rebuilt on replay)
 
