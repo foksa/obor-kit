@@ -29,6 +29,8 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
   one that removes or merges some.
 - A spec for a live probe in a Claude pane under auto mode (posting into its own session, a piped installer) has the
   owner or the lead run that step: the classifier stalls an agent driving itself (R-15).
+- A feature with records of its own starts as a leaf package under `internal/app` (its state, fold and queries, as
+  `identity`, `outbox`, `review`), not as fields on `proj`/`folded` and a line in `foldRecord`; its spec says so.
 - An accept row whose fix is "with task X" (an advice's or a review's) goes into X's BACKLOG line the day it is read, so
   X's spec carries it (two releases in a row lost one).
 - Integrator: ob-int (`agents.roles.integrator`). The lead never merges by hand; `obor serve` gates a finished lane and
