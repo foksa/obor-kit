@@ -25,6 +25,10 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
   given an "after" label.
 - A spec that copies a rule from an agent CLI's behaviour names the CLI's source file and line it mirrors, and the
   reviewer opens it (pi's path rule and its `:level` suffix were each wrong on first writing).
+- Consolidate before new features: each feature brings 2-4 review findings, so a wave that adds surface is followed by
+  one that removes or merges some.
+- A spec for a live probe in a Claude pane under auto mode (posting into its own session, a piped installer) has the
+  owner or the lead run that step: the classifier stalls an agent driving itself (R-15).
 - An accept row whose fix is "with task X" (an advice's or a review's) goes into X's BACKLOG line the day it is read, so
   X's spec carries it (two releases in a row lost one).
 - Integrator: ob-int (`agents.roles.integrator`). The lead never merges by hand; `obor serve` gates a finished lane and
@@ -99,6 +103,7 @@ name.
   `obor-kit`. This checkout is marketplace `obor-kit-dev` (`obor@obor-kit-dev` here), so both live on this machine.
   axis-alies runs `~/.obor/kit` since 10-31 (migrated, 54543f08).
 - obor-kit's `scripts/release` refuses while a review is due; `UNREVIEWED="<why>"` overrides it, only on the owner's word.
+- No hotfix skips review: a tiny fix still goes through a lane and a review round before its tag.
 - Tag only after the merges since the last tag are reviewed and verified, and `make check` is green. Steps
   (`RELEASING.md`): in the main checkout, on the loop's branch (`staging`), write
   `docs/UPGRADE-v<x.y>.md` (with the `v<x.y.z>` heading) and
