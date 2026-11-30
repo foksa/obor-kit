@@ -200,11 +200,12 @@ var (
 const autoContinue = "Your claude.ai usage limit has reset. Continue the task you were working on when the limit was reached; do not repeat work that is already complete."
 
 // personTyped: the prompt, trimmed and unwrapped from one leading <pasted_content> envelope, is neither obor's
-// (`[obor `), a slash command, the auto-continuation sentence, nor one of Claude Code's machine envelopes (exact tag at
-// the start and its closing tag at the very end). Claude Code 2.1.312 hands the hook no origin field for a subagent's
-// hand-back or another session's message, only the prompt: `<agent-message from=…>` resp.
-// `<cross-session-message from=…>` (testdata/prompt-*.json). A raw post to the inbox socket (obor's own) comes
-// bare: it passes by its `[obor ` tag.
+// (`[obor ` for a job or another agent's line, `[obor] ` for serve's own line to the lead; its first line decides, so
+// a multi-line post that starts with one counts), a slash command, the auto-continuation sentence, nor one of Claude
+// Code's machine envelopes (exact tag at the start and its closing tag at the very end). Claude Code 2.1.312 hands the
+// hook no origin field for a subagent's hand-back or another session's message, only the prompt:
+// `<agent-message from=…>` resp. `<cross-session-message from=…>` (testdata/prompt-*.json). A raw post to the inbox
+// socket (obor's own) comes bare: it passes by its `[obor ` tag.
 func personTyped(prompt string) bool {
 	const blanks = " \t\n\v\f\r"
 	t := strings.TrimLeft(prompt, blanks)
@@ -217,7 +218,7 @@ func personTyped(prompt string) bool {
 	t = strings.TrimRight(t, blanks)
 	has, ends := strings.HasPrefix, strings.HasSuffix
 	switch {
-	case has(t, "[obor "), has(t, "/"), has(t, autoContinue):
+	case has(t, "[obor "), has(t, "[obor] "), has(t, "/"), has(t, autoContinue):
 		return false
 	case has(t, "<task-notification>"):
 		return !ends(t, "</task-notification>")
