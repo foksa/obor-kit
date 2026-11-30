@@ -274,10 +274,11 @@ hook() {
   input=$(cat) || exit 0
   in_project "$input" || exit 0
   # A kit whose VERSION names no binary yet (a tree switched before its binary, or a stale pinned binary) runs the
-  # newest verified release already in ~/.obor/bin rather than the repair hint.
+  # newest verified release already in ~/.obor/bin rather than the repair hint, its event replayed on its stdin (the
+  # capture above consumed the pipe).
   if fallback_binary && has_cmd "$fallback" hook "$name"; then
     fallback_hint "$fallback"
-    run_hook "$fallback" "fallback release" "$@"
+    run_hook "$fallback" "fallback release" "$@" <<< "$input"
   fi
   if [ "$name" != pre-tool-use ]; then
     hint "no usable Go binary in $OBOR_PLUGIN_ROOT" >&2
@@ -356,10 +357,11 @@ kind_hook() {
     if [ -x "$binary" ] && has_cmd "$binary" kind; then run "$binary" "$source" kind "$@"; fi
   fi
   input=$(cat) || exit 0
-  # A kit between trees: a verified release already in ~/.obor/bin runs the kind hook (the same check as above).
+  # A kit between trees: a verified release already in ~/.obor/bin runs the kind hook (the same check as above), with
+  # the captured event on its stdin.
   if fallback_binary && has_cmd "$fallback" kind; then
     fallback_hint "$fallback"
-    run "$fallback" "fallback release" kind "$@"
+    run "$fallback" "fallback release" kind "$@" <<< "$input"
   fi
   case "$input" in
     *'"toolCall"'*) ;;

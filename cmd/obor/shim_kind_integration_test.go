@@ -357,16 +357,51 @@ func TestShimKindHookFallsBackToVerifiedRelease(t *testing.T) {
 	t.Parallel()
 	k := newKindFixture(t)
 	asset := shimAsset("1.2.2")
-	body := "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'kind fallback ran'\n"
+	body := "#!/bin/bash\n[ \"$1\" = has ] && exit 0\ncat\n"
 	path := filepath.Join(k.home, ".obor", "bin", asset)
 	writeExec(t, path, body)
 	sum := sha256.Sum256([]byte(body))
 	writeFile(t, filepath.Join(k.Root, "bin", "checksums.txt"), hex.EncodeToString(sum[:])+"  dist/"+asset+"\n")
 	wantErr := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + path + "\n"
+	wantOut := kindEvent(k.Base, "PreToolUse") + "\n"
 	rc, stdout, stderr := k.hook(t, k.Base, k.Root, nil, "PreToolUse")
-	if rc != 0 || stdout != "kind fallback ran\n" || stderr != wantErr {
+	if rc != 0 || stdout != wantOut || stderr != wantErr {
 		t.Errorf("kind hook with a verified release: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout, stderr,
-			"kind fallback ran\n", wantErr)
+			wantOut, wantErr)
+	}
+	if k.fetched(t) {
+		t.Errorf("a hook fetched: curl %q", readFile(t, k.curlLog))
+	}
+}
+
+// A real binary runs the fallback's kind hook with the event too: the guard's deny still denies through the transport.
+func TestShimKindHookFallbackRealBinaryDenies(t *testing.T) {
+	t.Parallel()
+	k := newKindGitFixture(t)
+	k.Config()
+	asset := shimAsset("1.2.1")
+	path := filepath.Join(k.home, ".obor", "bin", asset)
+	body, err := os.ReadFile(oborBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeExec(t, path, string(body))
+	warmScript(t, path) // the shim's 2 s has watchdog must not race the platform's first exec of the copy
+	sum := sha256.Sum256(body)
+	writeFile(t, filepath.Join(k.Root, "bin", "checksums.txt"), hex.EncodeToString(sum[:])+"  dist/"+asset+"\n")
+	event := `{"conversationId":"c","cwd":"` + k.lane + `","hookEventName":"PreToolUse","toolCall":` +
+		`{"name":"run_command","args":{"CommandLine":"git commit -m x"}}}`
+	wantErr := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + path + "\n"
+	rc, stdout, stderr := k.hookEvent(t, k.lane, k.Root, nil, event)
+	if rc != 0 || stderr != wantErr {
+		t.Fatalf("kind hook with a real fallback: exit %d, stderr %q; want 0, %q", rc, stderr, wantErr)
+	}
+	var got struct{ Decision, Reason string }
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("the answer is not valid JSON: %v\n%q", err, stdout)
+	}
+	if got.Decision != "deny" || !strings.Contains(got.Reason, "workers don't run git commit") {
+		t.Errorf("the answer = %+v; want the guard's deny of a worker's git commit", got)
 	}
 	if k.fetched(t) {
 		t.Errorf("a hook fetched: curl %q", readFile(t, k.curlLog))

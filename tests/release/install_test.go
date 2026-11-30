@@ -238,6 +238,70 @@ func TestInstallMigratesTheCheckout(t *testing.T) {
 	}
 }
 
+// A stopped install between the legacy directory's move and the link puts the directory back at ~/.obor/kit, for both
+// migration branches: its version's tree is free (the directory moved there), or it is already beside the new one (the
+// directory moved aside until the link exists). The ln wrapper terminates the installer at the swap link that follows
+// the move; the EXIT trap restores the legacy checkout.
+func TestInstallMigrationRestoresTheLegacyDirectory(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name     string
+		existing bool
+	}{
+		{"the version's tree is free", false},
+		{"the version's tree is already there", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := newInstallFixture(t)
+			legacy := f.kitDir()
+			if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			f.Git(filepath.Dir(legacy), "clone", "-q", f.bare, legacy)
+			f.Git(legacy, "checkout", "-q", "--detach", "v0.1.0")
+			if c.existing {
+				old := filepath.Join(f.home, ".obor", "kits", "v0.1.0")
+				if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f.Git(filepath.Dir(old), "clone", "-q", f.bare, old)
+				f.Git(old, "checkout", "-q", "--detach", "v0.1.0")
+			}
+			real, err := exec.LookPath("ln")
+			if err != nil {
+				t.Fatal(err)
+			}
+			wrap := testkit.Dir(t)
+			writeExec(t, filepath.Join(wrap, "ln"), "#!/bin/sh\nlast=\nfor a in \"$@\"; do last=$a; done\n"+
+				"case \"$last\" in\n*/.kit-link.*) kill -TERM \"$PPID\" 2> /dev/null; exit 1 ;;\nesac\n"+
+				"exec \""+real+"\" \"$@\"\n")
+			rc, stdout, stderr := f.install(t, wrap+string(os.PathListSeparator)+os.Getenv("PATH"))
+			if rc == 0 {
+				t.Fatalf("install succeeded with the migration interrupted\nstdout: %s\nstderr: %s", stdout, stderr)
+			}
+			fi, err := os.Lstat(legacy)
+			if err != nil {
+				t.Fatalf("~/.obor/kit is gone after the stopped install: %v", err)
+			}
+			if !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+				t.Errorf("~/.obor/kit is not the legacy checkout after the stopped install (mode %v)", fi.Mode())
+			}
+			if got := strings.TrimSpace(readFile(t, filepath.Join(legacy, "VERSION"))); got != "0.1.0" {
+				t.Errorf("~/.obor/kit/VERSION = %q after the stopped install, want 0.1.0", got)
+			}
+			if fi, err := os.Stat(filepath.Join(legacy, "bin", "obor")); err != nil || fi.Mode().Perm()&0o111 == 0 {
+				t.Errorf("~/.obor/kit/bin/obor is not executable after the stopped install: %v", err)
+			}
+			if c.existing {
+				if left, _ := filepath.Glob(filepath.Join(f.home, ".obor", ".kit-old.*")); len(left) != 0 {
+					t.Errorf("the stopped install left the directory it moved aside: %q", left)
+				}
+			}
+		})
+	}
+}
+
 // P7-1: the one export PATH line is printed when ~/.local/bin is not on PATH, and not when it is; nothing else touches
 // the shell's rc.
 func TestInstallPathLine(t *testing.T) {

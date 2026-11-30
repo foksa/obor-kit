@@ -698,6 +698,11 @@ func fields2(line string) string {
 	return ""
 }
 
+// hookEventJSON is the event hookEvent sends: a tool call with a command and a file path in cwd.
+func hookEventJSON(tool, cwd string) string {
+	return `{"tool_name":"` + tool + `","cwd":"` + cwd + `","tool_input":{"command":"ls","file_path":"x"}}`
+}
+
 // hookEvent runs `<shim> hook <name>` in dir with the event JSON on stdin: exit code, stdout and stderr.
 func (f *shimFixture) hookEvent(t *testing.T, shim, name, tool, cwd string) (int, string, string) {
 	t.Helper()
@@ -705,7 +710,7 @@ func (f *shimFixture) hookEvent(t *testing.T, shim, name, tool, cwd string) (int
 	cmd := exec.Command("bash", shim, "hook", name)
 	cmd.Dir, cmd.Stdout, cmd.Stderr = f.Base, &stdout, &stderr
 	cmd.Env = append(os.Environ(), "HOME="+f.home, "OBOR_NO_SELF_HOST=1")
-	cmd.Stdin = strings.NewReader(`{"tool_name":"` + tool + `","cwd":"` + cwd + `","tool_input":{"command":"ls","file_path":"x"}}`)
+	cmd.Stdin = strings.NewReader(hookEventJSON(tool, cwd))
 	rc := 0
 	if ee, ok := cmd.Run().(*exec.ExitError); ok {
 		rc = ee.ExitCode()
@@ -753,16 +758,17 @@ func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
 		return path
 	}
 	now := time.Now()
-	older := release(shimAsset("1.2.2"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'older release ran'\n",
+	older := release(shimAsset("1.2.2"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\ncat\n",
 		true, now.Add(-time.Hour))
 	release(shimAsset("1.2.4"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'newer release ran'\n",
 		false, now)
 	shim := filepath.Join(f.Root, "bin", "obor")
 	want := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + older + "\n"
-	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 0 || stdout != "older release ran\n" ||
+	wantOut := hookEventJSON("Edit", f.Root) + "\n"
+	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 0 || stdout != wantOut ||
 		stderr != want {
 		t.Errorf("newest verified release: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout, stderr,
-			"older release ran\n", want)
+			wantOut, want)
 	}
 	// Only an unverified release is left: it is not run, and the hook denies with the repair hint as with none.
 	if err := os.Remove(older); err != nil {
@@ -771,5 +777,25 @@ func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
 	hint := "obor: no usable Go binary in " + f.Root + " — run: make -C " + f.Root + " build\n"
 	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 2 || stdout != "" || stderr != hint {
 		t.Errorf("no verified release: exit %d, stdout %q, stderr %q; want 2, %q, %q", rc, stdout, stderr, "", hint)
+	}
+	// A real binary runs the fallback's hook with the event: the guard's deny still denies.
+	real := filepath.Join(bin, shimAsset("1.2.1"))
+	body, err := os.ReadFile(oborBin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(real, body, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	warmScript(t, real) // the shim's 2 s has watchdog must not race the platform's first exec of the copy
+	sum := sha256.Sum256(body)
+	writeFile(t, catalog, readFile(t, catalog)+hex.EncodeToString(sum[:])+"  dist/"+shimAsset("1.2.1")+"\n")
+	wantHint := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + real + "\n"
+	rc, stdout, stderr := f.shimStdin(t, f.Base, noSelfHost, bashEvent(f.lane, "git commit -m x"), shim,
+		"hook", "pre-tool-use")
+	if rc != 2 || stdout != "" || !strings.HasPrefix(stderr, wantHint) ||
+		!strings.Contains(stderr, "obor: workers don't run git commit") {
+		t.Errorf("real fallback binary: exit %d, stdout %q, stderr %q; want 2, nothing, %q and the worker's git commit deny",
+			rc, stdout, stderr, wantHint)
 	}
 }
