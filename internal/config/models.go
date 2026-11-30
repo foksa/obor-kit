@@ -282,9 +282,11 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 // server and the project's approved .mcp.json servers, none of the user's). Every agent but a lead starts with
 // {"remoteControlAtStartup":false,"autoMemoryEnabled":false} (only the lead on the phone, and only the lead keeps
 // auto memory) and trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings off); a
-// lead's start keeps the user's own settings untrimmed. role is the agent's (roles.Role.Name; "": none). A kind obor
-// has no bridge for: the args alone, no env. What the env does not set the start unsets (agents.Kinds.StartVars): an
-// earlier OpenCode start's model never carries into another kind's.
+// lead's start keeps the user's own settings untrimmed. A worker's, the owner's drive agent's and the integrator's
+// start has its subagent tools off (agents.Start.NoSubagents); a lead's and a read-only role's keeps them. role is
+// the agent's (roles.Role.Name; "": none). A kind obor has no bridge for: the args alone, no env. What the env does
+// not set the start unsets (agents.Kinds.StartVars): an earlier OpenCode start's model never carries into another
+// kind's.
 // An error: the start cannot carry the effort, or a kind's start failed.
 func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
 	k, ok := m.kinds.Lookup(m.Kind)
@@ -298,6 +300,7 @@ func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
 // config's.
 func (m Model) LaunchOf(k agents.Kind, role string, in agents.Start) (agents.Launch, error) {
 	in.Args, in.Settings, in.StrictMCP, in.TrimUser = m.Args, nil, roles.LaneBound(role), role != "lead"
+	in.NoSubagents = roles.NoSubagents(role)
 	if in.TrimUser {
 		in.Settings = map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
 	}

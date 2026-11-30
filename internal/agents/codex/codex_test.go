@@ -236,25 +236,36 @@ func TestReset(t *testing.T) {
 }
 
 // a rollout's first line, its session_meta, names the session: its id, cwd and start (the payload's
-// timestamp, else the line's); any other line names none.
+// timestamp, else the line's); any other line names none. A rollout whose source is no plain string "cli" (a child's:
+// the guardian's {"subagent":{"other":"guardian"}}, or a spawn_agent child's) or that names a parent_thread_id is
+// a child's and names none.
 func TestSessionMeta(t *testing.T) {
 	k, _ := split()
 	if !k.Caps().Sessions {
 		t.Error("Caps.Sessions: launch reports a fresh start's rollout")
 	}
 	s, ok := k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01.500Z","type":"session_meta","payload":{"id":"cx-1",` +
-		`"timestamp":"2026-10-30T09:00:00.250Z","cwd":"/w/L-01","originator":"codex_cli_rs"}}` + "\n"))
+		`"source":"cli","timestamp":"2026-10-30T09:00:00.250Z","cwd":"/w/L-01","originator":"codex_cli_rs"}}` + "\n"))
 	if !ok || s.ID != "cx-1" || s.Cwd != "/w/L-01" || !s.Started.Equal(time.Date(2026, 10, 30, 9, 0, 0, 250e6, time.UTC)) {
 		t.Errorf("session_meta: %+v %v", s, ok)
 	}
-	s, ok = k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01Z","type":"session_meta","payload":{"id":"cx-2","cwd":"/w"}}`))
+	s, ok = k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01Z","type":"session_meta","payload":{"id":"cx-2",` +
+		`"source":"cli","cwd":"/w"}}`))
 	if !ok || !s.Started.Equal(time.Date(2026, 10, 30, 9, 0, 1, 0, time.UTC)) {
 		t.Errorf("no payload timestamp: the line's: %+v %v", s, ok)
 	}
+	s, ok = k.Session([]byte(`{"type":"session_meta","payload":{"id":"cx-3","source":"cli","cwd":"/w"}}`))
+	if !ok || s.ID != "cx-3" {
+		t.Errorf("a parent's rollout without a payload timestamp: %+v %v", s, ok)
+	}
 	for _, line := range []string{`{"type":"event_msg","payload":{"type":"task_started"}}`, `not json`,
-		`{"type":"session_meta","payload":{"cwd":"/w"}}`} {
-		if _, ok := k.Session([]byte(line)); ok {
-			t.Errorf("%s: no session", line)
+		`{"type":"session_meta","payload":{"cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-4","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","parent_thread_id":"cx-parent","cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-5","source":{"subagent":{"thread_spawn":{"parent_thread_id":"cx-parent","depth":1}}},"parent_thread_id":"cx-parent","cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-6","source":"cli","parent_thread_id":"cx-parent","cwd":"/w"}}`,
+	} {
+		if got, ok := k.Session([]byte(line)); ok {
+			t.Errorf("%s: a child's rollout names no session, got %+v", line, got)
 		}
 	}
 }
@@ -582,6 +593,42 @@ func TestStartLaneMCPServers(t *testing.T) {
 		if got, w := k.Start(in), want(base, nil); !slices.Equal(got, w) {
 			t.Errorf("%s: Start =\n %q\nwant\n %q", c.name, got, w)
 		}
+	}
+}
+
+// a start whose role runs no subagents (a worker, the owner's drive agent, the integrator: roles.NoSubagents) carries
+// the switch that removes Codex's multi-agent tools; a lead's and a read-only role's carries none. A key the
+// project's .codex/config.toml sets is left to it, and so is one the type's args set.
+func TestStartNoSubagents(t *testing.T) {
+	k, _ := split()
+	const off = "agents.enabled=false"
+	m := config.Model{Kind: "codex", Args: []string{"-a", "never"}}
+	argvOf := func(role string, in agents.Start) []string {
+		t.Helper()
+		l, err := m.Launch(role, in)
+		if err != nil {
+			t.Fatalf("%s: %v", role, err)
+		}
+		return l.Args
+	}
+	for role, want := range map[string]bool{"worker": true, roles.Driver: true, "integrator": true,
+		"lead": false, "reviewer": false, "deep_dive": false} {
+		if got := withOpt(argvOf(role, agents.Start{}), off); got != want {
+			t.Errorf("%s: -c %s = %v, want %v: %q", role, off, got, want, argvOf(role, agents.Start{}))
+		}
+	}
+	// The project's file sets the key: left to it.
+	project := agents.Start{Dir: "/lane", Read: projectFS("[agents]\nenabled = true\n")}
+	if withOpt(argvOf("worker", project), off) {
+		t.Errorf("the project sets agents.enabled: %q", argvOf("worker", project))
+	}
+	// The type's args set it: theirs alone.
+	m.Args = append(slices.Clone(m.Args), "-c", "agents.enabled=true")
+	if argv := argvOf("worker", agents.Start{}); withOpt(argv, off) {
+		t.Errorf("the args set agents.enabled: %q", argv)
+	}
+	if got := k.Start(agents.Start{Args: []string{"-a", "never"}, NoSubagents: true}); !withOpt(got, off) {
+		t.Errorf("NoSubagents alone: %q", got)
 	}
 }
 
