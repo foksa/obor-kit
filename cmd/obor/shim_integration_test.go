@@ -543,8 +543,9 @@ func shimVersionFiles(t *testing.T, dir, v string, when time.Time) {
 	}
 }
 
-// A successful fetch removes the release binaries of every version but the kit's and the one fetched before it (the
-// previous kit, kept for a rollback); a file that is not one of those stays.
+// A successful fetch removes the release binaries of every version no kit tree names in VERSION (the trees under
+// ~/.obor/kits and the legacy ~/.obor/kit directory), the kit's own version aside; a file that is not one of those
+// stays.
 func TestShimFetchPrunesOldBinaries(t *testing.T) {
 	t.Parallel()
 	f := newKitFixture(t)
@@ -557,11 +558,14 @@ func TestShimFetchPrunesOldBinaries(t *testing.T) {
 	f.Write("bin/release-url", "file://"+download+"/obor-%VERSION%-%OS%-%ARCH%\n")
 	f.Write("bin/checksums.txt", fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset))
 	bin := filepath.Join(f.home, ".obor", "bin")
-	// Three older versions, the last fetched (and so the previous kit) most recently: 0.8.1 stays.
+	// Three older versions, 0.8.1 fetched last; the legacy directory names 0.6.0 and a tree names 0.7.0, so those stay
+	// and 0.8.1's binary goes.
 	now := time.Now()
 	for i, v := range []string{"0.6.0", "0.7.0", "0.8.1"} {
 		shimVersionFiles(t, bin, v, now.Add(time.Duration(i-3)*time.Hour))
 	}
+	writeFile(t, filepath.Join(f.home, ".obor", "kit", "VERSION"), "0.6.0\n")
+	writeFile(t, filepath.Join(f.home, ".obor", "kits", "v0.7.0", "VERSION"), "0.7.0\n")
 	writeFile(t, filepath.Join(bin, "notes.txt"), "not a binary\n")
 	oldKind := "obor-kind-opencode-0.8.1-" + runtime.GOOS + "-" + runtime.GOARCH
 	writeExec(t, filepath.Join(bin, oldKind), "#!/bin/sh\necho kind\n")
@@ -574,7 +578,8 @@ func TestShimFetchPrunesOldBinaries(t *testing.T) {
 	}
 	want := []string{
 		asset,
-		shimAsset("0.8.1"),
+		shimAsset("0.6.0"),
+		shimAsset("0.7.0"),
 		oldKind,
 		"notes.txt",
 	}
@@ -589,7 +594,7 @@ func TestShimFetchPrunesOldBinaries(t *testing.T) {
 	slices.Sort(got)
 	slices.Sort(want)
 	if !slices.Equal(got, want) {
-		t.Errorf("~/.obor/bin after the fetch = %q; want the kit's asset, the previous version's release binary, an older release's kind binary, and the file that is not one: %q",
+		t.Errorf("~/.obor/bin after the fetch = %q; want the kit's asset, the binaries of the two tree-named versions, an older release's kind binary, and the file that is not one: %q",
 			got, want)
 	}
 	if body := readFile(t, filepath.Join(bin, "notes.txt")); body != "not a binary\n" {
