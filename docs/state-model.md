@@ -448,7 +448,7 @@ the rest (timers, the scratch token, held steps, refused-dispatch lines), starte
 only reset a live entry the record ends (`waitLine`, the stall timer, `retry`). The writes outside a fold are the
 named exceptions, one reason each in `internal/checks` (`foldedWriteExceptions`): `setLanes`' clear of
 `active`/`woke` from a lanes read, `lr`'s write state, the load's drop of unconfigured lanes' rows, the nightly's
-`running` and `unsettled`, a review request's `held`.
+`running` and `unsettled`, a review request's `held`, and the states table's verdict rules registered by `init`.
 
 `TestOnlyAFoldWritesFoldedState` (`internal/checks`) holds the rule: it type-checks `internal/app` with `go/types`
 and fails on a write (an assignment, `++`/`--`, `delete`, `clear`, or a write through a pointer taken from those

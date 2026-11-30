@@ -23,9 +23,9 @@ import (
 	"time"
 )
 
-// foldedWriteExceptions are the writes to folded state (docs/state-model.md "Folded vs live") that live code makes
-// on purpose, one reason each: the rule's named exceptions. A write matches an entry by its function's name and a
-// path equal to or under one of its fields.
+// foldedWriteExceptions are the writes to folded state (docs/state-model.md "Folded vs live") that the rule allows
+// outside a fold, one reason each: its named exceptions. A write matches an entry by its function's name and a path
+// equal to or under one of its fields.
 var foldedWriteExceptions = []struct {
 	funcs []string
 	paths []string
@@ -44,12 +44,16 @@ var foldedWriteExceptions = []struct {
 		"the outcome cleared once its needs-you is settled"},
 	{[]string{"reviewPass"}, []string{"proj.folded.review.held"},
 		"the pass's wait for the open review (not folded)"},
+	{[]string{"init"}, []string{"mtask"},
+		"the states table's verdict rules write the task; (*mtask).verdict, a fold, calls them"},
 }
 
 // TestOnlyAFoldWritesFoldedState holds docs/state-model.md "Folded vs live": only a `fold*` function, a helper only
 // folds call, or one of foldedWriteExceptions writes p.folded, a merge task's fields or the lane rows; live code
-// reads them. The package is type-checked with go/types, so a write is an assignment, ++/--, delete or clear, and a
-// field assignment on a pointer taken from those fields counts.
+// reads them. The package is type-checked with go/types, so a write is an assignment, ++/--, delete or clear. A
+// write to a *mtask wherever it appears (a method's receiver, a parameter) is a merge task's field; the same holds
+// for a *nightlyState, a *laneRows and a *store.LaneRow. A value of one of them is a copy unless it is a field of
+// proj.
 func TestOnlyAFoldWritesFoldedState(t *testing.T) {
 	fset, files, info := appTypeCheck(t)
 	if len(files) < 50 {
@@ -71,15 +75,24 @@ func TestOnlyAFoldWritesFoldedState(t *testing.T) {
 }
 
 // TestOnlyAFoldWritesFoldedStateCatchesAPlant: the rule above fails a write outside a fold. The planted file writes
-// folded state from a live function and through a pointer taken from a field, and from a `fold*` one: only the live
-// function's two writes are violations.
+// folded state from a live function, through a pointer taken from a field, through a *mtask parameter and from a
+// (*mtask) method live code calls, and from a `fold*` one: only the live writes are violations.
 func TestOnlyAFoldWritesFoldedStateCatchesAPlant(t *testing.T) {
 	const plant = `package app
 
-func plantedFoldWrites(p *proj) {
+func plantedFoldWrites(p *proj, m *mtask) {
 	p.folded.pause = nil
 	n := &p.night
 	n.running = true
+	m.needs = block{}
+}
+
+func (m *mtask) plantedMethod() {
+	m.state = "x"
+}
+
+func plantedCallsMethod(m *mtask) {
+	m.plantedMethod()
 }
 
 func foldPlanted(p *proj) {
@@ -97,12 +110,14 @@ func foldPlanted(p *proj) {
 	}
 	planted := append(slices.Clone(files), file)
 	got, _, _ := foldedWriteViolations(fset, planted, appTypeCheckFiles(t, fset, planted, imp))
-	if len(got) != 2 {
-		t.Fatalf("the plant writes folded state twice outside a fold, the rule names %d: %s", len(got), strings.Join(got, "\n"))
+	if len(got) != 4 {
+		t.Fatalf("the plant writes folded state four times outside a fold, the rule names %d: %s", len(got), strings.Join(got, "\n"))
 	}
 	for _, want := range []string{
 		"planted_fold_writes.go:4:2: plantedFoldWrites writes proj.folded.pause outside a fold",
-		"planted_fold_writes.go:6:2: plantedFoldWrites writes proj.night.running outside a fold",
+		"planted_fold_writes.go:6:2: plantedFoldWrites writes nightlyState.running outside a fold",
+		"planted_fold_writes.go:7:2: plantedFoldWrites writes mtask.needs outside a fold",
+		"planted_fold_writes.go:11:2: plantedMethod writes mtask.state outside a fold",
 	} {
 		if !slices.ContainsFunc(got, func(g string) bool { return strings.Contains(g, want) }) {
 			t.Errorf("no violation reads %q:\n%s", want, strings.Join(got, "\n"))
@@ -119,8 +134,12 @@ func foldedWriteViolations(fset *token.FileSet, files []*ast.File, info *types.I
 	vars := map[*types.Var]string{}
 	path := foldedPathOf(info, vars)
 	tracked := func(p string) bool {
-		return p == "proj.folded" || strings.HasPrefix(p, "proj.folded.") ||
-			p == "proj.night" || strings.HasPrefix(p, "proj.night.")
+		for _, root := range []string{"proj.folded", "proj.night", "folded", "mtask", "laneRows", "laneRow", "nightlyState"} {
+			if p == root || strings.HasPrefix(p, root+".") {
+				return true
+			}
+		}
+		return false
 	}
 	for changed := true; changed; {
 		changed = false
@@ -242,8 +261,9 @@ func foldedWriteViolations(fset *token.FileSet, files []*ast.File, info *types.I
 }
 
 // foldedByRule: the functions whose writes to folded state the rule allows: a `fold*` function, or a helper no live
-// code reaches (a call path from a non-fold entry that does not pass through a fold). An in-package call through a
-// function value or an interface method is not resolved, so it is no caller.
+// code reaches (a call path from a non-fold entry that does not pass through a fold). init is no live entry: it
+// registers the states table, whose verdict closures only folds call. An in-package call through a function value or
+// an interface method is not resolved, so it is no caller.
 func foldedByRule(files []*ast.File, info *types.Info) map[*types.Func]bool {
 	var funcs []*types.Func
 	calls := map[*types.Func][]*types.Func{}
@@ -251,7 +271,8 @@ func foldedByRule(files []*ast.File, info *types.Info) map[*types.Func]bool {
 	for _, f := range files {
 		for _, d := range f.Decls {
 			fd, ok := d.(*ast.FuncDecl)
-			if !ok || fd.Body == nil {
+			if !ok || fd.Body == nil || fd.Name.Name == "init" {
+				// init is no live entry: it registers the states table, whose verdict closures fold calls.
 				continue
 			}
 			fn, ok := info.Defs[fd.Name].(*types.Func)
@@ -317,8 +338,9 @@ func foldedByRule(files []*ast.File, info *types.Info) map[*types.Func]bool {
 	return allowed
 }
 
-// foldedPathOf resolves an expression to its field path from a project ("proj.folded.loop[*].state") and its type,
-// reading the locals vars holds.
+// foldedPathOf resolves an expression to the folded state it writes: a field path from a project
+// ("proj.folded.loop[*].state") or from the type a pointer names ("mtask.needs", "nightlyState.running"), and its
+// type. It reads the locals vars holds for the alias case (q := p.folded.review; q.held).
 func foldedPathOf(info *types.Info, vars map[*types.Var]string) func(ast.Expr) (string, types.Type) {
 	var path func(ast.Expr) (string, types.Type)
 	path = func(e ast.Expr) (string, types.Type) {
@@ -354,6 +376,9 @@ func foldedPathOf(info *types.Info, vars map[*types.Var]string) func(ast.Expr) (
 			if sel == nil || sel.Kind() != types.FieldVal {
 				return "", nil
 			}
+			if root, ok := foldedTypeRoot(info.Types[x.X].Type); ok {
+				return root + "." + x.Sel.Name, sel.Type()
+			}
 			p, _ := path(x.X)
 			if p == "" {
 				return "", nil
@@ -388,6 +413,33 @@ func writesField(e ast.Expr) bool {
 		return true
 	}
 	return false
+}
+
+// foldedTypeRoot: t is a pointer to a type whose values are folded state, and the name its path starts from: a
+// merge task, the lane rows and the lane row type, the nightly state or the folded struct. A write through such a
+// pointer (a method's receiver, a parameter, an element of folded.loop) is a folded write wherever it appears; a
+// value of one of them is a copy unless it names a field of proj.
+func foldedTypeRoot(t types.Type) (string, bool) {
+	ptr, ok := t.Underlying().(*types.Pointer)
+	if !ok {
+		return "", false
+	}
+	n, ok := ptr.Elem().(*types.Named)
+	if !ok {
+		return "", false
+	}
+	obj := n.Obj()
+	if obj.Pkg() == nil {
+		return "", false
+	}
+	switch {
+	case obj.Pkg().Path() == "obor/internal/app" &&
+		slices.Contains([]string{"folded", "mtask", "laneRows", "nightlyState"}, obj.Name()):
+		return obj.Name(), true
+	case obj.Pkg().Path() == "obor/internal/store" && obj.Name() == "LaneRow":
+		return "laneRow", true
+	}
+	return "", false
 }
 
 // referenceLike: a value of this type aliases other state (a pointer, a map, a slice); a struct value is a copy.
