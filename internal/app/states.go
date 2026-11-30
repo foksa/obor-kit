@@ -187,16 +187,17 @@ type stepRow struct {
 // kernel step is one row here: TestKernelStepsHaveRows). A step's facts fold as facts and run no step, so they have no
 // row; the nightly check is the project's own, not a task's (commandStep keeps it apart).
 var kernelSteps = []stepRow{
-	// The dispatch's steps and the lane's
-	{step: event.StepPrepare},
+	// The dispatch's steps and the lane's. A lane step is busy while its intent waits for a replay: a task verb then
+	// would run another step of the lane before the replay settles it.
+	{step: event.StepPrepare, busy: func(mt mtask) int { return mt.prepares }}, // a drop would free the lane mid-prepare
 	{step: event.StepStartWork},
 	{step: event.StepWork},
 	{step: event.StepFix},
 	{step: event.StepSync, busy: func(mtask) int { return 0 }},
 	{step: event.StepWorkerStop},
-	{step: event.StepFree},
+	{step: event.StepFree, busy: func(mt mtask) int { return mt.frees }}, // a new drop's free would run under the old input
 	// The merge loop's steps; a gate, a lane test and a publish are its command steps that run an effect of their own
-	{step: event.StepSubmit},
+	{step: event.StepSubmit, busy: func(mt mtask) int { return mt.submits }}, // a drop would free the lane before its work is pinned
 	{step: event.StepGate, phase: wire.PhaseGating, pending: wire.PhaseGatePending, command: true,
 		busy: func(mt mtask) int { return mt.gates }},
 	{step: event.StepTest, phase: wire.PhaseTesting, pending: wire.PhaseTestPending, command: true,
