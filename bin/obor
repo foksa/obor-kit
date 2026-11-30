@@ -145,20 +145,34 @@ binary_version() {
   return 0
 }
 
-# prune_old: after a fetch, remove the release binaries of every version but the kit's and the one fetched
-# before it (the most recent other version's files: the previous kit, kept for a rollback). Best effort: a
+# kit_versions: the versions the kit trees name, one per line: the running tree (this shim's plugin root, a staged tree
+# before an install puts it under ~/.obor/kits), every tree under ~/.obor/kits and the legacy ~/.obor/kit directory (the
+# link to a tree or a real checkout).
+kit_versions() {
+  local home=${HOME:-} d v
+  for d in "${OBOR_PLUGIN_ROOT:-}" "$home/.obor/kits"/* "$home/.obor/kit"; do
+    [ -n "$d" ] || continue
+    [ -f "$d/VERSION" ] || continue
+    v=$(tr -d '[:space:]' < "$d/VERSION" 2> /dev/null) || continue
+    [ -n "$v" ] || continue
+    printf '%s\n' "$v"
+  done
+}
+
+# prune_old: after a fetch, remove the release binaries of every version no kit tree names in VERSION: a tree kept for
+# a rollback keeps the binary its VERSION names, and a release whose tree is gone loses its binary. Best effort: a
 # failed remove never fails the command, and nothing that is not an obor release binary is touched.
 prune_old() {
-  local dir prev f name v versions
+  local dir kept versions f name v
   dir=$(dirname "$binary")
   versions=$(versions_in "$dir")
-  prev=$(printf '%s\n' "$versions" | awk -v cur="$ver" '$0 != cur { print; exit }')
+  kept=$(kit_versions | tr '\n' ' ')
   for f in "$dir"/*; do
     [ -f "$f" ] || continue
     name=${f##*/}
     v=$(binary_version "$name" $versions)
     [ -n "$v" ] || continue
-    case " $ver $prev " in *" $v "*) continue ;; esac
+    case " $kept " in *" $v "*) continue ;; esac
     rm -f "$f" 2> /dev/null || :
   done
 }
