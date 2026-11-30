@@ -507,7 +507,7 @@ func SetPushEntries(doc []byte, entries []string) ([]byte, error) {
 
 // DropKindPlugins returns doc with agents.kinds.<kind>.plugin removed for each of kinds, the kit kinds' redundant
 // plugin lines (`obor setup agents`); a doc with none of them is returned as it is, with an empty Key, and the line
-// names the kinds it dropped. Another kind's plugin line stays.
+// names the kinds it dropped. Another kind's plugin line, or a kit kind's replacement, stays.
 func DropKindPlugins(doc []byte, kinds []string) (Write, error) {
 	var dropped []string
 	for _, kind := range kinds {

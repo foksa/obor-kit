@@ -52,9 +52,10 @@ argument, so an ambiguous mix fails closed.
 - `agents.kinds.<name>.plugin`: the executable (relative: to the project root). `<name>` is the kind's name everywhere
   (`agents.models.<model>.kind`, herdr's `--kind`); it may not be a compiled kind's.
 - A kit kind (`opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
-  has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A line for a
-  kit kind is redundant: `obor config validate` warns of it and `obor setup agents` removes it. `obor init` writes no
-  line for them.
+  has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A line naming
+  the kit binary (or a path whose base name is that binary) is redundant: `obor config validate` warns of it and
+  `obor setup agents` removes it. Any other path for a kit kind's name replaces it and runs as any plugin kind.
+  `obor init` writes no line for them.
 - `obor config validate` checks the file is executable and that its `describe` answers with a manifest of `<name>`.
 - obor serve runs `describe` and caches the reply (the **manifest**) as `.obor/state/kinds/<name>.json` at its start
   and again once the command's mtime (or its path) differs from the cached one; `obor init` and

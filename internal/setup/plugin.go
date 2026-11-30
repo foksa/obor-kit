@@ -220,8 +220,9 @@ func (s *Setup) agentsCmd(ctx context.Context, args []string) error {
 }
 
 // dropKitPlugins is obor setup agents' step for the kit kinds' redundant plugin lines: .obor/config.json's
-// agents.kinds.<kit>.plugin goes for every kit kind it names one for (config.DropKindPlugins: obor answers a kit kind in
-// process), and another kind's plugin line stays. The edit is uncommitted, for the lead to commit.
+// agents.kinds.<kit>.plugin goes when it names the kit binary (or a path ending in it: config.RedundantKitPlugin; obor
+// answers that kind in process), and a kit kind's line naming another executable, or another kind's plugin line, stays.
+// The edit is uncommitted, for the lead to commit.
 func (s *Setup) dropKitPlugins() error {
 	shared, err := config.LoadMain(s.root)
 	if err != nil {
@@ -229,7 +230,7 @@ func (s *Setup) dropKitPlugins() error {
 	}
 	var drop []string
 	for _, kind := range shared.Data.Agents.Kinds.Keys {
-		if _, kit := config.KitKinds[kind]; kit && shared.Data.Agents.Kinds.M[kind].Plugin != "" {
+		if config.RedundantKitPlugin(kind, shared.Data.Agents.Kinds.M[kind].Plugin) {
 			drop = append(drop, kind)
 		}
 	}
