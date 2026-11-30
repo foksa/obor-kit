@@ -537,14 +537,14 @@ func TestStepTableGivesTheReadersTodaysAnswers(t *testing.T) {
 		key     string // busy: its open intent's key in the attempt ("" : not a busy step)
 		after   bool   // afterSteps: one of a merged task's steps
 	}{
-		{step: event.StepPrepare},
+		{step: event.StepPrepare, key: "lane.prepare"},
 		{step: event.StepStartWork},
 		{step: event.StepWork},
 		{step: event.StepFix},
 		{step: event.StepSync, key: "lane.sync"},
 		{step: event.StepWorkerStop},
-		{step: event.StepFree},
-		{step: event.StepSubmit},
+		{step: event.StepFree, key: "lane.free"},
+		{step: event.StepSubmit, key: "submit"},
 		{step: event.StepGate, phase: wire.PhaseGating, pending: wire.PhaseGatePending, command: true, key: "gate.2"},
 		{step: event.StepTest, phase: wire.PhaseTesting, pending: wire.PhaseTestPending, command: true, key: "test.3"},
 		{step: event.StepPublish, phase: wire.PhaseMerging, pending: wire.PhasePublishPending, command: true,
