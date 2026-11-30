@@ -41,8 +41,7 @@ func TestMergeDuringAReviewPublishesAtOnce(t *testing.T) {
 				h.work(c.pane, true)
 			}
 			if c.to != "" {
-				rv := newSched(h) // the scheduling rig, its review branch at base1
-				rv.SetHead("base1")
+				rv := newSched(h) // the scheduling rig, its integration branch at base1
 				h.a.opt.Loop = func(root string) (*Loop, error) {
 					return withCfg(root, &Loop{Workflow: WorkflowOf(rv), Agents: &FakeAgents{}}), nil
 				}

@@ -127,7 +127,6 @@ type loopRig struct {
 	// before start
 	nightOf func() *app.Nightly
 	config  app.ConfigFile // the loop's config_set writer (nil: none); set before start
-	review  port.Review    // the loop's review git (nil: the fake workflow's own); set before start
 	disk    *app.Disk      // the loop's Disk (nil: none); set before start
 	// restart is the loop's Restart, serve's self-restart (nil: none); set before start
 	restart func(ctx context.Context) error
@@ -458,7 +457,7 @@ func (r *loopRig) launch() {
 			if err != nil {
 				return nil, err
 			}
-			fx := &app.Loop{Cfg: cfg, Workflow: app.WorkflowOf(r.scratch, r.review), Agents: r.agents, Prompter: c, Kit: "../..", Nightly: night, Disk: r.disk,
+			fx := &app.Loop{Cfg: cfg, Workflow: app.WorkflowOf(r.scratch), Agents: r.agents, Prompter: c, Kit: "../..", Nightly: night, Disk: r.disk,
 				Inbox: r.inbox, Restart: r.restart, Config: r.config, PlaceLane: r.placeLane}
 			if r.disp != nil {
 				r.disp.loop(fx)

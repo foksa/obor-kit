@@ -388,19 +388,6 @@ func (r *loopRig) addLanes(ls ...port.Lane) {
 	r.lanes.mu.Unlock()
 }
 
-// lastClose is a review git with no close commit; what a review covered is the log's (reviewsLog).
-type lastClose struct{}
-
-func (lastClose) Head(context.Context, string) (string, error) { return "head1", nil }
-
-func (lastClose) Files(context.Context, string, string) ([]string, error) { return nil, nil }
-
-func (lastClose) Detach(context.Context, string, string) error { return nil }
-
-func (lastClose) Close(context.Context, port.ReviewCommit) error { return nil }
-
-func (lastClose) Closed(context.Context, string, string, string) (string, error) { return "", nil }
-
 // reviewsLog writes the log of a stopped app: RV-4 started and closed, then each of open started (not closed).
 func (r *loopRig) reviewsLog(open ...string) {
 	r.t.Helper()

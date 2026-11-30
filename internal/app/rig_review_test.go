@@ -126,9 +126,10 @@ func taskMerged(task, head string) lineStep {
 
 // reviewFake is a FakeWorkflow whose integration branch is at head ("" : headSHA), the tests' review git.
 func reviewFake(head string) *FakeWorkflow {
-	f := NewFakeWorkflow("")
-	f.SetHead(head)
-	return f
+	if head == "" {
+		head = headSHA
+	}
+	return NewFakeWorkflow(head)
 }
 
 // reviewRig is a merging project with a reviewer pj-rev (idle, worktree review), reviews.dir and git and agent fakes.

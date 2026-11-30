@@ -74,7 +74,7 @@ type FakeWorkflow struct {
 	Submits, Gates, Tests, Publishes, AfterMerges atomic.Int32 // calls, a failed one too
 
 	mu         sync.Mutex
-	target     string                // the target's head
+	target     string                // the integration branch's head (Target, Head)
 	history    map[string]bool       // every sha the target held (a published candidate's is "already")
 	commits    map[string]fakeCommit // what the fake made: lane commits, merges, resolutions
 	lanes      map[string]*fakeLane
@@ -107,11 +107,9 @@ type FakeWorkflow struct {
 	ahead      bool // Target's ahead, whatever the fake's lanes hold (a test with no lane)
 	plain      bool // a green candidate is "c-<task>" with patch "p" (a test that wants no made-up hash)
 
-	// The review git: head (the integration branch's, "" is headSHA), which a gated publish moves; files the fixed
-	// answer; detachErr fails the detach; onHead runs once, inside the next Head read; closeErr refuses a close;
-	// closeGate, when set, holds a close until it is closed and closeBegan gets a value when one reaches it; the
-	// closedRead and headReads counters count the reads.
-	head       string
+	// The review git: files the fixed answer; detachErr fails the detach; onHead runs once, inside the next Head
+	// read; closeErr refuses a close; closeGate, when set, holds a close until it is closed and closeBegan gets a
+	// value when one reaches it; the closedRead and headReads counters count the reads.
 	files      []string
 	detachErr  error
 	onHead     func()
@@ -152,7 +150,7 @@ type fakeLane struct {
 	at          string
 }
 
-// NewFakeWorkflow is a scratch whose target is at head ("": a made-up sha).
+// NewFakeWorkflow is a scratch whose target and head are at head ("": a made-up sha).
 func NewFakeWorkflow(head string) *FakeWorkflow {
 	s := &FakeWorkflow{history: map[string]bool{}, commits: map[string]fakeCommit{}, lanes: map[string]*fakeLane{},
 		pins: map[string]string{}, landed: map[string]bool{}, published: map[string]port.Candidate{},
@@ -943,7 +941,7 @@ func (s *FakeWorkflow) SetAhead(ahead bool) {
 	s.ahead = ahead
 }
 
-// Head is the integration branch's head (set, else headSHA): every branch is that one head.
+// Head is the integration branch's head (Target's): every branch is that one head.
 func (s *FakeWorkflow) Head(ctx context.Context, _ string) (string, error) {
 	if err := s.failing(ctx, "Head"); err != nil {
 		return "", err
@@ -958,14 +956,14 @@ func (s *FakeWorkflow) Head(ctx context.Context, _ string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.headReads++
-	return cmp.Or(s.head, headSHA), nil
+	return s.target, nil
 }
 
-// SetHead is the integration branch's head Head reports ("" : headSHA).
+// SetHead is the integration branch's head Target and Head report.
 func (s *FakeWorkflow) SetHead(sha string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.head = sha
+	s.target = sha
 }
 
 // Files is the configured files (ReviewFiles), else the files the task diffs merged from from to to changed: to's first

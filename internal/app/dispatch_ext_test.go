@@ -692,7 +692,6 @@ func TestDispatchFixesLine(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := newLoopRig(t, dispatching(), withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("reviews.dir", "docs/reviews")))
-				r.review = lastClose{}
 				if c.open {
 					r.reviewsLog("RV-5")
 					r.p.Write("docs/reviews/RV-5.md", "# RV-5\n")
