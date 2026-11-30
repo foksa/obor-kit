@@ -1,11 +1,9 @@
 package app
 
 import (
-	"math"
 	"obor/internal/app/event"
 	"obor/internal/app/wire"
 	"sort"
-	"time"
 )
 
 // The scheduler's rule for serve's worktree (the scratch), in one place: the pass's order (passOrder),
@@ -51,29 +49,6 @@ func waitFirst(a, b waitPlace) bool {
 		return a.seq < b.seq
 	}
 	return a.task < b.task
-}
-
-// keepAhead is the waiting dispatch keep lane lane goes to before task (under mu: the scheduler's choice,
-// never a second order): of the dispatches waiting for the lane, the first in the pass's order (waitFirst) placed
-// before task's own wait (task not waiting: a new wait's place, after every wait of its priority) and eligible now:
-// its --after tasks merged and a model of its request not paused (firstUnpaused). "": none, the lane is task's to take.
-// An older wait whose models are all paused does not hold the lane (as a fresh lane's wait does not, waitpick).
-func (p *proj) keepAhead(task, lane string, now time.Time) string {
-	me := waitPlace{task: task, high: p.waitHigh(task), seq: math.MaxInt64}
-	if m := p.folded.loop[task]; m != nil && m.is(stWaiting) {
-		me.seq = m.dispSeq
-	}
-	for _, t := range p.passOrder() {
-		m := p.folded.loop[t]
-		if t == task || !m.is(stWaiting) || !m.disp.Keep || m.disp.Lane != lane ||
-			!waitFirst(waitPlace{task: t, high: p.waitHigh(t), seq: m.dispSeq}, me) {
-			continue
-		}
-		if p.afterMerged(m) && p.firstUnpaused(m.disp.Types, now) != "" {
-			return t
-		}
-	}
-	return ""
 }
 
 // scratchHolder is the task of p other than except whose merge is open in the scratch (rule: one merge there at a

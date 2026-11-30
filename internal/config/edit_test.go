@@ -264,7 +264,6 @@ func TestEditRefusesLocalOverride(t *testing.T) {
 		{"a level", `{"agents":{"difficulty":{"hard":["sonnet"]}}}`, "agents.difficulty.hard", `["opus:high"]`, "agents.difficulty.hard"},
 		{"a role", `{"agents":{"roles":{"lead":"sonnet"}}}`, "agents.roles.lead", `"opus:high"`, "agents.roles.lead"},
 		{"the lanes", `{"lanes":{"count":3}}`, "lanes.count", `4`, "lanes.count"},
-		{"a lane list", `{"lanes":{"list":[{"name":"L-01"}]}}`, "lanes.count", `4`, "lanes.list"},
 	} {
 		cfg, doc := localProject(t, c.local)
 		ch, err := cfg.Edit(doc, c.key, json.RawMessage(c.val))

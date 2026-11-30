@@ -460,7 +460,7 @@ func TestPrunedTasksOutcomes(t *testing.T) {
 	if !r.tasks["T-m"] || !r.tasks["T-d"] || r.tasks["T-w"] {
 		t.Fatalf("precondition: pruned %v, want T-m and T-d", r.tasks)
 	}
-	if w := r.then.folded.loop["T-w"]; w == nil || w.state != stWaiting || !r.then.afterMerged(w) {
+	if w, m := r.then.folded.loop["T-w"], r.then.folded.loop["T-m"]; w == nil || w.state != stWaiting || m == nil || m.state != stMerged {
 		t.Errorf("T-w after the prune: %+v; want waiting with its --after merged", w)
 	}
 	f := newConcFakes("")

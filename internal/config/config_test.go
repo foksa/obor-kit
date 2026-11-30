@@ -551,101 +551,39 @@ func TestLaneEnvValidate(t *testing.T) {
 	}
 }
 
-// lanes is a count (sugar for that many fresh lanes) or a list of {name, keep_agent}; obor config validate
-// refuses a list with a repeated name or a name not of the L-NN shape; a list member's unknown key is dropped as any
-// unknown key is. The form the file has is the one written back.
-func TestLanesCountOrList(t *testing.T) {
-	type lane struct{ name, mode string }
-	for _, c := range []struct {
-		name, lanes, written string
-		want                 []lane
-		fails                []string
-		loadErr              string
-	}{
-		{name: "a count: fresh lanes L-01 … L-NN", lanes: `"count":2`, written: "2",
-			want: []lane{{"L-01", LaneFresh}, {"L-02", LaneFresh}}},
-		{name: "no lanes", lanes: `"count":0`, written: "0"},
-		{name: "a list: its names and modes, in its order", lanes: `"list":[{"name": "L-02", "keep_agent": true}, {"name": "L-05"}]`,
-			written: `[{"name":"L-02","keep_agent":true},{"name":"L-05"}]`,
-			want:    []lane{{"L-02", LaneKeep}, {"L-05", LaneFresh}}},
-		{name: "duplicate names", lanes: `"list":[{"name": "L-01", "keep_agent": true}, {"name": "L-01"}]`,
-			written: `[{"name":"L-01","keep_agent":true},{"name":"L-01"}]`,
-			want:    []lane{{"L-01", LaneKeep}, {"L-01", LaneFresh}},
-			fails:   []string{"FAIL .lanes.list[1].name: lane L-01 is listed twice"}},
-		{name: "bad names", lanes: `"list":[{"name": "l-01"}, {"name": "L-1"}, {"name": "L-00"}, {"name": ""}]`,
-			written: `[{"name":"l-01"},{"name":"L-1"},{"name":"L-00"},{"name":""}]`,
-			want:    []lane{{"l-01", LaneFresh}, {"L-1", LaneFresh}, {"L-00", LaneFresh}, {"", LaneFresh}},
-			fails: []string{`FAIL .lanes.list[0].name: must be a lane name L-NN (L-01, L-02 …), got "l-01"`,
-				`FAIL .lanes.list[1].name: must be a lane name L-NN (L-01, L-02 …), got "L-1"`,
-				`FAIL .lanes.list[2].name: must be a lane name L-NN (L-01, L-02 …), got "L-00"`,
-				`FAIL .lanes.list[3].name: must be a lane name L-NN (L-01, L-02 …), got ""`}},
-		{name: "a negative count", lanes: `"count":-1`, written: "-1", fails: []string{"FAIL .lanes.count: must be a non-negative integer (how many lanes), got -1"}},
-		{name: "an unknown member key: dropped", lanes: `"list":[{"name": "L-01", "keep": true}]`, written: `[{"name":"L-01"}]`,
-			want: []lane{{"L-01", LaneFresh}}},
-		{name: "neither a count nor a list", lanes: `"count":"two"`, loadErr: "lanes.count"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			cfg, err := Load(writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"dir":"../wt",`+c.lanes+`}}`, ""))
-			if c.loadErr != "" {
-				if err == nil || !strings.Contains(err.Error(), c.loadErr) {
-					t.Fatalf("load: %v, want an error naming %q", err, c.loadErr)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			var got []lane
-			for _, l := range cfg.Lanes() {
-				got = append(got, lane{l.Name, l.Mode})
-				if l.Dir != cfg.LanesDir()+"/"+l.Name {
-					t.Errorf("%s's dir %q", l.Name, l.Dir)
-				}
-			}
-			if !slices.Equal(got, c.want) {
-				t.Errorf("lanes %v, want %v", got, c.want)
-			}
-			var fails []string
-			_, all := cfg.Validate(noGit)
-			for _, f := range all {
-				if strings.HasPrefix(f, "FAIL .lanes") {
-					fails = append(fails, f)
-				}
-			}
-			if !slices.Equal(fails, c.fails) {
-				t.Errorf("validate %q, want %q", fails, c.fails)
-			}
-			// the form the file has is written back (Compact: obor config get, a config edit's old value)
-			written := Compact(cfg.Data.Lanes.Count)
-			if cfg.LanesListed() {
-				written = Compact(cfg.Data.Lanes.List)
-			}
-			if written != c.written {
-				t.Errorf("written back as %s, want %s", written, c.written)
-			}
-		})
+// obor config validate refuses a negative lanes.count, and the load one that is no number.
+func TestLanesCountRefused(t *testing.T) {
+	neg := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":-1}}`, "")
+	var fails []string
+	_, all := neg.Validate(noGit)
+	for _, f := range all {
+		if strings.HasPrefix(f, "FAIL .lanes") {
+			fails = append(fails, f)
+		}
 	}
-	keep := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"list":[{"name":"L-01","keep_agent":true},{"name":"L-02"}]}}`, "")
-	if !keep.KeepLane("L-01") || keep.KeepLane("L-02") || keep.KeepLane("L-03") || !keep.HasLane("L-02") || keep.HasLane("L-03") {
-		t.Errorf("KeepLane/HasLane: L-01 keep, L-02 fresh, L-03 none; got %v %v %v / %v %v", keep.KeepLane("L-01"),
-			keep.KeepLane("L-02"), keep.KeepLane("L-03"), keep.HasLane("L-02"), keep.HasLane("L-03"))
+	want := []string{"FAIL .lanes.count: must be a non-negative integer (how many lanes), got -1"}
+	if !slices.Equal(fails, want) || len(neg.Lanes()) != 0 {
+		t.Errorf("a negative count: validate %q, lanes %v; want %q, none", fails, neg.Lanes(), want)
+	}
+	if _, err := Load(writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":"two"}}`, "")); err == nil ||
+		!strings.Contains(err.Error(), "lanes.count") {
+		t.Errorf("a count that is no number: load %v, want an error naming lanes.count", err)
 	}
 }
 
-// a config's revision (Config.Rev) is its effective JSON's, so a rewrite that leaves what runs alone keeps it,
-// while an edit in .obor/local.json — where a model's id or a kind's args may live — changes it: either file counts,
-// not only the committed one.
-func TestRevIsTheEffectiveConfig(t *testing.T) {
-	one := load(t, `{"version":2,"project":{"name":"pj","agent_prefix":"pj"}}`, "")
-	same := load(t, "{\n  \"version\": 2,\n  \"project\": {\n    \"name\": \"pj\",\n    \"agent_prefix\": \"pj\"\n  }\n}\n", "")
-	if len(one.json) == 0 || one.Rev() != same.Rev() {
-		t.Errorf("rev %s of a rewritten config.json, want %s: the same effective config", same.Rev(), one.Rev())
+// obor config validate refuses lanes.list, naming the key and lanes.count in its place; the loaders drop it as any
+// unknown key (no lanes from it).
+func TestLanesListIsRefused(t *testing.T) {
+	root := writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"list":[{"name":"L-01","keep_agent":true}]}}`, "")
+	cfg, fails, err := LoadForValidate(root)
+	if err != nil || cfg == nil {
+		t.Fatalf("LoadForValidate: %v", err)
 	}
-	local := load(t, `{"version":2,"project":{"name":"pj","agent_prefix":"pj"}}`,
-		`{"agents":{"models":{"sonnet":{"kind":"claude","id":"sonnet-4-6"}}}}`)
-	if local.Rev() == one.Rev() {
-		t.Errorf("rev %s with local.json's model, want another than %s: a changed model id behind an alias counts",
-			local.Rev(), one.Rev())
+	want := []string{"FAIL .lanes.list: retired: use lanes.count (how many lanes) (.obor/config.json)"}
+	if !slices.Equal(fails, want) {
+		t.Errorf("validate %q, want %q", fails, want)
+	}
+	if n := len(cfg.Lanes()); n != 0 {
+		t.Errorf("lanes %v, want none (the list dropped)", cfg.Lanes())
 	}
 }

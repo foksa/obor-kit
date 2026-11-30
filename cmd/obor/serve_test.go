@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -213,7 +214,7 @@ func TestMergeLoopWorkflowWiring(t *testing.T) {
 		if !ok || wf.Review == nil || l.Specs == nil || l.Kit == "" {
 			t.Errorf("kind %q: Workflow %T, Specs %v, Kit %q; want scratch-ff with its review git", kind, l.Workflow, l.Specs, l.Kit)
 		}
-		if want, err := config.Load(p.Root); err != nil || l.Cfg == nil || l.Cfg.Rev() != want.Rev() {
+		if want, err := config.Load(p.Root); err != nil || l.Cfg == nil || !reflect.DeepEqual(l.Cfg.Data, want.Data) {
 			t.Errorf("kind %q: Cfg %v (load of the project: %v); want the config the adapters were built from", kind, l.Cfg, err)
 		}
 	}

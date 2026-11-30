@@ -169,12 +169,13 @@ list (`internal/setup/models.go`; it changes new projects only). `agents.difficu
 kind's base args (claude `--permission-mode auto`; codex `-s workspace-write -a never --no-daemon`; opencode
 `--auto --standalone`; agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`; the
 effort is the kind's own flag, refused when the kind does not take it.
-`lanes.count` is a count: L-01 … L-NN, every lane pooled (it runs the model its dispatch picks); `lanes.list` names
-the lanes instead (each `{name, keep_agent}`). There are no caps. Serve adds a configured lane's missing worktree and
-runs its setup, as `obor setup lane <LANE>` does, so a raised count needs no other command; no dispatch takes the lane
-before that add finishes. A key obor does not know (`lane_types`, `lanes` as an object of typed lanes) is dropped with
-a WARN by every command and serve (its setting does not apply);
-`obor config validate` alone fails, naming the key: delete it from the file it names.
+`lanes.count` is a count: L-01 … L-NN, every lane pooled (it runs the model its dispatch picks). Every task starts a
+fresh agent in its lane, and its merge stops it; a lane has no settings of its own. There are no caps. Serve adds a
+configured lane's missing worktree and runs its setup, as `obor setup lane <LANE>` does, so a raised count needs no
+other command; no dispatch takes the lane before that add finishes. A key obor does not know (`lane_types`, `lanes` as
+an object of typed lanes, `lanes.list`) is dropped with a WARN by every command and serve (its setting does not apply);
+`obor config validate` alone fails, naming the key: delete it from the file it names (for `lanes.list` it names
+`lanes.count`, the one way to set the lanes).
 
 Per-kind defaults live in the plugin. A lead keeps the user's own settings untrimmed; every other agent's start
 is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills). Every start
@@ -1051,8 +1052,8 @@ a prompt, that prompt as a new turn on top of the resumed history.
 The context size of an opencode session: the plugin appends one line per root session's step (`session.step.ended`) to
 `${HOME}/.obor/opencode/<session>.jsonl` — the step's `input + cache.read + cache.write`, and its time — and reports
 that file as the session's `transcript_path`; the kind's manifest names the same glob as its `transcript`, and `turn
-what: context` reads the file's last line, so the handoff reminder and a keep lane's handoff rule have the session's
-number. A child session's steps and another directory's sessions write none.
+what: context` reads the file's last line, so the handoff reminder has the session's number. A child session's steps and
+another directory's sessions write none.
 
 ## agy lanes
 agy (Antigravity CLI) is a kit kind, `kinds/agy`, linked into obor (answered in process), wired by files the project

@@ -53,7 +53,7 @@ package setup
 //	           herdr's config.toml does not set `[session] resume_agents_on_restore = false`, the summary says that
 //	           line saves the double start (optional; user-global: it affects every herdr pane; obor never edits
 //	           that config).
-//	panes      the first two configured lanes (lanes.list's, else L-01 … L-max(2, lanes.count)) in a lanes tab, the
+//	panes      the first two configured lanes (L-01 … L-max(2, lanes.count)) in a lanes tab, the
 //	           integrator and the reviewer in a roles tab (the terminal's placement by kind: a tab of the project
 //	           whose panes are all of that kind, else a new one, "lanes" or "roles"; never the caller's tab). A pane
 //	           held by a trust dialog is listed, not fatal: Enter there, then obor init again.
@@ -385,15 +385,8 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 }
 
 // initLaneNames are the lanes obor init sets up: L-01 … L-max(2, lanes.count), so a fresh config gets two and a config
-// that counts more gets every one, none left without a worktree; a lanes.list names its own lanes.
+// that counts more gets every one, none left without a worktree.
 func initLaneNames(cfg *config.Config) []string {
-	if cfg.LanesListed() {
-		names := make([]string, 0, cfg.LaneCount())
-		for _, l := range cfg.Lanes() {
-			names = append(names, l.Name)
-		}
-		return names
-	}
 	names := make([]string, 0, 2)
 	for i := 1; i <= max(2, cfg.LaneCount()); i++ {
 		names = append(names, config.LaneName(i))
@@ -401,11 +394,11 @@ func initLaneNames(cfg *config.Config) []string {
 	return names
 }
 
-// initLaneCount raises lanes.count to the lanes init sets up (initLaneNames) when the config counts its lanes: the
-// worktrees come after the commit, the count is in it. A lanes.list names its own.
+// initLaneCount raises lanes.count to the lanes init sets up (initLaneNames): the worktrees come after the commit, the
+// count is in it.
 func (s *Setup) initLaneCount() error {
 	n := len(initLaneNames(s.cfg))
-	if s.cfg.LanesListed() || s.cfg.LaneCount() >= n {
+	if s.cfg.LaneCount() >= n {
 		return nil
 	}
 	if err := s.addLane(n); err != nil {

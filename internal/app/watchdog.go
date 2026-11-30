@@ -348,6 +348,19 @@ type evidencePane struct {
 	kind string
 }
 
+// sessionPane is pane overlaid with its agent's recorded current session and the kind that reads it (under mu): when
+// the pane's agent has a recorded session with a kind, its recorded transcript (when any) takes pane.Transcript and
+// the session's kind is returned; else pane and pane.Agent.
+func (p *proj) sessionPane(pane port.Pane) (port.Pane, string) {
+	if agent, ok := p.reg.WhoIs(pane); ok {
+		if s, ok := p.session(agent); ok && s.Kind != "" {
+			pane.Transcript = cmp.Or(s.Transcript, pane.Transcript)
+			return pane, s.Kind
+		}
+	}
+	return pane, pane.Agent
+}
+
 // evidence asks for the pane's activity (outside mu): the child-process check is a process check and the pane's
 // process info from the terminal; its transcript is the session's recorded one, the pane's own when none was recorded
 // (evidencePane). A blocked pane asks a person: its question is its screen's last lines, not its activity.
