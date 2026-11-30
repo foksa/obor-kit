@@ -1,5 +1,7 @@
 # Target architecture: core = agent automation, the rest behind adapters, plugins or config
 
+> Keep mode (keep-agent lanes) was removed on 2026-11-30: every lane starts a fresh agent per task.
+
 Cited here but no longer in the tree: `docs/research/architecture-inventory.md`,
 `docs/research/architecture-proposal-2026-11-05.md`, `docs/research/entity-model.md`, `docs/research/herdr-core.md`. Git
 keeps them: `git show v0.44.0:<path>`.

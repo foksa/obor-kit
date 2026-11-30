@@ -1,5 +1,7 @@
 # internal/app: the agreed path (owner 11-25)
 
+> Keep mode (keep-agent lanes) was removed on 2026-11-30: every lane starts a fresh agent per task.
+
 Two advisors (gemini_advisor, Fable) synced on this path; reasons, evidence and file:line in
 `docs/research/internal-app-architecture-fable.md` §4 (task wording) and
 `docs/research/internal-app-architecture-gemini.md` "Sync round 1" (its replies). Owner approved 11-25: run in

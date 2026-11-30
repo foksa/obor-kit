@@ -49,7 +49,7 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.laneEnv()
 	v.terminal()
 	v.projectFiles()
-	v.leftoverOverrides()
+	v.leftoverKindFiles()
 	for _, w := range TrackedLinkWarnings(c.LaneLinks(), o.Tracked) {
 		v.warns = append(v.warns, "WARN "+w)
 	}
@@ -111,9 +111,9 @@ func (v *validator) projectFiles() {
 	}
 }
 
-// leftoverOverrides: a file in a kind's `.obor/<kind>/` dir, which nothing reads: each is a warning naming the kind's
+// leftoverKindFiles: a file in a kind's `.obor/<kind>/` dir, which nothing reads: each is a warning naming the kind's
 // config file its setting belongs in (agents.ProjectConfig).
-func (v *validator) leftoverOverrides() {
+func (v *validator) leftoverKindFiles() {
 	if v.c.Root == "" {
 		return
 	}
@@ -133,7 +133,7 @@ func (v *validator) leftoverOverrides() {
 				continue
 			}
 			v.warns = append(v.warns, "WARN "+filepath.Join(dir, e.Name())+
-				": obor no longer reads it; move the setting to "+move)
+				": nothing reads it; move the setting to "+move)
 		}
 	}
 }

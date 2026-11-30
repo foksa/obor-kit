@@ -116,9 +116,8 @@ The file is **shape 2**: ten top-level keys — nine groups by what they are abo
   "agents": {
     "roles": { "lead": "opus:high", "integrator": "opus", "reviewer": "sol:high" },  // model refs
     "difficulty": { "hard": ["opus:high"], "medium": ["sonnet:medium", "deepseek"], "simple": ["deepseek"] },
-    "kinds": {                                  // per kind: args after the model, the work jobs' job_note
-      "codex": { "args": ["-c", "sandbox_workspace_write.network_access=true"],
-                 "job_note": "Network is unavailable; deps are installed." }
+    "kinds": {                                  // per kind: args after the model
+      "codex": { "args": ["-c", "sandbox_workspace_write.network_access=true"] }
     },
     "models": {                                 // the project's models: a model ref names one of these
       "opus": { "kind": "claude", "id": "opus" }, "sonnet": { "kind": "claude", "id": "sonnet" },
@@ -173,105 +172,80 @@ effort is the kind's own flag, refused when the kind does not take it.
 fresh agent in its lane, and its merge stops it; a lane has no settings of its own. There are no caps. Serve adds a
 configured lane's missing worktree and runs its setup, as `obor setup lane <LANE>` does, so a raised count needs no
 other command; no dispatch takes the lane before that add finishes. A key obor does not know (`lane_types`, `lanes` as
-an object of typed lanes, `lanes.list`) is dropped with a WARN by every command and serve (its setting does not apply);
-`obor config validate` alone fails, naming the key: delete it from the file it names (for `lanes.list` it names
-`lanes.count`, the one way to set the lanes).
+an object of typed lanes) is dropped with a WARN by every command and serve (its setting does not apply);
+`obor config validate` alone fails, naming the key: delete it from the file it names.
 
 Per-kind defaults live in the plugin. A lead keeps the user's own settings untrimmed; every other agent's start
-is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills). Every start
-carries the project's override files of its kind (`agents.Start.Overrides`, file name → document as written): files in
-the CLI's own format in `.obor/<kind>/` at the project's root, each merged over the user's file of the same kind after
-the default (for agy on every start, lead included; for Claude, Codex and OpenCode on a trimmed start only).
-
-| File | Merged over |
-|---|---|
-| `.obor/claude/settings_override.json` | `~/.claude/settings.json` (`$CLAUDE_CONFIG_DIR`) |
-| `.obor/claude/claude_override.json` | the `mcpServers` of `~/.claude.json` |
-| `.obor/codex/config_override.toml` | `~/.codex/config.toml` (`$CODEX_HOME`) |
-| `.obor/codex/hooks_override.json` | `~/.codex/hooks.json` |
-| `.obor/opencode/opencode_override.json` | the user's `opencode.json[c]` (`$XDG_CONFIG_HOME/opencode`, `~/.config/opencode`) |
-| `.obor/agy/settings_override.json` | `~/.gemini/antigravity-cli/settings.json` |
-
-The merge is a JSON Merge Patch (RFC 7396; `agents.MergePatch`): objects merge key by key, `null` deletes a key,
-anything else (a list too) replaces; TOML the same on its parsed tree (TOML has no `null`). A kind names its files
-(`agents.Overridable`; a plugin kind in its manifest's `override_files`); obor core reads them at each start
-(`config.Overrides`) and hands them to the kind, in the kind protocol's `start` request too. A file that does not
-parse refuses the start, naming it. `obor config validate` fails on such a file and warns on a file of another name
-in `.obor/<kind>/` and on the kind's own notes (`agents.OverrideChecker`). There are no per-role files.
+is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and a
+worker's, the drive agent's and the integrator's start runs no subagents (`agents.Start.NoSubagents`: the kind's
+switch below removes their tools). A project's settings are its CLI's own committed project files — `.claude/settings.json`,
+`.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
+reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
+the user's saved settings (`~/.gemini/antigravity-cli/settings.json`). `obor config validate` warns on a file left in
+the project's `.obor/<kind>/`, naming the CLI's config file its setting belongs in.
 Claude: `--setting-sources project,local --settings <file>`, the file `.obor/state/settings/<agent>.json`, written at
 each start (a write that fails refuses the start, naming the file). It is built in this order: the user's
 `settings.json` (`$CLAUDE_CONFIG_DIR` or `~/.claude`; none: empty); every plugin it enables set `false` (obor's own
 stays); every entry the project's `.claude/settings.json` or `.claude/settings.local.json` sets dropped, object by
 object (the file ranks above the project's settings, the user's own rank below them; a list both hold stays, Claude
-adds lists up); `settings_override.json` merged in (what it sets stays, whatever the project's settings set: it is
-the project's word for its agents); `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}` merged in, without a
-key the project's settings set (only the lead keeps Remote Control and auto memory). So env, hooks, the status line
-and permissions apply, the user's plugins are off unless the project or the override enables one, and what is not in
-`settings.json` does not load: the user's `CLAUDE.md`, rules, skills and the skills Claude syncs from claude.ai.
-`claude_override.json`: only `mcpServers` has an effect (validate warns on another key). When it names `mcpServers`,
-the start is `--mcp-config <file> --strict-mcp-config`, the file `.obor/state/mcp/<agent>.json`: for the lead and a
-role agent, the user's servers (the top-level `mcpServers` of the user's `.claude.json`, then those under its `projects` entry of the project's
-root) with the override's `mcpServers` merged over them, then the servers of the start dir's `.mcp.json` the
-project's settings approve and do not reject (`enableAllProjectMcpServers`, or named in `enabledMcpjsonServers`; a
-name `disabledMcpjsonServers` lists never joins), then obor's own; for a lane agent, those approved project servers
-with the override's `mcpServers` merged over them, then obor's own (no user
-server). The start is strict whatever its role, so the file's servers are all it loads (other plugins' MCP servers and claude.ai
-connectors are hidden). Codex: `-c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false` and
-`-c skills.config=[{name="<skill>",enabled=false},…]` for each skill of the user's skills dir (`$CODEX_HOME` or
-`~/.codex`, `skills/`: a dir holding a `SKILL.md`). `config_override.toml`, before those switches: `-c <key>=<value>`
-per key it sets, the value as TOML and a table as dotted keys down to its leaves (`-c features.web_search=true`),
-with an inline table only for the entries whose key needs quotes, passed first and not at all under a key the type's
-args set (an inline table replaces what earlier `-c` options set under its key, a dotted key after it stays: so no
-entry cancels a trim switch or an args key); the effort key gives way to the start's own effort; a trim key the file
-sets is the file's alone. Codex lays each `-c` over the user's config key by key and has no option that deletes a
-user key: an entry is switched off the CLI's own way (`enabled = false` under `[mcp_servers.<name>]`). After the
-switches: `-c hooks.state={"<hooks.json path>:<event>:<group>:<index>"={enabled=false},…}` for each hook of the
-user's `hooks.json` that the file merged with `hooks_override.json` lacks (a hook is the same when it is equal to one
-of the same event; the key is the hook's position, read on every start; an inline table, since `-c` does not honor a
-quoted part of a dotted key; never `features.hooks=false`, which would stop the project's hooks too). A hook the
-override adds does not run (validate warns: it belongs in the project's own Codex hooks). A key the project's
-`.codex/config.toml` sets is left to it: a trim key, a key of the override. OpenCode:
-`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` hides `~/.claude/skills` and the project's `.claude/skills`. With
-`opencode_override.json`, the start's generated config (`OPENCODE_CONFIG`, which OpenCode ranks above the user's
-config and below the project's) is the user's `opencode.json` then `opencode.jsonc` with the override merged over
-them, then obor's own entries (obor's plugin first in `plugins`, `mcp.servers.obor` obor's own); without the file it
-is obor's entries alone. OpenCode still reads the user's own config below it, so removal is by OpenCode's own syntax:
-`"plugins": ["-<id>"]`, and an MCP server with `"disabled": true` (the merge makes `{"disabled": true}` the user's
-whole definition, which OpenCode needs). agy: the start's `--settings` file (`.obor/state/agy-settings-<lead|trimmed>-<dir
-hash>.json`, one per kind of start and start dir), which agy lays over the user's saved settings by top-level key: each
-key it names is the user's saved value with `settings_override.json` merged over it (whole on a trimmed start; without
-its mode keys `toolPermission` and `agentMode` on a lead's start), then
-obor's entries: `toolPermission: "always-proceed"` on a lane's start (a worker's or the drive agent's, unless the
-override names that key: agy's allow rules cover no compound command's every part, so its dialog would ask for a lane's
-checks; obor's hooks guard every call), `agentMode: "auto"` for every agent, a lead too (agy's sandbox runs its commands
-with no prompt, and its reviewer approves the re-run of one the sandbox refused), `permissions.allow` gains
-`mcp(obor/*)` and `command(obor)` (a
-trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check then asks for a file
-outside the workspace, and the session start names the role text there), and `trustedWorkspaces` gains the start dir
-when it is a worktree obor made (a lane's or a role's: agy loads the workspace's `.agents/mcp_config.json` and hooks only
-in a folder trusted when it starts, so a lane answered at the dialog would run without obor's server); a start in the
-main checkout leaves trust to the owner's answer to agy's dialog. agy has no switch for
-the user's own plugins, skills and hooks: they stay (MCP servers: below). The trim is best
-effort, not a project-only view: Codex's `~/.agents/skills`, and OpenCode's user config, plugins,
-`~/.config/opencode/skills` and `~/.agents/skills`, stay unless an override file switches them off. The project's own settings and skills stay for Claude and
-Codex; OpenCode keeps the project's `.agents/skills` and `.opencode/skills`, not its `.claude/skills`. MCP servers of a lane's agent
-(a worker, the owner's drive agent; owner 2026-11-22): the project's declared servers plus obor's, none of the user's,
-each kind by its CLI's own switch. Claude starts strict: `--strict-mcp-config` with one `--mcp-config` holding the start
-dir's `.mcp.json` servers the project's settings approve and do not reject (`enableAllProjectMcpServers`, or named in
-`enabledMcpjsonServers`; a name `disabledMcpjsonServers` lists never joins), then obor's. Codex gets `-c mcp_servers.<name>.enabled=false` for each server of the user's
-`config.toml` that the project's `.codex/config.toml` does not define (obor's and a name `config_override.toml` sets are
-left alone; a name is matched as the config stores it, one with a space or a dot too). A name that needs quotes goes in
-one inline table at `mcp_servers`, the override's quoted entries in the same one. A lane's Codex start whose args (the
-type's or `agents.kinds.codex.args`) set a key under `mcp_servers` (`-c`/`--config`, dotted or the whole table; obor's own server included: the kit's
-start passes it) is refused: "a lane's MCP servers come from the project's .codex/config.toml; move <key> there" (a role agent's or a
-lead's start takes such args). Every Codex key is compared as TOML parses it, part by part: a quoted `"a.b"` is one
-part, not the nested `a` → `b`, in the project's config, the override and the args alike. OpenCode's generated config makes `{"disabled": true}` each server of the
-user's `opencode.json(c)` that the project's does not define (obor's and an override's entry are left alone). Claude,
-Codex and OpenCode read the lane's own copy of the project file at its start; agy's rule reads the main
-checkout's. agy has no switch, so the guard denies a lane
-agent's `call_mcp_tool`, `list_resources` and `read_resource` on a server its project's `.agents/mcp_config.json` does not
-list (a missing file: obor's alone). With `claude_override.json` naming `mcpServers`, a Claude lane's merge starts from the approved project servers
-instead of the user's (above). The lead and the role agents keep every server.
+adds lists up); `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}` merged in, without a key the project's
+settings set (only the lead keeps Remote Control and auto memory). So env, hooks, the status line and permissions
+apply, the user's plugins are off unless the project enables one, and what is not in `settings.json` does not load:
+the user's `CLAUDE.md`, rules, skills and the skills Claude syncs from claude.ai. A lane's start is
+`--mcp-config <file> --strict-mcp-config`, the file `.obor/state/mcp/<agent>.json`: the servers of the start dir's
+`.mcp.json` the project's settings approve and do not reject (`enableAllProjectMcpServers`, or named in
+`enabledMcpjsonServers`; a name `disabledMcpjsonServers` lists never joins), then obor's own. Strict means those are
+all it loads: other plugins' MCP servers, claude.ai connectors and the user's `~/.claude.json` servers are hidden. A
+lead's and a role agent's start passes no `--mcp-config` of obor's: obor's server comes from the plugin, and the
+user's `~/.claude.json` servers stay. Codex: `-c features.plugins=false -c features.apps=false
+-c skills.bundled.enabled=false` and `-c skills.config=[{name="<skill>",enabled=false},…]` for each skill of the user's
+skills dir (`$CODEX_HOME` or `~/.codex`, `skills/`: a dir holding a `SKILL.md`), and, for a worker, the drive agent or
+the integrator, `-c agents.enabled=false` (their multi-agent tools off). obor's own `-c` options follow
+(`mcp_servers.obor` on every start, the update check off). Codex lays each `-c` over the user's config key by key and
+has no option that deletes a user key: an entry is switched off the CLI's own way (`enabled = false` under
+`[mcp_servers.<name>]`). A key the project's `.codex/config.toml` sets is left to it: a top-level `sandbox_mode` drops
+the base args' `-s workspace-write`, a top-level `check_for_update_on_startup` leaves the update check as the file
+sets it, and a trim or subagent key the file sets (in any form: dotted, in a `[table]`, or as `[[skills.config]]`
+entries) is the file's alone; a key the type's args set with `-c` wins the same way. A file that does not parse is
+read as setting nothing (`obor config validate` warns with the file and the error). OpenCode:
+`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` hides `~/.claude/skills` and the project's `.claude/skills`. The start's
+generated config (`OPENCODE_CONFIG`, which OpenCode ranks above the user's config and below the project's) holds
+obor's own entries (obor's plugin in `plugins`, `mcp.servers.obor` obor's own); a lane's start also writes each server
+of the user's `opencode.json` then `opencode.jsonc` that the project's own config does not define as its whole
+definition with `"disabled": true` (OpenCode ignores a bare `{"disabled": true}`), and names `OPENCODE_CONFIG_CONTENT`
+empty, so no server of the user's inline config reaches a lane. OpenCode still reads the user's own config below it,
+so a removal there is by OpenCode's own syntax: `"plugins": ["-<id>"]`. agy: the start's `--settings` file
+(`.obor/state/agy-settings-<lead|trimmed>-<dir hash>.json`, one per kind of start and start dir), which agy lays over
+the user's saved settings by top-level key: each key it names replaces the user's saved value whole, and obor names
+`toolPermission: "always-proceed"` on a lane's start (a worker's or the drive agent's: agy's allow rules cover no
+compound command's every part, so its dialog would ask for a lane's checks; obor's hooks guard every call),
+`agentMode: "auto"` for every agent, a lead too (agy's sandbox runs its commands with no prompt, and its reviewer
+approves the re-run of one the sandbox refused), `permissions` (the user's list gaining `mcp(obor/*)` and
+`command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check
+then asks for a file outside the workspace, and the session start names the role text there), and `trustedWorkspaces`
+gaining the start dir when it is a worktree obor made (a lane's or a role's: agy loads the workspace's
+`.agents/mcp_config.json` and hooks only in a folder trusted when it starts, so a lane answered at the dialog would
+run without obor's server); a start in the main checkout leaves trust to the owner's answer to agy's dialog. agy has
+no switch for the user's own plugins, skills and hooks: they stay (MCP servers: below). The trim is best effort, not
+a project-only view: Codex's `~/.agents/skills`, and OpenCode's user config, plugins, `~/.config/opencode/skills` and
+`~/.agents/skills`, stay. The project's own settings and skills stay for Claude and Codex; OpenCode keeps the project's
+`.agents/skills` and `.opencode/skills`, not its `.claude/skills`. MCP servers of a lane's agent (a worker, the
+owner's drive agent; owner 2026-11-22): the project's declared servers plus obor's, none of the user's, each kind by
+its CLI's own switch. Claude starts strict: `--strict-mcp-config` with one `--mcp-config` holding the start dir's
+`.mcp.json` servers the project's settings approve and do not reject (`enableAllProjectMcpServers`, or named in
+`enabledMcpjsonServers`; a name `disabledMcpjsonServers` lists never joins), then obor's. Codex gets
+`-c mcp_servers.<name>.enabled=false` for each server of the user's `config.toml` that the project's `.codex/config.toml`
+does not define (obor's is left alone; a name is matched as the config stores it, one with a space or a dot too). A
+name that needs quotes goes in one inline table at `mcp_servers`. A lane's Codex start whose args (the type's or
+`agents.kinds.codex.args`) set a key under `mcp_servers` (`-c`/`--config`, dotted or the whole table; obor's own
+server included: the kit's start passes it) is refused: "a lane's MCP servers come from the project's
+.codex/config.toml; move <key> there" (a role agent's or a lead's start takes such args). Every Codex key is compared
+as TOML parses it, part by part: a quoted `"a.b"` is one part, not the nested `a` → `b`, in the project's config and
+the args alike. OpenCode's generated config makes `{"disabled": true}` each server of the user's `opencode.json(c)`
+that the project's does not define (obor's entry is left alone). Claude, Codex and OpenCode read the lane's own copy
+of the project file at its start; agy's rule reads the main checkout's. agy has no switch, so the guard denies a lane
+agent's `call_mcp_tool`, `list_resources` and `read_resource` on a server its project's `.agents/mcp_config.json` does
+not list (a missing file: obor's alone). The lead and the role agents keep every server.
 Permission mode and posted lines: a Claude lane's job wakes and a Claude role agent's briefs are posted to its
 session's inbox, not typed. A session in `--permission-mode bypassPermissions` holds a posted message for its 5-minute
 dialog and drops it while serve records `sent` (phase-5 advice §8); the delivery timers re-wake a worker, a brief is
@@ -436,8 +410,8 @@ base (another tab, the lead or a hand edit changed it since the page read it: th
 uncommitted changes to the config (a hand edit is never committed under the owner's), a key `.obor/local.json`
 overrides (named), a lower lanes count while a lane it drops has a task, a name the config lacks. Fact `config.set` records the changes (one record)
 and the lead gets one line listing them (`[obor] config: <key> <old> → <new>; … (owner, web)`); serve reads the config
-per call, so they count from the next dispatch or start. `agents.models`, a kind's `agents.kinds.<kind>.job_note` and
-other keys stay `obor setup`'s or a hand edit's. The page is a Svelte app in `web/`, built by `make web` into
+per call, so they count from the next dispatch or start. `agents.models` and other keys stay `obor setup`'s or a
+hand edit's. The page is a Svelte app in `web/`, built by `make web` into
 `internal/web/dist` and committed (the gate never builds it: `TestDistFresh` fails on a stale build); it stages the
 edits and sends them as one POST.
 
@@ -590,15 +564,17 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
 ## Wrong-tab guard (2026-10-08 — user request via the axis-alies lead)
 When the user types into a worker's pane by mistake, the worker must not act on it: it first replies
 `I am worker <agent> on <task>. Did you mean to type here?` and continues only on confirmation.
-- Every line obor delivers (typed, or posted to a Claude session's inbox) starts with `[obor `: a job's wake
-  `[obor job <id>]` (the only thing sent to a worker), and serve's lines ("Lines to the lead"). Nobody messages a worker; its question is answered by `obor resume`.
-- `obor hook user-prompt-submit` (UserPromptSubmit): role worker only; prompt starts with `[obor ` or `/` (slash
-  command), or is one of Claude Code's machine envelopes (opening tag at the start, closing tag at the very end: e.g.
+- Every line obor delivers (typed, or posted to a session's inbox) starts with `[obor ` or, for serve's own lines,
+  `[obor] `: a job's wake `[obor job <id>]` (the only thing sent to a worker), another agent's or project's line
+  `[obor <sender>]`, and serve's lines to the lead ("Lines to the lead"). Nobody messages a worker; its question is
+  answered by `obor resume`.
+- `obor hook user-prompt-submit` (UserPromptSubmit): role worker only; prompt starts with `[obor `, `[obor] ` or `/`
+  (slash command), or is one of Claude Code's machine envelopes (opening tag at the start, closing tag at the very end: e.g.
   `<task-notification>`, and `<agent-message from=…>` (a subagent's hand-back) and `<cross-session-message
   from=…>` (another Claude session's SendMessage); Claude Code 2.1.312 gives the hook no origin field for these, only
   the prompt; the captured payloads in `internal/guard/testdata` are the contract, captured again when the pinned
-  Claude Code version changes) → nothing. A raw post to the inbox socket arrives bare: obor's pass by their `[obor `
-  tag; an untagged one cannot be told from typing and is guarded. Otherwise inject context instructing the agent to reply exactly with the question above (agent
+  Claude Code version changes) → nothing. A raw post to the inbox socket arrives bare: obor's pass by their tag; an
+  untagged one cannot be told from typing and is guarded. Otherwise inject context instructing the agent to reply exactly with the question above (agent
   name from the store's `lanes` row or `OBOR_LANE`, task from that row) and not to run any tool until the user
   confirms in the next message. Accident guard, not a security boundary (the tag is not secret).
 - Handoff reminder: the same hook, for the lead whose session context is above
@@ -855,16 +831,16 @@ herdr plugin: serve restores its panes itself ("After a herdr restart" above).
   change drops serve's records of the old terminal (`terminal-instance`, `terminal-runs`; `terminal-kind` names the
   kind they belong to), so the new terminal's panes are identified afresh.
 - **hc's core** gives every terminal its own environment, and any `hc` call starts a core with its caller's: serve
-  starts a core that is down from a scrubbed environment (no `HERDR_`, `OBOR_`, `HC_TERMINAL_` name) and never restarts
-  or stops one that runs; serve's connect and `obor setup check` refuse a core whose environment holds a `HERDR_` or
-  `OBOR_` name ("run `hc server restart --fresh` from a shell outside any pane"). Codex `--no-daemon` and OpenCode
+  starts a core that is down from a scrubbed environment (no other terminal's identity name) and never restarts
+  or stops one that runs; serve's connect and `obor setup check` refuse a core whose environment holds another
+  terminal's identity ("run `hc server restart --fresh` from a shell outside any pane"). Codex `--no-daemon` and OpenCode
   `--standalone` are required there (`obor config validate`). In any agent's pane but the lead's the guard denies the
   `hc` and `herdr-app` commands that create, end, type into or relabel terminals; reads stay allowed.
 
 ## Lines to the lead (2026-10-27 — owner decision)
 Serve posts two kinds of lines to the lead (`<project.agent_prefix>-lead`) into its session's inbox (Claude,
-OpenCode, agy; a lead with no live inbox takes them through its hooks when they act on the answers), and delivers a
-brief to a role agent (posted to a Claude, OpenCode or agy session, typed into another kind's pane); nothing is typed into the pane the owner
+OpenCode, agy, pi; a lead with no live inbox takes them through its hooks when they act on the answers), and delivers a
+brief to a role agent (posted to a Claude, OpenCode, agy or pi session, typed into another kind's pane); nothing is typed into the pane the owner
 writes in, and nothing else goes to a chat agent but a job's wake. State in `docs/state-model.md` row 47.
 - **`obor send <project> "<text>"`** (a lead or the owner): `<project>` is a path into an obor project. One `obor serve`
   per project (owner decision 2026-10-28): it runs in the project and listens on
@@ -893,10 +869,12 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   work; still unacknowledged 30 min later, the line again and the owner's herdr notification. An owner-wait
   (`obor idle --owner "<why>"`, idle or not) notifies the owner once (`obor: <project> waits on you`), and while it is
   in force a new state's line is `[obor] idle: nothing in flight (last: …); waiting on owner: <why> — dispatch what
-  does not need them`, which needs no acknowledgement: no second line, no idle notification. It ends at the owner's
-  typed prompt (the lead's prompt hook reports it on a kind with `caps.typed_prompts`: Claude, OpenCode, pi; not agy,
-  whose line turns carry the last typed prompt, nor Codex, which runs no hooks), the lead's next dispatch, brief or
-  review request, a plain `obor idle "<why>"`, or 12 h after it began. State: `docs/state-model.md` row 56.
+  does not need them`, which needs no acknowledgement: no second line, no idle notification. The lead's own
+  dispatch, brief or review request keeps the wait in force. It ends at the owner's typed prompt (the lead's prompt
+  hook reports it on a kind with `caps.typed_prompts`: Claude, OpenCode, pi; not agy, whose line turns carry the last
+  typed prompt, nor Codex, which runs no hooks), a plain `obor idle "<why>"`, or 12 h after it began; when the owner
+  answers the lead some other way, the lead's plain `obor idle "<why>"` ends the wait. State: `docs/state-model.md`
+  row 56.
 - **A needs-you reaches the lead** (the herdr notification reaches the owner, the lead is the one who acts):
   each needs-you fact in force, once, queues the line `[obor] needs-you <task> (<lane>): <cause, one line> → <the
   commands that answer it>` to the lead (row 47).
@@ -970,7 +948,7 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   neither a live inbox nor the cap (Codex: no hooks) gets nothing through its hooks: its lines wait, untried and never
   recorded as delivered (`no inbox recorded for <lead>: …` in `obor status`), and the 24 h needs-you reaches the owner.
 - **Role agents' lines go as the pane's kind takes them** (`agents.Kind.Deliver`), only while that agent's pane
-  is idle or done (the rule of job delivery): a kind with an inbox (Claude, OpenCode, agy) gets the line posted to its
+  is idle or done (the rule of job delivery): a kind with an inbox (Claude, OpenCode, agy, pi) gets the line posted to its
   session when its inbox record is the live session's in that pane, else typed into the pane as its job wakes are (a line
   to an idle identified agent never waits on a missing or mismatched record); a post refused before a byte went out
   (a dead socket: `os.Stat` passes, the dial refuses; agy's refused send) makes the next attempt typed, the pane
@@ -988,8 +966,8 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   unblocked, dropped or rejected, a newer answer or resume comes: waiting, at once; sending, it is marked and
   stays until its outcome (it may have landed, as a brief's does): sent, or retired by a refusal before a byte,
   or by the next pass closing its open delivery unsent (result `retired: …`, a crash's cut delivery).
-- **Job wakes go the same way** (owner 2026-10-28): a worker's or the integrator's wake to a Claude, OpenCode or
-  agy session with an inbox record is posted, `[obor job <id>] call the obor job_next tool now (connected; it returns your job)` as typed (no `ctrl+u`, the same intent and
+- **Job wakes go the same way** (owner 2026-10-28): a worker's or the integrator's wake to a Claude, OpenCode, agy or
+  pi session with an inbox record is posted, `[obor job <id>] call the obor job_next tool now (connected; it returns your job)` as typed (no `ctrl+u`, the same intent and
   result, `docs/state-model.md` "Prompts": a wake is harmless twice). Another kind, a pane serve does not see, or a
   session with no inbox record (a session its SessionStart hook did not register) is typed as before: a refused wake
   would strand the worker until a restart, a typed one reaches it as it always did.
@@ -1092,17 +1070,15 @@ unix socket, no network), and one the sandbox refuses is re-run outside it once 
 network, a write outside the workspace: no prompt; a destructive one asks); obor's guard checks each attempt. obor
 allows its own MCP tools (`mcp(obor/*)`) and commands (`command(obor)`) through agy's `permissions.allow` rules on
 every start (turning a reviewer ask on an unsandboxed re-run into a run; deny rules stay final). A project's own
-command rules go in its override's `permissions.allow` (`.obor/agy/settings_override.json`, merged whole into a trimmed
-start's settings file and without its mode keys `toolPermission` and `agentMode` into a lead's, so the lead takes the
-project's rules and other keys, never its permission mode, while keeping the user's own settings untrimmed). Allow rules
+command rules go in the user's saved settings (`~/.gemini/antigravity-cli/settings.json`), in `permissions.allow`:
+the user's saved list is each start's base, and every project of that user shares the file. Allow rules
 do not lift the
 sandboxed first attempt or skip the review: git in a linked worktree (whose git dir sits outside the workspace) and
 tests that dial a unix socket still fail sandboxed, and a rule covers no compound command's every part, so agy's own
 dialog would ask for a lane's checks and read-only shell (P12). A lane's start (a worker's or the drive agent's, told
-by `strict_mcp`) names `toolPermission: "always-proceed"`, obor's hooks its guard; a project's override that names that
-key wins. A lead's or a role's start sets none of obor's own (the lead stays in plain auto mode, where each `obor` call
-runs sandboxed first and then goes through the reviewer's check, 11–36 s; a role's override may still name one, as
-today). The
+by `strict_mcp`) names `toolPermission: "always-proceed"`, obor's hooks its guard. A lead's or a role's start names
+no `toolPermission` of obor's: the user's saved value applies (the lead stays in plain auto mode, where each `obor`
+call runs sandboxed first and then goes through the reviewer's check, 11–36 s). The
 session record is the SessionStart hook's (a new conversation, again after `/clear`; a resume fires none and needs
 none): a restart without `--fresh` resumes it after the agent exited or its pane is gone, and a recorded session of
 another kind (the agent ran one before) is never resumed: herdr's live agy session of the pane, else a new one. A start: `agy --settings <file> [args] --model <id>`, with an effort `--model <the id
@@ -1139,15 +1115,15 @@ a socket `${HOME}/.obor/pi/<session>.sock` (none over 103 bytes) bound before th
 message, and one hidden wake starts a turn at once when pi is idle, or at its settle when busy (a failed bind leaves
 the lines typed).
 A start: `pi --approve -e <kit>/pi/obor.js`, then `agents.kinds.pi.args`, the model (`--model <provider/id>`), its
-effort (`--thinking <level>`) when one is set, `--name "<project> <agent>"`, `--session-id <id>` on a resume (pi opens
-that session, or creates it under that id), and `--` with the first prompt.
+effort (`--thinking <level>`) when one is set, `--name "<project> <agent>"`, `--session-id <id>` (obor's on a fresh
+start, the resumed one on a resume; pi opens that session, or creates it under that id), and `--` with the first prompt.
 `--approve` trusts the project for the run only: a lane's worktree is a new path every start, and herdr reports the
 trust dialog as idle, not blocked. A model that names no provider, or an effort outside pi's `off minimal low medium
 high xhigh max`, refuses the start; pi clamps a level the model lacks. A model id that ends in `:<level>` (pi's own
 form, a suffix that is one of those levels) gives the level as the effort; any other `:` stays part of the id
 (Bedrock's `…-v1:0`). A model missing from `pi --list-models`, run in the launch's args and dir, is a warning only. A resume's id reaches the extension as
-`OBOR_PI_RESUME` (a fresh start leaves it unset), since pi's `session_start` says `startup` either way. `trim_user`,
-the override files and `write_dirs` are ignored: the user's own extensions, packages and skills stay (owner 2026-11-28,
+`OBOR_PI_RESUME` (a fresh start leaves it unset), since pi's `session_start` says `startup` either way. `trim_user`
+and `write_dirs` are ignored: the user's own extensions, packages and skills stay (owner 2026-11-28,
 the documented exception; a project turns one off in its `.pi/settings.json`, which pi ranks above the user's), pi has
 no write sandbox so the guard is the only write control, and a per-start config has no file: `--agent-dir` would also
 move `auth.json`. `turn` reads the session JSONL

@@ -950,10 +950,10 @@ func TestValidateLeftoverOverrideFiles(t *testing.T) {
 	got := run()
 	want := []string{
 		// agy keeps no project settings file: its saved settings are where the setting lives.
-		"WARN .obor/agy/settings_override.json: obor no longer reads it; move the setting to ~/.gemini/antigravity-cli/settings.json",
-		"WARN .obor/claude/settings_override.json: obor no longer reads it; move the setting to .claude/settings.json",
-		"WARN .obor/codex/config_override.toml: obor no longer reads it; move the setting to .codex/config.toml",
-		"WARN .obor/opencode/opencode_override.json: obor no longer reads it; move the setting to opencode.json",
+		"WARN .obor/agy/settings_override.json: nothing reads it; move the setting to ~/.gemini/antigravity-cli/settings.json",
+		"WARN .obor/claude/settings_override.json: nothing reads it; move the setting to .claude/settings.json",
+		"WARN .obor/codex/config_override.toml: nothing reads it; move the setting to .codex/config.toml",
+		"WARN .obor/opencode/opencode_override.json: nothing reads it; move the setting to opencode.json",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("validate =\n %q\nwant\n %q", got, want)
