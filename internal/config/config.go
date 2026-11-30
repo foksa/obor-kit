@@ -97,7 +97,9 @@ type Agents struct {
 	Roles Roles `json:"roles"`
 	// Difficulty is the models a hard, medium or simple task goes to, first free one first; every level is required.
 	Difficulty map[string][]string `json:"difficulty,omitempty"`
-	// Kinds is kinds.<kind>: extra args for every start of that CLI, its work jobs' note, a plugin kind's executable.
+	// Kinds is kinds.<kind>: extra args for every start of that CLI, a note for its work jobs (the kind's own is the
+	// kind's; a config note belongs in the project's AGENTS.md, and config validate warns of it), a plugin kind's
+	// executable.
 	Kinds Ordered[KindEntry] `json:"kinds,omitzero"`
 	// Models is models.<name> {kind, id}: the project's models, the one place a model name resolves (Config.Model).
 	Models Ordered[ModelEntry] `json:"models,omitzero"`

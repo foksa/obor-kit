@@ -42,6 +42,9 @@ func TestKind(t *testing.T) {
 	if got := agents.ProjectConfigOf(k); got != "opencode.json" {
 		t.Errorf("ProjectConfigOf = %q, want the manifest's project_config, opencode.json", got)
 	}
+	if got := agents.JobNoteOf(k); got != "You run in OpenCode, not in a sandbox: obor's extension enforces the role text's denials." {
+		t.Errorf("JobNote = %q, want the extension/denial sentence", got)
+	}
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
 	for _, c := range []struct {
 		name string

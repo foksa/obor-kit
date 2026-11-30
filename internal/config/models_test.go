@@ -107,28 +107,34 @@ func TestModelEffortPerKind(t *testing.T) {
 	}
 }
 
-// kinds.<kind>.args are appended after the model, to every model of the kind and no other; kinds.<kind>
-// .prompt_extra is the work job's for each model of the kind.
+// kinds.<kind>.args are appended after the model, to every model of the kind and no other; a model's work job carries
+// its kind's own note and a config's agents.kinds.<kind>.job_note, the kind's first.
 func TestKindsArgsAppended(t *testing.T) {
 	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},
 		"agents":{`+models+`,"kinds":{"claude":{"args":["--strict-mcp-config"],"job_note":"Quote failures only."},
+		"opencode":{"job_note":"Ask when unsure."},
 		"codex":{"args":["-c","sandbox_workspace_write.network_access=true"]}}}}`, "")
 	opus, _ := c.Model("opus")
 	if want := []string{"--permission-mode", "auto", "--model", "opus", "--strict-mcp-config"}; !slices.Equal(opus.Args, want) {
 		t.Errorf("opus args = %q, want %q", opus.Args, want)
 	}
 	if opus.PromptExtra != "Quote failures only." {
-		t.Errorf("opus prompt_extra = %q", opus.PromptExtra)
+		t.Errorf("opus job note = %q", opus.PromptExtra)
 	}
 	sol, _ := c.Model("sol")
 	if want := []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-6.1-sol", "-c", "sandbox_workspace_write.network_access=true"}; !slices.Equal(sol.Args, want) {
 		t.Errorf("sol args = %q, want %q", sol.Args, want)
 	}
 	if sol.PromptExtra != "" {
-		t.Errorf("sol prompt_extra = %q, want none (claude's is claude's)", sol.PromptExtra)
+		t.Errorf("sol job note = %q, want none (claude's is claude's)", sol.PromptExtra)
 	}
-	if ds, _ := c.Model("deepseek"); slices.Contains(ds.Args, "--strict-mcp-config") {
+	ds, _ := c.Model("deepseek")
+	if slices.Contains(ds.Args, "--strict-mcp-config") {
 		t.Errorf("deepseek args = %q: another kind's args", ds.Args)
+	}
+	oc, ok := c.Kind("opencode")
+	if note := agents.JobNoteOf(oc); !ok || note == "" || ds.PromptExtra != note+"\n\nAsk when unsure." {
+		t.Errorf("deepseek job note = %q, want opencode's note %q then the config's", ds.PromptExtra, note)
 	}
 }
 

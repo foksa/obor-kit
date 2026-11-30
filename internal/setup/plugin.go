@@ -163,7 +163,8 @@ func (s *Setup) hooksLine(root string) string {
 
 // agentsCmd is `obor setup agents` (once per user, and after an upgrade): in a project, the agents.models entries its
 // levels and roles name without one are added and its former built-in entries with no kind get theirs
-// (upgradeModels: decided from config.json alone), then each plugin kind its config names
+// (upgradeModels: decided from config.json alone), a kit kind's redundant agents.kinds.<name>.plugin line is removed
+// (dropKitPlugins), then each plugin kind its config names
 // (agents.kinds.<name>.plugin) is described and its manifest cached in the state dir (plugin.Cache), what hooks and
 // the guard read; a kit kind answered in process (the kit's OpenCode, agy and pi) is described by its handler and leaves
 // no cache file; then every kind's install is run (its answer is obor setup mcp's) and a failure is a FAIL. A kind
@@ -179,6 +180,9 @@ func (s *Setup) agentsCmd(ctx context.Context, args []string) error {
 	} else if cfg != nil {
 		s.cfg = cfg
 		if err := s.upgradeModels(); err != nil {
+			return err
+		}
+		if err := s.dropKitPlugins(); err != nil {
 			return err
 		}
 	}
@@ -213,6 +217,30 @@ func (s *Setup) agentsCmd(ctx context.Context, args []string) error {
 		}
 	}
 	return nil
+}
+
+// dropKitPlugins is obor setup agents' step for the kit kinds' redundant plugin lines: .obor/config.json's
+// agents.kinds.<kit>.plugin goes for every kit kind it names one for (config.DropKindPlugins: obor answers a kit kind in
+// process), and another kind's plugin line stays. The edit is uncommitted, for the lead to commit.
+func (s *Setup) dropKitPlugins() error {
+	shared, err := config.LoadMain(s.root)
+	if err != nil {
+		return project.Failf("%v", err)
+	}
+	var drop []string
+	for _, kind := range shared.Data.Agents.Kinds.Keys {
+		if _, kit := config.KitKinds[kind]; kit && shared.Data.Agents.Kinds.M[kind].Plugin != "" {
+			drop = append(drop, kind)
+		}
+	}
+	if len(drop) == 0 {
+		return nil
+	}
+	if err := s.editConfig(func(doc []byte) (config.Write, error) { return config.DropKindPlugins(doc, drop) },
+		": commit it"); err != nil {
+		return err
+	}
+	return s.load()
 }
 
 // projectInstall writes kind name's registration m (where project: its MCP server's or its hooks') into the project:

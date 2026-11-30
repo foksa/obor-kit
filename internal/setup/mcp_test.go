@@ -250,6 +250,41 @@ func TestSetupAgentsCachesNoKitKind(t *testing.T) {
 	}
 }
 
+// obor setup agents removes a kit kind's redundant plugin line from .obor/config.json (obor answers the kit kind in
+// process) and keeps another kind's plugin line, whose command it describes as before.
+func TestSetupAgentsDropsKitPlugin(t *testing.T) {
+	x := newFx(t, testkit.Set("agents.kinds.opencode", map[string]any{"plugin": "obor-kind-opencode"}),
+		testkit.Set("agents.kinds.mine", map[string]any{"plugin": "obor-kind-mine"}))
+	cmd := filepath.Join(x.Root, "obor-kind-mine")
+	script := "#!/bin/sh\ncat >/dev/null\ncase $1 in\n" +
+		"describe) echo '{\"version\":1,\"name\":\"mine\",\"status\":\"terminal\"}';;\n" +
+		"install) echo '{\"version\":1,\"mcp\":{\"where\":\"start\"}}';;\nesac\n"
+	if err := os.WriteFile(cmd, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out := x.ok(t, "agents")
+	has(t, out, "config agents.kinds = no plugin line for opencode (uncommitted: commit it)", "the line dropped")
+	var doc struct {
+		Agents struct {
+			Kinds map[string]struct {
+				Plugin string `json:"plugin"`
+			} `json:"kinds"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(x.Read(".obor/config.json")), &doc); err != nil {
+		t.Fatalf("the config: %v\n%s", err, x.Read(".obor/config.json"))
+	}
+	if _, ok := doc.Agents.Kinds["opencode"]; ok {
+		t.Errorf("agents.kinds still names opencode:\n%s", x.Read(".obor/config.json"))
+	}
+	if got := doc.Agents.Kinds["mine"].Plugin; got != "obor-kind-mine" {
+		t.Errorf("agents.kinds.mine.plugin = %q, want another kind's plugin line kept", got)
+	}
+	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.kinds") {
+		t.Errorf("a second run dropped a line again:\n%s", out)
+	}
+}
+
 // the doctor prints a used kind's install warnings (codex: quarantined files beside its binary) as WARN lines
 // and still ends OK (a warning, never a failure); a kind the project does not run is not checked.
 func TestSetupMCPInstallWarning(t *testing.T) {

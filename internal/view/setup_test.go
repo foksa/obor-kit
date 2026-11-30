@@ -18,7 +18,7 @@ import (
 
 // Setup is the project's steering — the difficulty levels in configured order with what runs each
 // model ref (kind, model id, the ref's effort), then the roles' refs no level names, every model the config knows with
-// its pause in force, every agent kind with its args and whether it has a job_note, the lanes
+// its pause in force, every agent kind with its args, the lanes
 // with their states, the roles the config names with their statuses and the pause — and how dispatches spread by
 // level and chosen model, in the last 7 days and in all records: a level dispatch, an override (--model, no level), a
 // record with no type (unknown: every lane is pooled), a waiting dispatch that is placed later (once), a redo
@@ -117,9 +117,9 @@ func TestSetup(t *testing.T) {
 	if m := byName["opus"]; m.Paused != nil {
 		t.Errorf("model opus paused %+v, want none", m.Paused)
 	}
-	// kinds: every agent kind, its args and whether a job_note is set
+	// kinds: every agent kind with its args
 	wantKinds := []SetupKind{{Name: "agy", Args: []string{}}, {Name: "claude", Args: []string{}},
-		{Name: "codex", Args: []string{"--search"}}, {Name: "opencode", Args: []string{}, JobNote: true},
+		{Name: "codex", Args: []string{"--search"}}, {Name: "opencode", Args: []string{}},
 		{Name: "pi", Args: []string{}}}
 	if !reflect.DeepEqual(s.Kinds, wantKinds) {
 		t.Errorf("kinds %+v, want %+v", s.Kinds, wantKinds)

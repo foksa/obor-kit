@@ -30,6 +30,10 @@ const Version = 1
 // Name is the kind's name (models.<name>.kind, kinds.<name>).
 const Name = "opencode"
 
+// JobNote is what every work job of an OpenCode agent carries: the extension, not a sandbox, enforces the role text's
+// denials.
+const JobNote = "You run in OpenCode, not in a sandbox: obor's extension enforces the role text's denials."
+
 // ModelVar is the variable obor's plugin (opencode/obor.js) reads the start's model and effort from,
 // provider/model[#variant]: it switches each new root session of the start to it.
 const ModelVar = "OBOR_OPENCODE_MODEL"
@@ -166,7 +170,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 // session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
-// the project's own config file, which every start's generated config gives way to.
+// the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
+// sandbox, enforces the role text's denials.
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -185,6 +190,7 @@ func describe() map[string]any {
 			filepath.Join("{kit}", "bin", "obor") + " mcp, plugin " + filepath.Join("{kit}", Name) + ")"},
 		"project_warnings": true,
 		"project_config":   ProjectConfig,
+		"job_note":         JobNote,
 	}
 }
 

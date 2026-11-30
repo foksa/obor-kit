@@ -222,12 +222,19 @@ func (v *validator) models() {
 		}
 	}
 	for _, k := range a.Kinds.Keys {
-		if a.Kinds.M[k].Plugin != "" {
+		e := a.Kinds.M[k]
+		_, kit := KitKinds[k]
+		if kit && e.Plugin != "" {
+			v.warns = append(v.warns, "WARN .agents.kinds"+key(k)+".plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it")
+		} else if e.Plugin != "" {
 			v.pluginKind(k)
-		} else if _, kit := KitKinds[k]; !kit {
+		} else if !kit {
 			bridged(".agents.kinds"+key(k), k)
 		}
-		if slices.Contains(a.Kinds.M[k].Args, "--") {
+		if e.JobNote != "" {
+			v.warns = append(v.warns, "WARN .agents.kinds"+key(k)+".job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note")
+		}
+		if slices.Contains(e.Args, "--") {
 			v.fail(".agents.kinds"+key(k)+".args", "`--` is not allowed: obor adds the first prompt itself")
 		}
 	}

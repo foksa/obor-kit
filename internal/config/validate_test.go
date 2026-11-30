@@ -116,6 +116,16 @@ func TestValidate(t *testing.T) {
 		// a kit kind's binary is the default (no FAIL for a missing plugin): a config that uses OpenCode (the
 		// default levels' deepseek) with no agents.kinds.opencode.plugin validates clean.
 		{name: "no agents.kinds.opencode.plugin, OpenCode used: answered in process, clean", edits: []edit{del("agents.kinds")}},
+		{name: "a kit kind's plugin line is redundant", edits: []edit{
+			set("agents.kinds.opencode", map[string]any{"plugin": "obor-kind-opencode"})},
+			want: []string{"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},
+		{name: "a config job note moves to AGENTS.md", edits: []edit{
+			set("agents.kinds.claude", map[string]any{"job_note": "Quote failures only."})},
+			want: []string{"WARN .agents.kinds.claude.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
+		{name: "a kit kind's plugin line and job note each warn", edits: []edit{
+			set("agents.kinds.agy", map[string]any{"plugin": "obor-kind-agy", "job_note": "Quote failures only."})},
+			want: []string{"WARN .agents.kinds.agy.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it",
+				"WARN .agents.kinds.agy.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
 		{name: "a new model needs its kind", edits: []edit{set("agents.models.cur", map[string]any{"id": "x"})},
 			want: []string{"FAIL .agents.models.cur.kind: required (agy, claude, codex, opencode, pi)"}},
 		// every entry names its kind, one obor init's starter list has too; a ref to it says the kind is missing.

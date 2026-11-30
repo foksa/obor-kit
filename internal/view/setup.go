@@ -61,12 +61,10 @@ type SetupModel struct {
 	Paused *Pause `json:"paused"`
 }
 
-// SetupKind is one agent kind: every start of it gets agents.kinds.<kind>.args, and
-// agents.kinds.<kind>.job_note adds a line to its work jobs.
+// SetupKind is one agent kind: every start of it gets agents.kinds.<kind>.args.
 type SetupKind struct {
-	Name    string   `json:"name"`
-	Args    []string `json:"args"`
-	JobNote bool     `json:"job_note"`
+	Name string   `json:"name"`
+	Args []string `json:"args"`
 }
 
 // SetupLane is one configured lane: its name, the model it runs now (its dispatch's; "": none), its agent and its
@@ -186,7 +184,7 @@ func setup(cfg *config.Config, lanes []port.Lane, v Project, db *sql.DB, rev str
 	}
 	for _, kind := range cfg.Kinds().Names() {
 		k := cfg.KindEntry(kind)
-		s.Kinds = append(s.Kinds, SetupKind{Name: kind, Args: append([]string{}, k.Args...), JobNote: k.JobNote != ""})
+		s.Kinds = append(s.Kinds, SetupKind{Name: kind, Args: append([]string{}, k.Args...)})
 	}
 	s.Paused = v.Paused
 	s.Distribution = distribution(db, now)

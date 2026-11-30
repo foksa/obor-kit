@@ -331,13 +331,12 @@
         <Section title="Kinds" sub="what each agent kind's starts get (obor setup or a hand edit sets it)">
           <div class="card tw">
             <table>
-              <thead><tr><th>Kind</th><th>Args</th><th>Job note</th></tr></thead>
+              <thead><tr><th>Kind</th><th>Args</th></tr></thead>
               <tbody>
                 {#each s.kinds as k (k.name)}
                   <tr>
                     <td><span class="kind k-{k.name}">{k.name}</span></td>
                     <td class="mono small">{k.args.length ? k.args.join(" ") : "—"}</td>
-                    <td class="small">{k.job_note ? "set" : "—"}</td>
                   </tr>
                 {/each}
               </tbody>
