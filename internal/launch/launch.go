@@ -1025,11 +1025,12 @@ func (l *Launcher) checkTranscript(t *target, sid string) (fresh bool, err error
 	return true, nil
 }
 
-// transcriptElsewhere: whether the transcript wild is "<projects>/*/<file>" names exists under any project dir. The
-// projects dir is listed literally (no glob: a base dir with glob metacharacters) and a failure other than
-// "no such dir" is an error, never "not found".
+// transcriptElsewhere: whether the transcript wild is "<projects>/*/<file pattern>" names exists under any project
+// dir. The projects dir is listed literally (no glob: a base dir with glob metacharacters) and the file part is
+// matched as a pattern within each project dir (pi names a session's file <timestamp>_<sid>.jsonl). A failure other
+// than "no such dir" — a dir that cannot be read, a pattern that cannot be matched — is an error, never "not found".
 func transcriptElsewhere(wild string) (bool, error) {
-	dir, file := filepath.Dir(filepath.Dir(wild)), filepath.Base(wild)
+	dir, pattern := filepath.Dir(filepath.Dir(wild)), filepath.Base(wild)
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
 		return false, nil
@@ -1038,12 +1039,21 @@ func transcriptElsewhere(wild string) (bool, error) {
 		return false, err
 	}
 	for _, e := range entries {
-		_, err := os.Stat(filepath.Join(dir, e.Name(), file))
-		switch {
-		case err == nil:
-			return true, nil
-		case !os.IsNotExist(err) && !errors.Is(err, syscall.ENOTDIR):
+		files, err := os.ReadDir(filepath.Join(dir, e.Name()))
+		if os.IsNotExist(err) || errors.Is(err, syscall.ENOTDIR) {
+			continue
+		}
+		if err != nil {
 			return false, err
+		}
+		for _, f := range files {
+			ok, err := filepath.Match(pattern, f.Name())
+			if err != nil {
+				return false, err
+			}
+			if ok {
+				return true, nil
+			}
 		}
 	}
 	return false, nil
