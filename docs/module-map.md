@@ -153,6 +153,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `follow.go` | serve follows a new obor binary and takes the self-restart path, preferring an idle moment | `App.followTicks` |
 | `gitprune.go` | `obor prune`: branches and worktrees of ended tasks | `App.pruneCall` |
 | `idle.go` | the idle rules and `obor idle` | `proj.foldIdle` |
+| `inbox.go` | a hook call's inbox record, recorded for the agent's current session when the stored one is missing, not live, or differs | `App.hookInbox` |
 | `jobs.go` | the watch on an open job, its timer, and the job's id | `App.watchJob` |
 | `jobstart.go` | job start, texts | `App.job` |
 | `laneadd.go` | serve's add of a configured lane's missing worktree, as `obor setup lane` does, off the pass | `App.laneAddPass` |
