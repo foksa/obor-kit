@@ -32,6 +32,16 @@ var StarterDifficulty = map[string][]string{
 	"simple": {"deepseek", "sonnet", "haiku"},
 }
 
+// ModelHint is a kind obor init writes no starter model for and the agents.models entry the summary names for it.
+type ModelHint struct{ Kind, Entry, Note string }
+
+// ModelHints are the kinds obor init writes no starter model for, in the summary's order: when the kind's CLI is on
+// PATH and the config has no agents.models entry of that kind, init writes no model and the summary says which entry
+// to add (Entry, in config form) and Note.
+var ModelHints = []ModelHint{
+	{Kind: "pi", Entry: `"pi-sonnet": {"kind": "pi", "id": "<provider>/<model>"}`, Note: "pi --list-models lists the ids"},
+}
+
 // initModels writes agents.models from StarterModels: the entries of each kind whose CLI is on PATH. A config with
 // agents.models already is kept.
 func (s *Setup) initModels() error {

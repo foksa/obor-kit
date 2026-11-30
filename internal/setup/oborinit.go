@@ -9,6 +9,9 @@ package setup
 //	           passes the one it detected, else herdr) and a new config's project.terminal.
 //	herdr      herdr unreachable → FAIL, before any write (nothing later works without it); no claude on PATH →
 //	           FAIL (the lead runs it).
+//	socket     the serve socket path (<root>/.obor/state/serve.sock) is checked before any write
+//	           (project.CheckSocketPath): a path over the unix limit is a FAIL naming its length, since a serve installed
+//	           there fails every start.
 //	git        no commit yet: the directory gets git init (when in no repository) and, after the config edits and the
 //	           plugin install, the one "obor init" commit holding init's own paths (.obor/config.json, .gitignore, the
 //	           docs, .claude/settings.json; whatever their bytes), before the worktrees: the lanes branch from it. Every
@@ -76,6 +79,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/run"
@@ -140,6 +144,10 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 		if _, err := config.Load(root); err != nil {
 			return project.Fail(strings.TrimPrefix(err.Error(), "obor: "))
 		}
+	}
+	// Before any write: a serve with a socket path over the unix limit fails every start.
+	if err := project.CheckSocketPath(wire.SocketPath(root)); err != nil {
+		return project.Fail(err.Error())
 	}
 	auto := s.autoCommit(root, repo)
 	if !repo {
@@ -318,6 +326,11 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 		return err
 	}
 	add("plugin-links", state, "%s", what)
+
+	// model hints: a kind init writes no model for (ModelHints) whose CLI is on PATH gets the entry to add.
+	if l := s.modelHintLine(); l != "" {
+		hints = append(hints, l)
+	}
 
 	// herdr: serve restores its own panes after a herdr restart, replacing an agent herdr resumed there, so herdr's
 	// own resume is a double start; herdr's config is never edited, and the hint that saves it goes to the summary.
@@ -658,6 +671,17 @@ func (s *Setup) detectedLine() string {
 		from = []string{"no build files"}
 	}
 	return strings.Join(clis, ", ") + " on PATH; " + strings.Join(from, ", ")
+}
+
+// modelHintLine is the summary's hint for a kind init writes no model for (ModelHints) whose CLI is on PATH: it names
+// the agents.models entry to add. A config with a model of that kind needs no entry.
+func (s *Setup) modelHintLine() string {
+	for _, h := range ModelHints {
+		if _, err := project.LookPath(s.Env.Get("PATH"), h.Kind); err == nil && !s.hasModelOf(h.Kind) {
+			return "hint: " + h.Kind + " is on PATH: add " + h.Entry + " to agents.models (" + h.Note + ")"
+		}
+	}
+	return ""
 }
 
 // --- roles ------------------------------------------------------------------------------------------------------
