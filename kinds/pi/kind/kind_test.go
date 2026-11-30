@@ -349,27 +349,27 @@ func TestStartModelListTrustsProject(t *testing.T) {
 	}
 }
 
-// A check start with no dir (the effort check, obor config validate) runs no list: nobody reads its answer and its env
-// is no pane's; a check with a dir (setup mcp's) still reads the list, since the start it checks will run there.
+// A check start (the effort check, obor setup mcp --model's) runs no list: a check reads no CLI live data that runs
+// project code, and pi's list with --approve loads the project's extensions. A real launch reads the list.
 func TestStartCheckRunsNoList(t *testing.T) {
-	var dirs []string
+	called := false
 	handle := kind.HandleModels(func(args []string, dir string) ([]byte, error) {
-		dirs = append(dirs, dir)
+		called = true
 		return []byte(stubList), nil
 	})
 	r := startCall(t, handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
-		"args": []string{"--model", "p/m"}, "effort": "low", "check": true})
-	if r.Error != "" || !slices.Contains(r.Args, "--model") {
-		t.Errorf("the effort check = %+v; want the start's argv", r)
-	}
-	if len(dirs) != 0 {
-		t.Errorf("a check with no dir ran the list in %q; want none", dirs)
+		"args": []string{"--model", "not/listed"}, "effort": "low", "check": true})
+	if r.Error != "" || !slices.Contains(r.Args, "--model") || len(r.Warnings) != 0 {
+		t.Errorf("the effort check = %+v; want the start's argv and no warning", r)
 	}
 	dir := t.TempDir()
 	r = startCall(t, handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
-		"args": []string{"--model", "p/m"}, "dir": dir, "check": true})
-	if r.Error != "" || !slices.Equal(dirs, []string{dir}) {
-		t.Errorf("a check with a dir ran the list in %q, reply %+v; want one run in %q", dirs, r, dir)
+		"args": []string{"--model", "not/listed"}, "dir": dir, "check": true})
+	if r.Error != "" || !slices.Contains(r.Args, "--model") || len(r.Warnings) != 0 {
+		t.Errorf("the mcp check = %+v; want the start's argv and no warning", r)
+	}
+	if called {
+		t.Error("a check start ran the model list; want none")
 	}
 }
 
