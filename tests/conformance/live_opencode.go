@@ -489,17 +489,23 @@ func (l *lab) opencodeLog() string {
 
 // ocL7 is the tool drift row: the tools OpenCode offers (the plugin's ctx.tool.list(), which the lab's plugin copy
 // records at setup) against the transport's table, each id driven through the plugin's own toolEvents
-// (opencode_events.mjs, as the shared transport row drives it): one WARN per id the table has no row for, which the
-// guard decides as unguarded (a deny) — a classify-me list, not a failure. A single unguarded event is a row's
-// deliberate deny when the plugin's table names the id (hasRow, opencode_row.mjs: OPENCODE_PASS, OPENCODE_DENY or a
-// mapped case); only an id it has no row for is the WARN.
+// (opencode_events.mjs, as the shared transport row drives it). A tool is marked as an MCP server's only when its
+// namespace is one the runtime reports connected (ctx.mcp.list(), which the copy records beside the list) or obor's
+// own: one WARN per id the table has no row for, which the guard decides as unguarded (a deny) — a classify-me list,
+// not a failure. A single unguarded event is a row's deliberate deny when the plugin's table names the id (hasRow,
+// opencode_row.mjs: OPENCODE_PASS, OPENCODE_DENY or a mapped case); only an id it has no row for is the WARN.
 func ocL7(l *lab) {
 	where := at("tests/conformance/live.go", "func (l *lab) makeKit") + ", " + at(opencodeJS, "const PASS") + ", " +
 		at(opencodeJS, "export async function toolEvents")
 	var tools []ocTool
+	var connected map[string]bool
 	var why string
 	poll(30*time.Second, func() bool {
 		tools, why = pluginTools(filepath.Join(l.kit, "out", "plugin-tools.jsonl"))
+		if why != "" {
+			return false
+		}
+		connected, why = pluginServers(filepath.Join(l.kit, "out", "plugin-servers.jsonl"))
 		return why == ""
 	})
 	if why != "" {
@@ -512,10 +518,18 @@ func ocL7(l *lab) {
 		return
 	}
 	args, _ := json.Marshal(map[string]string{"patchText": ""}) // a patch with no text is a write naming no file, not a throw
-	var unknown, bad []string
+	var unknown, bad, servers []string
+	mcp := 0
 	for _, t := range tools {
+		server := ocMCPServer(t.Namespace, connected)
+		if server {
+			mcp++
+			if !slices.Contains(servers, t.Namespace) {
+				servers = append(servers, t.Namespace)
+			}
+		}
 		o, err := runCmd(time.Minute, "", nil, "", node, "tests/conformance/opencode_events.mjs", t.ID, string(args),
-			strconv.FormatBool(t.Namespace != ""))
+			strconv.FormatBool(server))
 		switch {
 		case err != nil:
 			bad = append(bad, t.ID+": "+err.Error())
@@ -542,10 +556,19 @@ func ocL7(l *lab) {
 		report("FAIL", "OC-L7", "the plugin's table could not be driven: "+strings.Join(bad, " / "), where)
 		return
 	}
+	var up []string
+	for name := range connected {
+		up = append(up, name)
+	}
+	slices.Sort(up)
+	slices.Sort(servers)
+	fact := fmt.Sprintf("the plugin's ctx.tool.list() names %d tools; ctx.mcp.list() reports %s connected, and the runtime marks %d of them as an MCP server's (%s)",
+		len(tools), orNone(strings.Join(up, ", ")), mcp, orNone(strings.Join(servers, ", ")))
 	if len(unknown) == 0 {
-		report("PASS", "OC-L7", fmt.Sprintf("the plugin's ctx.tool.list() names %d tools, each with a row in the transport's table", len(tools)), where)
+		report("PASS", "OC-L7", fact+"; each has a row in the transport's table", where)
 		return
 	}
+	report("WARN", "OC-L7", fact+"; the transport's table has no row for "+strconv.Itoa(len(unknown))+" of them (each named below)", where)
 	for _, id := range unknown {
 		report("WARN", "OC-L7", "OpenCode offers "+id+", which the transport's table has no row for: the guard decides a call of it as unguarded (a deny for obor's agents); classify it", where)
 	}
@@ -569,7 +592,7 @@ func pluginRow(node, id string) (bool, error) {
 }
 
 // ocTool is one entry of the tool list the lab's plugin copy records: its id, the namespace ctx.tool.list() gives it (an
-// MCP tool's), or the error that kept the list from being read.
+// MCP server's or a plugin's tool's), or the error that kept the list from being read.
 type ocTool struct {
 	ID        string `json:"id"`
 	Namespace string `json:"namespace"`
@@ -606,4 +629,37 @@ func pluginTools(path string) ([]ocTool, string) {
 		return nil, "the plugin's ctx.tool.list() named no tool: the transport's table cannot be compared"
 	}
 	return tools, ""
+}
+
+// ocServer is one MCP server entry the lab's plugin copy records: its name (the namespace its tools' ids carry), or the
+// error that kept ctx.mcp.list() from being read.
+type ocServer struct {
+	Name  string `json:"name"`
+	Error string `json:"error"`
+}
+
+// pluginServers is the names of the MCP servers the plugin recorded at path as connected, each once; why it is no list
+// (no file, no entry, or the error the plugin named) instead. A list with no server is a list: none connected.
+func pluginServers(path string) (map[string]bool, string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "the plugin recorded no MCP server list (" + err.Error() + "): its setup did not run"
+	}
+	servers := map[string]bool{}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if line == "" {
+			continue
+		}
+		var s ocServer
+		if err := json.Unmarshal([]byte(line), &s); err != nil {
+			return nil, "the plugin's MCP server list is not JSON lines: " + firstLine(line)
+		}
+		if s.Error != "" {
+			return nil, "the plugin could not read ctx.mcp.list(): " + s.Error
+		}
+		if s.Name != "" {
+			servers[s.Name] = true
+		}
+	}
+	return servers, ""
 }
