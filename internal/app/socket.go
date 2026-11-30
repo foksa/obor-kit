@@ -56,6 +56,7 @@ func (a *App) Listen(ln net.Listener) {
 					env = nil
 				} else {
 					a.noteSkew(req.Method, *env)
+					a.hookInbox(*env)
 				}
 			}
 			do, known := a.handlers()[req.Method]

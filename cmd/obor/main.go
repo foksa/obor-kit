@@ -287,23 +287,29 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return preToolUse(stdin, stderr)
 	case len(args) == 1 && args[0] == "stop-failure":
 		input, _ := io.ReadAll(stdin)
-		stopFailure(input, project.OSEnv, stderr)
+		stopFailure(input, project.OSEnv, stderr, guard.Inbox(input, project.OSEnv))
 		return 0
 	case len(args) == 1 && (args[0] == "stop" || args[0] == "session-start" || args[0] == "user-prompt-submit"):
 		// A hook never fails: an unreadable stdin is an empty event (each hook then allows).
 		input, _ := io.ReadAll(stdin)
+		in := guard.Inbox(input, project.OSEnv) // every hook call sends its session's inbox record
 		switch args[0] {
 		case "stop":
-			guard.Stop(input, project.OSEnv, stdout, stderr, leadLines)
+			guard.Stop(input, project.OSEnv, stdout, stderr, func(root, agent string) (string, error) {
+				return leadLines(root, agent, in)
+			})
 		case "session-start":
-			if b, ok := guard.SessionStart(input, project.OSEnv, stdout); ok {
+			if b, ok := guard.SessionStart(input, project.OSEnv, stdout, stderr); ok {
+				b.Inbox = in
 				sessionBegan(b, stderr)
 			}
 		default:
-			guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, ownerTyped)
+			guard.UserPromptSubmit(input, project.OSEnv, stdout,
+				func(root, agent string) (string, error) { return leadLines(root, agent, in) },
+				func(root, agent string) error { return ownerTyped(root, agent, in) })
 		}
 		if args[0] != "session-start" {
-			turn(input, project.OSEnv, args[0] == "stop")
+			turn(input, project.OSEnv, args[0] == "stop", in)
 		}
 		return 0
 	}
@@ -315,7 +321,7 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // serve (wire.MethodStopped) with the agent, its error and details, under the call's deadline (wire.Verdict's table:
 // 5 s, retried through a serve restart). Serve down, a refusal or a session with no agent name: a line on
 // log, nothing else; the hook always exits 0.
-func stopFailure(input []byte, env project.Env, log io.Writer) {
+func stopFailure(input []byte, env project.Env, log io.Writer, in *project.Inbox) {
 	s, ok, err := guard.StopFailure(input, env, time.Now())
 	if err != nil {
 		fmt.Fprintln(log, "obor stop-failure hook: log:", err)
@@ -323,8 +329,8 @@ func stopFailure(input []byte, env project.Env, log io.Writer) {
 	if !ok || s.Agent == "" {
 		return
 	}
-	c := &wire.StoppedReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID()},
-		Lane: s.Lane, Error: s.Error, Details: s.Details}
+	c := &wire.StoppedReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID(),
+		Inbox: in}, Lane: s.Lane, Error: s.Error, Details: s.Details}
 	if _, err := wire.Verdict(context.Background(), wire.SocketPath(s.Root), c); err != nil {
 		fmt.Fprintln(log, "obor stop-failure hook: serve not told:", err)
 	}
@@ -332,51 +338,60 @@ func stopFailure(input []byte, env project.Env, log io.Writer) {
 
 // turn is a worker's or role agent's UserPromptSubmit or Stop hook (ended) telling the project's serve its next turn
 // began or ended (wire.MethodTurn; the phase tells a start from an end): a stop in force (its last turn ended on an API
-// error) ends. The call's deadline is wire.Verdict's (8 s, retried through a serve restart). Serve down, a
-// refusal, the lead or no role: nothing (no line: the hook's own output is its verdict).
-func turn(input []byte, env project.Env, ended bool) {
+// error) ends. in is the session's inbox record from the hook's environment. The call's deadline is wire.Verdict's
+// (8 s, retried through a serve restart). Serve down, a refusal, the lead or no role: nothing (no line: the hook's own
+// output is its verdict).
+func turn(input []byte, env project.Env, ended bool, in *project.Inbox) {
 	s, ok := guard.Turn(input, env)
 	if !ok {
 		return
 	}
-	c := &wire.TurnReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID()},
-		Lane: s.Lane, Ended: ended}
+	c := &wire.TurnReq{Envelope: wire.Envelope{Root: s.Root, Agent: s.Agent, Role: s.Role, CallID: wire.NewCallID(),
+		Inbox: in}, Lane: s.Lane, Ended: ended}
 	_, _ = wire.Verdict(context.Background(), wire.SocketPath(s.Root), c)
 }
 
 // leadLines is the lead's UserPromptSubmit or Stop hook asking the serve of the project at root for the lines queued
 // for agent (wire.MethodLeadLines; guard.LeadLines): their text, which serve records as delivered ("": none), under
-// the call's deadline (wire.Verdict's table: 3 s). No socket: none, at once (serve is down: the lines wait).
-func leadLines(root, agent string) (string, error) {
+// the call's deadline (wire.Verdict's table: 3 s). in is the session's inbox record, which serve records first: a
+// healed record turns the call into a refusal (its inbox takes the lines, the delivery pass posts them). No socket:
+// none, at once (serve is down: the lines wait).
+func leadLines(root, agent string, in *project.Inbox) (string, error) {
 	path := wire.SocketPath(root)
 	if _, err := os.Stat(path); err != nil {
 		return "", nil
 	}
-	c := &wire.LeadLinesReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID()}}
+	c := &wire.LeadLinesReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID(),
+		Inbox: in}}
 	return wire.Verdict(context.Background(), path, c)
 }
 
 // ownerTyped is the lead's UserPromptSubmit hook telling the serve of the project at root that the owner typed agent's
 // prompt (wire.MethodOwnerTyped; guard.OwnerTyped), which ends an owner-wait in force, under the call's deadline
-// (wire.Verdict's table: 3 s). No socket: nothing, at once (serve is down: the wait ends otherwise).
-func ownerTyped(root, agent string) error {
+// (wire.Verdict's table: 3 s). in is the session's inbox record, which serve records first. No socket: nothing, at
+// once (serve is down: the wait ends otherwise).
+func ownerTyped(root, agent string, in *project.Inbox) error {
 	path := wire.SocketPath(root)
 	if _, err := os.Stat(path); err != nil {
 		return nil
 	}
-	c := &wire.OwnerTypedReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID()}}
+	c := &wire.OwnerTypedReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID(),
+		Inbox: in}}
 	_, err := wire.Verdict(context.Background(), path, c)
 	return err
 }
 
 // sessionBegan is the SessionStart hook telling the project's serve the agent's session began (wire.MethodSession):
-// its id and transcript. Serve down or a refusal: nothing is recorded (the hook's log line says so), and a
-// restart resumes the agent's last recorded session, else herdr's.
+// its id and transcript, and the session's inbox record (b.Inbox) for serve to record too. Serve down or a refusal:
+// nothing is recorded (the hook's log line says so), and a restart resumes the agent's last recorded session, else
+// herdr's.
 func sessionBegan(b guard.Began, log io.Writer) {
 	ctx := context.Background() // the call's deadline is wire.Verdict's (8 s)
 	s := b.Session
 	s.Started = time.Now().Unix()
-	if _, err := wire.Verdict(ctx, wire.SocketPath(b.Root), wire.SessionRequest(b.Root, s)); err != nil {
+	req := wire.SessionRequest(b.Root, s)
+	req.Inbox = b.Inbox
+	if _, err := wire.Verdict(ctx, wire.SocketPath(b.Root), req); err != nil {
 		fmt.Fprintf(log, "obor: session %s of %s not recorded: %v (a restart resumes %s's last recorded session; obor restart %s --fresh starts a new one)\n",
 			b.ID, b.Agent, err, b.Agent, b.Agent)
 	}

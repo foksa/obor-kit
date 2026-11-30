@@ -671,7 +671,11 @@ func TestTurnHooks(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
 	lane := p.LaneDir("L-01")
-	worker := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
+	workerSock := filepath.Join(t.TempDir(), "w.sock")
+	if err := os.WriteFile(workerSock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	worker := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01", "CLAUDE_CODE_MESSAGING_SOCKET=" + workerSock}
 	down := append(append([]string(nil), worker...), callDown) // the first turn: no serve yet
 	event := func(name string, cwd ...string) string {
 		b, _ := json.Marshal(map[string]any{"hook_event_name": name, "cwd": append(cwd, lane)[0],
@@ -691,8 +695,9 @@ func TestTurnHooks(t *testing.T) {
 	}
 	calls, _ := serve.requests()
 	if len(calls) != 1 || serve.sentMethods()[0] != wire.MethodTurn || calls[0].Agent != "pj-l-01" || calls[0].Role != "worker" ||
-		calls[0].Lane != "L-01" || calls[0].Root != p.Root || calls[0].Ended {
-		t.Fatalf("after user-prompt-submit serve got %v %+v, want one turn request", serve.sentMethods(), calls)
+		calls[0].Lane != "L-01" || calls[0].Root != p.Root || calls[0].Ended || calls[0].Inbox == nil ||
+		calls[0].Inbox.Socket != workerSock || calls[0].Inbox.Session != "" {
+		t.Fatalf("after user-prompt-submit serve got %v %+v, want one turn request with its inbox", serve.sentMethods(), calls)
 	}
 
 	p.Dispatched("L-01") // a task without task_done: the Stop hook blocks, and tells serve all the same
@@ -701,8 +706,8 @@ func TestTurnHooks(t *testing.T) {
 		t.Errorf("stop: exit %d, stdout %q; want the block verdict", rc, stdout)
 	}
 	if calls, _ = serve.requests(); len(calls) != 2 || serve.sentMethods()[1] != wire.MethodTurn || calls[1].Agent != "pj-l-01" ||
-		!calls[1].Ended {
-		t.Fatalf("after stop serve got %v %+v, want a second turn request, its end", serve.sentMethods(), calls)
+		!calls[1].Ended || calls[1].Inbox == nil || calls[1].Inbox.Socket != workerSock {
+		t.Fatalf("after stop serve got %v %+v, want a second turn request, its end and inbox", serve.sentMethods(), calls)
 	}
 
 	shimRun(t, lane, event("SessionStart"), worker, oborBin, "hook", "session-start")
@@ -795,6 +800,24 @@ func TestLeadLinesHooks(t *testing.T) {
 		m[4] != wire.MethodLeadLines {
 		t.Errorf("an OpenCode lead's hooks sent %v, want owner_typed (its prompt was typed) and two lead_lines requests", m[2:])
 	}
+	// A Claude lead's hooks name the session's inbox in every request: serve records it at the next hook (the record
+	// its SessionStart hook lost), and the lines go to the inbox instead of a later hook.
+	p.Config(testkit.Set("agents.roles.integrator", ""), testkit.Set("agents.roles.lead", "opus"))
+	sock := filepath.Join(t.TempDir(), "l.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	claude := append(append([]string(nil), lead...), "CLAUDE_CODE_MESSAGING_SOCKET="+sock)
+	shimRun(t, p.Root, event("UserPromptSubmit"), claude, oborBin, "hook", "user-prompt-submit")
+	calls, _ = serve.requests()
+	if len(calls) != 7 || serve.sentMethods()[5] != wire.MethodOwnerTyped || serve.sentMethods()[6] != wire.MethodLeadLines {
+		t.Fatalf("a Claude lead's prompt hook sent %v, want owner_typed and lead_lines", serve.sentMethods()[5:])
+	}
+	for i, c := range calls[5:] {
+		if c.Inbox == nil || c.Inbox.Socket != sock {
+			t.Errorf("%s request %+v: no inbox record; want the session's socket", serve.sentMethods()[5+i], c)
+		}
+	}
 }
 
 // SessionStart of a triage session records its session (serve gets pj-triage's) and its project inbox (slot
@@ -841,8 +864,10 @@ func TestTriageSessionStartRecordsItsInbox(t *testing.T) {
 	}
 	calls, _ := serve.requests()
 	if len(calls) != 1 || serve.sentMethods()[0] != wire.MethodSession || calls[0].Agent != "pj-triage" ||
-		calls[0].Session == nil || calls[0].Session.ID != "sid-t1" || calls[0].Root != p.Root {
-		t.Fatalf("serve got %v %+v; want pj-triage's session sid-t1", serve.sentMethods(), calls)
+		calls[0].Session == nil || calls[0].Session.ID != "sid-t1" || calls[0].Root != p.Root ||
+		calls[0].Inbox == nil || calls[0].Inbox.Socket != sock || calls[0].Inbox.Token != "tok-t" ||
+		calls[0].Inbox.Session != "sid-t1" {
+		t.Fatalf("serve got %v %+v; want pj-triage's session sid-t1 and its inbox", serve.sentMethods(), calls)
 	}
 	if s, ok := inboxed(p.Root)("pj-triage"); !ok || s != "sid-t1" {
 		t.Fatalf("inboxed(pj-triage) = %q, %v; want the session's record", s, ok)

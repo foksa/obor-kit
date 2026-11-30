@@ -367,6 +367,16 @@ test("inbox: a socket bound per session and named in its session-start's env; an
   assert.deepEqual(wakes, [[WAKE, { triggerTurn: true }]], "one wake for the post, not one per line");
 });
 
+// Every hook call of the session names its inbox, not only session-start's: obor records a record its SessionStart
+// hook lost (a start it did not reach) at the session's next hook, so its lines go to the inbox and not its hooks.
+test("inbox: a session's stop and prompt hooks name its socket too", async (t) => {
+  const { handlers, ctx, inbox, sock } = rig(t);
+  await handlers.session_start({}, ctx());
+  await handlers.agent_before_settle({ entries: [] }, ctx()); // stop
+  await handlers.before_agent_start({ messageType: "user", prompt: "go" }, ctx()); // user-prompt-submit
+  assert.deepEqual(inbox(), [sock("s1"), sock("s1"), sock("s1")], "session-start, stop and prompt each name the socket");
+});
+
 // A busy pi holds the lines in its own queue and appends them at its turn's end; a run whose turn made no tool call
 // ends without another model call, so the lines owe one wake, sent at agent_settled (pi is idle there), once.
 test("inbox: a busy session's lines wait in pi's queue until its turn ends; no wake while busy, one at agent_settled", async (t) => {

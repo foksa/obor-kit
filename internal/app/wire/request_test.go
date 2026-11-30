@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/project"
 	"obor/internal/store"
 )
 
@@ -305,5 +306,39 @@ func TestRequestIgnoresTheUnionsOtherKeys(t *testing.T) {
 	m, got := decodeAs(t, line, want)
 	if m != MethodPause || !reflect.DeepEqual(got, want) {
 		t.Errorf("the old line decodes to %s %+v, want %+v", m, got, want)
+	}
+}
+
+// A session report of this release records its session on the previous serve: the envelope's inbox key is one a
+// decoder that predates it ignores, and the session fact it has always read arrives whole (tests/upgrade's rule: a
+// newer client's session report against the previous serve).
+func TestSessionReportReadsOnThePreviousServe(t *testing.T) {
+	t.Parallel()
+	req := SessionRequest("/p", store.Session{Agent: "ag", Kind: "claude", ID: "s1", Transcript: "/t", Pane: "p1",
+		Lane: "L-01", Started: 7, Source: "SessionStart hook"})
+	req.Inbox = &project.Inbox{Socket: "/s.sock", Token: "t1", Session: "s1"}
+	call, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The previous serve's SessionReq: the same envelope, before the inbox field.
+	type oldEnvelope struct {
+		Root    string `json:"root"`
+		Agent   string `json:"agent"`
+		Role    string `json:"role"`
+		Version string `json:"version"`
+		CallID  string `json:"call_id"`
+	}
+	var old struct {
+		oldEnvelope
+		Session *store.Session `json:"session_fact"`
+	}
+	if err := json.Unmarshal(call, &old); err != nil {
+		t.Fatalf("the previous serve cannot read the report: %v", err)
+	}
+	if old.Session == nil || old.Session.Agent != "ag" || old.Session.ID != "s1" || old.Session.Transcript != "/t" ||
+		old.Session.Lane != "L-01" || old.Session.Source != "SessionStart hook" || old.Agent != "ag" ||
+		old.Root != "/p" {
+		t.Errorf("the previous serve reads %+v (envelope %+v); want ag's session s1", old.Session, old.oldEnvelope)
 	}
 }

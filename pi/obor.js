@@ -26,8 +26,9 @@
 //	                              lines came while pi ran
 //
 // The session's inbox (agents.Caps.Inbox): before a session's session-start the extension binds a unix socket for it
-// (${HOME}/.obor/pi/<session>.sock, none over a socket path's 103 bytes) and puts its path in that hook's env
-// (INBOX_VAR), so the hook records it as the session's inbox (the kind's inbox_record), and obor serve posts the
+// (${HOME}/.obor/pi/<session>.sock, none over a socket path's 103 bytes) and puts its path in every hook call's env
+// (INBOX_VAR), so each hook sends it as the session's inbox (the kind's inbox_record; a SessionStart hook that lost it
+// heals at the next one), and obor serve posts the
 // session's lines there (the kind's deliver: one JSON line {"type":"user","text"} per line). Each line read is handed
 // to pi once, as a shown custom message (LINE_TYPE) with triggerTurn false, and pi's own queue owns it from there: an
 // idle session appends it to its entries at once; a running or starting one holds it and appends it when the turn's
@@ -37,8 +38,8 @@
 // before it returns). A post into an idle session wakes it; a post into a busy one owes one wake, sent once pi is idle
 // again (agent_settled, a compaction's end), since pi continues a run with a held line only when its turn made tool
 // calls. A wake that fails loses nothing: the lines are entries already. The one loss is pi's: a line it still holds
-// in memory when it exits mid-run. A bind that fails warns once and the hook runs without the variable, so no inbox is
-// recorded and the lines stay typed. The socket is removed when it closes, at the session's shutdown and when the
+// in memory when it exits mid-run. A bind that fails warns once and the session's hooks run without the variable, so no
+// inbox is recorded and the lines stay typed. The socket is removed when it closes, at the session's shutdown and when the
 // process exits, so a record naming it is no live inbox.
 //
 // pi loads this file with `-e <kit>/pi/obor.js` (jiti, in pi's own Node): plain JS, node built-ins only. Its process is
@@ -586,9 +587,10 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
   };
 
   // ask runs a non-guard hook and shows its diagnostics: its stderr (a refusal or a warning, on exit 0 too), and one
-  // actionable line when it did not run at all. It resolves to its answer (answer, above).
+  // actionable line when it did not run at all. It resolves to its answer (answer, above). Every hook call names the
+  // session's inbox (inboxEnvOf), so obor records a record its SessionStart hook lost.
   const ask = async (name, event, ctx, more) => {
-    const r = await hook(name, event, ctx, more);
+    const r = await hook(name, event, ctx, { ...inboxEnvOf(ctx), ...more });
     diagnostics(r);
     if (r.failed) warn(`obor: the ${name} hook failed (${r.failed}); obor may not have recorded it — run: make -C ${kit} build`);
     return answer(r);
@@ -631,6 +633,12 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
   // inboxes are the sessions' bound inbox sockets, closed at their shutdown; a bind that fails warns once, and the
   // session-start hook runs without the variable, so no inbox is recorded and the lead's lines stay typed.
   const inboxes = new Map(); // session id → {server, file}
+  // inboxEnvOf is the session's inbox record for a hook call: the socket its session bound (session-start binds it
+  // first), so every hook call names it, not only session-start's.
+  const inboxEnvOf = (ctx) => {
+    const b = inboxes.get(sessionOf(ctx).id);
+    return b ? { [INBOX_VAR]: b.file } : {};
+  };
   const inboxEnv = async (id) => {
     let b = null;
     try {
@@ -651,7 +659,7 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
     if (!starts.has(id)) {
       const event = { ...base("SessionStart", ctx), source: resumed && resumed === id ? "resume" : "startup" };
       const run = inboxEnv(id)
-        .then((more) => ask("session-start", event, ctx, more))
+        .then(() => ask("session-start", event, ctx))
         .then((s) => s.trim());
       starts.set(id, run);
     }
