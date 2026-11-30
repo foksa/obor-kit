@@ -7,7 +7,7 @@ need nothing).
 
 ```sh
 # after updating the kit, for each pi or OpenCode agent that was running:
-obor restart <agent>
+#   obor restart <agent>
 ```
 
 - `~/.obor/kit` is now a link to `~/.obor/kits/<tag>`; the first install moves the old directory to
