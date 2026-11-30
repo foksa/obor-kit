@@ -148,9 +148,10 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 	`conflicts\s+with\s+--effort`
 
 // describe is the manifest. Caps: obor's hooks through obor's transport (hooks plugin: the project's HooksFile runs
-// hook.go, which acts on the hooks' answers: hook_answers), a resume by the conversation id the SessionStart hook
-// records (no caller-chosen id: named_session false), no session read from a transcript (its first line names none),
-// the model as an id, the app its agents report in a terminal's status (antigravity), the terminal's status source.
+// hook.go, which acts on the hooks' answers: hook_answers; no typed_prompts: the turn an agentapi line starts carries
+// the previous typed prompt as its lastUserInput, so its hook cannot tell a line from typing), a resume by the
+// conversation id the SessionStart hook records (no caller-chosen id: named_session false), no session read from a
+// transcript (its first line names none), the model as an id, the app its agents report in a terminal's status (antigravity), the terminal's status source.
 // Stop: /exit, whose popup's Enter runs it; Ctrl+U clears the input. Headless: -p/--print, its alias --prompt, `agy
 // acp` (ValueOpts: agy --help). The transcript is the conversation's transcript.jsonl (turn what: context reads it).
 // Inbox: InboxRecord, the agentapi variables of the commands the agent runs, which deliver sends with (agy's agentapi

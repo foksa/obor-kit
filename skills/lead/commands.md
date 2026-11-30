@@ -94,6 +94,17 @@ review request that follows the last merge is work, not idle), it sends you one 
 - Unacknowledged 30 minutes after the line: one more line to you and a herdr notification to the owner; after that
   only `obor status` and obor web show `idle, not acknowledged since <time>` (never a third line). After a serve
   crash a line may come twice; a restart during the minute starts it again.
+- `obor idle --owner "<what you wait on>"` — you wait on the owner (idle or not, tasks may still run): it acknowledges
+  the state in force and the owner gets one herdr notification, `obor: <project> waits on you`. While the wait is in
+  force each new state gets one line that needs no answer:
+
+      [obor] idle: nothing in flight (last: T-xx merged <sha7>); waiting on owner: <why> — dispatch what does not need them
+
+  and no second line or idle notification follows. Dispatch the work that does not need the owner. `obor idle` shows
+  `IDLE: waiting on owner: <why> (since <time>)` or `NOT IDLE: …; waiting on owner: <why>`; a new `--owner`
+  replaces it. The wait ends at the owner's next typed prompt to you (Claude, OpenCode and pi report it; on agy and
+  Codex only the other ends count; a slash command is not one), your next dispatch, brief or review request, a plain
+  `obor idle "<why>"`, or 12 hours after it began; from then on the lines above apply again.
 
 ## Setup edits from obor web
 The owner may change the setup on obor web's Setup page instead of editing `.obor/config.json`: a difficulty level's

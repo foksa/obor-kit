@@ -364,13 +364,23 @@ type TellLeadReq struct {
 func (TellLeadReq) Method() string { return MethodTellLead }
 
 // IdleReq is the lead's or the owner's (obor idle): Why the why nothing is in flight acknowledges the idle state
-// ("" shows it). The reply is ACKED idle: <why>, or the state (NOT IDLE: <what is in flight>, IDLE …).
+// ("" shows it); Owner (obor idle --owner) records an owner-wait with Why as what the lead waits on. The reply is
+// ACKED idle: <why>, WAITING ON OWNER: <why>, or the state (NOT IDLE: <what is in flight>, IDLE …).
 type IdleReq struct {
 	Envelope
-	Why string `json:"note,omitempty"`
+	Why   string `json:"note,omitempty"`
+	Owner bool   `json:"owner,omitempty"`
 }
 
 func (IdleReq) Method() string { return MethodIdle }
+
+// OwnerTypedReq is the lead's UserPromptSubmit hook's when the owner typed the prompt (a kind that reports typed
+// prompts): it ends the owner-wait in force. Reply: ENDED wait on owner: <why>, or NO WAIT (nothing recorded).
+type OwnerTypedReq struct {
+	Envelope
+}
+
+func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 
 // ReviewCloseReq is the lead's or the owner's (obor review close): Summary the summary, Accept each accepted
 // finding's line for docs/accepted.md, Force closes with fixes pending. Serve commits the close on the

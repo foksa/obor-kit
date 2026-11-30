@@ -300,7 +300,7 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 				sessionBegan(b, stderr)
 			}
 		default:
-			guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines)
+			guard.UserPromptSubmit(input, project.OSEnv, stdout, leadLines, ownerTyped)
 		}
 		if args[0] != "session-start" {
 			turn(input, project.OSEnv, args[0] == "stop")
@@ -354,6 +354,19 @@ func leadLines(root, agent string) (string, error) {
 	}
 	c := &wire.LeadLinesReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID()}}
 	return wire.Verdict(context.Background(), path, c)
+}
+
+// ownerTyped is the lead's UserPromptSubmit hook telling the serve of the project at root that the owner typed agent's
+// prompt (wire.MethodOwnerTyped; guard.OwnerTyped), which ends an owner-wait in force, under the call's deadline
+// (wire.Verdict's table: 3 s). No socket: nothing, at once (serve is down: the wait ends otherwise).
+func ownerTyped(root, agent string) error {
+	path := wire.SocketPath(root)
+	if _, err := os.Stat(path); err != nil {
+		return nil
+	}
+	c := &wire.OwnerTypedReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID()}}
+	_, err := wire.Verdict(context.Background(), path, c)
+	return err
 }
 
 // sessionBegan is the SessionStart hook telling the project's serve the agent's session began (wire.MethodSession):

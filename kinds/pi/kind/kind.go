@@ -150,9 +150,10 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 }
 
 // describe is the manifest. Caps: hooks through pi's extension, which acts on the hooks' answers (hook_answers: the
-// prompt's context and a stop's block), resume by the session id obor names (named_session: a fresh start gets obor's
-// id, a resume the recorded one, and the session-start hook confirms it), the model as a
-// required provider/id, and the session's inbox (the extension's per-session socket, recorded from InboxVar:
+// prompt's context and a stop's block) and reports only a typed prompt or its wake (typed_prompts: inbox lines are
+// custom messages, the wake is `[obor inbox] …`), resume by the session id obor names (named_session: a fresh start
+// gets obor's id, a resume the recorded one, and the session-start hook confirms it), the model as a required
+// provider/id, and the session's inbox (the extension's per-session socket, recorded from InboxVar:
 // inbox_record). Status from the terminal's agent detection (herdr detects a pi pane with no integration). Stop:
 // /quit, typed with Enter (its command popup takes that Enter and runs it; docs/research/pi-probes.md P8), Ctrl+U
 // clears the input; never Ctrl+C, whose second press exits. Headless: pi starts print mode whenever stdin or stdout is
@@ -169,8 +170,8 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "named_session": true,
-			"model_arg": true},
+		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "typed_prompts": true, "resume": true,
+			"named_session": true, "model_arg": true},
 		"efforts": efforts,
 		"vars":    []string{ResumeVar},
 		"env":     []string{"HOME"},

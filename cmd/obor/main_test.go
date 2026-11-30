@@ -741,7 +741,8 @@ const hookKindManifest = `{"version":1,"name":"hookk","status":"hooks","caps":{"
 // A lead's UserPromptSubmit and Stop hooks, its kind (a project plugin kind, its manifest cached) with no inbox and
 // acting on the hooks' answers, each ask serve for its lines (one lead_lines request, the lead's agent and role) and
 // hand what serve answers: as the prompt's context, as the stop's block. Serve down: exit 0, nothing. An OpenCode
-// lead's with no inbox recorded (its kind has one, and hook_answers) ask the same, with nothing left to hand.
+// lead's with no inbox recorded (its kind has one, and hook_answers) ask the same, with nothing left to hand, its
+// prompt hook first telling serve the owner typed the prompt (typed_prompts; the hookk kind has none).
 func TestLeadLinesHooks(t *testing.T) {
 	t.Parallel()
 	bin := filepath.Join(t.TempDir(), "obor-kind-hookk")
@@ -790,8 +791,9 @@ func TestLeadLinesHooks(t *testing.T) {
 	// OpenCode, a kit kind, is answered in process: no manifest cached
 	shimRun(t, p.Root, event("UserPromptSubmit"), lead, oborBin, "hook", "user-prompt-submit")
 	shimRun(t, p.Root, event("Stop"), lead, oborBin, "hook", "stop")
-	if m := serve.sentMethods(); len(m) != 4 {
-		t.Errorf("an OpenCode lead's hooks sent %v, want two lead_lines requests", m[2:])
+	if m := serve.sentMethods(); len(m) != 5 || m[2] != wire.MethodOwnerTyped || m[3] != wire.MethodLeadLines ||
+		m[4] != wire.MethodLeadLines {
+		t.Errorf("an OpenCode lead's hooks sent %v, want owner_typed (its prompt was typed) and two lead_lines requests", m[2:])
 	}
 }
 

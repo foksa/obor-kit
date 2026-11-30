@@ -41,7 +41,7 @@ func (f hfx) promptLines(t *testing.T, cwd, prompt, extra string, lines LeadLine
 	}
 	b, _ := json.Marshal(ev)
 	var out bytes.Buffer
-	UserPromptSubmit(b, f.Env(env...), &out, lines)
+	UserPromptSubmit(b, f.Env(env...), &out, lines, nil)
 	if out.Len() == 0 {
 		return ""
 	}
@@ -200,13 +200,66 @@ func TestPromptCapturedPayloads(t *testing.T) {
 		ev["cwd"] = o1
 		b, _ = json.Marshal(ev)
 		var out bytes.Buffer
-		UserPromptSubmit(b, f.Env(), &out, nil)
+		UserPromptSubmit(b, f.Env(), &out, nil, nil)
 		if got := strings.Contains(out.String(), guardLine); got != c.guards {
 			t.Errorf("%s: guarded %v, want %v (output %q)", c.file, got, c.guards, out.String())
 		}
 		if !c.guards && out.Len() != 0 {
 			t.Errorf("%s: output %q, want none", c.file, out.String())
 		}
+	}
+}
+
+// The lead's prompt hook reports the owner's typed prompt to serve (an owner-wait's end) by its kind: Claude, OpenCode
+// and pi tell a typed prompt from obor's lines; agy (a line's turn carries the last typed prompt) and Codex (no hooks)
+// never report. Of the captured payloads (testdata/prompt-*.json) the typed prompt and the untagged raw post (which
+// cannot be told from typing) are reported; obor's line, a subagent's hand-back and another session's message never.
+// An auto-continuation's origin is no person either.
+func TestPromptLeadReportsTypedPromptPerKind(t *testing.T) {
+	t.Parallel()
+	payloads := map[string]bool{"prompt-typed.json": true, "prompt-inbox-untagged.json": true,
+		"prompt-subagent-handback.json": false, "prompt-inbox-obor.json": false, "prompt-cross-session-message.json": false}
+	for _, c := range []struct {
+		model, kind string
+		reports     bool
+	}{
+		{"opus", "claude", true},
+		{"deepseek", "opencode", true},
+		{"pim", "pi", true},
+		{"gem", "agy", false},
+		{"terra", "codex", false},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			f, _ := promptFx(t, true)
+			f.Config(testkit.AddModels(`{"gem":{"kind":"agy","id":"gemini-4-neon-high"},"pim":{"kind":"pi","id":"p/m"}}`),
+				testkit.Set("agents.roles.lead", c.model))
+			if got := leadKind(f.Cfg(), "pj-lead", ""); got != c.kind {
+				t.Fatalf("precondition: the lead runs as %q, want %q", got, c.kind)
+			}
+			for file, typed := range payloads {
+				b, err := os.ReadFile("testdata/" + file)
+				var ev map[string]any
+				if err != nil || json.Unmarshal(b, &ev) != nil {
+					t.Fatalf("%s: %v", file, err)
+				}
+				for _, origin := range []any{nil, map[string]any{"kind": "auto-continuation"}} {
+					ev["cwd"], ev["origin"] = f.Root, origin
+					b, _ = json.Marshal(ev)
+					var told []string
+					report := func(root, agent string) error { told = append(told, root+" "+agent); return nil }
+					var out bytes.Buffer
+					UserPromptSubmit(b, f.Env("OBOR_ROLE=lead"), &out, nil, report)
+					want := 0
+					if c.reports && typed && origin == nil {
+						want = 1
+					}
+					if len(told) != want || want == 1 && told[0] != f.Root+" pj-lead" {
+						t.Errorf("%s (origin %v): told %q, want %d report(s) for pj-lead", file, origin, told, want)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -236,7 +289,7 @@ func TestPromptOnlyWorkersAndFailOpen(t *testing.T) {
 	}
 	for _, in := range []string{"not json", "", "[]", `{"prompt": 5}`} {
 		var out bytes.Buffer
-		UserPromptSubmit([]byte(in), f.Env(), &out, nil)
+		UserPromptSubmit([]byte(in), f.Env(), &out, nil, nil)
 		if out.Len() != 0 {
 			t.Errorf("input %q: %q", in, out.String())
 		}

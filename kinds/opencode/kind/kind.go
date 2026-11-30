@@ -156,9 +156,10 @@ func Handle(call string, req []byte) ([]byte, error) {
 }
 
 // describe is the manifest. Caps: hooks through obor's plugin, which acts on the hooks' answers (hook_answers: the
-// prompt's context and a stop's block), a resume by the session id the plugin reports; no hook
-// event carries the version, so the marker takes OPENCODE_VERSION; status from the terminal's agent detection. Stop:
-// /exit, typed with Enter (live 2026-10-17); its slash-command popup takes that Enter, a second one runs it (once the
+// prompt's context and a stop's block), typed prompts told from obor's (typed_prompts: an inbox line is a prompt
+// tagged `[obor `, a stop's block reason and a child session run no hook), a resume by the session id the plugin
+// reports; no hook event carries the version, so the marker takes OPENCODE_VERSION; status from the terminal's agent
+// detection. Stop: /exit, typed with Enter (live 2026-10-17); its slash-command popup takes that Enter, a second one runs it (once the
 // agent has exited it reaches the shell as an empty line). When it did not exit: Escape (the popup), then Ctrl+U, so
 // the next typed message does not follow the quit. Headless: `opencode run` (as the subcommand or a later word),
 // `opencode acp`, `opencode serve` and `opencode api` (a request to the running server, a session's prompt included;
@@ -171,8 +172,8 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true,
-			"version_var": "OPENCODE_VERSION"},
+		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "typed_prompts": true, "resume": true,
+			"model_arg": true, "version_var": "OPENCODE_VERSION"},
 		"efforts": efforts,
 		"vars":    []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
 		"env":     []string{"HOME", "XDG_CONFIG_HOME"},
