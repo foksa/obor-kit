@@ -240,7 +240,9 @@ type Note struct {
 }
 
 // Dispatch is a dispatch or waiting fact's data: the lane, dir, agent, branch, target and redo (port.Dispatch
-// first), the models the request resolved, its flags and the call with its reply.
+// first), the models the request resolved, its flags and the call with its reply. A record an older serve wrote may
+// carry "keep" (a kept-agent lane's flag): no field takes it, so the decode drops it and the record replays as every
+// lane's dispatch does, its Lane and Stop read as they are.
 type Dispatch struct {
 	port.Dispatch          // first: the record's lane, dir, agent, branch, target, redo
 	Force         bool     `json:"force,omitempty"`
@@ -257,14 +259,8 @@ type Dispatch struct {
 	// attempt's work job carries it.
 	Fix string `json:"fix,omitempty"`
 	// Stop: the worker the merge loop stops (with force) before the step that needs the lane: a move's (the
-	// redo's, before lane.prepare), or a keep lane's live agent whose recorded start does not run this dispatch's
-	// model (keepStop: stopped between tasks, the dispatch's model started). "": none.
-	Stop string `json:"stop,omitempty"`
-	// Keep: the lane is a keep lane (config.LaneKeep), as the config said at the dispatch: the merged task's
-	// after-merge steps keep its agent (afterList), the start runs only when the lane has no live agent
-	// (nextDispatch: only when its recorded start runs this dispatch's model), and a waiting one queues for its
-	// lane in the scheduler's order (keepAhead).
-	Keep   bool   `json:"keep,omitempty"`
+	// redo's, before lane.prepare). "": none.
+	Stop   string `json:"stop,omitempty"`
 	Caller string `json:"caller,omitempty"`
 	Call   string `json:"call,omitempty"`
 	Reply  string `json:"reply"`
@@ -290,9 +286,7 @@ type Start struct {
 // StartOut is agent.start's result, and the integrator's start.<job> (not "running"): not refused, its job's
 // delivery (startJob). Agent, Pane, Terminal, Kind, Session: the agent started there, the pane's terminal id, its
 // kind and herdr's session id of it ("": none reported, or a replay that saw it in the snapshot): the start row of
-// the identity table (foldStart). Config is the config revision the start was launched under (config.Config.Rev).
-// The start's row keeps it, so a keep lane reuses the agent only while the config is that same config
-// (startFits). agent.start's alone: the integrator's start.<job> carries none.
+// the identity table (foldStart).
 type StartOut struct {
 	Line     string `json:"line,omitempty"`
 	Agent    string `json:"agent,omitempty"`
@@ -300,7 +294,6 @@ type StartOut struct {
 	Terminal string `json:"terminal,omitempty"`
 	Kind     string `json:"kind,omitempty"`
 	Session  string `json:"sid,omitempty"`
-	Config   string `json:"config,omitempty"`
 	Refused  string `json:"refused,omitempty"`
 }
 

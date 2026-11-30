@@ -40,8 +40,6 @@ type ProjectStatus struct {
 	// warns before a lanes-count edit drops one not in it, and serve refuses that edit while a lane holds a task.
 	// Absent: no lane free, so every dropped lane warns.
 	Free []string `json:"free"`
-	// Queues is each keep lane's queue: the tasks waiting for it, in dispatch order (absent: none waits).
-	Queues map[string][]string `json:"queues,omitempty"`
 	// Watches is the lead's open watches (mergewatch.go), oldest first: obor status lists them.
 	Watches []WatchStatus `json:"watches,omitempty"`
 	// Idle is the project's idle state: the pipeline is empty and the lead was told; nil when it has work.
@@ -301,7 +299,7 @@ type TaskStatus struct {
 	// spec's `Priority: high`. The view's queue lists the high ones first, obor status marks them.
 	High bool `json:"high,omitempty"`
 	// Waiting is the merge loop's waiting predicate (mtask.is(stWaiting)): the dispatch waits for its After
-	// tasks, a lane of its level or its keep lane. The view's queue lists it rather than comparing State, and Rank is
+	// tasks or a lane. The view's queue lists it rather than comparing State, and Rank is
 	// its place in the scheduler's pass order (passOrder: a high one before every ordinary one, then the oldest wait),
 	// so the queue lists the dispatched waits in the order serve starts them. 0: not a waiting dispatch.
 	Waiting bool     `json:"waiting,omitempty"`

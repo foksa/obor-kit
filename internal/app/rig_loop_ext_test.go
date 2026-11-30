@@ -134,8 +134,6 @@ type loopRig struct {
 	binary func() (app.NewBinary, bool)
 	// exit is Options.Exit, the socket's exit request (nil: none); set before start
 	exit func()
-	// tokens is Options.Tokens, a transcript's context size (nil: the file read); set before start
-	tokens func(transcript string) (int, bool)
 	// inbox is the loop's Inbox: the lead's lines posted, kept across restarts. The worker pj-l-01 and the
 	// integrator pj-int start with no inbox record, so their job wakes are typed; a test of posted
 	// wakes records them (inbox.record).
@@ -440,7 +438,7 @@ func (r *loopRig) launch() {
 	}
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: tick, Retry: 5 * time.Millisecond, RetryMax: 40 * time.Millisecond,
 		StepRetry: retry, StepRetryMax: retryMax, DriveWait: r.driveWait,
-		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick, Tokens: r.tokens,
+		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick,
 		Info: at.Info, Screen: at.Screen, Procs: quietProcs, Refresh: port.Refreshed, Home: r.home,
 		Loop: func(root string) (*app.Loop, error) {
 			r.mu.Lock()

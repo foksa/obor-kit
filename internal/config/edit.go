@@ -18,7 +18,7 @@ import (
 //
 //	agents.difficulty.<level>   the level's ordered list of model refs (<model>[:<effort>])
 //	agents.roles.<role>         a configured role's model ref
-//	lanes.count                 how many lanes (L-01 … L-NN; a count replaces lanes.list)
+//	lanes.count                 how many lanes (L-01 … L-NN)
 //	agents.kinds.<kind>.args    the args appended to every start of a kind
 //	nightly.at                  the nightly's switch: a local time "HH:MM" (on, every night then) or null (off)
 //
@@ -84,29 +84,18 @@ func (c *Config) editLevel(doc []byte, level string, val json.RawMessage) (Chang
 		}
 	}
 	old := Compact(c.DifficultyList(level))
-	return c.change("agents.difficulty."+level, doc, []string{"agents", "difficulty", level}, nil, refs, old, Compact(refs))
+	return c.change("agents.difficulty."+level, doc, []string{"agents", "difficulty", level}, refs, old, Compact(refs))
 }
 
-// editLanes sets lanes.count (a whole number, 0 or more; it replaces lanes.list): the lanes it does not
-// name are in Change.Dropped.
+// editLanes sets lanes.count (a whole number, 0 or more): the lanes past it are in Change.Dropped.
 func (c *Config) editLanes(doc []byte, val json.RawMessage) (Change, error) {
 	var n int
 	if err := json.Unmarshal(val, &n); err != nil || n < 0 {
 		return Change{}, fmt.Errorf("lanes.count takes a whole number (L-01 … L-NN)")
 	}
-	if at := c.localShadow([]string{"lanes", "list"}); at != "" { // a list wins over the count
-		return Change{}, localRefusal("lanes.count", at)
-	}
-	old := Compact(c.Data.Lanes.Count)
-	if c.Data.Lanes.List != nil {
-		old = Compact(c.Data.Lanes.List)
-	}
-	ch, err := c.change("lanes.count", doc, []string{"lanes", "count"}, []string{"lanes", "list"}, n, old, Compact(n))
-	kept := Lanes{Count: n}.entries()
-	for _, e := range c.Data.Lanes.entries() {
-		if !slices.ContainsFunc(kept, func(k LaneEntry) bool { return k.Name == e.Name }) {
-			ch.Dropped = append(ch.Dropped, e.Name)
-		}
+	ch, err := c.change("lanes.count", doc, []string{"lanes", "count"}, n, Compact(c.Data.Lanes.Count), Compact(n))
+	for i := n + 1; i <= c.LaneCount(); i++ {
+		ch.Dropped = append(ch.Dropped, LaneName(i))
 	}
 	return ch, err
 }
@@ -127,7 +116,7 @@ func (c *Config) editNightlyAt(doc []byte, val json.RawMessage) (Change, error) 
 	if at != nil {
 		v, newLine = *at, Compact(*at)
 	}
-	return c.change("nightly.at", doc, []string{"nightly", "at"}, nil, v, unsetOr(c.Data.Nightly.At), newLine)
+	return c.change("nightly.at", doc, []string{"nightly", "at"}, v, unsetOr(c.Data.Nightly.At), newLine)
 }
 
 // editKindArgs sets agents.kinds.<kind>.args: a list of args with no bare -- (obor adds the first prompt itself); an empty
@@ -155,7 +144,7 @@ func (c *Config) editKindArgs(doc []byte, kind string, val json.RawMessage) (Cha
 	if len(args) > 0 {
 		newLine = Compact(args)
 	}
-	return c.change("agents.kinds."+kind+".args", doc, []string{"agents", "kinds", kind, "args"}, nil, v, old, newLine)
+	return c.change("agents.kinds."+kind+".args", doc, []string{"agents", "kinds", kind, "args"}, v, old, newLine)
 }
 
 // editRole sets a configured role's model ref; a role always names its model, so "" and null are refused. A
@@ -181,25 +170,19 @@ func (c *Config) editRole(doc []byte, role string, val json.RawMessage) (Change,
 	if c.Data.Agents.Roles.M[role].Object {
 		key, at = key+".model", append(at, "model")
 	}
-	return c.change(key, doc, at, nil, ref, unsetOr(ModelRef(rc.Type, rc.Effort)), Compact(ref))
+	return c.change(key, doc, at, ref, unsetOr(ModelRef(rc.Type, rc.Effort)), Compact(ref))
 }
 
-// change is c's edit of key: doc with the member at path set to v (nil deletes it) and, when drop is not nil, the
-// member at drop deleted too (lanes.count replacing lanes.list), laid out as doc is, with the value's old and
-// new lines. It refuses a member .obor/local.json overrides (localRefusal) and one the merged config does not take
-// up: either way the file would be written and what runs would not change.
-func (c *Config) change(key string, doc []byte, path, drop []string, v any, old, new string) (Change, error) {
+// change is c's edit of key: doc with the member at path set to v (nil deletes it), laid out as doc is, with the
+// value's old and new lines. It refuses a member .obor/local.json overrides (localRefusal) and one the merged
+// config does not take up: either way the file would be written and what runs would not change.
+func (c *Config) change(key string, doc []byte, path []string, v any, old, new string) (Change, error) {
 	if at := c.localShadow(path); at != "" {
 		return Change{}, localRefusal(key, at)
 	}
 	out, err := EditJSON(doc, path, v)
 	if err != nil {
 		return Change{}, err
-	}
-	if drop != nil {
-		if out, err = EditJSON(out, drop, nil); err != nil {
-			return Change{}, err
-		}
 	}
 	ch, err := relaid(doc, out, old, new)
 	if err != nil {
@@ -441,13 +424,9 @@ func SetDifficulty(doc []byte, levels map[string][]string) (Write, error) {
 	return write("agents.difficulty", doc, p("agents", "difficulty"), levels)
 }
 
-// SetLanes returns doc with lanes.count = n (it replaces lanes.list).
+// SetLanes returns doc with lanes.count = n.
 func SetLanes(doc []byte, n int) (Write, error) {
-	w, err := write("lanes.count", doc, p("lanes", "list"), nil)
-	if err != nil {
-		return w, err
-	}
-	return write("lanes.count", w.Doc, p("lanes", "count"), n)
+	return write("lanes.count", doc, p("lanes", "count"), n)
 }
 
 // SetLaneLinks returns doc with lanes.links = links.

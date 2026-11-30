@@ -240,7 +240,7 @@ func paneNote(note string) string {
 // laneLine is l's line: its lane, the model its dispatch runs ("-": none), branch (a free lane's is "-"), the state
 // column, the task's age and id (a free lane's last task reads "last <id>"), then serve's state of t (the task serve
 // has on l, Project.TaskOn), the effort its dispatch named, a dirty or warned worktree and the agent (its status and
-// its pane's note); a keep lane says so, with its queue.
+// its pane's note).
 func laneLine(l view.Lane, t view.Task) string {
 	ago := "-"
 	if l.DoneAge != nil {
@@ -281,12 +281,6 @@ func laneLine(l view.Lane, t view.Task) string {
 				status += ", " + l.AgentNote
 			}
 			line += " (" + status + ")"
-		}
-	}
-	if l.Mode == config.LaneKeep {
-		line += "  keep"
-		if len(l.Queue) > 0 {
-			line += " (queue: " + strings.Join(l.Queue, ", ") + ")"
 		}
 	}
 	return line
@@ -442,9 +436,6 @@ func waitLine(w view.WaitItem, t view.Task, now time.Time) string {
 			line += ": " + t.Title
 		}
 		return line
-	}
-	if w.Queue != "" { // queued on a keep lane: "behind <task> on keep lane <lane>"
-		return cmp.Or(w.Why, "waiting for keep lane "+w.Queue)
 	}
 	if w.Level == "" {
 		return "waiting for a lane" + why(w.Why)

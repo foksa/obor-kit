@@ -68,7 +68,6 @@ export interface Lane {
   paths?: string[]; // the uncommitted paths a dirty lane holds, when known: what a wait names
   warning: string | null;
   op?: string;
-  mode?: string; // "keep": a keep lane, its agent kept between tasks
   agent?: string;
   agent_status?: string;
   agent_note?: string; // its agent's pane note (hc: the blocked kind and msg): shown only
@@ -76,7 +75,6 @@ export interface Lane {
   column: string;
   since?: number;
   background?: Background[];
-  queue?: string[]; // a keep lane's queue, in serve's pass order
 }
 
 export interface BriefStatus {
@@ -185,7 +183,6 @@ export interface WaitItem {
   high?: boolean; // its dispatch goes first for the next free lane (Priority: high)
   level?: string;
   types?: string[];
-  queue?: string; // the keep lane it queues on
   difficulty?: string;
   model?: string;
   since?: number;

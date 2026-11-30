@@ -74,11 +74,8 @@ func (p *LaneTable) States() []port.Lane {
 // the link set's, only when an untracked entry is a link; what serve does for its task is the task's phase. Unknown: git
 // or the store could not tell (Reason says why), never free.
 func (p *LaneTable) LaneState(l config.Lane) port.Lane {
-	// The agent is derived from the lane (no row stores it); a keep lane says its mode (a fresh one none).
+	// The agent is derived from the lane (no row stores it).
 	s := port.Lane{Name: l.Name, Dir: l.Dir, State: port.LaneMissing, Agent: p.Cfg.AgentName("worker", l.Name)}
-	if l.Mode == config.LaneKeep {
-		s.Mode = l.Mode
-	}
 	switch _, err := os.Lstat(project.LaneAddMarker(p.Root, l.Name)); {
 	case err == nil:
 		s.Reason = "serve's add of the lane has not finished (obor setup lane " + l.Name + ")"

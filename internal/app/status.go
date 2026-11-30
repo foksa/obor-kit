@@ -168,7 +168,6 @@ func (a *App) Status() wire.Status {
 				ps.Idle.Acked, ps.Idle.Why = true, ack.Why
 			}
 		}
-		ps.Queues = p.laneQueues()
 		sort.Slice(ps.Tasks, func(i, j int) bool { return ps.Tasks[i].Task < ps.Tasks[j].Task })
 		sort.Slice(ps.Facts, func(i, j int) bool { return ps.Facts[i].Seq < ps.Facts[j].Seq })
 		st.Project = &ps

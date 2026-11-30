@@ -71,11 +71,8 @@ type Project struct {
 
 // Lanes is `lanes`: how many lanes, where they are and what every lane gets.
 type Lanes struct {
-	// Count is how many lanes: L-01 … L-NN, each fresh.
+	// Count is how many lanes: L-01 … L-NN.
 	Count int `json:"count,omitempty"`
-	// List is in place of count: named lanes, each {name, keep_agent} (a keep lane's agent stays between its
-	// tasks).
-	List []LaneEntry `json:"list,omitzero"`
 	// Dir is the directory of the lane worktrees. Default ../<repo>-wt.
 	Dir string `json:"dir"`
 	// TaskBranch is the branch a lane works on, {id} the task's. Default task/{id}.
@@ -104,8 +101,7 @@ type Agents struct {
 	Kinds Ordered[KindEntry] `json:"kinds,omitzero"`
 	// Models is models.<name> {kind, id}: the project's models, the one place a model name resolves (Config.Model).
 	Models Ordered[ModelEntry] `json:"models,omitzero"`
-	// HandoffTokens is the context size above which the lead is reminded to hand off and a keep lane's idle
-	// agent is restarted. Default 500000.
+	// HandoffTokens is the context size above which the lead is reminded to hand off. Default 500000.
 	HandoffTokens *int64 `json:"handoff_tokens,omitempty"`
 	// Confirmed: the owner went through the models above with the lead; false or absent: the lead asks.
 	Confirmed *bool `json:"confirmed,omitempty"`
@@ -443,13 +439,6 @@ type Config struct {
 	kinds      agents.Kinds
 }
 
-// Rev is the revision of the config as it runs (Rev of its effective JSON: config.json with .obor/local.json merged
-// and the defaults filled). Unlike the file's own revision it changes when an edit in either file changes what
-// runs — a model's id in local.json too — so a start can record it and a keep lane reuse its agent only while it is
-// the same (startFits). An edit that leaves the effective config alone (a rewrite, a key set to its own value) does
-// not change it.
-func (c *Config) Rev() string { return Rev(c.json) }
-
 // Load builds the effective config of the project whose main checkout is root (absolute, physical): config.json and
 // local.json merged as JSON (merge), decoded once over the defaults, then the derived keys. A key this binary does not
 // know (the config is newer than the binary, or the key was retired) is ignored with one warning per key and process
@@ -476,11 +465,17 @@ func LoadForValidate(root string) (cfg *Config, unknown []string, err error) {
 		if slices.Contains(c.unknownIn, key) {
 			file = "config.json"
 		}
-		unknown = append(unknown, "FAIL ."+key+": unknown to this obor (retired, or newer than this binary): delete it"+
-			" (.obor/"+file+")")
+		why := "unknown to this obor (retired, or newer than this binary): delete it"
+		if use, ok := retiredKeys[key]; ok {
+			why = "retired: use " + use
+		}
+		unknown = append(unknown, "FAIL ."+key+": "+why+" (.obor/"+file+")")
 	}
 	return c, unknown, nil
 }
+
+// retiredKeys is what validate's FAIL line names in place of a key this obor retired, by the key's dotted path.
+var retiredKeys = map[string]string{"lanes.list": "lanes.count (how many lanes)"}
 
 // LoadHook is Load for the hooks: a key this binary does not know is ignored, as Load does, but
 // returned in unknown instead of warned of on Warn (the SessionStart hook names them; the others say nothing). Every
@@ -814,11 +809,8 @@ func (c *Config) LanesDir() string { return AbsUnder(c.Root, c.Data.Lanes.Dir) }
 // placeholder's value; LanesDir is the absolute form.
 func (c *Config) LanesDirSetting() string { return c.Data.Lanes.Dir }
 
-// LaneCount is how many lanes the config has: a count, or a list's length.
-func (c *Config) LaneCount() int { return c.Data.Lanes.total() }
-
-// LanesListed: the lanes are a list the owner wrote (lanes.list), not a count.
-func (c *Config) LanesListed() bool { return c.Data.Lanes.List != nil }
+// LaneCount is how many lanes the config has: lanes.count (a negative count: none; validate refuses it).
+func (c *Config) LaneCount() int { return max(c.Data.Lanes.Count, 0) }
 
 // LaneLinks is lanes.links: the paths symlinked from the main checkout into every lane.
 func (c *Config) LaneLinks() []string { return c.Data.Lanes.Links }
@@ -831,46 +823,10 @@ func AbsUnder(root, p string) string {
 	return filepath.Clean(p)
 }
 
-// Lane is one configured lane, pooled (it runs the model its dispatch picks), and its Mode:
-// LaneFresh or LaneKeep.
+// Lane is one configured lane, pooled (it runs the model its dispatch picks): its agent is stopped once its task
+// merged, and every dispatch starts a new one.
 type Lane struct {
 	Name, Dir string
-	Mode      string
-}
-
-// The lane modes (Lane.Mode): a fresh lane's agent is stopped once its task merged and every dispatch starts
-// a new one; a keep lane's agent stays at its shell between tasks, the next dispatch's job goes to the same session
-// (a start only when the lane has no live agent), and a dispatch naming it while it is busy queues behind its task.
-const (
-	LaneFresh = "fresh"
-	LaneKeep  = "keep"
-)
-
-// LaneEntry is one member of lanes.list: the lane's name (L-NN) and whether its agent is kept between tasks.
-type LaneEntry struct {
-	Name      string `json:"name"`
-	KeepAgent bool   `json:"keep_agent,omitempty"`
-}
-
-// total is how many lanes l configures: the list's length when there is one (it wins over a count), else the count
-// (a negative count: none; validate refuses it).
-func (l Lanes) total() int {
-	if l.List != nil {
-		return len(l.List)
-	}
-	return max(l.Count, 0)
-}
-
-// entries is l as a list: a count's lanes L-01 … L-NN, each fresh.
-func (l Lanes) entries() []LaneEntry {
-	if l.List != nil {
-		return l.List
-	}
-	out := make([]LaneEntry, 0, l.total())
-	for i := 1; i <= l.total(); i++ {
-		out = append(out, LaneEntry{Name: LaneName(i)})
-	}
-	return out
 }
 
 // RoleConfig combines the shared role defaults with effective config overrides.
@@ -893,17 +849,13 @@ type AgentInfo struct {
 // LaneName is the name of the i-th lane (from 1): L-01 … L-99, L-100 ….
 func LaneName(i int) string { return fmt.Sprintf("L-%02d", i) }
 
-// Lanes is the configured lanes in config order (a count's: L-01 … L-NN), each with its mode.
+// Lanes is the configured lanes in order: L-01 … L-NN (lanes.count), each under the lanes dir.
 func (c *Config) Lanes() []Lane {
 	dir := c.LanesDir()
-	entries := c.Data.Lanes.entries()
-	out := make([]Lane, 0, len(entries))
-	for _, e := range entries {
-		mode := LaneFresh
-		if e.KeepAgent {
-			mode = LaneKeep
-		}
-		out = append(out, Lane{Name: e.Name, Dir: dir + "/" + e.Name, Mode: mode})
+	out := make([]Lane, 0, c.LaneCount())
+	for i := 1; i <= c.LaneCount(); i++ {
+		name := LaneName(i)
+		out = append(out, Lane{Name: name, Dir: dir + "/" + name})
 	}
 	return out
 }
@@ -924,17 +876,11 @@ func (c *Config) HasLane(name string) bool {
 	return ok
 }
 
-// KeepLane: name is a configured lane whose agent is kept between tasks.
-func (c *Config) KeepLane(name string) bool {
-	l, ok := c.Lane(name)
-	return ok && l.Mode == LaneKeep
-}
-
 // DefaultHandoffTokens is handoff_tokens when the config sets none.
 const DefaultHandoffTokens = 500000
 
-// HandoffTokens is the handoff threshold (agents.handoff_tokens, else DefaultHandoffTokens; 0: off): the lead's reminder
-// and a keep lane's restart of its idle agent between tasks.
+// HandoffTokens is the handoff threshold (agents.handoff_tokens, else DefaultHandoffTokens; 0: off): the lead's
+// reminder.
 func (c *Config) HandoffTokens() int64 {
 	if n := c.Data.Agents.HandoffTokens; n != nil {
 		return *n

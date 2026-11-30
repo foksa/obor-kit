@@ -1,16 +1,13 @@
 package app
 
 import (
-	"context"
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"obor/internal/app/event"
 	"obor/internal/config"
 )
 
@@ -114,42 +111,5 @@ func TestConfigReadAtEntries(t *testing.T) {
 	}
 	if reads < len(loadSites) {
 		t.Errorf("found %d config reads, want at least one in each of %d sites: the scan finds nothing", reads, len(loadSites))
-	}
-}
-
-// A start records the config its pass ran on (Loop.Cfg), not the file as it reads when the step runs: the config
-// file changes after the pass's adapters were built and the start's row keeps the revision of the pass's config.
-func TestAStartRecordsTheConfigItsPassRanOn(t *testing.T) {
-	t.Parallel()
-	r := newConcRig(t)
-	p := r.proj("pj")
-	r.add("pj", "T-2", event.StepDispatched, event.KindFact, event.Dispatch{Lane: "L-02", Dir: r.a.obs["w1:p2"].pane.Cwd, Agent: "pj-l-02"})
-	r.add("pj", "T-2", event.StepPrepare, event.KindResult, event.PrepareOut{Base: "b"})
-	f := &FakeAgents{}
-	fx := withAppCfg(r.a, &Loop{Agents: f, Prompter: f, Kit: r.kit})
-	if fx.Cfg == nil {
-		t.Fatal("precondition: the pass's adapters carry no config")
-	}
-	passRev := fx.Cfg.Rev()
-	// A merge lands between the pass's read of the config and the start: the model sonnet gains an id.
-	next := `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"agents":{"roles":{"integrator":""},` +
-		`"models":{"sonnet":{"kind":"claude","id":"sonnet-4-6"}}}}`
-	if err := os.WriteFile(filepath.Join(r.roots["pj"], ".obor", "config.json"), []byte(next), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if now := loadCfg(t, r.roots["pj"]).Rev(); now == passRev {
-		t.Fatalf("precondition: the file changed but its revision did not (both %s)", now)
-	}
-	mt := *p.folded.loop["T-2"]
-	start := event.Key{Task: mt.task, Attempt: mt.attempt, Step: event.StepStartWork}
-	work := event.Key{Task: mt.task, Attempt: mt.attempt, Step: event.StepWork}
-	if !r.a.startWorker(context.Background(), p, fx, mt, start, event.Start{Agent: mt.agent, Pane: "w1:p2"}, work) {
-		t.Fatal("the start failed")
-	}
-	r.a.mu.Lock()
-	row, ok := p.reg.Start("pj-l-02")
-	r.a.mu.Unlock()
-	if !ok || row.Config != passRev {
-		t.Errorf("the start row's config revision %q (row %+v, ok %v), want the pass's %s", row.Config, row, ok, passRev)
 	}
 }

@@ -213,7 +213,7 @@ func TestDetectCommands(t *testing.T) {
 	}
 }
 
-// obor init's lanes: at least two (a fresh config counts none), every lane a config counts, a list's own names.
+// obor init's lanes: at least two (a fresh config counts none), every lane a config counts.
 func TestInitLaneNames(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -226,8 +226,6 @@ func TestInitLaneNames(t *testing.T) {
 			[]string{"L-01", "L-02", "L-03", "L-04"}},
 		{"a count of one: still two", `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":1}}`,
 			[]string{"L-01", "L-02"}},
-		{"a list: its own names", `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"list":[{"name":"L-02"},{"name":"L-05"}]}}`,
-			[]string{"L-02", "L-05"}},
 	} {
 		cfg, err := config.LoadWith(t.TempDir(), []byte(c.doc))
 		if err != nil {

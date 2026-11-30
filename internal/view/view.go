@@ -129,8 +129,6 @@ type Lane struct {
 	// no task): the needs-you's fact, the gate or publish running on the task, the task_done's record (submitted), the
 	// lane row's dispatch (a task working). obor web's fleet page shows it.
 	Since *int64 `json:"since,omitempty"`
-	// Queue is a keep lane's queue: the tasks waiting for it, in dispatch order (serve's Queues).
-	Queue []string `json:"queue,omitempty"`
 	// Background is the lane agent's long-running background processes (Input.Background).
 	Background []Background `json:"background,omitempty"`
 }
@@ -333,7 +331,7 @@ func pausesOf(v *Project, ps wire.ProjectStatus) {
 // (startsOf).
 func lane(p *checks.LaneTable, s port.Lane, v *Project, ps wire.ProjectStatus, row store.LaneRow,
 	starts map[string]int64) Lane {
-	l := Lane{Lane: s, Op: restartOp(p.Root, s.Name), Queue: ps.Queues[s.Name]}
+	l := Lane{Lane: s, Op: restartOp(p.Root, s.Name)}
 	// a lane serve owns shows the task its row records and the dispatch's branch, whatever git's HEAD says: a
 	// lane test checks the candidate out detached, so git names no branch. An unowned lane keeps git's reading.
 	if ts := laneTaskOn(ps, s.Name); ts != nil && row.Task == ts.Task {
