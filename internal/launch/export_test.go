@@ -84,7 +84,7 @@ func (l *Launcher) Outcome(ctx context.Context, x Target, s Start, err error) (*
 }
 
 // Build and Built are an agent's start as the launch builds it, for the external tests of what a kind's start gets
-// and gives (a plugin kind's one start call, its override files, its generated config).
+// and gives (a plugin kind's one start call, its generated config).
 type (
 	Build = startSpec
 	Built = startBuilt

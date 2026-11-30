@@ -52,7 +52,7 @@ func TestSetupOpencodePaneEnvCarriesTheModel(t *testing.T) {
 				hasNot(t, calls, "OPENCODE_CONFIG_CONTENT", "a role's start leaves the inline config alone")
 			}
 			// the start's generated config, by path, with the launching kit's server and plugin.
-			name := "opencode-trimmed.json"
+			name := kind.ConfigFile
 			if c.role == "" { // a lane's worker: one file per start dir
 				name = kind.LaneConfigFile(x.LaneDir("L-01"))
 			}

@@ -85,7 +85,7 @@ func TestEveryStartPathTypesTheRegistryEnv(t *testing.T) {
 			}
 			want := strings.NewReplacer(
 				"LANECONFIG", filepath.Join(x.p.Root, ".obor", "state", kind.LaneConfigFile(x.p.LaneDir("L-01"))),
-				"ROLEFILE", filepath.Join(x.p.Root, ".obor", "state", kind.TrimmedConfigFile),
+				"ROLEFILE", filepath.Join(x.p.Root, ".obor", "state", kind.ConfigFile),
 			).Replace(c.want) + " " + c.pane + " /mine " + c.inline
 			if got := strings.TrimSpace(string(out)); got != want {
 				t.Errorf("after a stale shell, the env line %q leaves %q, want %q", line, got, want)
@@ -96,15 +96,15 @@ func TestEveryStartPathTypesTheRegistryEnv(t *testing.T) {
 
 // an OpenCode start names its generated config in the env line
 // (OPENCODE_CONFIG=<project>/.obor/state/<file>, a path: the line stays short): a lane's worker the lane's file (one per
-// start dir: its trim disables the user's own MCP servers over the lane's project files) and a role agent the trimmed
-// one. The file the role agent's line names holds obor's MCP server (the launching kit's `bin/obor mcp`) and plugin
+// start dir: its trim disables the user's own MCP servers over the lane's project files) and a role agent the one every
+// start without a lane names. The file the role agent's line names holds obor's MCP server (the launching kit's `bin/obor mcp`) and plugin
 // (the kit's package dir). Another kind's start names none.
 func TestOpencodeStartNamesItsGeneratedConfig(t *testing.T) {
 	t.Parallel()
 	x := setup(t, testkit.AddModels(`{"oc":{"kind":"opencode","id":"go/ds"}}`),
 		testkit.Set("agents.roles", `{"reviewer":"oc","integrator":"opus"}`))
 	lane := filepath.Join(x.p.Root, ".obor", "state", kind.LaneConfigFile(x.p.LaneDir("L-01")))
-	file := filepath.Join(x.p.Root, ".obor", "state", "opencode-trimmed.json")
+	file := filepath.Join(x.p.Root, ".obor", "state", kind.ConfigFile)
 	if _, err := os.Stat(file); err == nil {
 		t.Fatal("precondition: no generated config yet")
 	}

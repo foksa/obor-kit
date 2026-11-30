@@ -26,7 +26,7 @@ none of this replaces the task, and "nothing to flag" needs no line.
   obor would otherwise write itself, is cgo-free and pinned in `go.mod`; adding or bumping one is its own task with
   `make check` as the gate (the owner approves new ones). `govulncheck` runs in `obor nightly` (`check_milestone`).
   Today the dependencies are the shell parser (`mvdan.cc/sh`), the TOML parser (`github.com/BurntSushi/toml`, for
-  Codex's override file), SQLite (`modernc.org/sqlite`, cgo-free, with its
+  the project's `.codex/config.toml`), SQLite (`modernc.org/sqlite`, cgo-free, with its
   matching `modernc.org/libc` pin) and the official MCP Go SDK (`github.com/modelcontextprotocol/go-sdk`, adopted
   2026-11-05, with `github.com/google/jsonschema-go` for the tools' schemas). One static binary
   (`make build` → `dist/obor`), with the kit's plugin kinds linked into it (`kinds/opencode`, `kinds/agy`,

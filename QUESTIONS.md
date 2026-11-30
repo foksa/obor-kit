@@ -1,5 +1,14 @@
 # Questions for the lead
 
+## T-1680: `docs/design.md` still describes the `.obor/<kind>/*_override` layer
+
+The per-kind defaults paragraph hands every start the project's override files (`agents.Start.Overrides`, `.obor/<kind>/`)
+and the paragraphs on Claude, Codex and OpenCode merge them over the user's files; settings live in the CLI's own
+project config now (owner 2026-11-30), and `agents.ProjectConfig` names each kind's file. Proposal: that paragraph says
+a project's settings are its CLI's own committed project files (`.claude/settings.json`, `.codex/config.toml`,
+`opencode.json`, `.pi/settings.json`; agy's is the user's saved settings), and the kind paragraphs drop the override
+merges; `obor config validate` warns on a file left in `.obor/<kind>/`.
+
 ## T-1673: `docs/design.md`'s pi start names `--session-id` on a resume only
 
 The "pi lanes" section says a start passes `--session-id <id>` on a resume. A fresh start gets obor's id too now: pi's

@@ -1240,12 +1240,13 @@ func (l *Launcher) kitRoot() string {
 }
 
 // buildStart is the agent's one start, built once at the launch boundary: the complete agents.Start
-// (the kit, the model's args with the role's settings and strictness, the project's override files of the kind, the
+// (the kit, the model's args with the role's settings and strictness, the
 // effort, the cwd, the dirs the agent writes,
 // which it makes, the resume or the first prompt as one line, the session obor names for a kind that takes one, the
 // env and state writer), handed to the kind once (config.Model.Launch, agents.StartOf): the argv, the env and the files
 // a plugin kind writes come from one start call. The kind is the one of this moment (agents.AsNow: a plugin kind whose
-// command changed is described again here, once), so the override files read and the start call are of one manifest.
+// command changed is described again here, once), so what the start asks of the kind and the start call are of one
+// manifest.
 // The model's start (config.Model.Launch), or b.Bare the kind's start over no launch args. An unknown kind: the
 // args as given (start refuses it).
 func (l *Launcher) buildStart(b startSpec) (startBuilt, error) {
@@ -1277,10 +1278,7 @@ func (l *Launcher) buildStart(b startSpec) (startBuilt, error) {
 	if b.Bare {
 		r, err = agents.StartOf(k, in)
 	} else {
-		var overrides map[string]string
-		if overrides, err = l.Cfg.OverridesOf(k); err == nil {
-			r, err = config.Model{Kind: b.Kind, Args: b.Args}.LaunchOf(k, b.Role, overrides, in)
-		}
+		r, err = config.Model{Kind: b.Kind, Args: b.Args}.LaunchOf(k, b.Role, in)
 	}
 	if err != nil {
 		return startBuilt{}, err

@@ -14,6 +14,9 @@ import (
 // docs/research/pi-probes.md), relative to its root.
 const ProjectMCPFile = ".pi/mcp.json"
 
+// ProjectConfig is the project's settings file (pi ranks it above the user's), relative to its root.
+const ProjectConfig = ".pi/settings.json"
+
 // ProjectWarnings: a server ProjectMCPFile names that the project's committed MCP config (agents.ProjectMCPFile) does
 // not declare, so a lane-bound role's guard denies its tools; obor's own server is always allowed. A file that does
 // not parse is a warning too, as another tool's server there would be. dir "": none.

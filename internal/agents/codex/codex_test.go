@@ -2,7 +2,6 @@ package codex_test
 
 import (
 	"io/fs"
-	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -509,10 +508,8 @@ func TestStartTrimUserSkills(t *testing.T) {
 // a lane's start (a worker, the owner's drive agent: StrictMCP) switches off each MCP server of the user's
 // config.toml ($CODEX_HOME or ~/.codex) that the project does not declare, each by Codex's own key `enabled = false`,
 // obor's own never; a lead's or a role agent's start switches off none. The project declares a server by name in its
-// .codex/config.toml or in config_override.toml, a name with a space or a dot as the config stores it, and a name the
-// override sets is left to it. A name that needs quotes is one inline table at mcp_servers - the override's quoted
-// entries at mcp_servers are entries of the same one - before the override's options and the trim (a dotted key
-// cannot carry a quoted part).
+// .codex/config.toml, a name with a space or a dot as the config stores it. A name that needs quotes is one inline
+// table at mcp_servers, before the trim (a dotted key cannot carry a quoted part).
 func TestStartLaneMCPServers(t *testing.T) {
 	k, _ := split()
 	base := []string{"-a", "never"}
@@ -539,46 +536,33 @@ func TestStartLaneMCPServers(t *testing.T) {
 		name          string
 		env           func(string) string
 		user, project string
-		override      string
 		notLane       bool // a role agent's start: trimmed, not a lane's
 		before        []string
 	}{
-		{"no project file: the user's a and b, obor never", home, user, "", "", false,
+		{"no project file: the user's a and b, obor never", home, user, "", false,
 			opts("mcp_servers.a.enabled=false", "mcp_servers.b.enabled=false")},
-		{"a server the project's config defines is left to it", home, user, "[mcp_servers.b]\ncommand = \"b\"\n", "", false,
+		{"a server the project's config defines is left to it", home, user, "[mcp_servers.b]\ncommand = \"b\"\n", false,
 			opts("mcp_servers.a.enabled=false")},
-		{"a server the override sets is left to it",
-			home, user, "", "[mcp_servers.a]\ncommand = \"x\"\n", false,
-			opts(`mcp_servers.a.command="x"`, "mcp_servers.b.enabled=false")},
-		{"$CODEX_HOME's config: the user's servers", codexHome, user, "", "", false,
+		{"$CODEX_HOME's config: the user's servers", codexHome, user, "", false,
 			opts("mcp_servers.a.enabled=false", "mcp_servers.b.enabled=false")},
-		{"a name that needs quotes: one inline table before the override's key and the trim",
-			home, "[mcp_servers.\"a b\"]\ncommand = \"x\"\n[mcp_servers.c]\ncommand = \"c\"\n", "",
-			"model_reasoning_summary = \"none\"\n", false,
-			opts(`mcp_servers={"a b"={enabled=false}}`, `model_reasoning_summary="none"`, "mcp_servers.c.enabled=false")},
+		{"a name that needs quotes: one inline table before the trim",
+			home, "[mcp_servers.\"a b\"]\ncommand = \"x\"\n[mcp_servers.c]\ncommand = \"c\"\n", "", false,
+			opts(`mcp_servers={"a b"={enabled=false}}`, "mcp_servers.c.enabled=false")},
 		{"a quoted name in the user's config and the project's: left to it, as the config stores it", home,
-			"[mcp_servers.\"a b\"]\ncommand = \"u\"\n", "[mcp_servers.\"a b\"]\ncommand = \"p\"\n", "", false, nil},
-		{"a quoted name in the user's config and another in the override: one table at mcp_servers, both", home,
-			"[mcp_servers.\"a b\"]\ncommand = \"u\"\n", "", "[mcp_servers.\"c d\"]\ncommand = \"o\"\n", false,
-			opts(`mcp_servers={"a b"={enabled=false},"c d"={command="o"}}`)},
+			"[mcp_servers.\"a b\"]\ncommand = \"u\"\n", "[mcp_servers.\"a b\"]\ncommand = \"p\"\n", false, nil},
 		{"a dotted name in the user's config and the project's: left to it", home,
-			"[mcp_servers.\"a.b\"]\ncommand = \"u\"\n", "[mcp_servers.\"a.b\"]\ncommand = \"p\"\n", "", false, nil},
+			"[mcp_servers.\"a.b\"]\ncommand = \"u\"\n", "[mcp_servers.\"a.b\"]\ncommand = \"p\"\n", false, nil},
 		{"a dotted name is not the project's [mcp_servers.a.b]: switched off", home,
-			"[mcp_servers.\"a.b\"]\ncommand = \"u\"\n", "[mcp_servers.a.b]\ncommand = \"p\"\n", "", false,
+			"[mcp_servers.\"a.b\"]\ncommand = \"u\"\n", "[mcp_servers.a.b]\ncommand = \"p\"\n", false,
 			opts(`mcp_servers={"a.b"={enabled=false}}`)},
-		{"a role agent's start: the user's servers stay", home, user, "", "", true, nil},
+		{"a role agent's start: the user's servers stay", home, user, "", true, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := map[string]string{userDir + "/config.toml": c.user, "/cx/config.toml": c.user}
 			if c.project != "" {
 				m["/lane/"+codex.ConfigFile] = c.project
 			}
-			overrides := map[string]string{}
-			if c.override != "" {
-				overrides[codex.ConfigOverride] = c.override
-			}
-			in := agents.Start{Args: base, TrimUser: true, StrictMCP: !c.notLane, Overrides: overrides, Dir: "/lane",
-				Env: c.env, Read: files(m)}
+			in := agents.Start{Args: base, TrimUser: true, StrictMCP: !c.notLane, Dir: "/lane", Env: c.env, Read: files(m)}
 			if got, w := k.Start(in), want(base, c.before); !slices.Equal(got, w) {
 				t.Errorf("Start =\n %q\nwant\n %q", got, w)
 			}
@@ -601,13 +585,12 @@ func TestStartLaneMCPServers(t *testing.T) {
 	}
 }
 
-// keyCase is a start of a project's Codex keys: the user's config.toml, the project's .codex/config.toml and
-// config_override.toml ("": none), the type's args (nil: -a never) and whether it is a lane's (a worker, the owner's
-// drive agent) or a role agent's.
+// keyCase is a start of a project's Codex keys: the user's config.toml, the project's .codex/config.toml ("": none),
+// the type's args (nil: -a never) and whether it is a lane's (a worker, the owner's drive agent) or a role agent's.
 type keyCase struct {
-	user, project, override string
-	args                    []string
-	lane                    bool
+	user, project string
+	args          []string
+	lane          bool
 }
 
 // start is c's start: its env error (StartEnv) and argv (Start), trimmed.
@@ -621,15 +604,11 @@ func (c keyCase) start(t *testing.T) ([]string, error) {
 	if c.project != "" {
 		m["/lane/"+codex.ConfigFile] = c.project
 	}
-	overrides := map[string]string{}
-	if c.override != "" {
-		overrides[codex.ConfigOverride] = c.override
-	}
 	args := c.args
 	if args == nil {
 		args = []string{"-a", "never"}
 	}
-	in := agents.Start{Args: args, TrimUser: true, StrictMCP: c.lane, Overrides: overrides, Dir: "/lane",
+	in := agents.Start{Args: args, TrimUser: true, StrictMCP: c.lane, Dir: "/lane",
 		Env: func(k string) string { return map[string]string{"HOME": "/home/u"}[k] }, Read: files(m)}
 	_, err := k.StartEnv(in)
 	return k.Start(in), err
@@ -692,33 +671,6 @@ func TestStartLaneQuotedUserServerOff(t *testing.T) {
 	}
 }
 
-// the project's quoted server and the override's entry for the same server: the project's wins, the override's
-// command is not passed (without the project's file it is).
-func TestStartProjectQuotedServerWins(t *testing.T) {
-	c := keyCase{override: "[mcp_servers.\"team.server\"]\ncommand = \"override\"\n"}
-	if argv, _ := c.start(t); !withOpt(argv, `mcp_servers={"team.server"={command="override"}}`) {
-		t.Fatalf("precondition: without the project's file the override's entry is passed: %q", argv)
-	}
-	c.project = "[mcp_servers.\"team.server\"]\ncommand = \"project\"\n"
-	if argv, _ := c.start(t); mentions(argv, "team.server") || mentions(argv, "override") {
-		t.Errorf("the override's entry for the project's server is passed: %q", argv)
-	}
-}
-
-// a quoted dotted name and nested tables are distinct keys: the project's "a.b" leaves the override's nested
-// [mcp_servers.a] b=… to pass, and the project's nested a → b leaves the override's quoted "a.b" to pass.
-func TestStartQuotedDottedNotNested(t *testing.T) {
-	quoted, nested := "[mcp_servers.\"a.b\"]\ncommand = \"q\"\n", "[mcp_servers.a]\nb = { command = \"n\" }\n"
-	argv, _ := (keyCase{project: quoted, override: nested}).start(t)
-	if !withOpt(argv, `mcp_servers.a.b.command="n"`) {
-		t.Errorf("the project's \"a.b\" drops the override's nested a.b: %q", argv)
-	}
-	argv, _ = (keyCase{project: nested, override: quoted}).start(t)
-	if !withOpt(argv, `mcp_servers={"a.b"={command="q"}}`) {
-		t.Errorf("the project's nested a.b drops the override's \"a.b\": %q", argv)
-	}
-}
-
 // a lane's start with the user's bare-named server: one dotted enabled=false option, no inline table.
 func TestStartLaneBareUserServerDotted(t *testing.T) {
 	argv, err := (keyCase{user: "[mcp_servers.mine]\ncommand = \"u\"\n", lane: true}).start(t)
@@ -727,24 +679,6 @@ func TestStartLaneBareUserServerDotted(t *testing.T) {
 	}
 	if !withOpt(argv, "mcp_servers.mine.enabled=false") || mentions(argv, "mcp_servers={") {
 		t.Errorf("want the dotted switch alone: %q", argv)
-	}
-}
-
-// the override's quoted key in another table than mcp_servers gives way to the project's same key (without the
-// project's file it is passed); the override's other quoted key of that table still passes.
-func TestStartProjectQuotedKeyWins(t *testing.T) {
-	c := keyCase{override: "[profiles.\"my.p\"]\nmodel = \"o\"\n[shell_environment_policy.set]\n\"A.B\" = \"o\"\n\"C D\" = \"o\"\n"}
-	argv, _ := c.start(t)
-	if !withOpt(argv, `profiles={"my.p"={model="o"}}`) || !withOpt(argv, `shell_environment_policy.set={"A.B"="o","C D"="o"}`) {
-		t.Fatalf("precondition: without the project's file the override's quoted keys are passed: %q", argv)
-	}
-	c.project = "[profiles.\"my.p\"]\nmodel = \"p\"\n[shell_environment_policy]\nset = { \"A.B\" = \"p\" }\n"
-	argv, _ = c.start(t)
-	if mentions(argv, "my.p") || mentions(argv, "A.B") {
-		t.Errorf("an override key the project sets is passed: %q", argv)
-	}
-	if !withOpt(argv, `shell_environment_policy.set={"C D"="o"}`) {
-		t.Errorf("the override's key the project does not set is dropped: %q", argv)
 	}
 }
 
@@ -762,192 +696,20 @@ func TestStartRoleAgentArgsMCP(t *testing.T) {
 	}
 }
 
-// each entry point through the config (config.Model.Launch: a worker, the owner's drive agent, a role agent) goes
-// through the override's options with the project's precedence: the override's key the project sets is not passed,
-// its other key is; the lane's two refuse args under mcp_servers, the role agent's does not.
+// each entry point through the config (config.Model.Launch: a worker, the owner's drive agent, a role agent): the
+// lane's two refuse args under mcp_servers, the role agent's does not.
 func TestStartEntryPoints(t *testing.T) {
 	read := files(map[string]string{"/lane/" + codex.ConfigFile: "[profiles.\"my.p\"]\nmodel = \"p\"\n"})
-	overrides := map[string]string{codex.ConfigOverride: "web_search = \"live\"\n[profiles.\"my.p\"]\nmodel = \"o\"\n"}
 	mcpArgs := []string{"-a", "never", "-c", `mcp_servers.x.command="x"`}
 	for _, role := range []string{"worker", roles.Driver, "reviewer"} {
 		in := agents.Start{Dir: "/lane", Read: read, Env: func(string) string { return "" }}
-		l, err := config.Model{Kind: "codex", Args: []string{"-a", "never"}}.Launch(role, overrides, in)
-		if err != nil {
+		if _, err := (config.Model{Kind: "codex", Args: []string{"-a", "never"}}).Launch(role, in); err != nil {
 			t.Fatalf("%s: %v", role, err)
 		}
-		if !withOpt(l.Args, `web_search="live"`) || mentions(l.Args, "my.p") {
-			t.Errorf("%s: want the override's web_search and not its my.p: %q", role, l.Args)
-		}
-		_, err = config.Model{Kind: "codex", Args: mcpArgs}.Launch(role, overrides, in)
+		_, err := (config.Model{Kind: "codex", Args: mcpArgs}).Launch(role, in)
 		if lane := role != "reviewer"; (err != nil) != lane {
 			t.Errorf("%s with args under mcp_servers: error %v, want refused %v", role, err, lane)
 		}
-	}
-}
-
-// a start's override files become -c options around the trim switches. Before them: each key config_override.toml
-// sets with its value as TOML, a table as dotted keys down to its leaves (an inline table only for the entries whose
-// key needs quotes, first), skipped where the project's .codex/config.toml sets it, so that no table cancels a trim
-// switch under the same table. After them: one hooks.state table keyed by the position, in the user's hooks.json,
-// of each hook that file has and it merged with hooks_override.json lacks; none without either file. A lead's start
-// (not trimmed) carries none of them, and features.hooks is never switched.
-func TestStartOverride(t *testing.T) {
-	k, _ := split()
-	base := []string{"-a", "never"}
-	trim := []string{"-c", "features.plugins=false", "-c", "features.apps=false", "-c", "skills.bundled.enabled=false"}
-	const update = "check_for_update_on_startup=false"
-	opts := func(keys ...string) []string {
-		var out []string
-		for _, k := range keys {
-			out = append(out, "-c", k)
-		}
-		return out
-	}
-	// config are the options before the trim, want's own the ones after it.
-	config := func(before []string, after ...string) []string {
-		return slices.Concat(base, before, trim, opts(after...), opts(update))
-	}
-	want := func(after ...string) []string { return config(nil, after...) }
-	home := func(k string) string { return map[string]string{"HOME": "/home/u"}[k] }
-	const herdr, a, b, notify = `{"type": "command", "command": "bash /home/u/.codex/herdr-agent-state.sh session"}`,
-		`{"type": "command", "command": "a.sh"}`, `{"type": "command", "command": "b.sh"}`, `{"type": "command", "command": "/bin/notify.sh pre"}`
-	const hooksFile = `{"hooks": {
-		"SessionStart": [{"hooks": [` + herdr + `]}],
-		"PreToolUse": [{"matcher": "Bash", "hooks": [` + a + `]}, {"hooks": [` + b + `, ` + notify + `]}]}}`
-	user := map[string]string{"/home/u/.codex/hooks.json": hooksFile}
-	with := func(project string) agents.ReadFile {
-		m := maps.Clone(user)
-		if project != "" {
-			m["/lane/"+codex.ConfigFile] = project
-		}
-		return files(m)
-	}
-	const notifyOff = `hooks.state={"/home/u/.codex/hooks.json:pre_tool_use:1:1"={enabled=false}}`
-	for _, c := range []struct {
-		name          string
-		config, hooks string // the override files ("": none)
-		read          agents.ReadFile
-		want          []string
-	}{
-		{"no override file: the trim alone", "", "", with(""), want()},
-		{"a key: -c key=value", "model_reasoning_effort = \"low\"\n", "", with(""), config(opts(`model_reasoning_effort="low"`))},
-		{"keys sorted, values as TOML, a table as dotted keys, its quoted entry as a table first",
-			"model_reasoning_summary = \"none\"\ntool_output_token_limit = 9000\nratio = 2.0\nhide_agent_reasoning = true\n" +
-				"notify = [\"a\", \"b c\"]\n[shell_environment_policy]\ninherit = \"core\"\nset = { \"A.B\" = \"1\" }\n" +
-				"[[skills.extra]]\nname = \"x\"\nenabled = false\n",
-			"", with(""),
-			config(opts(`shell_environment_policy.set={"A.B"="1"}`, "hide_agent_reasoning=true", `model_reasoning_summary="none"`,
-				`notify=["a","b c"]`, "ratio=2.0", `shell_environment_policy.inherit="core"`, `skills.extra=[{enabled=false,name="x"}]`,
-				"tool_output_token_limit=9000"))},
-		{"a key the project's config sets is skipped, a table entry by entry",
-			"model_reasoning_summary = \"none\"\nweb_search = \"live\"\n[tui]\nnotifications = false\ntheme = \"dark\"\n[history]\npersistence = \"none\"\n",
-			"", with("model_reasoning_summary = \"detailed\"\n[tui]\ntheme = \"light\"\n[history]\npersistence = \"save-all\"\n"),
-			config(opts("tui.notifications=false", `web_search="live"`))},
-		{"the override sets a trim key and the update check: its own alone, as a dotted key that leaves the other trim switches standing",
-			"check_for_update_on_startup = true\n[features]\nplugins = true\n", "", with(""),
-			slices.Concat(base, opts("check_for_update_on_startup=true", "features.plugins=true", "features.apps=false", "skills.bundled.enabled=false"))},
-		{"a quoted entry of a table: one table at the table's key, before its dotted keys and the trim's (the project sets apps)",
-			"[features]\n\"x.y\" = true\nweb_search = true\n", "", with("features.apps = false\n"),
-			slices.Concat(base, opts(`features={"x.y"=true}`, "features.web_search=true", "features.plugins=false", "skills.bundled.enabled=false", update))},
-		{"an MCP server switched off the CLI's own way", "[mcp_servers.blender]\nenabled = false\n", "", with(""),
-			config(opts("mcp_servers.blender.enabled=false"))},
-		{"the hooks override drops the user's second hook of a group: its positional key", "",
-			`{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` + a + `]}, {"hooks": [` + b + `]}]}}`, with(""), want(notifyOff)},
-		{"the hooks override deletes one event and empties a group of another: one table, events sorted", "",
-			`{"hooks": {"SessionStart": null, "PreToolUse": [{"hooks": [` + b + `, ` + notify + `]}]}}`, with(""),
-			want(`hooks.state={"/home/u/.codex/hooks.json:pre_tool_use:0:0"={enabled=false},` +
-				`"/home/u/.codex/hooks.json:session_start:0:0"={enabled=false}}`)},
-		{"a hooks override that keeps every user hook: no hooks key", "", `{"hooks": {"Stop": []}}`, with(""), want()},
-		{"no user hooks.json: no hooks key", "", `{"hooks": {"PreToolUse": []}}`, files(nil), want()},
-		{"no user hooks.json, the override adds a SessionStart hook: no hooks key", "",
-			`{"hooks": {"SessionStart": [{"hooks": [` + a + `]}]}}`, files(nil), want()},
-		{"both files: the config's options, the trim, then the hooks", "web_search = \"live\"\n",
-			`{"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [` + a + `]}, {"hooks": [` + b + `]}]}}`, with(""),
-			config(opts(`web_search="live"`), notifyOff)},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			overrides := map[string]string{}
-			if c.config != "" {
-				overrides[codex.ConfigOverride] = c.config
-			}
-			if c.hooks != "" {
-				overrides[codex.HooksOverride] = c.hooks
-			}
-			got := k.Start(agents.Start{Args: base, TrimUser: true, Overrides: overrides, Dir: "/lane", Env: home, Read: c.read})
-			if !slices.Equal(got, c.want) {
-				t.Errorf("Start =\n %q\nwant\n %q", got, c.want)
-			}
-			if slices.ContainsFunc(got, func(a string) bool { return strings.HasPrefix(a, "features.hooks") }) {
-				t.Errorf("features.hooks is switched: %q", got)
-			}
-		})
-	}
-	// The type's args set a key under features: a table there would cancel it, so it is not passed.
-	typed := append(slices.Clone(base), "-c", "features.web_search=true")
-	got := k.Start(agents.Start{Args: typed, TrimUser: true,
-		Overrides: map[string]string{codex.ConfigOverride: "[features]\n\"x.y\" = true\njs_repl = false\n"}})
-	if w := slices.Concat(typed, opts("features.js_repl=false"), trim, opts(update)); !slices.Equal(got, w) {
-		t.Errorf("a quoted entry under a key of the type's args:\n %q\nwant\n %q", got, w)
-	}
-	// The start's own effort wins over the override's effort key.
-	effort := map[string]string{codex.ConfigOverride: "model_reasoning_effort = \"low\"\n"}
-	got = k.Start(agents.Start{Args: base, Effort: "high", TrimUser: true, Overrides: effort})
-	if w := append(append(slices.Clone(base), "-c", "model_reasoning_effort=high"), want()[2:]...); !slices.Equal(got, w) {
-		t.Errorf("an effort with the override's effort key:\n %q\nwant\n %q", got, w)
-	}
-	// A lead's start is not trimmed: none of the switches, with every file there.
-	dirs := func(dir string) ([]string, error) {
-		return map[string][]string{"/home/u/.codex/skills": {"codex-img"}}[dir], nil
-	}
-	both := map[string]string{codex.ConfigOverride: "web_search = \"live\"\n", codex.HooksOverride: `{"hooks": {"SessionStart": null}}`}
-	worker := agents.Start{Args: base, TrimUser: true, Overrides: both, Dir: "/lane", Env: home, Dirs: dirs, Read: skillFiles(with(""))}
-	if got, w := k.Start(worker), config(opts(`web_search="live"`), `skills.config=[{name="codex-img",enabled=false}]`,
-		`hooks.state={"/home/u/.codex/hooks.json:session_start:0:0"={enabled=false}}`); !slices.Equal(got, w) {
-		t.Fatalf("precondition: a worker's start with both files:\n %q\nwant\n %q", got, w)
-	}
-	worker.TrimUser = false
-	if lead, w := k.Start(worker), append(slices.Clone(base), "-c", update); !slices.Equal(lead, w) {
-		t.Errorf("a lead's start = %q, want %q", lead, w)
-	}
-}
-
-// config validate's notes on the hooks override: one per hook it adds to the user's (to an event the user has, or
-// a new one), none for a hook it keeps or drops, none without the file. An absent user hooks.json counts as empty, so
-// every hook the override adds warns; a malformed one warns nothing.
-func TestOverrideWarnings(t *testing.T) {
-	k, _ := split()
-	checker := k.(agents.OverrideChecker)
-	home := func(k string) string { return map[string]string{"HOME": "/home/u"}[k] }
-	read := files(map[string]string{"/home/u/.codex/hooks.json": `{"hooks": {"Stop": [{"hooks": [{"command": "a.sh"}, {"command": "b.sh"}]}]}}`})
-	in := func(hooks string) agents.Start {
-		return agents.Start{TrimUser: true, Env: home, Read: read, Overrides: map[string]string{codex.HooksOverride: hooks}}
-	}
-	if got := checker.OverrideWarnings(in(`{"hooks": {"Stop": [{"hooks": [{"command": "a.sh"}]}]}}`)); len(got) != 0 {
-		t.Errorf("an override that drops a hook: %q, want no warning", got)
-	}
-	got := checker.OverrideWarnings(in(`{"hooks": {"Stop": [{"hooks": [{"command": "a.sh"}, {"command": "new.sh"}]}], "SessionStart": [{"hooks": [{"command": "s.sh"}]}]}}`))
-	if len(got) != 2 || !strings.HasPrefix(got[0], "hooks_override.json: adds a Stop hook") ||
-		!strings.HasPrefix(got[1], "hooks_override.json: adds a SessionStart hook") || !strings.Contains(got[0], "project's own Codex hooks") {
-		t.Errorf("an override that adds two hooks: %q, want one warning per hook naming the file, the event and the project's own hooks", got)
-	}
-	if got := checker.OverrideWarnings(agents.Start{TrimUser: true, Env: home, Read: read}); len(got) != 0 {
-		t.Errorf("no hooks override: %q, want no warning", got)
-	}
-	const sessionStart = `{"hooks": {"SessionStart": [{"hooks": [{"command": "s.sh"}]}]}}`
-	none := func(hooks string) agents.Start {
-		return agents.Start{TrimUser: true, Env: home, Read: files(nil), Overrides: map[string]string{codex.HooksOverride: hooks}}
-	}
-	got = checker.OverrideWarnings(none(sessionStart))
-	if len(got) != 1 || !strings.HasPrefix(got[0], "hooks_override.json: adds a SessionStart hook") {
-		t.Errorf("no user hooks file, the override adds a hook: %q, want one warning", got)
-	}
-	bad := func(hooks string) agents.Start {
-		in := none(hooks)
-		in.Read = files(map[string]string{"/home/u/.codex/hooks.json": `{"hooks": `})
-		return in
-	}
-	if got := checker.OverrideWarnings(bad(sessionStart)); len(got) != 0 {
-		t.Errorf("a malformed user hooks file: %q, want no warning", got)
 	}
 }
 

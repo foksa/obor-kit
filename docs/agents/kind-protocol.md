@@ -87,7 +87,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | Call | Request fields | Reply | Replaces (`agents.Kind`) | When |
 |---|---|---|---|---|
 | `describe` | — | the manifest (below) | `Name`, `Caps`, `Efforts`, `Vars`, `Stop`, `Headless`, `Transcript`, `InboxRecord`, `MCPRegistration.Lane` | `obor setup agents`, `obor config validate`, a changed command |
-| `start` | `env`, `kit`, `args`, `settings`, `resume`, `prompt`, `name`, `effort`, `strict_mcp`, `trim_user`, `overrides`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (a compiled kind's `Start` and `StartEnv`, `agents.Split`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
+| `start` | `env`, `kit`, `args`, `settings`, `resume`, `prompt`, `name`, `effort`, `strict_mcp`, `trim_user`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (a compiled kind's `Start` and `StartEnv`, `agents.Split`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder and a keep lane's handoff rule, a stop on an error |
@@ -141,19 +141,15 @@ lead's start and a role agent's keep them.
 the user's own settings (the user's plugins and skills, as far as its CLI has a switch); every other user setting
 applies. A lead's start has `trim_user` false and keeps the user's own settings untrimmed.
 
-`overrides` (`agents.Start.Overrides`) are the project's override files of the kind: an object, file name → the
-document as written (text), holding each file the manifest's `override_files` names that the project has in
-`.obor/<name>/` at its root (none: `null`), handed to every start (lead included). obor reads the files and checks that
-each parses (`.toml` as TOML, any other name as a JSON object); the kind merges each over the user's file of the same
-kind, which it reads itself from the config dir the request's `env` places, as a JSON Merge Patch (RFC 7396: objects
-merge key by key, `null` deletes a key, anything else replaces), on every start (agy) or on a trimmed start only
-(OpenCode). `root` is the project's root.
+`root` is the project's root. A setting a project wants for its agents goes in the CLI's own project config
+(`agents.ProjectConfig`: `.claude/settings.json`, `.codex/config.toml`, `opencode.json`, `.pi/settings.json`; agy's is
+the user's saved settings), which the kind reads itself from `dir` where its CLI does.
 
 OpenCode: `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` in `env` on a trimmed start ("" for a lead) hides the Claude skill
-dirs only; `opencode_override.json` merged over the user's `opencode.json[c]` is the base of its generated config
-file, and a lane's start disables the user's own MCP servers the project's `opencode.json[c]` does not define. A lane's
-start also names `OPENCODE_CONFIG_CONTENT` empty, so no server of the user's inline config reaches it; a lead's or
-role's start names it not at all, so the pane's own value stands. What the CLI has no switch for stays visible.
+dirs only; its generated config holds obor's own entries, and a lane's start disables the user's own MCP servers the
+project's `opencode.json[c]` does not define. A lane's start also names `OPENCODE_CONFIG_CONTENT` empty, so no server
+of the user's inline config reaches it; a lead's or role's start names it not at all, so the pane's own value stands.
+What the CLI has no switch for stays visible.
 
 ## The manifest
 
@@ -177,7 +173,7 @@ role's start names it not at all, so the pane's own value stands. What the CLI h
   "typed": true,
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false},
   "project_warnings": false,
-  "override_files": ["mykind_override.json"]
+  "project_config": ".mykind/settings.json"
 }
 ```
 
@@ -197,7 +193,7 @@ role's start names it not at all, so the pane's own value stands. What the CLI h
 | `typed` | every line is typed into the pane: `deliver` is never called |
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks) |
 | `project_warnings` | the kind answers `project-warnings` |
-| `override_files` | the names of the kind's override files in the project's `.obor/<name>/` (`agents.Overridable`): obor hands those the project has to `start` as `overrides`, and `obor config validate` checks them |
+| `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 
 ## Where the core branches on status
 

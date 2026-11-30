@@ -1,7 +1,6 @@
 package agents_test
 
 import (
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -296,9 +295,8 @@ func TestStartVars(t *testing.T) {
 }
 
 // MergePatch lays a patch over a target as RFC 7396 does: objects merged key by key, a null deleting the key, any
-// other value (a list too) replacing it, in a new map that shares no object with either. ParseOverride reads an
-// override file by its extension, TOML or JSON, and refuses what is no table or object.
-func TestMergePatchAndParseOverride(t *testing.T) {
+// other value (a list too) replacing it, in a new map that shares no object with either.
+func TestMergePatch(t *testing.T) {
 	a := map[string]any{"env": map[string]any{"A": "1", "B": "2"}, "model": "opus", "list": []any{"x"}, "gone": 1, "keep": true}
 	b := map[string]any{"env": map[string]any{"B": "3", "C": "4", "A": nil}, "model": map[string]any{"id": "m", "none": nil},
 		"list": []any{"y"}, "new": map[string]any{"k": true}, "gone": nil, "absent": nil}
@@ -317,23 +315,5 @@ func TestMergePatchAndParseOverride(t *testing.T) {
 	delete(only["env"].(map[string]any), "A")
 	if a["env"].(map[string]any)["A"] != "1" {
 		t.Errorf("MergePatch(a, nil) shares a's object: %v", a)
-	}
-
-	doc, err := agents.ParseOverride("config_override.toml", "model_reasoning_effort = \"low\"\n[features]\nweb_search = true\n")
-	if want := map[string]any{"model_reasoning_effort": "low", "features": map[string]any{"web_search": true}}; err != nil || !reflect.DeepEqual(doc, want) {
-		t.Errorf("ParseOverride(toml) = %v, %v, want %v", doc, err, want)
-	}
-	doc, err = agents.ParseOverride("settings_override.json", `{"big": 12345678901234567890, "off": null}`)
-	if want := map[string]any{"big": json.Number("12345678901234567890"), "off": nil}; err != nil || !reflect.DeepEqual(doc, want) {
-		t.Errorf("ParseOverride(json) = %v, %v, want %v (numbers as written)", doc, err, want)
-	}
-	for name, bad := range map[string]string{"a.toml": "x = ", "a.json": `{"x": `, "list.json": `[1]`, "null.json": `null`, "two.json": `{} {}`} {
-		if doc, err := agents.ParseOverride(name, bad); err == nil {
-			t.Errorf("ParseOverride(%s, %q) = %v, want an error", name, bad, doc)
-		}
-	}
-	in := agents.Start{Overrides: map[string]string{"ok.json": `{"a": 1}`, "bad.json": `{`}}
-	if in.Override("ok.json") == nil || in.Override("bad.json") != nil || in.Override("none.json") != nil {
-		t.Errorf("Start.Override: ok %v, bad %v, none %v, want a tree, nil, nil", in.Override("ok.json"), in.Override("bad.json"), in.Override("none.json"))
 	}
 }

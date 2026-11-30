@@ -6,19 +6,13 @@ package codex
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
 	"maps"
-	"math"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/BurntSushi/toml"
 
@@ -40,20 +34,18 @@ func EnvVarsTOML() string {
 
 // Start: `resume <sid>` before the type's args (with in.Effort: their model_reasoning_effort replaced by
 // -c model_reasoning_effort=<effort>), then --add-dir per write dir, then on a start that trims the user's settings
-// (in.TrimUser) the override's options and the default's (configArgs: the keys ConfigOverride sets; trimKeys false:
-// no plugins, no app connectors, no bundled skills; skills.config with the user's skills off, skillsOff; hooksOff:
-// the user's hooks HooksOverride drops; the rest of the user's config applies) and, on a lane's start (in.StrictMCP:
-// a worker, the owner's drive agent), the switches of the user's own MCP servers the project does not declare
-// (serversOff), then obor's server (with a kit), then the update check off, then the prompt (a resume carries none).
-// Codex takes no settings. Every key is compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part, `a.b`
-// and `[a]` then `b` two), the project's, the override's and the args' alike. A lane's start whose args set a key
-// under mcp_servers is refused (StartEnv: laneMCPArg).
+// (in.TrimUser) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills;
+// skills.config with the user's skills off, skillsOff; the rest of the user's config applies) and, on a lane's start
+// (in.StrictMCP: a worker, the owner's drive agent), the switches of the user's own MCP servers the project does not
+// declare (serversOff), then obor's server (with a kit), then the update check off, then the prompt (a resume carries
+// none). Codex takes no settings. Every key is compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part,
+// `a.b` and `[a]` then `b` two), the project's and the args' alike. A lane's start whose args set a key under
+// mcp_servers is refused (StartEnv: laneMCPArg).
 //
 // The project's committed .codex/config.toml in in.Dir outranks obor's policy: a top-level sandbox_mode drops
 // the base args' -s workspace-write, a top-level check_for_update_on_startup leaves the update check as the file sets
 // it, and a trim key the file sets (in any form: dotted, in a [table], an entry of a table it assigns whole, or as
-// [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they set it too,
-// and so is a trim key or the update check when ConfigOverride sets it (its -c carries it).
+// [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they set it too.
 // A file that does not parse is read as setting nothing: obor's flags then apply as if it were absent, no key is
 // guessed, and config validate warns with the file and the parse error.
 func (kind) Start(in agents.Start) []string {
@@ -71,14 +63,9 @@ func (kind) Start(in agents.Start) []string {
 	for _, d := range in.WriteDirs { // workspace-write writes the cwd only
 		out = append(out, "--add-dir", d)
 	}
-	var given []toml.Key // the keys ConfigOverride sets
 	if in.TrimUser {
-		config := in.Override(ConfigOverride)
-		given = settingKeys(config)
-		left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) || sets(given, k) }
-		off, dotted := serversOff(in, config, declared)
-		out = append(out, configArgs(in, config, top, off)...)
-		out = append(out, dotted...)
+		left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) }
+		out = append(out, serversOff(in, declared)...)
 		for _, k := range trimKeys {
 			if !left(k) {
 				out = append(out, "-c", dottedKey(k)+"=false")
@@ -86,9 +73,6 @@ func (kind) Start(in agents.Start) []string {
 		}
 		if off := skillsOff(in); off != "" && !left(skillsKey) {
 			out = append(out, "-c", dottedKey(skillsKey)+"="+off)
-		}
-		if off, _ := hooksOff(in); len(off) > 0 {
-			out = append(out, "-c", "hooks.state={"+strings.Join(off, ",")+"}")
 		}
 	}
 	if in.Kit != "" {
@@ -102,7 +86,7 @@ func (kind) Start(in agents.Start) []string {
 	}
 	// Codex's own "Update available" menu blocks a fresh start until someone picks "Skip"; a type arg that
 	// sets the key wins.
-	if !has(argKeys, updateCheck) && !has(top, updateCheck) && !has(given, updateCheck) {
+	if !has(argKeys, updateCheck) && !has(top, updateCheck) {
 		out = append(out, "-c", dottedKey(updateCheck)+"=false")
 	}
 	if in.Prompt != "" && in.Resume == "" {
@@ -111,17 +95,11 @@ func (kind) Start(in agents.Start) []string {
 	return out
 }
 
-// ConfigOverride and HooksOverride are Codex's override files (agents.OverrideDir): the first is laid over the
-// user's config.toml, the second over the user's hooks.json.
-const (
-	ConfigOverride = "config_override.toml"
-	HooksOverride  = "hooks_override.json"
-)
-
-func (kind) OverrideFiles() []string { return []string{ConfigOverride, HooksOverride} }
-
 // ConfigFile is the project's committed config, relative to the start dir.
 const ConfigFile = ".codex/config.toml"
+
+// ProjectConfig (agents.ProjectConfig) is the file a setting for Codex's agents belongs in.
+func (kind) ProjectConfig() string { return ConfigFile }
 
 // sandboxKey is Codex's sandbox setting; sandbox is the -s value of obor's base args (config.KindBaseArgs).
 var sandboxKey = toml.Key{"sandbox_mode"}
@@ -169,33 +147,34 @@ const (
 	oborMCP       = "obor"
 )
 
-// serversOff are the switches, on a lane's start (in.StrictMCP: a worker, the owner's drive agent), of the user's MCP
-// servers: each server of the user's config.toml (userDir) that the project does not declare and that is not obor's, by
-// Codex's own key `enabled = false`. The project declares a server by the name the config stores - in its ConfigFile
-// (declared, configKeys) or in ConfigOverride - a quoted name (one with a space or a dot) too. off are the entries of
-// one inline table at mcpServersKey for the names that need quotes: the start passes them in the same table as the
-// override's own entries (configArgs; -c honors no quoted part of a dotted key). dotted are the rest, for the start to
-// pass after configArgs' options (an inline table replaces what earlier -c options set under its key). The type's args
-// set no key under mcpServersKey on such a start (StartEnv refuses it: laneMCPArg).
-func serversOff(in agents.Start, config map[string]any, declared map[string]bool) (off map[string]any, dotted []string) {
+// serversOff are the -c options that switch off the user's MCP servers, on a lane's start (in.StrictMCP: a worker,
+// the owner's drive agent): each server of the user's config.toml (userDir) that the project does not declare and that
+// is not obor's, by Codex's own key `enabled = false`. The project declares a server by the name the config stores in
+// its ConfigFile (declared), a quoted name (one with a space or a dot) too. A name that needs quotes goes in one
+// inline table at mcpServersKey (a -c option honors no quoted part of a dotted key), before the dotted keys, which
+// the inline table's entries leave alone. The type's args set no key under mcpServersKey on such a start (StartEnv
+// refuses it: laneMCPArg).
+func serversOff(in agents.Start, declared map[string]bool) []string {
 	if !in.StrictMCP {
-		return nil, nil
+		return nil
 	}
-	override := tableNames(config, mcpServersKey)
+	var quoted []string
+	var dotted []string
 	for _, name := range userServers(in) {
-		if name == oborMCP || declared[name] || slices.Contains(override, name) {
+		if name == oborMCP || declared[name] {
 			continue
 		}
 		if bareKey.MatchString(name) {
 			dotted = append(dotted, "-c", mcpServersKey+"."+name+".enabled=false")
 			continue
 		}
-		if off == nil {
-			off = map[string]any{}
-		}
-		off[name] = map[string]any{"enabled": false}
+		quoted = append(quoted, tomlKeyPart(name)+"={enabled=false}")
 	}
-	return off, dotted
+	var out []string
+	if len(quoted) > 0 {
+		out = append(out, "-c", mcpServersKey+"={"+strings.Join(quoted, ",")+"}")
+	}
+	return append(out, dotted...)
 }
 
 // laneMCPArg is the first key the type's args set under mcpServersKey (dotted, or the whole table) on a lane's start
@@ -237,201 +216,6 @@ func tableNames(tree map[string]any, key string) []string {
 	return slices.Sorted(maps.Keys(t))
 }
 
-// A table Codex's -c is given inline replaces what earlier -c options set under its key (a dotted key after it
-// stays, and the user's config still merges in key by key), and -c does not honor a quoted part of a dotted key. So
-// an inline table is passed only where a key part needs quotes, never for a key the type's args set a key under,
-// and before every dotted key obor passes: configArgs' tables (a table before the tables under it; the lane's
-// switches of the user's quoted servers and the override's entries are entries of the one at mcpServersKey), then
-// its dotted keys and serversOff's switches, then the trim.
-
-// configArgs are the -c options of ConfigOverride's tree (config): each entry as -c <dotted key>=<value>, sorted, a
-// table entry by entry down to its leaves, the value as TOML (tomlValue). The entries of a table whose key needs
-// quotes are one inline table at the table's key, those tables first (each before the tables under it), and off's
-// entries (serversOff: the user's quoted servers a lane's start switches off) are entries of the one at
-// mcpServersKey, so a lane passes one table there. Codex lays each over the user's config key by key. Without each
-// entry the project's config sets (top, unset) and without the effort key when the start names an effort. A table
-// under a key the type's args set is not passed.
-func configArgs(in agents.Start, config map[string]any, top []toml.Key, off map[string]any) []string {
-	if len(off) > 0 { // the lane's switches beside the override's entries at mcp_servers
-		servers := map[string]any{}
-		if t, ok := config[mcpServersKey].(map[string]any); ok {
-			maps.Copy(servers, t)
-		}
-		maps.Copy(servers, off)
-		config = maps.Clone(config)
-		if config == nil {
-			config = map[string]any{}
-		}
-		config[mcpServersKey] = servers
-	}
-	argKeys := configArgKeys(in.Args)
-	var tables, leaves []string
-	var walk func(path toml.Key, v any)
-	walk = func(path toml.Key, v any) {
-		m, ok := v.(map[string]any)
-		if !ok {
-			leaves = append(leaves, dottedKey(path)+"="+tomlValue(v))
-			return
-		}
-		quoted := map[string]any{}
-		for k, c := range m {
-			if !bareKey.MatchString(k) {
-				quoted[k] = c
-			}
-		}
-		if len(quoted) > 0 && !slices.ContainsFunc(argKeys, func(k toml.Key) bool { return hasPrefix(k, path) }) {
-			tables = append(tables, dottedKey(path)+"="+tomlValue(quoted))
-		}
-		for _, k := range slices.Sorted(maps.Keys(m)) {
-			if bareKey.MatchString(k) {
-				walk(append(slices.Clip(path), k), m[k])
-			}
-		}
-	}
-	for _, k := range slices.Sorted(maps.Keys(config)) {
-		if k == effortKey && in.Effort != "" || !bareKey.MatchString(k) {
-			continue
-		}
-		if v, ok := unset(config[k], toml.Key{k}, top); ok {
-			walk(toml.Key{k}, v)
-		}
-	}
-	var out []string
-	for _, o := range slices.Concat(tables, leaves) {
-		out = append(out, "-c", o)
-	}
-	return out
-}
-
-// hookFile is the part of a Codex hooks file hooksOff reads: event → groups, each with its hooks.
-type hookFile struct {
-	Hooks map[string][]struct {
-		Hooks []any `json:"hooks"`
-	} `json:"hooks"`
-}
-
-// hooksOff compares the user's hooks.json (userDir) with it and HooksOverride merged (agents.MergePatch: the
-// document the project wants). off are the hooks.state entries that switch off each hook of the user's file the
-// merged document lacks, `"<hooks.json path>:<event, snake case>:<group index>:<hook index>"={enabled=false}`, the
-// events sorted: a hook's key is its position in the user's file, so it is built on every start. added are the
-// events of the hooks the merged document has and the user's file lacks, one per hook: Codex runs no hook from a -c
-// option, so they have no effect. A hook is the same when it is equal, key by key, to one of the same event (each
-// counted once). An absent user hooks.json is an empty document, so every hook of the merged one is added and none is
-// switched off. Both nil: no HooksOverride, no user dir, or a user file that cannot be read or is no hooks file (its
-// hooks stay as they are).
-func hooksOff(in agents.Start) (off, added []string) {
-	patch := in.Override(HooksOverride)
-	dir := userDir(in)
-	if patch == nil || dir == "" || in.Read == nil {
-		return nil, nil
-	}
-	path := filepath.Join(dir, "hooks.json")
-	b, err := in.Read(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		b = []byte("{}") // no user hooks: every hook of the merged document is added
-	} else if err != nil {
-		return nil, nil
-	}
-	doc, err := agents.JSONObject(b)
-	if err != nil {
-		return nil, nil
-	}
-	var user, want hookFile
-	mb, _ := json.Marshal(agents.MergePatch(doc, patch))
-	if json.Unmarshal(b, &user) != nil || json.Unmarshal(mb, &want) != nil {
-		return nil, nil
-	}
-	for _, event := range slices.Sorted(maps.Keys(user.Hooks)) {
-		var kept []any // the merged document's hooks of the event no user hook was matched to yet
-		for _, group := range want.Hooks[event] {
-			kept = append(kept, group.Hooks...)
-		}
-		for g, group := range user.Hooks[event] {
-			for i, hook := range group.Hooks {
-				at := slices.IndexFunc(kept, func(k any) bool { return reflect.DeepEqual(k, hook) })
-				if at < 0 {
-					off = append(off, tomlKeyPart(fmt.Sprintf("%s:%s:%d:%d", path, snake(event), g, i))+"={enabled=false}")
-					continue
-				}
-				kept = slices.Delete(kept, at, at+1)
-			}
-		}
-		for range kept {
-			added = append(added, event)
-		}
-	}
-	for _, event := range slices.Sorted(maps.Keys(want.Hooks)) {
-		if _, ok := user.Hooks[event]; ok {
-			continue
-		}
-		for _, group := range want.Hooks[event] {
-			for range group.Hooks {
-				added = append(added, event)
-			}
-		}
-	}
-	return off, added
-}
-
-// OverrideWarnings (agents.OverrideChecker): each hook HooksOverride adds to the user's (it does not run).
-func (kind) OverrideWarnings(in agents.Start) []string {
-	var out []string
-	_, added := hooksOff(in)
-	for _, event := range added {
-		out = append(out, HooksOverride+": adds a "+event+" hook: Codex runs none from an override; add it to the "+
-			"project's own Codex hooks instead")
-	}
-	return out
-}
-
-// snake is a hook event's name as hooks.state spells it: SessionStart → session_start.
-func snake(event string) string {
-	var b strings.Builder
-	for i, r := range event {
-		if unicode.IsUpper(r) && i > 0 {
-			b.WriteByte('_')
-		}
-		b.WriteRune(unicode.ToLower(r))
-	}
-	return b.String()
-}
-
-// settingKeys are the keys settings set, each leaf by its parts (a table's entries, not the table).
-func settingKeys(settings map[string]any) []toml.Key {
-	var keys []toml.Key
-	var walk func(path toml.Key, v any)
-	walk = func(path toml.Key, v any) {
-		m, ok := v.(map[string]any)
-		if !ok {
-			keys = append(keys, path)
-			return
-		}
-		for k, c := range m {
-			walk(append(slices.Clip(path), k), c)
-		}
-	}
-	for k, v := range settings {
-		walk(toml.Key{k}, v)
-	}
-	return keys
-}
-
-// unset is a setting's value v (at path) without what the project's config sets (keys): a table entry by entry,
-// any other value as a whole. ok false: nothing of it is left.
-func unset(v any, path toml.Key, keys []toml.Key) (rest any, ok bool) {
-	m, isObject := v.(map[string]any)
-	if !isObject {
-		return v, !sets(keys, path)
-	}
-	out := map[string]any{}
-	for k, c := range m {
-		if r, ok := unset(c, append(slices.Clip(path), k), keys); ok {
-			out[k] = r
-		}
-	}
-	return out, len(out) > 0
-}
-
 // dottedKey is a key whose parts are bare as Codex's -c takes it: its parts joined by dots.
 func dottedKey(k toml.Key) string { return strings.Join(k, ".") }
 
@@ -455,48 +239,6 @@ func tomlKeyPart(k string) string {
 	}
 	b, _ := json.Marshal(k)
 	return string(b)
-}
-
-// tomlValue is a value of a parsed TOML document (agents.ParseOverride) as one line of TOML: a table as an inline
-// table (keys sorted), an array of values or of tables as an array, a date-time as RFC 3339, a string as a basic
-// string.
-func tomlValue(v any) string {
-	switch x := v.(type) {
-	case map[string]any:
-		var parts []string
-		for _, k := range slices.Sorted(maps.Keys(x)) {
-			parts = append(parts, tomlKeyPart(k)+"="+tomlValue(x[k]))
-		}
-		return "{" + strings.Join(parts, ",") + "}"
-	case []map[string]any:
-		var parts []string
-		for _, e := range x {
-			parts = append(parts, tomlValue(e))
-		}
-		return "[" + strings.Join(parts, ",") + "]"
-	case []any:
-		var parts []string
-		for _, e := range x {
-			parts = append(parts, tomlValue(e))
-		}
-		return "[" + strings.Join(parts, ",") + "]"
-	case string:
-		b, _ := json.Marshal(x) // a JSON string is a TOML basic string
-		return string(b)
-	case float64:
-		switch {
-		case math.IsInf(x, 0):
-			return strings.ToLower(strconv.FormatFloat(x, 'g', -1, 64))[:4]
-		case math.IsNaN(x):
-			return "nan"
-		case x == math.Trunc(x) && math.Abs(x) < 1e15:
-			return strconv.FormatFloat(x, 'f', 1, 64)
-		}
-		return strconv.FormatFloat(x, 'g', -1, 64)
-	case time.Time:
-		return x.Format(time.RFC3339Nano)
-	}
-	return fmt.Sprint(v) // a whole number, a bool
 }
 
 // projectKeys are the keys the start dir's ConfigFile sets, each by its parts, and the MCP servers it declares, each

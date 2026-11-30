@@ -19,8 +19,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/BurntSushi/toml"
 )
 
 // Kind is one agent CLI as obor drives it.
@@ -87,11 +85,8 @@ type Start struct {
 	// SettingsFile is the file that holds the start's settings in place of Settings and of the user's own (a
 	// Preparer wrote it: claude's settings file); "": none.
 	SettingsFile string
-	// MCPFile is the file of the MCP servers the start loads in place of the user's own (a Preparer wrote it:
-	// claude's --mcp-config file of a start whose override names MCP servers); "": none.
-	MCPFile string
-	Resume  string // the session id to resume ("": fresh)
-	Prompt  string // the first prompt of a fresh start, one line ("": none)
+	Resume       string // the session id to resume ("": fresh)
+	Prompt       string // the first prompt of a fresh start, one line ("": none)
 	// Name is the session's display name, for a kind that takes one on its command line (claude: --name; pi: --name; a
 	// name the args set wins): a launch's start names it "<project> <agent>". A kind whose start takes none (codex,
 	// agy) ignores it. "" none.
@@ -115,11 +110,6 @@ type Start struct {
 	// Every other user setting applies, and so do the project's own config and obor's wiring. false: the user's own
 	// settings are not trimmed (a lead).
 	TrimUser bool
-	// Overrides are the project's override files of this kind (OverrideDir: the names its Overridable lists), file
-	// name → document as written, each merged over the user's file of the same kind (MergePatch) after the kind's
-	// default; a file the project lacks has no entry. Handed to every start: agy applies them on every start (lead
-	// included), claude, codex and opencode on a TrimUser start only.
-	Overrides map[string]string
 	// Root is the project's root (the main checkout), for a kind that reads what the user keeps per project
 	// (claude: the MCP servers ~/.claude.json holds for it); "": none is named.
 	Root string
@@ -148,44 +138,18 @@ type Start struct {
 	Dir string
 }
 
-// OverrideDir is the dir of kind's override files, relative to the project's root.
-func OverrideDir(kind string) string { return filepath.Join(".obor", kind) }
-
-// Overridable is a kind a project overrides the user's own settings of, with files in the CLI's own format:
-// OverrideFiles are their names in OverrideDir (obor reads them at the project's root and hands them to the start as
-// Start.Overrides).
-type Overridable interface {
-	OverrideFiles() []string
+// ProjectConfig is a kind with a config file a setting belongs in: ProjectConfig is its path (the project's own file,
+// or the CLI's saved settings where it keeps no project settings file); "" when it names none.
+type ProjectConfig interface {
+	ProjectConfig() string
 }
 
-// OverrideFiles are the override file names of k (nil: it takes none).
-func OverrideFiles(k Kind) []string {
-	if o, ok := k.(Overridable); ok {
-		return o.OverrideFiles()
+// ProjectConfigOf is the config file of k a setting belongs in (ProjectConfig); "" when k names none.
+func ProjectConfigOf(k Kind) string {
+	if c, ok := k.(ProjectConfig); ok {
+		return c.ProjectConfig()
 	}
-	return nil
-}
-
-// OverrideChecker is a kind with notes on a start's override files beyond their parse: OverrideWarnings are `obor
-// config validate`'s, "<file>: <why>" each, for in (a start's Overrides, Env, Read, Dir and Root).
-type OverrideChecker interface {
-	OverrideWarnings(in Start) []string
-}
-
-// ParseOverride is the override file name's document as its tree: a .toml file as TOML, any other as JSON (its
-// numbers as written). An error: it does not parse, or it is no object (a table).
-func ParseOverride(name, doc string) (map[string]any, error) {
-	if strings.HasSuffix(name, ".toml") {
-		var m map[string]any
-		if _, err := toml.Decode(doc, &m); err != nil {
-			return nil, err
-		}
-		if m == nil {
-			m = map[string]any{}
-		}
-		return m, nil
-	}
-	return JSONObject([]byte(doc))
+	return ""
 }
 
 // JSONObject is b as a JSON object, its numbers as written; an error: it does not parse, or it is no object.
@@ -203,20 +167,6 @@ func JSONObject(b []byte) (map[string]any, error) {
 		return nil, errors.New("text after the JSON object")
 	}
 	return m, nil
-}
-
-// Override is the tree of the start's override file name (ParseOverride); nil: the start has none, or it does not
-// parse (config.Model.Launch refuses such a start before the kind sees it).
-func (in Start) Override(name string) map[string]any {
-	doc, ok := in.Overrides[name]
-	if !ok {
-		return nil
-	}
-	m, err := ParseOverride(name, doc)
-	if err != nil {
-		return nil
-	}
-	return m
 }
 
 // MergePatch is target with patch laid over it as a JSON Merge Patch (RFC 7396), as a new map that shares no object
@@ -723,8 +673,7 @@ type Current interface {
 }
 
 // AsNow is k for one start, built at the launch boundary: a Current kind as its command describes it now, any other
-// kind itself. What the start reads of the kind (its override files, its caps) and the start call are of one
-// description.
+// kind itself. What the start reads of the kind (its caps) and the start call are of one description.
 func AsNow(k Kind) (Kind, error) {
 	if c, ok := k.(Current); ok {
 		return c.AsNow()
@@ -753,8 +702,7 @@ type Whole interface {
 }
 
 // Preparer is a Split kind whose start reads or writes files before its argv is built (claude's merged settings
-// file): Prepare is in with that done and what it wrote named (Start.SettingsFile, Start.MCPFile). An error refuses
-// the start.
+// file): Prepare is in with that done and what it wrote named (Start.SettingsFile). An error refuses the start.
 type Preparer interface {
 	Prepare(in Start) (Start, error)
 }
@@ -773,7 +721,7 @@ type Split interface {
 
 // StartOf is k's start of in, a complete Start built once at the launch boundary: a Whole kind's one call;
 // a Split kind's env (StartEnv) and its argv in two passes of Start: the type's launch args (Args with
-// Settings or SettingsFile, MCPFile, Effort, StrictMCP, TrimUser and Overrides with Env and Dirs, WriteDirs), then the
+// Settings or SettingsFile, Effort, StrictMCP, TrimUser with Env and Dirs, WriteDirs), then the
 // start over them (Kit, Resume, Session, Prompt), Dir and Read in both; a Preparer's Prepare comes first. An error: the start cannot carry
 // in.Effort or its args (StartEnv), a plugin kind's start or a Prepare failed, or k has no start.
 func StartOf(k Kind, in Start) (Launch, error) {
@@ -793,8 +741,8 @@ func StartOf(k Kind, in Start) (Launch, error) {
 			return Launch{}, err
 		}
 	}
-	args := s.Start(Start{Args: in.Args, Settings: in.Settings, SettingsFile: in.SettingsFile, MCPFile: in.MCPFile,
-		Effort: in.Effort, StrictMCP: in.StrictMCP, TrimUser: in.TrimUser, Overrides: in.Overrides, Env: in.Env,
+	args := s.Start(Start{Args: in.Args, Settings: in.Settings, SettingsFile: in.SettingsFile,
+		Effort: in.Effort, StrictMCP: in.StrictMCP, TrimUser: in.TrimUser, Env: in.Env,
 		Dirs: in.Dirs, WriteDirs: in.WriteDirs, Dir: in.Dir, Read: in.Read})
 	args = s.Start(Start{Kit: in.Kit, Args: args, Resume: in.Resume, Session: in.Session, Prompt: in.Prompt,
 		Name: in.Name, Dir: in.Dir, Read: in.Read})
