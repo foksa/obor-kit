@@ -286,5 +286,5 @@ func stopAlarmRule(_ context.Context, a *App, p *proj, _ *Loop, now time.Time) (
 	}
 	title, body := "obor: "+p.name+" needs you", strings.TrimPrefix(s.Line, "[obor] ")+stillStopped
 	return s.Seq, action{line: s.Line + stillStopped,
-		after: func(ctx context.Context) { a.toast(ctx, title, body) }}, true
+		after: func(ctx context.Context) { a.toast(ctx, p, title, body) }}, true
 }

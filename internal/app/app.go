@@ -117,6 +117,11 @@ type App struct {
 	p         *proj            // Options.Root's project once loaded (loadProject); nil before
 	obs       map[string]*seen // by pane id: every pane of the last snapshot and the events since
 	skews     map[string]bool  // by agent and version: the wire callers whose obor differs from serve's and were logged
+	// blocked: by agent, the observed moment its pane's status became blocked whose toast went (blockedRule, UnixNano):
+	// one toast per wait. toasts: the delivery results notify logged, by title and outcome: one line each per serve
+	// start. Both are the process's, like obs.
+	blocked map[string]int64
+	toasts  map[[2]string]bool
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).

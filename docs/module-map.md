@@ -140,6 +140,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
+| `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
 | `configset.go` | the owner's setup edit from obor web, through the `ConfigFile` port | `App.configCall` |
@@ -203,7 +204,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `stopped.go` | the agents' stop report (`stopped` call): a worker's and a role's stop | `App.stoppedCall` |
 | `stopstep.go` | a task worker's stop as a step of the merge loop, for a move or a drop | `mtask.foldStop` |
 | `stopwake.go` | the wake of a stopped agent at its rate limit's reset | `App.stopWakes` |
-| `toast.go` | the owner's herdr toast, a rule action's best-effort after | `App.toast` |
+| `toast.go` | the owner's toast, a rule action's best-effort after, and its delivery result in serve's log | `App.toast` |
 | `trust.go` | a pane's trust prompt: the needs-you it raises and its answer | `trustHeld` |
 | `verbs.go` | `leadOrOwner`: the lead's and the owner's admission of a method, its one refusal line; `leadOr`: a custom role's grant by its `roles.<name>.verbs` | `leadOrOwner` |
 | `verdict.go` | a job's verdict call and its fold | `App.verdict` |

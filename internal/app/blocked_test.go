@@ -1,0 +1,156 @@
+package app
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"obor/internal/app/event"
+	"obor/internal/app/port"
+)
+
+// TestBlockedRule is the blocked agent's rule table: every agent pane obor resolves that the terminal reports blocked
+// gets one toast per wait, none while it stays blocked, and one more for a new wait; a lane worker of an open task is
+// the watchdog's. The toast's delivery result is logged once per serve start.
+func TestBlockedRule(t *testing.T) {
+	t.Parallel()
+	pass := func(h *harness) {
+		h.a.rulePass(context.Background(), []rule{{name: ruleBlocked, when: blockedRule}}, withAppCfg(h.a, &Loop{}))
+	}
+	// lead is a pane of the project labelled with the lead's agent, blocked by the terminal.
+	lead := func(h *harness) {
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p3", Group: "pj", Cwd: h.root, Label: "pj-lead",
+			Agent: "claude", Status: "blocked", Note: "permission: approve Bash"})
+		h.connect()
+		assertResolved(t, h, "w1:p3")
+	}
+	role := func(h *harness) {
+		addRecord(t, h, event.MsgTask, event.StepBriefed, event.KindFact, event.Message{To: "pj-rev"})
+		h.snap.Panes = append(h.snap.Panes, port.Pane{ID: "w1:p4", Group: "pj", Cwd: h.root, Label: "pj-rev",
+			Agent: "claude", Status: "blocked"})
+		h.connect()
+		assertResolved(t, h, "w1:p4")
+	}
+	t.Run("a blocked lead: one toast", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		pass(h)
+		want := "obor: pj: pj-lead waits on you: permission: approve Bash"
+		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+			t.Fatalf("toasts %q, want %q", h.panes.notes, want)
+		}
+		// The result is logged once, and through what: a toast that was shown is visible too.
+		out := h.a.opt.Out.(*bytes.Buffer).String()
+		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you": shown through herdr`) {
+			t.Errorf("serve log %q does not name the toast's shown result through herdr", out)
+		}
+	})
+	t.Run("still blocked next pass: none", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		pass(h)
+		pass(h)
+		pass(h)
+		if len(h.panes.notes) != 1 {
+			t.Errorf("toasts %q, want the wait's one", h.panes.notes)
+		}
+	})
+	t.Run("idle then blocked again: a second toast", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		pass(h)
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "idle" })
+		pass(h)
+		h.now = h.now.Add(time.Minute)
+		h.status("w1:p3", func(p *port.Pane) { p.Status = "blocked" })
+		assertResolved(t, h, "w1:p3")
+		pass(h)
+		if len(h.panes.notes) != 2 {
+			t.Fatalf("toasts %q, want one for each wait", h.panes.notes)
+		}
+		out := h.a.opt.Out.(*bytes.Buffer).String()
+		if strings.Count(out, `notification "obor: pj: pj-lead waits on you": shown`) != 1 {
+			t.Errorf("serve log %q names the title's result more than once in this serve", out)
+		}
+	})
+	t.Run("a toast not shown: logged, not retried", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		calls := 0
+		h.panes.notifyFn = func() error {
+			calls++
+			return &port.NotShown{Reason: "rate_limited"}
+		}
+		pass(h)
+		pass(h)
+		if calls != 1 {
+			t.Errorf("toast calls %d, want the wait's one (no retry)", calls)
+		}
+		out := h.a.opt.Out.(*bytes.Buffer).String()
+		if !strings.Contains(out, `notification "obor: pj: pj-lead waits on you": not shown: rate_limited through herdr`) {
+			t.Errorf("serve log %q does not name the toast's not-shown result and its reason", out)
+		}
+	})
+	t.Run("a blocked lane agent of an open task: none", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		h.a.mu.Lock()
+		p := h.proj()
+		if p.tasks["T-1"] == nil || p.lanes[0].Agent != "pj-l-01" {
+			h.a.mu.Unlock()
+			t.Fatalf("precondition: task T-1 open %v on lane %q", p.tasks["T-1"] != nil, p.lanes[0].Agent)
+		}
+		h.a.mu.Unlock()
+		h.status("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
+		assertResolved(t, h, "w1:p1")
+		pass(h)
+		if len(h.panes.notes) != 0 {
+			t.Errorf("toasts %q, want none: the watchdog's needs-you toasts the lane's worker", h.panes.notes)
+		}
+	})
+	t.Run("a blocked role agent: one toast with the question's first line", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		h.panes.screen = "Allow the command?\n$ make check\n\n1. yes  2. no"
+		role(h)
+		pass(h)
+		want := "obor: pj: pj-rev waits on you: Allow the command?"
+		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+			t.Errorf("toasts %q, want %q", h.panes.notes, want)
+		}
+	})
+	t.Run("after a serve restart while blocked: none", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		lead(h)
+		pass(h)
+		restartRig(t, h)
+		h.connect() // a restarted serve connects again: the same pane observation and identity table
+		assertResolved(t, h, "w1:p3")
+		pass(h)
+		if len(h.panes.notes) != 1 {
+			t.Errorf("toasts %q, want none again for the same wait", h.panes.notes)
+		}
+	})
+}
+
+// assertResolved: pane id is a pane of pj now, and the identity table proves the agent that runs it.
+func assertResolved(t *testing.T, h *harness, id string) {
+	t.Helper()
+	h.a.mu.Lock()
+	defer h.a.mu.Unlock()
+	o := h.a.obs[id]
+	if o == nil || o.pane.Agent == "" {
+		t.Fatalf("precondition: %s is not a pane running an agent", id)
+	}
+	if _, ok := h.proj().reg.WhoIs(o.pane); !ok {
+		t.Fatalf("precondition: the identity table does not resolve %s", id)
+	}
+}

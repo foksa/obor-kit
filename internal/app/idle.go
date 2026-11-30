@@ -322,7 +322,7 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 	}
 	title, body := "obor: "+p.name+" is idle", strings.TrimPrefix(idleLine(n.last), "[obor] ")
 	return key, action{line: idleLine(n.last) + " (again, " + describe.Age(now.Sub(since)) + ")",
-		call: func(ctx context.Context) error { return a.panes.Notify(ctx, title, body) }}, true
+		call: func(ctx context.Context) error { return a.notify(ctx, p, title, body) }}, true
 }
 
 // idlePing decides the ping at now: the seq its line is keyed by (the rule's did key, so each goes once) and when its
@@ -438,7 +438,7 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	}
 	if d.Owner {
 		ctx, cancel := context.WithTimeout(context.Background(), ownerToastWait)
-		a.toast(ctx, "obor: "+p.name+" waits on you", why)
+		a.toast(ctx, p, "obor: "+p.name+" waits on you", why)
 		cancel()
 	}
 	return d.Reply, nil
