@@ -24,7 +24,7 @@ func TestOverlayMatchesJq(t *testing.T) {
 		{"null heavy clears it", ".merge.check", `{"cmd":"x","timeout":5}`},
 		{"null slots.max clears it", ".checks.heavy_at_once", ``},
 		{"its sibling is kept", ".checks.slot_dir", `"/s"`},
-		{"null prompt_extra clears it", ".agents.kinds.claude.job_note", ``},
+		{"null job_note clears it", ".agents.kinds.claude.job_note", ``},
 		{"a list is replaced", ".agents.kinds.claude.args", `["c"]`},
 		{"flat overlay", ".project.agent_prefix", `"qq"`},
 	} {
@@ -44,7 +44,7 @@ func TestOverlayMatchesJq(t *testing.T) {
 		t.Errorf("typed command after a null heavy: %+v", cmd)
 	}
 	if m, _ := c.Model("opus"); m.PromptExtra != "" || !reflect.DeepEqual(m.Args, []string{"--permission-mode", "auto", "--model", "opus", "c"}) {
-		t.Errorf("typed model after a null prompt_extra: %+v", m)
+		t.Errorf("typed model after a null job_note: %+v", m)
 	}
 	if c.Data.Checks.HeavyAtOnce != nil || c.Data.Checks.SlotDir != "/s" {
 		t.Errorf("typed checks after a null heavy_at_once: %+v", c.Data.Checks)

@@ -55,6 +55,9 @@ type Manifest struct {
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
+	// JobNote is the text every work job an agent of this kind gets adds after the job's wake: the kind's own words on
+	// what its CLI does (obor's extension, not a sandbox, enforces the role text's denials); "": none.
+	JobNote string `json:"job_note,omitempty"`
 }
 
 // Caps are agents.Caps as the manifest spells them; Status and Transcript come from the manifest's status and
@@ -421,6 +424,14 @@ func (k *Kind) Efforts() []string {
 func (k *Kind) ProjectConfig() string {
 	if m := k.cached(); m != nil {
 		return m.ProjectConfig
+	}
+	return ""
+}
+
+// JobNote (agents.JobNoter) is the manifest's job_note: the text each of the kind's work jobs carries.
+func (k *Kind) JobNote() string {
+	if m := k.cached(); m != nil {
+		return m.JobNote
 	}
 	return ""
 }

@@ -40,6 +40,10 @@ const Version = 1
 // Name is the kind's name (models.<name>.kind, kinds.<name>) and its CLI's executable.
 const Name = "agy"
 
+// JobNote is what every work job of an agy agent carries: the extension, not a sandbox, enforces the role text's
+// denials.
+const JobNote = "You run in Antigravity, not in a sandbox: obor's extension enforces the role text's denials."
+
 // efforts are agy's --effort values (agy --help: low|medium|high|xhigh|max). Which of them a model has is agy's (its
 // `agy models` lists a slug per model and effort); start refuses one the model lacks.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -156,7 +160,8 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 // acp` (ValueOpts: agy --help). The transcript is the conversation's transcript.jsonl (turn what: context reads it).
 // Inbox: InboxRecord, the agentapi variables of the commands the agent runs, which deliver sends with (agy's agentapi
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
-// setup agents writes and obor setup mcp checks.
+// setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
+// denials.
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -177,6 +182,7 @@ func describe() map[string]any {
 		"mcp_lane": map[string]any{"registered": true, "static": true,
 			"how": MCPFile + " (the project's committed workspace config: obor mcp on the agent's PATH)"},
 		"project_config": ProjectConfig,
+		"job_note":       JobNote,
 	}
 }
 

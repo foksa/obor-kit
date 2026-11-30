@@ -116,6 +116,19 @@ func TestValidate(t *testing.T) {
 		// a kit kind's binary is the default (no FAIL for a missing plugin): a config that uses OpenCode (the
 		// default levels' deepseek) with no agents.kinds.opencode.plugin validates clean.
 		{name: "no agents.kinds.opencode.plugin, OpenCode used: answered in process, clean", edits: []edit{del("agents.kinds")}},
+		{name: "a kit kind's plugin line is redundant", edits: []edit{
+			set("agents.kinds.opencode", map[string]any{"plugin": "obor-kind-opencode"})},
+			want: []string{"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},
+		{name: "a kit kind's plugin line by path to its binary is redundant", edits: []edit{
+			set("agents.kinds.pi", map[string]any{"plugin": "bin/obor-kind-pi"})},
+			want: []string{"WARN .agents.kinds.pi.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},
+		{name: "a config job note moves to AGENTS.md", edits: []edit{
+			set("agents.kinds.claude", map[string]any{"job_note": "Quote failures only."})},
+			want: []string{"WARN .agents.kinds.claude.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
+		{name: "a kit kind's plugin line and job note each warn", edits: []edit{
+			set("agents.kinds.agy", map[string]any{"plugin": "obor-kind-agy", "job_note": "Quote failures only."})},
+			want: []string{"WARN .agents.kinds.agy.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it",
+				"WARN .agents.kinds.agy.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
 		{name: "a new model needs its kind", edits: []edit{set("agents.models.cur", map[string]any{"id": "x"})},
 			want: []string{"FAIL .agents.models.cur.kind: required (agy, claude, codex, opencode, pi)"}},
 		// every entry names its kind, one obor init's starter list has too; a ref to it says the kind is missing.
@@ -636,6 +649,29 @@ func TestPluginKind(t *testing.T) {
 	}
 	if _, ok := without.Kind("mine"); ok {
 		t.Error("a config without kinds.mine has kind mine")
+	}
+}
+
+// A kit kind's plugin line naming another executable is a replacement, not the redundant line: validate describes it
+// as any plugin kind's (a missing or non-executable replacement FAILs) and reports no redundancy warning.
+func TestKitKindReplacementPlugin(t *testing.T) {
+	p := newProject(t)
+	cmd := filepath.Join(p.Root, "tools", "my-opencode")
+	if err := os.MkdirAll(filepath.Dir(cmd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\ncat >/dev/null\necho '{\"version\":1,\"name\":\"opencode\",\"status\":\"terminal\"}'\n"
+	if err := os.WriteFile(cmd, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got := validate(t, p, set("agents.kinds.opencode", map[string]any{"plugin": "tools/my-opencode"})); len(got) != 0 {
+		t.Errorf("a kit kind's replacement plugin: %q, want OK (no redundancy warning)", got)
+	}
+	missing := filepath.Join(p.Root, "tools", "missing")
+	want := "FAIL .agents.kinds.opencode.plugin: "
+	if got := validate(t, p, set("agents.kinds.opencode", map[string]any{"plugin": "tools/missing"})); !slices.ContainsFunc(got,
+		func(s string) bool { return strings.HasPrefix(s, want) && strings.Contains(s, missing) }) {
+		t.Errorf("a missing replacement plugin: %q, want a %q FAIL naming %s", got, want, missing)
 	}
 }
 

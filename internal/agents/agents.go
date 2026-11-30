@@ -138,6 +138,20 @@ type Start struct {
 	Dir string
 }
 
+// JobNoter is a kind whose work jobs carry a note of its own: JobNote is the text after the job's wake (what the
+// kind's CLI does, such as obor's extension, not a sandbox, enforcing the role text's denials); "" none.
+type JobNoter interface {
+	JobNote() string
+}
+
+// JobNoteOf is k's job note (JobNoter): "" when the kind gives none.
+func JobNoteOf(k Kind) string {
+	if n, ok := k.(JobNoter); ok {
+		return n.JobNote()
+	}
+	return ""
+}
+
 // ProjectConfig is a kind with a config file a setting belongs in: ProjectConfig is its path (the project's own file,
 // or the CLI's saved settings where it keeps no project settings file); "" when it names none.
 type ProjectConfig interface {

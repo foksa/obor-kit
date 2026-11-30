@@ -16,6 +16,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/store"
+	ockind "obor/kinds/opencode/kind"
 )
 
 // The worker's job is open before its start: a fetch and a task_done during the start are taken, and the
@@ -631,9 +632,9 @@ func TestRoleTextAtTheCapIsInlined(t *testing.T) {
 	}
 }
 
-// The job's prompt_extra is the kind's of the model its dispatch chose (kinds.<kind>.prompt_extra); a
-// dispatch that recorded no model carries none.
-func TestWorkTextPromptExtraIsTheDispatchsModels(t *testing.T) {
+// The job's note is the dispatch's model's: its config note (agents.kinds.<kind>.job_note) is added, and a dispatch
+// that recorded no model carries none.
+func TestWorkTextJobNoteIsTheDispatchsModels(t *testing.T) {
 	t.Parallel()
 	p, kit := roleFixture(t, "# Role: worker\nkit rules\n", "")
 	cfg := `{"version":2,"project":{"name":"pj"},"lanes":{"count":1},"agents":{"docs_dir":"doc/roles",` + harnessModels + `,"kinds":{
@@ -644,18 +645,46 @@ func TestWorkTextPromptExtraIsTheDispatchsModels(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !strings.Contains(text, "Codex extra.") || strings.Contains(text, "Claude extra.") {
-		t.Errorf("a luna:high dispatch: want codex's prompt_extra only:\n%s", text)
+		t.Errorf("a luna:high dispatch: want codex's job note only:\n%s", text)
 	}
 	text, err = workText(loadCfg(t, p.root), mtask{task: "T-9", lane: "L-01", disp: event.Dispatch{Lane: "L-01", Type: "opus"}}, kit)
 	if err != nil || !strings.Contains(text, "Claude extra.") || strings.Contains(text, "Codex extra.") {
-		t.Errorf("an opus dispatch: want claude's prompt_extra only (%v):\n%s", err, text)
+		t.Errorf("an opus dispatch: want claude's job note only (%v):\n%s", err, text)
 	}
 	text, err = workText(loadCfg(t, p.root), mtask{task: "T-9", lane: "L-01", disp: event.Dispatch{Lane: "L-01"}}, kit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(text, "Claude extra.") || strings.Contains(text, "Codex extra.") {
-		t.Errorf("a dispatch with no model: want no prompt_extra:\n%s", text)
+		t.Errorf("a dispatch with no model: want no job note:\n%s", text)
+	}
+}
+
+// An OpenCode worker's job carries the kind's own note once; a config note is added beside it. The job's text is the
+// one the worker fetches, so the note rides there, never on the start's typed line.
+func TestWorkTextCarriesTheKindsJobNote(t *testing.T) {
+	t.Parallel()
+	p, kit := roleFixture(t, "# Role: worker\nkit rules\n", "")
+	writeRoleFile(t, filepath.Join(p.root, ".obor", "config.json"),
+		`{"version":2,"project":{"name":"pj"},"lanes":{"count":1},"agents":{"docs_dir":"doc/roles",`+harnessModels+`}}`)
+	job := func() string {
+		text, err := workText(loadCfg(t, p.root), mtask{task: "T-9", lane: "L-01",
+			disp: event.Dispatch{Lane: "L-01", Type: "deepseek"}}, kit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return text
+	}
+	if text := job(); strings.Count(text, ockind.JobNote) != 1 {
+		t.Errorf("an OpenCode worker's job carries the kind's note %d times, want once:\n%s",
+			strings.Count(text, ockind.JobNote), text)
+	}
+	writeRoleFile(t, filepath.Join(p.root, ".obor", "config.json"),
+		`{"version":2,"project":{"name":"pj"},"lanes":{"count":1},"agents":{"docs_dir":"doc/roles",`+harnessModels+`,`+
+			`"kinds":{"opencode":{"job_note":"Quote failures only."}}}}`)
+	text := job()
+	if strings.Count(text, ockind.JobNote) != 1 || !strings.Contains(text, "Quote failures only.") {
+		t.Errorf("a config note is added beside the kind's once:\n%s", text)
 	}
 }
 

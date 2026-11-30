@@ -83,6 +83,9 @@ func TestManifest(t *testing.T) {
 	if !slices.Equal(k.Vars(), []string{kind.ResumeVar}) {
 		t.Errorf("Vars = %q", k.Vars())
 	}
+	if got := agents.JobNoteOf(k); got != "You run in pi, not in a sandbox: obor's extension enforces the role text's denials." {
+		t.Errorf("JobNote = %q, want the extension/denial sentence", got)
+	}
 	in, err := agents.InstallOf(k, "/kit", "", env(map[string]string{"HOME": "/h"}))
 	if m := in.MCP; err != nil || m.Where != agents.PerStart || m.Path != "" || m.Entry != nil {
 		t.Errorf("Install = %+v, %v: want per start, nothing user-global", in, err)

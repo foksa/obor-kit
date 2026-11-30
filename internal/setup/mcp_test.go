@@ -250,6 +250,57 @@ func TestSetupAgentsCachesNoKitKind(t *testing.T) {
 	}
 }
 
+// obor setup agents removes a kit kind's redundant plugin line from .obor/config.json (the line names the kit binary,
+// or a path whose base name is that binary: obor answers the kit kind in process), keeps a kit kind's replacement
+// executable and another kind's plugin line, whose commands it describes as before.
+func TestSetupAgentsDropsKitPlugin(t *testing.T) {
+	x := newFx(t, testkit.Set("agents.kinds.opencode", map[string]any{"plugin": "obor-kind-opencode"}),
+		testkit.Set("agents.kinds.pi", map[string]any{"plugin": "bin/obor-kind-pi"}),
+		testkit.Set("agents.kinds.agy", map[string]any{"plugin": "tools/my-agy"}),
+		testkit.Set("agents.kinds.mine", map[string]any{"plugin": "obor-kind-mine"}))
+	script := func(name string) string {
+		return "#!/bin/sh\ncat >/dev/null\ncase $1 in\n" +
+			"describe) echo '{\"version\":1,\"name\":\"" + name + "\",\"status\":\"terminal\"}';;\n" +
+			"install) echo '{\"version\":1,\"mcp\":{\"where\":\"start\"}}';;\nesac\n"
+	}
+	for path, name := range map[string]string{
+		filepath.Join(x.Root, "tools", "my-agy"): "agy",
+		filepath.Join(x.Root, "obor-kind-mine"):  "mine",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(script(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := x.ok(t, "agents")
+	has(t, out, "config agents.kinds = no plugin line for opencode, pi (uncommitted: commit it)", "the lines dropped")
+	var doc struct {
+		Agents struct {
+			Kinds map[string]struct {
+				Plugin string `json:"plugin"`
+			} `json:"kinds"`
+		} `json:"agents"`
+	}
+	if err := json.Unmarshal([]byte(x.Read(".obor/config.json")), &doc); err != nil {
+		t.Fatalf("the config: %v\n%s", err, x.Read(".obor/config.json"))
+	}
+	for _, kind := range []string{"opencode", "pi"} {
+		if _, ok := doc.Agents.Kinds[kind]; ok {
+			t.Errorf("agents.kinds still names %s:\n%s", kind, x.Read(".obor/config.json"))
+		}
+	}
+	for kind, plugin := range map[string]string{"agy": "tools/my-agy", "mine": "obor-kind-mine"} {
+		if got := doc.Agents.Kinds[kind].Plugin; got != plugin {
+			t.Errorf("agents.kinds.%s.plugin = %q, want %q kept", kind, got, plugin)
+		}
+	}
+	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.kinds") {
+		t.Errorf("a second run dropped a line again:\n%s", out)
+	}
+}
+
 // the doctor prints a used kind's install warnings (codex: quarantined files beside its binary) as WARN lines
 // and still ends OK (a warning, never a failure); a kind the project does not run is not checked.
 func TestSetupMCPInstallWarning(t *testing.T) {

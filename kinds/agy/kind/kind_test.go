@@ -97,6 +97,9 @@ func TestManifest(t *testing.T) {
 	if got := agents.ProjectConfigOf(k); got != kind.ProjectConfig {
 		t.Errorf("ProjectConfigOf = %q, want the manifest's project_config, %s", got, kind.ProjectConfig)
 	}
+	if got := agents.JobNoteOf(k); got != "You run in Antigravity, not in a sandbox: obor's extension enforces the role text's denials." {
+		t.Errorf("JobNote = %q, want the extension/denial sentence", got)
+	}
 	if len(k.Vars()) != 0 {
 		t.Errorf("Vars = %q, want none", k.Vars())
 	}

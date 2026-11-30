@@ -51,12 +51,11 @@ argument, so an ambiguous mix fails closed.
 
 - `agents.kinds.<name>.plugin`: the executable (relative: to the project root). `<name>` is the kind's name everywhere
   (`agents.models.<model>.kind`, herdr's `--kind`); it may not be a compiled kind's.
-- A kit kind (`opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: with none, or one naming the command it is
-  answered under (`"plugin": "obor-kind-opencode"`, `"plugin": "obor-kind-agy"`, `"plugin": "obor-kind-pi"`), obor answers it in process
-  (`config.KindCommand` keeps that name, `plugin.Local` has its handler): no process runs, no manifest is cached,
-  `obor setup agents` and serve skip it. A path whose base name is one of those (`"plugin": "bin/obor-kind-agy"`) is
-  the same: the base name decides, and the linked kind answers in process. Any other path for a kit kind's name
-  replaces it and runs as any plugin kind. `obor init` writes no line for them.
+- A kit kind (`opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
+  has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A line naming
+  the kit binary (or a path whose base name is that binary) is redundant: `obor config validate` warns of it and
+  `obor setup agents` removes it. Any other path for a kit kind's name replaces it and runs as any plugin kind.
+  `obor init` writes no line for them.
 - `obor config validate` checks the file is executable and that its `describe` answers with a manifest of `<name>`.
 - obor serve runs `describe` and caches the reply (the **manifest**) as `.obor/state/kinds/<name>.json` at its start
   and again once the command's mtime (or its path) differs from the cached one; `obor init` and
@@ -174,7 +173,8 @@ What the CLI has no switch for stays visible.
   "typed": true,
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false},
   "project_warnings": false,
-  "project_config": ".mykind/settings.json"
+  "project_config": ".mykind/settings.json",
+  "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials."
 }
 ```
 
@@ -195,6 +195,7 @@ What the CLI has no switch for stays visible.
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks) |
 | `project_warnings` | the kind answers `project-warnings` |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
+| `job_note` | the kind's note (`agents.JobNoter`): the text every work job of the kind's agents carries after the job's wake, what the CLI does that the job must know (`obor's extension, not a sandbox, enforces the role text's denials`); `""` none. A project's own rules belong in its `AGENTS.md`, not here |
 
 ## Where the core branches on status
 
