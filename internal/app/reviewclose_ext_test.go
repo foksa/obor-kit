@@ -15,7 +15,6 @@ func TestReviewCloseOnTheSocket(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := newLoopRig(t, dispatching(), withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("reviews.dir", "docs/reviews")))
-		r.review = lastClose{}
 		r.reviewsLog("RV-5")
 		r.start()
 		_, err := r.ask(&wire.ReviewCloseReq{Envelope: wire.Envelope{Root: r.p.Root,

@@ -51,7 +51,6 @@ func newAdmitRig(t *testing.T, gated bool) *admitRig {
 		t.Fatal(err)
 	}
 	h.write(filepath.Join(h.root, "reviews", "RV-5.md"), "# RV-5\n")
-	f.SetHead("base1")
 	r := &admitRig{h: h, git: f.FakeWorkflow, agents: &FakeAgents{}}
 	r.s = &gatedScratch{sched: f, began: make(chan string, 4)}
 	if gated {
@@ -255,7 +254,7 @@ func (r *concRig) reload(name string) (*App, *proj) {
 
 // concFakes is one project's adapters: its Scratch the package's one fake (FakeWorkflow: gates green, a held gate,
 // publish, resolved check or lane test waits for its release), its agents (Agents and Prompter, FakeAgents), its
-// LaneSetup and Specs.
+// LaneSetup (FakeWorkflow's, with the rig's lane facts added) and Specs.
 type concFakes struct {
 	*FakeWorkflow
 	agents *FakeAgents
@@ -274,10 +273,13 @@ func newConcFakes(hold string) *concFakes {
 	return &concFakes{FakeWorkflow: s, agents: &FakeAgents{}}
 }
 
+// Prepare gives the rig's lanes their facts: its lane dirs are not on disk (FakeWorkflow.Prepare's stat would refuse
+// them), and the dispatch facts name the target "target".
 func (f *concFakes) Prepare(context.Context, port.PrepareInput) (port.Prepared, error) {
 	return port.Prepared{Base: "target"}, nil
 }
 
+// Free scripts the drop tests: a refusal (refuse), failing first calls (freeErrs) and the calls made (frees).
 func (f *concFakes) Free(_ context.Context, in port.FreeInput) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -294,6 +296,7 @@ func (f *concFakes) Free(_ context.Context, in port.FreeInput) (string, error) {
 
 func (f *concFakes) Check(context.Context, string, string) (string, error) { return "", nil }
 
+// Target is the rig's target: its lane facts name "target", while its candidates are scripted on the fake's "b".
 func (f *concFakes) Target(context.Context, string) (string, bool, error) {
 	return "target", false, nil
 }
