@@ -117,14 +117,18 @@ func (p *proj) foldIdle(r event.Record) {
 	}
 }
 
-// leadWork: r is the lead's (or the owner's) next work, which ends an owner-wait: a dispatch or a waiting one, a
-// brief or a review request not serve's own (a verify's brief, a review's start, Review: on merge are obor's).
+// leadWork: r is the lead's (or the owner's) next work, which ends an owner-wait: a dispatch it issues now (not
+// serve's own start of a queued request) or a waiting one, a brief or a review request not serve's own (a verify's
+// brief, a review's start, Review: on merge are obor's).
 func leadWork(r event.Record) bool {
 	if r.Kind != event.KindFact {
 		return false
 	}
 	switch r.Step {
-	case event.StepDispatched, event.StepWaiting:
+	case event.StepDispatched:
+		var d event.Dispatch
+		return json.Unmarshal(r.Data, &d) == nil && !d.Queued
+	case event.StepWaiting:
 		return true
 	case event.StepBriefed:
 		var m event.Message

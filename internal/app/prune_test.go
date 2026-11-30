@@ -469,7 +469,7 @@ func TestPrunedTasksOutcomes(t *testing.T) {
 		a *App
 		p *proj
 	}{{r.a1, r.before}, {r.a2, r.then}} {
-		if _, err := c.a.dispatchTask(t.Context(), c.p, fx, wire.DispatchReq{Task: "T-m"}); err == nil ||
+		if _, err := c.a.dispatchTask(t.Context(), c.p, fx, wire.DispatchReq{Task: "T-m"}, false); err == nil ||
 			err.Error() != "T-m merged hT-m: a new attempt needs a new task id" {
 			t.Errorf("dispatch of the merged T-m: %v; want refused (T-792)", err)
 		}

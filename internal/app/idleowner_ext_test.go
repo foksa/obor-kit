@@ -30,6 +30,11 @@ func ownerWaitShown(began time.Time) string {
 	return "IDLE: waiting on owner: " + ownerWhy + " (since " + began.Local().Format("Jan 2 15:04") + ")"
 }
 
+// busyWaitShown is obor idle's text for a busy pipeline while the owner-wait is in force; open is what is in flight.
+func busyWaitShown(open string) string {
+	return "NOT IDLE: " + open + "; waiting on owner: " + ownerWhy
+}
+
 // ownerWait records the owner-wait for why as the lead.
 func (r *loopRig) ownerWait(callID, why string) {
 	r.t.Helper()
@@ -92,6 +97,83 @@ func (r *loopRig) waitsOn(began time.Time) {
 	why := strings.TrimPrefix(ownerWaitShown(began), "IDLE: ")
 	if st := r.app.Status().Project.Idle; st == nil || !st.Acked || st.Why != why {
 		r.t.Errorf("status idle %+v, want acknowledged by the wait (%q)", st, why)
+	}
+}
+
+// busyWait checks obor idle shows open in flight with the owner-wait still in force.
+func (r *loopRig) busyWait(open string) {
+	r.t.Helper()
+	if got := r.idleShown(); got != busyWaitShown(open) {
+		r.t.Errorf("obor idle %q, want the wait in force on %q (%q)", got, open, busyWaitShown(open))
+	}
+}
+
+// The owner-wait ends at work the lead or the owner issues now, not at serve's own start of a request recorded
+// before it: a queued --after request whose dependency merged, and a lane wait that got a lane, keep the wait; a new
+// direct dispatch ends it. Each row runs its request and event on a started rig, checks obor idle, and replays serve.
+func TestOwnerWaitDispatchOrigin(t *testing.T) {
+	t.Parallel()
+	// queued is a row's run once its request is ready: serve dispatches T-1 and the wait stays.
+	queued := func(t *testing.T, r *loopRig, ready func()) {
+		t.Helper()
+		ready()
+		r.waitFor("T-1's queued dispatch", func() bool { return r.taskStep("T-1", "fact dispatch") == 1 })
+		r.busyWait("T-1 open (L-01)")
+	}
+	for _, c := range []struct {
+		name  string
+		setup func(r *loopRig)
+		run   func(t *testing.T, r *loopRig)
+	}{
+		{name: "1 a queued --after request's start keeps it",
+			setup: func(r *loopRig) {
+				r.specOf("T-2", "# T-2 — Dependency\n\nDifficulty: medium\n")
+				if reply, err := r.waitAfter("d1", "T-2"); err != nil || !strings.HasPrefix(reply, waitingAfter2) {
+					r.t.Fatalf("dispatch T-1 --after T-2: %q, %v; want the wait", reply, err)
+				}
+				r.ownerWait("o1", ownerWhy)
+			},
+			run: func(t *testing.T, r *loopRig) {
+				queued(t, r, func() { r.scratch.Land("T-2") }) // obor merge by hand: the dependency is ready
+			}},
+		{name: "2 a new direct dispatch ends it",
+			setup: func(r *loopRig) {
+				r.ownerWait("o1", ownerWhy)
+				r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
+				if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
+					r.t.Fatalf("dispatch T-1: %q, %v; want the dispatch", reply, err)
+				}
+			},
+			run: func(t *testing.T, r *loopRig) {
+				t.Helper()
+				if got := r.idleShown(); got != "NOT IDLE: T-1 open (L-01)" {
+					t.Errorf("obor idle %q, want the task open with no wait", got)
+				}
+			}},
+		{name: "3 a lane-free start of a waiting request keeps it",
+			setup: func(r *loopRig) {
+				r.setLane(func(l *port.Lane) { l.State, l.Task = "working", "T-9" })
+				r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
+				if reply, err := r.dispatchLevel("d1"); err != nil ||
+					!strings.HasPrefix(reply, "WAITING T-1 (queued): waiting for a free lane") {
+					r.t.Fatalf("dispatch T-1 onto no free lane: %q, %v; want the wait", reply, err)
+				}
+				r.ownerWait("o1", ownerWhy)
+			},
+			run: func(t *testing.T, r *loopRig) {
+				queued(t, r, func() { r.setLane(func(l *port.Lane) { l.State, l.Task = "free", "" }) })
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := newLoopRig(t, dispatching())
+				r.start()
+				c.setup(r)
+				c.run(t, r)
+				r.replayedIdle()
+			})
+		})
 	}
 }
 
@@ -274,7 +356,7 @@ func TestOwnerWaitCases(t *testing.T) {
 				r.clock.Add(time.Minute)
 				again := r.clock.Now()
 				r.ownerWait("o2", ownerWhy)
-				if got, want := r.idleShown(), "NOT IDLE: RV-1 review request pending; waiting on owner: "+ownerWhy; got != want {
+				if got, want := r.idleShown(), busyWaitShown("RV-1 review request pending"); got != want {
 					t.Errorf("obor idle %q, want %q", got, want)
 				}
 				if reply, err := r.line("r2", &wire.ReviewReq{Clear: true}); err != nil || reply != "REVIEW REQUEST ENDED" {

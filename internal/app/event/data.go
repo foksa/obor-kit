@@ -253,6 +253,10 @@ type Dispatch struct {
 	// that records none, or a waiting one.
 	Type  string   `json:"type,omitempty"`
 	After []string `json:"after,omitempty"` // waiting: the tasks it waits for
+	// Queued: serve's own start of the request its waiting fact recorded (a --after dependency that merged, a lane
+	// wait that got a lane), not a dispatch the lead or the owner issues now. It keeps an owner-wait in force
+	// (leadWork); a move's or a drive's dispatch is not queued.
+	Queued bool `json:"queued,omitempty"`
 	// Drive: the owner's drive (obor drive): no worker, no work job; after lane.prepare the task is driving.
 	Drive bool `json:"drive,omitempty"`
 	// Fix: a move's outstanding fix of the attempt it moved, a sendback's or a red gate's text; the moved

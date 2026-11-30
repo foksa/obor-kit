@@ -165,10 +165,11 @@ type waitRefusal struct {
 }
 
 // waitDispatch dispatches the waiting mt as its request said (lane or types, force; the caller and call id kept): true
-// once fact dispatch is in. A refusal (no free lane, the lane busy …) keeps it waiting, logged when it changes and
-// shown in obor status (TaskStatus.Why); the same refusal for waitHeld is needs-you{after: …} (obor resume: it waits
-// again, its hour from the start). Nothing when mt's request was replaced (waitCurrent); the bookkeeping holds
-// a.verdicts too, so a replacement cannot come between the refusal and its needs-you.
+// once fact dispatch is in. The fact says queued: this is serve's own start of the request, not the lead's or the
+// owner's next dispatch, so an owner-wait in force stays. A refusal (no free lane, the lane busy …) keeps it waiting,
+// logged when it changes and shown in obor status (TaskStatus.Why); the same refusal for waitHeld is needs-you{after: …}
+// (obor resume: it waits again, its hour from the start). Nothing when mt's request was replaced (waitCurrent); the
+// bookkeeping holds a.verdicts too, so a replacement cannot come between the refusal and its needs-you.
 func (a *App) waitDispatch(ctx context.Context, p *proj, fx *Loop, mt mtask) bool {
 	d := mt.disp
 	a.verdicts.Lock()
@@ -177,7 +178,7 @@ func (a *App) waitDispatch(ctx context.Context, p *proj, fx *Loop, mt mtask) boo
 		return false
 	}
 	_, err := a.dispatchTask(ctx, p, fx, wire.DispatchReq{Envelope: wire.Envelope{Root: p.root, Agent: d.Caller,
-		CallID: d.Call}, Task: mt.task, Lane: d.Lane, Level: d.Level, Types: d.Types, Force: d.Force})
+		CallID: d.Call}, Task: mt.task, Lane: d.Lane, Level: d.Level, Types: d.Types, Force: d.Force}, true)
 	if err == nil {
 		a.mu.Lock()
 		delete(p.waitLine, mt.task)
