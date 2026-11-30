@@ -1,5 +1,13 @@
 # Questions for the lead
 
+## T-1673: `docs/design.md`'s pi start names `--session-id` on a resume only
+
+The "pi lanes" section says a start passes `--session-id <id>` on a resume. A fresh start gets obor's id too now: pi's
+manifest is `named_session`, obor records the id before the start and passes it, and pi creates the session under it,
+so the session is obor's from its first line (the session-start hook confirms it with its transcript). Proposal:
+"`--session-id <id>` (obor's on a fresh start, the resumed one on a resume)" in that sentence; "a fresh start leaves
+it unset" stays as it is, for `OBOR_PI_RESUME`.
+
 ## T-1640: `docs/design.md`'s inbox paragraphs do not name pi
 
 "Lines to the lead" describes Claude's, OpenCode's and agy's inboxes, and the role-agent bullet lists the kinds with

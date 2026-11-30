@@ -1,7 +1,8 @@
 // Package kind is pi as obor's kind protocol answers it (docs/agents/kind-protocol.md), built as the binary
 // obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js [--model <provider/id>] [--thinking <level>]
-// [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; a session flag in the args is refused,
-// since the start owns them; the model is checked against `pi --list-models` run with the launch's --approve, the type's
+// [--name <name>]` (a start with a session id, obor's on a fresh start or the one it resumes, adds --session-id <id>),
+// then `--` and the prompt; a session flag in the args is refused, since the start owns them; the model is checked
+// against `pi --list-models` run with the launch's --approve, the type's
 // args and the selected model in the start's dir (a check start runs no list), one cached list per key (the
 // model included) under ~/.obor/pi (models.go), and a model the list lacks is a start warning, never a refusal; a model
 // id written `provider/id:level` gives its level as the effort when the start names none and the suffix is one of pi's
@@ -71,6 +72,7 @@ type request struct {
 	Prompt  string            `json:"prompt"`
 	Name    string            `json:"name"`
 	Effort  string            `json:"effort"`
+	Session string            `json:"session"`
 	Dir     string            `json:"dir"`
 	What    string            `json:"what"`
 	Tail    string            `json:"tail"`
@@ -148,7 +150,8 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 }
 
 // describe is the manifest. Caps: hooks through pi's extension, which acts on the hooks' answers (hook_answers: the
-// prompt's context and a stop's block), a resume by the session id the session-start hook reports, the model as a
+// prompt's context and a stop's block), resume by the session id obor names (named_session: a fresh start gets obor's
+// id, a resume the recorded one, and the session-start hook confirms it), the model as a
 // required provider/id, and the session's inbox (the extension's per-session socket, recorded from InboxVar:
 // inbox_record). Status from the terminal's agent detection (herdr detects a pi pane with no integration). Stop:
 // /quit, typed with Enter (its command popup takes that Enter and runs it; docs/research/pi-probes.md P8), Ctrl+U
@@ -164,9 +167,10 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 // (project.go).
 func describe() map[string]any {
 	return map[string]any{
-		"name":    Name,
-		"status":  "terminal",
-		"caps":    map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true},
+		"name":   Name,
+		"status": "terminal",
+		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "named_session": true,
+			"model_arg": true},
 		"efforts": efforts,
 		"vars":    []string{ResumeVar},
 		"env":     []string{"HOME"},
@@ -202,7 +206,8 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 
 // start: --approve, -e {kit}/pi/obor.js, the type's args but their --model/-m and --thinking (or the start's effort
 // replaces that one), then --model <provider/id>, --thinking <effort> when the start has one, --name <name> when the
-// start has one, --session-id <id> for a resume, and `--` <prompt> for a first prompt. A session flag in the args
+// start has one, --session-id <id> when the start names a session or resumes one, and `--` <prompt> for a first prompt.
+// A session flag in the args
 // (--continue/-c, --resume/-r, --session, --session-id, --fork, --no-session, word or =) is refused: the start owns
 // them, and pi exits on --session-id beside one or, on a fresh start, --continue opens the directory's last session;
 // --session-dir is not one. The model id is the config's id verbatim and must name its provider (pi resolves
@@ -216,11 +221,12 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 // the authority on what it can run), and so is a list it cannot read, with that key's cached list standing in for one
 // that failed. A check start (the effort check, `obor setup mcp --model`'s) lists nothing: a check reads no CLI live
 // data that runs project code, and with --approve the list loads the project's extensions.
-// A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
+// A start passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
 // under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
-// under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
-// ResumeVar; a fresh start has that variable empty (unset). A --name the args already carry is the start's (the args
-// win). No file is written.
+// under another directory starts instead of exiting or asking to fork it, and a fresh start is the session of the id
+// obor named, from its first line. A start with no id (a fresh start of a caller that names none) passes none and pi
+// picks its own. A resume's id reaches the extension as ResumeVar; a fresh start has that variable empty (unset). A
+// --name the args already carry is the start's (the args win). No file is written.
 func start(in request, models func([]string, string) ([]byte, error), store bool) map[string]any {
 	if f := sessionFlag(in.Args); f != "" {
 		return map[string]any{"error": fmt.Sprintf("arg %s selects pi's session; obor starts and resumes it (remove it from "+
@@ -273,8 +279,13 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 	if in.Name != "" && !namesSession(rest) {
 		args = append(args, "--name", in.Name)
 	}
+	// The session this start runs as: the one it resumes, else the one obor named for a fresh start.
+	session := in.Session
 	if in.Resume != "" {
-		args = append(args, "--session-id", in.Resume)
+		session = in.Resume
+	}
+	if session != "" {
+		args = append(args, "--session-id", session)
 	}
 	if in.Prompt != "" {
 		args = append(args, "--", in.Prompt)

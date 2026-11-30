@@ -47,15 +47,16 @@ const stubList = "provider      model                    context  max-out  think
 // stubIds is stubList's ids as a start's refusal names them.
 const stubIds = "anthropic/claude-sonnet-5-5, anthropic/claude-haiku-4-5, p/m"
 
-// The manifest: obor's hooks through pi's extension, acting on their answers, a resume, the model as a required
-// provider/id, the session's inbox (the extension's socket, recorded from InboxVar), the terminal's status, /quit with
+// The manifest: obor's hooks through pi's extension, acting on their answers, a resume and a session obor names for a
+// fresh start, the model as a required provider/id, the session's inbox (the extension's socket, recorded from
+// InboxVar), the terminal's status, /quit with
 // one Enter and Ctrl+U, every pi run from a tool headless but the forms that run no agent, -p/--print and --mode and
 // the config-writing subcommands denied, the multi-letter short options read whole, the default session dir's JSONL
 // under HOME, and obor's MCP server registered per start by the extension.
 func TestManifest(t *testing.T) {
 	k := pi(t, t.TempDir())
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true,
-		Transcript: true, ModelArg: true, Status: agents.StatusTerminal}) {
+		NamedSession: true, Transcript: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := k.Efforts(); !slices.Equal(got, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}) {
@@ -96,14 +97,14 @@ func TestManifest(t *testing.T) {
 }
 
 // start: --approve, -e {kit}/pi/obor.js, then --model <provider/id> and --thinking <effort>, --name <name> when the
-// start names one, --session-id <id> on a resume (never --session, which exits on an id with no file and asks to fork
-// one made elsewhere), and `--` <prompt>; the type's args' --model/-m, --thinking and --name are replaced by those (the
-// start's name yields to the args'). A model id's `:level` is the effort when the start names none and the suffix is
-// one of pi's levels; any other suffix is part of the id. A session flag in the args (--continue/-c, --resume/-r,
-// --session, --session-id, --fork, --no-session, word or =) is refused, since the start owns them; --session-dir is not
-// one and passes. The resumed id reaches the extension as OBOR_PI_RESUME
-// (empty, unset, on a fresh start). A model without its provider, an effort without a model, and an effort pi does not
-// take are refused.
+// start names one, --session-id <id> when the start names a session (obor's on a fresh start) or a resume (never
+// --session, which exits on an id with no file and asks to fork one made elsewhere), and `--` <prompt>; the type's
+// args' --model/-m, --thinking and --name are replaced by those (the start's name yields to the args'). A model id's
+// `:level` is the effort when the start names none and the suffix is one of pi's levels; any other suffix is part of
+// the id. A session flag in the args (--continue/-c, --resume/-r, --session, --session-id, --fork, --no-session, word
+// or =) is refused, since the start owns them; --session-dir is not one and passes. The resumed id reaches the
+// extension as OBOR_PI_RESUME (empty, unset, on a fresh start with or without a session id). A model without its
+// provider, an effort without a model, and an effort pi does not take are refused.
 func TestStart(t *testing.T) {
 	k := pi(t, t.TempDir())
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
@@ -118,6 +119,10 @@ func TestStart(t *testing.T) {
 		{"a resume: --session-id before --, its prompt after",
 			agents.Start{Kit: "/kit", Args: []string{"--model", "anthropic/claude-sonnet-5-5"}, Resume: "01a2", Prompt: "go"},
 			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/claude-sonnet-5-5", "--session-id", "01a2",
+				"--", "go"}},
+		{"a fresh start with obor's id: --session-id before --",
+			agents.Start{Kit: "/kit", Args: []string{"--model", "anthropic/claude-sonnet-5-5"}, Session: "01a3", Prompt: "go"},
+			[]string{"--approve", "-e", "/kit/pi/obor.js", "--model", "anthropic/claude-sonnet-5-5", "--session-id", "01a3",
 				"--", "go"}},
 		{"the effort: --thinking", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "low",
 			Prompt: "go"}, []string{"--approve", "-e", "/kit/pi/obor.js", "--model", "p/m", "--thinking", "low", "--", "go"}},
@@ -187,19 +192,24 @@ func TestStart(t *testing.T) {
 			t.Errorf("%s: %v; want %q", c.name, err, c.why)
 		}
 	}
-	start := func(resume string) agents.Launch {
+	start := func(in agents.Start) agents.Launch {
 		t.Helper()
-		l, err := agents.StartOf(k, agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Resume: resume})
+		in.Kit, in.Args = "/kit", []string{"--model", "p/m"}
+		l, err := agents.StartOf(k, in)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return l
 	}
-	if v := start("01a2").Env[kind.ResumeVar]; v != "01a2" {
+	if v := start(agents.Start{Resume: "01a2"}).Env[kind.ResumeVar]; v != "01a2" {
 		t.Errorf("a resume: %s = %q, want 01a2", kind.ResumeVar, v)
 	}
-	if v, set := start("").Env[kind.ResumeVar]; !set || v != "" {
+	if v, set := start(agents.Start{}).Env[kind.ResumeVar]; !set || v != "" {
 		t.Errorf("a fresh start: %s = %q (in the env: %v), want it there and empty (unset)", kind.ResumeVar, v, set)
+	}
+	if v, set := start(agents.Start{Session: "01a3"}).Env[kind.ResumeVar]; !set || v != "" {
+		t.Errorf("a fresh start with obor's id: %s = %q (in the env: %v), want it there and empty (unset)",
+			kind.ResumeVar, v, set)
 	}
 }
 
