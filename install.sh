@@ -2,7 +2,9 @@
 # obor install: the kit at the newest release tag in ~/.obor/kits/<tag>, linked by ~/.obor/kit, then `obor version`
 # from that tree once so the release binary is fetched and checksum-checked. Re-running this script is the upgrade.
 # The new tree is installed beside the old one and its binary is fetched before the link moves to it, so a hook
-# running during an install sees the old kit or the new one, never neither.
+# running during an install sees the old kit or the new one, never neither. A legacy directory at ~/.obor/kit is the
+# one exception: it moves aside for the rename-plus-link that makes it a link, and the EXIT trap restores it if the
+# install stops in between.
 #
 #   curl -fsSL https://raw.githubusercontent.com/foksa/obor-kit/main/install.sh | sh
 #
@@ -21,7 +23,16 @@ kits="$home/.obor/kits"
 bindir="$home/.local/bin"
 
 stage=
-cleanup() { [ -z "$stage" ] || rm -rf "$stage"; }
+moved= # the legacy directory's path while ~/.obor/kit has no link (the EXIT trap puts it back)
+drop=  # moved is a duplicate of a tree already beside the new one: removed once the link is in place
+cleanup() {
+  # Only while the link is not there: after it, $kit is the new tree's link and moving the old directory onto it
+  # would land it inside that tree.
+  if [ -n "$moved" ] && [ ! -e "$kit" ] && [ ! -L "$kit" ]; then
+    mv "$moved" "$kit" 2> /dev/null || :
+  fi
+  [ -z "$stage" ] || rm -rf "$stage"
+}
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
@@ -62,8 +73,8 @@ fi
 installed=$(cd "$new" && OBOR_NO_SELF_HOST=1 ./bin/obor version) || fail "obor version failed"
 [ -n "$installed" ] || fail "obor version printed nothing"
 
-# One rename of the link: the kit and the binary its VERSION names switch together. A kit installed before the
-# versioned trees is moved beside them first.
+# One rename of the link: the kit and the binary its VERSION names switch together. A legacy checkout at ~/.obor/kit is
+# moved aside first, and the trap puts it back if this shell stops before the link exists.
 old=
 if [ -L "$kit" ]; then
   # The tree the link names, as it is written (our links are absolute), so the prune's "$kits" match holds.
@@ -81,8 +92,14 @@ elif [ -d "$kit" ]; then
   esac
   old="$kits/v$ver"
   if [ -e "$old" ]; then
-    rm -rf "$kit"
+    # The version's tree is already beside the new one: the legacy directory moves aside, not away, until the link
+    # exists, so the trap can put it back.
+    moved="$home/.obor/.kit-old.$$"
+    drop=1
+    rm -rf "$moved"
+    mv "$kit" "$moved" || fail "cannot move $kit aside"
   else
+    moved=$old
     mv "$kit" "$old" || fail "cannot move $kit to $old"
   fi
 elif [ -e "$kit" ]; then
@@ -99,6 +116,16 @@ else
   # Neither mv names "do not follow the target's symlink" (BSD -h, GNU -T): swap in two steps.
   ln -sfn "$new" "$kit" || fail "cannot link $kit to $new"
   rm -f "$swap"
+fi
+
+# The link is in place: the migration is done, and a directory moved aside (a duplicate of a tree already beside the
+# new one) can go. The gap with no ~/.obor/kit was the rename plus the link (microseconds, once per installation); the
+# EXIT trap closes it when this shell stops, and only a SIGKILL or a power loss in between leaves it missing until a
+# re-run.
+if [ -n "$moved" ]; then
+  [ -z "$drop" ] || rm -rf "$moved"
+  moved=
+  drop=
 fi
 
 ln -sfn "$kit/bin/obor" "$bindir/obor" || fail "cannot link $bindir/obor"
