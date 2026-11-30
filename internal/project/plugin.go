@@ -143,14 +143,27 @@ func InboxLive(cfg *config.Config, agent string) (session string, ok bool) {
 	if err != nil {
 		return "", false
 	}
+	return in.Session, in.Live()
+}
+
+// Live is in's rule of being live (InboxLive, on one record): no send with it was refused, and it names a socket that
+// is there, or the kind sends with it.
+func (in Inbox) Live() bool {
 	if in.Refused != "" {
-		return in.Session, false
+		return false
 	}
 	if in.Sends {
-		return in.Session, true
+		return true
 	}
-	_, err = os.Stat(in.Socket)
-	return in.Session, err == nil
+	_, err := os.Stat(in.Socket)
+	return err == nil
+}
+
+// Same is whether in and other are one record, before any refusal mark: a newer record clears a refusal (InboxLive's
+// until an obor command of the session records it again).
+func (in Inbox) Same(other Inbox) bool {
+	in.Refused, other.Refused = "", ""
+	return in == other
 }
 
 // ReadInbox is the inbox record of slot in cfg's project (the file InboxAt names); an error when there is none or it
@@ -186,7 +199,7 @@ func RefuseInbox(cfg *config.Config, slot string, was Inbox, why string) error {
 	var first error
 	for _, f := range InboxFiles(cfg, slot) {
 		in, err := readInboxFile(f)
-		if err != nil || !sameInbox(in, was) {
+		if err != nil || !in.Same(was) {
 			continue
 		}
 		in.Refused = why
@@ -195,12 +208,6 @@ func RefuseInbox(cfg *config.Config, slot string, was Inbox, why string) error {
 		}
 	}
 	return first
-}
-
-// sameInbox: a and b are one record, before any refusal mark.
-func sameInbox(a, b Inbox) bool {
-	a.Refused, b.Refused = "", ""
-	return a == b
 }
 
 // WriteInbox records in as slot's inbox in cfg's project: in the main checkout's file, else (a write there refused: a

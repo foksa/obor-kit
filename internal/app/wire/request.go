@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"obor/internal/project"
 	"obor/internal/store"
 )
 
@@ -27,6 +28,12 @@ type Envelope struct {
 	// one is a binary older than the field, and serve names either difference in its refusal.
 	Version string `json:"version,omitempty"`
 	CallID  string `json:"call_id"`
+	// Inbox is the inbox record of the session that runs a hook, from its environment (Kind.InboxRecord: Claude's
+	// messaging socket and token, a plugin kind's inbox_record variables), its session id the calling session's. Every
+	// hook call sets it; serve records it for the agent's current session when the stored one is missing, not live, or
+	// differs, so a record its SessionStart hook lost heals at its next hook call. nil: not a hook call, or its kind
+	// records no inbox.
+	Inbox *project.Inbox `json:"inbox,omitempty"`
 }
 
 // Env is the request's envelope, for a caller filling any request's identity (obor mcp, the CLI).

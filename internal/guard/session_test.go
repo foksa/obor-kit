@@ -46,7 +46,7 @@ func (f hfx) session(t *testing.T, cwd, sid string, env ...string) string {
 	b, _ := json.Marshal(ev)
 	var out bytes.Buffer
 	e := f.Env(env...)
-	SessionStart(b, e, &out)
+	SessionStart(b, e, &out, io.Discard)
 	return out.String()
 }
 
@@ -267,7 +267,7 @@ func TestSessionNoConfigOrBadInputSilent(t *testing.T) {
 	}
 	for _, in := range []string{"not json", "", `{"cwd": "` + f.Base + `/nowhere"}`} {
 		var out bytes.Buffer
-		SessionStart([]byte(in), f.Env(), &out)
+		SessionStart([]byte(in), f.Env(), &out, io.Discard)
 		if out.Len() != 0 {
 			t.Errorf("input %q: %q", in, out.String())
 		}
@@ -301,7 +301,7 @@ func TestSessionOpencodeBegan(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": cwd, "session_id": "sid-o",
 			"transcript_path": "/data/opencode/opencode.db", "source": "startup"})
 		var out bytes.Buffer
-		return SessionStart(b, f.Env(append([]string{"OBOR_STATE_HOME=" + state}, env...)...), &out)
+		return SessionStart(b, f.Env(append([]string{"OBOR_STATE_HOME=" + state}, env...)...), &out, io.Discard)
 	}
 
 	began, ok := start(o1)
@@ -329,7 +329,7 @@ func TestSessionOpencodeBegan(t *testing.T) {
 	gState := g.Base + "/state"
 	b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": g1, "session_id": "sid-c"})
 	var out bytes.Buffer
-	if began, ok := SessionStart(b, g.Env("OBOR_AGENT=pj-l-01", "OBOR_STATE_HOME="+gState), &out); !ok ||
+	if began, ok := SessionStart(b, g.Env("OBOR_AGENT=pj-l-01", "OBOR_STATE_HOME="+gState), &out, io.Discard); !ok ||
 		began.Kind != "claude" {
 		t.Fatalf("control (claude): began %+v, %v", began, ok)
 	}
@@ -443,7 +443,7 @@ func TestSessionKindIsTheDispatchs(t *testing.T) {
 		b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": cwd, "session_id": "sid-1",
 			"agent_kind": agentKind})
 		var out bytes.Buffer
-		began, ok := SessionStart(b, f.Env("OBOR_STATE_HOME="+f.Base+"/state"), &out)
+		began, ok := SessionStart(b, f.Env("OBOR_STATE_HOME="+f.Base+"/state"), &out, io.Discard)
 		if !ok {
 			t.Fatalf("no session began:\n%s", out.String())
 		}
@@ -753,7 +753,7 @@ func TestSessionRoleLessSubagentRecordsNone(t *testing.T) {
 	start := func(env ...string) (Began, bool) {
 		b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": f.Root, "session_id": "sid-sub",
 			"agent_kind": "agy"})
-		return SessionStart(b, f.Env(append([]string{"OBOR_STATE_HOME=" + f.Base + "/state"}, env...)...), io.Discard)
+		return SessionStart(b, f.Env(append([]string{"OBOR_STATE_HOME=" + f.Base + "/state"}, env...)...), io.Discard, io.Discard)
 	}
 	if began, ok := start("OBOR_ROLE=lead"); !ok || began.Agent == "" {
 		t.Fatalf("precondition: the lead's start began %+v, %v; want a session", began, ok)

@@ -21,10 +21,10 @@ import (
 // the task's spec unlocks, the role's hook summary, the role text to read, a lost-identity warning). No
 // project → nothing; unknown config keys → a WARN line first; a config that does not load → only that line (the
 // session's records are still written). Records the session id for obor restart (a kind that resumes) and its inbox
-// (record). paneLabel is a herdr pane's label ("" when
+// (recordInbox; a write that fails says so on errw). paneLabel is a herdr pane's label ("" when
 // it cannot tell; cmd/obor: one bounded `herdr pane get`), asked only for the lost-identity warning. The session it
 // returns is what cmd/obor reports to serve (ok false: no project, no agent name or no session id).
-func SessionStart(input []byte, env project.Env, out io.Writer) (Began, bool) {
+func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bool) {
 	var ev struct {
 		Cwd            string `json:"cwd"`
 		SessionID      string `json:"session_id"`
@@ -48,7 +48,7 @@ func SessionStart(input []byte, env project.Env, out io.Writer) (Began, bool) {
 	}
 	if err != nil { // say so, guard nothing else on a default config (it derives no name: nothing recorded)
 		fmt.Fprintln(out, "obor: "+unreadable(err))
-		record(cfg, agent, project.InboxSlot(cfg, project.DetectRole(repo, cfg, env)), ev.SessionID, env)
+		recordInbox(cfg, agent, project.InboxSlot(cfg, project.DetectRole(repo, cfg, env)), ev.SessionID, env, errw)
 		return Began{}, false
 	}
 	if len(unknown) > 0 {
@@ -109,7 +109,7 @@ func SessionStart(input []byte, env project.Env, out io.Writer) (Began, bool) {
 		}
 		project.WritePluginMarker(repo.Root, w.Role.Lane, k.Name(), version)
 	}
-	record(cfg, agent, project.InboxSlot(cfg, w.Role), ev.SessionID, env)
+	recordInbox(cfg, agent, project.InboxSlot(cfg, w.Role), ev.SessionID, env, errw)
 	pane, _ := project.PaneOf(cfg, env) // none: a session outside a pane, recorded without one
 	began := Began{Root: cfg.Root, Session: store.Session{Agent: agent, Kind: kind, ID: ev.SessionID,
 		Transcript: ev.TranscriptPath, Pane: pane, Lane: w.Role.Lane, Source: "SessionStart hook"}}
@@ -121,9 +121,11 @@ func SessionStart(input []byte, env project.Env, out io.Writer) (Began, bool) {
 
 // Began is an agent session the SessionStart hook saw begin in the project at Root: the agent (project.Self:
 // derived), its kind, the session id and its transcript file ("": the event names none), the pane, lane and
-// task it began in, and its source. Started is the report's (cmd/obor stamps it).
+// task it began in, and its source. Inbox is the session's inbox record from the hook's environment (Inbox), sent
+// with the session request so serve records it too; Started is the report's (cmd/obor stamps it).
 type Began struct {
-	Root string
+	Root  string
+	Inbox *project.Inbox
 	store.Session
 }
 
@@ -202,25 +204,65 @@ func laneKind(cfg *config.Config, lane string) string {
 	return ""
 }
 
-// record writes this session's inbox under its slot in cfg's project (every agent, role-free; none for a session that
-// derives no agent name or holds no slot; obor serve posts the lead's lines there, nothing is typed), as the bridge of
-// the kind (of the project's kinds) whose environment this is builds it (Kind.InboxRecord); a session with none
+// Inbox is the inbox record of the session a hook call runs in, from env: the project kind whose InboxRecord the
+// environment carries (as the SessionStart hook's record; Claude's messaging socket and token, a plugin kind's
+// inbox_record variables), its Session the event's session id. nil: no project, a config that does not load, or no
+// kind's record in env (messaging off, or a hook of a kind that records none). A hook names no kind: its environment
+// does.
+func Inbox(input []byte, env project.Env) *project.Inbox {
+	var ev struct {
+		Cwd       string `json:"cwd"`
+		SessionID string `json:"session_id"`
+	}
+	if json.Unmarshal(input, &ev) != nil {
+		return nil
+	}
+	if ev.Cwd == "" {
+		ev.Cwd, _ = os.Getwd()
+	}
+	_, cfg, _, err := loadAt(ev.Cwd)
+	if cfg == nil || err != nil {
+		return nil
+	}
+	if in, ok := inboxFor(cfg, ev.SessionID, env); ok {
+		return &in
+	}
+	return nil
+}
+
+// recordInbox writes this session's inbox under its slot in cfg's project (every agent, role-free; none for a session
+// that derives no agent name or holds no slot; obor serve posts the lead's lines there, nothing is typed), as the bridge
+// of the kind (of the project's kinds) whose environment this is builds it (Kind.InboxRecord); a session with none
 // (messaging off, no inbox kind) removes a stale record. The session itself is recorded by serve alone (the session
-// request), never in a file.
-func record(cfg *config.Config, agent, slot, sessionID string, env project.Env) {
+// request), never in a file. A write that fails says so on errw: a lost record heals at the session's next hook call
+// (the record a hook call carries to serve), and until then its lines are typed.
+func recordInbox(cfg *config.Config, agent, slot, sessionID string, env project.Env, errw io.Writer) {
 	if !recordable(agent) || slot == "" {
 		return
 	}
+	in, ok := inboxFor(cfg, sessionID, env)
+	if !ok {
+		project.RemoveInbox(cfg, slot)
+		return
+	}
+	if err := project.WriteInbox(cfg, slot, in); err != nil {
+		fmt.Fprintf(errw, "obor: inbox of %s not written: %v (serve records it when a hook call of the session reaches it; until then its lines are typed)\n",
+			slot, err)
+	}
+}
+
+// inboxFor is the inbox record of a session of cfg's project from env, its Session sessionID: the first kind whose
+// InboxRecord env carries. ok false: no kind's record.
+func inboxFor(cfg *config.Config, sessionID string, env project.Env) (project.Inbox, bool) {
 	kinds := cfg.Kinds()
 	for _, name := range kinds.Names() {
 		k, _ := kinds.Lookup(name)
 		if in, ok := inboxOf(k, k.InboxRecord(env.Get)); ok {
 			in.Session = sessionID
-			_ = project.WriteInbox(cfg, slot, in)
-			return
+			return in, true
 		}
 	}
-	project.RemoveInbox(cfg, slot)
+	return project.Inbox{}, false
 }
 
 // inboxOf is the inbox record of kind k's record b (nil: none): Claude's names its socket (and token) itself; a plugin

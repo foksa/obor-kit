@@ -1047,6 +1047,8 @@ test("a resumed start binds the session's inbox and runs session-start before an
   // the first turn's hooks reuse that start: no second session-start
   await promptOf(hooked, "ses_r1", wake);
   assert.deepEqual(names(), ["session-start", "user-prompt-submit"]);
+  assert.deepEqual(inbox(), ["session-start " + sock("ses_r1"), "user-prompt-submit " + sock("ses_r1")],
+    "the prompt hook names the session's inbox too, not only session-start");
 });
 
 test("a --session in the process's argv resumes nothing: only the start's env names the session", async (t) => {

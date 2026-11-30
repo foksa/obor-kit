@@ -29,14 +29,16 @@
 // prompt as typed, and a stop with no block lets the turn end.
 //
 // The session's inbox (agents.Caps.Inbox: design "Lines to the lead"): before a session's session-start the plugin
-// binds a unix socket for it (inboxPath, beside its token file) and puts its path in that hook's env (INBOX_VAR), so
-// the hook records it as the session's inbox (the kind's inbox_record), and obor serve posts the session's lines there
+// binds a unix socket for it (inboxPath, beside its token file) and puts its path in every hook call's env (INBOX_VAR),
+// so each hook sends it as the session's inbox (the kind's inbox_record; a SessionStart hook that lost it heals at the
+// next one), and obor serve posts the session's lines there
 // (the kind's deliver: one JSON line {"type":"user","text"} per line). Each line read becomes
 // ctx.session.prompt({sessionID, text, metadata: {obor: "line"}}), delivery steer (opencode's default): an idle session
 // starts a turn, a busy one reads it at its next model step (a running step or tool is not interrupted), and the
 // owner's half-typed draft stays (a live probe, opencode 2.2.0). The prompt hook runs user-prompt-submit for it as for
 // any prompt. No socket (no HOME, a path over a unix socket's 103 bytes, a bind that fails, or no ctx.session.prompt):
-// the hook runs without the variable, no inbox is recorded, and the lead's lines come through its hooks. The socket is
+// the session's hooks run without the variable, no inbox is recorded, and the lead's lines come through its hooks. The
+// socket is
 // removed when it closes and when the process exits, so a record naming it is no live inbox.
 //
 // The start's model and effort: obor's opencode kind exports OBOR_OPENCODE_MODEL=<provider>/<model>[#<variant>]
@@ -631,6 +633,11 @@ async function setup(ctx) {
   const kit = kitRoot();
   const sessions = sessionHooks(path.resolve(cwd), (id) => tokensPath(id, env));
   const context = new Map(); // session → its session-start run: the context text
+  const inboxes = new Map(); // session → its bound inbox socket
+
+  // inboxOf is the session's inbox record for a hook call (more: variables added to its env): the socket its
+  // session-start bound, so every hook call names it, not only session-start's.
+  const inboxOf = (id) => (inboxes.has(id) ? { [INBOX_VAR]: inboxes.get(id) } : {});
 
   // started runs session-start once per session (its first event, context or prompt call), before any other hook of it,
   // with the session's inbox bound first and named in its env (none bound: no variable).
@@ -639,7 +646,10 @@ async function setup(ctx) {
     if (!context.has(id)) {
       const s = sessions.start(id);
       const run = bindInbox(inboxPath(id, env), id, prompt)
-        .then((sock) => reportHook(kit, s.name, s.event, cwd, sock ? { [INBOX_VAR]: sock } : {}))
+        .then((sock) => {
+          if (sock) inboxes.set(id, sock);
+          return reportHook(kit, s.name, s.event, cwd, sock ? { [INBOX_VAR]: sock } : {});
+        })
         .then((s) => s.trim());
       context.set(id, run);
     }
@@ -742,7 +752,7 @@ async function setup(ctx) {
     await started(id);
     const text = typeof p.prompt?.text === "string" ? p.prompt.text : "";
     const ask = sessions.prompt(id, text);
-    const more = promptContext(await reportHook(kit, ask.name, ask.event, cwd));
+    const more = promptContext(await reportHook(kit, ask.name, ask.event, cwd, inboxOf(id)));
     if (more && typeof p.prompt?.text === "string") p.prompt.text += "\n\n" + more;
   });
 
@@ -775,7 +785,7 @@ async function setup(ctx) {
       if (!(await adopt(e.data.sessionID))) continue;
       await started(e.data.sessionID);
       for (const c of calls) {
-        const a = await reportHook(kit, c.name, c.event, cwd);
+        const a = await reportHook(kit, c.name, c.event, cwd, inboxOf(e.data.sessionID));
         if (c.name === "stop") await stopAnswer(c.event.session_id, a);
       }
     }
