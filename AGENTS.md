@@ -59,6 +59,7 @@ no per-file list is enforced: the integrator checks placement against `docs/modu
   the packages, then `go test` on the changed packages and their importers); the full `make check` (every test) runs at
   `obor nightly` and before a release; `tests/release` only under `-tags release`
   (`make check-release`).
+- In reports and replies, quote a check's summary lines and its failures only, never its whole output.
 - One split, not two tiers: a test that needs real I/O (real git, herdr's socket, a built binary) goes
   in a file with `//go:build integration`, a plain `go test` runs the unit tests, and every gating or measuring check
   passes `-tags integration` so the tagged tests still gate. No other split exists: nothing skips a test in a lane.
