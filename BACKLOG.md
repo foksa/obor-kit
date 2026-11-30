@@ -16,7 +16,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   T-1683/T-1687/T-1688/T-1690-T-1692, fold-rule test T-1684, activity adapter T-1685; RV-292..RV-295 closed; DD-v0.49.0
   opus + sol + advice; **v0.49.0 shipped 11-30** (owner; main d529b87f); job_note message sent to axis-alies/axis-maps.
   Open: the owner's phone check of the owner-wait.
-- **Next:** the after-tag items (Open, "v0.49.0 advice"); Rex field issues as they come.
+- 11-30 evening: city-defender's lost inbox (a hook ran mid-install with no binary): T-1693/T-1694/T-1696 inbox
+  self-heal, T-1695/T-1697/T-1698/T-1699 atomic kit install (`~/.obor/kit` a link to `~/.obor/kits/<tag>`, verified
+  fallback, trees and binaries kept 14 days); RV-296..RV-298 closed; DD-v0.49.1 opus + sol + advice;
+  **v0.49.1 released 11-30** (main 0578e565), owner ships. After ship: restart pi/OpenCode sessions open during it.
+- **Next:** the after-tag items (Open, "v0.49.0 advice", "v0.49.1 advice"); Rex field issues as they come.
 
 ## Owner decisions pending
 ## Later candidates
