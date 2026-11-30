@@ -14,8 +14,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - 11-30 later: sweep tasks T-1672..T-1678, then the owner's 11-30 consolidation (settings at project level:
   keep-agent lanes T-1679, override files T-1680, job_note T-1681), Codex subagents T-1682, `obor idle --owner`
   T-1683/T-1687/T-1688/T-1690-T-1692, fold-rule test T-1684, activity adapter T-1685; RV-292..RV-295 closed; DD-v0.49.0
-  opus + sol + advice; **v0.49.0 released 11-30** (main d529b87f), owner ships. At ship: the job_note message to
-  axis-alies/axis-maps (Open); owner's phone check of the owner-wait.
+  opus + sol + advice; **v0.49.0 shipped 11-30** (owner; main d529b87f); job_note message sent to axis-alies/axis-maps.
+  Open: the owner's phone check of the owner-wait.
 - **Next:** the after-tag items (Open, "v0.49.0 advice"); Rex field issues as they come.
 
 ## Owner decisions pending
@@ -35,7 +35,6 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Open
 - (v0.49.0 advice, after the tag) `obor status` and the web page show an owner-wait while busy too (sol I3, 25-50 lines: wire, status.go, CLI status text, web + dist); the validate messages (F5 wording, U3's file names: a Claude MCP server goes to `.mcp.json`, U4's `local.json` plugin line) and two launch comments, one small task; 103-byte socket limit refuses a Linux path of exactly 104 (C2, ~10 lines, `internal/project/socket.go`); RV-276 A F5 + RV-283 cheap fixes (~10 lines, `internal/app/verbs.go`, `cmd/obor/spec.go`).
-- (lead 11-30, at the next release's ship) obor send axis-alies and axis-maps: move the project rules in their `agents.kinds.*.job_note` into AGENTS.md and drop the key (T-1681: obor adds the kind's own note; validate warns); `obor setup agents` drops their kit kinds' `plugin` lines.
 - (owner 11-27; owner 11-30 build it, 12 h bound) `obor idle --owner`: T-1683 (prep `docs/research/idle-owner-prep.md`); owner's phone check after it merges.
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
 - (lead 11-24) agy's cli.log (`~/.gemini/antigravity-cli/cli.log`) is shared by every session: look for a per-session log setting.
