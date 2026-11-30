@@ -670,8 +670,8 @@ const unparsedChars = 200
 // recordUnparsed records a Bash call whose parse stopped at a syntax error: when, the agent and role, the parser's
 // error and the call's command cut to unparsedChars characters, so the lead can count how often agents write a command
 // the parser rejects (project.AppendUnparsed: one append, no wait). A nested string's parse (sh -c, eval) is the same
-// call, logged from the same site. The call itself is checked as far as it parsed and allowed when nothing before the
-// error denies.
+// call, logged from the same site. A restricted role's call is denied after the record (run); the lead's is checked as
+// far as it parsed and allowed when nothing before the error denies.
 func (g *guard) recordUnparsed(err error) {
 	cmd := g.cmd
 	if r := []rune(cmd); len(r) > unparsedChars {
