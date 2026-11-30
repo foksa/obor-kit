@@ -194,6 +194,10 @@ func (o Options) changedFiles(top, tree string) ([]string, error) {
 // tree is the content tree of the work in dir (a worktree): HEAD plus every tracked and untracked change, as serve's
 // submit commits a lane (add -A), the run marker excluded. It is computed with a temporary index (its own git, under
 // the caller's ctx: a canceled run's Tree ends with it), so dir's index and history are not touched.
+//
+// internal/checks' realGit.Snapshot is the other temporary-index builder (merge_preview): it leaves obor's links out
+// (addAllArgs) instead of the run marker, copies dir's index first for its stat info, and writes a commit on head (a
+// tree only here: the changed-file list diffs the base against it).
 func tree(ctx context.Context, git GitFunc, dir string, environ []string) (string, error) {
 	tmp, err := os.MkdirTemp("", "obor-tree-")
 	if err != nil {

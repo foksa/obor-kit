@@ -13,20 +13,37 @@ import (
 )
 
 // ScratchFF is port.Workflow "scratch-ff" (workflow.kind, the default): the merge slot in serve's own worktree
-// (Scratch: submit, gate, the lane test, the fast-forward publish), the lanes as worktrees on task branches (Lane), the
-// target merge.target_branch, and the review's git on the main checkout (Review: cmd/obor's, obor's own commits there).
+// (Scratch: submit, gate, the lane test, the fast-forward publish), the lanes as worktrees on task branches (lane: Lane
+// over Scratch's config, the one *config.Config the workflow holds), the target merge.target_branch, and the review's
+// git on the main checkout (Review: cmd/obor's, obor's own commits there).
 type ScratchFF struct {
 	Scratch
-	Lane
 	port.Review
 }
 
 var _ port.Workflow = ScratchFF{}
 
-// NewScratchFF is the scratch-ff workflow over s, serve's merge slot: the lanes take s's config, so a workflow holds one
-// *config.Config.
+// NewScratchFF is the scratch-ff workflow over s, serve's merge slot, and review, its review git.
 func NewScratchFF(s Scratch, review port.Review) ScratchFF {
-	return ScratchFF{Scratch: s, Lane: Lane{Cfg: s.Cfg}, Review: review}
+	return ScratchFF{Scratch: s, Review: review}
+}
+
+// lane is the lane steps over w's scratch: Lane's config is w's own, so ScratchFF stores it once.
+func (w ScratchFF) lane() Lane { return Lane{Cfg: w.Scratch.Cfg} }
+
+// Prepare is Lane.Prepare over w's lane.
+func (w ScratchFF) Prepare(ctx context.Context, in port.PrepareInput) (port.Prepared, error) {
+	return w.lane().Prepare(ctx, in)
+}
+
+// Free is Lane.Free over w's lane.
+func (w ScratchFF) Free(ctx context.Context, in port.FreeInput) (string, error) {
+	return w.lane().Free(ctx, in)
+}
+
+// Sync is Lane.Sync over w's lane.
+func (w ScratchFF) Sync(ctx context.Context, in port.SyncInput) (port.Synced, error) {
+	return w.lane().Sync(ctx, in)
 }
 
 // Detach is port.Review.Detach on the worktree a role reads (its role worktree, or the reviewer's at a review's start)

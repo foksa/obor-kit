@@ -325,8 +325,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   flakes, and the lane table (`LaneTable`: worktree facts for `obor status` and `app.Lanes`, merge evidence; `Lanes` is serve's
   `app.Lanes` adapter, each lane's configured type), and the docs page's git (`docs.go`: `TrackedDocs`, `DocsHead`,
   `IndexFile`, `DocsIndex`, `GrepDocs`: a search's lines over the docs' files in the checkout).
-  Implements `port.Workflow` as `ScratchFF` (`workflow.go`, workflow.kind `scratch-ff`: `Scratch`, `Lane`, the
-  target, the review git cmd/obor gives it). `Scratch` decides over git's answers; its git goes through `gitReader`/`gitWriter`
+  Implements `port.Workflow` as `ScratchFF` (`workflow.go`, workflow.kind `scratch-ff`: `Scratch`, the lane steps
+  `Lane` takes over its config, the target, the review git cmd/obor gives it). `Scratch` decides over git's answers; its git goes through `gitReader`/`gitWriter`
   (`gitio.go`: `realGit`, the one adapter over real git), so its decision tests run on `fakegit_test.go`'s fake; the
   workflow contract table (`testkit.WorkflowContract`, run on internal/app's `FakeWorkflow` too) and the real-git cases
   are behind `//go:build integration` (`workflow_integration_test.go`, `scratch_integration_test.go`, `gitlock_integration_test.go`).
