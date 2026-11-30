@@ -327,8 +327,8 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 	}
 	add("plugin-links", state, "%s", what)
 
-	// pi: init writes no pi model, so a pi on PATH gets the agents.models entry to add.
-	if l := s.piModelLine(); l != "" {
+	// model hints: a kind init writes no model for (ModelHints) whose CLI is on PATH gets the entry to add.
+	if l := s.modelHintLine(); l != "" {
 		hints = append(hints, l)
 	}
 
@@ -673,14 +673,15 @@ func (s *Setup) detectedLine() string {
 	return strings.Join(clis, ", ") + " on PATH; " + strings.Join(from, ", ")
 }
 
-// piModelLine is the summary's hint for a pi on PATH: init writes no pi model, so it names the agents.models entry to
-// add (pi names its models <provider>/<model>; `pi --list-models` lists them). A config with a pi model needs no entry.
-func (s *Setup) piModelLine() string {
-	if _, err := project.LookPath(s.Env.Get("PATH"), "pi"); err != nil || s.hasModelOf("pi") {
-		return ""
+// modelHintLine is the summary's hint for a kind init writes no model for (ModelHints) whose CLI is on PATH: it names
+// the agents.models entry to add. A config with a model of that kind needs no entry.
+func (s *Setup) modelHintLine() string {
+	for _, h := range ModelHints {
+		if _, err := project.LookPath(s.Env.Get("PATH"), h.Kind); err == nil && !s.hasModelOf(h.Kind) {
+			return "hint: " + h.Kind + " is on PATH: add " + h.Entry + " to agents.models (" + h.Note + ")"
+		}
 	}
-	return `hint: pi is on PATH: add "pi-sonnet": {"kind": "pi", "id": "<provider>/<model>"} to agents.models ` +
-		"(pi --list-models lists the ids)"
+	return ""
 }
 
 // --- roles ------------------------------------------------------------------------------------------------------
