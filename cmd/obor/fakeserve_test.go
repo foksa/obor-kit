@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"obor/internal/app/wire"
+	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/testkit"
 )
@@ -43,6 +44,9 @@ type sentCall struct {
 	Session *store.Session      `json:"session_fact"`
 	Seq     int64               `json:"seq"`
 	Owner   bool                `json:"owner"`
+	SID     string              `json:"session"`
+	Record  *project.Inbox      `json:"record"`
+	Began   bool                `json:"began"`
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with

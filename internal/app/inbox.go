@@ -1,62 +1,62 @@
-// inbox.go: a hook call's inbox record, recorded for the agent's current session (lines to the lead, the SessionStart
-// hook's record).
+// inbox.go: an agent session's inbox registration (its hooks' inbox request), recorded for the agent's current
+// session (lines to the lead, the SessionStart hook's record).
 package app
 
 import (
+	"errors"
+	"fmt"
+
 	"obor/internal/app/wire"
-	"obor/internal/config"
 	"obor/internal/project"
 )
 
-// hookInbox records a hook call's inbox record (its envelope's Inbox) in the served project: for the agent's current
-// session, when the stored record is missing, not live, or differs. It runs before the call's own handler, so a lead's
-// lead_lines call sees the healed record and hands no line its inbox can take (the delivery pass posts them).
-func (a *App) hookInbox(env wire.Envelope) {
-	if env.Inbox == nil || env.Agent == "" {
-		return
+// inboxCall is an agent session's inbox registration (wire.InboxReq; its SessionStart, UserPromptSubmit and Stop
+// hooks send it before anything else they ask): its record, recorded under the slot the config gives the agent now,
+// its Session the request's (the session that runs the hook), else the session serve holds as the agent's current,
+// else the stored record's. Written only when the stored record is missing or differs: an identical record keeps its
+// refused mark (a refused dial stays refused, so the lead's hooks still take its lines), unless Began (a fresh
+// session's SessionStart). It is the same fact a SessionStart hook writes (project.Inbox, no event fact), so a replay
+// and Options.Inboxed need no change. Reply: RECORDED <slot>, or UNCHANGED <slot>. Refused: no agent, no served
+// project at Root, an agent the config gives no slot, a record with neither a socket nor the kind's own send.
+func (a *App) inboxCall(c wire.InboxReq) (string, error) {
+	if c.Agent == "" {
+		return "", errors.New(wire.MethodInbox + ": no agent")
+	}
+	in := c.Record
+	if in.Socket == "" && !in.Sends {
+		return "", fmt.Errorf("%s: %s's record names no socket", wire.MethodInbox, c.Agent)
 	}
 	a.mu.Lock()
-	p := a.projAt(env.Root)
-	if p == nil {
-		a.mu.Unlock()
-		return
-	}
-	session := ""
-	if s, ok := p.session(env.Agent); ok {
-		session = s.ID
+	p := a.projAt(c.Root)
+	session := c.Session
+	if p != nil && session == "" {
+		if s, ok := p.session(c.Agent); ok {
+			session = s.ID
+		}
 	}
 	a.mu.Unlock()
+	if p == nil {
+		return "", fmt.Errorf("%s: no served project at %s", wire.MethodInbox, c.Root)
+	}
 	cfg, err := p.cfgNow() // the call's one read of the config
 	if err != nil {
-		return
+		return "", fmt.Errorf("%s: %v", wire.MethodInbox, err)
 	}
-	a.recordInbox(cfg, env.Agent, session, *env.Inbox)
-}
-
-// recordInbox records in as agent's inbox in cfg's project: under the slot the config gives the agent now, its Session
-// the hook's own (the session that runs it), else the session serve holds as the agent's current, and only when the
-// stored record is missing, not live, or differs (a newer record clears a refused mark). It is the same fact a
-// SessionStart hook writes (project.Inbox, no event fact), so a replay and Options.Inboxed need no change. A slot the
-// config does not give: nothing.
-func (a *App) recordInbox(cfg *config.Config, agent, session string, in project.Inbox) {
-	if cfg == nil || (in.Socket == "" && !in.Sends) {
-		return
-	}
-	slot := project.AgentSlot(cfg, agent)
+	slot := project.AgentSlot(cfg, c.Agent)
 	if slot == "" {
-		return
+		return "", fmt.Errorf("%s: %s holds no slot of %s's config", wire.MethodInbox, c.Agent, p.name)
 	}
-	if in.Session == "" {
-		in.Session = session
-	}
-	in.Refused = ""
+	in.Session, in.Refused = session, ""
 	if old, err := project.ReadInbox(cfg, slot); err == nil {
 		if in.Session == "" {
 			in.Session = old.Session
 		}
-		if old.Live() && old.Same(in) {
-			return
+		if old.Same(in) && (old.Refused == "" || !c.Began) {
+			return "UNCHANGED " + slot, nil
 		}
 	}
-	_ = project.WriteInbox(cfg, slot, in)
+	if err := project.WriteInbox(cfg, slot, in); err != nil {
+		return "", fmt.Errorf("%s: %s's record not written: %v", wire.MethodInbox, slot, err)
+	}
+	return "RECORDED " + slot, nil
 }

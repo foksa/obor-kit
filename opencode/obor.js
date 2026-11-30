@@ -29,9 +29,9 @@
 // prompt as typed, and a stop with no block lets the turn end.
 //
 // The session's inbox (agents.Caps.Inbox: design "Lines to the lead"): before a session's session-start the plugin
-// binds a unix socket for it (inboxPath, beside its token file) and puts its path in every hook call's env (INBOX_VAR),
-// so each hook sends it as the session's inbox (the kind's inbox_record; a SessionStart hook that lost it heals at the
-// next one), and obor serve posts the session's lines there
+// binds a unix socket for it (inboxPath, beside its token file) and puts its path in every non-guard hook call's env
+// (INBOX_VAR), so each registers it as the session's inbox (obor's inbox request, the kind's inbox_record; a record
+// its SessionStart hook lost heals at the next prompt or stop), and obor serve posts the session's lines there
 // (the kind's deliver: one JSON line {"type":"user","text"} per line). Each line read becomes
 // ctx.session.prompt({sessionID, text, metadata: {obor: "line"}}), delivery steer (opencode's default): an idle session
 // starts a turn, a busy one reads it at its next model step (a running step or tool is not interrupted), and the
@@ -636,7 +636,7 @@ async function setup(ctx) {
   const inboxes = new Map(); // session → its bound inbox socket
 
   // inboxOf is the session's inbox record for a hook call (more: variables added to its env): the socket its
-  // session-start bound, so every hook call names it, not only session-start's.
+  // session-start bound, so every non-guard hook call (session-start, user-prompt-submit, stop, stop-failure) names it.
   const inboxOf = (id) => (inboxes.has(id) ? { [INBOX_VAR]: inboxes.get(id) } : {});
 
   // started runs session-start once per session (its first event, context or prompt call), before any other hook of it,

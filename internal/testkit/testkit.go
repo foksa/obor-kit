@@ -243,12 +243,14 @@ func scriptCopy(t testing.TB, body string) string {
 }
 
 // Isolate keeps the tests away from the developer's shell: no OBOR_* / HERDR_* variables (but a herdr socket that is not there), no check-slot variables the
-// merge gate exports to `make check` (nor Claude's or Codex's config dirs), git without global or system config, and
+// merge gate exports to `make check` (nor Claude's or Codex's config dirs, nor the inbox of the Claude session running the tests:
+// its CLAUDE_CODE_MESSAGING_* variables, which a hook records), git without global or system config, and
 // no installed agent CLI on PATH (agentStubDir's stubs first: no test, and no binary a test starts, runs one).
 func Isolate() {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if strings.HasPrefix(k, "OBOR_") || strings.HasPrefix(k, "HERDR_") || k == "CLAUDE_CONFIG_DIR" || k == "CODEX_HOME" ||
+			strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_") ||
 			k == "CHECK_PRIORITY" || k == "CHECK_SLOT_HELD" || k == "CHECK_SLOT_DIR" || k == "CHECK_SLOTS" {
 			os.Unsetenv(k)
 		}

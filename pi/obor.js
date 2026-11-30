@@ -26,9 +26,9 @@
 //	                              lines came while pi ran
 //
 // The session's inbox (agents.Caps.Inbox): before a session's session-start the extension binds a unix socket for it
-// (${HOME}/.obor/pi/<session>.sock, none over a socket path's 103 bytes) and puts its path in every hook call's env
-// (INBOX_VAR), so each hook sends it as the session's inbox (the kind's inbox_record; a SessionStart hook that lost it
-// heals at the next one), and obor serve posts the
+// (${HOME}/.obor/pi/<session>.sock, none over a socket path's 103 bytes) and puts its path in every non-guard hook
+// call's env (INBOX_VAR), so each registers it as the session's inbox (obor's inbox request, the kind's inbox_record;
+// a record its SessionStart hook lost heals at the next prompt or stop), and obor serve posts the
 // session's lines there (the kind's deliver: one JSON line {"type":"user","text"} per line). Each line read is handed
 // to pi once, as a shown custom message (LINE_TYPE) with triggerTurn false, and pi's own queue owns it from there: an
 // idle session appends it to its entries at once; a running or starting one holds it and appends it when the turn's
@@ -587,8 +587,8 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
   };
 
   // ask runs a non-guard hook and shows its diagnostics: its stderr (a refusal or a warning, on exit 0 too), and one
-  // actionable line when it did not run at all. It resolves to its answer (answer, above). Every hook call names the
-  // session's inbox (inboxEnvOf), so obor records a record its SessionStart hook lost.
+  // actionable line when it did not run at all. It resolves to its answer (answer, above). Every call names the
+  // session's inbox (inboxEnvOf), so the hook registers it and obor records a record its SessionStart hook lost.
   const ask = async (name, event, ctx, more) => {
     const r = await hook(name, event, ctx, { ...inboxEnvOf(ctx), ...more });
     diagnostics(r);
@@ -634,7 +634,7 @@ export function create(pi, { cwd, kit, env, piVersion = () => runningVersion() }
   // session-start hook runs without the variable, so no inbox is recorded and the lead's lines stay typed.
   const inboxes = new Map(); // session id → {server, file}
   // inboxEnvOf is the session's inbox record for a hook call: the socket its session bound (session-start binds it
-  // first), so every hook call names it, not only session-start's.
+  // first), so every non-guard hook call names it, not only session-start's.
   const inboxEnvOf = (ctx) => {
     const b = inboxes.get(sessionOf(ctx).id);
     return b ? { [INBOX_VAR]: b.file } : {};

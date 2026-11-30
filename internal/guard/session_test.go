@@ -536,6 +536,30 @@ func TestSessionUnreadableDatabase(t *testing.T) {
 	}
 }
 
+// A SessionStart that cannot write its inbox record says so in one line on stderr, slot-neutral: serve records
+// it from the session's hooks' registration, and the lead's lines (never typed) as any slot's use the fallback
+// until then.
+func TestSessionInboxNotWrittenSaysTheFallback(t *testing.T) {
+	t.Parallel()
+	f, _ := sessionFx(t, false)
+	// The inbox dir is a file: the lead's record cannot be written.
+	if err := os.MkdirAll(f.Root+"/.obor/state", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(f.Root+"/.obor/state/inbox", nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": f.Root, "session_id": "sid-1"})
+	var out, errw bytes.Buffer
+	SessionStart(b, f.Env("OBOR_ROLE=lead", "OBOR_STATE_HOME="+f.Base+"/state",
+		"CLAUDE_CODE_MESSAGING_SOCKET=/tmp/cc-socks/1.sock"), &out, &errw)
+	got := errw.String()
+	if !strings.HasPrefix(got, "obor: inbox of lead not written: ") || strings.Count(got, "\n") != 1 ||
+		!strings.HasSuffix(got, " (serve records it when the session's hooks register it; its lines use the fallback until then)\n") {
+		t.Errorf("stderr %q; want the one slot-neutral line naming the lead's slot", got)
+	}
+}
+
 // a session with CLAUDE_CODE_MESSAGING_SOCKET records the inbox of its slot in the
 // project's main checkout (<root>/.obor/state/inbox/<slot>), mode 0600, with the socket, the token and the session id:
 // a worker under its lane, the lead under lead, the drive agent under its lane's .drive, triage under triage; nothing in the global state
