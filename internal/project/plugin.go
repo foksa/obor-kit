@@ -120,7 +120,8 @@ func AgentSlot(cfg *config.Config, agent string) string {
 // deliver call names it), token (CLAUDE_CODE_MESSAGING_TOKEN) and session id, and a plugin kind's own record as its
 // JSON text (the object of its manifest's inbox_record variables), which its deliver call is given back. Sends: the
 // kind's deliver sends the text itself (agentapi for agy), no socket; Refused: a send with this record was refused
-// (why), so it is not live until an obor command of the session records it again.
+// (why), so it is not live until the session records it again: a changed record its hooks register, the record an obor
+// command records (agy's), or a fresh session's SessionStart.
 type Inbox struct {
 	Socket  string `json:"socket"`
 	Token   string `json:"token,omitempty"`
@@ -159,8 +160,8 @@ func (in Inbox) Live() bool {
 	return err == nil
 }
 
-// Same is whether in and other are one record, before any refusal mark: a newer record clears a refusal (InboxLive's
-// until an obor command of the session records it again).
+// Same is whether in and other are one record, before any refusal mark: an identical record a hook
+// registers keeps a refusal (InboxLive's), a changed one clears it.
 func (in Inbox) Same(other Inbox) bool {
 	in.Refused, other.Refused = "", ""
 	return in == other

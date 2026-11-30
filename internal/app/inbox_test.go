@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -36,14 +37,16 @@ func socketFile(t *testing.T, dir, name string) string {
 	return p
 }
 
-// A lead whose session has no inbox record heals at its next hook call: the record is written for the session serve
-// holds (the same fact a SessionStart writes), leadLines says inbox, and the held line is posted. A hook with the same
-// record writes nothing new (the file stays the one it was), and a role agent's hook records its lane's slot likewise.
-func TestHookCallRecordsALostInbox(t *testing.T) {
+// An inbox registration records a lost record for the session serve holds (the same fact a SessionStart writes), and
+// an identical one writes nothing. A refused record stays refused when the identical record is registered again: the
+// lead's lead_lines call still hands the held lines (its hooks are the fallback). A changed record is live again and
+// the delivery pass posts the next line; a fresh session's SessionStart (Began) clears a refusal of an identical
+// record. A role agent's registration records its lane's slot with its own session.
+func TestInboxRegistration(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
 	root := lineRoot(t)
-	// One lane: a worker's hook records its lane's slot (project.InboxSlot) as a lane agent's does.
+	// One lane: a worker's registration records its lane's slot (project.InboxSlot) as a lane agent's does.
 	if err := os.WriteFile(filepath.Join(root, ".obor", "config.json"), []byte(
 		`{"version":2,"project":{"name":"proj","agent_prefix":"pj"},"lanes":{"count":1},`+
 			`"agents":{"roles":{"integrator":"","reviewer":""}}}`), 0o644); err != nil {
@@ -62,77 +65,116 @@ func TestHookCallRecordsALostInbox(t *testing.T) {
 	if _, err := project.ReadInbox(cfg, "lead"); err == nil {
 		t.Fatal("precondition: pj-lead has an inbox record")
 	}
-	if mode, _ := a.leadLines(p); mode != agents.LinesHooks {
-		t.Fatalf("precondition: leadLines = %q; want its hooks", mode)
+	ms := ServeMem(t, a)
+	register := func(id, agent string, in project.Inbox, session string, began bool) string {
+		t.Helper()
+		reply, err := ms.Call(t, &wire.InboxReq{Envelope: wire.Envelope{Root: p.root, Agent: agent, CallID: id},
+			Session: session, Record: in, Began: began})
+		if err != nil {
+			t.Fatalf("inbox %s: %v", id, err)
+		}
+		return reply
 	}
-	if _, err := a.sendCall(wire.SendReq{Envelope: wire.Envelope{Root: p.root, CallID: "s1", Role: "lead"}, From: "other",
-		Text: "hello"}); err != nil {
-		t.Fatal(err)
+	queue := func(id, text string) {
+		t.Helper()
+		if _, err := a.sendCall(wire.SendReq{Envelope: wire.Envelope{Root: p.root, CallID: id, Role: "lead"},
+			From: "other", Text: text}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if q := p.out.Queued(); len(q) != 1 {
-		t.Fatalf("precondition: %d lines queued, want the lead's one", len(q))
+	record := func() project.Inbox {
+		t.Helper()
+		in, err := project.ReadInbox(cfg, "lead")
+		if err != nil {
+			t.Fatalf("no inbox record of the lead: %v", err)
+		}
+		return in
 	}
 
+	// A lost record heals: recorded for the session serve holds.
 	sock := socketFile(t, t.TempDir(), "lead.sock")
-	ms := ServeMem(t, a)
-	// The lead's next prompt hook names its session's inbox: serve records it before the call, whose ask is then
-	// refused (its inbox takes the lines).
-	_, _ = ms.Call(t, &wire.LeadLinesReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", Role: "lead",
-		CallID: "h1", Inbox: &project.Inbox{Socket: sock}}})
-	in, err := project.ReadInbox(cfg, "lead")
-	if err != nil {
-		t.Fatalf("the hook call recorded no inbox: %v", err)
+	if r := register("i1", "pj-lead", project.Inbox{Socket: sock}, "", false); r != "RECORDED lead" {
+		t.Errorf("a lost record's registration replied %q, want RECORDED lead", r)
 	}
-	if in.Socket != sock || in.Session != "s1" {
+	if in := record(); in.Socket != sock || in.Session != "s1" {
 		t.Errorf("record %+v; want the socket and the session serve holds (s1)", in)
 	}
-	if mode, _ := a.leadLines(p); mode != agents.LinesInbox {
-		t.Errorf("leadLines after the hook call = %q; want its inbox", mode)
-	}
-	posts := &inboxSpy{}
-	a.deliver(context.Background(), p, withAppCfg(a, &Loop{Prompter: &FakeAgents{}, Inbox: posts}))
-	if len(posts.calls) != 1 || len(p.out.Queued()) != 0 {
-		t.Errorf("posted %q, %d queued; want the held line posted once", posts.calls, len(p.out.Queued()))
-	}
-
-	// The Stop hook with the same record: nothing new is written (a hook that names the record it already has).
 	before, err := os.Stat(project.InboxFile(p.root, "lead"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, _ = ms.Call(t, &wire.LeadLinesReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", Role: "lead",
-		CallID: "h2", Inbox: &project.Inbox{Socket: sock}}})
-	after, err := os.Stat(project.InboxFile(p.root, "lead"))
-	if err != nil {
+	if r := register("i2", "pj-lead", project.Inbox{Socket: sock}, "", false); r != "UNCHANGED lead" {
+		t.Errorf("an identical registration replied %q, want UNCHANGED lead", r)
+	}
+	if after, err := os.Stat(project.InboxFile(p.root, "lead")); err != nil || !os.SameFile(before, after) {
+		t.Errorf("an identical registration rewrote the record (%v)", err)
+	}
+
+	// The dial refused (its socket file still there): an identical registration keeps the mark, and the lead's hook
+	// takes the held line.
+	if err := project.RefuseInbox(cfg, "lead", record(), "connection refused"); err != nil {
 		t.Fatal(err)
 	}
-	if !os.SameFile(before, after) {
-		t.Error("a hook with the same record rewrote it")
+	queue("q1", "hello")
+	if r := register("i3", "pj-lead", project.Inbox{Socket: sock}, "s1", false); r != "UNCHANGED lead" {
+		t.Errorf("an identical registration of a refused record replied %q, want UNCHANGED lead", r)
+	}
+	if in := record(); in.Refused != "connection refused" {
+		t.Errorf("record %+v after an identical registration; want its refused mark kept", in)
+	}
+	if mode, _ := a.leadLines(p); mode != agents.LinesHooks {
+		t.Fatalf("leadLines with a refused record = %q; want its hooks", mode)
+	}
+	lines, err := ms.Call(t, &wire.LeadLinesReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", Role: "lead",
+		CallID: "h1"}})
+	if err != nil || !strings.Contains(lines, "hello") || len(p.out.Queued()) != 0 {
+		t.Errorf("lead_lines = %q, %v (%d queued); want the held line handed", lines, err, len(p.out.Queued()))
 	}
 
-	// A role agent's hook records its lane's slot: the same fact, for its own session.
+	// A changed record (a new token) is live again: the next line is posted.
+	if r := register("i4", "pj-lead", project.Inbox{Socket: sock, Token: "t2"}, "s1", false); r != "RECORDED lead" {
+		t.Errorf("a changed registration replied %q, want RECORDED lead", r)
+	}
+	if in := record(); in.Refused != "" || in.Token != "t2" {
+		t.Errorf("record %+v after a changed registration; want the new one, not refused", in)
+	}
+	if mode, _ := a.leadLines(p); mode != agents.LinesInbox {
+		t.Errorf("leadLines after a changed record = %q; want its inbox", mode)
+	}
+	queue("q2", "again")
+	posts := &inboxSpy{}
+	a.deliver(context.Background(), p, withAppCfg(a, &Loop{Prompter: &FakeAgents{}, Inbox: posts}))
+	if len(posts.calls) != 1 || !strings.Contains(posts.calls[0], "again") || len(p.out.Queued()) != 0 {
+		t.Errorf("posted %q, %d queued; want the next line posted once", posts.calls, len(p.out.Queued()))
+	}
+
+	// A fresh session's SessionStart registers the identical record: the refusal is cleared.
+	if err := project.RefuseInbox(cfg, "lead", record(), "connection refused"); err != nil {
+		t.Fatal(err)
+	}
+	if r := register("i5", "pj-lead", project.Inbox{Socket: sock, Token: "t2"}, "s1", true); r != "RECORDED lead" {
+		t.Errorf("a SessionStart registration of a refused record replied %q, want RECORDED lead", r)
+	}
+	if in := record(); in.Refused != "" {
+		t.Errorf("record %+v after a SessionStart registration; want the refusal cleared", in)
+	}
+
+	// A role agent's registration records its lane's slot, for its own session (serve holds none).
 	workerSock := socketFile(t, t.TempDir(), "worker.sock")
-	_, _ = ms.Call(t, &wire.TurnReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-l-01", Role: "worker",
-		CallID: "t1", Inbox: &project.Inbox{Socket: workerSock, Session: "w1"}}, Lane: "L-01"})
-	in, err = project.ReadInbox(cfg, "L-01")
-	if err != nil {
-		t.Fatalf("the worker's hook call recorded no inbox: %v", err)
+	if r := register("w1", "pj-l-01", project.Inbox{Socket: workerSock}, "w1", false); r != "RECORDED L-01" {
+		t.Errorf("the worker's registration replied %q, want RECORDED L-01", r)
 	}
-	if in.Socket != workerSock || in.Session != "w1" {
-		t.Errorf("worker record %+v; want its socket and the hook's session (serve holds none)", in)
+	if in, err := project.ReadInbox(cfg, "L-01"); err != nil || in.Socket != workerSock || in.Session != "w1" {
+		t.Errorf("worker record %+v, %v; want its socket and the request's session", in, err)
 	}
 
-	// The hook's own session wins over a stale current one: a session serve has not recorded yet (a fresh OpenCode
-	// start's SessionStart reports it and its inbox in one call) is the record's session.
-	nextSock := socketFile(t, t.TempDir(), "next.sock")
-	_, _ = ms.Call(t, &wire.SessionReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", CallID: "s2",
-		Inbox: &project.Inbox{Socket: nextSock, Session: "s2"}}, Session: &store.Session{Agent: "pj-lead", Kind: "claude",
-		ID: "s2", Pane: "w:lead", Source: "SessionStart hook"}})
-	in, err = project.ReadInbox(cfg, "lead")
-	if err != nil {
-		t.Fatalf("the session report recorded no inbox: %v", err)
+	// Refused: an agent the config gives no slot, a record with no socket.
+	if _, err := ms.Call(t, &wire.InboxReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-nobody", CallID: "n1"},
+		Record: project.Inbox{Socket: sock}}); err == nil || !strings.Contains(err.Error(), "pj-nobody holds no slot") {
+		t.Errorf("an agent with no slot: %v; want the refusal naming it", err)
 	}
-	if in.Socket != nextSock || in.Session != "s2" {
-		t.Errorf("record %+v; want the session the report names (s2), not the stale current one", in)
+	if _, err := ms.Call(t, &wire.InboxReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", CallID: "n2"}}); err == nil ||
+		!strings.Contains(err.Error(), "names no socket") {
+		t.Errorf("a record with no socket: %v; want the refusal", err)
 	}
 }

@@ -28,12 +28,6 @@ type Envelope struct {
 	// one is a binary older than the field, and serve names either difference in its refusal.
 	Version string `json:"version,omitempty"`
 	CallID  string `json:"call_id"`
-	// Inbox is the inbox record of the session that runs a hook, from its environment (Kind.InboxRecord: Claude's
-	// messaging socket and token, a plugin kind's inbox_record variables), its session id the calling session's. Every
-	// hook call sets it; serve records it for the agent's current session when the stored one is missing, not live, or
-	// differs, so a record its SessionStart hook lost heals at its next hook call. nil: not a hook call, or its kind
-	// records no inbox.
-	Inbox *project.Inbox `json:"inbox,omitempty"`
 }
 
 // Env is the request's envelope, for a caller filling any request's identity (obor mcp, the CLI).
@@ -391,6 +385,21 @@ type OwnerTypedReq struct {
 }
 
 func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
+
+// InboxReq is an agent session's inbox registration: its SessionStart, UserPromptSubmit and Stop hooks send it before
+// anything else they ask serve, every kind's the same (inbox.go). The envelope's agent runs session Session ("": the
+// session serve holds as the agent's current) with inbox record Record (the kind's InboxRecord from the hook's
+// environment: Claude's messaging socket and token, a plugin kind's inbox_record variables). Began: the SessionStart
+// hook's (a fresh session, whose identical record is live again). Serve records it when the stored record is missing
+// or differs; an identical record keeps its refused mark unless Began. Reply: RECORDED <slot>, or UNCHANGED <slot>.
+type InboxReq struct {
+	Envelope
+	Session string        `json:"session,omitempty"`
+	Record  project.Inbox `json:"record"`
+	Began   bool          `json:"began,omitempty"`
+}
+
+func (InboxReq) Method() string { return MethodInbox }
 
 // ReviewCloseReq is the lead's or the owner's (obor review close): Summary the summary, Accept each accepted
 // finding's line for docs/accepted.md, Force closes with fixes pending. Serve commits the close on the

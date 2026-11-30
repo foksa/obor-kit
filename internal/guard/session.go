@@ -121,11 +121,9 @@ func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bo
 
 // Began is an agent session the SessionStart hook saw begin in the project at Root: the agent (project.Self:
 // derived), its kind, the session id and its transcript file ("": the event names none), the pane, lane and
-// task it began in, and its source. Inbox is the session's inbox record from the hook's environment (Inbox), sent
-// with the session request so serve records it too; Started is the report's (cmd/obor stamps it).
+// task it began in, and its source; Started is the report's (cmd/obor stamps it).
 type Began struct {
-	Root  string
-	Inbox *project.Inbox
+	Root string
 	store.Session
 }
 
@@ -204,38 +202,49 @@ func laneKind(cfg *config.Config, lane string) string {
 	return ""
 }
 
-// Inbox is the inbox record of the session a hook call runs in, from env: the project kind whose InboxRecord the
-// environment carries (as the SessionStart hook's record; Claude's messaging socket and token, a plugin kind's
-// inbox_record variables), its Session the event's session id. nil: no project, a config that does not load, or no
-// kind's record in env (messaging off, or a hook of a kind that records none). A hook names no kind: its environment
-// does.
-func Inbox(input []byte, env project.Env) *project.Inbox {
+// Registration is the inbox registration of the session a hook call runs in (cmd/obor sends it to serve as the inbox
+// request, wire.InboxReq): the project at Root, the session's agent (project.Self: derived) and role, and its inbox
+// record from env, the project kind whose InboxRecord the environment carries (as the SessionStart hook's record:
+// Claude's messaging socket and token, a plugin kind's inbox_record variables), its Session the event's session id.
+// A hook names no kind: its environment does.
+type Registration struct {
+	Root, Agent, Role string
+	Inbox             project.Inbox
+}
+
+// InboxRegistration is the Registration of the hook call on input. ok false: an unreadable event, no project, a config
+// that does not load, no agent name, or no kind's record in env (messaging off, or a hook of a kind that records none).
+func InboxRegistration(input []byte, env project.Env) (Registration, bool) {
 	var ev struct {
 		Cwd       string `json:"cwd"`
 		SessionID string `json:"session_id"`
 	}
 	if json.Unmarshal(input, &ev) != nil {
-		return nil
+		return Registration{}, false
 	}
 	if ev.Cwd == "" {
 		ev.Cwd, _ = os.Getwd()
 	}
-	_, cfg, _, err := loadAt(ev.Cwd)
-	if cfg == nil || err != nil {
-		return nil
+	repo, cfg, _, err := loadAt(ev.Cwd)
+	if repo == nil || err != nil {
+		return Registration{}, false
 	}
-	if in, ok := inboxFor(cfg, ev.SessionID, env); ok {
-		return &in
+	role := project.DetectRole(repo, cfg, env)
+	r := Registration{Root: cfg.Root, Agent: project.SelfAgent(cfg, role), Role: role.Role}
+	if !recordable(r.Agent) {
+		return Registration{}, false
 	}
-	return nil
+	in, ok := inboxFor(cfg, ev.SessionID, env)
+	r.Inbox = in
+	return r, ok
 }
 
 // recordInbox writes this session's inbox under its slot in cfg's project (every agent, role-free; none for a session
 // that derives no agent name or holds no slot; obor serve posts the lead's lines there, nothing is typed), as the bridge
 // of the kind (of the project's kinds) whose environment this is builds it (Kind.InboxRecord); a session with none
 // (messaging off, no inbox kind) removes a stale record. The session itself is recorded by serve alone (the session
-// request), never in a file. A write that fails says so on errw: a lost record heals at the session's next hook call
-// (the record a hook call carries to serve), and until then its lines are typed.
+// request), never in a file. A write that fails says so on errw: serve records the record from the session's hooks'
+// inbox registration (Registration), and its lines use the fallback until then.
 func recordInbox(cfg *config.Config, agent, slot, sessionID string, env project.Env, errw io.Writer) {
 	if !recordable(agent) || slot == "" {
 		return
@@ -246,7 +255,7 @@ func recordInbox(cfg *config.Config, agent, slot, sessionID string, env project.
 		return
 	}
 	if err := project.WriteInbox(cfg, slot, in); err != nil {
-		fmt.Fprintf(errw, "obor: inbox of %s not written: %v (serve records it when a hook call of the session reaches it; until then its lines are typed)\n",
+		fmt.Fprintf(errw, "obor: inbox of %s not written: %v (serve records it when the session's hooks register it; its lines use the fallback until then)\n",
 			slot, err)
 	}
 }

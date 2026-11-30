@@ -27,6 +27,7 @@ func TestCallDeadline(t *testing.T) {
 		{"", MethodSession, 8 * time.Second},
 		{"", MethodStopped, 5 * time.Second},
 		{"", MethodLeadLines, 3 * time.Second}, // under OpenCode's 5 s hook timeout
+		{"", MethodInbox, 3 * time.Second},
 		{"", MethodDispatch, 15 * time.Second},
 		{"", MethodDrop, 15 * time.Second},
 		{"", MethodPrune, 90 * time.Second},
