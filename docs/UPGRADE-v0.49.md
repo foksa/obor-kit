@@ -1,0 +1,40 @@
+# Upgrading an obor project from v0.48 to v0.49
+
+## v0.49.0 (settings at project level; owner-wait)
+
+From v0.48.x. Read this before installing: three settings obor read until now are gone.
+
+```sh
+# before updating the kit, in the project (only if it applies):
+#   lanes.list in .obor/config.json or .obor/local.json → replace it with lanes.count
+#   files in .obor/claude, .obor/codex, .obor/opencode, .obor/agy → move each setting (table below), delete the files
+# after updating the kit, in the project:
+obor setup agents          # removes the kit kinds' plugin lines from .obor/config.json
+git add .obor/config.json && git commit -m "obor v0.49: setup agents"
+```
+
+- **`lanes.list` is gone** (and with it `keep_agent`: every lane starts a fresh agent per task). Use `lanes.count`, in
+  `config.json` and in `local.json`. A project with `keep_agent` lanes lets them finish and their queue drain on
+  v0.48.x first; a leftover `lanes.list` fails `obor config validate` and leaves no lanes.
+- **`.obor/<kind>/*_override` files are read by nothing.** Settings live in each CLI's own project config, where your
+  own use of the CLI in that project reads them too:
+
+  | Was | Now |
+  | --- | --- |
+  | `.obor/claude/claude_override.json` (settings) | `.claude/settings.json` |
+  | a Claude MCP server in it | `.mcp.json`, plus its approval in `.claude/settings.json` |
+  | `.obor/codex/config_override.toml` | `.codex/config.toml` |
+  | `.obor/opencode/opencode_override.json` | `opencode.json` |
+  | `.obor/agy/settings_override.json` | `~/.gemini/antigravity-cli/settings.json` (shared by every project of that user); agy lanes already get `always-proceed` |
+
+  `obor config validate` warns on a file left there.
+- **`agents.kinds.<kind>.job_note`**: each kind now carries its own note. Move project rules from it into
+  `AGENTS.md` and delete the key: while it stays, each job carries both notes and validate warns. A kit kind's
+  `plugin` line warns too; `obor setup agents` removes it from `config.json` (one in `local.json` goes by hand).
+
+**New: `obor idle --owner "<why>"`** records that the lead waits on you. Until you answer, merge waves send the lead a
+line that needs no ack and you get one "waits on you" notification instead of the 30-minute idle pings. The wait ends
+at your typed prompt to the lead (Claude, OpenCode and pi leads; agy and Codex leads cannot tell), a plain
+`obor idle "<why>"`, or 12 h, when it reminds once.
+
+Hook behaviour ships in the binary: nothing to restart beyond what `make ship`'s upgrade already does.
