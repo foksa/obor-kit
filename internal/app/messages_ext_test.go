@@ -9,7 +9,8 @@ import (
 )
 
 // obor send's line is posted to the lead's Claude session at once, working or idle (no pane, no idle rule, no
-// quiet period), exactly once, as "[obor <sender>] <text> (reply: …)": nothing typed into the lead's pane, no keys; its
+// quiet period), exactly once, behind serve's "[obor] " prefix: "[obor] [obor <sender>] <text> (reply: …)": nothing
+// typed into the lead's pane, no keys; its
 // delivery result is sent; a repeated call id gets the stored reply and records nothing; a worker cannot send; text and
 // sender are required.
 func TestSendPostedOnceToTheLead(t *testing.T) {
@@ -41,7 +42,7 @@ func TestSendPostedOnceToTheLead(t *testing.T) {
 		if n := r.taskStep(event.MsgTask, "fact message"); n != 1 {
 			t.Fatalf("message facts %d, want 1: %q", n, r.steps())
 		}
-		line := sentLine("other", "release v0.12 is out")
+		line := leadText(sentLine("other", "release v0.12 is out"))
 		r.waitFor("the line posted to the working lead", func() bool { return r.inbox.count("pj-lead", line) == 1 })
 		r.waitFor("its delivery result", func() bool { return len(r.waiting()) == 0 })
 		r.agentIs("w1:p5", "pj-lead", "idle")
@@ -79,20 +80,20 @@ func TestSendQueuedUntilTheLeadIsRecorded(t *testing.T) {
 		r.stop()
 		r.start()
 		r.passes()
-		if w := r.waiting(); len(w) != 1 || w[0].Line != sentLine("other", "hello") || r.inbox.count("pj-lead", sentLine("other", "hello")) != 0 {
+		if w := r.waiting(); len(w) != 1 || w[0].Line != sentLine("other", "hello") || r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) != 0 {
 			t.Fatalf("after a restart with no record: waiting %+v, posted %d; want queued, untried", w,
-				r.inbox.count("pj-lead", sentLine("other", "hello")))
+				r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))))
 		}
-		if n := r.taskStep(event.MsgTask, "intent deliver.1") + r.typedTo("pj-lead", sentLine("other", "hello")); n != 0 {
+		if n := r.taskStep(event.MsgTask, "intent deliver.1") + r.typedTo("pj-lead", leadText(sentLine("other", "hello"))); n != 0 {
 			t.Fatalf("tried with no record: %q", r.steps())
 		}
 		r.inbox.record("pj-lead")
-		r.waitFor("the line posted once recorded", func() bool { return r.inbox.count("pj-lead", sentLine("other", "hello")) == 1 })
+		r.waitFor("the line posted once recorded", func() bool { return r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) == 1 })
 		r.waitFor("no line waits", func() bool { return len(r.waiting()) == 0 })
 		r.stop()
 		r.start()
 		r.passes()
-		if n := r.inbox.count("pj-lead", sentLine("other", "hello")); n != 1 {
+		if n := r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))); n != 1 {
 			t.Errorf("posted %d times across restarts, want once", n)
 		}
 	})

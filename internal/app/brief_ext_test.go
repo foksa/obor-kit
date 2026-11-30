@@ -291,7 +291,7 @@ func TestLineToAnUnnamedPane(t *testing.T) {
 		if want := "BRIEFED pj-rev (delivered when its pane is idle; the lead hears when it finishes)"; err != nil || reply != want {
 			t.Errorf("brief of a named pane: %q, %v; want %q", reply, err, want)
 		}
-		r.waitFor("the lead's line posted", func() bool { return r.inbox.count("pj-lead", sentLine("other", "hello")) == 1 })
+		r.waitFor("the lead's line posted", func() bool { return r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) == 1 })
 		r.passes()
 		if w := r.waiting(); len(w) != 2 || w[0].To != "pj-sol" || w[1].To != "pj-rev" {
 			t.Errorf("lines waiting %+v, want pj-sol's (unnamed) and pj-rev's (working) still queued", w)

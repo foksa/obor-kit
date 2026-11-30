@@ -456,7 +456,7 @@ func TestTellLeadReachesTheLead(t *testing.T) {
 		if err != nil || reply != want {
 			t.Fatalf("tell-lead: %q, %v; want %q", reply, err, want)
 		}
-		line := `[obor T-1 drive] may I change the API contract? (reply: obor resume T-1 "…")`
+		line := leadText(`[obor T-1 drive] may I change the API contract? (reply: obor resume T-1 "…")`)
 		r.waitFor("the line posted to the lead", func() bool { return r.inbox.count("pj-lead", line) == 1 })
 		if again, err := r.tellLead("t1", "pj-l-01-drive", "driver", "L-01", "may I change the  API contract?"); err != nil ||
 			again != want {

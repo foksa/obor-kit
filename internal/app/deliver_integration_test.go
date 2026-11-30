@@ -19,7 +19,7 @@ func TestLeadLineRefusedPostFallsToHooks(t *testing.T) {
 	r.inbox.record("pj-lead")
 	r.inbox.fail(false) // refused before a byte went out
 	r.start()
-	line := sentLine("other", "hello")
+	line := leadText(sentLine("other", "hello"))
 	if _, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"}); err != nil {
 		t.Fatal(err)
 	}

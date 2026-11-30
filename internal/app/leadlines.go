@@ -132,7 +132,8 @@ func (a *App) leadLinesCall(c wire.LeadLinesReq) (string, error) {
 }
 
 // handLines records the delivery of the post leadPost makes of qs (the lead's lines, claimed) as the hook's: its
-// intent, its result sent, each other member's own result; its text, one line per row ("": none to hand). untilMS is
+// intent, its result sent, each other member's own result; its text, one line per row (each with leadPrefix,
+// leadLine; none to hand when there is nothing). untilMS is
 // the instant the hook's call ends (epoch milliseconds, 0: no deadline): within leadLinesMargin of it nothing is
 // recorded as handed, and qs stay queued for the next hook or the inbox.
 func (a *App) handLines(p *proj, qs []outbox.Line, untilMS int64) (string, error) {
@@ -146,7 +147,7 @@ func (a *App) handLines(p *proj, qs []outbox.Line, untilMS int64) (string, error
 	members := make([]int64, len(lines))
 	text := make([]string, len(lines))
 	for i, q := range lines {
-		members[i], text[i] = q.Seq(), q.Msg().Line
+		members[i], text[i] = q.Seq(), leadLine(q.Msg().Line)
 	}
 	ctx := context.Background()
 	_, err := a.do(ctx, p, event.Intent{Key: lineKey(head), Class: event.ClassPrompt,

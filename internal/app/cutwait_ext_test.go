@@ -159,7 +159,7 @@ func TestCutPostWaitsBeforeRetry(t *testing.T) {
 		r.inbox.cancels = 2
 		r.inbox.mu.Unlock()
 		r.start()
-		line := sentLine("other", "hi")
+		line := leadText(sentLine("other", "hi"))
 		if _, err := r.line("s1", &wire.SendReq{Text: "hi", From: "other"}); err != nil {
 			t.Fatal(err)
 		}

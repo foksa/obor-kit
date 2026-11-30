@@ -16,7 +16,7 @@ import (
 // resume.go).
 //   - obor send <project> "<text>" (a lead or the owner of another project; the project by a known name or a path):
 //     fact message{to: the lead, line "[obor <sender project>] <text> (reply: obor send <sender> "…")"} in the
-//     target project's log, recorded by the serve holding it.
+//     target project's log, recorded by the serve holding it; delivered behind serve's "[obor] " prefix.
 //   - obor brief <role-agent> "<text>": fact briefed{to: the role agent, line "[obor <caller>] <text>"}; a review's
 //     fresh start records the same fact without a line (its first prompt carried the brief).
 //     A new brief of that agent also ends its undelivered brief lines (a newer brief makes an older
