@@ -105,9 +105,8 @@ type Start struct {
 	// registered on the start (claude: --strict-mcp-config with --mcp-config MCPConfig and those servers; a kind that
 	// hides nothing ignores it).
 	StrictMCP bool
-	// Check is a start built to check its wiring, not to launch: a kind that reads its CLI's live data answers
-	// without running its agent (pi's model list is its CLI's no-agent form), and the caller writes none of the files
-	// the start names (obor setup mcp --model builds one).
+	// Check is a start built to check its wiring, not to launch: a check reads no CLI live data that runs project
+	// code, and the caller writes none of the files the start names (obor setup mcp --model builds one).
 	Check bool
 	// TrimUser is every agent but a lead starting: the kind switches off its default part of the user's own
 	// settings (claude: the user's plugins, in Prepare's merged settings file; codex: -c features.plugins,
@@ -915,8 +914,8 @@ func (s Kinds) LaneRefusal(kind string, args []string, described map[string]Kind
 			return err.Error()
 		}
 	case Whole:
-		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check runs
-		// (pi's model list, a no-agent form, is skipped for a check with no dir).
+		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check that
+		// runs project code (a check reads no such data).
 		noWrite := func(string, []byte) (string, error) { return "", nil }
 		if _, err := t.StartWhole(Start{Args: args, StrictMCP: true, Check: true, WriteState: noWrite}); err != nil {
 			return err.Error()

@@ -2,7 +2,7 @@
 // obor-kind-pi (kinds/pi). A start is `pi --approve -e {kit}/pi/obor.js [--model <provider/id>] [--thinking <level>]
 // [--name <name>]` (a resume adds --session-id <id>), then `--` and the prompt; a session flag in the args is refused,
 // since the start owns them; the model is checked against `pi --list-models` run with the launch's --approve, the type's
-// args and the selected model in the start's dir (a check start with no dir runs no list), one cached list per key (the
+// args and the selected model in the start's dir (a check start runs no list), one cached list per key (the
 // model included) under ~/.obor/pi (models.go), and a model the list lacks is a start warning, never a refusal; a model
 // id written `provider/id:level` gives its level as the effort when the start names none and the suffix is one of pi's
 // levels, any other suffix being part of the id. The extension registers
@@ -80,7 +80,7 @@ type request struct {
 	At      string            `json:"at"`
 	Text    string            `json:"text"`
 	Record  string            `json:"record"`
-	Check   bool              `json:"check"` // the start checks its wiring, not a launch: a check with no dir runs no list
+	Check   bool              `json:"check"` // the start checks its wiring, not a launch: a check runs no list
 }
 
 // Main is the binary: call args[0] with the request on stdin, its reply on stdout; a request it cannot read, or an
@@ -105,11 +105,11 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
-// call this kind does not answer. A start that cannot be built is a reply with error, not an error. A start's model
-// check runs `pi --list-models` live and keeps its answer as the cached list, but for a check start with no dir.
+// call this kind does not answer. A start that cannot be built is a reply with error, not an error. A launch's model
+// check runs `pi --list-models` live and keeps its answer as the cached list; a check start lists nothing.
 func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, piModels, true) }
 
-// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (the start's check reads it with
+// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (a launch reads it with
 // the type's args, the start's model and the start's dir), and so the cache it falls back to: an in-process kind with a
 // fixed list runs no pi (internal/testkit's). A supplied list is no live answer, so it is never stored as the cached
 // one.
@@ -208,14 +208,14 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 // --session-dir is not one. The model id is the config's id verbatim and must name its provider (pi resolves
 // `provider/id`; a bare pattern needs --provider). An id written `provider/id:level` has its level read as the effort
 // when the start names none and the suffix is one of pi's levels; the --model carries the id without it. Any other
-// suffix is part of the id, as pi's model-resolver reads it. When a model is named, the start's check reads pi's model
+// suffix is part of the id, as pi's model-resolver reads it. When a model is named, a launch reads pi's model
 // list (modelList), run with the launch's --approve, the type's args minus the effort and the start's --model (pi binds
 // an inline --api-key to the provider that model names, and a list without one holds no model the key makes available;
 // the prompt and the resume are the start's own fields, never its args) and in the start's dir, so that a model an arg
 // such as --api-key makes available is listed; an id the list does not hold is a warning, not a refusal (pi itself is
 // the authority on what it can run), and so is a list it cannot read, with that key's cached list standing in for one
-// that failed. A check start with no dir (the effort check) runs no list: its answer is not read, and its env is no
-// pane's.
+// that failed. A check start (the effort check, `obor setup mcp --model`'s) lists nothing: a check reads no CLI live
+// data that runs project code, and with --approve the list loads the project's extensions.
 // A resume passes --session-id, not --session: pi opens the current directory's session of that id, or creates one
 // under it, so a resume of an id with no file yet (pi writes a session's file once it has a message) or of one made
 // under another directory starts instead of exiting or asking to fork it. A resume's id reaches the extension as
@@ -244,7 +244,7 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 		return map[string]any{"error": fmt.Sprintf("model %s names no provider (models.<name>.id, provider/id)", model)}
 	}
 	var warns []string
-	if model != "" && !(in.Check && in.Dir == "") {
+	if model != "" && !in.Check {
 		list, from, warn := modelList(in.Env["HOME"], in.Dir, rest, model, models, store)
 		if warn != "" {
 			warns = append(warns, warn)
