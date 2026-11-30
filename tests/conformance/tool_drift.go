@@ -61,6 +61,17 @@ func answerAfter(record, prompt string) (string, bool) {
 	return strings.Join(contents[from+1:], "\n"), true
 }
 
+// ocOwnNamespace is the namespace OpenCode gives obor's own MCP server's tools. The runtime counts it as a server's
+// whatever ctx.mcp.list() says (opencode/obor.js isMCPServer), because the start's config names that server.
+const ocOwnNamespace = "obor"
+
+// ocMCPServer reports whether the runtime counts a tool's namespace as an MCP server's: obor's own always, another only
+// when ctx.mcp.list() reports that server connected (connectedServers). An empty namespace is OpenCode's own or a
+// plugin's tool, never a server's.
+func ocMCPServer(namespace string, connected map[string]bool) bool {
+	return namespace == ocOwnNamespace || (namespace != "" && connected[namespace])
+}
+
 // noRow are names, in order and each once, that hasRow (the transport's table) has no row for: the tools a CLI's list
 // carries that the transport cannot name, which the guard decides as unguarded.
 func noRow(names []string, hasRow func(string) bool) []string {

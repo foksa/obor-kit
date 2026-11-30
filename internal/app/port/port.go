@@ -127,9 +127,8 @@ type Panes interface {
 // embeds): its worktree, branch and the task id in it ("": detached, no task id), its state (the Lane* constants;
 // Reason says why it is unknown), the model it runs (Type: the dispatch's while it works, else none),
 // how long ago its task's task_done was recorded (nil: none), uncommitted changes (Paths: their paths), a live
-// warning ("": none), its agent (derived from the lane) and its mode (config.LaneKeep for a keep lane, "" a fresh
-// one). Lanes, the app's read of it, holds Task only while the lane works and Dir as the physical path a pane's cwd
-// reports.
+// warning ("": none) and its agent (derived from the lane). Lanes, the app's read of it, holds Task only while the
+// lane works and Dir as the physical path a pane's cwd reports.
 type Lane struct {
 	Name    string `json:"lane"`
 	Type    string `json:"type"`
@@ -144,7 +143,6 @@ type Lane struct {
 	Paths   []string `json:"paths,omitempty"`
 	Warning string   `json:"warning"`
 	Agent   string   `json:"agent,omitempty"`
-	Mode    string   `json:"mode,omitempty"`
 }
 
 // Dirty: the lane has uncommitted work (Paths). obor status --json writes it as the lane's "dirty" (view.Lane).

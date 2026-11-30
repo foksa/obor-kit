@@ -118,7 +118,7 @@ func resumeDefaultOf(cause string) string {
 	return resumeDefault[cause]
 }
 
-// afterSteps are a merged task's steps, in the step table's order (a keep lane's task runs the first only: afterList).
+// afterSteps are a merged task's steps, in the step table's order.
 // A result of any other step folds as no step's.
 var afterSteps = afterStepsOf()
 
@@ -131,15 +131,6 @@ func afterStepsOf() []string {
 		}
 	}
 	return out
-}
-
-// afterList is mt's after-merge steps: a keep lane's task (its dispatch's Keep) runs after_merge only, its
-// agent stays, idle, for the lane's next task; every other task's are afterSteps.
-func (m *mtask) afterList() []string {
-	if m.disp.Keep {
-		return afterSteps[:1]
-	}
-	return afterSteps
 }
 
 // tries is how many counted failures of one step make a needs-you (the failure rule: App.do).
@@ -875,7 +866,7 @@ func (a *App) pickJob(p *proj, mt mtask) step {
 
 // pickMerged runs the next after-merge step (rows 37–38).
 func (a *App) pickMerged(p *proj, mt mtask) step {
-	if mt.after >= len(mt.afterList()) {
+	if mt.after >= len(afterSteps) {
 		return nil // done (a step's needs-you: pick waits until obor resume)
 	}
 	return func(ctx context.Context, fx *Loop) bool { return a.afterStep(ctx, p, fx, mt) }

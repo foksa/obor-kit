@@ -96,7 +96,7 @@ func (p *proj) idleNow(cfg *config.Config) idle {
 		mt := p.folded.loop[task]
 		switch mt.state {
 		case stMerged:
-			if mt.after < len(mt.afterList()) && !mt.needs.held() {
+			if mt.after < len(afterSteps) && !mt.needs.held() {
 				return idle{why: task + " after-merge steps pending"}
 			}
 			if e := (idleEnd{mt.mergedSeq, mt.endedAt}); e.seq > merge.seq {

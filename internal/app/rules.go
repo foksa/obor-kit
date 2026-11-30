@@ -60,7 +60,6 @@ var rules = []rule{
 	{name: ruleReviewerStop, when: reviewerStopRule},
 	{name: ruleRoleDone, when: roleDoneRule}, // a role agent done with no open work for roleDoneAfter
 	{name: ruleWorkerStart, settle: workerStartSettle, when: workerStartRule},
-	{name: ruleHandoff, when: handoffRule},      // a keep lane's agent past handoff_tokens between tasks
 	{name: ruleVersion, when: versionRule},      // a tool obor drives changed version
 	{name: ruleNightly, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure
 }

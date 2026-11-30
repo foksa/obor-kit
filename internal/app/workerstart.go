@@ -83,7 +83,6 @@ const (
 	dsHalting      dispStage = iota + 1 // a move's stop of the old worker, first (pickStop)
 	dsPrepare                           // lane.prepare
 	dsLaneRefused                       // lane.prepare refused: its needs-you
-	dsKept                              // a keep lane's live agent takes the work job: its wake typed, no start
 	dsStart                             // agent.start, no start tried yet
 	dsStartRefused                      // agent.start refused: its needs-you
 	dsStartAgain                        // agent.start again, under the work job a start tried before opened
@@ -93,12 +92,10 @@ const (
 )
 
 // dispatchStage is mt's stage (state dispatched; under mu): a move's halt first, then a refusal (lane.prepare's, no
-// base yet; else agent.start's), lane.prepare, the start (none for a keep lane's live agent: kept), the work job's
-// wake, its resend while its intent has no result, else its watch. kept is whether the keep lane's live agent takes
-// the work job (App.kept), asked only once the lane is prepared and no start started the agent; workOpen whether the
-// work job's intent has no result, asked only once one is recorded. A kept lane whose agent is gone once its work
-// job is out is started (dsStartAgain).
-func (mt *mtask) dispatchStage(kept, workOpen func() bool) dispStage {
+// base yet; else agent.start's), lane.prepare, the start, the work job's wake, its resend while its intent has no
+// result, else its watch. workOpen is whether the work job's intent has no result, asked only once one is recorded. A
+// work job out with no start of the dispatch's own is started again (dsStartAgain).
+func (mt *mtask) dispatchStage(workOpen func() bool) dispStage {
 	switch {
 	case mt.halting():
 		return dsHalting
@@ -108,13 +105,10 @@ func (mt *mtask) dispatchStage(kept, workOpen func() bool) dispStage {
 		return dsStartRefused
 	case mt.base == "":
 		return dsPrepare
-	case !mt.started && !kept():
-		if mt.work == "" {
-			return dsStart
-		}
-		return dsStartAgain
 	case !mt.started && mt.work == "":
-		return dsKept
+		return dsStart
+	case !mt.started:
+		return dsStartAgain
 	case mt.work == "":
 		return dsWork
 	case workOpen():
@@ -123,34 +117,26 @@ func (mt *mtask) dispatchStage(kept, workOpen func() bool) dispStage {
 	return dsWatch
 }
 
-// foldStage is mt's dispatch stage from the fold alone, for the readers outside the pick: no keep lane's agent is
-// asked for (a kept dispatch reads as its start's stage) and no work job's intent is read (a resend reads as the
-// watch).
+// foldStage is mt's dispatch stage from the fold alone, for the readers outside the pick: no work job's intent is
+// read (a resend reads as the watch).
 func (mt *mtask) foldStage() dispStage {
-	no := func() bool { return false }
-	return mt.dispatchStage(no, no)
+	return mt.dispatchStage(func() bool { return false })
 }
 
 // laneReady: the dispatch's lane is prepared (lane.prepare's base in).
 func (s dispStage) laneReady() bool { return s > dsLaneRefused }
 
-// beforeStart: no start of the dispatch's agent was tried and no work job sent (the lane's agent is not the task's
-// yet).
-func (s dispStage) beforeStart() bool { return s <= dsStart }
-
 // started (of a foldStage): the dispatch's own agent.start started its agent.
 func (s dispStage) started() bool { return s >= dsWork }
 
-// nextDispatch is a dispatched task's next step (under mu): its stage's (dispatchStage). A keep lane with a live agent
-// (keeplane.go) starts none: the work job's wake goes to that session, after the handoff rule stopped one past
-// handoff_tokens. Nothing without the dispatch adapters.
+// nextDispatch is a dispatched task's next step (under mu): its stage's (dispatchStage). Nothing without the
+// dispatch adapters.
 func (a *App) nextDispatch(p *proj, mt mtask, cfg *config.Config) step {
 	if !p.dispatching {
 		return nil
 	}
-	kept := func() bool { return a.kept(p, mt, cfg) }
 	workOpen := func() bool { return p.log.Open(event.Key{Task: mt.task, Attempt: mt.attempt, Step: mt.work}) }
-	switch mt.dispatchStage(kept, workOpen) {
+	switch mt.dispatchStage(workOpen) {
 	case dsHalting:
 		return a.pickStop(p, mt)
 	case dsLaneRefused:
@@ -159,8 +145,6 @@ func (a *App) nextDispatch(p *proj, mt mtask, cfg *config.Config) step {
 		return func(context.Context, *Loop) bool { return a.needsYou(p, &mt, causeStart, mt.refused) }
 	case dsPrepare:
 		return func(ctx context.Context, fx *Loop) bool { return a.prepare(ctx, p, fx, mt) }
-	case dsKept: // a session past handoff_tokens waits for the handoff rule's stop
-		return a.keptWork(p, mt, cfg)
 	case dsStart, dsStartAgain:
 		return a.nextStart(p, mt, cfg)
 	case dsWork:
@@ -402,8 +386,7 @@ func (a *App) startWorker(ctx context.Context, p *proj, fx *Loop, mt mtask, key 
 		case err != nil:
 			return nil, err
 		}
-		return event.StartOut{Line: s.Line, Agent: d.Agent, Pane: d.Pane, Terminal: s.Terminal, Kind: s.Kind, Session: s.Session,
-			Config: fx.Cfg.Rev()}, nil
+		return event.StartOut{Line: s.Line, Agent: d.Agent, Pane: d.Pane, Terminal: s.Terminal, Kind: s.Kind, Session: s.Session}, nil
 	})
 }
 

@@ -23,7 +23,7 @@ import (
 // merged (a plain dispatch). Refused: a task it names is itself, unknown (no spec and no loop record), dropped or
 // rejected, or waiting (itself or through the tasks it waits for) for this one (a cycle); an unknown lane; the task
 // open in the loop (as a dispatch).
-func (a *App) waitTask(p *proj, c wire.DispatchReq, ls []port.Lane, keep bool) (string, error) {
+func (a *App) waitTask(p *proj, c wire.DispatchReq, ls []port.Lane) (string, error) {
 	var open []string
 	for _, dep := range c.After {
 		_, spec, err := specOf(p, dep)
@@ -59,7 +59,7 @@ func (a *App) waitTask(p *proj, c wire.DispatchReq, ls []port.Lane, keep bool) (
 			c.Task, mt.shown())
 	}
 	caller := callerOf(c.Envelope)
-	d := event.Dispatch{Lane: c.Lane, Force: c.Force, Level: c.Level, Types: c.Types, After: c.After, Keep: keep,
+	d := event.Dispatch{Lane: c.Lane, Force: c.Force, Level: c.Level, Types: c.Types, After: c.After,
 		Caller: caller, Call: c.CallID, Reply: fmt.Sprintf("WAITING %s after %s (queued)", c.Task, strings.Join(open, ", ")) + idleNote(ls, "", held)}
 	if !a.record(p, event.Record{Task: c.Task, Attempt: mt.nextAttempt(), Step: event.StepWaiting, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("dispatch: the event log of %s refused it", p.name)
@@ -189,13 +189,9 @@ func (a *App) waitDispatch(ctx context.Context, p *proj, fx *Loop, mt mtask) boo
 	w, ok := p.waitLine[mt.task]
 	line := err.Error()
 	var nl noLaneError
-	var qe queueError
 	laneWait := errors.As(err, &nl)
-	switch {
-	case laneWait:
+	if laneWait {
 		line = nl.laneWait() // the status line reads it after the level
-	case errors.As(err, &qe): // queued behind a keep lane's task: the wait itself, as a busy lane's
-		line, laneWait = qe.why(), true
 	}
 	changed := !ok || w.line != line
 	if changed {

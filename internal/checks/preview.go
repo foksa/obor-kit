@@ -92,8 +92,12 @@ func namesPath(line, path string) bool {
 }
 
 // Snapshot builds dir's working tree as a commit on head in a temporary index (GIT_INDEX_FILE in a temp dir): read
-// from head (a copy of dir's index first, for its stat info), then every change git add -A stages there (obor's links and the ignored files left out, addAllArgs),
-// write-tree, commit-tree on head. The lane's own index, its refs and its worktree are not touched.
+// from head (a copy of dir's index first, for its stat info), then every change git add -A stages there (obor's links
+// left out, addAllArgs; git's ignore rules keep the ignored files out), write-tree, commit-tree on head. The lane's own
+// index, its refs and its worktree are not touched.
+//
+// internal/run's tree is the other temporary-index builder (the changed-file list of `obor run`): it leaves the run
+// marker (.task-run) out instead of obor's links, copies no index first, and writes a tree only, no commit.
 func (g realGit) Snapshot(dir, head string) (string, error) {
 	tmp, err := os.MkdirTemp("", "obor-preview-")
 	if err != nil {

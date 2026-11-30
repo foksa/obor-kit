@@ -525,7 +525,7 @@ func TestKernelStepsHaveRows(t *testing.T) {
 
 // The step table gives the four readers today's answers per kernel step: whether the running and pending lines show
 // it (commandStep), the phase its open intent runs or waits under (stepPhases), whether its open intent makes its task
-// busy (busy, by the attempt's own counter) and where it sits among a merged task's steps (afterSteps, afterList).
+// busy (busy, by the attempt's own counter) and where it sits among a merged task's steps (afterSteps).
 func TestStepTableGivesTheReadersTodaysAnswers(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -607,8 +607,7 @@ func TestStepTableGivesTheReadersTodaysAnswers(t *testing.T) {
 			t.Errorf("%s: busy %q, want %q", c.step, got, want)
 		}
 	}
-	// afterSteps and afterList are the case table's after-merge steps, in its order; a keep lane's task runs the first
-	// only.
+	// afterSteps are the case table's after-merge steps, in its order.
 	var after []string
 	for _, c := range cases {
 		if c.after {
@@ -617,12 +616,6 @@ func TestStepTableGivesTheReadersTodaysAnswers(t *testing.T) {
 	}
 	if !slices.Equal(afterSteps, after) {
 		t.Errorf("afterSteps %v, want %v", afterSteps, after)
-	}
-	if got := (&mtask{}).afterList(); !slices.Equal(got, afterSteps) {
-		t.Errorf("afterList %v, want afterSteps %v", got, afterSteps)
-	}
-	if got := (&mtask{disp: event.Dispatch{Keep: true}}).afterList(); !slices.Equal(got, afterSteps[:1]) {
-		t.Errorf("a keep lane's afterList %v, want %v", got, afterSteps[:1])
 	}
 	// The nightly check is the project's own command step: no task, so no phase overlay.
 	night := event.Record{Task: event.NightlyTask, Step: event.StepNightly + ".2026-11-01", Kind: event.KindIntent}

@@ -282,10 +282,6 @@ func (p *proj) foldStart(r event.Record) {
 	if json.Unmarshal(r.Data, &out) != nil || out.Refused != "" || out.Agent == "" || out.Pane == "" {
 		return
 	}
-	row := identity.StartRow{Pane: out.Pane, Terminal: out.Terminal, Kind: out.Kind, Session: out.Session, Config: out.Config,
-		Task: r.Task, Verdicts: p.folded.verdicts}
-	if mt := p.folded.loop[r.Task]; step == event.StepStartWork && mt != nil && mt.attempt == r.Attempt {
-		row.Ref = mt.disp.Type // the model ref the start ran (startWorker's launch: the dispatch's)
-	}
-	p.reg.RecordStart(out.Agent, row)
+	p.reg.RecordStart(out.Agent, identity.StartRow{Pane: out.Pane, Terminal: out.Terminal, Kind: out.Kind,
+		Session: out.Session, Task: r.Task, Verdicts: p.folded.verdicts})
 }

@@ -193,34 +193,12 @@ func (v *validator) fixedCommands() {
 	}
 }
 
-// lanes: a count is not negative and not set beside a list; a list's names are unique and of the L-NN shape (
-// no name to collide with a role worktree).
+// lanes: the count is not negative.
 func (v *validator) lanes() {
-	l := v.d.Lanes
-	if l.List == nil {
-		if l.Count < 0 {
-			v.fail(".lanes.count", fmt.Sprintf("must be a non-negative integer (how many lanes), got %d", l.Count))
-		}
-		return
-	}
-	if l.Count != 0 {
-		v.fail(".lanes.count", "set beside lanes.list: name the lanes one way (the list wins)")
-	}
-	seen := map[string]bool{}
-	for i, e := range l.List {
-		at := fmt.Sprintf(".lanes.list[%d].name", i)
-		switch {
-		case !LaneNameRE.MatchString(e.Name):
-			v.fail(at, "must be a lane name L-NN (L-01, L-02 …), got "+Compact(e.Name))
-		case seen[e.Name]:
-			v.fail(at, "lane "+e.Name+" is listed twice")
-		}
-		seen[e.Name] = true
+	if n := v.d.Lanes.Count; n < 0 {
+		v.fail(".lanes.count", fmt.Sprintf("must be a non-negative integer (how many lanes), got %d", n))
 	}
 }
-
-// LaneNameRE is a lane's name as LaneName writes it: L-01 … L-99, L-100 ….
-var LaneNameRE = regexp.MustCompile(`^L-(0[1-9]|[1-9][0-9]+)$`)
 
 // models: every agents.models entry has a name a model ref can carry (modelName) and names a kind with a bridge
 // (Config.Kind), every agents.kinds key too; no kinds args carry a bare `--` (obor adds the first prompt after its

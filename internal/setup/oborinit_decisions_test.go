@@ -611,9 +611,9 @@ func TestOborInitSetsUpEveryConfiguredLane(t *testing.T) {
 	}
 }
 
-// init's panes follow the configured lanes: the first two, whatever named them (a list's own names, or a count's), the
-// first in a tab of its own and the second beside it; zero or one lane places what it has, and the role panes are
-// placed in every case. Lanes past the first two place their pane at dispatch. Init reaches its serve step in each.
+// init's panes follow the configured lanes: the first two, the first in a tab of its own and the second beside it,
+// and the role panes beside them. Lanes past the first two place their pane at dispatch. Init reaches
+// its serve step.
 func TestOborInitPlacesTheConfiguredLanes(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -621,12 +621,6 @@ func TestOborInitPlacesTheConfiguredLanes(t *testing.T) {
 		edit func(map[string]any)
 		want []string // the lane panes init places, in order
 	}{
-		{"a list: L-02 and L-05", testkit.Set("lanes.list", `[{"name":"L-02"},{"name":"L-05"}]`),
-			[]string{"L-02", "L-05"}},
-		{"a list without L-02: L-01 and L-03", testkit.Set("lanes.list", `[{"name":"L-01"},{"name":"L-03"}]`),
-			[]string{"L-01", "L-03"}},
-		{"a list of one: L-02", testkit.Set("lanes.list", `[{"name":"L-02"}]`), []string{"L-02"}},
-		{"an empty list: no lane pane", testkit.Set("lanes.list", `[]`), nil},
 		{"a count of four: the first two", testkit.Set("lanes.count", 4), []string{"L-01", "L-02"}},
 	} {
 		x := newFakeGitInitFx(t, true)

@@ -86,95 +86,10 @@ func (a *App) dispatchCall(ctx context.Context, c wire.DispatchReq) (string, err
 	}
 	reply, err = a.dispatchTask(ctx, p, fx, c)
 	var nl noLaneError
-	var qe queueError
-	switch {
-	case errors.As(err, &nl):
+	if errors.As(err, &nl) {
 		reply, err = a.waitLane(p, c, nl)
-	case errors.As(err, &qe):
-		reply, err = a.waitQueue(p, c, qe)
 	}
 	return reply, err
-}
-
-// queueError is dispatchTask's answer to a dispatch naming a keep lane that is busy: a task holds it (its
-// dispatch, or its work not landed yet), or an older dispatch waits for it; the task queues behind (waitQueue records
-// it waiting, waitDispatch tries again in dispatch order). Level and types are the request's, resolved; ls the lanes read.
-type queueError struct {
-	task, lane, behind string
-	level              string
-	types              []string
-	ls                 []port.Lane
-}
-
-func (e queueError) Error() string { return "dispatch " + e.task + ": " + e.why() }
-
-// why is the queued task's wait: "behind <task> on keep lane <lane>".
-func (e queueError) why() string { return "behind " + e.behind + " on keep lane " + e.lane }
-
-// waitQueue records fact waiting for c.Task's request (under a.verdicts) queued on the keep lane qe names: the reply
-// WAITING <task> (queued): behind <task> on keep lane <lane>. As waitLane's, it replaces a waiting fact of the task;
-// the merge loop dispatches it when the lane frees and no wait the scheduler puts first is eligible for it (keepAhead).
-func (a *App) waitQueue(p *proj, c wire.DispatchReq, qe queueError) (string, error) {
-	mt, held := a.held(p, c.Task)
-	if !mt.dispatchable() {
-		return "", fmt.Errorf("dispatch %s: %s is open in obor serve (%s): obor resume or obor drop it first", c.Task,
-			c.Task, mt.shown())
-	}
-	d := event.Dispatch{Force: c.Force, Level: qe.level, Types: qe.types, Keep: true, Caller: callerOf(c.Envelope), Call: c.CallID}
-	d.Lane = qe.lane
-	d.Reply = fmt.Sprintf("WAITING %s (queued): %s", c.Task, qe.why()) + idleNote(qe.ls, "", held)
-	if !a.record(p, event.Record{Task: c.Task, Attempt: mt.nextAttempt(), Step: event.StepWaiting, Kind: event.KindFact}, d) {
-		return "", fmt.Errorf("dispatch: the event log of %s refused it", p.name)
-	}
-	a.mu.Lock()
-	p.waitLine[c.Task] = waitRefusal{line: qe.why(), since: a.opt.Now()} // obor status' why until the loop tries it
-	a.mu.Unlock()
-	a.wake()
-	return d.Reply, nil
-}
-
-// keepBusy is the task a dispatch of c naming keep lane c.Lane queues behind ("": the lane takes it now): a dispatch
-// waiting for the lane that the scheduler puts first (ahead, keepAhead's), else the task whose dispatch holds it
-// (held), else the task the lane works on (its row's task not landed: submitted, in the gate, in review), unless that
-// is c.Task itself, not finished (a redo, pickLane's).
-func keepBusy(ls []port.Lane, c wire.DispatchReq, held map[string]string, finished bool, ahead string) string {
-	if ahead != "" {
-		return ahead
-	}
-	if t := held[c.Lane]; t != "" {
-		return t
-	}
-	for _, l := range ls {
-		if l.Name == c.Lane && l.State == port.LaneWorking && l.Task != "" && (l.Task != c.Task || finished) {
-			return l.Task
-		}
-	}
-	return ""
-}
-
-// afterMerged: every task m waits for (--after) merged in the loop (under mu).
-func (p *proj) afterMerged(m *mtask) bool {
-	for _, dep := range m.disp.After {
-		if d := p.folded.loop[dep]; d == nil || d.state != stMerged {
-			return false
-		}
-	}
-	return true
-}
-
-// laneQueues is each keep lane's queue (under mu): the tasks waiting for it, in the pass's order (passOrder: the
-// order keepAhead admits them in; obor status' lane line and the view, its owner of a task's keep lane).
-func (p *proj) laneQueues() map[string][]string {
-	var out map[string][]string
-	for _, t := range p.passOrder() { // the waiting ones last, a high one first, then oldest wait first
-		if m := p.folded.loop[t]; m.state == stWaiting && m.disp.Keep && m.disp.Lane != "" {
-			if out == nil {
-				out = map[string][]string{}
-			}
-			out[m.disp.Lane] = append(out[m.disp.Lane], t)
-		}
-	}
-	return out
 }
 
 // noLaneError is dispatchTask's refusal of a level dispatch (c.Level) when none of the level's models gets a lane
@@ -393,9 +308,8 @@ func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.Dispat
 	a.mu.Lock()
 	p.maskAdding(ls)
 	a.mu.Unlock()
-	keep := c.Lane != "" && cfg.KeepLane(c.Lane) // a dispatch naming a busy keep lane queues
 	if len(c.After) > 0 {
-		if reply, err := a.waitTask(p, c, ls, keep); err != nil || reply != "" {
+		if reply, err := a.waitTask(p, c, ls); err != nil || reply != "" {
 			return reply, err
 		}
 	}
@@ -403,14 +317,6 @@ func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.Dispat
 	a.mu.Lock()
 	finished := p.finishedIn(c.Task)
 	a.mu.Unlock()
-	if keep {
-		a.mu.Lock()
-		ahead := p.keepAhead(c.Task, c.Lane, a.opt.Now())
-		a.mu.Unlock()
-		if behind := keepBusy(ls, c, held, finished, ahead); behind != "" {
-			return "", queueError{task: c.Task, lane: c.Lane, behind: behind, level: c.Level, types: c.Types, ls: ls}
-		}
-	}
 	paused := a.pausedModels(p, c.Types)
 	l, ref, why := pickLane(ls, c, held, paused, mt.disp.Type, finished)
 	if why != "" && c.Level != "" && c.Lane == "" {
@@ -455,7 +361,7 @@ func (a *App) dispatchTask(ctx context.Context, p *proj, fx *Loop, c wire.Dispat
 	agent := cfg.AgentName("worker", l.Name) // derived (a lane pane's old label is no name of the worker)
 	caller := callerOf(c.Envelope)
 	d := event.Dispatch{Lane: l.Name, Dir: l.Dir, Agent: agent, Branch: branch, Target: target, Redo: redo, Force: c.Force,
-		Level: c.Level, Types: c.Types, Effort: effort, Type: ref, Keep: cfg.KeepLane(l.Name), Stop: a.keepStop(p, cfg, l, agent, ref),
+		Level: c.Level, Types: c.Types, Effort: effort, Type: ref,
 		Caller: caller, Call: c.CallID,
 		Reply: fmt.Sprintf("DISPATCHED %s → %s (starting)", c.Task, l.Name) + typeNote(typ) + effortNote(effort) +
 			idleNote(ls, l.Name, held) + note}

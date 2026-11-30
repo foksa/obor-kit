@@ -82,3 +82,28 @@ func TestNoRow(t *testing.T) {
 		})
 	}
 }
+
+// The live tier marks a tool as an MCP server's from the runtime's own word: ctx.mcp.list() reports the namespace
+// connected. A namespace the list does not name (a plugin's namespaced tool) is no server's, so its call goes to the
+// guard as unguarded; obor's own namespace is a server's whatever the list says.
+func TestOcMCPServer(t *testing.T) {
+	cases := []struct {
+		name      string
+		namespace string
+		connected map[string]bool
+		want      bool
+	}{
+		{"a connected server's tool", "docs", map[string]bool{"obor": true, "docs": true}, true},
+		{"obor's own namespace, whatever the list says", ocOwnNamespace, map[string]bool{}, true},
+		{"a namespaced plugin tool", "probe-plug", map[string]bool{"obor": true, "docs": true}, false},
+		{"every namespace, not a prefix", "browser.tabs", map[string]bool{"browser": true}, false},
+		{"opencode's own and a plugin's tools have no namespace", "", map[string]bool{"obor": true}, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := ocMCPServer(c.namespace, c.connected); got != c.want {
+				t.Errorf("ocMCPServer(%q, %v) = %v, want %v", c.namespace, c.connected, got, c.want)
+			}
+		})
+	}
+}
