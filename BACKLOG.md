@@ -52,6 +52,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (lead 11-30, pi lead acceptance) `obor init` in a dir whose `.obor/state/serve.sock` path is over 103 bytes installs a launchd serve that exits on every start ("connect: invalid argument") and still starts the lead: init should refuse with the path's length (S).
+- (lead 11-30, pi lead acceptance) a fresh pi start passes no `--session-id`, so serve logs "runs session X, not Y (the id obor chose)" and records pi's: passing the chosen id at a fresh start too (pi creates it) makes the id obor's from the first line (S, `kinds/pi/kind/kind.go`; live tier).
+- (lead 11-30) `obor init` detects pi on PATH but writes no pi model (it cannot guess the provider): say so in init's output with the `agents.models` line to add (S).
 - (DD-v0.48.0 row 9, before the first pi role or lead) pi resume `--session <id>` exits on a session with no file or asks to fork one from another cwd: start every pi session with `--session-id <id>` (`main.js:383-390`); changes launch, so the live tier runs; one task.
 - (DD-v0.48.0 row 10) The pi and OpenCode extensions gate on `.obor/config.json` in the lane's tree, Go on the main checkout: when the identity variables are set, let the Go hook decide (~10 lines per extension + a sibling-worktree row); one task for both.
 - (DD-v0.48.0 row 14, before the next pi update) Tie the pi extension to the pi it was verified on: a static conformance row comparing `toolEvent`'s paths with the installed `resolveToCwd`, a warning below the verified version, `scripts/conformance-live` beyond agy (40-80 lines).
