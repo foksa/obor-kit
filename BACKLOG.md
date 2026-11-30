@@ -26,7 +26,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   status, terminal manual pointer), RV-283 closed (1 accepted); **v0.47.6 shipped 11-28** (owner; city-defender
   told and verified). Then **pi as a kind** (owner 11-28): T-1634..T-1655, RV-284..RV-288 closed (RV-286: 1
   accepted), two pre-release deep dives (opus, sol: gemini out of quota) + advice
-  (`docs/research/v0.48.0-deep-dives-advice.md`); **v0.48.0 shipped 11-28** (owner; main cd0da1a0). Check the
+  (`docs/research/v0.48.0-deep-dives-advice.md`); **v0.48.0 shipped 11-28** (owner; main cd0da1a0). **v0.48.1 released 11-30** (pi parity: lead and role agents; RV-289..291, DD-v0.48.1 opus + sol, advice `docs/research/v0.48.1-deep-dives-advice.md`, pi lead accepted in a scratch project; main 6b60a24f); owner ships. Check the
   11-29 nightly check_budget is clean (T-1634). Nothing in flight.
 - **Next (owner picks):** (a) a release v0.47.1 (user-visible: fix attempts start from the target, link restore
   after abort; the rest is internal; the pre-release two deep dives rule applies, `docs/agents/lead.md`); (b) BACKLOG
