@@ -89,3 +89,4 @@ wave (owner 2026-11-11).
 - (DD-v0.48.1 O5, accepted) pi's start-time model list runs in the caller's environment (serve's), not the pane's: a credential only in a shell rc gives a false "not in pi --list-models" warning; the start goes on. Fix if a user reports it: reword the warning.
 - (DD-v0.48.1 S3, accepted) a pi agent registers the project MCP servers of the tree it starts in, the guard reads the main checkout's file: the lane-copy read of decisions 2026-11-22, one more reader.
 - (DD-v0.48.1 S constructed, accepted) a pi model id that itself ends in one of pi's levels is split by obor (pi tries the whole id first); write the level twice (`id:high:high`). None in pi's catalogue.
+- (RV-291, accepted) pi's sessionFlag reads a flag-looking option value (--system-prompt -c) as a session flag and refuses the start: constructed, no such config seen; fix by parsing pi's value-taking options if one appears (~15 lines)
