@@ -42,6 +42,7 @@ type sentCall struct {
 	Ended   bool                `json:"ended"`
 	Session *store.Session      `json:"session_fact"`
 	Seq     int64               `json:"seq"`
+	Owner   bool                `json:"owner"`
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with

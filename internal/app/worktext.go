@@ -33,7 +33,8 @@ func (a *App) sendWorkJob(ctx context.Context, p *proj, fx *Loop, mt mtask, key,
 }
 
 // workText is mt's worker prompt, from the project's config and the obor kit at kit as they are now: the prompt
-// template (its prompt_extra the dispatch's model's kind's), then the worker's role texts (one read of them instead of two turns).
+// template (the dispatch's model's job note is the model's), then the worker's role texts (one read of them instead
+// of two turns).
 func workText(cfg *config.Config, mt mtask, kit string) (string, error) {
 	typ, _ := config.ParseModelRef(mt.disp.Type) // the dispatch's type reference
 	lt, _ := cfg.Model(typ)
@@ -131,7 +132,8 @@ func (a *App) watchWork(p *proj, mt mtask) step {
 }
 
 // workerPrompt is the worker prompt, the work job's text job_next hands out: templates/worker-prompt.txt rendered (its
-// lines joined by spaces), the model's kind's prompt_extra (kinds.<kind>.prompt_extra); no backticks (herdr gotcha). It carries no sender tag of its
+// lines joined by spaces), the model's job note (the kind's own and a config's agents.kinds.<kind>.job_note); no
+// backticks (herdr gotcha). It carries no sender tag of its
 // own. The worker's role texts follow it (workText). {{base}} is the target branch (merge.target_branch). Placeholders:
 //
 //	{{task}} {{base}}

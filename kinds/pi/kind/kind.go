@@ -30,6 +30,10 @@ const Version = 1
 // Name is the kind's name (models.<name>.kind, kinds.<name>) and its CLI's executable.
 const Name = "pi"
 
+// JobNote is what every work job of a pi agent carries: the extension, not a sandbox, enforces the role text's
+// denials.
+const JobNote = "You run in pi, not in a sandbox: obor's extension enforces the role text's denials."
+
 // ResumeVar is the variable the start puts the resumed session's id in (unset on a fresh start): pi's extension
 // (pi/obor.js) reads it to tell a resumed start from a fresh one, since pi's session_start names a startup both ways
 // (docs/research/pi-probes.md P9), and the session-start hook reports the id either way.
@@ -150,16 +154,17 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 }
 
 // describe is the manifest. Caps: hooks through pi's extension, which acts on the hooks' answers (hook_answers: the
-// prompt's context and a stop's block), resume by the session id obor names (named_session: a fresh start gets obor's
-// id, a resume the recorded one, and the session-start hook confirms it), the model as a
-// required provider/id, and the session's inbox (the extension's per-session socket, recorded from InboxVar:
+// prompt's context and a stop's block) and reports only a typed prompt or its wake (typed_prompts: inbox lines are
+// custom messages, the wake is `[obor inbox] …`), resume by the session id obor names (named_session: a fresh start
+// gets obor's id, a resume the recorded one, and the session-start hook confirms it), the model as a required
+// provider/id, and the session's inbox (the extension's per-session socket, recorded from InboxVar:
 // inbox_record). Status from the terminal's agent detection (herdr detects a pi pane with no integration). Stop:
 // /quit, typed with Enter (its command popup takes that Enter and runs it; docs/research/pi-probes.md P8), Ctrl+U
 // clears the input; never Ctrl+C, whose second press exits. Headless: pi starts print mode whenever stdin or stdout is
 // no TTY, so the guard denies every pi from a tool whatever its arguments unless its first argument is one of the forms
 // that run no agent (always: --help, -h, --version, -v, --list-models, --export, list); -p/--print, --mode's json and
 // rpc, the subcommands that write the user's config, and the multi-letter short options (-np, -ne, …) still deny after
-// such an argument as the forms agents type.
+// such an argument as the forms agents type. JobNote: the extension, not a sandbox, enforces the role text's denials.
 // Transcript: the session JSONL under pi's default session dir
 // ({HOME}/.pi/agent/sessions, one dir per cwd), named <timestamp>_<session id>.jsonl. MCP: the extension registers
 // obor's server at each start (install's lane is per start); no file is written. Project warnings: a server of the
@@ -169,8 +174,8 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "named_session": true,
-			"model_arg": true},
+		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "typed_prompts": true, "resume": true,
+			"named_session": true, "model_arg": true},
 		"efforts": efforts,
 		"vars":    []string{ResumeVar},
 		"env":     []string{"HOME"},
@@ -186,6 +191,7 @@ func describe() map[string]any {
 		"project_config":   ProjectConfig,
 		"mcp_lane": map[string]any{"registered": true, "how": "-e " + Extension("{kit}") +
 			" (the extension registers " + filepath.Join("{kit}", "bin", "obor") + " mcp)"},
+		"job_note": JobNote,
 	}
 }
 

@@ -437,11 +437,10 @@ export interface SetupModel {
   paused: Pause | null;
 }
 
-// SetupKind is an agent kind: the args its starts get and whether it has a job_note.
+// SetupKind is an agent kind: the args its starts get.
 export interface SetupKind {
   name: string;
   args: string[];
-  job_note: boolean;
 }
 
 export interface SetupLane {

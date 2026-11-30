@@ -16,7 +16,7 @@ const s: Setup = {
     { name: "deepseek", kind: "opencode", model: "opencode-go/deepseek", efforts: [], paused: null },
     { name: "terra", kind: "codex", model: "gpt-6.1-terra", efforts: ["low", "medium", "high", "xhigh"], paused: null },
   ],
-  kinds: [{ name: "claude", args: [], job_note: false }],
+  kinds: [{ name: "claude", args: [] }],
   lanes: [
     { lane: "L-01", type: "", agent: "pj-l-01", state: "free" },
     { lane: "L-02", type: "opus:high", agent: "pj-l-02", state: "working", locked: true },

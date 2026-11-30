@@ -42,6 +42,9 @@ func TestKind(t *testing.T) {
 	if got := agents.ProjectConfigOf(k); got != "opencode.json" {
 		t.Errorf("ProjectConfigOf = %q, want the manifest's project_config, opencode.json", got)
 	}
+	if got := agents.JobNoteOf(k); got != "You run in OpenCode, not in a sandbox: obor's extension enforces the role text's denials." {
+		t.Errorf("JobNote = %q, want the extension/denial sentence", got)
+	}
 	write := func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
 	for _, c := range []struct {
 		name string
@@ -119,8 +122,8 @@ func TestKind(t *testing.T) {
 			t.Errorf("%s: Reset = %v, %v; want %v, %v", c.name, got, limited, c.want, c.limited)
 		}
 	}
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true, Transcript: true,
-		ModelArg: true, VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal}) {
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
+		Transcript: true, ModelArg: true, VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if !slices.Equal(k.Vars(), []string{kind.ModelVar, kind.ConfigVar, kind.SkillsVar, kind.ResumeVar}) {

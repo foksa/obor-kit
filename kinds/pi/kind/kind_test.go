@@ -55,7 +55,7 @@ const stubIds = "anthropic/claude-sonnet-5-5, anthropic/claude-haiku-4-5, p/m"
 // under HOME, and obor's MCP server registered per start by the extension.
 func TestManifest(t *testing.T) {
 	k := pi(t, t.TempDir())
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
 		NamedSession: true, Transcript: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
@@ -82,6 +82,9 @@ func TestManifest(t *testing.T) {
 	}
 	if !slices.Equal(k.Vars(), []string{kind.ResumeVar}) {
 		t.Errorf("Vars = %q", k.Vars())
+	}
+	if got := agents.JobNoteOf(k); got != "You run in pi, not in a sandbox: obor's extension enforces the role text's denials." {
+		t.Errorf("JobNote = %q, want the extension/denial sentence", got)
 	}
 	in, err := agents.InstallOf(k, "/kit", "", env(map[string]string{"HOME": "/h"}))
 	if m := in.MCP; err != nil || m.Where != agents.PerStart || m.Path != "" || m.Entry != nil {

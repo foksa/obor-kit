@@ -16,26 +16,31 @@ import (
 	"obor/internal/store"
 )
 
-// UserPromptSubmit has two jobs, by role. Lead: the handoff reminder (handoffReminder) on every prompt while the
-// session's context is above handoff_tokens, and the lines queued for it when no live inbox takes them (hookLines,
-// asked through lines), both in one context, the lines first. The context read is computed before the ask for the
-// lines, which is the hook's last step: serve hands the lines only while the hook still waits for them (the request
-// carries its deadline, wire.LeadLinesReq.UntilMS), so a slow or huge transcript cannot cost them. Worker: the
-// wrong-tab guard (design "Wrong-tab guard"): a prompt a person typed (not tagged `[obor `, nor a slash command, nor
-// one of Claude Code's own envelopes or auto-continuations) gets context telling the agent to ask "I am worker
-// <agent> on <task>. Did you mean to type here?" first. Anything else → no output.
-func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLines) {
-	var ev struct {
-		Cwd            string `json:"cwd"`
-		SessionID      string `json:"session_id"`
-		TranscriptPath string `json:"transcript_path"`
-		Prompt         string `json:"prompt"`
-		Origin         any    `json:"origin"` // "auto-continuation" or {"kind": "auto-continuation"}
-		TurnOrigin     any    `json:"turn_origin"`
-		TurnOrigin2    any    `json:"turnOrigin"`
-		PromptSource   any    `json:"prompt_source"`
-		PromptSrc2     any    `json:"promptSource"`
-	}
+// promptEvent is the UserPromptSubmit event as the hook reads it: the origin fields name a turn the CLI started by
+// itself ("auto-continuation" or {"kind": "auto-continuation"}).
+type promptEvent struct {
+	Cwd            string `json:"cwd"`
+	SessionID      string `json:"session_id"`
+	TranscriptPath string `json:"transcript_path"`
+	Prompt         string `json:"prompt"`
+	Origin         any    `json:"origin"`
+	TurnOrigin     any    `json:"turn_origin"`
+	TurnOrigin2    any    `json:"turnOrigin"`
+	PromptSource   any    `json:"prompt_source"`
+	PromptSrc2     any    `json:"promptSource"`
+}
+
+// UserPromptSubmit has two jobs, by role. Lead: the owner's typed prompt reported to serve (typed: a prompt a person
+// typed, typedByPerson, on a kind whose hook tells one, agents.Caps.TypedPrompts), which ends an owner-wait; the
+// handoff reminder (handoffReminder) on every prompt while the session's context is above handoff_tokens, and the
+// lines queued for it when no live inbox takes them (hookLines, asked through lines), both in one context, the lines
+// first. The context read is computed before the ask for the lines, which is the hook's last step: serve hands the
+// lines only while the hook still waits for them (the request carries its deadline, wire.LeadLinesReq.UntilMS), so a
+// slow or huge transcript cannot cost them. Worker: the wrong-tab guard (design "Wrong-tab guard"): a prompt a person
+// typed (typedByPerson) gets context telling the agent to ask "I am worker <agent> on <task>. Did you mean to type
+// here?" first. Anything else → no output.
+func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLines, typed OwnerTyped) {
+	var ev promptEvent
 	if json.Unmarshal(input, &ev) != nil {
 		return
 	}
@@ -50,6 +55,9 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 	switch role.Role {
 	case "lead":
 		agent := project.SelfAgent(cfg, role)
+		if typed != nil && agent != "" && typedByPerson(ev) && typedPrompts(cfg, agent, ev.SessionID) {
+			_ = typed(cfg.Root, agent) // a lost report leaves the wait to its other ends (12 h at the latest)
+		}
 		reminder := handoffReminder(cfg, env, agent, ev.SessionID, ev.TranscriptPath)
 		var parts []string
 		if l := hookLines(cfg, agent, ev.Cwd, lines); l != "" {
@@ -67,18 +75,7 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 	default:
 		return
 	}
-	// Turns Claude Code starts by itself are no person typing: an origin field naming an auto-continuation.
-	origin := ev.Origin
-	if o, ok := origin.(map[string]any); ok {
-		origin = o["kind"]
-	}
-	for _, o := range []any{origin, ev.TurnOrigin, ev.TurnOrigin2, ev.PromptSource, ev.PromptSrc2} {
-		switch o {
-		case "auto-continuation", "auto_continuation", "system":
-			return
-		}
-	}
-	if !personTyped(ev.Prompt) {
+	if !typedByPerson(ev) {
 		return
 	}
 	st, _, err := store.ReadLaneAt(cfg.Root, role.Lane) // unreadable: the guard still asks, without the task
@@ -103,9 +100,37 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 	promptContext(out, ctx)
 }
 
+// typedByPerson: ev's prompt is one a person typed. Turns the CLI starts by itself are not (an origin field naming an
+// auto-continuation), nor what personTyped drops (obor's lines, slash commands, the CLI's machine envelopes).
+func typedByPerson(ev promptEvent) bool {
+	origin := ev.Origin
+	if o, ok := origin.(map[string]any); ok {
+		origin = o["kind"]
+	}
+	for _, o := range []any{origin, ev.TurnOrigin, ev.TurnOrigin2, ev.PromptSource, ev.PromptSrc2} {
+		switch o {
+		case "auto-continuation", "auto_continuation", "system":
+			return false
+		}
+	}
+	return personTyped(ev.Prompt)
+}
+
+// typedPrompts: the kind of the lead's session sid (leadKind) tells a typed prompt from obor's lines in its hook
+// (agents.Caps.TypedPrompts: Claude, OpenCode and pi; agy's line turns carry the last typed prompt, Codex runs no
+// hook).
+func typedPrompts(cfg *config.Config, agent, sid string) bool {
+	k, ok := cfg.Kind(leadKind(cfg, agent, sid))
+	return ok && k.Caps().TypedPrompts
+}
+
 // LeadLines asks the serve of the project at root for the lines queued for its lead agent, which serve records as
 // delivered (cmd/obor: the lead_lines request): their text, one line per row ("": none). nil: nothing is asked.
 type LeadLines func(root, agent string) (string, error)
+
+// OwnerTyped tells the serve of the project at root that the owner typed its lead agent's prompt (cmd/obor: the
+// owner_typed request), which ends an owner-wait in force. nil: nothing is told.
+type OwnerTyped func(root, agent string) error
 
 // hookLines is the text of the lines the lead's hook hands over ("": none): asked through lines only when its lines
 // go through its hooks (leadLines: the kind agent runs as is known, its transport acts on the hooks' answers, and it

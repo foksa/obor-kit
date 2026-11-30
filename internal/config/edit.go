@@ -505,6 +505,31 @@ func SetPushEntries(doc []byte, entries []string) ([]byte, error) {
 	return EditJSON(doc, pushPath(doc), entries)
 }
 
+// DropKindPlugins returns doc with agents.kinds.<kind>.plugin removed for each of kinds, the kit kinds' redundant
+// plugin lines (`obor setup agents`); a doc with none of them is returned as it is, with an empty Key, and the line
+// names the kinds it dropped. Another kind's plugin line, or a kit kind's replacement, stays.
+func DropKindPlugins(doc []byte, kinds []string) (Write, error) {
+	var dropped []string
+	for _, kind := range kinds {
+		at := p("agents", "kinds", kind, "plugin")
+		raw, err := MemberAt(doc, at)
+		if err != nil {
+			return Write{}, err
+		}
+		if raw == nil {
+			continue
+		}
+		if doc, err = EditJSON(doc, at, nil); err != nil {
+			return Write{}, err
+		}
+		dropped = append(dropped, kind)
+	}
+	if len(dropped) == 0 {
+		return Write{}, nil
+	}
+	return Write{Doc: doc, Key: "agents.kinds", Val: "no plugin line for " + strings.Join(dropped, ", ")}, nil
+}
+
 // AddProtectedFile returns doc with file added to rules.protected_files (the list it has kept, in its order); a doc
 // whose list has it already is returned as it is, with an empty Key.
 func AddProtectedFile(doc []byte, file string) (Write, error) {

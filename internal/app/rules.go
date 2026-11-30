@@ -55,7 +55,8 @@ var rules = []rule{
 	{name: ruleReviewOnMerge, when: reviewOnMergeRule}, // before idle: the request it records is work in flight
 	{name: ruleVerify, when: verifyRule},               // before idle: the brief it records is work in flight
 	{name: ruleIdle, settle: idleSettle, when: idleRule},
-	{name: ruleIdlePing, when: idlePingRule}, // its line went after the idle line's settle
+	{name: ruleIdleOwner, settle: idleSettle, when: idleOwnerRule}, // the idle line's twin while an owner-wait is in force
+	{name: ruleIdlePing, when: idlePingRule},                       // its line went after the idle line's settle
 	{name: ruleIntegratorStop, when: integratorStopRule},
 	{name: ruleReviewerStop, when: reviewerStopRule},
 	{name: ruleRoleDone, when: roleDoneRule}, // a role agent done with no open work for roleDoneAfter

@@ -55,6 +55,9 @@ type Manifest struct {
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
+	// JobNote is the text every work job an agent of this kind gets adds after the job's wake: the kind's own words on
+	// what its CLI does (obor's extension, not a sandbox, enforces the role text's denials); "": none.
+	JobNote string `json:"job_note,omitempty"`
 }
 
 // Caps are agents.Caps as the manifest spells them; Status and Transcript come from the manifest's status and
@@ -63,6 +66,7 @@ type Caps struct {
 	Hooks         string `json:"hooks,omitempty"` // none | native | plugin
 	Inbox         bool   `json:"inbox,omitempty"`
 	HookAnswers   bool   `json:"hook_answers,omitempty"`
+	TypedPrompts  bool   `json:"typed_prompts,omitempty"`
 	Resume        bool   `json:"resume,omitempty"`
 	Skills        bool   `json:"skills,omitempty"`
 	Sessions      bool   `json:"sessions,omitempty"`
@@ -402,8 +406,9 @@ func (k *Kind) Caps() agents.Caps {
 		return agents.Caps{}
 	}
 	c := m.Caps
-	return agents.Caps{Hooks: hookTransports[c.Hooks], Inbox: c.Inbox, HookAnswers: c.HookAnswers, Resume: c.Resume,
-		Skills: c.Skills, Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions,
+	return agents.Caps{Hooks: hookTransports[c.Hooks], Inbox: c.Inbox, HookAnswers: c.HookAnswers,
+		TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills, Transcript: m.Transcript != "",
+		Status: agents.Status(m.Status), Sessions: c.Sessions,
 		NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg, VersionVar: c.VersionVar,
 		App: c.App}
 }
@@ -419,6 +424,14 @@ func (k *Kind) Efforts() []string {
 func (k *Kind) ProjectConfig() string {
 	if m := k.cached(); m != nil {
 		return m.ProjectConfig
+	}
+	return ""
+}
+
+// JobNote (agents.JobNoter) is the manifest's job_note: the text each of the kind's work jobs carries.
+func (k *Kind) JobNote() string {
+	if m := k.cached(); m != nil {
+		return m.JobNote
 	}
 	return ""
 }

@@ -77,8 +77,9 @@ var KindBaseArgs = map[string][]string{
 // without.
 var HCRequiredArgs = map[string]string{"codex": "--no-daemon"}
 
-// KindEntry is agents.kinds.<kind>: Args are extra args for every start of that CLI, JobNote the text added to every
-// work job an agent of that kind gets. Plugin makes it a plugin kind: the executable answering obor's kind
+// KindEntry is agents.kinds.<kind>: Args are extra args for every start of that CLI, JobNote the text a config adds to
+// every work job of the kind (a project rule belongs in the project's AGENTS.md; config validate warns of a note here,
+// and the kind's own comes from the kind), Plugin makes it a plugin kind: the executable answering obor's kind
 // protocol (docs/agents/kind-protocol.md), a path (relative: to the project root; KindCommand).
 type KindEntry struct {
 	Args    []string `json:"args,omitzero"`
@@ -86,14 +87,23 @@ type KindEntry struct {
 	Plugin  string   `json:"plugin,omitempty"`
 }
 
-// KindEntry is agents.kinds.<name> (the zero entry when the config does not name it): its args and its work jobs'
-// note.
+// KindEntry is agents.kinds.<name> (the zero entry when the config does not name it): its args and a config note for
+// its work jobs.
 func (c *Config) KindEntry(name string) KindEntry { return c.Data.Agents.Kinds.M[name] }
 
 // KitKinds are the plugin kinds the kit links into itself, by name: the name of the kit binary each is answered under
-// in process (plugin.Local). A config naming no agents.kinds.<name>.plugin for one, or that name (or a path ending in
-// it), has the kit's; any other plugin replaces it.
+// in process (plugin.Local). A kit kind needs no agents.kinds.<name>.plugin line: with none, or one naming that binary
+// (or a path ending in it), obor answers it in process. Such a line is redundant (RedundantKitPlugin): config validate
+// warns of it and `obor setup agents` removes it. Any other path replaces the kit kind and runs as any plugin kind.
 var KitKinds = map[string]string{"agy": "obor-kind-agy", "opencode": "obor-kind-opencode", "pi": "obor-kind-pi"}
+
+// RedundantKitPlugin is whether plugin is name's redundant line: the name of the kit binary a kit kind is answered
+// under (KitKinds[name]), or a path whose base name is that. obor answers such a line's kind in process; config
+// validate warns of it and `obor setup agents` removes it. Another path is a replacement and is kept.
+func RedundantKitPlugin(name, plugin string) bool {
+	bin, kit := KitKinds[name]
+	return kit && plugin != "" && (plugin == bin || filepath.Base(plugin) == bin)
+}
 
 // KindCommand is agents.kinds.<name>.plugin as the command obor runs ("": name is no plugin kind of this config): a
 // kit kind with no plugin, or naming its kit binary, is that binary's name as it is (KitKinds: obor answers it in
@@ -165,7 +175,7 @@ type ModelEntry struct {
 
 // Model is a resolved model: what starts an agent of it. Name is the model's name in the config, ID the model id the
 // kind starts ("": the kind's own choice), Args the full launch args (base, model, agents.kinds.<kind>.args),
-// PromptExtra the kind's job_note.
+// PromptExtra the job note its work jobs carry: the kind's own, then the config's agents.kinds.<kind>.job_note.
 type Model struct {
 	Name, Kind, ID string
 	Args           []string
@@ -205,7 +215,16 @@ func (c *Config) Model(name string) (Model, bool) {
 	}
 	k := c.Data.Agents.Kinds.M[m.Kind]
 	m.Args = append(args, k.Args...)
-	m.PromptExtra = k.JobNote
+	var notes []string // the kind's own note first, then the config's
+	if kn, ok := m.kinds.Lookup(m.Kind); ok {
+		if note := agents.JobNoteOf(kn); note != "" {
+			notes = append(notes, note)
+		}
+	}
+	if k.JobNote != "" {
+		notes = append(notes, k.JobNote)
+	}
+	m.PromptExtra = strings.Join(notes, "\n\n")
 	return m, true
 }
 

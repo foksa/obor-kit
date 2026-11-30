@@ -40,6 +40,10 @@ const Version = 1
 // Name is the kind's name (models.<name>.kind, kinds.<name>) and its CLI's executable.
 const Name = "agy"
 
+// JobNote is what every work job of an agy agent carries: the extension, not a sandbox, enforces the role text's
+// denials.
+const JobNote = "You run in Antigravity, not in a sandbox: obor's extension enforces the role text's denials."
+
 // efforts are agy's --effort values (agy --help: low|medium|high|xhigh|max). Which of them a model has is agy's (its
 // `agy models` lists a slug per model and effort); start refuses one the model lacks.
 var efforts = []string{"low", "medium", "high", "xhigh", "max"}
@@ -148,14 +152,16 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 	`conflicts\s+with\s+--effort`
 
 // describe is the manifest. Caps: obor's hooks through obor's transport (hooks plugin: the project's HooksFile runs
-// hook.go, which acts on the hooks' answers: hook_answers), a resume by the conversation id the SessionStart hook
-// records (no caller-chosen id: named_session false), no session read from a transcript (its first line names none),
-// the model as an id, the app its agents report in a terminal's status (antigravity), the terminal's status source.
+// hook.go, which acts on the hooks' answers: hook_answers; no typed_prompts: the turn an agentapi line starts carries
+// the previous typed prompt as its lastUserInput, so its hook cannot tell a line from typing), a resume by the
+// conversation id the SessionStart hook records (no caller-chosen id: named_session false), no session read from a
+// transcript (its first line names none), the model as an id, the app its agents report in a terminal's status (antigravity), the terminal's status source.
 // Stop: /exit, whose popup's Enter runs it; Ctrl+U clears the input. Headless: -p/--print, its alias --prompt, `agy
 // acp` (ValueOpts: agy --help). The transcript is the conversation's transcript.jsonl (turn what: context reads it).
 // Inbox: InboxRecord, the agentapi variables of the commands the agent runs, which deliver sends with (agy's agentapi
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
-// setup agents writes and obor setup mcp checks.
+// setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
+// denials.
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -176,6 +182,7 @@ func describe() map[string]any {
 		"mcp_lane": map[string]any{"registered": true, "static": true,
 			"how": MCPFile + " (the project's committed workspace config: obor mcp on the agent's PATH)"},
 		"project_config": ProjectConfig,
+		"job_note":       JobNote,
 	}
 }
 

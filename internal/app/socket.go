@@ -133,6 +133,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodStopped:      handle(a.stoppedCall),
 		wire.MethodTurn:         handle(a.turnCall),
 		wire.MethodLeadLines:    handle(a.leadLinesCall),
+		wire.MethodOwnerTyped:   handle(a.ownerTypedCall),
 		wire.MethodSession:      handle(a.sessionCall),
 		wire.MethodStarted:      handle(a.startedCall),
 		wire.MethodExit:         handle(a.exitCall),

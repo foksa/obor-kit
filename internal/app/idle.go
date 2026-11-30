@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
+	"obor/internal/app/review"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"strings"
@@ -22,6 +23,13 @@ import (
 // idle.ack{key, why}. Work in the settle window (a verify the merge loop requests seconds after the last merge, a review
 // request made just then) restarts it; a new end is a new key, with its own line (a long verify's or
 // brief's end after the merge is one, so an acknowledgement of the merge before it does not cover it).
+//
+// The owner-wait: obor idle --owner "<why>" records idle.ack{owner} (it acknowledges the key in force, idle or not)
+// and sends the owner one herdr notification. While it is in force a new key gets the idle.owner rule's line, which
+// needs no acknowledgement ("…; waiting on owner: <why> — dispatch what does not need them"), and neither the idle
+// line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
+// the key in force), the lead's next dispatch, brief or review request (leadWork), a plain obor idle "<why>", or
+// ownerWaitMax after it began; a key still open then gets the idle line and the ping as any other.
 
 // idlePingAfter is how long after its line an unacknowledged idle state waits before the ping.
 const idlePingAfter = 30 * time.Minute
@@ -29,20 +37,36 @@ const idlePingAfter = 30 * time.Minute
 // idleSettle is how long the pipeline must stay empty before the idle line goes out.
 const idleSettle = time.Minute
 
+// ownerWaitMax is how long an owner-wait stays in force when nothing else ends it.
+const ownerWaitMax = 12 * time.Hour
+
 // The idle rules' names: their lines' Of kinds.
 const (
-	ruleIdle     = "idle"
-	ruleIdlePing = "idle.ping"
+	ruleIdle      = "idle"
+	ruleIdleOwner = "idle.owner"
+	ruleIdlePing  = "idle.ping"
 )
 
-// idleAck is fact idle.ack's data (obor idle "<why>"): the end record's seq whose emptying it answers,
-// the why, who said it, and the call with its reply.
+// idleAck is fact idle.ack's data (obor idle "<why>"): the end record's seq whose emptying it answers (0: none, the
+// pipeline was busy), the why, who said it, and the call with its reply. Owner: obor idle --owner, an owner-wait
+// begins and Why is what the lead waits on. Typed: the lead's prompt hook reported the owner's typed prompt, which
+// ended the owner-wait in force (Why says so).
 type idleAck struct {
 	Key   int64  `json:"key,omitempty"`
 	Why   string `json:"why,omitempty"`
 	By    string `json:"by,omitempty"`
+	Owner bool   `json:"owner,omitempty"`
+	Typed bool   `json:"typed,omitempty"`
 	Call  string `json:"call,omitempty"`
 	Reply string `json:"reply,omitempty"`
+}
+
+// ownerWait is an owner-wait as folded: its idle.ack's seq (0: none) and time, what the lead waits on and who said it.
+type ownerWait struct {
+	seq int64
+	at  time.Time
+	why string
+	by  string
 }
 
 // idleEnd is one record that ended work the pipeline waited on: its seq (the idle key) and its time (the age's
@@ -66,19 +90,57 @@ type idle struct {
 	why  string
 }
 
-// foldIdle folds r, the lead's acknowledgement of an idle state.
+// foldIdle folds r: the lead's work, which ends the owner-wait, and the acknowledgement of an idle state, which
+// begins an owner-wait (Owner) or ends the one in force (any other).
 func (p *proj) foldIdle(r event.Record) {
+	if p.folded.ownerWait.seq != 0 && leadWork(r) {
+		p.folded.ownerWait = ownerWait{}
+	}
 	if r.Task != event.IdleTask || r.Kind != event.KindFact || r.Step != event.StepIdleAck {
 		return
 	}
 	var d idleAck
 	_ = json.Unmarshal(r.Data, &d)
 	if d.Call != "" {
-		p.folded.calls[verdictStep(wire.MethodIdle, d.Call)] = d.Reply
+		method := wire.MethodIdle
+		if d.Typed {
+			method = wire.MethodOwnerTyped
+		}
+		p.folded.calls[verdictStep(method, d.Call)] = d.Reply
+	}
+	p.folded.ownerWait = ownerWait{}
+	if d.Owner {
+		p.folded.ownerWait = ownerWait{seq: r.Seq, at: event.RecordTime(r), why: d.Why, by: d.By}
 	}
 	if d.Key != 0 {
 		p.folded.idleAck = d
 	}
+}
+
+// leadWork: r is the lead's (or the owner's) next work, which ends an owner-wait: a dispatch or a waiting one, a
+// brief or a review request not serve's own (a verify's brief, a review's start, Review: on merge are obor's).
+func leadWork(r event.Record) bool {
+	if r.Kind != event.KindFact {
+		return false
+	}
+	switch r.Step {
+	case event.StepDispatched, event.StepWaiting:
+		return true
+	case event.StepBriefed:
+		var m event.Message
+		return json.Unmarshal(r.Data, &m) == nil && m.From != "obor"
+	case event.StepReviewRequest:
+		var d review.Data
+		return json.Unmarshal(r.Data, &d) == nil && d.By != "obor"
+	}
+	return false
+}
+
+// ownerWaitAt is the owner-wait in force at now (under mu): the last one begun, not ended by a later record, and
+// begun less than ownerWaitMax before now.
+func (p *proj) ownerWaitAt(now time.Time) (ownerWait, bool) {
+	w := p.folded.ownerWait
+	return w, w.seq != 0 && now.Sub(w.at) < ownerWaitMax
 }
 
 // idleNow is the pipeline's state now (under mu): idle with the last merge or drop's line, the newest end record's seq
@@ -229,22 +291,34 @@ func (p *proj) idleOpen(cfg *config.Config) (idle, bool) {
 	return n, n.ok && p.out.Lead() != "" && p.folded.idleAck.Key != n.end
 }
 
-// idleRule is the idle line's rule: the line once per key while the state is open.
-func idleRule(_ context.Context, a *App, p *proj, fx *Loop, _ time.Time) (int64, action, bool) {
+// idleRule is the idle line's rule: the line once per key while the state is open and no owner-wait is in force.
+func idleRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
+	_, waiting := p.ownerWaitAt(now)
 	a.mu.Unlock()
-	return n.end, action{line: idleLine(n.last)}, ok
+	return n.end, action{line: idleLine(n.last)}, ok && !waiting
 }
 
-// idlePingRule is the ping's rule: idlePingAfter after the key's line, still open, the owner's notification and the
-// line again.
+// idleOwnerRule is the owner-wait's rule: once per key while the state is open and an owner-wait is in force, the line
+// that needs no acknowledgement.
+func idleOwnerRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
+	a.mu.Lock()
+	n, ok := p.idleOpen(cfgOf(fx))
+	w, waiting := p.ownerWaitAt(now)
+	a.mu.Unlock()
+	return n.end, action{line: idleOwnerLine(n.last, w.why)}, ok && waiting
+}
+
+// idlePingRule is the ping's rule: idlePingAfter after the key's line, still open and no owner-wait in force, the
+// owner's notification and the line again.
 func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
+	_, waiting := p.ownerWaitAt(now)
 	lined, did := p.folded.did[event.Of{Kind: ruleIdle, Seq: n.end}]
 	a.mu.Unlock()
-	if !ok || !did || now.Sub(lined) < idlePingAfter {
+	if !ok || waiting || !did || now.Sub(lined) < idlePingAfter {
 		return 0, action{}, false
 	}
 	title, body := "obor: "+p.name+" is idle", strings.TrimPrefix(idleLine(n.last), "[obor] ")
@@ -255,6 +329,12 @@ func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (
 // idleLine is the lead's line for the idle state that followed last.
 func idleLine(last string) string {
 	return `[obor] idle: nothing in flight (last: ` + last + `) — dispatch next, or obor idle "<why nothing>"`
+}
+
+// idleOwnerLine is the lead's line for the idle state that followed last while it waits on the owner for why.
+func idleOwnerLine(last, why string) string {
+	return `[obor] idle: nothing in flight (last: ` + last + `); waiting on owner: ` + why +
+		` — dispatch what does not need them`
 }
 
 // idleMerged is mt's end as the idle line names it: "T-xx merged <sha7>", or a merge outside the app.
@@ -271,7 +351,9 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 // idleCall answers the socket's idle request (the lead or the owner): with a text, it acknowledges the idle state in
 // force (fact idle.ack{key, why}); a call id is required and a repeated one gets the stored reply. With no text it
 // answers the state: IDLE …, or NOT IDLE: <why>, the first condition that keeps it busy. Nothing idle: the refusal,
-// nothing recorded.
+// nothing recorded, unless an owner-wait is in force, which the acknowledgement ends (idle.ack with no key). Owner
+// (obor idle --owner "<why>"): an owner-wait begins, idle or not (idle.ack{owner}, its key the state's when idle), and
+// the owner gets one herdr notification.
 func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	if c.CallID == "" {
 		return "", errors.New("idle: a call id is required")
@@ -290,37 +372,109 @@ func (a *App) idleCall(c wire.IdleReq) (string, error) {
 	}
 	why := oneLine(c.Why)
 	cfg, _ := p.cfgNow() // the call's one read of the config; one that does not load keeps the role agents last known
+	now := a.opt.Now()
 	a.mu.Lock()
 	n := p.idleNow(cfg)
-	shown := p.idleText(n)
+	shown := p.idleText(n, now)
+	w, waiting := p.ownerWaitAt(now)
 	a.mu.Unlock()
-	switch {
-	case why == "":
-		return shown, nil
-	case !n.ok:
-		return "NOT IDLE: " + n.why, nil
-	}
 	by := c.Agent
 	if by == "" {
 		by = "owner"
 	}
-	d := idleAck{Key: n.end, Why: why, By: by, Call: c.CallID, Reply: "ACKED idle: " + why}
+	key := n.end
+	if !n.ok {
+		key = 0 // busy: no state to acknowledge
+	}
+	d := idleAck{Key: key, Why: why, By: by, Call: c.CallID, Reply: "ACKED idle: " + why}
+	switch {
+	case c.Owner && why == "":
+		return "", errors.New("idle --owner: what the lead waits on is required")
+	case c.Owner:
+		d.Owner, d.Reply = true, "WAITING ON OWNER: "+why
+	case why == "":
+		return shown, nil
+	case !n.ok && !waiting:
+		return "NOT IDLE: " + n.why, nil
+	case !n.ok:
+		d.Reply = "NOT IDLE: " + n.why + "; the wait on owner (" + w.why + ") ended"
+	}
 	if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("idle: the event log of %s refused it", p.name)
+	}
+	if d.Owner {
+		ctx, cancel := context.WithTimeout(context.Background(), ownerToastWait)
+		a.toast(ctx, "obor: "+p.name+" waits on you", why)
+		cancel()
 	}
 	return d.Reply, nil
 }
 
-// idleText is the idle state n as obor idle shows it (under mu): NOT IDLE and why, the acknowledgement's why, the state
-// and when it began, or before the first end the state with what it followed.
-func (p *proj) idleText(n idle) string {
+// ownerToastWait bounds the owner-wait's herdr notification, sent before obor idle --owner's reply.
+const ownerToastWait = 5 * time.Second
+
+// ownerTypedCall answers the lead's prompt hook (wire.OwnerTypedReq): the owner typed the lead's prompt. An owner-wait
+// in force ends (fact idle.ack{typed}, which acknowledges the idle state in force, if any): ENDED wait on owner:
+// <why>. None in force: NO WAIT, nothing recorded. Only the project's lead is heard; a call id is required and a
+// repeated one gets the stored reply.
+func (a *App) ownerTypedCall(c wire.OwnerTypedReq) (string, error) {
+	if c.CallID == "" {
+		return "", errors.New(wire.MethodOwnerTyped + ": a call id is required")
+	}
+	p, reply, stored := a.callProj(wire.MethodOwnerTyped, c.Envelope)
 	switch {
+	case p == nil:
+		return "", fmt.Errorf("%s: no served project at %s", wire.MethodOwnerTyped, c.Root)
+	case stored:
+		return reply, nil
+	case !a.merges(p):
+		return "", mergeOff(p)
+	}
+	cfg, _ := p.cfgNow()
+	now := a.opt.Now()
+	a.mu.Lock()
+	lead := p.out.Lead()
+	n := p.idleNow(cfg)
+	w, waiting := p.ownerWaitAt(now)
+	a.mu.Unlock()
+	switch {
+	case c.Role != "lead" || c.Agent == "" || c.Agent != lead:
+		return "", fmt.Errorf("%s: the lead's prompt hook reports the owner's prompt, not %s (role %s)",
+			wire.MethodOwnerTyped, Dash(c.Agent), Dash(c.Role))
+	case !waiting:
+		return "NO WAIT", nil
+	}
+	d := idleAck{Why: "the owner's prompt ended the wait on owner: " + w.why, By: "owner", Typed: true,
+		Call: c.CallID, Reply: "ENDED wait on owner: " + w.why}
+	if n.ok {
+		d.Key = n.end
+	}
+	if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact}, d) {
+		return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodOwnerTyped, p.name)
+	}
+	return d.Reply, nil
+}
+
+// idleText is the idle state n as obor idle shows it at now (under mu): NOT IDLE and why, the owner-wait in force,
+// the acknowledgement's why, the state and when it began, or before the first end the state with what it followed.
+func (p *proj) idleText(n idle, now time.Time) string {
+	w, waiting := p.ownerWaitAt(now)
+	switch {
+	case !n.ok && waiting:
+		return "NOT IDLE: " + n.why + "; waiting on owner: " + w.why
 	case !n.ok:
 		return "NOT IDLE: " + n.why
+	case waiting:
+		return "IDLE: " + ownerWaitText(w)
 	case n.end == 0: // no record ended work yet: no key to acknowledge, no age
 		return "IDLE (last: " + n.last + ")"
 	case p.folded.idleAck.Key == n.end:
 		return "IDLE: " + p.folded.idleAck.Why
 	}
 	return "IDLE, not acknowledged since " + n.at.Local().Format("Jan 2 15:04") + " (last: " + n.last + ")"
+}
+
+// ownerWaitText is the owner-wait w as obor idle and obor status show it: what the lead waits on and since when.
+func ownerWaitText(w ownerWait) string {
+	return "waiting on owner: " + w.why + " (since " + w.at.Local().Format("Jan 2 15:04") + ")"
 }

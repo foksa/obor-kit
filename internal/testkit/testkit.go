@@ -444,9 +444,9 @@ func (p *Project) Lane(name, branch string) string {
 // LaneDir is <Base>/proj-wt/<name>.
 func (p *Project) LaneDir(name string) string { return filepath.Join(p.Base, "proj-wt", name) }
 
-// Config is fx_config: the default config in shape 2 (project pj, lanes: the highest L-NN under proj-wt; the
-// kit's OpenCode plugin kind, as obor init writes it; agents.models: each of config.UpgradeModels; agents.difficulty:
-// fixtureDifficulty), changed by edit, written to .obor/config.json and
+// Config is fx_config: the default config in shape 2 (project pj, lanes: the highest L-NN under proj-wt; the kit's
+// OpenCode kind needs no line: obor answers it in process; agents.models: each of config.UpgradeModels;
+// agents.difficulty: fixtureDifficulty), changed by edit, written to .obor/config.json and
 // committed on main (projects commit it; a plain project's stays uncommitted). An edit names shape 2's paths: the map
 // is written as it is. A setup call (setup.go).
 func (p *Project) Config(edit ...func(c map[string]any)) {
@@ -460,11 +460,10 @@ func (p *Project) Config(edit ...func(c map[string]any)) {
 		}
 	}
 	c := map[string]any{
-		"version": 2,
-		"project": map[string]any{"name": "proj", "agent_prefix": "pj", "task_id_pattern": "T-[0-9]+[a-z]?"},
-		"lanes":   map[string]any{"count": lanes, "dir": "../proj-wt", "task_branch": "task/{id}", "links": []any{}},
-		"agents": map[string]any{"kinds": map[string]any{"opencode": map[string]any{"plugin": config.KitKinds["opencode"]}},
-			"models": fixtureModels(), "difficulty": fixtureDifficulty()},
+		"version":  2,
+		"project":  map[string]any{"name": "proj", "agent_prefix": "pj", "task_id_pattern": "T-[0-9]+[a-z]?"},
+		"lanes":    map[string]any{"count": lanes, "dir": "../proj-wt", "task_branch": "task/{id}", "links": []any{}},
+		"agents":   map[string]any{"models": fixtureModels(), "difficulty": fixtureDifficulty()},
 		"rules":    map[string]any{"protected_files": []any{}},
 		"merge":    map[string]any{"target_branch": "main"},
 		"commands": map[string]any{},

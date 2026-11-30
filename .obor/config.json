@@ -48,12 +48,6 @@
         "opus:medium"
       ]
     },
-    "kinds": {
-      "opencode": {
-        "job_note": "You run in opencode, not sandboxed: obor's opencode plugin, not hooks, enforces the role text's denials. Quote summary lines and failures only.",
-        "plugin": "obor-kind-opencode"
-      }
-    },
     "confirmed": true,
     "models": {
       "opus": {

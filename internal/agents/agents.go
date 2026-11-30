@@ -143,6 +143,20 @@ type Start struct {
 	Dir string
 }
 
+// JobNoter is a kind whose work jobs carry a note of its own: JobNote is the text after the job's wake (what the
+// kind's CLI does, such as obor's extension, not a sandbox, enforcing the role text's denials); "" none.
+type JobNoter interface {
+	JobNote() string
+}
+
+// JobNoteOf is k's job note (JobNoter): "" when the kind gives none.
+func JobNoteOf(k Kind) string {
+	if n, ok := k.(JobNoter); ok {
+		return n.JobNote()
+	}
+	return ""
+}
+
 // ProjectConfig is a kind with a config file a setting belongs in: ProjectConfig is its path (the project's own file,
 // or the CLI's saved settings where it keeps no project settings file); "" when it names none.
 type ProjectConfig interface {
@@ -446,9 +460,12 @@ type Caps struct {
 	// HookAnswers: its hook transport acts on the hooks' answers (user-prompt-submit's context, stop's block), so a
 	// lead with no live inbox takes its lines through them (LeadLines)
 	HookAnswers bool
-	Resume      bool // Start honours Resume
-	Skills      bool // a first prompt may be a plugin's slash command (/obor:lead)
-	Transcript  bool // Transcript finds the session file
+	// TypedPrompts: its user-prompt-submit hook tells a prompt the person typed from obor's own (tagged `[obor `) and the
+	// CLI's machine turns, so the lead's hook reports the owner's typed prompt to serve, which ends an owner-wait
+	TypedPrompts bool
+	Resume       bool // Start honours Resume
+	Skills       bool // a first prompt may be a plugin's slash command (/obor:lead)
+	Transcript   bool // Transcript finds the session file
 	// Status is where the agent's status and turns come from: StatusTranscript, LastTurn reads the session's
 	// turns from its transcript (Codex); StatusTerminal, herdr's agent detection; StatusHooks, its hooks.
 	Status   Status
