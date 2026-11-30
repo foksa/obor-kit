@@ -10,7 +10,7 @@ From v0.48.x. Read this before installing: three settings obor read until now ar
 #   files in .obor/claude, .obor/codex, .obor/opencode, .obor/agy → move each setting (table below), delete the files
 # after updating the kit, in the project:
 obor setup agents          # removes the kit kinds' plugin lines from .obor/config.json
-git add .obor/config.json && git commit -m "obor v0.49: setup agents"
+git diff --quiet .obor/config.json || git commit -m "obor v0.49: setup agents" .obor/config.json
 ```
 
 - **`lanes.list` is gone** (and with it `keep_agent`: every lane starts a fresh agent per task). Use `lanes.count`, in
