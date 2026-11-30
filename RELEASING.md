@@ -1,6 +1,7 @@
 # Releasing obor
 
-Install (a new machine; re-running is the upgrade):
+Install (a new machine; re-running is the upgrade) puts the newest release's tree under `~/.obor/kits/`, behind the
+`~/.obor/kit` link, and links `~/.local/bin/obor`:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/foksa/obor-kit/main/install.sh | sh

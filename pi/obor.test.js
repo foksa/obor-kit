@@ -47,8 +47,14 @@ test("mcpServer: matches against the registered names, not the prefix", () => {
   assert.equal(mcpServer("mcp__a_b__t", []), "a_b");
 });
 
-test("kitRoot: the directory above pi/", () => {
-  assert.equal(kitRoot(), path.dirname(path.dirname(fs.realpathSync(new URL("./obor.js", import.meta.url)))));
+test("kitRoot: the installed kit's link while it resolves to this file's tree, else this file's dir", (t) => {
+  const resolved = path.dirname(path.dirname(fs.realpathSync(new URL("./obor.js", import.meta.url))));
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "obor-pi-home-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  assert.equal(kitRoot({ HOME: home }), resolved, "no link: a dev checkout's own dir");
+  fs.mkdirSync(path.join(home, ".obor"));
+  fs.symlinkSync(resolved, path.join(home, ".obor", "kit"));
+  assert.equal(kitRoot({ HOME: home }), path.join(home, ".obor", "kit"), "a link to this file's tree: the link's path");
 });
 
 test("versionWarning: the verified pi is silent, any other names both", () => {
@@ -283,7 +289,7 @@ test("guard: a transport failure blocks (no bin/obor, or any exit but 0 and 2)",
   const missing = rig(t, { noBin: true });
   const r = await missing.handlers.tool_call({ toolName: "bash", input: { command: "ls" } }, missing.ctx());
   assert.equal(r.block, true);
-  assert.match(r.reason, /^obor: guard unavailable \(no .*\/bin\/obor\); denied — run: make -C /);
+  assert.match(r.reason, /^obor: guard unavailable \(no .*\/bin\/obor; the installed kit is ~\/\.obor\/kit\); denied — run: make -C /);
   const crashed = rig(t, { mode: "exit1" });
   const r2 = await crashed.handlers.tool_call({ toolName: "write", input: { path: "x" } }, crashed.ctx());
   assert.equal(r2.block, true);
@@ -665,7 +671,7 @@ test("session_start: a hook's stderr on exit 0 warns in pi's UI; its stdout stay
 test("a non-guard hook's transport failure gives one actionable warning; the guard still blocks", async (t) => {
   const { handlers, ctx, notes, kit } = rig(t, { noBin: true });
   assert.equal(await handlers.session_start({}, ctx()), undefined);
-  assert.deepEqual(notes, [["warning", `obor: the session-start hook failed (no ${path.join(kit, "bin", "obor")}); obor may not have recorded it — run: make -C ${kit} build`]]);
+  assert.deepEqual(notes, [["warning", `obor: the session-start hook failed (no ${path.join(kit, "bin", "obor")}; the installed kit is ~/.obor/kit); obor may not have recorded it — run: make -C ${kit} build`]]);
   const r = await handlers.tool_call({ toolName: "bash", input: { command: "ls" } }, ctx());
   assert.equal(r.block, true);
   assert.equal(notes.length, 1, "the guard's failure is its block's reason, not a second warning");

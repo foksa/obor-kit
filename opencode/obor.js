@@ -82,7 +82,8 @@
 //
 // The kit is this plugin's, in every directory: each start's generated config (OPENCODE_CONFIG) names the
 // launching kit's plugin package dir (<kit>/opencode, this file its main), so the kit that started the agent runs its
-// hooks; no rule picks another one.
+// hooks; no rule picks another one. kitRoot makes it the link ~/.obor/kit while that link resolves to this file's tree,
+// so a running session's hooks run the tree an install put beside it, not the one the session loaded.
 //
 // Which directory gets the hooks: an obor start's (an identity var is set) any directory's, the Go hooks reading the
 // project from the main checkout and standing down outside one, so a lane whose tree has no committed
@@ -135,9 +136,16 @@ const OPENCODE_PASS = new Set(["opencode_worktree_list", "opencode_models", "ope
 // not follow a move), so an obor agent stays where obor started it.
 const OPENCODE_DENY = new Map([["opencode_session_move", "moves the session out of its directory; an obor agent stays where obor started it"]]);
 
-// The kit: this file's real path, two levels up.
-function kitRoot() {
-  return path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+// The kit a session runs: ~/.obor/kit (process env's HOME) when the link resolves to this file's kit (the installed
+// kit), so a session follows the next install's tree; else this file's real path, two levels up (a dev checkout).
+export function kitRoot(env = process.env) {
+  const resolved = path.dirname(path.dirname(fs.realpathSync(fileURLToPath(import.meta.url))));
+  const link = env.HOME ? path.join(env.HOME, ".obor", "kit") : "";
+  try {
+    return link && fs.realpathSync(link) === resolved ? link : resolved;
+  } catch {
+    return resolved;
+  }
 }
 
 // inProject: a directory at or above dir holds .obor/config.json.
@@ -286,6 +294,9 @@ const RESUME_VAR = "OBOR_OPENCODE_RESUME";
 // INBOX_VAR names the session's inbox socket in the session-start hook's env (kinds/opencode/kind.InboxVar, the
 // manifest's inbox_record).
 const INBOX_VAR = "OBOR_OPENCODE_INBOX";
+
+// KIT_LINK is the installed kit's link: the place a repair line sends a session whose kit tree an install removed.
+const KIT_LINK = "~/.obor/kit";
 
 // SOCKET_MAX is the longest unix socket path every platform binds (macOS's sun_path is 104 bytes, its NUL included).
 const SOCKET_MAX = 103;
@@ -578,7 +589,7 @@ function hookEnv(more = {}, env = process.env) {
 // stderr} (code is null when a signal ended the process), or {failed: why}.
 function runHook(kit, name, event, cwd, more) {
   const bin = path.join(kit, "bin", "obor");
-  if (!fs.existsSync(bin)) return Promise.resolve({ failed: `no ${bin}` });
+  if (!fs.existsSync(bin)) return Promise.resolve({ failed: `no ${bin}; the installed kit is ${KIT_LINK}` });
   return new Promise((resolve) => {
     let stdout = "", stderr = "", done = false;
     const finish = (r) => {
