@@ -137,7 +137,9 @@ esac
 # The trees of earlier releases: one goes once it is neither the link's target nor its previous target and its install
 # is 14 days old (the tree's mtime; find counts whole 24-hour periods, so +13 is 14 days or more). A session that loaded
 # an extension from a tree keeps running that tree until it restarts, so a younger tree stays beside the link: the next
-# start of that agent runs ~/.obor/kit instead.
+# start of that agent runs ~/.obor/kit instead. A kept tree still has a shim: with its version's binary gone, the shim's
+# no-binary rule denies a guarded tool with a repair hint, where a missing file would let a transport that reads a failed
+# hook as allow pass the call.
 for d in "$kits"/v*; do
   [ -d "$d" ] && [ ! -L "$d" ] || continue
   [ "$d" = "$new" ] || [ "$d" = "$old" ] && continue
