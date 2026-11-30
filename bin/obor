@@ -2,10 +2,13 @@
 # obor <subcommand> [args…] — the kit's one bash file: finds the obor Go binary (the dev build dist/obor, else the
 # pinned release in ~/.obor/bin, fetched and checksum-verified on first use) and execs
 # it with the subcommand. Hooks (`obor hook <name>`, hooks/hooks.json) and a kind's hook transport (`obor kind <name>
-# hook`) never fetch: without a usable binary the no-binary rule below applies.
+# hook`) never fetch: without a usable binary the no-binary rule below applies, after the newest release binary already
+# in ~/.obor/bin that verifies against bin/checksums.txt.
 set -euo pipefail
 
-# Plugin root = parent of this file's directory (following symlinks to this file).
+# Plugin root = parent of this file's directory (following symlinks to this file). The path is kept as given: the
+# install's stable kit ~/.obor/kit links to the versioned tree it holds now, and OBOR_PLUGIN_ROOT is that stable path
+# (launchd plists, MCP registrations and role text read it and must outlive the tree they name).
 self=$0
 while [ -L "$self" ]; do
   link=$(readlink "$self")
@@ -14,7 +17,7 @@ while [ -L "$self" ]; do
     *) self="$(dirname "$self")/$link" ;;
   esac
 done
-OBOR_PLUGIN_ROOT=$(cd "$(dirname "$self")/.." && pwd -P)
+OBOR_PLUGIN_ROOT=$(cd "$(dirname "$self")/.." && pwd)
 export OBOR_PLUGIN_ROOT
 
 # main_checkout [<dir>]: the main checkout of the repository at <dir> (default: cwd); fails outside a repository.
@@ -35,11 +38,12 @@ is_obor_checkout() {
 # OBOR_NO_SELF_HOST=1 ./bin/obor …. Kit-owned callers (mods, hooks) pin OBOR_NO_SELF_HOST=1; self-hosting is for
 # commands typed in a checkout.
 self_host() {
-  local root
+  local root here
   [ -z "${OBOR_SELF_HOSTED:-}" ] && [ -z "${OBOR_NO_SELF_HOST:-}" ] || return 0
   root=$(main_checkout) || return 0
   is_obor_checkout "$root" || return 0
-  [ "$root" != "$OBOR_PLUGIN_ROOT" ] || return 0
+  here=$(cd "$OBOR_PLUGIN_ROOT" 2> /dev/null && pwd -P) || return 0
+  [ "$here" != "$root" ] || return 0
   OBOR_SELF_HOSTED=1 exec "$BASH" "$root/bin/obor" "$@"
 }
 
@@ -159,6 +163,39 @@ prune_old() {
   done
 }
 
+# verified_release <path>: path is a release binary whose sha256 is its line in bin/checksums.txt, the check a fetch
+# makes (no fetch here).
+verified_release() {
+  local path=$1 name expected actual
+  name=${path##*/}
+  expected=$(awk -v name="$name" '$2 == name || $2 == "dist/" name { print $1; exit }' \
+    "$OBOR_PLUGIN_ROOT/bin/checksums.txt" 2> /dev/null) || return 1
+  [ -n "$expected" ] || return 1
+  if command -v shasum > /dev/null 2>&1; then actual=$(shasum -a 256 "$path" | awk '{print $1}')
+  else actual=$(sha256sum "$path" | awk '{print $1}'); fi
+  [ "$actual" = "$expected" ]
+}
+
+# fallback_binary: when no binary of this kit has answered (its VERSION's release binary is not in ~/.obor/bin yet, or
+# is stale), fallback is the newest release binary there that verified against bin/checksums.txt. Nothing verified:
+# false. Hooks run it instead of the repair hint, saying so on stderr.
+fallback_binary() {
+  local dir="${HOME:-}/.obor/bin" f
+  fallback=
+  [ -n "${asset:-}" ] || return 1
+  [ -d "$dir" ] || return 1
+  while IFS= read -r f; do
+    [ -f "$f" ] || continue
+    case "${f##*/}" in
+      "$asset" | obor-kind-*) continue ;;
+      "obor-"*"-$os-$arch") ;;
+      *) continue ;;
+    esac
+    if verified_release "$f"; then fallback=$f; return 0; fi
+  done < <(ls -t "$dir"/obor-* 2> /dev/null)
+  return 1
+}
+
 # has_cmd <binary> [<args>…]: `<binary> has <args…>` exits 0 within OBOR_HOOK_TIMEOUT seconds (default 2; tests set 1;
 # a stale or hanging binary must not hang a hook). On expiry the watchdog kills it. No job control (where setpgid is
 # refused, `set -m` writes to stderr and the group kill misses): a simple background command is the binary's own pid.
@@ -185,6 +222,12 @@ has_cmd() {
 
 # hint <why>: the repair line a hook prints when it has no answer: why, and the command that fixes it.
 hint() { echo "obor: $1 — run: make -C $OBOR_PLUGIN_ROOT build"; }
+
+# fallback_hint <path>: the line a hook prints when it falls back to another release binary (the kit's VERSION names
+# no usable binary: not fetched yet, or stale).
+fallback_hint() {
+  echo "obor: no usable $asset — running the verified release binary at $1" >&2
+}
 
 # run_hook <binary> <source> <hook args…>: `hook <hook args>` on binary as a child, its answer the hook's: exit 0
 # (allow) and 2 (a denial) pass through; any other end (another exit code, a kill) is no answer, and a hook with no
@@ -230,6 +273,12 @@ hook() {
   fi
   input=$(cat) || exit 0
   in_project "$input" || exit 0
+  # A kit whose VERSION names no binary yet (a tree switched before its binary, or a stale pinned binary) runs the
+  # newest verified release already in ~/.obor/bin rather than the repair hint.
+  if fallback_binary && has_cmd "$fallback" hook "$name"; then
+    fallback_hint "$fallback"
+    run_hook "$fallback" "fallback release" "$@"
+  fi
   if [ "$name" != pre-tool-use ]; then
     hint "no usable Go binary in $OBOR_PLUGIN_ROOT" >&2
     exit 0
@@ -243,7 +292,7 @@ hook() {
       [ "$cmd" = "make -C $OBOR_PLUGIN_ROOT build" ] && exit 0
       if [ "$cmd" = "make build" ]; then
         cwd=$(jq -r '.cwd // ""' <<< "$input" 2> /dev/null) || cwd=
-        [ "$(cd "$cwd" 2> /dev/null && pwd -P)" = "$OBOR_PLUGIN_ROOT" ] && exit 0
+        [ "$(cd "$cwd" 2> /dev/null && pwd -P)" = "$(cd "$OBOR_PLUGIN_ROOT" 2> /dev/null && pwd -P)" ] && exit 0
       fi
       ;;
     Edit|Write|MultiEdit|NotebookEdit) ;;
@@ -307,6 +356,11 @@ kind_hook() {
     if [ -x "$binary" ] && has_cmd "$binary" kind; then run "$binary" "$source" kind "$@"; fi
   fi
   input=$(cat) || exit 0
+  # A kit between trees: a verified release already in ~/.obor/bin runs the kind hook (the same check as above).
+  if fallback_binary && has_cmd "$fallback" kind; then
+    fallback_hint "$fallback"
+    run "$fallback" "fallback release" kind "$@"
+  fi
   case "$input" in
     *'"toolCall"'*) ;;
     *) [ "$(kind_event "$input")" = PreToolUse ] || exit 0 ;;
@@ -327,6 +381,10 @@ case "$sub" in
     # where the kit is, then the binary's command list
     echo "plugin root: $OBOR_PLUGIN_ROOT"
     sub=help
+    ;;
+  --version)
+    # the version flag is the version subcommand
+    sub=version
     ;;
   ''|*[!a-z0-9-]*|-*)
     usage >&2
