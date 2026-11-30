@@ -1,5 +1,22 @@
 # Upgrading an obor project from v0.47 to v0.48
 
+## v0.48.1 (pi as the lead and role agents)
+
+From v0.48.0. Nothing to change.
+
+```sh
+# after updating the kit, in the project
+# nothing to do
+```
+
+A pi model can now be named for the lead (`agents.roles.lead`) and any role agent, not only workers. Two things a
+pi config may meet:
+- `agents.kinds.pi.args` (or a model's args) holding one of pi's session flags (`-c`/`--continue`, `-r`/`--resume`,
+  `--session`, `--session-id`, `--fork`, `--no-session`) now refuses the start: remove it, obor starts and resumes
+  the session itself.
+- A model id with `:` stays whole unless the suffix is one of pi's levels (`anthropic/claude-sonnet-5-5:high` sets
+  the effort; Bedrock `…-v1:0` and Ollama `qwen3:8b` pass through).
+
 ## v0.48.0 (pi as an experimental agent kind)
 
 From v0.47.x. Nothing to change.
