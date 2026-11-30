@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
-	"obor/internal/app/review"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"strings"
@@ -28,8 +27,10 @@ import (
 // and sends the owner one herdr notification. While it is in force a new key gets the idle.owner rule's line, which
 // needs no acknowledgement ("…; waiting on owner: <why> — dispatch what does not need them"), and neither the idle
 // line nor the ping. It ends at the owner's typed prompt (the lead's prompt hook: idle.ack{typed}, which acknowledges
-// the key in force), the lead's next dispatch, brief or review request (leadWork), a plain obor idle "<why>", or
-// ownerWaitMax after it began; a key still open then gets the idle line and the ping as any other.
+// the key in force), a plain obor idle "<why>", or ownerWaitMax after it began. The lead's own dispatch, brief or
+// review request keeps it in force. A wait begun while idle holds that key: no line goes for it and the ack leaves
+// idleAck alone, so once the wait expires the ping fires with the wait's age and the owner is told the project is
+// idle; a key still open then gets the idle line and the ping as any other.
 
 // idlePingAfter is how long after its line an unacknowledged idle state waits before the ping.
 const idlePingAfter = 30 * time.Minute
@@ -61,10 +62,12 @@ type idleAck struct {
 	Reply string `json:"reply,omitempty"`
 }
 
-// ownerWait is an owner-wait as folded: its idle.ack's seq (0: none) and time, what the lead waits on and who said it.
+// ownerWait is an owner-wait as folded: its idle.ack's seq (0: none) and time, the idle key it began on (0: the
+// pipeline was busy), what the lead waits on and who said it.
 type ownerWait struct {
 	seq int64
 	at  time.Time
+	key int64
 	why string
 	by  string
 }
@@ -90,12 +93,9 @@ type idle struct {
 	why  string
 }
 
-// foldIdle folds r: the lead's work, which ends the owner-wait, and the acknowledgement of an idle state, which
-// begins an owner-wait (Owner) or ends the one in force (any other).
+// foldIdle folds r: the acknowledgement of an idle state, which begins an owner-wait (Owner) or ends the one in
+// force (any other).
 func (p *proj) foldIdle(r event.Record) {
-	if p.folded.ownerWait.seq != 0 && leadWork(r) {
-		p.folded.ownerWait = ownerWait{}
-	}
 	if r.Task != event.IdleTask || r.Kind != event.KindFact || r.Step != event.StepIdleAck {
 		return
 	}
@@ -110,34 +110,10 @@ func (p *proj) foldIdle(r event.Record) {
 	}
 	p.folded.ownerWait = ownerWait{}
 	if d.Owner {
-		p.folded.ownerWait = ownerWait{seq: r.Seq, at: event.RecordTime(r), why: d.Why, by: d.By}
-	}
-	if d.Key != 0 {
+		p.folded.ownerWait = ownerWait{seq: r.Seq, at: event.RecordTime(r), key: d.Key, why: d.Why, by: d.By}
+	} else if d.Key != 0 {
 		p.folded.idleAck = d
 	}
-}
-
-// leadWork: r is the lead's (or the owner's) next work, which ends an owner-wait: a dispatch it issues now (not
-// serve's own start of a queued request) or a waiting one, a brief or a review request not serve's own (a verify's
-// brief, a review's start, Review: on merge are obor's).
-func leadWork(r event.Record) bool {
-	if r.Kind != event.KindFact {
-		return false
-	}
-	switch r.Step {
-	case event.StepDispatched:
-		var d event.Dispatch
-		return json.Unmarshal(r.Data, &d) == nil && !d.Queued
-	case event.StepWaiting:
-		return true
-	case event.StepBriefed:
-		var m event.Message
-		return json.Unmarshal(r.Data, &m) == nil && m.From != "obor"
-	case event.StepReviewRequest:
-		var d review.Data
-		return json.Unmarshal(r.Data, &d) == nil && d.By != "obor"
-	}
-	return false
 }
 
 // ownerWaitAt is the owner-wait in force at now (under mu): the last one begun, not ended by a later record, and
@@ -146,6 +122,9 @@ func (p *proj) ownerWaitAt(now time.Time) (ownerWait, bool) {
 	w := p.folded.ownerWait
 	return w, w.seq != 0 && now.Sub(w.at) < ownerWaitMax
 }
+
+// holds: w began on key and still names it (key 0: the pipeline was busy when it began).
+func (w ownerWait) holds(key int64) bool { return w.seq != 0 && w.key != 0 && w.key == key }
 
 // idleNow is the pipeline's state now (under mu): idle with the last merge or drop's line, the newest end record's seq
 // (the idle key) and time when nothing is in flight, no needs-you is in force, no review request or verify is pending
@@ -295,32 +274,37 @@ func (p *proj) idleOpen(cfg *config.Config) (idle, bool) {
 	return n, n.ok && p.out.Lead() != "" && p.folded.idleAck.Key != n.end
 }
 
-// idleRule is the idle line's rule: the line once per key while the state is open and no owner-wait is in force.
+// idleRule is the idle line's rule: the line once per key while the state is open, no owner-wait is in force and the
+// wait does not hold that key (obor idle --owner covered it).
 func idleRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
-	_, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt(now)
 	a.mu.Unlock()
-	return n.end, action{line: idleLine(n.last)}, ok && !waiting
+	return n.end, action{line: idleLine(n.last)}, ok && !waiting && !w.holds(n.end)
 }
 
 // idleOwnerRule is the owner-wait's rule: once per key while the state is open and an owner-wait is in force, the line
-// that needs no acknowledgement.
+// that needs no acknowledgement. A wait begun while idle skips its own key: obor idle --owner already covered it.
 func idleOwnerRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
 	w, waiting := p.ownerWaitAt(now)
 	a.mu.Unlock()
-	return n.end, action{line: idleOwnerLine(n.last, w.why)}, ok && waiting
+	return n.end, action{line: idleOwnerLine(n.last, w.why)}, ok && waiting && !w.holds(n.end)
 }
 
 // idlePingRule is the ping's rule: idlePingAfter after the key's line, still open and no owner-wait in force, the
-// owner's notification and the line again.
+// owner's notification and the line again. A key the wait held counts its line as the wait itself: once the wait
+// expires the ping carries the wait's age.
 func idlePingRule(_ context.Context, a *App, p *proj, fx *Loop, now time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	n, ok := p.idleOpen(cfgOf(fx))
-	_, waiting := p.ownerWaitAt(now)
+	w, waiting := p.ownerWaitAt(now)
 	lined, did := p.folded.did[event.Of{Kind: ruleIdle, Seq: n.end}]
+	if w.holds(n.end) {
+		lined, did = w.at, true
+	}
 	a.mu.Unlock()
 	if !ok || waiting || !did || now.Sub(lined) < idlePingAfter {
 		return 0, action{}, false

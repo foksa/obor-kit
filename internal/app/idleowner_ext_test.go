@@ -11,10 +11,10 @@ import (
 	"obor/internal/testkit"
 )
 
-// The owner-wait (obor idle --owner) as the case table of docs/research/idle-owner-prep.md states it, one row per case:
-// each row starts from ownerWaiting's state (the wait recorded on a fresh project, then T-1's merge: a new key with its
-// line that needs no acknowledgement), runs its event, checks what serve sent and the wait after, and then restarts
-// serve (replayedIdle), which must fold the same state from its log.
+// The owner-wait's (obor idle --owner) cases, one row per event: each row starts from ownerWaiting's state (the wait
+// recorded on a fresh project, then T-1's merge: a new key with its line that needs no acknowledgement), runs its
+// event, checks what serve sent and the wait after, and then restarts serve (replayedIdle), which must fold the same
+// state from its log.
 
 const ownerWhy = "the API key"
 
@@ -108,78 +108,31 @@ func (r *loopRig) busyWait(open string) {
 	}
 }
 
-// The owner-wait ends at work the lead or the owner issues now, not at serve's own start of a request recorded
-// before it: a queued --after request whose dependency merged, and a lane wait that got a lane, keep the wait; a new
-// direct dispatch ends it. Each row runs its request and event on a started rig, checks obor idle, and replays serve.
-func TestOwnerWaitDispatchOrigin(t *testing.T) {
+// A dispatch while the wait is in force keeps it: the pipeline is busy with T-1 open, obor idle shows the wait, and a
+// replay folds the same state.
+func TestOwnerWaitDispatchKeepsIt(t *testing.T) {
 	t.Parallel()
-	// queued is a row's run once its request is ready: serve dispatches T-1 and the wait stays.
-	queued := func(t *testing.T, r *loopRig, ready func()) {
-		t.Helper()
-		ready()
-		r.waitFor("T-1's queued dispatch", func() bool { return r.taskStep("T-1", "fact dispatch") == 1 })
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t, dispatching())
+		r.start()
+		r.ownerWait("o1", ownerWhy)
+		r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
+		if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
+			t.Fatalf("dispatch T-1: %q, %v; want the dispatch", reply, err)
+		}
+		r.passes()
 		r.busyWait("T-1 open (L-01)")
-	}
-	for _, c := range []struct {
-		name  string
-		setup func(r *loopRig)
-		run   func(t *testing.T, r *loopRig)
-	}{
-		{name: "1 a queued --after request's start keeps it",
-			setup: func(r *loopRig) {
-				r.specOf("T-2", "# T-2 — Dependency\n\nDifficulty: medium\n")
-				if reply, err := r.waitAfter("d1", "T-2"); err != nil || !strings.HasPrefix(reply, waitingAfter2) {
-					r.t.Fatalf("dispatch T-1 --after T-2: %q, %v; want the wait", reply, err)
-				}
-				r.ownerWait("o1", ownerWhy)
-			},
-			run: func(t *testing.T, r *loopRig) {
-				queued(t, r, func() { r.scratch.Land("T-2") }) // obor merge by hand: the dependency is ready
-			}},
-		{name: "2 a new direct dispatch ends it",
-			setup: func(r *loopRig) {
-				r.ownerWait("o1", ownerWhy)
-				r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
-				if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
-					r.t.Fatalf("dispatch T-1: %q, %v; want the dispatch", reply, err)
-				}
-			},
-			run: func(t *testing.T, r *loopRig) {
-				t.Helper()
-				if got := r.idleShown(); got != "NOT IDLE: T-1 open (L-01)" {
-					t.Errorf("obor idle %q, want the task open with no wait", got)
-				}
-			}},
-		{name: "3 a lane-free start of a waiting request keeps it",
-			setup: func(r *loopRig) {
-				r.setLane(func(l *port.Lane) { l.State, l.Task = "working", "T-9" })
-				r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
-				if reply, err := r.dispatchLevel("d1"); err != nil ||
-					!strings.HasPrefix(reply, "WAITING T-1 (queued): waiting for a free lane") {
-					r.t.Fatalf("dispatch T-1 onto no free lane: %q, %v; want the wait", reply, err)
-				}
-				r.ownerWait("o1", ownerWhy)
-			},
-			run: func(t *testing.T, r *loopRig) {
-				queued(t, r, func() { r.setLane(func(l *port.Lane) { l.State, l.Task = "free", "" }) })
-			}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := newLoopRig(t, dispatching())
-				r.start()
-				c.setup(r)
-				c.run(t, r)
-				r.replayedIdle()
-			})
-		})
-	}
+		r.replayedIdle()
+	})
 }
 
 func TestOwnerWaitCases(t *testing.T) {
 	t.Parallel()
 	reviewer := withConfig(testkit.Set("agents.roles.reviewer", ""))
+	researcher := withConfig(testkit.Set("agents.roles.researcher", "sonnet"))
+	researcherPane := func(r *loopRig) {
+		r.addPane(port.Pane{ID: "w1:p7", Label: "pj-researcher", Agent: "claude", Status: "idle", Cwd: r.p.Root})
+	}
 	busyReviewer := func(r *loopRig) { // a busy reviewer keeps a review request in flight (its pane there at the start)
 		r.addPane(port.Pane{ID: "w1:p5", Label: "pj-rev", Agent: "claude", Status: "working", Cwd: r.p.Root})
 	}
@@ -266,21 +219,30 @@ func TestOwnerWaitCases(t *testing.T) {
 				}
 				r.waitsOn(began)
 			}},
-		{name: "7 the lead's review request ends it: today's rules from then on",
+		{name: "7 the lead's review request keeps it",
 			pre: busyReviewer, opts: []rigOpt{reviewer},
 			run: func(t *testing.T, r *loopRig, began time.Time) {
 				if reply, err := r.line("r1", &wire.ReviewReq{}); err != nil || reply != "REVIEW REQUESTED (now)" {
 					t.Fatalf("review: %q, %v", reply, err)
 				}
-				if got := r.idleShown(); got != "NOT IDLE: RV-1 review request pending" {
-					t.Errorf("obor idle %q, want busy with no wait", got)
-				}
+				r.busyWait("RV-1 review request pending")
 				if reply, err := r.line("r2", &wire.ReviewReq{Clear: true}); err != nil || reply != "REVIEW REQUEST ENDED" {
 					t.Fatalf("review --rm: %q, %v", reply, err)
 				}
 				r.settleIdle()
-				line := idleLineText("T-1 merged " + r.scratch.TargetHead()[:7])
-				r.waitFor("the idle line of the request's end", func() bool { return r.inbox.count("pj-lead", line) == 1 })
+				// the request's end is a new key: it gets the owner-wait's line again, not the idle line
+				line := ownerLineFor(r, "T-1")
+				r.waitFor("the owner-wait's line of the request's end", func() bool { return r.inbox.count("pj-lead", line) == 2 })
+				r.waitsOn(began)
+			}},
+		{name: "7a a brief while waiting keeps it", pre: researcherPane, opts: []rigOpt{researcher},
+			run: func(t *testing.T, r *loopRig, began time.Time) {
+				if reply, err := r.line("b1", &wire.BriefReq{To: "pj-researcher", Text: "look at the docs"}); err != nil ||
+					!strings.HasPrefix(reply, "BRIEFED pj-researcher") {
+					t.Fatalf("brief pj-researcher: %q, %v", reply, err)
+				}
+				r.passes()
+				r.busyWait("pj-researcher holds a brief")
 			}},
 		{name: "8 a plain obor idle ends it and acknowledges the key",
 			run: func(t *testing.T, r *loopRig, began time.Time) {
@@ -307,6 +269,20 @@ func TestOwnerWaitCases(t *testing.T) {
 				r.waitFor("the ping", func() bool { return len(r.idlePosts()) == 3 })
 				if got := r.notifications(); len(got) != 2 || got[1].Title != "obor: proj is idle" {
 					t.Errorf("notifications %+v, want the wait's and the idle one", got)
+				}
+			}},
+		{name: "9a 12 h after a wait begun while idle: the ping alone, aged from the wait",
+			run: func(t *testing.T, r *loopRig, began time.Time) {
+				r.ownerWait("o2", ownerWhy) // idle now: the wait holds T-1's merge key
+				r.clock.Add(12 * time.Hour)
+				r.passes()
+				ping := idleLineFor(r, "T-1") + " (again, 12h)"
+				r.waitFor("the ping of the wait's key", func() bool { return r.inbox.count("pj-lead", ping) == 1 })
+				if n := len(r.idlePosts()); n != 2 {
+					t.Errorf("%d idle lines, want the wait's line and the ping alone: %q", n, r.idlePosts())
+				}
+				if got := r.notifications(); len(got) != 3 || got[2].Title != "obor: proj is idle" {
+					t.Errorf("notifications %+v, want the two waits' and the idle one", got)
 				}
 			}},
 		{name: "10 obor send from another project to the lead: the wait stays",
