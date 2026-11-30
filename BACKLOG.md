@@ -11,7 +11,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   released 11-30** (pi parity: lead and role agents; main 6b60a24f), owner ships. Then the **backlog sweep**
   (`docs/research/backlog-sweep-2026-11-30.md`): 17 rows deleted or accepted, 7 small tasks T-1672..T-1678, owner
   questions asked the same day.
-- **Next:** the sweep's tasks; the owner's answers to the sweep questions; Rex field issues as they come.
+- 11-30 later: sweep tasks T-1672..T-1678, then the owner's 11-30 consolidation (settings at project level:
+  keep-agent lanes T-1679, override files T-1680, job_note T-1681), Codex subagents T-1682, `obor idle --owner`
+  T-1683/T-1687/T-1688/T-1690-T-1692, fold-rule test T-1684, activity adapter T-1685; RV-292..RV-295 closed; DD-v0.49.0
+  opus + sol + advice; **v0.49.0 released 11-30** (main d529b87f), owner ships. At ship: the job_note message to
+  axis-alies/axis-maps (Open); owner's phone check of the owner-wait.
+- **Next:** the after-tag items (Open, "v0.49.0 advice"); Rex field issues as they come.
 
 ## Owner decisions pending
 ## Later candidates
