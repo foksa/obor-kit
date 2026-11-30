@@ -596,39 +596,28 @@ func TestStartLaneMCPServers(t *testing.T) {
 	}
 }
 
-// a start whose role runs no subagents (a worker, the owner's drive agent, the integrator: roles.NoSubagents) carries
-// the switch that removes Codex's multi-agent tools; a lead's and a read-only role's carries none. A key the
-// project's .codex/config.toml sets is left to it, and so is one the type's args set.
+// the adapter's own subagent decision: a start with NoSubagents carries -c agents.enabled=false (the role that sets
+// it is roles.NoSubagents); a start without it does not. A key the project's .codex/config.toml sets is left to it,
+// and so is one the type's args set.
 func TestStartNoSubagents(t *testing.T) {
 	k, _ := split()
 	const off = "agents.enabled=false"
-	m := config.Model{Kind: "codex", Args: []string{"-a", "never"}}
-	argvOf := func(role string, in agents.Start) []string {
-		t.Helper()
-		l, err := m.Launch(role, in)
-		if err != nil {
-			t.Fatalf("%s: %v", role, err)
-		}
-		return l.Args
+	base := []string{"-a", "never"}
+	if got := k.Start(agents.Start{Args: base}); withOpt(got, off) {
+		t.Fatalf("precondition: no NoSubagents, no switch: %q", got)
 	}
-	for role, want := range map[string]bool{"worker": true, roles.Driver: true, "integrator": true,
-		"lead": false, "reviewer": false, "deep_dive": false} {
-		if got := withOpt(argvOf(role, agents.Start{}), off); got != want {
-			t.Errorf("%s: -c %s = %v, want %v: %q", role, off, got, want, argvOf(role, agents.Start{}))
-		}
+	if got := k.Start(agents.Start{Args: base, NoSubagents: true}); !withOpt(got, off) {
+		t.Errorf("NoSubagents: no -c %s: %q", off, got)
 	}
 	// The project's file sets the key: left to it.
-	project := agents.Start{Dir: "/lane", Read: projectFS("[agents]\nenabled = true\n")}
-	if withOpt(argvOf("worker", project), off) {
-		t.Errorf("the project sets agents.enabled: %q", argvOf("worker", project))
+	project := agents.Start{Args: base, NoSubagents: true, Dir: "/lane", Read: projectFS("[agents]\nenabled = true\n")}
+	if got := k.Start(project); withOpt(got, off) {
+		t.Errorf("the project sets agents.enabled: %q", got)
 	}
 	// The type's args set it: theirs alone.
-	m.Args = append(slices.Clone(m.Args), "-c", "agents.enabled=true")
-	if argv := argvOf("worker", agents.Start{}); withOpt(argv, off) {
-		t.Errorf("the args set agents.enabled: %q", argv)
-	}
-	if got := k.Start(agents.Start{Args: []string{"-a", "never"}, NoSubagents: true}); !withOpt(got, off) {
-		t.Errorf("NoSubagents alone: %q", got)
+	typed := agents.Start{Args: append(slices.Clone(base), "-c", "agents.enabled=true"), NoSubagents: true}
+	if got := k.Start(typed); withOpt(got, off) {
+		t.Errorf("the args set agents.enabled: %q", got)
 	}
 }
 
