@@ -364,8 +364,10 @@ type TellLeadReq struct {
 func (TellLeadReq) Method() string { return MethodTellLead }
 
 // IdleReq is the lead's or the owner's (obor idle): Why the why nothing is in flight acknowledges the idle state
-// ("" shows it); Owner (obor idle --owner) records an owner-wait with Why as what the lead waits on. The reply is
-// ACKED idle: <why>, WAITING ON OWNER: <why>, or the state (NOT IDLE: <what is in flight>, IDLE …).
+// ("" shows it); Owner (obor idle --owner) records an owner-wait with Why as what the lead waits on. The wait ends at
+// the owner's typed prompt (OwnerTypedReq), a plain obor idle "<why>" or 12 h; a dispatch, brief or review request
+// keeps it. The reply is ACKED idle: <why>, WAITING ON OWNER: <why>, or the state (NOT IDLE: <what is in flight>,
+// IDLE …).
 type IdleReq struct {
 	Envelope
 	Why   string `json:"note,omitempty"`
@@ -375,7 +377,8 @@ type IdleReq struct {
 func (IdleReq) Method() string { return MethodIdle }
 
 // OwnerTypedReq is the lead's UserPromptSubmit hook's when the owner typed the prompt (a kind that reports typed
-// prompts): it ends the owner-wait in force. Reply: ENDED wait on owner: <why>, or NO WAIT (nothing recorded).
+// prompts): it ends the owner-wait in force, acknowledging the idle key it held. Reply: ENDED wait on owner: <why>,
+// or NO WAIT (nothing recorded).
 type OwnerTypedReq struct {
 	Envelope
 }

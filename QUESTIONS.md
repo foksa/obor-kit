@@ -44,3 +44,11 @@ name)" and refuses "a core whose environment holds a `HERDR_` or `OBOR_` name". 
 `HC_TERMINAL_` is that kind's identity and stays, and a core started from a Rex block is refused. Proposal: "from a
 scrubbed environment (no other terminal's identity name)" and "refuse a core whose environment holds another terminal's
 identity".
+
+## T-1688: `docs/design.md`'s owner-wait paragraph names the lead's work as an end
+
+The "idle line" paragraph says the owner-wait "ends at … the lead's next dispatch, brief or review request, a plain
+`obor idle "<why>"`, or 12 h after it began". The lead's own work keeps the wait in force now (lead decision 11-30,
+T-1688): only the owner's typed prompt, a plain `obor idle "<why>"`, or the 12 h end it. Proposal: drop "the lead's
+next dispatch, brief or review request, " from that list and say the lead's own dispatch, brief or review request keeps
+the wait.

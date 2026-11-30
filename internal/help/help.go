@@ -39,7 +39,7 @@ var Commands = []Command{
 	{"land", `obor land <T-xx|name> ["<summary>"]`,
 		"submit a drive's branch: the gate, the integrator and the merge as for any task", "tasks"},
 	{"idle", `obor idle ["<why nothing is in flight>"] | obor idle --owner "<what you wait on>"`,
-		"show the idle state, or acknowledge it with why nothing is in flight; --owner: wait on the owner (until their next prompt, your next dispatch, brief or review request, or 12 h)", "tasks"},
+		"show the idle state, or acknowledge it with why nothing is in flight; --owner: wait on the owner (until their next prompt, a plain obor idle \"<why>\", or 12 h; your own dispatch, brief or review request keeps it)", "tasks"},
 	{"review", `obor review | obor review start [--after <T-a>[,<T-b>…]] [--note "<text>"] | obor review --rm` +
 		` | obor review close …`,
 		"the review state (no argument), a review request now or after tasks merge, ending it; close is the review's own step", "reviews"},
