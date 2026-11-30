@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/activity"
 	"obor/internal/app"
 	"obor/internal/app/port"
 	"obor/internal/config"
@@ -27,7 +28,7 @@ type hcRig struct {
 	t      *testing.T
 	core   *hctest.Core
 	root   string
-	home   string // Options.Home: the agents' home beside the project
+	home   string // the activity adapter's Home: the agents' home beside the project
 	fr     *fakeRestorer
 	app    *app.App
 	adopt  func(ctx context.Context) (int, error) // Options.Adopt (nil: none)
@@ -65,7 +66,7 @@ func (r *hcRig) start() {
 	r.t.Helper()
 	r.out = &syncBuf{}
 	r.app = app.New(app.Options{Root: r.root, Tick: rigTick(r.t), Retry: 5 * time.Millisecond,
-		Out: r.out, Procs: quietProcs, Refresh: port.Refreshed, Restore: r.fr, Adopt: r.adopt, Home: r.home},
+		Out: r.out, Activity: activity.New(activity.Options{Home: r.home}), Refresh: port.Refreshed, Restore: r.fr, Adopt: r.adopt},
 		hc.Panes{C: r.core.Client()}, &fakeLanes{})
 	ctx, cancel := context.WithCancel(context.Background())
 	r.cancel, r.done = cancel, make(chan struct{})

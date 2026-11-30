@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"obor/internal/activity"
 	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -139,7 +140,7 @@ type loopRig struct {
 	// wakes records them (inbox.record).
 	inbox *rigInbox
 
-	home string    // Options.Home: the agents' home, under the test's temp dir (a transcript a test needs goes here)
+	home string    // the activity adapter's Home: the agents' home, under the test's temp dir (a transcript a test needs goes here)
 	cfg  rigConfig // the config the Loop factory hands each pass, read again when the files change
 
 	clock  *clock // the app's clock, kept across restarts
@@ -439,7 +440,8 @@ func (r *loopRig) launch() {
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: tick, Retry: 5 * time.Millisecond, RetryMax: 40 * time.Millisecond,
 		StepRetry: retry, StepRetryMax: retryMax, DriveWait: r.driveWait,
 		Now: r.clock.Now, Out: r.out, Inboxed: r.inbox.recorded, Exit: r.exit, Binary: r.binary, Follow: tick,
-		Info: at.Info, Screen: at.Screen, Procs: quietProcs, Refresh: port.Refreshed, Home: r.home,
+		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: quietProcs}), Screen: at.Screen,
+		Refresh: port.Refreshed,
 		Loop: func(root string) (*app.Loop, error) {
 			r.mu.Lock()
 			err := r.loopErr

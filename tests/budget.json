@@ -4,6 +4,10 @@
       "full_s": 29.7,
       "git_procs": 645
     },
+    "obor/internal/activity": {
+      "full_s": 0.2,
+      "git_procs": 0
+    },
     "obor/internal/agents": {
       "full_s": 0.4,
       "git_procs": 0

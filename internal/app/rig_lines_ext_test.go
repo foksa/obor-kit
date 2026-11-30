@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"obor/internal/activity"
 	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -653,7 +654,9 @@ func (r *loopRig) startWithAgents(agents port.Launcher) {
 	r.out = &syncBuf{}
 	r.app = app.New(app.Options{Root: r.p.Root, Tick: 20 * time.Millisecond, Retry: 5 * time.Millisecond,
 		StepRetry: 5 * time.Millisecond, StepRetryMax: 40 * time.Millisecond,
-		Now: r.clock.Now, Out: r.out, Info: at.Info, Screen: at.Screen, Procs: quietProcs, Refresh: port.Refreshed, Home: r.home,
+		Now: r.clock.Now, Out: r.out,
+		Activity: activity.New(activity.Options{Home: r.home, Info: at.Info, Procs: quietProcs}), Screen: at.Screen,
+		Refresh: port.Refreshed,
 		Loop: func(root string) (*app.Loop, error) {
 			cfg, err := r.cfg.load(root)
 			if err != nil {
