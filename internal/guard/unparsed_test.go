@@ -30,11 +30,12 @@ func unparsed(t *testing.T, root string) []project.UnparsedCall {
 	return out
 }
 
-// a Bash call the parser rejects is allowed and recorded once with its role and the command's first 200 characters; a
-// parsable call leaves no record. Both answers are unchanged.
+// a Bash call the parser rejects is denied for every restricted role with the parser's error and recorded once; the
+// lead's call is allowed and recorded; a parsable call is unchanged and leaves no record.
 func TestUnparsedBashCallRecorded(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
+	const want = "rewrite it as a command bash parses (split it, or put it in a file under the probe/scratch dir)"
 	if b, err := os.ReadFile(project.UnparsedFile(f.P)); err == nil {
 		t.Fatalf("precondition: no record yet, got %q", b)
 	}
@@ -44,19 +45,49 @@ func TestUnparsedBashCallRecorded(t *testing.T) {
 	if b, err := os.ReadFile(project.UnparsedFile(f.P)); err == nil {
 		t.Fatalf("a parsable call was recorded: %q", b)
 	}
+	unclosed := `echo "unclosed`
+	for i, c := range []struct{ who, cwd string }{
+		{"worker w1", f.L}, {"reviewer", f.P}, {"researcher", f.P}, {"integrator", f.P},
+	} {
+		role, _, _ := strings.Cut(c.who, " ")
+		code, reason := runAs(f.Project, c.who, bgInput(c.cwd, unclosed, "grep", false))
+		if code != 2 {
+			t.Fatalf("%s: code %d, reason %q, want deny", c.who, code, reason)
+		}
+		if !strings.Contains(reason, "reached EOF without closing quote") || !strings.Contains(reason, want) {
+			t.Errorf("%s: reason %q, want the parser's error and %q", c.who, reason, want)
+		}
+		calls := unparsed(t, f.P)
+		if len(calls) != i+1 {
+			t.Fatalf("%s: calls = %+v, want %d", c.who, calls, i+1)
+		}
+		if got := calls[i]; got.Role != role || role == "worker" && got.Agent != "pj-l-01" || got.At == 0 ||
+			!strings.Contains(got.Error, "reached EOF without closing quote") || got.Command != unclosed {
+			t.Errorf("%s: call = %+v", c.who, got)
+		}
+	}
+	// The lead's call is unchanged: allowed and recorded, its command cut to 200 characters.
 	cmd := "echo ${(U)foo}; " + strings.Repeat("echo a; ", 30) + "ls"
-	if code, reason := runAs(f.Project, "worker w1", bgInput(f.L, cmd, "zsh", false)); code != 0 || reason != "" {
-		t.Fatalf("unparsed call: code %d, reason %q, want allow", code, reason)
+	if code, reason := runAs(f.Project, "lead", bgInput(f.P, cmd, "zsh", false)); code != 0 || reason != "" {
+		t.Fatalf("lead's call: code %d, reason %q, want allow", code, reason)
 	}
 	calls := unparsed(t, f.P)
-	if len(calls) != 1 {
-		t.Fatalf("calls = %+v, want one", calls)
+	if len(calls) != 5 {
+		t.Fatalf("calls = %+v, want five", calls)
 	}
-	c := calls[0]
-	if c.Role != "worker" || c.Agent != "pj-l-01" || c.At == 0 || c.Error == "" {
-		t.Errorf("call = %+v", c)
+	if c := calls[4]; c.Role != "lead" || c.At == 0 || c.Error == "" || c.Command != cmd[:200] {
+		t.Errorf("lead's call = %+v", c)
 	}
-	if c.Command != cmd[:200] {
-		t.Errorf("command = %q (%d characters), want the first 200", c.Command, len(c.Command))
+	// A zsh-only form is a parser reject too: denied for a worker, recorded.
+	if code, reason := runAs(f.Project, "worker w1", bgInput(f.L, "echo ${(U)foo}", "zsh", false)); code != 2 ||
+		!strings.Contains(reason, want) {
+		t.Fatalf("zsh-only call: code %d, reason %q, want deny %q", code, reason, want)
+	}
+	calls = unparsed(t, f.P)
+	if len(calls) != 6 {
+		t.Fatalf("calls = %+v, want six", calls)
+	}
+	if c := calls[5]; c.Role != "worker" || c.Command != "echo ${(U)foo}" {
+		t.Errorf("zsh-only call = %+v", c)
 	}
 }
