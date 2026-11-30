@@ -751,8 +751,8 @@ type resumption struct {
 // restart of it with nothing to resume keeps the refusal. A session the rule puts aside (another
 // kind's record, a transcript gone) starts fresh, said. Every session the start resumes, recorded or adopted, is
 // recorded with the start's kind once the agent runs (record): an adopted session becomes the agent's current one
-// whether or not its kind reports sessions or fires a start hook on resume (agy: neither), so the next restart, the
-// keep-lane identity and the context readers read it, not a stale record.
+// whether or not its kind reports sessions or fires a start hook on resume (agy: neither), so the next restart and
+// the context readers read it, not a stale record.
 func (l *Launcher) sessionOf(ctx context.Context, t *target, req Request) (resumption, error) {
 	kinds := l.Cfg.Kinds()
 	if !kinds.Resumes(t.kind) {
