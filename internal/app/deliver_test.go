@@ -78,6 +78,35 @@ func TestLeadLinesOnePost(t *testing.T) {
 	}
 }
 
+// TestLeadPrefixGuaranteed: a queued line without "[obor] " goes out with it, one with it unchanged (no double
+// prefix), and an obor send line's own "[obor <sender>] " sender stays after the prefix; the rows keep their order.
+func TestLeadPrefixGuaranteed(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	a, p := lineApp(t, lineRoot(t), &now)
+	leadSend(t, a, p, "A")
+	for _, line := range []string{
+		"claude changed version: 2.1.333 (was 2.1.322).",
+		"[obor] needs-you T-1 (L-01): stalled → obor resume T-1",
+	} {
+		if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepMessage, Kind: event.KindFact},
+			event.Message{To: "pj-lead", From: "obor", Line: line}) {
+			t.Fatalf("precondition: the line %q not recorded", line)
+		}
+	}
+	if n := len(p.out.Queued()); n != 3 {
+		t.Fatalf("precondition: three lines queued, got %d", n)
+	}
+	l := &FakeAgents{}
+	a.deliver(context.Background(), p, linerLoop(l))
+	want := "pj-lead: [obor] [obor other] A (reply: obor send other \"…\")\n" +
+		"[obor] claude changed version: 2.1.333 (was 2.1.322).\n" +
+		"[obor] needs-you T-1 (L-01): stalled → obor resume T-1"
+	if len(l.Lines()) != 1 || l.Lines()[0] != want {
+		t.Errorf("posted %q, want one post:\n%s", l.Lines(), want)
+	}
+}
+
 // TestLeadLinesFailedPost: a post refused before a byte leaves all lines undelivered and the next pass posts them
 // as one.
 func TestLeadLinesFailedPost(t *testing.T) {
@@ -111,15 +140,15 @@ func TestLeadLinesFailedPost(t *testing.T) {
 	}
 }
 
-// oneLeadPost: call is one post to the lead of the lines m1, m2, m3 in order, one per row (a send line carries a
-// reply hint after its text).
+// oneLeadPost: call is one post to the lead of the lines m1, m2, m3 in order, one per row, each behind serve's
+// "[obor] " prefix (a send line carries its own sender and a reply hint after its text).
 func oneLeadPost(call string) bool {
 	rows := strings.Split(strings.TrimPrefix(call, "pj-lead: "), "\n")
 	if !strings.HasPrefix(call, "pj-lead: ") || len(rows) != 3 {
 		return false
 	}
 	for i, row := range rows {
-		if !strings.HasPrefix(row, "[obor other] m"+strconv.Itoa(i+1)) {
+		if !strings.HasPrefix(row, "[obor] [obor other] m"+strconv.Itoa(i+1)) {
 			return false
 		}
 	}
@@ -163,7 +192,7 @@ func postOf(call, target string, notes ...string) bool {
 		return false
 	}
 	for i, row := range rows {
-		if !strings.HasPrefix(row, "[obor other] "+notes[i]+" ") {
+		if !strings.HasPrefix(row, "[obor] [obor other] "+notes[i]+" ") {
 			return false
 		}
 	}
@@ -290,7 +319,8 @@ var lineKinds = []string{"send", "brief", "finished"}
 
 // lineTyped: calls is the line of kind typed once (a finished line's age aside; a brief typed into pj-rev's pane).
 func lineTyped(calls []string, kind string) bool {
-	want := map[string]string{"send": "pj-lead: " + sendLine("other", "hello"), "brief": "w:rev: [obor owner] verify finding 1",
+	want := map[string]string{"send": "pj-lead: " + leadLine(sendLine("other", "hello")),
+		"brief":    "w:rev: [obor owner] verify finding 1",
 		"finished": "pj-lead: [obor] pj-rev finished (briefed "}[kind]
 	return len(calls) == 1 && strings.HasPrefix(calls[0], want)
 }

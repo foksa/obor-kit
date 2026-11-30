@@ -87,12 +87,12 @@ func TestLeadLinesHandedByTheHookOnce(t *testing.T) {
 		if w := r.waiting(); len(w) != 1 || w[0].Line != line || w[0].Held != hookHeldWhy {
 			t.Fatalf("waiting %+v; want the line held for the lead's hooks", w)
 		}
-		if n := r.inbox.tries("pj-lead", line) + r.typedTo("pj-lead", line); n != 0 {
+		if n := r.inbox.tries("pj-lead", leadText(line)) + r.typedTo("pj-lead", leadText(line)); n != 0 {
 			t.Fatalf("posted or typed %d times before the hook asked", n)
 		}
 		got, err := r.leadLines("h1")
-		if err != nil || got != line {
-			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, line)
+		if err != nil || got != leadText(line) {
+			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, leadText(line))
 		}
 		if w := r.waiting(); len(w) != 0 {
 			t.Errorf("waiting %+v after the hook took it", w)
@@ -100,7 +100,7 @@ func TestLeadLinesHandedByTheHookOnce(t *testing.T) {
 		if res, in := r.lineResults(), r.hookIntents(); len(res) != 1 || res[0] != "sent" || len(in) != 1 || len(in[0]) != 1 {
 			t.Errorf("delivery results %q, hook intents %v; want one sent of one line via hook", res, in)
 		}
-		if again, err := r.leadLines("h1"); err != nil || again != line {
+		if again, err := r.leadLines("h1"); err != nil || again != leadText(line) {
 			t.Errorf("the same call id: %q, %v; want the stored lines", again, err)
 		}
 		if next, err := r.leadLines("h2"); err != nil || next != "" {
@@ -116,7 +116,7 @@ func TestLeadLinesHandedByTheHookOnce(t *testing.T) {
 		if w, res := r.waiting(), r.lineResults(); len(w) != 0 || len(res) != 1 {
 			t.Errorf("after a restart: waiting %+v, results %q; want none waiting, one delivery", w, res)
 		}
-		if n := r.inbox.tries("pj-lead", line) + r.typedTo("pj-lead", line); n != 0 {
+		if n := r.inbox.tries("pj-lead", leadText(line)) + r.typedTo("pj-lead", leadText(line)); n != 0 {
 			t.Errorf("posted or typed %d times besides the hook's", n)
 		}
 	})
@@ -149,12 +149,12 @@ func TestLeadLinesLateAskLeavesThemQueued(t *testing.T) {
 		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
 			t.Errorf("waiting %+v; want the line still queued", w)
 		}
-		if n := r.inbox.tries("pj-lead", line) + r.typedTo("pj-lead", line); n != 0 {
+		if n := r.inbox.tries("pj-lead", leadText(line)) + r.typedTo("pj-lead", leadText(line)); n != 0 {
 			t.Errorf("posted or typed %d times; want the line queued for the hooks", n)
 		}
 		next := r.clock.Now().Add(time.Second).UnixMilli()
-		if got, err := r.leadLinesUntil("h2", next); err != nil || got != line {
-			t.Fatalf("the next prompt's ask in time: %q, %v; want %q", got, err, line)
+		if got, err := r.leadLinesUntil("h2", next); err != nil || got != leadText(line) {
+			t.Fatalf("the next prompt's ask in time: %q, %v; want %q", got, err, leadText(line))
 		}
 		if res, in := r.lineResults(), r.hookIntents(); len(res) != 1 || res[0] != "sent" || len(in) != 1 || len(in[0]) != 1 {
 			t.Errorf("delivery results %q, hook intents %v; want one sent of one line via hook", res, in)
@@ -191,12 +191,12 @@ func TestLeadLinesAskInsideTheDeadlineMarginHandsNothing(t *testing.T) {
 		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
 			t.Errorf("waiting %+v; want the line still queued", w)
 		}
-		if n := r.inbox.tries("pj-lead", line) + r.typedTo("pj-lead", line); n != 0 {
+		if n := r.inbox.tries("pj-lead", leadText(line)) + r.typedTo("pj-lead", leadText(line)); n != 0 {
 			t.Errorf("posted or typed %d times; want the line queued for the hooks", n)
 		}
 		next := r.clock.Now().Add(time.Second).UnixMilli()
-		if got, err := r.leadLinesUntil("h2", next); err != nil || got != line {
-			t.Fatalf("an ask a second before its call's end: %q, %v; want %q", got, err, line)
+		if got, err := r.leadLinesUntil("h2", next); err != nil || got != leadText(line) {
+			t.Fatalf("an ask a second before its call's end: %q, %v; want %q", got, err, leadText(line))
 		}
 		if res, in := r.lineResults(), r.hookIntents(); len(res) != 1 || res[0] != "sent" || len(in) != 1 || len(in[0]) != 1 {
 			t.Errorf("delivery results %q, hook intents %v; want one sent of one line via hook", res, in)
@@ -223,7 +223,7 @@ func TestLeadLinesHandedAsOne(t *testing.T) {
 			t.Fatalf("precondition: two lines waiting, %+v", w)
 		}
 		got, err := r.leadLines("h1")
-		if want := sentLine("other", "first") + "\n" + sentLine("other", "second"); err != nil || got != want {
+		if want := leadText(sentLine("other", "first")) + "\n" + leadText(sentLine("other", "second")); err != nil || got != want {
 			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, want)
 		}
 		if res, in := r.lineResults(), r.hookIntents(); len(res) != 2 || len(in) != 1 || len(in[0]) != 2 || len(r.waiting()) != 0 {
@@ -247,7 +247,7 @@ func TestLeadLineHookDeliveryEndsItsNeedsYou(t *testing.T) {
 		want := "fact needs-you{line to pj-lead from other waiting over 1d for its delivery: " + sentLine("other", "hello") +
 			" (undelivered: " + hookHeldWhy + ")}"
 		r.waitFor("the needs-you", func() bool { return r.taskStep(event.MsgTask, want) == 1 })
-		if got, err := r.leadLines("h1"); err != nil || got != sentLine("other", "hello") {
+		if got, err := r.leadLines("h1"); err != nil || got != leadText(sentLine("other", "hello")) {
 			t.Fatalf("the hook's ask: %q, %v", got, err)
 		}
 		r.waitFor("resumed", func() bool { return r.taskStep(event.MsgTask, "fact resumed") == 1 && len(r.msgFacts()) == 0 })
@@ -297,7 +297,7 @@ func TestLeadLinesRefusedForAnInboxLead(t *testing.T) {
 		if _, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"}); err != nil {
 			t.Fatal(err)
 		}
-		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", sentLine("other", "hello")) == 1 })
+		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) == 1 })
 		got, err := r.leadLines("h1")
 		if err == nil || got != "" || !strings.Contains(err.Error(), "lead_lines: pj-lead takes no lines through its hooks "+
 			"(its inbox is live, or its hooks do not act on the answers)") {
@@ -358,7 +358,7 @@ func TestLeadLineByInboxNotHandedByHooks(t *testing.T) {
 		if err != nil || reply != "SENT to pj-lead in proj (posted to its session)" {
 			t.Fatalf("send: %q, %v; want it posted", reply, err)
 		}
-		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", line) == 1 })
+		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", leadText(line)) == 1 })
 		if _, err := r.leadLines("h1"); err == nil || !strings.Contains(err.Error(), "its inbox is live") {
 			t.Errorf("the hook's ask with a live inbox: %v; want refused", err)
 		}
@@ -396,15 +396,15 @@ func TestLeadLineRefusedSendGoesByHooks(t *testing.T) {
 		if w := r.waiting(); len(w) != 1 || w[0].Line != line || w[0].Held != why {
 			t.Fatalf("waiting %+v; want the line held for the lead's hooks", w)
 		}
-		if got, err := r.leadLines("h1"); err != nil || got != line {
-			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, line)
+		if got, err := r.leadLines("h1"); err != nil || got != leadText(line) {
+			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, leadText(line))
 		}
 		r.inbox.record("pj-lead") // the lead's next obor command records its inbox again
 		r.passes()
 		if res := r.lineResults(); len(res) != 1 || res[0] != "sent" { // the hook's, closing the refused post's intent
 			t.Errorf("delivery results %q; want the hook's delivery alone", res)
 		}
-		if tries, posts := r.inbox.tries("pj-lead", line), r.inbox.count("pj-lead", line); tries != 1 || posts != 0 {
+		if tries, posts := r.inbox.tries("pj-lead", leadText(line)), r.inbox.count("pj-lead", leadText(line)); tries != 1 || posts != 0 {
 			t.Errorf("tried %d, posted %d; want the one refused try", tries, posts)
 		}
 		if w := r.waiting(); len(w) != 0 {

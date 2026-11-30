@@ -99,7 +99,8 @@ func TestShutdownDeliveryNotRecorded(t *testing.T) {
 		r := lineRig(t, "idle", "idle")
 		r.inbox.cut(true) // the next post alone waits for serve's ctx and fails as a cancellation
 		r.start()
-		line := sentLine("other", "hi")
+		queued := sentLine("other", "hi")
+		line := leadText(queued)
 		if _, err := r.line("s1", &wire.SendReq{Text: "hi", From: "other"}); err != nil {
 			t.Fatal(err)
 		}
@@ -113,7 +114,7 @@ func TestShutdownDeliveryNotRecorded(t *testing.T) {
 			!strings.Contains(out, ": context canceled} not recorded") {
 			t.Errorf("the cut post's not-recorded line is missing:\n%s", out)
 		}
-		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
+		if w := r.waiting(); len(w) != 1 || w[0].Line != queued {
 			t.Fatalf("after the cut: waiting %+v, want the line still queued", w)
 		}
 		if got := r.lineResults(); len(got) != 0 {

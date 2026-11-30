@@ -355,7 +355,7 @@ type LandReq struct {
 func (LandReq) Method() string { return MethodLand }
 
 // TellLeadReq is the drive agent's (obor tell-lead): Lane the drive's lane, Text the text. Serve posts
-// "[obor <task> drive] <text> (reply: obor resume <task> "…")" to the lead as a lead line. The reply is TOLD ….
+// "[obor] [obor <task> drive] <text> (reply: obor resume <task> "…")" to the lead as a lead line. The reply is TOLD ….
 type TellLeadReq struct {
 	Envelope
 	Text string `json:"note,omitempty"`

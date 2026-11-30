@@ -127,7 +127,7 @@ func TestVersionTickRecordsAChange(t *testing.T) {
 	if !ok || key == 0 || key != v.seq("claude") {
 		t.Fatalf("the rule: key %d ok %v, want the change fact's seq %d", key, ok, v.seq("claude"))
 	}
-	want := "claude changed version: " + claude400 + " (was " + claude322 + "). obor drives it and was not tested with " +
+	want := "[obor] claude changed version: " + claude400 + " (was " + claude322 + "). obor drives it and was not tested with " +
 		"this one: watch its next start and stop, and suspect it first if an agent stalls."
 	if act.line != want || act.call != nil || act.after != nil {
 		t.Errorf("the rule's action: line %q (call %v, after %v), want the line alone:\n%q", act.line, act.call != nil,
@@ -152,7 +152,7 @@ func TestVersionRuleLinesOnce(t *testing.T) {
 	v.a.rulePass(context.Background(), rs, v.fx)
 	v.a.rulePass(context.Background(), rs, v.fx)
 	ofs, lines := ruleLines(t, v.harness)
-	if len(ofs) != 1 || ofs[0] != (event.Of{Kind: ruleVersion, Seq: seq}) || !strings.HasPrefix(lines[0], "claude changed version: ") {
+	if len(ofs) != 1 || ofs[0] != (event.Of{Kind: ruleVersion, Seq: seq}) || !strings.HasPrefix(lines[0], "[obor] claude changed version: ") {
 		t.Fatalf("lines %v %q, want one of {%s %d} naming claude", ofs, lines, ruleVersion, seq)
 	}
 	var m event.Message
@@ -239,7 +239,7 @@ func TestVersionOfTheTerminal(t *testing.T) {
 	v.terminal("0.9.6", true)
 	v.tick(versionsEvery)
 	v.want("a new version", "herdr 0.9.5 <-", "herdr 0.9.6 <- 0.9.5")
-	if _, act, ok := v.rule(); !ok || !strings.HasPrefix(act.line, "herdr changed version: 0.9.6 (was 0.9.5). ") {
+	if _, act, ok := v.rule(); !ok || !strings.HasPrefix(act.line, "[obor] herdr changed version: 0.9.6 (was 0.9.5). ") {
 		t.Errorf("the rule: ok %v line %q, want the terminal's change", ok, act.line)
 	}
 	if v.read[v.proj().terminal] != "" {
@@ -311,7 +311,7 @@ func TestVersionTwoChanges(t *testing.T) {
 	v.a.rulePass(context.Background(), rs, v.fx)
 	v.a.rulePass(context.Background(), rs, v.fx)
 	ofs, lines := ruleLines(t, v.harness)
-	if len(ofs) != 2 || ofs[1].Seq != second || !strings.HasPrefix(lines[1], "codex changed version: codex-cli 0.168.0 (was codex-cli 0.167.0). ") {
+	if len(ofs) != 2 || ofs[1].Seq != second || !strings.HasPrefix(lines[1], "[obor] codex changed version: codex-cli 0.168.0 (was codex-cli 0.167.0). ") {
 		t.Errorf("after three passes lines %v %q, want claude's then codex's (%d)", ofs, lines, second)
 	}
 }

@@ -541,6 +541,9 @@ func sentLine(from, text string) string {
 	return "[obor " + from + "] " + text + ` (reply: obor send ` + from + ` "…")`
 }
 
+// leadText is line as serve hands it to the lead: behind its "[obor] " prefix (leadLine).
+func leadText(line string) string { return "[obor] " + line }
+
 // obor dispatch T-xx --model <ref> on a task its worker works on moves it: serve keeps the lane, branch and
 // spec and records the redo dispatch of the next attempt with the new model; the merge loop stops the worker by its
 // identity (worker.stop, stopstep_test.go), then the redo's agent.start launches that model with the new attempt's work job. The rig: newLoopRig(t, working()) (T-1 working on

@@ -103,6 +103,6 @@ func versionRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int6
 
 // versionLine is the lead's line for a tool's changed version.
 func versionLine(d event.Version) string {
-	return fmt.Sprintf("%s changed version: %s (was %s). obor drives it and was not tested with this one: watch its "+
+	return "[obor] " + fmt.Sprintf("%s changed version: %s (was %s). obor drives it and was not tested with this one: watch its "+
 		"next start and stop, and suspect it first if an agent stalls.", d.What, d.Version, d.Was)
 }

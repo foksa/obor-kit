@@ -49,7 +49,7 @@ func TestSendPostRefusedAndPartial(t *testing.T) {
 	if got := r.lineResults(); got[1] != "sent: broken pipe" {
 		t.Errorf("a post that began then failed: %q, want sent: broken pipe", got[1])
 	}
-	if n := r.inbox.tries("pj-lead", sentLine("other", "two")); n != 1 {
+	if n := r.inbox.tries("pj-lead", leadText(sentLine("other", "two"))); n != 1 {
 		t.Errorf("the partial post tried %d times, want once", n)
 	}
 	if w := r.waiting(); len(w) != 0 {

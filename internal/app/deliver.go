@@ -315,8 +315,8 @@ func (a *App) freshStop(ctx context.Context, p *proj, fx *Loop, q outbox.Line, k
 }
 
 // deliverLead posts qs, the lines queued for one lead target (oldest first), as one message, one line per row, in
-// order. A post's intent names its members and its target; its result settles exactly those members
-// (the fold), so a line queued later waits for its own post. A post still open (its intent pending: refused before a
+// order, each with leadPrefix (leadLine). A post's intent names its members and its target; its result settles exactly
+// those members (the fold), so a line queued later waits for its own post. A post still open (its intent pending: refused before a
 // byte, or cut by a crash; or its result kept unwritten in this process) goes again with exactly its members, or its
 // kept result is written without a transmit, before any new post of the target (a recovery that transmitted nothing
 // lets the rest go out in the same pass). A post refused before a byte went out: fact failed for each member, posted
@@ -341,7 +341,7 @@ func (a *App) deliverLead(ctx context.Context, p *proj, fx *Loop, qs []outbox.Li
 		members := make([]int64, len(lines))
 		text := make([]string, len(lines))
 		for i, q := range lines {
-			members[i], text[i] = q.Seq(), q.Msg().Line
+			members[i], text[i] = q.Seq(), leadLine(q.Msg().Line)
 		}
 		began := false
 		_, err := a.do(ctx, p, event.Intent{Key: key(head), Class: event.ClassPrompt, Data: outbox.LineData{To: lines[0].Msg().To, Lines: members}},
@@ -396,6 +396,19 @@ func claimLines(p *proj, lines []outbox.Line, on bool) bool {
 // lineKey is the delivery key of the line of fact seq (outbox.StepDeliver).
 func lineKey(seq int64) event.Key {
 	return event.Key{Task: event.MsgTask, Step: outbox.StepDeliver + strconv.FormatInt(seq, 10)}
+}
+
+// leadPrefix tags serve's lines to the lead: its prompt hook tells a prompt the person typed from serve's by the tag
+// (guard.personTyped), so a line without it would end an owner-wait.
+const leadPrefix = "[obor] "
+
+// leadLine is line as serve hands it to the lead: with leadPrefix when it lacks it. Another project's obor send line
+// keeps its own "[obor <sender>] " text after the prefix.
+func leadLine(line string) string {
+	if strings.HasPrefix(line, leadPrefix) {
+		return line
+	}
+	return leadPrefix + line
 }
 
 // membersSent gives each line of lines but head, the members of head's post whose result is in the log, its own

@@ -39,11 +39,11 @@ func TestSendWaitingADayNeedsYou(t *testing.T) {
 		// The records the assertions below read: the line posted, the resumed fact in the log and folded out of the facts
 		// in force (the log and the status fold are not updated in one step).
 		r.waitFor("resumed", func() bool {
-			return r.taskStep(event.MsgTask, "fact resumed") == 1 && r.inbox.count("pj-lead", sentLine("other", "hello")) == 1 &&
+			return r.taskStep(event.MsgTask, "fact resumed") == 1 && r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) == 1 &&
 				len(r.msgFacts()) == 0
 		})
-		if r.inbox.count("pj-lead", sentLine("other", "hello")) != 1 || len(r.msgFacts()) != 0 {
-			t.Errorf("posted %d, facts %+v; want posted once, none in force", r.inbox.count("pj-lead", sentLine("other", "hello")),
+		if r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) != 1 || len(r.msgFacts()) != 0 {
+			t.Errorf("posted %d, facts %+v; want posted once, none in force", r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))),
 				r.msgFacts())
 		}
 	})

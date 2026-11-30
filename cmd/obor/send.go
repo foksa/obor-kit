@@ -17,8 +17,8 @@ import (
 )
 
 // sendCmd is `obor send <project> "<text>"`, a lead's or the owner's: a request to the target project's serve
-// (wire.MethodSend), which posts "[obor <this project>] <text> (reply: obor send <this project> "…")" to that project's
-// lead's Claude session.
+// (wire.MethodSend), which posts "[obor] [obor <this project>] <text> (reply: obor send <this project> "…")" to that
+// project's lead's Claude session.
 // <project> is a project this machine knows by name (obor projects), lead@<name> (the same: only a lead gets
 // messages), or a path into an obor project. Serve's reply (SENT to …), or FAIL: the own project, an unknown
 // name, not an obor project, serve down or its refusal (exit 1).
