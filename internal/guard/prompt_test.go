@@ -189,6 +189,7 @@ func TestPromptCapturedPayloads(t *testing.T) {
 		{"prompt-typed.json", true},
 		{"prompt-subagent-handback.json", false},
 		{"prompt-inbox-obor.json", false},
+		{"prompt-inbox-line.json", false},
 		{"prompt-cross-session-message.json", false},
 		{"prompt-inbox-untagged.json", true},
 	} {
@@ -213,12 +214,14 @@ func TestPromptCapturedPayloads(t *testing.T) {
 // The lead's prompt hook reports the owner's typed prompt to serve (an owner-wait's end) by its kind: Claude, OpenCode
 // and pi tell a typed prompt from obor's lines; agy (a line's turn carries the last typed prompt) and Codex (no hooks)
 // never report. Of the captured payloads (testdata/prompt-*.json) the typed prompt and the untagged raw post (which
-// cannot be told from typing) are reported; obor's line, a subagent's hand-back and another session's message never.
+// cannot be told from typing) are reported; both of obor's lines (a job wake and serve's `[obor] ` idle line), a
+// subagent's hand-back and another session's message never.
 // An auto-continuation's origin is no person either.
 func TestPromptLeadReportsTypedPromptPerKind(t *testing.T) {
 	t.Parallel()
 	payloads := map[string]bool{"prompt-typed.json": true, "prompt-inbox-untagged.json": true,
-		"prompt-subagent-handback.json": false, "prompt-inbox-obor.json": false, "prompt-cross-session-message.json": false}
+		"prompt-subagent-handback.json": false, "prompt-inbox-obor.json": false, "prompt-inbox-line.json": false,
+		"prompt-cross-session-message.json": false}
 	for _, c := range []struct {
 		model, kind string
 		reports     bool
@@ -300,10 +303,24 @@ func TestPromptOnlyWorkersAndFailOpen(t *testing.T) {
 
 func TestPersonTyped(t *testing.T) {
 	t.Parallel()
-	for p, want := range map[string]bool{"hi": true, "[obor x] y": false, "/clear": false, autoContinue: false,
-		"<system-reminder>x</system-reminder>": false, "<system-reminder>x": true} {
-		if got := personTyped(p); got != want {
-			t.Errorf("personTyped(%q) = %v", p, got)
+	const idle = "[obor] idle: nothing in flight (last: [obor pj-int] merged T-05) — dispatch next, or obor idle \"<why nothing>\""
+	// The first line decides: a post that starts with one of obor's lines is obor's, its later lines' tags aside.
+	for _, c := range []struct {
+		p    string
+		want bool
+	}{
+		{"hi", true},
+		{"[obor x] y", false},
+		{idle, false},
+		{"[obor] needs-you T-05 (L-01): stalled → obor resume T-05\nhi", false},
+		{"[obor other] release v0.12 is out\n[obor] needs-you T-05 (L-01): stalled → obor resume T-05", false},
+		{"/clear", false},
+		{autoContinue, false},
+		{"<system-reminder>x</system-reminder>", false},
+		{"<system-reminder>x", true},
+	} {
+		if got := personTyped(c.p); got != c.want {
+			t.Errorf("personTyped(%q) = %v, want %v", c.p, got, c.want)
 		}
 	}
 }

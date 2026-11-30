@@ -460,8 +460,9 @@ type Caps struct {
 	// HookAnswers: its hook transport acts on the hooks' answers (user-prompt-submit's context, stop's block), so a
 	// lead with no live inbox takes its lines through them (LeadLines)
 	HookAnswers bool
-	// TypedPrompts: its user-prompt-submit hook tells a prompt the person typed from obor's own (tagged `[obor `) and the
-	// CLI's machine turns, so the lead's hook reports the owner's typed prompt to serve, which ends an owner-wait
+	// TypedPrompts: its user-prompt-submit hook tells a prompt the person typed from obor's own (tagged `[obor] ` or
+	// `[obor `) and the CLI's machine turns, so the lead's hook reports the owner's typed prompt to serve, which ends
+	// an owner-wait
 	TypedPrompts bool
 	Resume       bool // Start honours Resume
 	Skills       bool // a first prompt may be a plugin's slash command (/obor:lead)

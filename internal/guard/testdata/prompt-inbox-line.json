@@ -1,0 +1,10 @@
+{
+  "session_id": "SID",
+  "transcript_path": "/HOME/.claude/projects/P/SID.jsonl",
+  "cwd": "/LANE",
+  "scratchpad_dir": "/TMP/scratchpad",
+  "prompt_id": "3f3f9e0c-4b1e-4f0a-9a4e-3b0e2a1e5c11",
+  "permission_mode": "auto",
+  "hook_event_name": "UserPromptSubmit",
+  "prompt": "[obor] idle: nothing in flight (last: [obor pj-int] merged T-05) — dispatch next, or obor idle \"<why nothing>\""
+}
