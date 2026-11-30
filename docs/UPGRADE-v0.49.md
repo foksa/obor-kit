@@ -1,5 +1,20 @@
 # Upgrading an obor project from v0.48 to v0.49
 
+## v0.49.1 (a safe install; an inbox heals itself)
+
+From v0.49.0. Nothing to change.
+
+```sh
+# after updating the kit
+# nothing to do
+```
+
+- `~/.obor/kit` is now a link to `~/.obor/kits/<tag>`; the first install moves the old directory to
+  `~/.obor/kits/v0.49.0`. An install switches the link in one step, so hooks always find a kit and a binary.
+- Restart pi and OpenCode sessions that were open during the install: until then their prompt and stop hooks do not
+  re-register a lost inbox.
+- A serve still on v0.49.0 refuses the new `inbox` request for up to a minute, until it follows the new binary.
+
 ## v0.49.0 (settings at project level; owner-wait)
 
 From v0.48.x. Read this before installing: three settings obor read until now are gone.
