@@ -257,6 +257,56 @@ func TestOborInitRefusesAnUnloadableConfig(t *testing.T) {
 	}
 }
 
+// A serve socket path over the unix limit is refused before any write, naming its length and the limit: a serve
+// installed there would fail every start.
+func TestOborInitRefusesATooLongSocketPath(t *testing.T) {
+	t.Parallel()
+	x := newFakeGitInitFx(t, false)
+	// A directory outside the fixture's repository: init would make this one a repository.
+	dir := filepath.Join(x.Base, strings.Repeat("d", 40))
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sock := filepath.Join(dir, ".obor", "state", "serve.sock")
+	if len(sock) <= 103 {
+		t.Fatalf("precondition: %s is %d bytes, not over 103", sock, len(sock))
+	}
+	out, rc := x.runIn(t, dir, "obor-init")
+	want := fmt.Sprintf("socket path is %d bytes, longer than the 103", len(sock))
+	if rc != 1 || !strings.HasPrefix(last(out), "FAIL ") || !strings.Contains(last(out), want) ||
+		!strings.Contains(last(out), sock) {
+		t.Fatalf("exit %d, last line %q; want FAIL naming %s and 103\n%s", rc, last(out), sock, out)
+	}
+	for _, f := range []string{".git", ".obor", "BACKLOG.md"} {
+		if _, err := os.Stat(filepath.Join(dir, f)); err == nil {
+			t.Errorf("init wrote %s before the FAIL", f)
+		}
+	}
+	if calls := x.claudeCalls(); calls != "" {
+		t.Errorf("init called claude before the FAIL: %s", calls)
+	}
+}
+
+// A pi on PATH gets one line naming the agents.models entry to add (init writes no pi model); without pi the line is
+// absent. The pi CLI is a stub: no test runs the real one.
+func TestOborInitNamesThePiModelToAdd(t *testing.T) {
+	t.Parallel()
+	entry := `"pi-sonnet": {"kind": "pi", "id": "<provider>/<model>"}`
+	x := newFakeGitInitFx(t, false)
+	if out := x.init(t); strings.Contains(out, entry) {
+		t.Errorf("pi is not on PATH, yet the pi model hint:\n%s", out)
+	}
+	x = newFakeGitInitFx(t, false)
+	testkit.Script(t, x.bin, "pi", "#!/bin/sh\nexit 0\n")
+	out := x.init(t)
+	if !strings.Contains(out, "detected: claude, pi on PATH;") {
+		t.Fatalf("precondition: the pi stub is not detected:\n%s", out)
+	}
+	if !strings.Contains(out, "hint: pi is on PATH: add "+entry+" to agents.models") {
+		t.Errorf("pi on PATH: no line naming the agents.models entry to add:\n%s", out)
+	}
+}
+
 // A new config carries the terminal init was told (--terminal): hc's when it says hc, herdr's written out when it
 // says nothing or herdr; one that is not a terminal obor knows is the usage line, nothing written.
 func TestOborInitWritesTheTerminalKindIntoANewConfig(t *testing.T) {

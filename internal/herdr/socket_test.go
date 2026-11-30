@@ -15,6 +15,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
+	"obor/internal/project"
 )
 
 // lastParams is the params of the last request of method, as compact JSON with sorted keys.
@@ -87,7 +88,7 @@ func TestSocketPathLimit(t *testing.T) {
 	t.Parallel()
 	long := "/" + strings.Repeat("a", 104)
 	_, err := herdr.Dial(ctx, long)
-	if !errors.Is(err, errUnavailable) || !strings.Contains(err.Error(), "104") {
+	if !errors.Is(err, errUnavailable) || !strings.Contains(err.Error(), strconv.Itoa(project.MaxSocketPath)) {
 		t.Errorf("Dial on a 105-byte path: %v, want unavailable naming the limit", err)
 	}
 }
