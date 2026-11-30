@@ -3,6 +3,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -346,6 +348,28 @@ func TestShimKindHookNoBinaryWorktree(t *testing.T) {
 				t.Errorf("a hook fetched: curl %q", readFile(t, k.curlLog))
 			}
 		})
+	}
+}
+
+// A kit between trees (the pinned binary of its VERSION is not in ~/.obor/bin yet) runs the newest verified release
+// there for `kind <name> hook` too, saying so on stderr: the kind hook is the same no-binary rule.
+func TestShimKindHookFallsBackToVerifiedRelease(t *testing.T) {
+	t.Parallel()
+	k := newKindFixture(t)
+	asset := shimAsset("1.2.2")
+	body := "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'kind fallback ran'\n"
+	path := filepath.Join(k.home, ".obor", "bin", asset)
+	writeExec(t, path, body)
+	sum := sha256.Sum256([]byte(body))
+	writeFile(t, filepath.Join(k.Root, "bin", "checksums.txt"), hex.EncodeToString(sum[:])+"  dist/"+asset+"\n")
+	wantErr := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + path + "\n"
+	rc, stdout, stderr := k.hook(t, k.Base, k.Root, nil, "PreToolUse")
+	if rc != 0 || stdout != "kind fallback ran\n" || stderr != wantErr {
+		t.Errorf("kind hook with a verified release: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout, stderr,
+			"kind fallback ran\n", wantErr)
+	}
+	if k.fetched(t) {
+		t.Errorf("a hook fetched: curl %q", readFile(t, k.curlLog))
 	}
 }
 

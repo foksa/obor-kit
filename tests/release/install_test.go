@@ -71,13 +71,12 @@ func (f *installFixture) commitVersion(t *testing.T, v string) {
 	f.Git(f.src, "tag", "v"+v)
 }
 
-// install runs the tree's install.sh under sh (not bash: it must be POSIX) in the base dir (outside any repo), with HOME
-// and OBOR_KIT_REPO for the fixture and path as the child's PATH: exit code, stdout, stderr.
-func (f *installFixture) install(t *testing.T, path string) (int, string, string) {
+// installCommand is the tree's install.sh under sh (not bash: it must be POSIX) in the base dir (outside any repo),
+// with HOME and OBOR_KIT_REPO for the fixture and path as the child's PATH.
+func (f *installFixture) installCommand(t *testing.T, path string, stdout, stderr *bytes.Buffer) *exec.Cmd {
 	t.Helper()
-	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("sh", f.script)
-	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(f.bare), &stdout, &stderr
+	cmd.Dir, cmd.Stdout, cmd.Stderr = filepath.Dir(f.bare), stdout, stderr
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
 		if k != "HOME" && k != "OBOR_KIT_REPO" && k != "PATH" {
@@ -85,6 +84,14 @@ func (f *installFixture) install(t *testing.T, path string) (int, string, string
 		}
 	}
 	cmd.Env = append(cmd.Env, "HOME="+f.home, "OBOR_KIT_REPO="+f.bare, "PATH="+path)
+	return cmd
+}
+
+// install runs the tree's install.sh and returns the child's exit code, stdout and stderr.
+func (f *installFixture) install(t *testing.T, path string) (int, string, string) {
+	t.Helper()
+	var stdout, stderr bytes.Buffer
+	cmd := f.installCommand(t, path, &stdout, &stderr)
 	err := cmd.Run()
 	rc := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -180,6 +187,54 @@ func TestInstallMissingRelease(t *testing.T) {
 	}
 	if strings.Contains(stdout, "release binary version") {
 		t.Errorf("the install reported a version it never fetched:\n%s", stdout)
+	}
+}
+
+// TestInstallMigratesTheCheckout: a kit installed before the versioned trees (a real ~/.obor/kit checkout) upgrades to
+// the link: the old tree moves beside the new one first, so the upgrade's only gap is the same one rename.
+func TestInstallMigratesTheCheckout(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixture(t)
+	// The layout the install before the versioned trees made: a real checkout at v0.1.0, its binary fetched, the link.
+	if err := os.MkdirAll(filepath.Dir(f.kitDir()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.Git(filepath.Dir(f.kitDir()), "clone", "-q", f.bare, f.kitDir())
+	f.Git(f.kitDir(), "checkout", "-q", "--detach", "v0.1.0")
+	writeExec(t, filepath.Join(f.home, ".obor", "bin", shimAsset("0.1.0")),
+		readFile(t, filepath.Join(f.download, shimAsset("0.1.0"))))
+	if err := os.MkdirAll(filepath.Dir(f.link()), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(f.kitDir(), "bin", "obor"), f.link()); err != nil {
+		t.Fatal(err)
+	}
+	if fi, err := os.Lstat(f.kitDir()); err != nil || !fi.IsDir() || fi.Mode()&os.ModeSymlink != 0 {
+		t.Fatalf("precondition: %s is a real checkout (%v)", f.kitDir(), err)
+	}
+
+	if rc, stdout, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("install: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	fi, err := os.Lstat(f.kitDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("%s is not a link after the upgrade", f.kitDir())
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil ||
+		target != filepath.Join(f.home, ".obor", "kits", "v0.2.0") {
+		t.Errorf("%s -> %q (%v), want the v0.2.0 tree", f.kitDir(), target, err)
+	}
+	if tag := f.Git(f.kitDir(), "describe", "--tags", "--exact-match"); tag != "v0.2.0" {
+		t.Errorf("the linked kit is at %q, want v0.2.0", tag)
+	}
+	if got := strings.TrimSpace(readFile(t, filepath.Join(f.home, ".obor", "kits", "v0.1.0", "VERSION"))); got != "0.1.0" {
+		t.Errorf("the old tree moved to ~/.obor/kits/v0.1.0 has VERSION %q, want 0.1.0", got)
+	}
+	if !f.Exists(filepath.Join(f.home, ".obor", "bin", shimAsset("0.2.0"))) {
+		t.Errorf("the v0.2.0 binary was not fetched into ~/.obor/bin")
 	}
 }
 

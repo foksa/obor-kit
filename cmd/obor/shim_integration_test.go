@@ -212,6 +212,7 @@ func TestShimDispatchAndUsage(t *testing.T) {
 		{nil, 2, []string{"usage: obor"}, nil},
 		{[]string{"../lib/obor"}, 2, []string{"usage: obor"}, nil},
 		{[]string{"help"}, 0, nil, []string{"plugin root: " + f.stable + "\n", "ran: stable"}},
+		{[]string{"--version"}, 0, nil, []string{"ran: stable"}},
 	} {
 		rc, stdout, stderr := f.shim(t, f.Base, nil, obor, c.args...)
 		ok := rc == c.rc && (c.out != nil || stdout == "")
@@ -316,6 +317,23 @@ func TestShimSelfHost(t *testing.T) {
 	}
 	if _, stdout, _ := f.shim(t, f.Root, nil, stable, "version"); stdout != "ran: stable root="+f.stable+" hosted=\n" {
 		t.Errorf("a manifest without bin/obor is not an obor checkout: %q", stdout)
+	}
+}
+
+// The install's kit at ~/.obor/kit is a link to the versioned tree it holds now; the shim's plugin root is the link's
+// path, not the tree it points to: launchd plists and MCP registrations name it, and the tree is pruned at the next
+// release.
+func TestShimPluginRootKeepsTheLinkPath(t *testing.T) {
+	t.Parallel()
+	f := newKitFixture(t)
+	link := filepath.Join(f.Base, "kit-link")
+	if err := os.Symlink(f.Root, link); err != nil {
+		t.Fatal(err)
+	}
+	rc, stdout, stderr := f.shim(t, f.Base, noSelfHost, filepath.Join(link, "bin", "obor"), "help")
+	if want := "plugin root: " + link + "\n"; rc != 0 || !strings.HasPrefix(stdout, want) ||
+		!strings.Contains(stdout, "root="+link+" ") {
+		t.Errorf("a kit reached through a link: exit %d, %q (stderr %q); want plugin root %q", rc, stdout, stderr, link)
 	}
 }
 
@@ -680,12 +698,12 @@ func fields2(line string) string {
 	return ""
 }
 
-// hookEvent runs `<shim> hook <name>` in dir with the event JSON on stdin: exit code and stderr.
-func (f *shimFixture) hookEvent(t *testing.T, shim, name, tool, cwd string) (int, string) {
+// hookEvent runs `<shim> hook <name>` in dir with the event JSON on stdin: exit code, stdout and stderr.
+func (f *shimFixture) hookEvent(t *testing.T, shim, name, tool, cwd string) (int, string, string) {
 	t.Helper()
-	var stderr bytes.Buffer
+	var stdout, stderr bytes.Buffer
 	cmd := exec.Command("bash", shim, "hook", name)
-	cmd.Dir, cmd.Stderr = f.Base, &stderr
+	cmd.Dir, cmd.Stdout, cmd.Stderr = f.Base, &stdout, &stderr
 	cmd.Env = append(os.Environ(), "HOME="+f.home, "OBOR_NO_SELF_HOST=1")
 	cmd.Stdin = strings.NewReader(`{"tool_name":"` + tool + `","cwd":"` + cwd + `","tool_input":{"command":"ls","file_path":"x"}}`)
 	rc := 0
@@ -694,7 +712,7 @@ func (f *shimFixture) hookEvent(t *testing.T, shim, name, tool, cwd string) (int
 	} else if cmd.ProcessState == nil {
 		t.Fatal("hook did not run")
 	}
-	return rc, stderr.String()
+	return rc, stdout.String(), stderr.String()
 }
 
 // An obor project with no usable binary: pre-tool-use denies with the repair hint.
@@ -704,7 +722,54 @@ func TestShimProjectNoBinary(t *testing.T) {
 	f.Config()
 	os.Remove(filepath.Join(f.Root, "dist", "obor"))
 	want := "obor: no usable Go binary in " + f.Root + " — run: make -C " + f.Root + " build\n"
-	if rc, stderr := f.hookEvent(t, filepath.Join(f.Root, "bin", "obor"), "pre-tool-use", "Edit", f.Root); rc != 2 || stderr != want {
-		t.Errorf("obor project: exit %d, %q; want 2, %q", rc, stderr, want)
+	if rc, stdout, stderr := f.hookEvent(t, filepath.Join(f.Root, "bin", "obor"), "pre-tool-use", "Edit", f.Root); rc != 2 ||
+		stdout != "" || stderr != want {
+		t.Errorf("obor project: exit %d, stdout %q, stderr %q; want 2, %q, %q", rc, stdout, stderr, "", want)
+	}
+}
+
+// A kit between trees (the pinned binary of its VERSION is not in ~/.obor/bin yet, as while an install switches) runs
+// the newest release binary there that verifies against bin/checksums.txt, saying so on stderr; one that does not
+// verify is not run, and with none the repair hint stands.
+func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
+	t.Parallel()
+	f := newShimFixture(t)
+	f.Config()
+	os.Remove(filepath.Join(f.Root, "dist", "obor"))
+	bin := filepath.Join(f.home, ".obor", "bin")
+	catalog := filepath.Join(f.Root, "bin", "checksums.txt")
+	// release writes a release binary to ~/.obor/bin, newest at t, and adds its catalog line when verify.
+	release := func(asset, body string, verify bool, at time.Time) string {
+		t.Helper()
+		path := filepath.Join(bin, asset)
+		writeExec(t, path, body)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if verify {
+			sum := sha256.Sum256([]byte(body))
+			writeFile(t, catalog, readFile(t, catalog)+hex.EncodeToString(sum[:])+"  dist/"+asset+"\n")
+		}
+		return path
+	}
+	now := time.Now()
+	older := release(shimAsset("1.2.2"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'older release ran'\n",
+		true, now.Add(-time.Hour))
+	release(shimAsset("1.2.4"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'newer release ran'\n",
+		false, now)
+	shim := filepath.Join(f.Root, "bin", "obor")
+	want := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + older + "\n"
+	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 0 || stdout != "older release ran\n" ||
+		stderr != want {
+		t.Errorf("newest verified release: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout, stderr,
+			"older release ran\n", want)
+	}
+	// Only an unverified release is left: it is not run, and the hook denies with the repair hint as with none.
+	if err := os.Remove(older); err != nil {
+		t.Fatal(err)
+	}
+	hint := "obor: no usable Go binary in " + f.Root + " — run: make -C " + f.Root + " build\n"
+	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 2 || stdout != "" || stderr != hint {
+		t.Errorf("no verified release: exit %d, stdout %q, stderr %q; want 2, %q, %q", rc, stdout, stderr, "", hint)
 	}
 }
