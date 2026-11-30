@@ -1392,7 +1392,7 @@ func TestCodexSetupStartRecordsItsSession(t *testing.T) {
 				}
 				at := time.Now().UTC()
 				x.Write(rollout,
-					`{"timestamp":"`+at.Format(time.RFC3339Nano)+`","type":"session_meta","payload":{"id":"cx-new","timestamp":"`+
+					`{"timestamp":"`+at.Format(time.RFC3339Nano)+`","type":"session_meta","payload":{"id":"cx-new","source":"cli","timestamp":"`+
 						at.Format(time.RFC3339Nano)+`","cwd":"`+cwd+`"}}`+"\n")
 			})
 			out := x.ok(t, c.args...)

@@ -317,7 +317,8 @@ func TestAgentLookupPrecedence(t *testing.T) {
 // A lane's agent (a worker, the owner's drive agent) starts with --strict-mcp-config, obor's MCP server and the
 // project's approved .mcp.json servers, none of the user's. Every agent but a lead starts trimmed of the user's
 // settings, each kind with its own switches (claude its settings file in place of the user's source; codex its three
-// -c keys); a lead start carries none of them.
+// -c keys); a lead start carries none of them. A worker's, the drive agent's and the integrator's start runs no
+// subagents (codex: one more -c key); a lead's and a read-only role's keeps them.
 func TestLaunchArgs(t *testing.T) {
 	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`}}`, "")
 	opus, _ := c.Model("opus")
@@ -335,10 +336,12 @@ func TestLaunchArgs(t *testing.T) {
 		{"lead: no settings file, no strict", opus, "lead", "--permission-mode auto --model opus"},
 		{"integrator: no strict, the settings file", opus, "integrator",
 			"--permission-mode auto --model opus --setting-sources project,local --settings /state/settings/a.json"},
-		{"codex: no --settings, trimmed", luna, "integrator", "-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c check_for_update_on_startup=false"},
+		{"codex integrator: trimmed, no subagents", luna, "integrator", "-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false -c check_for_update_on_startup=false"},
 		{"codex worker: its kind's start, strict means nothing to it", luna, "worker",
-			"-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c check_for_update_on_startup=false"},
+			"-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false -c check_for_update_on_startup=false"},
 		{"codex lead: no trim", luna, "lead", "-s workspace-write -a never --no-daemon -m gpt-6-luna -c check_for_update_on_startup=false"},
+		{"codex reviewer: trimmed, subagents stay", luna, "reviewer",
+			"-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c check_for_update_on_startup=false"},
 	} {
 		if got := strings.Join(launchArgs(t, tc.m, tc.role, ""), " "); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)

@@ -35,7 +35,9 @@ func EnvVarsTOML() string {
 // Start: `resume <sid>` before the type's args (with in.Effort: their model_reasoning_effort replaced by
 // -c model_reasoning_effort=<effort>), then --add-dir per write dir, then on a start that trims the user's settings
 // (in.TrimUser) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills;
-// skills.config with the user's skills off, skillsOff; the rest of the user's config applies) and, on a lane's start
+// skills.config with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that
+// runs no subagents (in.NoSubagents: a worker, the owner's drive agent, the integrator) the switch that removes
+// their tools (subagentKey false), then, on a lane's start
 // (in.StrictMCP: a worker, the owner's drive agent), the switches of the user's own MCP servers the project does not
 // declare (serversOff), then obor's server (with a kit), then the update check off, then the prompt (a resume carries
 // none). Codex takes no settings. Every key is compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part,
@@ -44,10 +46,10 @@ func EnvVarsTOML() string {
 //
 // The project's committed .codex/config.toml in in.Dir outranks obor's policy: a top-level sandbox_mode drops
 // the base args' -s workspace-write, a top-level check_for_update_on_startup leaves the update check as the file sets
-// it, and a trim key the file sets (in any form: dotted, in a [table], an entry of a table it assigns whole, or as
-// [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they set it too.
-// A file that does not parse is read as setting nothing: obor's flags then apply as if it were absent, no key is
-// guessed, and config validate warns with the file and the parse error.
+// it, and a trim or subagent key the file sets (in any form: dotted, in a [table], an entry of a table it assigns
+// whole, or as [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they
+// set it too. A file that does not parse is read as setting nothing: obor's flags then apply as if it were absent, no
+// key is guessed, and config validate warns with the file and the parse error.
 func (kind) Start(in agents.Start) []string {
 	top, declared, _ := projectKeys(in)
 	argKeys := configArgKeys(in.Args)
@@ -63,8 +65,8 @@ func (kind) Start(in agents.Start) []string {
 	for _, d := range in.WriteDirs { // workspace-write writes the cwd only
 		out = append(out, "--add-dir", d)
 	}
+	left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) }
 	if in.TrimUser {
-		left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) }
 		out = append(out, serversOff(in, declared)...)
 		for _, k := range trimKeys {
 			if !left(k) {
@@ -74,6 +76,9 @@ func (kind) Start(in agents.Start) []string {
 		if off := skillsOff(in); off != "" && !left(skillsKey) {
 			out = append(out, "-c", dottedKey(skillsKey)+"="+off)
 		}
+	}
+	if in.NoSubagents && !left(subagentKey) {
+		out = append(out, "-c", dottedKey(subagentKey)+"=false")
 	}
 	if in.Kit != "" {
 		out = append(out,
@@ -119,6 +124,12 @@ func withoutSandbox(args []string) []string {
 // trimKeys are the switches of a trimmed start, each set false: the user's plugins (their skills too), the app
 // connectors, the bundled system skills. The project's skills and obor's -c MCP server stay.
 var trimKeys = []toml.Key{{"features", "plugins"}, {"features", "apps"}, {"skills", "bundled", "enabled"}}
+
+// subagentKey is the switch of a start that runs no subagents (agents.Start.NoSubagents: a worker, the owner's drive
+// agent, the integrator), set false: agents.enabled turns the multi-agent tools off (live on codex-cli 0.172.0: the
+// collaboration namespace is gone; features.multi_agent false, deprecated, and features.multi_agent_v2 false each left
+// it in place).
+var subagentKey = toml.Key{"agents", "enabled"}
 
 // skillsKey is Codex's per-skill switch list: [{name = "<skill>", enabled = false}, …].
 var skillsKey = toml.Key{"skills", "config"}
@@ -482,19 +493,25 @@ func (kind) Transcript(env func(string) string, sid string) string {
 	return filepath.Join(dir, "sessions", "*", "*", "*", "rollout-*-"+sid+".jsonl")
 }
 
-// Session: a rollout's first line is its session_meta {payload: {id, cwd, timestamp}}; the line's own
-// timestamp when the payload has none.
+// Session: a rollout's first line is its session_meta {payload: {id, cwd, timestamp, source, parent_thread_id}}; the
+// line's own timestamp when the payload has none. Only the agent's own session names one: a child's rollout (a
+// spawn_agent subagent's, the approvals guardian's) has a source that is no plain "cli" ({"subagent": …}) or a
+// parent_thread_id, and names none.
 func (kind) Session(first []byte) (agents.Session, bool) {
 	var l struct {
 		Timestamp string `json:"timestamp"`
 		Type      string `json:"type"`
 		Payload   struct {
-			ID        string `json:"id"`
-			Cwd       string `json:"cwd"`
-			Timestamp string `json:"timestamp"`
+			ID             string          `json:"id"`
+			Cwd            string          `json:"cwd"`
+			Timestamp      string          `json:"timestamp"`
+			Source         json.RawMessage `json:"source"`
+			ParentThreadID string          `json:"parent_thread_id"`
 		} `json:"payload"`
 	}
-	if json.Unmarshal(bytes.TrimSpace(first), &l) != nil || l.Type != "session_meta" || l.Payload.ID == "" {
+	var source string
+	if json.Unmarshal(bytes.TrimSpace(first), &l) != nil || l.Type != "session_meta" || l.Payload.ID == "" ||
+		json.Unmarshal(l.Payload.Source, &source) != nil || source != "cli" || l.Payload.ParentThreadID != "" {
 		return agents.Session{}, false
 	}
 	at, err := time.Parse(time.RFC3339Nano, l.Payload.Timestamp)

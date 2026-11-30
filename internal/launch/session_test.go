@@ -151,7 +151,7 @@ func writeRollout(x *fx, id, cwd string, at time.Time) string {
 	path := filepath.Join(x.p.Base, "home", ".codex", "sessions", "2026", "10", "30",
 		"rollout-"+at.UTC().Format("2006-01-02T15-04-05")+"-"+id+".jsonl")
 	x.p.Write(path, `{"timestamp":"`+at.UTC().Format(time.RFC3339Nano)+`","type":"session_meta","payload":{"id":"`+id+
-		`","timestamp":"`+at.UTC().Format(time.RFC3339Nano)+`","cwd":"`+cwd+`","originator":"codex_cli_rs"}}`+"\n"+
+		`","timestamp":"`+at.UTC().Format(time.RFC3339Nano)+`","source":"cli","cwd":"`+cwd+`","originator":"codex_cli_rs"}}`+"\n"+
 		`{"timestamp":"`+at.UTC().Format(time.RFC3339Nano)+`","type":"event_msg","payload":{"type":"task_started"}}`+"\n")
 	return path
 }

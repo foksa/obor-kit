@@ -236,25 +236,36 @@ func TestReset(t *testing.T) {
 }
 
 // a rollout's first line, its session_meta, names the session: its id, cwd and start (the payload's
-// timestamp, else the line's); any other line names none.
+// timestamp, else the line's); any other line names none. A rollout whose source is no plain string "cli" (a child's:
+// the guardian's {"subagent":{"other":"guardian"}}, or a spawn_agent child's) or that names a parent_thread_id is
+// a child's and names none.
 func TestSessionMeta(t *testing.T) {
 	k, _ := split()
 	if !k.Caps().Sessions {
 		t.Error("Caps.Sessions: launch reports a fresh start's rollout")
 	}
 	s, ok := k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01.500Z","type":"session_meta","payload":{"id":"cx-1",` +
-		`"timestamp":"2026-10-30T09:00:00.250Z","cwd":"/w/L-01","originator":"codex_cli_rs"}}` + "\n"))
+		`"source":"cli","timestamp":"2026-10-30T09:00:00.250Z","cwd":"/w/L-01","originator":"codex_cli_rs"}}` + "\n"))
 	if !ok || s.ID != "cx-1" || s.Cwd != "/w/L-01" || !s.Started.Equal(time.Date(2026, 10, 30, 9, 0, 0, 250e6, time.UTC)) {
 		t.Errorf("session_meta: %+v %v", s, ok)
 	}
-	s, ok = k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01Z","type":"session_meta","payload":{"id":"cx-2","cwd":"/w"}}`))
+	s, ok = k.Session([]byte(`{"timestamp":"2026-10-30T09:00:01Z","type":"session_meta","payload":{"id":"cx-2",` +
+		`"source":"cli","cwd":"/w"}}`))
 	if !ok || !s.Started.Equal(time.Date(2026, 10, 30, 9, 0, 1, 0, time.UTC)) {
 		t.Errorf("no payload timestamp: the line's: %+v %v", s, ok)
 	}
+	s, ok = k.Session([]byte(`{"type":"session_meta","payload":{"id":"cx-3","source":"cli","cwd":"/w"}}`))
+	if !ok || s.ID != "cx-3" {
+		t.Errorf("a parent's rollout without a payload timestamp: %+v %v", s, ok)
+	}
 	for _, line := range []string{`{"type":"event_msg","payload":{"type":"task_started"}}`, `not json`,
-		`{"type":"session_meta","payload":{"cwd":"/w"}}`} {
-		if _, ok := k.Session([]byte(line)); ok {
-			t.Errorf("%s: no session", line)
+		`{"type":"session_meta","payload":{"cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-4","source":{"subagent":{"other":"guardian"}},"thread_source":"guardian_review","parent_thread_id":"cx-parent","cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-5","source":{"subagent":{"thread_spawn":{"parent_thread_id":"cx-parent","depth":1}}},"parent_thread_id":"cx-parent","cwd":"/w"}}`,
+		`{"type":"session_meta","payload":{"id":"cx-6","source":"cli","parent_thread_id":"cx-parent","cwd":"/w"}}`,
+	} {
+		if got, ok := k.Session([]byte(line)); ok {
+			t.Errorf("%s: a child's rollout names no session, got %+v", line, got)
 		}
 	}
 }
@@ -582,6 +593,31 @@ func TestStartLaneMCPServers(t *testing.T) {
 		if got, w := k.Start(in), want(base, nil); !slices.Equal(got, w) {
 			t.Errorf("%s: Start =\n %q\nwant\n %q", c.name, got, w)
 		}
+	}
+}
+
+// the adapter's own subagent decision: a start with NoSubagents carries -c agents.enabled=false (the role that sets
+// it is roles.NoSubagents); a start without it does not. A key the project's .codex/config.toml sets is left to it,
+// and so is one the type's args set.
+func TestStartNoSubagents(t *testing.T) {
+	k, _ := split()
+	const off = "agents.enabled=false"
+	base := []string{"-a", "never"}
+	if got := k.Start(agents.Start{Args: base}); withOpt(got, off) {
+		t.Fatalf("precondition: no NoSubagents, no switch: %q", got)
+	}
+	if got := k.Start(agents.Start{Args: base, NoSubagents: true}); !withOpt(got, off) {
+		t.Errorf("NoSubagents: no -c %s: %q", off, got)
+	}
+	// The project's file sets the key: left to it.
+	project := agents.Start{Args: base, NoSubagents: true, Dir: "/lane", Read: projectFS("[agents]\nenabled = true\n")}
+	if got := k.Start(project); withOpt(got, off) {
+		t.Errorf("the project sets agents.enabled: %q", got)
+	}
+	// The type's args set it: theirs alone.
+	typed := agents.Start{Args: append(slices.Clone(base), "-c", "agents.enabled=true"), NoSubagents: true}
+	if got := k.Start(typed); withOpt(got, off) {
+		t.Errorf("the args set agents.enabled: %q", got)
 	}
 }
 

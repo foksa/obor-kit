@@ -1,5 +1,16 @@
 # Questions for the lead
 
+## T-1682: `docs/design.md`'s Codex paragraph does not name the subagent switch
+
+The per-kind trim paragraph lists Codex's `-c features.plugins=false -c features.apps=false
+-c skills.bundled.enabled=false` and the skills switch. A worker's, the owner's drive agent's and the integrator's
+start also carries `-c agents.enabled=false` (Codex 0.172.0: the live worker rollout then has no `collaboration`
+namespace, so no `spawn_agent`; `features.multi_agent=false` and `features.multi_agent_v2=false` each left it in
+place), and a Codex `Session()` now refuses a rollout whose `session_meta` `source` is no plain `"cli"` or that has a
+`parent_thread_id` (a `spawn_agent` child's, the approvals guardian's). Proposal: that paragraph names the lane's and
+the integrator's `-c agents.enabled=false` among the switch-off keys, and the session-recording paragraph (if it names
+Codex rollouts) says a child's first line names no session.
+
 ## T-1680: `docs/design.md` still describes the `.obor/<kind>/*_override` layer
 
 The per-kind defaults paragraph hands every start the project's override files (`agents.Start.Overrides`, `.obor/<kind>/`)

@@ -103,6 +103,11 @@ type Start struct {
 	// Check is a start built to check its wiring, not to launch: a check reads no CLI live data that runs project
 	// code, and the caller writes none of the files the start names (obor setup mcp --model builds one).
 	Check bool
+	// NoSubagents is an agent starting with its CLI's subagent tools off (a worker, the owner's drive agent, the
+	// integrator): a kind that has such tools sets the keys that remove them (codex: agents.enabled false), a key the
+	// project's config or the type's args set aside; a kind with none ignores it.
+	// false: the CLI's own default (a lead's and a read-only role's subagents stay).
+	NoSubagents bool
 	// TrimUser is every agent but a lead starting: the kind switches off its default part of the user's own
 	// settings (claude: the user's plugins, in Prepare's merged settings file; codex: -c features.plugins,
 	// features.apps and skills.bundled.enabled false, skills.config with enabled false per skill of the user's skills
@@ -738,7 +743,7 @@ type Split interface {
 
 // StartOf is k's start of in, a complete Start built once at the launch boundary: a Whole kind's one call;
 // a Split kind's env (StartEnv) and its argv in two passes of Start: the type's launch args (Args with
-// Settings or SettingsFile, Effort, StrictMCP, TrimUser with Env and Dirs, WriteDirs), then the
+// Settings or SettingsFile, Effort, StrictMCP, TrimUser, NoSubagents with Env and Dirs, WriteDirs), then the
 // start over them (Kit, Resume, Session, Prompt), Dir and Read in both; a Preparer's Prepare comes first. An error: the start cannot carry
 // in.Effort or its args (StartEnv), a plugin kind's start or a Prepare failed, or k has no start.
 func StartOf(k Kind, in Start) (Launch, error) {
@@ -759,7 +764,7 @@ func StartOf(k Kind, in Start) (Launch, error) {
 		}
 	}
 	args := s.Start(Start{Args: in.Args, Settings: in.Settings, SettingsFile: in.SettingsFile,
-		Effort: in.Effort, StrictMCP: in.StrictMCP, TrimUser: in.TrimUser, Env: in.Env,
+		Effort: in.Effort, StrictMCP: in.StrictMCP, TrimUser: in.TrimUser, NoSubagents: in.NoSubagents, Env: in.Env,
 		Dirs: in.Dirs, WriteDirs: in.WriteDirs, Dir: in.Dir, Read: in.Read})
 	args = s.Start(Start{Kit: in.Kit, Args: args, Resume: in.Resume, Session: in.Session, Prompt: in.Prompt,
 		Name: in.Name, Dir: in.Dir, Read: in.Read})

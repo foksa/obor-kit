@@ -162,6 +162,10 @@ func DriveAgent(worker string) string { return worker + "-drive" }
 // LaneBound: role works in a lane worktree and edits only there (the worker, the driver).
 func LaneBound(role string) bool { return role == "worker" || role == Driver }
 
+// NoSubagents: role starts with its CLI's subagent tools off (the worker, the owner's drive agent, the integrator).
+// Subagents are for read-only work; a lane's turn and the integrator's are not.
+func NoSubagents(role string) bool { return LaneBound(role) || role == "integrator" }
+
 // All returns a copy of the built-in table in its stable order (config.Config.Roles adds the custom rows).
 func All() []Role { return append([]Role(nil), table...) }
 

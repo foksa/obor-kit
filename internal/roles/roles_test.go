@@ -151,6 +151,17 @@ func TestDriverNameAndLaneBound(t *testing.T) {
 	}
 }
 
+// the worker, the drive agent and the integrator run no subagents; a lead's, a read-only role's and a custom role's
+// stay.
+func TestNoSubagents(t *testing.T) {
+	for role, want := range map[string]bool{"worker": true, Driver: true, "integrator": true, "lead": false,
+		"reviewer": false, "deep_dive": false, "ux_buddy": false, "": false} {
+		if got := NoSubagents(role); got != want {
+			t.Errorf("NoSubagents(%q) = %v, want %v", role, got, want)
+		}
+	}
+}
+
 // a custom role (a config row, or one of the kit's default rows) is an advisor-like role: main checkout, git
 // reads only, optional, never dispatchable or stoppable by serve, writes only its list; its agent suffix is its name
 // with _ → -, its doc <name>.md.
