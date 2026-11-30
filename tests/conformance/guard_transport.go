@@ -224,17 +224,17 @@ func codexTransport() guardTransport {
 }
 
 // opencodeTransport is OpenCode's plugin: toolEvents maps a call to the Claude Code events obor checks, and the guard
-// decides them (opencode/obor.js, by node). An MCP tool (a namespaced id) has no event: the plugin excepts it, and
-// the start's config holds the servers.
+// decides them (opencode/obor.js, by node). A connected MCP server's tool has no event: the plugin excepts it, and the
+// start's config holds the servers.
 func opencodeTransport(root string, deny func(map[string]any) (hookAnswer, error)) guardTransport {
 	node, nodeErr := exec.LookPath("node")
-	events := func(tool string, args map[string]any, namespaced bool) ([]map[string]any, error) {
+	events := func(tool string, args map[string]any, mcp bool) ([]map[string]any, error) {
 		b, err := json.Marshal(args)
 		if err != nil {
 			return nil, err
 		}
 		o, err := runCmd(time.Minute, "", nil, "", node, "tests/conformance/opencode_events.mjs", tool, string(b),
-			strconv.FormatBool(namespaced))
+			strconv.FormatBool(mcp))
 		if err != nil {
 			return nil, err
 		}
@@ -250,14 +250,14 @@ func opencodeTransport(root string, deny func(map[string]any) (hookAnswer, error
 	t := guardTransport{
 		id: "GT-S3", name: "OpenCode's plugin", where: at(opencodeJS, "export async function toolEvents") + ", " + at(opencodeJS, "const PASS"),
 		carries: []string{"unknown", "command", "file"},
-		gap:     "an MCP call (a namespaced tool id) has no event: the plugin excepts it, and the start's config holds the servers",
+		gap:     "a connected MCP server's tool has no event: the plugin excepts it, and the start's config holds the servers",
 		check: func() error {
 			evs, err := events("conf_mcp_tool", nil, true)
 			if err != nil {
 				return err
 			}
 			if len(evs) != 0 {
-				return fmt.Errorf("a namespaced MCP tool now reaches the guard (%d events): drive the empty-server call here", len(evs))
+				return fmt.Errorf("a connected MCP server's tool now reaches the guard (%d events): drive the empty-server call here", len(evs))
 			}
 			return nil
 		},

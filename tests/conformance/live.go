@@ -232,29 +232,45 @@ func (l *lab) makeKit() error {
 		return fmt.Errorf("opencode/obor.js does not end with its export's setup: the setup marker cannot wrap it")
 	}
 	marked := strings.TrimSuffix(string(js), entry) + "\n  setup: (ctx) => (confMarker(ctx), setup(ctx).then((r) => (confTools(ctx).catch(() => {}), r))),\n};\n" + fmt.Sprintf(`
-// obor conformance (the lab's makeKit): records each setup of this plugin, and the tool list the plugin's
-// ctx.tool.list() gives it (ids and namespaces only: an entry carries functions).
+// obor conformance (the lab's makeKit): records each setup of this plugin, the tool list the plugin's ctx.tool.list()
+// gives it (ids and namespaces only: an entry carries functions), and the MCP servers ctx.mcp.list() reports
+// connected (connectedServers, the runtime's one word on which namespaces are servers).
 function confMarker(ctx) {
   fs.appendFileSync(%q, JSON.stringify({ pid: process.pid, url: import.meta.url, dir: ctx?.location?.directory ?? "" }) + "\n");
 }
 
-// confTools writes the tool list to %q, one {id, namespace} per line, asking again for a moment while the list is
-// still empty (the session's servers connect after setup); a list it cannot read is one {error} line. The live tier's
-// OC-L7 reads it and asks the plugin's own table which of the ids it has no row for.
+// confTools writes the tool list to the tools path, one {id, namespace} per line, and the connected MCP servers' names
+// to the servers path, one {name} per line, waiting for a moment while the session's servers and their tools connect
+// (they do after setup); a list it cannot read is one {error} line. The live tier's OC-L7 reads both: a tool is an MCP
+// server's only when its namespace is one of the names, and each id the plugin's table has no row for is a WARN.
 async function confTools(ctx) {
-  const write = (tools) => fs.writeFileSync(%q, tools.map((t) => JSON.stringify({ id: t?.id ?? t?.name ?? "", namespace: t?.options?.namespace ?? "" })).join("\n") + "\n");
-  for (let i = 0; i < 10; i++) {
+  const toolsPath = %q, serversPath = %q;
+  const write = (path, lines) => fs.writeFileSync(path, lines.join("\n") + "\n");
+  let tools = [], servers = new Set(), toolsError = "", serversError = "";
+  for (let i = 0; i < 20; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 500));
     try {
-      const tools = (await ctx.tool.list()) ?? [];
-      if (tools.length > 0 || i === 9) return write(tools);
+      const { data } = (await ctx.mcp.list()) ?? {};
+      servers = connectedServers(data);
+      serversError = "";
     } catch (e) {
-      if (i === 9) return fs.writeFileSync(%q, JSON.stringify({ error: String(e?.message ?? e) }) + "\n");
+      serversError = String(e?.message ?? e);
     }
-    await new Promise((r) => setTimeout(r, 500));
+    try {
+      tools = (await ctx.tool.list()) ?? [];
+      toolsError = "";
+    } catch (e) {
+      toolsError = String(e?.message ?? e);
+    }
+    if (servers.size > 0 && tools.some((t) => t?.options?.namespace && (servers.has(t.options.namespace) || t.options.namespace === "obor"))) break;
   }
+  if (tools.length === 0 && toolsError) return write(toolsPath, [JSON.stringify({ error: toolsError })]);
+  write(toolsPath, tools.map((t) => JSON.stringify({ id: t?.id ?? t?.name ?? "", namespace: t?.options?.namespace ?? "" })));
+  if (servers.size === 0 && serversError) return write(serversPath, [JSON.stringify({ error: serversError })]);
+  write(serversPath, [...servers].map((name) => JSON.stringify({ name })));
 }
 `, filepath.Join(l.kit, "out", "plugin-marker.jsonl"), filepath.Join(l.kit, "out", "plugin-tools.jsonl"),
-		filepath.Join(l.kit, "out", "plugin-tools.jsonl"), filepath.Join(l.kit, "out", "plugin-tools.jsonl"))
+		filepath.Join(l.kit, "out", "plugin-servers.jsonl"))
 	return os.WriteFile(filepath.Join(l.kit, "opencode", "obor.js"), []byte(marked), 0o644)
 }
 
