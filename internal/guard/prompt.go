@@ -11,13 +11,16 @@ import (
 	"regexp"
 	"strings"
 
+	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/store"
 )
 
 // promptEvent is the UserPromptSubmit event as the hook reads it: the origin fields name a turn the CLI started by
-// itself ("auto-continuation" or {"kind": "auto-continuation"}).
+// itself ("auto-continuation" or {"kind": "auto-continuation"}); Source is the CLI's own word for where the prompt
+// came from (user, schedule_wakeup, …; absent while the field rolls out) and AgentID marks a prompt submitted in a
+// subagent's context.
 type promptEvent struct {
 	Cwd            string `json:"cwd"`
 	SessionID      string `json:"session_id"`
@@ -28,17 +31,20 @@ type promptEvent struct {
 	TurnOrigin2    any    `json:"turnOrigin"`
 	PromptSource   any    `json:"prompt_source"`
 	PromptSrc2     any    `json:"promptSource"`
+	Source         any    `json:"source"`
+	AgentID        any    `json:"agent_id"`
 }
 
 // UserPromptSubmit has two jobs, by role. Lead: the owner's typed prompt reported to serve (typed: a prompt a person
-// typed, typedByPerson, on a kind whose hook tells one, agents.Caps.TypedPrompts), which ends an owner-wait; the
-// handoff reminder (handoffReminder) on every prompt while the session's context is above handoff_tokens, and the
-// lines queued for it when no live inbox takes them (hookLines, asked through lines), both in one context, the lines
-// first. The context read is computed before the ask for the lines, which is the hook's last step: serve hands the
-// lines only while the hook still waits for them (the request carries its deadline, wire.LeadLinesReq.UntilMS), so a
-// slow or huge transcript cannot cost them. Worker: the wrong-tab guard (design "Wrong-tab guard"): a prompt a person
-// typed (typedByPerson) gets context telling the agent to ask "I am worker <agent> on <task>. Did you mean to type
-// here?" first. Anything else → no output.
+// typed, typedByPerson, on a kind whose hook tells one, agents.Caps.TypedPrompts), which ends an owner-wait, and the
+// line that says so when serve answers that it ended one (ownerEndedLine); the handoff reminder (handoffReminder) on
+// every prompt while the session's context is above handoff_tokens, and the lines queued for it when no live inbox
+// takes them (hookLines, asked through lines), all in one context, the lines first. The context read is computed
+// before the ask for the lines, which is the hook's last step: serve hands the lines only while the hook still waits
+// for them (the request carries its deadline, wire.LeadLinesReq.UntilMS), so a slow or huge transcript cannot cost
+// them. Worker: the wrong-tab guard (design "Wrong-tab guard"): a prompt a person typed (typedByPerson) gets context
+// telling the agent to ask "I am worker <agent> on <task>. Did you mean to type here?" first. Anything else → no
+// output.
 func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLines, typed OwnerTyped) {
 	var ev promptEvent
 	if json.Unmarshal(input, &ev) != nil {
@@ -55,14 +61,22 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 	switch role.Role {
 	case "lead":
 		agent := project.SelfAgent(cfg, role)
+		var ended string
 		if typed != nil && agent != "" && typedByPerson(ev) && typedPrompts(cfg, agent, ev.SessionID) {
-			_ = typed(cfg.Root, agent) // a lost report leaves the wait to its other ends (12 h at the latest)
+			// A lost report leaves the wait to its other ends (12 h at the latest). One that ended it says so: the lead
+			// can tell what the hook cannot, and puts the wait back when the prompt was not the owner's.
+			if reply, err := typed(cfg.Root, agent); err == nil && strings.HasPrefix(reply, wire.OwnerTypedEnded) {
+				ended = ownerEndedLine(strings.TrimPrefix(reply, wire.OwnerTypedEnded))
+			}
 		}
 		reminder := handoffReminder(cfg, env, agent, ev.SessionID, ev.TranscriptPath)
 		var parts []string
 		if l := hookLines(cfg, agent, ev.Cwd, lines); l != "" {
 			parts = append(parts, "obor (lead): lines for you that arrived since your last turn (no live inbox of your "+
 				"session takes them: they come with your next prompt or at a turn's end), one per row:\n"+l)
+		}
+		if ended != "" {
+			parts = append(parts, ended)
 		}
 		if reminder != "" {
 			parts = append(parts, reminder)
@@ -101,8 +115,12 @@ func UserPromptSubmit(input []byte, env project.Env, out io.Writer, lines LeadLi
 }
 
 // typedByPerson: ev's prompt is one a person typed. Turns the CLI starts by itself are not (an origin field naming an
-// auto-continuation), nor what personTyped drops (obor's lines, slash commands, the CLI's machine envelopes).
+// auto-continuation, a source other than user, a subagent's context), nor what personTyped drops (obor's lines, slash
+// commands, the CLI's machine envelopes).
 func typedByPerson(ev promptEvent) bool {
+	if ev.Source != nil && ev.Source != "user" || ev.AgentID != nil {
+		return false
+	}
 	origin := ev.Origin
 	if o, ok := origin.(map[string]any); ok {
 		origin = o["kind"]
@@ -129,8 +147,18 @@ func typedPrompts(cfg *config.Config, agent, sid string) bool {
 type LeadLines func(root, agent string) (string, error)
 
 // OwnerTyped tells the serve of the project at root that the owner typed its lead agent's prompt (cmd/obor: the
-// owner_typed request), which ends an owner-wait in force. nil: nothing is told.
-type OwnerTyped func(root, agent string) error
+// owner_typed request), which ends an owner-wait in force; the reply says whether it ended one (wire.OwnerTypedEnded
+// and the why), else NO WAIT. nil: nothing is told.
+type OwnerTyped func(root, agent string) (string, error)
+
+// ownerEndedLine is the lead's context when its prompt ended the wait on owner (why: what the lead waits on): it says
+// so, and how to put the wait back when the prompt was not the owner's (the hook's guess can be wrong, the lead reads
+// the prompt itself).
+func ownerEndedLine(why string) string {
+	return "obor (lead): this prompt ended your wait on the owner (" + why + "): obor took it for the owner's typed " +
+		"prompt. If the owner did not type it (a scheduled wake, a channel or page event, a start prompt, a tool's " +
+		`notice), put the wait back: obor idle --owner "` + why + `"`
+}
 
 // hookLines is the text of the lines the lead's hook hands over ("": none): asked through lines only when its lines
 // go through its hooks (leadLines: the kind agent runs as is known, its transport acts on the hooks' answers, and it

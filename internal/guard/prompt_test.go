@@ -3,12 +3,14 @@ package guard
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/wire"
 	"obor/internal/testkit"
 )
 
@@ -34,6 +36,18 @@ func (f hfx) prompt(t *testing.T, cwd, prompt, extra string, env ...string) stri
 // promptLines is prompt with lines as the hook's ask for the lead's lines.
 func (f hfx) promptLines(t *testing.T, cwd, prompt, extra string, lines LeadLines, env ...string) string {
 	t.Helper()
+	return f.promptHook(t, cwd, prompt, extra, lines, nil, env...)
+}
+
+// promptTyped is prompt with typed as the hook's report of the owner's typed prompt.
+func (f hfx) promptTyped(t *testing.T, cwd, prompt, extra string, typed OwnerTyped, env ...string) string {
+	t.Helper()
+	return f.promptHook(t, cwd, prompt, extra, nil, typed, env...)
+}
+
+// promptHook is the UserPromptSubmit hook's run on prompt typed in cwd with the hook's calls.
+func (f hfx) promptHook(t *testing.T, cwd, prompt, extra string, lines LeadLines, typed OwnerTyped, env ...string) string {
+	t.Helper()
 	ev := map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": cwd, "prompt": prompt}
 	if extra != "" {
 		json.Unmarshal([]byte(extra), &ev)
@@ -41,7 +55,7 @@ func (f hfx) promptLines(t *testing.T, cwd, prompt, extra string, lines LeadLine
 	}
 	b, _ := json.Marshal(ev)
 	var out bytes.Buffer
-	UserPromptSubmit(b, f.Env(env...), &out, lines, nil)
+	UserPromptSubmit(b, f.Env(env...), &out, lines, typed)
 	if out.Len() == 0 {
 		return ""
 	}
@@ -250,7 +264,7 @@ func TestPromptLeadReportsTypedPromptPerKind(t *testing.T) {
 					ev["cwd"], ev["origin"] = f.Root, origin
 					b, _ = json.Marshal(ev)
 					var told []string
-					report := func(root, agent string) error { told = append(told, root+" "+agent); return nil }
+					report := func(root, agent string) (string, error) { told = append(told, root+" "+agent); return "", nil }
 					var out bytes.Buffer
 					UserPromptSubmit(b, f.Env("OBOR_ROLE=lead"), &out, nil, report)
 					want := 0
@@ -261,6 +275,69 @@ func TestPromptLeadReportsTypedPromptPerKind(t *testing.T) {
 						t.Errorf("%s (origin %v): told %q, want %d report(s) for pj-lead", file, origin, told, want)
 					}
 				}
+			}
+		})
+	}
+}
+
+// reportTyped is a fake OwnerTyped: serve's reply to owner_typed, and the reports it got ("<root> <agent>" each).
+type reportTyped struct {
+	reply string
+	err   error
+	told  []string
+}
+
+func (r *reportTyped) report(root, agent string) (string, error) {
+	r.told = append(r.told, root+" "+agent)
+	return r.reply, r.err
+}
+
+// A lead's prompt that ended the wait on owner gets one line saying so, after its lines: the whole sentence, pinned
+// here, so the lead can tell what the hook cannot and put the wait back when the prompt was not the owner's. NO WAIT
+// or a failed call: nothing.
+func TestPromptLeadOwnerWaitEnded(t *testing.T) {
+	t.Parallel()
+	f, _ := promptFx(t, true)
+	const why = "the owner decides the release date"
+	want := "obor (lead): this prompt ended your wait on the owner (" + why + "): obor took it for the owner's typed " +
+		"prompt. If the owner did not type it (a scheduled wake, a channel or page event, a start prompt, a tool's " +
+		`notice), put the wait back: obor idle --owner "` + why + `"`
+	ended := &reportTyped{reply: wire.OwnerTypedEnded + why}
+	if c := f.promptTyped(t, f.Root, "yes, ship it", "", ended.report, "OBOR_ROLE=lead"); c != want {
+		t.Errorf("ENDED: context %q, want %q", c, want)
+	}
+	if len(ended.told) != 1 || ended.told[0] != f.Root+" pj-lead" {
+		t.Errorf("ENDED: told %q, want one report for pj-lead", ended.told)
+	}
+	none := &reportTyped{reply: "NO WAIT"}
+	if c := f.promptTyped(t, f.Root, "yes, ship it", "", none.report, "OBOR_ROLE=lead"); c != "" || len(none.told) != 1 {
+		t.Errorf("NO WAIT: context %q, told %d; want none, one report", c, len(none.told))
+	}
+	failed := &reportTyped{err: errors.New("obor serve is not running")}
+	if c := f.promptTyped(t, f.Root, "yes, ship it", "", failed.report, "OBOR_ROLE=lead"); c != "" || len(failed.told) != 1 {
+		t.Errorf("a failed call: context %q, told %d; want none, one report", c, len(failed.told))
+	}
+}
+
+// The hook reads the CLI's own word for a prompt's origin: a source other than user and any agent_id is no person's
+// typed prompt (no owner_typed report); user or an absent source go on to personTyped.
+func TestPromptTypedSourceAndAgentID(t *testing.T) {
+	t.Parallel()
+	f, _ := promptFx(t, true)
+	for _, c := range []struct {
+		name, extra string
+		typed       bool
+	}{
+		{"source schedule_wakeup", `{"source":"schedule_wakeup"}`, false},
+		{"source user", `{"source":"user"}`, true},
+		{"source absent", ``, true},
+		{"agent_id present", `{"agent_id":"agent-1"}`, false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := &reportTyped{reply: "NO WAIT"}
+			f.promptTyped(t, f.Root, "please look at this", c.extra, r.report, "OBOR_ROLE=lead")
+			if got := len(r.told) == 1; got != c.typed {
+				t.Errorf("reported typed %v, want %v (told %q)", got, c.typed, r.told)
 			}
 		})
 	}

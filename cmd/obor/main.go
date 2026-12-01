@@ -393,14 +393,13 @@ func leadLines(root, agent string) (string, error) {
 // ownerTyped is the lead's UserPromptSubmit hook telling the serve of the project at root that the owner typed agent's
 // prompt (wire.MethodOwnerTyped; guard.OwnerTyped), which ends an owner-wait in force, under the call's deadline
 // (wire.Verdict's table: 3 s). No socket: nothing, at once (serve is down: the wait ends otherwise).
-func ownerTyped(root, agent string) error {
+func ownerTyped(root, agent string) (string, error) {
 	path := wire.SocketPath(root)
 	if _, err := os.Stat(path); err != nil {
-		return nil
+		return "", nil
 	}
 	c := &wire.OwnerTypedReq{Envelope: wire.Envelope{Root: root, Agent: agent, Role: "lead", CallID: wire.NewCallID()}}
-	_, err := wire.Verdict(context.Background(), path, c)
-	return err
+	return wire.Verdict(context.Background(), path, c)
 }
 
 // sessionBegan is the SessionStart hook telling the project's serve the agent's session began (wire.MethodSession):

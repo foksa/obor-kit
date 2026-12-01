@@ -479,7 +479,7 @@ func (a *App) ownerTypedCall(c wire.OwnerTypedReq) (string, error) {
 		return "NO WAIT", nil
 	}
 	d := idleAck{Why: "the owner's prompt ended the wait on owner: " + w.why, By: "owner", Typed: true,
-		Call: c.CallID, Reply: "ENDED wait on owner: " + w.why}
+		Call: c.CallID, Reply: wire.OwnerTypedEnded + w.why}
 	if n.ok {
 		d.Key = n.end
 	}

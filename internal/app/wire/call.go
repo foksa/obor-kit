@@ -59,6 +59,10 @@ const (
 	MethodInbox       = "inbox"        // InboxReq
 )
 
+// OwnerTypedEnded is the prefix of owner_typed's reply when the call ended the wait on owner (OwnerTypedReq): the why
+// follows it.
+const OwnerTypedEnded = "ENDED wait on owner: "
+
 // The MCP job tools' socket methods: `obor mcp` sends each tool call as one request (JobNextReq, TaskDoneReq,
 // MergePreviewReq, VerdictReq).
 const (

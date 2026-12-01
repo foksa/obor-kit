@@ -964,6 +964,29 @@ func TestLeadLinesHooks(t *testing.T) {
 	}
 }
 
+// A lead's prompt hook hands serve's answer that its prompt ended the owner-wait to the lead, as one line of the
+// prompt's context after its lines (guard.OwnerTyped's reply, through ownerTyped): the hook's answer reaches the lead.
+func TestOwnerTypedEndedInThePromptContext(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t, testkit.Set("agents.roles.lead", "deepseek"))
+	const why = "the owner decides the release date"
+	serve := startFakeServeAt(t, wire.SocketPath(p.Root), wire.Status{}, "", "")
+	serve.replyWith(wire.MethodOwnerTyped, wire.OwnerTypedEnded+why)
+	ev, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": p.Root, "prompt": "yes, ship it"})
+	rc, stdout, stderr, _ := shimRun(t, p.Root, string(ev), []string{"OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"},
+		oborBin, "hook", "user-prompt-submit")
+	if rc != 0 {
+		t.Fatalf("exit %d, %s", rc, stderr)
+	}
+	if !strings.Contains(stdout, "this prompt ended your wait on the owner ("+why+")") ||
+		!strings.Contains(stdout, "put the wait back: obor idle --owner") {
+		t.Errorf("stdout %q, want the ended line with the why", stdout)
+	}
+	if m := serve.sentMethods(); len(m) != 2 || m[0] != wire.MethodOwnerTyped || m[1] != wire.MethodLeadLines {
+		t.Errorf("serve got %v, want owner_typed then lead_lines", m)
+	}
+}
+
 // SessionStart of a triage session records its session (serve gets pj-triage's) and its project inbox (slot
 // triage), so a brief to pj-triage is posted to the session, not typed.
 func TestTriageSessionStartRecordsItsInbox(t *testing.T) {
