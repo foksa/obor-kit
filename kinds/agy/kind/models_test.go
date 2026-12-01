@@ -26,6 +26,19 @@ func TestParseModels(t *testing.T) {
 	}
 }
 
+// Slugs is the models' slugs in agy's order, and only the model lines' (the notice before the list is no slug).
+func TestSlugs(t *testing.T) {
+	out := "Fetching available models...\n" +
+		"gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n" +
+		"\n" +
+		"gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n"
+	got := Slugs([]byte(out))
+	want := []string{"gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-low"}
+	if !slices.Equal(got, want) {
+		t.Errorf("Slugs = %q, want %q", got, want)
+	}
+}
+
 // slugLine puts the slugs on one line and cuts a long list after slugsMax bytes at a slug's end with an ellipsis.
 func TestSlugLine(t *testing.T) {
 	if got := slugLine([]model{{slug: "a"}, {slug: "b"}}); got != "a, b" {
