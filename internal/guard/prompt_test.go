@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -301,7 +302,7 @@ func TestPromptLeadOwnerWaitEnded(t *testing.T) {
 	const why = "the owner decides the release date"
 	want := "obor (lead): this prompt ended your wait on the owner (" + why + "): obor took it for the owner's typed " +
 		"prompt. If the owner did not type it (a scheduled wake, a channel or page event, a start prompt, a tool's " +
-		`notice), put the wait back: obor idle --owner "` + why + `"`
+		`notice), put the wait back: obor idle --owner '` + why + `'`
 	ended := &reportTyped{reply: wire.OwnerTypedEnded + why}
 	if c := f.promptTyped(t, f.Root, "yes, ship it", "", ended.report, "OBOR_ROLE=lead"); c != want {
 		t.Errorf("ENDED: context %q, want %q", c, want)
@@ -316,6 +317,21 @@ func TestPromptLeadOwnerWaitEnded(t *testing.T) {
 	failed := &reportTyped{err: errors.New("obor serve is not running")}
 	if c := f.promptTyped(t, f.Root, "yes, ship it", "", failed.report, "OBOR_ROLE=lead"); c != "" || len(failed.told) != 1 {
 		t.Errorf("a failed call: context %q, told %d; want none, one report", c, len(failed.told))
+	}
+	// The reason is quoted for the shell that runs the suggested command: a reason the shell would read as several
+	// words or run as a command substitution is still the command's single argument, the reason itself.
+	const quoted = `the owner's "go / no-go" decision, not $(date)`
+	line := ownerEndedLine(quoted)
+	_, arg, ok := strings.Cut(line, "put the wait back: obor idle --owner ")
+	if !ok {
+		t.Fatalf("a quoted reason: %q has no restoration command", line)
+	}
+	out, err := exec.Command("/bin/sh", "-c", "set -- "+arg+`; printf '%s\n' "$@"`).Output()
+	if err != nil {
+		t.Fatalf("a quoted reason: /bin/sh cannot read %q as a command: %v", arg, err)
+	}
+	if got := strings.Split(strings.TrimSuffix(string(out), "\n"), "\n"); len(got) != 1 || got[0] != quoted {
+		t.Errorf("a quoted reason: the command's arguments are %q, want one, the reason", got)
 	}
 }
 
