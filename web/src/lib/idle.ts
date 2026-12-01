@@ -26,3 +26,11 @@ export function idleText(i: Idle): string {
 export function ownerWaitText(w: OwnerWait): string {
   return "waiting on owner: " + w.why + " (since " + idleWhen(w.since) + ")";
 }
+
+// ownerWaitBanner is the project page's owner-wait banner: the wait's line whatever the pipeline does, or nothing when
+// the idle banner already words it (an idle state in force carries the owner-wait text).
+export function ownerWaitBanner(i: Idle | undefined, w: OwnerWait | undefined): string {
+  if (!w) return "";
+  if (i && idleText(i).includes(ownerWaitText(w))) return "";
+  return ownerWaitText(w);
+}
