@@ -193,11 +193,11 @@ func TestSpecShowReport(t *testing.T) {
 	}
 }
 
-// obor spec show --report says a task's report may have been pruned only when its end is older than the log's keep:
-// merged past it names the commit and the git command that may carry the Summary, dropped past it its date, a merge
-// outside obor serve names no commit. A task whose records still carry its dispatch says the report is unavailable
-// (only the prune's terminal fact alone says it was pruned). An end inside the keep with no submission says none with
-// that end; a task still open with none says none yet.
+// obor spec show --report says a task's report may have been pruned once its end is older than the log's keep: merged
+// past it names the commit and the git command that may carry the Summary, dropped past it its date, a merge outside
+// obor serve names no commit. The same text for a task the log never dispatched: the prune's record alone cannot say
+// whether a report was pruned or never submitted. An end inside the keep with no submission says none with that end;
+// a task still open with none says none yet.
 func TestSpecShowReportPruned(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -210,6 +210,9 @@ func TestSpecShowReportPruned(t *testing.T) {
 	p.MergedAt("T-05", "1234567890abcdef", false, now.Add(-5*day).Unix())
 	p.PlainLane("L-02", "task/T-02")
 	p.Dispatched("L-02")
+	p.PlainLane("L-03", "task/T-07")
+	p.Dispatched("L-03")
+	p.Spec("T-06", "# T-06 — dropped before dispatch\n")
 	db, err := store.OpenRW(store.File(p.Root))
 	if err != nil {
 		t.Fatal(err)
@@ -229,6 +232,8 @@ func TestSpecShowReportPruned(t *testing.T) {
 			Data: []byte(`{"outside":true}`)}, now.Add(-40 * day)},
 		{event.Record{Task: "T-06", Attempt: 1, Step: event.StepDropped, Kind: event.KindFact,
 			Data: []byte(`{"rev":1,"reason":"not needed"}`)}, now.Add(-40 * day)},
+		{event.Record{Task: "T-07", Attempt: 1, Step: event.StepDropped, Kind: event.KindFact,
+			Data: []byte(`{"rev":1,"reason":"not needed"}`)}, now.Add(-40 * day)},
 	} {
 		if _, err := log.Append(c.rec, c.at); err != nil {
 			t.Fatal(err)
@@ -240,9 +245,10 @@ func TestSpecShowReportPruned(t *testing.T) {
 			"git log -1 --format=%B abcdef0 may carry its Summary\n"},
 		{"T-02", "T-02 report: none yet\n"},
 		{"T-03", "T-03 report: none (dropped on " + on(7*day) + " before a report)\n"},
-		{"T-04", "T-04 report: pruned (merged outside obor serve on " + on(40*day) + "; the log keeps 30 days)\n"},
+		{"T-04", "T-04 report: unavailable; may have been pruned (merged outside obor serve on " + on(40*day) + "; the log keeps 30 days)\n"},
 		{"T-05", "T-05 report: none (merged 1234567 on " + on(5*day) + " with no report)\n"},
-		{"T-06", "T-06 report: pruned (dropped on " + on(40*day) + "; the log keeps 30 days)\n"},
+		{"T-06", "T-06 report: unavailable; may have been pruned (dropped on " + on(40*day) + "; the log keeps 30 days)\n"},
+		{"T-07", "T-07 report: unavailable; may have been pruned (dropped on " + on(40*day) + "; the log keeps 30 days)\n"},
 	} {
 		if rc, stdout, _ := run(t, p.Root, env, "spec", "show", c.task, "--report"); rc != 0 || stdout != c.want {
 			t.Errorf("%s: exit %d, %q; want %q", c.task, rc, stdout, c.want)

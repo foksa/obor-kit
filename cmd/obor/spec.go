@@ -83,9 +83,10 @@ func specShowArgs(args []string) (task string, report, ok bool) {
 
 // specShow is `obor spec show <T-xx> [--report]`: the task's stored spec, as set (exit 0) or, with --report, its
 // latest task_done report with its attempt and time, else why there is none: none yet (the task has not ended), none
-// with its end (it ended inside the log's keep and never submitted a report) or pruned (it ended before the keep, so
-// the log may have deleted the report; merged names the commit that may carry the Summary). Without --report: FAIL no
-// spec … exit 1, exit 2 when the store cannot be read.
+// with its end (it ended inside the log's keep and never submitted a report) or unavailable, may have been pruned (it
+// ended before the keep: the log may have deleted the report, and nothing left says whether there was one — a task
+// dropped before it was ever dispatched never had one). Merged names the commit that may carry the Summary. Without
+// --report: FAIL no spec … exit 1, exit 2 when the store cannot be read.
 func specShow(task string, report bool) int {
 	_, cfg, rc := load()
 	if rc != 0 {
@@ -94,12 +95,9 @@ func specShow(task string, report bool) int {
 	}
 	if report {
 		a, err := view.Detail{Root: cfg.Root}.LatestReport(task, time.Now())
-		// gone is what the pruned lines say the report is: only the prune's own record (its last terminal fact alone)
-		// says it was pruned; with the task's dispatch still recorded, no report was left, pruned or not.
-		gone := "pruned"
-		if a.Dispatched {
-			gone = "unavailable; may have been pruned"
-		}
+		// An end past the keep answers with gone: the prune's own record is the only thing left there, so nothing says
+		// whether the report was pruned or never submitted.
+		const gone = "unavailable; may have been pruned"
 		switch {
 		case err != nil:
 			fmt.Fprintln(out, "FAIL "+err.Error())
