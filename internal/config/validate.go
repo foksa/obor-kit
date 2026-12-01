@@ -111,8 +111,9 @@ func (v *validator) projectFiles() {
 	}
 }
 
-// leftoverKindFiles: a file in a kind's `.obor/<kind>/` dir, which nothing reads: each is a warning naming the kind's
-// config file its setting belongs in (agents.ProjectConfig).
+// leftoverKindFiles: a file in a kind's `.obor/<kind>/` dir, which nothing reads: each is a warning naming the file
+// the kind reads the setting from (agents.ProjectConfig), and the file its MCP servers belong in when that is another
+// (agents.MCPProjectFile, Claude's .mcp.json).
 func (v *validator) leftoverKindFiles() {
 	if v.c.Root == "" {
 		return
@@ -127,6 +128,9 @@ func (v *validator) leftoverKindFiles() {
 		move := "the CLI's project config file"
 		if f := agents.ProjectConfigOf(k); f != "" {
 			move = f
+		}
+		if m := agents.MCPProjectFileOf(k); m != "" {
+			move += " (an MCP server definition to " + m + ")"
 		}
 		for _, e := range entries {
 			if e.IsDir() {
@@ -225,7 +229,11 @@ func (v *validator) models() {
 		e := a.Kinds.M[k]
 		_, kit := KitKinds[k]
 		if RedundantKitPlugin(k, e.Plugin) {
-			v.warns = append(v.warns, "WARN .agents.kinds"+key(k)+".plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it")
+			removes := "obor setup agents removes it"
+			if v.c.localShadow([]string{"agents", "kinds", k, "plugin"}) != "" {
+				removes = "remove it by hand from .obor/local.json"
+			}
+			v.warns = append(v.warns, "WARN .agents.kinds"+key(k)+".plugin: a kit kind needs no plugin line (obor answers it in process): "+removes)
 		} else if e.Plugin != "" {
 			v.pluginKind(k)
 		} else if !kit {

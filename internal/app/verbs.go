@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	"obor/internal/app/wire"
 )
@@ -13,8 +14,12 @@ func leadOrOwner(method, does string, c wire.Envelope) error {
 	if c.Role == "" || c.Role == "lead" {
 		return nil
 	}
-	return fmt.Errorf("%s: the lead or the owner %s, not %s (role %s)", method, does, Dash(c.Agent), c.Role)
+	return fmt.Errorf("%s: the lead or the owner %s, not %s (role %s)", commandWords(method), does, Dash(c.Agent), c.Role)
 }
+
+// commandWords is method in the words of the command that sends it (spec_set: spec set): a refusal names what a person
+// types, not the socket's method.
+func commandWords(method string) string { return strings.ReplaceAll(method, "_", " ") }
 
 // leadOr is the admission of a lead's and the owner's method (spec_set, dispatch, watch, send, brief: roles.Verbs): nil
 // when c's caller is the owner (no role), the lead, or a custom role whose roles.<name>.verbs names method (an

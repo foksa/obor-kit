@@ -7,7 +7,7 @@ import (
 )
 
 // leadOrOwner admits the owner (no role) and the lead alone: a built-in role and a custom one are refused in the one
-// line every lead-or-owner method shares. A custom role's grant (roles.<name>.verbs) is leadOr's, after this check.
+// line every lead-or-owner method shares, which starts with the command's words (spec set), not the method's.
 func TestLeadOrOwner(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -21,14 +21,14 @@ func TestLeadOrOwner(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			err := leadOrOwner(wire.MethodPause, "pauses", wire.Envelope{Agent: c.agent, Role: c.role})
+			err := leadOrOwner(wire.MethodSpecSet, "sets a spec", wire.Envelope{Agent: c.agent, Role: c.role})
 			if c.allowed {
 				if err != nil {
 					t.Fatalf("allowed: %v; want nil", err)
 				}
 				return
 			}
-			want := "pause: the lead or the owner pauses, not " + Dash(c.agent) + " (role " + c.role + ")"
+			want := "spec set: the lead or the owner sets a spec, not " + Dash(c.agent) + " (role " + c.role + ")"
 			if err == nil || err.Error() != want {
 				t.Fatalf("refused: %v; want %q", err, want)
 			}

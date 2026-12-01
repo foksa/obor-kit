@@ -124,9 +124,9 @@ func TestSpecSetRequest(t *testing.T) {
 		t.Errorf("a refused set asked serve (%d requests, %d before)", after, n)
 	}
 
-	home2, refusing := startFakeServe(t, p.Root, wire.Status{}, "", "spec_set: the lead or the owner sets a spec, not pj-l1 (role worker)")
+	home2, refusing := startFakeServe(t, p.Root, wire.Status{}, "", "spec set: the lead or the owner sets a spec, not pj-l1 (role worker)")
 	if rc, stdout, _ := run(t, p.Root, []string{"OBOR_STATE_HOME=" + home2}, "spec", "set", "T-07", draft); rc != 1 ||
-		stdout != "FAIL spec_set: the lead or the owner sets a spec, not pj-l1 (role worker)\n" {
+		stdout != "FAIL spec set: the lead or the owner sets a spec, not pj-l1 (role worker)\n" {
 		t.Errorf("refusal: exit %d, %q", rc, stdout)
 	}
 	refusing.stop()
@@ -193,10 +193,11 @@ func TestSpecShowReport(t *testing.T) {
 	}
 }
 
-// obor spec show --report says a task's report was pruned only when its end is older than the log's keep: merged past
-// it names the commit and the git command that may carry the Summary, dropped past it its date, a merge outside obor
-// serve names no commit. An end inside the keep with no submission says none with that end; a task still open with
-// none says none yet.
+// obor spec show --report says a task's report may have been pruned only when its end is older than the log's keep:
+// merged past it names the commit and the git command that may carry the Summary, dropped past it its date, a merge
+// outside obor serve names no commit. A task whose records still carry its dispatch says the report is unavailable
+// (only the prune's terminal fact alone says it was pruned). An end inside the keep with no submission says none with
+// that end; a task still open with none says none yet.
 func TestSpecShowReportPruned(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -235,7 +236,7 @@ func TestSpecShowReportPruned(t *testing.T) {
 	}
 	log.Close()
 	for _, c := range []struct{ task, want string }{
-		{"T-01", "T-01 report: pruned (merged abcdef0 on " + on(40*day) + "; the log keeps 30 days): " +
+		{"T-01", "T-01 report: unavailable; may have been pruned (merged abcdef0 on " + on(40*day) + "; the log keeps 30 days): " +
 			"git log -1 --format=%B abcdef0 may carry its Summary\n"},
 		{"T-02", "T-02 report: none yet\n"},
 		{"T-03", "T-03 report: none (dropped on " + on(7*day) + " before a report)\n"},

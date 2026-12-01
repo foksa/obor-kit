@@ -94,6 +94,12 @@ func specShow(task string, report bool) int {
 	}
 	if report {
 		a, err := view.Detail{Root: cfg.Root}.LatestReport(task, time.Now())
+		// gone is what the pruned lines say the report is: only the prune's own record (its last terminal fact alone)
+		// says it was pruned; with the task's dispatch still recorded, no report was left, pruned or not.
+		gone := "pruned"
+		if a.Dispatched {
+			gone = "unavailable; may have been pruned"
+		}
 		switch {
 		case err != nil:
 			fmt.Fprintln(out, "FAIL "+err.Error())
@@ -101,12 +107,12 @@ func specShow(task string, report bool) int {
 		case a.Has:
 			fmt.Fprintf(out, "%s attempt %d submitted %s\n\n%s\n", a.Task, a.Attempt, a.At, a.Text)
 		case a.Ended == event.StepMerged && a.Merged != "" && a.Pruned:
-			fmt.Fprintf(out, "%s report: pruned (merged %s on %s; the log keeps 30 days): git log -1 --format=%%B %s may carry its Summary\n",
-				task, a.Merged, a.EndedOn, a.Merged)
+			fmt.Fprintf(out, "%s report: %s (merged %s on %s; the log keeps 30 days): git log -1 --format=%%B %s may carry its Summary\n",
+				task, gone, a.Merged, a.EndedOn, a.Merged)
 		case a.Ended == event.StepMerged && a.Pruned:
-			fmt.Fprintf(out, "%s report: pruned (merged outside obor serve on %s; the log keeps 30 days)\n", task, a.EndedOn)
+			fmt.Fprintf(out, "%s report: %s (merged outside obor serve on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
 		case a.Ended == event.StepDropped && a.Pruned:
-			fmt.Fprintf(out, "%s report: pruned (dropped on %s; the log keeps 30 days)\n", task, a.EndedOn)
+			fmt.Fprintf(out, "%s report: %s (dropped on %s; the log keeps 30 days)\n", task, gone, a.EndedOn)
 		case a.Ended == event.StepMerged && a.Merged != "":
 			fmt.Fprintf(out, "%s report: none (merged %s on %s with no report)\n", task, a.Merged, a.EndedOn)
 		case a.Ended == event.StepMerged:

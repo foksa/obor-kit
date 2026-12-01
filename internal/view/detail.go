@@ -51,15 +51,17 @@ type Report struct {
 // ReportAnswer is a task's report answer: the latest submission that carries a report (Report, Has), or, when it has
 // none, the end the same records carry. Ended is the terminal step, merged or dropped ("" — not ended); Merged is the
 // merge commit's abbreviated sha ("" when not merged, or the merge happened outside obor serve), EndedOn the
-// terminal record's date (YYYY-MM-DD) and Pruned whether that end is older than the log's event.Retention (the prune
-// could have deleted a report).
+// terminal record's date (YYYY-MM-DD), Pruned whether that end is older than the log's event.Retention (the prune
+// could have deleted a report) and Dispatched whether the same records still name the task's dispatch (the prune keeps
+// no record of a task beyond its last terminal fact).
 type ReportAnswer struct {
 	Report
-	Has     bool
-	Ended   string
-	Merged  string
-	EndedOn string
-	Pruned  bool
+	Has        bool
+	Ended      string
+	Merged     string
+	EndedOn    string
+	Pruned     bool
+	Dispatched bool
 }
 
 // TaskRecord is one record of a task's timeline: its seq, time, step and kind, the worded line when the view words
@@ -295,12 +297,19 @@ func (d Detail) LatestReport(task string, now time.Time) (ReportAnswer, error) {
 // reportAnswer is recs' (newest first) report answer at now: the newest submission that carries a report; else the
 // task's end, the newest dispatch opening it again. A drop of a task the log never dispatched is revived by a spec.set
 // of a later rev (foldSpecSet), so it answers as open too. An end before now less event.Retention is pruned: the prune
-// could have deleted the report.
+// could have deleted the report. Dispatched says whether a dispatch record is still there (the prune keeps only the
+// last terminal fact).
 func reportAnswer(recs []event.Record, now time.Time) ReportAnswer {
 	if r, ok := latestReport(recs); ok {
 		return ReportAnswer{Report: r, Has: true}
 	}
 	var a ReportAnswer
+	for _, r := range recs {
+		if r.Kind == event.KindFact && r.Step == event.StepDispatched {
+			a.Dispatched = true
+			break
+		}
+	}
 	specRev := 0
 	for _, r := range recs {
 		if r.Kind != event.KindFact {

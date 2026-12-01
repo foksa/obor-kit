@@ -171,6 +171,20 @@ func ProjectConfigOf(k Kind) string {
 	return ""
 }
 
+// MCPProjectFile is a kind whose project MCP server definitions belong in a file of their own: MCPProjectFile is its
+// path, when it is not ProjectConfig (Claude's .mcp.json); "" when the kind reads its servers from ProjectConfig.
+type MCPProjectFile interface {
+	MCPProjectFile() string
+}
+
+// MCPProjectFileOf is k's project MCP server file (MCPProjectFile); "" when k's servers belong in its ProjectConfig.
+func MCPProjectFileOf(k Kind) string {
+	if c, ok := k.(MCPProjectFile); ok {
+		return c.MCPProjectFile()
+	}
+	return ""
+}
+
 // JSONObject is b as a JSON object, its numbers as written; an error: it does not parse, or it is no object.
 func JSONObject(b []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
