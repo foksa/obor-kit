@@ -419,7 +419,9 @@ edits and sends them as one POST.
 Each event's command is `OBOR_NO_SELF_HOST=1 bash "${CLAUDE_PLUGIN_ROOT}/bin/obor" hook <name>` (never
 self-hosted into the cwd's checkout); `bin/obor` execs `obor hook <name>` on the first binary (dist/obor, then the
 installed release; hooks never fetch) whose `obor has hook <name>` exits 0 within 2 s (a stale dist/obor breaks
-every hook; a hanging one is killed with its process group). **No usable binary** (user decision: fail
+every hook; a hanging one's pid is killed). **The kit's binary missing or not answering:** `bin/obor` falls back to a
+cached release under `~/.obor/bin` that `bin/checksums.txt` verifies, the highest version not above the kit's first,
+skipping one whose `has` does not answer, and hands it the hook's event. **No usable binary** (user decision: fail
 visibly; the rule lives in `bin/obor`): in an obor project PreToolUse denies Bash / Edit / Write / MultiEdit /
 NotebookEdit with `obor: no usable Go binary in <kit> — run: make -C <kit> build`, except exactly that command (or
 `make build` with cwd = the kit); the other hooks allow with that line on stderr; outside an obor project every hook
@@ -873,7 +875,10 @@ writes in, and nothing else goes to a chat agent but a job's wake. State in `doc
   does not need them`, which needs no acknowledgement: no second line, no idle notification. The lead's own
   dispatch, brief or review request keeps the wait in force. It ends at the owner's typed prompt (the lead's prompt
   hook reports it on a kind with `caps.typed_prompts`: Claude, OpenCode, pi; not agy, whose line turns carry the last
-  typed prompt, nor Codex, which runs no hooks), a plain `obor idle "<why>"`, or 12 h after it began; when the owner
+  typed prompt, nor Codex, which runs no hooks; a Claude prompt whose `source` is not `user`, or that carries
+`agent_id`, is not typed). Telling a typed prompt from the CLI's own turns is a guess, so the prompt that ends a wait
+says so in the lead's context (`obor (lead): this prompt ended your wait on the owner (<why>)…`) and the lead puts the
+wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h after it began; when the owner
   answers the lead some other way, the lead's plain `obor idle "<why>"` ends the wait. State: `docs/state-model.md`
   row 56.
 - **A needs-you reaches the lead** (the herdr notification reaches the owner, the lead is the one who acts):

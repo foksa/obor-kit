@@ -1,5 +1,17 @@
 # Upgrading an obor project from v0.48 to v0.49
 
+## v0.49.2 (owner-wait and install fixes)
+
+From v0.49.1. No step.
+
+```sh
+# nothing to run after updating the kit
+```
+
+- A serve busy with tasks follows the new binary when its work ends (30 minutes at most); until then a tool-version
+  notice from it can end an owner-wait. The lead is told when a prompt ends its wait and can put it back.
+- An owner-wait now shows in `obor status`, on the fleet card and on the project page also while tasks run.
+
 ## v0.49.1 (a safe install; an inbox heals itself)
 
 From v0.49.0. One step after the install: restart pi and OpenCode sessions that were open during it (Claude sessions
