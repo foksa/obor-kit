@@ -11,7 +11,7 @@ import (
 
 // obor watch T-1, then T-1 merges: the lead's inbox gets "[obor] T-1 merged <short sha>" (main's merge); the watch's
 // replies and serve's status follow the watch to its end, which a restart keeps. The rule's rows (once, no second
-// line after a restart) are TestWatchRule's.
+// line) are TestWatchRule's.
 func TestWatchedMergePostsOneLine(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {

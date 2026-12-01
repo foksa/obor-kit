@@ -278,15 +278,15 @@ func TestOwnerWaitReminder(t *testing.T) {
 			keys:  []string{ruleIdleOwner, ruleIdle, ruleIdlePing, ruleIdlePing}, waits: 2, idles: 2},
 	}
 	for _, c := range cases {
-		for _, restart := range []bool{false, true} {
-			t.Run(c.name+"/restart "+strconv.FormatBool(restart), func(t *testing.T) {
+		for _, reload := range []bool{false, true} {
+			t.Run(c.name+"/reload "+strconv.FormatBool(reload), func(t *testing.T) {
 				t.Parallel()
 				h := ruleHarness(t)
 				for _, s := range c.before {
 					s(t, h)
 				}
-				if restart {
-					restartRig(t, h)
+				if reload {
+					reloadRig(t, h)
 				}
 				for _, s := range c.after {
 					s(t, h)
@@ -619,12 +619,12 @@ func TestNeedsRule(t *testing.T) {
 		{name: "two needs-yous: one line each, the oldest first",
 			steps: []lineStep{fact("T-1"), fact("T-2"), pass(0), pass(0), pass(0)},
 			lines: []string{"T-1", "T-2"}, ns: []int{0, 0}},
-		{name: "a restart sends no line again and keeps the clock",
-			steps: []lineStep{fact("T-1"), pass(0), deliverLines, restartRig, pass(0), pass(29 * time.Minute),
-				restartRig, pass(time.Minute), pass(0)},
+		{name: "a project reload sends no line again and keeps the clock",
+			steps: []lineStep{fact("T-1"), pass(0), deliverLines, reloadRig, pass(0), pass(29 * time.Minute),
+				reloadRig, pass(time.Minute), pass(0)},
 			lines: []string{"T-1", "T-1 (again, 30m)"}, ns: []int{0, 1}},
 		{name: "a line recorded without of: no second first line, its repeat counts from its delivery",
-			steps: []lineStep{fact("T-1"), oldLine, deliverLines, restartRig, pass(0), pass(29 * time.Minute),
+			steps: []lineStep{fact("T-1"), oldLine, deliverLines, reloadRig, pass(0), pass(29 * time.Minute),
 				pass(time.Minute)},
 			lines: []string{"T-1 (again, 30m)"}, ns: []int{1}},
 	}

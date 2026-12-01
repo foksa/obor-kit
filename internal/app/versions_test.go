@@ -258,7 +258,7 @@ func TestVersionReplay(t *testing.T) {
 	seq := v.seq("claude")
 	rs := []rule{{name: ruleVersion, when: versionRule}}
 
-	restartRig(t, v.harness)
+	reloadRig(t, v.harness)
 	v.a.mu.Lock()
 	got := v.proj().folded.versions
 	v.a.mu.Unlock()
@@ -273,10 +273,10 @@ func TestVersionReplay(t *testing.T) {
 		t.Fatalf("precondition: lines %v, want one", ofs)
 	}
 
-	restartRig(t, v.harness)
+	reloadRig(t, v.harness)
 	v.a.rulePass(context.Background(), rs, v.fx)
 	if ofs, _ := ruleLines(t, v.harness); len(ofs) != 1 {
-		t.Errorf("after a restart the change is lined again: %v", ofs)
+		t.Errorf("after a reload the change is lined again: %v", ofs)
 	}
 	v.read = map[string]string{"claude": claude400}
 	v.tick(0) // a loaded project reads on its first pass

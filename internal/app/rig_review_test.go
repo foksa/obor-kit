@@ -87,7 +87,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
-// lineStep is a step of a line rule's table: a record, a rule pass, a delivery, a restart.
+// lineStep is a step of a line rule's table: a record, a rule pass, a delivery, a project reload.
 type lineStep func(t *testing.T, h *harness)
 
 // passOf is a pass of rule r alone after the clock moved d.
@@ -98,8 +98,9 @@ func passOf(r rule, d time.Duration) lineStep {
 	}
 }
 
-// restartRig is serve's restart: the log closed, the project loaded from it again.
-func restartRig(t *testing.T, h *harness) {
+// reloadRig reloads the project in the same App: the log closed, the project loaded from it again, the process's live
+// state kept.
+func reloadRig(t *testing.T, h *harness) {
 	h.a.closeLog()
 	p, err := h.a.load(h.root)
 	if err != nil {
@@ -109,7 +110,7 @@ func restartRig(t *testing.T, h *harness) {
 	h.a.p = p
 	h.a.mu.Unlock()
 	if !p.merging || p.out.Lead() != "pj-lead" {
-		t.Fatalf("precondition: after the restart merging %v, lead %q", p.merging, p.out.Lead())
+		t.Fatalf("precondition: after the reload merging %v, lead %q", p.merging, p.out.Lead())
 	}
 }
 
