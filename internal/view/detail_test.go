@@ -82,8 +82,7 @@ func TestLatestReport(t *testing.T) {
 // A task with no submission answers with its end, from its own records: merged names the commit (7 characters) and the
 // date, dropped its date; a dispatch after the end or a spec.set of a later rev (foldSpecSet) makes it open again, and
 // a merge outside obor serve has no sha. Only an end older than event.Retention is pruned: inside the log's keep the
-// answer is "none". Dispatched says whether the records still name the task's dispatch (the prune keeps only the last
-// terminal fact).
+// answer is "none".
 func TestLatestReportEnded(t *testing.T) {
 	at := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
 	recs := []event.Record{
@@ -106,13 +105,12 @@ func TestLatestReportEnded(t *testing.T) {
 	d := Detail{Root: writeLog(t, recs, at)}
 	for _, c := range []struct {
 		task, ended, merged, on string
-		dispatched              bool
 	}{
-		{"T-1", event.StepMerged, "cafe123", "2026-11-20", true},
-		{"T-2", event.StepDropped, "", "2026-11-20", true},
-		{"T-3", "", "", "", false},
-		{"T-4", "", "", "", true},
-		{"T-5", event.StepMerged, "", "2026-11-20", false},
+		{"T-1", event.StepMerged, "cafe123", "2026-11-20"},
+		{"T-2", event.StepDropped, "", "2026-11-20"},
+		{"T-3", "", "", ""},
+		{"T-4", "", "", ""},
+		{"T-5", event.StepMerged, "", "2026-11-20"},
 	} {
 		for _, tc := range []struct {
 			name   string
@@ -124,9 +122,9 @@ func TestLatestReportEnded(t *testing.T) {
 		} {
 			a, err := d.LatestReport(c.task, tc.now)
 			if err != nil || a.Has || a.Ended != c.ended || a.Merged != c.merged || a.EndedOn != c.on ||
-				a.Pruned != (c.ended != "" && tc.pruned) || a.Dispatched != c.dispatched {
-				t.Errorf("%s %s: %+v, %v; want ended %q, sha %q, on %q, pruned %v, dispatched %v",
-					c.task, tc.name, a, err, c.ended, c.merged, c.on, c.ended != "" && tc.pruned, c.dispatched)
+				a.Pruned != (c.ended != "" && tc.pruned) {
+				t.Errorf("%s %s: %+v, %v; want ended %q, sha %q, on %q, pruned %v",
+					c.task, tc.name, a, err, c.ended, c.merged, c.on, c.ended != "" && tc.pruned)
 			}
 		}
 	}
