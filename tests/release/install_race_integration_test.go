@@ -85,7 +85,7 @@ func TestInstallSwitchesTheKitAtomically(t *testing.T) {
 				rc, out, errText, kit)
 		}
 		rc, out, errText = runShim(t, f.Base, env, "", shim, "--version")
-		if rc != 0 || !strings.Contains(out, "release binary version") || strings.Contains(errText, "no usable Go binary") {
+		if rc != 0 || !strings.Contains(out, "obor v0.") || strings.Contains(errText, "no usable Go binary") {
 			t.Fatalf("during the install, `obor --version` failed: exit %d, stdout %q, stderr %q", rc, out, errText)
 		}
 		runs++

@@ -2,8 +2,8 @@
 # obor <subcommand> [args…] — the kit's one bash file: finds the obor Go binary (the dev build dist/obor, else the
 # pinned release in ~/.obor/bin, fetched and checksum-verified on first use) and execs
 # it with the subcommand. Hooks (`obor hook <name>`, hooks/hooks.json) and a kind's hook transport (`obor kind <name>
-# hook`) never fetch: without a usable binary the no-binary rule below applies, after the newest release binary already
-# in ~/.obor/bin that verifies against bin/checksums.txt.
+# hook`) never fetch: without a usable binary the no-binary rule below applies, after the highest release binary already
+# in ~/.obor/bin, at or below the kit's VERSION, that verifies against bin/checksums.txt and answers.
 set -euo pipefail
 
 # Plugin root = parent of this file's directory (following symlinks to this file). The path is kept as given: the
@@ -190,24 +190,65 @@ verified_release() {
   [ "$actual" = "$expected" ]
 }
 
-# fallback_binary: when no binary of this kit has answered (its VERSION's release binary is not in ~/.obor/bin yet, or
-# is stale), fallback is the newest release binary there that verified against bin/checksums.txt. Nothing verified:
-# false. Hooks run it instead of the repair hint, saying so on stderr.
-fallback_binary() {
-  local dir="${HOME:-}/.obor/bin" f
-  fallback=
+# version_gt <a> <b>: a is a newer version than b by their dotted numbers (0.49.0 is newer than 0.48.9, 0.49.0 is
+# newer than 0.49.0-dev); a suffix after the numbers is not part of the version.
+version_gt() {
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    na = split(a, va, "."); nb = split(b, vb, ".")
+    for (i = 1; i <= (na > nb ? na : nb); i++) {
+      x = (i <= na ? va[i] : 0) + 0
+      y = (i <= nb ? vb[i] : 0) + 0
+      if (x != y) exit ((x > y) ? 0 : 1)
+    }
+    exit 1
+  }'
+}
+
+# fallback_binaries: the release binaries in ~/.obor/bin a hook may run instead of the kit's own, one path per line:
+# same platform, verified against bin/checksums.txt, at a version not above the kit's VERSION, highest version first.
+# The kit's own pinned binary (this VERSION's asset) and kind binaries are left out: the hook already tried the one,
+# the other is no release.
+fallback_binaries() {
+  local dir="${HOME:-}/.obor/bin" f name v i j
+  local -a versions paths
   [ -n "${asset:-}" ] || return 1
   [ -d "$dir" ] || return 1
-  while IFS= read -r f; do
+  for f in "$dir"/obor-*; do
     [ -f "$f" ] || continue
-    case "${f##*/}" in
+    name=${f##*/}
+    case "$name" in
       "$asset" | obor-kind-*) continue ;;
       "obor-"*"-$os-$arch") ;;
       *) continue ;;
     esac
-    if verified_release "$f"; then fallback=$f; return 0; fi
-  done < <(ls -t "$dir"/obor-* 2> /dev/null)
-  return 1
+    v=${name#obor-}
+    v=${v%-"$os-$arch"}
+    [ -n "$v" ] || continue
+    version_gt "$v" "$ver" && continue
+    verified_release "$f" || continue
+    versions[${#versions[@]}]=$v
+    paths[${#paths[@]}]=$f
+  done
+  # A cache holds a handful: insert each version into the list already sorted, highest first.
+  i=1
+  while [ "$i" -lt "${#versions[@]}" ]; do
+    v=${versions[$i]}
+    f=${paths[$i]}
+    j=$((i - 1))
+    while [ "$j" -ge 0 ] && version_gt "$v" "${versions[$j]}"; do
+      versions[$((j + 1))]=${versions[$j]}
+      paths[$((j + 1))]=${paths[$j]}
+      j=$((j - 1))
+    done
+    versions[$((j + 1))]=$v
+    paths[$((j + 1))]=$f
+    i=$((i + 1))
+  done
+  i=0
+  while [ "$i" -lt "${#paths[@]}" ]; do
+    printf '%s\n' "${paths[$i]}"
+    i=$((i + 1))
+  done
 }
 
 # has_cmd <binary> [<args>…]: `<binary> has <args…>` exits 0 within OBOR_HOOK_TIMEOUT seconds (default 2; tests set 1;
@@ -275,7 +316,7 @@ in_project() {
 # repair hint, except the command that repairs it (exactly `make -C <kit> build`, or `make build` with cwd = the kit);
 # the other hooks allow with the hint on stderr. Outside an obor project: allow, silent.
 hook() {
-  local name=${1:-} binary input tool cmd cwd
+  local name=${1:-} binary input tool cmd cwd candidate
   # Kit-owned caller: every obor the binary runs uses this plugin root, not the cwd's checkout.
   export OBOR_NO_SELF_HOST=1
   if [ -x "$OBOR_PLUGIN_ROOT/dist/obor" ] && has_cmd "$OBOR_PLUGIN_ROOT/dist/obor" hook "$name"; then
@@ -287,13 +328,16 @@ hook() {
   fi
   input=$(cat) || exit 0
   in_project "$input" || exit 0
-  # A kit whose VERSION names no binary yet (a tree switched before its binary, or a stale pinned binary) runs the
-  # newest verified release already in ~/.obor/bin rather than the repair hint, its event replayed on its stdin (the
-  # capture above consumed the pipe).
-  if fallback_binary && has_cmd "$fallback" hook "$name"; then
-    fallback_hint "$fallback"
-    run_hook "$fallback" "fallback release" "$@" <<< "$input"
-  fi
+  # A kit whose VERSION names no usable binary (a tree switched before its binary, or a stale pinned binary) runs a
+  # verified release already in ~/.obor/bin rather than the repair hint, its event replayed on its stdin (the capture
+  # above consumed the pipe). Each candidate gets the same has bound as the kit's own binary; one that does not answer
+  # in it is skipped for the next.
+  while IFS= read -r candidate; do
+    if has_cmd "$candidate" hook "$name"; then
+      fallback_hint "$candidate"
+      run_hook "$candidate" "fallback release" "$@" <<< "$input"
+    fi
+  done < <(fallback_binaries)
   if [ "$name" != pre-tool-use ]; then
     hint "no usable Go binary in $OBOR_PLUGIN_ROOT" >&2
     exit 0
@@ -360,7 +404,7 @@ running_project() {
 # asks (agy's own check); every other event answers nothing (agy ignores those answers, and a deny or `{}` there only
 # costs a cli.log line).
 kind_hook() {
-  local binary input
+  local binary input candidate
   export OBOR_NO_SELF_HOST=1
   binary=$OBOR_PLUGIN_ROOT/dist/obor
   if [ -x "$binary" ] && has_cmd "$binary" kind; then
@@ -373,10 +417,12 @@ kind_hook() {
   input=$(cat) || exit 0
   # A kit between trees: a verified release already in ~/.obor/bin runs the kind hook (the same check as above), with
   # the captured event on its stdin.
-  if fallback_binary && has_cmd "$fallback" kind; then
-    fallback_hint "$fallback"
-    run "$fallback" "fallback release" kind "$@" <<< "$input"
-  fi
+  while IFS= read -r candidate; do
+    if has_cmd "$candidate" kind; then
+      fallback_hint "$candidate"
+      run "$candidate" "fallback release" kind "$@" <<< "$input"
+    fi
+  done < <(fallback_binaries)
   case "$input" in
     *'"toolCall"'*) ;;
     *) [ "$(kind_event "$input")" = PreToolUse ] || exit 0 ;;

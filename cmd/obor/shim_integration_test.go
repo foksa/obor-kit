@@ -739,8 +739,8 @@ func TestShimProjectNoBinary(t *testing.T) {
 }
 
 // A kit between trees (the pinned binary of its VERSION is not in ~/.obor/bin yet, as while an install switches) runs
-// the newest release binary there that verifies against bin/checksums.txt, saying so on stderr; one that does not
-// verify is not run, and with none the repair hint stands.
+// the highest release binary there below its VERSION that verifies against bin/checksums.txt, saying so on stderr; one
+// that does not verify is not run, and with none the repair hint stands.
 func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
 	t.Parallel()
 	f := newShimFixture(t)
@@ -748,7 +748,7 @@ func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
 	os.Remove(filepath.Join(f.Root, "dist", "obor"))
 	bin := filepath.Join(f.home, ".obor", "bin")
 	catalog := filepath.Join(f.Root, "bin", "checksums.txt")
-	// release writes a release binary to ~/.obor/bin, newest at t, and adds its catalog line when verify.
+	// release writes a release binary to ~/.obor/bin at time t, and adds its catalog line when verify.
 	release := func(asset, body string, verify bool, at time.Time) string {
 		t.Helper()
 		path := filepath.Join(bin, asset)
@@ -765,15 +765,15 @@ func TestShimHookFallsBackToVerifiedRelease(t *testing.T) {
 	now := time.Now()
 	older := release(shimAsset("1.2.2"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\ncat\n",
 		true, now.Add(-time.Hour))
-	release(shimAsset("1.2.4"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'newer release ran'\n",
+	release(shimAsset("1.2.3"), "#!/bin/bash\n[ \"$1\" = has ] && exit 0\necho 'unverified release ran'\n",
 		false, now)
 	shim := filepath.Join(f.Root, "bin", "obor")
 	want := "obor: no usable " + shimAsset(shimVersion) + " — running the verified release binary at " + older + "\n"
 	wantOut := hookEventJSON("Edit", f.Root) + "\n"
 	if rc, stdout, stderr := f.hookEvent(t, shim, "pre-tool-use", "Edit", f.Root); rc != 0 || stdout != wantOut ||
 		stderr != want {
-		t.Errorf("newest verified release: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout, stderr,
-			wantOut, want)
+		t.Errorf("highest verified release below the kit: exit %d, stdout %q, stderr %q; want 0, %q, %q", rc, stdout,
+			stderr, wantOut, want)
 	}
 	// Only an unverified release is left: it is not run, and the hook denies with the repair hint as with none.
 	if err := os.Remove(older); err != nil {
