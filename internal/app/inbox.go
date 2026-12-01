@@ -15,9 +15,12 @@ import (
 // its Session the request's (the session that runs the hook), else the session serve holds as the agent's current,
 // else the stored record's. Written only when the stored record is missing or differs: an identical record keeps its
 // refused mark (a refused dial stays refused, so the lead's hooks still take its lines), unless Began (a fresh
-// session's SessionStart). It is the same fact a SessionStart hook writes (project.Inbox, no event fact), so a replay
-// and Options.Inboxed need no change. Reply: RECORDED <slot>, or UNCHANGED <slot>. Refused: no agent, no served
-// project at Root, an agent the config gives no slot, a record with neither a socket nor the kind's own send.
+// session's SessionStart). A registration that is not a SessionStart's never takes a live record from another
+// session (a late hook of an older session of the same agent keeps its lines): a SessionStart's does, and a dead or
+// refused record is replaced as any other. It is the same fact a SessionStart hook writes (project.Inbox, no event
+// fact), so a replay and Options.Inboxed need no change. Reply: RECORDED <slot>, UNCHANGED <slot>, or
+// KEPT <slot>: live session <session>. Refused: no agent, no served project at Root, an agent the config gives no
+// slot, a record with neither a socket nor the kind's own send.
 func (a *App) inboxCall(c wire.InboxReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodInbox + ": no agent")
@@ -53,6 +56,11 @@ func (a *App) inboxCall(c wire.InboxReq) (string, error) {
 		}
 		if old.Same(in) && (old.Refused == "" || !c.Began) {
 			return "UNCHANGED " + slot, nil
+		}
+		// A hook that is not a SessionStart's does not take a live record from another session: the session holding
+		// it keeps the agent's lines, however late the other session's hook runs.
+		if !c.Began && old.Live() && old.Session != "" && old.Session != in.Session {
+			return "KEPT " + slot + ": live session " + old.Session, nil
 		}
 	}
 	if err := project.WriteInbox(cfg, slot, in); err != nil {

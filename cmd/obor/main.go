@@ -318,10 +318,11 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 // inbox (wire.MethodInbox; guard.InboxRegistration), every role's and every branch's, before the hook asks serve
 // anything else: serve records the record when its stored one is missing or differs, so a record the SessionStart hook
 // lost heals at the next prompt or stop, and an identical one keeps a refused mark unless began (the SessionStart
-// hook's). The call is wire.Register's: one dial, never retried, 1 s at most; the hook's own requests after it keep
-// their deadlines and retries. No record in the hook's environment, no agent name, or no socket (serve is down):
-// nothing, at once; a refusal or a serve that does not answer in time: nothing (no line: the hook's own output is its
-// verdict).
+// hook's). A prompt or stop hook never takes a live record from another session of the agent (serve keeps it, its
+// reply saying so). The call is wire.Register's: one dial, never retried, 1 s at most; the hook's own requests after
+// it keep their deadlines and retries. No record in the hook's environment, no agent name, or no socket (serve is
+// down): nothing, at once; a refusal or a serve that does not answer in time: nothing (no line: the hook's own output
+// is its verdict).
 //
 // The worst case per hook, a silent serve (every request waits out its whole deadline; wire.Verdict's retries end at
 // its deadline), against the transport's timeout (Claude's hooks/hooks.json; OpenCode's and pi's 15 s; agy's 25 s):

@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -176,5 +177,85 @@ func TestInboxRegistration(t *testing.T) {
 	if _, err := ms.Call(t, &wire.InboxReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", CallID: "n2"}}); err == nil ||
 		!strings.Contains(err.Error(), "names no socket") {
 		t.Errorf("a record with no socket: %v; want the refusal", err)
+	}
+}
+
+// A prompt or stop hook's registration never takes a live inbox record from another session of its agent: the late
+// hook of an older session (an OpenCode lead with two root sessions) leaves the record of the session that holds the
+// agent's lines, and the reply says why. A SessionStart's registration takes it, a dead or refused record is replaced
+// as any other, and a registration of the record's own session is recorded or unchanged as before.
+func TestInboxRegistrationKeepsAnotherLiveSessionsRecord(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	a, p := lineApp(t, lineRoot(t), &now)
+	ms := ServeMem(t, a)
+	cfg, err := config.Load(p.root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sockA := socketFile(t, t.TempDir(), "a.sock")
+	sockB := socketFile(t, t.TempDir(), "b.sock")
+	dead := filepath.Join(t.TempDir(), "gone.sock") // no file: its session ended
+	old := func(in project.Inbox) {
+		t.Helper()
+		if err := project.WriteInbox(cfg, "lead", in); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func() project.Inbox {
+		t.Helper()
+		in, err := project.ReadInbox(cfg, "lead")
+		if err != nil {
+			t.Fatalf("no inbox record of the lead: %v", err)
+		}
+		return in
+	}
+	register := func(id string, in project.Inbox, session string, began bool) string {
+		t.Helper()
+		reply, err := ms.Call(t, &wire.InboxReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-lead", CallID: id},
+			Session: session, Record: in, Began: began})
+		if err != nil {
+			t.Fatalf("inbox %s: %v", id, err)
+		}
+		return reply
+	}
+	rows := []struct {
+		name, reply string
+		old, in     project.Inbox
+		session     string
+		began       bool
+		want        project.Inbox
+	}{
+		{"a SessionStart of session B takes a live record of session A's",
+			"RECORDED lead", project.Inbox{Socket: sockA, Session: "A"}, project.Inbox{Socket: sockB}, "B", true,
+			project.Inbox{Socket: sockB, Session: "B"}},
+		{"a prompt of session B keeps a live record of session A's",
+			"KEPT lead: live session A", project.Inbox{Socket: sockA, Session: "A"}, project.Inbox{Socket: sockB}, "B",
+			false, project.Inbox{Socket: sockA, Session: "A"}},
+		{"a stop of session B keeps a live record of session A's",
+			"KEPT lead: live session A", project.Inbox{Socket: sockA, Session: "A", Token: "tA"},
+			project.Inbox{Socket: sockB, Token: "tB"}, "B", false, project.Inbox{Socket: sockA, Session: "A", Token: "tA"}},
+		{"a prompt of session B replaces a dead record of session A's",
+			"RECORDED lead", project.Inbox{Socket: dead, Session: "A"}, project.Inbox{Socket: sockB}, "B", false,
+			project.Inbox{Socket: sockB, Session: "B"}},
+		{"a stop of session B replaces a refused record of session A's",
+			"RECORDED lead", project.Inbox{Socket: sockA, Session: "A", Refused: "connection refused"},
+			project.Inbox{Socket: sockB}, "B", false, project.Inbox{Socket: sockB, Session: "B"}},
+		{"a changed record of the session it names is recorded as before",
+			"RECORDED lead", project.Inbox{Socket: sockA, Session: "A"}, project.Inbox{Socket: sockA, Token: "t2"}, "A",
+			false, project.Inbox{Socket: sockA, Session: "A", Token: "t2"}},
+		{"an identical record of the session it names is unchanged as before",
+			"UNCHANGED lead", project.Inbox{Socket: sockA, Session: "A"}, project.Inbox{Socket: sockA, Session: "A"}, "A",
+			false, project.Inbox{Socket: sockA, Session: "A"}},
+	}
+	for i, c := range rows {
+		old(c.old)
+		reply := register(fmt.Sprintf("r%d", i), c.in, c.session, c.began)
+		if reply != c.reply {
+			t.Errorf("%s: replied %q, want %q", c.name, reply, c.reply)
+		}
+		if in := record(); in != c.want {
+			t.Errorf("%s: record %+v, want %+v", c.name, in, c.want)
+		}
 	}
 }

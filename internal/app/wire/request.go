@@ -391,7 +391,9 @@ func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 // session serve holds as the agent's current) with inbox record Record (the kind's InboxRecord from the hook's
 // environment: Claude's messaging socket and token, a plugin kind's inbox_record variables). Began: the SessionStart
 // hook's (a fresh session, whose identical record is live again). Serve records it when the stored record is missing
-// or differs; an identical record keeps its refused mark unless Began. Reply: RECORDED <slot>, or UNCHANGED <slot>.
+// or differs, except that a registration which is not a SessionStart's keeps a live record of another session (the
+// late hook of an older session of the agent) and records nothing; an identical record keeps its refused mark unless
+// Began. Reply: RECORDED <slot>, UNCHANGED <slot>, or KEPT <slot>: live session <session>.
 type InboxReq struct {
 	Envelope
 	Session string        `json:"session,omitempty"`
