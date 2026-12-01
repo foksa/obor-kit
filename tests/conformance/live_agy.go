@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,12 +34,21 @@ const (
 	agySettingsGo = "kinds/agy/kind/settings.go" // its start's settings file
 )
 
-// agyModel is the model id the agy rows start (CONF_AGY_MODEL; default the probes' cheap model).
-func agyModel() string {
-	if m := os.Getenv("CONF_AGY_MODEL"); m != "" {
-		return m
+// agyModels is `agy models` in the tier's own environment: the list the kind's start check reads. A failed read names
+// its output's last line, as the check's own error does (agy prints "Fetching available models..." first).
+func agyModels() ([]byte, error) {
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		return nil, err
 	}
-	return "gemini-3.8-flash-low"
+	out, err := output(30*time.Second, path, "models")
+	if err != nil {
+		if why := lastLines(out, 1); why != "" {
+			return nil, fmt.Errorf("%w: %s", err, why)
+		}
+		return nil, err
+	}
+	return []byte(out), nil
 }
 
 // agyStatic: `agy --help` still lists every flag and subcommand the kind's start and headless forms use.
@@ -92,6 +102,12 @@ func agyStatic() {
 func agyLive(l *lab, turn bool) {
 	k := l.kindOf("agy")
 	whereStart, whereMCP := at(agyGo, "func start("), at(agyGo, `case "install"`)
+	if l.agyModelWhy != "" { // every row starts a model: no slug to start, they SKIP with why
+		for _, id := range liveIDs["agy"] {
+			report("SKIP", id, l.agyModelWhy, at("tests/conformance/agymodel.go", "func agyModel("))
+		}
+		return
+	}
 	real, err := l.realKit()
 	if err != nil {
 		report("FAIL", "AG-L1", "the repository's own obor is not built: "+err.Error(), whereMCP)
@@ -727,9 +743,9 @@ func (l *lab) agyRoleRead(k agents.Kind, pane, sid, role string) {
 // variant). The agent is quit after.
 func (l *lab) agyBare(k agents.Kind, pane string, stop agents.Stop, turn bool) {
 	where := at(agyGo, "func checkModel(")
-	base := kind.Base(agyModel())
-	if base == agyModel() {
-		report("SKIP", "AG-L16", "the lab's model "+agyModel()+" names no effort: it has no bare base to start", where)
+	base := kind.Base(l.agyModel)
+	if base == l.agyModel {
+		report("SKIP", "AG-L16", "the lab's model "+l.agyModel+" names no effort: it has no bare base to start", where)
 		return
 	}
 	const marker = "AGY-BARE-OK"

@@ -119,24 +119,26 @@ func (l *lab) kindOf(name string) agents.Kind {
 }
 
 type lab struct {
-	kind      string
-	herdr     string     // the herdr binary
-	root      string     // the scratch dir (symlinks resolved)
-	kit       string     // root/kit: bin/obor (the stub's wrapper), bin/obor-stub, opencode/obor.js, out/
-	main      string     // root/proj: the main checkout, .obor/config.json committed
-	lane      string     // root/proj-wt/L-01: a lane worktree on task/T-1
-	real      string     // root/real: a kit whose bin/obor is the repository's own obor (realKit)
-	realErr   error      // why realKit failed (nil until it is asked)
-	app       *stubServe // the app socket's stub serve (startStubServe)
-	session   string     // obor-conf-<kind>
-	sock      string
-	env       []string  // the server's clean environment
-	server    *exec.Cmd // the running server
-	cleanups  []func()
-	seq       atomic.Int64
-	closeOnce sync.Once       // close runs once; a second caller (an interrupt while the runner closes) waits for it
-	ctx       context.Context // cancelled when the lab closes: the runner stops using it
-	cancel    context.CancelFunc
+	kind        string
+	herdr       string     // the herdr binary
+	root        string     // the scratch dir (symlinks resolved)
+	kit         string     // root/kit: bin/obor (the stub's wrapper), bin/obor-stub, opencode/obor.js, out/
+	main        string     // root/proj: the main checkout, .obor/config.json committed
+	lane        string     // root/proj-wt/L-01: a lane worktree on task/T-1
+	real        string     // root/real: a kit whose bin/obor is the repository's own obor (realKit)
+	realErr     error      // why realKit failed (nil until it is asked)
+	agyModel    string     // the agy rows' model from agy's list (makeProject)
+	agyModelWhy string     // why agy's list named no model the rows can start: every agy row SKIPs with it
+	app         *stubServe // the app socket's stub serve (startStubServe)
+	session     string     // obor-conf-<kind>
+	sock        string
+	env         []string  // the server's clean environment
+	server      *exec.Cmd // the running server
+	cleanups    []func()
+	seq         atomic.Int64
+	closeOnce   sync.Once       // close runs once; a second caller (an interrupt while the runner closes) waits for it
+	ctx         context.Context // cancelled when the lab closes: the runner stops using it
+	cancel      context.CancelFunc
 }
 
 // labTemp is the base dir a lab's scratch dir is made in: os.TempDir(), or /tmp when TMPDIR is too long for the
@@ -284,10 +286,13 @@ func (l *lab) makeProject() error {
 	for _, e := range setup.StarterModels {
 		models[e.Name] = config.ModelEntry{Kind: e.Kind, ID: e.ID}
 	}
-	if l.kind == "agy" { // agy's rows start this model (obor init's starter list has no agy entry)
-		models["agy-live"] = config.ModelEntry{Kind: "agy", ID: agyModel()}
-		models["agy-bogus"] = config.ModelEntry{Kind: "agy", ID: "gemini-9-bogus"}     // AG-L7: no such model
-		models["agy-bare"] = config.ModelEntry{Kind: "agy", ID: kind.Base(agyModel())} // AG-L16: the bare base
+	if l.kind == "agy" { // agy's rows start a slug of agy's own list (obor init's starter list has no agy entry)
+		l.agyModel, l.agyModelWhy = agyModel(os.Getenv, agyModels)
+		models["agy-bogus"] = config.ModelEntry{Kind: "agy", ID: "gemini-9-bogus"} // AG-L7: no such model
+		if l.agyModel != "" {
+			models["agy-live"] = config.ModelEntry{Kind: "agy", ID: l.agyModel}
+			models["agy-bare"] = config.ModelEntry{Kind: "agy", ID: kind.Base(l.agyModel)} // AG-L16: the bare base
+		}
 	}
 	if l.kind == "pi" { // the hc and Rex tiers' model (obor init's starter list has no pi entry)
 		models["pi-live"] = config.ModelEntry{Kind: "pi", ID: piLiveModel}

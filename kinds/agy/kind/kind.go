@@ -574,6 +574,17 @@ func parseModels(out []byte) []model {
 	return list
 }
 
+// Slugs is `agy models`'s output as the slugs it lists, in agy's order: the ids a start's model can name, parsed as
+// the start's check parses them, for a caller outside the kind that starts one of them.
+func Slugs(out []byte) []string {
+	list := parseModels(out)
+	slugs := make([]string, 0, len(list))
+	for _, m := range list {
+		slugs = append(slugs, m.slug)
+	}
+	return slugs
+}
+
 // slugsMax bounds the slugs a start's refusal names: agy's own list (22 models, about 510 characters) fits, and a list
 // that outgrows it is cut rather than making an unbounded error line.
 const slugsMax = 600
