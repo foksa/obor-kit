@@ -46,6 +46,7 @@ var goStructs = map[string]reflect.Type{
 	"MessageStatus":    reflect.TypeOf(wire.MessageStatus{}),
 	"WatchStatus":      reflect.TypeOf(wire.WatchStatus{}),
 	"Idle":             reflect.TypeOf(view.Idle{}),
+	"OwnerWait":        reflect.TypeOf(wire.OwnerWaitStatus{}),
 	"MergeItem":        reflect.TypeOf(view.MergeItem{}),
 	"WaitItem":         reflect.TypeOf(view.WaitItem{}),
 	"ReviewItem":       reflect.TypeOf(view.ReviewItem{}),
@@ -91,7 +92,7 @@ var tsOnly = map[string]bool{"HelpCommand": true, "HelpSection": true, "ProjectV
 
 // goAliases are the interfaces whose Go name is an alias of another package's struct (view.Idle = wire.IdleStatus): the
 // struct's own name differs, its json names are the same.
-var goAliases = map[string]string{"Idle": "IdleStatus"}
+var goAliases = map[string]string{"Idle": "IdleStatus", "OwnerWait": "OwnerWaitStatus"}
 
 // TestTypesTSMatchesGoJSON: every interface of types.ts has exactly its Go struct's json names, no more and no fewer.
 func TestTypesTSMatchesGoJSON(t *testing.T) {

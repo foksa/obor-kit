@@ -77,6 +77,7 @@ func ownerWaiting(t *testing.T, pre func(r *loopRig), opts ...rigOpt) (*loopRig,
 func (r *loopRig) replayedIdle() {
 	r.t.Helper()
 	shown, st := r.idleShown(), r.app.Status().Project.Idle
+	w := r.app.Status().Project.OwnerWait
 	r.stop()
 	r.start()
 	if got := r.idleShown(); got != shown {
@@ -85,6 +86,17 @@ func (r *loopRig) replayedIdle() {
 	got := r.app.Status().Project.Idle
 	if (got == nil) != (st == nil) || got != nil && *got != *st {
 		r.t.Errorf("status idle after the replay %+v, before it %+v", got, st)
+	}
+	if got := r.app.Status().Project.OwnerWait; (got == nil) != (w == nil) || got != nil && *got != *w {
+		r.t.Errorf("status owner_wait after the replay %+v, before it %+v", got, w)
+	}
+}
+
+// ownerWaitOn checks status carries the wait begun at in force, whatever the pipeline does.
+func (r *loopRig) ownerWaitOn(began time.Time) {
+	r.t.Helper()
+	if got := r.app.Status().Project.OwnerWait; got == nil || got.Why != ownerWhy || got.Since != began.Unix() {
+		r.t.Errorf("status owner_wait %+v, want why %q since %d", got, ownerWhy, began.Unix())
 	}
 }
 
@@ -98,14 +110,16 @@ func (r *loopRig) waitsOn(began time.Time) {
 	if st := r.app.Status().Project.Idle; st == nil || !st.Acked || st.Why != why {
 		r.t.Errorf("status idle %+v, want acknowledged by the wait (%q)", st, why)
 	}
+	r.ownerWaitOn(began)
 }
 
-// busyWait checks obor idle shows open in flight with the owner-wait still in force.
-func (r *loopRig) busyWait(open string) {
+// busyWait checks obor idle shows open in flight with the owner-wait still in force, and status carries it.
+func (r *loopRig) busyWait(open string, began time.Time) {
 	r.t.Helper()
 	if got := r.idleShown(); got != busyWaitShown(open) {
 		r.t.Errorf("obor idle %q, want the wait in force on %q (%q)", got, open, busyWaitShown(open))
 	}
+	r.ownerWaitOn(began)
 }
 
 // A dispatch while the wait is in force keeps it: the pipeline is busy with T-1 open, obor idle shows the wait, and a
@@ -115,13 +129,14 @@ func TestOwnerWaitDispatchKeepsIt(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		r := newLoopRig(t, dispatching())
 		r.start()
+		began := r.clock.Now()
 		r.ownerWait("o1", ownerWhy)
 		r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
 		if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
 			t.Fatalf("dispatch T-1: %q, %v; want the dispatch", reply, err)
 		}
 		r.passes()
-		r.busyWait("T-1 open (L-01)")
+		r.busyWait("T-1 open (L-01)", began)
 		r.replayedIdle()
 	})
 }
@@ -225,7 +240,7 @@ func TestOwnerWaitCases(t *testing.T) {
 				if reply, err := r.line("r1", &wire.ReviewReq{}); err != nil || reply != "REVIEW REQUESTED (now)" {
 					t.Fatalf("review: %q, %v", reply, err)
 				}
-				r.busyWait("RV-1 review request pending")
+				r.busyWait("RV-1 review request pending", began)
 				if reply, err := r.line("r2", &wire.ReviewReq{Clear: true}); err != nil || reply != "REVIEW REQUEST ENDED" {
 					t.Fatalf("review --rm: %q, %v", reply, err)
 				}
@@ -242,7 +257,7 @@ func TestOwnerWaitCases(t *testing.T) {
 					t.Fatalf("brief pj-researcher: %q, %v", reply, err)
 				}
 				r.passes()
-				r.busyWait("pj-researcher holds a brief")
+				r.busyWait("pj-researcher holds a brief", began)
 			}},
 		{name: "8 a plain obor idle ends it and acknowledges the key",
 			run: func(t *testing.T, r *loopRig, began time.Time) {

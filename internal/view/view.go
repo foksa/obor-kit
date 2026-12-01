@@ -58,10 +58,13 @@ type Project struct {
 	Watches     []wire.WatchStatus     `json:"watches,omitempty"`     // the lead's open watches (obor status)
 	// Idle is the project's idle state: the pipeline is empty, what ended it and the lead's acknowledgement.
 	// obor status and obor web show it; a dispatch or a review request ends it.
-	Idle   *Idle          `json:"idle,omitempty"`
-	Queue  Queue          `json:"queue"`
-	Events []Event        `json:"events"` // the newest worded records, newest first
-	Facts  []event.Record `json:"-"`      // serve's facts in force (obor status --facts)
+	Idle *Idle `json:"idle,omitempty"`
+	// OwnerWait is the owner-wait in force (obor idle --owner), whatever the pipeline does: obor status and obor web
+	// show it.
+	OwnerWait *wire.OwnerWaitStatus `json:"owner_wait,omitempty"`
+	Queue     Queue                 `json:"queue"`
+	Events    []Event               `json:"events"` // the newest worded records, newest first
+	Facts     []event.Record        `json:"-"`      // serve's facts in force (obor status --facts)
 	// Notes are the project's own lines above serve's: a config key this binary does not know, a stopped
 	// project (Notes builds them); then serve's line on a lane table older than its tick.
 	Notes []string `json:"notes,omitempty"`
@@ -290,6 +293,7 @@ func serveOf(v *Project, ss wire.Status, err error, p *checks.LaneTable, bg map[
 	v.Messages = append(v.Messages, ps.Messages...)
 	v.Review, v.ReviewOpen, v.Watches = ps.Review, ps.ReviewOpen, ps.Watches
 	v.Idle = ps.Idle
+	v.OwnerWait = ps.OwnerWait
 	v.Facts = ps.Facts
 	v.NeedsYou = needsYou(ps)
 	v.Roles, v.Lead = roles(p.Cfg, ps, bg), lead(p.Cfg, ps, bg)
