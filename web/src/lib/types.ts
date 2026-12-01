@@ -168,6 +168,13 @@ export interface Idle {
   why?: string;
 }
 
+// OwnerWait is the owner-wait in force (obor idle --owner), whatever the pipeline does: what the lead waits on and
+// since when (epoch seconds).
+export interface OwnerWait {
+  why: string;
+  since: number;
+}
+
 export interface MergeItem {
   task: string;
   stage: string;
@@ -273,6 +280,7 @@ export interface ProjectView {
   review_open?: ReviewOpenStatus;
   watches?: WatchStatus[];
   idle?: Idle;
+  owner_wait?: OwnerWait;
   queue: Queue;
   events: Event[];
   notes?: string[];
@@ -330,6 +338,7 @@ export interface ProjectsEntry {
   full_check?: FullCheck | null;
   paused?: Pause | null;
   review_open?: ReviewOpenStatus;
+  owner_wait?: OwnerWait;
   events: Event[];
   error?: string;
 }

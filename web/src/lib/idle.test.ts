@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { idleText, idleWhen } from "./idle";
+import { idleText, idleWhen, ownerWaitText } from "./idle";
 
 describe("the idle line (T-803)", () => {
   it("words an unacknowledged state as obor status does", () => {
@@ -12,5 +12,14 @@ describe("the idle line (T-803)", () => {
   });
   it("keeps an acknowledgement without a why worded", () => {
     expect(idleText({ since: 0, acked: true })).toBe("idle: acknowledged");
+  });
+});
+
+describe("the owner-wait line", () => {
+  it("words what the lead waits on and since when, as obor status does", () => {
+    expect(ownerWaitText({ why: "the API key", since: 1762338300 }))
+      .toBe("waiting on owner: the API key (since " + idleWhen(1762338300) + ")");
+    expect(ownerWaitText({ why: "the release date", since: 1762338300 }))
+      .toMatch(/^waiting on owner: the release date \(since [A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}\)$/);
   });
 });

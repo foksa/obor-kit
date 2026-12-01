@@ -1,6 +1,7 @@
 // The idle line: serve says when the pipeline empties, the lead acknowledges with obor idle "<why>". The page
-// words the state exactly as obor status does: "idle, not acknowledged since <time>", or "idle: <why>".
-import type { Idle } from "./types";
+// words the state exactly as obor status does: "idle, not acknowledged since <time>", or "idle: <why>". An
+// owner-wait is its own line, in force whatever the pipeline does.
+import type { Idle, OwnerWait } from "./types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -19,4 +20,9 @@ export function idleText(i: Idle): string {
     return "idle: " + (i.why || "acknowledged");
   }
   return "idle, not acknowledged since " + idleWhen(i.since);
+}
+
+// ownerWaitText is the owner-wait's line, as obor status prints it: what the lead waits on and since when.
+export function ownerWaitText(w: OwnerWait): string {
+  return "waiting on owner: " + w.why + " (since " + idleWhen(w.since) + ")";
 }

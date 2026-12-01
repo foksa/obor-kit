@@ -44,6 +44,9 @@ type ProjectStatus struct {
 	Watches []WatchStatus `json:"watches,omitempty"`
 	// Idle is the project's idle state: the pipeline is empty and the lead was told; nil when it has work.
 	Idle *IdleStatus `json:"idle,omitempty"`
+	// OwnerWait is the owner-wait in force (obor idle --owner), whatever the pipeline does: what the lead waits on and
+	// since when. nil: none in force.
+	OwnerWait *OwnerWaitStatus `json:"owner_wait,omitempty"`
 	// Messages is the lines not delivered yet (deliver.go): obor send's, obor brief's, a brief's finished line.
 	Messages []MessageStatus `json:"messages,omitempty"`
 	// Review is the open review request, else "review due: …" when more than 3 tasks merged since the last review
@@ -189,6 +192,13 @@ type IdleStatus struct {
 	Last  string `json:"last,omitempty"`
 	Acked bool   `json:"acked,omitempty"`
 	Why   string `json:"why,omitempty"`
+}
+
+// OwnerWaitStatus is an owner-wait in force (idle.go): what the lead waits on (Why) and since when (Unix seconds, its
+// idle.ack fact's time).
+type OwnerWaitStatus struct {
+	Why   string `json:"why"`
+	Since int64  `json:"since"`
 }
 
 // TaskDriving is a TaskStatus' State while the owner's drive agent works on the task (obor drive): serve sends

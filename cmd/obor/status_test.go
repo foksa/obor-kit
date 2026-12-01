@@ -912,6 +912,34 @@ func TestStatusShowsIdle(t *testing.T) {
 	}
 }
 
+// obor status shows the owner-wait as its own line whatever the pipeline does: alone while a task runs, beside today's
+// idle line when both apply, and no line when none is in force.
+func TestStatusShowsOwnerWait(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 11, 4, 9, 5, 0, 0, time.UTC)
+	when := at.Local().Format("Jan 2 15:04")
+	line := `^waiting on owner: the API key \(since ` + when + `\)$`
+	busy := upProject() // idle nil: the pipeline has work
+	busy.OwnerWait = &wire.OwnerWaitStatus{Why: "the API key", Since: at.Unix()}
+	var b bytes.Buffer
+	writeStatus(&b, busy, at.Add(time.Hour))
+	matchLine(t, b.String(), line, "the wait while a task runs")
+
+	idle := upProject()
+	idle.Idle = &view.Idle{Since: at.Unix(), Last: "T-1 merged abc1234", Acked: true, Why: "waiting on owner: the API key (since " + when + ")"}
+	idle.OwnerWait = &wire.OwnerWaitStatus{Why: "the API key", Since: at.Unix()}
+	b.Reset()
+	writeStatus(&b, idle, at.Add(time.Hour))
+	matchLine(t, b.String(), line, "the wait beside the idle line")
+	matchLine(t, b.String(), `^idle: waiting on owner: the API key \(since `+when+`\)$`, "today's idle line")
+
+	b.Reset()
+	writeStatus(&b, upProject(), at.Add(time.Hour))
+	if strings.Contains(b.String(), "waiting on owner:") {
+		t.Errorf("an owner-wait line with no wait in force:\n%s", b.String())
+	}
+}
+
 // Serve up: its start and age, each lane with serve's task state and agent, serve's open tasks (not dropped) and agents
 // on no lane, each
 // needs-you with the commands serve says answer it (a question obor resume; a red gate obor resume --regate or --sendback, or drop; a

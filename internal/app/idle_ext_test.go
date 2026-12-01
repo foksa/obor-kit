@@ -25,6 +25,9 @@ func TestIdleFreshProject(t *testing.T) {
 		if st := r.app.Status().Project.Idle; st != nil {
 			t.Errorf("status idle %+v before the first end, want none (nothing keys or ages it)", st)
 		}
+		if w := r.app.Status().Project.OwnerWait; w != nil {
+			t.Errorf("status owner_wait %+v with no wait recorded, want none", w)
+		}
 		r.passes()
 		r.later(2 * idleSettle) // past the window: a line would have gone out for any keyed state
 		if n := len(r.idlePosts()); n != 0 {

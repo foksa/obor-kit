@@ -319,6 +319,9 @@ func queueSection(st view.Project, now time.Time) []string {
 			out = append(out, "idle, not acknowledged since "+time.Unix(i.Since, 0).Local().Format("Jan 2 15:04"))
 		}
 	}
+	if w := st.OwnerWait; w != nil { // in force whatever the pipeline does, beside the idle line when both apply
+		out = append(out, "waiting on owner: "+w.Why+" (since "+time.Unix(w.Since, 0).Local().Format("Jan 2 15:04")+")")
+	}
 	if s := q.Scratch; s != nil && s.Why != wire.ScratchGating && s.Why != wire.ScratchPublishing {
 		out = append(out, "scratch "+s.Task+": "+s.Why)
 	}

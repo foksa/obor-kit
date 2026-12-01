@@ -24,6 +24,21 @@ func overviewOf(t *testing.T, v view.Project) ProjectsEntry {
 	return got[0]
 }
 
+// TestOverviewCarriesTheOwnerWait: /api/projects' entry carries the owner-wait in force as serve's status sent it, and
+// none when the lead waits on nothing.
+func TestOverviewCarriesTheOwnerWait(t *testing.T) {
+	t.Parallel()
+	w := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
+	e := overviewOf(t, view.Project{Serve: view.Serve{Up: true}, OwnerWait: w})
+	if e.OwnerWait == nil || *e.OwnerWait != *w {
+		t.Errorf("/api/projects owner_wait %+v, want %+v", e.OwnerWait, w)
+	}
+	e = overviewOf(t, view.Project{Serve: view.Serve{Up: true}})
+	if e.OwnerWait != nil {
+		t.Errorf("/api/projects owner_wait %+v with no wait in force, want none", e.OwnerWait)
+	}
+}
+
 // TestOverviewListsAgentsWaitingForYou: a blocked lead, a blocked role agent and a blocked lane worker are the
 // entry's three waiting agents, each with its role, since when (serve's age back from now) and its pane's note as
 // text (markup kept as written, for the page to escape; none when the pane has none); the needs-you count stays

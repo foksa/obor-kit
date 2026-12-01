@@ -9,6 +9,7 @@
   import { href } from "../lib/route";
   import { dur, human, now, tone, unixOf } from "../lib/format";
   import { fleetRoles, waitingText } from "../lib/fleet";
+  import { ownerWaitText } from "../lib/idle";
   import { tick } from "../lib/clock.svelte";
   import { stageOf } from "../lib/stages";
   import { reviewBadge, reviewTone } from "../lib/review";
@@ -133,6 +134,9 @@
               {:else if p.paused}<Pill state="paused" text="paused" />
               {:else}<Pill state={p.up ? "up" : "down"} text={p.up ? "serve up" : "serve down"} />{/if}
             </div>
+            {#if p.owner_wait}
+              <p class="owner small" title="the lead waits on the owner">{ownerWaitText(p.owner_wait)}</p>
+            {/if}
             {#if p.waiting?.length}
               <div class="waiting" aria-label="Waiting for you">
                 {#each p.waiting as w (w.agent)}
@@ -223,6 +227,7 @@
   .err { margin: 0; color: var(--bad); }
   .waiting { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -4px; }
   .wait { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+  .owner { margin: 0; color: var(--wait); font-weight: 500; }
   .strip { display: flex; gap: 4px; }
   .lane-dot {
     flex: 1; min-width: 0; height: 24px; border-radius: 5px; display: flex; align-items: center; justify-content: center;
