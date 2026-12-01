@@ -951,12 +951,24 @@ func TestValidateLeftoverOverrideFiles(t *testing.T) {
 	want := []string{
 		// agy keeps no project settings file: its saved settings are where the setting lives.
 		"WARN .obor/agy/settings_override.json: nothing reads it; move the setting to ~/.gemini/antigravity-cli/settings.json",
-		"WARN .obor/claude/settings_override.json: nothing reads it; move the setting to .claude/settings.json",
+		"WARN .obor/claude/settings_override.json: nothing reads it; move the setting to .claude/settings.json (an MCP server definition to .mcp.json)",
 		"WARN .obor/codex/config_override.toml: nothing reads it; move the setting to .codex/config.toml",
 		"WARN .obor/opencode/opencode_override.json: nothing reads it; move the setting to opencode.json",
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("validate =\n %q\nwant\n %q", got, want)
+	}
+}
+
+// A redundant kit plugin line .obor/local.json sets is removed by hand: obor setup agents writes only the shared
+// config, so the warning names the local file, never a removal it does not make.
+func TestValidateLocalPluginLine(t *testing.T) {
+	p := newProject(t)
+	p.Write(".obor/local.json", `{"agents":{"kinds":{"opencode":{"plugin":"obor-kind-opencode"}}}}`)
+	if got := validate(t, p); !slices.Equal(got, []string{
+		"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): remove it by hand from .obor/local.json",
+	}) {
+		t.Errorf("validate = %q; want the local.json warning", got)
 	}
 }
 

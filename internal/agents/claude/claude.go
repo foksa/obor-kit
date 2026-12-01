@@ -55,7 +55,7 @@ func approvedServers(in agents.Start) map[string]any {
 		return out
 	}
 	proj, _ := projectSettings(in)
-	own, _ := objectFile(in.Read, filepath.Join(in.Dir, ".mcp.json"))[serversKey].(map[string]any)
+	own, _ := objectFile(in.Read, filepath.Join(in.Dir, MCPFile))[serversKey].(map[string]any)
 	for name, def := range own {
 		if proj.approves(name) {
 			out[name] = def
@@ -138,8 +138,15 @@ func (kind) Start(in agents.Start) []string {
 // SettingsFile is the project's committed settings file, relative to the start dir.
 const SettingsFile = ".claude/settings.json"
 
+// MCPFile is the project's committed MCP server file, relative to the start dir: its mcpServers, which the project's
+// settings approve.
+const MCPFile = ".mcp.json"
+
 // ProjectConfig (agents.ProjectConfig) is the file a setting for Claude's agents belongs in.
 func (kind) ProjectConfig() string { return SettingsFile }
+
+// MCPProjectFile (agents.MCPProjectFile) is the file Claude's project MCP server definitions belong in.
+func (kind) MCPProjectFile() string { return MCPFile }
 
 // settings are the keys of a project's settings file (nil: no file, or one that does not parse).
 type settings map[string]json.RawMessage

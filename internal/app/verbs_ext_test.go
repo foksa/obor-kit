@@ -30,7 +30,7 @@ func TestCustomRoleVerbsAdmission(t *testing.T) {
 		}
 		methods := map[string]method{
 			wire.MethodSpecSet: {func() wire.Req { return &wire.SpecSetReq{Task: "T-9", Spec: "no title"} },
-				"spec_set: the lead or the owner sets a spec, not %s (role %s)",
+				"spec set: the lead or the owner sets a spec, not %s (role %s)",
 				"spec set T-9: "},
 			wire.MethodDispatch: {func() wire.Req {
 				return &wire.DispatchReq{Task: "T-9", Lane: "L-99",

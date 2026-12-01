@@ -86,10 +86,10 @@ func TestSocketDialChecksProtocol(t *testing.T) {
 
 func TestSocketPathLimit(t *testing.T) {
 	t.Parallel()
-	long := "/" + strings.Repeat("a", 104)
+	long := "/" + strings.Repeat("a", project.MaxSocketPath)
 	_, err := herdr.Dial(ctx, long)
 	if !errors.Is(err, errUnavailable) || !strings.Contains(err.Error(), strconv.Itoa(project.MaxSocketPath)) {
-		t.Errorf("Dial on a 105-byte path: %v, want unavailable naming the limit", err)
+		t.Errorf("Dial on a %d-byte path: %v, want unavailable naming the limit", len(long), err)
 	}
 }
 
