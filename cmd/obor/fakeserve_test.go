@@ -50,17 +50,29 @@ type sentCall struct {
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with
-// reply (or err), and records the requests.
+// reply (or err, or the method's own reply from replyWith), and records the requests.
 type fakeServe struct {
 	mu      sync.Mutex
 	calls   []sentCall
-	methods []string // the method of each call
-	n       int      // requests of any method
+	methods []string          // the method of each call
+	reply   string            // the reply every method not in replies gets
+	replies map[string]string // replyWith: a method's reply
+	n       int               // requests of any method
 	ln      net.Listener
 }
 
 // stop closes the socket (its file removed): serve down.
 func (f *fakeServe) stop() { _ = f.ln.Close() }
+
+// replyWith sets the reply one method gets ("": reply).
+func (f *fakeServe) replyWith(method, reply string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.replies == nil {
+		f.replies = map[string]string{}
+	}
+	f.replies[method] = reply
+}
 
 // startFakeServe is a fakeServe on root's socket, and a fresh state home.
 func startFakeServe(t *testing.T, root string, st wire.Status, reply, errText string) (home string, f *fakeServe) {
@@ -80,7 +92,7 @@ func startFakeServeAt(t *testing.T, sock string, st wire.Status, reply, errText 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { ln.Close() })
-	f := &fakeServe{ln: ln}
+	f := &fakeServe{ln: ln, reply: reply}
 	go func() {
 		for {
 			c, err := ln.Accept()
@@ -97,6 +109,10 @@ func startFakeServeAt(t *testing.T, sock string, st wire.Status, reply, errText 
 			f.n++
 			if req.Call != nil {
 				f.calls, f.methods = append(f.calls, *req.Call), append(f.methods, req.Method)
+			}
+			reply := f.reply
+			if r, ok := f.replies[req.Method]; ok {
+				reply = r
 			}
 			f.mu.Unlock()
 			ans := map[string]any{"reply": reply, "error": errText}

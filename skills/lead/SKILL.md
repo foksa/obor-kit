@@ -92,7 +92,10 @@ panes: never start, stop, message, relabel or close an obor agent or its pane th
   stays for "when T-xx merges, do X"; the idle line is for "nothing is left" (30 minutes unanswered: a second line and
   the owner is notified). Waiting on the owner: `obor idle --owner "<what you wait on>"` once; new idle lines then need
   no answer until the owner's next prompt, your plain `obor idle "<why>"`, or 12 h — your own dispatch, brief or
-  review request keeps the wait in force. The owner answered some other way: `obor idle "<why>"` ends it.
+  review request keeps the wait in force. The owner answered some other way: `obor idle "<why>"` ends it. A prompt
+  that ends the wait says so in its context (`obor (lead): this prompt ended your wait on the owner (<why>)`); if the
+  owner did not type it (a scheduled wake, a channel or page event, a start prompt, a tool's notice), put the wait back:
+  `obor idle --owner "<why>"`.
 
 ## Watch
 A merge you must act on (restart serve after it, a step by hand): `obor watch T-xx --note "<what to do>"`, instead of a
