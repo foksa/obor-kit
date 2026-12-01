@@ -9,29 +9,26 @@ import (
 // The pick: CONF_AGY_MODEL when set, else the first "-low" slug of agy's list, else its last row; no list is a SKIP
 // with the reason.
 func TestAgyModel(t *testing.T) {
-	list := "Fetching available models...\n" +
-		"gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n" +
-		"gemini-4-hydrogen-low\tGemini 4 Hydrogen (Low)\n" +
-		"gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)\n"
-	noLow := "gemini-4-hydrogen-xhigh\tGemini 4 Hydrogen (XHigh)\n" +
-		"gemini-3.8-flash-high\tGemini 3.8 Flash (High)\n"
+	list := []string{"gemini-4-hydrogen-xhigh", "gemini-4-hydrogen-low", "gemini-4-hydrogen-high"}
+	noLow := []string{"gemini-4-hydrogen-xhigh", "gemini-3.8-flash-high"}
 	cases := []struct {
-		name, env, out, readErr string
-		want, wantWhy           string // want: the slug; wantWhy: the SKIP reason's text
+		name, env, readErr string
+		slugs              []string
+		want, wantWhy      string // want: the slug; wantWhy: the SKIP reason's text
 	}{
-		{"CONF_AGY_MODEL set", "gemini-9-fixed", list, "", "gemini-9-fixed", ""},
-		{"a -low slug in the list", "", list, "", "gemini-4-hydrogen-low", ""},
-		{"no -low slug: the list's last row", "", noLow, "", "gemini-3.8-flash-high", ""},
-		{"an answer with no model", "", "Fetching available models...\n", "", "", "agy models lists no model"},
-		{"a failed read", "", "", "exit 1: not signed in", "", "agy models: exit 1: not signed in"},
+		{"CONF_AGY_MODEL set", "gemini-9-fixed", "", list, "gemini-9-fixed", ""},
+		{"a -low slug in the list", "", "", list, "gemini-4-hydrogen-low", ""},
+		{"no -low slug: the list's last row", "", "", noLow, "gemini-3.8-flash-high", ""},
+		{"an answer with no model", "", "", nil, "", "agy models lists no model"},
+		{"a failed read", "", "exit 1: not signed in", nil, "", "agy models: exit 1: not signed in"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			models := func() ([]byte, error) {
+			models := func() ([]string, error) {
 				if c.readErr != "" {
 					return nil, errors.New(c.readErr)
 				}
-				return []byte(c.out), nil
+				return c.slugs, nil
 			}
 			got, why := agyModel(func(key string) string {
 				if key != "CONF_AGY_MODEL" {

@@ -34,9 +34,10 @@ const (
 	agySettingsGo = "kinds/agy/kind/settings.go" // its start's settings file
 )
 
-// agyModels is `agy models` in the tier's own environment: the list the kind's start check reads. A failed read names
-// its output's last line, as the check's own error does (agy prints "Fetching available models..." first).
-func agyModels() ([]byte, error) {
+// agyModels is agy's own model list in the tier's environment (the list the kind's start check reads) as its slugs. A
+// failed read names its output's last line, as the check's own error does (agy prints "Fetching available models..."
+// first).
+func agyModels() ([]string, error) {
 	path, err := exec.LookPath("agy")
 	if err != nil {
 		return nil, err
@@ -48,7 +49,7 @@ func agyModels() ([]byte, error) {
 		}
 		return nil, err
 	}
-	return []byte(out), nil
+	return kind.Slugs([]byte(out)), nil
 }
 
 // agyStatic: `agy --help` still lists every flag and subcommand the kind's start and headless forms use.
