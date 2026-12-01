@@ -7,7 +7,7 @@
   import { api } from "../lib/api";
   import { href } from "../lib/route";
   import { agentStatusText, dur, now, roleName, splitTasks, unixOf } from "../lib/format";
-  import { idleText } from "../lib/idle";
+  import { idleText, ownerWaitBanner } from "../lib/idle";
   import { fileName, reviewActive, reviewStageText, reviewTone } from "../lib/review";
   import { briefActive, briefCards, briefFirstLine, briefFull, briefStage, briefTone } from "../lib/brief";
   import { stageOf, taskOf } from "../lib/stages";
@@ -34,6 +34,8 @@
   onDestroy(() => live.stop());
 
   const v = $derived(live.data);
+  // The owner-wait is in force whatever the pipeline does; the idle banner words it too while the project is idle.
+  const ownerWait = $derived(ownerWaitBanner(v?.idle, v?.owner_wait));
   const lanes = $derived(v?.lanes || []);
   const busy = $derived(lanes.filter((l) => !l.free));
   const free = $derived(lanes.filter((l) => l.free));
@@ -106,6 +108,12 @@
         {#if v.paused.reason}<span>{v.paused.reason}</span>{/if}
         {#if v.paused.by}<span class="muted small">by {v.paused.by}</span>{/if}
         <a class="btn sm" href={href.setup(project)} style="margin-left: auto">Resume in Setup</a>
+      </div>
+    {/if}
+
+    {#if ownerWait}
+      <div class="banner wait">
+        <strong>{ownerWait}</strong>
       </div>
     {/if}
 
