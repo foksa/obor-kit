@@ -351,8 +351,8 @@ func TestShimKindHookNoBinaryWorktree(t *testing.T) {
 	}
 }
 
-// A kit between trees (the pinned binary of its VERSION is not in ~/.obor/bin yet) runs the newest verified release
-// there for `kind <name> hook` too, saying so on stderr: the kind hook is the same no-binary rule.
+// A kit between trees (the pinned binary of its VERSION is not in ~/.obor/bin yet) runs the highest verified release
+// below its VERSION there for `kind <name> hook` too, saying so on stderr: the kind hook is the same no-binary rule.
 func TestShimKindHookFallsBackToVerifiedRelease(t *testing.T) {
 	t.Parallel()
 	k := newKindFixture(t)

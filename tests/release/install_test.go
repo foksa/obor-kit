@@ -63,17 +63,33 @@ func treePath(t *testing.T, rel string) string {
 }
 
 // commitVersion writes a kit at version v into the source repo and tags it: the tree's shim, VERSION v,
-// a file:// release URL, and the checksum line for a fake release binary it places in the download dir.
+// a file:// release URL, and the checksum line for a fake release binary it places in the download dir. The binary
+// reports v from `obor version`, as a release's does.
 func (f *installFixture) commitVersion(t *testing.T, v string) {
+	t.Helper()
+	f.commitVersionReporting(t, v, v)
+}
+
+// commitVersionReporting is commitVersion for a release binary whose `obor version` reports reported: a cache holding
+// another release's file under this tag's name.
+func (f *installFixture) commitVersionReporting(t *testing.T, v, reported string) {
 	t.Helper()
 	asset := shimAsset(v)
 	bin := filepath.Join(f.download, asset)
-	writeExec(t, bin, "#!/bin/bash\necho \"release binary $*\"\n")
+	writeExec(t, bin, "#!/bin/bash\ncase \"$1\" in\n"+
+		"version) echo \"obor v"+reported+" (/releases/"+asset+")\" ;;\n"+
+		"*) echo \"release binary $*\" ;;\nesac\n")
 	sum := sha256.Sum256([]byte(readFile(t, bin)))
 	writeExec(t, filepath.Join(f.src, "bin", "obor"), string(treeFile(t, "bin/obor")))
 	writeFile(t, filepath.Join(f.src, "VERSION"), v+"\n")
 	writeFile(t, filepath.Join(f.src, "bin", "release-url"), "file://"+f.download+"/obor-%VERSION%-%OS%-%ARCH%\n")
-	writeFile(t, filepath.Join(f.src, "bin", "checksums.txt"), fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset))
+	// The catalog is cumulative, as `make release` leaves it: an older tree's release stays listed beside this one.
+	catalog := ""
+	if b, err := os.ReadFile(filepath.Join(f.src, "bin", "checksums.txt")); err == nil {
+		catalog = string(b)
+	}
+	writeFile(t, filepath.Join(f.src, "bin", "checksums.txt"),
+		catalog+fmt.Sprintf("%s  %s\n", hex.EncodeToString(sum[:]), asset))
 	f.Git(f.src, "add", "-A")
 	f.Git(f.src, "commit", "-q", "-m", "release v"+v)
 	f.Git(f.src, "tag", "v"+v)
@@ -142,7 +158,7 @@ func TestInstallFresh(t *testing.T) {
 	if target, err := os.Readlink(f.link()); err != nil || target != filepath.Join(f.kitDir(), "bin", "obor") {
 		t.Errorf("~/.local/bin/obor -> %q (%v), want %q", target, err, filepath.Join(f.kitDir(), "bin", "obor"))
 	}
-	if !strings.Contains(stdout, "release binary version") {
+	if !strings.Contains(stdout, "obor v0.2.0") {
 		t.Errorf("`obor version` did not run the fetched v0.2.0 release:\n%s", stdout)
 	}
 	if !f.Exists(filepath.Join(f.home, ".obor", "bin", shimAsset("0.2.0"))) {
@@ -253,7 +269,7 @@ func TestInstallMissingRelease(t *testing.T) {
 	if want := "FAIL cannot fetch " + asset; !strings.Contains(stderr, want) {
 		t.Errorf("exit %d, stderr %q; want the shim's %q", rc, stderr, want)
 	}
-	if strings.Contains(stdout, "release binary version") {
+	if strings.Contains(stdout, "obor installed:") {
 		t.Errorf("the install reported a version it never fetched:\n%s", stdout)
 	}
 }
@@ -367,6 +383,34 @@ func TestInstallMigrationRestoresTheLegacyDirectory(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// A release binary whose `obor version` is not the tag (a wrong file under the release's cache name) stops the install
+// before the link moves: the message names both versions and ~/.obor/kit still points at the old tree.
+func TestInstallStopsOnAVersionMismatch(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t, "0.1.0")
+	if rc, _, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("install v0.1.0: exit %d\n%s", rc, stderr)
+	}
+	old := filepath.Join(f.home, ".obor", "kits", "v0.1.0")
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Fatalf("precondition: ~/.obor/kit -> %q (%v), want the v0.1.0 tree", target, err)
+	}
+	f.commitVersionReporting(t, "0.2.0", "0.1.9")
+	f.Git(f.src, "push", "-q", f.bare, "v0.2.0")
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc == 0 {
+		t.Fatalf("install succeeded with a binary that reports another version:\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+	for _, want := range []string{"v0.2.0", "v0.1.9"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("exit %d, stderr %q; want both versions, %q missing", rc, stderr, want)
+		}
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Errorf("~/.obor/kit -> %q (%v) after the stopped install, want the old tree %q", target, err, old)
 	}
 }
 
