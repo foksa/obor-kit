@@ -22,7 +22,8 @@ type blockedWait struct {
 // blockedRule toasts the owner for the first agent an observation finds blocked that has not been toasted for this
 // wait: keyed by the agent and the moment its status became blocked (App.blocked), so a pass after the first sends
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
-// toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} line toasts it already.
+// toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} line toasts it already,
+// and so is a pane with a trust needs-you in force: the needs rule toasts that one.
 // The toast's body is the pane's note, else the first line of the question the screen shows (the watchdog's read).
 // The rule has no line, so another blocked agent waits a pass: each is its own key, and the next tick or a pane event
 // picks it up. The wait's moment and the toast's record are the process's live state (App.blocked, like the
@@ -37,7 +38,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 			continue
 		}
 		agent, ok := p.reg.WhoIs(pane)
-		if !ok || p.blockedSkipped(agent, pane.Cwd) {
+		if !ok || p.trustShown(pane.ID) || p.blockedSkipped(agent, pane.Cwd) {
 			continue
 		}
 		since := o.since.UnixNano()

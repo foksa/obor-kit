@@ -13,7 +13,8 @@ import (
 
 // TestBlockedRule is the blocked agent's rule table: every agent pane obor resolves that the terminal reports blocked
 // gets one toast per wait, none while it stays blocked, and one more for a new wait; a lane worker of an open task is
-// the watchdog's. The toast's delivery result is logged once per serve start.
+// the watchdog's, and a pane with a trust needs-you is the needs rule's. The toast's delivery result is logged once per
+// serve start.
 func TestBlockedRule(t *testing.T) {
 	t.Parallel()
 	pass := func(h *harness) {
@@ -126,13 +127,28 @@ func TestBlockedRule(t *testing.T) {
 			t.Errorf("toasts %q, want %q", h.panes.notes, want)
 		}
 	})
-	t.Run("after a serve restart while blocked: none", func(t *testing.T) {
+	t.Run("a role agent blocked at its trust dialog: the trust needs-you's one toast", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		role(h) // pj-rev's pane w1:p4, blocked
+		const hint = "pj-rev waits at a 'Trust this folder?' dialog in pane w1:p4: select its trust option"
+		h.a.trustNeeds(h.proj(), "pj-rev", &trustHold{pane: "w1:p4", hint: hint})
+		h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}, {name: ruleBlocked, when: blockedRule}},
+			withAppCfg(h.a, &Loop{}))
+		if len(h.panes.notes) != 1 {
+			t.Fatalf("toasts %q, want the trust needs-you's one alone", h.panes.notes)
+		}
+		if !strings.Contains(h.panes.notes[0], hint) {
+			t.Errorf("toast %q, want the trust needs-you's, its reason %q", h.panes.notes[0], hint)
+		}
+	})
+	t.Run("after a project reload while blocked: none", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)
 		lead(h)
 		pass(h)
-		restartRig(t, h)
-		h.connect() // a restarted serve connects again: the same pane observation and identity table
+		reloadRig(t, h)
+		h.connect() // a reloaded project connects again: the same pane observation and identity table
 		assertResolved(t, h, "w1:p3")
 		pass(h)
 		if len(h.panes.notes) != 1 {

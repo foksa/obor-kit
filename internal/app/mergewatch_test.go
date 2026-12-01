@@ -57,11 +57,11 @@ func TestWatchRule(t *testing.T) {
 			lines: []string{"[obor] T-2 dropped: superseded by T-3 (watch T-1,T-2 ended)"}},
 		{name: "unwatched (obor watch --rm): no line",
 			steps: []lineStep{watch("T-1", ""), unwatch, taskMerged("T-1", sha1), pass, pass}},
-		{name: "a restart after the line: not sent again",
-			steps: []lineStep{watch("T-1", ""), taskMerged("T-1", sha1), pass, restartRig, pass, pass},
+		{name: "a project reload after the line: not sent again",
+			steps: []lineStep{watch("T-1", ""), taskMerged("T-1", sha1), pass, reloadRig, pass, pass},
 			lines: []string{"[obor] T-1 merged 1111111"}},
 		{name: "a line recorded without of: not sent again",
-			steps: []lineStep{watch("T-1", ""), taskMerged("T-1", sha1), oldLine, restartRig, pass, pass}},
+			steps: []lineStep{watch("T-1", ""), taskMerged("T-1", sha1), oldLine, reloadRig, pass, pass}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -84,7 +84,7 @@ func TestWatchRule(t *testing.T) {
 }
 
 // A watch's note belongs to its watch, not to the task: the open watch's line carries it, and a
-// later watch of the same task (a new call id) gets the outcome alone, before a restart and after one (a replay
+// later watch of the same task (a new call id) gets the outcome alone, before a project reload and after one (a replay
 // keeps the watch closed).
 func TestWatchNoteEndsWithItsLine(t *testing.T) {
 	t.Parallel()
@@ -117,7 +117,7 @@ func TestWatchNoteEndsWithItsLine(t *testing.T) {
 	if reply := watchAgain("w2"); reply != alone {
 		t.Errorf("a watch after the line: %q, want %q (its note was already acted on)", reply, alone)
 	}
-	restartRig(t, h)
+	reloadRig(t, h)
 	if reply := watchAgain("w3"); reply != alone {
 		t.Errorf("a watch after a replay: %q, want %q", reply, alone)
 	}
