@@ -157,7 +157,7 @@ type OwnerTyped func(root, agent string) (string, error)
 func ownerEndedLine(why string) string {
 	return "obor (lead): this prompt ended your wait on the owner (" + why + "): obor took it for the owner's typed " +
 		"prompt. If the owner did not type it (a scheduled wake, a channel or page event, a start prompt, a tool's " +
-		`notice), put the wait back: obor idle --owner "` + why + `"`
+		"notice), put the wait back: obor idle --owner " + project.ShellQuote(why)
 }
 
 // hookLines is the text of the lines the lead's hook hands over ("": none): asked through lines only when its lines
