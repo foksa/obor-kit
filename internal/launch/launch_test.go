@@ -3609,7 +3609,7 @@ func TestRestartLockHeld(t *testing.T) {
 // resume carries none, a role without a skill starts bare.
 func TestFreshStartRolePrompt(t *testing.T) {
 	t.Parallel()
-	const plain = "read /kit/skills/lead/SKILL.md and follow it"
+	const plain = "[obor] read /kit/skills/lead/SKILL.md and follow it"
 	for _, c := range []struct {
 		name, agent, role, typ, kind string
 		req                          launch.Request

@@ -12,6 +12,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/wire"
+	"obor/internal/roles"
 	"obor/internal/testkit"
 )
 
@@ -397,6 +398,9 @@ func TestPromptOnlyWorkersAndFailOpen(t *testing.T) {
 func TestPersonTyped(t *testing.T) {
 	t.Parallel()
 	const idle = "[obor] idle: nothing in flight (last: [obor pj-int] merged T-05) — dispatch next, or obor idle \"<why nothing>\""
+	// StartPrompt's skill-file forms carry the `[obor] ` tag: a fresh OpenCode or pi lead's start prompt is not the
+	// owner's typing and ends no owner-wait.
+	lead, _ := roles.Lookup("lead")
 	// The first line decides: a post that starts with one of obor's lines is obor's, its later lines' tags aside.
 	for _, c := range []struct {
 		p    string
@@ -407,6 +411,8 @@ func TestPersonTyped(t *testing.T) {
 		{idle, false},
 		{"[obor] needs-you T-05 (L-01): stalled → obor resume T-05\nhi", false},
 		{"[obor other] release v0.12 is out\n[obor] needs-you T-05 (L-01): stalled → obor resume T-05", false},
+		{lead.StartPrompt(nil, "/kit"), false},
+		{lead.HandoffPrompt(nil, "/kit"), false},
 		{"/clear", false},
 		{autoContinue, false},
 		{"<system-reminder>x</system-reminder>", false},

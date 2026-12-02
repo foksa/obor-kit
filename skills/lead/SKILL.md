@@ -19,7 +19,7 @@ starts a fresh session, `--resume` continues the last one. In a project never se
 `obor init` first, then starts the lead.
 
 How you were started: obor's first prompt names this skill, `/obor:lead` on an agent that takes the plugin's slash
-command and this file's path on any other agent.
+command and `[obor] read <this file's path> and follow it` on any other agent.
 - With `handoff` (the fresh session `obor restart <you> --handoff` starts after a Handoff): run the start checks below
   and continue from the Handoff's next steps.
 - Without it (`obor lead`, Claude's `/clear`, pi's `/new`, a typed `/obor:lead` where the agent takes the slash

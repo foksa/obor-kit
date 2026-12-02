@@ -84,10 +84,10 @@ func TestStartPrompt(t *testing.T) {
 		{name: "a skills kind: the slash form", role: lead, kind: slash, kit: "/kit", want: "/obor:lead"},
 		{name: "a skills kind, handoff", role: lead, kind: slash, kit: "/kit", handoff: true, want: "/obor:lead handoff"},
 		{name: "a kind without skills: the skill file", role: lead, kind: plain, kit: "/kit",
-			want: "read /kit/skills/lead/SKILL.md and follow it"},
+			want: "[obor] read /kit/skills/lead/SKILL.md and follow it"},
 		{name: "a kind without skills, handoff", role: lead, kind: plain, kit: "/kit", handoff: true,
-			want: "read /kit/skills/lead/SKILL.md and follow it, with the argument handoff"},
-		{name: "no kind: the skill file", role: lead, kit: "/kit", want: "read /kit/skills/lead/SKILL.md and follow it"},
+			want: "[obor] read /kit/skills/lead/SKILL.md and follow it, with the argument handoff"},
+		{name: "no kind: the skill file", role: lead, kit: "/kit", want: "[obor] read /kit/skills/lead/SKILL.md and follow it"},
 		{name: "a role with no skill", role: worker, kind: slash, kit: "/kit", want: ""},
 		{name: "a kind without skills and no kit", role: lead, kind: plain, want: ""},
 	} {

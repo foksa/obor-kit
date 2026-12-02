@@ -1,7 +1,8 @@
 # Role: lead
 
 The lead's role text is the `lead` skill (`skills/lead/SKILL.md` in the obor kit, with its side files): obor's first
-prompt names it, `/obor:lead` on an agent that takes the plugin's slash command and the file's path on any other agent.
+prompt names it, `/obor:lead` on an agent that takes the plugin's slash command and `[obor] read <this file's path> and
+follow it` on any other agent.
 The project's `docs/agents/lead.md` holds only what differs in this project.
 
 ## This project
