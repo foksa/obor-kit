@@ -23,7 +23,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - 12-01: **v0.49.1 shipped** (owner). After-tag wave T-1701..T-1711 (owner-wait prefix and ending line, agy live model
   pick, fallback candidate choice, installer version check, inbox ownership, status/web owner-wait, validate/socket
   nits, trust toast once); RV-299..RV-301 closed; DD-v0.49.2 opus + sol + advice; **v0.49.2 released 12-01** (main
-  38dc6884), owner ships. gemini stays disabled (owner 12-01).
+  38dc6884), **shipped 12-02**. gemini stays disabled (owner 12-01). T-1712 (start prompt tagged), T-1713 (installer wording) merged for the next release.
 - **Next:** the after-tag items (Open, "v0.49.0 advice", "v0.49.1 advice"); Rex field issues as they come.
 
 ## Owner decisions pending
