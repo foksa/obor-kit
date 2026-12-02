@@ -320,7 +320,7 @@ func TestLeadStartPromptPerKind(t *testing.T) {
 				t.Fatalf("exit %d\n%s", rc, out)
 			}
 			calls := x.calls()
-			if prompt := "read " + x.p.Base + "/skills/lead/SKILL.md and follow it"; !strings.Contains(calls, "agent.start") ||
+			if prompt := "[obor] read " + x.p.Base + "/skills/lead/SKILL.md and follow it"; !strings.Contains(calls, "agent.start") ||
 				!strings.Contains(calls, prompt) || strings.Contains(calls, "/obor:lead") {
 				t.Errorf("started without the plain prompt %q:\n%s", prompt, calls)
 			}

@@ -220,7 +220,7 @@ func (r Role) SkillFile(kit string) string {
 
 // StartPrompt is the first prompt of a fresh start of kind k in this role, from the skill the role names: a kind
 // that takes a plugin's slash command as its first prompt (agents.Caps.Skills) gets /obor:<skill> (the lead's
-// /obor:lead); any other kind, none included, gets a plain prompt naming the skill file in kit (`read
+// /obor:lead); any other kind, none included, gets a plain prompt naming the skill file in kit (`[obor] read
 // <kit>/skills/lead/SKILL.md and follow it`). "" when the role has no skill, or kind k takes no slash command and kit
 // is "" (there is no file to name).
 func (r Role) StartPrompt(k agents.Kind, kit string) string {
@@ -231,14 +231,15 @@ func (r Role) StartPrompt(k agents.Kind, kit string) string {
 		return "/obor:" + r.Skill
 	}
 	if file := r.SkillFile(kit); file != "" {
-		return "read " + file + " and follow it"
+		return "[obor] read " + file + " and follow it"
 	}
 	return ""
 }
 
 // HandoffPrompt is StartPrompt's handoff form, for a fresh session that continues from a Handoff: the role's slash
 // command with the argument `handoff` (the lead's `/obor:lead handoff`), else its skill-file prompt with the argument
-// spelled out (`read <kit>/skills/lead/SKILL.md and follow it, with the argument handoff`); "" where StartPrompt is.
+// spelled out (`[obor] read <kit>/skills/lead/SKILL.md and follow it, with the argument handoff`); "" where StartPrompt
+// is.
 func (r Role) HandoffPrompt(k agents.Kind, kit string) string {
 	p := r.StartPrompt(k, kit)
 	switch {
