@@ -414,6 +414,52 @@ func TestInstallStopsOnAVersionMismatch(t *testing.T) {
 	}
 }
 
+// The version refusal names the cached file it ran (a restored cache, a fork) and says to remove it and re-run; once
+// removed, the re-run fetches the release over the missing file and the install finishes.
+func TestInstallRefusalNamesTheCachedBinary(t *testing.T) {
+	t.Parallel()
+	f := newInstallFixtureVersions(t, "0.1.0")
+	if rc, stdout, stderr := f.install(t, os.Getenv("PATH")); rc != 0 {
+		t.Fatalf("install v0.1.0: exit %d\nstdout: %s\nstderr: %s", rc, stdout, stderr)
+	}
+	old := filepath.Join(f.home, ".obor", "kits", "v0.1.0")
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Fatalf("precondition: ~/.obor/kit -> %q (%v), want the v0.1.0 tree", target, err)
+	}
+	f.commitVersion(t, "0.2.0")
+	f.Git(f.src, "push", "-q", f.bare, "v0.2.0")
+	// The upgrade's release file is right, but its cache name already holds another release's binary: the shim runs
+	// the file instead of fetching over it.
+	cached := filepath.Join(f.home, ".obor", "bin", shimAsset("0.2.0"))
+	writeExec(t, cached, "#!/bin/sh\necho \"obor v0.1.9 (/restored/cache)\"\n")
+	rc, stdout, stderr := f.install(t, os.Getenv("PATH"))
+	if rc == 0 {
+		t.Fatalf("install succeeded with a cached binary that reports another version:\nstdout: %s\nstderr: %s", stdout, stderr)
+	}
+	for _, want := range []string{cached, "remove it, then re-run"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("exit %d, stderr %q; want %q", rc, stderr, want)
+		}
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil || target != old {
+		t.Errorf("~/.obor/kit -> %q (%v) after the refused install, want the v0.1.0 tree %q", target, err, old)
+	}
+	if err := os.Remove(cached); err != nil {
+		t.Fatal(err)
+	}
+	rc, stdout, stderr = f.install(t, os.Getenv("PATH"))
+	if rc != 0 {
+		t.Fatalf("install after removing %s: exit %d\nstdout: %s\nstderr: %s", cached, rc, stdout, stderr)
+	}
+	if target, err := os.Readlink(f.kitDir()); err != nil ||
+		target != filepath.Join(f.home, ".obor", "kits", "v0.2.0") {
+		t.Errorf("~/.obor/kit -> %q (%v) after the re-run, want the v0.2.0 tree", target, err)
+	}
+	if !strings.Contains(stdout, "obor installed: obor v0.2.0") {
+		t.Errorf("the re-run did not report the fetched v0.2.0:\n%s", stdout)
+	}
+}
+
 // P7-1: the one export PATH line is printed when ~/.local/bin is not on PATH, and not when it is; nothing else touches
 // the shell's rc.
 func TestInstallPathLine(t *testing.T) {
