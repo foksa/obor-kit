@@ -1,7 +1,8 @@
 #!/bin/sh
 # obor install: the kit at the newest release tag in ~/.obor/kits/<tag>, linked by ~/.obor/kit, then `obor version`
 # from that tree once so the release binary is fetched and checksum-checked. Re-running this script is the upgrade.
-# The fetched binary's `obor version` must report the tag; another version stops the install with the link unchanged.
+# The fetched `obor version` must report the tag; another version stops the install, naming the cached file to remove
+# and re-run, with the link unchanged.
 # The new tree is installed beside the old one and its binary is fetched before the link moves to it, so a hook
 # running during an install sees the old kit or the new one, never neither. A legacy directory at ~/.obor/kit is the
 # one exception: it moves aside for the rename-plus-link that makes it a link, and the EXIT trap restores it if the
@@ -74,9 +75,19 @@ fi
 installed=$(cd "$new" && OBOR_NO_SELF_HOST=1 ./bin/obor version) || fail "obor version failed"
 [ -n "$installed" ] || fail "obor version printed nothing"
 # The staged tree's binary is the tag's release. A file under the release's cache name that is not it (a restored
-# cache, a fork) is refused here, with the link unchanged.
+# cache, a fork) is refused here, with the link unchanged: the message names that cached file, as bin/obor names it
+# (~/.obor/bin/obor-<v>-<os>-<arch>, the platform from uname's values), so removing it and re-running fetches the
+# release over the missing file.
 reported=$(printf '%s\n' "$installed" | awk 'NR == 1 { print $2 }')
-[ "$reported" = "$tag" ] || fail "the binary at $new reports '$reported', not $tag: $kit is unchanged"
+if [ "$reported" != "$tag" ]; then
+  cached_os=$(uname -s | tr '[:upper:]' '[:lower:]')
+  cached_arch=$(uname -m)
+  case "$cached_arch" in
+    x86_64|amd64) cached_arch=amd64 ;;
+    arm64|aarch64) cached_arch=arm64 ;;
+  esac
+  fail "the cached binary $home/.obor/bin/obor-${tag#v}-$cached_os-$cached_arch reports '$reported', not $tag: remove it, then re-run the install; $kit is unchanged"
+fi
 
 # One rename of the link: the kit and the binary its VERSION names switch together. A legacy checkout at ~/.obor/kit is
 # moved aside first, and the trap puts it back if this shell stops before the link exists.
