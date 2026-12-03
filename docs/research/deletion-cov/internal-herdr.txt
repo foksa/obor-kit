@@ -1,0 +1,17 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); a greedy set cover over internal/herdr's tests kept the fewest tests covering every block they cover, and these are the tests it never needed (meta-tests that read source or docs as data left out).
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestPlaceChoosesTheProjectsWorkspace	internal/herdr/setup_test.go:281-373	93	TestPlaceAsksWithHerdrsFacts, TestPlaceCarriesOutTheDecision
+TestSocketSnapshotAndAgents	internal/herdr/socket_test.go:109-173	65	TestTerminalContract, TestSocketOnceFailure, TestStreamRefreshesPaneMetadata, TestStreamStatusAfterCloseOnAnotherConnection, TestCloseProjectClosesOnlyWhatIsOurs
+TestStartNameTakenAndNotReady	internal/herdr/start_test.go:275-331	57	TestStartBusyOnFirstPrompt, TestSocketStartNameTaken, TestStartCases
+TestStreamNewPaneReadAfterSubscribe	internal/herdr/socket_test.go:942-996	55	TestPanesSubscribe, TestStreamDropsStatusOlderThanSnapshot
+TestAgentLaunchFact	internal/herdr/socket_test.go:1321-1368	48	TestTerminalContract, TestSocketPanesLayoutTabs
+TestSocketRequestParams	internal/herdr/socket_test.go:175-214	40	TestSocketPanesLayoutTabs, TestTerminalContract, TestPanesPromptAgainClearsTheLine, TestCloseProjectClosesOnlyWhatIsOurs, TestSocketStartNameTaken
+TestErrorCodesAsPredicates	internal/herdr/socket_test.go:288-322	35	TestTerminalContract, TestStreamEnds
+TestSocketStartSentOnce	internal/herdr/socket_test.go:250-284	35	TestSocketErrors, TestSocketStartNameTaken, TestTerminalContractFailsOnAMissingPane
+TestSubscribeClosesCreateRace	internal/herdr/socket_test.go:685-715	31	TestStreamRefreshEndsOnLayoutChange, TestPanesPromptAgainClearsTheLine
+TestStartNotTakenForAnOldAgent	internal/herdr/start_test.go:241-270	30	TestStartBusyOnFirstPrompt, TestStartWaitsForHerdrsAnswer, TestTerminalContract, TestNotifyReadsShownAndReason
+TestPanesSessionAndTranscript	internal/herdr/panes_test.go:288-312	25	TestPanesInstanceIsTheSocketFileTime, TestStreamRefreshesPaneMetadata, TestCloseProjectClosesOnlyWhatIsOurs
+TestPanesLineTypesTheLineAsItIs	internal/herdr/panes_test.go:129-150	22	TestSocketStartHolderLookupFails, TestPanesPromptTyped, TestPanesPromptAgainClearsTheLine, TestPanesSubscribe
+TestSocketProcessInfo	internal/herdr/panes_test.go:15-35	21	TestTerminalContract, TestStartWaitsForTheLaunch, TestTakeLeadAsksLayoutHome, TestTerminalContractFailsOnAMissingPane, TestCloseProjectClosesOnlyWhatIsOurs
+TestSocketRenames	internal/herdr/socket_test.go:1269-1288	20	TestTerminalContract, TestPanesPromptAgainClearsTheLine
+TestPanesPromptSendsJobID	internal/herdr/panes_test.go:110-126	17	TestSocketStartHolderLookupFails, TestPanesPromptTyped, TestPanesPromptAgainClearsTheLine, TestPanesSubscribe

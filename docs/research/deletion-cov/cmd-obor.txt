@@ -1,0 +1,140 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); cmd/obor's tests that add no block over the tests of every lower package measured (internal/app, launch, setup, checks, herdr, guard, config, view, web, project, rex, agents/codex, agents/claude), the kept cmd/obor tests chosen greedily after them. Left out: meta-tests and the 39 tests whose subject is not Go (bin/obor, hooks.json, install.sh, plugin wiring), which Go coverage cannot see.
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestEventsCommand	cmd/obor/events_integration_test.go:29-145	117	cli/TestLeadNewTabWhenTheCallersPaneDoesNotQualify, app/TestServeFirstStartNothingRecorded, app/TestCustomRoleVerbsAdmission
+TestHooksRegisterTheInbox	cmd/obor/main_test.go:747-828	82	web/TestAgentPageOfRoles, cli/TestLeadNewTabWhenTheCallersHCTerminalHasASibling, app/TestBriefByKind
+TestSpecSetRequest	cmd/obor/spec_test.go:63-137	75	cli/TestServeServiceVerbs
+TestSendRequest	cmd/obor/send_test.go:32-104	73	cli/TestLeadWakesAStoppedProjectFirst, checks/TestLaneTestLaneEnv
+TestInboxRegistrationIsBounded	cmd/obor/main_test.go:833-903	71	cli/TestServeServiceVerbs
+TestMcpBinaryServes	cmd/obor/mcp_test.go:49-119	71	cli/TestHookFailsClosed
+TestTurnHooks	cmd/obor/main_test.go:671-738	68	guard/TestWhoamiLeadLines, cli/TestStatusGolden, app/TestDispatchIntoALaneShellLabelledNotes
+TestPauseRequest	cmd/obor/pause_test.go:31-92	62	cli/TestLeadNamesakeInAnotherProjectFails, app/TestLoopHappyPath
+TestStopFailureHook	cmd/obor/main_test.go:603-664	62	cli/TestServeServiceVerbs
+TestDispatchServeRequest	cmd/obor/dispatch_integration_test.go:20-79	60	cli/TestServeServiceVerbs
+TestGuardDeniesAnUncachedPluginKindUntilServeCachesIt	cmd/obor/main_test.go:488-545	58	cli/TestLeadNewTabWhenTheCallersPaneDoesNotQualify, app/TestServeFirstStartNothingRecorded
+TestMergeLoopNightlyFollowsTheConfig	cmd/obor/serve_integration_test.go:215-271	57	cli/TestServePaneExecsOnNewBinary, app/TestNightlySwitchCountsFromTheNextPass, cli/TestConfigFileCommitsOnlyTheConfig, cli/TestDispatchTargetOffBranch
+TestResumeRequest	cmd/obor/verdict_test.go:18-74	57	cli/TestLeadUsage, cli/TestRestoreRestartWakesFromTheLauncherAndDialsNoSocket
+TestSpecShowReportPruned	cmd/obor/spec_test.go:201-257	57	web/TestAgentPageOfRoles, app/TestBriefByKind, cli/TestStatusGolden, checks/TestFlakyRule
+TestConfigPrintAndGet	cmd/obor/config_test.go:19-74	56	cli/TestHookFailsClosed
+TestLandRequest	cmd/obor/drive_integration_test.go:17-72	56	cli/TestServeAddsARaisedLaneCount, cli/TestOtherHooksHangingBinaryAllow
+TestNightlySwitch	cmd/obor/checks_test.go:24-79	56	cli/TestStopAndStartRestoreATimedPause
+TestServeAcceptsNewerHerdrProtocol	cmd/obor/serve_test.go:144-198	55	cli/TestLeadNewTabWhenTheCallersPaneDoesNotQualify, app/TestServeRestoresAfterTerminalBack, herdr/TestPanesNoteOnANewerProtocol
+TestLeadLinesHooks	cmd/obor/main_test.go:913-965	53	launch/TestLeftoverOverrideFileChangesNoStart, cli/TestLeadNamesakeInAnotherProjectFails
+TestStatusEventsBad	cmd/obor/status_test.go:744-796	53	cli/TestStatusGolden, web/TestEventsSince, view/TestWordedRecordsGolden, cli/TestStatusAgentNote
+TestRestartHandoffOnlyWithTheFlag	cmd/obor/restart_test.go:18-69	52	cli/TestLeadUntypedRunningOrLabelled, cli/TestStatusServeDown
+TestReviewGitCloseDirtyBacklog	cmd/obor/reviewcycle_integration_test.go:234-285	52	cli/TestReviewGitClose, cli/TestReviewGitCloseCommitFails
+TestWatchRequest	cmd/obor/watch_test.go:24-73	50	cli/TestLeadNamesakeInAnotherProjectFails
+TestDropServeRequest	cmd/obor/dispatch_integration_test.go:84-132	49	cli/TestServeServiceVerbs
+TestFlakesCommand	cmd/obor/flakes_test.go:29-76	48	cli/TestLeadUsage
+TestIdleRequest	cmd/obor/idle_test.go:14-61	48	cli/TestLeadNamesakeInAnotherProjectFails
+TestServeLaunchersAnswerFromTheApp	cmd/obor/restore_test.go:85-132	48	cli/TestMergeLoopWorkflowWiring, cli/TestRestoreRestartWakesFromTheLauncherAndDialsNoSocket
+TestSessionStartHookReports	cmd/obor/main_test.go:550-597	48	cli/TestServeServiceVerbs
+TestStoppedProjectWithANewerConfig	cmd/obor/sleep_test.go:704-751	48	cli/TestLeadWakesAStoppedProjectFirst, cli/TestRestartCommand
+TestGithooksRealBinary	cmd/obor/githooks_integration_test.go:65-110	46	cli/TestPreToolUseMissingBinaryDenies, app/TestAnswerAfterTheStopHooksTurn
+TestUnknownKeysStopNoCommand	cmd/obor/dispatch_test.go:129-174	46	cli/TestServeServiceVerbs
+TestInitEndToEnd	cmd/obor/setup_integration_test.go:54-98	45	setup/TestReviewerAndDeepDiveRunInTheirRoleWorktree, cli/TestLeadWakesAStoppedProjectFirst, herdr/TestSocketSnapshotAndAgents
+TestLaneCommands	cmd/obor/dispatch_test.go:18-58	41	cli/TestRestartCommand
+TestServeRunsWithARemovedPromotionKey	cmd/obor/serve_integration_test.go:171-211	41	cli/TestServePaneExecsOnNewBinary, cli/TestServeBinary, config/TestNewerUnknownKeyStillDropped, cli/TestDispatchTargetOffBranch, app/TestAskStatusDoesNotWaitForServe
+TestDriveRequest	cmd/obor/drive_test.go:17-55	39	cli/TestServeServiceVerbs
+TestProjectsListsKnownProjects	cmd/obor/projects_test.go:13-51	39	cli/TestLeadWakesAStoppedProjectFirst, cli/TestServeDownDryRunSendsNothing
+TestBriefFresh	cmd/obor/send_test.go:204-241	38	cli/TestLeadRunsByItsPaneLabel, cli/TestRestartCommand
+TestReviewGitCloseUntracked	cmd/obor/reviewcycle_integration_test.go:291-328	38	cli/TestReviewGitClose
+TestStatusAndStopCustomRole	cmd/obor/status_test.go:800-837	38	cli/TestStatusQueue, setup/TestPluginKindStartsOnce, view/TestCustomRolesListed, cli/TestStatusServeDown, cli/TestStatusAgentNote, +1 more
+TestStatusJSONModelPauses	cmd/obor/status_integration_test.go:62-99	38	cli/TestLeadNamesakeInAnotherProjectFails
+TestStatusStoppedRoleTextJSON	cmd/obor/status_test.go:692-729	38	cli/TestStatusRunningLine, app/TestAnswerAfterTheStopHooksTurn, cli/TestStatusOverServe, cli/TestStatusStoppedRole, web/TestAgentPageOfRoles
+TestBriefRequest	cmd/obor/send_test.go:163-199	37	cli/TestServeServiceVerbs
+TestReviewRequest	cmd/obor/review_test.go:29-65	37	cli/TestLeadNamesakeInAnotherProjectFails
+TestStatusSocketPermission	cmd/obor/status_integration_test.go:136-172	37	cli/TestLeadNamesakeInAnotherProjectFails
+TestStopForceKeepsTasksOpen	cmd/obor/sleep_test.go:477-513	37	cli/TestStopStepsAndStart, cli/TestStopAndStartRestoreATimedPause
+TestWhoamiDeepDiveAndLead	cmd/obor/config_test.go:92-128	37	cli/TestMergeLoopWorkflowWiring
+TestSendToProjectWhoseConfigDoesNotLoad	cmd/obor/send_test.go:108-143	36	cli/TestLeadWakesAStoppedProjectFirst, setup/TestOborInitRefusesAnUnloadableConfig, cli/TestServePaneExecsOnNewBinary
+TestStatusJSON	cmd/obor/status_integration_test.go:23-58	36	cli/TestHookFailsClosed
+TestServeToleratesUnknownConfigKey	cmd/obor/serve_integration_test.go:132-166	35	cli/TestServePaneExecsOnNewBinary, cli/TestServeBinary, app/TestAskStatusDoesNotWaitForServe
+TestWhoamiCustomRole	cmd/obor/config_cli_test.go:123-157	35	cli/TestLeadNamesakeInAnotherProjectFails, app/TestCustomRoleVerbsAdmission
+TestStopUninstallsAnInstalledAgentThatIsNotLoaded	cmd/obor/sleep_test.go:355-388	34	cli/TestStopStepsAndStart, cli/TestStopAndStartRestoreATimedPause, launch/TestRestartLockHeld
+TestTellLeadRequest	cmd/obor/drive_test.go:162-195	34	cli/TestRestoreRestartWakesFromTheLauncherAndDialsNoSocket
+TestInitAnswersTheKitKindsInProcess	cmd/obor/setup_integration_test.go:131-163	33	setup/TestReviewerAndDeepDiveRunInTheirRoleWorktree, cli/TestLeadWakesAStoppedProjectFirst, herdr/TestSocketSnapshotAndAgents
+TestLeadOwnPaneStartsOnceItExits	cmd/obor/lead_test.go:203-235	33	cli/TestLeadUntypedRunningOrLabelled, cli/TestLeadTakesTheCallersHerdrPane
+TestReviewShowsItsState	cmd/obor/review_test.go:69-101	33	cli/TestLeadNamesakeInAnotherProjectFails
+TestReviewCloseCall	cmd/obor/reviewcycle_integration_test.go:92-123	32	cli/TestReviewGitClose, app/TestDispatchIntoALaneShellLabelledNotes
+TestLeadLabelledPaneSession	cmd/obor/lead_test.go:169-199	31	cli/TestLeadUntypedRunningOrLabelled, cli/TestLeadNewTabWhenTheCallersHCTerminalHasASibling
+TestOpencodePlugin	cmd/obor/plugin_test.go:15-45	31	cli/TestHas, launch/TestEveryStartPathTypesTheRegistryEnv
+TestSmallCommandsBinary	cmd/obor/commands_integration_test.go:15-45	31	cli/TestLeadNamesakeInAnotherProjectFails, cli/TestStatusServeDown, app/TestServeOnHCRestoresEveryPaneOfALostHolder
+TestStatusReviewOpen	cmd/obor/status_test.go:596-626	31	cli/TestStatusAgentNote, cli/TestReviewOpenLine, cli/TestStatusShort
+TestAgyKindHook	cmd/obor/main_integration_test.go:46-75	30	cli/TestDrivePrompt
+TestWatchNoteFlag	cmd/obor/watch_test.go:108-137	30	cli/TestLeadNamesakeInAnotherProjectFails
+TestConfigValidateBinary	cmd/obor/config_cli_test.go:14-42	29	cli/TestMergeLoopWorkflowWiring, config/TestReloadLineNamesLeadModelKind
+TestSetupPaneUsesTheHerdrSocket	cmd/obor/setup_integration_test.go:20-48	29	setup/TestReviewerAndDeepDiveRunInTheirRoleWorktree, cli/TestLeadNewTabWhenTheCallersPaneDoesNotQualify
+TestStatusShowsEffortAndType	cmd/obor/status_test.go:1293-1321	29	cli/TestStatusGolden, cli/TestServeLineSkew
+TestWatchSetRequest	cmd/obor/watch_test.go:77-104	28	cli/TestLeadNamesakeInAnotherProjectFails
+TestLeadStartPromptPerKind	cmd/obor/lead_test.go:303-329	27	cli/TestLeadWakesAStoppedProjectFirst, launch/TestLaunchLeadWarnsQuarantinedCodex, cli/TestLeadUntypedRunningOrLabelled, launch/TestOpenFilesOfARealProcess, setup/TestCodexSetupStartRecordsItsSession, +1 more
+TestResumeServeDownAndNoVerdictVerbs	cmd/obor/verdict_test.go:80-106	27	cli/TestDrivePrompt, cli/TestHas
+TestStopRefusesAServeThatStaysUp	cmd/obor/sleep_test.go:407-433	27	cli/TestStopStepsAndStart, cli/TestStopRefusesAPaneServeThatStaysUp
+TestReadCommand	cmd/obor/read_test.go:115-140	26	cli/TestRestoreRestartWakesFromTheLauncherAndDialsNoSocket, cli/TestReadPrintsTheAgentsPane
+TestServeRestartWaitsForServe	cmd/obor/service_test.go:83-108	26	cli/TestServeRestarter, app/TestDispatchIntoALaneShellLabelledNotes
+TestSpecShowReport	cmd/obor/spec_test.go:169-194	26	web/TestAgentPageOfRoles, cli/TestStatusGolden
+TestStatusTaskLines	cmd/obor/status_test.go:172-197	26	cli/TestStatusShowsWaiting
+TestPreToolUseDenyIsOneOborLine	cmd/obor/main_test.go:267-291	25	cli/TestDrivePrompt
+TestRestartJob	cmd/obor/restart_test.go:148-172	25	cli/TestServeJobServeDown
+TestServeSocketPathTooLong	cmd/obor/serve_test.go:82-106	25	cli/TestDrivePrompt
+TestSpecShowListServeDown	cmd/obor/spec_test.go:141-165	25	cli/TestWhoami, app/TestAnswerAfterTheStopHooksTurn
+TestStopEndsAPaneServe	cmd/obor/sleep_test.go:327-351	25	cli/TestStopAndStartRestoreATimedPause, cli/TestStopStepsAndStart, launch/TestRestartLockHeld
+TestTerminalEnvByKind	cmd/obor/terminal_test.go:88-112	25	cli/TestServePaneExecsOnNewBinary, app/TestServeKindChangeDropsTheOldTerminalsRecords
+TestWatchKindsAreEveryKnownModelsKind	cmd/obor/serve_test.go:254-278	25	config/TestPluginKind, cli/TestDrivePrompt, app/TestBriefReachesCustomRole, cli/TestServePaneExecsOnNewBinary
+TestWhoamiRecordsAnAgyLeadsInbox	cmd/obor/config_test.go:150-174	25	cli/TestTriageSessionStartRecordsItsInbox, app/TestLoopHappyPath
+TestMcpCheck	cmd/obor/mcp_test.go:20-43	24	cli/TestHooksPinNoSelfHost
+TestRestartHandoffRefusedForANonLead	cmd/obor/restart_test.go:72-94	23	cli/TestLeadUntypedRunningOrLabelled, cli/TestStatusServeDown
+TestWebRefusesNonLocalhostListen	cmd/obor/web_test.go:17-39	23	cli/TestHooksPinNoSelfHost
+TestInitFlowWithTheLeadRunningSaysOKRuns	cmd/obor/initflow_test.go:38-59	22	cli/TestLeadNamesakeInAnotherProjectFails, cli/TestInitFlowStartsTheLeadOnlyWhenInitSucceeds
+TestServeRestartServeNeverAnswers	cmd/obor/service_test.go:112-133	22	cli/TestServeRestarter, app/TestDispatchIntoALaneShellLabelledNotes
+TestWhoamiCanPush	cmd/obor/config_test.go:179-200	22	cli/TestMergeLoopWorkflowWiring
+TestBriefFreshRefused	cmd/obor/send_test.go:244-264	21	cli/TestLeadRunsByItsPaneLabel, cli/TestRestartCommand
+TestKindRunsTheKitKindInProcess	cmd/obor/main_test.go:120-140	21	cli/TestDrivePrompt
+TestTriageWhoamiAndCaller	cmd/obor/config_test.go:221-241	21	guard/TestSessionRoleTextRows, cli/TestServeDownEndsAPaneServeThenIsAlready, app/TestAcceptKeptAfterRevChangeReplaysToReview
+TestOwnerTypedEndedInThePromptContext	cmd/obor/main_test.go:969-988	20	cli/TestServeServiceVerbs
+TestRestartLoadsAConfigWithUnknownKeys	cmd/obor/restart_test.go:317-336	20	cli/TestLeadUntypedRunningOrLabelled, cli/TestRestartCommand
+TestServeReportsHerdrProtocolMismatch	cmd/obor/serve_test.go:59-78	20	cli/TestLeadNamesakeInAnotherProjectFails, herdr/TestSocketDialChecksProtocol
+TestStatusWaitingShownAsNeedsYou	cmd/obor/status_test.go:240-259	20	cli/TestStatusOverServe, cli/TestStatusRunningLine, cli/TestStatusQueue
+TestRestartBrokenConfigNamesItsError	cmd/obor/restart_test.go:118-136	19	cli/TestLeadBrokenConfigNamesItsError
+TestSendRequestOutsideAProject	cmd/obor/send_integration_test.go:16-34	19	cli/TestLeadNamesakeInAnotherProjectFails
+TestStatusWarnsAClaudeLaneWithoutThePlugin	cmd/obor/status_test.go:1341-1359	19	cli/TestStatusServeDown, app/TestDifficultySkipsAPausedModel
+TestConfigValidateReloadLine	cmd/obor/config_cli_test.go:46-63	18	cli/TestMergeLoopWorkflowWiring, config/TestReloadLineNamesLeadModelKind
+TestRestartWithoutAConfig	cmd/obor/restart_test.go:98-115	18	cli/TestDrivePrompt
+TestSkillFrontmatter	cmd/obor/skills_test.go:196-213	18	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestVersionPrintsBuildAndPaths	cmd/obor/main_test.go:160-177	18	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestEveryFileASkillPointsToExists	cmd/obor/skills_test.go:319-335	17	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestExitCodes	cmd/obor/main_test.go:99-115	17	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestStatusExitCodesAndLeadFlag	cmd/obor/status_test.go:878-894	17	cli/TestHookFailsClosed
+TestClosedStdoutExitsZeroQuietly	cmd/obor/main_test.go:143-158	16	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestLeadNoPaneSetsUp	cmd/obor/lead_test.go:237-252	16	cli/TestLeadWakesAStoppedProjectFirst
+TestLeadRunningTouchesNothing	cmd/obor/lead_test.go:106-121	16	cli/TestLeadUntypedRunningOrLabelled
+TestStopRefusesATaskInProgress	cmd/obor/sleep_test.go:205-220	16	cli/TestStopRefusesTheCallersLane, cli/TestStopReplacesATimedPause
+TestDriveUnreadableReply	cmd/obor/drive_test.go:72-86	15	cli/TestServeServiceVerbs
+TestFrontmatterFieldRejectsMissingBlockAndLateFields	cmd/obor/skills_test.go:216-230	15	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestReviewFixGone	cmd/obor/reviewcycle_integration_test.go:447-461	15	cli/TestReviewGitClose, app/TestDispatchIntoALaneShellLabelledNotes
+TestStatusShortBinary	cmd/obor/status_integration_test.go:103-117	15	cli/TestDispatchTargetOffBranch
+TestTriageStopFailureNamesIt	cmd/obor/main_test.go:1061-1075	15	cli/TestServeServiceVerbs
+TestConfigValidateWarnsOfTheProjectFileWithoutACache	cmd/obor/config_test.go:204-217	14	cli/TestDrivePrompt
+TestWebPortHeld	cmd/obor/web_test.go:43-56	14	cli/TestHooksPinNoSelfHost
+TestWhoamiTerminalManual	cmd/obor/config_test.go:132-145	14	cli/TestLeadNamesakeInAnotherProjectFails
+TestDriveAgentRunningStartsNothing	cmd/obor/drive_test.go:106-118	13	cli/TestServeServiceVerbs
+TestDriveNotPreparedFails	cmd/obor/drive_test.go:90-102	13	cli/TestServeServiceVerbs
+TestLaneTable	cmd/obor/status_integration_test.go:120-132	13	cli/TestServePaneExecsOnNewBinary, guard/TestNoConfigAllowsEverything
+TestLeadInitFailureStartsNoLead	cmd/obor/lead_test.go:441-453	13	cli/TestLeadWithoutAConfigRunsInitAndReturnsItsRC
+TestLeadOutsideARepositoryRunsInit	cmd/obor/lead_test.go:426-438	13	cli/TestLeadNamesakeInAnotherProjectFails, cli/TestLeadWithoutAConfigRunsInitAndReturnsItsRC
+TestStatusLaneRowsFreeAndBusyBranch	cmd/obor/status_test.go:1325-1337	13	cli/TestStatusGolden, cli/TestStatusOverServe, cli/TestStatusRunningLine
+TestStopFailureHookOutsideAProject	cmd/obor/main_integration_test.go:29-41	13	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestDriveReplyLine	cmd/obor/drive_test.go:58-69	12	cli/TestAdopterOnlyWhereTheTerminalOffersIt, app/TestDriveStartRetried
+TestEveryOborSubcommandInSkillsAndTemplatesExists	cmd/obor/skills_test.go:247-258	12	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestEverySkillIsDeclaredSelfChosenOrUserInvoked	cmd/obor/skills_test.go:280-290	11	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestSelfChosenSkillsSayWhenToUseThem	cmd/obor/skills_test.go:293-303	11	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestStartClearsOnlyTheStopsPause	cmd/obor/sleep_test.go:613-623	11	cli/TestStopAndStartRestoreATimedPause
+TestUserInvokedSkillsSetDisableModelInvocation	cmd/obor/skills_test.go:306-316	11	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestMonitorIsUnknown	cmd/obor/main_test.go:255-264	10	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestStatusOmitsTerminalNote	cmd/obor/status_test.go:352-361	10	cli/TestServeLineSkew
+TestPiExtension	cmd/obor/plugin_test.go:49-57	9	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestRunPassesArgsAfterDashDash	cmd/obor/commands_integration_test.go:49-57	9	cli/TestReviewGitClose, app/TestCustomRoleVerbsAdmission
+TestMergeIsUnknown	cmd/obor/main_test.go:244-251	8	cli/TestHas
+TestSkillsAreExactlyLeadAndSetup	cmd/obor/skills_test.go:270-277	8	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestExitCodesOutsideARepo	cmd/obor/main_integration_test.go:19-25	7	cli/TestAdopterOnlyWhereTheTerminalOffersIt
+TestInitFlowReturnsTheLeadsRC	cmd/obor/initflow_test.go:29-35	7	cli/TestInitFlowStartsTheLeadOnlyWhenInitSucceeds
+TestRestartUsageNamesHandoff	cmd/obor/restart_test.go:139-144	6	cli/TestDispatchArguments

@@ -1,0 +1,14 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); a greedy set cover over internal/view's tests kept the fewest tests covering every block they cover, and these are the tests it never needed (meta-tests that read source or docs as data left out).
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestTaskPageGatePass	internal/view/detail_test.go:135-168	34	TestTaskPageStepFromRecords
+TestQueueListsHighWaitingTasksFirst	internal/view/queue_test.go:150-180	31	TestBuildOneTaskPerTask, TestMergedTaskKeepsItsLaneAndAgent
+TestQueueListsNoDroppedSpecWithoutServeStatus	internal/view/queue_test.go:70-96	27	TestQueueListsStoredSpecsWithServeStatus, TestMergedTaskKeepsItsLaneAndAgent
+TestLatestReport	internal/view/detail_test.go:55-80	26	TestTaskPageStepFromRecords, TestLatestReportEnded, TestMergedTaskKeepsItsLaneAndAgent
+TestQueueListsWaitingTasksInServeOrder	internal/view/queue_test.go:185-210	26	TestBuildOneTaskPerTask, TestMergedTaskKeepsItsLaneAndAgent
+TestServeCarriesTheOpenReview	internal/view/view_test.go:46-70	25	TestBuildLanesNote
+TestServeCarriesTheTerminalNote	internal/view/view_test.go:19-43	25	TestBuildLanesNote, TestMergedTaskKeepsItsLaneAndAgent
+TestLoadWithoutServe	internal/view/load_test.go:20-42	23	TestMergedTaskKeepsItsLaneAndAgent, TestViewLaneFreeByItsLandedRow
+TestBuildDocsTitles	internal/view/docs_test.go:46-63	18	TestBuildDocsPinsThenGroups
+TestTaskCarriesItsRef	internal/view/task_test.go:90-106	17	TestBuildNoPluginWaitsForTheLastStart
+TestQueueListsNoNeverDispatchedSpecWithoutServeStatus	internal/view/queue_test.go:100-113	14	TestMergedTaskKeepsItsLaneAndAgent, TestBuildBackground
+TestSetupWithoutStore	internal/view/setup_test.go:179-189	11	TestNarrowReadsWithoutServe, TestCustomRolesListed

@@ -1,0 +1,43 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); a greedy set cover over internal/checks's tests kept the fewest tests covering every block they cover, and these are the tests it never needed (meta-tests that read source or docs as data left out).
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestCheckoutWorktree	internal/checks/checkout_integration_test.go:137-234	98	TestLaneSyncKeepsTheLinks, TestPreexistingLinkKeepsTheLaneClean
+TestGrepDocsReadsTheCheckout	internal/checks/docs_integration_test.go:75-168	94	TestGrepDocs
+TestLaneFree	internal/checks/lane_test.go:187-256	70	TestLaneFreeBranchDeleteFailsAfterTheLaneIsFreed, TestWorkflowContractScratchFF, TestLaneFreeHistoryFailurePreservesBranch
+TestMergePreviewDecisions	internal/checks/preview_test.go:15-82	68	TestMergePreviewRealGit, TestAfterMergeDecisions
+TestScratchRerereReplaysResolvedConflict	internal/checks/scratch_integration_test.go:33-97	65	TestWorkflowContractScratchFF, TestGateDecisions, TestRV123RerereDropsOtherResolvedEdits
+TestFlakeParse	internal/checks/flakes_test.go:31-90	60	TestLogFlakes
+TestScratchOwnCommitsSkipProjectCommitHooks	internal/checks/scratch_integration_test.go:161-205	45	TestLaneTestCutRestores
+TestLanePrepare	internal/checks/lane_test.go:62-105	44	TestLaneFreeBranchDeleteFailsAfterTheLaneIsFreed, TestAfterMergeDecisions
+TestFlakyTests	internal/checks/flakes_test.go:184-225	42	TestFlakyRule
+TestAddAllLeavesIgnoredAndPlainLinksOut	internal/checks/links_integration_test.go:109-148	40	TestPreexistingLinkKeepsTheLaneClean, TestGitEndsWithCtx
+TestLanePrepareRefused	internal/checks/lane_test.go:109-147	39	TestDetachRunsLaneSetup, TestLanePrepareCanceledEndsSetup, TestLaneFreeBranchDeleteFailsAfterTheLaneIsFreed, TestWorkflowContractScratchFF
+TestGateReportsItsCommands	internal/checks/gatecommands_test.go:14-50	37	TestScratchCutTable, TestRunChecksMixedClass
+TestLaneStatesCanceled	internal/checks/lanetable_integration_test.go:110-146	37	TestLaneUnknownOnFailedRead, TestFlakeLogNightly
+TestReconcileLinksLinksAPathAMergeDropsOnlyOnceCommitted	internal/checks/lanesync_integration_test.go:404-440	37	TestLaneSyncKeepsTheLinks, TestReconcileLinksLeavesANonASCIITrackedDeletionAlone
+TestRunnerCommandEndsOnTimeoutAndInterrupt	internal/checks/runner_test.go:185-221	37	TestNightlySteps, TestRunChecksForcedKeepsWithFull, TestLaneTestCutRestores
+TestLandedDecisions	internal/checks/decide_test.go:921-956	36	TestWorkflowContractScratchFF, TestAfterMergeDecisions, TestLaneStates
+TestMergeEvidenceSubjectRule	internal/checks/lanetable_integration_test.go:345-380	36	TestLaneStates
+TestResolvedRefusesMismatchUntilEditRestored	internal/checks/scratch_integration_test.go:312-344	33	TestRV123RerereDropsOtherResolvedEdits, TestResolvedDecisions
+TestLanePrepareRepeats	internal/checks/lane_test.go:151-182	32	TestLaneFreeBranchDeleteFailsAfterTheLaneIsFreed, TestLanePrepareRemovesALinkTheTargetTracks
+TestGateLaneGreenFromAForeignState	internal/checks/scratch_integration_test.go:253-281	29	TestWorkflowContractScratchFF
+TestMergeMessageSummaryBody	internal/checks/specgate_test.go:12-40	29	TestGateDecisions
+TestLaneStatesRewrittenHead	internal/checks/lanetable_integration_test.go:263-290	28	TestLaneStates, TestLaneUnknownOnFailedRead
+TestGreenRunRemovesRedLog	internal/checks/runner_test.go:225-251	27	TestRunChecksForcedKeepsWithFull, TestFlakeLogNightly
+TestGateCandidateIsTheTasksOwnDiff	internal/checks/lanetest_integration_test.go:38-63	26	TestWorkflowContractScratchFF, TestGateDecisions
+TestReconcileLinksLeavesATrackedDeletionAlone	internal/checks/lanesync_integration_test.go:376-400	25	TestLaneSyncKeepsTheLinks, TestReconcileLinksLeavesANonASCIITrackedDeletionAlone
+TestGitRunnersTakeNoOptionalLock	internal/checks/gitenv_test.go:22-45	24	TestLaneSyncKeepsTheLinks
+TestLockHint	internal/checks/lane_test.go:36-58	23	TestLanePrepareLockOutlastsTheWait, TestLanePrepareRemovesALinkTheTargetTracks
+TestHoldsAll	internal/checks/docs_test.go:7-26	20	TestGrepDocs
+TestOnlyAFoldWritesFoldedState	internal/checks/foldwrite_test.go:57-75	19	TestAfterMergeDecisions
+TestGateLinksUnlistedUntrackedSettingsIntoTheScratch	internal/checks/scratch_integration_test.go:209-224	16	TestPreexistingLinkKeepsTheLaneClean, TestWorkflowContractScratchFF, TestGateLeavesATrackedSettingsFileToGit
+TestNightlyStepsBackup	internal/checks/nightly_test.go:366-381	16	TestNightlyStepsCommands, TestNightlyStepOutcomes
+TestRunnerCommandEnds	internal/checks/runner_test.go:167-182	16	TestRunChecksForcedKeepsWithFull, TestFlakeLogNightly
+TestMissingLane	internal/checks/lanetable_test.go:21-35	15	TestLanePendingAddIsMissing, TestPreexistingLinkKeepsTheLaneClean
+TestUnpinKeepsALongerTaskID	internal/checks/workflow_integration_test.go:116-130	15	TestWorkflowContractScratchFF
+TestNightlyTarget	internal/checks/nightly_test.go:98-111	14	TestNightly, TestAfterMergeDecisions
+TestModuleMapAppFilesNamesBothKinds	internal/checks/modulemap_test.go:63-75	13	TestAfterMergeDecisions
+TestFullCheckSummary	internal/checks/nightly_test.go:495-505	11	TestNightlySteps
+TestLaneTestGreenRestores	internal/checks/lanetest_integration_test.go:68-78	11	TestLaneTestCutRestores
+TestLaneTestRed	internal/checks/lanetest_test.go:91-101	11	TestLaneTestRetests, TestGateDecisions
+TestOnlyAFoldWritesFoldedStateCatchesAPlant	internal/checks/foldwrite_test.go:80-88	9	TestAfterMergeDecisions
+TestReconcileLinksLeavesADirectoryWithANonASCIITrackedChildAlone	internal/checks/lanesync_integration_test.go:489-492	4	TestReconcileLinksLeavesANonASCIITrackedDeletionAlone
