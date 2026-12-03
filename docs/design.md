@@ -165,9 +165,12 @@ list (`config.UpgradeModels`: opus, sonnet, haiku, fable → claude; deepseek �
 refusal carries its entry to paste, and `obor setup agents` adds the entry of each such name the levels or roles name
 without one, writing nothing else. `obor init` writes the entries of each kind whose CLI is on PATH from its starter
 list (`internal/setup/models.go`; it changes new projects only). `agents.difficulty` names all three levels (init writes them). A start is its
-kind's base args (claude `--permission-mode auto`; codex `-s workspace-write -a never --no-daemon`; opencode
-`--auto --standalone`; agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`; the
-effort is the kind's own flag, refused when the kind does not take it.
+kind's fixed args, only what obor's own wiring needs (codex `--no-daemon`; opencode `--standalone`; pi `--approve`;
+agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`; the effort is the kind's
+own flag. **A setting an agent CLI's release or the owner may change lives in config, never in code** (owner 12-03):
+the permission, approval and sandbox flags (claude `--permission-mode auto`; codex `-s workspace-write -a never` and
+`-c check_for_update_on_startup=false`; opencode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes
+and `obor setup agents` fills when the key is absent (`"args": []` means none and stays).
 `lanes.count` is a count: L-01 … L-NN, every lane pooled (it runs the model its dispatch picks). Every task starts a
 fresh agent in its lane, and its merge stops it; a lane has no settings of its own. There are no caps. Serve adds a
 configured lane's missing worktree and runs its setup, as `obor setup lane <LANE>` does, so a raised count needs no
@@ -175,7 +178,7 @@ other command; no dispatch takes the lane before that add finishes. A key obor d
 an object of typed lanes) is dropped with a WARN by every command and serve (its setting does not apply);
 `obor config validate` alone fails, naming the key: delete it from the file it names.
 
-Per-kind defaults live in the plugin. A lead keeps the user's own settings untrimmed; every other agent's start
+A kind's code holds its wiring, the parsing of what it reads and the role-class trim below; its policy flags are config (above). A lead keeps the user's own settings untrimmed; every other agent's start
 is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and a
 worker's, the drive agent's and the integrator's start runs no subagents (`agents.Start.NoSubagents`: the kind's
 switch below removes their tools). A project's settings are its CLI's own committed project files — `.claude/settings.json`,
