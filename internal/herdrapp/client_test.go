@@ -246,7 +246,7 @@ func TestOldVersion(t *testing.T) {
 }
 
 func TestContract(t *testing.T) {
-	have, err := herdrapp.CommandsOf(herdrapp.Contract())
+	have, err := herdrapp.CommandsOf(herdrapptest.Contract())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,15 +272,15 @@ func TestContract(t *testing.T) {
 }
 
 func TestDrift(t *testing.T) {
-	drift, err := herdrapp.Drift(herdrapp.Contract())
+	drift, err := herdrapp.Drift(herdrapptest.Contract(), herdrapptest.Contract())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(drift) != 0 {
 		t.Errorf("Drift of the committed copy = %v, want none", drift)
 	}
-	installed := strings.Replace(string(herdrapp.Contract()), `"name": "folder"`, `"name": "directory"`, 1)
-	drift, err = herdrapp.Drift([]byte(installed))
+	installed := strings.Replace(string(herdrapptest.Contract()), `"name": "folder"`, `"name": "directory"`, 1)
+	drift, err = herdrapp.Drift(herdrapptest.Contract(), []byte(installed))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -290,8 +290,8 @@ func TestDrift(t *testing.T) {
 			t.Errorf("Drift = %q, want it to name %q", got, want)
 		}
 	}
-	renamed := strings.Replace(string(herdrapp.Contract()), `"name": "space.new"`, `"name": "space.make"`, 1)
-	drift, err = herdrapp.Drift([]byte(renamed))
+	renamed := strings.Replace(string(herdrapptest.Contract()), `"name": "space.new"`, `"name": "space.make"`, 1)
+	drift, err = herdrapp.Drift(herdrapptest.Contract(), []byte(renamed))
 	if err != nil {
 		t.Fatal(err)
 	}

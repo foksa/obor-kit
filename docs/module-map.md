@@ -85,9 +85,9 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `ReadLanesAt`), `specs` (each task's spec and rev; `obor spec set` is a serve request, readers use
   `store.ReadSpecAt` / `ReadSpecsAt`; the gate puts the current rev into every merge's message), `prompts`
   (the text of every job, brief and start prompt serve sent, by the seq of the fact it belongs to and
-  its own id, one row per distinct text a job's fetch returned; serve writes it, readers use `store.ReadPromptsAt` /
-  `ReadPrompts`, pruned to 3 days at the nightly backup; `store.OpenAt` is the read-only handle a reader that runs
-  several queries holds, as obor web's event poll does). The agents'
+  its own id, one row per distinct text a job's fetch returned; serve writes it, readers use `store.ReadPrompts`, pruned
+  to 3 days at the nightly backup; `store.OpenAt` is the read-only handle a reader that runs several queries holds, as
+  obor web's event poll does). The agents'
   sessions are `events` facts on task key `session` (`sessions.go`: `store.Session`, readers
   `ReadSessionsAt` / `CurrentAt` / `TranscriptAt` for launch and the hooks).
 

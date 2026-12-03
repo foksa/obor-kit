@@ -1,11 +1,12 @@
 //go:build conformance
 
 // herdrappStatic is the herdr-app window's static tier: the installed app's `herdr-app commands` against obor's
-// committed copy (internal/herdrapp/testdata), and its version against the oldest obor drives. Both are non-gating
-// facts: a drift is a WARN, because the nightly runs this tier as its conformance line (merge.nightly_commands).
+// committed copy (herdrapptest/testdata), and its version against the oldest obor drives. Both are non-gating facts: a
+// drift is a WARN, because the nightly runs this tier as its conformance line (merge.nightly_commands).
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -14,9 +15,12 @@ import (
 	"obor/internal/version"
 )
 
+// contractFile is the committed copy of herdr-app MinVersion's `herdr-app commands` (herdrapptest's).
+const contractFile = "internal/herdrapp/herdrapptest/testdata/herdr-app-0.1.16.commands.json"
+
 // herdrappStatic checks the installed window against the contract herdrapp's client is written to.
 func herdrappStatic() {
-	contractWhere := at("internal/herdrapp/contract.go", "var Commands")
+	contractWhere := at("internal/herdrapp/herdrapptest/contract.go", "func Contract")
 	versionWhere := at("internal/herdrapp/client.go", "MinVersion =")
 	path, err := exec.LookPath("herdr-app")
 	if err != nil {
@@ -46,7 +50,12 @@ func herdrappStatic() {
 		report("WARN", "HA-S1", "herdr-app commands failed: "+firstLine(cmds+err.Error()), contractWhere)
 		return
 	}
-	drift, err := herdrapp.Drift([]byte(cmds))
+	want, err := os.ReadFile(contractFile)
+	if err != nil {
+		report("WARN", "HA-S1", "obor's committed copy of herdr-app's commands: "+err.Error(), contractWhere)
+		return
+	}
+	drift, err := herdrapp.Drift(want, []byte(cmds))
 	switch {
 	case err != nil:
 		report("WARN", "HA-S1", err.Error(), contractWhere)
