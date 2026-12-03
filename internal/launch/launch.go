@@ -1216,9 +1216,10 @@ func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, er
 		b.WriteDirs = l.Cfg.RoleWriteDirs(rc.Role)
 	}
 	if t.info.Type != "" {
-		// A custom role's own flags follow the kind's args (agents.roles.<name>.args.<kind>); a list for another
-		// kind is ignored, as is every built-in role's (its row is a model ref string).
-		b.Args = append(b.Args, l.Cfg.RoleArgs(t.info.Role, b.Kind)...)
+		// A custom role's own flags travel apart from the kind's args (agents.roles.<name>.args.<kind>), so a kind
+		// can tell them from agents.kinds.<kind>.args; a list for another kind is ignored, as is every built-in
+		// role's (its row is a model ref string).
+		b.RoleArgs = l.Cfg.RoleArgs(t.info.Role, b.Kind)
 	}
 	built, err := l.buildStart(b)
 	if err != nil {
@@ -1228,12 +1229,14 @@ func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, er
 	return built.Args, nil
 }
 
-// startSpec is an agent's start to build: its type (the model's kind and args), its role ("": none), effort ("": the
-// type's), cwd, the dirs outside it the agent writes, and the session to resume or the first prompt. Bare: the kind's
-// start over no launch args (an agent with neither type nor role: no settings, not strict).
+// startSpec is an agent's start to build: its type (the model's kind and args), the role's args for the kind apart
+// from them, its role ("": none), effort ("": the type's), cwd, the dirs outside it the agent writes, and the session
+// to resume or the first prompt. Bare: the kind's start over no launch args (an agent with neither type nor role: no
+// settings, not strict).
 type startSpec struct {
 	Agent, Kind       string
 	Args              []string // the model's args (config.Model.Args)
+	RoleArgs          []string // the role's args for Kind (config.RoleArgs)
 	Role, Effort, Dir string
 	WriteDirs         []string
 	Resume, Prompt    string
@@ -1257,7 +1260,7 @@ func (l *Launcher) kitRoot() string {
 }
 
 // buildStart is the agent's one start, built once at the launch boundary: the complete agents.Start
-// (the kit, the model's args with the role's settings and strictness, the
+// (the kit, the model's args, the role's args apart from them, the role's settings and strictness, the
 // effort, the cwd, the dirs the agent writes,
 // which it makes, the resume or the first prompt as one line, the session obor names for a kind that takes one, the
 // env and state writer), handed to the kind once (config.Model.Launch, agents.StartOf): the argv, the env and the files
@@ -1289,7 +1292,7 @@ func (l *Launcher) buildStart(b startSpec) (startBuilt, error) {
 	}
 	in := agents.Start{Kit: kit, Agent: b.Agent, Name: l.Cfg.ProjectName() + " " + b.Agent, Effort: b.Effort,
 		Resume: b.Resume, Prompt: oneLine(b.Prompt), Session: session,
-		WriteDirs: b.WriteDirs, Dir: b.Dir, Root: l.Cfg.Root, Env: l.envOrOS().Get,
+		RoleArgs: b.RoleArgs, WriteDirs: b.WriteDirs, Dir: b.Dir, Root: l.Cfg.Root, Env: l.envOrOS().Get,
 		WriteState: project.StateWriter(l.Cfg.Root)}
 	var r agents.Launch
 	if b.Bare {

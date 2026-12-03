@@ -50,6 +50,7 @@ type request struct {
 	Env         map[string]string `json:"env"`
 	Kit         string            `json:"kit"`
 	Args        []string          `json:"args"`
+	RoleArgs    []string          `json:"role_args"` // a custom role's own flags (agents.roles.<name>.args.codex)
 	Resume      string            `json:"resume"`
 	Prompt      string            `json:"prompt"`
 	Model       string            `json:"model"`
@@ -125,6 +126,7 @@ func describe() map[string]any {
 		"status":       "transcript",
 		"caps":         map[string]any{"hooks": "none", "resume": true, "sessions": true},
 		"efforts_call": true,
+		"role_args":    true,
 		"env":          []string{"HOME", "CODEX_HOME"},
 		"env_defaults": map[string]string{"CODEX_HOME": "${HOME}/.codex"},
 		"stop":         map[string]any{"quit": "/quit", "clear_input": []string{"ctrl+u"}},

@@ -3424,6 +3424,29 @@ func TestRestartRoleArgs(t *testing.T) {
 	}
 }
 
+// A custom role's args reach a Codex start apart from the kind's (agents.Start.RoleArgs): the role's -s read-only is
+// the one singleton, the seeded -s workspace-write dropped.
+func TestRestartRoleArgsCodexSingleton(t *testing.T) {
+	t.Parallel()
+	x := setup(t, testkit.Set("agents.roles", `{"integrator": "opus", "lead": "opus", "reviewer": "luna",
+		"advisor": {"model": "luna", "args": {"codex": ["-s", "read-only"]}}}`))
+	x.shell("w1:p8", "pj-advisor", "")
+	if s := x.startCall(); s != "" {
+		t.Fatalf("precondition: nothing started, got %q", s)
+	}
+	out, ok := x.restart(launch.Request{Agent: "pj-advisor", Fresh: true})
+	if !ok {
+		t.Fatal(out)
+	}
+	call := x.startCall()
+	contains(t, call, "argv=[--no-daemon -m gpt-6-luna -a never -c check_for_update_on_startup=false -s read-only ",
+		"the role's -s read-only after the kind's args")
+	lacks(t, call, "workspace-write", "the kind's -s the role replaces")
+	if n := strings.Count(call, " -s "); n != 1 {
+		t.Errorf("the start carries -s %d times, want the role's one: %s", n, call)
+	}
+}
+
 // startSpy keeps the agent start the terminal was asked for.
 type startSpy struct {
 	control

@@ -426,6 +426,48 @@ func TestStartRequest(t *testing.T) {
 	}
 }
 
+// TestStartRoleArgs: a kind whose manifest names role_args reads the role's args as their own field, apart from args;
+// one whose manifest names none gets them appended to args, as a kind without the field takes them.
+func TestStartRoleArgs(t *testing.T) {
+	body := `cat >"$REQ"; echo '{"version":1,"args":[]}'`
+	role := []string{"--role-flag", "x"}
+	read := func(t *testing.T) (args, roleArgs []string) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var req struct {
+			Args     []string `json:"args"`
+			RoleArgs []string `json:"role_args"`
+		}
+		if err := json.Unmarshal(b, &req); err != nil {
+			t.Fatalf("request %s: %v", b, err)
+		}
+		return req.Args, req.RoleArgs
+	}
+	// The stub's manifest names no role_args: the role's args are appended, as before.
+	k, _ := kind(t, body)
+	if _, err := k.StartWhole(agents.Start{Args: []string{"--type"}, RoleArgs: role}); err != nil {
+		t.Fatal(err)
+	}
+	if args, roleArgs := read(t); strings.Join(args, " ") != "--type --role-flag x" || strings.Join(roleArgs, " ") != "--role-flag x" {
+		t.Errorf("a kind without role_args: request args %q, role_args %q; want the role's args appended, still named in role_args", args, roleArgs)
+	}
+	// The manifest names role_args: they stay their own field.
+	stub(t, reply(strings.Replace(manifest, `"efforts":`, `"role_args":true,"efforts":`, 1)), body)
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.StartWhole(agents.Start{Args: []string{"--type"}, RoleArgs: role}); err != nil {
+		t.Fatal(err)
+	}
+	if args, roleArgs := read(t); strings.Join(args, " ") != "--type" || strings.Join(roleArgs, " ") != "--role-flag x" {
+		t.Errorf("a kind with role_args: request args %q, role_args %q; want them apart", args, roleArgs)
+	}
+}
+
 // TestManifestFromCache: New reads the manifest setup cached and runs nothing (the command now fails every call, and
 // the manifest's answers stand); a changed command (its mtime) is described again by the next call that runs it.
 func TestManifestFromCache(t *testing.T) {

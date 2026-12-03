@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,6 +59,7 @@ type request struct {
 	Env       map[string]string `json:"env"`
 	Kit       string            `json:"kit"`
 	Args      []string          `json:"args"`
+	RoleArgs  []string          `json:"role_args"` // a custom role's own flags (agents.roles.<name>.args.agy)
 	Resume    string            `json:"resume"`
 	Prompt    string            `json:"prompt"`
 	Effort    string            `json:"effort"`
@@ -149,6 +151,7 @@ func describe() map[string]any {
 		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true,
 			"app": "antigravity"},
 		"efforts_call": true,
+		"role_args":    true,
 		"env":          []string{"HOME"},
 		"stop":         map[string]any{"quit": "/exit", "clear_input": []string{"ctrl+u"}},
 		"headless": map[string]any{"subcommands": []string{"acp"}, "print_flag": true, "flags": []string{"--prompt"},
@@ -168,14 +171,17 @@ func describe() map[string]any {
 
 // start: the model and effort checked against agy's list (modelList and checkModel: not in a check, in.Check; a
 // resume's too, whose argv carries --model as a first start's does), then --settings <the start's settings file>, the
-// type's args but their --model, --effort and --settings, the model (with the ref's effort: --model <the slug without
-// its effort word> --effort <effort>; without: the slug alone, or the args' own --effort), --add-dir per write dir,
-// then --conversation <id> for a resume, else -i <prompt> for a first prompt.
+// type's args but their --model, --effort and --settings, a custom role's args the same way (its --model and --effort
+// split off and checked, its later word winning the type's), the model (with the ref's
+// effort: --model <the slug without its effort word> --effort <effort>; without: the slug alone, or the args' own
+// --effort), --add-dir per write dir, then --conversation <id> for a resume, else -i <prompt> for a first prompt.
 // The settings file is SettingsFile's name in the state dir, its content Settings of the user's saved settings (read
 // from the request's HOME), the start (its dir, root and kit; a lane start's toolPermission always-proceed) and the
-// object the args' --settings names (agents.kinds.agy.args: agy takes the last --settings alone, an earlier one's keys
-// unread in 1.5.23, so obor folds it into its own file rather than pass it beside the file and lose its wiring). An
-// effort with no model is the start's error: agy's --effort selects a variant of a
+// object the args' --settings name (agents.kinds.agy.args: agy takes the last --settings alone, an earlier one's keys
+// unread in 1.5.23, so obor folds it into its own file rather than pass it beside the file and lose its wiring). A
+// custom role's --settings (role_args) is laid over the kind's by top-level key, role wins; a toolPermission there is
+// the role's own, a lane's always-proceed still the code's. An effort with no model is the start's error: agy's
+// --effort selects a variant of a
 // model named by its base. A model check with no list (a
 // live check that gave none and no cached list) is a reply's warning: the ref goes to agy unchecked. A fallback to the
 // cached list is checked, and warned about unless the live check timed out. In an obor project
@@ -185,6 +191,13 @@ func describe() map[string]any {
 func start(in request, read func(string) ([]byte, error), models func() ([]byte, error), store bool,
 	efforts func() agents.EffortList) map[string]any {
 	rest, model, argEffort := splitModel(in.Args)
+	roleRest, roleModel, roleEffort := splitModel(in.RoleArgs)
+	if roleModel != "" {
+		model = roleModel
+	}
+	if roleEffort != "" {
+		argEffort = roleEffort
+	}
 	readSettings := read
 	if in.Check { // a check start reads no file the args name (agents.Kinds.LaneRefusal)
 		readSettings = nil
@@ -192,6 +205,17 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 	rest, project, err := SettingsArgs(rest, in.Dir, in.Env["HOME"], readSettings)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
+	}
+	roleRest, roleSettings, err := RoleSettingsArgs(roleRest, in.Dir, in.Env["HOME"], readSettings)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	if roleSettings != nil {
+		if project == nil {
+			project = roleSettings
+		} else {
+			maps.Copy(project, roleSettings)
+		}
 	}
 	effort := in.Effort
 	if effort == "" {
@@ -234,6 +258,7 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 	settings := Settings(UserSettings(in.Env, read), project, lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
 	b, _ := json.MarshalIndent(settings, "", "  ")
 	args := append([]string{"--settings", "{file:" + name + "}"}, rest...)
+	args = append(args, roleRest...)
 	switch {
 	case model != "" && effort != "":
 		args = append(args, "--model", Base(model, words), "--effort", effort)

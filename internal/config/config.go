@@ -1006,8 +1006,8 @@ func (c *Config) Role(name string) (RoleConfig, bool) {
 }
 
 // RoleArgs are a role's args for kind (agents.roles.<name>.args.<kind>): the CLI's own flags a start of the role
-// appends after agents.kinds.<kind>.args. nil: the role names none for kind, or it is a built-in role (its row is a
-// model ref string, so a lane's or the drive agent's start never takes one).
+// carries after agents.kinds.<kind>.args, apart from them (agents.Start.RoleArgs). nil: the role names none for kind,
+// or it is a built-in role (its row is a model ref string, so a lane's or the drive agent's start never takes one).
 func (c *Config) RoleArgs(name, kind string) []string {
 	if _, builtin := roles.Lookup(name); builtin {
 		return nil

@@ -31,8 +31,10 @@ var policyFlags = []struct {
 }
 
 // start: `resume <sid>`, then FixedArgs, then the type's args (without a policy flag the project's file sets,
-// policyDropped; with an effort: their model_reasoning_effort replaced by -c model_reasoning_effort=<effort>), then
-// --add-dir per write dir, then on a start that trims the user's settings
+// policyDropped; with an effort: their model_reasoning_effort replaced by -c model_reasoning_effort=<effort>), then a
+// custom role's args (role_args: without a policy flag the project's file sets or the type's args already set: Codex
+// refuses a repeated singleton, and the role's flag is the later word; their model_reasoning_effort is replaced by the
+// start's effort the same way), then --add-dir per write dir, then on a start that trims the user's settings
 // (trim_user) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills; skills.config
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
 // subagents (no_subagents: a worker, the owner's drive agent, the integrator) the switch that removes their tools
@@ -44,24 +46,27 @@ var policyFlags = []struct {
 //
 // The project's committed .codex/config.toml in the start dir outranks obor's policy and the type's args: a top-level
 // sandbox_mode drops the args' -s/--sandbox, a top-level approval_policy their -a/--ask-for-approval (policyDropped),
-// and a trim or subagent key the file sets (in any form: dotted, in a [table], an entry of a table it assigns whole, or
-// as [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they set it too.
-// A file that does not parse is read as setting nothing: obor's flags then apply as if it were absent, no key is
-// guessed, and config validate warns with the file and the parse error (project-warnings).
+// from the type's args and a custom role's alike, and a trim or subagent key the file sets (in any form: dotted, in a
+// [table], an entry of a table it assigns whole, or as [[skills.config]] tables) is left as the file sets it. A key the
+// type's args set (-c) is left as they set it too. A file that does not parse is read as setting nothing: obor's flags
+// then apply as if it were absent, no key is guessed, and config validate warns with the file and the parse error
+// (project-warnings).
 func start(in request) map[string]any {
 	if k := laneMCPArg(in); k != nil {
 		return map[string]any{"error": fmt.Sprintf("a lane's MCP servers come from the project's %s; move %s there",
 			ConfigFile, dottedKey(k))}
 	}
 	top, declared, _ := projectKeys(in.Dir)
-	argKeys := configArgKeys(in.Args)
+	roleArgs := policyDropped(in.RoleArgs, top)
+	args := policyDropped(in.Args, append(slices.Clone(top), policyKeys(roleArgs)...))
+	argKeys := configArgKeys(slices.Concat(args, roleArgs))
 	left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) }
 	var out []string
 	if in.Resume != "" {
 		out = append(out, "resume", in.Resume)
 	}
 	out = append(out, FixedArgs...)
-	out = append(out, withEffort(policyDropped(in.Args, top), in.Effort)...)
+	out = append(out, withEffort(slices.Concat(args, roleArgs), in.Effort)...)
 	for _, d := range in.WriteDirs { // a workspace-write sandbox writes the cwd only
 		out = append(out, "--add-dir", d)
 	}
@@ -132,6 +137,23 @@ func policyDropped(args []string, top []toml.Key) []string {
 	return out
 }
 
+// policyKeys are the policy settings (policyFlags' keys) args set in any spelling: the flag with its value word, with
+// =, or a short one with its value attached. A role's args that set one drop the type's same flag (policyDropped).
+func policyKeys(args []string) []toml.Key {
+	var out []toml.Key
+	for _, a := range args {
+		for _, f := range policyFlags {
+			switch {
+			case a == f.short || a == f.long,
+				strings.HasPrefix(a, f.long+"="),
+				strings.HasPrefix(a, f.short) && len(a) > len(f.short):
+				out = append(out, f.key)
+			}
+		}
+	}
+	return out
+}
+
 // effortKey is Codex's reasoning effort setting.
 const effortKey = "model_reasoning_effort"
 
@@ -192,13 +214,14 @@ func serversOff(in request, declared map[string]bool) []string {
 	return append(out, dotted...)
 }
 
-// laneMCPArg is the first key the type's args set under mcpServersKey (dotted, or the whole table) on a lane's start
-// (strict_mcp); nil: none, or not a lane's start. A lane's MCP servers are the project's (ConfigFile) and obor's.
+// laneMCPArg is the first key the type's args or a custom role's set under mcpServersKey (dotted, or the whole table)
+// on a lane's start (strict_mcp); nil: none, or not a lane's start. A lane's MCP servers are the project's (ConfigFile)
+// and obor's.
 func laneMCPArg(in request) toml.Key {
 	if !in.StrictMCP {
 		return nil
 	}
-	for _, k := range configArgKeys(in.Args) {
+	for _, k := range configArgKeys(slices.Concat(in.Args, in.RoleArgs)) {
 		if hasPrefix(k, toml.Key{mcpServersKey}) {
 			return k
 		}

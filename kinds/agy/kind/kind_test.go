@@ -330,6 +330,67 @@ func TestStartSettingsFromArgs(t *testing.T) {
 	}
 }
 
+// a custom role's --settings (role_args) reaches the same one settings file, laid over the kind's by top-level key: the
+// role's value wins, and a toolPermission there is the role's own (accepted), while obor's wiring entries still follow
+// it (a lane start's always-proceed over even the role's).
+func TestStartRoleSettings(t *testing.T) {
+	k := agy(t, t.TempDir())
+	env := home(t, "")
+	kindArgs := append(append([]string(nil), config.UpgradeKindArgs["agy"]...), "--model", "gemini-4-neon-high")
+	argv, settings, err := started(t, k, agents.Start{Args: kindArgs,
+		RoleArgs: []string{"--settings", `{"agentMode":"plan","toolPermission":"request-review"}`, "--verbose"},
+		TrimUser: true, Dir: "/p/wt/L-01", Root: "/p", Kit: "/kit", Env: func(v string) string { return env[v] }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--settings", "{settings}", "--verbose", "--model", "gemini-4-neon-high"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("a role's settings start = %q, want one settings file and the role's other args, %q", argv, want)
+	}
+	if settings["agentMode"] != "plan" {
+		t.Errorf("agentMode = %v, want plan (the role's --settings wins the kind's auto)", settings["agentMode"])
+	}
+	if settings["toolPermission"] != "request-review" {
+		t.Errorf("toolPermission = %v, want request-review (a role's own, accepted)", settings["toolPermission"])
+	}
+	allow, _ := settings["permissions"].(map[string]any)["allow"].([]any)
+	if !slices.Contains(allow, any(kind.MCPRule)) || !slices.Contains(allow, any(kind.CommandRule)) {
+		t.Errorf("permissions = %v, want obor's rules after the role's", allow)
+	}
+	_, lane, err := started(t, k, agents.Start{Args: kindArgs, StrictMCP: true,
+		RoleArgs: []string{"--settings", `{"toolPermission":"request-review"}`}, TrimUser: true, Dir: "/p/wt/L-01",
+		Root: "/p", Kit: "/kit", Env: func(v string) string { return env[v] }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lane["toolPermission"] != "always-proceed" {
+		t.Errorf("a lane start's toolPermission = %v, want always-proceed after the role's", lane["toolPermission"])
+	}
+}
+
+// a custom role's --model and --effort are split and checked like the type's: the role's later word wins, obor's one
+// --model/--effort carries it, and a role model the list lacks is refused before agy runs.
+func TestStartRoleModel(t *testing.T) {
+	k := agy(t, t.TempDir())
+	env := home(t, "")
+	kindArgs := append(append([]string(nil), config.UpgradeKindArgs["agy"]...), "--model", "gemini-4-neon-high")
+	in := agents.Start{Args: kindArgs, RoleArgs: []string{"--model", "gemini-4-neon-low", "--effort", "low"},
+		TrimUser: true, Dir: "/p/wt/L-01", Root: "/p", Kit: "/kit", Env: func(v string) string { return env[v] }}
+	argv, _, err := started(t, k, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--settings", "{settings}", "--model", "gemini-4-neon", "--effort", "low"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("the role's model and effort: start = %q, want one --model/--effort, %q", argv, want)
+	}
+	in.RoleArgs = []string{"--model", "gemini-9-bogus"}
+	if _, _, err := started(t, k, in); err == nil || !strings.Contains(err.Error(), "gemini-9-bogus") ||
+		!strings.Contains(err.Error(), "agy models") {
+		t.Errorf("the role's model outside agy models: %v, want the refusal naming it", err)
+	}
+}
+
 // SettingsArgs is the args without their --settings flags, and the object they name: inline JSON or a file path
 // (relative to the start dir, ~/ home's), the later flags laid over the earlier ones by top-level key. A value that is
 // neither, or a file that does not hold an object, is the start's error naming the arg.

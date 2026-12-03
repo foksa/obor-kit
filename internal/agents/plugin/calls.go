@@ -152,6 +152,15 @@ type startReply struct {
 	} `json:"files"`
 }
 
+// startArgs is start's args as the kind reads them: in.Args, with in.RoleArgs appended for a kind whose manifest does
+// not name role_args (a kind that knows no such field takes the role's flags as part of its args).
+func startArgs(m *manifest, in agents.Start) []string {
+	if m.RoleArgs {
+		return in.Args
+	}
+	return append(slices.Clone(in.Args), in.RoleArgs...)
+}
+
 // start runs start with in as data (closure 1: the command reads a file itself; closure 2: the reply's files). An env
 // var the reply gives a value is one of the manifest's vars; one it names empty is a var this start clears from the
 // pane's shell, the manifest's vars or not.
@@ -160,10 +169,10 @@ func (k *Kind) start(in agents.Start) (startReply, error) {
 	if err != nil {
 		return startReply{}, err
 	}
-	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": in.Args, "settings": in.Settings,
-		"resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort, "strict_mcp": in.StrictMCP,
-		"trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check, "session": in.Session, "agent": in.Agent,
-		"write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
+	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": startArgs(m, in), "role_args": in.RoleArgs,
+		"settings": in.Settings, "resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort,
+		"strict_mcp": in.StrictMCP, "trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check,
+		"session": in.Session, "agent": in.Agent, "write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
 	var r startReply
 	if err := k.run("start", req, &r); err != nil {
 		return startReply{}, err
