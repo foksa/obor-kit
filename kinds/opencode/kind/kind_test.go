@@ -226,16 +226,16 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "needs a model id") {
 		t.Errorf("effort without --model: %v; want a refusal naming the missing model id", err)
 	}
-	if cerr := agents.CheckEffortOf(k, []string{"--auto"}, "high"); cerr == nil || !strings.Contains(cerr.Error(), "needs a model id") {
+	if cerr := agents.CheckEffortOf(k, "", []string{"--auto"}, "high"); cerr == nil || !strings.Contains(cerr.Error(), "needs a model id") {
 		t.Errorf("the args check without --model: %v; want the same refusal", cerr)
 	}
-	if cerr := agents.CheckEffortOf(k, []string{"--model", "p/m"}, "high"); cerr != nil {
+	if cerr := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "high"); cerr != nil {
 		t.Errorf("the args check with --model: %v", cerr)
 	}
-	if cerr := agents.CheckEffortOf(k, []string{"--auto"}, ""); cerr != nil {
+	if cerr := agents.CheckEffortOf(k, "", []string{"--auto"}, ""); cerr != nil {
 		t.Errorf("the args check, no effort: %v", cerr)
 	}
-	if cerr := agents.CheckEffortOf(k, []string{"--model", "p/m"}, "turbo"); cerr == nil || !strings.Contains(cerr.Error(), `effort "turbo" is not one of opencode's`) {
+	if cerr := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); cerr == nil || !strings.Contains(cerr.Error(), `effort "turbo" is not one of opencode's`) {
 		t.Errorf("an effort not among its efforts: %v; want a refusal", cerr)
 	}
 }

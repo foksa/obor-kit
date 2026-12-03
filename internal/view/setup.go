@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -177,7 +178,7 @@ func setup(cfg *config.Config, lanes []port.Lane, v Project, db *sql.DB, rev str
 		m, _ := cfg.Model(name)
 		efforts := []string{}
 		if k, ok := cfg.Kind(m.Kind); ok {
-			efforts = append(efforts, k.Efforts()...)
+			efforts = append(efforts, agents.EffortsOf(k, m.ID, m.Args)...)
 		}
 		s.Models = append(s.Models, SetupModel{Name: name, Kind: m.Kind, Model: m.ID, Efforts: efforts,
 			Paused: v.ModelPauses[name]})

@@ -306,7 +306,7 @@ func (c *Config) ModelDetail(ref string) string {
 }
 
 // CheckModelRef is why ref names no model of this config, or an effort its kind does not take (agents.Kinds.CheckEffort:
-// a plugin kind's cached manifest); nil when it is fine.
+// the list its CLI states, else a plugin kind's cached manifest); nil when it is fine.
 func (c *Config) CheckModelRef(ref string) error { return c.checkModelRef(ref, nil) }
 
 // checkModelRef is CheckModelRef with the kinds of described in place of the config's (obor config validate: the
@@ -320,9 +320,9 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 	if strings.HasSuffix(ref, ":") {
 		return fmt.Errorf("%s names no effort after the colon", Compact(ref))
 	}
-	check := func() error { return c.Kinds().CheckEffortArgs(m.Kind, m.Args, effort) }
+	check := func() error { return c.Kinds().CheckEffortArgs(m.Kind, m.ID, m.Args, effort) }
 	if k, ok := described[m.Kind]; ok {
-		check = func() error { return agents.CheckEffortOf(k, m.Args, effort) }
+		check = func() error { return agents.CheckEffortOf(k, m.ID, m.Args, effort) }
 	}
 	if err := check(); err != nil {
 		return fmt.Errorf("%s: %v", ref, err)

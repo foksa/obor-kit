@@ -1,8 +1,12 @@
 package agents
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 )
 
 // ModelCache is a kind's cache of its CLI's model list: Path is the file of the list's last good answer ("" : no
@@ -51,4 +55,97 @@ func (c ModelCache) Keep(out []byte) {
 		return
 	}
 	os.Rename(name, c.Path)
+}
+
+// EffortsCache is a kind's cache of the efforts its CLI states (EffortList: its --help line, a model catalog). File
+// keeps the last list read ("": none kept), keyed by the binary Program resolves to on PATH (symlinks followed), its
+// size and mtime: a hit costs a stat and a small read, and a CLI update reads the list again. PerProcess: the list
+// changes without a binary change (a catalog the CLI fetches), so a file hit does not count and it is read once per
+// obor process. Read is the kind's read of the list from the binary (its resolved path): the list (empty: the CLI
+// states none) and its source ("claude 2.1.335 --help"); an error: the list could not be read (a timeout, a line that
+// no longer parses).
+type EffortsCache struct {
+	File       string
+	Program    string
+	PerProcess bool
+	Read       func(binary string) (list []string, source string, err error)
+}
+
+// binaryKey is a CLI binary as an EffortsCache keys it: its resolved path, size and mtime (Unix nanoseconds).
+type binaryKey struct {
+	Path  string `json:"path"`
+	Size  int64  `json:"size"`
+	Mtime int64  `json:"mtime"`
+}
+
+// effortsFile is an EffortsCache's file: the binary the list was read from, the list and its source.
+type effortsFile struct {
+	Binary binaryKey `json:"binary"`
+	List   []string  `json:"list"`
+	Source string    `json:"source"`
+}
+
+// processEfforts are the PerProcess lists this process read, by cache file, program and binary.
+var processEfforts sync.Map
+
+// List is the efforts the CLI states: the file's list when the binary is the one it was read from (PerProcess: this
+// process's read of this binary), else Read's, kept. Read failing (or no binary on PATH): the last kept list with a
+// Warning naming why, and with none kept no list and that Warning.
+func (c EffortsCache) List() EffortList {
+	file := ModelCache{Path: c.File, Valid: func(b []byte) bool {
+		var f effortsFile
+		return json.Unmarshal(b, &f) == nil && f.Binary.Path != ""
+	}}
+	var kept effortsFile
+	b, haveKept := file.Cached()
+	if haveKept {
+		json.Unmarshal(b, &kept)
+	}
+	bin, err := resolveBinary(c.Program)
+	if err == nil {
+		memo := struct {
+			file, program string
+			bin           binaryKey
+		}{c.File, c.Program, bin}
+		if c.PerProcess {
+			if l, ok := processEfforts.Load(memo); ok {
+				return l.(EffortList)
+			}
+		} else if haveKept && kept.Binary == bin {
+			return EffortList{List: kept.List, Source: kept.Source}
+		}
+		var list []string
+		var source string
+		if list, source, err = c.Read(bin.Path); err == nil {
+			l := EffortList{List: list, Source: source}
+			if out, merr := json.Marshal(effortsFile{Binary: bin, List: list, Source: source}); merr == nil {
+				file.Keep(out)
+			}
+			if c.PerProcess {
+				processEfforts.Store(memo, l)
+			}
+			return l
+		}
+	}
+	why := fmt.Sprintf("could not read the efforts %s takes (%v)", c.Program, err)
+	if haveKept && len(kept.List) > 0 {
+		return EffortList{List: kept.List, Source: kept.Source, Warning: why + ": the list cached from " + kept.Source}
+	}
+	return EffortList{Warning: why}
+}
+
+// resolveBinary is program's binary on PATH (a path with a slash as it is), symlinks followed, with its size and mtime.
+func resolveBinary(program string) (binaryKey, error) {
+	path, err := exec.LookPath(program)
+	if err == nil {
+		path, err = filepath.EvalSymlinks(path)
+	}
+	if err != nil {
+		return binaryKey{}, err
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return binaryKey{}, err
+	}
+	return binaryKey{Path: path, Size: fi.Size(), Mtime: fi.ModTime().UnixNano()}, nil
 }

@@ -1,6 +1,7 @@
 package agents_test
 
 import (
+	"slices"
 	"testing"
 
 	"obor/internal/agents"
@@ -17,5 +18,34 @@ func TestLastLine(t *testing.T) {
 		if got := agents.LastLine(c.text); got != c.want {
 			t.Errorf("%s: LastLine(%q) = %q, want %q", c.name, c.text, got, c.want)
 		}
+	}
+}
+
+// HelpValues reads the values an option's help line lists, as each CLI prints them: a parenthesized list split on ","
+// (claude, its line wrapped onto the next) or "|" (agy), else the text after the colon (pi); an option not listed, or
+// one that names no list, has none.
+func TestHelpValues(t *testing.T) {
+	claude := "  --effort <level>                      Effort level for the current session\n" +
+		"                                        (low, medium, high, xhigh, max)\n  --fallback-model <model>  Enable fallback\n"
+	agy := "  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)\n" +
+		"  -i                              Short alias for --prompt-interactive\n"
+	pi := "  --thinking <level>             Set thinking level: off, minimal, low, medium, high, xhigh, max\n" +
+		"  --extension, -e <path>         Load an extension file\n"
+	for _, c := range []struct {
+		name, help, flag string
+		want             []string
+	}{
+		{"claude's wrapped, comma list", claude, "--effort", []string{"low", "medium", "high", "xhigh", "max"}},
+		{"agy's bar list", agy, "--effort", []string{"low", "medium", "high", "xhigh", "max"}},
+		{"pi's list after a colon", pi, "--thinking", []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}},
+		{"an option not listed", pi, "--effort", nil},
+		{"an option that names no list", "  --verbose   Print more\n", "--verbose", nil},
+	} {
+		if got := agents.HelpValues(c.help, c.flag); !slices.Equal(got, c.want) {
+			t.Errorf("%s: HelpValues(%s) = %q, want %q", c.name, c.flag, got, c.want)
+		}
+	}
+	if got := agents.HelpOption(claude, "--effort"); got != "--effort <level>                      Effort level for the current session (low, medium, high, xhigh, max)" {
+		t.Errorf("HelpOption joins a wrapped line up to the next option: %q", got)
 	}
 }

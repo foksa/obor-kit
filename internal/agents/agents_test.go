@@ -145,13 +145,73 @@ func TestCheckEffort(t *testing.T) {
 		{"codex", "max", ""}, {"codex", "ultra", ""}, {"codex", "minimal", "not one of codex's (low, medium, high, xhigh, max, ultra)"},
 		{"opencode", "max", ""}, {"cursor", "high", "has no bridge"}, {"cursor", "", ""}, {"claude", "", ""},
 	} {
-		err := kinds.CheckEffort(c.kind, c.effort)
+		err := kinds.CheckEffort(c.kind, "", nil, c.effort)
 		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)) {
 			t.Errorf("CheckEffort(%s, %q) = %v, want %q", c.kind, c.effort, err, c.refusal)
 		}
 	}
-	if err := agents.CheckKindEffort(noEffort{}, "high"); err == nil || !strings.Contains(err.Error(), "kind plain takes no effort") {
+	if err := agents.CheckKindEffort(noEffort{}, "", nil, "high"); err == nil || !strings.Contains(err.Error(), "kind plain takes no effort") {
 		t.Errorf("a kind with no effort: %v", err)
+	}
+}
+
+// lister is a kind whose CLI states its efforts (agents.EffortLister): ok false answers none, so its manifest's
+// efforts (low) stand.
+type lister struct {
+	agents.Kind
+	l  agents.EffortList
+	ok bool
+}
+
+func (lister) Name() string      { return "cli" }
+func (lister) Efforts() []string { return []string{"low"} }
+func (k lister) EffortList(string, []string) (agents.EffortList, bool) {
+	return k.l, k.ok
+}
+
+// An effort of a kind whose CLI states its efforts is checked against that list, never the manifest's: outside it
+// refused naming the list and its source; a cached list (a warning) still refuses and logs its WARN; no list read
+// passes the effort with a WARN naming why; no list and no warning (the CLI states none) passes silently; a kind that
+// answers no list keeps its manifest's efforts.
+func TestCheckEffortListed(t *testing.T) {
+	read := agents.EffortList{List: []string{"medium", "high"}, Source: "cli 1.2 --help"}
+	cached := read
+	cached.Warning = "could not read the efforts cli takes (exit 1): the list cached from cli 1.2 --help"
+	unread := agents.EffortList{Warning: "could not read the efforts cli takes (no cli on PATH)"}
+	for _, c := range []struct {
+		name, effort   string
+		k              lister
+		refusal, warns string
+	}{
+		{"outside the list read: refused naming it and its source", "max", lister{l: read, ok: true},
+			`effort "max" is not one of the efforts cli 1.2 --help lists (medium, high)`, ""},
+		{"in the list read, not in the manifest's", "high", lister{l: read, ok: true}, "", ""},
+		{"in the cached list: passes with its WARN", "high", lister{l: cached, ok: true}, "",
+			"obor: WARN kind cli: " + cached.Warning + "\n"},
+		{"outside the cached list: refused, with its WARN", "max", lister{l: cached, ok: true},
+			`effort "max" is not one of the efforts cli 1.2 --help lists (medium, high)`, "obor: WARN kind cli: " + cached.Warning + "\n"},
+		{"no list read: passes unchecked with a WARN naming why", "turbo", lister{l: unread, ok: true}, "",
+			"obor: WARN kind cli: could not read the efforts cli takes (no cli on PATH): effort turbo goes to it unchecked\n"},
+		{"the CLI states none: any passes, no WARN", "turbo", lister{ok: true}, "", ""},
+		{"no list answered: the manifest's efforts", "high", lister{l: read}, `effort "high" is not one of cli's (low)`, ""},
+	} {
+		var log strings.Builder
+		old := agents.Log
+		agents.Log = &log
+		err := agents.CheckKindEffort(c.k, "m", nil, c.effort)
+		agents.Log = old
+		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || err.Error() != c.refusal) {
+			t.Errorf("%s: %v, want %q", c.name, err, c.refusal)
+		}
+		if log.String() != c.warns {
+			t.Errorf("%s: logged %q, want %q", c.name, log.String(), c.warns)
+		}
+	}
+	if got := agents.EffortsOf(lister{l: read, ok: true}, "m", nil); !slices.Equal(got, read.List) {
+		t.Errorf("EffortsOf a lister = %q, want the list read %q", got, read.List)
+	}
+	if got := agents.EffortsOf(lister{}, "m", nil); !slices.Equal(got, []string{"low"}) {
+		t.Errorf("EffortsOf a kind that answers no list = %q, want its manifest's (low)", got)
 	}
 }
 

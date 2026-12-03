@@ -34,15 +34,18 @@ const Version = 1
 
 // Manifest is describe's reply: what obor reads without running the command.
 type Manifest struct {
-	Version  int      `json:"version"`
-	Name     string   `json:"name"`   // the kind's name: the config's kinds.<name>
-	Status   string   `json:"status"` // terminal | hooks | transcript (agents.Caps.Status)
-	Caps     Caps     `json:"caps"`
-	Efforts  []string `json:"efforts,omitempty"`
-	Vars     []string `json:"vars,omitempty"` // every variable start's env may set (agents.Kind.Vars)
-	Env      []string `json:"env,omitempty"`  // the variables obor snapshots into every request (HOME, the CLI's own)
-	Stop     Stop     `json:"stop"`
-	Headless Headless `json:"headless"`
+	Version int      `json:"version"`
+	Name    string   `json:"name"`   // the kind's name: the config's kinds.<name>
+	Status  string   `json:"status"` // terminal | hooks | transcript (agents.Caps.Status)
+	Caps    Caps     `json:"caps"`
+	Efforts []string `json:"efforts,omitempty"`
+	// EffortsCall: the kind answers efforts, the list its CLI states for a start (agents.EffortLister), in place of
+	// Efforts.
+	EffortsCall bool     `json:"efforts_call,omitempty"`
+	Vars        []string `json:"vars,omitempty"` // every variable start's env may set (agents.Kind.Vars)
+	Env         []string `json:"env,omitempty"`  // the variables obor snapshots into every request (HOME, the CLI's own)
+	Stop        Stop     `json:"stop"`
+	Headless    Headless `json:"headless"`
 	// EnvDefaults are the values a variable of Env takes in Transcript when the environment has it empty (${VAR} of
 	// Env in them: Codex's CODEX_HOME, ${HOME}/.codex).
 	EnvDefaults map[string]string `json:"env_defaults,omitempty"`
@@ -201,7 +204,7 @@ func CacheFile(stateDir, name string) string { return filepath.Join(stateDir, "k
 
 // Kind is a plugin kind: agents.Kind (and agents.Whole, agents.Fallible, agents.ArgsChecker, agents.ProjectChecker,
 // agents.ProjectConfig, agents.MCPProjectFile, agents.Current, agents.ModelEditor, agents.InstallChecker,
-// agents.StartChecker) by running its command.
+// agents.StartChecker, agents.EffortLister) by running its command.
 type Kind struct {
 	name, command, stateDir string
 	local                   Handler // non-nil: the kind answers in process (Local), no command runs

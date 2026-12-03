@@ -1203,12 +1203,13 @@ func roleEnv(role string) string {
 func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, error) {
 	b := startSpec{Agent: t.agent, Kind: t.kind, Role: t.info.Role, Effort: effort, Dir: t.info.Cwd, Resume: resume,
 		Prompt: prompt, Bare: t.info.Type == "" && t.info.Role == ""}
+	model := ""
 	if t.info.Type != "" {
 		lt, _ := l.Cfg.Model(t.info.Type)
-		b.Kind, b.Args = lt.Kind, lt.Args
+		b.Kind, b.Args, model = lt.Kind, lt.Args, lt.ID
 	}
 	if !b.Bare {
-		if err := l.Cfg.Kinds().CheckEffort(b.Kind, effort); err != nil { // one the args cannot carry: the start's error
+		if err := l.Cfg.Kinds().CheckEffort(b.Kind, model, b.Args, effort); err != nil { // one the args cannot carry: the start's error
 			return nil, project.Failf("%s: %v (obor config validate)", t.agent, err)
 		}
 		rc, _ := l.Cfg.Role(t.info.Role)

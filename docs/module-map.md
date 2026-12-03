@@ -93,8 +93,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `ReadSessionsAt` / `CurrentAt` / `TranscriptAt` for launch and the hooks).
 
 **bridge** — `agents` and the plugin bridge (`agents/plugin`):
-**what** differs per agent CLI, as data and pure functions, with the one cache the plugin kinds share (their CLI's model
-list, `agents.ModelCache`); standard library only,
+**what** differs per agent CLI, as data and pure functions, with the caches the plugin kinds share (their CLI's model
+list, `agents.ModelCache`; the efforts it states, `agents.EffortsCache`, keyed by its binary); standard library only,
 imports no obor package (every other layer may import it). `agents.Kind`: `Name`, `NotReady(screen)`, `Stop() Stop` (quit recipe), `Headless() Headless` (argv forms the guard denies), `Install(kit, env)
 Install` (MCP registration), `Transcript(env, sid)` (a glob: the file of that session id, no cwd — a
 kind's directory for it is the kind's own), `Session(first line)` (the session a
@@ -111,7 +111,7 @@ plugin kinds; Claude, Codex, OpenCode, agy and pi the kit's, `kinds/claude`, `ki
 kind's start and install can fail (`StartOf`, `InstallOf`). `Install` and `Transcript`
 take the environment (config dirs: `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`). A project's kinds:
 `Kinds.Lookup`, `Names`, `Vars`/`StartVars`; `Default`. All I/O stays in the adapters, which ask the kind
-what differs (the kinds' shared model-list cache, `agents.ModelCache`, is the one exception); non-lead default settings stay in
+what differs (the kinds' shared caches, `agents.ModelCache` and `agents.EffortsCache`, are the one exception); non-lead default settings stay in
 `config.Model.Launch`, which asks the kind to render them. No kind name outside the bridges and the kit's kinds (boundary test).
 Adding a kind = a plugin kind's executable (`docs/agents/kind-protocol.md`) + `agents.kinds.<name>.plugin`.
 
