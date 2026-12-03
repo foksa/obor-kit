@@ -72,6 +72,37 @@ func TestBriefEndsWhenItsAgentIsGone(t *testing.T) {
 	})
 }
 
+// A brief not worked on stays open when its agent stops (a brief to a stopped role agent starts it).
+func TestBriefNotWorkedStaysOpenWhenItsAgentStops(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := lineRig(t, "idle", "idle")
+		r.start()
+		if _, err := r.line("b1", &wire.BriefReq{To: "pj-rev", Text: "verify finding 3"}); err != nil {
+			t.Fatal(err)
+		}
+		r.waitBriefDelivered()
+		r.agentGone("w1:p6", "pj-rev", func(p *port.Pane) { p.Agent, p.Status = "", "" })
+		r.later(2 * time.Minute)
+		if n, b := finishedLines(r), r.briefs(); n != 0 || len(b) != 1 || b[0].To != "pj-rev" {
+			t.Errorf("%d finished lines, briefs %+v; want none, pj-rev's open", n, b)
+		}
+	})
+}
+
+// A usage-limit stop in force keeps the brief open though its agent exits.
+func TestBriefUnderAStopStaysOpenWhenItsAgentIsGone(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := claudeRoleStop(t, true, "rate_limit", resetIn(time.Hour))
+		r.agentGone("w1:p6", "pj-rev", func(p *port.Pane) { p.Agent, p.Status = "", "" })
+		r.later(2 * time.Minute)
+		if n, b := finishedLines(r), r.briefs(); n != 0 || len(b) != 1 {
+			t.Errorf("%d finished lines, briefs %+v; want none, one open", n, b)
+		}
+	})
+}
+
 // A brief to an agent serve identifies no pane of (no label, session or start proves it) is still queued, and the
 // reply says so and how to start it; an identified pane's reply is the usual one. The lead's line needs no pane:
 // posted to its session.
