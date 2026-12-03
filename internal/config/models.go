@@ -499,9 +499,9 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 }
 
 // Launch is a start of this model as its kind builds it (agents.StartOf: one call of a plugin kind): in, the
-// launch boundary's complete start (kit, effort, dir, write dirs, resume or first prompt, session, env, readers and
-// writer), with the model's args, no settings and a lane's strictness. The args with effort: the kind sets it; a
-// lane's agent starts strict (obor's MCP server and the project's approved .mcp.json servers, none of the user's).
+// launch boundary's complete start (kit, effort, dir, write dirs, the role's args, resume or first prompt, session, env,
+// readers and writer), with the model's args, no settings and a lane's strictness. The args with effort: the kind sets
+// it; a lane's agent starts strict (obor's MCP server and the project's approved .mcp.json servers, none of the user's).
 // Every agent but a lead starts trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings
 // off, and the kind's own keys for a non-lead agent, Claude's Remote Control and auto memory off); a
 // lead's start keeps the user's own settings untrimmed. A worker's, the owner's drive agent's and the integrator's

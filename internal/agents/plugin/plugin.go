@@ -41,11 +41,14 @@ type Manifest struct {
 	Efforts []string `json:"efforts,omitempty"`
 	// EffortsCall: the kind answers efforts, the list its CLI states for a start (agents.EffortLister), in place of
 	// Efforts.
-	EffortsCall bool     `json:"efforts_call,omitempty"`
-	Vars        []string `json:"vars,omitempty"` // every variable start's env may set (agents.Kind.Vars)
-	Env         []string `json:"env,omitempty"`  // the variables obor snapshots into every request (HOME, the CLI's own)
-	Stop        Stop     `json:"stop"`
-	Headless    Headless `json:"headless"`
+	EffortsCall bool `json:"efforts_call,omitempty"`
+	// RoleArgs: the kind's start reads the role's args as their own field (start's role_args) instead of obor
+	// appending them to args. Absent: obor appends them, as a kind that knows no other field takes them.
+	RoleArgs bool     `json:"role_args,omitempty"`
+	Vars     []string `json:"vars,omitempty"` // every variable start's env may set (agents.Kind.Vars)
+	Env      []string `json:"env,omitempty"`  // the variables obor snapshots into every request (HOME, the CLI's own)
+	Stop     Stop     `json:"stop"`
+	Headless Headless `json:"headless"`
 	// EnvDefaults are the values a variable of Env takes in Transcript when the environment has it empty (${VAR} of
 	// Env in them: Codex's CODEX_HOME, ${HOME}/.codex).
 	EnvDefaults map[string]string `json:"env_defaults,omitempty"`

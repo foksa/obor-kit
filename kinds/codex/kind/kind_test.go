@@ -433,6 +433,71 @@ func TestStartProjectConfig(t *testing.T) {
 	}
 }
 
+// A custom role's singleton policy flag replaces the type's (Codex refuses a repeated flag): the role's -s/--sandbox or
+// -a/--ask-for-approval, in each spelling, drops the type's same flag and stays a single one, while the project file's
+// top-level key still drops both; a resume carries the same. Every other arg stays in its place.
+func TestStartRolePolicyFlags(t *testing.T) {
+	k := codex(t)
+	seed := config.UpgradeKindArgs["codex"]
+	if !slices.Equal(seed[:4], []string{"-s", "workspace-write", "-a", "never"}) {
+		t.Fatalf("precondition: the seed carries -s and -a first: %q", seed)
+	}
+	rest := []string{"-c", "check_for_update_on_startup=false"}
+	both := lane(t, "sandbox_mode = \"x\"\napproval_policy = \"never\"\n")
+	for _, c := range []struct {
+		name   string
+		role   []string
+		dir    string
+		resume string
+		want   []string
+	}{
+		{"-s replaces the type's", []string{"-s", "read-only"}, "",
+			"", slices.Concat(fixed, []string{"-a", "never"}, rest, []string{"-s", "read-only"})},
+		{"--sandbox replaces the type's", []string{"--sandbox=read-only"}, "",
+			"", slices.Concat(fixed, []string{"-a", "never"}, rest, []string{"--sandbox=read-only"})},
+		{"the attached short spelling", []string{"-sread-only"}, "",
+			"", slices.Concat(fixed, []string{"-a", "never"}, rest, []string{"-sread-only"})},
+		{"-a replaces the type's", []string{"-a", "on-request"}, "",
+			"", slices.Concat(fixed, []string{"-s", "workspace-write"}, rest, []string{"-a", "on-request"})},
+		{"--ask-for-approval replaces the type's", []string{"--ask-for-approval=on-request"}, "",
+			"", slices.Concat(fixed, []string{"-s", "workspace-write"}, rest, []string{"--ask-for-approval=on-request"})},
+		{"the role sets both", []string{"-s", "read-only", "-a", "on-request"}, "",
+			"", slices.Concat(fixed, rest, []string{"-s", "read-only", "-a", "on-request"})},
+		{"the project file drops both", []string{"-s", "read-only", "-a", "on-request"}, both,
+			"", slices.Concat(fixed, rest)},
+		{"a resume carries the same one", []string{"-s", "read-only"}, "",
+			"cx-1", slices.Concat([]string{"resume", "cx-1"}, fixed, []string{"-a", "never"}, rest, []string{"-s", "read-only"})},
+		{"a role flag no policy key touches stays in its place", []string{"-p", "prof"}, "",
+			"", slices.Concat(fixed, seed, []string{"-p", "prof"})},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got := start(t, k, agents.Start{Args: seed, RoleArgs: c.role, Dir: c.dir, Resume: c.resume})
+			if !slices.Equal(got, c.want) {
+				t.Errorf("start =\n %q\nwant\n %q", got, c.want)
+			}
+			if n := singleton(got, "-s", "--sandbox"); n > 1 {
+				t.Errorf("start carries -s %d times: %q", n, got)
+			}
+			if n := singleton(got, "-a", "--ask-for-approval"); n > 1 {
+				t.Errorf("start carries -a %d times: %q", n, got)
+			}
+		})
+	}
+}
+
+// singleton is how many times args set the policy flag of short/long (each spelling): the check that a start carries a
+// singleton once.
+func singleton(args []string, short, long string) int {
+	n := 0
+	for _, a := range args {
+		if a == short || a == long || strings.HasPrefix(a, long+"=") ||
+			strings.HasPrefix(a, short) && len(a) > len(short) && !strings.HasPrefix(a, "--") {
+			n++
+		}
+	}
+	return n
+}
+
 // a trimmed start (every agent but a lead) turns off the user's plugins, the app connectors and the bundled skills,
 // after the write dirs; an untrimmed start carries none of the three. A key the project's
 // .codex/config.toml sets is left to it, in each form TOML gives it (dotted, under its table, quoted, or an entry of a

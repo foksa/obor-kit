@@ -44,7 +44,8 @@ argument, so an ambiguous mix fails closed.
 
 The kit's fourth plugin kind is Codex, `kinds/codex` (`obor-kind-codex`): its `start` owns its fixed flag
 (`--no-daemon`) and drops the args' `-s`/`--sandbox` when the project's file sets a top-level `sandbox_mode`, their
-`-a`/`--ask-for-approval` when it sets `approval_policy` (Codex refuses a repeated flag), reads the project's
+`-a`/`--ask-for-approval` when it sets `approval_policy` (Codex refuses a repeated flag), and a custom role's same flag
+from the type's args (`role_args` wins the singleton), reads the project's
 `.codex/config.toml` in `dir` and the user's `config.toml` and skills dir (`env`'s `CODEX_HOME`, else `${HOME}/.codex`) itself, and registers obor's MCP server as
 `-c` options on every start (`install`'s `where: start`); its status is `transcript` (`turn` reads the rollout), every
 line is typed (`typed`), a model goes on as `-m <id>` (`model_flags`), and `install-check` turns the quarantined files
@@ -110,7 +111,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | Call | Request fields | Reply | Replaces (`agents.Kind`) | When |
 |---|---|---|---|---|
 | `describe` | — | the manifest (below) | `Name`, `Caps`, `Efforts`, `Vars`, `Stop`, `Headless`, `Transcript`, `InboxRecord`, `MCPRegistration.Lane` | `obor setup agents`, `obor config validate`, a changed command |
-| `start` | `env`, `kit`, `args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
+| `start` | `env`, `kit`, `args`, `role_args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
@@ -155,7 +156,9 @@ Three things a start needs from obor's side travel as data:
 
 A kind's `start` owns its own fixed flags, only what obor's wiring needs (Codex `--no-daemon`, OpenCode `--standalone`,
 pi `--approve`): it puts them in the `args` it returns, around the type's args given in `args` (the model's flags, then
-`agents.kinds.<kind>.args`). A policy flag an agent CLI's release or the owner may change is no fixed flag: the
+`agents.kinds.<kind>.args`). A custom role's `agents.roles.<name>.args.<kind>` travel apart, as the start's
+`role_args`, so a kind can tell them from the type's; a kind whose manifest does not name `role_args` gets them
+appended to `args`, after the type's. A policy flag an agent CLI's release or the owner may change is no fixed flag: the
 permission, approval and sandbox flags (Claude `--permission-mode auto`; Codex `-s workspace-write -a never` and
 `-c check_for_update_on_startup=false`; OpenCode `--auto`; agy `--settings '{"agentMode":"auto"}'`) are
 `agents.kinds.<kind>.args`, which `obor init` writes and `obor setup agents` fills when the key is absent
@@ -164,7 +167,9 @@ those flags gets a WARN from `obor config validate` and `obor setup agents`, nam
 it and the value to add, unless the CLI's project config file sets the same setting; `"args": []` stays silent. agy
 takes the last `--settings` alone, so its kind folds the args' object into the start's own settings file instead of
 passing it beside that file: obor's entries stay, the project's keys laid over them. A `toolPermission` in those args
-is refused: they reach a lead's start too, and a lane's always-proceed is obor's.
+is refused: they reach a lead's start too, and a lane's always-proceed is obor's. A custom role's `--settings`
+(`role_args`) is laid over the kind's by top-level key, the role's value winning, and may name a `toolPermission`: it
+is the role's own, and a lane's always-proceed still follows it.
 
 `agent` is the agent's name (`agents.Start.Agent`), for a kind that writes a state file per agent (Claude's
 `settings/<agent>.json`); "" names none.
@@ -208,6 +213,7 @@ What the CLI has no switch for stays visible.
            "app": ""},
   "efforts": ["low", "high"],
   "efforts_call": false,
+  "role_args": false,
   "vars": ["MYKIND_CONFIG"],
   "env": ["HOME", "MYKIND_HOME"],
   "env_defaults": {"MYKIND_HOME": "${HOME}/.mykind"},
@@ -239,6 +245,7 @@ What the CLI has no switch for stays visible.
 "Lines to the lead"); `typed_prompts` (absent: false) says its `user-prompt-submit` carries a person's typed text only for a prompt a person typed (obor's own lines come tagged `[obor] ` or `[obor `), so the lead's hook reports the owner's typed prompt to serve (an owner-wait's end; design "Lines to the lead"); `app` is the name its agents report in a terminal's status (hc's OSC 7501 `status.app`; `""`: the kind's name). `Caps.Transcript` is `transcript` being set |
 | `efforts` | the values a model ref's `:<effort>` may take (`Efforts`; none: no effort) |
 | `efforts_call` | the kind answers `efforts` (the list its CLI states per start), which obor checks in place of `efforts`; absent: `efforts` is the list |
+| `role_args` | the kind's `start` reads the role's args as their own field (`role_args`), apart from the type's `args`; absent: obor appends them to `args`, as a kind without the field takes them |
 | `vars` | every variable `start`'s `env` may set (`Vars`) |
 | `env` | the variables obor snapshots into each request, and the only ones `transcript` may name |
 | `env_defaults` | the value a variable of `env` takes in `transcript` when the environment has it empty, `${VAR}` of `env` in it (Codex's `CODEX_HOME`: `${HOME}/.codex`); one empty there too: no transcript |

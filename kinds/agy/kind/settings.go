@@ -97,14 +97,27 @@ func TemplatesRule(kit string) string {
 	return "read_file(" + filepath.Join(kit, "templates") + ")"
 }
 
-// SettingsArgs is the start's args without their --settings flags, and the object the flags name: each value is an
-// inline JSON object or a file path (agents.kinds.agy.args' form), laid over the one before by top-level key; nil for
-// none. A relative path is the start dir's (agy's cwd), ~/ home's. A value that is neither, or a file that does not
-// read or hold one, is the start's error, naming the arg. An object naming toolPermission is the start's error too:
-// these args reach every agy agent, the lead included, and the lead never takes always-proceed (11-22); a lane's is
-// the code's. read nil is a check start (agents.Kinds.LaneRefusal): no file is read, so a path value stays in rest
-// unread (no CLI runs) and only an inline object is parsed.
+// SettingsArgs is the kind's args (agents.kinds.agy.args) without their --settings flags, and the object the flags
+// name: each value is an inline JSON object or a file path, laid over the one before by top-level key; nil for none. A
+// relative path is the start dir's (agy's cwd), ~/ home's. A value that is neither, or a file that does not read or
+// hold one, is the start's error, naming the arg. An object naming toolPermission is the start's error too: these args
+// reach every agy agent, the lead included, and the lead never takes always-proceed (11-22); a lane's is the code's.
+// read nil is a check start (agents.Kinds.LaneRefusal): no file is read, so a path value stays in rest unread (no CLI
+// runs) and only an inline object is parsed.
 func SettingsArgs(args []string, dir, home string, read func(string) ([]byte, error)) (rest []string, project map[string]any, err error) {
+	return settingsArgs(args, dir, home, read, true, "agents.kinds.agy.args")
+}
+
+// RoleSettingsArgs is SettingsArgs for a custom role's args (agents.roles.<name>.args.agy): a toolPermission is the
+// role's own and is accepted (a lane's always-proceed stays the code's, set after it).
+func RoleSettingsArgs(args []string, dir, home string, read func(string) ([]byte, error)) (rest []string, project map[string]any, err error) {
+	return settingsArgs(args, dir, home, read, false, "a role's args")
+}
+
+// settingsArgs is SettingsArgs (RoleSettingsArgs) with refuseToolPermission saying whether a toolPermission in the
+// object is refused, and label naming the args a bad value is the error of.
+func settingsArgs(args []string, dir, home string, read func(string) ([]byte, error), refuseToolPermission bool,
+	label string) (rest []string, project map[string]any, err error) {
 	rest = make([]string, 0, len(args))
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -115,7 +128,7 @@ func SettingsArgs(args []string, dir, home string, read func(string) ([]byte, er
 		case strings.HasPrefix(a, "--settings="):
 			value, ok = strings.TrimPrefix(a, "--settings="), true
 		case a == "--settings":
-			return nil, nil, fmt.Errorf("agents.kinds.agy.args: --settings with no value")
+			return nil, nil, fmt.Errorf("%s: --settings with no value", label)
 		}
 		if !ok {
 			rest = append(rest, a)
@@ -129,7 +142,7 @@ func SettingsArgs(args []string, dir, home string, read func(string) ([]byte, er
 			}
 			continue
 		}
-		m, err := settingsObject(value, dir, home, read)
+		m, err := settingsObject(value, dir, home, read, label)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -142,18 +155,20 @@ func SettingsArgs(args []string, dir, home string, read func(string) ([]byte, er
 		}
 		maps.Copy(project, m)
 	}
-	if _, ok := project["toolPermission"]; ok {
-		return nil, nil, fmt.Errorf("agents.kinds.agy.args: --settings names toolPermission, which every agy agent would take, a lead too " +
-			"(a lane's always-proceed is obor's own): remove it")
+	if refuseToolPermission {
+		if _, ok := project["toolPermission"]; ok {
+			return nil, nil, fmt.Errorf("agents.kinds.agy.args: --settings names toolPermission, which every agy agent would take, a lead too " +
+				"(a lane's always-proceed is obor's own): remove it")
+		}
 	}
 	return rest, project, nil
 }
 
 // settingsObject is value as agy reads it: an inline JSON object, or the file it names (a value that does not start
-// with "{" after space), holding one.
-func settingsObject(value, dir, home string, read func(string) ([]byte, error)) (map[string]any, error) {
+// with "{" after space), holding one. label names the args a failure is the error of.
+func settingsObject(value, dir, home string, read func(string) ([]byte, error), label string) (map[string]any, error) {
 	fail := func(err error) error {
-		return fmt.Errorf("agents.kinds.agy.args: --settings %s: %v", value, err)
+		return fmt.Errorf("%s: --settings %s: %v", label, value, err)
 	}
 	if strings.HasPrefix(strings.TrimSpace(value), "{") {
 		m, err := agents.JSONObject([]byte(value))

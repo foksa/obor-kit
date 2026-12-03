@@ -85,6 +85,7 @@ type Kind interface {
 type Start struct {
 	Kit      string         // this kit's root ("": no kit to name; no MCP registration on the command line)
 	Args     []string       // the type's args as given
+	RoleArgs []string       // the custom role's args for this kind (agents.roles.<name>.args.<kind>): its own flags, apart from Args
 	Settings map[string]any // the settings to start with (config.Model.Launch); nil: none
 	Resume   string         // the session id to resume ("": fresh)
 	Prompt   string         // the first prompt of a fresh start, one line ("": none)
