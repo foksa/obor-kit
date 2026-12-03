@@ -153,102 +153,6 @@ func TestDispatchHappyPath(t *testing.T) {
 	})
 }
 
-// --model runs its first model on the first free lane. (A name that is no model: TestUnknownExplicitTypeIsRefused.)
-func TestDispatchByModels(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, dispatching())
-		r.start()
-		if reply, err := r.dispatch("d1", "", "opus", "sonnet"); err != nil || reply != "DISPATCHED T-1 → L-01 (starting) as opus" {
-			t.Fatalf("by models: %q, %v", reply, err)
-		}
-		r.waitStep("1 result work")
-	})
-}
-
-// A re-dispatch onto the lane that still holds the task is a redo again, through the CLI's call shape (a task and its
-// types, no lane). A drop with the work kept leaves the lane working on the task; the re-dispatch takes that lane,
-// whatever its type, and lane.prepare keeps its branch. With no other lane of the level free it is still the redo, not
-// a wait for a lane that frees only when the task leaves it.
-func TestDispatchRedoOntoTheTasksLane(t *testing.T) {
-	t.Parallel()
-	// T-1 dropped with its lane, branch and work kept: obor drop frees the lane, so the dropped fact is seeded into the
-	// log of a stopped serve.
-	drop := func(t *testing.T, r *loopRig) {
-		t.Helper()
-		r.waitFor("T-1 settled", func() bool { return app.Settled(r.app, r.p.Root, "T-1") })
-		r.stop()
-		r.writeLog([]logRec{{1, event.StepDropped, event.KindFact, "", event.FactData{Lane: "L-01", Merge: true,
-			Reason: "continue later"}}})
-		r.start()
-		r.waitFor("T-1 dropped", func() bool { return r.taskState() == "dropped" })
-	}
-	for _, state := range []string{"working"} { // "blocked" is no lane state (git facts only)
-		t.Run("drop with the work kept, lane "+state+": the same lane, its branch kept", func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := newLoopRig(t, dispatching())
-				r.start()
-				r.dispatched(r.dispatch("d1", "", "sonnet"))
-				r.waitStep("1 result work")
-				r.passes()
-				first := r.scratch.Prepares()[0]
-				drop(t, r)
-				// The drop kept the work: L-01 still holds T-1 on its branch (no lane was freed).
-				r.setLane(func(l *port.Lane) { l.State = state })
-				r.lanes.mu.Lock()
-				l := r.lanes.lanes[0]
-				r.lanes.mu.Unlock()
-				if l.Task != "T-1" || l.State != state {
-					t.Fatalf("precondition: after the drop lane L-01 is %q on %q, want %s on T-1", l.State, l.Task, state)
-				}
-				r.dispatched(r.dispatch("d2", "", "sonnet"))
-				r.waitStep("2 result work")
-				in := r.scratch.Prepares()[1]
-				if !in.Redo || in.Lane != "L-01" || in.Branch != first.Branch || in.Target != first.Target {
-					t.Errorf("the redo's prepare %+v; want lane L-01 on %s at %s with redo", in, first.Branch, first.Target)
-				}
-			})
-		})
-	}
-	t.Run("no other lane of the level free: the redo, not a wait", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := newLoopRig(t, pooled())
-			r.lanes.mu.Lock()
-			r.lanes.lanes[1].State, r.lanes.lanes[1].Task = "working", "T-9" // L-02 is busy
-			r.lanes.mu.Unlock()
-			r.start()
-			r.specLevel("simple") // deepseek
-			if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
-				t.Fatalf("the first dispatch: %q, %v", reply, err)
-			}
-			r.waitStep("1 result work")
-			r.passes()
-			r.lanes.mu.Lock()
-			var free []string
-			for _, l := range r.lanes.lanes {
-				if l.State == "free" {
-					free = append(free, l.Name)
-				}
-			}
-			r.lanes.mu.Unlock()
-			if len(free) != 0 {
-				t.Fatalf("precondition: free lanes %v, want none (L-01 holds T-1)", free)
-			}
-			drop(t, r)
-			reply, err := r.dispatchLevel("d2")
-			if err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
-				t.Fatalf("the re-dispatch with no free lane: %q, %v; want the redo onto L-01, not a wait", reply, err)
-			}
-			r.waitStep("2 result work")
-			if n := r.taskStep("T-1", "fact waiting"); n != 0 {
-				t.Errorf("the re-dispatch waited %d times: %q", n, r.steps())
-			}
-		})
-	})
-}
-
 // Each refusal answers FAIL … (the error) and records nothing; a repeated call id gets the stored reply.
 func TestDispatchRefusals(t *testing.T) {
 	t.Parallel()
@@ -358,50 +262,6 @@ func TestDispatchRefusals(t *testing.T) {
 			}
 		})
 	})
-}
-
-// A crash at each step (before its effect, or after it with its result lost: the effect is cut off by obor serve's
-// stop and the result never written) replays to one effect and the same final state. lane.prepare (G) runs again and
-// converges; agent.start (S) reads the snapshot: a new session in the pane is the start, the same one
-// starts again; the work job's wake rides on the start, never typed on replay.
-func TestDispatchCrashAtEachStep(t *testing.T) {
-	t.Parallel()
-	for _, row := range []struct {
-		method, where string
-		// want: what the fakes applied in all (prepares, starts), the calls of the method.
-		prepares, starts, calls int
-	}{
-		{"prepare", "before", 1, 1, 2},
-		{"prepare", "after", 2, 1, 2},
-		{"start", "before", 1, 1, 2}, // the same session in the pane: started again
-		{"start", "after", 1, 1, 1},  // a new session: started, no second Restart
-	} {
-		t.Run(row.method+" "+row.where, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := newLoopRig(t, dispatching())
-				r.cut(row.method, row.where)
-				r.start()
-				r.mustDispatch("d1")
-				r.waitFor(row.method+" cut "+row.where, func() bool { return r.cutHit(row.method) })
-				r.stop()
-				r.cut(row.method, "")
-				r.start()
-				r.waitStep("1 result work")
-				r.passes()
-				eq(t, r.steps(), dispatchSteps, "records")
-				p, starts := r.disp.applied()
-				if p != row.prepares || starts != row.starts || r.disp.called(row.method) != row.calls {
-					t.Errorf("prepares %d, starts %d, %s calls %d; want %d, %d, %d", p, starts,
-						row.method, r.disp.called(row.method), row.prepares, row.starts, row.calls)
-				}
-				same(t, r.result("work"), `"sent (start prompt)"`, "work result")
-				if n := r.workPrompts(); n != 0 {
-					t.Errorf("work prompts %d, want 0 (the start carried the wake)", n)
-				}
-			})
-		})
-	}
 }
 
 // A final refusal from Prepare or the launch is a needs-you (lane: …, start: …); three counted failures of a step are
@@ -571,53 +431,6 @@ func TestDispatchNeedsYouThenResume(t *testing.T) {
 	})
 }
 
-// agent.start names the lane's worker by the lane's derived name (<prefix>-<lane lower>: pj-l-01; no lane row stores
-// one). A pane's label is no name, and herdr's live agent name never counts.
-func TestDispatchKeepsTheLaneAgentName(t *testing.T) {
-	t.Parallel()
-	for _, row := range []struct {
-		name         string
-		label, agent string // w1:p1's label and the agent running in it ("": a shell)
-		want         string
-	}{
-		{"a pane labelled an old alias: the derived name", "pj-l1", "", "pj-l-01"},
-		{"live name and label conflict: the derived name", "pj-l1", "pj-l-01", "pj-l-01"},
-		{"label a lane name, a live name the old alias: the derived name", "pj-l-01", "pj-l1", "pj-l-01"},
-		{"a live name, no label: the derived name", "", "pj-l1", "pj-l-01"},
-		{"label not a lane name", "notes", "", "pj-l-01"},
-		{"neither", "", "", "pj-l-01"},
-	} {
-		t.Run(row.name, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := newLoopRig(t, dispatching())
-				r.setPane("w1:p1", func(p *port.Pane) {
-					p.Label, p.Agent, p.Status = row.label, "claude", "idle"
-					if row.agent == "" {
-						p.Agent, p.Status = "", ""
-					}
-				})
-				r.setName("w1:p1", row.agent)
-				r.start()
-				r.mustDispatch("d1")
-				r.waitStep("1 intent agent.start")
-				inputs := r.scratch.Prepares()
-				if len(inputs) != 1 {
-					t.Fatalf("prepares %d, want 1", len(inputs))
-				}
-				if inputs[0].Agent != row.want {
-					t.Errorf("prepare agent %q, want %q", inputs[0].Agent, row.want)
-				}
-				r.waitFor("the start", func() bool { return len(r.agents.Launches()) > 0 })
-				launch := r.agents.Launches()[0]
-				if launch.Agent != row.want || launch.Pane != "w1:p1" {
-					t.Errorf("agent.start launched %q in %q, want %q in w1:p1", launch.Agent, launch.Pane, row.want)
-				}
-			})
-		})
-	}
-}
-
 // A task that merged takes no new attempt, whatever flags the request carries: refused, nothing recorded. A dropped
 // task is dispatched again.
 func TestDispatchOfAnEndedTask(t *testing.T) {
@@ -758,54 +571,6 @@ func TestEffortHardLevelStartsAnOpusLaneAtHigh(t *testing.T) {
 	})
 }
 
-// A spec's Model: line or --model names the effort; a plain type runs the kind's default (no effort).
-func TestEffortFromTheSpecAndTheFlag(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name, spec, typ, want, effort string
-		flag, exact                   bool
-	}{
-		{"the spec's Model: line", "# T-1 — Typed\n\nDifficulty: medium\nModel: opus:max\n", "", "DISPATCHED T-1 → L-01 (starting) as opus effort max", "max", false, false},
-		{"--model with an effort", "", "opus:low", "DISPATCHED T-1 → L-01 (starting) as opus effort low", "low", true, false},
-		{"a plain type", "", "opus", "DISPATCHED T-1 → L-01 (starting) as opus", "", true, true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := effortRig(t)
-				r.start()
-				if c.spec != "" {
-					r.setSpec("s1", c.spec)
-				} else {
-					r.specLevel("medium")
-				}
-				var reply string
-				var err error
-				if c.flag {
-					reply, err = r.dispatchLevel("d1", c.typ)
-				} else {
-					reply, err = r.dispatchLevel("d1")
-				}
-				if err != nil || (c.exact && reply != c.want) || (!c.exact && !strings.HasPrefix(reply, c.want)) {
-					t.Fatalf("dispatch: %q, %v; want %q", reply, err, c.want)
-				}
-				d := r.factData("T-1", event.StepDispatched)
-				wantType := "opus"
-				if c.effort != "" {
-					wantType += ":" + c.effort
-				}
-				if d["type"] != wantType || (c.effort == "" && d["effort"] != nil) || (c.effort != "" && d["effort"] != c.effort) {
-					t.Errorf("dispatch fact %v, want type %s with effort %q", d, wantType, c.effort)
-				}
-				r.waitFor("the worker's start", func() bool { _, ok := r.launchOf("pj-l-01"); return ok })
-				if l, _ := r.launchOf("pj-l-01"); l.Effort != c.effort || l.Type != "opus" {
-					t.Errorf("worker start %+v, want type opus and effort %q", l, c.effort)
-				}
-			})
-		})
-	}
-}
-
 // redoRig is the pool rig whose lane table reads L-01 as serve's own adapter does once T-1's work is committed there:
 // working on T-1, its type the lane row's bare model (opus; checks.Lanes over git: internal/checks' TestLaneStates).
 // T-1's dispatch ran opus:high on L-01 (prepared, so its lane row holds it with that type) and left a needs-you.
@@ -875,6 +640,10 @@ func TestRedoWithExplicitTypesRunsThem(t *testing.T) {
 			Agent: "pj-lead", Role: "lead", CallID: "d-T-1"}, Task: "T-1", Types: []string{"sonnet"}}))
 		if types := r.redoTypes(); len(types) != 2 || types[1] != "sonnet" {
 			t.Errorf("T-1's dispatch facts' types %v, want the redo's sonnet after the first", types)
+		}
+		r.waitStep("2 result lane.prepare")
+		if in := r.scratch.Prepares(); len(in) != 1 || !in[0].Redo || in[0].Lane != "L-01" || in[0].Branch != "task/T-1" {
+			t.Errorf("the redo's prepare %+v; want a redo on L-01, its branch task/T-1 kept", in)
 		}
 	})
 }

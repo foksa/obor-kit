@@ -105,7 +105,7 @@ func TestLandSupersededByConcurrentDrop(t *testing.T) {
 		shown     string // the state land names
 		state     string // T-1's state after both
 	}{
-		{"dropping", true, "DROPPING", stDropping, stDropping},
+		{"dropping", true, "DROPPING T-1 from L-01 (not needed; stopping pj-l-01-drive)", stDropping, stDropping}, // the drive's own agent
 		{"dropped", false, "DROPPED", stDropped, stDropped},
 	} {
 		t.Run(c.name, func(t *testing.T) {

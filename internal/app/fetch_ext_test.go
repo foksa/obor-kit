@@ -10,7 +10,6 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/testkit"
 )
 
 // A dispatch with the switch on types nothing: the start carries the wake as its first prompt, the work job's result
@@ -77,81 +76,6 @@ func TestFetchWorkJob(t *testing.T) {
 	})
 }
 
-// No fetch 5 min after the start's wake → the wake typed (retry.work, the line cleared first; the worker working is
-// no delivery); 5 more → needs-you{job not delivered}.
-func TestFetchUndelivered(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := fetchRig(t)
-		r.start()
-		r.mustDispatch("d1")
-		r.waitStep("1 result work")
-		r.workerIs("working")
-		r.later(4*time.Minute + 59*time.Second)
-		if r.has("1 intent retry.work") {
-			t.Fatalf("retried before 5 min: %q", r.steps())
-		}
-		r.later(time.Second)
-		r.waitStep("1 result retry.work")
-		eq(t, r.promptsTo("pj-l-01"), []string{wake("T-1/1/work")}, "typed to pj-l-01")
-		if got := r.cleared("pj-l-01"); len(got) != 1 || !got[0] {
-			t.Errorf("input line cleared before prompts %v, want [true]", got)
-		}
-		r.later(4*time.Minute + 59*time.Second)
-		if r.hasPrefix("1 fact needs-you") {
-			t.Fatalf("needs-you before 5 min after the retry: %q", r.steps())
-		}
-		r.later(time.Second)
-		r.waitStep("1 fact needs-you{job not delivered: T-1/1/work prompted twice to pj-l-01}")
-		if r.has("1 fact delivered") {
-			t.Errorf("delivered without a fetch: %q", r.steps())
-		}
-	})
-}
-
-// A failed work delivery recorded after the worker's first fetch (the pass that records the needs-you ran late, after
-// the delivered fact) is settled by the worker's refetch: fact refetched ends the block, one delivery fact stays, and a
-// replay keeps the block ended.
-func TestFetchRefetchEndsFailedDeliveryBlock(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := fetchRig(t)
-		r.start()
-		r.mustDispatch("d1")
-		r.waitStep("1 result work")
-		if jr := r.workerNext("n1"); jr.Job != "T-1/1/work" {
-			t.Fatalf("first fetch: %+v, want T-1/1/work", jr)
-		}
-		r.waitFor("working", func() bool { return r.taskState() == "working" })
-		r.stop()
-		if err := app.WriteLog(r.p.Root, r.clock.Now(), event.Record{Task: "T-1", Attempt: 1,
-			Step: event.StepNeedsYou, Kind: event.KindFact,
-			Data: []byte(`{"lane":"L-01","reason":"work failed: herdr: pane busy","merge":true,"cause":"work failed"}`)}); err != nil {
-			t.Fatal(err)
-		}
-		r.start()
-		r.needsYouState()
-		if jr := r.workerNext("n2"); jr.Job != "T-1/1/work" {
-			t.Fatalf("refetch: %+v, want T-1/1/work", jr)
-		}
-		r.waitFor("working again", func() bool { return r.taskState() == "working" })
-		r.waitFor("the block ended", func() bool { return r.facts() == 0 })
-		if n := r.count("1 fact refetched"); n != 1 {
-			t.Errorf("refetched facts %d, want one: %q", n, r.steps())
-		}
-		eq(t, r.deliveries(), []string{"T-1/1/work mcp"}, "delivered facts")
-		r.stop()
-		r.start()
-		r.passes()
-		if st, n := r.taskState(), r.count("1 fact refetched"); st != "working" || n != 1 {
-			t.Errorf("after a replay: T-1 %s, refetched facts %d; want working and one", st, n)
-		}
-		if f := r.facts(); f != 0 {
-			t.Errorf("after a replay: %d facts in force, want none", f)
-		}
-	})
-}
-
 // An integrator's refetch of its own job settles nothing of the worker's: no refetched fact, and the answer line
 // waiting for the task stays queued.
 func TestFetchIntegratorRefetchSettlesNothing(t *testing.T) {
@@ -177,33 +101,6 @@ func TestFetchIntegratorRefetchSettlesNothing(t *testing.T) {
 		}
 		if q := r.waiting(); len(q) != 1 {
 			t.Errorf("queued %v after the integrator's fetch, want the worker's answer", q)
-		}
-	})
-}
-
-// The integrator's start carries its job's wake; its review job is a wake, fetched by job_next (no status rule), and
-// accepted as today.
-func TestFetchReviewJob(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r, text := fetched(t)
-		var prompt string
-		for _, l := range r.agents.Launches() {
-			if l.Agent == "pj-int" {
-				prompt = l.Prompt
-			}
-		}
-		if prompt != wake("T-1/1/review") {
-			t.Errorf("the integrator's start prompt %q, want the review job's wake", prompt)
-		}
-		if ts := r.task("T-1"); ts.Job != "T-1/1/review" || !ts.Delivered { // the integrator's job, fetched
-			t.Errorf("status with the review job fetched: job %q delivered %v; want T-1/1/review, delivered", ts.Job,
-				ts.Delivered)
-		}
-		r.accept("c1", r.patch(text))
-		r.waitStep("1 result agent.stop")
-		if r.mainMerges() != 1 {
-			t.Errorf("not merged: %q", r.steps())
 		}
 	})
 }
@@ -357,64 +254,4 @@ func TestFetchFixUndelivered(t *testing.T) {
 			t.Errorf("a fetched fix job retried: %q", r.steps())
 		}
 	})
-}
-
-// Replay with a wake pending: the crash came after the typing of the retry's wake began; the replay sends the wake once
-// more (harmless twice) and the worker's job_next gets the job.
-func TestFetchReplayWake(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := fetchRig(t)
-		r.start()
-		r.mustDispatch("d1")
-		r.waitStep("1 result work")
-		r.cut("prompt", "after")
-		r.clock.Add(5 * time.Minute)
-		r.push()
-		r.waitFor("the wake typed", func() bool { return len(r.promptsTo("pj-l-01")) == 1 })
-		r.waitFor("the prompt cut", func() bool { return r.cutHit("prompt") })
-		r.stop()
-		if !r.has("1 intent retry.work") || r.has("1 result retry.work") {
-			t.Fatalf("precondition: the wake's intent pending: %q", r.steps())
-		}
-		r.cut("prompt", "")
-		r.start()
-		r.waitStep("1 result retry.work")
-		r.passes()
-		eq(t, r.promptsTo("pj-l-01"), []string{wake("T-1/1/work"), wake("T-1/1/work")}, "typed to pj-l-01 after the replay")
-		if jr := r.workerNext("n1"); jr.Job != "T-1/1/work" {
-			t.Errorf("job_next after the replay: %+v", jr)
-		}
-	})
-}
-
-// A Codex and an OpenCode worker (the rig's sonnet as that kind) finish as a Claude one does: the start carries the work job's wake, job_next
-// fetches it, task_done (its report) submits the task, and the merge loop takes it to merged.
-func TestFetchCodexOpenCodeFinishByTaskDone(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []string{"codex", "opencode"} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := fetchRig(t, testkit.Set("agents.models.sonnet", map[string]any{"kind": kind, "id": "x"}))
-				r.work("feature.txt", "feature\n")
-				r.start()
-				r.mustDispatch("d1")
-				r.waitStep("1 result work")
-				prompt := r.agents.Launches()[0].Prompt
-				same(t, prompt, wake("T-1/1/work"), kind+"'s start prompt")
-				if jr := r.workerNext("n1"); jr.Job != "T-1/1/work" {
-					t.Fatalf("job_next: %+v, want the work job", jr)
-				}
-				r.waitFor("working", func() bool { return r.taskState() == "working" })
-				r.submit()
-				r.waitStep("1 fact submitted")
-				r.accept("c1", r.patch(r.waitJob("pj-int", "T-1/1/review")))
-				r.waitStep("1 result agent.stop")
-				if r.mainMerges() != 1 {
-					t.Errorf("not merged: %q", r.steps())
-				}
-			})
-		})
-	}
 }

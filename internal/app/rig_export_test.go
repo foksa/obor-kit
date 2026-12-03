@@ -218,13 +218,5 @@ func NeedsSeq(of event.Of) int64 {
 	return of.Seq / needsSpan
 }
 
-// ReplayLanes loads the project at root as serve does on start, with no herdr and no lanes source, and closes it: its
-// log's replay writes the lanes table, the rows the lane table and dispatch read.
-func ReplayLanes(root string, now time.Time) {
-	a := newTestApp(Options{Root: root, Now: func() time.Time { return now }}, &fakePanes{}, &fakeLanes{})
-	a.loadProject()
-	a.closeLog()
-}
-
 // PickLane is pickLane for the external tests: the lane a dispatch takes of ls, its model ref, why none.
 var PickLane = pickLane

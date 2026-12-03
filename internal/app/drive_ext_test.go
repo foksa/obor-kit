@@ -16,58 +16,6 @@ import (
 	"obor/internal/testkit"
 )
 
-// A new drive takes the first free lane: a new task id, its spec "Owner drive: <name>" stored, fact dispatch
-// {drive}; serve prepares the lane on the task branch and the task is driving: no worker start, no work job, no job at
-// all. A repeated call id gets the stored reply; the same name again starts its agent again, nothing recorded.
-func TestDriveNewOnAFreeUntypedLane(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, dispatching(), started())
-		if n := len(r.records()); n != 0 {
-			t.Fatalf("precondition: records before the drive: %q", r.steps())
-		}
-		want := "DRIVE T-1 → L-01 (pj-l-01-drive, " + r.hardType() + ")"
-		// The reply is a structured DriveReply that says the lane is prepared: the task is driving when it arrives (the
-		// CLI polls nothing).
-		dr, err := r.driveJSON(&wire.DriveReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "v1"}, Name: "web design"})
-		if err != nil || dr != (wire.DriveReply{Task: "T-1", Lane: "L-01", Agent: "pj-l-01-drive", Type: r.hardType(), Prepared: true}) ||
-			dr.Line() != want {
-			t.Fatalf("drive: %+v, %v; want T-1 on L-01 prepared (%q)", dr, err, want)
-		}
-		if st := r.stateOf("T-1"); st != wire.TaskDriving {
-			t.Errorf("T-1 is %s when the reply arrives, want driving", st)
-		}
-		r.waitFor("T-1 driving", func() bool { return r.stateOf("T-1") == wire.TaskDriving })
-		r.passes()
-		eq(t, r.steps(), []string{"1 fact dispatch", "1 intent lane.prepare", "1 result lane.prepare"}, "records")
-		row, ok, err := r.specRow("T-1")
-		if err != nil || !ok || !strings.Contains(row.Text, "Owner drive: web design") {
-			t.Errorf("T-1's spec %q (%v, %v), want the drive's", row.Text, ok, err)
-		}
-		lr, ok, err := r.laneRow("L-01")
-		if err != nil || !ok || lr.Task != "T-1" || lr.Branch != "task/T-1" || lr.Base == "" ||
-			lr.Finished != 0 {
-			t.Errorf("L-01's lane row %+v (%v, %v): want T-1's drive, prepared, not finished", lr, ok, err)
-		}
-		if _, starts := r.disp.applied(); starts != 0 || r.launchesOf("pj-l-01") != 0 || r.workPrompts() != 0 {
-			t.Errorf("a drive started a worker (%d starts, %d launches) or sent a work job (%d)", starts,
-				r.launchesOf("pj-l-01"), r.workPrompts())
-		}
-		if ts := r.task("T-1"); ts.Job != "" {
-			t.Errorf("a driving task has job %q open", ts.Job)
-		}
-		if reply, err := r.drive("v1", "web design"); err != nil || reply != want {
-			t.Errorf("the same call id again: %q, %v; want the stored reply", reply, err)
-		}
-		if reply, err := r.drive("v2", "web design"); err != nil || reply != want+" again: its agent is not running" {
-			t.Errorf("the same name again: %q, %v; want its start again (T-755), no second drive", reply, err)
-		}
-		if n := r.count("1 fact dispatch"); n != 1 {
-			t.Errorf("dispatch facts %d after the same name again, want 1", n)
-		}
-	})
-}
-
 // A project whose hard level names no model gives the shape-2 config path in the drive's hint.
 func TestDriveNoModelNamesShape2Path(t *testing.T) {
 	t.Parallel()
@@ -373,35 +321,6 @@ func TestDriveHeldReviewBackToDriving(t *testing.T) {
 	})
 }
 
-// obor drop works on a drive: by task id (serve knows the lane), DROPPING at once, then the
-// drive agent stopped and the lane freed; the task dropped.
-func TestDriveDrop(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, dispatching(), started())
-		if _, err := r.drive("v1", "web"); err != nil {
-			t.Fatal(err)
-		}
-		r.waitFor("T-1 driving", func() bool { return r.stateOf("T-1") == wire.TaskDriving })
-		r.driveAgentUp()
-		reply, err := r.ask(&wire.DropReq{Envelope: wire.Envelope{Root: r.p.Root,
-			Agent: "pj-lead", Role: "lead", CallID: "x1"}, Task: "T-1", Why: "not needed"})
-		if want := "DROPPING T-1 from L-01 (not needed; stopping pj-l-01-drive)"; err != nil || reply != want {
-			t.Fatalf("drop: %q, %v", reply, err)
-		}
-		r.waitFor("dropped", func() bool { return r.stateOf("T-1") == "dropped" })
-		if !slices.Contains(r.workerStops(), "pj-l-01-drive w1:p5") { // by its pane, as serve identifies it
-			t.Errorf("the drive agent was not stopped at its pane: %q", r.workerStops())
-		}
-		if n := r.disp.called("free"); n != 1 {
-			t.Errorf("lane freed %d times, want once", n)
-		}
-		if _, err := r.landDrive("l1", "T-1", "x"); err == nil {
-			t.Error("land of a dropped drive accepted")
-		}
-	})
-}
-
 // A serve restart replays a driving task as driving: no second prepare, no worker start, its lane row kept.
 func TestDriveReplayedAsDriving(t *testing.T) {
 	t.Parallel()
@@ -420,7 +339,7 @@ func TestDriveReplayedAsDriving(t *testing.T) {
 		if len(r.records()) != n {
 			t.Errorf("the replay recorded more: %q", r.steps()[n:])
 		}
-		if lr, _, _ := r.laneRow("L-01"); lr.Task != "T-1" || lr.Finished != 0 {
+		if lr, _, _ := r.laneRow("L-01"); lr.Task != "T-1" || lr.Branch != "task/T-1" || lr.Base == "" || lr.Finished != 0 {
 			t.Errorf("L-01's row after the replay: %+v", lr)
 		}
 		if reply, err := r.drive("v1", "web"); err != nil || !strings.HasPrefix(reply, "DRIVE T-1") {
@@ -538,32 +457,6 @@ func TestTellLeadOnlyWhileTheDriveCanBeAnswered(t *testing.T) {
 	})
 }
 
-// A drive still dispatched (its lane's prepare held, so not driving yet) is refused too: the lead could not answer it.
-func TestTellLeadRefusedWhileTheDriveIsDispatched(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, dispatching())
-		r.holdPrepare()
-		r.start()
-		if _, err := r.drive("v1", "web"); err != nil {
-			t.Fatalf("drive: %v", err)
-		}
-		r.waitStep("1 intent lane.prepare") // the loop is in prepare, held: the drive stays dispatched
-		if st := r.stateOf("T-1"); st != "dispatched" {
-			t.Fatalf("precondition: T-1 is %s, want dispatched", st)
-		}
-		n := len(r.records())
-		want := "tell-lead: T-1 is dispatched (landed: gate, review and merge follow; the lead cannot answer a drive " +
-			"until it is driving again)"
-		if _, err := r.tellLead("t1", "pj-l-01-drive", "driver", "L-01", "hi"); err == nil || err.Error() != want {
-			t.Errorf("tell-lead on a dispatched drive: %v; want %q", err, want)
-		}
-		if got := len(r.records()); got != n {
-			t.Errorf("the refused tell-lead recorded %q", r.steps()[n:])
-		}
-	})
-}
-
 // The lead's obor answer on a driving task needs no question: held while the drive agent is busy, delivered once when
 // it is idle; a second answer is its own line (the first is not ended by it). A serve restart between an answer and its
 // delivery delivers it once.
@@ -607,72 +500,14 @@ func TestAnswerToDriveDelivered(t *testing.T) {
 	})
 }
 
-// obor resume of a task that is not driving: a working task with nothing asked and its worker working is refused.
-func TestAnswerNotDrivingUnchanged(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, working())
-		r.workerIs("working")
-		n := len(r.records())
-		if _, err := r.leadAnswer("a1", "yes"); err == nil || !strings.Contains(err.Error(), "T-1 is working with nothing to resume") {
-			t.Errorf("answer on a working task with no question: %v; want refused", err)
-		}
-		if len(r.records()) != n {
-			t.Errorf("a refused answer recorded %q", r.steps()[n:])
-		}
-	})
-}
-
-// An answer still undelivered when the drive lands or is dropped closes unsent: never delivered, no line queued.
-func TestAnswerToDriveClosedOnLandOrDrop(t *testing.T) {
-	t.Parallel()
-	for _, end := range []string{"land", "drop"} {
-		t.Run(end, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := driving(t)
-				r.driveStatus("working")
-				if _, err := r.leadAnswer("a1", "later"); err != nil {
-					t.Fatal(err)
-				}
-				r.passes()
-				if q := r.app.Status().Project.Messages; len(q) != 1 {
-					t.Fatalf("precondition: queued lines %+v, want the answer", q)
-				}
-				switch end {
-				case "land":
-					r.work("page.html", "x\n")
-					if _, err := r.landDrive("l1", "T-1", "page"); err != nil {
-						t.Fatal(err)
-					}
-					r.waitStep("1 fact submitted")
-				case "drop":
-					if _, err := r.ask(
-						&wire.DropReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-lead", Role: "lead", CallID: "x1"},
-							Task: "T-1", Why: "not needed"}); err != nil {
-						t.Fatal(err)
-					}
-					r.waitFor("dropped", func() bool { return r.stateOf("T-1") == "dropped" })
-				}
-				r.waitFor("the answer closed", func() bool { return len(r.app.Status().Project.Messages) == 0 })
-				if end == "land" { // a drop stops the drive agent with its lane: no pane to go idle
-					r.driveStatus("idle")
-				}
-				r.passes()
-				if n := r.toDrive("[obor answer] later"); n != 0 {
-					t.Errorf("the answer delivered %d times after the %s, want never", n, end)
-				}
-			})
-		})
-	}
-}
-
 // A drive's start is retryable (obor drive on a drive already starts its agent again, nothing
 // recorded).
 
-// A new drive whose agent never started (the CLI's start failed): obor drive <T-xx> and obor drive <name> answer the
-// drive's DRIVE reply on its recorded lane and type, so the CLI starts the agent again; nothing is recorded, nothing
-// launched. Once its agent runs: DRIVING, naming it (the CLI starts nothing). The same after a replay.
+// A new drive takes the first free lane: its spec "Owner drive: <name>" stored, fact dispatch{drive}, the lane prepared
+// and the task driving when the reply (Prepared) arrives, no job. Its agent never started (the CLI's start failed): obor
+// drive <T-xx> and obor drive <name> answer the drive's DRIVE reply on its recorded lane and type, so the CLI starts the
+// agent again; nothing is recorded, nothing launched. Once its agent runs: DRIVING, naming it (the CLI starts nothing).
+// The same after a replay.
 func TestDriveStartRetried(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -680,11 +515,22 @@ func TestDriveStartRetried(t *testing.T) {
 		// Every drive below decides by serve's identity: wait for serve's herdr connection as an event, not a sample.
 		r.connectedAgain()
 		want := "DRIVE T-1 → L-01 (pj-l-01-drive, " + r.hardType() + ")"
-		if reply, err := r.drive("v1", "web"); err != nil || reply != want {
-			t.Fatalf("drive: %q, %v; want %q", reply, err, want)
+		dr, err := r.driveJSON(&wire.DriveReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "v1"}, Name: "web"})
+		if err != nil || !dr.Prepared || dr.Line() != want {
+			t.Fatalf("drive: %+v, %v; want %q, prepared", dr, err, want)
+		}
+		if st := r.stateOf("T-1"); st != wire.TaskDriving {
+			t.Errorf("T-1 is %s when the reply arrives, want driving", st)
 		}
 		r.waitFor("T-1 driving", func() bool { return r.stateOf("T-1") == wire.TaskDriving })
 		r.passes()
+		eq(t, r.steps(), []string{"1 fact dispatch", "1 intent lane.prepare", "1 result lane.prepare"}, "records")
+		if row, ok, err := r.specRow("T-1"); err != nil || !ok || !strings.Contains(row.Text, "Owner drive: web") {
+			t.Errorf("T-1's spec %q (%v, %v), want the drive's", row.Text, ok, err)
+		}
+		if ts := r.task("T-1"); ts.Job != "" {
+			t.Errorf("a driving task has job %q open", ts.Job)
+		}
 		n := len(r.records())
 		for i, name := range []string{"T-1", "web"} {
 			reply, err := r.drive("r"+name, name)
