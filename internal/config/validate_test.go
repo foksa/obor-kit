@@ -203,20 +203,26 @@ func TestValidate(t *testing.T) {
 		// FAIL when a worker's level names it, WARN for a role that never takes a lane; the attached -ckey=value
 		// form is the same option.
 		{name: "a level's codex model a lane's start refuses", edits: []edit{
-			set("agents.kinds.codex.args", []any{"-c", "mcp_servers.x.command=y"}), set("agents.difficulty.hard", []any{"terra"})},
+			set("agents.kinds.codex.args", slices.Concat(config.UpgradeKindArgs["codex"],
+				[]string{"-c", "mcp_servers.x.command=y"})), set("agents.difficulty.hard", []any{"terra"})},
 			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
 		{name: "a role's codex model a lane's start refuses warns", edits: []edit{
-			set("agents.kinds.codex.args", []any{"-c", "mcp_servers.x.command=y"}), set("agents.roles.lead", "terra")},
+			set("agents.kinds.codex.args", slices.Concat(config.UpgradeKindArgs["codex"],
+				[]string{"-c", "mcp_servers.x.command=y"})), set("agents.roles.lead", "terra")},
 			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
 		{name: "a level's codex model, attached -c", edits: []edit{
-			set("agents.kinds.codex.args", []any{"-cmcp_servers.x.command=y"}), set("agents.difficulty.hard", []any{"terra"})},
+			set("agents.kinds.codex.args", slices.Concat(config.UpgradeKindArgs["codex"],
+				[]string{"-cmcp_servers.x.command=y"})), set("agents.difficulty.hard", []any{"terra"})},
 			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
 		{name: "a role's codex model, attached -c, warns", edits: []edit{
-			set("agents.kinds.codex.args", []any{"-cmcp_servers.x.command=y"}), set("agents.roles.lead", "terra")},
+			set("agents.kinds.codex.args", slices.Concat(config.UpgradeKindArgs["codex"],
+				[]string{"-cmcp_servers.x.command=y"})), set("agents.roles.lead", "terra")},
 			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
-		{name: "kinds args with a bare --", edits: []edit{set("agents.kinds.claude.args", []any{"--strict-mcp-config", "--"})},
+		{name: "kinds args with a bare --", edits: []edit{
+			set("agents.kinds.claude.args", slices.Concat(config.UpgradeKindArgs["claude"], []string{"--"}))},
 			want: []string{"FAIL .agents.kinds.claude.args: `--` is not allowed: obor adds the first prompt itself"}},
-		{name: "kinds args with -- inside a value", edits: []edit{set("agents.kinds.claude.args", []any{"--x=--"})}},
+		{name: "kinds args with -- inside a value", edits: []edit{
+			set("agents.kinds.claude.args", slices.Concat(config.UpgradeKindArgs["claude"], []string{"--x=--"}))}},
 		{name: "roles.lead unknown", edits: []edit{set("agents.roles.lead", "ghost")},
 			want: []string{`FAIL .agents.roles.lead: "ghost" is not a model (agents.models: deepseek, fable, haiku, luna, opus, sol, sonnet, terra)`}},
 		{name: "several problems: one line each", edits: []edit{set("version", 3), set("project.agent_prefix", "X"), set("agents.models.extra", map[string]any{})},
@@ -569,6 +575,76 @@ func TestValidateProjectFiles(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("validate = %q, want %q", got, want)
+	}
+}
+
+// TestValidateKindArgsWarn: a seeded kind with a model and its own non-empty agents.kinds.<kind>.args list warns for
+// each seed policy flag (config.SeedFlags) neither the list sets in any spelling nor the CLI's project config file
+// (config.SeedProjectFile) sets, naming the flag, what the CLI does without it and the seed value to add; `"args": []`,
+// a list that sets every flag, and a project file that sets each key warn of nothing.
+func TestValidateKindArgsWarn(t *testing.T) {
+	const (
+		sandbox  = `WARN agents.kinds.codex.args: no "-s workspace-write": Codex's default sandbox is read-only, so an agent cannot write its worktree; add "-s workspace-write" or set sandbox_mode in .codex/config.toml`
+		approve  = `WARN agents.kinds.codex.args: no "-a never": Codex asks for approval, and an unattended agent sits on the prompt; add "-a never" or set approval_policy in .codex/config.toml`
+		update   = `WARN agents.kinds.codex.args: no "-c check_for_update_on_startup=false": Codex's update check can hold a fresh start on its menu; add "-c check_for_update_on_startup=false" or set check_for_update_on_startup in .codex/config.toml`
+		claude   = `WARN agents.kinds.claude.args: no "--permission-mode auto": Claude asks for permission, and an unattended agent sits on the prompt; add "--permission-mode auto" or set permissions.defaultMode in .claude/settings.json`
+		opencode = `WARN agents.kinds.opencode.args: no "--auto": OpenCode asks for permission, and an unattended agent sits on the prompt; add "--auto"`
+	)
+	for _, c := range []struct {
+		name  string
+		edits []edit
+		files map[string]string
+		want  []string
+	}{
+		{name: "a custom codex list lacking each flag", edits: []edit{
+			set("agents.kinds.codex.args", []any{"-c", "sandbox_workspace_write.network_access=true"})},
+			want: []string{sandbox, approve, update}},
+		{name: "codex flags in each spelling", edits: []edit{
+			set("agents.kinds.codex.args", []any{"--sandbox=read-only", "--ask-for-approval", "on-request",
+				"-ccheck_for_update_on_startup=true"})}},
+		{name: "codex -c keys in each spelling", edits: []edit{
+			set("agents.kinds.codex.args", []any{"-c", "sandbox_mode=read-only", "--config", "approval_policy=on-request",
+				"-c=check_for_update_on_startup=true"})}},
+		{name: "codex short flags with the value attached", edits: []edit{
+			set("agents.kinds.codex.args", []any{"-sread-only", "-aon-request", "-c", "check_for_update_on_startup=true"})}},
+		{name: "the codex project file sets each key", edits: []edit{
+			set("agents.kinds.codex.args", []any{"--x"})},
+			files: map[string]string{".codex/config.toml": "sandbox_mode = \"read-only\"\napproval_policy = \"never\"\n" +
+				"check_for_update_on_startup = true\n"}},
+		{name: "keys under a codex table do not set them", edits: []edit{
+			set("agents.kinds.codex.args", []any{"--x"})},
+			files: map[string]string{".codex/config.toml": "[profiles.x]\nsandbox_mode = \"read-only\"\n" +
+				"approval_policy = \"never\"\ncheck_for_update_on_startup = true\n"},
+			want: []string{sandbox, approve, update}},
+		{name: "a custom claude list lacking the flag", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--x"})},
+			want: []string{claude}},
+		{name: "the claude flag in either spelling", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--permission-mode", "plan", "--x"})}},
+		{name: "the claude project file sets permissions.defaultMode", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--x"})},
+			files: map[string]string{".claude/settings.json": `{"permissions": {"defaultMode": "auto"}}`}},
+		{name: "a custom opencode list lacking the flag", edits: []edit{
+			set("agents.kinds.opencode.args", []any{"--x"})},
+			want: []string{opencode}},
+		{name: "the opencode flag", edits: []edit{
+			set("agents.kinds.opencode.args", []any{"--auto", "--x"})}},
+		{name: "args [] is none", edits: []edit{set("agents.kinds", map[string]any{
+			"claude": map[string]any{"args": []any{}}, "codex": map[string]any{"args": []any{}},
+			"opencode": map[string]any{"args": []any{}}})}},
+		{name: "a kind with no model", edits: []edit{
+			set("agents.kinds.codex.args", []any{"--x"}),
+			del("agents.models.terra"), del("agents.models.sol"), del("agents.models.luna")}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newProject(t)
+			for rel, text := range c.files {
+				p.Write(rel, text)
+			}
+			if got := validate(t, p, c.edits...); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("validate = %q, want %q", got, c.want)
+			}
+		})
 	}
 }
 

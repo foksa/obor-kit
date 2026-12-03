@@ -157,7 +157,10 @@ pi `--approve`): it puts them in the `args` it returns, around the type's args g
 `agents.kinds.<kind>.args`). A policy flag an agent CLI's release or the owner may change is no fixed flag: the
 permission, approval and sandbox flags (Claude `--permission-mode auto`; Codex `-s workspace-write -a never` and
 `-c check_for_update_on_startup=false`; OpenCode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes and
-`obor setup agents` fills when the key is absent (`config.UpgradeKindArgs`; `"args": []` means none and stays).
+`obor setup agents` fills when the key is absent (`config.UpgradeKindArgs`; `"args": []` means none and stays). A
+project's own non-empty list that does not set one of those flags gets a WARN from `obor config validate` and
+`obor setup agents`, naming the flag, what the CLI does without it and the value to add, unless the CLI's project
+config file sets the same setting; `"args": []` stays silent.
 
 `agent` is the agent's name (`agents.Start.Agent`), for a kind that writes a state file per agent (Claude's
 `settings/<agent>.json`); "" names none.

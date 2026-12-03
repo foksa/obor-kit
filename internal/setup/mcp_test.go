@@ -252,6 +252,43 @@ func TestSetupAgentsFillsKindArgs(t *testing.T) {
 	}
 }
 
+// obor setup agents warns for a kind's own non-empty agents.kinds.<kind>.args list that does not set a seed policy
+// flag the CLI's project file does not set either (config.KindArgsWarnings; its text is TestValidateKindArgsWarn's),
+// and writes nothing; `"args": []` warns of nothing.
+// Not parallel: the config load registers its plugin kinds (OpenCode's) in the process registry.
+func TestSetupAgentsWarnsKindArgs(t *testing.T) {
+	const (
+		sandbox = `no "-s workspace-write"`
+		approve = `no "-a never"`
+		update  = `no "-c check_for_update_on_startup=false"`
+	)
+	x := newFx(t, testkit.Set("agents.kinds.codex.args", []any{"-c", "sandbox_workspace_write.network_access=true"}))
+	out := x.ok(t, "agents")
+	has(t, out, "WARN agents.kinds.codex.args: "+sandbox, "the sandbox flag it lost")
+	has(t, out, "WARN agents.kinds.codex.args: "+approve, "the approval flag it lost")
+	has(t, out, "WARN agents.kinds.codex.args: "+update, "the update-check flag it lost")
+	hasNot(t, out, "WARN agents.kinds.claude", "a seeded claude list warns of nothing")
+
+	// the project's file sets the sandbox and approval settings: only the update check warns
+	x.Write(".codex/config.toml", "sandbox_mode = \"read-only\"\napproval_policy = \"never\"\n")
+	out = x.ok(t, "agents")
+	has(t, out, update, "the setting the file leaves to the args")
+	hasNot(t, out, sandbox, "the file sets sandbox_mode")
+	hasNot(t, out, approve, "the file sets approval_policy")
+
+	// an explicit empty list says none: no warning, and nothing is written
+	x.Config(testkit.Set("agents.kinds.codex.args", []any{}))
+	out = x.ok(t, "agents")
+	hasNot(t, out, "WARN agents.kinds.codex", "an explicit empty list")
+	cfg, err := config.LoadMain(x.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cfg.KindEntry("codex").Args) != 0 || cfg.KindEntry("codex").Args == nil {
+		t.Errorf("agents.kinds.codex.args = %q, want []", cfg.KindEntry("codex").Args)
+	}
+}
+
 // TestSetupAgentsPluginKind: obor setup agents describes a plugin kind the config names, caches its manifest in
 // the state dir and installs what its install call returns; an install that fails is a FAIL naming the kind and the
 // call.

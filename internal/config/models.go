@@ -3,9 +3,12 @@ package config
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/BurntSushi/toml"
 
 	"obor/internal/agents"
 	"obor/internal/roles"
@@ -65,15 +68,57 @@ func (c *Config) KindFills() []NamedModel {
 	return out
 }
 
-// UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
-// flags an unattended agent needs, and Codex's update check off. Only setup reads it: `obor setup agents` writes a
-// kind's seed when the config has a model of the kind and no args key (KindArgsFills; `"args": []` stays), `obor init`
-// for each kind whose CLI is on PATH. No start reads it: a project's args are its config's.
-var UpgradeKindArgs = map[string][]string{
-	"claude":   {"--permission-mode", "auto"},
-	"codex":    {"-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false"},
-	"opencode": {"--auto"},
+// SeedFlag is one policy flag of a seeded kind's args (UpgradeKindArgs): Value is the flag and its value as the seed
+// writes them, Flags the spellings that set it in a project's args list, ConfigKey the -c key an args list sets instead
+// (Codex's sandbox_mode, approval_policy, check_for_update_on_startup), and FileKey the key of the CLI's project config
+// file (SeedProjectFile) that sets it too, dotted (Claude's permissions.defaultMode). Without is what the CLI does when
+// none of them sets it.
+type SeedFlag struct {
+	Value     []string
+	Flags     []string
+	ConfigKey string
+	FileKey   string
+	Without   string
 }
+
+// SeedFlags are the policy flags of each seeded kind, in UpgradeKindArgs' order: the permission, approval and sandbox
+// flags an unattended agent needs, and Codex's update check off. KindArgsWarnings reads them for a project's own args
+// list; nothing else does.
+var SeedFlags = map[string][]SeedFlag{
+	"claude": {{Value: []string{"--permission-mode", "auto"}, Flags: []string{"--permission-mode"},
+		FileKey: "permissions.defaultMode", Without: "Claude asks for permission, and an unattended agent sits on the prompt"}},
+	"codex": {
+		{Value: []string{"-s", "workspace-write"}, Flags: []string{"-s", "--sandbox"}, ConfigKey: "sandbox_mode",
+			FileKey: "sandbox_mode", Without: "Codex's default sandbox is read-only, so an agent cannot write its worktree"},
+		{Value: []string{"-a", "never"}, Flags: []string{"-a", "--ask-for-approval"}, ConfigKey: "approval_policy",
+			FileKey: "approval_policy", Without: "Codex asks for approval, and an unattended agent sits on the prompt"},
+		{Value: []string{"-c", "check_for_update_on_startup=false"}, ConfigKey: "check_for_update_on_startup",
+			FileKey: "check_for_update_on_startup", Without: "Codex's update check can hold a fresh start on its menu"},
+	},
+	"opencode": {{Value: []string{"--auto"}, Flags: []string{"--auto"},
+		Without: "OpenCode asks for permission, and an unattended agent sits on the prompt"}},
+}
+
+// SeedProjectFile is the CLI's project config file whose key sets a seed flag (SeedFlag.FileKey), relative to the
+// project root: a TOML file's top-level key, a JSON file's dotted key. A kind without a line has no file that sets one.
+var SeedProjectFile = map[string]string{"claude": ".claude/settings.json", "codex": ".codex/config.toml"}
+
+// UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
+// flags an unattended agent needs, and Codex's update check off (SeedFlags' values, in their order). Only setup reads
+// it: `obor setup agents` writes a kind's seed when the config has a model of the kind and no args key (KindArgsFills;
+// `"args": []` stays), `obor init` for each kind whose CLI is on PATH. No start reads it: a project's args are its
+// config's.
+var UpgradeKindArgs = func() map[string][]string {
+	out := make(map[string][]string, len(SeedFlags))
+	for kind, flags := range SeedFlags {
+		var args []string
+		for _, f := range flags {
+			args = append(args, f.Value...)
+		}
+		out[kind] = args
+	}
+	return out
+}()
 
 // SeedKinds are the kinds of UpgradeKindArgs, sorted.
 func SeedKinds() []string { return slices.Sorted(maps.Keys(UpgradeKindArgs)) }
@@ -89,6 +134,127 @@ func (c *Config) KindArgsFills() []string {
 		}
 	}
 	return out
+}
+
+// KindArgsWarnings are the notes `obor config validate` and `obor setup agents` give a seeded kind that has a model and
+// its own non-empty agents.kinds.<kind>.args list: each seed policy flag (SeedFlags) neither the list sets in any
+// spelling nor the CLI's project config file (SeedProjectFile) sets, naming the flag, what the CLI does without it and
+// the seed value to add. An absent key is KindArgsFills' note (setup fills it), and `"args": []` says none: neither
+// warns here.
+func (c *Config) KindArgsWarnings() []string {
+	if c == nil || c.Root == "" {
+		return nil
+	}
+	var out []string
+	for _, kind := range SeedKinds() {
+		args := c.KindEntry(kind).Args
+		if len(args) == 0 || !c.HasModelOf(kind) {
+			continue
+		}
+		file := c.seedProjectKeys(kind)
+		for _, f := range SeedFlags[kind] {
+			if seedFlagSet(args, f) || file[f.FileKey] {
+				continue
+			}
+			value := Compact(strings.Join(f.Value, " "))
+			w := "agents.kinds." + kind + ".args: no " + value + ": " + f.Without + "; add " + value
+			if rel := SeedProjectFile[kind]; f.FileKey != "" {
+				w += " or set " + f.FileKey + " in " + rel
+			}
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// seedFlagSet is whether args set the policy flag f: a flag spelling (f.Flags) alone, with =, with its value in the
+// next word, or a short one with the value attached; or a -c/--config option whose key is f.ConfigKey, any spelling. The
+// value is not compared: the project sets the flag and chose its value.
+func seedFlagSet(args []string, f SeedFlag) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		for _, flag := range f.Flags {
+			if a == flag || strings.HasPrefix(a, flag+"=") ||
+				len(flag) == 2 && flag[0] == '-' && flag[1] != '-' && strings.HasPrefix(a, flag) && len(a) > 2 {
+				return true
+			}
+		}
+		if f.ConfigKey == "" {
+			continue
+		}
+		if key, next := seedArgKey(args, i); key == f.ConfigKey {
+			return true
+		} else if next > i {
+			i = next // the -c option's value word
+		}
+	}
+	return false
+}
+
+// seedArgKey is the key a -c/--config option at args[i] sets ("" none): `-c key=value`, `--config key=value`,
+// `-c=key=value`, `--config=key=value`, or the attached `-ckey=value`. next is the option's value word, when it is the
+// next one.
+func seedArgKey(args []string, i int) (key string, next int) {
+	a := args[i]
+	switch {
+	case a == "-c" || a == "--config":
+		if i+1 < len(args) {
+			if key, _, ok := strings.Cut(args[i+1], "="); ok {
+				return strings.TrimSpace(key), i + 1
+			}
+		}
+	case strings.HasPrefix(a, "-c="), strings.HasPrefix(a, "--config="):
+		_, rest, _ := strings.Cut(a, "=")
+		key, _, _ := strings.Cut(rest, "=")
+		return strings.TrimSpace(key), i
+	case strings.HasPrefix(a, "-c") && len(a) > 2:
+		key, _, _ := strings.Cut(strings.TrimPrefix(a[2:], "="), "=")
+		return strings.TrimSpace(key), i
+	}
+	return "", i
+}
+
+// seedProjectKeys are the keys the CLI's project config file (SeedProjectFile) of a seeded kind sets, by their dotted
+// parts: a TOML file's top-level key, a JSON file's key of an object. nil: the kind names no file, no file is there, or
+// it does not parse (the kind's own config validate note names that).
+func (c *Config) seedProjectKeys(kind string) map[string]bool {
+	rel := SeedProjectFile[kind]
+	if rel == "" {
+		return nil
+	}
+	b, err := os.ReadFile(filepath.Join(c.Root, rel))
+	if err != nil {
+		return nil
+	}
+	var doc map[string]any
+	if filepath.Ext(rel) == ".toml" {
+		if _, err := toml.Decode(string(b), &doc); err != nil {
+			return nil
+		}
+	} else {
+		m, err := agents.JSONObject(b)
+		if err != nil {
+			return nil
+		}
+		doc = m
+	}
+	keys := map[string]bool{}
+	addKeys(keys, "", doc)
+	return keys
+}
+
+// addKeys adds every dotted key of doc to keys, objects by their parts.
+func addKeys(keys map[string]bool, prefix string, doc map[string]any) {
+	for k, v := range doc {
+		path := k
+		if prefix != "" {
+			path = prefix + "." + k
+		}
+		keys[path] = true
+		if m, ok := v.(map[string]any); ok {
+			addKeys(keys, path, m)
+		}
+	}
 }
 
 // HasModelOf: an agents.models entry of c is of kind.
