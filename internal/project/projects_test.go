@@ -52,7 +52,7 @@ func TestProjectsByName(t *testing.T) {
 	dir := t.TempDir()
 	axis, kit := filepath.Join(dir, "axis-alies"), filepath.Join(dir, "obor-kit")
 	configAt(t, axis, "axis-alies")
-	configAt(t, kit, "")
+	configBytesAt(t, kit, `{"version":2,"project":{"agent_prefix":"so"},"name":"loose"}`+"\n") // a name outside project is none
 	if _, err := Register(axis, env); err != nil {
 		t.Fatal(err)
 	}
@@ -183,24 +183,6 @@ func TestProjectsRegisterAtOnce(t *testing.T) {
 			if got[i] != want[i] {
 				t.Errorf("Projects[%d] = %+v; want %+v", i, got[i], want[i])
 			}
-		}
-	}
-}
-
-// NameAt reads project.name, else the root's base name; a name outside project (the key of a shape obor no longer
-// reads) is no name.
-func TestNameAt(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	for _, c := range []struct{ root, config, want string }{
-		{"named", `{"version":2,"project":{"name":"shape-two","agent_prefix":"st"}}`, "shape-two"},
-		{"unnamed", `{"version":2,"project":{"agent_prefix":"so"},"name":"loose"}`, "unnamed"},
-		{"none", `{"version":2,"project":{"agent_prefix":"nn"}}`, "none"},
-	} {
-		root := filepath.Join(dir, c.root)
-		configBytesAt(t, root, c.config+"\n")
-		if got, ok := NameAt(root); !ok || got != c.want {
-			t.Errorf("NameAt(%s) = %q, %v; want %q", c.config, got, ok, c.want)
 		}
 	}
 }

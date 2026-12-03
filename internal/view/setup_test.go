@@ -174,20 +174,6 @@ func TestSetup(t *testing.T) {
 	}
 }
 
-// no store is no distribution and no config names none: Setup answers with empty lists, not nil, so the page
-// has arrays to draw.
-func TestSetupWithoutStore(t *testing.T) {
-	p := testkit.NewPlain(t)
-	p.Config()
-	s, err := reading{}.setup(context.Background(), p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s.Distribution == nil || len(s.Distribution) != 0 || s.Lanes == nil || s.Difficulty == nil || s.Types == nil {
-		t.Errorf("setup %+v, want empty lists", s)
-	}
-}
-
 // dispatchData is the fields of a fact dispatch or waiting this test writes: the ones it reads.
 type dispatchData struct {
 	Lane  string   `json:"lane,omitempty"`
@@ -239,6 +225,10 @@ func TestCustomRolesListed(t *testing.T) {
 			setup(context.Background(), p.Root)
 		if err != nil {
 			t.Fatal(err)
+		}
+		// no store is no distribution: empty lists, not nil, so the page has arrays to draw.
+		if s.Distribution == nil || len(s.Distribution) != 0 || s.Lanes == nil || s.Difficulty == nil || s.Types == nil {
+			t.Errorf("setup %+v, want empty lists", s)
 		}
 		view, setup := map[string]Role{}, map[string]SetupRole{}
 		for _, r := range v.Roles {

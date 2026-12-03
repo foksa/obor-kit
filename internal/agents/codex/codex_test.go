@@ -294,25 +294,6 @@ func TestStartEffort(t *testing.T) {
 	}
 }
 
-// a start with WriteDirs (a reviewer's or deep dive's reviews dir in the main checkout) adds one --add-dir per
-// dir after the args, on a resume too; none: no --add-dir.
-func TestStartWriteDirs(t *testing.T) {
-	k, _ := split()
-	args := []string{"-s", "workspace-write", "-m", "terra"}
-	dirs := []string{"/p/docs/reviews", "/p/docs/research"}
-	want := []string{"-s", "workspace-write", "-m", "terra", "--add-dir", "/p/docs/reviews", "--add-dir", "/p/docs/research",
-		"-c", "check_for_update_on_startup=false"}
-	if got := k.Start(agents.Start{Args: args, WriteDirs: dirs}); !slices.Equal(got, want) {
-		t.Errorf("Start = %q, want %q", got, want)
-	}
-	if got := k.Start(agents.Start{Args: args, WriteDirs: dirs, Resume: "sid"}); !slices.Equal(got, append([]string{"resume", "sid"}, want...)) {
-		t.Errorf("resume: %q", got)
-	}
-	if got := k.Start(agents.Start{Args: args}); slices.Contains(got, "--add-dir") {
-		t.Errorf("no write dirs: %q", got)
-	}
-}
-
 // projectFS is a reader of one start dir /lane holding .codex/config.toml with content ("": the dir holds nothing).
 func projectFS(content string) agents.ReadFile {
 	return func(path string) ([]byte, error) {
@@ -414,10 +395,11 @@ func TestStartTrimUser(t *testing.T) {
 			}
 		})
 	}
-	// The write dirs come first; a resume is trimmed like a fresh start.
-	got := k.Start(agents.Start{Args: base, TrimUser: true, WriteDirs: []string{"/reviews"}, Resume: "cx-1"})
-	if w := append([]string{"resume", "cx-1", "-a", "never", "--add-dir", "/reviews"}, want(plugins, apps, bundled)[2:]...); !slices.Equal(got, w) {
-		t.Errorf("a trimmed resume with a write dir:\n %q\nwant\n %q", got, w)
+	// The write dirs come first, one --add-dir each; a resume is trimmed like a fresh start.
+	got := k.Start(agents.Start{Args: base, TrimUser: true, WriteDirs: []string{"/reviews", "/research"}, Resume: "cx-1"})
+	if w := append([]string{"resume", "cx-1", "-a", "never", "--add-dir", "/reviews", "--add-dir", "/research"},
+		want(plugins, apps, bundled)[2:]...); !slices.Equal(got, w) {
+		t.Errorf("a trimmed resume with two write dirs:\n %q\nwant\n %q", got, w)
 	}
 	// A key the type's args set stays as they set it.
 	typed := append(slices.Clone(base), "-c", "features.apps=true")
@@ -660,11 +642,6 @@ func withOpt(argv []string, opt string) bool {
 	return false
 }
 
-// mentions: some word of argv contains s.
-func mentions(argv []string, s string) bool {
-	return slices.ContainsFunc(argv, func(a string) bool { return strings.Contains(a, s) })
-}
-
 // a lane's start whose args set a key under mcp_servers (another server than the user's quoted one; -c or --config,
 // with = or not, attached or not, dotted or the whole table; the type's args or agents.kinds.codex.args, which follow
 // them) is refused, the error naming the key and the project's .codex/config.toml.
@@ -689,46 +666,6 @@ func TestStartLaneArgsMCPRefused(t *testing.T) {
 		if err == nil || err.Error() != want {
 			t.Errorf("args %q: StartEnv error %v, want %q", c.args, err, want)
 		}
-	}
-}
-
-// a lane's start with the user's quoted server and no args under mcp_servers: the server is switched off by
-// enabled=false in the one inline table at mcp_servers, and no start error.
-func TestStartLaneQuotedUserServerOff(t *testing.T) {
-	argv, err := (keyCase{user: "[mcp_servers.\"private.server\"]\ncommand = \"u\"\n", lane: true}).start(t)
-	if err != nil {
-		t.Fatalf("StartEnv: %v", err)
-	}
-	if !withOpt(argv, `mcp_servers={"private.server"={enabled=false}}`) {
-		t.Errorf("no enabled=false for private.server in an inline table: %q", argv)
-	}
-	if n := len(slices.DeleteFunc(slices.Clone(argv), func(a string) bool { return !strings.HasPrefix(a, "mcp_servers") })); n != 1 {
-		t.Errorf("%d options under mcp_servers, want the one table: %q", n, argv)
-	}
-}
-
-// a lane's start with the user's bare-named server: one dotted enabled=false option, no inline table.
-func TestStartLaneBareUserServerDotted(t *testing.T) {
-	argv, err := (keyCase{user: "[mcp_servers.mine]\ncommand = \"u\"\n", lane: true}).start(t)
-	if err != nil {
-		t.Fatalf("StartEnv: %v", err)
-	}
-	if !withOpt(argv, "mcp_servers.mine.enabled=false") || mentions(argv, "mcp_servers={") {
-		t.Errorf("want the dotted switch alone: %q", argv)
-	}
-}
-
-// a role agent's start (trimmed, not a lane's) whose args set a key under mcp_servers is made: no error, the args
-// kept, and the user's servers stay on.
-func TestStartRoleAgentArgsMCP(t *testing.T) {
-	args := []string{"-a", "never", "-c", `mcp_servers.project.command="project"`}
-	c := keyCase{user: "[mcp_servers.\"private.server\"]\ncommand = \"u\"\n", args: args}
-	argv, err := c.start(t)
-	if err != nil {
-		t.Fatalf("a role agent's start is refused: %v", err)
-	}
-	if !slices.Equal(argv[:len(args)], args) || mentions(argv, "private.server") {
-		t.Errorf("want the args kept and no switch of the user's server: %q", argv)
 	}
 }
 

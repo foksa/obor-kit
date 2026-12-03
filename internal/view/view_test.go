@@ -15,7 +15,8 @@ import (
 )
 
 // serveOf carries serve's terminal state into the view: connected, and the adapter's note on a terminal newer than it
-// knows; a serve that is down has neither.
+// knows; a serve that is down has neither. It carries serve's open review as serve sent it (obor status, obor web);
+// none open is none.
 func TestServeCarriesTheTerminalNote(t *testing.T) {
 	p := testkit.NewPlain(t)
 	p.Config()
@@ -25,47 +26,30 @@ func TestServeCarriesTheTerminalNote(t *testing.T) {
 	}
 	lanes := checks.NewLaneTable(context.Background(), cfg)
 	note := "herdr 0.9.5, protocol 24 (newer than obor's 22)"
-	var v Project
-	serveOf(&v, wire.Status{Connected: true, TerminalNote: note}, nil, lanes, nil)
-	if !v.Serve.Up || !v.Serve.Terminal || v.Serve.TerminalNote != note {
-		t.Errorf("serve %+v, want up on the terminal with the note %q", v.Serve, note)
-	}
-	v = Project{}
-	serveOf(&v, wire.Status{Connected: false}, nil, lanes, nil)
-	if !v.Serve.Up || v.Serve.Terminal || v.Serve.TerminalNote != "" {
-		t.Errorf("a disconnected terminal: %+v, want up without it", v.Serve)
-	}
-	v = Project{}
-	serveOf(&v, wire.Status{}, errors.New("serve: gone"), lanes, nil)
-	if v.Serve.Terminal || v.Serve.TerminalNote != "" {
-		t.Errorf("serve down: %+v, want no terminal", v.Serve)
-	}
-}
-
-// serveOf carries serve's open review into the view as serve sent it (obor status, obor web); none open is none.
-func TestServeCarriesTheOpenReview(t *testing.T) {
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lanes := checks.NewLaneTable(context.Background(), cfg)
 	ro := &wire.ReviewOpenStatus{ID: "RV-190", Stage: wire.ReviewReviewing, Tasks: []string{"T-1254", "T-1255"},
 		Agent: "ob-rev", AgentStatus: "working", Since: 100}
 	var v Project
-	serveOf(&v, wire.Status{Project: &wire.ProjectStatus{Root: p.Root, ReviewOpen: ro}}, nil, lanes, nil)
-	if !v.Serve.Project {
-		t.Fatal("precondition: serve's project is not this one")
+	serveOf(&v, wire.Status{Connected: true, TerminalNote: note, Project: &wire.ProjectStatus{Root: p.Root, ReviewOpen: ro}},
+		nil, lanes, nil)
+	if !v.Serve.Up || !v.Serve.Terminal || v.Serve.TerminalNote != note || !v.Serve.Project {
+		t.Errorf("serve %+v, want up on the terminal with the note %q, this project's", v.Serve, note)
 	}
 	if v.ReviewOpen == nil || v.ReviewOpen.ID != "RV-190" || v.ReviewOpen.Stage != wire.ReviewReviewing ||
 		!slices.Equal(v.ReviewOpen.Tasks, ro.Tasks) || v.ReviewOpen.Agent != "ob-rev" {
 		t.Errorf("open review %+v, want serve's RV-190 reviewing", v.ReviewOpen)
 	}
 	v = Project{}
-	serveOf(&v, wire.Status{Project: &wire.ProjectStatus{Root: p.Root}}, nil, lanes, nil)
-	if v.ReviewOpen != nil {
-		t.Errorf("none open: %+v, want none", v.ReviewOpen)
+	serveOf(&v, wire.Status{Connected: false, Project: &wire.ProjectStatus{Root: p.Root}}, nil, lanes, nil)
+	if !v.Serve.Up || v.Serve.Terminal || v.Serve.TerminalNote != "" {
+		t.Errorf("a disconnected terminal: %+v, want up without it", v.Serve)
+	}
+	if !v.Serve.Project || v.ReviewOpen != nil {
+		t.Errorf("none open: %+v (serve %+v), want none", v.ReviewOpen, v.Serve)
+	}
+	v = Project{}
+	serveOf(&v, wire.Status{}, errors.New("serve: gone"), lanes, nil)
+	if v.Serve.Terminal || v.Serve.TerminalNote != "" {
+		t.Errorf("serve down: %+v, want no terminal", v.Serve)
 	}
 }
 

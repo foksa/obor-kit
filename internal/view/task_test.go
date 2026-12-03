@@ -15,7 +15,7 @@ import (
 
 // Build makes one Task per task the view knows: one waiting for a lane, one waiting --after (a queued task kept
 // its title only while never dispatched), one merging, one needing you and one only specified all carry their
-// title and state in Tasks, and each section names them by id.
+// title, state and serve's ref in Tasks, and each section names them by id.
 func TestBuildOneTaskPerTask(t *testing.T) {
 	p := testkit.NewPlain(t)
 	p.PlainLane("L-01", "task/T-03")
@@ -28,7 +28,7 @@ func TestBuildOneTaskPerTask(t *testing.T) {
 	nf, _ := json.Marshal(event.FactData{Lane: "L-09", Reason: "asks"})
 	ps := &wire.ProjectStatus{Name: "pj", Root: p.Root, Tasks: []wire.TaskStatus{
 		{Task: "T-01", State: "waiting", Waiting: true, Rank: 1, Phase: wire.PhaseWaiting, Level: "medium",
-			Types: []string{"opus"}},
+			Types: []string{"opus"}, Ref: "JIRA-12"},
 		{Task: "T-02", State: "waiting", Waiting: true, Rank: 2, Phase: wire.PhaseWaiting, After: []string{"T-03"}},
 		{Task: "T-03", Lane: "L-01", Attempt: 1, State: "accepted", Phase: wire.PhasePublish, Stage: wire.StagePublish},
 		{Task: "T-04", Lane: "L-09", Attempt: 1, State: "needs-you", Phase: wire.PhaseNeedsYou},
@@ -59,6 +59,11 @@ func TestBuildOneTaskPerTask(t *testing.T) {
 	if _, ok := v.Tasks[event.LoopTask]; ok || len(v.Tasks) != len(ids) {
 		t.Errorf("tasks %v, want %v alone (a loop error is no task)", v.TaskIDs(), ids)
 	}
+	// a Task carries serve's ref of it (its spec's external id); a task without one ships no ref key.
+	if raw, err := json.Marshal(v.Tasks["T-02"]); err != nil || v.Tasks["T-01"].Ref != "JIRA-12" ||
+		strings.Contains(string(raw), `"ref":`) {
+		t.Errorf("T-01's ref %q, T-02 %s; want JIRA-12 and no ref key", v.Tasks["T-01"].Ref, raw)
+	}
 	if tk := v.Tasks["T-03"]; tk.Lane != "L-01" || tk.Agent == "" || tk.Phase != wire.PhasePublish || tk.Step == nil ||
 		*tk.Step != wire.TaskStepMerging {
 		t.Errorf("merging T-03: %+v, want lane L-01 with its agent, phase publish on the merging step", tk)
@@ -82,25 +87,5 @@ func TestBuildOneTaskPerTask(t *testing.T) {
 	}
 	if n := v.NeedsYou; len(n) != 2 || n[0].Task != "T-04" || n[1].Task != event.LoopTask {
 		t.Errorf("needs-you %+v, want T-04 then the loop's, by id", n)
-	}
-}
-
-// the Task obor status --json prints carries serve's ref of it (wire.TaskStatus.Ref, its spec's external id);
-// a task without one ships no ref key.
-func TestTaskCarriesItsRef(t *testing.T) {
-	ps := wire.ProjectStatus{Tasks: []wire.TaskStatus{
-		{Task: "T-1", State: "working", Phase: wire.PhaseWorking, Ref: "JIRA-12"},
-		{Task: "T-2", State: "working", Phase: wire.PhaseWorking},
-	}}
-	got := tasks(ps, nil, nil)
-	if tk, ok := got["T-1"]; !ok || tk.Ref != "JIRA-12" {
-		t.Errorf("T-1: %+v (found %v), want ref JIRA-12", tk, ok)
-	}
-	raw, err := json.Marshal(got["T-2"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	if tk := got["T-2"]; tk.Ref != "" || strings.Contains(string(raw), `"ref":`) {
-		t.Errorf("T-2: %+v (%s), want no ref", tk, raw)
 	}
 }

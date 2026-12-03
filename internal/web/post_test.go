@@ -149,6 +149,11 @@ func TestPostElsewhereIs405(t *testing.T) {
 			t.Errorf("POST %s: %d, want 405", url, w.Code)
 		}
 	}
+	for _, m := range []string{http.MethodPut, http.MethodDelete} { // a read route takes GET/HEAD alone
+		if w := at(h, m, "/api/view?project=pj", DefaultListen); w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s /api/view: %d, want 405", m, w.Code)
+		}
+	}
 	for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 		for _, url := range []string{"/api/config?project=pj", "/api/pause?project=pj"} {
 			w := at(h, m, url, DefaultListen)

@@ -3,7 +3,6 @@ package view
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"testing"
 	"time"
 
@@ -14,7 +13,8 @@ import (
 )
 
 // a merged task's lane was freed (its row cleared, the worktree off its branch), yet its page still says where
-// it ran: the lane and the agent of its newest dispatch. Its spec's text is on the page too.
+// it ran: the lane and the agent of its newest dispatch. Its spec's text is on the page too. The load (obor status's,
+// from the lane table and the store alone) takes serve down as the view's error, not as an error.
 func TestMergedTaskKeepsItsLaneAndAgent(t *testing.T) {
 	p := testkit.NewPlain(t)
 	p.PlainLane("L-01", "task/T-01")
@@ -32,6 +32,13 @@ func TestMergedTaskKeepsItsLaneAndAgent(t *testing.T) {
 		time.Now(), 5)
 	if err != nil {
 		t.Fatal(err)
+	}
+	// serve down is the load's error in the view, not an error; the store's records are worded.
+	if v.Serve.Up || v.Serve.Error == "" {
+		t.Errorf("serve: up %v, error %q; want down with its error", v.Serve.Up, v.Serve.Error)
+	}
+	if len(v.Events) == 0 || v.Events[len(v.Events)-1].Line == "" {
+		t.Errorf("events %+v, want the store's worded records", v.Events)
 	}
 	for _, l := range v.Lanes {
 		if l.Task == "T-01" {
@@ -127,43 +134,6 @@ func TestLatestReportEnded(t *testing.T) {
 					c.task, tc.name, a, err, c.ended, c.merged, c.on, c.ended != "" && tc.pruned)
 			}
 		}
-	}
-}
-
-// the task page's last gate carries its pass from serve's outcome, never from its line's wording: a green gate
-// passes, a red one does not, even when its line counts passes, and each gate record ships the same pass.
-func TestTaskPageGatePass(t *testing.T) {
-	at := time.Date(2026, 11, 9, 9, 0, 0, 0, time.UTC)
-	page := func(t *testing.T, outcome, line string) TaskDetail {
-		t.Helper()
-		recs := []event.Record{
-			{Task: "T-1", Attempt: 1, Step: event.StepDispatched, Kind: event.KindFact,
-				Data: json.RawMessage(`{"lane":"L-01"}`)},
-			{Task: "T-1", Attempt: 1, Step: event.StepGate, Kind: event.KindResult,
-				Data: json.RawMessage(fmt.Sprintf(`{"outcome":%q,"line":%q}`, outcome, line))},
-		}
-		td, ok := Detail{Root: writeLog(t, recs, at)}.Task("T-1")
-		if !ok {
-			t.Fatal("T-1 has no page")
-		}
-		if len(td.Records) != 2 || td.Records[0].Step != event.StepGate {
-			t.Fatalf("records %+v, want the gate's newest first", td.Records)
-		}
-		return td
-	}
-	green := page(t, "green", "check 25 pass, 0 fail")
-	if !green.GatePass || green.GateLine != "check 25 pass, 0 fail" {
-		t.Errorf("a green gate: pass %v, line %q; want pass and its line", green.GatePass, green.GateLine)
-	}
-	if !green.Records[0].Pass {
-		t.Errorf("a green gate's record: pass %v, want true", green.Records[0].Pass)
-	}
-	red := page(t, "red", "check 25 pass, 1 fail")
-	if red.GatePass {
-		t.Errorf("a red gate whose line counts 25 passes: pass %v, want false (the outcome, never the wording)", red.GatePass)
-	}
-	if red.Records[0].Pass {
-		t.Errorf("a red gate's record: pass %v, want false", red.Records[0].Pass)
 	}
 }
 

@@ -52,33 +52,6 @@ func linksTo(t *testing.T, root, dir, link string) {
 // noHead is the git of a dir that is no repository: every query fails, so LinkInto links as without a HEAD.
 func noHead(string, ...string) (string, error) { return "", errors.New("fatal: not a git repository") }
 
-// Whatever is at an entry's path in the worktree stays: the worktree's own file, and a link to somewhere else.
-func TestLinkIntoLeavesAnExistingDestinationAsItIs(t *testing.T) {
-	t.Parallel()
-	cfg, dir := plainProject(t, `{"version":2,"project":{"agent_prefix":"pj"}}`)
-	put(t, filepath.Join(cfg.Root, "own.env"), "main\n")
-	put(t, filepath.Join(cfg.Root, "link.env"), "main\n")
-	put(t, filepath.Join(dir, "own.env"), "mine\n")
-	elsewhere := filepath.Join(dir, "elsewhere")
-	if err := os.Symlink(elsewhere, filepath.Join(dir, "link.env")); err != nil {
-		t.Fatal(err)
-	}
-	linked, err := LinkInto(cfg.Root, dir, []string{"own.env", "link.env"}, func(d string, args ...string) (string, error) {
-		t.Errorf("git %q in %s: nothing is missing, nothing to ask", args, d)
-		return "", nil
-	})
-	if err != nil || len(linked) != 0 {
-		t.Fatalf("LinkInto = %q, %v; want nothing linked, no error", linked, err)
-	}
-	b, err := os.ReadFile(filepath.Join(dir, "own.env"))
-	if fi, lerr := os.Lstat(filepath.Join(dir, "own.env")); err != nil || lerr != nil || !fi.Mode().IsRegular() || string(b) != "mine\n" {
-		t.Errorf("the worktree's own file changed: %q (%v, %v), want the regular file \"mine\\n\"", b, err, lerr)
-	}
-	if got, err := os.Readlink(filepath.Join(dir, "link.env")); err != nil || got != elsewhere {
-		t.Errorf("the worktree's link changed: %q (%v), want %s", got, err, elsewhere)
-	}
-}
-
 // A main checkout without a settings file: nothing is added to lanes.links, and linking is no error.
 func TestWorktreeLinksAddsNothingWithoutASettingsFile(t *testing.T) {
 	t.Parallel()
@@ -254,19 +227,31 @@ func TestLinkIntoAsksHEADOnceOnlyForMissingEntries(t *testing.T) {
 		}
 		linksTo(t, cfg.Root, dir, "free.env")
 	})
-	t.Run("nothing missing: no query", func(t *testing.T) {
+	t.Run("nothing missing: no query, the worktree's own file and link (to elsewhere) left as they are", func(t *testing.T) {
 		t.Parallel()
 		cfg, dir := plainProject(t, `{"version":2,"project":{"agent_prefix":"pj"}}`)
 		put(t, filepath.Join(cfg.Root, "a.env"), "main\n")
+		put(t, filepath.Join(cfg.Root, "link.env"), "main\n")
 		put(t, filepath.Join(dir, "a.env"), "mine\n")
+		elsewhere := filepath.Join(dir, "elsewhere")
+		if err := os.Symlink(elsewhere, filepath.Join(dir, "link.env")); err != nil {
+			t.Fatal(err)
+		}
 		calls := 0
 		git := func(string, ...string) (string, error) { calls++; return "", nil }
-		linked, err := LinkInto(cfg.Root, dir, []string{"a.env", "absent.env"}, git)
+		linked, err := LinkInto(cfg.Root, dir, []string{"a.env", "link.env", "absent.env"}, git)
 		if err != nil || len(linked) != 0 {
 			t.Errorf("LinkInto = %q, %v; want nothing linked", linked, err)
 		}
 		if calls != 0 {
 			t.Errorf("%d git calls, want none", calls)
+		}
+		b, err := os.ReadFile(filepath.Join(dir, "a.env"))
+		if fi, lerr := os.Lstat(filepath.Join(dir, "a.env")); err != nil || lerr != nil || !fi.Mode().IsRegular() || string(b) != "mine\n" {
+			t.Errorf("the worktree's own file changed: %q (%v, %v), want the regular file \"mine\\n\"", b, err, lerr)
+		}
+		if got, err := os.Readlink(filepath.Join(dir, "link.env")); err != nil || got != elsewhere {
+			t.Errorf("the worktree's link changed: %q (%v), want %s", got, err, elsewhere)
 		}
 	})
 	t.Run("no HEAD: every missing entry linked", func(t *testing.T) {

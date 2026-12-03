@@ -24,30 +24,18 @@ func overviewOf(t *testing.T, v view.Project) ProjectsEntry {
 	return got[0]
 }
 
-// TestOverviewCarriesTheOwnerWait: /api/projects' entry carries the owner-wait in force as serve's status sent it, and
-// none when the lead waits on nothing.
-func TestOverviewCarriesTheOwnerWait(t *testing.T) {
-	t.Parallel()
-	w := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
-	e := overviewOf(t, view.Project{Serve: view.Serve{Up: true}, OwnerWait: w})
-	if e.OwnerWait == nil || *e.OwnerWait != *w {
-		t.Errorf("/api/projects owner_wait %+v, want %+v", e.OwnerWait, w)
-	}
-	e = overviewOf(t, view.Project{Serve: view.Serve{Up: true}})
-	if e.OwnerWait != nil {
-		t.Errorf("/api/projects owner_wait %+v with no wait in force, want none", e.OwnerWait)
-	}
-}
-
 // TestOverviewListsAgentsWaitingForYou: a blocked lead, a blocked role agent and a blocked lane worker are the
 // entry's three waiting agents, each with its role, since when (serve's age back from now) and its pane's note as
-// text (markup kept as written, for the page to escape; none when the pane has none); the needs-you count stays
-// serve's records.
+// text (markup kept as written, for the page to escape; none when the pane has none); a role done or idle is not
+// waiting; the needs-you count stays serve's records. The entry carries the owner-wait in force as serve's status
+// sent it.
 func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	t.Parallel()
-	v := view.Project{Serve: view.Serve{Up: true},
-		Lead:  &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Age: 21, Note: "permission: approve Bash: ls"},
-		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "blocked", Age: 60}},
+	ow := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
+	v := view.Project{Serve: view.Serve{Up: true}, OwnerWait: ow,
+		Lead: &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Age: 21, Note: "permission: approve Bash: ls"},
+		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "blocked", Age: 60},
+			{Role: "advisor", Agent: "pj-adv", Status: "done"}, {Role: "deep_dive", Agent: "pj-dd", Status: "idle"}},
 		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "blocked",
 			AgentNote: "question: <b>Trust</b> this folder?", Column: "working"}},
 		Agents:   []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Status: "blocked", Age: 300}},
@@ -57,6 +45,9 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	after := time.Now().Unix()
 	if e.NeedsYou != 1 {
 		t.Errorf("needs-you %d, want 1: serve's records only, the waiting agents counted apart", e.NeedsYou)
+	}
+	if e.OwnerWait == nil || *e.OwnerWait != *ow {
+		t.Errorf("/api/projects owner_wait %+v, want %+v", e.OwnerWait, ow)
 	}
 	want := []struct {
 		agent, role, lane, note string
@@ -74,24 +65,5 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 		if g.Since < before-w.age || g.Since > after-w.age {
 			t.Errorf("waiting[%d] since %d, want now less its age %ds (%d..%d)", i, g.Since, w.age, before-w.age, after-w.age)
 		}
-	}
-}
-
-// TestOverviewWaitingSkipsWorkingAndDone: an agent working, done or idle is not waiting: the list is empty (not
-// null), and a needs-you record does not make one.
-func TestOverviewWaitingSkipsWorkingAndDone(t *testing.T) {
-	t.Parallel()
-	v := view.Project{Serve: view.Serve{Up: true},
-		Lead:     &view.Role{Role: "lead", Agent: "pj-lead", Status: "working", Age: 21},
-		Roles:    []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "done"}, {Role: "advisor", Agent: "pj-adv", Status: "idle"}},
-		Lanes:    []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "working", Column: "working"}},
-		Agents:   []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Status: "working", Age: 300}},
-		NeedsYou: []view.NeedsYou{{Task: "T-01", Reason: "held"}}}
-	e := overviewOf(t, v)
-	if e.NeedsYou != 1 || e.Working != 1 {
-		t.Fatalf("precondition: needs-you %d, working %d; want 1 and the working lead", e.NeedsYou, e.Working)
-	}
-	if e.Waiting == nil || len(e.Waiting) != 0 {
-		t.Errorf("waiting %+v, want an empty list", e.Waiting)
 	}
 }

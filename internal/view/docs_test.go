@@ -14,6 +14,7 @@ import (
 
 // TestBuildDocsPinsThenGroups: the shallowest BACKLOG.md (the root's) and the pinned paths come first in their order,
 // then the rest by directory (another BACKLOG.md among them) (the root's first, then by name), newest commit first within one.
+// A doc carries the title read for its path (pinned and grouped alike); a doc with none has no title field.
 func TestBuildDocsPinsThenGroups(t *testing.T) {
 	t.Parallel()
 	files := []checks.TrackedDoc{
@@ -21,13 +22,13 @@ func TestBuildDocsPinsThenGroups(t *testing.T) {
 		{Path: "docs/plan/old.md", Updated: 1}, {Path: "docs/plan/new.md", Updated: 5}, {Path: "docs/plan/b.md", Updated: 3}, {Path: "docs/plan/a.md", Updated: 3},
 		{Path: "docs/research/x.md", Updated: 2}, {Path: "docs/design.md", Updated: 4}, {Path: "sub/BACKLOG.md", Updated: 2}, {Path: "BACKLOG.md", Updated: 1}, {Path: "x/y/BACKLOG.md", Updated: 3},
 	}
-	got := BuildDocs("abc", files, nil)
+	got := BuildDocs("abc", files, map[string]string{"BACKLOG.md": "Backlog", "docs/plan/a.md": "Design v2"})
 	b, _ := json.Marshal(got)
-	want := `{"head":"abc","pinned":[{"path":"BACKLOG.md","updated":1},` +
+	want := `{"head":"abc","pinned":[{"path":"BACKLOG.md","title":"Backlog","updated":1},` +
 		`{"path":"docs/decisions.md","updated":7},{"path":"docs/accepted.md","updated":6},{"path":"AGENTS.md","updated":9},` +
 		`{"path":"README.md","updated":10}],"groups":[{"dir":"","docs":[{"path":"CLAUDE.md","updated":8}]},` +
 		`{"dir":"docs","docs":[{"path":"docs/design.md","updated":4}]},{"dir":"docs/plan","docs":[` +
-		`{"path":"docs/plan/new.md","updated":5},{"path":"docs/plan/a.md","updated":3},{"path":"docs/plan/b.md","updated":3},` +
+		`{"path":"docs/plan/new.md","updated":5},{"path":"docs/plan/a.md","title":"Design v2","updated":3},{"path":"docs/plan/b.md","updated":3},` +
 		`{"path":"docs/plan/old.md","updated":1}]},{"dir":"docs/research","docs":[{"path":"docs/research/x.md","updated":2}]},` +
 		`{"dir":"sub","docs":[{"path":"sub/BACKLOG.md","updated":2}]},{"dir":"x/y","docs":[{"path":"x/y/BACKLOG.md","updated":3}]}]}`
 	if string(b) != want {
@@ -38,27 +39,6 @@ func TestBuildDocsPinsThenGroups(t *testing.T) {
 	}
 	if e, _ := json.Marshal(BuildDocs("h", nil, nil)); string(e) != `{"head":"h","pinned":[],"groups":[]}` {
 		t.Errorf("no docs: %s, want empty lists (not null)", e)
-	}
-}
-
-// TestBuildDocsTitles: a doc carries the title read for its path (pinned and grouped alike), and a doc with none has no
-// title field in the JSON.
-func TestBuildDocsTitles(t *testing.T) {
-	t.Parallel()
-	l := BuildDocs("h", []checks.TrackedDoc{{Path: "BACKLOG.md"}, {Path: "docs/a.md"}, {Path: "docs/b.md"}},
-		map[string]string{"BACKLOG.md": "Backlog", "docs/a.md": "Design v2"})
-	if len(l.Pinned) != 1 || l.Pinned[0].Title != "Backlog" {
-		t.Errorf("pinned = %+v, want BACKLOG.md's title", l.Pinned)
-	}
-	if len(l.Groups) != 1 || len(l.Groups[0].Docs) != 2 {
-		t.Fatalf("groups = %+v, want docs/ with a.md and b.md", l.Groups)
-	}
-	docs := l.Groups[0].Docs
-	if docs[0].Path != "docs/a.md" || docs[0].Title != "Design v2" || docs[1].Path != "docs/b.md" || docs[1].Title != "" {
-		t.Errorf("docs = %+v, want a.md's title and b.md's none", docs)
-	}
-	if b, err := json.Marshal(docs[1]); err != nil || strings.Contains(string(b), "title") {
-		t.Errorf("a doc with no title marshals as %s, %v; want no title field", b, err)
 	}
 }
 

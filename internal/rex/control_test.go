@@ -60,6 +60,12 @@ func TestStartedRule(t *testing.T) {
 		{"a dead owner's record, the shell back", Processes{Child: &login, Foreground: &zsh, Ancestors: []Process{login}},
 			rec("done", 300), true, "", false, ""},
 		{"a dead owner's record, a newer program", under(newer), rec("done", 300), true, "claude", false, "unknown"},
+		{"a dead owner's record, the block's own shell back", Processes{Child: &zsh, Foreground: &zsh}, rec("done", 300),
+			true, "", false, ""},
+		{"a record without an owner does not count", under(claude), &Record{State: "working", App: "claude-code"},
+			true, "claude", false, "unknown"},
+		{"login itself in the foreground (the shell not up)", Processes{Child: &login, Foreground: &login}, nil,
+			true, "", false, ""},
 		{"no foreground", Processes{Child: &login}, nil, false, "", false, ""},
 	} {
 		l := term{Block: Block{ID: "block:b", Label: "pj-w1"}, Proc: c.proc, Status: c.status}.started(testkit.Kinds())
