@@ -24,7 +24,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   pick, fallback candidate choice, installer version check, inbox ownership, status/web owner-wait, validate/socket
   nits, trust toast once); RV-299..RV-301 closed; DD-v0.49.2 opus + sol + advice; **v0.49.2 released 12-01** (main
   38dc6884), **shipped 12-02**. gemini stays disabled (owner 12-01). T-1712 (start prompt tagged), T-1713 (installer wording) merged for the next release.
-- **Next:** the after-tag items (Open, "v0.49.0 advice", "v0.49.1 advice"); Rex field issues as they come.
+- 12-03 (owner: "delete half the codebase without breaking anything" = no feature removed): deletion survey
+  (`docs/research/deletion-survey.md`, per-test lists in `docs/research/deletion-cov/`); prod cleanup T-1714..T-1718;
+  test cuts T-1719..T-1728 with lost assertions restored (T-1729..T-1733, RV-302/RV-303); codex and claude moved to kit
+  kinds, the compiled-kind Split path deleted (T-1734/T-1735, decision 11-22 D5), one kit-kind Main runner (T-1736);
+  RV-302..RV-305 closed. Net since v0.49.2: prod Go +103 (the kind moves cost what the Split path saved), test Go
+  −5.8k. Not done on purpose: a second coverage pass over tests (lost-assertion rate too high for the lines).
+- **Next:** a release when the owner wants one (the kind move is structural: two deep dives first); the after-tag
+  items (Open, "v0.49.0 advice", "v0.49.1 advice"); Rex field issues as they come.
 
 ## Owner decisions pending
 ## Later candidates
@@ -61,6 +68,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   until its next prompt. Fold into phase 6's context % (status-line JSON).
 - (T-563) OpenCode usage % is not read (its session store is not parsed; resets come from the plugin's `rate_limit` error, the done reminder from the token mtime, T-1499). Parsing it would also give OpenCode role agents the done reminder (T-1348/T-1353 need a last-activity time; RV-215 verify #1, accepted).
 ## Concerns
+- RV-303 (12-03): the test-cut review audited the deleted tests the reports cited, not every deletion; a lost
+  assertion may remain in T-1720..T-1728. Restore one if a regression slips past where a deleted test would have caught it.
 - (11-25, RV-264 design) Rex's stream protocol has sequence numbers but the `rex events` CLI drops them (`internal/rex/contract.go:71-79`): obor relies on Rex's delivery and disconnect guarantee and cannot detect a gap. On each Rex upgrade re-run the burst probe (`make conformance TIER=live KIND=rex`); move to a transport that keeps `seq` if Rex documents one, or if a gap is ever seen.
 - (11-22, RV-248) Hook time budgets drift: the lead-lines deadline starts inside the hook while OpenCode's transport has its own 5 s timer and the hook works before asking. When this path grows, carry one end-to-end deadline (or reserve the preceding work's budget).
 - (11-22, RV-246) A resumed idle OpenCode lead woken by a posted line (`OBOR_OPENCODE_RESUME`, T-1487) is unit-tested but not seen live: the reviewer's sandbox refused the listener. Check it at the next OpenCode lead restart (scratch project), before relying on it.
