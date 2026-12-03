@@ -32,9 +32,6 @@ const hcTermPlan = "docs/research/hc-probes.md"
 // hcUpdatesOff are the env names that turn off each kind's update check at its start.
 var hcUpdatesOff = map[string]string{"DISABLE_AUTOUPDATER": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"}
 
-// hcUpdateArgs are a kind's start args that turn off its update check (Codex reads it from its config).
-var hcUpdateArgs = map[string][]string{"codex": {"-c", "check_for_update_on_startup=false"}}
-
 // hcModels is the model each kind's start runs: its smallest of obor init's starter list (the lab config's models), and
 // agy's and pi's, which the starter list has no entry for (the lab's agy-live and pi-live, the cheapest Anthropic
 // model). The hc and Rex kind drivers share it.
@@ -194,7 +191,6 @@ func hcLaunch(l *lab, kind string) (agents.Launch, agents.Kind, error) {
 	if !ok {
 		return agents.Launch{}, k, fmt.Errorf("the lab config has no %s model %s", kind, hcModels[kind])
 	}
-	m.Args = append(m.Args, hcUpdateArgs[kind]...)
 	if kind == "pi" { // its sessions stay in the scratch dir, and its startup network work is off
 		sessions := filepath.Join(l.root, "pi-sessions")
 		if err := os.MkdirAll(sessions, 0o755); err != nil {

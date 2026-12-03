@@ -111,7 +111,7 @@ func TestEditSetsEachField(t *testing.T) {
 		}},
 		{"agents.kinds.claude.args", `["--strict-mcp-config"]`, "", `["--strict-mcp-config"]`, func(n *Config) bool {
 			m, _ := n.Model("opus")
-			return slices.Equal(m.Args, []string{"--permission-mode", "auto", "--model", "opus", "--strict-mcp-config"})
+			return slices.Equal(m.Args, []string{"--model", "opus", "--strict-mcp-config"})
 		}},
 		{"agents.kinds.codex.args", `[]`, `["-c","sandbox_workspace_write.network_access=true"]`, "", func(n *Config) bool {
 			m, _ := n.Model("terra")

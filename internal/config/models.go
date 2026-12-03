@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -12,9 +13,8 @@ import (
 
 // The models: the config names a model with its effort, `<model>[:<effort>]` (a model ref), in difficulty
 // levels, roles, agents and a spec's Model: line. A model is agents.models.<name> {kind, id}, the one place a name
-// resolves; what starts it is the kind's base args (KindBaseArgs; a kind's start adds its own fixed flags), its model
-// id as the kind takes it (agents.Kinds.ModelArgs), then kinds.<kind>.args. The effort is the kind's own flag
-// (agents.Start.Effort).
+// resolves; what starts it is its model id as the kind takes it (agents.Kinds.ModelArgs), then kinds.<kind>.args (a
+// kind's start adds its own fixed flags). The effort is the kind's own flag (agents.Start.Effort).
 
 // NamedModel is one agents.models entry with its name: the kind and the model id the kind starts it with.
 type NamedModel struct{ Name, Kind, ID string }
@@ -26,7 +26,8 @@ func (e NamedModel) Member() string {
 
 // UpgradeModels are the entries `obor setup agents` adds for a name the config's levels or roles name without an
 // agents.models entry (UpgradeEntries), the kind it gives an existing entry with no kind (KindFills), and the entry an
-// unknown-model refusal quotes ready to paste (UnknownModel). No name resolves from it.
+// unknown-model refusal quotes ready to paste (UnknownModel). No name resolves from it. The list is frozen: it holds
+// the former built-in models as they were, and a starter model's bump (internal/setup's StarterModels) leaves it.
 var UpgradeModels = []NamedModel{
 	{"opus", "claude", "opus"},
 	{"sonnet", "claude", "sonnet"},
@@ -64,10 +65,40 @@ func (c *Config) KindFills() []NamedModel {
 	return out
 }
 
-// KindBaseArgs are the args every start of a model of a kind begins with (kinds.<kind>.args are appended after the
-// model); a start with no model has none. A kind's start adds its own fixed flags (docs/agents/kind-protocol.md).
-var KindBaseArgs = map[string][]string{
-	"claude": {"--permission-mode", "auto"},
+// UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
+// flags an unattended agent needs, and Codex's update check off. Only setup reads it: `obor setup agents` writes a
+// kind's seed when the config has a model of the kind and no args key (KindArgsFills; `"args": []` stays), `obor init`
+// for each kind whose CLI is on PATH. No start reads it: a project's args are its config's.
+var UpgradeKindArgs = map[string][]string{
+	"claude":   {"--permission-mode", "auto"},
+	"codex":    {"-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false"},
+	"opencode": {"--auto"},
+}
+
+// SeedKinds are the kinds of UpgradeKindArgs, sorted.
+func SeedKinds() []string { return slices.Sorted(maps.Keys(UpgradeKindArgs)) }
+
+// KindArgsFills are the kinds of UpgradeKindArgs (SeedKinds' order) that an agents.models entry of c names and whose
+// agents.kinds.<kind> has no args key: what `obor setup agents` writes the seed for. c is the shared config (LoadMain)
+// for setup's fill, the merged one for config validate's warning.
+func (c *Config) KindArgsFills() []string {
+	var out []string
+	for _, kind := range SeedKinds() {
+		if c.Data.Agents.Kinds.M[kind].Args == nil && c.HasModelOf(kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
+// HasModelOf: an agents.models entry of c is of kind.
+func (c *Config) HasModelOf(kind string) bool {
+	for _, name := range c.Data.Agents.Models.Keys {
+		if c.Data.Agents.Models.M[name].Kind == kind {
+			return true
+		}
+	}
+	return false
 }
 
 // KindEntry is agents.kinds.<kind>: Args are extra args for every start of that CLI, JobNote the text a config adds to
@@ -179,7 +210,7 @@ type ModelEntry struct {
 }
 
 // Model is a resolved model: what starts an agent of it. Name is the model's name in the config, ID the model id the
-// kind starts ("": the kind's own choice), Args the full launch args (base, model, agents.kinds.<kind>.args),
+// kind starts ("": the kind's own choice), Args the full launch args (model, agents.kinds.<kind>.args),
 // PromptExtra the job note its work jobs carry: the kind's own, then the config's agents.kinds.<kind>.job_note.
 type Model struct {
 	Name, Kind, ID string
@@ -210,7 +241,7 @@ func (c *Config) Model(name string) (Model, bool) {
 		return Model{}, false
 	}
 	m := Model{Name: name, Kind: e.Kind, ID: e.ID, kinds: c.Kinds()}
-	args := append([]string(nil), KindBaseArgs[m.Kind]...)
+	var args []string
 	if m.ID != "" {
 		if with, err := m.kinds.ModelArgs(m.Kind, args, m.ID); err == nil {
 			args = with
@@ -301,11 +332,10 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 
 // Launch is a start of this model as its kind builds it (agents.StartOf: one call of a plugin kind): in, the
 // launch boundary's complete start (kit, effort, dir, write dirs, resume or first prompt, session, env, readers and
-// writer), with the model's args, the settings and a lane's strictness. The args with effort: the kind sets it
-// the settings as the kind takes them (Claude's --settings <settings>); a lane's agent starts strict (obor's MCP
-// server and the project's approved .mcp.json servers, none of the user's). Every agent but a lead starts with
-// {"remoteControlAtStartup":false,"autoMemoryEnabled":false} (only the lead on the phone, and only the lead keeps
-// auto memory) and trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings off); a
+// writer), with the model's args, no settings and a lane's strictness. The args with effort: the kind sets it; a
+// lane's agent starts strict (obor's MCP server and the project's approved .mcp.json servers, none of the user's).
+// Every agent but a lead starts trimmed (agents.Start.TrimUser: the kind's default part of the user's own settings
+// off, and the kind's own keys for a non-lead agent, Claude's Remote Control and auto memory off); a
 // lead's start keeps the user's own settings untrimmed. A worker's, the owner's drive agent's and the integrator's
 // start has its subagent tools off (agents.Start.NoSubagents); a lead's and a read-only role's keeps them. role is
 // the agent's (roles.Role.Name; "": none). A kind obor has no bridge for: the args alone, no env. What the env does
@@ -325,8 +355,5 @@ func (m Model) Launch(role string, in agents.Start) (agents.Launch, error) {
 func (m Model) LaunchOf(k agents.Kind, role string, in agents.Start) (agents.Launch, error) {
 	in.Args, in.Settings, in.StrictMCP, in.TrimUser = m.Args, nil, roles.LaneBound(role), role != "lead"
 	in.NoSubagents = roles.NoSubagents(role)
-	if in.TrimUser {
-		in.Settings = map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
-	}
 	return agents.StartOf(k, in)
 }

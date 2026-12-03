@@ -42,9 +42,10 @@ one of its `except` forms, which run no agent: `--help`, `-h`, `--version`, `-v`
 `list`; the other headless forms (`-p`/`--print`, `--mode`, the config subcommands) still deny after such a first
 argument, so an ambiguous mix fails closed.
 
-The kit's fourth plugin kind is Codex, `kinds/codex` (`obor-kind-codex`): its `start` owns its fixed flags
-(`-s workspace-write -a never --no-daemon`), reads the project's `.codex/config.toml` in `dir` and the user's
-`config.toml` and skills dir (`env`'s `CODEX_HOME`, else `${HOME}/.codex`) itself, and registers obor's MCP server as
+The kit's fourth plugin kind is Codex, `kinds/codex` (`obor-kind-codex`): its `start` owns its fixed flag
+(`--no-daemon`) and drops the args' `-s`/`--sandbox` when the project's file sets a top-level `sandbox_mode`, their
+`-a`/`--ask-for-approval` when it sets `approval_policy` (Codex refuses a repeated flag), reads the project's
+`.codex/config.toml` in `dir` and the user's `config.toml` and skills dir (`env`'s `CODEX_HOME`, else `${HOME}/.codex`) itself, and registers obor's MCP server as
 `-c` options on every start (`install`'s `where: start`); its status is `transcript` (`turn` reads the rollout), every
 line is typed (`typed`), a model goes on as `-m <id>` (`model_flags`), and `install-check` turns the quarantined files
 of its package (`install_files`) into a setup warning and a start's refusal.
@@ -53,7 +54,8 @@ The kit's fifth plugin kind is Claude (Claude Code), `kinds/claude` (`obor-kind-
 `.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json` in `dir` and the user's `settings.json` (`env`'s
 `CLAUDE_CONFIG_DIR`, else `${HOME}/.claude`) itself. A trimmed start (`trim_user`) answers one file,
 `settings/<agent>.json` (the request's `agent`): the user's settings with the user's plugins off (the project's and
-obor's own left on), without what the project's settings set, and obor's `settings`; its args load it with
+obor's own left on), without what the project's settings set, and the kind's own keys for a non-lead agent
+(`remoteControlAtStartup` and `autoMemoryEnabled` false) with obor's `settings` over them; its args load it with
 `--setting-sources project,local --settings {file:settings/<agent>.json}`. An untrimmed start passes obor's
 `settings` inline (`--settings <json>`, none when they are empty), less the keys the project's settings set. A lane's start (`strict_mcp`) adds
 `--strict-mcp-config` and, before it, one `--mcp-config` with obor's server and the `.mcp.json` servers the project's
@@ -150,9 +152,12 @@ Three things a start needs from obor's side travel as data:
 3. **Whether a lane's start gets obor's MCP server** (`MCPRegistration.Lane`): the manifest's `mcp_lane`, or with
    `call: true` the kind's `mcp-lane` reply.
 
-A kind's `start` owns its own fixed flags: it puts them in the `args` it returns. obor's one table of them is
-`config.KindBaseArgs`, Claude's `--permission-mode auto`, which a start of a model of the kind begins with (the
-type's args, given in `args`; a start with no model has none).
+A kind's `start` owns its own fixed flags, only what obor's wiring needs (Codex `--no-daemon`, OpenCode `--standalone`,
+pi `--approve`): it puts them in the `args` it returns, around the type's args given in `args` (the model's flags, then
+`agents.kinds.<kind>.args`). A policy flag an agent CLI's release or the owner may change is no fixed flag: the
+permission, approval and sandbox flags (Claude `--permission-mode auto`; Codex `-s workspace-write -a never` and
+`-c check_for_update_on_startup=false`; OpenCode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes and
+`obor setup agents` fills when the key is absent (`config.UpgradeKindArgs`; `"args": []` means none and stays).
 
 `agent` is the agent's name (`agents.Start.Agent`), for a kind that writes a state file per agent (Claude's
 `settings/<agent>.json`); "" names none.

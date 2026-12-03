@@ -46,9 +46,9 @@ func MCPConfig(kit string) string { return mcpConfig(kit, "") }
 // --strict-mcp-config for a lane's agent (strict_mcp: once, also when the args name it), then the settings: --settings
 // <settings> as inline JSON, or on a trimmed start `--setting-sources project,local --settings {file:<StateSettings>}`
 // (Claude loads the project's settings and that file, never the user's own, so what the file leaves out of the user's
-// settings is off; --setting-sources as the args name it, when they do), then --session-id <session> (a fresh start
-// obor names) or --resume <sid>, then --name <name> when it is set and the args name neither --name nor -n (a resume's
-// title too); obor's --mcp-config pair is spliced in before the strict flag (the flag stops --mcp-config's variadic
+// settings is off; the file carries nonLead, merged; --setting-sources as the args name it, when they do), then
+// --session-id <session> (a fresh start obor names) or --resume <sid>, then --name <name> when it is set and the args
+// name neither --name nor -n (a resume's title too); obor's --mcp-config pair is spliced in before the strict flag (the flag stops --mcp-config's variadic
 // value): the start dir's .mcp.json servers the project's settings approve, then obor's own, so a lane loads the
 // project's declared servers and none of the user's (mcpConfig); then one `--` when a config flag could take the
 // prompt, then the prompt. The prompt is positional, never a config value; a resume carries none. The only `--` is
@@ -233,13 +233,19 @@ func (s settings) unset(want map[string]any) map[string]any {
 	return out
 }
 
+// nonLead are the settings of every agent but a lead (a trimmed start): only the lead on the phone (Remote Control),
+// and only the lead keeps auto memory. A key the project's settings set wins (merged).
+func nonLead() map[string]any {
+	return map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
+}
+
 // merged is the settings file of a start that trims the user's settings, built in this order:
 //   - the user's settings file ($CLAUDE_CONFIG_DIR, default ~/.claude: settings.json; none, or one that does not
 //     parse: empty);
 //   - the default: every plugin it enables set false (obor's own stays);
 //   - every entry the project's settings set (dir's SettingsFile and LocalSettingsFile) dropped (dropSet): the file
 //     ranks above the project's, the user's settings rank below them;
-//   - settings, obor's own keys, without those the project's settings set.
+//   - nonLead, then the request's settings laid over it (obor's own keys), without those the project's settings set.
 //
 // The user's skills and the skills Claude syncs from claude.ai do not load without the user source.
 func merged(in request) map[string]any {
@@ -255,7 +261,7 @@ func merged(in request) map[string]any {
 			}
 		}
 	}
-	own := agents.MergePatch(in.Settings, nil)
+	own := agents.MergePatch(nonLead(), in.Settings)
 	if in.Dir != "" {
 		for _, rel := range []string{SettingsFile, LocalSettingsFile} {
 			set := objectFile(filepath.Join(in.Dir, rel))

@@ -300,7 +300,7 @@ func TestReviewerAndDeepDiveRunInTheirRoleWorktree(t *testing.T) {
 		has(t, strings.Join(x.reqs(), "\n"), "pane.split cwd="+wt+" direction=right env="+c.env+" target_pane_id=w1:p1", c.role)
 		// Codex writes its cwd only: the start adds the main checkout's reviews dir, made when missing.
 		reviews := filepath.Join(x.Root, "docs", "reviews")
-		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[-s workspace-write -a never --no-daemon -m gpt-6-luna --add-dir "+reviews+" ", c.role+" start")
+		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false --add-dir "+reviews+" ", c.role+" start")
 		has(t, strings.Join(x.reqs(), "\n"), "kind=codex name="+c.agent+" pane_id=w1:n1", c.role+" start: the agent")
 		if !x.Exists(reviews) {
 			t.Errorf("%s: no %s made for its start", c.role, reviews)
@@ -312,7 +312,7 @@ func TestReviewerAndDeepDiveRunInTheirRoleWorktree(t *testing.T) {
 	// Another role's Codex start adds no dir.
 	y := newGitFx(t, testkit.Set("agents.roles", `{"integrator": "luna"}`))
 	y.ok(t, "role", "integrator", "--tab", "w1:t1", "--start")
-	if calls := strings.Join(y.reqs(), "\n"); !strings.Contains(calls, "agent.start args=[-s workspace-write") || strings.Contains(calls, "--add-dir") {
+	if calls := strings.Join(y.reqs(), "\n"); !strings.Contains(calls, "agent.start args=[--no-daemon -m gpt-6-luna -s workspace-write") || strings.Contains(calls, "--add-dir") {
 		t.Errorf("the integrator's codex start:\n%s", calls)
 	}
 
@@ -339,7 +339,7 @@ func TestRoleIntegratorStartsInItsWorktreeAndNeedsAType(t *testing.T) {
 	want := []string{"pane.list", "agent.get target=pj-int", "pane.list", "pane.process_info pane_id=w1:p3",
 		"pane.process_info pane_id=w1:p3", "pane.process_info pane_id=w1:p3", "<env line>",
 		"<env wait>", "pane.rename label=pj-int pane_id=w1:p3",
-		"agent.start args=[--permission-mode auto --model opus " + settings + " --session-id NEW --name proj pj-int] kind=claude name=pj-int pane_id=w1:p3",
+		"agent.start args=[--model opus --permission-mode auto " + settings + " --session-id NEW --name proj pj-int] kind=claude name=pj-int pane_id=w1:p3",
 		"pane.process_info pane_id=w1:p3"} // the start record (the restore's proof that obor started it there)
 	got := x.reqs()
 	for i, r := range got {

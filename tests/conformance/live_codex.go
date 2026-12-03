@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/config"
 )
 
 // codexAllow is the environment Codex gives an MCP server besides env_vars and env (CAP §3.2: DEFAULT_ENV_VARS).
@@ -265,7 +266,7 @@ func hL11Start(l *lab, k agents.Kind, pane, codexHome, src string, turn bool) {
 	}
 }
 
-// codexArgv is the kind's argv for in (agents.StartOf: its fixed flags, -s workspace-write -a never --no-daemon, first);
+// codexArgv is the kind's argv for in (agents.StartOf: its fixed flag, --no-daemon, first);
 // nil when the start fails (the start that follows then fails, reported).
 func codexArgv(k agents.Kind, in agents.Start) []string {
 	l, err := agents.StartOf(k, in)
@@ -275,11 +276,12 @@ func codexArgv(k agents.Kind, in agents.Start) []string {
 	return l.Args
 }
 
-// codexUp starts codex in pane with the driver's argv for args (H-L1 per start), without --no-daemon when daemon is
+// codexUp starts codex in pane with the driver's argv for args after the seed args (config.UpgradeKindArgs: the lab's
+// config has them, as obor init writes them) (H-L1 per start), without --no-daemon when daemon is
 // true (the probe of Codex's own default): the screen once it is up; ok false when it did not come up, the screen then
 // herdr's answer and the last lines.
 func (l *lab) codexUp(k agents.Kind, pane, mode string, args []string, daemon bool) (string, bool) {
-	argv := codexArgv(k, agents.Start{Kit: l.kit, Args: args})
+	argv := codexArgv(k, agents.Start{Kit: l.kit, Args: append(slices.Clone(config.UpgradeKindArgs["codex"]), args...)})
 	if daemon {
 		argv = slices.DeleteFunc(argv, func(a string) bool { return a == "--no-daemon" })
 	}

@@ -1061,7 +1061,7 @@ func TestSetupPaneStopsWhenTheEnvLineFailed(t *testing.T) {
 		if !strings.Contains(pane.Screen, okWord) || strings.Contains(pane.Screen, badWord) {
 			t.Errorf("the screen shows the success mark only, want %q:\n%s", okWord, pane.Screen)
 		}
-		has(t, named(strings.Join(x.reqs(), "\n")), "agent.start args=[--permission-mode auto --model opus "+settings+" --session-id NEW --name proj pj-int] kind=claude name=pj-int pane_id=w1:p3",
+		has(t, named(strings.Join(x.reqs(), "\n")), "agent.start args=[--model opus --permission-mode auto "+settings+" --session-id NEW --name proj pj-int] kind=claude name=pj-int pane_id=w1:p3",
 			"the agent starts after the env line succeeded")
 	})
 }
@@ -1139,7 +1139,7 @@ func TestRoleLeadNewTabGetsRoleEnv(t *testing.T) {
 	}
 	calls := strings.Join(x.reqs(), "\n")
 	has(t, calls, "tab.create cwd="+x.Root+" env={OBOR_AGENT=,OBOR_LANE=,OBOR_OPENCODE_MODEL=,OBOR_OPENCODE_RESUME=,OBOR_PANE=,OBOR_PI_RESUME=,OBOR_ROLE=lead,OPENCODE_CONFIG=,OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=} focus=false label=lead", "env")
-	has(t, named(calls), "agent.start args=[--permission-mode auto --model opus --session-id NEW --name proj pj-lead /obor:lead] kind=claude name=pj-lead pane_id=w1:n1", "the agent named by its derived name, no Remote Control default (T-280)")
+	has(t, named(calls), "agent.start args=[--model opus --permission-mode auto --session-id NEW --name proj pj-lead /obor:lead] kind=claude name=pj-lead pane_id=w1:n1", "the agent named by its derived name, no Remote Control default (T-280)")
 }
 
 // A role start while its agent runs in a pane a person relabelled (a live agent holds its name there) is that agent

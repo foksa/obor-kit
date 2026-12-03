@@ -68,17 +68,13 @@ func lane(t *testing.T, content string) string {
 	return dir
 }
 
-// fixed is the kind's fixed flags; noSandbox is them without the -s pair a project's sandbox_mode drops.
-var (
-	fixed     = []string{"-s", "workspace-write", "-a", "never", "--no-daemon"}
-	noSandbox = []string{"-a", "never", "--no-daemon"}
-	noUpdate  = []string{"-c", "check_for_update_on_startup=false"}
-)
+// fixed is the kind's fixed flags.
+var fixed = []string{"--no-daemon"}
 
-// Codex's start argv (resume first, the fixed flags, the update check off, obor's five -c options with a kit, the
-// prompt last unless resumed), its self-update screen, /quit, the headless forms, the per-start registration, rollout
-// transcripts under $CODEX_HOME or ~/.codex, typed delivery, -m for a model. The startup update check is off unless the
-// type's args set it.
+// Codex's start argv (resume first, the fixed flag, the type's args, obor's five -c options with a kit, the prompt
+// last unless resumed), its self-update screen, /quit, the headless forms, the per-start registration, rollout
+// transcripts under $CODEX_HOME or ~/.codex, typed delivery, -m for a model. The startup update check is the args':
+// the kind adds none.
 func TestKind(t *testing.T) {
 	k := codex(t)
 	mcp := []string{"-c", `mcp_servers.obor.command="/kit/bin/obor"`, "-c", `mcp_servers.obor.args=["mcp"]`,
@@ -90,12 +86,12 @@ func TestKind(t *testing.T) {
 		want []string
 	}{
 		{"fresh, prompt", agents.Start{Kit: "/kit", Args: []string{"-m", "luna"}, Prompt: "go"},
-			slices.Concat(fixed, []string{"-m", "luna"}, noUpdate, mcp, []string{"go"})},
+			slices.Concat(fixed, []string{"-m", "luna"}, mcp, []string{"go"})},
 		{"resume first, no prompt", agents.Start{Kit: "/kit", Args: []string{"-m", "luna"}, Resume: "s1", Prompt: "go"},
-			slices.Concat([]string{"resume", "s1"}, fixed, []string{"-m", "luna"}, noUpdate, mcp)},
+			slices.Concat([]string{"resume", "s1"}, fixed, []string{"-m", "luna"}, mcp)},
 		{"no kit: no registration; settings and a name ignored", agents.Start{Args: []string{"-m", "luna"},
-			Settings: map[string]any{"a": 1}, Name: "pj worker"}, slices.Concat(fixed, []string{"-m", "luna"}, noUpdate)},
-		{"a type arg sets the update check: not added", agents.Start{Kit: "/kit",
+			Settings: map[string]any{"a": 1}, Name: "pj worker"}, slices.Concat(fixed, []string{"-m", "luna"})},
+		{"a type arg sets the update check: as given", agents.Start{Kit: "/kit",
 			Args: []string{"-c", "check_for_update_on_startup=true"}},
 			slices.Concat(fixed, []string{"-c", "check_for_update_on_startup=true"}, mcp)},
 	} {
@@ -103,14 +99,10 @@ func TestKind(t *testing.T) {
 			t.Errorf("%s: start =\n %q\nwant\n %q", c.name, got, c.want)
 		}
 	}
-	n := 0
 	for _, w := range start(t, k, agents.Start{Kit: "/kit"}) {
-		if w == "check_for_update_on_startup=false" {
-			n++
+		if strings.Contains(w, "check_for_update_on_startup") || w == "-s" || w == "-a" {
+			t.Errorf("a start with no args carries %q: the policy flags are the config's", w)
 		}
-	}
-	if n != 1 {
-		t.Errorf("a start carries the update check %d times, want once", n)
 	}
 	if kind.EnvVarsTOML() != `["OBOR_ROLE","OBOR_LANE","OBOR_PANE","OBOR_STATE_HOME"]` {
 		t.Errorf("EnvVarsTOML = %s", kind.EnvVarsTOML())
@@ -360,65 +352,79 @@ func TestStartEffort(t *testing.T) {
 		{"-m", "luna", "-p", "prof"},
 	} {
 		got := start(t, k, agents.Start{Args: args, Effort: "xhigh"})
-		want := slices.Concat(fixed, []string{"-m", "luna", "-p", "prof", "-c", "model_reasoning_effort=xhigh"}, noUpdate)
+		want := slices.Concat(fixed, []string{"-m", "luna", "-p", "prof", "-c", "model_reasoning_effort=xhigh"})
 		if !slices.Equal(got, want) {
 			t.Errorf("start(%q, xhigh) = %q, want %q", args, got, want)
 		}
 	}
 	args := []string{"-m", "luna", "-c", "model_reasoning_effort=high"}
-	if got := start(t, k, agents.Start{Args: args}); !slices.Equal(got, slices.Concat(fixed, args, noUpdate)) {
+	if got := start(t, k, agents.Start{Args: args}); !slices.Equal(got, slices.Concat(fixed, args)) {
 		t.Errorf("no effort: args as given: %q", got)
 	}
 }
 
-// the start dir's committed .codex/config.toml outranks obor's policy flags: a top-level sandbox_mode drops
-// the fixed -s workspace-write, a top-level check_for_update_on_startup drops obor's -c; a key under a [table], a
-// file that does not parse, or no file: the flags as before. A -s pair of the type's args stays theirs.
+// the start dir's committed .codex/config.toml outranks the type's policy flags (Codex refuses a repeated flag, and a
+// CLI flag outranks its config file): a top-level sandbox_mode drops the args' -s pair, a top-level approval_policy
+// their -a pair, in each spelling; a key under a [table], a file that does not parse, or no file: the args as they
+// are. The update check is the args' alone: a project's check_for_update_on_startup drops nothing.
 func TestStartProjectConfig(t *testing.T) {
 	k := codex(t)
-	all := slices.Concat(fixed, noUpdate)
+	seed := config.UpgradeKindArgs["codex"]
+	if !slices.Contains(seed, "-s") || !slices.Contains(seed, "-a") {
+		t.Fatalf("precondition: the seed carries -s and -a: %q", seed)
+	}
+	all := slices.Concat(fixed, seed)
+	noSandbox := slices.Concat(fixed, []string{"-a", "never", "-c", "check_for_update_on_startup=false"})
+	noApproval := slices.Concat(fixed, []string{"-s", "workspace-write", "-c", "check_for_update_on_startup=false"})
+	neither := slices.Concat(fixed, []string{"-c", "check_for_update_on_startup=false"})
 	for _, c := range []struct {
 		name, file string
 		want       []string
 	}{
 		{"absent", "", all},
 		{"sets neither key", "model = \"gpt-6\"\n", all},
-		{"sets sandbox_mode: no -s", "# mine\nsandbox_mode = \"read-only\"\n", slices.Concat(noSandbox, noUpdate)},
-		{"sets check_for_update_on_startup: no -c", "check_for_update_on_startup = true\n", fixed},
-		{"sets both", "sandbox_mode = 'danger-full-access'\n\"check_for_update_on_startup\" = true\n", noSandbox},
+		{"sets sandbox_mode: no -s", "# mine\nsandbox_mode = \"read-only\"\n", noSandbox},
+		{"sets approval_policy: no -a", "approval_policy = \"on-request\"\n", noApproval},
+		{"sets both", "sandbox_mode = 'danger-full-access'\n\"approval_policy\" = \"never\"\n", neither},
+		{"sets check_for_update_on_startup: the args' -c stays", "check_for_update_on_startup = true\n", all},
 		{"a multi-line value before the key", "notify = [\n  \"a]\",\n  [\"b\"],\n]\nsandbox_mode = \"read-only\" # c\n",
-			slices.Concat(noSandbox, noUpdate)},
-		{"a multi-line string before the key", "x = \"\"\"\nsandbox_mode = 1\n\"\"\"\ncheck_for_update_on_startup = true\n", fixed},
-		{"the keys under a table: not top-level", "model = \"m\"\n[profiles.x]\nsandbox_mode = \"read-only\"\ncheck_for_update_on_startup = true\n", all},
+			noSandbox},
+		{"a multi-line string before the key", "x = \"\"\"\nsandbox_mode = 1\n\"\"\"\napproval_policy = \"never\"\n", noApproval},
+		{"the keys under a table: not top-level", "model = \"m\"\n[profiles.x]\nsandbox_mode = \"read-only\"\napproval_policy = \"never\"\n", all},
 		{"does not parse: as absent", "sandbox_mode \"read-only\"\n", all},
 		{"a part that does not parse: as absent", "sandbox_mode = \"read-only\"\n[t]\nwhat ever\n", all},
-		{"an open value: as absent", "check_for_update_on_startup = true\nx = [1,\n", all},
+		{"an open value: as absent", "approval_policy = \"never\"\nx = [1,\n", all},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			if got := start(t, k, agents.Start{Dir: lane(t, c.file)}); !slices.Equal(got, c.want) {
+			if got := start(t, k, agents.Start{Args: seed, Dir: lane(t, c.file)}); !slices.Equal(got, c.want) {
 				t.Errorf("start =\n %q\nwant\n %q", got, c.want)
 			}
 		})
 	}
 	// No start dir: no file is read.
-	if got := start(t, k, agents.Start{}); !slices.Equal(got, all) {
+	if got := start(t, k, agents.Start{Args: seed}); !slices.Equal(got, all) {
 		t.Errorf("no dir: %q", got)
 	}
-	// The type's own update-check option still wins over the default, with a project file there too.
-	sandboxed := lane(t, "sandbox_mode = \"x\"\n")
-	typed := []string{"-c", "check_for_update_on_startup=true"}
-	if got := start(t, k, agents.Start{Args: typed, Dir: sandboxed}); !slices.Equal(got, slices.Concat(noSandbox, typed)) {
-		t.Errorf("type args set the update check: %q", got)
+	// Each spelling of the pair goes, the rest of the args stay in their order.
+	both := lane(t, "sandbox_mode = \"x\"\napproval_policy = \"never\"\n")
+	for _, args := range [][]string{
+		{"-m", "luna", "-s", "read-only", "-a", "never", "-p", "prof"},
+		{"-m", "luna", "--sandbox", "read-only", "--ask-for-approval", "never", "-p", "prof"},
+		{"-m", "luna", "--sandbox=read-only", "--ask-for-approval=never", "-p", "prof"},
+		{"-m", "luna", "-sread-only", "-anever", "-p", "prof"},
+	} {
+		if got, w := start(t, k, agents.Start{Args: args, Dir: both}), slices.Concat(fixed, []string{"-m", "luna", "-p", "prof"}); !slices.Equal(got, w) {
+			t.Errorf("args %q with both keys set: %q, want %q", args, got, w)
+		}
 	}
-	// The type's own -s stays as they give it: the project's sandbox_mode drops obor's flag alone.
-	own := []string{"-s", "workspace-write"}
-	if got := start(t, k, agents.Start{Args: own, Dir: sandboxed}); !slices.Equal(got, slices.Concat(noSandbox, own, noUpdate)) {
-		t.Errorf("type args name -s: %q", got)
+	// A project that sets neither: no flag is dropped, and the kind adds none of its own.
+	if got := start(t, k, agents.Start{Args: []string{"-m", "luna"}, Dir: lane(t, "")}); !slices.Equal(got, slices.Concat(fixed, []string{"-m", "luna"})) {
+		t.Errorf("no policy args: %q, want the fixed flag and the args alone", got)
 	}
 }
 
 // a trimmed start (every agent but a lead) turns off the user's plugins, the app connectors and the bundled skills,
-// after the write dirs and before the update check; an untrimmed start carries none of the three. A key the project's
+// after the write dirs; an untrimmed start carries none of the three. A key the project's
 // .codex/config.toml sets is left to it, in each form TOML gives it (dotted, under its table, quoted, or an entry of a
 // table assigned whole), and so is a key the type's args set; the other keys still go. A key of another table, a
 // commented line, a bare table header or a file that does not parse skips nothing.
@@ -430,7 +436,7 @@ func TestStartTrimUser(t *testing.T) {
 		for _, key := range keys {
 			out = append(out, "-c", key)
 		}
-		return append(out, noUpdate...)
+		return out
 	}
 	if got := start(t, k, agents.Start{Dir: lane(t, "")}); !slices.Equal(got, want()) {
 		t.Fatalf("precondition: an untrimmed start carries no trim switch: %q", got)
@@ -470,7 +476,7 @@ func TestStartTrimUser(t *testing.T) {
 	// A key the type's args set stays as they set it.
 	typed := []string{"-c", "features.apps=true"}
 	if got, w := start(t, k, agents.Start{Args: typed, TrimUser: true}), slices.Concat(fixed, typed,
-		[]string{"-c", plugins, "-c", bundled}, noUpdate); !slices.Equal(got, w) {
+		[]string{"-c", plugins, "-c", bundled}); !slices.Equal(got, w) {
 		t.Errorf("the args set features.apps:\n %q\nwant\n %q", got, w)
 	}
 }
@@ -513,7 +519,7 @@ func TestStartTrimUserSkills(t *testing.T) {
 		for _, s := range skills {
 			out = append(out, "-c", s)
 		}
-		return append(out, noUpdate...)
+		return out
 	}
 	const img = `skills.config=[{name="codex-img",enabled=false}]`
 	for _, c := range []struct {
@@ -546,7 +552,7 @@ func TestStartTrimUserSkills(t *testing.T) {
 		})
 	}
 	got := start(t, k, agents.Start{Env: home(t, false, "", "codex-img")})
-	if w := slices.Concat(fixed, noUpdate); !slices.Equal(got, w) {
+	if w := slices.Clone(fixed); !slices.Equal(got, w) {
 		t.Errorf("an untrimmed start = %q, want %q", got, w)
 	}
 }
@@ -567,7 +573,7 @@ func TestStartLaneMCPServers(t *testing.T) {
 		return out
 	}
 	const user = "[mcp_servers.a]\ncommand = \"a\"\n[mcp_servers.b]\ncommand = \"b\"\n[mcp_servers.obor]\ncommand = \"x\"\n"
-	if got, w := start(t, k, agents.Start{Dir: lane(t, ""), Env: home(t, false, user)}), slices.Concat(fixed, noUpdate); !slices.Equal(got, w) {
+	if got, w := start(t, k, agents.Start{Dir: lane(t, ""), Env: home(t, false, user)}), slices.Clone(fixed); !slices.Equal(got, w) {
 		t.Fatalf("precondition: an untrimmed start switches off no server:\n %q\nwant\n %q", got, w)
 	}
 	for _, c := range []struct {
@@ -597,7 +603,7 @@ func TestStartLaneMCPServers(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			in := agents.Start{TrimUser: true, StrictMCP: !c.notLane, Dir: lane(t, c.project), Env: home(t, c.codexHome, c.user)}
-			if got, w := start(t, k, in), slices.Concat(fixed, c.before, trim, noUpdate); !slices.Equal(got, w) {
+			if got, w := start(t, k, in), slices.Concat(fixed, c.before, trim); !slices.Equal(got, w) {
 				t.Errorf("start =\n %q\nwant\n %q", got, w)
 			}
 		})
@@ -612,7 +618,7 @@ func TestStartLaneMCPServers(t *testing.T) {
 		{"no home in the environment", noHome},
 	} {
 		in := agents.Start{TrimUser: true, StrictMCP: true, Dir: lane(t, ""), Env: c.env}
-		if got, w := start(t, k, in), slices.Concat(fixed, trim, noUpdate); !slices.Equal(got, w) {
+		if got, w := start(t, k, in), slices.Concat(fixed, trim); !slices.Equal(got, w) {
 			t.Errorf("%s: start =\n %q\nwant\n %q", c.name, got, w)
 		}
 	}

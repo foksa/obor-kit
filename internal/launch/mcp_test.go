@@ -89,8 +89,7 @@ func TestStartArgsTable(t *testing.T) {
 	ours := clkind.MCPConfig("/kit")
 	const strict, cfg = "--strict-mcp-config", "--mcp-config"
 	// codexReg is a Codex start's argv before its prompt (the MCP registration is on every start, prompted or not).
-	codexReg := []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "luna",
-		"-c", "check_for_update_on_startup=false",
+	codexReg := []string{"--no-daemon", "-m", "luna",
 		"-c", `mcp_servers.obor.command="/kit/bin/obor"`,
 		"-c", `mcp_servers.obor.args=["mcp"]`,
 		"-c", "mcp_servers.obor.env_vars=" + cxkind.EnvVarsTOML(),
@@ -134,8 +133,8 @@ func TestStartArgsTable(t *testing.T) {
 		{"Codex: its own registration, prompt last", "codex", []string{"-m", "luna"}, prompt, slices.Concat(codexReg, []string{prompt})},
 		{"Codex, no prompt: still registered", "codex", []string{"-m", "luna"}, "", codexReg},
 		{"OpenCode: --prompt, no registration", "opencode", []string{"--auto"}, prompt,
-			[]string{"--auto", "--standalone", "--prompt", prompt}},
-		{"OpenCode resume", "opencode", []string{"--auto"}, "", []string{"--auto", "--standalone"}},
+			[]string{"--standalone", "--auto", "--prompt", prompt}},
+		{"OpenCode resume", "opencode", []string{"--auto"}, "", []string{"--standalone", "--auto"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -165,8 +164,8 @@ func TestStartArgsTable(t *testing.T) {
 
 // a lane worker's start reads the project's committed CLI config in its lane worktree (its cwd), in both
 // passes of the argv (LaunchArgs, then the kind's start with the kit): Claude's settings file keeps the key its file
-// sets and stays strict with obor's --mcp-config; Codex with a top-level sandbox_mode and update check starts without
-// -s workspace-write and obor's update-check option.
+// sets and stays strict with obor's --mcp-config; Codex with a top-level sandbox_mode and approval_policy starts without
+// the config args' -s workspace-write and -a never (their update-check option stays).
 func TestStartReadsTheLaneProjectConfig(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -176,8 +175,8 @@ func TestStartReadsTheLaneProjectConfig(t *testing.T) {
 		{"claude", "", ".claude/settings.json", `{"enabledMcpjsonServers":["mine"],"autoMemoryEnabled":true}`,
 			[]string{`settings file {"remoteControlAtStartup":false}`, "kind=claude", "--strict-mcp-config"},
 			[]string{"autoMemoryEnabled"}},
-		{"codex", "luna", ".codex/config.toml", "sandbox_mode = \"read-only\"\ncheck_for_update_on_startup = true\n",
-			[]string{"kind=codex", "-a never"}, []string{"workspace-write", "check_for_update_on_startup"}},
+		{"codex", "luna", ".codex/config.toml", "sandbox_mode = \"read-only\"\napproval_policy = \"on-request\"\n",
+			[]string{"kind=codex", "-c check_for_update_on_startup=false"}, []string{"workspace-write", "-a never"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

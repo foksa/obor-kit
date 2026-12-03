@@ -12,9 +12,14 @@ import (
 const models = `"models":{"opus":{"kind":"claude","id":"opus"},"deepseek":{"kind":"opencode","id":"opencode-go/deepseek-v4.1-flash"},` +
 	`"terra":{"kind":"codex","id":"gpt-6.1-terra"},"sol":{"kind":"codex","id":"gpt-6.1-sol"},"luna":{"kind":"codex","id":"gpt-6-luna"}}`
 
+// seededKinds is agents.kinds as obor init writes it: each seeded kind's args (UpgradeKindArgs).
+const seededKinds = `{"claude":{"args":["--permission-mode","auto"]},` +
+	`"codex":{"args":["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"]},` +
+	`"opencode":{"args":["--auto"]}}`
+
 // a model name resolves from agents.models only: with no entry no name is a model (a name obor init's starter list
-// has too); each entry resolves to its kind, its id and its kind's base args (a kind's start adds its own fixed flags),
-// the id as the kind takes it (claude --model, codex -m, opencode --model), in config order.
+// has too); each entry resolves to its kind, its id as the kind takes it (claude --model, codex -m, opencode --model)
+// and no other args (agents.kinds.<kind>.args come after; a kind's start adds its own fixed flags), in config order.
 func TestModelsResolveFromConfigOnly(t *testing.T) {
 	none := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, "")
 	for _, name := range []string{"opus", "sonnet", "deepseek", "terra"} {
@@ -32,8 +37,8 @@ func TestModelsResolveFromConfigOnly(t *testing.T) {
 		name, kind, id string
 		args           []string
 	}{
-		{"opus", "claude", "opus", []string{"--permission-mode", "auto", "--model", "opus"}},
-		{"opus-1m", "claude", "opus[1m]", []string{"--permission-mode", "auto", "--model", "opus[1m]"}},
+		{"opus", "claude", "opus", []string{"--model", "opus"}},
+		{"opus-1m", "claude", "opus[1m]", []string{"--model", "opus[1m]"}},
 		{"muse", "opencode", "", []string{}},
 		{"deepseek", "opencode", "opencode-go/deepseek-v4.1-flash", []string{"--model", "opencode-go/deepseek-v4.1-flash"}},
 		{"terra", "codex", "gpt-6.1-terra", []string{"-m", "gpt-6.1-terra"}},
@@ -94,7 +99,7 @@ func TestKindsArgsAppended(t *testing.T) {
 		"opencode":{"job_note":"Ask when unsure."},
 		"codex":{"args":["-c","sandbox_workspace_write.network_access=true"]}}}}`, "")
 	opus, _ := c.Model("opus")
-	if want := []string{"--permission-mode", "auto", "--model", "opus", "--strict-mcp-config"}; !slices.Equal(opus.Args, want) {
+	if want := []string{"--model", "opus", "--strict-mcp-config"}; !slices.Equal(opus.Args, want) {
 		t.Errorf("opus args = %q, want %q", opus.Args, want)
 	}
 	if opus.PromptExtra != "Quote failures only." {
