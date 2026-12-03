@@ -16,8 +16,6 @@ import (
 	"syscall"
 	"time"
 
-	// the compiled agent kinds (agents.Kind): each registers itself
-	_ "obor/internal/agents/claude"
 	// the plugin kinds a config names (kinds.<name>.plugin); the kit's own answer in process (kinds.go)
 	_ "obor/internal/agents/plugin"
 	"obor/internal/app/wire"

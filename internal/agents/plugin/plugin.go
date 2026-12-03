@@ -49,15 +49,22 @@ type Manifest struct {
 	Transcript string `json:"transcript,omitempty"`
 	// InboxRecord are the variables whose values (a JSON object, name → value) are a session's inbox record, the record
 	// deliver gets back; none, or one of them empty: no record.
-	InboxRecord []string  `json:"inbox_record,omitempty"`
-	NotReady    *NotReady `json:"not_ready,omitempty"` // nil: a start is ready once the agent runs
-	Typed       bool      `json:"typed,omitempty"`     // every line is typed into the pane: no deliver call
-	MCPLane     MCPLane   `json:"mcp_lane"`
+	InboxRecord []string `json:"inbox_record,omitempty"`
+	// InboxSocket are the variables of a session's inbox record that names its socket itself: {"socket": <socket's
+	// value>, "token": <token's value, left out when empty>}, as the SessionStart hook writes it and deliver gets it back;
+	// the socket's variable empty: no record. nil: none (a kind with inbox_record names neither).
+	InboxSocket *InboxSocket `json:"inbox_socket,omitempty"`
+	NotReady    *NotReady    `json:"not_ready,omitempty"` // nil: a start is ready once the agent runs
+	Typed       bool         `json:"typed,omitempty"`     // every line is typed into the pane: no deliver call
+	MCPLane     MCPLane      `json:"mcp_lane"`
 	// ProjectWarnings: the kind answers project-warnings (obor config validate's notes on the project's CLI files).
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
+	// MCPProjectFile is the file of the project its MCP server definitions belong in when it is not ProjectConfig
+	// (agents.MCPProjectFile), relative to a project's root; "": ProjectConfig.
+	MCPProjectFile string `json:"mcp_project_file,omitempty"`
 	// JobNote is the text every work job an agent of this kind gets adds after the job's wake: the kind's own words on
 	// what its CLI does (obor's extension, not a sandbox, enforces the role text's denials); "": none.
 	JobNote string `json:"job_note,omitempty"`
@@ -121,12 +128,19 @@ type NotReady struct {
 	Call    bool   `json:"call,omitempty"`
 }
 
+// InboxSocket names the variables of an inbox record that names its socket (Manifest.InboxSocket).
+type InboxSocket struct {
+	Socket string `json:"socket"`
+	Token  string `json:"token,omitempty"`
+}
+
 // MCPLane is closure 3 as data (agents.MCPRegistration.Lane): how a lane's start gets obor's MCP server ({kit} in how:
-// the kit install names).
+// the kit install names), or Call: the kind answers it per start's args (mcp-lane).
 type MCPLane struct {
 	How        string `json:"how"`
 	Registered bool   `json:"registered,omitempty"`
 	Static     bool   `json:"static,omitempty"`
+	Call       bool   `json:"call,omitempty"`
 }
 
 // manifest is a checked Manifest with its regular expressions compiled.
@@ -185,8 +199,8 @@ type cache struct {
 func CacheFile(stateDir, name string) string { return filepath.Join(stateDir, "kinds", name+".json") }
 
 // Kind is a plugin kind: agents.Kind (and agents.Whole, agents.Fallible, agents.ArgsChecker, agents.ProjectChecker,
-// agents.ProjectConfig, agents.Current, agents.ModelEditor, agents.InstallChecker, agents.StartChecker) by running its
-// command.
+// agents.ProjectConfig, agents.MCPProjectFile, agents.Current, agents.ModelEditor, agents.InstallChecker,
+// agents.StartChecker) by running its command.
 type Kind struct {
 	name, command, stateDir string
 	local                   Handler // non-nil: the kind answers in process (Local), no command runs
@@ -438,6 +452,14 @@ func (k *Kind) ProjectConfig() string {
 	return ""
 }
 
+// MCPProjectFile (agents.MCPProjectFile) is the manifest's mcp_project_file.
+func (k *Kind) MCPProjectFile() string {
+	if m := k.cached(); m != nil {
+		return m.MCPProjectFile
+	}
+	return ""
+}
+
 // JobNote (agents.JobNoter) is the manifest's job_note: the text each of the kind's work jobs carries.
 func (k *Kind) JobNote() string {
 	if m := k.cached(); m != nil {
@@ -489,7 +511,8 @@ func (k *Kind) Headless() agents.Headless {
 }
 
 // Transcript is the manifest's glob with sid and the env's values in, a variable env has empty taking its env_defaults
-// value; "" when it names none or a variable it names is empty (or not among the manifest's env).
+// value, cleaned (filepath.Clean); "" when it names none or a variable it names is empty (or not among the manifest's
+// env).
 func (k *Kind) Transcript(env func(string) string, sid string) string {
 	m := k.cached()
 	if m == nil || m.Transcript == "" {
@@ -517,14 +540,28 @@ func (k *Kind) Transcript(env func(string) string, sid string) string {
 	if empty {
 		return ""
 	}
-	return out
+	return filepath.Clean(out)
 }
 
-// InboxRecord is the manifest's inbox_record variables and their values in env, as a JSON object; nil: it names none,
-// or one is empty.
+// InboxRecord is the manifest's inbox_record variables and their values in env, as a JSON object, or the record
+// inbox_socket names ({"socket", "token"}); nil: it names neither, or a variable it needs is empty.
 func (k *Kind) InboxRecord(env func(string) string) []byte {
 	m := k.cached()
-	if m == nil || len(m.InboxRecord) == 0 || env == nil {
+	if m == nil || env == nil {
+		return nil
+	}
+	if s := m.InboxSocket; s != nil {
+		rec := InboxSocket{Socket: env(s.Socket)}
+		if rec.Socket == "" {
+			return nil
+		}
+		if s.Token != "" {
+			rec.Token = env(s.Token)
+		}
+		b, _ := json.Marshal(rec)
+		return b
+	}
+	if len(m.InboxRecord) == 0 {
 		return nil
 	}
 	rec := map[string]string{}

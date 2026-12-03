@@ -6,8 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"obor/internal/agents"
-	_ "obor/internal/agents/claude"
 	"obor/internal/config"
 )
 
@@ -24,7 +22,7 @@ func TestKindHasARow(t *testing.T) {
 // is part of other words (plugin).
 func TestRowsNameNoOneAgentCLI(t *testing.T) {
 	t.Parallel()
-	names := append((agents.Kinds{}).Names(), slices.Sorted(maps.Keys(config.KitKinds))...)
+	names := slices.Sorted(maps.Keys(config.KitKinds))
 	if len(names) < 4 {
 		t.Fatalf("precondition: the kind names %v", names)
 	}

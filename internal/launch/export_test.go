@@ -2,25 +2,21 @@ package launch
 
 import (
 	"context"
-	"os"
 	"slices"
 
 	"obor/internal/agents"
-	"obor/internal/agents/claude"
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/testkit"
+	clkind "obor/kinds/claude/kind"
 )
 
-// StartArgs is a kind's start over launch args, as a launch's build runs it (a compiled kind's agents.StartOf second
-// pass, a plugin kind's one start; the prompt one line), for the external tests' case table.
+// StartArgs is a kind's start over launch args, as a launch's build runs it (its one start; the prompt one line), for
+// the external tests' case table.
 func StartArgs(kind, kit string, args []string, prompt string) []string {
 	k, _ := testkit.Kinds().Lookup(kind)
-	in := agents.Start{Kit: kit, Args: args, Prompt: oneLine(prompt), Read: os.ReadFile}
-	if s, ok := k.(agents.Split); ok {
-		return s.Start(in)
-	}
-	in.WriteState = func(name string, _ []byte) (string, error) { return "/state/" + name, nil }
+	in := agents.Start{Kit: kit, Args: args, Prompt: oneLine(prompt),
+		WriteState: func(name string, _ []byte) (string, error) { return "/state/" + name, nil }}
 	l, _ := agents.StartOf(k, in)
 	return l.Args
 }
@@ -30,7 +26,7 @@ func MCPArgs(kind, kit string, args []string) []string {
 	if _, ok := testkit.Kinds().Lookup(kind); !ok {
 		return nil
 	}
-	pair := []string{"--mcp-config", claude.MCPConfig(kit)}
+	pair := []string{"--mcp-config", clkind.MCPConfig(kit)}
 	argv := StartArgs(kind, kit, args, "")
 	for i := range argv {
 		if slices.Equal(argv[i:min(i+2, len(argv))], pair) {

@@ -93,8 +93,7 @@ func skipAll(kind, why string) {
 }
 
 // lab is one kind's throwaway herdr session and its scratch dir.
-// config is the scratch project's config (the compiled kinds and the kit's, answered in process); nil when it does not
-// load.
+// config is the scratch project's config (the kit's kinds, answered in process); nil when it does not load.
 func (l *lab) config() *config.Config {
 	cfg, err := config.Load(l.main)
 	if err != nil {
@@ -103,7 +102,7 @@ func (l *lab) config() *config.Config {
 	return cfg
 }
 
-// kinds are the scratch project's kinds (config; the compiled ones alone when it does not load).
+// kinds are the scratch project's kinds (config; config.NoConfigKinds when it does not load).
 func (l *lab) kinds() agents.Kinds { return l.config().Kinds() }
 
 // noStarted is a launcher's Started that reports to no serve: obor's starts in the lab leave its stub serve alone.

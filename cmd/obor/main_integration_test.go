@@ -76,7 +76,7 @@ func TestAgyKindHook(t *testing.T) {
 		t.Errorf("an unreadable event in the project: exit %d, stdout %q, stderr %q; want 0 and the transport's deny",
 			rc, stdout, stderr)
 	}
-	if rc, _, stderr := run(t, p.Root, nil, "kind", "nope", "hook"); rc != 2 || !strings.Contains(stderr, `"nope" is no kit kind (agy, codex, opencode, pi)`) {
+	if rc, _, stderr := run(t, p.Root, nil, "kind", "nope", "hook"); rc != 2 || !strings.Contains(stderr, `"nope" is no kit kind (agy, claude, codex, opencode, pi)`) {
 		t.Errorf("obor kind nope: exit %d, %q; want 2 naming the kit kinds", rc, stderr)
 	}
 }

@@ -127,7 +127,8 @@ type Client struct {
 	Conn func(ctx context.Context) (net.Conn, error)
 	// Kinds are the project's agent kinds (config.Config.Kinds), read at each use: a status's app names one of them. The
 	// caller points it at its latest config's kinds (serve: its last pass's), so a plugin kind added since the client
-	// was built counts at the next status read; nil: the compiled kinds. A start reads none: port.AgentStart.Program.
+	// was built counts at the next status read; nil: those of no config (config.NoConfigKinds). A start reads none:
+	// port.AgentStart.Program.
 	Kinds func() agents.Kinds
 }
 

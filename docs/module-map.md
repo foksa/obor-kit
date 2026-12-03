@@ -91,7 +91,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   sessions are `events` facts on task key `session` (`sessions.go`: `store.Session`, readers
   `ReadSessionsAt` / `CurrentAt` / `TranscriptAt` for launch and the hooks).
 
-**bridge** — `agents` and one package per compiled agent kind (`agents/claude`; phase 5):
+**bridge** — `agents` and the plugin bridge (`agents/plugin`):
 **what** differs per agent CLI, as data and pure functions, with the one cache the plugin kinds share (their CLI's model
 list, `agents.ModelCache`); standard library only,
 imports no obor package (every other layer may import it). `agents.Kind`: `Name`, `NotReady(screen)`, `Stop() Stop` (quit recipe), `Headless() Headless` (argv forms the guard denies), `Install(kit, env)
@@ -102,16 +102,14 @@ format; `project.ContextOf` reads a file's tail and gives it to the session's re
 bool)` (typed
 vs inbox post), `Caps()` (hooks transport — the plugin marker is `Caps().Hooks == HooksPlugin` —, inbox, resume,
 transcript, a named session: `NamedSession`, obor chooses the id of a fresh start; `Status`, where the status and
-turns come from: `terminal`, `hooks`, `transcript`; `App`, the name its agents report in a terminal's status). A kind starts as `agents.Split` (a compiled kind:
-`Start(Start) []string`, the fresh/resume argv, MCP registration and first prompt, `Start.Read` the adapter's file read;
-`StartEnv`, a start's own env) or `agents.Whole` (a plugin kind's one start call: its argv, env and files together;
-a plugin kind has no `Start`/`StartEnv`). Registry: the compiled kinds alone, each registered from its init; a
-project's kinds are an `agents.Kinds` its config builds (the compiled ones and its plugin kinds; Codex, OpenCode, agy
-and pi the kit's, `kinds/codex`, `kinds/opencode`, `kinds/agy`, `kinds/pi`, answered in process), read as `cfg.Kind(name)` / `cfg.Kinds()`; a start is
-built once at the launch boundary from the complete `agents.Start` (`agents.StartOf`), and a plugin kind's start and
-install can fail (`StartOf`, `InstallOf`). `Install` and `Transcript`
+turns come from: `terminal`, `hooks`, `transcript`; `App`, the name its agents report in a terminal's status). Every kind is a plugin kind and starts as `agents.Whole`
+(its one start call: its argv, env and files together). A project's kinds are an `agents.Kinds` its config builds (its
+plugin kinds; Claude, Codex, OpenCode, agy and pi the kit's, `kinds/claude`, `kinds/codex`, `kinds/opencode`,
+`kinds/agy`, `kinds/pi`, answered in process; no config: `config.NoConfigKinds`), read as `cfg.Kind(name)` /
+`cfg.Kinds()`; a start is built once at the launch boundary from the complete `agents.Start` (`agents.StartOf`), and a
+kind's start and install can fail (`StartOf`, `InstallOf`). `Install` and `Transcript`
 take the environment (config dirs: `XDG_CONFIG_HOME`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`). A project's kinds:
-`Kinds.Lookup`, `Names`, `IsPlugin`, `Vars`/`StartVars`; `Default`. All I/O stays in the adapters, which ask the kind
+`Kinds.Lookup`, `Names`, `Vars`/`StartVars`; `Default`. All I/O stays in the adapters, which ask the kind
 what differs (the kinds' shared model-list cache, `agents.ModelCache`, is the one exception); non-lead default settings stay in
 `config.Model.Launch`, which asks the kind to render them. No kind name outside the bridges and the kit's kinds (boundary test).
 Adding a kind = a plugin kind's executable (`docs/agents/kind-protocol.md`) + `agents.kinds.<name>.plugin`.
@@ -138,7 +136,15 @@ by the extension's session-start hook), and the hooks through the extension `pi/
 `-c` keys a project's `.codex/config.toml` leaves to obor, the user's MCP servers off on a lane's start, obor's MCP
 server as `-c` options; the TOML parser for those files), `install` (`where: start`), `install-check` (the
 quarantined package files obor read: a setup warning and a start's refusal), `turn` (`last`, `session` and `context`
-from the rollout, a usage limit's reset; `turn.go`), `project-warnings`; its lines are typed.
+from the rollout, a usage limit's reset; `turn.go`), `project-warnings`; its lines are typed. `kinds/claude`
+(`obor-kind-claude`), linked the same way: package `kinds/claude/kind` is the manifest (`kind.go`: the stop recipe and
+its background-task dialog, the inbox socket, the print flag), `start` (`start.go`: the effort, a lane's strict MCP
+with the project's approved `.mcp.json` servers and obor's `--mcp-config`, the merged settings file of a trimmed start
+(the user's settings with their plugins off, less what the project's settings set, and obor's) or obor's `--settings`,
+`--resume` or `--session-id`, `--name`, then `--` and the prompt), `install` (`where: manifest`, the kit's
+`.claude-plugin/plugin.json`), `mcp-lane` (how a lane's start gets obor's server), `turn` (`context` from the
+transcript, a `StopFailure`'s reset), `deliver` (the auth and user lines to Claude's messaging socket),
+`project-warnings`.
 
 **core** — `app`: the only place with obor logic. One concern per file (a test, `TestModuleMapAppFiles`, fails
 on a file missing from this table or a listed file that is gone); the entry is the function to read first:

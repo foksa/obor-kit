@@ -1283,8 +1283,8 @@ func (l *Launcher) buildStart(b startSpec) (startBuilt, error) {
 	}
 	in := agents.Start{Kit: kit, Agent: b.Agent, Name: l.Cfg.ProjectName() + " " + b.Agent, Effort: b.Effort,
 		Resume: b.Resume, Prompt: oneLine(b.Prompt), Session: session,
-		WriteDirs: b.WriteDirs, Dir: b.Dir, Root: l.Cfg.Root, Read: os.ReadFile, Env: l.envOrOS().Get,
-		Dirs: project.SubDirs, WriteState: project.StateWriter(l.Cfg.Root)}
+		WriteDirs: b.WriteDirs, Dir: b.Dir, Root: l.Cfg.Root, Env: l.envOrOS().Get,
+		WriteState: project.StateWriter(l.Cfg.Root)}
 	var r agents.Launch
 	if b.Bare {
 		r, err = agents.StartOf(k, in)

@@ -12,10 +12,6 @@
       "full_s": 0.4,
       "git_procs": 0
     },
-    "obor/internal/agents/claude": {
-      "full_s": 0.4,
-      "git_procs": 0
-    },
     "obor/internal/agents/plugin": {
       "full_s": 2.7,
       "git_procs": 0
@@ -170,6 +166,10 @@
     },
     "obor/kinds/agy/kind": {
       "full_s": 0.6,
+      "git_procs": 0
+    },
+    "obor/kinds/claude/kind": {
+      "full_s": 0.5,
       "git_procs": 0
     },
     "obor/kinds/codex/kind": {

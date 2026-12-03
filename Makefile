@@ -145,8 +145,8 @@ check:
 #                    (Caps.Status), the kind protocol's caps.hooks and the classification table's fixtures, and
 #                    internal/launch through its agy hooks fixture, no path: listed so the survey needs no per-file
 #                    exception
-#   .claude-plugin/  cmd/obor (plugin_wiring_test.go, shim_test.go), internal/agents/claude (claude.go: the manifest's
-#                    mcpServers entry), internal/setup (plugin.go, oborinit.go: install's registration)
+#   .claude-plugin/  cmd/obor (plugin_wiring_test.go, shim_test.go), internal/setup (plugin.go, oborinit.go: install's
+#                    registration)
 #   README.md        cmd/obor (skills_test.go)
 #   bin/obor         cmd/obor (shim_test.go: the shim run as a script)
 #   githooks/**      internal/setup (the hook tests), cmd/obor (githooks_integration_test.go), internal/checks
@@ -162,7 +162,7 @@ AFFECTED_READS := \
 	-reads 'skills/**=cmd/obor,internal/roles' \
 	-reads 'templates/**=cmd/obor,internal/app,internal/config,internal/guard,internal/setup' \
 	-reads 'hooks/**=cmd/obor,internal/agents,internal/agents/plugin,internal/checks,internal/launch' \
-	-reads '.claude-plugin/**=cmd/obor,internal/agents/claude,internal/setup' \
+	-reads '.claude-plugin/**=cmd/obor,internal/setup' \
 	-reads 'README.md=cmd/obor' \
 	-reads 'bin/obor=cmd/obor' \
 	-reads 'githooks/**=cmd/obor,internal/checks,internal/setup' \

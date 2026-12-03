@@ -66,7 +66,6 @@ var layerOf = map[string]string{
 // standalone.
 var layerPrefixes = []struct{ prefix, layer string }{
 	{"internal/app/", core},
-	{"internal/agents/", bridge},
 	{"tests/", tool},
 	{"spikes/", tool},
 	{"tools/", tool},
@@ -87,7 +86,7 @@ func layer(pkg string) string {
 
 // allowed: may a package of layer `from` import pkg `to` of layer `toLayer`? Adapters reach each other only through
 // core interfaces; nobody but legacy, entry and test code imports legacy. Every layer may import a bridge; a bridge
-// imports no obor package but the agents package itself (its kinds implement agents.Kind). The view reads base, core
+// imports no obor package but the agents package itself. The view reads base, core
 // and the adapters (the lane table, the restart lock); only entry (and test) packages import it, so every reader of
 // project state goes through view.Build.
 func allowed(fromPkg, from, toPkg, to string) bool {
@@ -183,8 +182,6 @@ func TestBoundaryRules(t *testing.T) {
 		{"internal/project", "internal/herdr", false},
 		{"cmd/obor", "internal/guard", true},
 		{"tests/go/socketprobe", "internal/herdr", false},
-		{"internal/agents/claude", "internal/agents", true},
-		{"internal/agents/claude", "internal/agents/codex", false},
 		{"internal/agents", "internal/config", false},
 		{"kinds/opencode", "kinds/opencode/kind", true},
 		{"kinds/opencode/kind", "internal/agents", true},
@@ -192,7 +189,6 @@ func TestBoundaryRules(t *testing.T) {
 		{"kinds/opencode", "kinds/other", false},
 		{"internal/testkit", "kinds/opencode/kind", true},
 		{"internal/config", "internal/agents", true},
-		{"internal/launch", "internal/agents/claude", true},
 		{"internal/app", "internal/agents", true},
 		{"internal/activity", "internal/app/port", true},
 		{"internal/activity", "internal/background", true},

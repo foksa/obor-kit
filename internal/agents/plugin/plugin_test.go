@@ -348,7 +348,7 @@ func TestStartRequest(t *testing.T) {
 	k, state := kind(t, `cat >"$REQ"; echo '{"version":1,"args":["-c","{file:c.json}"],"env":{"STUB_CONFIG":"{file:c.json}"},"files":[{"name":"c.json","bytes":"x"}]}'`)
 	env := func(v string) string { return map[string]string{"HOME": "/home/u", "OTHER": "o"}[v] }
 	l, err := k.StartWhole(agents.Start{Kit: "/kit", Args: []string{"-m", "x"}, Prompt: "go", Effort: "high",
-		Name: "proj agent", StrictMCP: true, Dir: "/lane", Env: env, Settings: map[string]any{"a": false}, Session: "s-1",
+		Name: "proj agent", Agent: "pj-l-01", StrictMCP: true, Dir: "/lane", Env: env, Settings: map[string]any{"a": false}, Session: "s-1",
 		WriteDirs: []string{"/reviews"}, TrimUser: true, NoSubagents: true, Check: true, Root: "/main"})
 	if err != nil {
 		t.Fatal(err)
@@ -368,6 +368,7 @@ func TestStartRequest(t *testing.T) {
 		Args      []string          `json:"args"`
 		Prompt    string            `json:"prompt"`
 		Name      string            `json:"name"`
+		Agent     string            `json:"agent"`
 		Effort    string            `json:"effort"`
 		StrictMCP bool              `json:"strict_mcp"`
 		TrimUser  bool              `json:"trim_user"`
@@ -384,7 +385,7 @@ func TestStartRequest(t *testing.T) {
 		t.Fatalf("request %s: %v", b, err)
 	}
 	if req.Version != 1 || req.Call != "start" || req.Kit != "/kit" || strings.Join(req.Args, " ") != "-m x" ||
-		req.Prompt != "go" || req.Name != "proj agent" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.NoSubs || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
+		req.Prompt != "go" || req.Name != "proj agent" || req.Agent != "pj-l-01" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.NoSubs || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
 		req.Session != "s-1" || strings.Join(req.WriteDirs, " ") != "/reviews" {
 		t.Errorf("request %s", b)
 	}
@@ -636,6 +637,87 @@ func TestManifestAnswers(t *testing.T) {
 	}
 }
 
+// TestInboxSocketAndProjectFile: inbox_socket's record names the socket and the token by the keys "socket" and "token"
+// (no token: none; no socket: no record), and mcp_project_file is the kind's MCPProjectFile; both from the manifest,
+// no call.
+func TestInboxSocketAndProjectFile(t *testing.T) {
+	m := `{"version":1,"name":"stub","status":"terminal","inbox_socket":{"socket":"STUB_SOCK","token":"STUB_TOKEN"},` +
+		`"mcp_project_file":".stub/mcp.json"}`
+	stub(t, reply(m), "exit 1")
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := func(m map[string]string) func(string) string { return func(v string) string { return m[v] } }
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"STUB_SOCK": "/s.sock", "STUB_TOKEN": "t1"}, `{"socket":"/s.sock","token":"t1"}`},
+		{map[string]string{"STUB_SOCK": "/s.sock"}, `{"socket":"/s.sock"}`},
+		{map[string]string{"STUB_TOKEN": "t1"}, ""},
+	} {
+		if got := k.InboxRecord(env(c.env)); string(got) != c.want {
+			t.Errorf("InboxRecord(%v) = %s, want %s", c.env, got, c.want)
+		}
+	}
+	if got := agents.MCPProjectFileOf(k); got != ".stub/mcp.json" {
+		t.Errorf("MCPProjectFile = %q", got)
+	}
+	if k, _ := kind(t, "exit 1"); agents.MCPProjectFileOf(k) != "" {
+		t.Errorf("no mcp_project_file: MCPProjectFile %q, want none", agents.MCPProjectFileOf(k))
+	}
+}
+
+// TestMCPLaneCall: with mcp_lane.call, a lane's registration is the kind's mcp-lane reply to the kit and the start's
+// args; a failed call (an error exit, no reply in time) is its error, nothing registered.
+func TestMCPLaneCall(t *testing.T) {
+	m := `{"version":1,"name":"stub","status":"terminal","mcp_lane":{"call":true}}`
+	stub(t, reply(m), `if [ "$1" = install ]; then cat >/dev/null; echo '{"version":1,"mcp":{"where":"start"}}'; exit; fi
+cat >"$REQ"; echo '{"version":1,"how":"the args name it","registered":true}'`)
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	in, err := k.InstallErr("/kit", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if how, reg, static := in.MCP.Lane([]string{"--x", "y"}, nil); how != "the args name it" || !reg || static {
+		t.Errorf("Lane = %q, %v, %v; want the reply's", how, reg, static)
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call string   `json:"call"`
+		Kit  string   `json:"kit"`
+		Args []string `json:"args"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "mcp-lane" || req.Kit != "/kit" ||
+		!slices.Equal(req.Args, []string{"--x", "y"}) {
+		t.Errorf("request %s (%v), want mcp-lane with the kit and the args", b, err)
+	}
+	for body, want := range map[string]string{
+		`[ "$1" = install ] && { cat >/dev/null; echo '{"version":1,"mcp":{"where":"start"}}'; exit; }; exit 3`:  "kind stub: mcp-lane: ",
+		`[ "$1" = install ] && { cat >/dev/null; echo '{"version":1,"mcp":{"where":"start"}}'; exit; }; sleep 5`: "kind stub: mcp-lane: no reply within 100ms",
+	} {
+		stub(t, reply(m), body)
+		restore := short(100 * time.Millisecond)
+		in, err := k.InstallErr("/kit", "", nil)
+		if err != nil {
+			restore()
+			t.Fatal(err)
+		}
+		how, reg, static := in.MCP.Lane(nil, nil)
+		restore()
+		if !strings.Contains(how, want) || reg || static {
+			t.Errorf("a failed mcp-lane: %q, %v, %v; want %q, nothing registered", how, reg, static, want)
+		}
+	}
+}
+
 // TestManifestDefaults: a transcript variable env has empty takes its env_defaults value (expanded from env; one
 // empty there too: no transcript), and a model goes on the args with the manifest's model_flags (in place of either
 // spelling; appended as the first), --model for a manifest that names none. Both are answered from the manifest, no
@@ -656,6 +738,7 @@ func TestManifestDefaults(t *testing.T) {
 		{map[string]string{"HOME": "/h", "STUB_HOME": "/s"}, "/s/s1.jsonl"},
 		{map[string]string{"HOME": "/h"}, "/h/.stub/s1.jsonl"},
 		{map[string]string{"STUB_HOME": "/s"}, "/s/s1.jsonl"},
+		{map[string]string{"STUB_HOME": "/s/"}, "/s/s1.jsonl"}, // the path as clean
 		{nil, ""},
 	} {
 		if got := k.Transcript(env(c.env), "s1"); got != c.want {

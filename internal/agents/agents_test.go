@@ -8,48 +8,38 @@ import (
 	"time"
 
 	"obor/internal/agents"
-	_ "obor/internal/agents/claude"
-	"obor/internal/testkit" // OpenCode, agy and pi, plugin kinds answering in process
+	"obor/internal/testkit" // the kit's kinds, answering in process
 )
 
-// kinds are a project's kinds as its config holds them: the compiled ones and the kit's plugin kinds (OpenCode, agy,
-// pi).
+// kinds are a project's kinds as its config holds them: the kit's plugin kinds (Claude, Codex, OpenCode, agy, pi).
 var kinds = testkit.Kinds()
 
-// the registry holds the compiled kinds alone (the zero Kinds); a Kinds adds its plugin kinds to them, one list
-// (sorted), never in place of a compiled one of the same name; Default is one of them, an unknown kind is no kind
-// (Cursor's rows went), and a second registration of a name panics.
-func TestRegistry(t *testing.T) {
-	if got := (agents.Kinds{}).Names(); !slices.Equal(got, []string{"claude"}) {
-		t.Errorf("the compiled kinds = %q", got)
+// The zero Kinds holds none; a Kinds is its kinds, one list (sorted), a later kind of a name in place of an earlier
+// one; Default is one of the kit's, an unknown kind is no kind (Cursor's rows went).
+func TestKinds(t *testing.T) {
+	if got := (agents.Kinds{}).Names(); len(got) != 0 {
+		t.Errorf("the zero Kinds = %q, want none", got)
 	}
 	if got := kinds.Names(); !slices.Equal(got, []string{"agy", "claude", "codex", "opencode", "pi"}) {
 		t.Errorf("Names = %q", got)
 	}
 	oc, ok := kinds.Lookup("opencode")
-	if !ok || !kinds.IsPlugin("opencode") || kinds.IsPlugin("claude") || (agents.Kinds{}).IsPlugin("opencode") {
-		t.Fatalf("opencode: %v, a plugin kind %v; claude a plugin kind %v", ok, kinds.IsPlugin("opencode"), kinds.IsPlugin("claude"))
+	claude, _ := kinds.Lookup("claude")
+	if !ok || claude == nil {
+		t.Fatalf("precondition: the kit's opencode and claude: %v %v", oc, claude)
 	}
-	compiled, _ := agents.Kinds{}.Lookup("claude")
-	shadow := agents.WithPlugins([]agents.Kind{namedKind{oc, "claude"}, oc})
-	if k, _ := shadow.Lookup("claude"); k != compiled || shadow.IsPlugin("claude") || !shadow.IsPlugin("opencode") {
-		t.Errorf("a plugin kind named claude: Lookup %v (want the compiled kind), a plugin kind %v", k, shadow.IsPlugin("claude"))
+	shadow := agents.WithPlugins([]agents.Kind{claude, namedKind{oc, "claude"}, oc})
+	if k, _ := shadow.Lookup("claude"); k.Name() != "claude" || k == claude {
+		t.Errorf("a later kind named claude: Lookup %v, want it in place of the first", k)
 	}
 	if k, ok := kinds.Lookup(agents.Default); !ok || k.Name() != agents.Default {
-		t.Errorf("Default %s is no registered kind", agents.Default)
+		t.Errorf("Default %s is no kit kind", agents.Default)
 	}
 	for _, name := range []string{"cursor", "gemini", ""} {
 		if _, ok := kinds.Lookup(name); ok {
 			t.Errorf("Lookup(%q) ok", name)
 		}
 	}
-	k, _ := kinds.Lookup("claude")
-	defer func() {
-		if recover() == nil {
-			t.Error("a second claude registered")
-		}
-	}()
-	agents.Register(k)
 }
 
 // namedKind is k under another name.
@@ -141,7 +131,7 @@ func TestSkills(t *testing.T) {
 	}
 }
 
-// noEffort is a kind that takes no effort (no registered kind is one).
+// noEffort is a kind that takes no effort (no kit kind is one).
 type noEffort struct{ agents.Kind }
 
 func (noEffort) Name() string      { return "plain" }

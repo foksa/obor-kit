@@ -136,13 +136,15 @@ func TestPromptConfigUnknownKeyAndUnreadable(t *testing.T) {
 	}
 }
 
-// the hooks line names one headless form per registered kind, from its bridge (xkind: by its program; flagkind: its
+// the hooks line names one headless form per kind, from its bridge (xkind: by its program; flagkind: its
 // long flag, when it has no subcommand or print flag).
 func TestHeadlessFormsFromTheBridges(t *testing.T) {
 	if got := strings.Join(headlessForms(testkit.Kinds()), ", "); got != "agy -p, claude -p, codex exec, opencode run, pi -p, x-agent -p" {
 		t.Errorf("headlessForms = %q", got)
 	}
-	if got := strings.Join(headlessForms(agents.WithPlugins([]agents.Kind{flagKind{}})), ", "); got !=
+	claude, _ := testkit.Kinds().Lookup("claude")
+	x, _ := testkit.Kinds().Lookup("xkind")
+	if got := strings.Join(headlessForms(agents.WithPlugins([]agents.Kind{claude, x, flagKind{}})), ", "); got !=
 		"claude -p, f-agent --prompt, x-agent -p" {
 		t.Errorf("headlessForms with a kind whose form is a long flag = %q", got)
 	}

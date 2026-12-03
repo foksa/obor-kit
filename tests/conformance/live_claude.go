@@ -83,8 +83,8 @@ func claudeLive(l *lab, turn bool) {
 		},
 	}
 	base := []string{"--model", "haiku", "--permission-mode", "auto", "--plugin-dir", plugin}
-	argv := k.(agents.Split).Start(agents.Start{Kit: l.kit, Args: base, Session: sid, Settings: settings, StrictMCP: true})
-	where1 := at(claudeGo, "func (kind) Start") + ", " + at(claudeGo, "func MCPConfig") + ", F1.1, CAP §2.2"
+	argv := argvOf(k, agents.Start{Kit: l.kit, Args: base, Session: sid, Settings: settings, StrictMCP: true})
+	where1 := at(claudeStart, "func start(") + ", " + at(claudeStart, "func MCPConfig") + ", F1.1, CAP §2.2"
 
 	t0 := time.Now()
 	s := l.start("conf-claude", "claude", pane, argv, 30*time.Second)
@@ -107,15 +107,15 @@ func claudeLive(l *lab, turn bool) {
 	if turn {
 		ccTurn(l, k, hooks)
 	} else {
-		report("SKIP", "CC-L4", "needs TURN=1 (a model call)", at(claudeGo, "func (kind) Deliver")+", F4.2")
+		report("SKIP", "CC-L4", "needs TURN=1 (a model call)", at(claudeGo, "func deliver(")+", F4.2")
 		report("SKIP", "CC-L6", "needs TURN=1 (a model call)", "internal/guard/stop.go")
 	}
 	turn1Seq := ccL8(l, pane, startSeq, turn)
 	// CC-L2's existence check runs after the turn: Claude creates the transcript at the first prompt (CAP §2.4).
-	ccL2(out, sid, hooks, turn, "internal/guard/session.go, "+at(claudeGo, "func (kind) Start")+", F4.3, F4.4")
+	ccL2(out, sid, hooks, turn, "internal/guard/session.go, "+at(claudeStart, "func start(")+", F4.3, F4.4")
 
 	st := k.Stop()
-	where5 := at(claudeGo, "func (kind) Stop") + ", CAP §2.6"
+	where5 := at(claudeGo, `"quit": "/exit"`) + ", CAP §2.6"
 	if code, err := l.quit(pane, st); err != nil || code != 0 {
 		report("FAIL", "CC-L5", fmt.Sprintf("%s + the recipe: exit status %d (%v)", st.Quit, code, orOK(err)), where5)
 		l.stopAgent(pane)
@@ -127,14 +127,14 @@ func claudeLive(l *lab, turn bool) {
 
 	// The control: without --strict-mcp-config the --plugin-dir manifest's server starts; with it (above) it did not.
 	l.fresh()
-	argv = k.(agents.Split).Start(agents.Start{Kit: l.kit, Args: base, Settings: settings})
+	argv = argvOf(k, agents.Start{Kit: l.kit, Args: base, Settings: settings})
 	t0 = time.Now()
 	s = l.start("conf-claude2", "claude", pane, argv, 30*time.Second)
 	ready = l.readyAfter(s, t0, "idle")
 	reportStart("claude", s, ready)
 	ccL8Restart(l, pane, turn1Seq, turn)
 	shown := len(l.waitRecords("mcp", "manifest", 20*time.Second)) > 0
-	where := at(claudeGo, "const StrictFlag") + ", T-445, T-770"
+	where := at(claudeStart, "const StrictFlag") + ", T-445, T-770"
 	switch {
 	case !shown:
 		report("FAIL", "CC-L1", "the control start without "+"--strict-mcp-config ran no --plugin-dir manifest server, so the hidden one proves nothing", where)
@@ -149,6 +149,16 @@ func claudeLive(l *lab, turn bool) {
 	ccL7(l, pane, turn)
 	ccL9(l, pane, turn)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
+}
+
+// argvOf is k's start argv for in (agents.StartOf); a start the kind refuses panics the run (no case here asks for
+// one it refuses: none trims the user's settings).
+func argvOf(k agents.Kind, in agents.Start) []string {
+	l, err := agents.StartOf(k, in)
+	if err != nil {
+		panic("conformance: the start of " + k.Name() + ": " + err.Error())
+	}
+	return l.Args
 }
 
 // ccL7: claude starts as a worker of the lab's project with the repository's own `obor mcp` (not the stub) and
@@ -182,7 +192,7 @@ func ccL7(l *lab, pane string, turn bool) {
 		return
 	}
 	sid := uuid()
-	argv := k.(agents.Split).Start(agents.Start{Kit: real, Args: start.args, Session: sid})
+	argv := argvOf(k, agents.Start{Kit: real, Args: start.args, Session: sid})
 	l.fresh()
 	t0 := time.Now()
 	s := l.start("conf-claude-mcp", "claude", pane, argv, 30*time.Second)
@@ -312,7 +322,7 @@ func ccL1(l *lab, pane string, mcp []record, where string) {
 
 // ccL3: --settings env reaches the hooks and the MCP server.
 func ccL3(mcp, hooks []record) {
-	where := at(claudeGo, `"--settings"`) + ", P8, CAP §2.3"
+	where := at(claudeStart, `"--settings"`) + ", P8, CAP §2.3"
 	if len(mcp) == 0 || len(hooks) == 0 {
 		report("FAIL", "CC-L3", fmt.Sprintf("no records to read (%d MCP, %d SessionStart)", len(mcp), len(hooks)), where)
 		return
@@ -328,7 +338,7 @@ func ccL3(mcp, hooks []record) {
 // ccTurn (TURN=1): one "Reply with exactly OK" posted to the session's inbox in the driver's envelope (Deliver):
 // it starts a turn (CC-L4) and the Stop hook carries last_assistant_message (CC-L6).
 func ccTurn(l *lab, k agents.Kind, hooks []record) {
-	where4 := at(claudeGo, "func (kind) Deliver") + ", F4.2"
+	where4 := at(claudeGo, "func deliver(") + ", F4.2"
 	where6 := "internal/guard/stop.go, CAP §2.3"
 	if len(hooks) == 0 {
 		report("FAIL", "CC-L4", "no SessionStart record to read the inbox from", where4)
@@ -500,8 +510,8 @@ func post(path string, lines []string) error {
 // ccResume: a resume's argv keeps --settings and obor's --mcp-config; with TURN=1 (a session has no transcript before
 // its first turn) the resume runs and its SessionStart (source resume) and MCP server are seen.
 func ccResume(l *lab, k agents.Kind, pane string, base []string, settings map[string]any, sid string, turn bool) {
-	where := at(claudeGo, "func (kind) Start") + ", F1.1"
-	argv := k.(agents.Split).Start(agents.Start{Kit: l.kit, Args: base, Settings: settings, StrictMCP: true, Resume: sid})
+	where := at(claudeStart, "func start(") + ", F1.1"
+	argv := argvOf(k, agents.Start{Kit: l.kit, Args: base, Settings: settings, StrictMCP: true, Resume: sid})
 	if !slices.Contains(argv, "--settings") || !slices.Contains(argv, "--mcp-config") || !slices.Contains(argv, "--resume") {
 		report("FAIL", "CC-L1", "the resume argv drops --settings or --mcp-config: "+strings.Join(argv, " "), where)
 		return
@@ -538,7 +548,7 @@ func ccResume(l *lab, k agents.Kind, pane string, base []string, settings map[st
 // obor's job_next result reaches the transcript, the project's .mcp.json server (the stub, `mcp project`) starts
 // beside it, and the session lists one obor server's tools: the plugin manifest's server (--plugin-dir) stays hidden.
 func ccL9(l *lab, pane string, turn bool) {
-	where := at(claudeGo, "func mcpConfig") + ", " + at(claudeGo, "func approvedServers") + ", T-1506"
+	where := at(claudeStart, "func mcpConfig") + ", " + at(claudeStart, "func approvedServers") + ", T-1506"
 	if !turn {
 		report("SKIP", "CC-L9", "needs TURN=1 (a model call that uses the tool)", where)
 		return
@@ -588,7 +598,7 @@ func ccL9(l *lab, pane string, turn bool) {
 		return
 	}
 	sid := uuid()
-	argv := k.(agents.Split).Start(agents.Start{Kit: real, Args: append(start.args, "--plugin-dir", real), Session: sid, Dir: l.lane,
+	argv := argvOf(k, agents.Start{Kit: real, Args: append(start.args, "--plugin-dir", real), Session: sid, Dir: l.lane,
 		Read: os.ReadFile})
 	var conf string
 	for i := 0; i+1 < len(argv); i++ {

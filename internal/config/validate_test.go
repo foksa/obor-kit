@@ -13,10 +13,8 @@ import (
 	"obor/internal/config"
 	"obor/internal/spec"
 	"obor/internal/testkit"
-
 	// The bridges register their kinds in init (cmd/obor imports them in production): validate needs them too
 	// (OpenCode, a plugin kind, answers in process: testkit).
-	_ "obor/internal/agents/claude"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -565,8 +563,8 @@ func TestValidateProjectFiles(t *testing.T) {
 }
 
 // TestPluginKind: agents.kinds.<name>.plugin makes a plugin kind of the loaded config (Config.Kind finds it, a
-// model may name it); validate runs its describe: a command that answers passes, one that is not executable, answers for another
-// kind, or takes a compiled kind's name fails.
+// model may name it); validate runs its describe: a command that answers passes, one that is not executable or answers
+// for another kind fails.
 func TestPluginKind(t *testing.T) {
 	p := newProject(t)
 	cmd := filepath.Join(p.Root, "kinds", "obor-kind-mine")
@@ -589,14 +587,14 @@ func TestPluginKind(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Kinds().IsPlugin("mine") {
+	if !slices.Contains(c.PluginKinds(), "mine") {
 		t.Fatal("kinds.mine.plugin: no plugin kind mine in the loaded config")
 	}
 	if _, ok := c.Kind("mine"); !ok {
 		t.Error("Kind(mine): none")
 	}
-	if got := c.KindCommand("claude"); got != "" {
-		t.Errorf("KindCommand(claude) = %q, want none (a compiled kind is no plugin kind)", got)
+	if got := c.KindCommand("claude"); got != "obor-kind-claude" {
+		t.Errorf("KindCommand(claude) = %q, want the kit binary's name (a kit kind)", got)
 	}
 	for _, c := range []struct {
 		name string
@@ -607,8 +605,6 @@ func TestPluginKind(t *testing.T) {
 			"FAIL .agents.kinds.mine.plugin: " + cmd + ".txt is not an executable file"},
 		{"another kind's describe", set("agents.kinds.other", map[string]any{"plugin": cmd}),
 			`FAIL .agents.kinds.other.plugin: kind other: describe: manifest names kind "mine", the config "other"`},
-		{"a compiled kind's name", set("agents.kinds.claude", map[string]any{"plugin": cmd}),
-			"FAIL .agents.kinds.claude.plugin: claude is a compiled kind: a plugin kind takes a name of its own"},
 	} {
 		got := validate(t, p, c.edit)
 		if len(got) != 1 || got[0] != c.want {
@@ -683,7 +679,7 @@ func TestKitKindInProcess(t *testing.T) {
 				t.Fatal(err)
 			}
 			k, ok := cfg.Kind(kind)
-			if !ok || !cfg.Kinds().IsPlugin(kind) || !slices.Contains(cfg.PluginKinds(), kind) {
+			if !ok || !slices.Contains(cfg.PluginKinds(), kind) || !slices.Contains(cfg.PluginKinds(), kind) {
 				t.Fatalf("%s, %s: precondition: a plugin kind %s (%v)", kind, c.name, kind, ok)
 			}
 			// its command: the kit binary's name as it is (no plugin, or naming it), else the path under the root
@@ -722,7 +718,7 @@ func TestKindsPerConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := ca.Kind("mykind"); !ok || !ca.Kinds().IsPlugin("mykind") {
+	if _, ok := ca.Kind("mykind"); !ok || !slices.Contains(ca.PluginKinds(), "mykind") {
 		t.Fatal("precondition: a's config has the plugin kind mykind")
 	}
 	ocA, _ := ca.Kind("opencode")

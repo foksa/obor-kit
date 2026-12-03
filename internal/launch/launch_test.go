@@ -21,7 +21,6 @@ import (
 	"time"
 
 	"obor/internal/agents"
-	"obor/internal/agents/claude"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/background"
@@ -30,6 +29,7 @@ import (
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/testkit"
+	clkind "obor/kinds/claude/kind"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -456,7 +456,7 @@ func (x *fx) named(s string) string {
 // sorted keys; "": none is there.
 func (x *fx) settingsFile(agent string) string {
 	x.t.Helper()
-	b, err := os.ReadFile(filepath.Join(project.StateDir(x.p.Root), claude.StateSettings(agent)))
+	b, err := os.ReadFile(filepath.Join(project.StateDir(x.p.Root), clkind.StateSettings(agent)))
 	if errors.Is(err, os.ErrNotExist) {
 		return ""
 	}
@@ -480,7 +480,7 @@ func TestStartWritesTheSettingsFile(t *testing.T) {
 	// the user's settings: a variable, a plugin and two MCP servers
 	x.p.Write(filepath.Join(x.claude, "settings.json"), `{"env":{"USER":"u"},"enabledPlugins":{"a@m":true},`+
 		`"mcpServers":{"keep":{"command":"k"},"x-srv":{"command":"x"}}}`)
-	x.p.Write(filepath.Join(project.StateDir(x.p.Root), claude.StateSettings("pj-int")), `{"env":{"LAST":"start"}}`)
+	x.p.Write(filepath.Join(project.StateDir(x.p.Root), clkind.StateSettings("pj-int")), `{"env":{"LAST":"start"}}`)
 	start := func(agent, pane, cwd string) string {
 		t.Helper()
 		x.shell(pane, agent, cwd)

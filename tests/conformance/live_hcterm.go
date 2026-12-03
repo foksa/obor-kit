@@ -203,7 +203,7 @@ func hcLaunch(l *lab, kind string) (agents.Launch, agents.Kind, error) {
 		m.Args = append(m.Args, "--offline", "--session-dir", sessions)
 	}
 	launch, err := m.Launch("worker", agents.Start{Agent: "cf-l-01", Kit: l.kit, Dir: l.lane, Root: l.main,
-		Read: os.ReadFile, Env: os.Getenv, Dirs: project.SubDirs, WriteState: project.StateWriter(l.main), StrictMCP: true})
+		Env: os.Getenv, WriteState: project.StateWriter(l.main), StrictMCP: true})
 	return launch, k, err
 }
 

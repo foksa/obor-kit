@@ -18,27 +18,27 @@ import (
 	"testing"
 	"time"
 
-	// every agent kind obor has a bridge for, as cmd/obor registers them
 	"obor/internal/agents"
-	_ "obor/internal/agents/claude"
 	"obor/internal/agents/plugin" // the plugin kinds a config names (agents.kinds.<name>.plugin)
 	"obor/internal/config"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/store"
 	agykind "obor/kinds/agy/kind"
+	clkind "obor/kinds/claude/kind"
 	cxkind "obor/kinds/codex/kind"
 	ockind "obor/kinds/opencode/kind"
 	pikind "obor/kinds/pi/kind"
 )
 
-// Codex, OpenCode, agy and pi are the kit's plugin kinds, which obor answers in process (plugin.Local, by their
+// Claude, Codex, OpenCode, agy and pi are the kit's plugin kinds, which obor answers in process (plugin.Local, by their
 // binary's name: cmd/obor links them); a test binary does not link cmd/obor, so each is registered here with the
 // handler its binary runs. A loaded config's kinds hold them (config.Config.Kinds), and Kinds are the kinds of a test that has no
 // config. agy's start checks its model against AgyModels and pi's against PiModels, never the host's `agy models` or
 // `pi --list-models` (no unit test runs the real CLI: agy needs a login, the network and a local socket a sandbox may
 // refuse).
 func init() {
+	plugin.Local[config.KitKinds[clkind.Name]] = clkind.Handle
 	plugin.Local[config.KitKinds[ockind.Name]] = ockind.Handle
 	plugin.Local[config.KitKinds[cxkind.Name]] = cxkind.Handle
 	plugin.Local[config.KitKinds[agykind.Name]] = agykind.HandleModels(func() ([]byte, error) { return []byte(AgyModels), nil })
@@ -53,8 +53,8 @@ const AgyModels = "gemini-4-neon-high\tGemini 4 Neon (High)\n" +
 	"gemini-4-neon-medium\tGemini 4 Neon (Medium)\n" +
 	"gemini-4-neon-low\tGemini 4 Neon (Low)\n"
 
-// Kinds are the compiled kinds and the kit's plugin kinds (Codex, OpenCode, agy, pi) as a config naming none of its
-// own has them, for a test with no project.
+// Kinds are the kit's plugin kinds (Claude, Codex, OpenCode, agy, pi) as a config naming none of its own has them, for
+// a test with no project.
 func Kinds() agents.Kinds {
 	var ks []agents.Kind
 	for name, bin := range config.KitKinds {
@@ -916,36 +916,43 @@ func (p *Project) enablePlugin(dir string) {
 	}
 }
 
-// HookKind is a kind with no inbox whose hook transport acts on the hooks' answers (agents.Caps.HookAnswers), as
-// agy's is to: a lead of it takes its lines through its hooks. Inert otherwise (no transcript, no headless form, no
-// delivery). Not registered here: a test package that runs such a lead registers it (agents.Register) and names it in
-// its config with HookModel.
-type HookKind struct{}
+// LinkKind makes the kind h answers, named name, a kit kind of this test binary, linked as cmd/obor links the kit's
+// (config.KitKinds names its binary, plugin.Local answers it): every config the binary loads and Kinds hold it. A test
+// package calls it from its init, before any test runs.
+func LinkKind(name string, h plugin.Handler) {
+	bin := "obor-kind-" + name
+	config.KitKinds[name] = bin
+	plugin.Local[bin] = h
+}
 
-// HookKindName is HookKind's name.
+// HookKindName is the kind HookHandle answers: no inbox, its hook transport acts on the hooks' answers
+// (agents.Caps.HookAnswers), as agy's is to, so a lead of it takes its lines through its hooks. Inert otherwise (no
+// transcript, no headless form, no delivery). Not linked here: a test package that runs such a lead links it
+// (LinkKind) and names it in its config with HookModel.
 const HookKindName = "hookkind"
 
-// HookModel is the config edit adding the model hooky of HookKind (a role's type: agents.roles.<role> "hooky").
+// HookModel is the config edit adding the model hooky of HookKindName (a role's type: agents.roles.<role> "hooky").
 func HookModel() func(map[string]any) {
 	return Set("agents.models.hooky", map[string]any{"kind": HookKindName, "id": "hooky"})
 }
 
-func (HookKind) Name() string                                       { return HookKindName }
-func (HookKind) NotReady(string) string                             { return "" }
-func (HookKind) Efforts() []string                                  { return nil }
-func (HookKind) Vars() []string                                     { return nil }
-func (HookKind) Stop() agents.Stop                                  { return agents.Stop{} }
-func (HookKind) Headless() agents.Headless                          { return agents.Headless{} }
-func (HookKind) Install(string, func(string) string) agents.Install { return agents.Install{} }
-func (HookKind) Transcript(func(string) string, string) string      { return "" }
-func (HookKind) LastTurn([]byte) (agents.Turn, bool)                { return agents.Turn{}, false }
-func (HookKind) Context([]byte) (agents.Context, bool)              { return agents.Context{}, false }
-func (HookKind) Session([]byte) (agents.Session, bool)              { return agents.Session{}, false }
-func (HookKind) Reset(string, string, time.Time) (time.Time, bool) {
-	return time.Time{}, false
-}
-func (HookKind) Deliver(string, []byte) (agents.Delivery, bool) { return agents.Delivery{}, false }
-func (HookKind) InboxRecord(func(string) string) []byte         { return nil }
-func (HookKind) Caps() agents.Caps {
-	return agents.Caps{Hooks: agents.HooksPlugin, HookAnswers: true, Status: agents.StatusHooks}
+// HookHandle answers the kind protocol as HookKindName: its manifest, a start of no args, a per-start
+// install, no turn and no inbox.
+func HookHandle(call string, _ []byte) ([]byte, error) {
+	var reply map[string]any
+	switch call {
+	case "describe":
+		return json.Marshal(plugin.Manifest{Version: plugin.Version, Name: HookKindName, Status: string(agents.StatusHooks),
+			Caps: plugin.Caps{Hooks: "plugin", HookAnswers: true}})
+	case "start":
+		reply = map[string]any{"args": []string{}}
+	case "install":
+		reply = map[string]any{"mcp": map[string]any{"where": agents.PerStart}}
+	case "turn", "deliver":
+		reply = map[string]any{"ok": false}
+	default:
+		return nil, fmt.Errorf("no call %q", call)
+	}
+	reply["version"] = plugin.Version
+	return json.Marshal(reply)
 }

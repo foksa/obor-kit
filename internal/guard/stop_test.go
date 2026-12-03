@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/background"
 	"obor/internal/project"
 	"obor/internal/store"
@@ -539,7 +538,7 @@ func TestStopLeadAndIntegratorNeverBlock(t *testing.T) {
 				f.stop(t, role, f.Root, "", "OBOR_AGENT=pj-"+role).allow("a done lane")
 				f.stop(t, role, f.Root, "").allow("no agent name")
 				tr := transcript(f, f.Base+"/projects/p/s1.jsonl", 900000) // no block for context size: the prompt reminds
-				if c, ok := project.ContextOf(agents.Kinds{}, "claude", tr); !ok || c.Tokens != 900000 {
+				if c, ok := project.ContextOf(testkit.Kinds(), "claude", tr); !ok || c.Tokens != 900000 {
 					t.Fatalf("precondition: transcript context %d %v, want 900000", c.Tokens, ok)
 				}
 				f.stop(t, role, f.Root, session("s1", tr), "OBOR_AGENT=pj-"+role).allow("900k context, above the handoff limit")

@@ -14,6 +14,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
+	"obor/internal/config"
 )
 
 var ctx = context.Background()
@@ -184,15 +185,15 @@ func TestAgents(t *testing.T) {
 	}
 }
 
-// Kinds is the client's function read once per call, the compiled kinds when it has none (and never a call).
+// Kinds is the client's function read once per call, those of no config (config.NoConfigKinds) when it has none.
 func TestKinds(t *testing.T) {
 	k := agents.WithPlugins(nil)
 	calls := 0
 	if got := shellpane.Kinds(func() agents.Kinds { calls++; return k }); calls != 1 || !reflect.DeepEqual(got, k) {
 		t.Errorf("Kinds = %+v after %d calls, want the function's %+v after one", got, calls, k)
 	}
-	if got := shellpane.Kinds(nil); !reflect.DeepEqual(got, agents.Kinds{}) {
-		t.Errorf("no function: Kinds = %+v, want the compiled kinds", got)
+	if got := shellpane.Kinds(nil).Names(); !slices.Equal(got, config.NoConfigKinds().Names()) {
+		t.Errorf("no function: Kinds %q, want those of no config", got)
 	}
 }
 

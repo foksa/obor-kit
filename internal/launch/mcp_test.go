@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"obor/internal/agents/claude"
 	"obor/internal/config"
 	"obor/internal/launch"
+	clkind "obor/kinds/claude/kind"
 	cxkind "obor/kinds/codex/kind"
 )
 
@@ -35,7 +35,7 @@ func TestMCPArgs(t *testing.T) {
 	}
 	const obor = `{"mcpServers":{"obor":{"command":"/x/bin/obor"}}}`
 	const other = `{"mcpServers":{"other":{"command":"/bin/other"}}}`
-	want := []string{"--mcp-config", claude.MCPConfig("/kit")}
+	want := []string{"--mcp-config", clkind.MCPConfig("/kit")}
 	for _, c := range []struct {
 		name, kind, kit string
 		args            []string
@@ -65,8 +65,8 @@ func TestMCPArgs(t *testing.T) {
 			}
 		})
 	}
-	if !strings.Contains(claude.MCPConfig("/kit"), `"command":"/kit/bin/obor"`) {
-		t.Errorf("MCPConfig names the kit's bin/obor: %s", claude.MCPConfig("/kit"))
+	if !strings.Contains(clkind.MCPConfig("/kit"), `"command":"/kit/bin/obor"`) {
+		t.Errorf("MCPConfig names the kit's bin/obor: %s", clkind.MCPConfig("/kit"))
 	}
 }
 
@@ -86,7 +86,7 @@ func TestStartArgsTable(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ours := claude.MCPConfig("/kit")
+	ours := clkind.MCPConfig("/kit")
 	const strict, cfg = "--strict-mcp-config", "--mcp-config"
 	// codexReg is a Codex start's argv before its prompt (the MCP registration is on every start, prompted or not).
 	codexReg := []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "luna",

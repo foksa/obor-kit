@@ -48,7 +48,7 @@ func herdrLive(l *lab, turn bool) {
 	if _, err := exec.LookPath("claude"); err != nil {
 		report("SKIP", "H-L14", "a first-prompt start: claude is not installed", "internal/herdr/start.go")
 	} else {
-		hL14(l, "claude", pane, kindOf("claude").(agents.Split).Start(agents.Start{
+		hL14(l, "claude", pane, argvOf(kindOf("claude"), agents.Start{
 			Args: []string{"--allowedTools", "Bash(perl:*)", "--model", "haiku"}, Prompt: hL14Prompt}), turn)
 	}
 	report("SKIP", "H-L2", "runs in the claude session (KIND=claude): Claude's trust dialog is the known dialog it needs",

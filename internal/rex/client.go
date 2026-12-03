@@ -70,7 +70,7 @@ type Client struct {
 	// Timeout bounds each call (0: 10 s).
 	Timeout time.Duration
 	// Kinds are the project's agent kinds (config.Config.Kinds), read at each use: a status's app names one of them.
-	// nil: the compiled kinds.
+	// nil: those of no config (config.NoConfigKinds).
 	Kinds func() agents.Kinds
 }
 

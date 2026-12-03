@@ -26,6 +26,7 @@ var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
+	"mcp-lane": 2 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -161,7 +162,7 @@ func (k *Kind) start(in agents.Start) (startReply, error) {
 	}
 	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": in.Args, "settings": in.Settings,
 		"resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort, "strict_mcp": in.StrictMCP,
-		"trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check, "session": in.Session,
+		"trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check, "session": in.Session, "agent": in.Agent,
 		"write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
 	var r startReply
 	if err := k.run("start", req, &r); err != nil {
@@ -244,7 +245,7 @@ func (k *Kind) CheckEffort(args []string, effort string) error {
 }
 
 // ProjectWarnings (agents.ProjectChecker) runs project-warnings {dir} for a manifest with project_warnings (the kind
-// reads the files itself: read is the compiled kinds'); a failed call is its one warning.
+// reads the files itself: read is unused); a failed call is its one warning.
 func (k *Kind) ProjectWarnings(dir string, _ agents.ReadFile) []string {
 	if m := k.cached(); m == nil || !m.ProjectWarnings {
 		return nil
@@ -402,15 +403,35 @@ func (k *Kind) InstallErr(kit, root string, env func(string) string) (agents.Ins
 	if refused != nil {
 		return failedInstall(refused), refused
 	}
-	lane := m.MCPLane
-	how := strings.ReplaceAll(lane.How, "{kit}", kit)
 	in := agents.Install{MCP: agents.MCPRegistration{Where: r.MCP.Where, Path: mcpPath,
-		Key: r.MCP.Key, Entry: r.MCP.Entry, Unpinned: r.MCP.Unpinned,
-		Lane: func([]string, agents.ReadFile) (string, bool, bool) { return how, lane.Registered, lane.Static }}}
+		Key: r.MCP.Key, Entry: r.MCP.Entry, Unpinned: r.MCP.Unpinned, Lane: k.lane(m.MCPLane, kit)}}
 	if r.Hooks.Where == agents.Project {
 		in.Hooks = agents.MCPRegistration{Where: agents.Project, Path: hooksPath, Key: r.Hooks.Key, Entry: r.Hooks.Entry}
 	}
 	return in, nil
+}
+
+// lane is the registration's Lane (closure 3 as data): the manifest's mcp_lane, {kit} in its how the kit, or with call
+// mcp-lane {kit, args} per call (the kind reads a file an arg names itself); a failed call is its how, not registered.
+func (k *Kind) lane(l MCPLane, kit string) func([]string, agents.ReadFile) (string, bool, bool) {
+	if !l.Call {
+		how := strings.ReplaceAll(l.How, "{kit}", kit)
+		return func([]string, agents.ReadFile) (string, bool, bool) { return how, l.Registered, l.Static }
+	}
+	return func(args []string, _ agents.ReadFile) (string, bool, bool) {
+		var r struct {
+			How        string `json:"how"`
+			Registered bool   `json:"registered"`
+			Static     bool   `json:"static"`
+		}
+		if _, err := k.manifest(); err != nil {
+			return err.Error(), false, false
+		}
+		if err := k.run("mcp-lane", map[string]any{"kit": kit, "args": args}, &r); err != nil {
+			return err.Error(), false, false
+		}
+		return r.How, r.Registered, r.Static
+	}
 }
 
 // projectPath is the file of the project a where "project" registration r (install's field) names: under root, or

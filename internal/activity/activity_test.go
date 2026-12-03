@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"obor/internal/agents"
-	_ "obor/internal/agents/claude" // the kinds these panes run: their init registers them
 	"obor/internal/app/port"
 	"obor/internal/background"
 	"obor/internal/testkit" // codex, a kit kind answering in process

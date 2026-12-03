@@ -458,7 +458,7 @@ func TestContextOfAsksTheSessionsKindOnly(t *testing.T) {
 	}
 }
 
-// probeKind is a plugin kind whose context read is the probe line's: a kind's own format, no compiled kind's.
+// probeKind is a plugin kind whose context read is the probe line's: a kind's own format, no kit kind's.
 type probeKind struct {
 	agents.Kind // embedded for the methods this test does not call
 	name        string

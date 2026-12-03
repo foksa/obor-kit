@@ -3,7 +3,6 @@ package herdr_test
 import (
 	"context"
 
-	_ "obor/internal/agents/claude" // the kinds the panes here run as (their init registers them)
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
 )

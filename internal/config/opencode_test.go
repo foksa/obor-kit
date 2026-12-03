@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -19,7 +20,7 @@ func TestOpencodeModelEffort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !c.Kinds().IsPlugin("opencode") {
+	if !slices.Contains(c.PluginKinds(), "opencode") {
 		t.Fatal("precondition: opencode is a plugin kind of the loaded config")
 	}
 	ds, _ := c.Model("deepseek")

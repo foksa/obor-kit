@@ -12,8 +12,9 @@ import (
 
 // The models: the config names a model with its effort, `<model>[:<effort>]` (a model ref), in difficulty
 // levels, roles, agents and a spec's Model: line. A model is agents.models.<name> {kind, id}, the one place a name
-// resolves; what starts it is a compiled kind's base args (KindBaseArgs; a plugin kind's start adds its own), its model
-// id as the kind takes it (agents.Kinds.ModelArgs), then kinds.<kind>.args. The effort is the kind's own flag (agents.Start.Effort).
+// resolves; what starts it is the kind's base args (KindBaseArgs; a kind's start adds its own fixed flags), its model
+// id as the kind takes it (agents.Kinds.ModelArgs), then kinds.<kind>.args. The effort is the kind's own flag
+// (agents.Start.Effort).
 
 // NamedModel is one agents.models entry with its name: the kind and the model id the kind starts it with.
 type NamedModel struct{ Name, Kind, ID string }
@@ -63,8 +64,8 @@ func (c *Config) KindFills() []NamedModel {
 	return out
 }
 
-// KindBaseArgs are the args every start of a compiled kind begins with (kinds.<kind>.args are appended after the
-// model). A plugin kind's start adds its own fixed flags (docs/agents/kind-protocol.md).
+// KindBaseArgs are the args every start of a model of a kind begins with (kinds.<kind>.args are appended after the
+// model); a start with no model has none. A kind's start adds its own fixed flags (docs/agents/kind-protocol.md).
 var KindBaseArgs = map[string][]string{
 	"claude": {"--permission-mode", "auto"},
 }
@@ -87,8 +88,8 @@ func (c *Config) KindEntry(name string) KindEntry { return c.Data.Agents.Kinds.M
 // in process (plugin.Local). A kit kind needs no agents.kinds.<name>.plugin line: with none, or one naming that binary
 // (or a path ending in it), obor answers it in process. Such a line is redundant (RedundantKitPlugin): config validate
 // warns of it and `obor setup agents` removes it. Any other path replaces the kit kind and runs as any plugin kind.
-var KitKinds = map[string]string{"agy": "obor-kind-agy", "codex": "obor-kind-codex", "opencode": "obor-kind-opencode",
-	"pi": "obor-kind-pi"}
+var KitKinds = map[string]string{"agy": "obor-kind-agy", "claude": "obor-kind-claude", "codex": "obor-kind-codex",
+	"opencode": "obor-kind-opencode", "pi": "obor-kind-pi"}
 
 // RedundantKitPlugin is whether plugin is name's redundant line: the name of the kit binary a kit kind is answered
 // under (KitKinds[name]), or a path whose base name is that. obor answers such a line's kind in process; config
@@ -134,7 +135,7 @@ func (c *Config) PluginKinds() []string {
 // StateDir is the project's state dir (project.StateDir: config cannot import project).
 func (c *Config) StateDir() string { return filepath.Join(c.Root, ".obor", "state") }
 
-// buildKinds are the compiled kinds and this config's plugin kinds (PluginKinds), each with the manifest obor setup
+// buildKinds are this config's plugin kinds (PluginKinds, the kit's among them), each with the manifest obor setup
 // agents cached: no process runs (every load, hooks included). A binary without the plugin package has none.
 func (c *Config) buildKinds() agents.Kinds {
 	if agents.Plugins == nil {
@@ -147,16 +148,26 @@ func (c *Config) buildKinds() agents.Kinds {
 	return agents.WithPlugins(ks)
 }
 
-// Kinds are the kinds this config runs: the compiled ones and its plugin kinds, built once at its load. A Config not
-// loaded (a literal, or nil: no config) holds the compiled kinds alone.
-func (c *Config) Kinds() agents.Kinds {
-	if c == nil {
+// NoConfigKinds are the kinds of no config (a nil or literal Config, a client given no kinds): the kit's kind a start
+// with no type runs as (agents.Default) alone, with no state dir; a loaded config holds every kit kind. A binary without
+// the plugin package has none.
+func NoConfigKinds() agents.Kinds {
+	if agents.Plugins == nil {
 		return agents.Kinds{}
+	}
+	return agents.WithPlugins([]agents.Kind{agents.Plugins.Kind(agents.Default, KitKinds[agents.Default], "")})
+}
+
+// Kinds are the kinds this config runs: its plugin kinds, the kit's among them, built once at its load. A Config not
+// loaded (a literal, or nil: no config) holds NoConfigKinds.
+func (c *Config) Kinds() agents.Kinds {
+	if c == nil || len(c.kinds.Names()) == 0 {
+		return NoConfigKinds()
 	}
 	return c.kinds
 }
 
-// Kind is the kind name of this config (Kinds): a compiled kind, or one of its plugin kinds; ok false: no such kind.
+// Kind is the kind name of this config (Kinds): a kit kind, or one of its own plugin kinds; ok false: no such kind.
 func (c *Config) Kind(name string) (agents.Kind, bool) { return c.Kinds().Lookup(name) }
 
 // ModelEntry is agents.models.<name>: Kind is the kind that starts it (required), ID the model id the kind takes,
@@ -173,7 +184,7 @@ type Model struct {
 	Name, Kind, ID string
 	Args           []string
 	PromptExtra    string
-	kinds          agents.Kinds // the kinds of the config that resolved it (Config.Model; a literal: the compiled ones)
+	kinds          agents.Kinds // the kinds of the config that resolved it (Config.Model; a literal: NoConfigKinds)
 }
 
 // ParseModelRef splits a model ref `<model>[:<effort>]`: the model's name and the effort ("": the kind's default).
@@ -197,10 +208,10 @@ func (c *Config) Model(name string) (Model, bool) {
 	if !ok || e.Kind == "" {
 		return Model{}, false
 	}
-	m := Model{Name: name, Kind: e.Kind, ID: e.ID, kinds: c.kinds}
+	m := Model{Name: name, Kind: e.Kind, ID: e.ID, kinds: c.Kinds()}
 	args := append([]string(nil), KindBaseArgs[m.Kind]...)
 	if m.ID != "" {
-		if with, err := c.kinds.ModelArgs(m.Kind, args, m.ID); err == nil {
+		if with, err := m.kinds.ModelArgs(m.Kind, args, m.ID); err == nil {
 			args = with
 		} else {
 			args = append(args, "--model", m.ID)
@@ -230,7 +241,7 @@ func (c *Config) ModelNames() []string { return slices.Clone(c.Data.Agents.Model
 func (c *Config) UnknownModel(name string) error {
 	if e, ok := c.Data.Agents.Models.M[name]; ok && e.Kind == "" {
 		return fmt.Errorf("%s names no kind: set agents.models%s.kind (%s)", Compact(name), key(name),
-			strings.Join(c.kinds.Names(), ", "))
+			strings.Join(c.Kinds().Names(), ", "))
 	}
 	names := strings.Join(c.ModelNames(), ", ")
 	if names == "" {
@@ -277,7 +288,7 @@ func (c *Config) checkModelRef(ref string, described map[string]agents.Kind) err
 	if strings.HasSuffix(ref, ":") {
 		return fmt.Errorf("%s names no effort after the colon", Compact(ref))
 	}
-	check := func() error { return c.kinds.CheckEffortArgs(m.Kind, m.Args, effort) }
+	check := func() error { return c.Kinds().CheckEffortArgs(m.Kind, m.Args, effort) }
 	if k, ok := described[m.Kind]; ok {
 		check = func() error { return agents.CheckEffortOf(k, m.Args, effort) }
 	}
