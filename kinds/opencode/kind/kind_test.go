@@ -246,6 +246,26 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 	}
 }
 
+// OpenCode states a model's variants only inside its running server, so a variant cannot be checked: the seeded
+// deepseek model with a mistyped `hgh` passes with a WARN naming it unchecked (the model's default runs), not a
+// refusal.
+func TestEffortsUncheckedWarns(t *testing.T) {
+	k := opencode(t, t.TempDir())
+	const model = "opencode-go/deepseek-v4.1-flash"
+	var log bytes.Buffer
+	old := agents.Log
+	agents.Log = &log
+	err := agents.CheckEffortOf(k, model, []string{"--model", model}, "hgh")
+	agents.Log = old
+	if err != nil {
+		t.Errorf("an unchecked variant refused: %v, want it passed", err)
+	}
+	want := "obor: WARN kind opencode: OpenCode states variants only inside its server: effort hgh goes to it unchecked\n"
+	if log.String() != want {
+		t.Errorf("logged %q, want %q", log.String(), want)
+	}
+}
+
 // a resume's env names the session in ResumeVar (the plugin's server process has no --session in its argv); a fresh
 // start has the variable there as "" (unset: the pane's shell may hold an earlier resume's), and the manifest's vars
 // name it so every other kind's start unsets it too.

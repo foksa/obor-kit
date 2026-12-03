@@ -17,6 +17,24 @@ func LastLine(text string) string {
 	return ""
 }
 
+// HelpText is a --help listing read from a successful run's stdout and stderr: stdout's text, then stderr's on its own
+// line when stdout did not end one (a CLI may print its listing on either stream: agy 1.5.23 prints it on stderr). Each
+// empty stream is left out.
+func HelpText(stdout, stderr []byte) []byte {
+	if len(stdout) == 0 {
+		return stderr
+	}
+	if len(stderr) == 0 {
+		return stdout
+	}
+	out := make([]byte, 0, len(stdout)+len(stderr)+1)
+	out = append(out, stdout...)
+	if out[len(out)-1] != '\n' {
+		out = append(out, '\n')
+	}
+	return append(out, stderr...)
+}
+
 // HelpOption is the text of the option flag in a --help listing: its line and the indented lines after it, up to the
 // next option, joined by spaces; "" when no line starts with the flag.
 func HelpOption(help, flag string) string {

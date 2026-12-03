@@ -244,11 +244,21 @@ const stubHelp = "Usage: pi [options]\n" +
 	"  --extension, -e <path>         Load an extension file\n"
 
 // piCLI is pi answered by the kind's own Handle (the real --help read) with a stub `pi` on PATH whose --help answers
-// help, under a temp HOME its cache goes to.
+// help on stdout, under a temp HOME its cache goes to.
 func piCLI(t *testing.T, help string) agents.Kind {
 	t.Helper()
+	return piCLIHelp(t, help, false)
+}
+
+// piCLIHelp is piCLI with the stub's --help listing on stdout, or on stderr when helpStderr is set.
+func piCLIHelp(t *testing.T, help string, helpStderr bool) agents.Kind {
+	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte("#!/bin/sh\ncat <<'EOF'\n"+help+"EOF\n"), 0o755); err != nil {
+	script := "#!/bin/sh\ncat <<'EOF'\n" + help + "EOF\n"
+	if helpStderr {
+		script = "#!/bin/sh\ncat >&2 <<'EOF'\n" + help + "EOF\n"
+	}
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
@@ -263,20 +273,30 @@ func piCLI(t *testing.T, help string) agents.Kind {
 	return k
 }
 
-// The efforts come from `pi --help`: the manifest names none, the call reads the stub's line, a level in it passes
-// and one outside it is refused naming the list and where it was read.
+// The efforts come from `pi --help` (the stub's line, its stream unverified): the manifest names none, the call reads
+// the line on either stream, a level in it passes and one outside it is refused naming the list and where it was read.
 func TestEfforts(t *testing.T) {
-	k := piCLI(t, stubHelp)
-	want := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
-		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
-	}
-	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "xhigh"); err != nil {
-		t.Errorf("a level the --help line lists: %v", err)
-	}
-	got := `effort "turbo" is not one of the efforts pi --help lists (off, minimal, low, medium, high, xhigh, max)`
-	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err == nil || err.Error() != got {
-		t.Errorf("a level the --help line lacks: %v, want %q", err, got)
+	for _, c := range []struct {
+		name       string
+		helpStderr bool
+	}{
+		{"the help on stdout", false},
+		{"the help on stderr", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := piCLIHelp(t, stubHelp, c.helpStderr)
+			want := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+			if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+				t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
+			}
+			if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "xhigh"); err != nil {
+				t.Errorf("a level the --help line lists: %v", err)
+			}
+			got := `effort "turbo" is not one of the efforts pi --help lists (off, minimal, low, medium, high, xhigh, max)`
+			if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err == nil || err.Error() != got {
+				t.Errorf("a level the --help line lacks: %v, want %q", err, got)
+			}
+		})
 	}
 }
 

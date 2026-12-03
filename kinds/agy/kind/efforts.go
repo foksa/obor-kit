@@ -43,8 +43,9 @@ func readEfforts(bin string) ([]string, string, error) {
 	return list, Name + " --help", nil
 }
 
-// helpOutput is bin --help in its own process group, under effortsLimit: its output, or an error naming the failure (a
-// non-zero exit with its stderr's last line, a timeout, no bin). The group is killed with it.
+// helpOutput is bin --help in its own process group, under effortsLimit: its stdout and stderr together (agy 1.5.23
+// prints its listing on stderr), or an error naming the failure (a non-zero exit with its stderr's last line, a
+// timeout, no bin). The group is killed with it.
 func helpOutput(bin string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), effortsLimit)
 	defer cancel()
@@ -69,5 +70,5 @@ func helpOutput(bin string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	}
-	return stdout.Bytes(), nil
+	return agents.HelpText(stdout.Bytes(), stderr.Bytes()), nil
 }
