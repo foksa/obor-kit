@@ -722,3 +722,17 @@ func TestReset(t *testing.T) {
 		}
 	}
 }
+
+// Handle refuses a request of another version and a call the kind does not answer, naming why.
+func TestHandleRefuses(t *testing.T) {
+	for _, c := range []struct {
+		call, req, why string
+	}{
+		{"describe", `{"version":2}`, "request version 2"},
+		{"nope", `{"version":1}`, `no call "nope"`},
+	} {
+		if out, err := kind.Handle(c.call, []byte(c.req)); out != nil || err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("Handle(%q, %s) = %q, %v; want no reply and %q", c.call, c.req, out, err, c.why)
+		}
+	}
+}

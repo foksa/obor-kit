@@ -650,3 +650,19 @@ func TestDeliver(t *testing.T) {
 		t.Errorf("Deliver = %+v, %v; want the record's socket", d, ok)
 	}
 }
+
+// Handle refuses a request of another version, a call the kind does not answer and a request that is no JSON, naming
+// why.
+func TestHandleRefuses(t *testing.T) {
+	for _, c := range []struct {
+		call, req, why string
+	}{
+		{"describe", `{"version":2}`, "request version 2"},
+		{"mcp-lane", `{"version":1}`, `no call "mcp-lane"`},
+		{"start", `hello`, "malformed request"},
+	} {
+		if out, err := kind.Handle(c.call, []byte(c.req)); out != nil || err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("Handle(%q, %s) = %q, %v; want no reply and %q", c.call, c.req, out, err, c.why)
+		}
+	}
+}
