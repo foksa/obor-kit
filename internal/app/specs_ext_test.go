@@ -190,13 +190,15 @@ func TestSpecSet(t *testing.T) {
 		if err != nil || !ok || row.Rev != 2 || row.Text != "# T-1 — B\n\nDifficulty: medium\n" || row.SetBy != "lead" {
 			t.Errorf("stored spec %+v, %v, %v; want rev 2 \"B\" set by lead", row, ok, err)
 		}
+		const ownerText = "# T-1 — by the owner\n\nDifficulty: medium\n"
 		reply, err := r.ask(&wire.SpecSetReq{Envelope: wire.Envelope{Root: r.p.Root,
-			CallID: "o1"}, Task: "T-1", Spec: "# T-1 — by the owner\n\nDifficulty: medium\n"})
+			CallID: "o1"}, Task: "T-1", Spec: ownerText})
 		if err != nil || specSetLine(reply) != "SET T-1 rev 3" {
 			t.Fatalf("spec set by the owner: %q, %v; want SET T-1 rev 3", reply, err)
 		}
-		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" {
-			t.Errorf("stored spec %+v, %v, %v; want rev 3 set by owner", row, ok, err)
+		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" ||
+			row.Text != ownerText {
+			t.Errorf("stored spec %+v, %v, %v; want the owner's rev 3 text", row, ok, err)
 		}
 		// The receipt is a folded fact: a retry after a restart answers the original reply and keeps the newer spec.
 		r.stop()
@@ -204,8 +206,9 @@ func TestSpecSet(t *testing.T) {
 		if got := r.setSpec("s1", "# T-1 — A\n\nDifficulty: medium\n"); specSetLine(got) != "SET T-1 rev 1" {
 			t.Errorf("s1 retried after the restart: %q, want its original SET T-1 rev 1", got)
 		}
-		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" {
-			t.Errorf("spec after the retry %+v, %v, %v; want rev 3 set by owner", row, ok, err)
+		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" ||
+			row.Text != ownerText {
+			t.Errorf("spec after the retry %+v, %v, %v; want the owner's rev 3 text", row, ok, err)
 		}
 	})
 }
