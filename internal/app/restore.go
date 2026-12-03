@@ -42,11 +42,10 @@ import (
 // socket gone) the first stream is the reconnect: herdr restarted. A stream ended by the terminal's answer (a refresh,
 // events_lost) or by ctx is no loss. At serve's first connect the terminal restarted while serve was down (a machine
 // restart, herdr first and serve later; herdr restarted while serve was stopped or re-execing) when the snapshot's
-// Instance is another than InstanceFile records (written at every connect where it changed, and at the connect that
-// read it from the file the old name reads: the sweep retires that file), or when nothing is recorded and the terminal
-// started after serve's last activity (the newest record of the project's log as its replay left it, before this
-// serve's start-up appended any: a brand-new project, or a terminal that ran before it, restores nothing). The same
-// instance restores nothing, nor does a terminal whose start is not known.
+// Instance is another than InstanceFile records (written at every connect where it changed), or when nothing is
+// recorded and the terminal started after serve's last activity (the newest record of the project's log as its replay
+// left it, before this serve's start-up appended any: a brand-new project, or a terminal that ran before it, restores
+// nothing). The same instance restores nothing, nor does a terminal whose start is not known.
 //
 // Either way a serve re-exec (every build) or restart on the same terminal restores nothing, so a role agent stopped on
 // purpose stays at its shell, and the first connect after obor stop restores nothing (its pause in force when serve
@@ -131,7 +130,7 @@ func (a *App) dropOtherKind() {
 		a.logf("terminal: %v: read as %s's records", err, was)
 	}
 	if was != kind {
-		for _, f := range []string{InstanceFile(a.opt.Root), legacyInstanceFile(a.opt.Root), RunsFile(a.opt.Root)} {
+		for _, f := range []string{InstanceFile(a.opt.Root), RunsFile(a.opt.Root)} {
 			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
 				a.logf("terminal: %s's record %s not removed: %v", was, filepath.Base(f), err)
 			}
@@ -147,31 +146,17 @@ func (a *App) dropOtherKind() {
 	}
 }
 
-// legacyInstanceFile is where serve kept it under the name that named herdr: a serve that finds no InstanceFile reads
-// this one once, so an upgrade is not read as a terminal restart. The sweep retires it.
-func legacyInstanceFile(root string) string {
-	return filepath.Join(project.StateDir(root), "herdr-instance")
-}
-
-// recordedInstance is the terminal instance serve recorded last ("": none), from InstanceFile, else from the file the
-// old name reads (legacy: it came from there, and serve writes it under the new name at that connect). An error: neither
-// file could be read.
-func recordedInstance(root string) (inst string, legacy bool, err error) {
+// recordedInstance is the terminal instance serve recorded last ("": none), from InstanceFile. An error: it could not be
+// read.
+func recordedInstance(root string) (inst string, err error) {
 	b, err := os.ReadFile(InstanceFile(root))
-	if err == nil {
-		return strings.TrimSpace(string(b)), false, nil
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
 	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return "", false, err
-	}
-	b, err = os.ReadFile(legacyInstanceFile(root))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return "", false, nil
-		}
-		return "", false, err
+		return "", err
 	}
-	return strings.TrimSpace(string(b)), true, nil
+	return strings.TrimSpace(string(b)), nil
 }
 
 // recordedRuns is the panes' runs serve recorded in RunsFile (empty: none recorded). An error: it could not be read.
@@ -223,7 +208,7 @@ func (a *App) restoreWhy(snap port.Snapshot, first, lost bool) restoreCall {
 		a.logf("terminal: its start is not known (the adapter names no instance): no restore at serve's first connect")
 		return restoreCall{}
 	}
-	was, _, err := recordedInstance(a.opt.Root)
+	was, err := recordedInstance(a.opt.Root)
 	if err != nil {
 		a.logf("terminal: %v: read as no instance recorded", err)
 	}
@@ -348,9 +333,7 @@ func (a *App) writeRuns(runs map[string]string) {
 }
 
 // connectRestore starts the restore call names (why "": none; restoreWhy) once the stream's snapshot is applied, and
-// records the panes' runs its step recorded, and the terminal's instance: under the new name when it changed, and when
-// it was read from the legacy file, whose name the sweep retires (so an upgraded project keeps its record after that
-// pass).
+// records the panes' runs its step recorded, and the terminal's instance when it changed.
 func (a *App) connectRestore(ctx context.Context, wg *sync.WaitGroup, snap port.Snapshot, call restoreCall) {
 	if a.opt.Restore == nil || a.opt.Root == "" {
 		return
@@ -360,8 +343,8 @@ func (a *App) connectRestore(ctx context.Context, wg *sync.WaitGroup, snap port.
 	}
 	a.writeRuns(call.runs)
 	cur := snap.Instance
-	was, legacy, _ := recordedInstance(a.opt.Root) // an error reads as no instance recorded
-	if cur == "" || cur == was && !legacy {
+	was, _ := recordedInstance(a.opt.Root) // an error reads as no instance recorded
+	if cur == "" || cur == was {
 		return
 	}
 	if err := project.WriteAtomic(InstanceFile(a.opt.Root), []byte(cur+"\n")); err != nil {

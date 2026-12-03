@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -79,49 +78,6 @@ func (r *fakeRestorer) RestoreProject(ctx context.Context, _ string, _ port.Lost
 		if open && r.restart != nil {
 			r.restart(agent)
 		}
-	}
-}
-
-// The upgrade: serve finds the instance only under the old file's name (the one naming herdr) and reads it once as the
-// recorded instance, so a terminal that did not restart does not restore; the instance is written under the new name
-// even though it did not change. The sweep retires the old file: a later connect still sees the instance under the new
-// name, so it restores nothing (with nothing recorded, the terminal's start after serve's last activity would).
-func TestFirstConnectWritesTheLegacyInstanceUnderTheNewName(t *testing.T) {
-	t.Parallel()
-	h := newHarness(t)
-	h.log(event.Record{Task: event.ServeTask, Step: event.StepNeedsYou, Kind: event.KindFact,
-		Data: []byte(`{"reason":"serve restart on the new obor binary failed: failed"}`)})
-	started := h.now.Add(time.Hour) // after the load's activity: with nothing recorded this restores
-	inst := started.UTC().Format(time.RFC3339Nano)
-	old := legacyInstanceFile(h.root)
-	if _, err := os.Stat(InstanceFile(h.root)); !os.IsNotExist(err) {
-		t.Fatalf("precondition: the instance is under the new name (%v)", err)
-	}
-	if err := os.MkdirAll(filepath.Dir(old), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	h.write(old, inst+"\n")
-	fr := &fakeRestorer{}
-	h.a.opt.Restore = fr
-	h.a.loadProject()
-	var wg sync.WaitGroup
-	firstRestoreConnect(h, &wg, port.Snapshot{Instance: inst})
-	wg.Wait()
-	if fr.calls != 0 {
-		t.Errorf("restores = %d, want none: the old file records the same instance", fr.calls)
-	}
-	if b, err := os.ReadFile(InstanceFile(h.root)); err != nil || strings.TrimSpace(string(b)) != inst {
-		t.Errorf("instance under the new name = %q, %v; want %q: the old file's instance, though it did not change", b, err, inst)
-	}
-	// The sweep retired the old file: the new name alone still records the instance.
-	if err := os.Remove(old); err != nil {
-		t.Fatal(err)
-	}
-	var again sync.WaitGroup
-	firstRestoreConnect(h, &again, port.Snapshot{Instance: inst})
-	again.Wait()
-	if fr.calls != 0 {
-		t.Errorf("restores = %d, want none: the new name records the same instance", fr.calls)
 	}
 }
 
