@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -96,6 +98,26 @@ var failRows = map[string]failRow{
 	}, pending: func(r *loopRig) {
 		if r.scratch.Gates.Load() != 3 || !r.hasPrefix("1 fact failed{gate: git I/O: index.lock exists") {
 			r.t.Fatalf("want 3 gates, each counted: gates %d: %q", r.scratch.Gates.Load(), r.steps())
+		}
+	}},
+	// The worker writes on after its task_done: the fake's Test refuses the dirty lane before a checkout, as
+	// checks.Scratch does (internal/checks' TestLaneTest*); the change is kept.
+	"test (lane dirty)": {step: "test", arm: func(r *loopRig, _ *answers) func() {
+		dirty := filepath.Join(r.lane, "scratch-note.txt")
+		r.scratch.Arm("Gate", func(context.Context) error { return os.WriteFile(dirty, []byte("still writing\n"), 0o644) })
+		return func() {
+			if got := r.p.Read(dirty); got != "still writing\n" {
+				r.t.Errorf("the worker's uncommitted file %q, want it kept", got)
+			}
+			r.scratch.Arm("Gate", nil)
+			if err := os.Remove(dirty); err != nil {
+				r.t.Fatal(err)
+			}
+		}
+	}, pending: func(r *loopRig) {
+		if r.scratch.Tests.Load() == 0 || r.scratch.LaneAt("L-01") != "" {
+			r.t.Fatalf("want the test tried and the dirty lane on its branch: tests %d, lane at %q",
+				r.scratch.Tests.Load(), r.scratch.LaneAt("L-01"))
 		}
 	}},
 	"publish (git I/O)": {step: "publish", arm: func(r *loopRig, ans *answers) func() {

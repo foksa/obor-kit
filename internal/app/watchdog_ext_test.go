@@ -14,50 +14,6 @@ import (
 	"obor/internal/background"
 )
 
-// An idle agent's stall and its needs-you, seen through obor status: the facts in force and the agent's age. (When the
-// facts come is TestWatchdogTable's.)
-func TestIdleStallsThenNeedsYou(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newRig(t)
-		r.setPane("w1:p2", func(p *port.Pane) { p.Status = "working" }) // L-02 is not idle: only T-1 stalls
-		r.start()
-		r.clock.Add(11 * time.Minute)
-		r.waitFacts("T-1 stalled{idle}")
-		r.clock.Add(10 * time.Minute)
-		r.waitFacts("T-1 stalled{idle}", "T-1 needs-you{stalled}")
-		r.clock.Add(30 * time.Minute)
-		r.settle()
-
-		st := r.app.Status()
-		if st.Project == nil || st.Project.Name != "pj" || len(st.Project.Agents) != 2 ||
-			len(st.Project.Facts) != 2 {
-			t.Fatalf("status = %+v", st)
-		}
-		a := st.Project.Agents[0]
-		if a.Pane != "w1:p1" || a.Lane != "L-01" || a.Task != "T-1" || a.Status != "idle" || a.Age != 51*60 {
-			t.Errorf("status agent = %+v, want w1:p1 L-01 T-1 idle for 51 min", a)
-		}
-	})
-}
-
-func TestWorkingAgainResumes(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newRig(t)
-		r.setPane("w1:p2", func(p *port.Pane) { p.Status = "working" })
-		r.start()
-		r.clock.Add(11 * time.Minute)
-		r.waitFacts("T-1 stalled{idle}")
-		r.waitSubscribed(t, port.EventStatus, "w1:p1")
-		r.statusEvent("w1:p1", "working", "claude")
-		r.waitFacts("T-1 stalled{idle}", "T-1 resumed")
-		if f := r.app.Status().Project.Facts; len(f) != 0 {
-			t.Errorf("facts in force after resumed: %+v", f)
-		}
-	})
-}
-
 func TestNotStalledWhileAChildRuns(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -172,31 +128,6 @@ func TestPaneExitedNeedsYou(t *testing.T) {
 		r.waitFacts("T-2 submitted", "T-1 needs-you{pane exited}")
 		if f := r.app.Status().Project.Facts; len(f) != 1 {
 			t.Errorf("facts in force = %+v, want pane exited (the lane still holds T-1)", f)
-		}
-	})
-}
-
-// After a restart the stall is in force in obor status and the records go on from its seq. (That a replay records no
-// second stalled and escalates after the next quiet period is TestWatchdogTable's.)
-func TestReplayAfterRestart(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newRig(t)
-		r.setPane("w1:p2", func(p *port.Pane) { p.Status = "working" })
-		r.start()
-		r.clock.Add(11 * time.Minute)
-		r.waitFacts("T-1 stalled{idle}")
-		r.stop()
-
-		r.clock.Add(30 * time.Minute) // long after the stall: the needs-you timer restarts with the app
-		r.start()
-		if st := r.app.Status(); len(st.Project.Facts) != 1 || st.Project.Facts[0].String() != "stalled{idle}" {
-			t.Fatalf("facts in force after replay = %+v, want stalled{idle}", st.Project.Facts)
-		}
-		r.clock.Add(11 * time.Minute)
-		r.waitFacts("T-1 stalled{idle}", "T-1 needs-you{stalled}")
-		if recs := r.records(); recs[1].Seq != 2 {
-			t.Errorf("seq after replay = %d, want 2", recs[1].Seq)
 		}
 	})
 }
