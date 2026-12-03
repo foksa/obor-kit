@@ -14,9 +14,6 @@ import (
 func TestPromptsWriteReadPrune(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	if rows, err := ReadPromptsAt(root, PromptQuery{Agent: "pj-l1"}, 10); err != nil || len(rows) != 0 {
-		t.Fatalf("no database: %v %v; want none", err, rows)
-	}
 	db, err := OpenRW(File(root))
 	if err != nil {
 		t.Fatal(err)
@@ -54,7 +51,11 @@ func TestPromptsWriteReadPrune(t *testing.T) {
 			t.Errorf("%s: stored", c.name)
 		}
 	}
-	db.Close() // serve down: the readers open the file read-only
+	db.Close() // serve down: the reader opens the file read-only
+	ro, err := OpenRO(File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	seqs := func(rows []PromptRow) string {
 		var out []string
@@ -78,22 +79,23 @@ func TestPromptsWriteReadPrune(t *testing.T) {
 		{"nothing", PromptQuery{Agent: "pj-nobody"}, 10, ""},
 		{"no limit", PromptQuery{Agent: "pj-l1"}, 0, ""},
 	} {
-		rows, err := ReadPromptsAt(root, c.q, c.limit)
+		rows, err := ReadPrompts(ro, c.q, c.limit)
 		if err != nil || seqs(rows) != c.want {
 			t.Errorf("%s: %q %v; want %q", c.name, seqs(rows), err, c.want)
 		}
 	}
-	rows, err := ReadPromptsAt(root, PromptQuery{Job: "T-1/1/work"}, 10)
+	rows, err := ReadPrompts(ro, PromptQuery{Job: "T-1/1/work"}, 10)
 	if err != nil || len(rows) != 2 || rows[0].Text != "work one, spec rev 2" || rows[0].Rev != 2 ||
 		rows[1].Text != "work one" || rows[1].Rev != 1 || rows[0].TS != at.Add(5*time.Hour).Format(time.RFC3339) {
 		t.Errorf("the job's rows: %+v %v; want its newest text first", rows, err)
 	}
-	rows, err = ReadPromptsAt(root, PromptQuery{Agent: "pj-rev"}, 10)
+	rows, err = ReadPrompts(ro, PromptQuery{Agent: "pj-rev"}, 10)
 	if err != nil || len(rows) != 2 || rows[0].Kind != PromptStart || rows[0].Text != "Review RV-1." || rows[0].Task != "" ||
 		rows[1].Kind != PromptBrief || rows[1].TS != at.Add(3*time.Hour).Format(time.RFC3339) {
 		t.Errorf("pj-rev's rows: %+v %v", rows, err)
 	}
 
+	ro.Close()
 	db, err = OpenRW(File(root))
 	if err != nil {
 		t.Fatal(err)

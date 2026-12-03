@@ -134,7 +134,7 @@ func (a *App) Run(_ context.Context, args []string) (herdrapp.Reply, error) {
 	case "--version":
 		return ok("herdr-app " + a.version + "\n"), nil
 	case "commands":
-		return ok(string(herdrapp.Contract())), nil
+		return ok(string(Contract())), nil
 	case "ls":
 		if a.down {
 			return a.noWindow(), nil

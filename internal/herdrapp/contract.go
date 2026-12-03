@@ -1,7 +1,6 @@
 package herdrapp
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -9,9 +8,9 @@ import (
 
 // Commands is every command this client sends in `herdr-app do` and, for each, the arguments it puts in it: the one
 // list of what obor depends on in herdr-app's command surface. TestContract checks it against the committed copy of
-// `herdr-app commands` (testdata/herdr-app-0.1.16.commands.json, the version MinVersion names); a call that sends a
-// new command or argument adds it here in the same change. The CLI's verbs beside them are `ls`, `do <command>
-// <json>`, `commands` and `--version`.
+// `herdr-app commands` (herdrapptest/testdata/herdr-app-0.1.16.commands.json, the version MinVersion names); a call
+// that sends a new command or argument adds it here in the same change. The CLI's verbs beside them are `ls`, `do
+// <command> <json>`, `commands` and `--version`.
 var Commands = map[string][]string{
 	"space.new":    {"name", "folder"},
 	"space.rename": {"id", "name"},
@@ -20,13 +19,6 @@ var Commands = map[string][]string{
 	"tab.new":      {"name", "space", "folder"},
 	"tab.rename":   {"id", "name"},
 }
-
-//go:embed testdata/herdr-app-0.1.16.commands.json
-var contract []byte
-
-// Contract is the committed copy of herdr-app MinVersion's `herdr-app commands`: what Commands is checked against and
-// what Drift compares an installed app with.
-func Contract() []byte { return slices.Clone(contract) }
 
 // CommandsOf parses a `herdr-app commands` answer: each command's name and its argument names. An answer with no
 // command is an error (a spelling drift that parsed as nothing is not a contract).
@@ -54,20 +46,20 @@ func CommandsOf(b []byte) (map[string][]string, error) {
 	return out, nil
 }
 
-// Drift lists how an installed app's `herdr-app commands` answer differs from the committed copy, one line per
+// Drift lists how an installed app's `herdr-app commands` answer differs from want, the committed copy, one line per
 // command: one the app lacks, an argument it lacks or adds, one the app has that the copy does not. The commands'
 // order and their descriptions are not compared.
-func Drift(installed []byte) ([]string, error) {
+func Drift(want, installed []byte) ([]string, error) {
 	have, err := CommandsOf(installed)
 	if err != nil {
 		return nil, err
 	}
-	want, err := CommandsOf(contract)
+	wanted, err := CommandsOf(want)
 	if err != nil {
 		return nil, err
 	}
 	var out []string
-	for name, args := range want {
+	for name, args := range wanted {
 		got, ok := have[name]
 		if !ok {
 			out = append(out, name+": command gone")
@@ -85,7 +77,7 @@ func Drift(installed []byte) ([]string, error) {
 		}
 	}
 	for name := range have {
-		if _, ok := want[name]; !ok {
+		if _, ok := wanted[name]; !ok {
 			out = append(out, name+": new command")
 		}
 	}
