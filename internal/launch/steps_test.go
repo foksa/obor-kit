@@ -77,6 +77,7 @@ func TestLaunchFirstPromptStep(t *testing.T) {
 	x := setup(t)
 	lead := launch.Target{Agent: "pj-lead", Kind: "claude", Role: "lead"}
 	worker := launch.Target{Agent: "pj-l-01", Kind: "claude", Role: "worker", Lane: "L-01"}
+	integrator := launch.Target{Agent: "pj-int", Kind: "claude", Role: "integrator"}
 	for _, c := range []struct {
 		name               string
 		tg                 launch.Target
@@ -97,6 +98,9 @@ func TestLaunchFirstPromptStep(t *testing.T) {
 			job: "T-1/1/work", prompt: wire.WakeLine("T-1/1/work"), wake: wire.WakeLine("T-1/1/work"), with: "T-1/1/work"},
 		{name: "a resumed worker with its job: the wake typed", tg: worker, sid: "sid-1", job: "T-1/1/work",
 			wake: wire.WakeLine("T-1/1/work"), with: "T-1/1/work"},
+		{name: "a fresh integrator with its job (its role's, no lane): the job's wake", tg: integrator,
+			req: launch.Request{Fresh: true}, job: "T-2/2/resolve", prompt: wire.WakeLine("T-2/2/resolve"),
+			wake: wire.WakeLine("T-2/2/resolve"), with: "T-2/2/resolve"},
 		{name: "a job serve cannot tell: refused", tg: worker, sid: "sid-1", jobErr: errors.New("serve down"),
 			fail: "pj-l-01 not restarted (nothing stopped): serve down"},
 		{name: "restart's own refusal as it is", tg: worker, sid: "sid-1",
@@ -104,9 +108,9 @@ func TestLaunchFirstPromptStep(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			l := x.launcher(&bytes.Buffer{})
-			asked := 0
-			l.Job = func(context.Context, string, string) (string, error) {
-				asked++
+			var asked []string
+			l.Job = func(_ context.Context, role, lane string) (string, error) {
+				asked = append(asked, role+"/"+lane)
 				return c.job, c.jobErr
 			}
 			prompt, wake, job, err := l.FirstPrompt(context.Background(), c.tg, c.req, c.sid)
@@ -122,8 +126,10 @@ func TestLaunchFirstPromptStep(t *testing.T) {
 			if prompt != c.prompt || wake != c.wake || job != c.with {
 				t.Errorf("prompt %q wake %q job %q, want %q %q %q", prompt, wake, job, c.prompt, c.wake, c.with)
 			}
-			if want := c.req.Prompt == "" && c.tg.Role == "worker"; (asked == 1) != want {
-				t.Errorf("Job asked %d times, want asked %v", asked, want)
+			if want := c.req.Prompt == "" && (c.tg.Role == "worker" || c.tg.Role == "integrator"); (len(asked) == 1) != want {
+				t.Errorf("Job asked %q, want asked once %v", asked, want)
+			} else if want && asked[0] != c.tg.Role+"/"+c.tg.Lane {
+				t.Errorf("Job asked for %q, want the target's role and lane %s/%s", asked[0], c.tg.Role, c.tg.Lane)
 			}
 		})
 	}

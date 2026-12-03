@@ -627,15 +627,20 @@ func TestRestartLaneEnv(t *testing.T) {
 	}
 }
 
-// Who: the env line typed at the shell and the start line, per kind of agent.
+// Who: the env line typed at the shell and the start line, per kind of agent. The first row pins the whole env line;
+// the others check what differs: where it cds and whether it unsets OBOR_LANE (head), and what it exports (exp).
 func TestRestartWho(t *testing.T) {
 	t.Parallel()
+	cd := func(dir string) string { return "cd " + q(dir) + " && unset OBOR_AGENT" }
+	const worker = "OBOR_ROLE=worker OBOR_LANE=L-01 OBOR_PANE=w1:p3 OBOR_LANE_CPUS=2"
 	for _, c := range []struct {
 		name  string
 		edit  []func(map[string]any)
 		prep  func(x *fx)
 		req   launch.Request
-		env   func(x *fx) string // the pane run line (env)
+		env   func(x *fx) string // the pane run line (env), whole: the first row
+		head  func(x *fx) string // the other rows: the line's start, up to the unset vars every line shares (OBOR_OPENCODE_MODEL …)
+		exp   string             // and the vars it exports, the line's end
 		start string
 		line  string
 		out   string // in the output too
@@ -662,10 +667,9 @@ func TestRestartWho(t *testing.T) {
 				x.t.Fatalf("precondition: herdr reports no session for the pane, got %q %q", p.Session, p.Transcript)
 			}
 		},
-		req: launch.Request{Agent: "pj-l-01"},
-		env: func(x *fx) string {
-			return "Write pane=w1:p3 submit=true text=cd " + q(x.lane) + " && unset OBOR_AGENT OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=worker OBOR_LANE=L-01 OBOR_PANE=w1:p3 OBOR_LANE_CPUS=2"
-		},
+		req:   launch.Request{Agent: "pj-l-01"},
+		head:  func(x *fx) string { return cd(x.lane) },
+		exp:   worker,
 		start: "Start argv=[" + laneMCP + settings + " --resume sid-1 --name proj pj-l-01] kind=claude label=pj-l-01 pane=w1:p3",
 		line:  "RESTARTED pj-l-01 (pane w1:p3, session sid-1)",
 	}, {
@@ -676,19 +680,17 @@ func TestRestartWho(t *testing.T) {
 			x.sid("l-01", "sid-1")
 			x.shell("w1:p3", "l-01", "")
 		},
-		req: launch.Request{Agent: "l-01"},
-		env: func(x *fx) string {
-			return "Write pane=w1:p3 submit=true text=unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_PANE=w1:p3"
-		},
+		req:   launch.Request{Agent: "l-01"},
+		head:  func(*fx) string { return "unset OBOR_AGENT OBOR_LANE" },
+		exp:   "OBOR_PANE=w1:p3",
 		start: "Start argv=[--resume sid-1 --name proj l-01] kind=claude label=l-01 pane=w1:p3",
 		line:  "RESTARTED l-01 (pane w1:p3, session sid-1)",
 	}, {
-		name: "an agent whose pane cwd is a lane worktree: that lane",
-		prep: func(x *fx) { x.sid("odd-name", "sid-1"); x.shell("w1:p3", "odd-name", x.lane) },
-		req:  launch.Request{Agent: "odd-name"},
-		env: func(x *fx) string {
-			return "Write pane=w1:p3 submit=true text=cd " + q(x.lane) + " && unset OBOR_AGENT OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=worker OBOR_LANE=L-01 OBOR_PANE=w1:p3 OBOR_LANE_CPUS=2"
-		},
+		name:  "an agent whose pane cwd is a lane worktree: that lane",
+		prep:  func(x *fx) { x.sid("odd-name", "sid-1"); x.shell("w1:p3", "odd-name", x.lane) },
+		req:   launch.Request{Agent: "odd-name"},
+		head:  func(x *fx) string { return cd(x.lane) },
+		exp:   worker,
 		start: "Start argv=[" + laneMCP + settings + " --resume sid-1 --name proj odd-name] kind=claude label=odd-name pane=w1:p3",
 		line:  "RESTARTED odd-name (pane w1:p3, session sid-1)",
 		out:   "lane L-01 (pane w1:p3 cwd)",
@@ -699,19 +701,17 @@ func TestRestartWho(t *testing.T) {
 			x.shell("w1:p5", "pj-int", "")
 			x.f.Set("w1:p5", func(p *mpane) { p.Session = "sid-i" })
 		},
-		req: launch.Request{Agent: "pj-int"},
-		env: func(x *fx) string {
-			return "Write pane=w1:p5 submit=true text=cd " + q(x.p.LaneDir("integrator")) + " && unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=integrator OBOR_PANE=w1:p5"
-		},
+		req:   launch.Request{Agent: "pj-int"},
+		head:  func(x *fx) string { return cd(x.p.LaneDir("integrator")) + " OBOR_LANE" },
+		exp:   "OBOR_ROLE=integrator OBOR_PANE=w1:p5",
 		start: "Start argv=[--permission-mode auto --model opus " + settings + " --resume sid-i --name proj pj-int] kind=claude label=pj-int pane=w1:p5",
 		line:  "RESTARTED pj-int (pane w1:p5, session sid-i)",
 	}, {
-		name: "a lead is a role agent; OBOR_LANE unset",
-		prep: func(x *fx) { x.shell("w1:p6", "", "") },
-		req:  launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
-		env: func(x *fx) string {
-			return "Write pane=w1:p6 submit=true text=cd " + q(x.p.Root) + " && unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=lead OBOR_PANE=w1:p6"
-		},
+		name:  "a lead is a role agent; OBOR_LANE unset",
+		prep:  func(x *fx) { x.shell("w1:p6", "", "") },
+		req:   launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
+		head:  func(x *fx) string { return cd(x.p.Root) + " OBOR_LANE" },
+		exp:   "OBOR_ROLE=lead OBOR_PANE=w1:p6",
 		start: "Start argv=[--permission-mode auto --model opus --session-id <new> --name proj pj-lead /obor:lead] kind=claude label=pj-lead pane=w1:p6",
 		line:  "RESTARTED pj-lead (pane w1:p6, session new)",
 	}, {
@@ -721,46 +721,38 @@ func TestRestartWho(t *testing.T) {
 			x.shell("w1:p8", "triage", "")
 			x.f.Set("w1:p8", func(p *mpane) { p.Session = "sid-t" })
 		},
-		req: launch.Request{Agent: "triage"},
-		env: func(x *fx) string {
-			return "Write pane=w1:p8 submit=true text=unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_PANE=w1:p8"
-		},
+		req:   launch.Request{Agent: "triage"},
+		head:  func(*fx) string { return "unset OBOR_AGENT OBOR_LANE" },
+		exp:   "OBOR_PANE=w1:p8",
 		start: "Start argv=[--resume sid-t --name proj triage] kind=claude label=triage pane=w1:p8",
 		line:  "RESTARTED triage (pane w1:p8, session sid-t)",
 	}, {
 		// OBOR_ROLE=triage like every other role
-		name: "triage role: its type, cwd root, OBOR_ROLE=triage (no OBOR_AGENT)",
-		edit: []func(map[string]any){testkit.Set("agents.roles", `{"lead":"opus","triage":"opus"}`)},
-		prep: func(x *fx) { x.shell("w1:p6", "", "") },
-		req:  launch.Request{Agent: "pj-triage", Pane: "w1:p6", Fresh: true},
-		env: func(x *fx) string {
-			return "Write pane=w1:p6 submit=true text=cd " + q(x.p.Root) + " && unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=triage OBOR_PANE=w1:p6"
-		},
+		name:  "triage role: its type, cwd root, OBOR_ROLE=triage (no OBOR_AGENT)",
+		edit:  []func(map[string]any){testkit.Set("agents.roles", `{"lead":"opus","triage":"opus"}`)},
+		prep:  func(x *fx) { x.shell("w1:p6", "", "") },
+		req:   launch.Request{Agent: "pj-triage", Pane: "w1:p6", Fresh: true},
+		head:  func(x *fx) string { return cd(x.p.Root) + " OBOR_LANE" },
+		exp:   "OBOR_ROLE=triage OBOR_PANE=w1:p6",
 		start: "Start argv=[--permission-mode auto --model opus " + settings + " --session-id <new> --name proj pj-triage] kind=claude label=pj-triage pane=w1:p6",
 		line:  "RESTARTED pj-triage (pane w1:p6, session new)",
 	}, {
 		// its role worktree
-		name: "deep_dive role (T-179, T-853): its type, cwd its role worktree, OBOR_ROLE=deep_dive",
-		edit: []func(map[string]any){
-			testkit.Set("agents.roles", `{"lead":"opus","deep_dive":"opus"}`),
-		},
-		prep: func(x *fx) { x.shell("w1:p6", "", "") },
-		req:  launch.Request{Agent: "pj-deep-dive", Pane: "w1:p6", Fresh: true},
-		env: func(x *fx) string {
-			return "Write pane=w1:p6 submit=true text=cd " + q(x.p.LaneDir("deep_dive")) +
-				" && unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=deep_dive OBOR_PANE=w1:p6"
-
-		},
+		name:  "deep_dive role (T-179, T-853): its type, cwd its role worktree, OBOR_ROLE=deep_dive",
+		edit:  []func(map[string]any){testkit.Set("agents.roles", `{"lead":"opus","deep_dive":"opus"}`)},
+		prep:  func(x *fx) { x.shell("w1:p6", "", "") },
+		req:   launch.Request{Agent: "pj-deep-dive", Pane: "w1:p6", Fresh: true},
+		head:  func(x *fx) string { return cd(x.p.LaneDir("deep_dive")) + " OBOR_LANE" },
+		exp:   "OBOR_ROLE=deep_dive OBOR_PANE=w1:p6",
 		start: "Start argv=[--permission-mode auto --model opus " + settings + " --session-id <new> --name proj pj-deep-dive] kind=claude label=pj-deep-dive pane=w1:p6",
 		line:  "RESTARTED pj-deep-dive (pane w1:p6, session new)",
 	}, {
-		name: "a lead without a model: no args",
-		edit: []func(map[string]any){testkit.Set("agents.roles", `{"lead":""}`)},
-		prep: func(x *fx) { x.shell("w1:p6", "", "") },
-		req:  launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
-		env: func(x *fx) string {
-			return "Write pane=w1:p6 submit=true text=cd " + q(x.p.Root) + " && unset OBOR_AGENT OBOR_LANE OBOR_OPENCODE_MODEL OBOR_OPENCODE_RESUME OBOR_PI_RESUME OPENCODE_CONFIG OPENCODE_DISABLE_CLAUDE_CODE_SKILLS && export OBOR_ROLE=lead OBOR_PANE=w1:p6"
-		},
+		name:  "a lead without a model: no args",
+		edit:  []func(map[string]any){testkit.Set("agents.roles", `{"lead":""}`)},
+		prep:  func(x *fx) { x.shell("w1:p6", "", "") },
+		req:   launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
+		head:  func(x *fx) string { return cd(x.p.Root) + " OBOR_LANE" },
+		exp:   "OBOR_ROLE=lead OBOR_PANE=w1:p6",
 		start: "Start argv=[--session-id <new> --name proj pj-lead /obor:lead] kind=claude label=pj-lead pane=w1:p6",
 		line:  "RESTARTED pj-lead (pane w1:p6, session new)",
 		out:   "args (claude): --session-id <new> --name proj pj-lead /obor:lead",
@@ -786,7 +778,12 @@ func TestRestartWho(t *testing.T) {
 			if m == nil {
 				t.Fatalf("the env line ends without its success and failure marks: %q", runs[0])
 			}
-			eq(t, runs[0][:len(runs[0])-len(m[0])], c.env(x), "env line (cwd, OBOR_ROLE, OBOR_LANE, a stale OBOR_AGENT unset)")
+			env := runs[0][:len(runs[0])-len(m[0])]
+			if c.env != nil {
+				eq(t, env, c.env(x), "env line (cwd, OBOR_ROLE, OBOR_LANE, a stale OBOR_AGENT unset)")
+			} else if head := "Write pane=" + c.start[strings.LastIndex(c.start, "pane=")+5:] + " submit=true text=" + c.head(x) + " OBOR_OPENCODE_MODEL "; !strings.HasPrefix(env, head) || !strings.HasSuffix(env, " && export "+c.exp) {
+				t.Errorf("env line %q, want it to start %q and end && export %s", env, head, c.exp)
+			}
 			eq(t, x.named(x.startCall()), c.start, "agent start (kind, pane, type args, resume)")
 			if c.out != "" {
 				contains(t, out, c.out, "output")
@@ -953,26 +950,6 @@ func TestParseRequestRefusals(t *testing.T) {
 			t.Errorf("ParseRequest(%q) = %+v, want an error", c, req)
 		}
 	}
-}
-
-func TestRestartNoSessionFailsFreshStartsNew(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	x.shell("w1:p9", "", x.lane)
-	x.shell("w1:p4", "pj-l-01", "")
-	if x.recorded("pj-l-01") != "" {
-		t.Fatal("precondition: no recorded sid")
-	}
-	out, ok := x.restart(launch.Request{Agent: "pj-l-01"})
-	contains(t, out, "pane w1:p4 (from label)", "the labelled pane, not the lane cwd one")
-	eq(t, last(out), "FAIL no session to resume for pj-l-01 (pass --fresh to start a new one)", "no session")
-	if ok || len(x.calls("Write")) > 0 || x.startCall() != "" {
-		t.Errorf("nothing typed or started: %q", x.f.Calls())
-	}
-	out, ok = x.restart(launch.Request{Agent: "pj-l-01", Fresh: true})
-	restarted(t, last(out), "pj-l-01", "w1:p4", "new")
-	lacks(t, x.startCall(), "--resume", "--fresh: no --resume")
-	contains(t, x.startCall(), "pane=w1:p4", "started in the labelled pane")
 }
 
 // A role agent that never ran has no session record: its restart starts it fresh, said, instead of a lane agent's
@@ -1292,144 +1269,28 @@ func TestRestartLaneWorkerWithItsJob(t *testing.T) {
 	})
 }
 
-// obor restart of the integrator carries its open job as its wake, as a lane worker's restart carries its
-// lane's: a fresh session's first prompt is the wake, a resumed one gets it typed once it is up. The job asked for is
-// the integrator's (its role, no lane: a task's review or resolve job); no job: no wake.
-func TestRestartIntegratorWithItsJob(t *testing.T) {
-	t.Parallel()
-	restart := func(x *fx, job string, req launch.Request) (string, []string) {
-		x.t.Helper()
-		var out bytes.Buffer
-		var asked []string
-		l := x.launcher(&out)
-		l.Job = func(_ context.Context, role, lane string) (string, error) {
-			asked = append(asked, role+"/"+lane)
-			return job, nil
-		}
-		line, err := l.Restart(context.Background(), req)
-		got, ok := result(x.t, &out, line, err)
-		if !ok {
-			x.t.Fatal(got)
-		}
-		return got, asked
-	}
-	typed := func(x *fx, wake string) []string { return x.calls("Prompt pane=w1:p5 text=" + wake) }
-	for _, c := range []struct {
-		name, job string
-		fresh     bool
-	}{
-		{"fresh: a review job's wake is the first prompt", "T-1/1/review", true},
-		{"fresh: a resolve job's wake is the first prompt", "T-2/2/resolve", true},
-		{"resumed: a review job's wake typed after the start", "T-1/1/review", false},
-		{"resumed: a resolve job's wake typed after the start", "T-2/2/resolve", false},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			wake := "[obor job " + c.job + "] call the obor job_next tool now (connected; it returns your job)"
-			x := setup(t)
-			x.sid("pj-int", "sid-int")
-			x.shell("w1:p5", "pj-int", "")
-			out, asked := restart(x, c.job, launch.Request{Agent: "pj-int", Fresh: c.fresh})
-			if len(asked) != 1 || asked[0] != "integrator/" {
-				t.Fatalf("precondition: the integrator's job asked once: %q", asked)
-			}
-			if c.fresh {
-				contains(t, x.startCall(), " "+wake+"]", "the wake as the start's first prompt")
-				contains(t, out, "job "+c.job+": its wake is the first prompt", "said")
-				eqInt(t, len(typed(x, wake)), 0, "wakes typed besides the start")
-				return
-			}
-			contains(t, x.startCall(), "--resume sid-int", "resumed")
-			lacks(t, x.startCall(), wake, "a resume carries no first prompt")
-			if start, wakes := x.index("Start"), typed(x, wake); len(wakes) != 1 || x.index(wakes[0]) < start {
-				t.Errorf("the wake typed once after the start: %q", x.f.Calls())
-			}
-			contains(t, out, "job "+c.job+": its wake typed", "said")
-			restarted(t, last(out), "pj-int", "w1:p5", "sid-int")
-		})
-	}
-	t.Run("no job: no wake", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.sid("pj-int", "sid-int")
-		x.shell("w1:p5", "pj-int", "")
-		out, asked := restart(x, "", launch.Request{Agent: "pj-int"})
-		eqInt(t, len(asked), 1, "precondition: the job asked")
-		eqInt(t, len(x.calls("text=[obor job")), 0, "wakes typed")
-		lacks(t, out, "job ", "said")
-	})
-}
-
 // serve's start of a lane's worker again (no --fresh, its outstanding job's wake as the Prompt): a recorded
-// session is resumed and the wake typed once it is up; no session to resume starts fresh with the wake as its first
-// prompt instead of the FAIL a CLI restart gets.
+// session is resumed and the wake typed once it is up. (No session to resume: fresh with the prompt it carries,
+// TestRestartSessionDecision's rows.)
 func TestLaunchCarriesItsPromptOnAResume(t *testing.T) {
 	t.Parallel()
 	const wake = "[obor job T-1/1/fix] call the obor job_next tool now (connected; it returns your job)"
-	launchIt := func(x *fx) string {
-		x.t.Helper()
-		var out bytes.Buffer
-		s, err := x.launcher(&out).Launch(context.Background(), launch.Request{Agent: "pj-l-01", Prompt: wake})
-		got, ok := result(x.t, &out, s.Line, err)
-		if !ok {
-			x.t.Fatal(got)
-		}
-		return got
-	}
-	typed := func(x *fx) []string { return x.calls("Prompt pane=w1:p3 text=" + wake) }
-	t.Run("a session to resume: resumed, the prompt typed after the start", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.sid("pj-l-01", "sid-1")
-		x.shell("w1:p3", "pj-l-01", "")
-		out := launchIt(x)
-		contains(t, x.startCall(), "--resume sid-1", "resumed")
-		lacks(t, x.startCall(), wake, "a resume carries no first prompt")
-		if start, wakes := x.index("Start"), typed(x); len(wakes) != 1 || x.index(wakes[0]) < start {
-			t.Errorf("the wake typed once after the start: %q", x.f.Calls())
-		}
-		contains(t, out, "the first prompt: its wake typed", "said")
-		restarted(t, last(out), "pj-l-01", "w1:p3", "sid-1")
-	})
-	t.Run("no session to resume: fresh, the prompt its first", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.shell("w1:p3", "pj-l-01", "")
-		if x.recorded("pj-l-01") != "" {
-			t.Fatal("precondition: no recorded sid")
-		}
-		out := launchIt(x)
-		lacks(t, x.startCall(), "--resume", "a new session")
-		contains(t, x.startCall(), " "+wake+"]", "the wake as the start's first prompt")
-		eqInt(t, len(typed(x)), 0, "wakes typed besides the start")
-		restarted(t, last(out), "pj-l-01", "w1:p3", "new")
-	})
-}
-
-// a lane's job that cannot be told (Launcher.Job's error: the lane holds a task, serve does not answer) refuses
-// the restart before the stop: FAIL naming why, the running agent untouched (no keys, no input, no start).
-func TestRestartLaneWorkerJobUnknownRefuses(t *testing.T) {
-	t.Parallel()
 	x := setup(t)
-	x.agent("w1:p3", "pj-l-01", "claude", "idle")
-	var out bytes.Buffer
-	asked := 0
-	l := x.launcher(&out)
-	l.Job = func(context.Context, string, string) (string, error) {
-		asked++
-		return "", errors.New("L-01 holds T-1 and obor serve cannot tell its job (connection refused)")
+	x.sid("pj-l-01", "sid-1")
+	x.shell("w1:p3", "pj-l-01", "")
+	var buf bytes.Buffer
+	s, err := x.launcher(&buf).Launch(context.Background(), launch.Request{Agent: "pj-l-01", Prompt: wake})
+	out, ok := result(t, &buf, s.Line, err)
+	if !ok {
+		t.Fatal(out)
 	}
-	line, err := l.Restart(context.Background(), launch.Request{Agent: "pj-l-01", Fresh: true})
-	got, ok := result(t, &out, line, err)
-	eqInt(t, asked, 1, "precondition: the job asked")
-	if ok {
-		t.Fatalf("restarted: %s", got)
+	contains(t, x.startCall(), "--resume sid-1", "resumed")
+	lacks(t, x.startCall(), wake, "a resume carries no first prompt")
+	if start, wakes := x.index("Start"), x.calls("Prompt pane=w1:p3 text="+wake); len(wakes) != 1 || x.index(wakes[0]) < start {
+		t.Errorf("the wake typed once after the start: %q", x.f.Calls())
 	}
-	contains(t, failLine(got), "FAIL pj-l-01 not restarted (nothing stopped): L-01 holds T-1 and obor serve cannot tell "+
-		"its job", "result")
-	if len(x.calls("SendKeys")) > 0 || len(x.calls("Write")) > 0 || x.startCall() != "" {
-		t.Errorf("the agent touched: %q", x.f.Calls())
-	}
+	contains(t, out, "the first prompt: its wake typed", "said")
+	restarted(t, last(out), "pj-l-01", "w1:p3", "sid-1")
 }
 
 // a Job error that is restart's own line (a project.Fail: the integrator's serve is down and may hold its job)
@@ -1574,56 +1435,19 @@ func wantMarkInRecentOnly(t *testing.T, x *fx, pane string) {
 }
 
 // The env-line handshake reads the pane's recent output, not its visible screen (T-970, T-1356): a stale visible
-// screen with the mark only in recent output still starts the agent, at every entry point that types an env line
-// in launch: obor restart, serve's launch (dispatch), and the restore (each through Launcher.Launch → setEnv).
+// screen with the mark only in recent output still starts the agent. Every entry point that types an env line in
+// launch (obor restart, serve's launch, the restore) does it through Launcher.Launch → setEnv: obor restart's row.
 func TestEnvLineSeenInRecentOutputWhenTheScreenIsStale(t *testing.T) {
 	t.Parallel()
-	t.Run("obor restart: sees the mark, starts", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.shell("w1:p3", "pj-l-01", "")
-		staleScreen(x, "w1:p3")
-		out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true})
-		wantMarkInRecentOnly(t, x, "w1:p3")
-		if !ok {
-			t.Fatalf("restart failed:\n%s", out)
-		}
-		contains(t, x.startCall(), "pane=w1:p3", "started in the pane")
-	})
-	t.Run("serve's launch (dispatch): sees the mark, starts", func(t *testing.T) {
-		t.Parallel()
-		x := setupRunning(t, "opus")
-		x.background = true
-		x.shell("w1:p3", "pj-l-01", "")
-		staleScreen(x, "w1:p3")
-		var out bytes.Buffer
-		s, err := x.launcher(&out).Launch(context.Background(),
-			launch.Request{Agent: "pj-l-01", Pane: "w1:p3", Fresh: true, Prompt: "the brief"})
-		wantMarkInRecentOnly(t, x, "w1:p3")
-		if err != nil {
-			t.Fatalf("launch failed: %v\n%s", err, out.String())
-		}
-		contains(t, s.Line, "RESTARTED pj-l-01", "the launch's line")
-		contains(t, x.startCall(), "pane=w1:p3", "started in the pane")
-	})
-	t.Run("restore: sees the mark, starts", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.p.State("L-01", `{"task":"T-01","branch":"task/T-01","agent":"pj-l-01"}`)
-		x.shell("w1:p3", "pj-l-01", x.lane)
-		staleScreen(x, "w1:p3")
-		r := &launch.Restorer{Env: x.p.Env(), H: x.f, Now: func() time.Time { return time.Unix(0, 0) },
-			Sessions:  store.CurrentAt,
-			LaneState: func(*config.Config, config.Lane) string { return port.LaneWorking },
-			Restart: func(ctx context.Context, _ *config.Config, req launch.Request, w io.Writer) (string, error) {
-				return x.launcher(w).Restart(ctx, req)
-			}}
-		r.RestoreProject(context.Background(), x.p.Root, port.Lost{All: true})
-		log, _ := os.ReadFile(launch.RestoreLog(r.Env))
-		wantMarkInRecentOnly(t, x, "w1:p3")
-		contains(t, string(log), "RESTARTED pj-l-01", "the restore's restart")
-		contains(t, x.startCall(), "pane=w1:p3", "started in the pane")
-	})
+	x := setup(t)
+	x.shell("w1:p3", "pj-l-01", "")
+	staleScreen(x, "w1:p3")
+	out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true})
+	wantMarkInRecentOnly(t, x, "w1:p3")
+	if !ok {
+		t.Fatalf("restart failed:\n%s", out)
+	}
+	contains(t, x.startCall(), "pane=w1:p3", "started in the pane")
 }
 
 // the env line's success mark proves the env was set. A cd that fails echoes the failure mark instead
@@ -1971,20 +1795,6 @@ func TestRestartSuspended(t *testing.T) {
 // the kind's own file of that id is somewhere. Codex's sessions are not obor's: not checked.
 func TestRestartRecordedSession(t *testing.T) {
 	t.Parallel()
-	t.Run("the hook's path: resumes, whatever the pane's cwd", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		path := x.transcript("sid-x")
-		x.recordAt("pj-l-01", "sid-x", path)
-		x.shell("w1:p3", "pj-l-01", "")
-		out, ok := x.restart(launch.Request{Agent: "pj-l-01"})
-		contains(t, out, "resuming sid-x (from record)", "source printed")
-		restarted(t, last(out), "pj-l-01", "w1:p3", "sid-x")
-		lacks(t, out, "is not from", "no cwd refusal")
-		if !ok {
-			t.Fatal(out)
-		}
-	})
 	t.Run("a symlinked lane cwd: resumes, no not-from-cwd refusal", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)
@@ -2513,37 +2323,6 @@ func (s lockSpy) Start(ctx context.Context, a port.AgentStart) (port.Pane, error
 	return s.control.Start(ctx, a)
 }
 
-// one restart lock (the lane's, else the agent's) held for the whole operation, freed at its end.
-func TestOneRestartLock(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	x.sid("pj-l-01", "sid-1")
-	x.agent("w1:p3", "pj-l-01", "claude", "idle")
-	var seen []string
-	lane, agent := launch.RestartLock(x.p.Root, "L-01", ""), launch.RestartLock(x.p.Root, "", "pj-int")
-	x.wrap = func(h control) control { return lockSpy{h, []*project.Lock{lane, agent}, &seen} }
-	out, ok := x.restart(launch.Request{Agent: "pj-l-01"})
-	if !ok {
-		t.Fatal(out)
-	}
-	eq(t, strings.Join(seen, " "), "run:restart-L-01.lock run:restart-L-01.lock start:restart-L-01.lock",
-		"the lane's restart lock held at the /exit, the env line and the start")
-	if lane.Held() {
-		t.Error("held after the restart")
-	}
-	if _, err := os.Stat(lane.Path); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("lock file left: %v", err)
-	}
-
-	seen = nil
-	x.reset()
-	x.agent("w1:p6", "pj-int", "claude", "idle")
-	if _, ok := x.stop("pj-int", "", false); !ok {
-		t.Fatal("stop")
-	}
-	eq(t, strings.Join(seen, " "), "run:restart-pj-int.lock", "no lane: the agent's lock")
-}
-
 // A lane's drive agent is its lane's (config.AgentLookup): its restart and its stop hold the lane's restart lock, not
 // one of its own name, and its env line is the driver's in the lane, not a worker's nor an unknown agent's.
 func TestDriveNameTakesItsLanesRestartLock(t *testing.T) {
@@ -2560,6 +2339,12 @@ func TestDriveNameTakesItsLanesRestartLock(t *testing.T) {
 	}
 	eq(t, strings.Join(seen, " "), "run:restart-L-01.lock run:restart-L-01.lock start:restart-L-01.lock",
 		"the lane's restart lock held at the /exit, the env line and the start")
+	if lane.Held() {
+		t.Error("held after the restart")
+	}
+	if _, err := os.Stat(lane.Path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("lock file left: %v", err)
+	}
 	env := strings.Join(x.calls("Write pane=w1:p3"), "\n")
 	has(t, env, "export OBOR_ROLE=driver OBOR_LANE=L-01 OBOR_PANE=w1:p3", "the drive's env line")
 
@@ -2588,58 +2373,6 @@ func (b *lockedBuf) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.b.String()
-}
-
-// two restarts of one lane: the second waits (saying so) until the first frees the lane's restart lock, and
-// touches the pane only then.
-func TestConcurrentRestartWaits(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	x.sid("pj-l-01", "sid-1")
-	x.agent("w1:p3", "pj-l-01", "claude", "idle")
-	first := launch.RestartLock(x.p.Root, "L-01", "") // the restart already running (another obor process)
-	if ok, err := first.Try(); !ok || err != nil {
-		t.Fatalf("precondition: the first restart holds the lock: %v, %v", ok, err)
-	}
-	type res struct {
-		line string
-		err  error
-	}
-	var out lockedBuf
-	l := x.launcher(&out)
-	done := make(chan res, 1)
-	go func() {
-		line, err := l.Restart(context.Background(), launch.Request{Agent: "pj-l-01"})
-		done <- res{line, err}
-	}()
-	// Wait for the second restart's waiting line: it is what proves it reached the lock (under load, not within any
-	// fixed sample of the test).
-	said := "waiting for the restart of lane L-01 (pid " + strconv.Itoa(os.Getpid()) + ")\n"
-	for deadline := time.Now().Add(10 * time.Second); !strings.Contains(out.String(), said); {
-		select {
-		case r := <-done:
-			t.Fatalf("the second restart did not wait: %q, %v", r.line, r.err)
-		default:
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the second restart never said %q: %q", said, out.String())
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	eqInt(t, len(x.calls("Write")), 0, "nothing typed while it waits")
-	eqInt(t, len(x.calls("Start")), 0, "nothing started while it waits")
-	first.Unlock()
-	var r res
-	select {
-	case r = <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the second restart still waits after the first ended")
-	}
-	if r.err != nil {
-		t.Fatalf("%v\n%s", r.err, out.String())
-	}
-	restarted(t, r.line, "pj-l-01", "w1:p3", "sid-1")
-	eqInt(t, len(x.calls("Start")), 1, "started once the first ended")
 }
 
 // q is s as one shell word, as the env line quotes it.

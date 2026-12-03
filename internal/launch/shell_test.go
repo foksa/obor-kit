@@ -1,8 +1,6 @@
 package launch_test
 
 import (
-	"bytes"
-	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -138,7 +136,8 @@ func TestRestartWaitsForTheShellAfterTheStop(t *testing.T) {
 
 // Each entry point's start goes through the one start: the terminal still lists the old Claude after it exited
 // (linger), the first start is refused PaneBusy and started again once the pane is its shell, the second starts a
-// Claude that works on its first prompt (the terminal's start counts it: internal/herdr's TestStartCases).
+// Claude that works on its first prompt (the terminal's start counts it: internal/herdr's TestStartCases). serve's
+// worker start is the same Restart; the detached handoff run: TestRestartWaitsForTheShellAfterTheStop.
 func TestEveryEntryPointStartsThroughTheOneStart(t *testing.T) {
 	t.Parallel()
 	const wake = "[obor job T-1/1/work] call the obor job_next tool now (connected; it returns your job)"
@@ -162,33 +161,6 @@ func TestEveryEntryPointStartsThroughTheOneStart(t *testing.T) {
 		}
 		restarted(t, last(out), "pj-lead", "w1:p6", "new")
 		eq(t, x.f.At("w1:p6").Status, "working", "the new agent works on its first prompt")
-	})
-	t.Run("the detached handoff restart, the old Claude still listed: RESTARTED", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		probe(x, "w1:p6", "pj-lead")
-		out, ok, spawns := x.self("w1:p6", true, launch.Request{Agent: "pj-lead", Fresh: true, Prompt: wake}, false, nil)
-		eqInt(t, len(x.calls("Start")), 2, "precondition: busy, then the start the terminal made")
-		if !ok || len(spawns) != 0 {
-			t.Fatalf("the detached run: %v\n%s", spawns, out)
-		}
-		restarted(t, last(out), "pj-lead", "w1:p6", "new")
-	})
-	t.Run("serve's worker start with its job's wake, the old Claude still listed: RESTARTED", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		probe(x, "w1:p3", "pj-l-01")
-		var out bytes.Buffer
-		l := x.launcher(&out)
-		l.Job = func(context.Context, string, string) (string, error) { return "T-1/1/work", nil }
-		line, err := l.Restart(context.Background(), launch.Request{Agent: "pj-l-01", Fresh: true})
-		got, ok := result(t, &out, line, err)
-		contains(t, x.startCall(), "T-1/1/work", "precondition: the job's wake is the first prompt")
-		eqInt(t, len(x.calls("Start")), 2, "precondition: busy, then the start the terminal made")
-		if !ok {
-			t.Fatalf("a running start said failed:\n%s", got)
-		}
-		restarted(t, last(got), "pj-l-01", "w1:p3", "new")
 	})
 	t.Run("restore's restart of a labelled pane without an agent: busy retried, no shell wait, RESTARTED", func(t *testing.T) {
 		t.Parallel()

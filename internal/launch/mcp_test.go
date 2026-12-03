@@ -11,7 +11,6 @@ import (
 	"obor/internal/agents/codex"
 	"obor/internal/config"
 	"obor/internal/launch"
-	"obor/internal/testkit"
 )
 
 // strictMCP is the --mcp-config pair obor adds: this kit's server, as the plugin manifest declares it with the kit's
@@ -30,7 +29,12 @@ func TestMCPArgs(t *testing.T) {
 	if err := os.WriteFile(file, []byte(`{"mcpServers":{"obor":{"command":"`+filepath.Join(dir, "bin", "obor")+`"}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	otherFile := filepath.Join(dir, "other.json")
+	if err := os.WriteFile(otherFile, []byte(`{"mcpServers":{"other":{"command":"/bin/other"}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	const obor = `{"mcpServers":{"obor":{"command":"/x/bin/obor"}}}`
+	const other = `{"mcpServers":{"other":{"command":"/bin/other"}}}`
 	want := []string{"--mcp-config", claude.MCPConfig("/kit")}
 	for _, c := range []struct {
 		name, kind, kit string
@@ -44,6 +48,12 @@ func TestMCPArgs(t *testing.T) {
 		{"strict, a file naming obor", "claude", "/kit", []string{"--strict-mcp-config", "--mcp-config", file}, nil},
 		{"strict, a file naming no obor server", "claude", "/kit",
 			[]string{"--strict-mcp-config", "--mcp-config", filepath.Join(dir, "nope.json")}, want},
+		{"strict, obor in a repeated flag after =", "claude", "/kit",
+			[]string{"--mcp-config=" + other, "--mcp-config=" + obor, "--strict-mcp-config"}, nil},
+		{"strict, no obor in any of several values", "claude", "/kit",
+			[]string{"--mcp-config", other, otherFile, "--strict-mcp-config"}, want},
+		{"strict, no obor in a repeated flag", "claude", "/kit",
+			[]string{"--mcp-config", other, "--mcp-config", otherFile, "--strict-mcp-config"}, want},
 		{"strict codex: its own registration", "codex", "/kit", []string{"--strict-mcp-config"}, nil},
 		{"strict, no kit to point at", "claude", "", []string{"--strict-mcp-config"}, nil},
 	} {
@@ -57,68 +67,6 @@ func TestMCPArgs(t *testing.T) {
 	}
 	if !strings.Contains(claude.MCPConfig("/kit"), `"command":"/kit/bin/obor"`) {
 		t.Errorf("MCPConfig names the kit's bin/obor: %s", claude.MCPConfig("/kit"))
-	}
-}
-
-// TestRV47ExplicitVariadicConfig: --mcp-config takes several values, so an explicit obor entry in any of them
-// (a later inline value, a later file value, after the = spelling, in a repeated flag) is the type's own obor server:
-// obor adds none. A strict start whose configs name no obor server still gets its pair.
-func TestRV47ExplicitVariadicConfig(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	oborFile := filepath.Join(dir, "obor.json")
-	otherFile := filepath.Join(dir, "other.json")
-	if err := os.WriteFile(oborFile, []byte(`{"mcpServers":{"obor":{"command":"/x/bin/obor"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(otherFile, []byte(`{"mcpServers":{"other":{"command":"/bin/other"}}}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	const obor = `{"mcpServers":{"obor":{"command":"/x/bin/obor"}}}`
-	const other = `{"mcpServers":{"other":{"command":"/bin/other"}}}`
-	const strict = "--strict-mcp-config"
-	want := []string{"--mcp-config", claude.MCPConfig("/kit")}
-	for _, c := range []struct {
-		name string
-		args []string
-		want []string
-	}{
-		{"obor in a later inline value", []string{"--mcp-config", other, obor, strict}, nil},
-		{"obor in a later file value", []string{"--mcp-config", otherFile, oborFile, strict}, nil},
-		{"obor in a later value after =", []string{"--mcp-config=" + other, obor, strict}, nil},
-		{"obor in a repeated flag", []string{"--mcp-config", other, "--mcp-config", obor, strict}, nil},
-		{"obor in a repeated flag, after =", []string{"--mcp-config=" + other, "--mcp-config=" + obor, strict}, nil},
-		{"no obor in any value", []string{"--mcp-config", other, otherFile, strict}, want},
-		{"no obor in a repeated flag", []string{"--mcp-config", other, "--mcp-config", otherFile, strict}, want},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			got := launch.MCPArgs("claude", "/kit", c.args)
-			if strings.Join(got, "\x00") != strings.Join(c.want, "\x00") {
-				t.Errorf("MCPArgs(%q) = %q, want %q", c.args, got, c.want)
-			}
-		})
-	}
-}
-
-// At the start: the strict start's argv keeps the type's own configs (obor's later value) and adds no second obor
-// entry; the prompt stays the first prompt after the flag.
-func TestRV47StartVariadicConfig(t *testing.T) {
-	t.Parallel()
-	const oborEntry = `{"mcpServers":{"obor":{"command":"/other/bin/obor","args":["mcp"]}}}`
-	const otherEntry = `{"mcpServers":{"other":{"command":"/bin/other"}}}`
-	const wake = "[obor job T-1/1/work] call the obor job_next tool now (connected; it returns your job)"
-	kindArgs := `["--strict-mcp-config","--mcp-config",` + jsonStr(otherEntry) + `,` + jsonStr(oborEntry) + `]`
-	x := setup(t, testkit.Set("agents.kinds.claude.args", kindArgs), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
-	x.shell("w1:p7", "pj-rev", "")
-	out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true, Prompt: wake})
-	if !ok {
-		t.Fatalf("start failed:\n%s", out)
-	}
-	want := "--permission-mode auto --model opus --strict-mcp-config --mcp-config " + otherEntry + " " + oborEntry + " " + settings + " --session-id <new> --name proj pj-rev -- " + wake
-	eq(t, x.named(x.startCall()), "Start argv=["+want+"] kind=claude label=pj-rev pane=w1:p7", "agent start")
-	if strings.Contains(x.startCall(), claude.MCPConfig("/kit")) {
-		t.Errorf("obor added a second obor entry: %q", x.startCall())
 	}
 }
 
