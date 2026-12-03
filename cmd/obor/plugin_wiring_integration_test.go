@@ -12,7 +12,7 @@ import (
 	"obor/internal/testkit"
 )
 
-// bash plugin.test.sh case_pre_tool_use_missing_binary_denies: no Go binary (no dist/obor, nothing in ~/.obor/bin) in a
+// no Go binary (no dist/obor, nothing in ~/.obor/bin) in a
 // obor project → every Bash / Edit / Write / NotebookEdit denied with the hint, except the repair command; other tools
 // and a cwd outside an obor project allowed.
 func TestPreToolUseMissingBinaryDenies(t *testing.T) {
@@ -51,7 +51,7 @@ func TestPreToolUseMissingBinaryDenies(t *testing.T) {
 	}
 }
 
-// bash plugin.test.sh case_pre_tool_use_stale_binary_denies: a stale dist/obor (no `has`) or a
+// a stale dist/obor (no `has`) or a
 // binary whose `has hook pre-tool-use` exits 1 is not run: the hint denies; a binary that has it runs.
 func TestPreToolUseStaleBinaryDenies(t *testing.T) {
 	t.Parallel()
@@ -88,7 +88,7 @@ func TestPreToolUseStaleBinaryDenies(t *testing.T) {
 	}
 }
 
-// bash plugin.test.sh case_pre_tool_use_hanging_binary_denies: a dist/obor whose `has` never returns
+// a dist/obor whose `has` never returns
 // → denied with the hint, the binary and its child reaped; the repair command allowed; the binary rebuilt runs.
 func TestPreToolUseHangingBinaryDenies(t *testing.T) {
 	t.Parallel()
@@ -120,11 +120,10 @@ func TestPreToolUseHangingBinaryDenies(t *testing.T) {
 	}
 }
 
-// case_session_start_no_binary_allows (tests/lib/gostub.sh no_binary_allows, no_binary_outside): with no usable Go
-// binary (missing, stale) the other hooks allow (no output, exit 0) with the hint once on stderr; a stale binary is never
-// run; a good binary runs; no obor project → silent. The shim's path is the same whatever the hook's name: the first
-// hook takes every step, each other hook the steps its name reaches (missing allows, good runs, asked by its name).
-// The hanging binary: TestOtherHooksHangingBinaryAllow.
+// with no usable Go binary (missing, stale) the other hooks allow (no output, exit 0) with the hint once on stderr;
+// a stale binary is never run; a good binary runs; no obor project → silent. The shim's path is the same whatever the
+// hook's name: the first hook takes every step, each other hook the steps its name reaches (missing allows, good runs,
+// asked by its name). The hanging binary: TestOtherHooksHangingBinaryAllow.
 func TestOtherHooksNoBinaryAllow(t *testing.T) {
 	t.Parallel()
 	k := newGitNoBinKit(t)
@@ -156,7 +155,7 @@ func TestOtherHooksNoBinaryAllow(t *testing.T) {
 	}
 }
 
-// case_session_start_no_binary_allows, the hanging binary: the other hooks allow with the hint, the binary is killed
+// the hanging binary: the other hooks allow with the hint, the binary is killed
 // (its pid is gone), it never runs the hook; rebuilt, it runs. The shim's path is the same whatever the hook's name
 // (TestOtherHooksNoBinaryAllow runs each name through the steps it reaches), so the first hook takes the hang.
 // Slow: it waits out the shim's hang watchdog (OBOR_HOOK_TIMEOUT, 1 s here: whole seconds, bin/obor's sleep).

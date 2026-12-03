@@ -27,7 +27,6 @@ func TestSmallCommandsBinary(t *testing.T) {
 		out  string // a regexp the whole stdout matches
 		err  string // a substring of stderr
 	}{
-		// bash run.test.sh case_help, case_rc_zero_and_unknown
 		{lane, []string{"run"}, 2, `FAIL usage: obor run .*\n`, ""},
 		{lane, []string{"run", "--help"}, 0, `usage: obor run .*\n`, ""},
 		{lane, []string{"run", "t", "-h"}, 0, `usage: obor run .*\ncommands\.t: echo ran  \(timeout 5 s, heavy\)\n`, ""},

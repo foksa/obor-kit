@@ -191,8 +191,7 @@ func eqStrings(t *testing.T, want, got []string, what string) {
 	}
 }
 
-// bash tests/skills.test.sh lead skill has frontmatter name and description
-// bash tests/skills.test.sh every skill file has frontmatter name and description
+// Every skill file has frontmatter name and description, the lead's too
 func TestSkillFrontmatter(t *testing.T) {
 	names := skillDirs(t)
 	if len(names) == 0 {
@@ -212,7 +211,7 @@ func TestSkillFrontmatter(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh frontmatter check rejects a missing block and fields after it
+// frontmatter check rejects a missing block and fields after it
 func TestFrontmatterFieldRejectsMissingBlockAndLateFields(t *testing.T) {
 	tests := []struct{ name, text, field, want string }{
 		{"no block", "# no frontmatter\nname: x\n", "name", ""},
@@ -229,7 +228,7 @@ func TestFrontmatterFieldRejectsMissingBlockAndLateFields(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh mentions count backticks and fences, not prose
+// mentions count backticks and fences, not prose
 func TestMentionsCountBackticksAndFencesNotProse(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
@@ -243,7 +242,7 @@ func TestMentionsCountBackticksAndFencesNotProse(t *testing.T) {
 	eqStrings(t, []string{"fenced", "ghost"}, missingSubs(t, r), "missing: dispatch is a Go command")
 }
 
-// bash tests/skills.test.sh every obor subcommand in skills and templates exists
+// every obor subcommand in skills and templates exists
 func TestEveryOborSubcommandInSkillsAndTemplatesExists(t *testing.T) {
 	found := oborMentions(t, filepath.Join(pluginRoot, "skills"), filepath.Join(pluginRoot, "templates"),
 		filepath.Join(pluginRoot, "docs", "agents"))
@@ -266,7 +265,7 @@ func contains(list []string, s string) bool {
 	return false
 }
 
-// bash tests/skills.test.sh skills are exactly lead and setup; the removed ones are absent
+// skills are exactly lead and setup; the removed ones are absent
 func TestSkillsAreExactlyLeadAndSetup(t *testing.T) {
 	eqStrings(t, []string{"lead", "setup"}, skillDirs(t), "skill dirs")
 	for _, s := range removedSkills {
@@ -276,7 +275,7 @@ func TestSkillsAreExactlyLeadAndSetup(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh every skill is declared self-chosen or user-invoked
+// every skill is declared self-chosen or user-invoked
 func TestEverySkillIsDeclaredSelfChosenOrUserInvoked(t *testing.T) {
 	names := skillDirs(t)
 	if len(names) == 0 {
@@ -289,7 +288,7 @@ func TestEverySkillIsDeclaredSelfChosenOrUserInvoked(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh self-chosen skills say when to use them and stay model-invocable
+// self-chosen skills say when to use them and stay model-invocable
 func TestSelfChosenSkillsSayWhenToUseThem(t *testing.T) {
 	for _, s := range selfChosenSkills {
 		md := skillMD(t, s)
@@ -302,7 +301,7 @@ func TestSelfChosenSkillsSayWhenToUseThem(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh user-invoked skills set disable-model-invocation and keep a description
+// user-invoked skills set disable-model-invocation and keep a description
 func TestUserInvokedSkillsSetDisableModelInvocation(t *testing.T) {
 	for _, s := range userInvokedSkills {
 		md := skillMD(t, s)
@@ -315,7 +314,7 @@ func TestUserInvokedSkillsSetDisableModelInvocation(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh every file a skill points to exists beside it
+// every file a skill points to exists beside it
 func TestEveryFileASkillPointsToExists(t *testing.T) {
 	refs := skillFileRefs(skillMD(t, "lead"))
 	for _, want := range []string{"review-brief.md"} {
@@ -368,7 +367,7 @@ func removedRefs(t *testing.T, paths ...string) []string {
 	return hits
 }
 
-// bash tests/skills.test.sh no reference to a removed skill in skills, templates, docs/agents, AGENTS.md, README, bin, internal, hooks
+// no reference to a removed skill in skills, templates, docs/agents, AGENTS.md, README, bin, internal, hooks
 func TestNoReferenceToARemovedSkill(t *testing.T) {
 	root := t.TempDir()
 	writeTree(t, root, map[string]string{
@@ -400,7 +399,7 @@ var (
 	readmeRowRe  = regexp.MustCompile(`\]\(([a-z][a-z0-9-]*\.md)\)`)
 )
 
-// bash tests/skills.test.sh every referenced role doc exists
+// every referenced role doc exists
 func TestEveryReferencedRoleDocExists(t *testing.T) {
 	for _, f := range []string{"advisor.md", "triage.md"} {
 		if _, err := os.Stat(filepath.Join(pluginRoot, "templates/agents", f)); err != nil {
@@ -427,7 +426,7 @@ func TestEveryReferencedRoleDocExists(t *testing.T) {
 	}
 }
 
-// bash tests/skills.test.sh role texts have no tuning log
+// role texts have no tuning log
 func TestRoleTextsHaveNoTuningLog(t *testing.T) {
 	var files []string
 	for _, g := range []string{"templates/agents/*.md", "docs/agents/*.md", "skills/*/*.md"} {

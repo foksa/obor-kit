@@ -257,8 +257,7 @@ func TestGithooksInstallIsWhatGitRuns(t *testing.T) {
 	x.commits(t, x.lane, x.gitEnv(), 0, "", "a lane commit after --remove")
 }
 
-// bash tests/githooks.test.sh case_setup_githooks_sets_refuses_removes is
-// TestGithooksSetsRefusesRemoves. The binary is a stub (hx.binary) at each case, never a build: the real binary's
+// The binary is a stub (hx.binary) at each case, never a build: the real binary's
 // whoami --can-push answers are cmd/obor's TestWhoamiCanPush.
 func TestGithooks(t *testing.T) {
 	t.Parallel()
@@ -368,9 +367,8 @@ func TestGithooks(t *testing.T) {
 				t.Errorf("push in a stopped project: exit %d\n%s", rc, errOut)
 			}
 		}},
-		// bash case_pre_commit_refuses_in_lane_allows_with_obor_merge_and_in_main and
-		// case_no_chain_no_dotgit_hooks_only_obors_rule: with nothing to chain (no obor.hooksChain, no
-		// .git/hooks/pre-commit), obor's rule alone decides the lane commit, OBOR_MERGE=1 and the main commit.
+		// with nothing to chain (no obor.hooksChain, no .git/hooks/pre-commit), obor's rule alone decides the lane
+		// commit, OBOR_MERGE=1 and the main commit.
 		{"pre-commit refuses in a lane, allows with OBOR_MERGE=1 and in main, nothing to chain", func(t *testing.T, x *hx) {
 			if got, _ := gitIn(x.Root, "config", "--get", "obor.hooksChain"); got != "" {
 				t.Fatalf("precondition: no chain: %q", got)
@@ -404,7 +402,6 @@ func TestGithooks(t *testing.T) {
 			x.binary("#!/bin/bash\necho 'role: driver'\n")
 			x.commits(t, x.lane, env, 1, unknown, "a driver line without a source line")
 		}},
-		// bash case_pre_commit_fails_closed_in_lane_without_a_usable_binary
 		{"pre-commit fails closed in a lane without a usable binary (none, stale, hanging); never fetches", func(t *testing.T, x *hx) {
 			env, curlLog := x.cold(t)
 			if _, err := os.Stat(filepath.Join(x.kit, "dist", "obor")); err == nil {
@@ -435,7 +432,6 @@ func TestGithooks(t *testing.T) {
 				t.Error("hanging binary: HEAD must not move")
 			}
 		}},
-		// bash case_pre_commit_allows_only_known_non_lane_sources
 		{"pre-commit allows only the known non-lane sources (env, none); empty and unknown are refused in a lane", func(t *testing.T, x *hx) {
 			env, _ := x.cold(t)
 			for _, s := range []struct{ source, want string }{
@@ -449,13 +445,11 @@ func TestGithooks(t *testing.T) {
 				x.commits(t, x.lane, env, rc, s.want, "source: "+s.source)
 			}
 		}},
-		// bash case_pre_commit_without_a_binary_allows_main_and_obor_merge
 		{"pre-commit without a binary still allows main and OBOR_MERGE=1", func(t *testing.T, x *hx) {
 			env, _ := x.cold(t)
 			x.commits(t, x.Root, env, 0, "", "main commit without a binary")
 			x.commits(t, x.lane, append(env, "OBOR_MERGE=1"), 0, "", "OBOR_MERGE=1 lane commit without a binary")
 		}},
-		// bash case_pre_commit_chains_to_failing_project_hook_refused
 		{"pre-commit chains to a failing project pre-commit: refused", func(t *testing.T, x *hx) {
 			calls := filepath.Join(x.Base, "own-hook.calls")
 			own := x.Write(".git/hooks/pre-commit", fmt.Sprintf("#!/bin/sh\necho ran >> %q\nexit 3\n", calls))
@@ -465,7 +459,6 @@ func TestGithooks(t *testing.T) {
 				t.Errorf("project's own hook ran once: %q", got)
 			}
 		}},
-		// bash case_no_config_is_a_noop
 		{"no .obor/config.json: hooks chain only", func(t *testing.T, x *hx) {
 			x.Git(x.Root, "rm", "-q", ".obor/config.json")
 			x.Git(x.Root, "commit", "-q", "-m", "no config")
@@ -552,7 +545,6 @@ func TestGithooks(t *testing.T) {
 				t.Error("pushed")
 			}
 		}},
-		// bash case_pre_push_refuses_after_a_passing_chain
 		{"obor's pre-push rule still refuses after a passing chained hook", func(t *testing.T, x *hx) {
 			remote := filepath.Join(x.Base, "remote.git")
 			x.Git(x.Base, "init", "-q", "--bare", remote)

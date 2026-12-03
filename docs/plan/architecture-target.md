@@ -1,15 +1,13 @@
 # Target architecture: core = agent automation, the rest behind adapters, plugins or config
 
-> Keep mode (keep-agent lanes) was removed on 2026-11-30: every lane starts a fresh agent per task.
-
 Cited here but no longer in the tree: `docs/research/architecture-inventory.md`,
-`docs/research/architecture-proposal-2026-11-05.md`, `docs/research/entity-model.md`, `docs/research/herdr-core.md`. Git
+`docs/research/architecture-proposal-2026-11-05.md`, `docs/research/entity-model.md` and the 10-30 herdr core study. Git
 keeps them: `git show v0.44.0:<path>`.
 
 Advisor (ob-fable, Claude Fable), 2026-11-08, at staging `15523f19`. For the owner to decide from; no tasks or specs
 here. Inputs: the owner's 11-08 direction (`docs/decisions.md` top three entries), `docs/research/architecture-inventory.md`
 and `docs/research/entity-model.md` (11-08, measured), `docs/research/architecture-proposal-2026-11-05.md`,
-`docs/research/architecture-advice-fable.md` (11-05), `docs/research/herdr-core.md`, `docs/plan/test-suite-rework.md`,
+`docs/research/architecture-advice-fable.md` (11-05), the 10-30 herdr core study, `docs/plan/test-suite-rework.md`,
 and the code at the baseline. Where the 11-05 advice said "no behaviour in config, no generic workflow", the owner's
 direction wins for the workflow, lanes and gate; §3 says how the two are reconciled (a selector and parameters, not an
 interpreter).
@@ -142,7 +140,7 @@ from herdr's agent detection via `--kind` (`port.go:17-38`, `effects.go:79`); a 
 status. Codex's turns already come from its transcript (`Caps.Turns`). The target names the status source per kind in
 the manifest: `status: terminal | hooks | transcript`. Claude could run on `hooks` today (its `UserPromptSubmit` and
 `Stop` hooks already reach serve, `hooks/hooks.json`); that is also what herdr-core needs (no agent detection,
-`docs/research/herdr-core.md` TL;DR). The core already branches on `Caps`, never on names (inventory axis 1 table:
+`docs/research/hc-probes.md`). The core already branches on `Caps`, never on names (inventory axis 1 table:
 ~15 sites); this adds one cap and removes the herdr dependency of the stop and turn rules.
 
 ### 2b. The terminal layer (owner's second)
@@ -170,8 +168,8 @@ implementation of herdr's server (1,332 lines) used by 41 test files (measured t
   plugin becomes optional (a faster trigger), not the mechanism.
 - `none`: obor owns the ptys. Fact: that needs a pty library (`creack/pty` or raw syscalls), a new dependency outside
   the policy, and reimplements what herdr does. Opinion: list it as an adapter slot, build it only if a project asks;
-  herdr-core is the realistic second adapter (`herdr-core.md` §"Moving obor to it means rewriting the adapter layer";
-  the core can mostly stay).
+  herdr-core is the realistic second adapter (its adapter layer is rewritten, the core can mostly stay;
+  `docs/research/hc-probes.md` has the facts).
 - The contract: one test table (start, status, type, keys, screen, wait, rename, process info, notify, reconnect) run
   against `herdrtest` and against each adapter's live probe (the herdr live tier already exists for conformance).
 

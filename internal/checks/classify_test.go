@@ -12,7 +12,7 @@ import (
 	"obor/internal/config"
 )
 
-// bash classify.test.sh's fixture: classes ui (checks), core (full), tools (checks), notes (no checks), guard
+// the fixture: classes ui (checks), core (full), tools (checks), notes (no checks), guard
 // check_imports, default merge.neutral (docs/**).
 func classes(t *testing.T, edit string) config.ByPath {
 	t.Helper()
@@ -41,7 +41,6 @@ func TestClassify(t *testing.T) {
 		files   string
 		want    string
 	}{
-		// bash case_all_ui, case_mixed, case_unmatched, case_full_class
 		{"", nil, false, "src/ui/a.ts e2e/flow.spec.ts README.md", "partial:ui"},
 		{"", nil, false, "tools/x.sh", "partial:tools"},
 		{"", nil, false, "src/ui/a.ts tools/x.sh", "partial:ui+tools"},
@@ -49,17 +48,14 @@ func TestClassify(t *testing.T) {
 		{"", nil, false, "src/ui/a.ts package.json", "full:unmatched package.json"},
 		{"", nil, false, "src/ui/a.ts src/engine/e.ts", "full:full-class core (src/engine/e.ts)"},
 		{"", nil, false, "notes/x.txt", "full:full-class notes (notes/x.txt)"},
-		// bash case_no_guard, case_forced, case_no_changes
 		{"", func(m *config.ByPath) { m.Guard = "" }, false, "src/ui/a.ts", "full:no-guard"},
 		{"", nil, true, "src/ui/a.ts", "full:forced"},
 		{"", nil, false, "", "full:no-changes"},
-		// bash case_first_match
 		{`[{"name": "first", "paths": ["src/**"], "run": ["c1"]},
 			{"name": "ui", "paths": ["*.md"], "run": ["check_ui"]}, {"name": "notes", "paths": ["notes/**"]}]`,
 			func(m *config.ByPath) { m.NoCheck = []string{} }, false, "src/ui/a.ts src/engine/e.ts", "partial:first"},
 		{`[{"name": "ui", "paths": ["*.md"], "run": ["check_ui"]}, {"name": "notes", "paths": ["notes/**"]}]`,
 			func(m *config.ByPath) { m.NoCheck = []string{} }, false, "notes/a.md", "partial:ui"},
-		// bash case_neutral_with_class
 		{"", nil, false, "docs/a.md tools/x.sh", "partial:tools"},
 		{"", nil, false, "tools/x.sh docs/sub/b.txt docs/a.md", "partial:tools"},
 		{"", nil, false, "skills/x/SKILL.md", "partial:ui"},
@@ -67,28 +63,24 @@ func TestClassify(t *testing.T) {
 		{noMD, nil, false, "skills/x/SKILL.md", "full:unmatched skills/x/SKILL.md"},
 		{noMD, nil, false, "docs/a.md src/content/help.md", "full:unmatched src/content/help.md"},
 		{noMD, nil, false, "docs/a.md", "partial:neutral"},
-		// bash case_neutral_only, case_neutral_two_classes
 		{"", nil, false, "docs/a.md docs/b.txt docs/sub/c.md", "partial:neutral"},
 		{"", nil, true, "docs/a.md", "full:forced"},
 		{"", func(m *config.ByPath) { m.Guard = "" }, false, "docs/a.md", "full:no-guard"},
 		{"", nil, false, "docs/a.md src/ui/a.ts README.md tools/x.sh docs/b.md", "partial:ui+tools"},
 		{"", nil, false, "docs/a.md src/engine/e.ts", "full:full-class core (src/engine/e.ts)"},
 		{"", nil, false, "README.md package.json", "full:unmatched package.json"},
-		// bash case_neutral_custom
 		{"", func(m *config.ByPath) { m.NoCheck = []string{"tools/**"} }, false, "src/ui/a.ts tools/x.sh", "partial:ui"},
 		{"", func(m *config.ByPath) { m.NoCheck = []string{"tools/**"} }, false, "docs/x.txt", "full:unmatched docs/x.txt"},
 		{"", func(m *config.ByPath) { m.NoCheck = []string{"tools/**"} }, false, "tools/x.sh", "partial:neutral"},
 		{"", func(m *config.ByPath) { m.NoCheck = []string{} }, false, "docs/x.txt", "full:unmatched docs/x.txt"},
 		{"", func(m *config.ByPath) { m.NoCheck = []string{} }, false, "README.md tools/x.sh", "partial:ui+tools"},
-		// bash case_neutral_class_name
 		{`[{"name": "neutral", "paths": ["n/**"], "run": ["c"]}, {"name": "ui", "paths": ["src/ui/**"], "run": ["u"]}]`,
 			nil, false, "n/a.sh", "full:full-class neutral (n/a.sh)"},
-		// bash case_rename_both_paths
 		{"", nil, false, "src/engine/a.ts src/ui/a.ts", "full:full-class core (src/engine/a.ts)"},
 		{"", nil, false, "src/ui/a.ts src/engine/a.ts", "full:full-class core (src/engine/a.ts)"},
 		{"", nil, false, "src/ui/a.ts tools/a.sh", "partial:ui+tools"},
 		{"", nil, false, "src/ui/a.ts src/ui/b.ts", "partial:ui"},
-		// bash case_duplicate_names: entries are told apart by index
+		// entries are told apart by index
 		{`[{"name": "same", "paths": ["src/core/**"], "full": true}, {"name": "same", "paths": ["src/ui/**"], "run": ["ui"]},
 			{"name": "same", "paths": ["lib/**"], "run": ["lib"]}]`, nil, false, "src/ui/a.ts src/core/a.ts", "full:full-class same (src/core/a.ts)"},
 		{`[{"name": "same", "paths": ["src/core/**"], "full": true}, {"name": "same", "paths": ["src/ui/**"], "run": ["ui"]},
@@ -163,7 +155,7 @@ func TestCounts(t *testing.T) {
 	}
 }
 
-// obor-kit's own merge.classes (bash classify.test.sh case_real_valid, case_real_docs): docs-only merges are
+// obor-kit's own merge.classes: docs-only merges are
 // partial neutral (guard only); Go-only merges partial go and run check_affected (the same heavy gate on the affected
 // packages); skills/, templates/, hooks/, .claude-plugin/, README.md, bin/obor, githooks/ and
 // opencode/ partial readers and run check_affected (tools/affected adds the packages that read them); web/src/ and the committed internal/web/dist partial web and run check_web; the kit's release tooling

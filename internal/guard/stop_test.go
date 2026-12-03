@@ -479,7 +479,6 @@ func TestStopBackgroundRunStillGoing(t *testing.T) {
 	}
 }
 
-// bash stop case_no_config, case_other_roles
 func TestStopNoConfigOrOtherRolesAllow(t *testing.T) {
 	t.Parallel()
 	f := newHfx(t)
@@ -496,7 +495,6 @@ func TestStopNoConfigOrOtherRolesAllow(t *testing.T) {
 	f.stop(t, "-", o1, "").block("the same lane with a config")
 }
 
-// bash stop case_internal_error_fails_open
 func TestStopInternalErrorAllowsWithStderr(t *testing.T) {
 	t.Parallel()
 	f := newHfx(t)

@@ -236,7 +236,7 @@ func TestGlobMatchMirrorsOborStarCases(t *testing.T) {
 	}
 }
 
-// bash lib.test.sh case_glob_overlap (obor_glob_overlap, the dispatch lead guard's reading): both argument orders.
+// obor_glob_overlap (the dispatch lead guard's reading): both argument orders.
 func TestOverlap(t *testing.T) {
 	for _, c := range []struct {
 		a, b string

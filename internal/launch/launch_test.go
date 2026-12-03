@@ -631,7 +631,7 @@ func TestRestartLaneEnv(t *testing.T) {
 func TestRestartWho(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		name  string // bash restart.test.sh case
+		name  string
 		edit  []func(map[string]any)
 		prep  func(x *fx)
 		req   launch.Request
@@ -640,7 +640,6 @@ func TestRestartWho(t *testing.T) {
 		line  string
 		out   string // in the output too
 	}{{
-		// bash restart.test.sh case_lane_agent_dead_pane_starts_with_lane_env_type_args_and_resume
 		name: "lane agent, dead pane: lane env, settings (no dispatch: no model), --resume <sid>",
 		prep: func(x *fx) {
 			x.sid("pj-l-01", "sid-1")
@@ -684,7 +683,6 @@ func TestRestartWho(t *testing.T) {
 		start: "Start argv=[--resume sid-1 --name proj l-01] kind=claude label=l-01 pane=w1:p3",
 		line:  "RESTARTED l-01 (pane w1:p3, session sid-1)",
 	}, {
-		// bash restart.test.sh case_lane_agent_matched_by_pane_cwd
 		name: "an agent whose pane cwd is a lane worktree: that lane",
 		prep: func(x *fx) { x.sid("odd-name", "sid-1"); x.shell("w1:p3", "odd-name", x.lane) },
 		req:  launch.Request{Agent: "odd-name"},
@@ -695,7 +693,6 @@ func TestRestartWho(t *testing.T) {
 		line:  "RESTARTED odd-name (pane w1:p3, session sid-1)",
 		out:   "lane L-01 (pane w1:p3 cwd)",
 	}, {
-		// bash restart.test.sh case_role_agent_gets_role_env_and_type
 		name: "role agent: role env, its type, cwd its role worktree (T-853), OBOR_LANE unset",
 		prep: func(x *fx) {
 			x.sid("pj-int", "sid-i")
@@ -709,7 +706,6 @@ func TestRestartWho(t *testing.T) {
 		start: "Start argv=[--permission-mode auto --model opus " + settings + " --resume sid-i --name proj pj-int] kind=claude label=pj-int pane=w1:p5",
 		line:  "RESTARTED pj-int (pane w1:p5, session sid-i)",
 	}, {
-		// bash restart.test.sh case_lead_agent_is_a_role_agent, case_lead_unsets_obor_lane
 		name: "a lead is a role agent; OBOR_LANE unset",
 		prep: func(x *fx) { x.shell("w1:p6", "", "") },
 		req:  launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
@@ -719,7 +715,6 @@ func TestRestartWho(t *testing.T) {
 		start: "Start argv=[--permission-mode auto --model opus --session-id <new> --name proj pj-lead /obor:lead] kind=claude label=pj-lead pane=w1:p6",
 		line:  "RESTARTED pj-lead (pane w1:p6, session new)",
 	}, {
-		// bash restart.test.sh case_unknown_agent_with_sid_gets_obor_agent_only
 		name: "unknown agent with a sid: OBOR_AGENT and OBOR_LANE unset only, no cd, no type args",
 		prep: func(x *fx) {
 			x.sid("triage", "sid-t")
@@ -759,7 +754,6 @@ func TestRestartWho(t *testing.T) {
 		start: "Start argv=[--permission-mode auto --model opus " + settings + " --session-id <new> --name proj pj-deep-dive] kind=claude label=pj-deep-dive pane=w1:p6",
 		line:  "RESTARTED pj-deep-dive (pane w1:p6, session new)",
 	}, {
-		// bash restart.test.sh case_lead_type_from_leads_entry_or_none (pj-lead)
 		name: "a lead without a model: no args",
 		edit: []func(map[string]any){testkit.Set("agents.roles", `{"lead":""}`)},
 		prep: func(x *fx) { x.shell("w1:p6", "", "") },
@@ -961,8 +955,6 @@ func TestParseRequestRefusals(t *testing.T) {
 	}
 }
 
-// bash restart.test.sh case_lane_agent_found_by_label_without_sid_fails_fresh_starts_new_session,
-// case_fresh_starts_without_resume
 func TestRestartNoSessionFailsFreshStartsNew(t *testing.T) {
 	t.Parallel()
 	x := setup(t)
@@ -1004,8 +996,6 @@ func TestRestartRoleAgentNeverStartedStartsFresh(t *testing.T) {
 	lacks(t, x.startCall(), "--resume", "a fresh start resumes nothing")
 }
 
-// bash restart.test.sh case_unknown_agent_without_sid_fails, case_no_pane_fails, case_where_by_label,
-// case_refuse_foreign_label, case_no_agent_foreground_not_shell_fails
 func TestRestartWhereRefusals(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -1156,7 +1146,6 @@ func TestRestartOtherProjectsPane(t *testing.T) {
 	})
 }
 
-// bash restart.test.sh case_where_by_label, case_label_set_on_start
 func TestRestartLabel(t *testing.T) {
 	t.Parallel()
 	x := setup(t)
@@ -1701,10 +1690,7 @@ func (w waitGone) WaitStatus(ctx context.Context, target string, until []string,
 	return w.err
 }
 
-// Stop before the start: bash restart.test.sh case_running_idle_exits_then_starts,
-// case_running_agent_that_never_exits_fails, case_working_fails_and_force_restarts,
-// case_codex_role_resumes_with_herdr_session_id, case_background_task_fails_up_front_force_proceeds,
-// case_exit_dialog_escape_or_force_stops_tasks
+// Stop before the start: an idle agent exits then starts; a working one is FAIL unless forced
 func TestRestartStopsTheRunningAgent(t *testing.T) {
 	t.Parallel()
 	t.Run("idle: /exit, wait for the shell, then start", func(t *testing.T) {
@@ -2174,8 +2160,7 @@ func TestSessionResumeRule(t *testing.T) {
 }
 
 // Stop (pain 4): idle → /exit, no start, the pane stays labelled at a shell; at a shell already; working → FAIL unless
-// force; force → Escape, wait for idle, the same exit. Ported from the --stop paths of bash restart.test.sh (merge and
-// drop called it) plus the new --stop --force.
+// force; force → Escape, wait for idle, the same exit.
 func TestStop(t *testing.T) {
 	t.Parallel()
 	t.Run("idle: /exit, STOPPED, no start", func(t *testing.T) {

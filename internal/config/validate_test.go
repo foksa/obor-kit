@@ -94,7 +94,6 @@ func TestValidate(t *testing.T) {
 		edits []edit
 		want  []string // the WARN and FAIL lines; none = OK
 	}{
-		// bash config.test.sh case_validate_ok_template_and_fixture
 		{name: "fixture default", want: nil},
 		// a model's kind must be one with a bridge; a leftover cursor or a typo is a FAIL naming the kinds.
 		{name: "cursor is no supported kind", edits: []edit{set("agents.models.cur", map[string]any{"kind": "cursor", "id": "c"})},
@@ -152,7 +151,6 @@ func TestValidate(t *testing.T) {
 			want: []string{"FAIL .agents.roles.integrator: required: serve dispatches and merges nothing without an integrator"}},
 		{name: "roles.integrator configured", edits: []edit{set("agents.roles.integrator", "sonnet:high")}},
 		{name: "roles.integrator with no model", edits: []edit{set("agents.roles.integrator", "")}},
-		// bash config.test.sh case_validate_one_fail_per_broken_field
 		{name: "version 3", edits: []edit{set("version", 3)}, want: []string{"FAIL .version: must be 2, got 3"}},
 		{name: "no prefix", edits: []edit{del("project.agent_prefix")}, want: []string{"FAIL .project.agent_prefix: required string, got null"}},
 		{name: "prefix Bad", edits: []edit{set("project.agent_prefix", "Bad")},
@@ -267,14 +265,11 @@ func TestValidate(t *testing.T) {
 		{name: "slots.lane_cpus zero", edits: []edit{set("lanes.cpus", 0)},
 			want: []string{"FAIL .lanes.cpus: must be a positive integer, got 0"}},
 		// there is no compact alias (pj-l1) and no agents key: a lane's agent is <prefix>-l-NN or its row's.
-		// bash config.test.sh case_validate_lane_ready
 		{name: "lane_ready string", edits: []edit{set("lanes.ready", "test -d node_modules")}},
 		{name: "lane_ready object", edits: []edit{set("lanes.ready", `{"cmd": "test -d node_modules", "timeout": 30}`)}},
-		// bash config.test.sh case_validate_after_merge
 		{name: "after_merge string", edits: []edit{set("merge.after", "make build")}},
 		{name: "after_merge object with when", edits: []edit{set("merge.after", `{"cmd": "make build", "timeout": 60, "when_changed": ["cmd/**", "go.mod"]}`)}},
 		{name: "after_merge null", edits: []edit{set("merge.after", nil)}},
-		// bash config.test.sh case_validate_duplicate_class_names
 		{name: "duplicate class name", edits: []edit{set("merge.by_path.rules", `[{"name": "same", "paths": ["src/core/**"], "full": true},
 			{"name": "same", "paths": ["src/ui/**"], "run": ["ui"]}]`)},
 			want: []string{`FAIL .merge.by_path.rules[1].name: duplicate of .merge.by_path.rules[0].name ("same")`}},
@@ -290,17 +285,14 @@ func TestValidate(t *testing.T) {
 		{name: "with_full on a full class", edits: []edit{set("merge.by_path.rules", `[{"name": "core", "paths": ["src/**"], "full": true},
 			{"name": "core2", "paths": ["lib/**"], "full": true, "also_on_full": true}]`)},
 			want: []string{"FAIL .merge.by_path.rules[1].also_on_full: meaningless with full: true: a full rule already runs merge.check"}},
-		// bash config.test.sh case_validate_roles_triage, case_validate_roles_deep_dive
 		{name: "roles.triage", edits: []edit{set("agents.roles.triage", "opus")}},
 		{name: "roles.deep_dive", edits: []edit{set("agents.roles.deep_dive", "opus:high")}},
 		{name: "deep_dive model unknown", edits: []edit{set("agents.roles.deep_dive", "ghost")},
 			want: []string{`FAIL .agents.roles.deep_dive: "ghost" is not a model (agents.models: deepseek, fable, haiku, luna, opus, sol, sonnet, terra)`}},
-		// bash config.test.sh case_validate_handoff_tokens
 		{name: "handoff_tokens 500000", edits: []edit{set("agents.handoff_tokens", 500000)}},
 		{name: "handoff_tokens 0", edits: []edit{set("agents.handoff_tokens", 0)}},
 		{name: "handoff_tokens negative", edits: []edit{set("agents.handoff_tokens", -1)},
 			want: []string{"FAIL .agents.handoff_tokens: must be a non-negative integer, got -1"}},
-		// bash config.test.sh case_validate_allow_push
 		{name: "allow_push a role", edits: []edit{set("rules", `{"may_push": ["lead", "integrator"]}`)}},
 		{name: "allow_push no role", edits: []edit{set("rules", `{"may_push": ["lead-mp"]}`)},
 			want: []string{`WARN .rules.may_push: "lead-mp" is no role: it allows no push`}},
@@ -318,7 +310,6 @@ func TestValidate(t *testing.T) {
 			want: []string{"FAIL .rules.deny_commands[0].match: required: a regular expression on the resolved command line"}},
 		{name: "deny_commands no message", edits: []edit{set("rules", `{"deny_commands": [{"match": "^x"}]}`)},
 			want: []string{"FAIL .rules.deny_commands[0].message: required: the text the guard denies with"}},
-		// bash config.test.sh case_validate_neutral_overlap
 		// no merge.by_path.no_check: the docs/** class the config gets by default overlaps the default neutral glob.
 		{name: "no neutral set, a class on the docs/** default", edits: []edit{set("merge.by_path", `{"guard": "g", "rules": [{"name": "docs", "paths": ["docs/**"], "run": ["c"]}]}`)},
 			want: []string{"WARN merge.by_path.no_check glob docs/** overlaps rule docs glob docs/**"}},
@@ -468,7 +459,7 @@ func TestValidateTrunkRef(t *testing.T) {
 	}
 }
 
-// bash config.test.sh case_validate_ok_template_and_fixture: the template plus the local example validate. The kit's own
+// the template plus the local example validate. The kit's own
 // .obor/config.json is not a product invariant: the kit's guard runs `bin/obor config validate` on it.
 func TestValidateTemplates(t *testing.T) {
 	kit, _ := filepath.Abs("../..")

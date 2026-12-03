@@ -99,7 +99,6 @@ func shimRunWithin(t *testing.T, limit time.Duration, dir, stdin string, env []s
 	return rc, strings.TrimSuffix(stdout.String(), "\n"), strings.TrimSuffix(stderr.String(), "\n"), took
 }
 
-// bash plugin.test.sh case_json_valid
 func TestPluginManifests(t *testing.T) {
 	root := checkoutRoot(t)
 	var plugin struct{ Name, Version string }
@@ -166,7 +165,7 @@ func TestScriptsParse(t *testing.T) {
 	}
 }
 
-// bash plugin.test.sh case_hooks_wiring, case_modules_entry, case_hook_commands_run_the_shim
+// hooks.json's event wiring and modules entry, and each hook command running the shim
 func TestHooksJSONWiring(t *testing.T) {
 	root := checkoutRoot(t)
 	var h hooksFile
@@ -351,7 +350,7 @@ func (k *noBinKit) deniesAll(t *testing.T, what string) {
 	}
 }
 
-// bash plugin.test.sh case_hook_fails_closed: a binary whose hook ends with another exit or a signal answered nothing
+// a binary whose hook ends with another exit or a signal answered nothing
 // (the Hook transport contract): pre-tool-use denies with the hint naming the failure, the other hooks allow with the
 // hint on stderr. The binary's own stderr stays in front of the hint.
 func TestHookFailsClosed(t *testing.T) {
@@ -382,7 +381,6 @@ func TestHookFailsClosed(t *testing.T) {
 	}
 }
 
-// bash plugin.test.sh case_stop_no_binary_allows, case_user_prompt_submit_no_binary_allows,
 // otherHooks are the hooks other than the guards, each with the event it gets in cwd: with no usable binary they allow.
 var otherHooks = []struct {
 	hook  string
@@ -421,7 +419,7 @@ func (k *noBinKit) runs(t *testing.T, hook, event, what string) {
 	}
 }
 
-// bash plugin.test.sh case_hooks_pin_no_self_host: the hooks are kit-owned callers: whatever obor they run must
+// the hooks are kit-owned callers: whatever obor they run must
 // not self-host into the cwd's checkout. Each hooks.json command, run as Claude Code runs it (sh -c,
 // CLAUDE_PLUGIN_ROOT = the kit) from a lane whose main checkout is an obor checkout with a broken bin/obor, reaches the
 // kit's binary, which sees OBOR_NO_SELF_HOST=1.

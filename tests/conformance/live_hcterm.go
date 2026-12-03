@@ -27,7 +27,7 @@ import (
 	"obor/internal/project"
 )
 
-const hcTermPlan = "docs/plan/herdr-core.md step 4"
+const hcTermPlan = "docs/research/hc-probes.md"
 
 // hcUpdatesOff are the env names that turn off each kind's update check at its start.
 var hcUpdatesOff = map[string]string{"DISABLE_AUTOUPDATER": "1", "OPENCODE_DISABLE_AUTOUPDATE": "1"}

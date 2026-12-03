@@ -1,4 +1,4 @@
-// Package rex is obor's client of Rex, the third terminal adapter (docs/plan/terminal-adapters.md step 9): the `rex`
+// Package rex is obor's client of Rex, the third terminal adapter (`docs/module-map.md`): the `rex`
 // CLI found on PATH, run once per request (`rex api call <method> '<json>'`), and one long-lived `rex events --all
 // --json` as the event stream. It implements port.Panes (Panes: the snapshot, the stream, Notify), port.PaneControl
 // and port.AgentStarter (Client: control.go, the start by internal/app/shellpane) and port.TerminalSetup (Client:

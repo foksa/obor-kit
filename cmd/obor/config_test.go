@@ -13,7 +13,7 @@ import (
 	"obor/internal/testkit"
 )
 
-// bash config.test.sh case_config_no_config, case_config_print_and_get: exit 3 without a config; the effective config
+// exit 3 without a config; the effective config
 // (local over config over defaults), one value, from a lane the main checkout's config; null prints nothing; a missing
 // key is FAIL on stderr, exit 1; usage errors exit 2.
 func TestConfigPrintAndGet(t *testing.T) {
@@ -88,7 +88,7 @@ func whoamiIn(t *testing.T, dir string, env ...string) (string, map[string]any) 
 	return text, j
 }
 
-// bash config.test.sh case_whoami_deep_dive, and a lead has no lead line.
+// the whoami deep dive, and a lead has no lead line.
 func TestWhoamiDeepDiveAndLead(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)

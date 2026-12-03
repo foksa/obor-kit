@@ -11,7 +11,7 @@ import (
 	"obor/internal/testkit"
 )
 
-// bash slots.test.sh (lib/slots.sh, checkSlots.ts's protocol): claims, waits, the merge marker's age cap, foreign
+// slots (checkSlots.ts's protocol): claims, waits, the merge marker's age cap, foreign
 // markers, stale reclaim, release only by the holder.
 func TestSlotsTry(t *testing.T) {
 	t.Parallel()

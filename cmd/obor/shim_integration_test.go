@@ -196,7 +196,6 @@ func (f *shimFixture) shimStdin(t *testing.T, dir string, env []string, stdin, s
 
 var noSelfHost = []string{"OBOR_NO_SELF_HOST=1"}
 
-// bash tests/bin.test.sh case_cli_dispatch_and_usage
 func TestShimDispatchAndUsage(t *testing.T) {
 	t.Parallel()
 	f := newKitFixture(t)
@@ -265,7 +264,7 @@ exit 1
 	}
 }
 
-// bash tests/bin.test.sh case_self_host, case_lane_uses_main_bin, case_opt_out_and_no_loop, case_needs_obor_manifest
+// self-host: a lane's bin/obor runs main's build; OBOR_NO_SELF_HOST opts out without a loop; it needs the obor manifest
 func TestShimSelfHost(t *testing.T) {
 	t.Parallel()
 	f := newShimFixture(t)
@@ -337,7 +336,7 @@ func TestShimPluginRootKeepsTheLinkPath(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_help_prints_plugin_root: the command list is the binary's (`obor help`), so
+// the command list is the binary's (`obor help`), so
 // the shim prints the plugin root and runs the binary with help (-h and --help too), never the shim's own list.
 func TestShimHelpPrintsPluginRoot(t *testing.T) {
 	t.Parallel()
@@ -367,8 +366,7 @@ func TestShimHelpPrintsPluginRoot(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_dev_binary_preferred, case_pin_selects_installed_binary,
-// case_hook_subcommand_reaches_binary: which binary runs, and that it gets the argv in order and the version source.
+// which binary runs, and that it gets the argv in order and the version source.
 // The rows run in turn on one fixture: a leftover project pin in the second does not change what the release row asserts.
 func TestShimPicksBinary(t *testing.T) {
 	t.Parallel()
@@ -392,7 +390,7 @@ func TestShimPicksBinary(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_stale_binary_skipped_for_hooks: a stale dist/obor is not run for a hook: the
+// a stale dist/obor is not run for a hook: the
 // installed release that has it is; a good dist/obor wins. A command runs the dev build without asking (a stale one
 // says "unknown subcommand": make build).
 func TestShimHookSkipsStaleDevBuild(t *testing.T) {
@@ -418,7 +416,7 @@ func TestShimHookSkipsStaleDevBuild(t *testing.T) {
 
 func alive(pid int) bool { return syscall.Kill(pid, 0) == nil }
 
-// bash tests/bin.test.sh case_hanging_binary_skipped_for_hooks: a dist/obor whose `has` never returns is
+// a dist/obor whose `has` never returns is
 // skipped (OBOR_HOOK_TIMEOUT, 1 s here) and killed (its own pid: no process group); the release runs.
 func TestShimHookSkipsHangingDevBuild(t *testing.T) {
 	t.Parallel()
@@ -448,7 +446,7 @@ func TestShimHookSkipsHangingDevBuild(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_local_fetch_verifies_checksum, case_checksum_mismatch_refused: without a dev build or an
+// without a dev build or an
 // installed release, a command fetches the release from
 // bin/release-url (a local file here) into ~/.obor/bin and runs it only when its bin/checksums.txt line matches.
 func TestShimFetchVerifiesChecksum(t *testing.T) {
@@ -602,7 +600,7 @@ func TestShimFetchPrunesOldBinaries(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_missing_hook_never_fetches_but_command_fails, case_missing_curl_fails_with_install_hint
+// no binary: a hook never fetches, its command fails; a missing curl fails with the install hint
 func TestShimNoBinary(t *testing.T) {
 	t.Parallel()
 	f := newKitFixture(t)
@@ -636,7 +634,7 @@ func TestShimNoBinary(t *testing.T) {
 	}
 }
 
-// bash tests/bin.test.sh case_release_keeps_other_versions_and_sorts_catalog: make release (a fake go) replaces its
+// make release (a fake go) replaces its
 // own version's lines of bin/checksums.txt (an obor-kind-* line for it is stale too) and keeps the catalog sorted.
 func TestShimReleaseCatalog(t *testing.T) {
 	t.Parallel()

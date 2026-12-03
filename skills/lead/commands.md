@@ -7,7 +7,7 @@ the last one (`session <sid>`). An already running lead: `OK <agent> runs (pane 
 `obor restart <you> --handoff` is the handoff restart: its first prompt is `/obor:lead handoff`, so the new session
 continues from the Handoff's next steps without waiting (SKILL.md, Handoff).
 
-## What init no longer says
+## What init leaves to the lead
 `obor init` prints its steps and warnings, not advice; the lead passes this on when it matters:
 - `merge.check` is what every merge must pass: keep it to a few minutes; slower tests go in `check_milestone` (the
   nightly), and `obor nightly off` if CI on main already does that. Unset, every gate stops on "missing command": the

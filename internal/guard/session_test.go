@@ -96,7 +96,6 @@ func lacks(t *testing.T, out, what string, needles ...string) {
 	}
 }
 
-// bash plugin case_session_worker_armed, case_session_worker_unarmed
 func TestSessionWorkerRows(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -254,7 +253,6 @@ func TestSessionRoleTextRows(t *testing.T) {
 	}
 }
 
-// bash plugin case_session_no_config, case_session_bad_stdin
 func TestSessionNoConfigOrBadInputSilent(t *testing.T) {
 	t.Parallel()
 	f, o1 := sessionFx(t, true)
@@ -486,7 +484,6 @@ func TestSessionKindIsTheDispatchs(t *testing.T) {
 	}
 }
 
-// bash plugin case_session_env_unchanged
 func TestSessionWithOborAgentIgnoresOtherRecords(t *testing.T) {
 	f, o1 := sessionFx(t, true)
 	srv, sock := f.serve(t)
