@@ -65,6 +65,9 @@ func TestPosterPostsToTheInbox(t *testing.T) {
 	if err := project.WriteInbox(pj.Cfg(), "lead", project.Inbox{Socket: sock, Token: "tok-1", Session: "s1"}); err != nil {
 		t.Fatal(err)
 	}
+	if fi, err := os.Stat(project.InboxFile(pj.Root, "lead")); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("the record's file: %v %v, want mode 0600 (it holds the messaging token)", fi, err)
+	}
 	if s, ok := project.InboxLive(cfg, "pj-lead"); !ok || s != "s1" {
 		t.Errorf("inboxed = %q, %v; want the recording session s1 with a record whose socket is there", s, ok)
 	}

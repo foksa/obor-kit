@@ -25,15 +25,19 @@ const (
 // commandMax is how many characters of a command a view shows.
 const commandMax = 60
 
-// Proc is one row of the process table: pid, parent, process group, how long it has run and its full command.
+// Proc is one row of the process table: pid, parent, process group, its state, how long it has run, the program it
+// runs and its full command. Comm is that program, the command's first word (`claude`, `/bin/zsh`); Stat is ps's state
+// letters, a stopped process's starting with T.
 type Proc struct {
 	PID, PPID, PGID int
+	Stat            string
 	Age             time.Duration
+	Comm            string
 	Command         string
 }
 
 // psArgs is the one ps call (macOS and Linux alike): every process, full width, no header.
-var psArgs = []string{"-A", "-ww", "-o", "pid=,ppid=,pgid=,etime=,command="}
+var psArgs = []string{"-A", "-ww", "-o", "pid=,ppid=,pgid=,stat=,etime=,command="}
 
 // ReadProcs is the machine's process table, by one ps under ctx.
 func ReadProcs(ctx context.Context) ([]Proc, error) {
@@ -44,23 +48,24 @@ func ReadProcs(ctx context.Context) ([]Proc, error) {
 	return ParseProcs(string(out)), nil
 }
 
-// ParseProcs is ps's output (pid ppid pgid etime command, one process per line) as rows; a line that does not
+// ParseProcs is ps's output (pid ppid pgid stat etime command, one process per line) as rows; a line that does not
 // parse is skipped.
 func ParseProcs(out string) []Proc {
 	var procs []Proc
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
-		if len(f) < 5 {
+		if len(f) < 6 {
 			continue
 		}
 		pid, err1 := strconv.Atoi(f[0])
 		ppid, err2 := strconv.Atoi(f[1])
 		pgid, err3 := strconv.Atoi(f[2])
-		age, ok := parseEtime(f[3])
+		age, ok := parseEtime(f[4])
 		if err1 != nil || err2 != nil || err3 != nil || !ok {
 			continue
 		}
-		procs = append(procs, Proc{PID: pid, PPID: ppid, PGID: pgid, Age: age, Command: strings.Join(f[4:], " ")})
+		procs = append(procs, Proc{PID: pid, PPID: ppid, PGID: pgid, Stat: f[3], Age: age, Comm: f[5],
+			Command: strings.Join(f[5:], " ")})
 	}
 	return procs
 }

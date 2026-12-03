@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/herdrapp"
 )
 
@@ -29,7 +30,7 @@ func (cl *Client) CloseProject(ctx context.Context, c port.CloseProject) ([]stri
 		if r.Labels[LabelProject] != c.Name {
 			continue
 		}
-		if c.Ours != nil && !c.Ours(r.pane(cl.kinds())) {
+		if c.Ours != nil && !c.Ours(r.pane(shellpane.Kinds(cl.Kinds))) {
 			continue // spared: not in gone, so its tab and space stay
 		}
 		if !c.Dry {

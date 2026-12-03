@@ -79,7 +79,7 @@ func (cl *Client) Pane(ctx context.Context, pane string) (port.Pane, error) {
 	if err != nil {
 		return port.Pane{}, err
 	}
-	return t.pane(cl.kinds()), nil
+	return t.pane(shellpane.Kinds(cl.Kinds)), nil
 }
 
 // Panes is every terminal block of every session whose program runs, as panes with no Group.
@@ -90,7 +90,7 @@ func (cl *Client) Panes(ctx context.Context) ([]port.Pane, error) {
 	}
 	out := []port.Pane{}
 	for _, t := range terms {
-		p := t.pane(cl.kinds())
+		p := t.pane(shellpane.Kinds(cl.Kinds))
 		p.Group = ""
 		out = append(out, p)
 	}
@@ -148,7 +148,7 @@ func (cl *Client) format(ctx context.Context, session, block string, lines int, 
 	if r.Content == nil {
 		return "", &Error{Op: Terminal + ".format", Msg: "no content in the answer"}
 	}
-	return lastLines(strings.TrimRight(*r.Content, "\n"), lines), nil
+	return shellpane.LastLines(strings.TrimRight(*r.Content, "\n"), lines), nil
 }
 
 // formatArgs are the format method's own args obor sends (contract.go's Args).
@@ -156,18 +156,6 @@ type formatArgs struct {
 	Format string `json:"format"`
 	Trim   bool   `json:"trim"`
 	Unwrap bool   `json:"unwrap"`
-}
-
-// lastLines is text's last n lines (n ≤ 0: text).
-func lastLines(text string, n int) string {
-	if n <= 0 {
-		return text
-	}
-	ls := strings.Split(text, "\n")
-	if len(ls) <= n {
-		return text
-	}
-	return strings.Join(ls[len(ls)-n:], "\n")
 }
 
 // WaitStatus waits up to timeout for the agent in pane to be in one of until: shellpane's wait on its own Subscribe.
@@ -315,7 +303,7 @@ func (t starter) Look(ctx context.Context, pane string) (shellpane.Look, error) 
 	if err != nil {
 		return shellpane.Look{}, err
 	}
-	return b.started(t.cl.kinds()), nil
+	return b.started(shellpane.Kinds(t.cl.Kinds)), nil
 }
 
 // started is t as a start reads it: up while something holds its foreground, the program other than its shell that

@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/shellpane"
 	"obor/internal/project"
 )
 
@@ -71,21 +72,6 @@ type Client struct {
 	// Kinds are the project's agent kinds (config.Config.Kinds), read at each use: a status's app names one of them.
 	// nil: the compiled kinds.
 	Kinds func() agents.Kinds
-}
-
-// kinds are the kinds now (Client.Kinds).
-func (cl *Client) kinds() agents.Kinds {
-	if cl.Kinds == nil {
-		return agents.Kinds{}
-	}
-	return cl.Kinds()
-}
-
-func (cl *Client) timeout() time.Duration {
-	if cl.Timeout > 0 {
-		return cl.Timeout
-	}
-	return 10 * time.Second
 }
 
 // args are the CLI's global options, then rest.
@@ -176,7 +162,7 @@ func (cl *Client) callStarted(ctx context.Context, out any, method string, param
 // run runs the CLI once with args, bounded by the client's timeout, started (when set) told its pid once it runs; its
 // stdout, or its failure as an *Error named op.
 func (cl *Client) run(ctx context.Context, op string, started func(pid int), args ...string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, cl.timeout())
+	ctx, cancel := context.WithTimeout(ctx, shellpane.Timeout(cl.Timeout))
 	defer cancel()
 	cmd, err := cl.command(ctx, op, args...)
 	if err != nil {

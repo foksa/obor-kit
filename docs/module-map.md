@@ -233,8 +233,9 @@ on a file missing from this table or a listed file that is gone); the entry is t
   at a pane's login shell (`hc`, `rex`): `Start` (port.AgentStarter's start: the quoted command line (`CommandLine`)
   typed after the pane is marked, then up by the status rule, with its refusals and failures as the port's
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
-  for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again). It imports
-  `app/port`, `progstatus` and `project` only.
+  for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
+  both clients answer the same way: `Agents` (the panes whose status names an agent), `Kinds`, `Timeout` and
+  `LastLines`. It imports `app/port`, `progstatus`, `project` and `agents` only.
 - `app/event` (core, a leaf below `app`): the event log's vocabulary and its store: `Record`, `Key`, `Intent`,
   `FactData`, the `Kind*`/`Class*` constants, every exported `Step*` and the task keys (`MsgTask` …), the data type of
   every record kind serve writes (`Pause`, `Message`, `MergedData`, `Submit`, `Stop`, `GateIn`, `GateOut`,

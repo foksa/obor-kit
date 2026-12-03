@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 )
 
 // setup.go: the parts of port.TerminalSetup hc answers without a layout: a project rename's share and the restart
@@ -14,19 +15,13 @@ import (
 var _ port.TerminalSetup = (*Client)(nil)
 
 // Agents is every live terminal whose program reports a status naming an agent (Pane.Agent), with its obor.agent
-// label and cwd.
+// label and cwd: app/shellpane's list.
 func (cl *Client) Agents(ctx context.Context) ([]port.Pane, error) {
 	ps, err := cl.Panes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []port.Pane{}
-	for _, p := range ps {
-		if p.Agent != "" {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return shellpane.Agents(ps), nil
 }
 
 // ResumeHint is "": hc never runs a terminal's program again (a kept terminal comes back as its shell), so it resumes

@@ -30,7 +30,7 @@ func (t starter) Look(ctx context.Context, pane string) (shellpane.Look, error) 
 	if err != nil {
 		return shellpane.Look{}, err
 	}
-	p := r.pane(t.cl.kinds())
+	p := r.pane(shellpane.Kinds(t.cl.Kinds))
 	p.Group = ""
 	l := shellpane.Look{Pane: p, Up: r.Foreground != nil, Reported: r.Status != nil}
 	if r.programRuns() {

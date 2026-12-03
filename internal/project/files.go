@@ -129,14 +129,18 @@ func NewestChange(dir string) int64 {
 
 // WriteAtomic writes data to a temp file next to path (mode 0644), then renames it over path: a reader sees the old
 // file or the new one, never a part.
-func WriteAtomic(path string, data []byte) error {
+func WriteAtomic(path string, data []byte) error { return writeAtomic(path, data, 0o644) }
+
+// writeAtomic is every atomic write's one path: data written to a temp file next to path with mode perm, then renamed
+// over path.
+func writeAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".obor-tmp-*")
 	if err != nil {
 		return err
 	}
 	_, err = tmp.Write(data)
 	if err == nil {
-		err = tmp.Chmod(0o644)
+		err = tmp.Chmod(perm)
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr

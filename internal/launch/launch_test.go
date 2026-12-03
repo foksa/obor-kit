@@ -24,6 +24,7 @@ import (
 	"obor/internal/agents/claude"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/background"
 	"obor/internal/config"
 	"obor/internal/launch"
 	"obor/internal/project"
@@ -54,15 +55,16 @@ type fx struct {
 	lane       string
 	claude     string // CLAUDE_CONFIG_DIR
 	wrap       func(control) control
-	gone       map[string]bool                      // pids that are not alive (every other pid is)
-	onExit     func()                               // what /exit does besides the terminal's OnQuit (nil: nothing)
-	kills      []string                             // kill hook calls: "<pgid> <signal>"
-	onKill     func(pgid int, sig syscall.Signal)   // what a kill does (nil: nothing)
-	ps         func(args ...string) ([]byte, error) // the launcher's PS (nil: the real ps)
-	wait       time.Duration                        // the launcher's exit wait and idle wait (0: bound, the load-proof default)
-	up         time.Duration                        // the launcher's wait for a started agent to come up (0: wait)
-	poll       time.Duration                        // the launcher's pane poll interval (0: 1 ms)
-	shellBound time.Duration                        // the launcher's bound on a stopped pane's shell (0: the default)
+	gone       map[string]bool                                      // pids that are not alive (every other pid is)
+	onExit     func()                                               // what /exit does besides the terminal's OnQuit (nil: nothing)
+	kills      []string                                             // kill hook calls: "<pgid> <signal>"
+	onKill     func(pgid int, sig syscall.Signal)                   // what a kill does (nil: nothing)
+	ps         func(args ...string) ([]byte, error)                 // the launcher's PS (nil: the real ps)
+	procs      func(ctx context.Context) ([]background.Proc, error) // the launcher's Procs (nil: the real ps)
+	wait       time.Duration                                        // the launcher's exit wait and idle wait (0: bound, the load-proof default)
+	up         time.Duration                                        // the launcher's wait for a started agent to come up (0: wait)
+	poll       time.Duration                                        // the launcher's pane poll interval (0: 1 ms)
+	shellBound time.Duration                                        // the launcher's bound on a stopped pane's shell (0: the default)
 	// A stop test may ask for less: waitEnv is OBOR_RESTART_WAIT for the launcher's env ("" none), idle overrides the
 	// exit wait for the idle wait alone, waitZero leaves the launcher's Wait unset (the env's or the default's wait),
 	// bound is the launcher's stop bound (0: port.StopBound).
@@ -246,7 +248,7 @@ func (x *fx) launcher(out io.Writer) *launch.Launcher {
 			}
 			return nil
 		},
-		Alive: func(pid int) bool { return !x.gone[strconv.Itoa(pid)] }, PS: x.ps,
+		Alive: func(pid int) bool { return !x.gone[strconv.Itoa(pid)] }, PS: x.ps, Procs: x.procs,
 		Open: func(pids []int) []string {
 			if x.files != nil {
 				return x.files(pids)
@@ -1961,16 +1963,16 @@ func TestRestartSuspended(t *testing.T) {
 
 	// ps cannot say (denied, as in a sandbox): a warning, and it starts.
 	x = setup(t)
-	x.ps = func(...string) ([]byte, error) { return nil, errors.New("operation not permitted") }
+	x.procs = func(context.Context) ([]background.Proc, error) { return nil, errors.New("operation not permitted") }
 	x.shell("w1:p3", "pj-l-01", "")
 	out, _ = x.restart(launch.Request{Agent: "pj-l-01", Fresh: true})
 	contains(t, out, "warning: cannot check pane w1:p3 for a suspended agent (ps: operation not permitted)", "warned")
 	restarted(t, last(out), "pj-l-01", "w1:p3", "new")
 
-	// An agent in the foreground: ps is not asked.
+	// An agent in the foreground: the process table is not read.
 	x = setup(t)
 	asked := 0
-	x.ps = func(...string) ([]byte, error) { asked++; return []byte("1 T 9 claude\n"), nil }
+	x.procs = func(context.Context) ([]background.Proc, error) { asked++; return nil, nil }
 	x.agent("w1:p3", "pj-l-01", "claude", "idle")
 	out, _ = x.restart(launch.Request{Agent: "pj-l-01", Fresh: true})
 	restarted(t, last(out), "pj-l-01", "w1:p3", "new")

@@ -103,7 +103,7 @@ func (cl *Client) Named(ctx context.Context, name string) (port.Pane, error) {
 		if rec.State != "live" || rec.Labels[LabelAgent] != name {
 			continue
 		}
-		if p := rec.pane(cl.kinds()); p.Agent != "" {
+		if p := rec.pane(shellpane.Kinds(cl.Kinds)); p.Agent != "" {
 			p.Group = ""
 			return p, nil
 		}
