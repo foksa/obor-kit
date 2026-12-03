@@ -37,37 +37,6 @@ func streamLines(t *testing.T) [][]byte {
 	return out
 }
 
-// The client lines (every CLI call's join and leave, a session attach's connect and disconnect) are dropped, with
-// each join's pid; every other line is kept.
-func TestClientLines(t *testing.T) {
-	var kept []string
-	joins := 0
-	for _, l := range streamLines(t) {
-		typ, pid, ok := clientLine(l)
-		if !ok {
-			kept = append(kept, typ)
-			continue
-		}
-		if !strings.HasPrefix(typ, "client_") {
-			t.Errorf("dropped a %s line", typ)
-		}
-		if typ == EventClientJoined {
-			joins++
-			if pid <= 0 {
-				t.Errorf("a client_joined without its pid: %s", l)
-			}
-		}
-	}
-	if len(kept) != 30 || joins != 20 {
-		t.Errorf("kept %d lines with %d joins, want the recording's 30 and 20", len(kept), joins)
-	}
-	for _, typ := range kept {
-		if strings.HasPrefix(typ, "client_") {
-			t.Errorf("kept a %s line", typ)
-		}
-	}
-}
-
 // The recording's blocks: the first session's shell block (rex new: login runs the shell), its second block (rex run
 // -- /bin/zsh -l) and the second session's block.
 const (
@@ -135,9 +104,18 @@ func TestStreamRecorded(t *testing.T) {
 	n := 0
 	st := &stream{ctx: context.Background(), kinds: testkit.Kinds, reads: recorded(t, &n), labels: map[string]string{}, terms: map[string]term{}}
 	var got []string
+	dropped, joins := 0, 0
 	for i, l := range streamLines(t) {
 		n = i + 1
-		if _, _, ok := clientLine(l); ok {
+		typ, pid, ok := clientLine(l) // a client line (a CLI call's join or leave, an attach's): dropped
+		if ok != strings.HasPrefix(typ, "client_") || ok && typ == EventClientJoined && pid <= 0 {
+			t.Errorf("line %d: %s (pid %d) dropped %v, want every client line dropped, a join with its pid", n, typ, pid, ok)
+		}
+		if ok {
+			dropped++
+			if typ == EventClientJoined {
+				joins++
+			}
 			continue
 		}
 		evs, err := st.apply(l)
@@ -147,6 +125,9 @@ func TestStreamRecorded(t *testing.T) {
 		for _, e := range evs {
 			got = append(got, what(e))
 		}
+	}
+	if dropped != 66 || joins != 20 {
+		t.Errorf("dropped %d client lines with %d joins, want the recording's 66 and 20", dropped, joins)
 	}
 	want := []string{
 		"created B @cap ", // its label is Rex's default (label): none

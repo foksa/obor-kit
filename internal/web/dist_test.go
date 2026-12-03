@@ -95,31 +95,6 @@ func TestBuildID(t *testing.T) {
 	}
 }
 
-// TestAPIBuildHeader: every /api/ response, refusal or not, names the embedded page's build, the same id for every
-// request to one server: the page marks a tab as behind when a response names another build than the one it loaded.
-func TestAPIBuildHeader(t *testing.T) {
-	_, _, s := fixture(t)
-	h := s.Handler()
-	first := get(t, h, "/api/projects")
-	if first.Code != http.StatusOK {
-		t.Fatalf("/api/projects: %d, %s", first.Code, first.Body)
-	}
-	id := first.Header().Get(BuildHeader)
-	if id == "" || id != buildID(distFS) {
-		t.Fatalf("%s = %q, want the page's build %q", BuildHeader, id, buildID(distFS))
-	}
-	if got := get(t, h, "/api/projects").Header().Get(BuildHeader); got != id {
-		t.Errorf("second request's %s = %q, first's %q", BuildHeader, got, id)
-	}
-	refused := get(t, h, "/api/task")
-	if refused.Code != http.StatusBadRequest {
-		t.Fatalf("/api/task without a project: %d, want 400", refused.Code)
-	}
-	if got := refused.Header().Get(BuildHeader); got != id {
-		t.Errorf("refusal's %s = %q, want %q", BuildHeader, got, id)
-	}
-}
-
 // bundle is the built page's scripts, concatenated: what a test greps for the routes and fields the page reads.
 func bundle(t *testing.T) string {
 	t.Helper()
@@ -151,6 +126,9 @@ func TestPageIsEmbedded(t *testing.T) {
 		}
 		if r.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: Cache-Control %q, want no-store (a new build shows at once)", path, r.Header().Get("Cache-Control"))
+		}
+		if ct := r.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+			t.Errorf("%s: Content-Type %q, want text/html", path, ct)
 		}
 	}
 	index := get(t, h, "/").Body.String()

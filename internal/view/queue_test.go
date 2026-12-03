@@ -66,13 +66,15 @@ func dropFact(t *testing.T, p *testkit.Project, at time.Time, task string, rev i
 // A spec dropped before any dispatch is serve's task outcome alone (its dropped task
 // status), so without serve's status for this project — down, up with no project, or answering for another one — the
 // queue cannot tell the dropped spec from one never dispatched and lists neither; it never lists T-1 as a drop that did
-// not happen.
+// not happen. The accepted trade-off: the valid spec T-2, never dispatched, is not listed either (the view shows
+// nothing it cannot know).
 func TestQueueListsNoDroppedSpecWithoutServeStatus(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewDir(t)
 	p.Config()
 	now := time.Now()
 	storeSpec(t, p, "T-1", "a spec dropped at rev 1")
+	storeSpec(t, p, "T-2", "a spec never dispatched")
 	dropFact(t, p, now, "T-1", 1)
 	for _, c := range []struct {
 		name string
@@ -89,26 +91,9 @@ func TestQueueListsNoDroppedSpecWithoutServeStatus(t *testing.T) {
 			t.Fatalf("%s: precondition: serve has this project: %+v", c.name, v.Serve)
 		}
 		if len(v.Queue.Waiting) != 0 {
-			t.Errorf("%s: waiting %+v, want none: a stored-only drop is unknown without serve's status", c.name,
-				v.Queue.Waiting)
+			t.Errorf("%s: waiting %+v, want none: a stored-only drop, and a spec's dispatch, is unknown without "+
+				"serve's status", c.name, v.Queue.Waiting)
 		}
-	}
-}
-
-// the accepted trade-off — without serve's status a valid spec that was never dispatched is not listed either
-// (the view shows nothing it cannot know).
-func TestQueueListsNoNeverDispatchedSpecWithoutServeStatus(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewDir(t)
-	p.Config()
-	now := time.Now()
-	storeSpec(t, p, "T-1", "a spec never dispatched")
-	v := queueOf(t, p, wire.Status{}, errors.New("obor serve is not running"), now)
-	if v.Serve.Project {
-		t.Fatalf("precondition: serve has no status: %+v", v.Serve)
-	}
-	if len(v.Queue.Waiting) != 0 {
-		t.Errorf("waiting %+v, want none: serve is down, so a spec's dispatch is unknown", v.Queue.Waiting)
 	}
 }
 
@@ -146,7 +131,8 @@ func TestQueueListsStoredSpecsWithServeStatus(t *testing.T) {
 
 // the queue lists serve's high waiting dispatches before the ordinary ones, each in the pass's order
 // (the rank serve ships: T-4 dispatched before), and carries the flag; a spec never dispatched is ordinary and
-// follows them. The order is serve's status's alone, the view never reads a spec.
+// follows them. The order is serve's status's alone, the view never reads a spec. A status whose state string says
+// waiting but whose predicate serve does not set (T-6) is no wait: the flag is serve's, the view never reads the string.
 func TestQueueListsHighWaitingTasksFirst(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewDir(t)
@@ -161,7 +147,8 @@ func TestQueueListsHighWaitingTasksFirst(t *testing.T) {
 	// serve's list is by task id; its ranks say the pass's order: the high T-4 dispatched before the high T-3, then
 	// the ordinary T-2.
 	ss := wire.Status{Connected: true, Project: &wire.ProjectStatus{Name: "proj", Root: p.Root,
-		Tasks: []wire.TaskStatus{waiting("T-2", false, 3), waiting("T-3", true, 2, "T-5"), waiting("T-4", true, 1)}}}
+		Tasks: []wire.TaskStatus{waiting("T-2", false, 3), waiting("T-3", true, 2, "T-5"), waiting("T-4", true, 1),
+			{Task: "T-6", Attempt: 1, State: "waiting", Phase: wire.PhaseWaiting}}}}
 	v := queueOf(t, p, ss, nil, now)
 	if !v.Serve.Project {
 		t.Fatalf("precondition: serve has this project: %+v", v.Serve)
@@ -176,35 +163,5 @@ func TestQueueListsHighWaitingTasksFirst(t *testing.T) {
 	}
 	if want := []bool{true, true, false, false}; !slices.Equal(high, want) {
 		t.Errorf("waiting high flags %v, want %v: the flag is serve's", high, want)
-	}
-}
-
-// the queue lists the dispatched waits in serve's order — each one's rank, the scheduler's pass order — not by
-// task id: T-20, dispatched before T-10, is listed first. A status whose state string says waiting but whose predicate
-// serve does not set is no wait: the flag is serve's, the view never reads the string.
-func TestQueueListsWaitingTasksInServeOrder(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewDir(t)
-	p.Config()
-	now := time.Now()
-	storeSpec(t, p, "T-20", "the task dispatched first")
-	storeSpec(t, p, "T-10", "the task dispatched second")
-	waiting := func(task string, rank int) wire.TaskStatus {
-		return wire.TaskStatus{Task: task, Attempt: 1, State: "waiting", Waiting: true, Rank: rank,
-			Phase: wire.PhaseWaiting, Level: "medium", Types: []string{"sonnet"}}
-	}
-	ss := wire.Status{Connected: true, Project: &wire.ProjectStatus{Name: "proj", Root: p.Root,
-		Tasks: []wire.TaskStatus{waiting("T-10", 2), waiting("T-20", 1),
-			{Task: "T-30", Attempt: 1, State: "waiting", Phase: wire.PhaseWaiting}}}}
-	v := queueOf(t, p, ss, nil, now)
-	if !v.Serve.Project {
-		t.Fatalf("precondition: serve has this project: %+v", v.Serve)
-	}
-	var got []string
-	for _, w := range v.Queue.Waiting {
-		got = append(got, w.Task)
-	}
-	if want := []string{"T-20", "T-10"}; !slices.Equal(got, want) {
-		t.Errorf("waiting %v, want %v: serve's rank, not the id order", got, want)
 	}
 }

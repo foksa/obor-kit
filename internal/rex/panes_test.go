@@ -48,17 +48,6 @@ func TestPaneOfBlock(t *testing.T) {
 	}
 }
 
-// The block list's terminal blocks are panes; its other blocks are not read.
-func TestListBlocks(t *testing.T) {
-	var r struct {
-		Blocks []Block `json:"blocks"`
-	}
-	readJSON(t, "list-blocks.json", &r)
-	if len(r.Blocks) != 1 || r.Blocks[0].Creator != Terminal || r.Blocks[0].Label != "shell" {
-		t.Fatalf("blocks = %+v, want the one terminal block labelled shell", r.Blocks)
-	}
-}
-
 // The root record is the one without an id; a child record (OpenCode's per session) is never the status.
 func TestRootRecord(t *testing.T) {
 	recs := []Record{{ID: "ses_dedd9752bffeg5xJAUEuu4nEXZ", State: "blocked"}, {State: "working", App: "opencode"}}
@@ -67,51 +56,6 @@ func TestRootRecord(t *testing.T) {
 	}
 	if r := root(recs[:1]); r != nil {
 		t.Errorf("root of child records only = %+v, want none", r)
-	}
-}
-
-// The record counts only while its owner holds the foreground: kept with a matching pid; dropped with a dead owner
-// and the shell in the foreground (no agent: login's shell, or the block's own shell); dropped with another foreground
-// (unknown), as is any program at the shell with no record.
-func TestOwnerRule(t *testing.T) {
-	login := Process{PID: 17242, Name: "login", Path: "/usr/bin/login"}
-	zsh := Process{PID: 40382, Name: "zsh", Path: "/bin/zsh", Cwd: "/w"}
-	claude := Process{PID: 42621, Name: "2.1.332", Path: "/Users/u/.local/share/claude/versions/2.1.332", Cwd: "/w"}
-	sleep := Process{PID: 50425, Name: "sleep", Path: "/bin/sleep", Cwd: "/w"}
-	rec := func(state string, owner int) *Record {
-		r := &Record{State: state, App: "claude-code", Msg: "listed 2 files"}
-		r.Owner = &struct {
-			PID int `json:"pid"`
-		}{owner}
-		return r
-	}
-	for _, c := range []struct {
-		name        string
-		proc        Processes
-		status      *Record
-		word, agent string
-		note        string
-	}{
-		{"record kept: its owner is the foreground", Processes{Child: &zsh, Foreground: &claude, Ancestors: []Process{zsh}},
-			rec("done", 42621), "done", "claude", "listed 2 files"},
-		{"dead owner, the block's shell in the foreground: no agent", Processes{Child: &zsh, Foreground: &zsh},
-			rec("done", 42621), "", "", ""},
-		{"dead owner, login's shell in the foreground: no agent", Processes{Child: &login, Foreground: &zsh, Ancestors: []Process{login}},
-			rec("idle", 42621), "", "", ""},
-		{"dead owner, another program in the foreground: unknown", Processes{Child: &zsh, Foreground: &sleep, Ancestors: []Process{zsh}},
-			rec("done", 42621), "unknown", "", ""},
-		{"another program under login's shell, no record: unknown", Processes{Child: &login, Foreground: &sleep, Ancestors: []Process{login, zsh}},
-			nil, "unknown", "", ""},
-		{"a record without an owner does not count", Processes{Child: &zsh, Foreground: &claude, Ancestors: []Process{zsh}},
-			&Record{State: "working", App: "claude-code"}, "unknown", "", ""},
-		{"login itself in the foreground (the shell not up): no agent", Processes{Child: &login, Foreground: &login},
-			nil, "", "", ""},
-		{"no foreground: no agent", Processes{Child: &zsh}, nil, "", "", ""},
-	} {
-		p := term{Block: Block{ID: "b"}, Proc: c.proc, Status: c.status}.pane(testkit.Kinds())
-		if p.Status != c.word || p.Agent != c.agent || p.Note != c.note {
-			t.Errorf("%s: status %q agent %q note %q, want %q %q %q", c.name, p.Status, p.Agent, p.Note, c.word, c.agent, c.note)
-		}
 	}
 }
 

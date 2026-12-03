@@ -70,17 +70,3 @@ func TestPane(t *testing.T) {
 		}
 	}
 }
-
-// PaneVars, the names a process that is no agent's drops, hold every kind's pane variable and OBOR_PANE.
-func TestPaneVarsEveryKind(t *testing.T) {
-	t.Parallel()
-	for _, v := range []string{"OBOR_PANE", "HERDR_PANE_ID", "HC_TERMINAL_ID", "REX_BLOCK"} {
-		found := false
-		for _, p := range PaneVars {
-			found = found || p == v
-		}
-		if !found {
-			t.Errorf("PaneVars %q lacks %s", PaneVars, v)
-		}
-	}
-}

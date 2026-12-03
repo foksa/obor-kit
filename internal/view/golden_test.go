@@ -171,6 +171,11 @@ func TestTaskPageStepFromRecords(t *testing.T) {
 	if got := step(red, Detail{}); got == nil || *got != wire.TaskStepGate {
 		t.Errorf("a red gate whose line counts passes: step %v, want the gate (%d)", got, wire.TaskStepGate)
 	}
+	// its pass is serve's outcome too, never the line's wording: the page's gate and its record do not pass.
+	if td, ok := (Detail{Root: red}).Task("T-1"); !ok || len(td.Records) == 0 || td.Records[0].Step != event.StepGate ||
+		td.GatePass || td.Records[0].Pass {
+		t.Errorf("a red gate whose line counts passes: %+v, want no pass on the page nor on its record", td)
+	}
 	greenGate := append(recs[:2:2], event.Record{Task: "T-1", Attempt: 1, Step: event.StepGate, Kind: event.KindResult,
 		Data: json.RawMessage(`{"outcome":"green","line":"GREEN"}`)})
 	if got := step(writeLog(t, greenGate, at), Detail{}); got == nil || *got != wire.TaskStepGate {

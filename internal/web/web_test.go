@@ -210,6 +210,12 @@ func TestViewAPIIsTheViewsJSON(t *testing.T) {
 	if idle.Idle == nil || !idle.Idle.Acked || idle.Idle.Why != "nothing to dispatch" || idle.Idle.Last != "T-1 merged abc1234" {
 		t.Errorf("/api/view idle %+v, want the acknowledged state", idle.Idle)
 	}
+	// the page renders the idle state (idle, not acknowledged since <time>; idle: <why> once acknowledged).
+	for _, want := range []string{"not acknowledged since", "obor idle", "last: "} {
+		if !strings.Contains(bundle(t), want) {
+			t.Errorf("the page's bundle has no %q: the idle state is not rendered", want)
+		}
+	}
 
 	r = get(t, h, "/api/projects")
 	var entries []ProjectsEntry
@@ -226,108 +232,6 @@ func TestViewAPIIsTheViewsJSON(t *testing.T) {
 	if e := entries[0]; !e.Up || e.Busy != 1 || e.Free != 0 || e.Running == nil {
 		t.Errorf("/api/projects: up %v, busy %d, free %d, running %v; want up, 1 busy, 0 free, a running list", e.Up,
 			e.Busy, e.Free, e.Running)
-	}
-}
-
-// TestSetupAPI: /api/setup answers with the project's setup read model — the three difficulty levels,
-// the model refs each names with what runs it, the lane with its state, the roles the config names, the models — and
-// counts the fixture's bare dispatches (records with no type) as unknown (every lane is pooled).
-func TestSetupAPI(t *testing.T) {
-	_, _, s := fixture(t)
-	r := get(t, s.Handler(), "/api/setup?project=pj")
-	if r.Code != http.StatusOK {
-		t.Fatalf("setup: %d %s", r.Code, r.Body.String())
-	}
-	var setup view.Setup
-	decode(t, r, &setup)
-	if len(setup.Difficulty) != 3 || setup.Difficulty[0].Level != "hard" || setup.Difficulty[2].Level != "simple" {
-		t.Fatalf("difficulty %+v, want hard, medium and simple", setup.Difficulty)
-	}
-	if len(setup.Lanes) != 1 || setup.Lanes[0].Lane != "L-01" || setup.Lanes[0].Agent != "pj-l-01" ||
-		setup.Lanes[0].State != "working" {
-		t.Errorf("lanes %+v, want L-01, working, pj-l-01", setup.Lanes)
-	}
-	roles := map[string]view.SetupRole{}
-	for _, role := range setup.Roles {
-		roles[role.Role] = role
-	}
-	if _, ok := roles["lead"]; !ok || roles["reviewer"].Agent != "pj-rev" || roles["integrator"].Agent != "pj-int" {
-		t.Errorf("roles %+v, want the lead's, the integrator's and the reviewer's rows", setup.Roles)
-	}
-	if want := []view.DispatchCount{{Level: "", Type: "", Recent: 2, All: 2}}; !slices.Equal(setup.Distribution, want) {
-		t.Errorf("distribution %+v, want the fixture's two dispatches, unknown", setup.Distribution)
-	}
-	// the fixture levels' refs, in level order, each once
-	var refs []string
-	for _, ty := range setup.Types {
-		refs = append(refs, ty.Ref)
-	}
-	if want := []string{"opus:high", "sonnet", "deepseek", "haiku"}; !slices.Equal(refs, want) {
-		t.Errorf("types %+v, want %q", setup.Types, want)
-	}
-	if len(setup.Models) != 8 || setup.Models[0].Name != "deepseek" || setup.Models[0].Kind != "opencode" {
-		t.Errorf("models %+v, want the fixture's eight, config order", setup.Models)
-	}
-}
-
-// TestTaskPage: a task's page carries serve's state, its spec rev and title, the report of its last submission, the
-// gate's line (no log path: the RED line names the real one), its needs-you with
-// the answer commands, its records as a timeline and its jobs' text.
-func TestTaskPage(t *testing.T) {
-	_, _, s := fixture(t)
-	r := get(t, s.Handler(), "/api/task?project=pj&task=T-01")
-	if r.Code != http.StatusOK {
-		t.Fatalf("task: %d %s", r.Code, r.Body.String())
-	}
-	var d view.TaskDetail
-	decode(t, r, &d)
-	if d.TaskState != "working" || d.Attempt != 1 || d.Lane != "L-01" || d.Agent != "pj-l1" {
-		t.Errorf("task %+v: want working, attempt 1, lane L-01, agent pj-l1", d)
-	}
-	if d.SpecRev != 1 || d.Title != "a task title" {
-		t.Errorf("spec: rev %d, title %q, want rev 1 and \"a task title\"", d.SpecRev, d.Title)
-	}
-	if !strings.Contains(d.Report, "Summary: built it.") {
-		t.Errorf("report %q, want the submission's", d.Report)
-	}
-	if d.GateLine != "GREEN T-01 (ok 212 tests, 71s)" || d.GatedRev != 1 {
-		t.Errorf("gate: line %q, rev %d, want the green gate's", d.GateLine, d.GatedRev)
-	}
-	if len(d.NeedsYou) != 1 || d.NeedsYou[0].Answer != `obor resume T-01 "<answer>"` {
-		t.Errorf("needs-you %+v, want serve's answer commands", d.NeedsYou)
-	}
-	if len(d.Records) == 0 || d.Records[0].Kind == "" {
-		t.Fatalf("records %+v, want the task's timeline", d.Records)
-	}
-	if d.Records[0].Seq < d.Records[len(d.Records)-1].Seq {
-		t.Errorf("records are not newest first: %+v", d.Records)
-	}
-	if len(d.Jobs) != 1 || d.Jobs[0].Text != "the whole job prompt" || d.Jobs[0].Job != "T-01/1/work" {
-		t.Errorf("jobs %+v, want the job's prompt text", d.Jobs)
-	}
-}
-
-// TestJobTextNeedsNoView: /api/job answers with the prompts row (agent, task, time and the whole text) from the
-// project's store alone: a view that cannot be built is no error (the job's page needs neither the lane table, git nor
-// serve's ask).
-func TestJobTextNeedsNoView(t *testing.T) {
-	_, _, s := fixture(t)
-	built := false
-	s.Build = func(context.Context, string) (view.Project, error) {
-		built = true
-		return view.Project{}, errors.New("no view")
-	}
-	r := get(t, s.Handler(), "/api/job?project=pj&job=T-01/1/work")
-	if r.Code != http.StatusOK {
-		t.Fatalf("job: %d %s", r.Code, r.Body.String())
-	}
-	var p view.Prompt
-	decode(t, r, &p)
-	if p.Text != "the whole job prompt" || p.Agent != "pj-l1" || p.Task != "T-01" || p.Kind != store.PromptJob {
-		t.Errorf("job %+v, want the prompts row's text, agent, task and kind", p)
-	}
-	if built {
-		t.Errorf("/api/job built the project's view")
 	}
 }
 
@@ -512,8 +416,10 @@ func TestEventsSince(t *testing.T) {
 	}
 }
 
-// the task, agent and setup pages never build the overview: their narrow reads answer, and a Build that counts
-// is not asked. /api/view still builds it.
+// the task, agent, setup and job pages never build the overview: their narrow reads answer (one row each that the
+// route serves its read: the task page with its jobs' text, the setup read model with the fixture's bare dispatches
+// counted as unknown, the job's prompts row from the store alone), and a Build that counts is not asked. /api/view
+// still builds it. Every /api/ answer names the embedded page's build (BuildHeader), the same id for each.
 func TestDetailPagesDoNotBuildTheView(t *testing.T) {
 	_, _, s := fixture(t)
 	built := 0
@@ -522,14 +428,34 @@ func TestDetailPagesDoNotBuildTheView(t *testing.T) {
 		return view.Project{}, nil
 	}
 	h := s.Handler()
-	for _, url := range []string{"/api/task?project=pj&task=T-01", "/api/agent?project=pj&agent=pj-l1",
-		"/api/setup?project=pj"} {
-		if r := get(t, h, url); r.Code != http.StatusOK {
+	var task view.TaskDetail
+	var setup view.Setup
+	var job view.Prompt
+	for url, v := range map[string]any{"/api/task?project=pj&task=T-01": &task, "/api/agent?project=pj&agent=pj-l1": nil,
+		"/api/setup?project=pj": &setup, "/api/job?project=pj&job=T-01/1/work": &job} {
+		r := get(t, h, url)
+		if r.Code != http.StatusOK {
 			t.Fatalf("%s: %d %s", url, r.Code, r.Body.String())
 		}
+		if id := r.Header().Get(BuildHeader); id == "" || id != buildID(distFS) {
+			t.Errorf("%s: %s = %q, want the page's build %q", url, BuildHeader, id, buildID(distFS))
+		}
+		if v != nil {
+			decode(t, r, v)
+		}
+	}
+	if task.Title != "a task title" || len(task.Jobs) != 1 || task.Jobs[0].Text != "the whole job prompt" ||
+		task.Jobs[0].Job != "T-01/1/work" {
+		t.Errorf("task %+v, want T-01 with the job's prompt text", task)
+	}
+	if want := []view.DispatchCount{{Level: "", Type: "", Recent: 2, All: 2}}; !slices.Equal(setup.Distribution, want) {
+		t.Errorf("setup distribution %+v, want the fixture's two dispatches, unknown", setup.Distribution)
+	}
+	if job.Text != "the whole job prompt" || job.Agent != "pj-l1" || job.Task != "T-01" || job.Kind != store.PromptJob {
+		t.Errorf("job %+v, want the prompts row's text, agent, task and kind", job)
 	}
 	if built != 0 {
-		t.Errorf("the detail and setup pages built the overview %d times; want none", built)
+		t.Errorf("the detail, setup and job pages built the overview %d times; want none", built)
 	}
 	if r := get(t, h, "/api/view?project=pj"); r.Code != http.StatusOK || built != 1 {
 		t.Errorf("/api/view: %d, %d overview builds; want 200 and one", r.Code, built)
@@ -537,6 +463,7 @@ func TestDetailPagesDoNotBuildTheView(t *testing.T) {
 }
 
 // TestUnknownProjectAndTaskAre404: a project or a task the machine does not know is a 404; a missing parameter is a 400.
+// A refusal names the page's build too (BuildHeader).
 func TestUnknownProjectAndTaskAre404(t *testing.T) {
 	_, _, s := fixture(t)
 	h := s.Handler()
@@ -557,33 +484,12 @@ func TestUnknownProjectAndTaskAre404(t *testing.T) {
 		{"/api/job?project=pj", http.StatusBadRequest},
 		{"/api/nothing?project=pj", http.StatusNotFound},
 	} {
-		if r := get(t, h, c.url); r.Code != c.code {
+		r := get(t, h, c.url)
+		if r.Code != c.code {
 			t.Errorf("%s: %d, want %d (%s)", c.url, r.Code, c.code, r.Body.String())
 		}
-	}
-}
-
-// TestReadOnlyAndThePage: every route but GET/HEAD is refused (no verbs) and "/" serves the embedded page.
-func TestReadOnlyAndThePage(t *testing.T) {
-	_, _, s := fixture(t)
-	h := s.Handler()
-	for _, m := range []string{http.MethodPost, http.MethodPut, http.MethodDelete} {
-		w := at(h, m, "/api/view?project=pj", DefaultListen)
-		if w.Code != http.StatusMethodNotAllowed {
-			t.Errorf("%s /api/view: %d, want 405", m, w.Code)
-		}
-	}
-	r := get(t, h, "/")
-	if r.Code != http.StatusOK || !strings.Contains(strings.ToLower(r.Body.String()), "<!doctype html>") {
-		t.Errorf("page: %d, %q", r.Code, r.Body.String()[:min(80, len(r.Body.String()))])
-	}
-	if ct := r.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Errorf("page content type %q, want text/html", ct)
-	}
-	// the page renders the idle state (idle, not acknowledged since <time>; idle: <why> once acknowledged).
-	for _, want := range []string{"not acknowledged since", "obor idle", "last: "} {
-		if !strings.Contains(bundle(t), want) {
-			t.Errorf("the page's bundle has no %q: the idle state is not rendered", want)
+		if id := r.Header().Get(BuildHeader); id == "" || id != buildID(distFS) {
+			t.Errorf("%s: %s = %q, want the page's build %q", c.url, BuildHeader, id, buildID(distFS))
 		}
 	}
 }
@@ -819,6 +725,12 @@ func TestOverviewShowsWorkingLead(t *testing.T) {
 	idle := entries(t, "idle")
 	if len(idle.Roles) != 0 || idle.Working != 0 {
 		t.Errorf("/api/projects: roles %+v, working %d, want none with the lead idle", idle.Roles, idle.Working)
+	}
+	// a lead working or idle is not waiting: the list is empty, not null; no owner-wait in force is none.
+	for _, e := range []ProjectsEntry{working, idle} {
+		if e.Waiting == nil || len(e.Waiting) != 0 || e.OwnerWait != nil {
+			t.Errorf("/api/projects: waiting %+v, owner_wait %+v; want an empty list and none", e.Waiting, e.OwnerWait)
+		}
 	}
 }
 

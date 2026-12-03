@@ -104,11 +104,12 @@ func TestFindFallsBackToOneGitRevParse(t *testing.T) {
 	}
 	bin := t.TempDir()
 	calls := filepath.Join(base, "git-calls")
-	gitStub := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$GIT_CALLS\"\nprintf '%s\\n' \"$GIT_TOP\" \"$GIT_DIR\" \"$GIT_COMMON\"\n"
+	gitStub := "#!/bin/sh\nprintf 'locks=%s %s\\n' \"$GIT_OPTIONAL_LOCKS\" \"$*\" >> \"$GIT_CALLS\"\nprintf '%s\\n' \"$GIT_TOP\" \"$GIT_DIR\" \"$GIT_COMMON\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(gitStub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	t.Setenv("GIT_OPTIONAL_LOCKS", "1") // git runs with GIT_OPTIONAL_LOCKS=0 (GitEnv): this process's value does not win
 	t.Setenv("GIT_CALLS", calls)
 	t.Setenv("GIT_TOP", root)
 	t.Setenv("GIT_DIR", filepath.Join(root, ".git"))
@@ -118,7 +119,8 @@ func TestFindFallsBackToOneGitRevParse(t *testing.T) {
 		t.Fatalf("Find fallback = %+v, %v", r, err)
 	}
 	b, err := os.ReadFile(calls)
-	if err != nil || strings.Count(string(b), "\n") != 1 || !strings.Contains(string(b), "rev-parse --show-toplevel --git-dir --git-common-dir") {
+	if err != nil || strings.Count(string(b), "\n") != 1 || !strings.HasPrefix(string(b), "locks=0 ") ||
+		!strings.Contains(string(b), "rev-parse --show-toplevel --git-dir --git-common-dir") {
 		t.Fatalf("git calls = %q, %v", b, err)
 	}
 }

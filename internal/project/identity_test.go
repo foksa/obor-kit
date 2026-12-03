@@ -1,6 +1,7 @@
 package project
 
 import (
+	"slices"
 	"testing"
 
 	"obor/internal/config"
@@ -50,14 +51,20 @@ func TestForeignIdentity(t *testing.T) {
 }
 
 // Every kind the config knows keeps its own pane variable and no other kind's: a terminal kind without an identity row
-// fails here.
+// fails here. PaneVars (the names a process that is no agent's drops) hold it, and OBOR_PANE.
 func TestEveryTerminalKindKeepsItsPaneVariable(t *testing.T) {
 	t.Parallel()
+	if !slices.Contains(PaneVars, "OBOR_PANE") {
+		t.Errorf("PaneVars %q lacks OBOR_PANE", PaneVars)
+	}
 	for _, kind := range config.TerminalKinds {
 		pv := config.TerminalPaneVars[kind]
 		if pv == "" {
 			t.Errorf("terminal kind %s has no pane variable", kind)
 			continue
+		}
+		if !slices.Contains(PaneVars, pv) {
+			t.Errorf("PaneVars %q lacks %s's %s", PaneVars, kind, pv)
 		}
 		if ForeignIdentity(kind, pv) {
 			t.Errorf("%s: its own pane variable %s is foreign", kind, pv)
