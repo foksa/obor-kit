@@ -359,25 +359,6 @@ func TestNightlyStepsRetest(t *testing.T) {
 	})
 }
 
-// the nightly backs up the project's database (no serve runs: directly) into .obor/state/backup and names it in
-// its summary; a project without one has nothing to back up.
-func TestNightlyStepsBackup(t *testing.T) {
-	t.Parallel()
-	x := newFk(t, cmd("check", "true"))
-	x.is(x.steps(), OK, `^NIGHTLY GREEN `+stepsSha[:7]+` on main \(check rc=0, [0-9]+s\)$`)
-	x.gone(wire.BackupDir(x.Root), "no database: no backup")
-
-	db, err := store.OpenRW(event.DBFile(x.Root))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db.Close()
-	x.is(x.steps(), OK, `^NIGHTLY GREEN `+stepsSha[:7]+` on main \(check rc=0, backup obor-[0-9]{4}-[0-9]{2}-[0-9]{2}\.db\.gz, [0-9]+s\)$`)
-	if got, _ := filepath.Glob(filepath.Join(wire.BackupDir(x.Root), "obor-*.db.gz")); len(got) != 1 {
-		t.Errorf("backups = %v, want one", got)
-	}
-}
-
 // merge.nightly_commands runs after the gating checks and the backup, in order, each non-gating: one report
 // line, never RED; a nonzero exit is a WARN line.
 func TestNightlyStepsCommands(t *testing.T) {
@@ -406,11 +387,15 @@ func TestNightlyStepsCommands(t *testing.T) {
 			}
 			db.Close()
 			x.is(x.steps(), OK, `^NIGHTLY GREEN `+head+` on main \(check rc=0, backup obor-[0-9]{4}-[0-9]{2}-[0-9]{2}\.db\.gz, slow_a \(non-gating\) done, [0-9]+s\)$`)
+			if got, _ := filepath.Glob(filepath.Join(wire.BackupDir(x.Root), "obor-*.db.gz")); len(got) != 1 {
+				t.Errorf("backups = %v, want one", got)
+			}
 		}},
 		{"unset: a command no list names does not run, no line", func(t *testing.T) {
 			x := newFk(t, cmd("slow_a", ran("slow_a", "echo hi")))
 			x.is(x.steps(), OK, `^NIGHTLY GREEN `+head+` on main \(no commands, [0-9]+s\)$`)
 			x.gone(filepath.Join(x.Base, "ran"), "nothing ran")
+			x.gone(wire.BackupDir(x.Root), "no database: no backup")
 			// no merged-log step: no command detail lines
 			x.eq(x.out.String(), "", "no detail lines")
 		}},

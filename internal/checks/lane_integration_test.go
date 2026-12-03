@@ -279,6 +279,7 @@ func TestLanePrepareRemovesALinkTheTargetTracks(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.Write(link, "the lane's own\n")
+	head := p.Git(lane, "rev-parse", "HEAD")
 	out.Reset()
 	l = laneAdapter(t, p, "")
 	l.Out = &out
@@ -288,6 +289,9 @@ func TestLanePrepareRemovesALinkTheTargetTracks(t *testing.T) {
 	keptRegular(t, link, "the lane's own\n")
 	if out.Len() != 0 {
 		t.Errorf("progress %q for a path that is no link, want none", out.String())
+	}
+	if h := p.Git(lane, "rev-parse", "HEAD"); h != head {
+		t.Errorf("lane HEAD %s after the refused checkout, want it left at %s", h, head)
 	}
 }
 

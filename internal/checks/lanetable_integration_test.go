@@ -161,7 +161,7 @@ func ltCommit(t *testing.T, dir string) {
 func TestLaneStates(t *testing.T) {
 	p := ltFixture(t, `,"dir":"../proj-wt"`, map[string]string{"L-01": "T-01", "L-02": "T-02", "L-03": "T-03",
 		"L-04": "T-04", "L-05": "T-05", "L-06": "T-06", "L-07": "T-07", "L-08": "T-08", "L-09": "T-09", "L-10": "T-10",
-		"L-11": "T-11"})
+		"L-11": "T-11", "L-12": "T-12"})
 	dir := func(l string) string { return filepath.Join(filepath.Dir(p.Root), "proj-wt", l) }
 	os.WriteFile(filepath.Join(dir("L-02"), "scratch.txt"), []byte("x"), 0o644) // no row, dirty
 	ltSubmit(t, p.Root, "L-03", "T-03", true, true, 0)                          // landed: free
@@ -188,6 +188,13 @@ func TestLaneStates(t *testing.T) {
 	ltRow(t, p.Root, "L-10", "T-10", "", true, true, 0)
 	ltCommit(t, dir("L-11"))
 	ltRow(t, p.Root, "L-11", "T-11", "", true, true, 0)
+	// A rewritten history (a git filter-repo after the land): L-12's landed row records a head the repo no longer has;
+	// its HEAD differs and is on main (free).
+	const gone = "0123456789abcdef0123456789abcdef01234567"
+	if _, err := project.Git(p.Root, "cat-file", "-e", gone); err == nil {
+		t.Fatalf("precondition: %s is an object in the repo", gone)
+	}
+	ltRow(t, p.Root, "L-12", "T-12", gone, true, true, 0)
 	if row := p.rowOf(t, "L-09"); row.Head == "" || row.Head == ltHead(t, dir("L-09")) {
 		t.Fatalf("precondition: L-09's row has a submitted head %q that is not its HEAD", row.Head)
 	}
@@ -222,15 +229,16 @@ func TestLaneStates(t *testing.T) {
 		"L-09": {"working", "T-09", "", ""},
 		"L-10": {"free", "T-10", "", ""},
 		"L-11": {"working", "T-11", "", ""},
+		"L-12": {"free", "T-12", "", ""},
 	}
 	for l, w := range want {
 		if got[l] != w {
 			t.Errorf("%s: %+v, want %+v", l, got[l], w)
 		}
 	}
-	if len(dirs) != 2*len(want)+3 {
+	if len(dirs) != 2*len(want)+4 {
 		t.Errorf("the table ran %d git reads, want 2 per lane (rev-parse, status) and an ancestry read for each of "+
-			"L-09, L-10, L-11 (landed, HEAD not the recorded head): %v", len(dirs), dirs)
+			"L-09, L-10, L-11, L-12 (landed, HEAD not the recorded head): %v", len(dirs), dirs)
 	}
 	for _, d := range dirs {
 		if d == p.Root || d == project.Physical(p.Root) {
@@ -239,7 +247,7 @@ func TestLaneStates(t *testing.T) {
 	}
 	// no done state (the task's phase is serve's); a submitted lane keeps its task_done's age.
 	for _, s := range p.States() {
-		submittedLanes := []string{"L-03", "L-04", "L-06", "L-08", "L-09", "L-10", "L-11"}
+		submittedLanes := []string{"L-03", "L-04", "L-06", "L-08", "L-09", "L-10", "L-11", "L-12"}
 		if submitted := s.DoneAge != nil; submitted != slices.Contains(submittedLanes, s.Name) {
 			t.Errorf("%s: done age %v, want one only for the submitted %v", s.Name, s.DoneAge, submittedLanes)
 		}
@@ -254,38 +262,6 @@ func TestLaneStates(t *testing.T) {
 	// a log git cannot read is an error from MergeEvidenceBy, not "no evidence".
 	if ok, err := p.MergeEvidenceBy("T-50", func(...string) (string, error) { return "", errors.New("git I/O") }); ok || err == nil {
 		t.Errorf("MergeEvidenceBy with git failing = %v, %v; want false and the error", ok, err)
-	}
-}
-
-// TestLaneStatesRewrittenHead: a rewritten history leaves a landed row's recorded head naming a commit the lane no
-// longer has (a git filter-repo after the land): the lane's HEAD differs, and the target holding that HEAD frees the
-// lane.
-func TestLaneStatesRewrittenHead(t *testing.T) {
-	p := ltFixture(t, `,"dir":"../proj-wt"`, map[string]string{"L-01": "T-01"})
-	dir := filepath.Join(filepath.Dir(p.Root), "proj-wt", "L-01")
-	ltCommit(t, dir)
-	ltGit(t, p.Root, "merge", "-q", "--no-ff", "-m", "Merge T-01: work", "task/T-01")
-	const gone = "0123456789abcdef0123456789abcdef01234567" // the submitted sha the rewrite dropped
-	if _, err := project.Git(p.Root, "cat-file", "-e", gone); err == nil {
-		t.Fatalf("precondition: %s is an object in the repo", gone)
-	}
-	ltRow(t, p.Root, "L-01", "T-01", gone, true, true, 0)
-	rows, err := store.ReadLanesAt(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if r := rows["L-01"]; r.Head != gone || !r.Landed {
-		t.Fatalf("precondition: L-01's row %+v, want head %s landed", r, gone)
-	}
-	if head := ltHead(t, dir); head == gone {
-		t.Fatalf("precondition: the lane's HEAD %q is the recorded head", head)
-	}
-	if _, err := project.Git(dir, "merge-base", "--is-ancestor", "HEAD", "main"); err != nil {
-		t.Fatalf("precondition: the lane's HEAD is in main's history: %v", err)
-	}
-	states := p.States()
-	if len(states) != 1 || states[0].State != port.LaneFree || states[0].Task != "T-01" {
-		t.Errorf("states %+v, want the one lane free holding T-01", states)
 	}
 }
 
@@ -338,44 +314,6 @@ func ltSetType(t *testing.T, root, lane, typ string) {
 	}
 	if err := store.WriteLanes(db, rows); err != nil {
 		t.Fatal(err)
-	}
-}
-
-// a "<id>:" subject is evidence whatever files it changes; "Merge <id>:" stays evidence.
-func TestMergeEvidenceSubjectRule(t *testing.T) {
-	add := func(p *LaneTable, file, subj string) {
-		path := filepath.Join(p.Root, file)
-		os.MkdirAll(filepath.Dir(path), 0o755)
-		os.WriteFile(path, []byte("x\n"), 0o644)
-		ltGit(t, p.Root, "add", file)
-		ltGit(t, p.Root, "commit", "-q", "-m", subj)
-	}
-	p := ltFixture(t, `,"dir":"../proj-wt"`, nil)
-	if evidence(p, "T-09") {
-		t.Fatal("precondition: a fresh fixture has no evidence for T-09")
-	}
-	// A "<id>:" commit is evidence whatever files it changes (the squash case).
-	add(p, "src/a.go", "T-09: fix")
-	if !evidence(p, "T-09") {
-		t.Error("a T-09: commit touching src/a.go is evidence (squash)")
-	}
-	// A subject without the "<id>:" prefix is no evidence, even when it names the task.
-	q := ltFixture(t, `,"dir":"../proj-wt"`, nil)
-	add(q, "work.txt", "work for T-09: later")
-	if evidence(q, "T-09") {
-		t.Error("a subject that does not start with T-09: is no evidence")
-	}
-	// An empty "<id>:" commit is evidence too (the other packages' fixtures dispatch lanes with such a commit).
-	e := ltFixture(t, `,"dir":"../proj-wt"`, nil)
-	ltGit(t, e.Root, "commit", "-q", "--allow-empty", "-m", "T-09: merged")
-	if !evidence(e, "T-09") {
-		t.Error("an empty T-09: commit is evidence")
-	}
-	// "Merge T-09:" is evidence (control: the gate's merge subject).
-	m := ltFixture(t, `,"dir":"../proj-wt"`, nil)
-	ltGit(t, m.Root, "commit", "-q", "--allow-empty", "-m", "Merge T-09: done")
-	if !evidence(m, "T-09") {
-		t.Error(`a "Merge T-09:" commit is evidence`)
 	}
 }
 

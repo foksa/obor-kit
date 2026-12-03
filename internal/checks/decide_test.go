@@ -322,10 +322,12 @@ func TestSubmitDecisions(t *testing.T) {
 		k.eq(next, late, "a new attempt pins the lane's HEAD")
 		k.eq(k.g.refs[submittedRefs+"T-05/2"], late, "under its own ref")
 		k.eq(k.g.refs[submittedRefs+"T-05/1"], first, "the first pin kept")
+		k.g.refs[submittedRefs+"T-050/1"] = first // a task id that T-05 prefixes
 		if err := k.s.Unpin(ctx, "T-05"); err != nil {
 			t.Fatal(err)
 		}
 		k.eq(k.pins("T-05")+" "+k.g.refs[submittedRefs+"T-05/2"], "submitted=- candidate=- resolved=- ", "Unpin: every submit's pin")
+		k.eq(k.g.refs[submittedRefs+"T-050/1"], first, "Unpin keeps the pin of T-050, which T-05 prefixes")
 	})
 	t.Run("a clean lane is pinned as it is", func(t *testing.T) {
 		t.Parallel()
@@ -585,6 +587,7 @@ func TestGateDecisions(t *testing.T) {
 		k.eq(k.g.msgs[c.SHA], "Merge T-05: Expected spec title\n\nMerged onto the moved main at "+target+
 			"\n\nSummary: worker words", "the message")
 		k.eq(c.Patch+" "+c.Base, old.Patch+" main0", "the patch and base kept")
+		k.eq(c.Diff+"|"+c.Stat, old.Diff+"|"+old.Stat, "the task's own diff and stat kept, not the target's")
 	})
 	t.Run("the stored spec in a lane merge's message, none without one", func(t *testing.T) {
 		t.Parallel()
@@ -930,6 +933,7 @@ func TestLandedDecisions(t *testing.T) {
 		{"a merge subject", nil, "\x1eMerge T-05: feature\n\nfeature.txt\n", "true <nil>"},
 		{"a worker commit", nil, "\x1eT-05: feature\n\nfeature.txt\n", "true <nil>"},
 		{"an empty T-05 commit", nil, "\x1eT-05: empty\n", "true <nil>"},
+		{"a subject that names T-05: but does not start with it", nil, "\x1ework for T-05: later\n", "false <nil>"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

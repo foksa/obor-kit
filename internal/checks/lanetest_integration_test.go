@@ -33,35 +33,6 @@ func (y *sx) test(c context.Context, cand port.Candidate) (port.TestOutcome, err
 	return y.s.Test(c, port.TestInput{Task: "T-05", Lane: "L-01", Branch: "task/T-05", SHA: cand.SHA, Target: cand.Target})
 }
 
-// The candidate's patch is the task's own diff Base..S (Base: merge-base(S, target)): a move in the patch's context
-// gives a new merge onto the new target with the same Base, Patch, Stat and Diff, so the accept stands (row 20).
-func TestGateCandidateIsTheTasksOwnDiff(t *testing.T) {
-	t.Parallel()
-	y := newSx(t)
-	y.Write(filepath.Join(y.lane, "shared.txt"), "lane\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-	sha := y.submit()
-	fork := y.Git(y.Root, "merge-base", sha, "main") // the lane forked before main's last fixture commit
-	if fork == y.head(y.Root) {
-		t.Fatal("precondition: main is past the lane's fork point (Base differs from Target)")
-	}
-	first := y.green(lane(sha))
-	y.eq(first.Base, fork, "Base is the lane's fork point")
-	y.eq(first.Diff, y.Git(y.Root, "diff", fork, sha), "Diff is git diff Base S")
-	y.Write("shared.txt", "1\n2\nmain\n4\n5\n6\n7\n8\n9\n10\n") // within the patch's context
-	y.Git(y.Root, "commit", "-qam", "main edit near the lane's")
-	again := y.green(moved(sha))
-	if again.Target == first.Target || again.SHA == first.SHA {
-		t.Fatalf("precondition: the moved gate merged onto the new target: %+v", again)
-	}
-	y.eq(again.Base, first.Base, "the move keeps Base")
-	y.eq(again.Patch, first.Patch, "the move keeps the patch the accept binds to")
-	y.eq(again.Stat, first.Stat, "and the stat")
-	y.eq(again.Diff, first.Diff, "and the diff the review job carries")
-	if strings.Contains(again.Diff, "main") {
-		t.Errorf("the task's own diff carries the target's edit:\n%s", again.Diff)
-	}
-}
-
 // The lane test's green paths: the class's check runs in the lane at the candidate with the lane worker's environment
 // and the task's files, and the lane is back on its branch; what the checks changed is
 // discarded.

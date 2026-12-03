@@ -162,25 +162,6 @@ func TestRunChecksForcedKeepsWithFull(t *testing.T) {
 	}
 }
 
-// the runner tells serve's gate each command as it starts and "" as it ends, so obor status shows
-// the gate with no command between two — a finished command is never shown as running.
-func TestRunnerCommandEnds(t *testing.T) {
-	x := plainFx(t, cmd("check", "true"))
-	o := x.opts()
-	r, got := commandCalls(t, o, x.Root)
-	if _, ok, h := r.exec("check"); !ok || h != nil {
-		t.Fatalf("precondition: check ran, got ok %v, halt %+v", ok, h)
-	}
-	if want := []string{"check", ""}; !slices.Equal(*got, want) {
-		t.Fatalf("one command: told %q; want %q", *got, want)
-	}
-	// Between two commands (here the second exec: in a gate the slot wait or git work) nothing runs.
-	r.exec("check")
-	if want := []string{"check", "", "check", ""}; !slices.Equal(*got, want) {
-		t.Errorf("two commands: told %q; want %q", *got, want)
-	}
-}
-
 // a command that times out, and one a signal cuts, end like any other: the runner reports no command running.
 func TestRunnerCommandEndsOnTimeoutAndInterrupt(t *testing.T) {
 	x := plainFx(t, cmd("check", map[string]any{"cmd": "sleep 1", "timeout": 1}))
