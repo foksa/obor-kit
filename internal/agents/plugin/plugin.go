@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -346,6 +347,30 @@ func (k *Kind) cached() *manifest {
 // Handler is a kind answering in process: call's reply to the request req, as its binary would print it (an error: the
 // binary's non-zero exit).
 type Handler func(call string, req []byte) ([]byte, error)
+
+// Main is a kind binary's main, `obor-kind-<name> <call> < request.json`: handle's reply to the call with the request on
+// stdin goes to stdout with a newline. A wrong number of arguments, a failed call or a failed write exits 2 naming the
+// binary and the call; the reply written, 0. cmd/obor's kit kinds and the conformance suite's external kind binaries
+// both use it.
+func Main(name string, handle Handler, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	binary := "obor-kind-" + name
+	if len(args) != 1 {
+		fmt.Fprintf(stderr, "usage: %s <call> < request.json (docs/agents/kind-protocol.md)\n", binary)
+		return 2
+	}
+	req, err := io.ReadAll(stdin)
+	if err == nil {
+		var out []byte
+		if out, err = handle(args[0], req); err == nil {
+			_, err = stdout.Write(append(out, '\n'))
+			if err == nil {
+				return 0
+			}
+		}
+	}
+	fmt.Fprintf(stderr, "%s: %s: %v\n", binary, args[0], err)
+	return 2
+}
 
 // Local are the commands this binary answers in process, by the command a config names (config.KindCommand): a kind
 // whose command is one of them gets its handler, never a process. obor links the kit's kinds here by their binary's

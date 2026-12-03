@@ -723,26 +723,16 @@ func TestReset(t *testing.T) {
 	}
 }
 
-// Main answers a call on stdin, its reply on stdout; a request of another version, an unknown call or no call exits 2
-// naming why.
-func TestMain(t *testing.T) {
-	var out, errOut strings.Builder
-	if code := kind.Main([]string{"describe"}, strings.NewReader(`{"version":1}`), &out, &errOut); code != 0 ||
-		!strings.Contains(out.String(), `"name":"claude"`) {
-		t.Errorf("describe: exit %d, %q %q", code, out.String(), errOut.String())
-	}
+// Handle refuses a request of another version and a call the kind does not answer, naming why.
+func TestHandleRefuses(t *testing.T) {
 	for _, c := range []struct {
-		args       []string
-		req, needs string
+		call, req, why string
 	}{
-		{[]string{"describe"}, `{"version":2}`, "request version 2"},
-		{[]string{"nope"}, `{"version":1}`, `no call "nope"`},
-		{nil, `{"version":1}`, "usage:"},
+		{"describe", `{"version":2}`, "request version 2"},
+		{"nope", `{"version":1}`, `no call "nope"`},
 	} {
-		out.Reset()
-		errOut.Reset()
-		if code := kind.Main(c.args, strings.NewReader(c.req), &out, &errOut); code != 2 || !strings.Contains(errOut.String(), c.needs) {
-			t.Errorf("Main(%q, %s): exit %d, stderr %q; want 2 naming %q", c.args, c.req, code, errOut.String(), c.needs)
+		if out, err := kind.Handle(c.call, []byte(c.req)); out != nil || err == nil || !strings.Contains(err.Error(), c.why) {
+			t.Errorf("Handle(%q, %s) = %q, %v; want no reply and %q", c.call, c.req, out, err, c.why)
 		}
 	}
 }

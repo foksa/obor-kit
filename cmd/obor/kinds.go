@@ -21,41 +21,36 @@ import (
 	pikind "obor/kinds/pi/kind"
 )
 
-// kitKind is a kind the kit ships, linked into obor: handle answers the kind protocol in process (plugin.Local), main
-// is its binary's Main (`obor kind <name>`).
-type kitKind struct {
-	handle plugin.Handler
-	main   func(args []string, stdin io.Reader, stdout, stderr io.Writer) int
-}
-
-// kitKinds are the kit's kinds by name (config.KitKinds names their binaries).
-var kitKinds = map[string]kitKind{
-	agykind.Name: {agykind.Handle, agykind.Main},
-	clkind.Name:  {clkind.Handle, clkind.Main},
-	cxkind.Name:  {cxkind.Handle, cxkind.Main},
-	ockind.Name:  {ockind.Handle, ockind.Main},
-	pikind.Name:  {pikind.Handle, pikind.Main},
+// kitKinds are the kit's kinds by name: handle answers the kind protocol in process (plugin.Local), and the shared
+// kind binary (plugin.Main) answers `obor kind <name>` with it (config.KitKinds names their binaries).
+var kitKinds = map[string]plugin.Handler{
+	agykind.Name: agykind.Handle,
+	clkind.Name:  clkind.Handle,
+	cxkind.Name:  cxkind.Handle,
+	ockind.Name:  ockind.Handle,
+	pikind.Name:  pikind.Handle,
 }
 
 // init links each kit kind: plugin.Local under its binary's name, the command a config resolves it to
 // (config.KindCommand), so obor answers it in process. A handler already there stays: this package's test binary
 // has testkit's (its init runs first), agy's with a fixed model list.
 func init() {
-	for name, k := range kitKinds {
+	for name, handle := range kitKinds {
 		if cmd := config.KitKinds[name]; plugin.Local[cmd] == nil {
-			plugin.Local[cmd] = k.handle
+			plugin.Local[cmd] = handle
 		}
 	}
 }
 
-// kindCmd is `obor kind <name> [args…]`: kit kind name's Main (kitKinds) in process with args. agy's hook transport
-// is answered by agyHook instead: one obor start per tool call after the shim, no second obor. An unknown name: exit 2.
+// kindCmd is `obor kind <name> [args…]`: kit kind name's binary (plugin.Main) in process with args. agy's hook
+// transport is answered by agyHook instead: one obor start per tool call after the shim, no second obor. An unknown
+// name: exit 2.
 func kindCmd(args []string) int {
 	if len(args) == 0 {
 		errf("%s", help.Usage("kind"))
 		return 2
 	}
-	k, ok := kitKinds[args[0]]
+	handle, ok := kitKinds[args[0]]
 	if !ok {
 		errf("obor kind: %q is no kit kind (%s)", args[0], strings.Join(slices.Sorted(maps.Keys(kitKinds)), ", "))
 		return 2
@@ -63,7 +58,7 @@ func kindCmd(args []string) int {
 	if args[0] == agykind.Name && len(args) == 2 && args[1] == "hook" {
 		return agyHook(os.Stdin, os.Stdout, os.Stderr)
 	}
-	return k.main(args[1:], os.Stdin, os.Stdout, os.Stderr)
+	return plugin.Main(args[0], handle, args[1:], os.Stdin, os.Stdout, os.Stderr)
 }
 
 // agyHook answers `obor kind agy hook` (agy's .agents/hooks.json runs it): agy's event on stdin, agy's answer on
