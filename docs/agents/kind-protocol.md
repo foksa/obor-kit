@@ -221,6 +221,7 @@ What the CLI has no switch for stays visible.
   "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
   "model_flags": ["-m", "--model"],
+  "hook_off": {"flags": ["--bare"], "settings_flag": "--settings", "settings_key": "disableAllHooks"},
   "install_files": ["mykind", "mykind-helper"]
 }
 ```
@@ -246,6 +247,7 @@ What the CLI has no switch for stays visible.
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |
+| `hook_off` | the args that switch off the hooks obor's guard rides on (`agents.HookOff`): `flags` alone, and `settings_flag`'s inline JSON value naming `settings_key` true (`{"disableAllHooks": true}`); `obor config validate` refuses one in `agents.kinds.<kind>.args` or a custom role's `agents.roles.<name>.args`; absent: none |
 | `install_files` | the files of the CLI's package beside its program on `PATH` whose `com.apple.quarantine` obor reads on macOS for `install-check`; absent: no check |
 | `job_note` | the kind's note (`agents.JobNoter`): the text every work job of the kind's agents carries after the job's wake, what the CLI does that the job must know (`obor's extension, not a sandbox, enforces the role text's denials`); `""` none. A project's own rules belong in its `AGENTS.md`, not here |
 

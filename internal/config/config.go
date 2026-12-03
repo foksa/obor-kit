@@ -329,14 +329,17 @@ func (r *Roles) entry(name string) (RoleEntry, bool) {
 }
 
 // RoleEntry is agents.roles.<name>: a model ref string ("": configured, no model named), or a custom role's
-// object {"model": "<ref>", "write": ["<dir>/", "<file>"], "verbs": ["spec_set", …]} (Object). Write is nil when the
-// entry names no write list (a string, or an object without write: a kit default row keeps its own). Verbs are the
-// wire methods serve admits the role to (roles.Verbs; a built-in role has none: validate fails them).
+// object {"model": "<ref>", "write": ["<dir>/", "<file>"], "verbs": ["spec_set", …], "args": {"<kind>": […]}}
+// (Object). Write is nil when the entry names no write list (a string, or an object without write: a kit default row
+// keeps its own). Verbs are the wire methods serve admits the role to (roles.Verbs; a built-in role has none: validate
+// fails them). Args are the CLI's own flags a start of the role appends for the kind of its model
+// (agents.roles.<name>.args.<kind>: a list for another kind is ignored).
 type RoleEntry struct {
-	Model  string   `json:"model"`
-	Write  []string `json:"write,omitzero"`
-	Verbs  []string `json:"verbs,omitzero"`
-	Object bool     `json:"-"`
+	Model  string              `json:"model"`
+	Write  []string            `json:"write,omitzero"`
+	Verbs  []string            `json:"verbs,omitzero"`
+	Args   map[string][]string `json:"args,omitzero"`
+	Object bool                `json:"-"`
 }
 
 func (e *RoleEntry) UnmarshalJSON(b []byte) error {
@@ -345,14 +348,15 @@ func (e *RoleEntry) UnmarshalJSON(b []byte) error {
 		return json.Unmarshal(b, &e.Model)
 	}
 	var o struct {
-		Model string    `json:"model"`
-		Write *[]string `json:"write"`
-		Verbs []string  `json:"verbs"`
+		Model string              `json:"model"`
+		Write *[]string           `json:"write"`
+		Verbs []string            `json:"verbs"`
+		Args  map[string][]string `json:"args"`
 	}
 	if err := strict(b, &o); err != nil {
 		return err
 	}
-	e.Model, e.Object, e.Verbs = o.Model, true, o.Verbs
+	e.Model, e.Object, e.Verbs, e.Args = o.Model, true, o.Verbs, o.Args
 	if o.Write != nil {
 		e.Write = append([]string{}, *o.Write...)
 	}
@@ -999,6 +1003,20 @@ func (c *Config) Role(name string) (RoleConfig, bool) {
 		rc.Type, rc.Effort = ParseModelRef(e.Model)
 	}
 	return rc, true
+}
+
+// RoleArgs are a role's args for kind (agents.roles.<name>.args.<kind>): the CLI's own flags a start of the role
+// appends after agents.kinds.<kind>.args. nil: the role names none for kind, or it is a built-in role (its row is a
+// model ref string, so a lane's or the drive agent's start never takes one).
+func (c *Config) RoleArgs(name, kind string) []string {
+	if _, builtin := roles.Lookup(name); builtin {
+		return nil
+	}
+	e, ok := c.Data.Agents.Roles.entry(name)
+	if !ok || kind == "" {
+		return nil
+	}
+	return e.Args[kind]
 }
 
 // AgentsDir is agents.docs_dir (default docs/agents): the project's role docs, relative to the root.

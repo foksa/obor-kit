@@ -72,6 +72,9 @@ type Manifest struct {
 	// ModelFlags are the spellings of the flag a model id goes on the args with, the first one appended when the args
 	// name none (agents.ModelEditor; none: --model).
 	ModelFlags []string `json:"model_flags,omitempty"`
+	// HookOff names the args that switch off the hooks obor's guard rides on (agents.HookOff): a start with one runs
+	// unguarded; nil: none.
+	HookOff *HookOff `json:"hook_off,omitempty"`
 	// InstallFiles are the files of the CLI's package beside its program on PATH (symlinks followed) whose
 	// com.apple.quarantine obor reads on macOS: the quarantined ones go to install-check (agents.InstallChecker,
 	// agents.StartChecker); none: no check.
@@ -133,6 +136,14 @@ type NotReady struct {
 type InboxSocket struct {
 	Socket string `json:"socket"`
 	Token  string `json:"token,omitempty"`
+}
+
+// HookOff is agents.HookOff as the manifest spells it: Flags switch the hooks off alone; SettingsFlag's inline JSON
+// value naming SettingsKey true does.
+type HookOff struct {
+	Flags        []string `json:"flags,omitempty"`
+	SettingsFlag string   `json:"settings_flag,omitempty"`
+	SettingsKey  string   `json:"settings_key,omitempty"`
 }
 
 // MCPLane is closure 3 as data (agents.MCPRegistration.Lane): how a lane's start gets obor's MCP server ({kit} in how:
@@ -485,6 +496,15 @@ func (k *Kind) JobNote() string {
 		return m.JobNote
 	}
 	return ""
+}
+
+// HookOff (agents.HookOffer) is the args the manifest names as switching the hooks off.
+func (k *Kind) HookOff() agents.HookOff {
+	m := k.cached()
+	if m == nil || m.HookOff == nil {
+		return agents.HookOff{}
+	}
+	return agents.HookOff{Flags: m.HookOff.Flags, SettingsFlag: m.HookOff.SettingsFlag, SettingsKey: m.HookOff.SettingsKey}
 }
 
 // WithModel (agents.ModelEditor) is args with model as the value of the manifest's model_flags (--model when it names

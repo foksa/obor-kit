@@ -3382,6 +3382,43 @@ func TestFreshStartRolePrompt(t *testing.T) {
 	}
 }
 
+// A custom role's own args (agents.roles.<name>.args.<kind>) follow agents.kinds.<kind>.args on a start of the role,
+// and a list for another kind is ignored.
+func TestRestartRoleArgs(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		args string
+		want string // in the start's argv ("" none)
+		lack string // never in it
+	}{
+		{"the model's kind", `{"claude": ["--disallowedTools", "Agent"], "codex": ["-c", "agents.enabled=false"]}`,
+			"--permission-mode auto --disallowedTools Agent ", "agents.enabled=false"},
+		{"another kind only", `{"codex": ["-c", "agents.enabled=false"]}`, "", "agents.enabled=false"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			x := setup(t, testkit.Set("agents.roles", `{"integrator": "opus", "lead": "opus", "reviewer": "luna",
+				"advisor": {"model": "opus", "args": `+c.args+`}}`))
+			x.shell("w1:p8", "pj-advisor", "")
+			if s := x.startCall(); s != "" {
+				t.Fatalf("precondition: nothing started, got %q", s)
+			}
+			out, ok := x.restart(launch.Request{Agent: "pj-advisor", Fresh: true})
+			if !ok {
+				t.Fatal(out)
+			}
+			call := x.startCall()
+			// the kind's seeded args are there: the role's args follow them, never precede them.
+			contains(t, call, "argv=[--model opus --permission-mode auto ", "the model and kind args")
+			if c.want != "" {
+				contains(t, call, c.want, "the role's args after the kind's")
+			}
+			lacks(t, call, c.lack, "args of a kind that is not the model's")
+		})
+	}
+}
+
 // startSpy keeps the agent start the terminal was asked for.
 type startSpy struct {
 	control

@@ -1214,6 +1214,11 @@ func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, er
 		rc, _ := l.Cfg.Role(t.info.Role)
 		b.WriteDirs = l.Cfg.RoleWriteDirs(rc.Role)
 	}
+	if t.info.Type != "" {
+		// A custom role's own flags follow the kind's args (agents.roles.<name>.args.<kind>); a list for another
+		// kind is ignored, as is every built-in role's (its row is a model ref string).
+		b.Args = append(b.Args, l.Cfg.RoleArgs(t.info.Role, b.Kind)...)
+	}
 	built, err := l.buildStart(b)
 	if err != nil {
 		return nil, project.Failf("%s: %v", t.agent, err)
