@@ -166,8 +166,11 @@ refusal carries its entry to paste, and `obor setup agents` adds the entry of ea
 without one, writing nothing else. `obor init` writes the entries of each kind whose CLI is on PATH from its starter
 list (`internal/setup/models.go`; it changes new projects only). `agents.difficulty` names all three levels (init writes them). A start is its
 kind's fixed args, only what obor's own wiring needs (codex `--no-daemon`; opencode `--standalone`; pi `--approve`;
-agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`; the effort is the kind's
-own flag. **A setting an agent CLI's release or the owner may change lives in config, never in code** (owner 12-03):
+agy `--settings <the start's settings file>`), the model, then `agents.kinds.<kind>.args`, then a custom role's `agents.roles.<name>.args.<kind>` (below); the
+effort is the kind's own flag, checked against the efforts its CLI states (Claude, agy and pi: their `--help` line;
+Codex: per model, `codex debug models`; read once per CLI binary and cached): outside a list obor read it is refused,
+and when obor cannot read one it warns and passes the effort to the CLI (OpenCode states variants only inside its
+server: any passes). No effort list lives in code (owner 12-03). **A setting an agent CLI's release or the owner may change lives in config, never in code** (owner 12-03):
 the permission, approval and sandbox flags (claude `--permission-mode auto`; codex `-s workspace-write -a never` and
 `-c check_for_update_on_startup=false`; opencode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes
 and `obor setup agents` fills when the key is absent (`"args": []` means none and stays).
@@ -181,7 +184,8 @@ an object of typed lanes) is dropped with a WARN by every command and serve (its
 A kind's code holds its wiring, the parsing of what it reads and the role-class trim below; its policy flags are config (above). A lead keeps the user's own settings untrimmed; every other agent's start
 is trimmed (`agents.Start.TrimUser`: the kind's default below switches off the user's plugins and skills), and a
 worker's, the drive agent's and the integrator's start runs no subagents (`agents.Start.NoSubagents`: the kind's
-switch below removes their tools). A project's settings are its CLI's own committed project files — `.claude/settings.json`,
+switch below removes their tools: Codex `agents.enabled=false`, Claude a deny of its subagent tools in the start's
+settings file). A project's settings are its CLI's own committed project files — `.claude/settings.json`,
 `.codex/config.toml`, `opencode.json`, `.pi/settings.json` — which each kind's `agents.ProjectConfig` names and the kind
 reads itself from the start dir where its CLI does; agy keeps no project settings file, so a setting for its agents is in
 the user's saved settings (`~/.gemini/antigravity-cli/settings.json`). `obor config validate` warns on a file left in
@@ -305,7 +309,9 @@ before acting` (lead: `run /obor:lead`).
 **Custom roles** (owner 2026-11-04). The built-in table (`internal/roles`) keeps only the roles serve treats
 specially: lead, integrator, worker, reviewer, deep_dive, driver. Any other role is a config row: `agents.roles.<name>`
 is a model ref string (the role writes nothing) or `{"model": "<ref>", "write": ["<dir>/", "<file>"]}` (paths relative
-to the root, a trailing `/` a directory), plus its doc `<agents.docs_dir>/<name>.md` (what it does, what it writes). The name
+to the root, a trailing `/` a directory), and optionally `"args": {"<kind>": [<the CLI's own flags>]}`, appended to a start of the role whose model is of
+that kind (a list for another kind is ignored; validate warns when none matches its model's kind; Claude and agy lay an
+args `--settings` over obor's generated settings), plus its doc `<agents.docs_dir>/<name>.md` (what it does, what it writes). The name
 matches `[a-z][a-z0-9_]{0,23}`, is no table role's name or agent suffix (nor `none`, `leads`); the agent is
 `<project.agent_prefix>-<name, _ → ->`, `OBOR_ROLE=<name>`. `obor config validate` refuses a bad name, a collision, a
 write path outside the project or into `.obor/`, a missing doc (naming the file to write) and a `rules.may_push` that
