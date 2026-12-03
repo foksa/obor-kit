@@ -47,7 +47,9 @@ func TestSendStopsTheGroup(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
 	rec := map[string]string{VarAddress: "localhost:5011", VarToken: "tok-1", VarConversation: "conv-1"}
-	limit := 500 * time.Millisecond
+	// The stub must write its pids before the limit kills the group; a script's first run waits on macOS's scan, which
+	// can outlast a short limit under the parallel load of a full check, so the limit leaves it room.
+	limit := 2 * time.Second
 	err := sendWithin(rec, "[obor] hi", limit)
 	if err == nil || err.Error() != "no answer within "+limit.String() {
 		t.Fatalf("sendWithin = %v, want no answer within %s", err, limit)
