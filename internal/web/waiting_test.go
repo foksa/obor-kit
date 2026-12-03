@@ -27,8 +27,8 @@ func overviewOf(t *testing.T, v view.Project) ProjectsEntry {
 // TestOverviewListsAgentsWaitingForYou: a blocked lead, a blocked role agent and a blocked lane worker are the
 // entry's three waiting agents, each with its role, since when (serve's age back from now) and its pane's note as
 // text (markup kept as written, for the page to escape; none when the pane has none); a role done or idle and a lane
-// worker still working are not waiting; the needs-you count stays serve's records. The entry carries the owner-wait
-// in force as serve's status sent it.
+// worker still working are not waiting, and with every agent working, done or idle the list is empty, not null; the
+// needs-you count stays serve's records. The entry carries the owner-wait in force as serve's status sent it.
 func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	t.Parallel()
 	ow := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
@@ -68,9 +68,20 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 			t.Errorf("waiting[%d] since %d, want now less its age %ds (%d..%d)", i, g.Since, w.age, before-w.age, after-w.age)
 		}
 	}
-	for _, w := range e.Waiting {
-		if w.Agent == "pj-l2" || w.Lane == "L-02" {
-			t.Errorf("waiting %+v lists L-02's worker, which is working", e.Waiting)
-		}
+	// The same overview with every agent working, done or idle: an empty waiting list, not null, and the needs-you
+	// record does not make one.
+	idle := v
+	idle.Lead = &view.Role{Role: "lead", Agent: "pj-lead", Status: "working", Age: 21}
+	idle.Roles = []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "done"},
+		{Role: "advisor", Agent: "pj-adv", Status: "done"}, {Role: "deep_dive", Agent: "pj-dd", Status: "idle"}}
+	idle.Lanes = []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "working",
+		Column: "working"}}
+	idle.Agents = []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Status: "working", Age: 300}}
+	e = overviewOf(t, idle)
+	if e.NeedsYou != 1 || e.Working != 1 {
+		t.Fatalf("precondition: needs-you %d, working %d; want 1 and the working lead", e.NeedsYou, e.Working)
+	}
+	if e.Waiting == nil || len(e.Waiting) != 0 {
+		t.Errorf("waiting %+v, want an empty list", e.Waiting)
 	}
 }
