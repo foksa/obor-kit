@@ -13,8 +13,8 @@ of `main`, no separate worktree):
 1. Write `docs/UPGRADE-v<x.y>.md` with a `## v<x.y.z>` heading — the release's guide, at tag time from
    `git log v<prev>..` (every merge's spec is in its message), not task by task: a guide written mid-milestone misses
    the last merges (DD-v0.14 U1). A project's upgrade steps go in a fenced `sh` block under their version's heading
-   (what the lead's project runs in its main checkout after the installer, before `obor serve restart`; the upgrade
-   check below runs it): a release that changes the minor (`x.y.0`) must have one, `# nothing to do` when there is
+   (what the lead's project runs in its main checkout after the installer; a step that needs serve on the new
+   binary first starts with `obor serve restart` in the block; the upgrade check below runs it): a release that changes the minor (`x.y.0`) must have one, `# nothing to do` when there is
    nothing; a patch may. Also write `docs/releases/v<x.y.z>.md`, the release's GitHub notes: plain
    user-facing Markdown, a summary line, then `- **Name:** what changed` bullets, then an optional `Upgrading:` line,
    no task ids. `scripts/publish` titles the release `obor <x.y.z>`, publishes this file (as tagged) and appends the
@@ -80,8 +80,8 @@ The owner:
    then fails with the repair command. No config advice is generated: a release whose projects need a config change
    says so in its notes and its guide, in the order its guide gives (a change a running older serve must not read goes
    after the install and the serve's restart, never before shipping).
-4. `obor serve restart` in each project (`make ship` names the ones launchd knows): a project picks the new kit up
-   at restart.
+4. A project's serve follows the new binary by itself (within 30 s when idle, when its work ends otherwise, 30 minutes
+   at most); `obor serve restart` (`make ship` names the ones launchd knows) makes it now, and a guide's block may run it.
 
 Guarantees: main keeps marketplace `obor-kit-dev` (only the tag ships `obor-kit`); `scripts/publish` titles each GitHub
 release `obor <x.y.z>` with the notes of `docs/releases/v<x.y.z>.md` at the tag and a Full Changelog link to the newest
