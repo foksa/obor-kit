@@ -12,8 +12,8 @@ import (
 
 // The models: the config names a model with its effort, `<model>[:<effort>]` (a model ref), in difficulty
 // levels, roles, agents and a spec's Model: line. A model is agents.models.<name> {kind, id}, the one place a name
-// resolves; what starts it is its kind's base args (KindBaseArgs), its model id as the kind takes it
-// (agents.Kinds.ModelArgs), then kinds.<kind>.args. The effort is the kind's own flag (agents.Start.Effort).
+// resolves; what starts it is a compiled kind's base args (KindBaseArgs; a plugin kind's start adds its own), its model
+// id as the kind takes it (agents.Kinds.ModelArgs), then kinds.<kind>.args. The effort is the kind's own flag (agents.Start.Effort).
 
 // NamedModel is one agents.models entry with its name: the kind and the model id the kind starts it with.
 type NamedModel struct{ Name, Kind, ID string }
@@ -64,18 +64,10 @@ func (c *Config) KindFills() []NamedModel {
 }
 
 // KindBaseArgs are the args every start of a compiled kind begins with (kinds.<kind>.args are appended after the
-// model). Codex's --no-daemon: its shared background server would give the MCP server and hooks the daemon's env and
-// cwd, not the lane's. A plugin kind's start adds its own fixed flags (docs/agents/kind-protocol.md).
+// model). A plugin kind's start adds its own fixed flags (docs/agents/kind-protocol.md).
 var KindBaseArgs = map[string][]string{
 	"claude": {"--permission-mode", "auto"},
-	"codex":  {"-s", "workspace-write", "-a", "never", "--no-daemon"},
 }
-
-// HCRequiredArgs are the flags a compiled kind's start must carry on an hc project (project.terminal "hc"), by kind:
-// each turns off the kind's shared background server, whose commands would run outside the agent's hc terminal with
-// another env and cwd (docs/research/hc-probes.md P1). KindBaseArgs carries it; obor config validate refuses a model
-// without.
-var HCRequiredArgs = map[string]string{"codex": "--no-daemon"}
 
 // KindEntry is agents.kinds.<kind>: Args are extra args for every start of that CLI, JobNote the text a config adds to
 // every work job of the kind (a project rule belongs in the project's AGENTS.md; config validate warns of a note here,
@@ -95,7 +87,8 @@ func (c *Config) KindEntry(name string) KindEntry { return c.Data.Agents.Kinds.M
 // in process (plugin.Local). A kit kind needs no agents.kinds.<name>.plugin line: with none, or one naming that binary
 // (or a path ending in it), obor answers it in process. Such a line is redundant (RedundantKitPlugin): config validate
 // warns of it and `obor setup agents` removes it. Any other path replaces the kit kind and runs as any plugin kind.
-var KitKinds = map[string]string{"agy": "obor-kind-agy", "opencode": "obor-kind-opencode", "pi": "obor-kind-pi"}
+var KitKinds = map[string]string{"agy": "obor-kind-agy", "codex": "obor-kind-codex", "opencode": "obor-kind-opencode",
+	"pi": "obor-kind-pi"}
 
 // RedundantKitPlugin is whether plugin is name's redundant line: the name of the kit binary a kit kind is answered
 // under (KitKinds[name]), or a path whose base name is that. obor answers such a line's kind in process; config

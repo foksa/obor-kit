@@ -4,7 +4,6 @@ import (
 	"context"
 
 	_ "obor/internal/agents/claude" // the kinds the panes here run as (their init registers them)
-	_ "obor/internal/agents/codex"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
 )

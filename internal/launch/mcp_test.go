@@ -8,9 +8,9 @@ import (
 	"testing"
 
 	"obor/internal/agents/claude"
-	"obor/internal/agents/codex"
 	"obor/internal/config"
 	"obor/internal/launch"
+	cxkind "obor/kinds/codex/kind"
 )
 
 // strictMCP is the --mcp-config pair obor adds: this kit's server, as the plugin manifest declares it with the kit's
@@ -89,13 +89,13 @@ func TestStartArgsTable(t *testing.T) {
 	ours := claude.MCPConfig("/kit")
 	const strict, cfg = "--strict-mcp-config", "--mcp-config"
 	// codexReg is a Codex start's argv before its prompt (the MCP registration is on every start, prompted or not).
-	codexReg := []string{"-a", "never",
+	codexReg := []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "luna",
+		"-c", "check_for_update_on_startup=false",
 		"-c", `mcp_servers.obor.command="/kit/bin/obor"`,
 		"-c", `mcp_servers.obor.args=["mcp"]`,
-		"-c", "mcp_servers.obor.env_vars=" + codex.EnvVarsTOML(),
+		"-c", "mcp_servers.obor.env_vars=" + cxkind.EnvVarsTOML(),
 		"-c", `mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"}`,
-		"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`,
-		"-c", "check_for_update_on_startup=false"}
+		"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`}
 	for _, c := range []struct {
 		name, kind string
 		args       []string
@@ -131,8 +131,8 @@ func TestStartArgsTable(t *testing.T) {
 			[]string{strict, cfg, obor, "--settings", `{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`, "--", prompt}},
 		{"a multi-line prompt is one line", "claude", []string{"--model", "opus"}, "a\nb",
 			[]string{"--model", "opus", "a b"}},
-		{"Codex: its own registration, prompt last", "codex", []string{"-a", "never"}, prompt, slices.Concat(codexReg, []string{prompt})},
-		{"Codex, no prompt: still registered", "codex", []string{"-a", "never"}, "", codexReg},
+		{"Codex: its own registration, prompt last", "codex", []string{"-m", "luna"}, prompt, slices.Concat(codexReg, []string{prompt})},
+		{"Codex, no prompt: still registered", "codex", []string{"-m", "luna"}, "", codexReg},
 		{"OpenCode: --prompt, no registration", "opencode", []string{"--auto"}, prompt,
 			[]string{"--auto", "--standalone", "--prompt", prompt}},
 		{"OpenCode resume", "opencode", []string{"--auto"}, "", []string{"--auto", "--standalone"}},

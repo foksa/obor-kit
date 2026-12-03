@@ -25,7 +25,7 @@ import (
 var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
-	"project-warnings": 5 * time.Second, "context": time.Second,
+	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -161,7 +161,7 @@ func (k *Kind) start(in agents.Start) (startReply, error) {
 	}
 	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": in.Args, "settings": in.Settings,
 		"resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort, "strict_mcp": in.StrictMCP,
-		"trim_user": in.TrimUser, "check": in.Check, "session": in.Session,
+		"trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check, "session": in.Session,
 		"write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
 	var r startReply
 	if err := k.run("start", req, &r); err != nil {
@@ -284,6 +284,66 @@ func (k *Kind) NotReady(screen string) string {
 		return err.Error()
 	}
 	return r.Why
+}
+
+// quarantined are the manifest's install_files beside the kind's program on h's PATH (symlinks followed) that carry
+// com.apple.quarantine, each with its flags, in install_files' order: on macOS alone (nil elsewhere, with no
+// install_files, or no program on the PATH).
+func (k *Kind) quarantined(h agents.InstallHost) []map[string]any {
+	m := k.cached()
+	if m == nil || len(m.InstallFiles) == 0 || h.GOOS != "darwin" || h.LookPath == nil || h.Quarantine == nil {
+		return nil
+	}
+	bin, err := h.LookPath(agents.Programs(k)[0])
+	if err != nil {
+		return nil
+	}
+	if h.Resolve != nil {
+		if r, err := h.Resolve(bin); err == nil {
+			bin = r
+		}
+	}
+	var out []map[string]any
+	for _, f := range m.InstallFiles {
+		p := filepath.Join(filepath.Dir(bin), f)
+		if flags, ok := h.Quarantine(p); ok {
+			out = append(out, map[string]any{"path": p, "flags": flags})
+		}
+	}
+	return out
+}
+
+// installCheck runs install-check {files} for the quarantined install files (quarantined): the kind's warnings for
+// obor setup mcp and its refusal of a start ("" the start may go ahead). No file quarantined: no call, nothing. A failed
+// call is the one warning and the refusal (a quarantined install obor cannot have checked).
+func (k *Kind) installCheck(h agents.InstallHost) (warnings []string, refusal string) {
+	files := k.quarantined(h)
+	if len(files) == 0 {
+		return nil, ""
+	}
+	if _, err := k.manifest(); err != nil {
+		return []string{err.Error()}, err.Error()
+	}
+	var r struct {
+		Warnings []string `json:"warnings"`
+		Refusal  string   `json:"refusal"`
+	}
+	if err := k.run("install-check", map[string]any{"files": files}, &r); err != nil {
+		return []string{err.Error()}, err.Error()
+	}
+	return r.Warnings, r.Refusal
+}
+
+// InstallWarnings (agents.InstallChecker) are install-check's warnings on h's install of the kind.
+func (k *Kind) InstallWarnings(h agents.InstallHost) []string {
+	w, _ := k.installCheck(h)
+	return w
+}
+
+// StartRefusal (agents.StartChecker) is install-check's refusal of a start on h ("" the start may go ahead).
+func (k *Kind) StartRefusal(h agents.InstallHost) string {
+	_, r := k.installCheck(h)
+	return r
 }
 
 // installReply is install's reply: the MCP registration as data, and the hooks entry a kind's hooks need in a file of

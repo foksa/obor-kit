@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/roles"
 	"obor/internal/testkit"
@@ -458,7 +457,7 @@ func TestPromptHandoffReminderFromTheSessionsKind(t *testing.T) {
 	f.Config(testkit.Set("agents.handoff_tokens", 1000))
 	probe := `{"type":"ctx-probe","tokens":900000,"at":"2026-10-13T10:00:00Z"}`
 	for _, name := range []string{"claude", "codex"} {
-		k, ok := (agents.Kinds{}).Lookup(name)
+		k, ok := testkit.Kinds().Lookup(name)
 		if !ok {
 			t.Fatalf("precondition: kind %s", name)
 		}

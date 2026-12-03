@@ -29,8 +29,8 @@ none of this replaces the task, and "nothing to flag" needs no line.
   the project's `.codex/config.toml`), SQLite (`modernc.org/sqlite`, cgo-free, with its
   matching `modernc.org/libc` pin) and the official MCP Go SDK (`github.com/modelcontextprotocol/go-sdk`, adopted
   2026-11-05, with `github.com/google/jsonschema-go` for the tools' schemas). One static binary
-  (`make build` → `dist/obor`), with the kit's plugin kinds linked into it (`kinds/opencode`, `kinds/agy`,
-  `kinds/pi`; no `obor-kind-*` binary is built, shipped or fetched); `bin/obor` is the only bash (bash 3.2
+  (`make build` → `dist/obor`), with the kit's plugin kinds linked into it (`kinds/codex`, `kinds/opencode`,
+  `kinds/agy`, `kinds/pi`; no `obor-kind-*` binary is built, shipped or fetched); `bin/obor` is the only bash (bash 3.2
   compatible, macOS).
 - Runtime deps: **git, herdr, jq** (jq only in the `bin/obor` shim) + the binary. No python, node or bun in shipped
   code.
@@ -39,7 +39,7 @@ none of this replaces the task, and "nothing to flag" needs no line.
 
 ## Layout
 `.claude-plugin/plugin.json` · `skills/` · `hooks/hooks.json` · `bin/obor` (the one bash shim) · `cmd/obor/` +
-`internal/` (Go) · `kinds/opencode/`, `kinds/agy/`, `kinds/pi/` (the kit's plugin kinds, linked into obor) · `githooks/` · `templates/` · `tests/` · `docs/`
+`internal/` (Go) · `kinds/codex/`, `kinds/opencode/`, `kinds/agy/`, `kinds/pi/` (the kit's plugin kinds, linked into obor) · `githooks/` · `templates/` · `tests/` · `docs/`
 (this repo's own process; your spec comes in your first prompt (`obor spec show T-xx`) — edit only in your lane;
 no per-file list is enforced: the integrator checks placement against `docs/module-map.md` at accept).
 

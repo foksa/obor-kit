@@ -17,7 +17,6 @@ import (
 	// The bridges register their kinds in init (cmd/obor imports them in production): validate needs them too
 	// (OpenCode, a plugin kind, answers in process: testkit).
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
 )
 
 func TestMain(m *testing.M) { testkit.Main(m) }
@@ -197,16 +196,16 @@ func TestValidate(t *testing.T) {
 		// form is the same option.
 		{name: "a level's codex model a lane's start refuses", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-c", "mcp_servers.x.command=y"}), set("agents.difficulty.hard", []any{"terra"})},
-			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
+			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
 		{name: "a role's codex model a lane's start refuses warns", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-c", "mcp_servers.x.command=y"}), set("agents.roles.lead", "terra")},
-			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
+			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
 		{name: "a level's codex model, attached -c", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-cmcp_servers.x.command=y"}), set("agents.difficulty.hard", []any{"terra"})},
-			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
+			want: []string{`FAIL .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there`}},
 		{name: "a role's codex model, attached -c, warns", edits: []edit{
 			set("agents.kinds.codex.args", []any{"-cmcp_servers.x.command=y"}), set("agents.roles.lead", "terra")},
-			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
+			want: []string{`WARN .agents.models.terra: kind codex refuses its args on a lane's start: kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move mcp_servers.x.command there (no worker level or drive names this model)`}},
 		{name: "kinds args with a bare --", edits: []edit{set("agents.kinds.claude.args", []any{"--strict-mcp-config", "--"})},
 			want: []string{"FAIL .agents.kinds.claude.args: `--` is not allowed: obor adds the first prompt itself"}},
 		{name: "kinds args with -- inside a value", edits: []edit{set("agents.kinds.claude.args", []any{"--x=--"})}},
@@ -256,7 +255,6 @@ func TestValidate(t *testing.T) {
 		{name: "workflow unknown kind", edits: []edit{set("merge.workflow", "x")},
 			want: []string{`FAIL .merge.workflow: must be one of scratch-ff, got "x"`}},
 		{name: "terminal herdr", edits: []edit{set("project.terminal", "herdr")}},
-		// hc: every codex model of the fixture starts with its kind's flag (HCRequiredArgs), so none is refused.
 		{name: "terminal hc", edits: []edit{set("project.terminal", "hc")}},
 		{name: "terminal rex", edits: []edit{set("project.terminal", "rex")}},
 		{name: "terminal unknown kind", edits: []edit{set("project.terminal", "x")},
@@ -964,50 +962,6 @@ func TestReloadLineNamesLeadModelKind(t *testing.T) {
 	}
 	if !strings.Contains(line, "agents.models.<the lead's model>.kind") {
 		t.Errorf("the OK line does not name the lead model's kind among the keys a restart is for: %q", line)
-	}
-}
-
-// On an hc project a codex model whose start lacks the kind's flag (Codex --no-daemon) is refused, one line per model;
-// the same config on herdr passes. Not parallel: it takes the flags out of config.KindBaseArgs for its run.
-func TestValidateHCRequiresNoSharedServer(t *testing.T) {
-	saved := map[string][]string{}
-	for kind, flag := range config.HCRequiredArgs {
-		saved[kind] = config.KindBaseArgs[kind]
-		var without []string
-		for _, a := range saved[kind] {
-			if a != flag {
-				without = append(without, a)
-			}
-		}
-		config.KindBaseArgs[kind] = without
-	}
-	t.Cleanup(func() {
-		for kind, args := range saved {
-			config.KindBaseArgs[kind] = args
-		}
-	})
-	p := newProject(t)
-	if got := validate(t, p, set("project.terminal", "herdr")); got != nil {
-		t.Fatalf("precondition: the config without the flags on herdr validates %q, want OK", got)
-	}
-	got := validate(t, p, set("project.terminal", "hc"))
-	c, _, err := config.LoadForValidate(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []string{}
-	for _, name := range c.ModelNames() {
-		m, _ := c.Model(name)
-		if flag := config.HCRequiredArgs[m.Kind]; flag != "" {
-			want = append(want, "FAIL .agents.models."+name+": a "+m.Kind+" start on an hc project (project.terminal) needs "+
-				flag+": its shared background server runs the agent's commands outside hc's terminal, with another env and cwd")
-		}
-	}
-	if len(want) < 2 {
-		t.Fatalf("precondition: the fixture's models hold %d models with an hc-required flag, want two at least", len(want))
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("validate on hc = %q\nwant %q", got, want)
 	}
 }
 

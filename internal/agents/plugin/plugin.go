@@ -42,6 +42,9 @@ type Manifest struct {
 	Env      []string `json:"env,omitempty"`  // the variables obor snapshots into every request (HOME, the CLI's own)
 	Stop     Stop     `json:"stop"`
 	Headless Headless `json:"headless"`
+	// EnvDefaults are the values a variable of Env takes in Transcript when the environment has it empty (${VAR} of
+	// Env in them: Codex's CODEX_HOME, ${HOME}/.codex).
+	EnvDefaults map[string]string `json:"env_defaults,omitempty"`
 	// Transcript is the glob of a session's transcript: {sid} the session id, ${VAR} a variable Env names; "": none.
 	Transcript string `json:"transcript,omitempty"`
 	// InboxRecord are the variables whose values (a JSON object, name → value) are a session's inbox record, the record
@@ -58,6 +61,13 @@ type Manifest struct {
 	// JobNote is the text every work job an agent of this kind gets adds after the job's wake: the kind's own words on
 	// what its CLI does (obor's extension, not a sandbox, enforces the role text's denials); "": none.
 	JobNote string `json:"job_note,omitempty"`
+	// ModelFlags are the spellings of the flag a model id goes on the args with, the first one appended when the args
+	// name none (agents.ModelEditor; none: --model).
+	ModelFlags []string `json:"model_flags,omitempty"`
+	// InstallFiles are the files of the CLI's package beside its program on PATH (symlinks followed) whose
+	// com.apple.quarantine obor reads on macOS: the quarantined ones go to install-check (agents.InstallChecker,
+	// agents.StartChecker); none: no check.
+	InstallFiles []string `json:"install_files,omitempty"`
 }
 
 // Caps are agents.Caps as the manifest spells them; Status and Transcript come from the manifest's status and
@@ -175,8 +185,8 @@ type cache struct {
 func CacheFile(stateDir, name string) string { return filepath.Join(stateDir, "kinds", name+".json") }
 
 // Kind is a plugin kind: agents.Kind (and agents.Whole, agents.Fallible, agents.ArgsChecker, agents.ProjectChecker,
-// agents.ProjectConfig, agents.Current) by
-// running its command.
+// agents.ProjectConfig, agents.Current, agents.ModelEditor, agents.InstallChecker, agents.StartChecker) by running its
+// command.
 type Kind struct {
 	name, command, stateDir string
 	local                   Handler // non-nil: the kind answers in process (Local), no command runs
@@ -436,6 +446,16 @@ func (k *Kind) JobNote() string {
 	return ""
 }
 
+// WithModel (agents.ModelEditor) is args with model as the value of the manifest's model_flags (--model when it names
+// none): agents.SetFlag.
+func (k *Kind) WithModel(args []string, model string) []string {
+	flags := []string{"--model"}
+	if m := k.cached(); m != nil && len(m.ModelFlags) > 0 {
+		flags = m.ModelFlags
+	}
+	return agents.SetFlag(args, flags, model)
+}
+
 func (k *Kind) Vars() []string {
 	if m := k.cached(); m != nil {
 		return m.Vars
@@ -468,18 +488,28 @@ func (k *Kind) Headless() agents.Headless {
 		Always: h.Always, Except: h.Except}
 }
 
-// Transcript is the manifest's glob with sid and the env's values in; "" when it names none or a variable it names is
-// empty (or not among the manifest's env).
+// Transcript is the manifest's glob with sid and the env's values in, a variable env has empty taking its env_defaults
+// value; "" when it names none or a variable it names is empty (or not among the manifest's env).
 func (k *Kind) Transcript(env func(string) string, sid string) string {
 	m := k.cached()
 	if m == nil || m.Transcript == "" {
 		return ""
 	}
 	empty := false
-	out := os.Expand(strings.ReplaceAll(m.Transcript, "{sid}", sid), func(v string) string {
-		val := ""
+	value := func(v string) string {
 		if slices.Contains(m.Env, v) && env != nil {
-			val = env(v)
+			return env(v)
+		}
+		return ""
+	}
+	out := os.Expand(strings.ReplaceAll(m.Transcript, "{sid}", sid), func(v string) string {
+		val := value(v)
+		if d := m.EnvDefaults[v]; val == "" && d != "" {
+			val = os.Expand(d, func(w string) string {
+				val := value(w)
+				empty = empty || val == ""
+				return val
+			})
 		}
 		empty = empty || val == ""
 		return val

@@ -7,7 +7,6 @@ import (
 
 	"obor/internal/agents"
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
 )
 
 // models is an agents.models member naming one model of each kind and two more of codex: what the tests below start.
@@ -15,8 +14,8 @@ const models = `"models":{"opus":{"kind":"claude","id":"opus"},"deepseek":{"kind
 	`"terra":{"kind":"codex","id":"gpt-6.1-terra"},"sol":{"kind":"codex","id":"gpt-6.1-sol"},"luna":{"kind":"codex","id":"gpt-6-luna"}}`
 
 // a model name resolves from agents.models only: with no entry no name is a model (a name obor init's starter list
-// has too); each entry resolves to its kind, its id and its kind's base args, the id as the kind takes it (claude
-// --model, codex -m, opencode --model), in config order.
+// has too); each entry resolves to its kind, its id and a compiled kind's base args (a plugin kind's start adds its
+// own), the id as the kind takes it (claude --model, codex -m, opencode --model), in config order.
 func TestModelsResolveFromConfigOnly(t *testing.T) {
 	none := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, "")
 	for _, name := range []string{"opus", "sonnet", "deepseek", "terra"} {
@@ -38,7 +37,7 @@ func TestModelsResolveFromConfigOnly(t *testing.T) {
 		{"opus-1m", "claude", "opus[1m]", []string{"--permission-mode", "auto", "--model", "opus[1m]"}},
 		{"muse", "opencode", "", []string{}},
 		{"deepseek", "opencode", "opencode-go/deepseek-v4.1-flash", []string{"--model", "opencode-go/deepseek-v4.1-flash"}},
-		{"terra", "codex", "gpt-6.1-terra", []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-6.1-terra"}},
+		{"terra", "codex", "gpt-6.1-terra", []string{"-m", "gpt-6.1-terra"}},
 	} {
 		m, ok := c.Model(tc.name)
 		if !ok || m.Name != tc.name || m.Kind != tc.kind || m.ID != tc.id || !slices.Equal(m.Args, tc.args) {
@@ -103,7 +102,7 @@ func TestKindsArgsAppended(t *testing.T) {
 		t.Errorf("opus job note = %q", opus.PromptExtra)
 	}
 	sol, _ := c.Model("sol")
-	if want := []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-6.1-sol", "-c", "sandbox_workspace_write.network_access=true"}; !slices.Equal(sol.Args, want) {
+	if want := []string{"-m", "gpt-6.1-sol", "-c", "sandbox_workspace_write.network_access=true"}; !slices.Equal(sol.Args, want) {
 		t.Errorf("sol args = %q, want %q", sol.Args, want)
 	}
 	if sol.PromptExtra != "" {
@@ -168,7 +167,9 @@ func stateNamed(name string, _ []byte) (string, error) { return "/state/" + name
 // none).
 func launchArgs(t *testing.T, m Model, role, effort string) []string {
 	t.Helper()
-	l, err := m.Launch(role, agents.Start{Agent: "a", Effort: effort, WriteState: stateNamed})
+	// no user dir: a kind reads none of the developer's own files
+	noHome := func(string) string { return "" }
+	l, err := m.Launch(role, agents.Start{Agent: "a", Effort: effort, WriteState: stateNamed, Env: noHome})
 	if err != nil {
 		t.Fatalf("Launch(%s, %s): %v", role, effort, err)
 	}

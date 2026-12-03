@@ -118,11 +118,13 @@ func (l *lab) makeRealKit() error {
 }
 
 // liveStart is one worker's start as internal/launch builds it (config.Model.Launch): the model's launch args
-// (the kind's base args, its model, kinds.<kind>.args, the settings, and a lane's strict flag) and the start's own env
-// (OpenCode's model and generated config).
+// (the kind's base args, its model, kinds.<kind>.args, the settings, and a lane's strict flag), the start's own env
+// (OpenCode's model and generated config), and argv, the whole start with the kit as a plugin kind's one call gives it
+// (Codex's: its registration among its -c options).
 type liveStart struct {
 	args []string
 	env  map[string]string
+	argv []string
 }
 
 // launchOf builds a worker's start of model in the lab's project as internal/launch does (a compiled kind's), its start dir
@@ -158,7 +160,12 @@ func (l *lab) launchOf(kind, model, kit string, writeState func(string, []byte) 
 	if err != nil {
 		return liveStart{}, err
 	}
-	return liveStart{args: noKit.Args, env: withKit.Env}, nil
+	whole, err := m.Launch("worker", agents.Start{Agent: "live", Kit: kit, Dir: l.lane, Root: l.main, Read: os.ReadFile,
+		Env: env, Dirs: project.SubDirs, WriteState: writeState})
+	if err != nil {
+		return liveStart{}, err
+	}
+	return liveStart{args: noKit.Args, env: withKit.Env, argv: whole.Args}, nil
 }
 
 // liveModel is the model a kind's real-server case starts: the kind's first model of obor init's starter list

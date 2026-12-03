@@ -21,25 +21,26 @@ import (
 	// every agent kind obor has a bridge for, as cmd/obor registers them
 	"obor/internal/agents"
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
 	"obor/internal/agents/plugin" // the plugin kinds a config names (agents.kinds.<name>.plugin)
 	"obor/internal/config"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/store"
 	agykind "obor/kinds/agy/kind"
+	cxkind "obor/kinds/codex/kind"
 	ockind "obor/kinds/opencode/kind"
 	pikind "obor/kinds/pi/kind"
 )
 
-// OpenCode, agy and pi are the kit's plugin kinds, which obor answers in process (plugin.Local, by their binary's
-// name: cmd/obor links them); a test binary does not link cmd/obor, so each is registered here with the handler its
-// binary runs. A loaded config's kinds hold them (config.Config.Kinds), and Kinds are the kinds of a test that has no
+// Codex, OpenCode, agy and pi are the kit's plugin kinds, which obor answers in process (plugin.Local, by their
+// binary's name: cmd/obor links them); a test binary does not link cmd/obor, so each is registered here with the
+// handler its binary runs. A loaded config's kinds hold them (config.Config.Kinds), and Kinds are the kinds of a test that has no
 // config. agy's start checks its model against AgyModels and pi's against PiModels, never the host's `agy models` or
 // `pi --list-models` (no unit test runs the real CLI: agy needs a login, the network and a local socket a sandbox may
 // refuse).
 func init() {
 	plugin.Local[config.KitKinds[ockind.Name]] = ockind.Handle
+	plugin.Local[config.KitKinds[cxkind.Name]] = cxkind.Handle
 	plugin.Local[config.KitKinds[agykind.Name]] = agykind.HandleModels(func() ([]byte, error) { return []byte(AgyModels), nil })
 	plugin.Local[config.KitKinds[pikind.Name]] = pikind.HandleModels(func([]string, string) ([]byte, error) {
 		return []byte(PiModels), nil
@@ -52,8 +53,8 @@ const AgyModels = "gemini-4-neon-high\tGemini 4 Neon (High)\n" +
 	"gemini-4-neon-medium\tGemini 4 Neon (Medium)\n" +
 	"gemini-4-neon-low\tGemini 4 Neon (Low)\n"
 
-// Kinds are the compiled kinds and the kit's plugin kinds (OpenCode, agy, pi) as a config naming none of its own has
-// them, for a test with no project.
+// Kinds are the compiled kinds and the kit's plugin kinds (Codex, OpenCode, agy, pi) as a config naming none of its
+// own has them, for a test with no project.
 func Kinds() agents.Kinds {
 	var ks []agents.Kind
 	for name, bin := range config.KitKinds {
