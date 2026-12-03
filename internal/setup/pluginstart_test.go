@@ -63,7 +63,7 @@ type startRequest struct {
 var uuidRE = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
 // every launch of a plugin kind makes exactly one start call, with the complete start (the kit, the
-// type's args, the role's settings and strictness, the effort, the cwd, the write dirs, the first prompt or the resume,
+// type's args, no settings, the role's strictness, the effort, the cwd, the write dirs, the first prompt or the resume,
 // the session obor names), and applies that one reply's argv, env and file together: setup's first start (a new pane)
 // and a reused pane, a restart fresh and resumed, and setup's MCP model inspection, whose start is a check: it names
 // the kit's `<kit>/bin/obor mcp` file without writing it. Every other start writes the file, which holds that value
@@ -96,7 +96,7 @@ func TestPluginKindStartsOnce(t *testing.T) {
 		t.Fatal("precondition: the config has kind stub as a plugin kind")
 	}
 	file := filepath.Join(state, "stub.json")
-	settings := map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
+	var settings map[string]any // obor sends none: a kind sets its own (Claude's non-lead keys)
 
 	// once runs do and returns the one start request it made (a failure if it made none, or more); writes: the start
 	// wrote its file, the in-file bytes the kit's (a check start names the file and writes none).

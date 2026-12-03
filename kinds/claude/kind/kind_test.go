@@ -187,8 +187,7 @@ func (m *machine) in(env map[string]string) agents.Start {
 		WriteState: func(name string, data []byte) (string, error) {
 			m.state[name] = string(data)
 			return "/state/" + name, nil
-		},
-		Settings: map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}}
+		}} // no settings: the kind sets a non-lead agent's own
 }
 
 // written is the state file name the start wrote, as one line of JSON with sorted keys.
@@ -227,7 +226,8 @@ func hooks(commands ...string) string {
 
 // A start that trims the user's settings (every agent but a lead) loads the project's settings and one settings
 // file obor writes, never the user's source: the file is the user's settings.json with the user's plugins off (the
-// project's and obor's own left alone), without what the project's settings set, and obor's own settings.
+// project's and obor's own left alone), without what the project's settings set, and the kind's own keys for a
+// non-lead agent (Remote Control and auto memory off; obor sends no settings).
 func TestStartSettingsFile(t *testing.T) {
 	k := claude(t)
 	const obor = `"autoMemoryEnabled":false,`

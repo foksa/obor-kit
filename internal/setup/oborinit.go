@@ -235,6 +235,9 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 	if err := s.initModels(); err != nil {
 		return err
 	}
+	if err := s.initKindArgs(); err != nil {
+		return err
+	}
 	types, err := s.initRoleTypes()
 	if err != nil {
 		return err
@@ -670,7 +673,7 @@ func (s *Setup) detectedLine() string {
 // the agents.models entry to add. A config with a model of that kind needs no entry.
 func (s *Setup) modelHintLine() string {
 	for _, h := range ModelHints {
-		if _, err := project.LookPath(s.Env.Get("PATH"), h.Kind); err == nil && !s.hasModelOf(h.Kind) {
+		if _, err := project.LookPath(s.Env.Get("PATH"), h.Kind); err == nil && !s.cfg.HasModelOf(h.Kind) {
 			return "hint: " + h.Kind + " is on PATH: add " + h.Entry + " to agents.models (" + h.Note + ")"
 		}
 	}

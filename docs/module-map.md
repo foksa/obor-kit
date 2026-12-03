@@ -134,9 +134,9 @@ way: package `kinds/pi/kind` is the manifest, `start` (`--approve`, `-e <kit>/pi
 JSONL, a limit's reset; `turn.go`), `deliver` (one line to the session's inbox socket, recorded from `OBOR_PI_INBOX`
 by the extension's session-start hook), and the hooks through the extension `pi/obor.js`. `kinds/codex`
 (`obor-kind-codex`), linked the same way: package `kinds/codex/kind` is the manifest, `start` (`start.go`: `resume
-<sid>`, its fixed flags `-s workspace-write -a never --no-daemon`, the effort, the trim, subagent and update-check
-`-c` keys a project's `.codex/config.toml` leaves to obor, the user's MCP servers off on a lane's start, obor's MCP
-server as `-c` options; the TOML parser for those files), `install` (`where: start`), `install-check` (the
+<sid>`, its fixed flag `--no-daemon`, the args' `-s`/`-a` dropped where a project's `.codex/config.toml` sets
+`sandbox_mode`/`approval_policy`, the effort, the trim and subagent `-c` keys that file leaves to obor, the user's MCP
+servers off on a lane's start, obor's MCP server as `-c` options; the TOML parser for those files), `install` (`where: start`), `install-check` (the
 quarantined package files obor read: a setup warning and a start's refusal), `turn` (`last`, `session` and `context`
 from the rollout, a usage limit's reset; `turn.go`), `project-warnings`; its lines are typed. `kinds/claude`
 (`obor-kind-claude`), linked the same way: package `kinds/claude/kind` is the manifest (`kind.go`: the stop recipe and

@@ -20,7 +20,7 @@ var StarterModels = []config.NamedModel{
 	{Name: "fable", Kind: "claude", ID: "fable"},
 	{Name: "deepseek", Kind: "opencode", ID: "opencode-go/deepseek-v4.1-flash"},
 	{Name: "terra", Kind: "codex", ID: "gpt-6.1-terra"},
-	{Name: "sol", Kind: "codex", ID: "gpt-6.1-sol"},
+	{Name: "sol", Kind: "codex", ID: "gpt-6.2-sol"},
 	{Name: "luna", Kind: "codex", ID: "gpt-6-luna"},
 }
 
@@ -79,6 +79,45 @@ func (s *Setup) upgradeModels() error {
 	}
 	if err := s.editConfig(func(doc []byte) (config.Write, error) { return config.MigrateModels(doc, fill, add) },
 		": commit it"); err != nil {
+		return err
+	}
+	return s.load()
+}
+
+// upgradeKindArgs is obor setup agents' kind args step: each seeded kind (config.UpgradeKindArgs) that a model of the
+// shared config names and whose agents.kinds.<kind> has no args key gets the seed (config.Config.KindArgsFills), in
+// .obor/config.json uncommitted. An args key the file has, `[]` too, is left as it is.
+func (s *Setup) upgradeKindArgs() error {
+	shared, err := config.LoadMain(s.root)
+	if err != nil {
+		return project.Failf("%v", err)
+	}
+	return s.seedKindArgs(shared.KindArgsFills(), ": commit it")
+}
+
+// initKindArgs is obor init's kind args step: each seeded kind (config.UpgradeKindArgs) whose CLI is on PATH and whose
+// agents.kinds.<kind> in .obor/config.json has no args key gets the seed.
+func (s *Setup) initKindArgs() error {
+	shared, err := config.LoadMain(s.root)
+	if err != nil {
+		return project.Failf("%v", err)
+	}
+	var kinds []string
+	for _, kind := range config.SeedKinds() {
+		if _, err := project.LookPath(s.Env.Get("PATH"), kind); err == nil && shared.KindEntry(kind).Args == nil {
+			kinds = append(kinds, kind)
+		}
+	}
+	return s.seedKindArgs(kinds)
+}
+
+// seedKindArgs writes the seed args of kinds into .obor/config.json (config.SeedKindArgs) and reloads; none: nothing.
+func (s *Setup) seedKindArgs(kinds []string, note ...string) error {
+	if len(kinds) == 0 {
+		return nil
+	}
+	if err := s.editConfig(func(doc []byte) (config.Write, error) { return config.SeedKindArgs(doc, kinds) },
+		note...); err != nil {
 		return err
 	}
 	return s.load()

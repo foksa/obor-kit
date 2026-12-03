@@ -52,16 +52,18 @@ func TestKind(t *testing.T) {
 		want []string
 	}{
 		{"fresh, prompt: the fixed flags first", agents.Start{Kit: "/kit", Args: []string{"--log-level", "DEBUG"}, Prompt: "go"},
-			[]string{"--auto", "--standalone", "--log-level", "DEBUG", "--prompt", "go"}},
-		{"fresh, no prompt, no args", agents.Start{Kit: "/kit"}, []string{"--auto", "--standalone"}},
+			[]string{"--standalone", "--log-level", "DEBUG", "--prompt", "go"}},
+		{"the config's --auto: after the fixed flag", agents.Start{Kit: "/kit", Args: []string{"--auto"}, Prompt: "go"},
+			[]string{"--standalone", "--auto", "--prompt", "go"}},
+		{"fresh, no prompt, no args", agents.Start{Kit: "/kit"}, []string{"--standalone"}},
 		{"a resume: --session, then its prompt", agents.Start{Kit: "/kit", Resume: "ses_1", Prompt: "go"},
-			[]string{"--auto", "--standalone", "--session", "ses_1", "--prompt", "go"}},
+			[]string{"--standalone", "--session", "ses_1", "--prompt", "go"}},
 		{"a resume with no prompt", agents.Start{Kit: "/kit", Resume: "ses_1"},
-			[]string{"--auto", "--standalone", "--session", "ses_1"}},
+			[]string{"--standalone", "--session", "ses_1"}},
 		{"the model is no flag of the TUI: dropped (the env carries it)", agents.Start{Args: []string{"-m", "p/x",
-			"--model=p/y", "--log-level", "DEBUG"}, Effort: "high"}, []string{"--auto", "--standalone", "--log-level", "DEBUG"}},
+			"--model=p/y", "--log-level", "DEBUG"}, Effort: "high"}, []string{"--standalone", "--log-level", "DEBUG"}},
 		{"a fixed flag the args repeat is not doubled", agents.Start{Args: []string{"--standalone", "--model", "p/x", "--auto",
-			"--log-level", "DEBUG"}, Prompt: "go"}, []string{"--auto", "--standalone", "--log-level", "DEBUG", "--prompt", "go"}},
+			"--log-level", "DEBUG"}, Prompt: "go"}, []string{"--standalone", "--auto", "--log-level", "DEBUG", "--prompt", "go"}},
 	} {
 		c.in.WriteState = write
 		if l, err := agents.StartOf(k, c.in); err != nil || !slices.Equal(l.Args, c.want) {
@@ -317,7 +319,7 @@ func TestStartEnvTrimsTheUserSkills(t *testing.T) {
 	if v, set := whole.Env[kind.SkillsVar]; !set || v != "" {
 		t.Errorf("an untrimmed start: %s = %q (in the env: %v), want it there and empty (unset)", kind.SkillsVar, v, set)
 	}
-	if !slices.Equal(trimmed.Args, whole.Args) || !slices.Equal(whole.Args, []string{"--auto", "--standalone", "--prompt", "go"}) {
+	if !slices.Equal(trimmed.Args, whole.Args) || !slices.Equal(whole.Args, []string{"--standalone", "--prompt", "go"}) {
 		t.Errorf("argv %q (trimmed) and %q: want the same, no switch on the command line", trimmed.Args, whole.Args)
 	}
 }

@@ -43,7 +43,7 @@ func TestOverlayMatchesJq(t *testing.T) {
 	if cmd, ok := c.Command("check"); !ok || cmd.Heavy || cmd.Timeout != 5 {
 		t.Errorf("typed command after a null heavy: %+v", cmd)
 	}
-	if m, _ := c.Model("opus"); m.PromptExtra != "" || !reflect.DeepEqual(m.Args, []string{"--permission-mode", "auto", "--model", "opus", "c"}) {
+	if m, _ := c.Model("opus"); m.PromptExtra != "" || !reflect.DeepEqual(m.Args, []string{"--model", "opus", "c"}) {
 		t.Errorf("typed model after a null job_note: %+v", m)
 	}
 	if c.Data.Checks.HeavyAtOnce != nil || c.Data.Checks.SlotDir != "/s" {

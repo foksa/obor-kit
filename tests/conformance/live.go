@@ -296,7 +296,11 @@ func (l *lab) makeProject() error {
 	if l.kind == "pi" { // the hc and Rex tiers' model (obor init's starter list has no pi entry)
 		models["pi-live"] = config.ModelEntry{Kind: "pi", ID: piLiveModel}
 	}
-	agentsDoc := map[string]any{"models": models}
+	kinds := map[string]config.KindEntry{} // the seed args obor init writes for each kind on PATH
+	for kind, args := range config.UpgradeKindArgs {
+		kinds[kind] = config.KindEntry{Args: args}
+	}
+	agentsDoc := map[string]any{"models": models, "kinds": kinds}
 	b, err := json.Marshal(agentsDoc)
 	if err != nil {
 		return err

@@ -175,9 +175,10 @@ func describe() map[string]any {
 	}
 }
 
-// FixedArgs are the flags every start of this kind carries: --auto (permissions granted) and --standalone (the TUI's own
-// server, with the pane's env and cwd: a shared background server would run the agent's commands elsewhere).
-var FixedArgs = []string{"--auto", "--standalone"}
+// FixedArgs are the flags every start of this kind carries: --standalone (the TUI's own server, with the pane's env and
+// cwd: a shared background server would run the agent's commands elsewhere). The permission grant (--auto) is the
+// config's (agents.kinds.opencode.args).
+var FixedArgs = []string{"--standalone"}
 
 // start: FixedArgs, then the type's args but their --model/-m (OpenCode's TUI takes none: the env carries the model to
 // obor's plugin) and but a FixedArgs flag they repeat, then --session <id> for a resume and --prompt <prompt> when the

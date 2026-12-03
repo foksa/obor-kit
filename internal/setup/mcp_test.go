@@ -164,7 +164,8 @@ func TestSetupAgentsAddsTheModelsTheConfigNames(t *testing.T) {
 	doc := `{"version": 2, "project": {"name": "proj", "agent_prefix": "pj"},
   "agents": {"roles": {"lead": "opus:high", "integrator": "opus", "reviewer": "terra:xhigh"},
     "difficulty": {"hard": ["opus:high"], "medium": ["kimi", "sonnet"], "simple": ["mystery", "sonnet:low"]},
-    "models": {"kimi": {"kind": "opencode", "id": "opencode-go/kimi"}}}}
+    "models": {"kimi": {"kind": "opencode", "id": "opencode-go/kimi"}},
+    "kinds": {"claude": {"args": []}, "codex": {"args": []}, "opencode": {"args": []}}}}
 `
 	x.Write(".obor/config.json", doc)
 	out := x.ok(t, "agents")
@@ -198,6 +199,56 @@ func TestSetupAgentsAddsTheModelsTheConfigNames(t *testing.T) {
 	written := x.Read(".obor/config.json")
 	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.models") || x.Read(".obor/config.json") != written {
 		t.Errorf("a second run wrote the config:\n%s", out)
+	}
+}
+
+// obor setup agents writes agents.kinds.<kind>.args = the seed (config.UpgradeKindArgs) for a seeded kind with a model
+// and no args key, its entry's other members kept; `"args": []` and existing args stay as they are, a kind with no
+// model gets none, and a second run writes nothing.
+// Not parallel: the config load registers its plugin kinds (OpenCode's) in the process registry.
+func TestSetupAgentsFillsKindArgs(t *testing.T) {
+	x := newFx(t)
+	x.env = []string{"XDG_CONFIG_HOME=" + filepath.Join(x.Base, "xdg")}
+	doc := `{"version": 2, "project": {"name": "proj", "agent_prefix": "pj"},
+  "agents": {"roles": {"lead": "opus"}, "difficulty": {"hard": ["opus"], "medium": ["opus"], "simple": ["opus"]},
+    "models": {"opus": {"kind": "claude", "id": "opus"}, "terra": {"kind": "codex", "id": "gpt-6.1-terra"},
+      "kimi": {"kind": "opencode", "id": "opencode-go/kimi"}},
+    "kinds": {"claude": {"job_note": "keep"}, "codex": {"args": []}, "opencode": {"args": ["--x"]}}}}
+`
+	x.Write(".obor/config.json", doc)
+	out := x.ok(t, "agents")
+	has(t, out, "config agents.kinds = args for claude (uncommitted: commit it)", "the absent key seeded")
+	cfg, err := config.LoadMain(x.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, want := range map[string][]string{"claude": config.UpgradeKindArgs["claude"], "codex": {},
+		"opencode": {"--x"}} {
+		if got := cfg.KindEntry(kind).Args; got == nil || !slices.Equal(got, want) {
+			t.Errorf("agents.kinds.%s.args = %q, want %q", kind, got, want)
+		}
+	}
+	if cfg.KindEntry("claude").JobNote != "keep" {
+		t.Errorf("agents.kinds.claude lost its job_note:\n%s", x.Read(".obor/config.json"))
+	}
+	written := x.Read(".obor/config.json")
+	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.kinds") || x.Read(".obor/config.json") != written {
+		t.Errorf("a second run wrote the config:\n%s", out)
+	}
+
+	// no model of a seeded kind: no args written for it
+	x.Write(".obor/config.json", `{"version": 2, "project": {"name": "proj", "agent_prefix": "pj"},
+  "agents": {"roles": {"lead": "opus"}, "difficulty": {"hard": ["opus"], "medium": ["opus"], "simple": ["opus"]},
+    "models": {"opus": {"kind": "claude", "id": "opus"}}}}
+`)
+	has(t, x.ok(t, "agents"), "config agents.kinds = args for claude (uncommitted: commit it)", "only claude has a model")
+	if cfg, err = config.LoadMain(x.Root); err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"codex", "opencode"} {
+		if got := cfg.KindEntry(kind).Args; got != nil {
+			t.Errorf("agents.kinds.%s.args = %q with no %s model, want no key", kind, got, kind)
+		}
 	}
 }
 
@@ -254,7 +305,7 @@ func TestSetupAgentsCachesNoKitKind(t *testing.T) {
 // or a path whose base name is that binary: obor answers the kit kind in process), keeps a kit kind's replacement
 // executable and another kind's plugin line, whose commands it describes as before.
 func TestSetupAgentsDropsKitPlugin(t *testing.T) {
-	x := newFx(t, testkit.Set("agents.kinds.opencode", map[string]any{"plugin": "obor-kind-opencode"}),
+	x := newFx(t, testkit.Set("agents.kinds.opencode.plugin", "obor-kind-opencode"),
 		testkit.Set("agents.kinds.pi", map[string]any{"plugin": "bin/obor-kind-pi"}),
 		testkit.Set("agents.kinds.agy", map[string]any{"plugin": "tools/my-agy"}),
 		testkit.Set("agents.kinds.mine", map[string]any{"plugin": "obor-kind-mine"}))
@@ -287,8 +338,8 @@ func TestSetupAgentsDropsKitPlugin(t *testing.T) {
 		t.Fatalf("the config: %v\n%s", err, x.Read(".obor/config.json"))
 	}
 	for _, kind := range []string{"opencode", "pi"} {
-		if _, ok := doc.Agents.Kinds[kind]; ok {
-			t.Errorf("agents.kinds still names %s:\n%s", kind, x.Read(".obor/config.json"))
+		if doc.Agents.Kinds[kind].Plugin != "" {
+			t.Errorf("agents.kinds.%s still has its plugin line:\n%s", kind, x.Read(".obor/config.json"))
 		}
 	}
 	for kind, plugin := range map[string]string{"agy": "tools/my-agy", "mine": "obor-kind-mine"} {

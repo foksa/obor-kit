@@ -530,6 +530,18 @@ func DropKindPlugins(doc []byte, kinds []string) (Write, error) {
 	return Write{Doc: doc, Key: "agents.kinds", Val: "no plugin line for " + strings.Join(dropped, ", ")}, nil
 }
 
+// SeedKindArgs returns doc with agents.kinds.<kind>.args = UpgradeKindArgs[kind] for each of kinds (the entry's other
+// members kept); the line names the kinds.
+func SeedKindArgs(doc []byte, kinds []string) (Write, error) {
+	for _, kind := range kinds {
+		var err error
+		if doc, err = EditJSON(doc, p("agents", "kinds", kind, "args"), UpgradeKindArgs[kind]); err != nil {
+			return Write{}, err
+		}
+	}
+	return Write{Doc: doc, Key: "agents.kinds", Val: "args for " + strings.Join(kinds, ", ")}, nil
+}
+
 // AddProtectedFile returns doc with file added to rules.protected_files (the list it has kept, in its order); a doc
 // whose list has it already is returned as it is, with an empty Key.
 func AddProtectedFile(doc []byte, file string) (Write, error) {

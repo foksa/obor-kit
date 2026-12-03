@@ -108,15 +108,17 @@ the flag for it:
 | --- | --- | --- | --- |
 | Claude | `.claude/settings.json` | `enableAllProjectMcpServers: true` or a non-empty `enabledMcpjsonServers` (a name `disabledMcpjsonServers` lists stays out whatever they say) | nothing: those `.mcp.json` servers join a lane agent's own `--mcp-config`, beside obor's (the list also approves them, so no prompt waits) |
 | Claude | `.claude/settings.json` or `.claude/settings.local.json` | any settings entry (`remoteControlAtStartup`, `autoMemoryEnabled`, an `env` variable, a plugin in `enabledPlugins`, `statusLine`, …) | that entry of the agent's settings file (non-lead roles, below): the project's value applies |
-| Codex | `.codex/config.toml`, top-level (before any `[table]`) | `sandbox_mode` | `-s workspace-write` |
-| Codex | same | `check_for_update_on_startup` | `-c check_for_update_on_startup=false` |
+| Codex | `.codex/config.toml`, top-level (before any `[table]`) | `sandbox_mode` | `-s`/`--sandbox` and its value from `agents.kinds.codex.args` |
+| Codex | same | `approval_policy` | `-a`/`--ask-for-approval` and its value from `agents.kinds.codex.args` |
 | Codex | `.codex/config.toml`, anywhere (dotted, or under its `[table]`) | `features.plugins`, `features.apps`, `skills.bundled.enabled`, `skills.config` | that key's `-c` option (non-lead roles): `-c <key>=false` for the user's plugins with their skills, the app connectors and the bundled skills, and `-c skills.config=[{name="<skill>",enabled=false},…]` for each skill (a dir holding a `SKILL.md`) in `~/.codex/skills`; the rest of the user's config applies, and user skills in `~/.agents/skills` stay |
 | OpenCode | `opencode.json[c]`, `.opencode/opencode.json[c]` | any key | nothing, but the project's value applies: OpenCode ranks the project's config above the config obor generates for the start (`OPENCODE_CONFIG`: obor's MCP server and plugin), and that one above your user config. `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1` is in every non-lead start's env (no opt-out) and hides the Claude skill dirs, `~/.claude/skills` and the project's `.claude/skills`; the user's `opencode.json`, plugins, `~/.config/opencode/skills` and `~/.agents/skills` stay |
 | pi | `.pi/settings.json` | any key | nothing: the project's `.pi/settings.json` applies (pi ranks it above the user's) |
 
 obor's MCP server, the session id, the prompt, the model ref each role and difficulty level names (`<model>[:<effort>]`,
-e.g. `opus:high`), Claude's `--permission-mode auto` and Codex's `-a never` stay (change those in `.obor/config.json`:
-`agents.roles`, `agents.difficulty`, `agents.kinds.<kind>.args`). Codex reads a project's `.codex/` only when the
+e.g. `opus:high`) and the rest of `agents.kinds.<kind>.args` stay (change those in `.obor/config.json`: `agents.roles`,
+`agents.difficulty`, `agents.kinds.<kind>.args`). The policy flags are those args: `obor init` writes Claude's
+`--permission-mode auto`, Codex's `-s workspace-write -a never -c check_for_update_on_startup=false` and OpenCode's
+`--auto`, and `obor setup agents` writes them for a kind with a model and no `args` key (`"args": []` means none). Codex reads a project's `.codex/` only when the
 project is trusted in `~/.codex/config.toml`. A file that does not parse counts as
 absent. `obor config validate` warns on such a file, on `disableAllHooks: true` in `.claude/settings.json` (it turns
 off obor's guard hooks), on an OpenCode project config (`opencode.json[c]`, `.opencode/opencode.json[c]`) that

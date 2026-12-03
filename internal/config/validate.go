@@ -693,7 +693,8 @@ func DefaultBranch(git func(args ...string) (string, error)) string {
 }
 
 // warnings: merge.by_path.no_check globs (default docs/**, as Classify's) that may share a path with a rule's glob
-// (that rule's files would merge guard-only).
+// (that rule's files would merge guard-only), a used model with no id of a kind that takes one, and a seeded kind with a
+// model and no agents.kinds.<kind>.args key (KindArgsFills).
 func (c *Config) warnings(o ValidateOptions) []string {
 	var out []string
 	neutral := c.Data.Merge.ByPath.NoCheck
@@ -715,6 +716,10 @@ func (c *Config) warnings(o ValidateOptions) []string {
 			out = append(out, "WARN agents.models."+name+": "+m.Kind+" model without a model id (the kind's own default "+
 				"may not work, and an effort needs one): set its \"id\"")
 		}
+	}
+	for _, kind := range c.KindArgsFills() { // its agents start without their permission flags and sit on a prompt
+		out = append(out, "WARN agents.kinds."+kind+".args: absent, so "+kind+" agents start without their permission flags: "+
+			"run obor setup agents")
 	}
 	return out
 }

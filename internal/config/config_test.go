@@ -235,11 +235,21 @@ func TestAgentLookupPrecedence(t *testing.T) {
 // project's approved .mcp.json servers, none of the user's. Every agent but a lead starts trimmed of the user's
 // settings, each kind with its own switches (claude its settings file in place of the user's source; codex its three
 // -c keys); a lead start carries none of them. A worker's, the drive agent's and the integrator's start runs no
-// subagents (codex: one more -c key); a lead's and a read-only role's keeps them.
+// subagents (codex: one more -c key); a lead's and a read-only role's keeps them. The policy flags are the config's
+// agents.kinds.<kind>.args (a seeded project's: UpgradeKindArgs), after the model; `"args": []` starts with none.
 func TestLaunchArgs(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`}}`, "")
+	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`,"kinds":`+seededKinds+`}}`, "")
+	if !slices.Equal(c.KindEntry("codex").Args, UpgradeKindArgs["codex"]) { // the precondition: a seeded config
+		t.Fatalf("codex args = %q, want the seed", c.KindEntry("codex").Args)
+	}
 	opus, _ := c.Model("opus")
 	luna, _ := c.Model("luna")
+	deepseek, _ := c.Model("deepseek")
+	none := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+
+		`,"kinds":{"claude":{"args":[]},"codex":{"args":[]},"opencode":{"args":[]}}}}`, "")
+	opusNone, _ := none.Model("opus")
+	lunaNone, _ := none.Model("luna")
+	deepseekNone, _ := none.Model("deepseek")
 	for _, tc := range []struct {
 		name string
 		m    Model
@@ -247,18 +257,22 @@ func TestLaunchArgs(t *testing.T) {
 		want string
 	}{
 		{"worker: strict, the settings file", opus, "worker",
-			"--permission-mode auto --model opus --strict-mcp-config --setting-sources project,local --settings /state/settings/a.json"},
+			"--model opus --permission-mode auto --strict-mcp-config --setting-sources project,local --settings /state/settings/a.json"},
 		{"drive agent: strict, the settings file too", opus, "driver",
-			"--permission-mode auto --model opus --strict-mcp-config --setting-sources project,local --settings /state/settings/a.json"},
-		{"lead: no settings file, no strict", opus, "lead", "--permission-mode auto --model opus"},
+			"--model opus --permission-mode auto --strict-mcp-config --setting-sources project,local --settings /state/settings/a.json"},
+		{"lead: no settings file, no strict", opus, "lead", "--model opus --permission-mode auto"},
 		{"integrator: no strict, the settings file", opus, "integrator",
-			"--permission-mode auto --model opus --setting-sources project,local --settings /state/settings/a.json"},
-		{"codex integrator: trimmed, no subagents", luna, "integrator", "-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false -c check_for_update_on_startup=false"},
+			"--model opus --permission-mode auto --setting-sources project,local --settings /state/settings/a.json"},
+		{"codex integrator: trimmed, no subagents", luna, "integrator", "--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false"},
 		{"codex worker: its kind's start, strict means nothing to it", luna, "worker",
-			"-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false -c check_for_update_on_startup=false"},
-		{"codex lead: no trim", luna, "lead", "-s workspace-write -a never --no-daemon -m gpt-6-luna -c check_for_update_on_startup=false"},
+			"--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c agents.enabled=false"},
+		{"codex lead: no trim", luna, "lead", "--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false"},
 		{"codex reviewer: trimmed, subagents stay", luna, "reviewer",
-			"-s workspace-write -a never --no-daemon -m gpt-6-luna -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c check_for_update_on_startup=false"},
+			"--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false"},
+		{"opencode lead: --auto from the args", deepseek, "lead", "--standalone --auto"},
+		{"args []: claude lead, no permission mode", opusNone, "lead", "--model opus"},
+		{"args []: codex lead, no sandbox, approval or update check", lunaNone, "lead", "--no-daemon -m gpt-6-luna"},
+		{"args []: opencode lead, no --auto", deepseekNone, "lead", "--standalone"},
 	} {
 		if got := strings.Join(launchArgs(t, tc.m, tc.role, ""), " "); got != tc.want {
 			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)

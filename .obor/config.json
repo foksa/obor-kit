@@ -82,6 +82,29 @@
         "kind": "codex",
         "id": "gpt-6.2-sol"
       }
+    },
+    "kinds": {
+      "claude": {
+        "args": [
+          "--permission-mode",
+          "auto"
+        ]
+      },
+      "codex": {
+        "args": [
+          "-s",
+          "workspace-write",
+          "-a",
+          "never",
+          "-c",
+          "check_for_update_on_startup=false"
+        ]
+      },
+      "opencode": {
+        "args": [
+          "--auto"
+        ]
+      }
     }
   },
   "rules": {

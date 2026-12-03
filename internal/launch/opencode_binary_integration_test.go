@@ -50,7 +50,7 @@ func TestLaneStartRunsTheBinary(t *testing.T) {
 		"project": map[string]any{"name": "proj", "agent_prefix": "pj", "task_id_pattern": "T-[0-9]+"},
 		"lanes":   map[string]any{"dir": "../proj-wt", "count": 1, "task_branch": "task/{id}"},
 		"merge":   map[string]any{"target_branch": "main"}, "commands": map[string]any{},
-		"agents": map[string]any{"kinds": map[string]any{"opencode": map[string]any{"plugin": wrapper}},
+		"agents": map[string]any{"kinds": map[string]any{"opencode": map[string]any{"plugin": wrapper, "args": []string{"--auto"}}},
 			"models": map[string]any{"ds": map[string]any{"kind": "opencode", "id": "go/ds"}}}}
 	b, _ := json.Marshal(doc)
 	if err := os.WriteFile(filepath.Join(root, ".obor", "config.json"), b, 0o644); err != nil {
@@ -96,7 +96,7 @@ func TestLaneStartRunsTheBinary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{"--auto", "--standalone", "--prompt", "go"}; !slices.Equal(built.Args, want) {
+	if want := []string{"--standalone", "--auto", "--prompt", "go"}; !slices.Equal(built.Args, want) {
 		t.Errorf("argv %q, want %q", built.Args, want)
 	}
 	conf := filepath.Join(cfg.StateDir(), kind.LaneConfigFile(lane))
@@ -146,7 +146,7 @@ func TestLaneStartRunsTheBinary(t *testing.T) {
 		t.Fatal(err)
 	}
 	if req.Version != 1 || req.Call != "start" || req.Kit != "/kit" || !slices.Equal(req.Args, m.Args) || req.Effort != "high" ||
-		req.Prompt != "go" || req.Dir != lane || !req.StrictMCP || !req.TrimUser || req.Settings == nil {
-		t.Errorf("start request %+v: want the complete start (kit, the model's args %q, effort, prompt, the lane, strict, trimmed, settings)", req, m.Args)
+		req.Prompt != "go" || req.Dir != lane || !req.StrictMCP || !req.TrimUser || req.Settings != nil {
+		t.Errorf("start request %+v: want the complete start (kit, the model's args %q, effort, prompt, the lane, strict, trimmed, no settings: the kind sets its own)", req, m.Args)
 	}
 }

@@ -20,7 +20,11 @@
       "opus": { "kind": "claude", "id": "opus" },
       "sonnet": { "kind": "claude", "id": "sonnet" },
       "haiku": { "kind": "claude", "id": "haiku" },
-      "sol": { "kind": "codex", "id": "gpt-6.1-sol" }
+      "sol": { "kind": "codex", "id": "gpt-6.2-sol" }
+    },
+    "kinds": {
+      "claude": { "args": ["--permission-mode", "auto"] },
+      "codex": { "args": ["-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false"] }
     },
     "confirmed": false
   },

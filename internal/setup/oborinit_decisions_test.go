@@ -155,6 +155,15 @@ func TestOborInitSetsUpTheProject(t *testing.T) {
 			if got := cfg.Data.Agents.Difficulty["simple"]; strings.Join(got, ",") != "sonnet,haiku" {
 				t.Errorf("simple = %v, want sonnet,haiku", got)
 			}
+			// agents.kinds.<kind>.args: the seed of each kind whose CLI is on PATH (Claude and Codex), none for OpenCode.
+			for _, kind := range []string{"claude", "codex"} {
+				if got := cfg.KindEntry(kind).Args; !slices.Equal(got, config.UpgradeKindArgs[kind]) || len(got) == 0 {
+					t.Errorf("agents.kinds.%s.args = %q, want the seed %q", kind, got, config.UpgradeKindArgs[kind])
+				}
+			}
+			if got := cfg.KindEntry("opencode").Args; got != nil {
+				t.Errorf("agents.kinds.opencode.args = %q with no opencode on PATH, want no key", got)
+			}
 			// init registers the project in the machine's list of obor projects by name.
 			if ps := project.Projects(x.Env()); len(ps) != 1 || ps[0] != (project.Project{Name: "proj", Root: x.Root}) {
 				t.Errorf("the machine's project list %+v, want proj at its root\n%s", ps, out)

@@ -163,7 +163,8 @@ func (s *Setup) hooksLine(root string) string {
 
 // agentsCmd is `obor setup agents` (once per user, and after an upgrade): in a project, the agents.models entries its
 // levels and roles name without one are added and its former built-in entries with no kind get theirs
-// (upgradeModels: decided from config.json alone), a kit kind's redundant agents.kinds.<name>.plugin line is removed
+// (upgradeModels: decided from config.json alone), each seeded kind with a model and no agents.kinds.<kind>.args key
+// gets its seed args (upgradeKindArgs), a kit kind's redundant agents.kinds.<name>.plugin line is removed
 // (dropKitPlugins), then each plugin kind its config names
 // (agents.kinds.<name>.plugin) is described and its manifest cached in the state dir (plugin.Cache), what hooks and
 // the guard read; a kit kind answered in process (the kit's OpenCode, agy and pi) is described by its handler and leaves
@@ -180,6 +181,9 @@ func (s *Setup) agentsCmd(ctx context.Context, args []string) error {
 	} else if cfg != nil {
 		s.cfg = cfg
 		if err := s.upgradeModels(); err != nil {
+			return err
+		}
+		if err := s.upgradeKindArgs(); err != nil {
 			return err
 		}
 		if err := s.dropKitPlugins(); err != nil {
@@ -255,7 +259,7 @@ func (s *Setup) projectInstall(name string, m agents.MCPRegistration) (wrote boo
 		return false, nil
 	}
 	rel := s.rel(m.Path)
-	if !s.hasModelOf(name) {
+	if !s.cfg.HasModelOf(name) {
 		s.say("agents %s: not used (no agents.models entry of kind %s): %s not written", name, name, rel)
 		return false, nil
 	}
@@ -294,16 +298,6 @@ func (s *Setup) projectInstall(name string, m agents.MCPRegistration) (wrote boo
 		return wrote, err
 	}
 	return wrote, s.load()
-}
-
-// hasModelOf: the config has an agents.models entry of kind name.
-func (s *Setup) hasModelOf(name string) bool {
-	for _, n := range s.cfg.ModelNames() {
-		if m, ok := s.cfg.Model(n); ok && m.Kind == name {
-			return true
-		}
-	}
-	return false
 }
 
 // cachePlugins describes every plugin kind of the project around Dir (none outside a project, or with no config; a

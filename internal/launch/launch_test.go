@@ -45,9 +45,9 @@ var settingsFileRE = regexp.MustCompile(`--settings \S+/\.obor/state/settings/[^
 // every server the command line does not name.
 const laneMCP = strictMCP + " --strict-mcp-config "
 
-// fx is a project with lane L-01, the fixture's models (opus: claude --permission-mode auto --model opus; luna: codex
-// -s workspace-write -a never -m gpt-6-luna), roles integrator and lead (opus) and reviewer (luna), an in-memory
-// terminal with no panes (term), every pid alive and a ps that lists no process.
+// fx is a project with lane L-01, the fixture's models (opus: claude --model opus --permission-mode auto; luna: codex
+// -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false: agents.kinds' seeded args), roles
+// integrator and lead (opus) and reviewer (luna), an in-memory terminal with no panes (term), every pid alive and a ps that lists no process.
 type fx struct {
 	t          *testing.T
 	p          *testkit.Project
@@ -704,7 +704,7 @@ func TestRestartWho(t *testing.T) {
 		req:   launch.Request{Agent: "pj-int"},
 		head:  func(x *fx) string { return cd(x.p.LaneDir("integrator")) + " OBOR_LANE" },
 		exp:   "OBOR_ROLE=integrator OBOR_PANE=w1:p5",
-		start: "Start argv=[--permission-mode auto --model opus " + settings + " --resume sid-i --name proj pj-int] kind=claude label=pj-int pane=w1:p5",
+		start: "Start argv=[--model opus --permission-mode auto " + settings + " --resume sid-i --name proj pj-int] kind=claude label=pj-int pane=w1:p5",
 		line:  "RESTARTED pj-int (pane w1:p5, session sid-i)",
 	}, {
 		name:  "a lead is a role agent; OBOR_LANE unset",
@@ -712,7 +712,7 @@ func TestRestartWho(t *testing.T) {
 		req:   launch.Request{Agent: "pj-lead", Pane: "w1:p6", Fresh: true},
 		head:  func(x *fx) string { return cd(x.p.Root) + " OBOR_LANE" },
 		exp:   "OBOR_ROLE=lead OBOR_PANE=w1:p6",
-		start: "Start argv=[--permission-mode auto --model opus --session-id <new> --name proj pj-lead /obor:lead] kind=claude label=pj-lead pane=w1:p6",
+		start: "Start argv=[--model opus --permission-mode auto --session-id <new> --name proj pj-lead /obor:lead] kind=claude label=pj-lead pane=w1:p6",
 		line:  "RESTARTED pj-lead (pane w1:p6, session new)",
 	}, {
 		name: "unknown agent with a sid: OBOR_AGENT and OBOR_LANE unset only, no cd, no type args",
@@ -734,7 +734,7 @@ func TestRestartWho(t *testing.T) {
 		req:   launch.Request{Agent: "pj-triage", Pane: "w1:p6", Fresh: true},
 		head:  func(x *fx) string { return cd(x.p.Root) + " OBOR_LANE" },
 		exp:   "OBOR_ROLE=triage OBOR_PANE=w1:p6",
-		start: "Start argv=[--permission-mode auto --model opus " + settings + " --session-id <new> --name proj pj-triage] kind=claude label=pj-triage pane=w1:p6",
+		start: "Start argv=[--model opus --permission-mode auto " + settings + " --session-id <new> --name proj pj-triage] kind=claude label=pj-triage pane=w1:p6",
 		line:  "RESTARTED pj-triage (pane w1:p6, session new)",
 	}, {
 		// its role worktree
@@ -744,7 +744,7 @@ func TestRestartWho(t *testing.T) {
 		req:   launch.Request{Agent: "pj-deep-dive", Pane: "w1:p6", Fresh: true},
 		head:  func(x *fx) string { return cd(x.p.LaneDir("deep_dive")) + " OBOR_LANE" },
 		exp:   "OBOR_ROLE=deep_dive OBOR_PANE=w1:p6",
-		start: "Start argv=[--permission-mode auto --model opus " + settings + " --session-id <new> --name proj pj-deep-dive] kind=claude label=pj-deep-dive pane=w1:p6",
+		start: "Start argv=[--model opus --permission-mode auto " + settings + " --session-id <new> --name proj pj-deep-dive] kind=claude label=pj-deep-dive pane=w1:p6",
 		line:  "RESTARTED pj-deep-dive (pane w1:p6, session new)",
 	}, {
 		name:  "a lead without a model: no args",
@@ -1165,14 +1165,17 @@ func TestRestartLabel(t *testing.T) {
 	}
 }
 
-// codexMCP is the server Codex gets on every start's command line; codexUpdate is its startup update check off
-// (from the type's launch args, so the start adds none).
+// codexMCP is the server Codex gets on every start's command line; codexSeed is the fixture's agents.kinds.codex.args
+// (the seed: sandbox, approvals, the update check off); codexTrim is a trimmed start's three switches.
 const codexMCP = `-c mcp_servers.obor.command="/kit/bin/obor" -c mcp_servers.obor.args=["mcp"] ` +
 	`-c mcp_servers.obor.env_vars=["OBOR_ROLE","OBOR_LANE","OBOR_PANE","OBOR_STATE_HOME"] ` +
 	`-c mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"} ` +
 	`-c mcp_servers.obor.default_tools_approval_mode="approve"`
 
-const codexUpdate = "-c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false -c check_for_update_on_startup=false"
+const (
+	codexSeed = "-s workspace-write -a never -c check_for_update_on_startup=false"
+	codexTrim = "-c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false"
+)
 
 // obor restart of a lane's worker while its lane's task has a job open (Launcher.Job) restarts it with that job:
 // a fresh session's first prompt is the job's wake, a resumed one gets it typed once it is up. No job: unchanged
@@ -1572,7 +1575,7 @@ func TestRestartStopsTheRunningAgent(t *testing.T) {
 		contains(t, strings.Join(x.calls("Write"), "\n"), "Write pane=w1:p7 submit=true text=/quit", "Codex quits with /quit")
 		// the reviewer's Codex start writes the main checkout's reviews dir too (made for it).
 		reviews := filepath.Join(x.p.Root, "docs", "reviews")
-		eq(t, x.startCall(), "Start argv=[resume cx-9 -s workspace-write -a never --no-daemon -m gpt-6-luna --add-dir "+reviews+" "+codexUpdate+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
+		eq(t, x.startCall(), "Start argv=[resume cx-9 --no-daemon -m gpt-6-luna "+codexSeed+" --add-dir "+reviews+" "+codexTrim+" "+codexMCP+"] kind=codex label=pj-rev pane=w1:p7", "codex resume <id>")
 		if !x.p.Exists(reviews) {
 			t.Errorf("no %s made for the start", reviews)
 		}

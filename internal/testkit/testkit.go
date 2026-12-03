@@ -449,7 +449,7 @@ func (p *Project) LaneDir(name string) string { return filepath.Join(p.Base, "pr
 
 // Config is fx_config: the default config in shape 2 (project pj, lanes: the highest L-NN under proj-wt; the kit's
 // OpenCode kind needs no line: obor answers it in process; agents.models: each of config.UpgradeModels;
-// agents.difficulty: fixtureDifficulty), changed by edit, written to .obor/config.json and
+// agents.difficulty: fixtureDifficulty; agents.kinds: fixtureKinds), changed by edit, written to .obor/config.json and
 // committed on main (projects commit it; a plain project's stays uncommitted). An edit names shape 2's paths: the map
 // is written as it is. A setup call (setup.go).
 func (p *Project) Config(edit ...func(c map[string]any)) {
@@ -466,7 +466,7 @@ func (p *Project) Config(edit ...func(c map[string]any)) {
 		"version":  2,
 		"project":  map[string]any{"name": "proj", "agent_prefix": "pj", "task_id_pattern": "T-[0-9]+[a-z]?"},
 		"lanes":    map[string]any{"count": lanes, "dir": "../proj-wt", "task_branch": "task/{id}", "links": []any{}},
-		"agents":   map[string]any{"models": fixtureModels(), "difficulty": fixtureDifficulty()},
+		"agents":   map[string]any{"models": fixtureModels(), "difficulty": fixtureDifficulty(), "kinds": fixtureKinds()},
 		"rules":    map[string]any{"protected_files": []any{}},
 		"merge":    map[string]any{"target_branch": "main"},
 		"commands": map[string]any{},
@@ -508,6 +508,16 @@ func fixtureModels() map[string]any {
 	out := map[string]any{}
 	for _, e := range config.UpgradeModels {
 		out[e.Name] = map[string]any{"kind": e.Kind, "id": e.ID}
+	}
+	return out
+}
+
+// fixtureKinds is the fixture config's agents.kinds: each seeded kind's args (config.UpgradeKindArgs), as obor init writes
+// them.
+func fixtureKinds() map[string]any {
+	out := map[string]any{}
+	for kind, args := range config.UpgradeKindArgs {
+		out[kind] = map[string]any{"args": args}
 	}
 	return out
 }

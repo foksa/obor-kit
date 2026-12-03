@@ -1,9 +1,9 @@
 // Package kind is the Codex CLI as obor's kind protocol answers it (docs/agents/kind-protocol.md), linked into obor as
 // obor-kind-codex (kinds/codex): `resume <sid>` first, obor's fixed flags, obor's MCP server as -c options on every
-// start (~/.codex/config.toml is never edited), the user's MCP servers off on a lane's start, its startup update check
-// off (start.go), /quit, `codex exec` denied, rollout transcripts (turn.go), prompts typed, the install's quarantine
-// check (install-check). Handle is one request; obor answers it in process (plugin.Local), as a test binary does
-// (testkit).
+// start (~/.codex/config.toml is never edited), the user's MCP servers off on a lane's start, the args'
+// sandbox and approval flags dropped where the project's file sets them (start.go), /quit, `codex exec` denied, rollout
+// transcripts (turn.go), prompts typed, the install's quarantine check (install-check). Handle is one request; obor
+// answers it in process (plugin.Local), as a test binary does (testkit).
 package kind
 
 import (

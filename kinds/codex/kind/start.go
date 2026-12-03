@@ -15,29 +15,35 @@ import (
 	"obor/internal/agents"
 )
 
-// FixedArgs are the flags every start of this kind begins with: the workspace-write sandbox, no approvals (an obor
-// agent is unattended), and --no-daemon (Codex's shared background server would give obor's MCP server the daemon's
-// env and cwd, not the lane's; on hc its commands would run outside the agent's terminal).
-var FixedArgs = []string{"-s", sandbox, "-a", "never", "--no-daemon"}
+// FixedArgs are the flags every start of this kind begins with: --no-daemon (Codex's shared background server would
+// give obor's MCP server the daemon's env and cwd, not the lane's; on hc its commands would run outside the agent's
+// terminal). The sandbox, approval and update-check flags are the config's (agents.kinds.codex.args).
+var FixedArgs = []string{"--no-daemon"}
 
-// sandboxKey is Codex's sandbox setting; sandbox is FixedArgs' -s value.
-var sandboxKey = toml.Key{"sandbox_mode"}
+// policyFlags are Codex's sandbox and approval flags, each by the project setting that drops it from the type's args
+// (policyDropped): Codex refuses a repeated flag, and a CLI flag outranks its config file.
+var policyFlags = []struct {
+	key         toml.Key
+	short, long string
+}{
+	{toml.Key{"sandbox_mode"}, "-s", "--sandbox"},
+	{toml.Key{"approval_policy"}, "-a", "--ask-for-approval"},
+}
 
-const sandbox = "workspace-write"
-
-// start: `resume <sid>`, then FixedArgs, then the type's args (with an effort: their model_reasoning_effort replaced by
-// -c model_reasoning_effort=<effort>), then --add-dir per write dir, then on a start that trims the user's settings
+// start: `resume <sid>`, then FixedArgs, then the type's args (without a policy flag the project's file sets,
+// policyDropped; with an effort: their model_reasoning_effort replaced by -c model_reasoning_effort=<effort>), then
+// --add-dir per write dir, then on a start that trims the user's settings
 // (trim_user) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills; skills.config
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
 // subagents (no_subagents: a worker, the owner's drive agent, the integrator) the switch that removes their tools
-// (subagentKey false), then the update check off, then obor's server (with a kit), then the prompt (a resume carries
+// (subagentKey false), then obor's server (with a kit), then the prompt (a resume carries
 // none). On a lane's start (strict_mcp: a worker, the owner's drive agent) the trim switches off the user's own MCP
 // servers the project does not declare first (serversOff). Codex takes no settings and no session name. Every key is
 // compared as its parsed parts (toml.Key: a quoted `"a.b"` is one part, `a.b` and `[a]` then `b` two), the project's and
 // the args' alike. A lane's start whose args set a key under mcp_servers is refused (laneMCPArg), naming the key.
 //
-// The project's committed .codex/config.toml in the start dir outranks obor's policy: a top-level sandbox_mode drops
-// FixedArgs' -s workspace-write, a top-level check_for_update_on_startup leaves the update check as the file sets it,
+// The project's committed .codex/config.toml in the start dir outranks obor's policy and the type's args: a top-level
+// sandbox_mode drops the args' -s/--sandbox, a top-level approval_policy their -a/--ask-for-approval (policyDropped),
 // and a trim or subagent key the file sets (in any form: dotted, in a [table], an entry of a table it assigns whole, or
 // as [[skills.config]] tables) is left as the file sets it. A key the type's args set (-c) is left as they set it too.
 // A file that does not parse is read as setting nothing: obor's flags then apply as if it were absent, no key is
@@ -54,15 +60,9 @@ func start(in request) map[string]any {
 	if in.Resume != "" {
 		out = append(out, "resume", in.Resume)
 	}
-	for i := 0; i < len(FixedArgs); i++ {
-		if FixedArgs[i] == "-s" && has(top, sandboxKey) {
-			i++
-			continue
-		}
-		out = append(out, FixedArgs[i])
-	}
-	out = append(out, withEffort(in.Args, in.Effort)...)
-	for _, d := range in.WriteDirs { // workspace-write writes the cwd only
+	out = append(out, FixedArgs...)
+	out = append(out, withEffort(policyDropped(in.Args, top), in.Effort)...)
+	for _, d := range in.WriteDirs { // a workspace-write sandbox writes the cwd only
 		out = append(out, "--add-dir", d)
 	}
 	if in.TrimUser {
@@ -79,18 +79,13 @@ func start(in request) map[string]any {
 	if in.NoSubagents && !left(subagentKey) {
 		out = append(out, "-c", dottedKey(subagentKey)+"=false")
 	}
-	// Codex's own "Update available" menu blocks a fresh start until someone picks "Skip"; a type arg that sets the
-	// key wins.
-	if !has(argKeys, updateCheck) && !has(top, updateCheck) {
-		out = append(out, "-c", dottedKey(updateCheck)+"=false")
-	}
 	if in.Kit != "" {
 		out = append(out,
 			"-c", `mcp_servers.obor.command="`+filepath.Join(in.Kit, "bin", "obor")+`"`,
 			"-c", `mcp_servers.obor.args=["mcp"]`,
 			"-c", "mcp_servers.obor.env_vars="+EnvVarsTOML(),
 			"-c", "mcp_servers.obor.env={"+agents.Pin+`="1"}`,
-			// lanes run -a never: without this every obor tool call fails "requires approval"
+			// under -a never (the config's args) every obor tool call fails "requires approval" without this
 			"-c", `mcp_servers.obor.default_tools_approval_mode="approve"`)
 	}
 	if in.Prompt != "" && in.Resume == "" {
@@ -111,8 +106,31 @@ var subagentKey = toml.Key{"agents", "enabled"}
 // skillsKey is Codex's per-skill switch list: [{name = "<skill>", enabled = false}, …].
 var skillsKey = toml.Key{"skills", "config"}
 
-// updateCheck is Codex's setting for the update check it runs on startup.
-var updateCheck = toml.Key{"check_for_update_on_startup"}
+// policyDropped is args without each policy flag (policyFlags) whose setting top (the project file's keys) sets at its
+// top level: the flag with its value word, either spelling with =, or the short one with its value attached (`-sX`).
+// args as they are when the file sets neither.
+func policyDropped(args []string, top []toml.Key) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a, drop := args[i], false
+		for _, f := range policyFlags {
+			if !has(top, f.key) {
+				continue
+			}
+			switch {
+			case a == f.short || a == f.long:
+				drop = true
+				i++ // its value
+			case strings.HasPrefix(a, f.long+"="), strings.HasPrefix(a, f.short) && len(a) > len(f.short):
+				drop = true
+			}
+		}
+		if !drop {
+			out = append(out, a)
+		}
+	}
+	return out
+}
 
 // effortKey is Codex's reasoning effort setting.
 const effortKey = "model_reasoning_effort"
