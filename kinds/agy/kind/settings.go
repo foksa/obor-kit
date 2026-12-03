@@ -1,9 +1,11 @@
 package kind
 
 import (
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"obor/internal/agents"
 )
@@ -40,27 +42,33 @@ func UserSettings(env map[string]string, read func(string) ([]byte, error)) map[
 }
 
 // Settings is a start's --settings document. agy lays it over the user's saved settings by top-level key, a key it
-// names replacing the saved value whole, so each key it names is obor's entry:
+// names replacing the saved value whole. project is the object the start's args name (agents.kinds.agy.args'
+// --settings: its keys, agentMode among them), laid over obor's entries; obor's wiring entries follow it:
 //   - toolPermission "always-proceed" on a lane start (a worker's or the drive agent's: lane): agy's allow rules
 //     cannot cover a compound command's every part, so its own permission dialog would ask for a lane's checks and
 //     read-only shell (docs/research/agy-probes.md P12), while obor's hooks (hook.go, whose deny is final) guard
-//     every call;
-//   - agentMode "auto" for every agent, a lead too (auto mode runs commands in agy's sandbox and has its reviewer
-//     approve, with no prompt, the re-run of one the sandbox refused: a socket, the network, a write outside the
-//     workspace; docs/research/agy-probes.md P11), obor's hooks (hook.go) guarding every call;
-//   - permissions, the user's allow list gaining MCPRule and CommandRule, and on a trimmed start TemplatesRule(kit)
-//     (kit ""): none;
+//     every call. It is role-scoped, so it is the code's on a lane start whatever the project's args say;
+//   - permissions, the user's allow list (a project one, when the args name the key: agy replaces the saved value
+//     whole) gaining MCPRule and CommandRule, and on a trimmed start TemplatesRule(kit) (kit ""): none;
 //   - trustedWorkspaces gaining dir when dir is a worktree obor made for the agent (a lane's or a role's: dir is not
 //     root): agy trusts by exact path and loads the workspace's MCP config and hooks only in a folder trusted when it
 //     starts, so a lane at agy's trust dialog would run without obor's server even once it is answered. A start in
-//     root leaves the key to the saved value: trusting the main checkout is the owner's answer to agy's dialog.
-func Settings(user map[string]any, lead, lane bool, dir, root, kit string) map[string]any {
-	out := map[string]any{}
+//     root leaves the key to the saved or project value: trusting the main checkout is the owner's answer to agy's
+//     dialog.
+//
+// The project's other keys (agentMode) pass through as they are: agy validates them as its own settings.
+func Settings(user, project map[string]any, lead, lane bool, dir, root, kit string) map[string]any {
+	out := maps.Clone(project)
+	if out == nil {
+		out = map[string]any{}
+	}
 	if lane {
 		out["toolPermission"] = "always-proceed"
 	}
-	out["agentMode"] = "auto"
 	perms, _ := user["permissions"].(map[string]any)
+	if p, ok := project["permissions"]; ok {
+		perms, _ = p.(map[string]any)
+	}
 	perms = maps.Clone(perms)
 	if perms == nil {
 		perms = map[string]any{}
@@ -71,8 +79,12 @@ func Settings(user map[string]any, lead, lane bool, dir, root, kit string) map[s
 	}
 	perms["allow"] = with(perms["allow"], rules...)
 	out["permissions"] = perms
+	trusted := user["trustedWorkspaces"]
+	if t, ok := project["trustedWorkspaces"]; ok {
+		trusted = t
+	}
 	if dir != "" && root != "" && filepath.Clean(dir) != filepath.Clean(root) {
-		out["trustedWorkspaces"] = with(user["trustedWorkspaces"], filepath.Clean(dir))
+		out["trustedWorkspaces"] = with(trusted, filepath.Clean(dir))
 	}
 	return out
 }
@@ -83,6 +95,88 @@ func Settings(user map[string]any, lead, lane bool, dir, root, kit string) map[s
 // under it (docs/research/agy-probes.md P15).
 func TemplatesRule(kit string) string {
 	return "read_file(" + filepath.Join(kit, "templates") + ")"
+}
+
+// SettingsArgs is the start's args without their --settings flags, and the object the flags name: each value is an
+// inline JSON object or a file path (agents.kinds.agy.args' form), laid over the one before by top-level key; nil for
+// none. A relative path is the start dir's (agy's cwd), ~/ home's. A value that is neither, or a file that does not
+// read or hold one, is the start's error, naming the arg. An object naming toolPermission is the start's error too:
+// these args reach every agy agent, the lead included, and the lead never takes always-proceed (11-22); a lane's is
+// the code's. read nil is a check start (agents.Kinds.LaneRefusal): no file is read, so a path value stays in rest
+// unread (no CLI runs) and only an inline object is parsed.
+func SettingsArgs(args []string, dir, home string, read func(string) ([]byte, error)) (rest []string, project map[string]any, err error) {
+	rest = make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value, ok := "", false
+		switch {
+		case a == "--settings" && i+1 < len(args):
+			value, ok = args[i+1], true
+		case strings.HasPrefix(a, "--settings="):
+			value, ok = strings.TrimPrefix(a, "--settings="), true
+		case a == "--settings":
+			return nil, nil, fmt.Errorf("agents.kinds.agy.args: --settings with no value")
+		}
+		if !ok {
+			rest = append(rest, a)
+			continue
+		}
+		if read == nil && !strings.HasPrefix(strings.TrimSpace(value), "{") {
+			rest = append(rest, a)
+			if a == "--settings" {
+				rest = append(rest, value)
+				i++
+			}
+			continue
+		}
+		m, err := settingsObject(value, dir, home, read)
+		if err != nil {
+			return nil, nil, err
+		}
+		if a == "--settings" {
+			i++
+		}
+		if project == nil {
+			project = m
+			continue
+		}
+		maps.Copy(project, m)
+	}
+	if _, ok := project["toolPermission"]; ok {
+		return nil, nil, fmt.Errorf("agents.kinds.agy.args: --settings names toolPermission, which every agy agent would take, a lead too " +
+			"(a lane's always-proceed is obor's own): remove it")
+	}
+	return rest, project, nil
+}
+
+// settingsObject is value as agy reads it: an inline JSON object, or the file it names (a value that does not start
+// with "{" after space), holding one.
+func settingsObject(value, dir, home string, read func(string) ([]byte, error)) (map[string]any, error) {
+	fail := func(err error) error {
+		return fmt.Errorf("agents.kinds.agy.args: --settings %s: %v", value, err)
+	}
+	if strings.HasPrefix(strings.TrimSpace(value), "{") {
+		m, err := agents.JSONObject([]byte(value))
+		if err != nil {
+			return nil, fail(err)
+		}
+		return m, nil
+	}
+	p := value
+	if strings.HasPrefix(p, "~/") && home != "" {
+		p = filepath.Join(home, p[2:])
+	} else if !filepath.IsAbs(p) && dir != "" {
+		p = filepath.Join(dir, p)
+	}
+	b, err := read(p)
+	if err != nil {
+		return nil, fail(err)
+	}
+	m, err := agents.JSONObject(b)
+	if err != nil {
+		return nil, fail(err)
+	}
+	return m, nil
 }
 
 // with is the list v (a JSON array; anything else: none) with each of add appended that it lacks.

@@ -124,7 +124,8 @@ the kind: the manifest, `start` (the args without `--model`, `--prompt`; `OBOR_O
 reset; no turn, session or context read), `project-warnings`. It imports `agents` only (`Pin`, `ResetIn`); testkit
 registers its handler in a test binary. `kinds/agy` (`obor-kind-agy`), linked the same way: package
 `kinds/agy/kind` is the manifest, `start` (`--settings` with the start's settings file, `settings.go`: the user's saved
-agy settings and obor's entries; the model and `--effort`; `-i` or `--conversation`), `install` (`where: project`, `.agents/mcp_config.json` and `.agents/hooks.json`), `turn` (`context`
+agy settings, the args' own `--settings` object folded over them and obor's entries after; the model and `--effort`;
+`-i` or `--conversation`), `install` (`where: project`, `.agents/mcp_config.json` and `.agents/hooks.json`), `turn` (`context`
 from `transcript.jsonl`, a limit's reset), `deliver` (`deliver.go`: agy's `agentapi send-message` with the record an
 agent's `obor` command wrote), and the hook transport (`hook.go`: `RunHook`, which `obor kind agy hook` runs with
 obor's hook in process; agy's event → `obor hook <name>` → agy's answer). `kinds/pi` (`obor-kind-pi`), linked the same

@@ -82,9 +82,11 @@ type SeedFlag struct {
 }
 
 // SeedFlags are the policy flags of each seeded kind, in UpgradeKindArgs' order: the permission, approval and sandbox
-// flags an unattended agent needs, and Codex's update check off. KindArgsWarnings reads them for a project's own args
-// list; nothing else does.
+// flags an unattended agent needs, Codex's update check off, and agy's settings (its mode auto). KindArgsWarnings reads
+// them for a project's own args list; nothing else does.
 var SeedFlags = map[string][]SeedFlag{
+	"agy": {{Value: []string{"--settings", `{"agentMode":"auto"}`}, Flags: []string{"--settings"},
+		Without: "agy keeps its own agent mode instead of auto"}},
 	"claude": {{Value: []string{"--permission-mode", "auto"}, Flags: []string{"--permission-mode"},
 		FileKey: "permissions.defaultMode", Without: "Claude asks for permission, and an unattended agent sits on the prompt"}},
 	"codex": {
@@ -104,10 +106,10 @@ var SeedFlags = map[string][]SeedFlag{
 var SeedProjectFile = map[string]string{"claude": ".claude/settings.json", "codex": ".codex/config.toml"}
 
 // UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
-// flags an unattended agent needs, and Codex's update check off (SeedFlags' values, in their order). Only setup reads
-// it: `obor setup agents` writes a kind's seed when the config has a model of the kind and no args key (KindArgsFills;
-// `"args": []` stays), `obor init` for each kind whose CLI is on PATH. No start reads it: a project's args are its
-// config's.
+// flags an unattended agent needs, Codex's update check off, and agy's settings (its mode auto): SeedFlags' values, in
+// their order. Only setup reads it: `obor setup agents` writes a kind's seed when the config has a model of the kind
+// and no args key (KindArgsFills; `"args": []` stays), `obor init` for each kind whose CLI is on PATH. No start reads
+// it: a project's args are its config's.
 var UpgradeKindArgs = func() map[string][]string {
 	out := make(map[string][]string, len(SeedFlags))
 	for kind, flags := range SeedFlags {

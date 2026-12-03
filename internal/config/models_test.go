@@ -13,7 +13,8 @@ const models = `"models":{"opus":{"kind":"claude","id":"opus"},"deepseek":{"kind
 	`"terra":{"kind":"codex","id":"gpt-6.1-terra"},"sol":{"kind":"codex","id":"gpt-6.1-sol"},"luna":{"kind":"codex","id":"gpt-6-luna"}}`
 
 // seededKinds is agents.kinds as obor init writes it: each seeded kind's args (UpgradeKindArgs).
-const seededKinds = `{"claude":{"args":["--permission-mode","auto"]},` +
+const seededKinds = `{"agy":{"args":["--settings","{\"agentMode\":\"auto\"}"]},` +
+	`"claude":{"args":["--permission-mode","auto"]},` +
 	`"codex":{"args":["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"]},` +
 	`"opencode":{"args":["--auto"]}}`
 
