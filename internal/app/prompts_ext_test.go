@@ -79,7 +79,8 @@ func TestPromptWriteFailureKeepsTheJob(t *testing.T) {
 }
 
 // A work job fetched again after the lead set a new spec rev has a new text: the table keeps both rows, the newest the
-// new text and the rev it was built from; a third, identical refetch adds none.
+// new text and the rev it was built from; a third, identical refetch adds none, and neither does one after a serve
+// restart.
 func TestPromptsWorkJobRefetchedAfterASpecRev(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -116,5 +117,17 @@ func TestPromptsWorkJobRefetchedAfterASpecRev(t *testing.T) {
 		if rows := r.promptRows(t, store.PromptQuery{Job: "T-1/1/work"}); len(rows) != 2 {
 			t.Errorf("an identical refetch added a prompt row: %+v", rows)
 		}
+		eq(t, r.deliveries(), []string{"T-1/1/work mcp"}, "delivered facts")
+
+		r.stop()
+		r.start() // the newest row is read from the store, not kept in the process
+		again := r.workerNext("n4")
+		if again.Job != "T-1/1/work" || again.Text != second.Text {
+			t.Fatalf("the refetch after the restart: %+v, want the same text", again)
+		}
+		if rows := r.promptRows(t, store.PromptQuery{Job: "T-1/1/work"}); len(rows) != 2 {
+			t.Errorf("the refetch after the restart added a prompt row: %+v", rows)
+		}
+		eq(t, r.deliveries(), []string{"T-1/1/work mcp"}, "delivered facts after the restart")
 	})
 }

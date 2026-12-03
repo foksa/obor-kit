@@ -14,6 +14,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/store"
 )
 
 // The lane test of a candidate (row 18b) at the app boundary: the fake Scratch's Test refuses a dirty lane and "checks
@@ -69,7 +70,8 @@ func TestLoopRestartMidTestRunsItAgain(t *testing.T) {
 
 // After a move the review job carries the task's own diff Base..S, not the merge onto the moved target: here a spec
 // rev the lead set after the first review ends the accept (the one rule that reviews again, row 20), and review.2's
-// diff is git diff <fork point> <submitted sha>, the main commit's file absent from it.
+// diff is git diff <fork point> <submitted sha>, the main commit's file absent from it; the task's prompt history keeps
+// both review jobs' IDs and exact texts, review.2's newest.
 func TestLoopReviewDiffIsTheTasksOwnAfterAMove(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -94,6 +96,14 @@ func TestLoopReviewDiffIsTheTasksOwnAfterAMove(t *testing.T) {
 		}
 		if r.patch(second) != r.patch(first) {
 			t.Errorf("review.2's patch %s, want the first's %s (the move keeps it)", r.patch(second), r.patch(first))
+		}
+		rows := r.promptRows(t, store.PromptQuery{Task: "T-1"})
+		if len(rows) != 2 {
+			t.Fatalf("the review jobs' rows: %+v, want two", rows)
+		}
+		if rows[0].Job != "T-1/1/review.2" || rows[0].Text != strings.TrimPrefix(second, "[obor job T-1/1/review.2] ") ||
+			rows[1].Job != "T-1/1/review" || rows[1].Text != strings.TrimPrefix(first, "[obor job T-1/1/review] ") {
+			t.Errorf("the review jobs' rows: %+v; want the re-gated job's text newest", rows)
 		}
 	})
 }
