@@ -485,6 +485,20 @@ func TestStartRolePolicyFlags(t *testing.T) {
 	}
 }
 
+// A custom role's -c model_reasoning_effort is replaced by a start's effort, as the type's is: one setting, the start's;
+// without a start effort the role's own stays.
+func TestStartRoleEffort(t *testing.T) {
+	k := codex(t)
+	role := []string{"-c", "model_reasoning_effort=low"}
+	if got, w := start(t, k, agents.Start{RoleArgs: role}), slices.Concat(fixed, role); !slices.Equal(got, w) {
+		t.Errorf("no start effort: %q, want the role's own %q", got, w)
+	}
+	if got, w := start(t, k, agents.Start{RoleArgs: role, Effort: "high"}), slices.Concat(fixed,
+		[]string{"-c", "model_reasoning_effort=high"}); !slices.Equal(got, w) {
+		t.Errorf("a start effort over the role's: %q, want %q", got, w)
+	}
+}
+
 // singleton is how many times args set the policy flag of short/long (each spelling): the check that a start carries a
 // singleton once.
 func singleton(args []string, short, long string) int {
@@ -554,6 +568,12 @@ func TestStartTrimUser(t *testing.T) {
 		[]string{"-c", plugins, "-c", bundled}); !slices.Equal(got, w) {
 		t.Errorf("the args set features.apps:\n %q\nwant\n %q", got, w)
 	}
+	// A key a custom role's args set stays as they set it too: no trim switch for it follows them.
+	role := []string{"-c", "features.plugins=true"}
+	if got, w := start(t, k, agents.Start{RoleArgs: role, TrimUser: true}), slices.Concat(fixed, role,
+		[]string{"-c", apps, "-c", bundled}); !slices.Equal(got, w) {
+		t.Errorf("the role's args set features.plugins:\n %q\nwant\n %q", got, w)
+	}
 }
 
 // home is a user home whose Codex dir (codexHome, else <home>/.codex) holds config (a config.toml; "": none) and the
@@ -584,8 +604,8 @@ func home(t *testing.T, codexHome bool, config string, skills ...string) func(st
 
 // a trimmed start switches off each skill of the user's skills dir by name ($CODEX_HOME, default ~/.codex: skills/,
 // its dot dirs and a dir without a SKILL.md left out) in one -c skills.config after the three feature keys; not passed
-// when the project's config sets skills.config (as a key or as [[skills.config]] tables) or the type's args do, with
-// no skill dir, or on an untrimmed start.
+// when the project's config sets skills.config (as a key or as [[skills.config]] tables), the type's args or a custom
+// role's args do, with no skill dir, or on an untrimmed start.
 func TestStartTrimUserSkills(t *testing.T) {
 	k := codex(t)
 	trim := []string{"-c", "features.plugins=false", "-c", "features.apps=false", "-c", "skills.bundled.enabled=false"}
@@ -602,25 +622,28 @@ func TestStartTrimUserSkills(t *testing.T) {
 		env     func(string) string
 		project string
 		args    []string
+		role    []string
 		want    []string
 	}{
-		{"the user's skills dir has codex-img, the project sets nothing", home(t, false, "", "codex-img", ".system"), "", nil,
+		{"the user's skills dir has codex-img, the project sets nothing", home(t, false, "", "codex-img", ".system"), "", nil, nil,
 			want(nil, img)},
-		{"a dir without a SKILL.md is no skill: no entry for it", home(t, false, "", "codex-img", "empty"), "", nil, want(nil, img)},
-		{"only a dir without a SKILL.md: no skills.config", home(t, false, "", "empty"), "", nil, want(nil)},
-		{"two skills, under $CODEX_HOME: one list, sorted", home(t, true, "", "b", "a"), "", nil,
+		{"a dir without a SKILL.md is no skill: no entry for it", home(t, false, "", "codex-img", "empty"), "", nil, nil, want(nil, img)},
+		{"only a dir without a SKILL.md: no skills.config", home(t, false, "", "empty"), "", nil, nil, want(nil)},
+		{"two skills, under $CODEX_HOME: one list, sorted", home(t, true, "", "b", "a"), "", nil, nil,
 			want(nil, `skills.config=[{name="a",enabled=false},{name="b",enabled=false}]`)},
 		{"the project's config sets skills.config: not passed", home(t, false, "", "codex-img"),
-			"[skills]\nconfig = [{ name = \"x\", enabled = true }]\n", nil, want(nil)},
+			"[skills]\nconfig = [{ name = \"x\", enabled = true }]\n", nil, nil, want(nil)},
 		{"the project's config sets it as tables: not passed", home(t, false, "", "codex-img"),
-			"[[skills.config]]\nname = \"x\"\nenabled = true\n", nil, want(nil)},
-		{"the type's args set it: theirs alone", home(t, false, "", "codex-img"), "", []string{"-c", "skills.config=[]"},
+			"[[skills.config]]\nname = \"x\"\nenabled = true\n", nil, nil, want(nil)},
+		{"the type's args set it: theirs alone", home(t, false, "", "codex-img"), "", []string{"-c", "skills.config=[]"}, nil,
 			want([]string{"-c", "skills.config=[]"})},
-		{"no skills dir", home(t, false, ""), "", nil, want(nil)},
-		{"no home in the environment", noHome, "", nil, want(nil)},
+		{"the role's args set it: theirs alone", home(t, false, "", "codex-img"), "", nil, []string{"-c", "skills.config=[]"},
+			want([]string{"-c", "skills.config=[]"})},
+		{"no skills dir", home(t, false, ""), "", nil, nil, want(nil)},
+		{"no home in the environment", noHome, "", nil, nil, want(nil)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			in := agents.Start{Args: c.args, TrimUser: true, Dir: lane(t, c.project), Env: c.env}
+			in := agents.Start{Args: c.args, RoleArgs: c.role, TrimUser: true, Dir: lane(t, c.project), Env: c.env}
 			if got := start(t, k, in); !slices.Equal(got, c.want) {
 				t.Errorf("start =\n %q\nwant\n %q", got, c.want)
 			}
@@ -726,11 +749,15 @@ func TestStartNoSubagents(t *testing.T) {
 	if got := start(t, k, agents.Start{Args: []string{"-c", "agents.enabled=true"}, NoSubagents: true}); withOpt(got, off) {
 		t.Errorf("the args set agents.enabled: %q", got)
 	}
+	if got := start(t, k, agents.Start{RoleArgs: []string{"-c", "agents.enabled=true"}, NoSubagents: true}); withOpt(got, off) {
+		t.Errorf("the role's args set agents.enabled: %q", got)
+	}
 }
 
-// a lane's start whose args set a key under mcp_servers (another server than the user's quoted one; -c or --config,
-// with = or not, attached or not, dotted or the whole table; the type's args or agents.kinds.codex.args, which follow
-// them) is refused, the error naming the key and the project's .codex/config.toml; a role agent's start takes them.
+// a lane's start whose args, the type's or a custom role's, set a key under mcp_servers (another server than the user's
+// quoted one; -c or --config, with = or not, attached or not, dotted or the whole table; the type's args or
+// agents.kinds.codex.args, which follow them) is refused, the error naming the key and the project's
+// .codex/config.toml; a role agent's start takes them.
 func TestStartLaneArgsMCPRefused(t *testing.T) {
 	k := codex(t)
 	env := home(t, false, "[mcp_servers.\"private.server\"]\ncommand = \"u\"\n")
@@ -755,6 +782,23 @@ func TestStartLaneArgsMCPRefused(t *testing.T) {
 		}
 		if _, err := agents.StartOf(k, agents.Start{Args: c.args, TrimUser: true, Dir: lane(t, ""), Env: env}); err != nil {
 			t.Errorf("args %q: a role agent's start: %v, want made", c.args, err)
+		}
+	}
+	// A custom role's args are checked the same way: a lane's start refuses them, a role agent's takes them.
+	for _, c := range []struct {
+		role []string
+		key  string
+	}{
+		{[]string{"-c", `mcp_servers.role.command="r"`}, "mcp_servers.role.command"},
+		{[]string{"-a", "never", "--config=mcp_servers={role={command=\"r\"}}"}, "mcp_servers"},
+	} {
+		_, err := agents.StartOf(k, agents.Start{RoleArgs: c.role, TrimUser: true, StrictMCP: true, Dir: lane(t, ""), Env: env})
+		want := "kind codex: start: a lane's MCP servers come from the project's .codex/config.toml; move " + c.key + " there"
+		if err == nil || err.Error() != want {
+			t.Errorf("role args %q: start error %v, want %q", c.role, err, want)
+		}
+		if _, err := agents.StartOf(k, agents.Start{RoleArgs: c.role, TrimUser: true, Dir: lane(t, ""), Env: env}); err != nil {
+			t.Errorf("role args %q: a role agent's start: %v, want made", c.role, err)
 		}
 	}
 }

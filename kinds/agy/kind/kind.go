@@ -171,7 +171,8 @@ func describe() map[string]any {
 
 // start: the model and effort checked against agy's list (modelList and checkModel: not in a check, in.Check; a
 // resume's too, whose argv carries --model as a first start's does), then --settings <the start's settings file>, the
-// type's args but their --model, --effort and --settings, a custom role's args the same way, the model (with the ref's
+// type's args but their --model, --effort and --settings, a custom role's args the same way (its --model and --effort
+// split off and checked, its later word winning the type's), the model (with the ref's
 // effort: --model <the slug without its effort word> --effort <effort>; without: the slug alone, or the args' own
 // --effort), --add-dir per write dir, then --conversation <id> for a resume, else -i <prompt> for a first prompt.
 // The settings file is SettingsFile's name in the state dir, its content Settings of the user's saved settings (read
@@ -190,6 +191,13 @@ func describe() map[string]any {
 func start(in request, read func(string) ([]byte, error), models func() ([]byte, error), store bool,
 	efforts func() agents.EffortList) map[string]any {
 	rest, model, argEffort := splitModel(in.Args)
+	roleRest, roleModel, roleEffort := splitModel(in.RoleArgs)
+	if roleModel != "" {
+		model = roleModel
+	}
+	if roleEffort != "" {
+		argEffort = roleEffort
+	}
 	readSettings := read
 	if in.Check { // a check start reads no file the args name (agents.Kinds.LaneRefusal)
 		readSettings = nil
@@ -198,7 +206,7 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
-	roleRest, roleSettings, err := RoleSettingsArgs(in.RoleArgs, in.Dir, in.Env["HOME"], readSettings)
+	roleRest, roleSettings, err := RoleSettingsArgs(roleRest, in.Dir, in.Env["HOME"], readSettings)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}

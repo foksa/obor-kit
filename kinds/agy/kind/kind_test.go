@@ -368,6 +368,29 @@ func TestStartRoleSettings(t *testing.T) {
 	}
 }
 
+// a custom role's --model and --effort are split and checked like the type's: the role's later word wins, obor's one
+// --model/--effort carries it, and a role model the list lacks is refused before agy runs.
+func TestStartRoleModel(t *testing.T) {
+	k := agy(t, t.TempDir())
+	env := home(t, "")
+	kindArgs := append(append([]string(nil), config.UpgradeKindArgs["agy"]...), "--model", "gemini-4-neon-high")
+	in := agents.Start{Args: kindArgs, RoleArgs: []string{"--model", "gemini-4-neon-low", "--effort", "low"},
+		TrimUser: true, Dir: "/p/wt/L-01", Root: "/p", Kit: "/kit", Env: func(v string) string { return env[v] }}
+	argv, _, err := started(t, k, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"--settings", "{settings}", "--model", "gemini-4-neon", "--effort", "low"}
+	if !slices.Equal(argv, want) {
+		t.Errorf("the role's model and effort: start = %q, want one --model/--effort, %q", argv, want)
+	}
+	in.RoleArgs = []string{"--model", "gemini-9-bogus"}
+	if _, _, err := started(t, k, in); err == nil || !strings.Contains(err.Error(), "gemini-9-bogus") ||
+		!strings.Contains(err.Error(), "agy models") {
+		t.Errorf("the role's model outside agy models: %v, want the refusal naming it", err)
+	}
+}
+
 // SettingsArgs is the args without their --settings flags, and the object they name: inline JSON or a file path
 // (relative to the start dir, ~/ home's), the later flags laid over the earlier ones by top-level key. A value that is
 // neither, or a file that does not hold an object, is the start's error naming the arg.

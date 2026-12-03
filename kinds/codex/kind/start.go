@@ -33,8 +33,8 @@ var policyFlags = []struct {
 // start: `resume <sid>`, then FixedArgs, then the type's args (without a policy flag the project's file sets,
 // policyDropped; with an effort: their model_reasoning_effort replaced by -c model_reasoning_effort=<effort>), then a
 // custom role's args (role_args: without a policy flag the project's file sets or the type's args already set: Codex
-// refuses a repeated singleton, and the role's flag is the later word), then --add-dir per write dir, then on a start
-// that trims the user's settings
+// refuses a repeated singleton, and the role's flag is the later word; their model_reasoning_effort is replaced by the
+// start's effort the same way), then --add-dir per write dir, then on a start that trims the user's settings
 // (trim_user) the default's switches (trimKeys false: no plugins, no app connectors, no bundled skills; skills.config
 // with the user's skills off, skillsOff; the rest of the user's config applies), then on an agent that runs no
 // subagents (no_subagents: a worker, the owner's drive agent, the integrator) the switch that removes their tools
@@ -59,15 +59,14 @@ func start(in request) map[string]any {
 	top, declared, _ := projectKeys(in.Dir)
 	roleArgs := policyDropped(in.RoleArgs, top)
 	args := policyDropped(in.Args, append(slices.Clone(top), policyKeys(roleArgs)...))
-	argKeys := configArgKeys(in.Args)
+	argKeys := configArgKeys(slices.Concat(args, roleArgs))
 	left := func(k toml.Key) bool { return has(argKeys, k) || sets(top, k) }
 	var out []string
 	if in.Resume != "" {
 		out = append(out, "resume", in.Resume)
 	}
 	out = append(out, FixedArgs...)
-	out = append(out, withEffort(args, in.Effort)...)
-	out = append(out, roleArgs...)
+	out = append(out, withEffort(slices.Concat(args, roleArgs), in.Effort)...)
 	for _, d := range in.WriteDirs { // a workspace-write sandbox writes the cwd only
 		out = append(out, "--add-dir", d)
 	}
@@ -215,13 +214,14 @@ func serversOff(in request, declared map[string]bool) []string {
 	return append(out, dotted...)
 }
 
-// laneMCPArg is the first key the type's args set under mcpServersKey (dotted, or the whole table) on a lane's start
-// (strict_mcp); nil: none, or not a lane's start. A lane's MCP servers are the project's (ConfigFile) and obor's.
+// laneMCPArg is the first key the type's args or a custom role's set under mcpServersKey (dotted, or the whole table)
+// on a lane's start (strict_mcp); nil: none, or not a lane's start. A lane's MCP servers are the project's (ConfigFile)
+// and obor's.
 func laneMCPArg(in request) toml.Key {
 	if !in.StrictMCP {
 		return nil
 	}
-	for _, k := range configArgKeys(in.Args) {
+	for _, k := range configArgKeys(slices.Concat(in.Args, in.RoleArgs)) {
 		if hasPrefix(k, toml.Key{mcpServersKey}) {
 			return k
 		}
