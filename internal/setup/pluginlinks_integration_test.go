@@ -53,27 +53,8 @@ func TestOborInitLinksThePluginIntoTheLanes(t *testing.T) {
 	if stateOf(out, "plugin-links") != "done" {
 		t.Errorf("plugin-links step %q, want done", summary(out, "plugin-links"))
 	}
-	// the rerun is the repair path and changes nothing
-	before := x.Read(".obor/config.json")
-	out = x.init(t)
-	if stateOf(out, "plugin-links") != "already" || x.Read(".obor/config.json") != before {
-		t.Errorf("rerun: plugin-links %q, config changed %v", summary(out, "plugin-links"), x.Read(".obor/config.json") != before)
-	}
-}
-
-// The role worktrees init makes (the integrator's, the reviewer's) get the untracked settings file as a link too: a
-// role agent reads the project's settings only, so without the link it starts without obor's plugin.
-func TestOborInitLinksThePluginIntoTheRoleWorktrees(t *testing.T) {
-	t.Parallel()
-	x := newGitInitFx(t, false)
-	x.init(t)
-	cfg, err := config.Load(x.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out := x.Git(x.Root, "ls-files", "--", ".claude/settings.json"); strings.TrimSpace(out) != "" {
-		t.Fatalf("precondition: .claude/settings.json is untracked in the main checkout, git lists %q", out)
-	}
+	// The role worktrees init makes (the integrator's, the reviewer's) get the file as a link too: a role agent reads the
+	// project's settings only, so without the link it starts without obor's plugin.
 	for _, role := range []string{"integrator", "reviewer"} {
 		dir := cfg.RoleWorktree(role)
 		if _, err := os.Stat(filepath.Join(dir, ".git")); err != nil {
@@ -86,6 +67,12 @@ func TestOborInitLinksThePluginIntoTheRoleWorktrees(t *testing.T) {
 		if !config.PluginEnabledIn(dir) {
 			t.Errorf("%s's worktree does not see the enabled plugin", role)
 		}
+	}
+	// the rerun is the repair path and changes nothing
+	before := x.Read(".obor/config.json")
+	out = x.init(t)
+	if stateOf(out, "plugin-links") != "already" || x.Read(".obor/config.json") != before {
+		t.Errorf("rerun: plugin-links %q, config changed %v", summary(out, "plugin-links"), x.Read(".obor/config.json") != before)
 	}
 }
 

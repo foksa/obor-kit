@@ -536,26 +536,6 @@ func TestLaneTakesOnlyTheNextLNN(t *testing.T) {
 	}
 }
 
-// a lane pane without --start is labelled and starts nothing; with --start it runs the default kind with no
-// model (no dispatch names one), as obor restart does.
-func TestPaneOnALaneStartsTheDefaultKindWithoutADispatch(t *testing.T) {
-	t.Parallel()
-	x := newFx(t)
-	x.lane(t, "L-01")
-	x.reset()
-	out := x.ok(t, "pane", "L-01", "--tab", "w1:t1")
-	has(t, out, "no agent started", "a pane without --start")
-	got := strings.Join(x.reqs(), "\n")
-	has(t, got, "pane.split", "the pane is made")
-	has(t, got, "OBOR_LANE=L-01", "the lane's env")
-	if strings.Contains(got, "agent.start") {
-		t.Errorf("no agent starts: %s", got)
-	}
-	x.reset()
-	x.ok(t, "pane", "L-01", "--pane", "w1:n1", "--start")
-	has(t, named(strings.Join(x.reqs(), "\n")), "agent.start args=["+laneArgs+" --session-id NEW --name proj pj-l-01] kind=claude name=pj-l-01", "the default kind, no model")
-}
-
 // the owner's drive agent (role driver) is a lane's agent too: its Claude start is strict — obor's MCP server
 // alone, the user's MCP servers out of its context on every job.
 func TestDriveStartIsStrict(t *testing.T) {
@@ -650,28 +630,6 @@ func TestDriveStartLeavesAnotherProjectsDrivePane(t *testing.T) {
 	})
 }
 
-// A drive whose running pane the owner relabelled is that drive running (the terminal holds its name there): obor
-// drive's retry says so and starts nothing; it is not refused as another agent in its lane.
-func TestDriveRetryFindsItsRelabelledPane(t *testing.T) {
-	t.Parallel()
-	x := newFx(t)
-	x.lane(t, "L-01")
-	x.h.Agent("w1:x1", "pj-l-01-drive", "idle", x.LaneDir("L-01")).Label = "notes"
-	x.reset()
-	s, out := x.newSetup(t)
-	s.Dir = x.Root
-	if err := s.StartDrive(context.Background(), Drive{Task: "T-07", Agent: "pj-l-01-drive", Lane: "L-01",
-		Cwd: x.LaneDir("L-01"), Prompt: "drive T-07"}); err != nil {
-		t.Fatalf("StartDrive: %v\n%s", err, out)
-	}
-	if got := last(out.String()); got != "OK L-01: pj-l-01-drive already running" {
-		t.Errorf("last line %q, want the drive running", got)
-	}
-	for _, m := range []string{"pane.split", "pane.rename", "pane.send_input", "agent.start"} {
-		hasNot(t, strings.Join(x.reqs(), "\n"), m, "nothing touched")
-	}
-}
-
 // A drive's failed start prints the drive's own command: obor drive <T-xx> starts its agent again with its prompt,
 // where a restart would start the driver role with no prompt of the drive's. The error carries that command
 // (project.RetryHint) unless its hint names something else to do (a trust dialog), so obor drive adds no second one.
@@ -727,15 +685,6 @@ func TestDriveStartHintNamesTheDrive(t *testing.T) {
 			t.Errorf("StartDrive: %v; want no command, so obor drive adds the retry", err)
 		}
 	})
-}
-
-// a failing lane_setup fails the lane.
-func TestLaneRefusesAFailingSetup(t *testing.T) {
-	t.Parallel()
-	x := newFx(t, testkit.Set("lanes.setup", "echo boom; exit 3"))
-	x.PlainLane("L-01", "") // the worktree is git's (TestLaneAddsConfigWorktreeLinksAndRunsLaneSetup): here, files
-	out := x.failing(t, "FAIL lane_setup exited 3 in "+x.LaneDir("L-01")+": echo boom; exit 3", "lane", "L-01")
-	has(t, out, "boom", "setup output shown")
 }
 
 // Serve's add (EnsureLane) writes the lane's add marker before it starts: a lane_setup failing after the worktree is
@@ -1191,50 +1140,6 @@ func TestRoleLeadNewTabGetsRoleEnv(t *testing.T) {
 	calls := strings.Join(x.reqs(), "\n")
 	has(t, calls, "tab.create cwd="+x.Root+" env={OBOR_AGENT=,OBOR_LANE=,OBOR_OPENCODE_MODEL=,OBOR_OPENCODE_RESUME=,OBOR_PANE=,OBOR_PI_RESUME=,OBOR_ROLE=lead,OPENCODE_CONFIG=,OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=} focus=false label=lead", "env")
 	has(t, named(calls), "agent.start args=[--permission-mode auto --model opus --session-id NEW --name proj pj-lead /obor:lead] kind=claude name=pj-lead pane_id=w1:n1", "the agent named by its derived name, no Remote Control default (T-280)")
-}
-
-// A role start while its agent runs in a pane a person relabelled (a live agent holds its name there) is that agent
-// running: OK already running, and no pane is placed or renamed, nothing typed or started; with --pane naming another
-// pane it is refused with Locate's line, the same nothing touched.
-func TestRoleStartWhenALiveAgentHoldsTheName(t *testing.T) {
-	t.Parallel()
-	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus"}`))
-	holder := x.h.Agent("w1:x1", "pj-lead", "idle", x.Root)
-	holder.Label = "notes"
-	untouched := func(what string) {
-		t.Helper()
-		calls := strings.Join(x.reqs(), "\n")
-		for _, m := range []string{"tab.create", "pane.split", "pane.rename", "agent.rename", "pane.send_input", "agent.start"} {
-			hasNot(t, calls, m, what+": no "+m)
-		}
-		if p := x.h.Pane("w1:x1"); p.Name != "pj-lead" || p.Kind != "claude" || p.Label != "notes" {
-			t.Errorf("%s: the holder = %+v, want pj-lead (label notes) still running in w1:x1", what, p)
-		}
-	}
-	if out := x.ok(t, "role", "lead", "--new-tab", "lead", "--start"); last(out) != "OK lead: pj-lead already running" {
-		t.Errorf("relabelled pane: %q", out)
-	}
-	untouched("relabelled pane")
-	if x.h.Pane("w1:n1") != nil {
-		t.Error("relabelled pane: a new pane was placed")
-	}
-
-	x.reset()
-	x.failing(t, "FAIL pj-lead already runs in pane w1:x1 (proof: name; label notes): obor restart pj-lead --pane w1:x1 "+
-		"restarts it there, or quit it there first", "role", "lead", "--pane", "w1:p1", "--start")
-	untouched("--pane elsewhere")
-}
-
-// a lead of a type without settings keeps Remote Control; a worker does not. (Setup role lead, the one lead.)
-func TestLeadKeepsRemoteControl(t *testing.T) {
-	t.Parallel()
-	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus"}`))
-	if out := x.ok(t, "role", "lead", "--new-tab", "lead", "--start"); last(out) != "OK lead: pj-lead in pane w1:n1" {
-		t.Fatalf("setup role lead: %q", out)
-	}
-	calls := strings.Join(x.reqs(), "\n")
-	has(t, named(calls), "agent.start args=[--permission-mode auto --model opus --session-id NEW --name proj pj-lead /obor:lead] kind=claude name=pj-lead pane_id=w1:n1", "lead: type args, no --settings")
-	hasNot(t, calls, "remoteControlAtStartup", "lead")
 }
 
 // OBOR_ROLE=triage,

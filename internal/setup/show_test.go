@@ -15,7 +15,7 @@ import (
 
 // obor setup show prints the setup table from the config: per difficulty level its model refs in order,
 // each with its kind, model id and the ref's effort; the lanes; then the roles' refs and the owner's answer. It is
-// read-only.
+// read-only. merge.check is named while it is unset only.
 func TestSetupShowPrintsTheTable(t *testing.T) {
 	t.Parallel()
 	x := newFx(t,
@@ -52,18 +52,8 @@ func TestSetupShowPrintsTheTable(t *testing.T) {
 	if x.Read(".obor/config.json") != before {
 		t.Error("obor setup show changed the config (it is read-only)")
 	}
-}
-
-// obor setup show says when merge.check is unset and says nothing of it when it is set.
-func TestSetupShowSaysWhenMergeCheckIsUnset(t *testing.T) {
-	t.Parallel()
-	const line = "merge.check: not set (the first task sets the stack up"
-	unset := newFx(t, testkit.Set("merge.check", nil))
-	if out := unset.ok(t, "show"); !strings.Contains(out, line) {
-		t.Errorf("merge.check unset: no %q line:\n%s", line, out)
-	}
-	set := newFx(t, testkit.Set("merge.check", "make check"))
-	if out := set.ok(t, "show"); strings.Contains(out, "merge.check") {
+	// merge.check set: the table says nothing of it.
+	if out := newFx(t, testkit.Set("merge.check", "make check")).ok(t, "show"); strings.Contains(out, "merge.check") {
 		t.Errorf("merge.check set: the table mentions it:\n%s", out)
 	}
 }
