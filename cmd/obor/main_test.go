@@ -114,31 +114,6 @@ func TestExitCodes(t *testing.T) {
 	// Outside a git repository: TestExitCodesOutsideARepo (main_integration_test.go: project.Find asks git there).
 }
 
-// `obor kind agy hook` runs agy's hook transport in this obor, no kind binary beside it: agy's event of a tool obor
-// cannot guard reaches obor hook pre-tool-use in process, whose guard denies it for an agent with a role, with the
-// transport's reason. An unknown kind exits 2.
-func TestKindRunsTheKitKindInProcess(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	if _, err := os.Stat(filepath.Join(filepath.Dir(oborBin), "obor-kind-agy")); !os.IsNotExist(err) {
-		t.Fatalf("precondition: no kind binary of that name beside obor (%v)", err)
-	}
-	event := `{"hookEventName": "PreToolUse", "conversationId": "c1", "cwd": "` + p.Root + `", ` +
-		`"toolCall": {"name": "run_workflow", "args": {}}}` + "\n"
-	rc, stdout, stderr := runIn(t, p.Root, []string{"OBOR_ROLE=lead"}, event, "kind", "agy", "hook")
-	var got struct{ Decision, Reason string }
-	if err := json.Unmarshal([]byte(stdout), &got); err != nil || rc != 0 {
-		t.Fatalf("obor kind agy hook: exit %d, %q (%v), stderr %q", rc, stdout, err, stderr)
-	}
-	if got.Decision != "deny" || !strings.Contains(got.Reason, "obor cannot guard a workflow script") {
-		t.Errorf("the answer = %+v; want obor hook's deny with the transport's reason (run on this obor)", got)
-	}
-	if rc, _, stderr := run(t, p.Root, nil, "kind", "nope", "hook"); rc != 2 || !strings.Contains(stderr, `"nope" is no kit kind (agy, opencode, pi)`) {
-		t.Errorf("obor kind nope: exit %d, %q; want 2 naming the kit kinds", rc, stderr)
-	}
-}
-
 // `obor … | head` with the reader gone: the buffered writer's flush gets EPIPE → exit 0, nothing on stderr.
 func TestClosedStdoutExitsZeroQuietly(t *testing.T) {
 	bin := build(t)
@@ -238,25 +213,13 @@ func callCmd(t *testing.T, cmd func([]string) int, args ...string) (int, string)
 	return rc, buf.String()
 }
 
-// obor merge is no subcommand (obor serve's merge loop is the only merger): main does not dispatch it and the capability
-// check says so; the unknown-subcommand line and its exit code are TestExitCodes' and TestMonitorIsUnknown's, so there
-// is nothing here to merge.
-func TestMergeIsUnknown(t *testing.T) {
-	if slices.Contains(dispatched(t), "merge") {
-		t.Error("obor merge is dispatched; want no subcommand")
-	}
-	if rc := has([]string{"merge"}); rc != 1 {
-		t.Errorf("obor has merge: exit %d, want 1", rc)
-	}
-}
-
-// obor monitor is an unknown subcommand (obor status and obor web remain): exit 2 and the same error every
-// command this binary lacks gets.
+// obor monitor and obor merge are unknown subcommands (obor status and obor web remain; obor serve's merge loop is the
+// only merger): exit 2 and the same error every command this binary lacks gets.
 func TestMonitorIsUnknown(t *testing.T) {
 	t.Parallel()
-	for _, args := range [][]string{{"monitor"}, {"monitor", "--json"}} {
+	for _, args := range [][]string{{"monitor"}, {"monitor", "--json"}, {"merge"}} {
 		rc, stdout, stderr := run(t, t.TempDir(), nil, args...)
-		if rc != 2 || stdout != "" || stderr != "obor: unknown subcommand: monitor\n" {
+		if rc != 2 || stdout != "" || stderr != "obor: unknown subcommand: "+args[0]+"\n" {
 			t.Errorf("obor %q: exit %d, stdout %q, stderr %q; want exit 2, no stdout and the unknown subcommand there",
 				args, rc, stdout, stderr)
 		}
@@ -288,29 +251,6 @@ func TestPreToolUseDenyIsOneOborLine(t *testing.T) {
 	if rc, stdout, stderr := hook("git status"); rc != 0 || stdout+stderr != "" {
 		t.Errorf("allow: exit %d, %q %q", rc, stdout, stderr)
 	}
-}
-
-// runIn is run with stdin, bounded the same way.
-func runIn(t *testing.T, dir string, env []string, stdin string, args ...string) (int, string, string) {
-	t.Helper()
-	var stdout, stderr bytes.Buffer
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, oborBin, args...)
-	cmd.Dir, cmd.Stdout, cmd.Stderr, cmd.Stdin = dir, &stdout, &stderr, strings.NewReader(stdin)
-	cmd.Env = append(os.Environ(), env...)
-	cmd.WaitDelay = 5 * time.Second
-	err := cmd.Run()
-	if ctx.Err() == context.DeadlineExceeded {
-		t.Fatalf("obor %q hung > 60s in %s; stderr so far: %q", args, dir, stderr.String())
-	}
-	rc := 0
-	if ee, ok := err.(*exec.ExitError); ok {
-		rc = ee.ExitCode()
-	} else if err != nil {
-		t.Fatal(err)
-	}
-	return rc, stdout.String(), stderr.String()
 }
 
 func lastLine(s string) string {
@@ -665,9 +605,9 @@ func TestStopFailureHook(t *testing.T) {
 
 // a worker's UserPromptSubmit and Stop hooks each tell serve its next turn began or ended (one turn request
 // with the agent, its role and lane), which ends a stop in force; the hooks' own output is unchanged (the Stop hook
-// still blocks with no task_done). A role agent's hooks send the same (its brief's stop ends). Each says its
-// phase: the Stop hook's is the turn's end, UserPromptSubmit's its start. SessionStart and the hooks of a lead with a
-// live inbox send none; serve down: exit 0 all the same.
+// still blocks with no task_done). Each says its phase: the Stop hook's is the turn's end, UserPromptSubmit's its
+// start. SessionStart and the hooks of a lead with a live inbox send none; serve down: exit 0 all the same. Whose turn
+// is told (a role agent's, never the lead's): guard's TestTurnAndStopFailureResolveTheLaneAgent.
 func TestTurnHooks(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -675,19 +615,18 @@ func TestTurnHooks(t *testing.T) {
 	// No inbox in the environment: its hooks register none (TestHooksRegisterTheInbox).
 	worker := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
 	down := append(append([]string(nil), worker...), callDown) // the first turn: no serve yet
-	event := func(name string, cwd ...string) string {
-		b, _ := json.Marshal(map[string]any{"hook_event_name": name, "cwd": append(cwd, lane)[0],
-			"prompt": "[obor job T-01/1/work] go"})
+	event := func(name, cwd string) string {
+		b, _ := json.Marshal(map[string]any{"hook_event_name": name, "cwd": cwd, "prompt": "[obor job T-01/1/work] go"})
 		return string(b)
 	}
 
-	if rc, stdout, _, _ := shimRun(t, lane, event("UserPromptSubmit"), down, oborBin, "hook", "user-prompt-submit"); rc != 0 ||
+	if rc, stdout, _, _ := shimRun(t, lane, event("UserPromptSubmit", lane), down, oborBin, "hook", "user-prompt-submit"); rc != 0 ||
 		stdout != "" {
 		t.Errorf("serve down: exit %d, stdout %q; want 0, nothing", rc, stdout)
 	}
 
 	_, serve := startFakeServe(t, p.Root, wire.Status{}, "TURN pj-l-01 (no stop)", "")
-	if rc, stdout, _, _ := shimRun(t, lane, event("UserPromptSubmit"), worker, oborBin, "hook", "user-prompt-submit"); rc != 0 ||
+	if rc, stdout, _, _ := shimRun(t, lane, event("UserPromptSubmit", lane), worker, oborBin, "hook", "user-prompt-submit"); rc != 0 ||
 		stdout != "" {
 		t.Errorf("user-prompt-submit: exit %d, stdout %q; want 0, nothing", rc, stdout)
 	}
@@ -698,7 +637,7 @@ func TestTurnHooks(t *testing.T) {
 	}
 
 	p.Dispatched("L-01") // a task without task_done: the Stop hook blocks, and tells serve all the same
-	rc, stdout, _, _ := shimRun(t, lane, event("Stop"), worker, oborBin, "hook", "stop")
+	rc, stdout, _, _ := shimRun(t, lane, event("Stop", lane), worker, oborBin, "hook", "stop")
 	if rc != 0 || !strings.Contains(stdout, `"decision":"block"`) {
 		t.Errorf("stop: exit %d, stdout %q; want the block verdict", rc, stdout)
 	}
@@ -707,7 +646,7 @@ func TestTurnHooks(t *testing.T) {
 		t.Fatalf("after stop serve got %v %+v, want a second turn request, its end", serve.sentMethods(), calls)
 	}
 
-	shimRun(t, lane, event("SessionStart"), worker, oborBin, "hook", "session-start")
+	shimRun(t, lane, event("SessionStart", lane), worker, oborBin, "hook", "session-start")
 	sock := filepath.Join(t.TempDir(), "s.sock") // the lead's live inbox (its existence is the check): no lead_lines
 	if err := os.WriteFile(sock, nil, 0o600); err != nil {
 		t.Fatal(err)
@@ -721,29 +660,15 @@ func TestTurnHooks(t *testing.T) {
 	if calls, _ = serve.requests(); len(calls) != 2 {
 		t.Fatalf("session-start and the lead's hooks sent %v, want none", serve.sentMethods()[2:])
 	}
-
-	reviewer := []string{"OBOR_ROLE=reviewer", "OBOR_AGENT=pj-rev"}
-	shimRun(t, p.Root, event("UserPromptSubmit", p.Root), reviewer, oborBin, "hook", "user-prompt-submit")
-	shimRun(t, p.Root, event("Stop", p.Root), reviewer, oborBin, "hook", "stop")
-	calls, _ = serve.requests()
-	if len(calls) != 4 {
-		t.Fatalf("the reviewer's hooks sent %v, want two turn requests", serve.sentMethods()[2:])
-	}
-	for i, c := range calls[2:] {
-		if serve.sentMethods()[2+i] != wire.MethodTurn || c.Agent != "pj-rev" || c.Role != "reviewer" || c.Root != p.Root ||
-			c.Ended != (i == 1) {
-			t.Errorf("the reviewer's hook %d sent %s %+v, want a turn request (the second its end)", i, serve.sentMethods()[2+i], c)
-		}
-	}
 }
 
 // Every prompt and stop hook, SessionStart and StopFailure, registers its session's inbox first (one inbox request
-// before anything else it asks serve): the agent, its role, the event's session and the record from the hook's
-// environment, whatever the kind (Claude's messaging socket, OpenCode's and pi's plugin variable, whose turn that ends
-// on an error reaches the same stop-failure branch) and whichever branch the hook then takes — a lead's prompt that is
-// no owner's (an obor line, testdata/prompt-inbox-line.json), a worker's obor job prompt, a lead's and a worker's stop
-// in an active stop loop, a worker's stop with background tasks running, a worker's stop its pending task_done blocks,
-// a worker's and a lead's stop failure (its stopped request after it). Only SessionStart's says began.
+// before anything else it asks serve; hookRun's call ahead of each hook's branch): the agent, its role, the event's
+// session and the record from the hook's environment, Claude's messaging socket or a plugin kind's variable (OpenCode's;
+// which record each kind reads: guard's TestSessionRecordsTheInbox and TestSessionRecordsAPluginKindsInbox). One row per
+// hook: a lead's prompt that is no owner's (an obor line, testdata/prompt-inbox-line.json), a worker's stop its pending
+// task_done blocks, a lead's session start, a worker's stop failure (its stopped request after it). Only
+// SessionStart's says began.
 func TestHooksRegisterTheInbox(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
@@ -770,8 +695,6 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 	}
 	lead := []string{"OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
 	worker := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
-	running := map[string]any{"background_tasks": []map[string]any{{"status": "running"}}}
-	active := map[string]any{"stop_hook_active": true}
 	failed := map[string]any{"error": "rate_limit", "error_details": "429 Too Many Requests"}
 	rows := []struct {
 		name, hook, cwd, input string
@@ -779,15 +702,9 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 		agent, role            string
 	}{
 		{"a lead's non-owner prompt", "user-prompt-submit", p.Root, prompt("prompt-inbox-line.json", p.Root), lead, "pj-lead", "lead"},
-		{"a worker's job prompt", "user-prompt-submit", lane, prompt("prompt-inbox-obor.json", lane), worker, "pj-l-01", "worker"},
-		{"a lead's stop", "stop", p.Root, event("Stop", p.Root, nil), lead, "pj-lead", "lead"},
-		{"a lead's stop in an active loop", "stop", p.Root, event("Stop", p.Root, active), lead, "pj-lead", "lead"},
 		{"a worker's blocked stop", "stop", lane, event("Stop", lane, nil), worker, "pj-l-01", "worker"},
-		{"a worker's stop in an active loop", "stop", lane, event("Stop", lane, active), worker, "pj-l-01", "worker"},
-		{"a worker's stop with background tasks", "stop", lane, event("Stop", lane, running), worker, "pj-l-01", "worker"},
 		{"a lead's session start", "session-start", p.Root, event("SessionStart", p.Root, nil), lead, "pj-lead", "lead"},
 		{"a worker's stop failure", "stop-failure", lane, event("StopFailure", lane, failed), worker, "pj-l-01", "worker"},
-		{"a lead's stop failure", "stop-failure", p.Root, event("StopFailure", p.Root, failed), lead, "pj-lead", "lead"},
 	}
 	dir, err := os.MkdirTemp("", "reg") // short: a unix socket path is limited
 	if err != nil {
@@ -798,7 +715,6 @@ func TestHooksRegisterTheInbox(t *testing.T) {
 	for _, kind := range []struct{ name, env string }{
 		{"claude", "CLAUDE_CODE_MESSAGING_SOCKET=" + sock},
 		{"opencode", "OBOR_OPENCODE_INBOX=" + sock},
-		{"pi", "OBOR_PI_INBOX=" + sock},
 	} {
 		for _, r := range rows {
 			_, before := serve.requests()
@@ -955,35 +871,19 @@ func TestLeadLinesHooks(t *testing.T) {
 		}
 	}
 	p.Config(testkit.Set("agents.roles.integrator", ""), testkit.Set("agents.roles.lead", "deepseek"))
-	// OpenCode, a kit kind, is answered in process: no manifest cached
-	shimRun(t, p.Root, event("UserPromptSubmit"), lead, oborBin, "hook", "user-prompt-submit")
+	// OpenCode, a kit kind, is answered in process: no manifest cached. Serve's answer that the prompt ended the
+	// owner-wait reaches the lead as a line of the prompt's context (guard.OwnerTyped's reply, through ownerTyped).
+	const why = "the owner decides the release date"
+	serve.replyWith(wire.MethodOwnerTyped, wire.OwnerTypedEnded+why)
+	rc, stdout, stderr, _ := shimRun(t, p.Root, event("UserPromptSubmit"), lead, oborBin, "hook", "user-prompt-submit")
+	if rc != 0 || !strings.Contains(stdout, "this prompt ended your wait on the owner ("+why+")") ||
+		!strings.Contains(stdout, "put the wait back: obor idle --owner") {
+		t.Errorf("an OpenCode lead's prompt: exit %d, stdout %q, stderr %q; want the ended line with the why", rc, stdout, stderr)
+	}
 	shimRun(t, p.Root, event("Stop"), lead, oborBin, "hook", "stop")
 	if m := serve.sentMethods(); len(m) != 5 || m[2] != wire.MethodOwnerTyped || m[3] != wire.MethodLeadLines ||
 		m[4] != wire.MethodLeadLines {
 		t.Errorf("an OpenCode lead's hooks sent %v, want owner_typed (its prompt was typed) and two lead_lines requests", m[2:])
-	}
-}
-
-// A lead's prompt hook hands serve's answer that its prompt ended the owner-wait to the lead, as one line of the
-// prompt's context after its lines (guard.OwnerTyped's reply, through ownerTyped): the hook's answer reaches the lead.
-func TestOwnerTypedEndedInThePromptContext(t *testing.T) {
-	t.Parallel()
-	p := servedProject(t, testkit.Set("agents.roles.lead", "deepseek"))
-	const why = "the owner decides the release date"
-	serve := startFakeServeAt(t, wire.SocketPath(p.Root), wire.Status{}, "", "")
-	serve.replyWith(wire.MethodOwnerTyped, wire.OwnerTypedEnded+why)
-	ev, _ := json.Marshal(map[string]any{"hook_event_name": "UserPromptSubmit", "cwd": p.Root, "prompt": "yes, ship it"})
-	rc, stdout, stderr, _ := shimRun(t, p.Root, string(ev), []string{"OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"},
-		oborBin, "hook", "user-prompt-submit")
-	if rc != 0 {
-		t.Fatalf("exit %d, %s", rc, stderr)
-	}
-	if !strings.Contains(stdout, "this prompt ended your wait on the owner ("+why+")") ||
-		!strings.Contains(stdout, "put the wait back: obor idle --owner") {
-		t.Errorf("stdout %q, want the ended line with the why", stdout)
-	}
-	if m := serve.sentMethods(); len(m) != 2 || m[0] != wire.MethodOwnerTyped || m[1] != wire.MethodLeadLines {
-		t.Errorf("serve got %v, want owner_typed then lead_lines", m)
 	}
 }
 

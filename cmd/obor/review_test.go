@@ -9,12 +9,19 @@ import (
 )
 
 // obor review's argument check ends before the command reads its directory or sends a request: the rows call reviewCmd.
-// A bare obor review given --after or --note is refused, naming start.
+// A bare obor review given --after or --note is refused, naming start. obor review fix is no subcommand (a fix task's
+// spec line Fixes: RV-<n> links it), and there is no verify by hand: each is obor review's usage, which names neither.
 func TestReviewArguments(t *testing.T) {
 	for _, args := range [][]string{{"start", "--rm", "--after", "T-1"}, {"start", "--after"}, {"start", "--note", ""},
 		{"start", "T-1"}, {"--rm", "--note", "x"}} {
 		if rc, stdout := callCmd(t, reviewCmd, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor review") {
 			t.Errorf("review %q: exit %d, %q; want 1, FAIL usage", args, rc, stdout)
+		}
+	}
+	for _, args := range [][]string{{"fix", "T-5,T-6"}, {"verify", "T-5"}} {
+		if rc, stdout := callCmd(t, reviewCmd, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor review") ||
+			strings.Contains(stdout, "verify") || strings.Contains(stdout, "fix") {
+			t.Errorf("review %q: exit %d, %q; want 1, obor review's usage, naming neither", args, rc, stdout)
 		}
 	}
 	for _, args := range [][]string{{"--after", "T-1"}, {"--note", "x"}} {

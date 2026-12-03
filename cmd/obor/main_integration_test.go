@@ -40,11 +40,15 @@ func TestStopFailureHookOutsideAProject(t *testing.T) {
 	}
 }
 
-// TestAgyKindHook: obor kind agy hook runs obor's hook in process, its answer agy's: the guard's deny for an agy tool
-// obor cannot guard, and the guard's project rule (project.InProject). A repository nested in an obor project is its
-// own, so an event obor cannot read is asked there (agy's own check) and denied in the outer project.
+// TestAgyKindHook: obor kind agy hook runs obor's hook in process (no kind binary beside obor), its answer agy's: the
+// guard's deny for an agy tool obor cannot guard, and the guard's project rule (project.InProject). A repository
+// nested in an obor project is its own, so an event obor cannot read is asked there (agy's own check) and denied in the
+// outer project. An unknown kind exits 2.
 func TestAgyKindHook(t *testing.T) {
 	t.Parallel()
+	if _, err := os.Stat(filepath.Join(filepath.Dir(oborBin), "obor-kind-agy")); !os.IsNotExist(err) {
+		t.Fatalf("precondition: no kind binary of that name beside obor (%v)", err)
+	}
 	p := testkit.NewDir(t)
 	p.Write(".git/HEAD", "ref: refs/heads/main\n")
 	p.Config()
@@ -71,5 +75,8 @@ func TestAgyKindHook(t *testing.T) {
 		stderr != "" {
 		t.Errorf("an unreadable event in the project: exit %d, stdout %q, stderr %q; want 0 and the transport's deny",
 			rc, stdout, stderr)
+	}
+	if rc, _, stderr := run(t, p.Root, nil, "kind", "nope", "hook"); rc != 2 || !strings.Contains(stderr, `"nope" is no kit kind (agy, opencode, pi)`) {
+		t.Errorf("obor kind nope: exit %d, %q; want 2 naming the kit kinds", rc, stderr)
 	}
 }

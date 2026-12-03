@@ -88,19 +88,13 @@ func TestReviewCloseArguments(t *testing.T) {
 }
 
 // obor review close is one review_close request to serve: the summary, each --accept line (spaces folded) and
-// --force as the call's fields, serve's reply printed; a usage error sends nothing; serve's refusal is the FAIL line.
+// --force as the call's fields, serve's reply printed. Its usage errors: TestReviewCloseArguments; serve's refusal as
+// the caller's FAIL (request's, every verb's): TestSpecSetRequest, TestPauseRequest, TestNightlySwitch.
 func TestReviewCloseCall(t *testing.T) {
 	t.Parallel()
 	p, _ := reviewFixture(t)
 	home, serve := startFakeServe(t, p.Root, wire.Status{}, "CLOSED RV-4 closed · abcdef0 · accepted 2 · T-5 (fix)", "")
 	env := []string{"OBOR_STATE_HOME=" + home, "OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
-	// a usage error sends nothing (the rows: TestReviewCloseArguments)
-	if rc, stdout, _ := run(t, p.Root, env, "review", "close"); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor review close") {
-		t.Errorf("obor review close: exit %d, %q; want FAIL usage", rc, stdout)
-	}
-	if _, n := serve.requests(); n != 0 {
-		t.Fatalf("a usage error sent %d requests", n)
-	}
 	rc, stdout, _ := run(t, p.Root, env, "review", "close", "T-5  (fix)", "--accept", "rare  case", "--accept", "other", "--force")
 	if rc != 0 || stdout != "CLOSED RV-4 closed · abcdef0 · accepted 2 · T-5 (fix)\n" {
 		t.Errorf("close: exit %d, %q; want serve's reply", rc, stdout)
@@ -112,13 +106,6 @@ func TestReviewCloseCall(t *testing.T) {
 	if c := calls[0]; c.Note != "T-5 (fix)" || !slices.Equal(c.Accept, []string{"rare case", "other"}) || !c.Force ||
 		c.CallID == "" || c.Root != p.Root {
 		t.Errorf("the call %+v; want the summary, both accept lines, force, a call id, the project", c)
-	}
-
-	home, _ = startFakeServe(t, p.Root, wire.Status{}, "", "no review start for RV-4 in the log: nothing changed")
-	env = []string{"OBOR_STATE_HOME=" + home, "OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
-	if rc, stdout, _ := run(t, p.Root, env, "review", "close", "fixed"); rc != 1 ||
-		stdout != "FAIL no review start for RV-4 in the log: nothing changed\n" {
-		t.Errorf("serve's refusal: exit %d, %q", rc, stdout)
 	}
 }
 
@@ -138,7 +125,8 @@ func closeOfID(p *testkit.Project, id, reviewed string, accepts ...string) port.
 // the integration branch, a tracked file modified or staged outside a BACKLOG.md, docs/accepted.md and the review's
 // files, or a reviewed head that is no commit. Then it deletes the review's files, appends each accepted line to
 // docs/accepted.md naming the review (created when missing) and commits the subject and body as one commit on main's
-// head with it; a BACKLOG.md keeps no accepted line; the checkout is clean after it; a second close appends below the
+// head with it, the lead's dirty backlogs in it (a staged BACKLOG.md at the root and an unstaged one in a directory, in
+// one close); a BACKLOG.md keeps no accepted line; the checkout is clean after it; a second close appends below the
 // first.
 func TestReviewGitClose(t *testing.T) {
 	t.Parallel()
@@ -178,8 +166,20 @@ func TestReviewGitClose(t *testing.T) {
 	}
 	unchanged("no reviewed commit")
 
-	p.Git(p.Root, "commit", "-q", "--allow-empty", "-m", "decisions: a lead doc commit during the review")
+	const backlogText = "# Backlog\n\n## Open\n- old line\n\n## Concerns\n"
+	p.Write("docs/BACKLOG.md", backlogText) // a backlog also in a directory: tracked, then dirty below
+	p.Git(p.Root, "add", "docs/BACKLOG.md")
+	p.Git(p.Root, "commit", "-q", "-m", "decisions: a lead doc commit during the review")
 	docs := p.Git(p.Root, "rev-parse", "HEAD")
+	// The lead's backlog edits, both in this close: the root's staged, docs/'s unstaged (" M docs/BACKLOG.md", whose
+	// leading space a trimmed line loses): the status line's two columns and the path's directory are what differ.
+	const edited = "# Backlog\n\n## Open\n- lead's line\n- old line\n\n## Concerns\n"
+	p.Write("BACKLOG.md", edited)
+	p.Git(p.Root, "add", "BACKLOG.md")
+	p.Write("docs/BACKLOG.md", edited)
+	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=no"); st != "M  BACKLOG.md\n M docs/BACKLOG.md" {
+		t.Fatalf("precondition: the root backlog staged and docs/'s unstaged, status %q", st)
+	}
 
 	c := closeOf(p, head, "rare case", "other one")
 	if err := g.Close(ctx, c); err != nil {
@@ -201,8 +201,11 @@ func TestReviewGitClose(t *testing.T) {
 		strings.TrimSpace(acceptedHeadText+"- (RV-4, accepted) rare case\n- (RV-4, accepted) other one\n"); accepted != want {
 		t.Errorf("docs/accepted.md committed:\n%q\nwant:\n%q", accepted, want)
 	}
-	if backlog := p.Git(p.Root, "show", "HEAD:BACKLOG.md"); strings.Contains(backlog, "accepted)") {
-		t.Errorf("BACKLOG.md committed carries an accepted line:\n%s", backlog)
+	for _, path := range []string{"BACKLOG.md", "docs/BACKLOG.md"} {
+		if backlog := p.Git(p.Root, "show", "HEAD:"+path); strings.Contains(backlog, "accepted)") ||
+			!strings.Contains(backlog, "## Open\n- lead's line\n- old line\n") {
+			t.Errorf("%s committed carries an accepted line or lacks the lead's edit:\n%s", path, backlog)
+		}
 	}
 	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=all"); st != "" {
 		t.Errorf("the main checkout is dirty after the close: %q", st)
@@ -226,115 +229,17 @@ func TestReviewGitClose(t *testing.T) {
 	}
 }
 
-// the close accepts a dirty BACKLOG.md in the main checkout, at the root or in any directory (here docs/), unstaged
-// (" M docs/BACKLOG.md", whose leading space a trimmed line lost) or staged ("M  BACKLOG.md"), and commits that edit
-// with the close; another modified tracked file is refused, named by its untrimmed status line. The accepted lines go
-// to docs/accepted.md. The two backlogs are dirty in one close, one staged at the root and one unstaged in a
-// directory: the status line's two columns and the path's directory are what differ, and every path is read the same.
-func TestReviewGitCloseDirtyBacklog(t *testing.T) {
-	t.Parallel()
-	p, head := reviewFixture(t)
-	g := reviewGit{root: p.Root}
-	ctx := context.Background()
-	p.Write("docs/reviews/RV-4.md", "# RV-4\n") // in the main checkout: untracked, RV-4's own
-	const backlogText = "# Backlog\n\n## Open\n- old line\n\n## Concerns\n"
-	p.Write("docs/BACKLOG.md", backlogText) // the project's backlog also lives in a directory: tracked, then dirty below
-	p.Git(p.Root, "add", "docs/BACKLOG.md")
-	p.Git(p.Root, "commit", "-q", "-m", "backlog at docs/BACKLOG.md")
-	before := p.Git(p.Root, "rev-parse", "HEAD")
-
-	p.Write("fix.txt", "changed\n")
-	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=no"); st != "M fix.txt" { // p.Git trims: the line is " M fix.txt"
-		t.Fatalf("precondition: fix.txt modified unstaged, status %q", st)
-	}
-	if err := g.Close(ctx, closeOf(p, head)); err == nil ||
-		err.Error() != "the main checkout is dirty outside a BACKLOG.md, docs/accepted.md and RV-4's files ( M fix.txt): nothing changed" {
-		t.Errorf("a modified fix.txt: %v; want refused", err)
-	}
-	if p.Git(p.Root, "rev-parse", "HEAD") != before {
-		t.Fatalf("a refused close committed")
-	}
-	p.Git(p.Root, "checkout", "-q", "--", "fix.txt")
-
-	const edited = "# Backlog\n\n## Open\n- lead's line\n- old line\n\n## Concerns\n"
-	p.Write("BACKLOG.md", edited)
-	p.Git(p.Root, "add", "BACKLOG.md")
-	p.Write("docs/BACKLOG.md", edited)
-	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=no"); st != "M  BACKLOG.md\n M docs/BACKLOG.md" {
-		t.Fatalf("precondition: the root backlog staged and docs/'s unstaged, status %q", st)
-	}
-	if err := g.Close(ctx, closeOf(p, head, "rare case")); err != nil {
-		t.Fatalf("close with a staged and an unstaged backlog: %v; want accepted", err)
-	}
-	for _, path := range []string{"BACKLOG.md", "docs/BACKLOG.md"} {
-		backlog := p.Git(p.Root, "show", "HEAD:"+path)
-		if !strings.Contains(backlog, "## Open\n- lead's line\n- old line\n") {
-			t.Errorf("%s committed without the edit:\n%s", path, backlog)
-		}
-		if strings.Contains(backlog, "accepted)") {
-			t.Errorf("%s committed carries an accepted line:\n%s", path, backlog)
-		}
-	}
-	if accepted, want := p.Git(p.Root, "show", "HEAD:"+app.AcceptedFile),
-		strings.TrimSpace(acceptedHeadText+"- (RV-4, accepted) rare case\n"); accepted != want {
-		t.Errorf("docs/accepted.md committed:\n%q\nwant:\n%q", accepted, want)
-	}
-	if st := p.Git(p.Root, "status", "--porcelain"); st != "" {
-		t.Errorf("the main checkout is dirty after the close: %q", st)
-	}
-}
-
-// an untracked file is no dirt, whatever its name: a file outside the allowed paths and an untracked BACKLOG.md in a
-// directory leave the close to commit only docs/accepted.md, and each file is still untracked afterwards. A modified
-// tracked one still refuses (TestReviewGitClose, TestReviewGitCloseDirtyBacklog). The close with --accept creates
-// docs/accepted.md when it is missing; a BACKLOG.md without an "## Open" section is no refusal.
-func TestReviewGitCloseUntracked(t *testing.T) {
-	t.Parallel()
-	p, head := reviewFixture(t)
-	p.Write("BACKLOG.md", "# Backlog\n")
-	p.Git(p.Root, "commit", "-q", "-am", "backlog without Open")
-	head = p.Git(p.Root, "rev-parse", "HEAD")
-	g := reviewGit{root: p.Root}
-	if p.Exists(app.AcceptedFile) {
-		t.Fatal("precondition: docs/accepted.md exists before the close")
-	}
-	p.Write("docs/reviews/RV-4.md", "# RV-4\n")
-	p.Write("output/x", "art\n")
-	p.Write("notes/BACKLOG.md", "# Backlog\n\n## Open\n- a stray backlog\n")
-	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=all"); !strings.Contains(st, "?? output/x") ||
-		!strings.Contains(st, "?? notes/BACKLOG.md") {
-		t.Fatalf("precondition: the two files untracked, status %q", st)
-	}
-
-	if err := g.Close(context.Background(), closeOf(p, head, "rare case")); err != nil {
-		t.Fatalf("a close beside untracked files: %v; want committed", err)
-	}
-	if got := p.Git(p.Root, "show", "--name-only", "--format=", "HEAD"); got != app.AcceptedFile {
-		t.Errorf("the close commit's files %q, want only %s", got, app.AcceptedFile)
-	}
-	if got := p.Git(p.Root, "rev-parse", "HEAD~1"); got != head {
-		t.Errorf("the close is not one commit on main's head: HEAD~1 %s, want %s", got, head)
-	}
-	if accepted, want := p.Git(p.Root, "show", "HEAD:"+app.AcceptedFile),
-		strings.TrimSpace(acceptedHeadText+"- (RV-4, accepted) rare case\n"); accepted != want {
-		t.Errorf("docs/accepted.md committed:\n%q\nwant:\n%q", accepted, want)
-	}
-	if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=all"); st != "?? notes/BACKLOG.md\n?? output/x" {
-		t.Errorf("the checkout after the close: %q, want the two untracked files", st)
-	}
-	if p.Exists("docs/reviews/RV-4.md") {
-		t.Errorf("the close kept the review's file")
-	}
-}
-
 // git status -z: the close reads every changed path whole, so a review's files in a directory whose name has a space,
 // a quote and a non-ASCII character commit like any other, a renamed tracked BACKLOG.md (status "R  new\0old") commits
 // the rename, both halves, and a tracked BACKLOG.md under a directory named notes* commits alone, not the untracked
-// notes2/BACKLOG.md its path would match as a pattern; the checkout is clean after each (the stray one stays untracked).
+// notes2/BACKLOG.md its path would match as a pattern; the checkout is clean after each (an untracked file stays
+// untracked).
 func TestReviewGitClosePathShapes(t *testing.T) {
 	t.Parallel()
 	// a directory name with a space, a quote and a non-ASCII character: git status -z gives each path whole, so the
-	// three shapes are read the same way.
+	// three shapes are read the same way. An untracked file is no dirt, whatever its name: a file outside the allowed
+	// paths and an untracked BACKLOG.md in a directory, with no tracked backlog dirty, leave the close to commit only
+	// docs/accepted.md, and each is still untracked afterwards.
 	t.Run("space, quote and non-ASCII in the directory", func(t *testing.T) {
 		t.Parallel()
 		p, head := reviewFixture(t)
@@ -343,6 +248,11 @@ func TestReviewGitClosePathShapes(t *testing.T) {
 		file, verify := dir+"/RV-4.md", dir+"/RV-4-verify.md"
 		p.Write(file, "# RV-4\n")
 		p.Write(verify, "# RV-4 verify\n")
+		p.Write("output/x", "art\n")
+		p.Write("notes/BACKLOG.md", "# Backlog\n\n## Open\n- a stray backlog\n")
+		if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=no"); st != "" {
+			t.Fatalf("precondition: no tracked file dirty, status %q", st)
+		}
 		c := closeOf(p, head, "rare case")
 		c.File = p.Path(file)
 		if err := g.Close(context.Background(), c); err != nil {
@@ -351,12 +261,18 @@ func TestReviewGitClosePathShapes(t *testing.T) {
 		if p.Exists(file) || p.Exists(verify) {
 			t.Errorf("the close kept the review's files")
 		}
+		if got := p.Git(p.Root, "show", "--name-only", "--format=", "HEAD"); got != app.AcceptedFile {
+			t.Errorf("the close commit's files %q, want only %s", got, app.AcceptedFile)
+		}
+		if got := p.Git(p.Root, "rev-parse", "HEAD~1"); got != head {
+			t.Errorf("the close is not one commit on main's head: HEAD~1 %s, want %s", got, head)
+		}
 		if accepted, want := p.Git(p.Root, "show", "HEAD:"+app.AcceptedFile),
 			strings.TrimSpace(acceptedHeadText+"- (RV-4, accepted) rare case\n"); accepted != want {
 			t.Errorf("docs/accepted.md committed:\n%q\nwant:\n%q", accepted, want)
 		}
-		if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=all"); st != "" {
-			t.Errorf("the main checkout is dirty after the close: %q", st)
+		if st := p.Git(p.Root, "status", "--porcelain", "--untracked-files=all"); st != "?? notes/BACKLOG.md\n?? output/x" {
+			t.Errorf("the checkout after the close: %q, want the two untracked files", st)
 		}
 	})
 
@@ -440,24 +356,6 @@ func TestReviewGitClosePathShapes(t *testing.T) {
 			t.Errorf("a refused close changed the checkout")
 		}
 	})
-}
-
-// obor review fix is no subcommand (a fix task's spec line Fixes: RV-<n> links it), and there is no verify
-// by hand: each is a usage error of obor review, which names neither; nothing is sent.
-func TestReviewFixGone(t *testing.T) {
-	t.Parallel()
-	p, _ := reviewFixture(t)
-	home, serve := startFakeServe(t, p.Root, wire.Status{}, "REVIEW REQUESTED (now)", "")
-	env := []string{"OBOR_STATE_HOME=" + home, "OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
-	for _, args := range [][]string{{"review", "fix", "T-5,T-6"}, {"review", "verify", "T-5"}} {
-		if rc, stdout, _ := run(t, p.Root, env, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor review") ||
-			strings.Contains(stdout, "verify") || strings.Contains(stdout, "fix") {
-			t.Errorf("obor %q: exit %d, %q; want obor review's usage, naming neither", args, rc, stdout)
-		}
-	}
-	if _, n := serve.requests(); n != 0 {
-		t.Fatalf("a usage error sent %d requests", n)
-	}
 }
 
 // a close whose commit fails (a rejecting pre-commit hook, a cancelled context) leaves the review's

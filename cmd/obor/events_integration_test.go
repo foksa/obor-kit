@@ -24,13 +24,12 @@ import (
 // obor events, against a real obor serve (fake herdr): the JSON lines of the log from the first record, in
 // seq order, a task's carrying its spec's ref; --after N from N+1; a cursor past the end prints nothing, exit 0; the
 // text form leads with the seq; --follow prints a record appended after it started and ends on TERM, exit 0; with
-// serve down the same records come from the store. A session with OBOR_ROLE=tracker is the custom role: spec_set
-// admitted by its verbs, dispatch refused naming the verb and its key.
+// serve down the same records come from the store. (A custom role's admission by its verbs: app's
+// TestCustomRoleVerbsAdmission.)
 func TestEventsCommand(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
-	p.Config(testkit.Set("agents.roles.tracker", `{"verbs": ["spec_set"]}`))
-	p.Write("docs/agents/tracker.md", "# Role: tracker\n")
+	p.Config()
 	f := herdrtest.New()
 	f.Workspaces = []herdr.Workspace{{ID: "w1", Label: "proj"}}
 	srv := herdrtest.Serve(t, f)
@@ -47,17 +46,10 @@ func TestEventsCommand(t *testing.T) {
 	spec := func(task, ref string) string {
 		return p.Write(".obor/drafts/"+task+".md", "# "+task+" — Ticket work\n\nDifficulty: medium\nRef: "+ref+"\n")
 	}
-	tracker := append(slices.Clone(env), "OBOR_ROLE=tracker")
-	if rc, stdout, stderr := run(t, p.Root, tracker, "spec", "set", "T-01", spec("T-01", "TICKET-1")); rc != 0 ||
-		stdout != "SET T-01 rev 1\nmodels: sonnet (claude sonnet), deepseek (opencode opencode-go/deepseek-v4.1-flash)\n" {
-		t.Fatalf("the tracker's spec set: exit %d, %q, %q; want SET and the models (its verb)", rc, stdout, stderr)
-	}
-	want := "dispatch: the lead or the owner dispatches, not pj-tracker (role tracker): role tracker has no verb dispatch (add it to roles.tracker.verbs)"
-	if rc, stdout, _ := run(t, p.Root, tracker, "dispatch", "T-01"); rc != 1 || !strings.Contains(stdout, want) {
-		t.Errorf("the tracker's dispatch: exit %d, %q; want FAIL %q", rc, stdout, want)
-	}
-	if rc, stdout, stderr := run(t, p.Root, env, "spec", "set", "T-02", spec("T-02", "TICKET-2")); rc != 0 {
-		t.Fatalf("the owner's spec set: exit %d, %q, %q", rc, stdout, stderr)
+	for task, ref := range map[string]string{"T-01": "TICKET-1", "T-02": "TICKET-2"} {
+		if rc, stdout, stderr := run(t, p.Root, env, "spec", "set", task, spec(task, ref)); rc != 0 {
+			t.Fatalf("the owner's spec set %s: exit %d, %q, %q", task, rc, stdout, stderr)
+		}
 	}
 
 	up := eventLines(t, p.Root, env)
