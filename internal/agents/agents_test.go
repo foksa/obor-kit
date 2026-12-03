@@ -9,7 +9,6 @@ import (
 
 	"obor/internal/agents"
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
 	"obor/internal/testkit" // OpenCode, agy and pi, plugin kinds answering in process
 )
 
@@ -21,7 +20,7 @@ var kinds = testkit.Kinds()
 // (sorted), never in place of a compiled one of the same name; Default is one of them, an unknown kind is no kind
 // (Cursor's rows went), and a second registration of a name panics.
 func TestRegistry(t *testing.T) {
-	if got := (agents.Kinds{}).Names(); !slices.Equal(got, []string{"claude", "codex"}) {
+	if got := (agents.Kinds{}).Names(); !slices.Equal(got, []string{"claude"}) {
 		t.Errorf("the compiled kinds = %q", got)
 	}
 	if got := kinds.Names(); !slices.Equal(got, []string{"agy", "claude", "codex", "opencode", "pi"}) {
@@ -44,10 +43,10 @@ func TestRegistry(t *testing.T) {
 			t.Errorf("Lookup(%q) ok", name)
 		}
 	}
-	k, _ := kinds.Lookup("codex")
+	k, _ := kinds.Lookup("claude")
 	defer func() {
 		if recover() == nil {
-			t.Error("a second codex registered")
+			t.Error("a second claude registered")
 		}
 	}()
 	agents.Register(k)
@@ -182,6 +181,7 @@ func TestModelArgs(t *testing.T) {
 			[]string{"-m", "gpt-7", "-c", "model_reasoning_effort=high", "-s", "workspace-write"}},
 		{"codex", "gpt-7", []string{"-s", "workspace-write", "--model=gpt-6"}, []string{"-s", "workspace-write", "--model=gpt-7"}},
 		{"codex", "gpt-7", []string{"-a", "never"}, []string{"-a", "never", "-m", "gpt-7"}},
+		{"opencode", "p/m", nil, []string{"--model", "p/m"}}, // a plugin kind with no model_flags: --model
 	} {
 		got, err := kinds.ModelArgs(c.kind, c.args, c.val)
 		if err != nil || !slices.Equal(got, c.want) {
@@ -190,9 +190,6 @@ func TestModelArgs(t *testing.T) {
 	}
 	if _, err := kinds.ModelArgs("cursor", nil, "m"); err == nil {
 		t.Error("a kind with no bridge names no model: want an error")
-	}
-	if _, err := kinds.ModelArgs("opencode", nil, "m"); err == nil { // config appends --model <id>
-		t.Error("a plugin kind names no model in its args: want an error")
 	}
 }
 

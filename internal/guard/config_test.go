@@ -143,7 +143,7 @@ func TestHeadlessFormsFromTheBridges(t *testing.T) {
 		t.Errorf("headlessForms = %q", got)
 	}
 	if got := strings.Join(headlessForms(agents.WithPlugins([]agents.Kind{flagKind{}})), ", "); got !=
-		"claude -p, codex exec, f-agent --prompt, x-agent -p" {
+		"claude -p, f-agent --prompt, x-agent -p" {
 		t.Errorf("headlessForms with a kind whose form is a long flag = %q", got)
 	}
 }

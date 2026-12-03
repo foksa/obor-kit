@@ -16,10 +16,6 @@
       "full_s": 0.4,
       "git_procs": 0
     },
-    "obor/internal/agents/codex": {
-      "full_s": 0.4,
-      "git_procs": 0
-    },
     "obor/internal/agents/plugin": {
       "full_s": 2.7,
       "git_procs": 0
@@ -174,6 +170,10 @@
     },
     "obor/kinds/agy/kind": {
       "full_s": 0.6,
+      "git_procs": 0
+    },
+    "obor/kinds/codex/kind": {
+      "full_s": 0.4,
       "git_procs": 0
     },
     "obor/kinds/opencode/kind": {

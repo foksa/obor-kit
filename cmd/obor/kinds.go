@@ -15,6 +15,7 @@ import (
 	"obor/internal/help"
 	"obor/internal/project"
 	agykind "obor/kinds/agy/kind"
+	cxkind "obor/kinds/codex/kind"
 	ockind "obor/kinds/opencode/kind"
 	pikind "obor/kinds/pi/kind"
 )
@@ -29,6 +30,7 @@ type kitKind struct {
 // kitKinds are the kit's kinds by name (config.KitKinds names their binaries).
 var kitKinds = map[string]kitKind{
 	agykind.Name: {agykind.Handle, agykind.Main},
+	cxkind.Name:  {cxkind.Handle, cxkind.Main},
 	ockind.Name:  {ockind.Handle, ockind.Main},
 	pikind.Name:  {pikind.Handle, pikind.Main},
 }

@@ -8,7 +8,6 @@ import (
 
 	"obor/internal/agents"
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
 	"obor/internal/config"
 )
 

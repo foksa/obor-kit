@@ -1,10 +1,10 @@
 // Package agents is the bridge layer (docs/module-map.md): what differs per agent CLI obor drives, as data and pure
 // functions over strings and bytes, plus the model-list cache the kinds that keep one share (ModelCache). No herdr, no
 // sockets, no exec: the adapters (launch, setup, guard, herdr, inbox) do that and ask the kind what differs. A compiled
-// kind is one package (agents/claude, agents/codex)
-// that registers itself from its init; cmd/obor and testkit import all of them. A plugin kind is an executable answering
-// obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; OpenCode, kinds/opencode), built by the config
-// that names it: a project's kinds are a Kinds value (config.Config.Kinds), never the registry's.
+// kind is one package (agents/claude) that registers itself from its init; cmd/obor and testkit import it. A plugin
+// kind is an executable answering obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; the kit's Codex,
+// OpenCode, agy and pi, kinds/<name>, answered in process), built by the config that names it: a project's kinds are a
+// Kinds value (config.Config.Kinds), never the registry's.
 package agents
 
 import (
@@ -753,7 +753,7 @@ type Split interface {
 	// kit), then the resume form or the first prompt (never both).
 	Start(in Start) []string
 	// StartEnv is the environment a start needs beyond the pane's (variable → value; "" unsets it). An error: the
-	// start cannot carry in.Effort, or the kind refuses its args (codex: a lane's args under mcp_servers); it says why.
+	// start cannot carry in.Effort, or the kind refuses its args; it says why.
 	StartEnv(in Start) (map[string]string, error)
 }
 

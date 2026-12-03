@@ -341,7 +341,7 @@ func TestContextTimeout(t *testing.T) {
 }
 
 // TestStartRequest: start's request carries the version, the call, every field of the complete start (check, trim_user,
-// the session's name; a lead's start: false) and the manifest's env snapshot (closure 1 as data: the dir the plugin
+// no_subagents, the session's name; a lead's start: false) and the manifest's env snapshot (closure 1 as data: the dir the plugin
 // reads itself), in one call whose argv and env both have the file's path substituted; an env var with a value the
 // manifest's vars do not name is an error, while one named empty is that start's own clear.
 func TestStartRequest(t *testing.T) {
@@ -349,7 +349,7 @@ func TestStartRequest(t *testing.T) {
 	env := func(v string) string { return map[string]string{"HOME": "/home/u", "OTHER": "o"}[v] }
 	l, err := k.StartWhole(agents.Start{Kit: "/kit", Args: []string{"-m", "x"}, Prompt: "go", Effort: "high",
 		Name: "proj agent", StrictMCP: true, Dir: "/lane", Env: env, Settings: map[string]any{"a": false}, Session: "s-1",
-		WriteDirs: []string{"/reviews"}, TrimUser: true, Check: true, Root: "/main"})
+		WriteDirs: []string{"/reviews"}, TrimUser: true, NoSubagents: true, Check: true, Root: "/main"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -371,6 +371,7 @@ func TestStartRequest(t *testing.T) {
 		Effort    string            `json:"effort"`
 		StrictMCP bool              `json:"strict_mcp"`
 		TrimUser  bool              `json:"trim_user"`
+		NoSubs    bool              `json:"no_subagents"`
 		Check     bool              `json:"check"`
 		Dir       string            `json:"dir"`
 		Root      string            `json:"root"`
@@ -383,7 +384,7 @@ func TestStartRequest(t *testing.T) {
 		t.Fatalf("request %s: %v", b, err)
 	}
 	if req.Version != 1 || req.Call != "start" || req.Kit != "/kit" || strings.Join(req.Args, " ") != "-m x" ||
-		req.Prompt != "go" || req.Name != "proj agent" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
+		req.Prompt != "go" || req.Name != "proj agent" || req.Effort != "high" || !req.StrictMCP || !req.TrimUser || !req.NoSubs || !req.Check || req.Dir != "/lane" || req.Root != "/main" || req.Settings["a"] != false ||
 		req.Session != "s-1" || strings.Join(req.WriteDirs, " ") != "/reviews" {
 		t.Errorf("request %s", b)
 	}
@@ -400,9 +401,10 @@ func TestStartRequest(t *testing.T) {
 	var lead struct {
 		Prompt   string `json:"prompt"`
 		TrimUser bool   `json:"trim_user"`
+		NoSubs   bool   `json:"no_subagents"`
 	}
-	if err := json.Unmarshal(b, &lead); err != nil || lead.Prompt != "go" || lead.TrimUser {
-		t.Errorf("a lead's start: request %s (%v), want trim_user false", b, err)
+	if err := json.Unmarshal(b, &lead); err != nil || lead.Prompt != "go" || lead.TrimUser || lead.NoSubs {
+		t.Errorf("a lead's start: request %s (%v), want trim_user and no_subagents false", b, err)
 	}
 
 	k, _ = kind(t, `cat >/dev/null; echo '{"version":1,"env":{"PATH":"/x"}}'`)
@@ -631,6 +633,120 @@ func TestManifestAnswers(t *testing.T) {
 	}
 	if d, ok := k.Deliver("hi", nil); !ok || !d.Typed {
 		t.Errorf("Deliver = %+v %v, want typed", d, ok)
+	}
+}
+
+// TestManifestDefaults: a transcript variable env has empty takes its env_defaults value (expanded from env; one
+// empty there too: no transcript), and a model goes on the args with the manifest's model_flags (in place of either
+// spelling; appended as the first), --model for a manifest that names none. Both are answered from the manifest, no
+// call.
+func TestManifestDefaults(t *testing.T) {
+	m := `{"version":1,"name":"stub","status":"terminal","env":["HOME","STUB_HOME"],"env_defaults":{"STUB_HOME":"${HOME}/.stub"},` +
+		`"transcript":"${STUB_HOME}/{sid}.jsonl","model_flags":["-m","--model"]}`
+	stub(t, reply(m), "exit 1")
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := func(m map[string]string) func(string) string { return func(v string) string { return m[v] } }
+	for _, c := range []struct {
+		env  map[string]string
+		want string
+	}{
+		{map[string]string{"HOME": "/h", "STUB_HOME": "/s"}, "/s/s1.jsonl"},
+		{map[string]string{"HOME": "/h"}, "/h/.stub/s1.jsonl"},
+		{map[string]string{"STUB_HOME": "/s"}, "/s/s1.jsonl"},
+		{nil, ""},
+	} {
+		if got := k.Transcript(env(c.env), "s1"); got != c.want {
+			t.Errorf("Transcript(%v) = %q, want %q", c.env, got, c.want)
+		}
+	}
+	for _, c := range []struct{ args, want []string }{
+		{nil, []string{"-m", "x"}},
+		{[]string{"--model=y", "-a"}, []string{"--model=x", "-a"}},
+		{[]string{"-a", "-m", "y"}, []string{"-a", "-m", "x"}},
+	} {
+		if got := k.WithModel(c.args, "x"); !slices.Equal(got, c.want) {
+			t.Errorf("WithModel(%q) = %q, want %q", c.args, got, c.want)
+		}
+	}
+	k, _ = kind(t, "exit 1") // the package's manifest: no model_flags
+	if got := k.WithModel(nil, "x"); !slices.Equal(got, []string{"--model", "x"}) {
+		t.Errorf("WithModel with no model_flags = %q, want --model x", got)
+	}
+}
+
+// TestInstallCheck: on macOS, the manifest's install_files beside the kind's program on the PATH, its symlink followed,
+// that carry com.apple.quarantine go to install-check with their flags, in install_files' order; its warnings are the
+// setup warnings and its refusal the start's. A failed call is the warning and the refusal. No call runs on another
+// OS, with the program not on the PATH, with no file flagged (the symlink's own dir is not read), or with no
+// install_files.
+func TestInstallCheck(t *testing.T) {
+	m := `{"version":1,"name":"stub","status":"terminal","headless":{"programs":["stubcli"]},"install_files":["stubcli","stub-helper"]}`
+	stub(t, reply(m), `cat >"$REQ"; echo '{"version":1,"warnings":["w1"],"refusal":"r1"}'`)
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const link, pkg = "/usr/local/bin/stubcli", "/pkg/1.0/bin"
+	host := func(goos string, found bool, flags map[string]uint32) agents.InstallHost {
+		return agents.InstallHost{GOOS: goos,
+			LookPath: func(name string) (string, error) {
+				if !found || name != "stubcli" {
+					return "", os.ErrNotExist
+				}
+				return link, nil
+			},
+			Resolve:    func(p string) (string, error) { return strings.Replace(p, "/usr/local/bin", pkg, 1), nil },
+			Quarantine: func(p string) (uint32, bool) { f, ok := flags[p]; return f, ok }}
+	}
+	req := filepath.Join(stubDir, "req.json")
+	os.Remove(req)
+	h := host("darwin", true, map[string]uint32{pkg + "/stub-helper": 0x0181, pkg + "/stubcli": 0x01c1})
+	if w, r := k.InstallWarnings(h), k.StartRefusal(h); !slices.Equal(w, []string{"w1"}) || r != "r1" {
+		t.Errorf("InstallWarnings = %q, StartRefusal = %q; want install-check's w1, r1", w, r)
+	}
+	b, err := os.ReadFile(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Call  string `json:"call"`
+		Files []struct {
+			Path  string `json:"path"`
+			Flags uint32 `json:"flags"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(b, &got); err != nil || got.Call != "install-check" || len(got.Files) != 2 ||
+		got.Files[0].Path != pkg+"/stubcli" || got.Files[0].Flags != 0x01c1 || got.Files[1].Path != pkg+"/stub-helper" ||
+		got.Files[1].Flags != 0x0181 {
+		t.Errorf("request %s (%v), want install-check with both files in install_files' order", b, err)
+	}
+	for name, h := range map[string]agents.InstallHost{
+		"not a Mac":                         host("linux", true, map[string]uint32{pkg + "/stub-helper": 0x0181}),
+		"not on the PATH":                   host("darwin", false, map[string]uint32{pkg + "/stub-helper": 0x0181}),
+		"nothing flagged":                   host("darwin", true, nil),
+		"the symlink's own dir is not read": host("darwin", true, map[string]uint32{"/usr/local/bin/stub-helper": 0x0181}),
+	} {
+		os.Remove(req)
+		if w, r := k.InstallWarnings(h), k.StartRefusal(h); w != nil || r != "" {
+			t.Errorf("%s: %q, %q; want nothing", name, w, r)
+		}
+		if _, err := os.Stat(req); err == nil {
+			t.Errorf("%s: install-check ran", name)
+		}
+	}
+	stub(t, reply(m), "cat >/dev/null; echo boom >&2; exit 3")
+	h = host("darwin", true, map[string]uint32{pkg + "/stub-helper": 0x0181})
+	const fail = "kind stub: install-check: exit 3: boom"
+	if w, r := k.InstallWarnings(h), k.StartRefusal(h); !slices.Equal(w, []string{fail}) || r != fail {
+		t.Errorf("a failed call: %q, %q; want %q as both", w, r, fail)
+	}
+	k, _ = kind(t, `cat >"$REQ"; echo '{"version":1,"warnings":["w1"],"refusal":"r1"}'`) // no install_files
+	os.Remove(req)
+	if w, r := k.InstallWarnings(h), k.StartRefusal(h); w != nil || r != "" {
+		t.Errorf("no install_files: %q, %q; want nothing", w, r)
 	}
 }
 

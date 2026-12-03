@@ -27,12 +27,11 @@ func StartArgs(kind, kit string, args []string, prompt string) []string {
 
 // MCPArgs is the --mcp-config pair a fresh start of kind adds for kit's obor server (nil: none), as its argv shows it.
 func MCPArgs(kind, kit string, args []string) []string {
-	k, ok := testkit.Kinds().Lookup(kind)
-	if !ok {
+	if _, ok := testkit.Kinds().Lookup(kind); !ok {
 		return nil
 	}
 	pair := []string{"--mcp-config", claude.MCPConfig(kit)}
-	argv := k.(agents.Split).Start(agents.Start{Kit: kit, Args: args, Read: os.ReadFile})
+	argv := StartArgs(kind, kit, args, "")
 	for i := range argv {
 		if slices.Equal(argv[i:min(i+2, len(argv))], pair) {
 			return pair

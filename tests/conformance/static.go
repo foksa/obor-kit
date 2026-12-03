@@ -21,24 +21,29 @@ import (
 
 	"obor/internal/agents"
 	_ "obor/internal/agents/claude"
-	_ "obor/internal/agents/codex"
+	"obor/internal/config"
 	pikind "obor/kinds/pi/kind"
 )
 
 const (
 	claudeGo   = "internal/agents/claude/claude.go"
-	codexGo    = "internal/agents/codex/codex.go"
+	codexGo    = "kinds/codex/kind/kind.go"    // the Codex kind's source: its manifest
+	codexStart = "kinds/codex/kind/start.go"   // its start
+	codexTurn  = "kinds/codex/kind/turn.go"    // its rollout reads
 	opencodeGo = "kinds/opencode/kind/kind.go" // the OpenCode kind's source
 	piGo       = "kinds/pi/kind/kind.go"       // the pi kind's source
 )
 
-// kindOf is the compiled agents.Kind name (the driver under test; a plugin kind is a lab's: lab.kindOf).
+// kindOf is the agents.Kind name (the driver under test): a compiled kind, or a kit kind as obor links it (answered in
+// process: livekinds.go); a project's plugin kind is a lab's (lab.kindOf).
 func kindOf(name string) agents.Kind {
-	k, ok := agents.Kinds{}.Lookup(name)
-	if !ok {
-		panic("conformance: no agent kind " + name)
+	if k, ok := (agents.Kinds{}).Lookup(name); ok {
+		return k
 	}
-	return k
+	if bin := config.KitKinds[name]; bin != "" {
+		return agents.Plugins.Kind(name, bin, "")
+	}
+	panic("conformance: no agent kind " + name)
 }
 
 // output is the combined output of bin args, bounded by d.
@@ -252,9 +257,9 @@ func ccS3(path, where string) {
 
 func codexStatic() {
 	ids := map[string]string{
-		"CX-S1": at(codexGo, "func (kind) Start") + ", CAP §3.1",
+		"CX-S1": at(codexStart, "func start(") + ", CAP §3.1",
 		"CX-S2": at(codexGo, "var efforts") + ", CAP §3.1",
-		"CX-S3": at(codexGo, "func (kind) LastTurn") + ", CAP §3.4",
+		"CX-S3": at(codexTurn, "func LastTurn") + ", CAP §3.4",
 	}
 	path, _, ok := tool("codex", ids)
 	if !ok {
@@ -295,7 +300,7 @@ func cxS1(path, where string) {
 	}
 	keys := []string{"default_tools_approval_mode", "check_for_update_on_startup", "env_vars", "model_reasoning_effort"}
 	found, err := binaryHas(path, keys)
-	where = at(codexGo, "mcp_servers.obor.command") + ", CAP §3.2"
+	where = at(codexStart, "mcp_servers.obor.command") + ", CAP §3.2"
 	switch gone := missing(keys, found); {
 	case err != nil:
 		report("FAIL", "CX-S1", "reading the codex binary: "+err.Error(), where)

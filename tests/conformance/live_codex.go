@@ -71,7 +71,7 @@ func codexLive(l *lab, turn bool) {
 		return
 	}
 	st := k.Stop()
-	where2 := at(codexGo, "func (kind) NotReady") + ", " + at(codexGo, "func (kind) Stop") + ", CAP §3.6"
+	where2 := at(codexGo, `"not_ready":`) + ", " + at(codexGo, `"stop":`) + ", CAP §3.6"
 	whereT := at("internal/launch/session.go", "func") + ", F4.5"
 	quit := func(report2 bool) {
 		code, err := l.quit(pane, st)
@@ -87,7 +87,7 @@ func codexLive(l *lab, turn bool) {
 	}
 
 	// 1: --no-daemon (with TURN=1 the turn).
-	first, ok := l.codexStart(k, pane, "--no-daemon", []string{"--strict-config", "--no-daemon"})
+	first, ok := l.codexStart(k, pane, "--no-daemon", []string{"--strict-config"}, false)
 	switch {
 	case !ok:
 		report("SKIP", "CX-L3", "codex did not start", whereT)
@@ -102,7 +102,7 @@ func codexLive(l *lab, turn bool) {
 
 	// 2: the default (an eligible session may attach to Codex's daemon).
 	l.fresh()
-	if _, ok := l.codexStart(k, pane, "default (no --no-daemon)", []string{"--strict-config"}); ok {
+	if _, ok := l.codexStart(k, pane, "default (no --no-daemon)", []string{"--strict-config"}, true); ok {
 		quit(false)
 		if left := l.stragglers(); len(left) > 0 {
 			var ps []string
@@ -121,8 +121,8 @@ func codexLive(l *lab, turn bool) {
 
 	// 5: H-L14: a start with a first prompt that keeps codex working, then the same right after its exit.
 	l.stopAgent(pane)
-	hL14(l, "codex", pane, k.(agents.Split).Start(agents.Start{Kit: l.kit,
-		Args: []string{"--strict-config", "--no-daemon", "-a", "never"}, Prompt: hL14Prompt}), turn)
+	hL14(l, "codex", pane, codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config"}, Prompt: hL14Prompt}),
+		turn)
 }
 
 // cxL4: codex starts as a worker of the lab's project with the repository's own `obor mcp` (not the stub) and
@@ -162,7 +162,7 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 		report("FAIL", "CX-L4", "the launch of "+model+" cannot be built: "+err.Error(), at("internal/config/models.go", "func (m Model) Launch")+", T-910")
 		return
 	}
-	argv := k.(agents.Split).Start(agents.Start{Kit: real, Args: start.args})
+	argv := start.argv
 	l.fresh()
 	t0 := time.Now()
 	s := l.start("conf-codex-mcp", "codex", pane, argv, 30*time.Second)
@@ -221,7 +221,7 @@ func hL11Start(l *lab, k agents.Kind, pane, codexHome, src string, turn bool) {
 		return
 	}
 	defer func() { _ = os.Remove(hooksPath) }()
-	argv := k.(agents.Split).Start(agents.Start{Kit: l.kit, Args: []string{"--strict-config", "--no-daemon", "--enable", "hooks",
+	argv := codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config", "--enable", "hooks",
 		"--dangerously-bypass-hook-trust"}})
 	t0 := time.Now()
 	s := l.start("conf-codex-session", "codex", pane, argv, 30*time.Second)
@@ -265,10 +265,24 @@ func hL11Start(l *lab, k agents.Kind, pane, codexHome, src string, turn bool) {
 	}
 }
 
-// codexUp starts codex in pane with the driver's argv for args (H-L1 per start): the screen once it is up;
-// ok false when it did not come up, the screen then herdr's answer and the last lines.
-func (l *lab) codexUp(k agents.Kind, pane, mode string, args []string) (string, bool) {
-	argv := k.(agents.Split).Start(agents.Start{Kit: l.kit, Args: args})
+// codexArgv is the kind's argv for in (agents.StartOf: its fixed flags, -s workspace-write -a never --no-daemon, first);
+// nil when the start fails (the start that follows then fails, reported).
+func codexArgv(k agents.Kind, in agents.Start) []string {
+	l, err := agents.StartOf(k, in)
+	if err != nil {
+		out.note("codex: the kind's start failed: " + err.Error())
+	}
+	return l.Args
+}
+
+// codexUp starts codex in pane with the driver's argv for args (H-L1 per start), without --no-daemon when daemon is
+// true (the probe of Codex's own default): the screen once it is up; ok false when it did not come up, the screen then
+// herdr's answer and the last lines.
+func (l *lab) codexUp(k agents.Kind, pane, mode string, args []string, daemon bool) (string, bool) {
+	argv := codexArgv(k, agents.Start{Kit: l.kit, Args: args})
+	if daemon {
+		argv = slices.DeleteFunc(argv, func(a string) bool { return a == "--no-daemon" })
+	}
 	t0 := time.Now()
 	s := l.start("conf-codex", "codex", pane, argv, 30*time.Second)
 	ready := l.readyAfter(s, t0, "idle", "blocked")
@@ -281,19 +295,16 @@ func (l *lab) codexUp(k agents.Kind, pane, mode string, args []string) (string, 
 
 // codexStart is codexUp and its checks: CX-L2's update screen and CX-L1 for mode. The MCP record of the start; ok
 // false when codex did not come up (reported).
-func (l *lab) codexStart(k agents.Kind, pane, mode string, args []string) (record, bool) {
-	where1 := at(codexGo, "func (kind) Start") + ", F1.1, P3, CAP §3.2"
-	screen, ok := l.codexUp(k, pane, mode, args)
+func (l *lab) codexStart(k agents.Kind, pane, mode string, args []string, daemon bool) (record, bool) {
+	where1 := at(codexStart, "func start(") + ", F1.1, P3, CAP §3.2"
+	screen, ok := l.codexUp(k, pane, mode, args, daemon)
 	if !ok {
 		report("FAIL", "CX-L1", mode+": codex did not start: "+screen, where1)
 		return record{}, false
 	}
-	where2 := at(codexGo, "var updateRE") + ", T-570"
-	update := sourceRegexp(codexGo, "updateRE")
+	where2 := at(codexGo, "const updatePattern") + ", T-570"
 	switch {
-	case update == nil:
-		report("FAIL", "CX-L2", "codex.go has no updateRE to check", where2)
-	case update.MatchString(screen) || strings.Contains(strings.ToLower(screen), "update available"):
+	case k.NotReady(screen) != "" || strings.Contains(strings.ToLower(screen), "update available"):
 		report("FAIL", "CX-L2", mode+": an update screen shows with check_for_update_on_startup=false: "+tail(screen, 4), where2)
 	default:
 		report("PASS", "CX-L2", mode+": no update screen with check_for_update_on_startup=false", where2)

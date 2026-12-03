@@ -210,7 +210,7 @@ func claudeTransport(root string, deny func(map[string]any) (hookAnswer, error))
 // codexTransport is Codex: it runs no obor hook, so none of the calls reaches the guard; the row SKIPs, and fails if
 // the kind ever grows a hook transport this row must drive.
 func codexTransport() guardTransport {
-	where := at(codexGo, "func (kind) Caps(") + ", " + at("internal/agents/agents.go", "HooksNone")
+	where := at(codexGo, `"caps":`) + ", " + at("internal/agents/agents.go", "HooksNone")
 	return guardTransport{
 		id: "GT-S2", name: "Codex's transport", where: where,
 		gap: "Codex runs no obor hook (caps.hooks is none): a Codex lane's rules are the start's config, its sandbox and the prompt, so none of these calls reaches the guard",
