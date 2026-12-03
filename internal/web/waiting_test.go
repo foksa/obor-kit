@@ -26,9 +26,9 @@ func overviewOf(t *testing.T, v view.Project) ProjectsEntry {
 
 // TestOverviewListsAgentsWaitingForYou: a blocked lead, a blocked role agent and a blocked lane worker are the
 // entry's three waiting agents, each with its role, since when (serve's age back from now) and its pane's note as
-// text (markup kept as written, for the page to escape; none when the pane has none); a role done or idle is not
-// waiting; the needs-you count stays serve's records. The entry carries the owner-wait in force as serve's status
-// sent it.
+// text (markup kept as written, for the page to escape; none when the pane has none); a role done or idle and a lane
+// worker still working are not waiting; the needs-you count stays serve's records. The entry carries the owner-wait
+// in force as serve's status sent it.
 func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	t.Parallel()
 	ow := &wire.OwnerWaitStatus{Why: "the API key", Since: 100}
@@ -37,8 +37,10 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "blocked", Age: 60},
 			{Role: "advisor", Agent: "pj-adv", Status: "done"}, {Role: "deep_dive", Agent: "pj-dd", Status: "idle"}},
 		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "blocked",
-			AgentNote: "question: <b>Trust</b> this folder?", Column: "working"}},
-		Agents:   []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Status: "blocked", Age: 300}},
+			AgentNote: "question: <b>Trust</b> this folder?", Column: "working"},
+			{Lane: port.Lane{Name: "L-02", Task: "T-03", Agent: "pj-l2"}, AgentStatus: "working", Column: "working"}},
+		Agents: []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Status: "blocked", Age: 300},
+			{Name: "pj-l2", Lane: "L-02", Status: "working", Age: 42}},
 		NeedsYou: []view.NeedsYou{{Task: "T-02", Reason: "held"}}}
 	before := time.Now().Unix()
 	e := overviewOf(t, v)
@@ -64,6 +66,11 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 		}
 		if g.Since < before-w.age || g.Since > after-w.age {
 			t.Errorf("waiting[%d] since %d, want now less its age %ds (%d..%d)", i, g.Since, w.age, before-w.age, after-w.age)
+		}
+	}
+	for _, w := range e.Waiting {
+		if w.Agent == "pj-l2" || w.Lane == "L-02" {
+			t.Errorf("waiting %+v lists L-02's worker, which is working", e.Waiting)
 		}
 	}
 }
