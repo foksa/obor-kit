@@ -173,7 +173,8 @@ func TestStartReadsTheLaneProjectConfig(t *testing.T) {
 		has, lacks           []string // of the Start call, with the content of a Claude start's settings file
 	}{
 		{"claude", "", ".claude/settings.json", `{"enabledMcpjsonServers":["mine"],"autoMemoryEnabled":true}`,
-			[]string{`settings file {"remoteControlAtStartup":false}`, "kind=claude", "--strict-mcp-config"},
+			[]string{`settings file {"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`,
+				"kind=claude", "--strict-mcp-config"},
 			[]string{"autoMemoryEnabled"}},
 		{"codex", "luna", ".codex/config.toml", "sandbox_mode = \"read-only\"\napproval_policy = \"on-request\"\n",
 			[]string{"kind=codex", "-c check_for_update_on_startup=false"}, []string{"workspace-write", "-a never"}},

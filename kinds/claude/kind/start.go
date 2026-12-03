@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,7 +43,8 @@ const pluginsKey = "enabledPlugins"
 func MCPConfig(kit string) string { return mcpConfig(kit, "") }
 
 // start is the start's argv and, for a start that trims the user's settings (trim_user: every agent but a lead), its
-// settings file: the type's args (with an effort: their --effort replaced by --effort <effort>), then
+// settings file: the type's args (with an effort: their --effort replaced by --effort <effort>; a --settings the args
+// name is merged into the one settings the start carries, argsSettings), then
 // --strict-mcp-config for a lane's agent (strict_mcp: once, also when the args name it), then the settings: --settings
 // <settings> as inline JSON, or on a trimmed start `--setting-sources project,local --settings {file:<StateSettings>}`
 // (Claude loads the project's settings and that file, never the user's own, so what the file leaves out of the user's
@@ -56,10 +58,17 @@ func MCPConfig(kit string) string { return mcpConfig(kit, "") }
 //
 // The project's committed .claude/settings.json in the start dir outranks obor's policy for its --settings keys: a key
 // the file sets is left out (no --settings when it sets all); a file that does not parse counts as absent (config
-// validate warns). A trimmed start names its agent (the file's name): one that names none is refused.
+// validate warns). The args' own settings rank above both (their keys win). A start that runs no subagents
+// (no_subagents: a worker, the owner's drive agent, the integrator) denies Claude's subagent tools after every merge,
+// so neither the project nor the args can leave one on. A trimmed start names its agent (the file's name): one that
+// names none is refused.
 func start(in request) map[string]any {
 	proj, _ := projectSettings(in.Dir)
 	args := withEffort(in.Args, in.Effort)
+	args, fromArgs, err := argsSettings(args, in.Dir)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
 	if in.StrictMCP {
 		args = withStrict(args)
 	}
@@ -69,18 +78,28 @@ func start(in request) map[string]any {
 			return map[string]any{"error": "a start that trims the user's settings names no agent for its settings file"}
 		}
 		name := StateSettings(in.Agent)
+		settings := agents.MergePatch(merged(in), fromArgs)
+		if in.NoSubagents {
+			settings = withDenied(settings, subagentTools)
+		}
 		var b bytes.Buffer
 		enc := json.NewEncoder(&b)
 		enc.SetEscapeHTML(false)
 		enc.SetIndent("", "  ")
-		_ = enc.Encode(merged(in)) // a map of JSON values: cannot fail
+		_ = enc.Encode(settings) // a map of JSON values: cannot fail
 		files = append(files, map[string]string{"name": name, "bytes": b.String()})
 		if !hasFlag(args, "--setting-sources") {
 			args = append(args, "--setting-sources", "project,local")
 		}
 		args = append(args, "--settings", "{file:"+name+"}")
-	} else if settings := proj.unset(in.Settings); len(settings) > 0 {
-		args = append(args, "--settings", compact(settings))
+	} else {
+		settings := agents.MergePatch(proj.unset(in.Settings), fromArgs)
+		if in.NoSubagents {
+			settings = withDenied(settings, subagentTools)
+		}
+		if len(settings) > 0 {
+			args = append(args, "--settings", compact(settings))
+		}
 	}
 	prompt := in.Prompt
 	if in.Resume != "" {
@@ -237,6 +256,101 @@ func (s settings) unset(want map[string]any) map[string]any {
 // and only the lead keeps auto memory. A key the project's settings set wins (merged).
 func nonLead() map[string]any {
 	return map[string]any{"remoteControlAtStartup": false, "autoMemoryEnabled": false}
+}
+
+// subagentTools are Claude Code's tools that spawn subagents, as a live turn's tool list names them (2.1.332,
+// 2026-11-30: Agent "Launch a new agent to handle complex, multi-step tasks", Workflow "Execute a workflow script that
+// orchestrates multiple subagents"). ListAgents and SendMessage only address agents that already exist, so a start
+// that runs no subagents keeps them.
+var subagentTools = []string{"Agent", "Workflow"}
+
+// withDenied is settings whose permissions.deny lists each of tools it lacks: Claude adds the deny lists of its
+// settings sources up, so the project's own list and the args' stay, and a start that runs no subagents keeps the
+// tools off whatever they say.
+func withDenied(settings map[string]any, tools []string) map[string]any {
+	perms, _ := settings["permissions"].(map[string]any)
+	if perms == nil {
+		perms = map[string]any{}
+	}
+	deny, _ := perms["deny"].([]any)
+	has := func(tool string) bool {
+		for _, d := range deny {
+			if s, ok := d.(string); ok && s == tool {
+				return true
+			}
+		}
+		return false
+	}
+	for _, tool := range tools {
+		if !has(tool) {
+			deny = append(deny, tool)
+		}
+	}
+	perms["deny"] = deny
+	settings["permissions"] = perms
+	return settings
+}
+
+// argsSettings is args without their --settings (either spelling), and the settings the flags named, each laid over
+// the last (a value that names a key twice: the last flag's wins). Claude reads one --settings flag and drops the
+// others (live 2.1.335: of two flags only the last applied), so the kind merges the args' settings into its own file
+// and the start carries one. A value is inline JSON or the path of a file of it (a relative path as the start dir,
+// the agent's cwd, sees it); a flag with no value refuses the start.
+func argsSettings(args []string, dir string) ([]string, map[string]any, error) {
+	out := make([]string, 0, len(args))
+	patch := map[string]any{}
+	for i := 0; i < len(args); i++ {
+		if v, ok := strings.CutPrefix(args[i], "--settings="); ok {
+			m, err := settingsValue(v, dir)
+			if err != nil {
+				return nil, nil, err
+			}
+			patch = agents.MergePatch(patch, m)
+			continue
+		}
+		if args[i] != "--settings" {
+			out = append(out, args[i])
+			continue
+		}
+		if i+1 == len(args) {
+			return nil, nil, errors.New("the args' --settings names no value")
+		}
+		i++
+		m, err := settingsValue(args[i], dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		patch = agents.MergePatch(patch, m)
+	}
+	return out, patch, nil
+}
+
+// settingsValue is the settings one --settings value names: inline JSON (the value starts with an object), or the
+// JSON object of the file it names, a relative path under dir (the start dir). The error names the value.
+func settingsValue(v, dir string) (map[string]any, error) {
+	if strings.TrimSpace(v) == "" {
+		return nil, errors.New("the args' --settings names no value")
+	}
+	if b := bytes.TrimSpace([]byte(v)); len(b) > 0 && b[0] == '{' {
+		m, err := agents.JSONObject(b)
+		if err != nil {
+			return nil, fmt.Errorf("the args' --settings %s: %v", v, err)
+		}
+		return m, nil
+	}
+	path := v
+	if dir != "" && !filepath.IsAbs(path) {
+		path = filepath.Join(dir, path)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("the args' --settings %s: %v", v, err)
+	}
+	m, err := agents.JSONObject(b)
+	if err != nil {
+		return nil, fmt.Errorf("the args' --settings %s: %v", v, err)
+	}
+	return m, nil
 }
 
 // merged is the settings file of a start that trims the user's settings, built in this order:
