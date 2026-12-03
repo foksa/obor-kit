@@ -299,13 +299,15 @@ func TestStatusServeLine(t *testing.T) {
 }
 
 // a serve whose callers still run another obor release gets one line under serve's (the running line follows
-// it), and none when no observed agent is behind.
+// it), and none when no observed agent is behind. The terminal's note on an API version obor does not know stays off
+// the text (obor setup show prints it).
 func TestServeLineSkew(t *testing.T) {
 	t.Parallel()
-	skew := "pj-l-01 runs obor v0.1.0 (serve v0.2.0)"
+	skew, note := "pj-l-01 runs obor v0.1.0 (serve v0.2.0)", "a terminal newer than obor knows"
+	skewed := view.Project{Serve: view.Serve{Up: true, Terminal: true, Project: true, Merging: true, Skew: skew,
+		TerminalNote: note}}
 	var b bytes.Buffer
-	writeStatus(&b, view.Project{Serve: view.Serve{Up: true, Terminal: true, Project: true, Merging: true, Skew: skew}},
-		time.Now())
+	writeStatus(&b, skewed, time.Now())
 	lines := strings.Split(b.String(), "\n")
 	want := "serve: another obor release: " + skew + "; restart them (obor restart <agent>)"
 	if len(lines) < 2 {
@@ -313,6 +315,9 @@ func TestServeLineSkew(t *testing.T) {
 	}
 	if lines[1] != want {
 		t.Errorf("second line is %q, want %q (in\n%s)", lines[1], want, b.String())
+	}
+	if strings.Contains(b.String(), note) {
+		t.Errorf("obor status prints the terminal note:\n%s", b.String())
 	}
 	var none bytes.Buffer
 	writeStatus(&none, view.Project{Serve: view.Serve{Up: true, Terminal: true, Project: true, Merging: true}}, time.Now())
@@ -322,8 +327,7 @@ func TestServeLineSkew(t *testing.T) {
 		}
 	}
 	// --json carries the same field, and no key at all when there is no skew.
-	bJSON, err := json.Marshal(view.Project{Serve: view.Serve{Up: true, Terminal: true, Project: true, Merging: true,
-		Skew: skew}})
+	bJSON, err := json.Marshal(skewed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,19 +348,6 @@ func TestServeLineSkew(t *testing.T) {
 	}
 	if strings.Contains(string(bJSON), `"skew"`) {
 		t.Errorf("no skew: --json has a skew key: %s", bJSON)
-	}
-}
-
-// The terminal's note on an API version obor does not know (Rex's revision skew) stays off obor status' text: serve's
-// line names only the terminal's state (obor setup show prints the note).
-func TestStatusOmitsTerminalNote(t *testing.T) {
-	t.Parallel()
-	note := "a terminal newer than obor knows"
-	var b bytes.Buffer
-	writeStatus(&b, view.Project{Serve: view.Serve{Up: true, Terminal: true, Project: true, Merging: true,
-		TerminalNote: note}}, time.Now())
-	if strings.Contains(b.String(), note) {
-		t.Errorf("obor status prints the terminal note:\n%s", b.String())
 	}
 }
 

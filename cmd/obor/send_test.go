@@ -238,24 +238,12 @@ func TestBriefFresh(t *testing.T) {
 			t.Errorf("the CLI drove herdr (only reads expected): %+v", r)
 		}
 	}
-}
 
-// a brief --fresh that serve refuses is FAIL with serve's reason, and the running agent is not stopped.
-func TestBriefFreshRefused(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config(testkit.Set("agents.roles.advisor", "opus"))
-	f := p.Herdr()
-	f.Agent("w1:p5", "pj-advisor", "working", p.Root).Label = "pj-advisor"
-	srv := herdrtest.Serve(t, f)
-	home, _ := startFakeServe(t, p.Root, wire.Status{}, "", "brief: the lead or the owner briefs, not pj-l-01 (role worker)")
-	env := []string{"HERDR_SOCKET_PATH=" + srv.Path, "HOME=" + p.Base + "/home",
-		"OBOR_STATE_HOME=" + home, "OBOR_ROLE=lead", "OBOR_AGENT=pj-lead"}
-	if pane := f.Pane("w1:p5"); pane.Kind == "" {
-		t.Fatalf("precondition: pj-advisor runs in w1:p5: %+v", pane)
-	}
-	rc, stdout, _ := run(t, p.Root, env, "brief", "pj-advisor", "--fresh", "x")
-	if rc != 1 || !strings.Contains(stdout, "FAIL") || !strings.Contains(stdout, "the lead or the owner briefs") {
+	// serve's refusal: FAIL with its reason, and the running agent is not stopped.
+	home2, _ := startFakeServe(t, p.Root, wire.Status{}, "", "brief: the lead or the owner briefs, not pj-l-01 (role worker)")
+	env = append(env, "OBOR_STATE_HOME="+home2)
+	if rc, stdout, _ := run(t, p.Root, env, "brief", "pj-advisor", "--fresh", "x"); rc != 1 ||
+		!strings.Contains(stdout, "FAIL") || !strings.Contains(stdout, "the lead or the owner briefs") {
 		t.Errorf("refused brief --fresh: exit %d, %q", rc, stdout)
 	}
 	if pane := f.Pane("w1:p5"); pane.Kind == "" {

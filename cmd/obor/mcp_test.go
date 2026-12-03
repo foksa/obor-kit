@@ -15,24 +15,14 @@ import (
 	"obor/internal/testkit"
 )
 
-// obor mcp --check: the doctor line of the role's tools (the server itself: internal/mcp's tests); a bad flag is usage.
-// obor has mcp: the binary knows the command.
+// obor mcp --check: the doctor line of the role's tools, the worker's row here (every role's line and the server
+// itself: internal/mcp's tests); a bad flag is usage. obor has mcp: the binary knows the command.
 func TestMcpCheck(t *testing.T) {
 	t.Parallel()
 	dir := testkit.Dir(t)
-	for _, c := range []struct {
-		env []string
-		out string
-	}{
-		{[]string{"OBOR_ROLE=worker"}, "MCP OK (worker: job_next, merge_preview, task_done)\n"},
-		{[]string{"OBOR_ROLE=integrator"}, "MCP OK (integrator: accept, hold, job_next, reject, resolved, sendback)\n"},
-		{[]string{"OBOR_ROLE=lead"}, "MCP OK (lead: no tools)\n"},
-		{nil, "MCP OK (-: no tools)\n"},
-	} {
-		rc, stdout, stderr := run(t, dir, c.env, "mcp", "--check")
-		if rc != 0 || stdout != c.out || stderr != "" {
-			t.Errorf("obor mcp --check %v: exit %d, %q, %q; want 0, %q", c.env, rc, stdout, stderr, c.out)
-		}
+	const want = "MCP OK (worker: job_next, merge_preview, task_done)\n"
+	if rc, stdout, stderr := run(t, dir, []string{"OBOR_ROLE=worker"}, "mcp", "--check"); rc != 0 || stdout != want || stderr != "" {
+		t.Errorf("obor mcp --check as a worker: exit %d, %q, %q; want 0, %q", rc, stdout, stderr, want)
 	}
 	if rc, _, stderr := run(t, dir, nil, "mcp", "--bogus"); rc != 2 || !strings.Contains(stderr, "usage: obor mcp [--check]") {
 		t.Errorf("obor mcp --bogus: exit %d, %q; want 2 and the usage", rc, stderr)

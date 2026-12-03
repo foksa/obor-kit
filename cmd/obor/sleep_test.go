@@ -322,34 +322,6 @@ func paneServe(t *testing.T, s *sleeper, f *sleepServe, exits bool) *project.Loc
 	return held
 }
 
-// a serve that is not launchd's (in a pane or run by hand, any OS) is asked to exit over its socket
-// and confirmed down (serve.flock released, no socket): STOPPED, the marker written, the project unregistered.
-func TestStopEndsAPaneServe(t *testing.T) {
-	p, s, out, _, f := sleepFx(t)
-	held := paneServe(t, s, f, true)
-	if !held.Held() {
-		t.Fatal("precondition: serve.flock not held")
-	}
-	if rc := s.stop(context.Background()); rc != 0 {
-		t.Fatalf("exit %d\n%s", rc, out)
-	}
-	if strings.Join(f.calls, "|") != "pause "+stopPause+"|exit" {
-		t.Errorf("calls %q: want the pause, then the exit", f.calls)
-	}
-	for _, w := range []string{"serve: EXITING (pid 999)", "serve: down (pid 999: serve.flock and serve.sock released)",
-		"STOPPED proj"} {
-		if !strings.Contains(out.String(), w) {
-			t.Errorf("no %q line:\n%s", w, out)
-		}
-	}
-	if !project.Stopped(p.Root) {
-		t.Error("no marker")
-	}
-	if _, ok := project.RootOf("proj", s.Env); ok {
-		t.Error("the project is still in the machine's list")
-	}
-}
-
 // launchd's agent installed but not loaded (its plist alone) beside a serve in a pane: obor stop removes the plist,
 // says the uninstall's line and then ends the pane serve as usual.
 func TestStopUninstallsAnInstalledAgentThatIsNotLoaded(t *testing.T) {
@@ -473,7 +445,9 @@ func fakeLaunchctl(t *testing.T) (log, state string) {
 
 // obor stop --force with two working tasks drops nothing: serve gets the pause and the exit only, both agents
 // stop, STOPPED is said. That the tasks continue at obor start is serve's (the worker start rule,
-// internal/app TestWorkerStartAfterStopForce), not this fake's.
+// internal/app TestWorkerStartAfterStopForce), not this fake's. The serve is not launchd's (in a pane or run by hand,
+// any OS): asked to exit over its socket and confirmed down (serve.flock released, no socket), the marker written, the
+// project unregistered.
 func TestStopForceKeepsTasksOpen(t *testing.T) {
 	p, s, out, stops, f := sleepFx(t)
 	p.PlainLane("L-02", "task/T-03")
@@ -486,8 +460,13 @@ func TestStopForceKeepsTasksOpen(t *testing.T) {
 	fk := p.Herdr()
 	fk.Agent("w1:p1", "pj-l-01", "working", p.LaneDir("L-01")).Label = "pj-l-01"
 	fk.Agent("w1:p2", "pj-l-02", "working", p.LaneDir("L-02")).Label = "pj-l-02"
-	paneServe(t, s, f, true)
+	if held := paneServe(t, s, f, true); !held.Held() {
+		t.Fatal("precondition: serve.flock not held")
+	}
 	s.Env = p.Env("PATH=" + os.Getenv("PATH"))
+	if _, ok := project.RootOf("proj", s.Env); !ok {
+		t.Fatal("precondition: the project is not in the machine's list")
+	}
 	s.Force = true
 	f.tasks = []wire.TaskStatus{{Task: "T-02", Lane: "L-01", State: "working"},
 		{Task: "T-03", Lane: "L-02", State: "working"}}
@@ -507,8 +486,17 @@ func TestStopForceKeepsTasksOpen(t *testing.T) {
 	if len(*stops) != 2 || (*stops)[0] != want[0] || (*stops)[1] != want[1] {
 		t.Errorf("agents stopped %+v, want %+v", *stops, want)
 	}
-	if !strings.Contains(out.String(), "STOPPED proj") || !project.Stopped(p.Root) {
-		t.Errorf("no STOPPED line or marker:\n%s", out)
+	for _, w := range []string{"serve: EXITING (pid 999)", "serve: down (pid 999: serve.flock and serve.sock released)",
+		"STOPPED proj"} {
+		if !strings.Contains(out.String(), w) {
+			t.Errorf("no %q line:\n%s", w, out)
+		}
+	}
+	if !project.Stopped(p.Root) {
+		t.Error("no marker")
+	}
+	if _, ok := project.RootOf("proj", s.Env); ok {
+		t.Error("the project is still in the machine's list")
 	}
 }
 

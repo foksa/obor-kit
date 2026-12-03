@@ -135,46 +135,11 @@ func TestRestartBrokenConfigNamesItsError(t *testing.T) {
 	}
 }
 
-// the usage offers --handoff beside --fresh: it is restart's own flag, not a start parameter.
-func TestRestartUsageNamesHandoff(t *testing.T) {
-	t.Parallel()
-	if u := help.Usage("restart"); !strings.Contains(u, "--handoff") {
-		t.Errorf("usage %q does not name --handoff", u)
-	}
-}
-
-// obor restart asks serve for the job an agent's restart carries (restart_job), with the project, the
-// agent, its role and a worker's lane; serve's answer is the job, or none.
-func TestRestartJob(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	var got wire.RestartJobReq
-	job, err := resolveAgentJob(p.Root, "pj-l-01", "worker", "L-01", func(c wire.RestartJobReq) (string, error) {
-		got = c
-		return "T-5/2/fix", nil
-	})
-	if err != nil || job != "T-5/2/fix" {
-		t.Fatalf("worker: %q, %v; want its job", job, err)
-	}
-	if got.Root != p.Root || got.Agent != "pj-l-01" || got.Role != "worker" || got.Lane != "L-01" {
-		t.Errorf("the call %+v, want the lane's worker", got)
-	}
-	if job, err := resolveAgentJob(p.Root, "pj-int", "integrator", "", func(wire.RestartJobReq) (string, error) {
-		return "T-5/2/review", nil
-	}); job != "T-5/2/review" || err != nil {
-		t.Errorf("integrator: %q, %v; want its job", job, err)
-	}
-	if job, err := resolveAgentJob(p.Root, "pj-int", "integrator", "", func(wire.RestartJobReq) (string, error) {
-		return "", nil
-	}); job != "" || err != nil {
-		t.Errorf("no open job: %q, %v; want no wake", job, err)
-	}
-}
-
 // serve down refuses where it may hold a job. A lane whose row holds a task names the task and serve's
 // state (obor serve restart (the installed service) or obor serve (a pane), obor status --facts to check, no
 // obor serve status). The integrator, whose lane is "", has no row to say otherwise: it always refuses with its own
-// line. A lane with no task is the plain restart.
+// line. A lane with no task is the plain restart. Serve up: the restart_job request names the project, the agent,
+// its role and a worker's lane; serve's answer is the job, or none.
 func TestServeJobServeDown(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -201,14 +166,21 @@ func TestServeJobServeDown(t *testing.T) {
 	if job != "" || err == nil || err.Error() != want {
 		t.Errorf("serve down, integrator: %q, %v; want %q", job, err, want)
 	}
+	var asked wire.RestartJobReq // the request: the project, the agent, its role and a worker's lane
 	up := func(job string) func(wire.RestartJobReq) (string, error) {
-		return func(wire.RestartJobReq) (string, error) { return job, nil }
+		return func(c wire.RestartJobReq) (string, error) { asked = c; return job, nil }
 	}
 	if job, err := resolveAgentJob(p.Root, "pj-l-01", "worker", "L-01", up("T-5/2/fix")); job != "T-5/2/fix" || err != nil {
 		t.Errorf("serve up: %q, %v; want its job", job, err)
 	}
+	if asked.Root != p.Root || asked.Agent != "pj-l-01" || asked.Role != "worker" || asked.Lane != "L-01" {
+		t.Errorf("the call %+v, want the lane's worker", asked)
+	}
 	if job, err := resolveAgentJob(p.Root, "pj-int", "integrator", "", up("T-5/2/review")); job != "T-5/2/review" || err != nil {
 		t.Errorf("serve up, review open: %q, %v; want its job", job, err)
+	}
+	if job, err := resolveAgentJob(p.Root, "pj-int", "integrator", "", up("")); job != "" || err != nil {
+		t.Errorf("serve up, no open job: %q, %v; want no wake", job, err)
 	}
 }
 
@@ -231,10 +203,14 @@ func TestRestartJobUnreadableLaneRow(t *testing.T) {
 	}
 }
 
-// obor restart's argument check (usage, the flags it does not take, --stop with --fresh or --handoff) ends before the
-// command reads its directory: the rows call restart. A refused --handoff is TestRestartHandoffRefusedForANonLead's.
+// obor restart's argument check (usage, which offers --handoff, the flags it does not take, --stop with --fresh or
+// --handoff) ends before the command reads its directory: the rows call restart. A refused --handoff is
+// TestRestartHandoffRefusedForANonLead's.
 func TestRestartArguments(t *testing.T) {
 	usage := "FAIL " + help.Usage("restart")
+	if !strings.Contains(usage, "--handoff") { // restart's own flag, offered beside --fresh
+		t.Errorf("usage %q does not name --handoff", usage)
+	}
 	for _, c := range []struct {
 		args []string
 		last string
