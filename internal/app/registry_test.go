@@ -124,6 +124,15 @@ func TestIdentServeRestart(t *testing.T) {
 	if _, err := h.stopWith(f); err != nil || !slices.Equal(f.Stops(), []string{"pj-l-01 w1:p1 force=true"}) {
 		t.Errorf("stops %q (err %v), want pj-l-01 at w1:p1", f.Stops(), err)
 	}
+	// The lane took T-06 meanwhile (a replayed stop after a restart): the stop is skipped, its worker stays.
+	h.a.mu.Lock()
+	h.proj().folded.lr.rows["L-01"] = store.LaneRow{Lane: "L-01", Task: "T-06"}
+	h.a.mu.Unlock()
+	line, err := h.a.stopWorker(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Agents: f}),
+		mtask{task: "T-1", attempt: 1, lane: "L-01", agent: "pj-l-01"})
+	if err != nil || line != "skipped: lane L-01 holds T-06" || len(f.Stops()) != 1 {
+		t.Errorf("stop with L-01 holding T-06: %q, %v, stops %q; want skipped, none more", line, err, f.Stops())
+	}
 }
 
 // 6: the pane closed and another opened under the same label, no session record: identified by label; obor status

@@ -135,6 +135,11 @@ func TestRunningLeadHint(t *testing.T) {
 	if err != nil || !strings.Contains(reply, hint) || strings.Contains(reply, "obor lead registers") {
 		t.Errorf("reply %q (%v); want it to name %s", reply, err, hint)
 	}
+	queued := "SENT to pj-lead in proj (queued: pj-lead's inbox is not live: a refused send, its socket gone, or none " +
+		"recorded; its hooks hand it its lines at its next prompt or turn end;"
+	if !strings.HasPrefix(reply, queued) {
+		t.Errorf("reply %q; want it queued, naming why: %q", reply, queued)
+	}
 	for file, want := range map[string]string{
 		"state-model.md": strings.ReplaceAll(hint, "pj-lead", "<lead>"),
 	} {

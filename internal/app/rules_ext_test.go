@@ -80,6 +80,9 @@ func TestWaitingLineNeedsYouQueuesNoLine(t *testing.T) {
 		want := "fact needs-you{line to pj-lead from other waiting over 1d for its delivery: " + sentLine("other", "hello") +
 			" (undelivered: " + noRecordWhy + ")}" // why it waits
 		r.waitFor("the line's needs-you", func() bool { return r.taskStep(event.MsgTask, want) == 1 })
+		if facts := r.msgFacts(); len(facts) != 1 || r.answerOf(facts[0]) != "" {
+			t.Errorf("facts %+v; want the line's needs-you, no command to answer it", facts)
+		}
 		r.advance(0)
 		r.advance(0)
 		if w, notes := r.waiting(), len(r.notifications()); len(w) != 1 ||

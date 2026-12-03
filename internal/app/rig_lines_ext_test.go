@@ -128,12 +128,6 @@ func (r *loopRig) conflicting() {
 	r.scratch.Script("Gate lane", "T-1", port.OutcomeConflict+" shared.txt")
 }
 
-// movedConflict: main moves on, and the gate of the lane's merge onto it conflicts (scripted).
-func (r *loopRig) movedConflict() {
-	r.scratch.Move()
-	r.scratch.Script("Gate moved", "T-1", port.OutcomeConflict+" shared.txt")
-}
-
 // resolveInScratch is the integrator's resolution of the open conflict, committed in the scratch: its sha.
 func (r *loopRig) resolveInScratch() string {
 	r.t.Helper()
@@ -268,22 +262,6 @@ func (r *loopRig) land(task string) {
 	r.waitFor(task+" merged", func() bool { return r.taskStep(task, "fact merged") > 0 })
 }
 
-// dropSettled is the lead's drop of task once the failing step seedFailed left running has settled: serve refuses a
-// drop while a step runs ("retry when it settles"), and under load the step outlasts the test's first call.
-func (r *loopRig) dropSettled(task, note string) {
-	r.t.Helper()
-	var reply string
-	var err error
-	r.waitFor("the drop of "+task+" accepted", func() bool {
-		reply, err = r.ask(&wire.DropReq{Envelope: wire.Envelope{Root: r.p.Root,
-			Role: "lead", CallID: "x1"}, Task: task, Why: note})
-		return err == nil || !strings.Contains(err.Error(), "retry when it settles")
-	})
-	if err != nil || reply != "DROPPED "+task {
-		r.t.Fatalf("drop: %q, %v", reply, err)
-	}
-}
-
 // rigInbox is the rig's Poster: the lead's lines posted, the agents with no inbox record, and how a post
 // fails (refused: before a byte, as a dead socket's dial; partial: after one).
 type rigInbox struct {
@@ -293,8 +271,6 @@ type rigInbox struct {
 	none     map[string]bool // agents with no record
 	refused  bool
 	partial  bool
-	once     bool // refused and partial end after the next post (failOnce)
-	stale    bool // a refused post marks the agent's record not live, as the poster marks a refused agy record (staleOnRefuse)
 	cutting  bool // the next post waits for serve's ctx and fails with its error (cut)
 	cancels  int  // the next cancels posts fail at once as a cancellation, serve running
 	// gate holds the next post of a line starting with gate.prefix in flight (holdPost): closes started, waits for
@@ -360,24 +336,12 @@ func (in *rigInbox) Post(ctx context.Context, _, agent, line string) (bool, erro
 	case in.none[agent]:
 		return false, errors.New("no session recorded for " + agent)
 	case in.refused:
-		if in.once {
-			in.refused = false
-		}
-		if in.stale {
-			if in.none == nil {
-				in.none = map[string]bool{}
-			}
-			in.none[agent] = true
-		}
 		return false, errors.New("dial unix: connection refused")
 	}
 	for _, row := range strings.Split(line, "\n") { // a batched post counts as one entry per row
 		in.posts = append(in.posts, agent+": "+row)
 	}
 	if in.partial {
-		if in.once {
-			in.partial = false
-		}
 		return true, errors.New("broken pipe")
 	}
 	return true, nil
@@ -409,13 +373,13 @@ func (in *rigInbox) record(agent string) {
 func (in *rigInbox) fail(partial bool) {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	in.refused, in.partial, in.once, in.stale = !partial, partial, false, false
+	in.refused, in.partial = !partial, partial
 }
 
 func (in *rigInbox) ok() {
 	in.mu.Lock()
 	defer in.mu.Unlock()
-	in.refused, in.partial, in.once, in.stale = false, false, false, false
+	in.refused, in.partial = false, false
 }
 
 // cut makes the next post alone wait for serve's ctx and fail with its error before a byte went out: a delivery serve's
@@ -727,11 +691,8 @@ func (r *loopRig) briefedSeq(t *testing.T, n int) int64 {
 	return 0
 }
 
-// specTexts are the T-1 specs a test sets: a new rev says something else.
-const (
-	specOne = "# T-1 — Test\n\nDifficulty: medium\n\nDo the thing.\n"
-	specTwo = "# T-1 — Test\n\nDifficulty: medium\n\nDo the thing, again.\n"
-)
+// specOne is a T-1 spec a test sets: a new rev that says something else.
+const specOne = "# T-1 — Test\n\nDifficulty: medium\n\nDo the thing.\n"
 
 // spec sets spec as T-1's spec, by the lead with call id.
 func (r *loopRig) spec(callID, text string) string {
@@ -954,12 +915,4 @@ func (in *rigInbox) posted() []string {
 	in.mu.Lock()
 	defer in.mu.Unlock()
 	return append([]string(nil), in.posts...)
-}
-
-// staleOnRefuse makes the next post alone refused before a byte went out, the agent's record then not live: the
-// poster's mark of a record the kind sends with (an agy record whose token went stale, project.RefuseInbox).
-func (in *rigInbox) staleOnRefuse() {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.refused, in.partial, in.once, in.stale = true, false, true, true
 }

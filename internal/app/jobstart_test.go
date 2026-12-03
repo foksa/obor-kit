@@ -89,6 +89,12 @@ func TestResolveJobForUnmergedPathsHasNoMismatchWording(t *testing.T) {
 	if !strings.Contains(text, "CONFLICT in /scratch: a/a.go") || strings.Contains(text, "lost edits") {
 		t.Errorf("resolve job: %s", text)
 	}
+	// The job's own part (the role texts come after it) names the merge, and repeats none of the role text's steps.
+	own, _, _ := strings.Cut(text, "Your role text (")
+	if !strings.HasPrefix(own, "Resolve T-05's merge for obor serve") || strings.Contains(own, "obor resolved tool") ||
+		strings.Contains(own, "git commit -m") || strings.Contains(own, "--ff-retry") {
+		t.Errorf("resolve job's own part:\n%s", own)
+	}
 }
 
 // resolveFetched folds a conflict gate result (out) and its resolve intent, then fetches the open job as job_next does.

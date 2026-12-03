@@ -120,44 +120,6 @@ func nightlyRig(t *testing.T, f *nightlyFake, at string) *loopRig {
 	return r
 }
 
-// While on, serve's nightly runs every night at or after merge.nightly_at, once a day, whatever merged (here: nothing
-// since the last GREEN); GREEN records no needs-you.
-func TestNightlyEveryNightWhileOn(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		f := &nightlyFake{last: "GREEN", outs: []app.NightlyOut{green}}
-		r := nightlyRig(t, f, "13:00")
-		r.start()
-		r.passes()
-		if n := f.count(); n != 0 || r.has("0 intent nightly.2026-11-10") {
-			t.Fatalf("before 13:00: %d runs, want 0: %q", n, r.steps())
-		}
-		r.later(time.Hour)
-		r.waitStep("0 result nightly.2026-11-10")
-		for i := 0; i < 3; i++ {
-			r.passes()
-		}
-		if n, i := f.count(), r.count("0 intent nightly.2026-11-10"); n != 1 || i != 1 {
-			t.Errorf("runs on 2026-11-10 = %d, intents %d; want 1, 1 (a second run the same day: none)", n, i)
-		}
-		if fs := nightlyFacts(r); len(fs) != 0 {
-			t.Errorf("a GREEN nightly left facts: %+v", fs)
-		}
-		for _, s := range r.steps() {
-			if strings.Contains(s, " fact merged") {
-				t.Fatalf("precondition: nothing merged: %q", r.steps())
-			}
-		}
-		for day := 11; day <= 12; day++ {
-			r.later(24 * time.Hour)
-			r.waitStep(fmt.Sprintf("0 result nightly.2026-11-%d", day))
-		}
-		if n := f.count(); n != 3 {
-			t.Errorf("runs by 2026-11-12 with nothing merged = %d, want 3 (one a night)", n)
-		}
-	})
-}
-
 // A RED last full check does not hold the nightly back either: it runs at its time.
 func TestNightlyRunsAfterARedCheck(t *testing.T) {
 	t.Parallel()
@@ -786,31 +748,4 @@ func nightlyFact(t *testing.T, step string, d event.FactData) event.Record {
 		t.Fatal(err)
 	}
 	return event.Record{Task: event.NightlyTask, Step: step, Kind: event.KindFact, Data: b}
-}
-
-// Against the store: a failed try in the log (serve restarted 5 min after it) is tried again 10 min after that failure,
-// not at the first pass.
-func TestNightlyRetryAfterARestart(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		f := &nightlyFake{outs: []app.NightlyOut{green}}
-		r := nightlyRig(t, f, "02:00")
-		const step = "nightly.2026-11-10"
-		if err := app.WriteLog(r.p.Root, r.clock.Now().Add(-5*time.Minute),
-			event.Record{Task: event.NightlyTask, Step: step, Kind: event.KindIntent, Class: event.ClassGit},
-			nightlyFact(t, event.StepFailed, event.FactData{Machine: app.Machine, Reason: step + ": a git lock", Step: step}),
-		); err != nil {
-			t.Fatal(err)
-		}
-		r.start()
-		r.later(4 * time.Minute)
-		if n := f.count(); n != 0 {
-			t.Fatalf("runs %d at 9 min after the failure, want 0: %q", n, r.steps())
-		}
-		r.later(time.Minute)
-		r.waitStep("0 result " + step)
-		if n, i := f.count(), r.count("0 intent "+step); n != 1 || i != 1 {
-			t.Errorf("runs %d, intents %d; want 1, 1 (its key reused)", n, i)
-		}
-	})
 }

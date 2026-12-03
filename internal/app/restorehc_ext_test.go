@@ -213,39 +213,6 @@ func TestServeOnHCRestoresOnlyTheLostHoldersPanes(t *testing.T) {
 	})
 }
 
-// Serve's first connect compares each pane's run with what the last serve recorded: unchanged pids restore nothing (a
-// serve restart leaves the lead stopped at its shell), changed ones restore exactly those panes.
-func TestServeOnHCFirstConnect(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name    string
-		changed []string
-	}{
-		{"unchanged pids", nil},
-		{"the worker's pid changed", []string{"t2"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := newHCRig(t)
-				r.start()
-				r.stop()
-				b, err := os.ReadFile(app.RunsFile(r.root))
-				if err != nil || !strings.Contains(string(b), `"t2":"41002"`) || strings.Contains(string(b), "t3") {
-					t.Fatalf("precondition: the runs recorded = %s, %v; want pj's panes' pids, not t3's", b, err)
-				}
-				r.shells(c.changed...)
-				r.start()
-				if c.changed == nil {
-					r.noRestore("serve's first connect, pids unchanged")
-					return
-				}
-				r.restored("serve's first connect, a pid changed", c.changed...)
-			})
-		})
-	}
-}
-
 // A pane created while serve runs has its run recorded from its event: when its program is replaced while serve is
 // down, the next serve's first connect restores it.
 func TestServeOnHCRecordsACreatedPanesRun(t *testing.T) {
@@ -269,8 +236,9 @@ func TestServeOnHCRecordsACreatedPanesRun(t *testing.T) {
 // A terminal kind change (project.terminal, read at serve's start) drops the records serve kept for the old terminal:
 // at the first connect under the new kind its instance and panes' runs are removed (the new terminal's are recorded
 // after), so a pane whose run differs from
-// the old record restores nothing (the same change under one kind restores it: TestServeOnHCFirstConnect), the log
-// says so once, and terminal-kind names the new kind; the next serve under that kind drops nothing.
+// the old record restores nothing (the same change under one kind restores it: TestServeOnHCRecordsACreatedPanesRun),
+// the log says so once, and terminal-kind names the new kind; the next serve under that kind, pids unchanged, drops
+// and restores nothing.
 func TestServeKindChangeDropsTheOldTerminalsRecords(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -279,8 +247,10 @@ func TestServeKindChangeDropsTheOldTerminalsRecords(t *testing.T) {
 		r.stop()
 		b, err := os.ReadFile(app.KindFile(r.root))
 		runs, rerr := os.ReadFile(app.RunsFile(r.root))
-		if err != nil || string(b) != "herdr\n" || rerr != nil || !strings.Contains(string(runs), `"t2":"41002"`) {
-			t.Fatalf("precondition: kind %q (%v), runs %s (%v); want herdr and t2's run", b, err, runs, rerr)
+		if err != nil || string(b) != "herdr\n" || rerr != nil || !strings.Contains(string(runs), `"t2":"41002"`) ||
+			strings.Contains(string(runs), "t3") {
+			t.Fatalf("precondition: kind %q (%v), runs %s (%v); want herdr and t2's run, not t3's (another project's)", b,
+				err, runs, rerr)
 		}
 		write(t, app.InstanceFile(r.root), "2026-11-20T10:00:00.123456789Z\n")
 		write(t, filepath.Join(r.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","terminal":"hc"}}`)
@@ -301,6 +271,7 @@ func TestServeKindChangeDropsTheOldTerminalsRecords(t *testing.T) {
 		if n := strings.Count(r.out.String(), "its records were"); n != 0 {
 			t.Errorf("the next serve under hc dropped records again (%d lines):\n%s", n, r.out)
 		}
+		r.noRestore("the next serve's first connect, pids unchanged")
 	})
 }
 
