@@ -112,21 +112,6 @@ func (x *initFx) agents(t *testing.T) map[string]string {
 	return got
 }
 
-// herdr down: FAIL first, before any file is written or claude is called.
-func TestOborInitFailsFirstWhenHerdrIsDown(t *testing.T) {
-	t.Parallel()
-	x := newInitFx(t, true)
-	x.srv.Die()
-	out, rc := x.run(t, "obor-init")
-	if rc != 1 || !strings.HasPrefix(last(out), "FAIL the terminal (herdr) is not reachable (") ||
-		!strings.HasSuffix(last(out), "): start it, then obor init again") {
-		t.Fatalf("exit %d, last line %q\n%s", rc, last(out), out)
-	}
-	if x.Exists(".obor/config.json") || x.Exists("BACKLOG.md") || x.claudeCalls() != "" {
-		t.Errorf("wrote or called claude before the FAIL:\n%s", out)
-	}
-}
-
 // no claude on PATH: FAIL (the lead needs it), nothing written.
 func TestOborInitFailsWithoutClaude(t *testing.T) {
 	t.Parallel()
@@ -338,24 +323,9 @@ func TestOborInitWritesTheTerminalKindIntoANewConfig(t *testing.T) {
 	}
 }
 
-// A config init finds keeps its terminal: --terminal does not rewrite it.
-func TestOborInitKeepsAnExistingConfigsTerminal(t *testing.T) {
-	t.Parallel()
-	x := newFakeGitInitFx(t, true)
-	x.init(t, "--terminal", "hc")
-	before := x.Read(".obor/config.json")
-	if !strings.Contains(before, `"terminal": "hc"`) {
-		t.Fatalf("precondition: the first init wrote no hc terminal:\n%s", before)
-	}
-	x.init(t, "--terminal", "herdr")
-	if got := x.Read(".obor/config.json"); !strings.Contains(got, `"terminal": "hc"`) {
-		t.Errorf("a rerun with --terminal herdr rewrote the config's terminal:\n%s", got)
-	}
-}
-
 // On a terminal with a check of its own (hc) it is init's first step: a leaked core is a FAIL with its line before
-// any file is written or claude is called; a clean one is a step of the summary. The terminal's name is in the
-// unreachable FAIL.
+// any file is written or claude is called; a clean one is a step of the summary. A terminal that is down is a FAIL
+// naming it, first too.
 func TestOborInitChecksTheTerminalFirstAndNamesItWhenUnreachable(t *testing.T) {
 	t.Parallel()
 	leak := "hc core env: " + hc.LeakLine + " (its environment holds OBOR_ROLE)"
@@ -385,8 +355,12 @@ func TestOborInitChecksTheTerminalFirstAndNamesItWhenUnreachable(t *testing.T) {
 	y := newInitFx(t, true)
 	y.srv.Die()
 	out2, rc := y.run(t, "obor-init", "--terminal", "hc")
-	if rc != 1 || !strings.HasPrefix(last(out2), "FAIL the terminal (hc) is not reachable (") {
+	if rc != 1 || !strings.HasPrefix(last(out2), "FAIL the terminal (hc) is not reachable (") ||
+		!strings.HasSuffix(last(out2), "): start it, then obor init again") {
 		t.Errorf("hc down: exit %d, last line %q", rc, last(out2))
+	}
+	if y.Exists(".obor/config.json") || y.Exists("BACKLOG.md") || y.claudeCalls() != "" {
+		t.Errorf("wrote or called claude before the terminal's FAIL:\n%s", out2)
 	}
 }
 

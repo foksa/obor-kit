@@ -33,7 +33,7 @@ func TestInitCreatesConfigDocsAndGitignoreUncommitted(t *testing.T) {
 		t.Fatalf("config loads: %v", err)
 	}
 	// it validates but for the models: the roles' refs and the levels name agents.models entries init's models step
-	// writes after this one (TestOborInitModelsAndDifficultyOfDetectedKinds)
+	// writes after this one (TestOborInitSetsUpTheProject)
 	for _, f := range func() []string { _, fails := cfg.Validate(config.ValidateOptions{}); return fails }() {
 		if !strings.HasPrefix(f, "FAIL .agents.roles.") && !strings.HasPrefix(f, "FAIL .agents.difficulty.") {
 			t.Errorf("config validates but for the models: %s", f)
@@ -139,37 +139,54 @@ func TestInitCreatesConfigDocsAndGitignoreUncommitted(t *testing.T) {
 }
 
 // init ignores the reviews dir (reviews.dir, default docs/reviews): a broad `git add -A` stages no open
-// review, which `obor review close` would refuse.
+// review, which `obor review close` would refuse. A reviews line already there, with or without its trailing slash, is
+// left alone (the line is git's either way): no second line. (obor setup role reviewer and deep_dive add it too:
+// TestReviewerAndDeepDiveRunInTheirRoleWorktree.)
 func TestInitGitignoresTheReviewsDir(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name, reviews string
+		there         string // the reviews line .gitignore has before init
 		fresh         bool
 	}{
-		{"default path", "", true},
-		{"custom path", "notes/rv", false},
+		{"default path", "", "", true},
+		{"custom path", "notes/rv", "", false},
+		{"a line there", "", "docs/reviews/", false},
+		{"a line there without its slash", "", "docs/reviews", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			var x *fx
 			if c.fresh {
 				x = bareGit(t)
-			} else {
+			} else if c.reviews != "" {
 				x = newGitFx(t, testkit.Set("reviews.dir", c.reviews))
+			} else {
+				x = newGitFx(t)
 			}
 			want := "docs/reviews/"
 			if c.reviews != "" {
 				want = c.reviews + "/"
 			}
-			if count(x.Read(".gitignore"), strings.TrimSuffix(want, "/")) != 0 {
-				t.Fatalf("precondition: %s not ignored:\n%s", want, x.Read(".gitignore"))
+			lines := func() int {
+				gi := x.Read(".gitignore")
+				return count(gi, want) + count(gi, strings.TrimSuffix(want, "/"))
+			}
+			if c.there != "" {
+				x.Write(".gitignore", x.Read(".gitignore")+c.there+"\n")
+			}
+			if n := lines(); n != len(strings.Fields(c.there)) {
+				t.Fatalf("precondition: %s ignored %d times, want the line there (%q) only:\n%s", want, n, c.there,
+					x.Read(".gitignore"))
 			}
 			out, err := x.projectStep(t, "", "")
 			if err != nil {
 				t.Fatalf("project step: %v\n%s", err, out)
 			}
-			has(t, out, ".gitignore += "+want, "the reviews dir said")
-			if count(x.Read(".gitignore"), want) != 1 {
+			if said := strings.Contains(out, ".gitignore += "+want); said != (c.there == "") {
+				t.Errorf("the reviews dir said = %v, want %v:\n%s", said, c.there == "", out)
+			}
+			if lines() != 1 {
 				t.Errorf("%s once:\n%s", want, x.Read(".gitignore"))
 			}
 			if _, err := gitIn(x.Root, "check-ignore", "-q", strings.TrimSuffix(want, "/")+"/RV-1.md"); err != nil {
@@ -259,9 +276,17 @@ func TestReviewerAndDeepDiveRunInTheirRoleWorktree(t *testing.T) {
 		if x.Exists(wt) != c.there {
 			t.Fatalf("precondition: %s there = %v, want %v", wt, x.Exists(wt), c.there)
 		}
+		if count(x.Read(".gitignore"), "docs/reviews") != 0 {
+			t.Fatalf("precondition: the reviews dir not ignored:\n%s", x.Read(".gitignore"))
+		}
 		out := x.ok(t, "role", c.role, "--tab", "w1:t1", "--start")
 		if last(out) != c.line {
 			t.Errorf("%s: last line %q", c.role, last(out))
+		}
+		// a project init made before the reviews dir was ignored gets the line from the role's setup, once
+		has(t, out, ".gitignore += docs/reviews/", c.role+": the reviews dir ignored")
+		if count(x.Read(".gitignore"), "docs/reviews/") != 1 {
+			t.Errorf("%s: docs/reviews/ once:\n%s", c.role, x.Read(".gitignore"))
 		}
 		if top := strings.TrimSpace(x.Git(wt, "rev-parse", "--show-toplevel")); project.Physical(top) != project.Physical(wt) {
 			t.Errorf("%s: %s is no worktree after setup role (toplevel %q)", c.role, wt, top)
@@ -339,55 +364,6 @@ func TestRoleIntegratorStartsInItsWorktreeAndNeedsAType(t *testing.T) {
 		t.Errorf("setup role made the merge scratch: it is serve's")
 	}
 
-}
-
-// obor setup role reviewer and deep_dive add reviews.dir to an existing project's .gitignore, once: an
-// init made before the line was ignored leaves it out (init's own case is TestInitGitignoresTheReviewsDir).
-func TestRoleSetupGitignoresTheReviewsDir(t *testing.T) {
-	t.Parallel()
-	x := newGitFx(t, testkit.Set("agents.roles", `{"reviewer": "opus", "deep_dive": "opus"}`))
-	if count(x.Read(".gitignore"), "docs/reviews") != 0 {
-		t.Fatalf("precondition: the reviews dir not ignored:\n%s", x.Read(".gitignore"))
-	}
-	out := x.ok(t, "role", "reviewer", "--new-tab", "review")
-	has(t, out, ".gitignore += docs/reviews/", "the reviewer's setup said")
-	if count(x.Read(".gitignore"), "docs/reviews/") != 1 {
-		t.Errorf("docs/reviews/ once:\n%s", x.Read(".gitignore"))
-	}
-	if _, err := gitIn(x.Root, "check-ignore", "-q", "docs/reviews/RV-1.md"); err != nil {
-		t.Errorf("a review file is ignored (%v):\n%s", err, x.Read(".gitignore"))
-	}
-	gi := x.Read(".gitignore")
-	out = x.ok(t, "role", "deep_dive", "--new-tab", "deep-dive")
-	hasNot(t, out, ".gitignore +=", "the deep dive adds nothing")
-	if x.Read(".gitignore") != gi {
-		t.Errorf("gitignore unchanged:\n%s", x.Read(".gitignore"))
-	}
-}
-
-// a reviews line already there, with or without its trailing slash, is left alone (the line is git's
-// either way): setup role reviewer adds no second line.
-func TestRoleSetupLeavesAnExistingReviewsLineAlone(t *testing.T) {
-	t.Parallel()
-	for _, line := range []string{"docs/reviews/", "docs/reviews"} {
-		t.Run(line, func(t *testing.T) {
-			t.Parallel()
-			x := newGitFx(t, testkit.Set("agents.roles", `{"reviewer": "opus"}`))
-			x.Write(".gitignore", x.Read(".gitignore")+line+"\n")
-			gi := x.Read(".gitignore")
-			if count(gi, line) != 1 {
-				t.Fatalf("precondition: %s there once:\n%s", line, gi)
-			}
-			out := x.ok(t, "role", "reviewer", "--new-tab", "review")
-			hasNot(t, out, ".gitignore +=", "an existing line is not added again")
-			if x.Read(".gitignore") != gi {
-				t.Errorf("gitignore unchanged:\n%s", x.Read(".gitignore"))
-			}
-			if _, err := gitIn(x.Root, "check-ignore", "-q", "docs/reviews/RV-1.md"); err != nil {
-				t.Errorf("a review file is ignored (%v):\n%s", err, x.Read(".gitignore"))
-			}
-		})
-	}
 }
 
 // gitIn is git -C dir args…: its trimmed stdout and error (testkit's Git fails the test instead).

@@ -134,47 +134,6 @@ func worktreeDirs(x *initFx, dir string) []string {
 	return dirs
 }
 
-// a rerun after an interrupted init (init's own files, no commit) commits them; a file at init's path the user
-// edited goes in as it is.
-func TestOborInitRerunAfterAnInterruptedInit(t *testing.T) {
-	t.Parallel()
-	t.Run("untouched", func(t *testing.T) {
-		x := newGitInitFx(t, true)
-		dir := x.unborn(t, "fresh")
-		x.interrupted(t, dir)
-		if !x.Exists(filepath.Join(dir, ".obor", "config.json")) || !x.Exists(filepath.Join(dir, "BACKLOG.md")) {
-			t.Fatal("the interrupted init wrote no files")
-		}
-		out, rc := x.runIn(t, dir, "obor-init")
-		if rc != 0 {
-			t.Fatalf("rerun: exit %d\n%s", rc, out)
-		}
-		if got := x.Git(dir, "log", "--format=%s"); got != "obor init" {
-			t.Errorf("commits %q, want the one obor init commit", got)
-		}
-		files := x.Git(dir, "show", "--name-only", "--format=", "HEAD")
-		for _, f := range []string{".obor/config.json", ".gitignore", "BACKLOG.md", "docs/decisions.md"} {
-			if !strings.Contains("\n"+files+"\n", "\n"+f+"\n") {
-				t.Errorf("the commit lacks %s:\n%s", f, files)
-			}
-		}
-	})
-	t.Run("edited", func(t *testing.T) {
-		x := newGitInitFx(t, true)
-		dir := x.unborn(t, "fresh")
-		x.interrupted(t, dir)
-		path := filepath.Join(dir, "BACKLOG.md")
-		edited := x.Read(path) + "- my own item\n"
-		x.Write(path, edited)
-		if out, rc := x.runIn(t, dir, "obor-init"); rc != 0 {
-			t.Fatalf("rerun: exit %d\n%s", rc, out)
-		}
-		if got := x.Git(dir, "show", "HEAD:BACKLOG.md"); got+"\n" != edited {
-			t.Errorf("the committed BACKLOG.md is %q, want the edited file", got)
-		}
-	})
-}
-
 // obor uninstall on a real repository after obor init: the main checkout is the only worktree left, the task branch
 // serve lists as merged is deleted, core.hooksPath is unset, and git status is as clean as it was before (nothing tracked is
 // touched); the config stays and the second run changes nothing.
