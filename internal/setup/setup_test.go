@@ -1142,6 +1142,38 @@ func TestRoleLeadNewTabGetsRoleEnv(t *testing.T) {
 	has(t, named(calls), "agent.start args=[--permission-mode auto --model opus --session-id NEW --name proj pj-lead /obor:lead] kind=claude name=pj-lead pane_id=w1:n1", "the agent named by its derived name, no Remote Control default (T-280)")
 }
 
+// A role start while its agent runs in a pane a person relabelled (a live agent holds its name there) is that agent
+// running: OK already running, and no pane is placed or renamed, nothing typed or started; with --pane naming another
+// pane it is refused with Locate's line, the same nothing touched.
+func TestRoleStartWhenALiveAgentHoldsTheName(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus"}`))
+	holder := x.h.Agent("w1:x1", "pj-lead", "idle", x.Root)
+	holder.Label = "notes"
+	untouched := func(what string) {
+		t.Helper()
+		calls := strings.Join(x.reqs(), "\n")
+		for _, m := range []string{"tab.create", "pane.split", "pane.rename", "agent.rename", "pane.send_input", "agent.start"} {
+			hasNot(t, calls, m, what+": no "+m)
+		}
+		if p := x.h.Pane("w1:x1"); p.Name != "pj-lead" || p.Kind != "claude" || p.Label != "notes" {
+			t.Errorf("%s: the holder = %+v, want pj-lead (label notes) still running in w1:x1", what, p)
+		}
+	}
+	if out := x.ok(t, "role", "lead", "--new-tab", "lead", "--start"); last(out) != "OK lead: pj-lead already running" {
+		t.Errorf("relabelled pane: %q", out)
+	}
+	untouched("relabelled pane")
+	if x.h.Pane("w1:n1") != nil {
+		t.Error("relabelled pane: a new pane was placed")
+	}
+
+	x.reset()
+	x.failing(t, "FAIL pj-lead already runs in pane w1:x1 (proof: name; label notes): obor restart pj-lead --pane w1:x1 "+
+		"restarts it there, or quit it there first", "role", "lead", "--pane", "w1:p1", "--start")
+	untouched("--pane elsewhere")
+}
+
 // OBOR_ROLE=triage,
 // so its identity is derived like every other role's.
 func TestRoleTriageRunsInTheRootWithItsRoleEnvAndCreatesBugsMd(t *testing.T) {
