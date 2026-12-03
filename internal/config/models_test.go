@@ -84,7 +84,7 @@ func TestModelEffortPerKind(t *testing.T) {
 	}
 	for ref, refusal := range map[string]string{
 		"opus:minimal": `effort "minimal" is not one of claude's`,
-		"luna:minimal": `effort "minimal" is not one of codex's (low, medium, high, xhigh, max, ultra)`,
+		"luna:minimal": `effort "minimal" is not one of the efforts codex debug models lists (low, medium, high, xhigh, max)`,
 	} {
 		if err := c.CheckModelRef(ref); err == nil || !strings.Contains(err.Error(), refusal) {
 			t.Errorf("CheckModelRef(%s) = %v, want %q", ref, err, refusal)
@@ -137,7 +137,7 @@ func TestUnknownModelRefused(t *testing.T) {
 		"opus:high": `"opus" is not a model (agents.models: muse, sol): add it to agents.models in .obor/config.json: "opus": {"kind": "claude", "id": "opus"} (obor setup agents adds every former built-in name the config uses)`,
 		"deepseek":  `"deepseek" is not a model (agents.models: muse, sol): add it to agents.models in .obor/config.json: "deepseek": {"kind": "opencode", "id": "opencode-go/deepseek-v4.1-flash"} (obor setup agents adds every former built-in name the config uses)`,
 		"sol:":      "names no effort after the colon",
-		"sol:turbo": `effort "turbo" is not one of codex's (low, medium, high, xhigh, max, ultra)`,
+		"sol:turbo": `effort "turbo" is not one of the efforts codex debug models lists (low, medium, high, xhigh, max, ultra)`,
 	} {
 		err := c.CheckModelRef(ref)
 		if err == nil {

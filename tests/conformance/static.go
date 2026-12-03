@@ -21,17 +21,19 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/config"
+	codexkind "obor/kinds/codex/kind"
 	pikind "obor/kinds/pi/kind"
 )
 
 const (
-	claudeGo    = "kinds/claude/kind/kind.go"   // the Claude kind's source: its manifest
-	claudeStart = "kinds/claude/kind/start.go"  // its start
-	codexGo     = "kinds/codex/kind/kind.go"    // the Codex kind's source: its manifest
-	codexStart  = "kinds/codex/kind/start.go"   // its start
-	codexTurn   = "kinds/codex/kind/turn.go"    // its rollout reads
-	opencodeGo  = "kinds/opencode/kind/kind.go" // the OpenCode kind's source
-	piGo        = "kinds/pi/kind/kind.go"       // the pi kind's source
+	claudeGo     = "kinds/claude/kind/kind.go"   // the Claude kind's source: its manifest
+	claudeStart  = "kinds/claude/kind/start.go"  // its start
+	codexGo      = "kinds/codex/kind/kind.go"    // the Codex kind's source: its manifest
+	codexStart   = "kinds/codex/kind/start.go"   // its start
+	codexEfforts = "kinds/codex/kind/efforts.go" // its catalog of each model's efforts
+	codexTurn    = "kinds/codex/kind/turn.go"    // its rollout reads
+	opencodeGo   = "kinds/opencode/kind/kind.go" // the OpenCode kind's source
+	piGo         = "kinds/pi/kind/kind.go"       // the pi kind's source
 )
 
 // kindOf is the agents.Kind name (the driver under test): a kit kind as obor links it (answered in process:
@@ -238,7 +240,7 @@ func ccS3(path, where string) {
 func codexStatic() {
 	ids := map[string]string{
 		"CX-S1": at(codexStart, "func start(") + ", CAP §3.1",
-		"CX-S2": at(codexGo, "var efforts") + ", CAP §3.1",
+		"CX-S2": at(codexEfforts, "supported_reasoning_levels") + ", CAP §3.1",
 		"CX-S3": at(codexTurn, "func LastTurn") + ", CAP §3.4",
 	}
 	path, _, ok := tool("codex", ids)
@@ -335,57 +337,30 @@ func codexConfigError(out string, err error) string {
 	return firstLine(out + err.Error())
 }
 
-// cxS2: the efforts of the built-in (listed) models in Codex's models cache ⊆ the driver's efforts ⊆ their union.
+// cxS2: Codex's models cache parses through the kind's own catalog reader and its models list supported efforts: the
+// kind reads each model's efforts from `codex debug models`, so a catalog shape change fails here the night it ships.
 func cxS2(cache, where string) {
 	b, err := os.ReadFile(cache)
 	if err != nil {
 		report("SKIP", "CX-S2", "no models cache to read ("+err.Error()+")", where)
 		return
 	}
-	var f struct {
-		Models []struct {
-			Slug       string `json:"slug"`
-			Visibility string `json:"visibility"`
-			Levels     []struct {
-				Effort string `json:"effort"`
-			} `json:"supported_reasoning_levels"`
-		} `json:"models"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil {
-		report("FAIL", "CX-S2", cache+" is not the models cache this check reads: "+err.Error(), where)
+	cat, err := codexkind.ParseCatalog(b)
+	if err != nil {
+		report("FAIL", "CX-S2", cache+" is not the model catalog the kind reads: "+err.Error(), where)
 		return
 	}
-	efforts := kindOf("codex").Efforts()
-	union := map[string]bool{}
-	var unknown []string
-	listed := 0
-	for _, m := range f.Models {
-		if m.Visibility != "list" {
-			continue
-		}
-		listed++
-		for _, l := range m.Levels {
-			union[l.Effort] = true
-			if !slices.Contains(efforts, l.Effort) {
-				unknown = append(unknown, m.Slug+":"+l.Effort)
-			}
-		}
-	}
-	var unused []string
-	for _, e := range efforts {
-		if !union[e] {
-			unused = append(unused, e)
-		}
+	levels := 0
+	for _, list := range cat {
+		levels += len(list)
 	}
 	switch {
-	case listed == 0:
-		report("FAIL", "CX-S2", cache+" lists no built-in models", where)
-	case len(unknown) > 0:
-		report("FAIL", "CX-S2", "built-in models take efforts the driver refuses: "+strings.Join(unknown, ", "), where)
-	case len(unused) > 0:
-		report("FAIL", "CX-S2", "the driver takes efforts no built-in model has: "+strings.Join(unused, ", "), where)
+	case len(cat) == 0:
+		report("FAIL", "CX-S2", cache+" lists no model", where)
+	case levels == 0:
+		report("FAIL", "CX-S2", cache+"'s models list no supported reasoning level", where)
 	default:
-		report("PASS", "CX-S2", fmt.Sprintf("the %d built-in models' efforts are exactly the driver's %s", listed, strings.Join(efforts, " ")), where)
+		report("PASS", "CX-S2", fmt.Sprintf("the catalog's %d models list %d efforts", len(cat), levels), where)
 	}
 }
 

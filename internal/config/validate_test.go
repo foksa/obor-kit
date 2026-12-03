@@ -544,7 +544,7 @@ func TestModelRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	for ref, refusal := range map[string]string{"opus": "", "opus:high": "", "opus:bad": `effort "bad" is not one of claude's`,
-		"luna:xhigh": "", "luna:max": "", "terra:ultra": "", "luna:minimal": `effort "minimal" is not one of codex's (low, medium, high, xhigh, max, ultra)`, "haiku:low": "",
+		"luna:xhigh": "", "luna:max": "", "terra:ultra": "", "luna:minimal": `effort "minimal" is not one of the efforts codex debug models lists (low, medium, high, xhigh, max)`, "haiku:low": "",
 		"ghost": `"ghost" is not a model (agents.models: deepseek, fable, haiku, luna, opus, sol, sonnet, terra)`, "opus:": "names no effort"} {
 		err := cfg.CheckModelRef(ref)
 		if refusal == "" && err != nil || refusal != "" && (err == nil || !strings.Contains(err.Error(), refusal)) {

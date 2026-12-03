@@ -1,6 +1,7 @@
 package kind_test
 
 import (
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -18,10 +19,19 @@ import (
 
 // codex is the kind as obor's plugin package runs it (agents.Kind from the protocol's replies), answered in process
 // by Handle: the same requests and replies as the binary's, without the exec.
-func codex(t *testing.T) agents.Kind {
+func codex(t *testing.T) agents.Kind { return codexHandler(t, kind.Handle) }
+
+// codexCatalog is codex with out as `codex debug models`'s answer (the bundled attempt too): no codex runs.
+func codexCatalog(t *testing.T, out string) agents.Kind {
+	t.Helper()
+	return codexHandler(t, kind.HandleModels(func(bool) ([]byte, error) { return []byte(out), nil }))
+}
+
+// codexHandler is the kind as obor's plugin package runs it, answered in process by h.
+func codexHandler(t *testing.T, h func(call string, req []byte) ([]byte, error)) agents.Kind {
 	t.Helper()
 	const cmd = "obor-kind-codex"
-	plugin.Local[cmd] = kind.Handle
+	plugin.Local[cmd] = h
 	t.Cleanup(func() { delete(plugin.Local, cmd) })
 	k := agents.Plugins.Kind(kind.Name, cmd, t.TempDir())
 	if k.Name() != kind.Name || k.Caps().Status != agents.StatusTranscript {
@@ -153,8 +163,8 @@ func TestKind(t *testing.T) {
 	if got := agents.ProjectConfigOf(k); got != ".codex/config.toml" {
 		t.Errorf("ProjectConfigOf = %q", got)
 	}
-	if k.Vars() != nil || !slices.Equal(k.Efforts(), []string{"low", "medium", "high", "xhigh", "max", "ultra"}) {
-		t.Errorf("Vars = %q, Efforts = %q", k.Vars(), k.Efforts())
+	if k.Vars() != nil || k.Efforts() != nil {
+		t.Errorf("Vars = %q, Efforts = %q; want none: the CLI states the efforts", k.Vars(), k.Efforts())
 	}
 	e := k.(agents.ModelEditor)
 	if got := e.WithModel(nil, "luna"); !slices.Equal(got, []string{"-m", "luna"}) {
@@ -784,5 +794,109 @@ func TestInstallCheck(t *testing.T) {
 			"until the owner clears the flag: " + fix + " (obor applies no fix)"; refusal != w {
 			t.Errorf("%s: refusal %q, want %q", tc.name, refusal, w)
 		}
+	}
+}
+
+// catalogFixture is a `codex debug models` answer: terra takes no max (and no ultra), luna no ultra.
+const catalogFixture = `{"models":[
+ {"slug":"gpt-6.1-terra","supported_reasoning_levels":[
+   {"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"}]},
+ {"slug":"gpt-6.1-luna","supported_reasoning_levels":[
+   {"effort":"low"},{"effort":"medium"},{"effort":"high"},{"effort":"xhigh"},{"effort":"max"}]}
+]}`
+
+// The efforts are the model's own catalog entry: an effort the model lists passes, one it lacks is refused (another
+// model's list never stands in), and a model the catalog lacks (or a start that names none) warns and passes.
+func TestEffortsPerModel(t *testing.T) {
+	k := codexCatalog(t, catalogFixture)
+	lister, ok := k.(agents.EffortLister)
+	if !ok {
+		t.Fatalf("precondition: the kind answers efforts")
+	}
+	for _, c := range []struct {
+		name, model, effort string
+		list                []string
+		warning             string
+		passes              bool
+	}{
+		{"a model's effort", "gpt-6.1-terra", "high", []string{"low", "medium", "high", "xhigh"}, "", true},
+		{"a model without max refuses it", "gpt-6.1-terra", "max", []string{"low", "medium", "high", "xhigh"}, "", false},
+		{"a model without ultra refuses it", "gpt-6.1-luna", "ultra",
+			[]string{"low", "medium", "high", "xhigh", "max"}, "", false},
+		{"a model takes its own max", "gpt-6.1-luna", "max",
+			[]string{"low", "medium", "high", "xhigh", "max"}, "", true},
+		{"a model the catalog lacks warns and passes", "gpt-0-bogus", "max", nil, `lists no model "gpt-0-bogus"`, true},
+		{"a start that names no model warns and passes", "", "max", nil, "names no model", true},
+	} {
+		list, ok := lister.EffortList(c.model, nil)
+		if !ok {
+			t.Fatalf("%s: the kind answered no list", c.name)
+		}
+		if !slices.Equal(list.List, c.list) {
+			t.Errorf("%s: list = %q, want %q", c.name, list.List, c.list)
+		}
+		if c.warning != "" && !strings.Contains(list.Warning, c.warning) {
+			t.Errorf("%s: warning = %q, want it to name %q", c.name, list.Warning, c.warning)
+		}
+		if err := agents.CheckEffortOf(k, c.model, nil, c.effort); (err == nil) != c.passes {
+			t.Errorf("%s: check = %v, want passes = %v", c.name, err, c.passes)
+		}
+	}
+}
+
+// A model the type's args name is the start's model when the entry names none.
+func TestEffortsModelFromArgs(t *testing.T) {
+	k := codexCatalog(t, catalogFixture)
+	list, ok := k.(agents.EffortLister).EffortList("", []string{"-a", "never", "-m", "gpt-6.1-luna"})
+	if !ok || !slices.Equal(list.List, []string{"low", "medium", "high", "xhigh", "max"}) {
+		t.Fatalf("list = %+v, ok = %v; want luna's efforts", list, ok)
+	}
+	if err := agents.CheckEffortOf(k, "", []string{"--model=gpt-6.1-luna"}, "ultra"); err == nil ||
+		!strings.Contains(err.Error(), "not one of the efforts") {
+		t.Errorf("check = %v, want the args' model to refuse ultra", err)
+	}
+}
+
+// A fetch that fails or answers something else retries --bundled, and its source is the bundled command.
+func TestEffortsBundledRetry(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		first func() ([]byte, error)
+	}{
+		{"the fetched catalog fails", func() ([]byte, error) { return nil, errors.New("no network") }},
+		{"the fetched catalog does not parse", func() ([]byte, error) { return []byte(`{"models":`), nil }},
+		{"the fetched catalog lists no model", func() ([]byte, error) { return []byte(`{"models":[]}`), nil }},
+	} {
+		var calls []bool
+		k := codexHandler(t, kind.HandleModels(func(bundled bool) ([]byte, error) {
+			calls = append(calls, bundled)
+			if !bundled {
+				return c.first()
+			}
+			return []byte(catalogFixture), nil
+		}))
+		list, ok := k.(agents.EffortLister).EffortList("gpt-6.1-luna", nil)
+		if !ok {
+			t.Fatalf("%s: the kind answered no list", c.name)
+		}
+		if !slices.Equal(calls, []bool{false, true}) {
+			t.Errorf("%s: calls = %v, want the fetched run then the bundled one", c.name, calls)
+		}
+		if !slices.Equal(list.List, []string{"low", "medium", "high", "xhigh", "max"}) ||
+			list.Source != "codex debug models --bundled" {
+			t.Errorf("%s: list = %+v, want the bundled catalog", c.name, list)
+		}
+	}
+}
+
+// No catalog read at all is a warning and no list: the effort goes unchecked, never refused.
+func TestEffortsUnreadable(t *testing.T) {
+	k := codexHandler(t, kind.HandleModels(func(bool) ([]byte, error) { return nil, errors.New("no codex") }))
+	list, ok := k.(agents.EffortLister).EffortList("gpt-6.1-luna", nil)
+	if !ok || len(list.List) != 0 || !strings.Contains(list.Warning, "could not read the efforts codex takes") {
+		t.Fatalf("list = %+v, ok = %v; want a warning and no list", list, ok)
+	}
+	if err := agents.CheckEffortOf(k, "gpt-6.1-luna", nil, "max"); err != nil {
+		t.Errorf("check = %v, want an unchecked effort to pass", err)
 	}
 }

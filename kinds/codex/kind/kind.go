@@ -2,8 +2,8 @@
 // obor-kind-codex (kinds/codex): `resume <sid>` first, obor's fixed flags, obor's MCP server as -c options on every
 // start (~/.codex/config.toml is never edited), the user's MCP servers off on a lane's start, the args'
 // sandbox and approval flags dropped where the project's file sets them (start.go), /quit, `codex exec` denied, rollout
-// transcripts (turn.go), prompts typed, the install's quarantine check (install-check). Handle is one request; obor
-// answers it in process (plugin.Local), as a test binary does (testkit).
+// transcripts (turn.go), prompts typed, the install's quarantine check (install-check), the efforts each model states
+// (efforts.go). Handle is one request; obor answers it in process (plugin.Local), as a test binary does (testkit).
 package kind
 
 import (
@@ -30,11 +30,6 @@ const ConfigFile = ".codex/config.toml"
 // /sessions/YYYY/MM/DD/rollout-<time>-<sid>.jsonl.
 const TranscriptGlob = "${CODEX_HOME}/sessions/*/*/*/rollout-*-{sid}.jsonl"
 
-// efforts are Codex's model_reasoning_effort values: `codex --help` lists none, so they are the efforts of Codex 0.166's
-// built-in models (low, medium, high, xhigh, max, ultra; luna tops out at max, per-model limits are not checked;
-// no minimal).
-var efforts = []string{"low", "medium", "high", "xhigh", "max", "ultra"}
-
 // installFiles are the binaries of a Codex package, side by side: Codex spawns the code-mode host for every tool
 // call (0.167) and the exec server for commands. obor reads their quarantine flags for install-check.
 var installFiles = []string{"codex", "codex-code-mode-host", "codex-exec-server"}
@@ -57,6 +52,7 @@ type request struct {
 	Args        []string          `json:"args"`
 	Resume      string            `json:"resume"`
 	Prompt      string            `json:"prompt"`
+	Model       string            `json:"model"`
 	Effort      string            `json:"effort"`
 	TrimUser    bool              `json:"trim_user"`
 	StrictMCP   bool              `json:"strict_mcp"`
@@ -74,7 +70,18 @@ type request struct {
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
 // call this kind does not answer. A start the kind refuses is a reply with error, not an error.
-func Handle(call string, req []byte) ([]byte, error) {
+func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, catalog) }
+
+// HandleModels is Handle with run as `codex debug models` in place of the CLI (a test's fixture): bundled true is
+// the retry with --bundled. It runs no codex.
+func HandleModels(run func(bundled bool) ([]byte, error)) func(call string, req []byte) ([]byte, error) {
+	return func(call string, req []byte) ([]byte, error) {
+		return handle(call, req, func() (Catalog, string, error) { return readCatalog(run) })
+	}
+}
+
+// handle is Handle with cat as the model catalog.
+func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byte, error) {
 	var in request
 	if err := json.Unmarshal(req, &in); err != nil {
 		return nil, fmt.Errorf("malformed request: %v", err)
@@ -94,6 +101,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = installCheck(in.Files)
 	case "turn":
 		reply = turn(in)
+	case "efforts":
+		reply = efforts(in, cat)
 	case "project-warnings":
 		reply = map[string]any{"warnings": projectWarnings(in.Dir)}
 	default:
@@ -108,14 +117,14 @@ func Handle(call string, req []byte) ([]byte, error) {
 // the input. Headless: `codex exec` (alias e, owner 2026-10-27); exec also as a later word, as codex's optional prompt
 // precedes its subcommand (`codex "hello" exec hi`); the alias is too short to count there (ValueOpts: codex --help).
 // Not ready: Codex updated itself and exited. Typed: every line is typed into the pane, no inbox. MCP: obor's server
-// as launch args on every start, nothing installed. Model: -m <id>. Install files: the package's binaries
-// install-check reads.
+// as launch args on every start, nothing installed. Model: -m <id>. Efforts: per model, from `codex debug models`
+// (efforts). Install files: the package's binaries install-check reads.
 func describe() map[string]any {
 	return map[string]any{
 		"name":         Name,
 		"status":       "transcript",
 		"caps":         map[string]any{"hooks": "none", "resume": true, "sessions": true},
-		"efforts":      efforts,
+		"efforts_call": true,
 		"env":          []string{"HOME", "CODEX_HOME"},
 		"env_defaults": map[string]string{"CODEX_HOME": "${HOME}/.codex"},
 		"stop":         map[string]any{"quit": "/quit", "clear_input": []string{"ctrl+u"}},
