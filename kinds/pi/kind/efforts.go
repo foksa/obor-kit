@@ -45,8 +45,8 @@ func readEfforts(bin string) ([]string, string, error) {
 }
 
 // helpOutput is bin --help in a temp dir (outside the start's project) and without --approve, in its own process
-// group, under effortsLimit: its output, or an error naming the failure (a non-zero exit with its stderr's last line,
-// a timeout, no bin). The group is killed with it.
+// group, under effortsLimit: its stdout and stderr together (pi's stream is unverified), or an error naming the
+// failure (a non-zero exit with its stderr's last line, a timeout, no bin). The group is killed with it.
 func helpOutput(bin string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), effortsLimit)
 	defer cancel()
@@ -82,5 +82,5 @@ func helpOutput(bin string) ([]byte, error) {
 	case err != nil:
 		return nil, err
 	}
-	return stdout.Bytes(), nil
+	return agents.HelpText(stdout.Bytes(), stderr.Bytes()), nil
 }

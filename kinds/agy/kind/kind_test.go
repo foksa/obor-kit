@@ -53,14 +53,26 @@ const stubHelp = "Usage: agy [options]\n" +
 	"  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)\n" +
 	"  -i                              Short alias for --prompt-interactive\n"
 
-// stubAGY puts an `agy` on PATH whose `--help` prints stubHelp and whose `models` prints out (code 0) or fails with
-// exit code and an error line on stderr; ran reports whether it ran with arg. Each run appends arg to a marker file.
+// stubAGY puts an `agy` on PATH whose `--help` prints stubHelp on stdout and whose `models` prints out (code 0) or
+// fails with exit code and an error line on stderr; ran reports whether it ran with arg. Each run appends arg to a
+// marker file.
 func stubAGY(t *testing.T, out string, code int) (ran func(arg string) bool) {
+	t.Helper()
+	return stubAGYHelp(t, out, code, false)
+}
+
+// stubAGYHelp is stubAGY with its --help listing on stdout, or on stderr when helpStderr is set (agy 1.5.23 writes
+// it there).
+func stubAGYHelp(t *testing.T, out string, code int, helpStderr bool) (ran func(arg string) bool) {
 	t.Helper()
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
+	help := "cat <<'EOF'\n" + stubHelp + "EOF\n"
+	if helpStderr {
+		help = "cat >&2 <<'EOF'\n" + stubHelp + "EOF\n"
+	}
 	body := "#!/bin/sh\nprintf '%s\\n' \"$1\" >> " + marker + "\n"
-	body += "case \"$1\" in\n  --help) cat <<'EOF'\n" + stubHelp + "EOF\n    ;;\n  models)\n"
+	body += "case \"$1\" in\n  --help) " + help + "    ;;\n  models)\n"
 	if code == 0 {
 		body += "cat <<'EOF'\n" + out + "EOF\n"
 	} else {
@@ -178,20 +190,35 @@ func started(t *testing.T, k agents.Kind, in agents.Start) ([]string, map[string
 	return l.Args, settings, nil
 }
 
-// The efforts come from `agy --help` (the stub's line): the manifest names none, the call reads the line, an effort in
-// it passes and one outside it is refused naming the list and where it was read.
+// The efforts come from `agy --help` (the stub's line) on the stream agy prints it on (1.5.23 writes it on stderr): the
+// manifest names none, the call reads the line, an effort in it passes and one outside it is refused naming the list
+// and where it was read.
 func TestEfforts(t *testing.T) {
-	k := agy(t, t.TempDir())
-	want := []string{"low", "medium", "high", "xhigh", "max"}
-	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
-		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
-	}
-	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "xhigh"); err != nil {
-		t.Errorf("an effort the --help line lists: %v", err)
-	}
-	got := `effort "turbo" is not one of the efforts agy --help lists (low, medium, high, xhigh, max)`
-	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "turbo"); err == nil || err.Error() != got {
-		t.Errorf("an effort the --help line lacks: %v, want %q", err, got)
+	for _, c := range []struct {
+		name       string
+		helpStderr bool
+	}{
+		{"the help on stdout", false},
+		{"the help on stderr", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			k := agy(t, t.TempDir())
+			ran := stubAGYHelp(t, stubList, 0, c.helpStderr)
+			want := []string{"low", "medium", "high", "xhigh", "max"}
+			if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+				t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
+			}
+			if !ran("--help") {
+				t.Error("precondition: the stub agy ran")
+			}
+			if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "xhigh"); err != nil {
+				t.Errorf("an effort the --help line lists: %v", err)
+			}
+			got := `effort "turbo" is not one of the efforts agy --help lists (low, medium, high, xhigh, max)`
+			if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "turbo"); err == nil || err.Error() != got {
+				t.Errorf("an effort the --help line lacks: %v, want %q", err, got)
+			}
+		})
 	}
 }
 
