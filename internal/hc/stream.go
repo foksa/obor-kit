@@ -8,6 +8,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/linestream"
 	"obor/internal/project"
 )
@@ -63,7 +64,7 @@ func (p Panes) Subscribe(ctx context.Context) (*port.Stream, error) {
 		return nil, &Error{Op: "events.subscribe", Msg: "no seq in the answer"}
 	}
 	_ = s.c.SetDeadline(time.Time{})
-	str := &stream{kinds: p.C.kinds, seq: *sub.Seq, recs: map[string]Record{}}
+	str := &stream{kinds: func() agents.Kinds { return shellpane.Kinds(p.C.Kinds) }, seq: *sub.Seq, recs: map[string]Record{}}
 	for _, r := range sub.Terminals {
 		if r.State == "live" {
 			str.recs[r.Address] = r
@@ -76,7 +77,7 @@ func (p Panes) Subscribe(ctx context.Context) (*port.Stream, error) {
 		End:   func(err error) error { return connError(ctx, "events.subscribe", err) },
 		Quiet: HeartbeatLost, QuietErr: &Error{Op: "events.subscribe", Msg: fmt.Sprintf("no heartbeat for %s", HeartbeatLost), down: true},
 	})
-	return &port.Stream{Snapshot: snapshot(p.C.kinds(), s.hello, st, sub.Terminals), C: ls.C(), Err: ls.Err, Close: ls.Close}, nil
+	return &port.Stream{Snapshot: snapshot(shellpane.Kinds(p.C.Kinds), s.hello, st, sub.Terminals), C: ls.C(), Err: ls.Err, Close: ls.Close}, nil
 }
 
 // stream is one subscription's copy of each live terminal's record, which its lines (linestream) are applied to.

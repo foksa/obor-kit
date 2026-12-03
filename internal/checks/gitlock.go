@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/background"
 	"obor/internal/project"
 )
 
@@ -106,14 +107,14 @@ func lockGone(ctx context.Context, out io.Writer, alive func(string) bool, dir, 
 // gitAlive reports whether a git process runs in one of the worktrees of dir's repository (its cwd inside one); a git
 // whose cwd cannot be read counts as running, as does any doubt (ps or the worktree list unreadable).
 func gitAlive(dir string) bool {
-	out, err := exec.Command("ps", "-axo", "pid=,comm=").Output()
+	procs, err := background.ReadProcs(context.Background())
 	if err != nil {
 		return true
 	}
 	var pids []string
-	for _, l := range strings.Split(string(out), "\n") {
-		if f := strings.Fields(l); len(f) == 2 && filepath.Base(f[1]) == "git" {
-			pids = append(pids, f[0])
+	for _, p := range procs {
+		if filepath.Base(p.Comm) == "git" {
+			pids = append(pids, strconv.Itoa(p.PID))
 		}
 	}
 	if len(pids) == 0 {

@@ -9,6 +9,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/osnotify"
 	"obor/internal/progstatus"
 )
@@ -217,7 +218,7 @@ func (p Panes) Snapshot(ctx context.Context) (port.Snapshot, error) {
 	if err != nil {
 		return port.Snapshot{}, err
 	}
-	return snapshot(p.C.kinds(), v, st, terms), nil
+	return snapshot(shellpane.Kinds(p.C.Kinds), v, st, terms), nil
 }
 
 // sessions is session.list.

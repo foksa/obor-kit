@@ -16,6 +16,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/linestream"
 	"obor/internal/project"
 )
@@ -56,7 +57,8 @@ func (p Panes) Subscribe(ctx context.Context) (*port.Stream, error) {
 	if err != nil {
 		return fail(err)
 	}
-	str := &stream{ctx: ctx, kinds: p.C.kinds, reads: p.C.reads(), labels: map[string]string{}, terms: map[string]term{}}
+	str := &stream{ctx: ctx, kinds: func() agents.Kinds { return shellpane.Kinds(p.C.Kinds) }, reads: p.C.reads(),
+		labels: map[string]string{}, terms: map[string]term{}}
 	for _, s := range ss {
 		str.labels[s.ID] = s.Label
 	}
@@ -64,7 +66,7 @@ func (p Panes) Subscribe(ctx context.Context) (*port.Stream, error) {
 		str.terms[t.Block.ID] = t
 	}
 	ls.Run(linestream.Rules[port.Event]{Apply: str.apply, End: src.end})
-	return &port.Stream{Snapshot: snapshot(p.C.kinds(), v, st, terms), C: ls.C(), Err: ls.Err, Close: ls.Close}, nil
+	return &port.Stream{Snapshot: snapshot(shellpane.Kinds(p.C.Kinds), v, st, terms), C: ls.C(), Err: ls.Err, Close: ls.Close}, nil
 }
 
 // source is one `rex events --all --json` process: its stdout's lines with the client lines dropped (clientLine), and
@@ -238,7 +240,7 @@ const syncWait = time.Second
 // that call, so a snapshot read after it misses no event. Its answer is the snapshot's server.status. It gives up
 // after the client's timeout, or when the stream's process exits (its failure: exit status 4 is no server).
 func (cl *Client) sync(ctx context.Context, src *source) (serverStatus, error) {
-	deadline := time.Now().Add(cl.timeout())
+	deadline := time.Now().Add(shellpane.Timeout(cl.Timeout))
 	for {
 		var st serverStatus
 		var pid int
@@ -257,7 +259,7 @@ func (cl *Client) sync(ctx context.Context, src *source) (serverStatus, error) {
 		case ctx.Err() != nil:
 			return serverStatus{}, &Error{Op: "events", Msg: ctx.Err().Error(), down: true}
 		case time.Now().After(deadline):
-			return serverStatus{}, &Error{Op: "events", Msg: fmt.Sprintf("the stream showed no server.status call's client within %s", cl.timeout())}
+			return serverStatus{}, &Error{Op: "events", Msg: fmt.Sprintf("the stream showed no server.status call's client within %s", shellpane.Timeout(cl.Timeout))}
 		}
 	}
 }

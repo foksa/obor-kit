@@ -3,6 +3,7 @@ package shellpane_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
 )
@@ -167,5 +169,52 @@ func TestStartTypingFails(t *testing.T) {
 func TestCommandLine(t *testing.T) {
 	if got := shellpane.CommandLine("claude", []string{"--model", "a b's", ""}); got != `claude --model 'a b'\''s' ''` {
 		t.Errorf("CommandLine = %s", got)
+	}
+}
+
+// Agents is the panes whose status names an agent, in their order; a pane at a shell names none.
+func TestAgents(t *testing.T) {
+	ps := []port.Pane{{ID: "p1", Agent: "claude"}, {ID: "p2"}, {ID: "p3", Agent: "codex", Label: "w1"}}
+	got := shellpane.Agents(ps)
+	if len(got) != 2 || got[0].ID != "p1" || got[1].ID != "p3" {
+		t.Errorf("Agents = %+v, want p1 and p3", got)
+	}
+	if got := shellpane.Agents(nil); got == nil || len(got) != 0 {
+		t.Errorf("no panes: Agents = %#v, want an empty list", got)
+	}
+}
+
+// Kinds is the client's function read once per call, the compiled kinds when it has none (and never a call).
+func TestKinds(t *testing.T) {
+	k := agents.WithPlugins(nil)
+	calls := 0
+	if got := shellpane.Kinds(func() agents.Kinds { calls++; return k }); calls != 1 || !reflect.DeepEqual(got, k) {
+		t.Errorf("Kinds = %+v after %d calls, want the function's %+v after one", got, calls, k)
+	}
+	if got := shellpane.Kinds(nil); !reflect.DeepEqual(got, agents.Kinds{}) {
+		t.Errorf("no function: Kinds = %+v, want the compiled kinds", got)
+	}
+}
+
+// Timeout is the client's, else the 10 s every request and a stream's sync get.
+func TestTimeout(t *testing.T) {
+	if got := shellpane.Timeout(3 * time.Second); got != 3*time.Second {
+		t.Errorf("Timeout = %s, want the client's 3s", got)
+	}
+	if got := shellpane.Timeout(0); got != 10*time.Second {
+		t.Errorf("Timeout = %s, want 10s", got)
+	}
+}
+
+// LastLines is text's last n lines; n ≤ 0 and a text no longer than n are the text.
+func TestLastLines(t *testing.T) {
+	text := "a\nb\nc"
+	for _, c := range []struct {
+		n    int
+		want string
+	}{{2, "b\nc"}, {5, text}, {0, text}, {-1, text}, {1, "c"}} {
+		if got := shellpane.LastLines(text, c.n); got != c.want {
+			t.Errorf("LastLines(%d) = %q, want %q", c.n, got, c.want)
+		}
 	}
 }

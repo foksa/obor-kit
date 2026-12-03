@@ -50,7 +50,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -58,6 +57,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/background"
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/roles"
@@ -91,8 +91,11 @@ type Launcher struct {
 	// Kill sends sig to process group pgid (an exited agent's leftover MCP servers, or with force an agent that ignored
 	// /exit); nil: kill(2) on -pgid.
 	Kill func(pgid int, sig syscall.Signal) error
-	// PS runs ps with args (a suspended agent: the shell's stopped child); nil: the ps on PATH.
+	// PS runs ps with args; nil: the ps on PATH.
 	PS func(args ...string) ([]byte, error)
+	// Procs is the machine's process table, read by a suspended check for a stopped child of the pane's shell; nil:
+	// background.ReadProcs (the one ps).
+	Procs func(ctx context.Context) ([]background.Proc, error)
 	// Sched is how long a scheduled restart of the caller's own pane waits for the agent to go idle (default 10 min).
 	Sched time.Duration
 	// Spawn starts `obor <args>` detached (own session) in dir, its output appended to the file out, with the env
@@ -396,17 +399,25 @@ func (l *Launcher) suspended(ctx context.Context, t *target) error {
 		return nil
 	}
 	// herdr's process info lists only the foreground group: a stopped child of the shell (Ctrl+Z) is not in it.
-	out, err := l.ps("-A", "-o", "ppid=,stat=,pid=,comm=")
+	procs, err := l.procs(ctx)
 	if err != nil {
 		l.say("warning: cannot check pane %s for a suspended agent (ps: %v)", t.pane, err)
 	}
-	for _, line := range strings.Split(string(out), "\n") {
-		if f := strings.Fields(line); len(f) >= 4 && f[0] == strconv.Itoa(pi.ShellPID) && strings.HasPrefix(f[1], "T") {
-			l.say("pane %s: %s (pid %s) is stopped", t.pane, strings.Join(f[3:], " "), f[2])
+	for _, p := range procs {
+		if p.PPID == pi.ShellPID && strings.HasPrefix(p.Stat, "T") {
+			l.say("pane %s: %s (pid %d) is stopped", t.pane, p.Comm, p.PID)
 			return project.Failf("%s is suspended in pane %s (Ctrl+Z): fg it and /exit, or close the pane", t.agent, t.pane)
 		}
 	}
 	return nil
+}
+
+// procs is the machine's process table (Launcher.Procs, else background.ReadProcs).
+func (l *Launcher) procs(ctx context.Context) ([]background.Proc, error) {
+	if l.Procs != nil {
+		return l.Procs(ctx)
+	}
+	return background.ReadProcs(ctx)
 }
 
 // dispatchType puts the type a dispatch chose into t.info (a lane is a pool, the task's type picks the

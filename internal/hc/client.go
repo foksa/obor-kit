@@ -26,6 +26,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/herdrapp"
 	"obor/internal/project"
 	"obor/internal/version"
@@ -130,21 +131,6 @@ type Client struct {
 	Kinds func() agents.Kinds
 }
 
-// kinds are the kinds now (Client.Kinds).
-func (cl *Client) kinds() agents.Kinds {
-	if cl.Kinds == nil {
-		return agents.Kinds{}
-	}
-	return cl.Kinds()
-}
-
-func (cl *Client) timeout() time.Duration {
-	if cl.Timeout > 0 {
-		return cl.Timeout
-	}
-	return 10 * time.Second
-}
-
 // hello is hello's answer, as far as obor reads it.
 type hello struct {
 	Generation int      `json:"generation"`
@@ -186,7 +172,7 @@ func (cl *Client) open(ctx context.Context, op string) (*session, error) {
 	context.AfterFunc(ctx, func() { c.Close() })
 	deadline, ok := ctx.Deadline()
 	if !ok {
-		deadline = time.Now().Add(cl.timeout())
+		deadline = time.Now().Add(shellpane.Timeout(cl.Timeout))
 	}
 	_ = c.SetDeadline(deadline) // a stream clears it
 	s := &session{c: c, r: bufio.NewReaderSize(c, 1<<20)}
@@ -203,7 +189,7 @@ func (cl *Client) open(ctx context.Context, op string) (*session, error) {
 
 // do runs fn on a new session, the whole of it bounded by the client's timeout.
 func (cl *Client) do(ctx context.Context, op string, fn func(ctx context.Context, s *session) error) error {
-	return cl.doFor(ctx, op, cl.timeout(), fn)
+	return cl.doFor(ctx, op, shellpane.Timeout(cl.Timeout), fn)
 }
 
 // doFor runs fn on a new session, the whole of it bounded by d.
@@ -335,7 +321,7 @@ func (cl *Client) Pane(ctx context.Context, pane string) (port.Pane, error) {
 	if err != nil {
 		return port.Pane{}, err
 	}
-	p := r.pane(cl.kinds())
+	p := r.pane(shellpane.Kinds(cl.Kinds))
 	p.Group = ""
 	return p, nil
 }
@@ -363,7 +349,7 @@ func (cl *Client) Panes(ctx context.Context) ([]port.Pane, error) {
 	out := []port.Pane{}
 	for _, rec := range r.Terminals {
 		if rec.State == "live" {
-			p := rec.pane(cl.kinds())
+			p := rec.pane(shellpane.Kinds(cl.Kinds))
 			p.Group = ""
 			out = append(out, p)
 		}
@@ -392,19 +378,7 @@ func (cl *Client) read(ctx context.Context, pane string, lines int) (string, err
 	if r.Text == nil {
 		return "", &Error{Op: "terminal.read", Msg: "no text in the answer"}
 	}
-	return lastLines(*r.Text, lines), nil
-}
-
-// lastLines is text's last n lines (n ≤ 0: text).
-func lastLines(text string, n int) string {
-	if n <= 0 {
-		return text
-	}
-	ls := strings.Split(text, "\n")
-	if len(ls) <= n {
-		return text
-	}
-	return strings.Join(ls[len(ls)-n:], "\n")
+	return shellpane.LastLines(*r.Text, lines), nil
 }
 
 // ProcessInfo is the terminal's shell and its foreground (terminal.get's pid and foreground): hc names only the

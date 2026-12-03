@@ -9,6 +9,7 @@ import (
 
 	"obor/internal/app/layout"
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 )
 
 // setup.go: port.TerminalSetup over Rex beside Place (place.go): the agents, the restart hint, a project rename's
@@ -17,19 +18,13 @@ import (
 
 var _ port.TerminalSetup = (*Client)(nil)
 
-// Agents is every block whose agent's report counts (Pane.Agent), with its label and cwd.
+// Agents is every block whose agent's report counts (Pane.Agent), with its label and cwd: app/shellpane's list.
 func (cl *Client) Agents(ctx context.Context) ([]port.Pane, error) {
 	ps, err := cl.Panes(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := []port.Pane{}
-	for _, p := range ps {
-		if p.Agent != "" {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return shellpane.Agents(ps), nil
 }
 
 // ResumeHint is "": a Rex server that restores its sessions brings each block back as a fresh login shell, never its
@@ -102,7 +97,7 @@ func (cl *Client) CloseProject(ctx context.Context, c port.CloseProject) ([]stri
 		}
 		left := len(blocks)
 		for _, t := range ts {
-			if c.Ours != nil && !c.Ours(t.pane(cl.kinds())) {
+			if c.Ours != nil && !c.Ours(t.pane(shellpane.Kinds(cl.Kinds))) {
 				continue
 			}
 			if !c.Dry {

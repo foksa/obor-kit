@@ -2,7 +2,7 @@
 // login shell (hc's terminals, Rex's blocks): the agent start (Start: the command line typed, then up by the status
 // rule) and the wait for an agent's status (WaitStatus, over the terminal's port.Panes). Each adapter gives its own
 // facts (Terminal: a pane as the start reads it, its label, the typing); the rules are here, once. It imports
-// app/port and progstatus only.
+// app/port, progstatus, project and agents only.
 package shellpane
 
 import (
@@ -12,9 +12,51 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/project"
 )
+
+// Agents is ps's panes whose program reports an agent (Pane.Agent), with its label and cwd: the terminal setup's list,
+// read the same way by hc's terminals and Rex's blocks.
+func Agents(ps []port.Pane) []port.Pane {
+	out := []port.Pane{}
+	for _, p := range ps {
+		if p.Agent != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// Kinds is a client's kinds now: its Kinds function's answer, or the compiled kinds when it has none (a client's
+// Kinds field is nil).
+func Kinds(f func() agents.Kinds) agents.Kinds {
+	if f == nil {
+		return agents.Kinds{}
+	}
+	return f()
+}
+
+// Timeout is a client's bound on one request: d, or 10 s when d is 0 (a client's Timeout field).
+func Timeout(d time.Duration) time.Duration {
+	if d > 0 {
+		return d
+	}
+	return 10 * time.Second
+}
+
+// LastLines is text's last n lines (n ≤ 0: text).
+func LastLines(text string, n int) string {
+	if n <= 0 {
+		return text
+	}
+	ls := strings.Split(text, "\n")
+	if len(ls) <= n {
+		return text
+	}
+	return strings.Join(ls[len(ls)-n:], "\n")
+}
 
 // Look is a pane as a start reads it: the pane as the terminal reports it (Group not set), whether its shell is up
 // (something holds its foreground), the program other than the pane's shell that holds the foreground ("" at the
