@@ -87,7 +87,7 @@ func fakeCLI(t *testing.T, dir, content string, at time.Time) string {
 // An efforts cache reads the list once per CLI binary: a second look at the same binary is the kept file's list
 // (no read), another binary (its size and mtime) reads it again. A read that fails gives the last kept list with a
 // warning naming why and the list's source; with none kept, no list and that warning; no binary on PATH fails as a
-// read does. A per-process list ignores a kept file and reads once in the process.
+// read does. A per-process list (its memo) ignores a kept file and reads once per memo, the process's.
 func TestEffortsCache(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -148,12 +148,16 @@ func TestEffortsCache(t *testing.T) {
 	// per process: a kept list of this very binary does not count; one read, then this process's list
 	fail, list, source = nil, []string{"medium"}, "fakecli debug models"
 	n := len(reads)
-	p := agents.EffortsCache{File: file, Program: "fakecli", PerProcess: true, Read: read}
+	p := agents.EffortsCache{File: file, Program: "fakecli", Process: &agents.EffortsMemo{}, Read: read}
 	if got := p.List(); !slices.Equal(got.List, list) || len(reads) != n+1 {
 		t.Errorf("per process, first look = %+v, %d reads; want a read despite the kept file", got, len(reads)-n)
 	}
 	list = []string{"changed"}
 	if got := p.List(); !slices.Equal(got.List, []string{"medium"}) || len(reads) != n+1 {
 		t.Errorf("per process, second look = %+v, %d reads; want this process's list, no read", got, len(reads)-n)
+	}
+	p.Process = &agents.EffortsMemo{} // another process: its own memo
+	if got := p.List(); !slices.Equal(got.List, []string{"changed"}) || len(reads) != n+2 {
+		t.Errorf("another process's memo = %+v, %d reads; want it read again", got, len(reads)-n)
 	}
 }
