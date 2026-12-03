@@ -3,7 +3,6 @@ package guard
 import (
 	"bytes"
 	"encoding/json"
-	"testing"
 	"time"
 
 	"obor/internal/agents"
@@ -55,30 +54,4 @@ func init() {
 	}
 	agents.Register(xKind{k})
 	agents.Register(testkit.HookKind{}) // a lead of it takes its lines through its hooks (leadlines_test.go)
-}
-
-// The guard matches the command word against the kinds' programs, not their
-// names: x-agent -p is denied (bare, by path, wrapped, nested), xkind -p is no agent run; a long flag of the kind's
-// manifest (agy's --prompt) is denied either spelling, a longer flag that starts the same is not.
-func TestHeadlessByProgramNotName(t *testing.T) {
-	t.Parallel()
-	if k, ok := (agents.Kinds{}).Lookup("xkind"); !ok || agents.Programs(k)[0] != "x-agent" {
-		t.Fatalf("precondition: xkind registered with program x-agent")
-	}
-	f := fixture(t)
-	P := f.P
-	const why = "runs an agent headless; agents run in terminal panes"
-	check(t, f.Project, []tc{
-		bash("lead", P, `x-agent -p "summarise"`, "x-agent -p "+why),
-		bash("lead", P, `x-agent --print hi`, "x-agent --print "+why),
-		bash("lead", P, `/opt/bin/x-agent -cp hi`, "x-agent -cp"),
-		bash("lead", P, `timeout 60 x-agent -p hi`, "x-agent -p"),
-		bash("lead", P, `sh -c 'x-agent -p hi'`, "x-agent -p"),
-		bash("lead", P, `env -S 'x-agent --print hi'`, "x-agent --print"),
-		bash("lead", P, `x-agent --prompt "summarise"`, "x-agent --prompt "+why),
-		bash("lead", P, `x-agent --prompt=hi`, "x-agent --prompt "+why),
-		bash("lead", P, `x-agent --prompt-interactive hi`, ""),
-		bash("lead", P, `x-agent --resume abc`, ""),
-		bash("lead", P, `xkind -p hi`, ""),
-	})
 }

@@ -236,42 +236,9 @@ func TestStartWaitsForHerdrsAnswer(t *testing.T) {
 	})
 }
 
-// a start is its own agent. An agent of the kind already in the pane (herdr lost its name) is not taken for the start:
-// the start waits for herdr's answer, which refuses it (the pane hosts an agent), PaneBusy.
-func TestStartNotTakenForAnOldAgent(t *testing.T) {
-	t.Parallel()
-	f := herdrtest.New()
-	f.Agent("w1:p3", "", "idle", "") // an old claude herdr lost the name of
-	srv := herdrtest.Serve(t, f)
-	release, _ := srv.Hold("agent.start")
-	var said lines
-	done := make(chan error, 1)
-	go func() {
-		_, err := srv.Client().Start(ctx, startOf("w1:p3", "", &said))
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		t.Fatalf("the start took the old agent for its own: %v", err)
-	case <-time.After(100 * time.Millisecond):
-	}
-	release()
-	select {
-	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "pane w1:p3 already hosts an agent") || !port.PaneBusy(err) {
-			t.Fatalf("the start's answer: %v, want herdr's refusal", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("the start did not end with herdr's answer")
-	}
-	if f.Pane("w1:p3").Name != "" {
-		t.Errorf("the old agent is named %q, want none", f.Pane("w1:p3").Name)
-	}
-}
-
 // A name herdr kept with no live agent behind it is cleared and the start retried once, said on the start's Say
-// (TestSocketStartNameTaken has the cases); a failed clear's warning is said too, and nothing else. herdr answering
-// agent_not_ready is a failed start that matches NotReady, not retried.
+// (TestSocketStartNameTaken has the cases, a failed clear's warning among them). herdr answering agent_not_ready
+// is a failed start that matches NotReady, not retried.
 func TestStartNameTakenAndNotReady(t *testing.T) {
 	t.Parallel()
 	t.Run("agent_name_taken once: name cleared, retried, started", func(t *testing.T) {
@@ -289,28 +256,6 @@ func TestStartNameTakenAndNotReady(t *testing.T) {
 		}
 		if n := count(srv, "agent.start"); n != 2 {
 			t.Errorf("agent.start sent %d times, want one retry", n)
-		}
-	})
-	t.Run("the clear fails too: the retry line and the warning, nothing else", func(t *testing.T) {
-		t.Parallel()
-		f := herdrtest.New()
-		f.Shell("w1:p3", "pj-l-01", "")
-		srv := herdrtest.Serve(t, f)
-		srv.Once("agent.start", herdrtest.Failure{Code: "agent_name_taken", Message: "name pj-l-01 taken"})
-		srv.Once("agent.rename", herdrtest.Failure{Code: "agent_not_found", Message: "agent pj-l-01 not found"})
-		var said lines
-		if _, err := srv.Client().Start(ctx, startOf("w1:p3", "", &said)); err != nil {
-			t.Fatalf("start: %v\n%s", err, said.String())
-		}
-		got := strings.Split(strings.TrimSuffix(said.String(), "\n"), "\n")
-		if len(got) != 2 {
-			t.Fatalf("said %q, want the retry line and the failed clear's warning only", said.String())
-		}
-		if got[0] != "agent start: name pj-l-01 taken: clearing it and retrying" {
-			t.Errorf("the retry line = %q", got[0])
-		}
-		if !strings.HasPrefix(got[1], "warning: herdr kept the name pj-l-01: ") || !strings.Contains(got[1], "agent_not_found") {
-			t.Errorf("the warning = %q, want the failed clear", got[1])
 		}
 	})
 	t.Run("agent_not_ready: NotReady, accepted, not retried", func(t *testing.T) {

@@ -172,47 +172,6 @@ func TestSocketSnapshotAndAgents(t *testing.T) {
 	}
 }
 
-func TestSocketRequestParams(t *testing.T) {
-	t.Parallel()
-	srv := herdrtest.Serve(t, fixture())
-	c := srv.Client()
-	agent := map[string]any{"pane_id": "w1:p1", "name": "pj-l-01", "agent": "claude", "agent_status": "working"}
-
-	srv.Reply("agent.prompt", map[string]any{"type": "agent_prompted", "agent": agent})
-	srv.Reply("agent.start", map[string]any{"type": "agent_started", "agent": agent, "argv": []string{"claude"}})
-	srv.Reply("pane.split", map[string]any{"type": "pane_info", "pane": map[string]any{"pane_id": "w1:p9"}})
-	srv.Reply("pane.close", map[string]any{"type": "ok"})
-	srv.Reply("notification.show", map[string]any{"type": "notification_show", "shown": true, "reason": "shown"})
-
-	if began, err := c.Prompt(ctx, "w1:p1", "hello", false); err != nil || !began {
-		t.Errorf("Prompt = %v, %v", began, err)
-	}
-	if a, err := c.StartAgent(ctx, "pj-l-04", "claude", "w1:p2", nil, "--model", "haiku"); err != nil || a.ID != "w1:p1" {
-		t.Errorf("Start = %+v, %v", a, err)
-	}
-	if id, err := c.Split(ctx, "w1:p1", "down", "/proj-wt/L-04", "OBOR_AGENT=pj-l-04"); err != nil || id != "w1:p9" {
-		t.Errorf("Split = %q, %v", id, err)
-	}
-	if err := c.Close(ctx, "w1:p9"); err != nil {
-		t.Errorf("Close: %v", err)
-	}
-	if err := c.Notify(ctx, "obor", "T-319 merged"); err != nil {
-		t.Errorf("Notify: %v", err)
-	}
-
-	for _, tc := range []struct{ method, want string }{
-		{"agent.prompt", `{"target":"w1:p1","text":"hello"}`},
-		{"agent.start", `{"args":["--model","haiku"],"kind":"claude","name":"pj-l-04","pane_id":"w1:p2"}`},
-		{"pane.split", `{"cwd":"/proj-wt/L-04","direction":"down","env":{"OBOR_AGENT":"pj-l-04"},"target_pane_id":"w1:p1"}`},
-		{"pane.close", `{"pane_id":"w1:p9"}`},
-		{"notification.show", `{"body":"T-319 merged","title":"obor"}`},
-	} {
-		if got := lastParams(t, srv, tc.method); got != tc.want {
-			t.Errorf("%s params = %s\nwant %s", tc.method, got, tc.want)
-		}
-	}
-}
-
 func TestSocketErrors(t *testing.T) {
 	t.Parallel()
 	srv := herdrtest.Serve(t, fixture())
@@ -341,6 +300,9 @@ func TestSocketStartNameTaken(t *testing.T) {
 		}
 		if n := count(srv, "agent.start"); n != 2 {
 			t.Errorf("agent.start sent %d times, want the retry after the taken name", n)
+		}
+		if got, want := lastParams(t, srv, "agent.start"), `{"args":["--model","haiku"],"kind":"claude","name":"pj-l-04","pane_id":"w1:p2"}`; got != want {
+			t.Errorf("agent.start params = %s\nwant %s", got, want)
 		}
 		cleared := false
 		for _, r := range srv.Requests() {
@@ -1312,6 +1274,9 @@ func TestNotifyReadsShownAndReason(t *testing.T) {
 	srv.Reply("notification.show", map[string]any{"type": "notification_show", "shown": true, "reason": "shown"})
 	if err := c.Notify(ctx, "obor", "T-1 needs you"); err != nil {
 		t.Errorf("shown: %v", err)
+	}
+	if got := lastParams(t, srv, "notification.show"); got != `{"body":"T-1 needs you","title":"obor"}` {
+		t.Errorf("notification.show params = %s", got)
 	}
 }
 

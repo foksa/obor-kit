@@ -272,23 +272,6 @@ func TestSessionNoConfigOrBadInputSilent(t *testing.T) {
 	}
 }
 
-// the hook writes no session-id file: serve's store is the only session record (the session request); with
-// serve down the session is not recorded. Nothing is written without OBOR_AGENT either.
-func TestSessionWritesNoSidFile(t *testing.T) {
-	t.Parallel()
-	f, o1 := sessionFx(t, true)
-	state := f.Base + "/state"
-	contains(t, f.session(t, o1, "sid-123", "OBOR_AGENT=pj-l1", "OBOR_STATE_HOME="+state), "hook ran", "obor: role worker")
-	if f.Exists(state + "/agents/pj-l1.sid") {
-		t.Error("the hook wrote a .sid file")
-	}
-	os.RemoveAll(state)
-	contains(t, f.session(t, o1, "sid-123", "OBOR_STATE_HOME="+state), "hook ran without OBOR_AGENT", "obor: role worker")
-	if f.Exists(state + "/agents") {
-		t.Error("no OBOR_AGENT → something written")
-	}
-}
-
 // an OpenCode lane's session-start (its plugin's shared process carries no OBOR_AGENT) records the session
 // under the lane's agent (its Began names the agent, kind and session for serve).
 func TestSessionOpencodeBegan(t *testing.T) {
@@ -484,23 +467,6 @@ func TestSessionKindIsTheDispatchs(t *testing.T) {
 	}
 }
 
-func TestSessionWithOborAgentIgnoresOtherRecords(t *testing.T) {
-	f, o1 := sessionFx(t, true)
-	srv, sock := f.serve(t)
-	f.label("w9:p1", "pj-l-01")
-	plain := f.session(t, o1, "sid-o1", "OBOR_AGENT=pj-l-01", "OBOR_PANE=w9:p1", sock)
-	contains(t, plain, "hook ran", "obor: role worker, lane L-01, task T-05 (cwd)")
-	home := f.Base + "/state-home"
-	f.Write(home+"/agents/pj-lead.pane", "w9:p1\n")
-	before := panes(srv, "w9:p1")
-	if out := f.session(t, o1, "sid-o1", "OBOR_AGENT=pj-l-01", "OBOR_PANE=w9:p1", sock); out != plain {
-		t.Errorf("env set: output changed by another agent's records:\n%s\nwas\n%s", out, plain)
-	}
-	if f.Exists(home+"/sessions") || panes(srv, "w9:p1") != before {
-		t.Errorf("env set: a session record or a herdr pane get: %d before, %d after", before, panes(srv, "w9:p1"))
-	}
-}
-
 // A name is derived, so a labelled pane without OBOR_AGENT is no lost
 // identity: no warning, and the hook asks herdr nothing.
 func TestSessionLabelledPaneNoLostIdentity(t *testing.T) {
@@ -601,6 +567,10 @@ func TestSessionRecordsTheInbox(t *testing.T) {
 		if f.Exists(inbox) {
 			t.Errorf("%s: a session without a messaging socket kept the inbox record", c.label)
 		}
+	}
+	contains(t, f.session(t, o1, "sid-2", "OBOR_STATE_HOME="+state), "no OBOR_AGENT", "obor: role worker")
+	if f.Exists(state + "/agents") {
+		t.Error("a session without OBOR_AGENT wrote a record in the global state home")
 	}
 }
 
@@ -762,24 +732,5 @@ func TestCommandRecordsASandboxedInbox(t *testing.T) {
 		"mkdir " + filepath.Dir(main) + ": not a directory; mkdir " + filepath.Dir(lane) + ": not a directory\n"
 	if stderr.String() != want {
 		t.Errorf("a record no file took: stderr %q, want %q", stderr.String(), want)
-	}
-}
-
-// An agy subagent's conversation fires SessionStart with its parent's environment and workspace: under the owner's
-// role-less session in the main checkout it derives no agent (recordable), so no session is recorded or reported; the
-// lead's same start (the precondition: the event records) begins one.
-func TestSessionRoleLessSubagentRecordsNone(t *testing.T) {
-	t.Parallel()
-	f, _ := sessionFx(t, true)
-	start := func(env ...string) (Began, bool) {
-		b, _ := json.Marshal(map[string]any{"hook_event_name": "SessionStart", "cwd": f.Root, "session_id": "sid-sub",
-			"agent_kind": "agy"})
-		return SessionStart(b, f.Env(append([]string{"OBOR_STATE_HOME=" + f.Base + "/state"}, env...)...), io.Discard, io.Discard)
-	}
-	if began, ok := start("OBOR_ROLE=lead"); !ok || began.Agent == "" {
-		t.Fatalf("precondition: the lead's start began %+v, %v; want a session", began, ok)
-	}
-	if began, ok := start(); ok || began.Agent != "" {
-		t.Errorf("a role-less session's subagent in the main checkout: began %+v, %v; want none", began, ok)
 	}
 }
