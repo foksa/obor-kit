@@ -100,11 +100,12 @@ func RedundantKitPlugin(name, plugin string) bool {
 }
 
 // KindCommand is agents.kinds.<name>.plugin as the command obor runs ("": name is no plugin kind of this config): a
-// kit kind with no plugin, or naming its kit binary, is that binary's name as it is (KitKinds: obor answers it in
-// process), any other relative path relative to the project root.
+// kit kind with no plugin, or a redundant one (its kit binary's name or a path ending in it), is that binary's name
+// as it is (KitKinds: obor answers it in process), any other relative path relative to the project root.
 func (c *Config) KindCommand(name string) string {
-	switch cmd := c.Data.Agents.Kinds.M[name].Plugin; {
-	case cmd == "" || cmd == KitKinds[name]:
+	cmd := c.Data.Agents.Kinds.M[name].Plugin
+	switch {
+	case cmd == "" || RedundantKitPlugin(name, cmd):
 		return KitKinds[name]
 	case filepath.IsAbs(cmd):
 		return cmd

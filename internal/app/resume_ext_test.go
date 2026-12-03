@@ -72,6 +72,39 @@ func TestAnswerSendsTheWorkerTheAnswer(t *testing.T) {
 	})
 }
 
+// A resume line waiting for a worker that already fetched its job is settled by its refetch: the worker's job_next of
+// its open work job records fact refetched once, the line retires, its 24 h needs-you ends, and the job's delivered
+// fact stays one.
+func TestRefetchRetiresWaitingAnswer(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := asked(t) // the job fetched, its question in force
+		if reply, err := r.answer("lead", "a1", "yes, edit internal/x.go too"); err != nil ||
+			!strings.HasPrefix(reply, "ANSWERED T-1") {
+			t.Fatalf("answer: %q, %v; want ANSWERED", reply, err)
+		}
+		r.later(25 * time.Hour) // busy: the line waits past msgWait
+		r.waitFor("the undelivered line's needs-you", func() bool {
+			for _, f := range r.app.Status().Project.Facts {
+				if strings.Contains(f.Fact().Reason, "waiting over") {
+					return true
+				}
+			}
+			return false
+		})
+		if q := r.waiting(); len(q) != 1 {
+			t.Fatalf("precondition: queued %v, want the answer", q)
+		}
+		if jr := r.workerNext("n2"); jr.Job != "T-1/1/work" {
+			t.Fatalf("refetch: %+v, want T-1/1/work", jr)
+		}
+		r.waitFor("the refetch's fact", func() bool { return r.count("1 fact refetched") == 1 })
+		r.waitFor("the line retired", func() bool { return len(r.waiting()) == 0 })
+		r.waitFor("the needs-you ended", func() bool { return r.facts() == 0 })
+		eq(t, r.deliveries(), []string{"T-1/1/work mcp"}, "delivered facts")
+	})
+}
+
 // RV-260 verify #1: a resume line whose send is claimed (in flight) when the worker refetches its already fetched job
 // is settled by that refetch too: fact refetched once, the line SendingSettled. A send then refused before any byte
 // retires it (no needs-you 25 h later); a send that goes out delivers it once and leaves nothing waiting. A replay of

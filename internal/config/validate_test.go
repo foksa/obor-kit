@@ -682,9 +682,9 @@ func TestKitKindInProcess(t *testing.T) {
 			if !ok || !slices.Contains(cfg.PluginKinds(), kind) || !slices.Contains(cfg.PluginKinds(), kind) {
 				t.Fatalf("%s, %s: precondition: a plugin kind %s (%v)", kind, c.name, kind, ok)
 			}
-			// its command: the kit binary's name as it is (no plugin, or naming it), else the path under the root
+			// its command: the kit binary's name as it is (no plugin, or a redundant line), else the path under the root
 			want := filepath.Join(p.Root, c.plugin)
-			if c.plugin == "" || c.plugin == bin {
+			if c.linked {
 				want = bin
 			}
 			if got := cfg.KindCommand(kind); got != want {
@@ -704,6 +704,41 @@ func TestKitKindInProcess(t *testing.T) {
 					kind, c.name, wrote, err, runs, cached)
 			}
 		}
+	}
+}
+
+// A kind of another name whose executable's base name is a kit binary's (obor-kind-codex) is a plugin kind like any
+// other: the command runs as named and its manifest is cached (in process is the kind's name, not the file's).
+func TestOtherKindKitBinaryNameRuns(t *testing.T) {
+	p := newProject(t)
+	cmd := filepath.Join(p.Root, "tools", "obor-kind-codex")
+	log := filepath.Join(p.Root, "runs")
+	script := "#!/bin/sh\necho \"$1\" >>" + log + "\ncat >/dev/null\necho '{\"version\":1,\"name\":\"mykind\",\"status\":\"terminal\"}'\n"
+	if err := os.MkdirAll(filepath.Dir(cmd), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(cmd, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	p.Config(set("agents.kinds.mykind", map[string]any{"plugin": "tools/obor-kind-codex"}))
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(cfg.PluginKinds(), "mykind") {
+		t.Fatal("precondition: the config has the plugin kind mykind")
+	}
+	if got := cfg.KindCommand("mykind"); got != cmd {
+		t.Errorf("KindCommand = %q, want the path %q", got, cmd)
+	}
+	if plugin.InProcess(cfg.KindCommand("mykind")) {
+		t.Error("another kind's kit binary name is answered in process")
+	}
+	wrote, err := plugin.Ensure("mykind", cfg.KindCommand("mykind"), cfg.StateDir())
+	runs, _ := os.ReadFile(log)
+	_, cached := os.Stat(plugin.CacheFile(cfg.StateDir(), "mykind"))
+	if !wrote || err != nil || string(runs) != "describe\n" || cached != nil {
+		t.Errorf("Ensure wrote %v (%v), runs %q, cache %v; want the command's describe, cached", wrote, err, runs, cached)
 	}
 }
 

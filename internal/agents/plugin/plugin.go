@@ -6,8 +6,8 @@
 // never by running the command: hooks and the guard load the config, and hook time stays the binary's own; without a
 // cache the guard denies the kind's program outright. The calls that run it (start, not-ready, install, turn, deliver)
 // first describe it again when the command changed (its mtime, or another path) since the cache was written. A command
-// this binary links (Local: the kit's own kinds, by their binary's name or a path ending in it) is answered in
-// process: no process runs and nothing is cached, so it leaves no file under the state dir's kinds/.
+// this binary links (Local: the kit's own kinds, by their binary's name) is answered in process: no process runs and
+// nothing is cached, so it leaves no file under the state dir's kinds/.
 package plugin
 
 import (
@@ -380,14 +380,8 @@ var Local = map[string]Handler{}
 // InProcess: command is answered in process (Local), so it runs nothing and needs no cache.
 func InProcess(command string) bool { return localHandler(command) != nil }
 
-// localHandler is the handler command is answered by in process: Local's entry for the command, or for a path whose
-// base name is one (a kit kind a config names by a path instead of its binary's name). nil: the command runs.
-func localHandler(command string) Handler {
-	if h := Local[command]; h != nil {
-		return h
-	}
-	return Local[filepath.Base(command)]
-}
+// localHandler is the handler command is answered by in process: Local's entry for the command. nil: the command runs.
+func localHandler(command string) Handler { return Local[command] }
 
 // local is kind name answered by h: its manifest from h's describe, nothing cached; a describe that fails leaves it
 // without a manifest (missing says why).
