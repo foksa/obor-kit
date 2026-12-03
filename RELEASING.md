@@ -79,7 +79,9 @@ The owner:
    the tag>"` per project of `obor projects` but the kit's own; a send that fails is reported, the rest go out, and ship
    then fails with the repair command. No config advice is generated: a release whose projects need a config change
    says so in its notes and its guide, in the order its guide gives (a change a running older serve must not read goes
-   after the install and the serve's restart, never before shipping).
+   after the install and the serve's restart, never before shipping). A guide step that must happen **before** the
+   install (a pause) cannot wait for ship's notice, which goes out after it: before `make ship` the lead sends that step
+   to each affected project's lead (`obor send <project> "…"`) and the owner ships once each has confirmed.
 4. A project's serve follows the new binary by itself (within 30 s when idle, when its work ends otherwise, 30 minutes
    at most); `obor serve restart` (`make ship` names the ones launchd knows) makes it now, and a guide's block may run it.
 
