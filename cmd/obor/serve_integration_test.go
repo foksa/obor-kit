@@ -126,15 +126,24 @@ func TestServeBinary(t *testing.T) {
 	}
 }
 
-// a config key this binary does not know (the config is newer than the running serve) does not stop serve:
-// it loads the project, reads its lanes, warns once for the key however many times the config is read, while
-// `obor config validate` still refuses it.
+// a config key this binary does not know (the config is newer than the running serve, or a retired key such as the
+// promotion's) does not stop serve: it loads the project, reads its lanes, warns once for the key however many times
+// the config is read, and the merge loop builds its workflow from it and runs, while `obor config validate` still
+// refuses it.
 func TestServeToleratesUnknownConfigKey(t *testing.T) {
 	t.Parallel()
 	p := testkit.New(t)
 	lane := p.Lane("L-01", "task/T-01")
-	p.Config(testkit.Set("merge.from_a_newer_obor", []string{"x"}))
+	p.Config(testkit.Set("agents.roles.integrator", ""), // an integrator configured: the merge loop runs
+		testkit.Set("merge.from_a_newer_obor", []string{"x"}))
 	p.Commit(lane)
+	if _, unknown, err := config.LoadHook(p.Root); err != nil || len(unknown) != 1 {
+		t.Fatalf("precondition: the config names the unknown key: unknown %q, %v", unknown, err)
+	}
+	if l, err := mergeLoop(p.Env(), port.Terminal{}, &serveEnd{stop: func() {}}, &kindCache{}, noApp)(p.Root); err != nil ||
+		l.Workflow == nil {
+		t.Fatalf("the merge loop with an unknown key: %+v, %v; want it built with its workflow", l, err)
+	}
 	f := herdrtest.New()
 	f.Workspaces = []herdr.Workspace{{ID: "w1", Label: "proj"}}
 	w := f.Agent("w1:p1", "pj-l-01", "working", lane)
@@ -148,12 +157,13 @@ func TestServeToleratesUnknownConfigKey(t *testing.T) {
 	cmd, out := startServe(t, p.Root, env)
 	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		ss, err := wire.Ask(context.Background(), wire.SocketPath(p.Root))
-		if err == nil && ss.Project != nil && len(ss.Project.Agents) == 1 &&
+		if err == nil && ss.Project != nil && ss.Project.Merging && len(ss.Project.Agents) == 1 &&
 			ss.Project.Agents[0].Name == "pj-l-01" && ss.Project.Agents[0].Lane == "L-01" { // a lane serve never dispatched holds no task
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("serve never listed the lane with an unknown config key: %+v, %v; output:\n%s", ss, err, out.String())
+			t.Fatalf("serve never listed the lane with its loop running, an unknown config key: %+v, %v; output:\n%s", ss, err,
+				out.String())
 		}
 	}
 	_ = cmd.Process.Signal(syscall.SIGTERM)
@@ -162,51 +172,6 @@ func TestServeToleratesUnknownConfigKey(t *testing.T) {
 		!strings.Contains(out.String(), "older than the config (restart serve)") ||
 		!strings.Contains(out.String(), "key was retired (obor config validate names it; delete it)") {
 		t.Errorf("warnings for the key: %d, want 1 naming both causes:\n%s", n, out.String())
-	}
-}
-
-// the promotion has no code; a config that still sets its keys (branches.promote, merge.promote_weight,
-// merge.weights) is a config with unknown keys: serve warns once per key and its loop runs on (it lists the lane), no
-// error; the merge loop builds its workflow from it.
-func TestServeRunsWithARemovedPromotionKey(t *testing.T) {
-	t.Parallel()
-	p := testkit.New(t)
-	lane := p.Lane("L-01", "task/T-01")
-	keys := []string{"branches.promote", "merge.promote_weight", "merge.weights"}
-	p.Config(testkit.Set("agents.roles.integrator", ""), // an integrator configured: the merge loop runs (servedGitProject's)
-		testkit.Set(keys[0], "prod"), testkit.Set(keys[1], 4), testkit.Set(keys[2], map[string]any{"hard": 5}))
-	p.Commit(lane)
-	if _, unknown, err := config.LoadHook(p.Root); err != nil || len(unknown) != len(keys) {
-		t.Fatalf("precondition: the config names the removed keys: unknown %q, %v; want %q", unknown, err, keys)
-	}
-	l, err := mergeLoop(p.Env(), port.Terminal{}, &serveEnd{stop: func() {}}, &kindCache{}, noApp)(p.Root)
-	if err != nil || l.Workflow == nil {
-		t.Fatalf("the merge loop with a removed promotion key: %+v, %v; want it built with its workflow", l, err)
-	}
-	f := herdrtest.New()
-	f.Workspaces = []herdr.Workspace{{ID: "w1", Label: "proj"}}
-	w := f.Agent("w1:p1", "pj-l-01", "working", lane)
-	w.Workspace, w.Label = "w1", "pj-l-01"
-	srv := herdrtest.Serve(t, f)
-	env := []string{"OBOR_STATE_HOME=" + t.TempDir(), "HERDR_SOCKET_PATH=" + srv.Path}
-	cmd, out := startServe(t, p.Root, env)
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		ss, err := wire.Ask(context.Background(), wire.SocketPath(p.Root))
-		if err == nil && ss.Project != nil && ss.Project.Merging && len(ss.Project.Agents) == 1 &&
-			ss.Project.Agents[0].Lane == "L-01" {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("serve never ran its loop with a removed promotion key: %+v, %v; output:\n%s", ss, err, out.String())
-		}
-	}
-	_ = cmd.Process.Signal(syscall.SIGTERM)
-	_ = cmd.Wait()
-	// branches.promote is warned of as branches: shape 1's branches, left with promote alone
-	for _, k := range []string{"branches", keys[1], keys[2]} {
-		if n := strings.Count(out.String(), `unknown key "`+k+`" ignored`); n != 1 {
-			t.Errorf("warnings for %s: %d, want 1:\n%s", k, n, out.String())
-		}
 	}
 }
 

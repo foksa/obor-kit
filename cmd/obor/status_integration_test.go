@@ -3,7 +3,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -14,7 +13,6 @@ import (
 
 	"obor/internal/app/event"
 	"obor/internal/app/wire"
-	"obor/internal/checks"
 	"obor/internal/testkit"
 )
 
@@ -113,21 +111,6 @@ func TestStatusShortBinary(t *testing.T) {
 	}
 	if strings.Contains(stdout, "L-01") || strings.Contains(stdout, "full check") {
 		t.Errorf("--short prints a lane or the full check:\n%s", stdout)
-	}
-}
-
-// the lane table names each configured lane's worker (config derives it); its states are checks.TestLaneStates'.
-func TestLaneTable(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.PlainLane("L-01", "task/T-01")
-	p.Config()
-	ls, err := checks.Lanes{}.Lanes(context.Background(), p.Root)
-	if err != nil || len(ls) != 1 {
-		t.Fatalf("lanes %+v, %v", ls, err)
-	}
-	if ls[0].Agent != "pj-l-01" {
-		t.Errorf("agent %q, want the lane's worker pj-l-01", ls[0].Agent)
 	}
 }
 

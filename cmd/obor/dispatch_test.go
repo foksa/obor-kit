@@ -115,7 +115,7 @@ func TestDispatchArguments(t *testing.T) {
 // obor drop's usage rows end before the command reads its directory: the rows call dropCmd.
 func TestDropUsage(t *testing.T) {
 	usage := "FAIL usage: obor drop <T-xx> \"<why>\" [--discard] [--force]\n"
-	for _, args := range [][]string{{"T-01"}, {"T-01", "why", "--bogus"}} {
+	for _, args := range [][]string{{}, {"T-01"}, {"T-01", "why", "extra"}, {"T-01", "why", "--bogus"}} {
 		if rc, stdout := callCmd(t, dropCmd, args...); rc != 1 || stdout != usage {
 			t.Errorf("drop %q: exit %d, %q; want 1 and %q", args, rc, stdout, usage)
 		}

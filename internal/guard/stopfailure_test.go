@@ -46,6 +46,14 @@ func TestTurnAndStopFailureResolveTheLaneAgent(t *testing.T) {
 			if turn, ok := Turn(outside, f.Env()); ok || turn.Agent != "" {
 				t.Errorf("Turn outside a lane: %+v, %v; want no agent", turn, ok)
 			}
+			// A role agent there tells its turn (its brief's stop ends); the lead never does (its hooks ask for its lines).
+			if turn, ok := Turn(outside, f.Env("OBOR_ROLE=reviewer")); !ok || turn.Agent != "pj-rev" || turn.Role != "reviewer" ||
+				turn.Root != f.Root {
+				t.Errorf("Turn of the reviewer: %+v, %v; want pj-rev's", turn, ok)
+			}
+			if turn, ok := Turn(outside, f.Env("OBOR_ROLE=lead")); ok {
+				t.Errorf("Turn of the lead: %+v; want none", turn)
+			}
 			outsideFailure := []byte(`{"hook_event_name": "StopFailure", "cwd": "` + f.Root + `", "error": "rate_limit"}`)
 			if stop, _, _ := StopFailure(outsideFailure, f.Env(), time.Now()); stop.Agent != "" {
 				t.Errorf("StopFailure outside a lane: agent %q, want none", stop.Agent)

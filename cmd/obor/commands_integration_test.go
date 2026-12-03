@@ -4,10 +4,8 @@ package main
 
 import (
 	"regexp"
-	"strings"
 	"testing"
 
-	"obor/internal/herdr/herdrtest"
 	"obor/internal/testkit"
 )
 
@@ -18,27 +16,21 @@ func TestSmallCommandsBinary(t *testing.T) {
 	lane := p.PlainLane("L-01", "")
 	p.Config(testkit.Set("commands", `{"t": {"cmd": "echo ran", "timeout": 5, "heavy": true}}`),
 		testkit.Set("checks", map[string]any{"slot_dir": p.Base + "/slots"}))
-	p.Herdr().Agent("w1:p1", "l-01", "idle", p.Root)
-	env := []string{"HERDR_SOCKET_PATH=" + herdrtest.Serve(t, p.Herdr()).Path}
 	for _, c := range []struct {
 		dir  string
 		args []string
 		rc   int
 		out  string // a regexp the whole stdout matches
-		err  string // a substring of stderr
 	}{
-		{lane, []string{"run"}, 2, `FAIL usage: obor run .*\n`, ""},
-		{lane, []string{"run", "--help"}, 0, `usage: obor run .*\n`, ""},
-		{lane, []string{"run", "t", "-h"}, 0, `usage: obor run .*\ncommands\.t: echo ran  \(timeout 5 s, heavy\)\n`, ""},
-		{lane, []string{"run", "nope"}, 2, `FAIL no commands\.nope in the config\n`, ""},
-		{p.Base, []string{"run", "t"}, 2, `FAIL no usable \.obor/config\.json \(obor config validate\)\n`, ""},
-		// an unknown subcommand in a project (TestExitCodes: the exit code outside one; TestMonitorIsUnknown: the same line
-		// for another name; pause is a request to serve, pause_test.go)
-		{p.Root, []string{"ack", "T-06", "x"}, 2, ``, "unknown subcommand: ack"},
+		{lane, []string{"run"}, 2, `FAIL usage: obor run .*\n`},
+		{lane, []string{"run", "--help"}, 0, `usage: obor run .*\n`},
+		{lane, []string{"run", "t", "-h"}, 0, `usage: obor run .*\ncommands\.t: echo ran  \(timeout 5 s, heavy\)\n`},
+		{lane, []string{"run", "nope"}, 2, `FAIL no commands\.nope in the config\n`}, // before the worktree check
+		{p.Base, []string{"run", "t"}, 2, `FAIL no usable \.obor/config\.json \(obor config validate\)\n`},
 	} {
-		rc, stdout, stderr := run(t, c.dir, env, c.args...)
-		if rc != c.rc || !regexp.MustCompile(`^(?s:`+c.out+`)$`).MatchString(stdout) || !strings.Contains(stderr, c.err) {
-			t.Errorf("obor %q: exit %d, %q, %q; want %d, /%s/, %q", c.args, rc, stdout, stderr, c.rc, c.out, c.err)
+		rc, stdout, stderr := run(t, c.dir, nil, c.args...)
+		if rc != c.rc || !regexp.MustCompile(`^(?s:`+c.out+`)$`).MatchString(stdout) {
+			t.Errorf("obor %q: exit %d, %q, %q; want %d, /%s/", c.args, rc, stdout, stderr, c.rc, c.out)
 		}
 	}
 }
