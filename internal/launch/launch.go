@@ -1201,7 +1201,8 @@ func roleEnv(role string) string {
 // model and effort, its generated config) for the env line, t.session the session obor names for it. An agent with
 // neither type nor role starts with no launch args: the kind's start over none, still with its env (OpenCode: its
 // generated config). An effort the start cannot carry, and a typed start of a seeded kind whose
-// agents.kinds.<kind>.args key is absent, are Fails (nothing stopped yet).
+// agents.kinds.<kind>.args key is absent (a kind only .obor/local.json's models use: that file's key), are Fails
+// (nothing stopped yet).
 func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, error) {
 	b := startSpec{Agent: t.agent, Kind: t.kind, Role: t.info.Role, Effort: effort, Dir: t.info.Cwd, Resume: resume,
 		Prompt: prompt, Bare: t.info.Type == "" && t.info.Role == ""}
@@ -1210,8 +1211,16 @@ func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, er
 		lt, _ := l.Cfg.Model(t.info.Type)
 		b.Kind, b.Args, model = lt.Kind, lt.Args, lt.ID
 		// A seeded kind's args are the project's: setup writes them, or "args": [] says none. Without the key the
-		// agent would start with no permission flags, so the start is refused before anything is stopped.
+		// agent would start with no permission flags, so the start is refused before anything is stopped. A kind
+		// only .obor/local.json's models use is not setup's to seed: its note names local.json and the seed.
 		if slices.Contains(l.Cfg.KindArgsFills(), b.Kind) {
+			shared, err := config.LoadMain(l.Cfg.Root)
+			if err != nil {
+				return nil, project.Failf("%s: %v", t.agent, err)
+			}
+			if slices.Contains(l.Cfg.KindArgsLocal(shared), b.Kind) {
+				return nil, project.Failf("%s: %s", t.agent, config.KindArgsLocalNote(b.Kind))
+			}
 			return nil, project.Failf("%s: agents.kinds.%s.args is absent: run obor setup agents (or set \"args\": [] for none)", t.agent, b.Kind)
 		}
 	}

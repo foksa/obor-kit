@@ -89,6 +89,7 @@ func TestValidate(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		edits []edit
+		local string   // .obor/local.json ("" : none)
 		want  []string // the WARN and FAIL lines; none = OK
 	}{
 		{name: "fixture default", want: nil},
@@ -118,6 +119,19 @@ func TestValidate(t *testing.T) {
 				"WARN agents.kinds.claude.args: absent, so no claude agent starts: run obor setup agents",
 				"WARN agents.kinds.codex.args: absent, so no codex agent starts: run obor setup agents",
 				"WARN agents.kinds.opencode.args: absent, so no opencode agent starts: run obor setup agents"}},
+		// a kind only .obor/local.json's models use: setup seeds the shared file, so the WARN names the seed to add to
+		// local.json instead.
+		{name: "a codex model only local.json names needs its args there", edits: []edit{
+			set("agents.difficulty", `{"hard": ["opus:high"], "medium": ["deepseek"], "simple": ["deepseek"]}`),
+			del("agents.models.terra"), del("agents.models.sol"), del("agents.models.luna"), del("agents.kinds.codex")},
+			local: `{"agents": {"models": {"local-luna": {"kind": "codex", "id": "gpt-6-luna"}}}}`,
+			want: []string{`WARN agents.kinds.codex.args is absent, and its model is only in .obor/local.json: add ` +
+				`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"] to .obor/local.json's ` +
+				`agents.kinds.codex.args (or [] for none)`}},
+		// a shared model of the kind keeps the setup agents remedy, even with another local model beside it.
+		{name: "a shared codex model keeps the setup agents remedy", edits: []edit{del("agents.kinds.codex")},
+			local: `{"agents": {"models": {"local-luna": {"kind": "codex", "id": "gpt-6-luna"}}}}`,
+			want:  []string{"WARN agents.kinds.codex.args: absent, so no codex agent starts: run obor setup agents"}},
 		{name: "args [] is no absent key", edits: []edit{set("agents.kinds", map[string]any{"claude": map[string]any{"args": []any{}},
 			"codex": map[string]any{"args": []any{}}, "opencode": map[string]any{"args": []any{}}})}},
 		{name: "a kind with no model needs no args key", edits: []edit{del("agents.kinds.codex"),
@@ -354,6 +368,9 @@ func TestValidate(t *testing.T) {
 			t.Parallel()
 			// no git: the table is about the config's rules; the trunk check has TestValidateTrunkRef
 			p := newProject(t)
+			if c.local != "" {
+				p.Write(".obor/local.json", c.local)
+			}
 			got := validate(t, p, c.edits...)
 			if !reflect.DeepEqual(got, c.want) {
 				t.Errorf("validate = %q\nwant %q", got, c.want)

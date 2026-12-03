@@ -252,6 +252,43 @@ func TestSetupAgentsFillsKindArgs(t *testing.T) {
 	}
 }
 
+// obor setup agents seeds .obor/config.json only: a kind whose model only .obor/local.json names gets no shared key and
+// a WARN naming local.json and the seed to add there; a shared model of the kind still gets the shared seed.
+// Not parallel: the config load registers its plugin kinds (OpenCode's) in the process registry.
+func TestSetupAgentsLocalOnlyKindArgs(t *testing.T) {
+	const seed = `["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"]`
+	noCodexKind := func(c map[string]any) {
+		delete(c["agents"].(map[string]any)["kinds"].(map[string]any), "codex")
+	}
+	x := newFx(t, testkit.Set("agents.models", `{"opus": {"kind": "claude", "id": "opus"},
+		"deepseek": {"kind": "opencode", "id": "opencode-go/deepseek-v4.1-flash"}}`), noCodexKind)
+	x.Write(".obor/local.json", `{"agents": {"models": {"local-luna": {"kind": "codex", "id": "gpt-6-luna"}}}}`)
+	out := x.ok(t, "agents")
+	has(t, out, "WARN agents.kinds.codex.args is absent, and its model is only in .obor/local.json: add "+seed+
+		" to .obor/local.json's agents.kinds.codex.args (or [] for none)", "the local-only kind's seed")
+	cfg, err := config.LoadMain(x.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.KindEntry("codex").Args; got != nil {
+		t.Errorf("agents.kinds.codex.args = %q in .obor/config.json, want no key (no shared codex model)", got)
+	}
+
+	// the kind has a shared model: setup seeds config.json and nothing points at local.json
+	if err := os.Remove(filepath.Join(x.Root, ".obor", "local.json")); err != nil {
+		t.Fatal(err)
+	}
+	x.Config(noCodexKind)
+	out = x.ok(t, "agents")
+	has(t, out, "config agents.kinds = args for codex (uncommitted: commit it)", "the shared seed")
+	hasNot(t, out, ".obor/local.json", "a shared model")
+	if cfg, err = config.LoadMain(x.Root); err != nil {
+		t.Fatal(err)
+	} else if got := cfg.KindEntry("codex").Args; !slices.Equal(got, config.UpgradeKindArgs["codex"]) {
+		t.Errorf("agents.kinds.codex.args = %q, want the seed %q", got, config.UpgradeKindArgs["codex"])
+	}
+}
+
 // obor setup agents warns for a kind's own non-empty agents.kinds.<kind>.args list that does not set a seed policy
 // flag the CLI's project file does not set either (config.KindArgsWarnings; its text is TestValidateKindArgsWarn's),
 // and writes nothing; `"args": []` warns of nothing.
