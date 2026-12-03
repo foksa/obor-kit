@@ -634,8 +634,8 @@ func TestReset(t *testing.T) {
 }
 
 // The session's inbox: the record is the extension's socket (InboxVar, set in its session-start hook's env; Claude's
-// variables are none of it), and deliver posts one line there, {"type":"user","text"}, the text whole (a batched post's
-// rows in one line); a record naming no socket delivers nothing.
+// variables are none of it), and deliver posts to that socket. The line's shape and the records naming no socket are
+// agents.DeliverInbox's (internal/agents).
 func TestDeliver(t *testing.T) {
 	k := pi(t, t.TempDir())
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -646,15 +646,9 @@ func TestDeliver(t *testing.T) {
 	if string(rec) != `{"OBOR_PI_INBOX":"/h/.obor/pi/s1.sock"}` {
 		t.Fatalf("InboxRecord = %s, want the extension's socket", rec)
 	}
-	d, ok := k.Deliver("[obor other] hi\n[obor] needs-you T-1", rec)
-	if !ok || d.Typed || d.Socket != "/h/.obor/pi/s1.sock" ||
-		!slices.Equal(d.Lines, []string{`{"text":"[obor other] hi\n[obor] needs-you T-1","type":"user"}`}) {
-		t.Errorf("Deliver = %+v, %v; want one user line to the record's socket", d, ok)
-	}
-	for _, bad := range []string{"", "{}", `{"socket":"/s"}`, "not json"} {
-		if d, ok := k.Deliver("hi", []byte(bad)); ok {
-			t.Errorf("Deliver with record %q = %+v, true; want none", bad, d)
-		}
+	d, ok := k.Deliver("[obor other] hi", rec)
+	if !ok || d.Typed || d.Socket != "/h/.obor/pi/s1.sock" {
+		t.Errorf("Deliver = %+v, %v; want the record's socket", d, ok)
 	}
 }
 
