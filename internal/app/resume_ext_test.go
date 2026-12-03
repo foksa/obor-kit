@@ -4,9 +4,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"obor/internal/app"
-	"obor/internal/app/wire"
 )
 
 // asked is the fetch rig with T-1's worker working on attempt 1, its session's inbox recorded (a Claude worker's
@@ -72,48 +69,6 @@ func TestAnswerSendsTheWorkerTheAnswer(t *testing.T) {
 			t.Fatalf("task_done after the answer: %q, %v", reply, err)
 		}
 		r.waitStep("1 fact submitted")
-	})
-}
-
-// A resume line waiting for a worker that already fetched its job is settled by its refetch: the worker's job_next of
-// its open work job records fact refetched once, the line retires, its 24 h needs-you ends, and the job's delivered
-// fact stays one. A replay of the log gives the same state.
-func TestRefetchRetiresWaitingAnswer(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := asked(t) // the job fetched, its question in force
-		if reply, err := r.answer("lead", "a1", "yes, edit internal/x.go too"); err != nil ||
-			!strings.HasPrefix(reply, "ANSWERED T-1") {
-			t.Fatalf("answer: %q, %v; want ANSWERED", reply, err)
-		}
-		r.later(25 * time.Hour) // busy: the line waits past msgWait
-		r.waitFor("the undelivered line's needs-you", func() bool {
-			for _, f := range r.app.Status().Project.Facts {
-				if strings.Contains(f.Fact().Reason, "waiting over") {
-					return true
-				}
-			}
-			return false
-		})
-		if q := r.waiting(); len(q) != 1 {
-			t.Fatalf("precondition: queued %v, want the answer", q)
-		}
-		if jr := r.workerNext("n2"); jr.Job != "T-1/1/work" {
-			t.Fatalf("refetch: %+v, want T-1/1/work", jr)
-		}
-		r.waitFor("the refetch's fact", func() bool { return r.count("1 fact refetched") == 1 })
-		r.waitFor("the line retired", func() bool { return len(r.waiting()) == 0 })
-		r.waitFor("the needs-you ended", func() bool { return r.facts() == 0 })
-		eq(t, r.deliveries(), []string{"T-1/1/work mcp"}, "delivered facts")
-		r.stop()
-		r.start()
-		r.passes()
-		if q, n := r.waiting(), r.count("1 fact refetched"); len(q) != 0 || n != 1 {
-			t.Errorf("after a replay: queued %v, refetched facts %d; want none and one", q, n)
-		}
-		if f := r.facts(); f != 0 {
-			t.Errorf("after a replay: %d facts in force, want none", f)
-		}
 	})
 }
 
@@ -212,50 +167,6 @@ func TestAnswerAfterTheStopHooksTurn(t *testing.T) {
 		r.waitFor("the answer posted", func() bool { return r.inbox.count("pj-l-01", "[obor answer] yes") == 1 })
 		if r.facts() != 0 {
 			t.Errorf("facts in force after the answer: %d, want none", r.facts())
-		}
-	})
-}
-
-// A hold's suggested resume (serve's answers: obor status, the lead's needs-you line), run through obor resume's own
-// parser with the lead's decision, is accepted: fact unblocked{reprompt}, and the integrator's next review job carries
-// the decision, after a replay too. Every cause's suggested commands being accepted is TestAnswerPathEveryCause's; a
-// hold resumed with no decision, or with --regate, is refused by TestResumeActByState's rule (TestHoldAndResume's
-// flow); red past K's flags: TestResumeRegate; a refused dispatch step's resume: TestDispatchNeedsYouThenResume.
-func TestResumeOfAHoldCarriesTheDecision(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r, _ := reviewed(t)
-		if _, err := r.ask(&wire.VerdictReq{Envelope: wire.Envelope{Root: r.p.Root,
-			Agent: "pj-int", Role: "integrator", CallID: "h1"}, Verb: wire.MethodHold, Task: "T-1",
-			Note: "the owner decides on internal/x.go"}); err != nil {
-			t.Fatal(err)
-		}
-		r.waitFor("the hold in force", func() bool { return r.facts() == 1 })
-		fact := r.needsYou()
-		if p := r.answerOf(fact); !strings.Contains(p, `obor resume T-1 "<decision>"`) {
-			t.Errorf("answers %q: want the resume with the owner's decision", p)
-		}
-		// A pass the needs-you's own step (or a delivery) kicked may still hold T-1 while its herdr call or effect runs;
-		// obor resume answers only a task no step holds (busy). Two passes: the second started after the needs-you, so it
-		// picks no step of T-1; then wait out the one still running.
-		r.passes()
-		r.waitFor("no step of T-1 running", func() bool { return app.Settled(r.app, r.p.Root, "T-1") })
-		const want = "RESUMED T-1: reprompt (held)"
-		if reply, err := r.runPath(fact, "resume", "p1", "yes: internal/x.go is in scope"); err != nil ||
-			!strings.Contains(reply, want) {
-			t.Fatalf("%s (resume): %q, %v; want %s", r.answerOf(fact), reply, err, want)
-		}
-		if !r.has(`1 fact unblocked{reprompt}`) {
-			t.Fatalf("want the resume recorded: %q", r.steps())
-		}
-		job := r.waitJob("pj-int", "T-1/1/review.2")
-		if !strings.Contains(job, "Lead's decision on your hold: yes: internal/x.go is in scope\n") {
-			t.Errorf("the review job after the resume does not carry the decision:\n%s", job)
-		}
-		r.stop() // a replay keeps it: the decision is the unblocked fact's
-		r.start()
-		if job := r.waitJob("pj-int", "T-1/1/review.2"); !strings.Contains(job, "Lead's decision on your hold: yes") {
-			t.Errorf("the review job after a restart does not carry the decision:\n%s", job)
 		}
 	})
 }

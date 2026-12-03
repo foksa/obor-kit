@@ -673,6 +673,9 @@ func TestRV90RefusedReason(t *testing.T) {
 	if ms := h.a.Status().Project.Messages; len(ms) != 1 || ms[0].Held != why {
 		t.Errorf("status lines %+v; want the answer held %q", ms, why)
 	}
+	if h.a.msgNeedsYou(h.proj(), h.now.Add(msgWait-time.Minute)); len(msgNeeds(h)) != 0 {
+		t.Fatalf("a needs-you before msgWait: %q", msgNeeds(h))
+	}
 	h.now = h.now.Add(msgWait + time.Minute) // nothing types here: the post is tried again, refused again
 	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Inbox: in}))
 	h.a.msgNeedsYou(h.proj(), h.now)

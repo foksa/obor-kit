@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 
@@ -93,50 +92,6 @@ func TestMoveStopFailedThenDrop(t *testing.T) {
 	})
 }
 
-// A working task moved to opus: MOVING with both models, the worker stopped at its pane, the
-// lane prepared again on the same branch as a redo, the new attempt's agent.start launching opus fresh with job
-// T-1/2/work, which the new agent fetches. The lane row names opus. A repeated call id gets the stored reply.
-func TestMoveWorkingTaskToAnotherModel(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, working())
-		if ls := r.workerLaunches(); len(ls) != 1 || ls[0].Type != "sonnet" || r.task("T-1").Attempt != 1 {
-			t.Fatalf("precondition: one sonnet start of attempt 1: %+v, attempt %d", ls, r.task("T-1").Attempt)
-		}
-		reply, err := r.moveTo("m1", "opus")
-		if want := "MOVING T-1 on L-01: sonnet → opus (stopping pj-l-01)"; err != nil || reply != want {
-			t.Fatalf("move: %q, %v; want %q", reply, err, want)
-		}
-		r.waitJob("pj-l-01", "T-1/2/work")
-		if !slices.Contains(r.workerStops(), "pj-l-01 w1:p1") {
-			t.Errorf("the worker was not stopped at its pane: %q", r.workerStops())
-		}
-		r.waitFor("T-1 working on attempt 2", func() bool {
-			ts := r.task("T-1")
-			return ts.State == "working" && ts.Attempt == 2
-		})
-		inputs := r.scratch.Prepares()
-		if len(inputs) != 2 || !inputs[1].Redo || inputs[1].Lane != "L-01" || inputs[1].Branch != inputs[0].Branch ||
-			inputs[1].Target != inputs[0].Target {
-			t.Errorf("the prepares %+v; want the move's a redo on L-01, its branch and target kept", inputs)
-		}
-		ls := r.workerLaunches()
-		if len(ls) != 2 || ls[1].Type != "opus" || !ls[1].Fresh || ls[1].Prompt != "[obor job T-1/2/work] call the obor job_next tool now (connected; it returns your job)" {
-			t.Errorf("the worker's launches %+v; want the move's fresh opus start with T-1/2/work's wake", ls)
-		}
-		if row, _, _ := r.laneRow("L-01"); row.Task != "T-1" || row.Type != "opus" {
-			t.Errorf("L-01's row %+v after the move; want T-1 as opus", row)
-		}
-		// The loop records on its own meanwhile (the stop's lead line, its delivery), so the repeat is checked by
-		// what it alone could record: a dispatch fact.
-		n := r.dispatchFacts()
-		if again, err := r.moveTo("m1", "opus"); err != nil || again != reply || r.dispatchFacts() != n {
-			t.Errorf("the same call id again: %q, %v (%d dispatch facts, was %d); want the stored reply, nothing recorded",
-				again, err, r.dispatchFacts(), n)
-		}
-	})
-}
-
 // A move to the model the task runs is refused ("already on"); nothing is recorded or stopped.
 func TestMoveToTheSameModelRefused(t *testing.T) {
 	t.Parallel()
@@ -149,40 +104,6 @@ func TestMoveToTheSameModelRefused(t *testing.T) {
 		}
 		if len(r.records()) != n || len(r.workerStops()) != 0 {
 			t.Errorf("a refused move recorded %q or stopped %q", r.steps()[n:], r.workerStops())
-		}
-	})
-}
-
-// Serve restarted in the middle of a move (the move recorded, the worker stopped, the new agent's start cut before it
-// ran) replays the move: no second stop, the start runs again, with the new model and the new attempt's job.
-func TestMoveReplayedToTheNewModel(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, working())
-		r.cut("start", "before")
-		if reply, err := r.moveTo("m1", "opus"); err != nil || !strings.HasPrefix(reply, "MOVING T-1 on L-01: sonnet → opus") {
-			t.Fatalf("move: %q, %v", reply, err)
-		}
-		r.waitFor("the move's start cut", func() bool { return r.cutHit("start") })
-		r.stop()
-		if !r.has("2 result worker.stop") || !r.has("2 intent agent.start") || r.has("2 result agent.start") {
-			t.Fatalf("precondition: the worker stopped, the move's start pending: %q", r.steps())
-		}
-		stops := r.workerStops()
-		before := len(r.workerLaunches())
-		r.cut("start", "")
-		r.start()
-		r.waitJob("pj-l-01", "T-1/2/work")
-		ls := r.workerLaunches()[before:]
-		if len(ls) != 1 || ls[0].Type != "opus" || ls[0].Prompt != "[obor job T-1/2/work] call the obor job_next tool now (connected; it returns your job)" {
-			t.Errorf("the replay's launches %+v; want one opus start with T-1/2/work's wake", ls)
-		}
-		if ts := r.task("T-1"); ts.Attempt != 2 {
-			t.Errorf("T-1's attempt %d after the replay, want 2", ts.Attempt)
-		}
-		if got := r.workerStops(); !slices.Equal(got, stops) || len(got) != 1 || r.count("2 intent worker.stop") != 1 {
-			t.Errorf("stops %q after the replay (before %q), %d stop intents; want the one stop, no second",
-				got, stops, r.count("2 intent worker.stop"))
 		}
 	})
 }

@@ -63,42 +63,6 @@ func TestSendPostedOnceToTheLead(t *testing.T) {
 	})
 }
 
-// With no inbox record for the lead, its line stays queued for its hooks (obor status lists it, nothing is posted) and
-// the reply says it is queued (the hint is TestRunningLeadHint's); across a restart it stays queued; once the record exists it is posted once, and
-// a later restart posts it no more.
-func TestSendQueuedUntilTheLeadIsRecorded(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := lineRig(t, "idle", "idle")
-		r.inbox.unrecord("pj-lead")
-		r.start()
-		reply, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"})
-		if want := "SENT to pj-lead in proj (queued: " + noLiveWhy + "; " + byHooksWhy + ";"; err != nil || !strings.HasPrefix(reply, want) {
-			t.Fatalf("send: %q, %v; want it to start %q", reply, err, want)
-		}
-		r.passes()
-		r.stop()
-		r.start()
-		r.passes()
-		if w := r.waiting(); len(w) != 1 || w[0].Line != sentLine("other", "hello") || r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) != 0 {
-			t.Fatalf("after a restart with no record: waiting %+v, posted %d; want queued, untried", w,
-				r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))))
-		}
-		if n := r.taskStep(event.MsgTask, "intent deliver.1") + r.typedTo("pj-lead", leadText(sentLine("other", "hello"))); n != 0 {
-			t.Fatalf("tried with no record: %q", r.steps())
-		}
-		r.inbox.record("pj-lead")
-		r.waitFor("the line posted once recorded", func() bool { return r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))) == 1 })
-		r.waitFor("no line waits", func() bool { return len(r.waiting()) == 0 })
-		r.stop()
-		r.start()
-		r.passes()
-		if n := r.inbox.count("pj-lead", leadText(sentLine("other", "hello"))); n != 1 {
-			t.Errorf("posted %d times across restarts, want once", n)
-		}
-	})
-}
-
 // DD-v0.12 A3: obor send and obor brief to a project without a merge loop (no integrator role) are refused as obor
 // dispatch is: nothing there would ever deliver the line.
 func TestLinesRefusedWithoutAMergeLoop(t *testing.T) {

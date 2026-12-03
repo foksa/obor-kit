@@ -285,31 +285,9 @@ func (tm *term) setForeground(id string, pgid int) {
 	tm.tt.SetInfo(id, tm.info(tm.paneOf(id)))
 }
 
-// group names the terminal's group id label: the group the app sees its panes in (port.Pane.Group). No event (see
-// setPane).
-func (tm *term) group(id, label string) {
-	tm.mu.Lock()
-	tm.groups[id] = label
-	tm.mu.Unlock()
-	for _, p := range tm.tt.Table() {
-		if g, _, _ := strings.Cut(p.ID, ":"); g == id {
-			tm.tt.Edit(p.ID, func(p *port.Pane) { p.Group = label })
-		}
-	}
-}
-
-// ungroup drops group id: its panes are in no group the app sees.
-func (tm *term) ungroup(id string) { tm.group(id, "") }
-
 // endStream ends the stream serve works from as a lost connection. The terminal is still there, so serve subscribes
 // again.
 func (tm *term) endStream() { tm.tt.End(&testkit.TermError{Msg: "connection closed", Gone: true}) }
-
-// streamLost ends the stream with the terminal's own answer (code: msg), which the app logs and subscribes again
-// after.
-func (tm *term) streamLost(code, msg string) {
-	tm.tt.End(&testkit.TermError{Msg: code + ": " + msg, Answer: true})
-}
 
 // terminalGone is the terminal down: the stream ends and the app's calls and subscribes fail until terminalBack.
 func (tm *term) terminalGone() {

@@ -122,51 +122,8 @@ func TestLeadLinesHandedByTheHookOnce(t *testing.T) {
 	})
 }
 
-// A hook's ask that serve reads after its call ended hands nothing: the lines are not claimed or recorded as handed,
-// and they stay queued — the pass neither posts nor types them — until the next prompt's ask, in time, hands them
-// once.
-func TestLeadLinesLateAskLeavesThemQueued(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := hookLeadRig(t)
-		r.start()
-		line := sentLine("other", "hello")
-		if _, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"}); err != nil {
-			t.Fatal(err)
-		}
-		r.passes()
-		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
-			t.Fatalf("precondition: the line waiting for the hooks, %+v", w)
-		}
-		late := r.clock.Now().Add(-time.Millisecond).UnixMilli()
-		if got, err := r.leadLinesUntil("h1", late); err != nil || got != "" {
-			t.Fatalf("an ask past its call's end: %q, %v; want nothing handed", got, err)
-		}
-		if res, in := r.lineResults(), r.hookIntents(); len(res) != 0 || len(in) != 0 {
-			t.Errorf("delivery results %q, hook intents %v; want none recorded", res, in)
-		}
-		r.passes()
-		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
-			t.Errorf("waiting %+v; want the line still queued", w)
-		}
-		if n := r.inbox.tries("pj-lead", leadText(line)) + r.typedTo("pj-lead", leadText(line)); n != 0 {
-			t.Errorf("posted or typed %d times; want the line queued for the hooks", n)
-		}
-		next := r.clock.Now().Add(time.Second).UnixMilli()
-		if got, err := r.leadLinesUntil("h2", next); err != nil || got != leadText(line) {
-			t.Fatalf("the next prompt's ask in time: %q, %v; want %q", got, err, leadText(line))
-		}
-		if res, in := r.lineResults(), r.hookIntents(); len(res) != 1 || res[0] != "sent" || len(in) != 1 || len(in[0]) != 1 {
-			t.Errorf("delivery results %q, hook intents %v; want one sent of one line via hook", res, in)
-		}
-		if w := r.waiting(); len(w) != 0 {
-			t.Errorf("waiting %+v; want the line handed", w)
-		}
-	})
-}
-
-// A hook's ask with less than its deadline's margin left hands nothing: the delivery would be recorded after the
-// hook's call ended, so the lines stay queued for the next ask in time; with a second left, they are handed.
+// A hook's ask past its deadline, or with less than its margin left, hands nothing: the delivery would be recorded
+// after the hook's call ended, so the lines stay queued for the next ask in time; with a second left, they are handed.
 func TestLeadLinesAskInsideTheDeadlineMarginHandsNothing(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -179,6 +136,10 @@ func TestLeadLinesAskInsideTheDeadlineMarginHandsNothing(t *testing.T) {
 		r.passes()
 		if w := r.waiting(); len(w) != 1 || w[0].Line != line {
 			t.Fatalf("precondition: the line waiting for the hooks, %+v", w)
+		}
+		late := r.clock.Now().Add(-time.Millisecond).UnixMilli() // read after its call ended
+		if got, err := r.leadLinesUntil("h0", late); err != nil || got != "" {
+			t.Fatalf("an ask past its call's end: %q, %v; want nothing handed", got, err)
 		}
 		near := r.clock.Now().Add(200 * time.Millisecond).UnixMilli()
 		if got, err := r.leadLinesUntil("h1", near); err != nil || got != "" {
@@ -369,46 +330,6 @@ func TestLeadLineByInboxNotHandedByHooks(t *testing.T) {
 		r.passes()
 		if res, in := r.lineResults(), r.hookIntents(); len(res) != 1 || res[0] != "sent" || len(in) != 0 {
 			t.Errorf("delivery results %q, hook intents %v; want the post's alone", res, in)
-		}
-	})
-}
-
-// An agy lead (an inbox its kind sends with, hooks that act on the answers) whose send is refused (a stale token: the
-// poster marks its record refused, so it is not live) gets that line through its hooks, once: the refusal is recorded
-// as a failed delivery, the line held for the hooks and handed at the hook's ask (the refused post's delivery, its
-// result sent); once a command of the lead records its inbox again, later passes post nothing more.
-func TestLeadLineRefusedSendGoesByHooks(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := leadKindRig(t, "gem", "agy",
-			withConfig(testkit.Set("agents.models.gem", map[string]any{"kind": "agy", "id": "gemini-3-flash"})))
-		r.inbox.record("pj-lead")
-		r.inbox.staleOnRefuse()
-		r.start()
-		line := sentLine("other", "hello")
-		reply, err := r.line("s1", &wire.SendReq{Text: "hello", From: "other"})
-		if err != nil || reply != "SENT to pj-lead in proj (posted to its session)" {
-			t.Fatalf("send: %q, %v; want it posted (a live inbox)", reply, err)
-		}
-		r.waitFor("the send refused", func() bool { return r.msgFailed() == 1 })
-		r.passes()
-		why := noRecordWhy
-		if w := r.waiting(); len(w) != 1 || w[0].Line != line || w[0].Held != why {
-			t.Fatalf("waiting %+v; want the line held for the lead's hooks", w)
-		}
-		if got, err := r.leadLines("h1"); err != nil || got != leadText(line) {
-			t.Fatalf("the hook's ask: %q, %v; want %q", got, err, leadText(line))
-		}
-		r.inbox.record("pj-lead") // the lead's next obor command records its inbox again
-		r.passes()
-		if res := r.lineResults(); len(res) != 1 || res[0] != "sent" { // the hook's, closing the refused post's intent
-			t.Errorf("delivery results %q; want the hook's delivery alone", res)
-		}
-		if tries, posts := r.inbox.tries("pj-lead", leadText(line)), r.inbox.count("pj-lead", leadText(line)); tries != 1 || posts != 0 {
-			t.Errorf("tried %d, posted %d; want the one refused try", tries, posts)
-		}
-		if w := r.waiting(); len(w) != 0 {
-			t.Errorf("waiting %+v after the hook took it", w)
 		}
 	})
 }

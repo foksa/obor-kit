@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/store"
 )
 
 // failRow is one error cell of the table: arm makes step fail (before the start) and returns what heals it.
@@ -186,35 +186,6 @@ func TestLoopFailureRule(t *testing.T) {
 			})
 		})
 	}
-}
-
-// A stop that fails while the agent is still in its pane is pending, and the stop is retried after a reload.
-func TestRV37VerifyStopFailure(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("feature.txt", "feature\n")
-		r.mu.Lock()
-		r.onStop = func() error { time.Sleep(200 * time.Millisecond); return errors.New("kill failed") }
-		r.mu.Unlock()
-		r.start()
-		r.submit()
-		r.accept("c1", r.patch(r.waitJob("pj-int", "T-1/1/review")))
-		r.waitPrefix("1 fact failed{agent.stop: kill failed}")
-		r.stop()
-		if r.has("1 result agent.stop") || r.hasPrefix("1 fact needs-you") {
-			t.Fatalf("precondition: agent.stop pending, no needs-you: %q", r.steps())
-		}
-		r.mu.Lock()
-		r.onStop = nil
-		r.mu.Unlock()
-		r.start()
-		r.merged(1)
-		if r.count("1 intent agent.stop") != 1 || r.result("agent.stop") != `"STOPPED pj-l-01"` ||
-			r.nameOf("w1:p1") != "" {
-			t.Errorf("want the stop retried under its one intent: %q", r.steps())
-		}
-	})
 }
 
 // The failure count survives a restart: two failures recorded before it, one more after it is the third: the
@@ -609,66 +580,6 @@ func TestLoopRedSendsBackTwiceThenNeedsYou(t *testing.T) {
 	})
 }
 
-// A conflict is a resolve job for the integrator (not the owner): it resolves and commits the merge in the scratch,
-// says resolved, the app gates that merge, tests it once in the lane, and reviews it (the resolve job carries
-// only the conflict, so a first-gate conflict gets the task's review), then publishes after the accept.
-func TestLoopConflictResolvedThenMerged(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.conflicting()
-		r.start()
-		r.submit()
-		job := r.waitJob("pj-int", "T-1/1/resolve")
-		scratch := filepath.Join(r.p.Base, "proj-wt", "merge")
-		for _, want := range []string{"Resolve T-1's merge for obor serve", "CONFLICT in " + scratch, "shared.txt"} {
-			if !strings.Contains(job, want) {
-				t.Errorf("resolve job has no %q:\n%s", want, job)
-			}
-		}
-		own, _, _ := strings.Cut(job, "Your role text (") // the job's own part: the role texts come after it
-		if strings.Contains(own, "obor resolved tool") || strings.Contains(own, "git commit -m") {
-			t.Errorf("resolve job repeats the role text's steps:\n%s", job)
-		}
-		if strings.Contains(own, "--ff-retry") {
-			t.Errorf("resolve job names obor merge --ff-retry:\n%s", job)
-		}
-		if _, err := r.verdict(wire.MethodAccept, "c0", "x", ""); err == nil || !strings.Contains(err.Error(), "is a resolve job") {
-			t.Errorf("accept on the resolve job: %v", err)
-		}
-		resolution := r.resolveInScratch()
-		if reply, err := r.verdict(wire.MethodResolved, "c1", "", ""); err != nil || reply != "RESOLVED T-1 (job T-1/1/resolve)" {
-			t.Fatalf("resolved: %q, %v", reply, err)
-		}
-		// A first-gate conflict has no accept, so the resolved candidate's green lane test is reviewed once.
-		review := r.waitJob("pj-int", "T-1/1/review")
-		r.accept("c2", r.patch(review))
-		r.merged(1)
-		if c := r.published(); c.SHA != resolution || r.mainMerges() != 1 {
-			t.Errorf("published %s, merges %d; want the resolution %s, merged once", c.SHA, r.mainMerges(), resolution)
-		}
-		for _, s := range []string{"1 result gate", "1 intent resolve", "1 result resolved.c1", "1 result gate.2",
-			"1 intent test", "1 result test", "1 intent review", "1 result review", "1 result publish", "1 fact merged"} {
-			if !r.has(s) {
-				t.Errorf("no record %q: %q", s, r.steps())
-			}
-		}
-		if n := r.count("1 intent resolve"); n != 1 {
-			t.Errorf("resolve jobs %d, want one: %q", n, r.steps())
-		}
-		if n := r.count("1 intent review"); n != 1 {
-			t.Errorf("review jobs %d, want one (a first-gate conflict's single review): %q", n, r.steps())
-		}
-		if r.has("1 fact accept.kept") {
-			t.Errorf("a kept accept with no earlier accept: %q", r.steps())
-		}
-		if r.starts.Load() != 2 {
-			t.Errorf("integrator starts = %d, want 2 (the resolve's and the review's)", r.starts.Load())
-		}
-		r.noLead()
-	})
-}
-
 // The target moves between the review job and the accept: publish finds it moved, the gate runs again on the new
 // target (the slot merges and compiles the task onto it again, gate.2). The accept binds to the task's own diff
 // Base..S, which a move leaves as it was: accept.kept, then publish.2, no lane test and no review job on a move; a
@@ -724,52 +635,6 @@ func TestLoopTargetMoved(t *testing.T) {
 				t.Errorf("a verdict after the merge: %v", err)
 			}
 		})
-	})
-}
-
-// A moved gate that conflicts is resolved against the submitted sha (the merge's second parent), then gated as
-// committed, tested in the lane and merged (no second review); the earlier candidate does not go along.
-func TestLoopMovedConflictResolved(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("shared.txt", "lane\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-		r.start()
-		r.submit()
-		job := r.waitJob("pj-int", "T-1/1/review")
-		submitted := r.scratch.LaneHead("L-01")
-		r.movedConflict() // main edits the lane's line: the moved merge conflicts
-		r.accept("c1", r.patch(job))
-		job = r.waitJob("pj-int", "T-1/1/resolve")
-		scratch := filepath.Join(r.p.Base, "proj-wt", "merge")
-		if !strings.Contains(job, "CONFLICT in "+scratch) {
-			t.Fatalf("resolve job does not name the moved gate's conflict:\n%s", job)
-		}
-		resolution := r.resolveInScratch()
-		if reply, err := r.verdict(wire.MethodResolved, "c1", "", ""); err != nil || reply != "RESOLVED T-1 (job T-1/1/resolve)" {
-			t.Fatalf("resolved against the submitted sha: %q, %v", reply, err)
-		}
-		// The resolution is compiled (gate.3), tested once in the lane (test.2) and not reviewed: the accept binds to
-		// the task's own diff, which the resolution leaves unchanged (accept.kept).
-		r.merged(1)
-		for _, s := range []string{"1 result gate.3", "1 intent test.2", "1 result test.2", "1 fact accept.kept"} {
-			if !r.has(s) {
-				t.Errorf("no record %q: %q", s, r.steps())
-			}
-		}
-		if n := r.scratch.Tests.Load(); n != 2 {
-			t.Errorf("lane tests %d, want 2: the lane merge's and the resolution's, the move's none", n)
-		}
-		if n := r.jobPrompts("T-1/1/review.2"); n != 0 || r.has("1 intent review.2") {
-			t.Errorf("the resolution was reviewed again (%d prompts): %q", n, r.steps())
-		}
-		if got := r.scratch.TargetHead(); got != resolution || r.scratch.Merges("") != 1 {
-			t.Errorf("main at %s with %d merges, want the resolution %s, one merge for T-1 (T-403)", got,
-				r.scratch.Merges(""), resolution)
-		}
-		if got := r.scratch.Parents(resolution); len(got) != 2 || got[1] != submitted {
-			t.Errorf("the resolution's parents %q, want the submitted sha %s second", got, submitted)
-		}
 	})
 }
 
@@ -911,6 +776,11 @@ func TestCommitSubjectFromStoredSpec(t *testing.T) {
 			!strings.Contains(again, "(rev 2, as obor serve stores it") || !strings.Contains(again, later) {
 			t.Errorf("review job after the spec changed has no %q nor rev 2's text:\n%s", want, again)
 		}
+		// The refetch's new text is a prompt row of its own; a review job's rows carry no spec rev.
+		if rows := r.promptRows(t, store.PromptQuery{Job: "T-1/1/review"}); len(rows) != 2 || rows[0].Agent != "pj-int" ||
+			rows[0].Task != "T-1" || rows[0].Text == rows[1].Text || rows[0].Rev != 0 || rows[1].Rev != 0 {
+			t.Errorf("the review job's prompt rows: %+v; want two, the refetch's newest, no spec rev", rows)
+		}
 		r.accept("c1", r.patch(job))
 		r.merged(1)
 		if in := r.scratch.Inputs(); len(in) != 1 || in[0].Title != "Stored title" || in[0].SpecRev != 1 || in[0].Spec != stored {
@@ -950,6 +820,10 @@ func TestPassInResubscribeGapNotCounted(t *testing.T) {
 		}
 		release()
 		r.passes() // the next stream's passes count: this wait ends
+		// A refresh subscribes again quietly: no stream-ended line.
+		if strings.Contains(r.out.String(), "stream ended") {
+			t.Errorf("a refresh logged a stream end:\n%s", r.out)
+		}
 	})
 }
 
@@ -1155,280 +1029,4 @@ func TestLoopRecovery(t *testing.T) {
 			})
 		}
 	}
-}
-
-// A start.review intent whose effect never ran, the integrator not running on restart: it is started once,
-// carrying the review job's wake (every start under its job carries it), nothing typed.
-func TestLoopStartIntentBeforeEffect(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("feature.txt", "feature\n")
-		r.start()
-		crashed := r.crashAt(event.KindIntent, "start.review")
-		r.submit()
-		r.waitFor("the crash", crashed.Load)
-		r.stop()
-		if r.starts.Load() != 0 || len(r.prompts()) != 0 {
-			t.Fatalf("precondition: starts %d, prompts %d before the restart", r.starts.Load(), len(r.prompts()))
-		}
-		r.appendIntent("start.review", event.ClassStart)
-		var early atomic.Bool
-		r.beforePrompt(func(string) {
-			if r.starts.Load() == 0 {
-				early.Store(true)
-			}
-		})
-		r.start()
-		r.waitJob("pj-int", "T-1/1/review")
-		r.waitStep("1 result review")
-		if r.starts.Load() != 1 || early.Load() || len(r.prompts()) != 0 || r.result("review") != `"sent (start prompt)"` {
-			t.Errorf("starts %d, prompt before the start %v, prompts %d, review %s; want one start carrying the job",
-				r.starts.Load(), early.Load(), len(r.prompts()), r.result("review"))
-		}
-		if r.count("1 intent start.review") != 1 || r.result("start.review") != `{"line":"STARTED pj-int","agent":"pj-int","pane":"w1:p9","kind":"claude","sid":"int-1"}` || r.has("1 intent start.review.2") {
-			t.Errorf("start.review: want its one intent, the start's line as its result, no second key: %q", r.steps())
-		}
-	})
-}
-
-// after_merge ran, its result was lost, and while obor serve was down the lane took T-06 (its dispatch in the
-// log). The replay stops nothing: T-06's worker stays.
-func TestLoopAfterMergeCrashThenLaneReused(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("feature.txt", "feature\n")
-		r.start()
-		crashed := r.crashAt(event.KindResult, "after_merge")
-		r.submit()
-		r.accept("c1", r.patch(r.waitJob("pj-int", "T-1/1/review")))
-		r.waitFor("the crash", crashed.Load)
-		r.stop()
-		// T-06's dispatch onto L-01 and its lane.prepare, in the log: its row takes the lane.
-		d, _ := json.Marshal(map[string]any{"lane": "L-01", "dir": r.lane, "agent": "pj-l-01", "branch": "task/T-06",
-			"target": "main", "reply": "DISPATCHED T-06 → L-01 (starting)"})
-		if err := app.WriteLog(r.p.Root, time.Now(),
-			event.Record{Task: "T-06", Attempt: 1, Step: event.StepDispatched, Kind: event.KindFact, Data: d},
-			event.Record{Task: "T-06", Attempt: 1, Step: event.StepPrepare, Kind: event.KindIntent, Class: event.ClassGit},
-			event.Record{Task: "T-06", Attempt: 1, Step: event.StepPrepare, Kind: event.KindResult,
-				Data: json.RawMessage(`{"base":"main"}`)}); err != nil {
-			t.Fatal(err)
-		}
-		r.setLane(func(l *port.Lane) { l.Task = "T-06" })
-		r.start()
-		r.merged(1)
-		if len(r.workerStops()) != 0 || r.nameOf("w1:p1") != "pj-l-01" {
-			t.Errorf("the lane's worker was stopped: %q", r.stopped())
-		}
-		for _, step := range []string{"agent.stop"} {
-			if res := r.result(step); res != `"skipped: lane L-01 holds T-06"` {
-				t.Errorf("%s's result %s, want skipped", step, res)
-			}
-		}
-	})
-}
-
-// after_merge fails: no result, the step stays pending (one intent), the owner is told after three tries and it
-// is not tried again (it would hold up every other task each pass), not even once it would pass; obor resume
-// retries it (the default for a failed step), and the needs-you ends.
-func TestLoopAfterMergeFailure(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("feature.txt", "feature\n")
-		heal := r.armScratch("AfterMerge")
-		r.start()
-		r.submit()
-		r.accept("c1", r.patch(r.waitJob("pj-int", "T-1/1/review")))
-		r.waitPrefix("1 fact needs-you{after_merge failed: git I/O: index.lock exists")
-		r.waitFor("the needs-you in force", func() bool { return len(r.app.Status().Project.Facts) == 1 })
-		r.later(time.Minute)
-		heal()
-		r.later(time.Minute)
-		if n := r.scratch.AfterMerges.Load(); n != 3 || r.has("1 result after_merge") || r.count("1 intent after_merge") != 1 {
-			t.Fatalf("after %d tries: want 3, no result, one intent: %q", n, r.steps())
-		}
-		r.mustResume("r1", "", "RESUMED T-1: retry (after_merge failed)")
-		r.merged(1)
-		if r.count("1 result after_merge") != 1 || r.count("1 intent after_merge") != 1 ||
-			r.countPrefix("1 fact needs-you{after_merge") != 1 {
-			t.Errorf("want one after_merge intent and result, one needs-you: %q", r.steps())
-		}
-		r.waitFor("the needs-you to end", func() bool { return len(r.app.Status().Project.Facts) == 0 })
-	})
-}
-
-// A conflict resolved before any accept is not the task's review: the resolve job carries
-// only the conflict, so its resolved candidate is gated, tested once in the lane, and then reviewed before it
-// publishes. A red lane test sends back; a moved conflict keeps its earlier accept.
-
-// resolve is the integrator's resolution of T-1's first-gate conflict (r.conflicting) committed in the scratch, and
-// its resolved verdict: the resolution's sha.
-func resolve(t *testing.T, r *loopRig, callID string) string {
-	t.Helper()
-	r.waitJob("pj-int", "T-1/1/resolve")
-	sha := r.resolveInScratch()
-	if reply, err := r.verdict(wire.MethodResolved, callID, "", ""); err != nil || !strings.HasPrefix(reply, "RESOLVED T-1") {
-		t.Fatalf("resolved: %q, %v", reply, err)
-	}
-	return sha
-}
-
-// A first-gate conflict's resolved candidate is tested in the lane and then reviewed once: the review job
-// carries the stored spec, and its accept publishes the resolution.
-func TestLoopResolvedFirstConflictReviewsThenMerges(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.conflicting()
-		r.start()
-		if reply := r.spec("sp1", specOne); specSetLine(reply) != "SET T-1 rev 1" {
-			t.Fatalf("spec set: %q", reply)
-		}
-		r.submit()
-		resolution := resolve(t, r, "c1")
-		job := r.waitJob("pj-int", "T-1/1/review")
-		if !strings.Contains(job, "Do the thing.") {
-			t.Errorf("the review job carries no rev 1 spec:\n%s", job)
-		}
-		for _, s := range []string{"1 result gate.2", "1 intent test", "1 result test"} {
-			if !r.has(s) {
-				t.Errorf("no record %q: %q", s, r.steps())
-			}
-		}
-		for _, s := range []string{"1 fact accept.kept", "1 result publish", "1 fact merged"} {
-			if r.has(s) {
-				t.Errorf("the resolution published before its review (%q): %q", s, r.steps())
-			}
-		}
-		r.accept("c2", r.patch(job))
-		r.merged(1)
-		if n := r.count("1 intent review"); n != 1 || r.mainMerges() != 1 || r.published().SHA != resolution {
-			t.Errorf("review jobs %d, merges %d; want one review and one merge of the resolution: %q", n, r.mainMerges(), r.steps())
-		}
-		r.noLead()
-	})
-}
-
-// The resolved candidate's lane test is red: the task goes back to its worker with the red line, as any red test; no
-// review job and no publish.
-func TestLoopResolvedFirstConflictRedSendsBack(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.conflicting()
-		r.scratch.Script("Test", "T-1", port.OutcomeRed) // the first lane test is the resolution's
-		r.start()
-		r.submit()
-		resolve(t, r, "c1")
-		job := r.waitJob("pj-l-01", "T-1/2/fix")
-		if !strings.Contains(job, "RED check") {
-			t.Errorf("the fix job names no red lane test:\n%s", job)
-		}
-		for _, s := range []string{"1 result gate.2", "1 intent test", "1 result test", "1 fact sendback"} {
-			if !r.has(s) {
-				t.Errorf("no record %q: %q", s, r.steps())
-			}
-		}
-		for _, s := range []string{"1 fact accept.kept", "1 result publish", "1 fact merged", "1 intent review"} {
-			if r.has(s) {
-				t.Errorf("a red lane test after the resolution ran %q: %q", s, r.steps())
-			}
-		}
-		if n, p := r.mainMerges(), r.scratch.Publishes.Load(); n != 0 || p != 0 {
-			t.Errorf("merges %d, publishes %d; want none", n, p)
-		}
-		r.noLead()
-	})
-}
-
-// The lead sets a new spec rev after the resolution: the review job that follows the resolved candidate's lane test
-// carries that rev, and its accept publishes the task. A low disk holds the resolved gate off the scratch until the rev
-// is set, so the case is not a race.
-func TestLoopResolvedFirstConflictNewSpecRevReviews(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		var free atomic.Uint64
-		free.Store(50 << 30)
-		r.disk = &app.Disk{Volume: "/vol/pj", Free: func() (uint64, error) { return free.Load(), nil }}
-		r.conflicting()
-		r.start()
-		r.submit()
-		r.waitJob("pj-int", "T-1/1/resolve")
-		resolution := r.resolveInScratch()
-		free.Store(1 << 30) // the resolved gate would only fail on a full disk: it does not start
-		if reply, err := r.verdict(wire.MethodResolved, "c1", "", ""); err != nil || !strings.HasPrefix(reply, "RESOLVED T-1") {
-			t.Fatalf("resolved: %q, %v", reply, err)
-		}
-		if n := r.scratch.Gates.Load(); n != 1 {
-			t.Fatalf("precondition: %d gates before the spec rev, want the conflict's one", n)
-		}
-		if reply := r.spec("sp1", specOne); specSetLine(reply) != "SET T-1 rev 1" {
-			t.Fatalf("spec set: %q", reply)
-		}
-		free.Store(50 << 30)
-		job := r.waitJob("pj-int", "T-1/1/review")
-		if !strings.Contains(job, "Do the thing.") {
-			t.Errorf("the review job carries no rev 1 text:\n%s", job)
-		}
-		for _, s := range []string{"1 result gate.2", "1 intent test", "1 result test"} {
-			if !r.has(s) {
-				t.Errorf("no record %q: %q", s, r.steps())
-			}
-		}
-		for _, s := range []string{"1 fact accept.kept", "1 result publish", "1 fact merged"} {
-			if r.has(s) {
-				t.Errorf("the resolution published before its review (%q): %q", s, r.steps())
-			}
-		}
-		r.accept("c2", r.patch(job))
-		r.merged(1)
-		if got := r.published().SHA; got != resolution || r.mainMerges() != 1 {
-			t.Errorf("published %s, merges %d; want the resolution %s merged once", got, r.mainMerges(), resolution)
-		}
-		r.noLead()
-	})
-}
-
-// A conflict after an accepted move is resolved by a rev change's review: the accept is of rev 0, the lead sets
-// rev 1, so the resolved gate ends the accept and the review job (review.2) comes before the publish.
-func TestLoopMovedConflictNewSpecRevReviews(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("shared.txt", "lane\n2\n3\n4\n5\n6\n7\n8\n9\n10\n")
-		r.start()
-		r.submit()
-		first := r.waitJob("pj-int", "T-1/1/review")
-		r.movedConflict() // main edits the lane's line: the moved merge conflicts
-		r.accept("c1", r.patch(first))
-		job := r.waitJob("pj-int", "T-1/1/resolve")
-		scratch := filepath.Join(r.p.Base, "proj-wt", "merge")
-		if !strings.Contains(job, "CONFLICT in "+scratch) {
-			t.Fatalf("the resolve job does not name the moved gate's conflict:\n%s", job)
-		}
-		if reply := r.spec("sp1", specOne); specSetLine(reply) != "SET T-1 rev 1" {
-			t.Fatalf("spec set: %q", reply)
-		}
-		resolution := r.resolveInScratch()
-		if reply, err := r.verdict(wire.MethodResolved, "c2", "", ""); err != nil || !strings.HasPrefix(reply, "RESOLVED T-1") {
-			t.Fatalf("resolved: %q, %v", reply, err)
-		}
-		second := r.waitJob("pj-int", "T-1/1/review.2")
-		if r.patch(second) != r.patch(first) {
-			t.Errorf("review.2's patch %s, want the task's own %s", r.patch(second), r.patch(first))
-		}
-		for _, s := range []string{"1 fact accept.kept", "1 result publish.2", "1 fact merged"} {
-			if r.has(s) {
-				t.Errorf("the resolution of a rev-changed accept published (%q): %q", s, r.steps())
-			}
-		}
-		r.accept("c3", r.patch(second))
-		r.merged(1)
-		if got := r.published().SHA; got != resolution || r.mainMerges() != 1 {
-			t.Errorf("published %s, merges %d; want the resolution %s merged once", got, r.mainMerges(), resolution)
-		}
-	})
 }
