@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	agentkinds "obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
@@ -14,7 +13,7 @@ import (
 	"obor/internal/testkit"
 )
 
-func init() { agentkinds.Register(testkit.HookKind{}) } // a lead of it takes its lines through its hooks
+func init() { testkit.LinkKind(testkit.HookKindName, testkit.HookHandle) } // a lead of it takes its lines through its hooks
 
 // byHooksWhy is how a lead's held lines reach it.
 const byHooksWhy = "its hooks hand it its lines at its next prompt or turn end"
@@ -41,7 +40,7 @@ func leadKindRig(t *testing.T, typ, kind string, opts ...rigOpt) *loopRig {
 	return r
 }
 
-// hookLeadRig is leadKindRig with the lead a testkit.HookKind agent (no inbox, its hooks act on the answers).
+// hookLeadRig is leadKindRig with the lead a testkit.HookKindName agent (no inbox, its hooks act on the answers).
 func hookLeadRig(t *testing.T, opts ...rigOpt) *loopRig {
 	t.Helper()
 	return leadKindRig(t, "hooky", testkit.HookKindName, opts...)

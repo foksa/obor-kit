@@ -315,17 +315,12 @@ func (s *Setup) mcpLane(ctx context.Context, name string) error {
 	// a lane's start: a lane never is the lead, the settings default applies, and a lane's agent starts strict
 	// unless the project's committed CLI config opts out (the main checkout's copy stands for a lane's). The start is
 	// a check: it reads no CLI live data that runs project code (agy's `agy models`, pi's `--list-models` under
-	// --approve, a workspace's hooks file), and WriteState names the files the start reads without writing them. A kind
-	// whose start is one call (a plugin kind) gets the complete start, the kit too; a compiled kind's Lane reads the
-	// type's launch args, before the start registers obor's server for the kit, and its start file (Claude's settings
-	// file, its MCP file) is named, not written: no agent starts.
-	start := agents.Start{Agent: "worker", Dir: s.cfg.Root, Root: s.cfg.Root, Read: os.ReadFile, Env: s.Env.Get,
-		Dirs: project.SubDirs, Check: true, WriteState: func(name string, _ []byte) (string, error) {
+	// --approve, a workspace's hooks file), and WriteState names the files the start writes (Claude's settings file)
+	// without writing them: no agent starts. The start is the complete one, the kit too, and Lane reads its argv.
+	start := agents.Start{Agent: "worker", Kit: s.Kit, Dir: s.cfg.Root, Root: s.cfg.Root, Env: s.Env.Get, Check: true,
+		WriteState: func(name string, _ []byte) (string, error) {
 			return filepath.Join(project.StateDir(s.cfg.Root), name), nil
 		}}
-	if _, whole := k.(agents.Whole); whole {
-		start.Kit = s.Kit
-	}
 	built, err := lt.Launch("worker", start)
 	if err != nil {
 		s.say("WARN mcp model %s (%s): %v", name, lt.Kind, err)

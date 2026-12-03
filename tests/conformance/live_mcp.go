@@ -127,7 +127,7 @@ type liveStart struct {
 	argv []string
 }
 
-// launchOf builds a worker's start of model in the lab's project as internal/launch does (a compiled kind's), its start dir
+// launchOf builds a worker's start of model in the lab's project as internal/launch does, its start dir
 // the lab's lane (the project's CLI config there counts), read in the environment env the kind's CLI runs in (nil: the
 // runner's own; a case that gives its CLI another home names it, as internal/launch passes the env its pane gets).
 // Each kind's real-server case starts from this, so it runs the shipped launch instead of a copy of its arguments that
@@ -155,13 +155,13 @@ func (l *lab) launchOf(kind, model, kit string, writeState func(string, []byte) 
 	if err != nil {
 		return liveStart{}, err
 	}
-	noKit, err := m.Launch("worker", agents.Start{Agent: "live", Dir: l.lane, Root: l.main, Read: os.ReadFile, Env: env,
-		Dirs: project.SubDirs, WriteState: writeState})
+	noKit, err := m.Launch("worker", agents.Start{Agent: "live", Dir: l.lane, Root: l.main, Env: env,
+		WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}
-	whole, err := m.Launch("worker", agents.Start{Agent: "live", Kit: kit, Dir: l.lane, Root: l.main, Read: os.ReadFile,
-		Env: env, Dirs: project.SubDirs, WriteState: writeState})
+	whole, err := m.Launch("worker", agents.Start{Agent: "live", Kit: kit, Dir: l.lane, Root: l.main,
+		Env: env, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}

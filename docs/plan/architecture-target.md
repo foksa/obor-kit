@@ -58,7 +58,7 @@ with I/O that the core needs is reached through `app.Loop`'s fields and the `por
 | Layer | Packages | Owns | May import |
 |---|---|---|---|
 | core | `app` (+ `event`, `port`, `wire`), `store`, `view` (read model), `config`, `spec`, `roles` | task, lane, job, review, spec, agent-identity state; rules; chatter; projections | base packages, `agents` (bridge: pure) |
-| bridge | `agents`, one package per compiled kind, and the plugin kind (§2) | what differs per agent CLI, as data | standard library |
+| bridge | `agents` and the plugin kind (§2), which every kind is | what differs per agent CLI, as data | standard library |
 | adapter | `checks` (workflow + gate runner), `launch` (agent lifecycle over the terminal), `herdr` (terminal), `setup`, `guard` (hook policy: a core policy that runs out of process; its transport is per kind), `mcp` | one outside system each | core's `port`/`wire`/`event`, never another adapter |
 | entry | `cmd/obor`, `web` | wiring, flags, rendering | everything |
 
@@ -86,7 +86,7 @@ system they talk to, which is also the axis the owner wants pluggable or configu
 |---|---|---|
 | Workflow (git, CI, forge) | `Scratch`, `Lane` (`port.LaneSetup`), `Specs.Target`, `Review` (`ReviewGit`), `Promote`, `Checkout` | one `port.Workflow` (§3), chosen by config |
 | Terminal (panes) | `Agents` (launch), `Typer`, and `port.Panes`/`PaneControl`/`Starter` behind launch | `port.Terminal` + `port.Launcher` (§2), chosen by config |
-| Kinds | `agents.Kind` via launch, guard, setup, inbox | compiled kinds + the plugin kind (§2) |
+| Kinds | `agents.Kind` via launch, guard, setup, inbox | the plugin kind (§2): the kit's kinds linked in, a project's by executable |
 | Notify | `Inbox` (Poster), toast via `Panes.Notify` | `port.Notifier`, plus the outbound event feed (§2 integrations) |
 | Host | `Disk`, `Restart`, `Config`, `Nightly`'s clock, `Kit` | stay as small closures; not an axis |
 
@@ -132,8 +132,8 @@ run:
 The env lookups become a map of the variables the manifest names, snapshotted by obor into the request. **Registration**:
 `kinds.<name>.command: path` in config (today `kinds` holds launch args per kind, `config/config.go:49`), the manifest
 written by setup, and a `plugin` package implementing `agents.Kind` by running the command, so nothing above the
-bridge changes. The three compiled kinds stay as reference implementations and keep the live conformance; the
-protocol's own test is the static conformance tier run against a plugin kind written as a shell script.
+bridge changes. The kit's kinds (`kinds/<name>`, linked in) are the reference implementations and keep the live
+conformance; the protocol's own test is the static conformance tier run against a plugin kind written as a shell script.
 
 **The cross-axis dependency (fact, inventory axis 1 last bullet).** Pane status (idle, working, blocked, done) comes
 from herdr's agent detection via `--kind` (`port.go:17-38`, `effects.go:79`); a kind herdr cannot detect has no

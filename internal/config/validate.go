@@ -72,7 +72,7 @@ func TrackedLinkWarnings(links []string, tracked func(path string) bool) []strin
 	return warns
 }
 
-// pluginKind: agents.kinds.<k>.plugin names no compiled kind, is executable and its describe answers with k's manifest
+// pluginKind: agents.kinds.<k>.plugin is executable and its describe answers with k's manifest
 // (agents.PluginLoader.Check: it runs the command once). The kind as it answered is the one the rest of the
 // validation checks efforts against (no cache needed, a stale one not read).
 func (v *validator) pluginKind(k string) {
@@ -80,12 +80,6 @@ func (v *validator) pluginKind(k string) {
 	switch {
 	case agents.Plugins == nil:
 		v.fail(path, "this obor binary runs no plugin kinds")
-	case !v.c.kinds.IsPlugin(k):
-		if _, compiled := v.c.Kind(k); compiled {
-			v.fail(path, k+" is a compiled kind: a plugin kind takes a name of its own")
-			return
-		}
-		fallthrough
 	default:
 		kind, err := agents.Plugins.Check(k, v.c.KindCommand(k))
 		if err != nil {
@@ -106,7 +100,7 @@ func (v *validator) projectFiles() {
 	if v.c.Root == "" {
 		return
 	}
-	for _, w := range v.c.kinds.ProjectWarnings(v.c.Root, os.ReadFile, v.described) {
+	for _, w := range v.c.Kinds().ProjectWarnings(v.c.Root, os.ReadFile, v.described) {
 		v.warns = append(v.warns, "WARN "+w)
 	}
 }
@@ -118,7 +112,7 @@ func (v *validator) leftoverKindFiles() {
 	if v.c.Root == "" {
 		return
 	}
-	for _, name := range v.c.kinds.Names() {
+	for _, name := range v.c.Kinds().Names() {
 		dir := filepath.Join(".obor", name)
 		entries, _ := os.ReadDir(filepath.Join(v.c.Root, dir))
 		k, _ := v.c.Kind(name)
@@ -211,7 +205,7 @@ func (v *validator) lanes() {
 func (v *validator) models() {
 	bridged := func(path, kind string) {
 		if _, ok := v.c.Kind(kind); !ok {
-			v.fail(path, Compact(kind)+" is not a supported kind: use one of "+strings.Join(v.c.kinds.Names(), ", "))
+			v.fail(path, Compact(kind)+" is not a supported kind: use one of "+strings.Join(v.c.Kinds().Names(), ", "))
 		}
 	}
 	a := v.d.Agents
@@ -220,7 +214,7 @@ func (v *validator) models() {
 			v.fail(".agents.models"+key(k), why)
 		}
 		if e := a.Models.M[k]; e.Kind == "" {
-			v.fail(".agents.models"+key(k)+".kind", "required ("+strings.Join(v.c.kinds.Names(), ", ")+")")
+			v.fail(".agents.models"+key(k)+".kind", "required ("+strings.Join(v.c.Kinds().Names(), ", ")+")")
 		} else {
 			bridged(".agents.models"+key(k)+".kind", e.Kind)
 		}
@@ -267,7 +261,7 @@ func (v *validator) laneArgs() {
 		if !ok {
 			continue
 		}
-		why := v.c.kinds.LaneRefusal(m.Kind, m.Args, v.described)
+		why := v.c.Kinds().LaneRefusal(m.Kind, m.Args, v.described)
 		if why == "" {
 			continue
 		}

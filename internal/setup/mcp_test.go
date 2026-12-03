@@ -10,10 +10,10 @@ import (
 	"testing"
 
 	"obor/internal/agents"
-	"obor/internal/agents/claude"
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/testkit"
+	clkind "obor/kinds/claude/kind"
 )
 
 // the doctor checks every kind any agents.models entry names (and agents.Default for a role with no model); another
@@ -72,12 +72,12 @@ func TestSetupMCPLane(t *testing.T) {
 	// A lane's Claude start is strict: obor adds the kit's own on the start, the plugin manifest's hidden.
 	has(t, x.ok(t, "mcp", "--model", "opus"),
 		"mcp model opus (claude): registered per start (--strict-mcp-config hides the plugin manifest's server; obor adds --mcp-config "+
-			claude.MCPConfig(kit)+")", "a lane's start: strict, obor adds --mcp-config")
+			clkind.MCPConfig(kit)+")", "a lane's start: strict, obor adds --mcp-config")
 	// With the flag in the args, the same: it is there once.
 	strict := newFx(t, testkit.Set("agents.kinds.claude.args", `["--strict-mcp-config"]`))
 	has(t, strict.ok(t, "mcp", "--model", "opus"),
 		"mcp model opus (claude): registered per start (--strict-mcp-config hides the plugin manifest's server; obor adds --mcp-config "+
-			claude.MCPConfig(kit)+")", "strict flag: obor adds --mcp-config")
+			clkind.MCPConfig(kit)+")", "strict flag: obor adds --mcp-config")
 	// An explicit obor entry in the args wins: no second one.
 	mine := newFx(t, testkit.Set("agents.kinds.claude.args", `["--strict-mcp-config", "--mcp-config", "{\"mcpServers\":{\"obor\":{\"command\":\"/x/bin/obor\"}}}"]`))
 	has(t, mine.ok(t, "mcp", "--model", "opus"),
@@ -128,7 +128,7 @@ func TestRV47SetupMCPLaneVariadic(t *testing.T) {
 	x.env = []string{"XDG_CONFIG_HOME=" + filepath.Join(x.Base, "xdg")}
 	has(t, x.ok(t, "mcp", "--model", "opus"),
 		"mcp model opus (claude): registered per start (--strict-mcp-config hides the plugin manifest's server; obor adds --mcp-config "+
-			claude.MCPConfig(kit)+")", "no obor value: obor adds its own")
+			clkind.MCPConfig(kit)+")", "no obor value: obor adds its own")
 }
 
 // jsonStr is s as a JSON string literal, as the config holds kinds args.

@@ -20,26 +20,23 @@ import (
 	"time"
 
 	"obor/internal/agents"
-	_ "obor/internal/agents/claude"
 	"obor/internal/config"
 	pikind "obor/kinds/pi/kind"
 )
 
 const (
-	claudeGo   = "internal/agents/claude/claude.go"
-	codexGo    = "kinds/codex/kind/kind.go"    // the Codex kind's source: its manifest
-	codexStart = "kinds/codex/kind/start.go"   // its start
-	codexTurn  = "kinds/codex/kind/turn.go"    // its rollout reads
-	opencodeGo = "kinds/opencode/kind/kind.go" // the OpenCode kind's source
-	piGo       = "kinds/pi/kind/kind.go"       // the pi kind's source
+	claudeGo    = "kinds/claude/kind/kind.go"   // the Claude kind's source: its manifest
+	claudeStart = "kinds/claude/kind/start.go"  // its start
+	codexGo     = "kinds/codex/kind/kind.go"    // the Codex kind's source: its manifest
+	codexStart  = "kinds/codex/kind/start.go"   // its start
+	codexTurn   = "kinds/codex/kind/turn.go"    // its rollout reads
+	opencodeGo  = "kinds/opencode/kind/kind.go" // the OpenCode kind's source
+	piGo        = "kinds/pi/kind/kind.go"       // the pi kind's source
 )
 
-// kindOf is the agents.Kind name (the driver under test): a compiled kind, or a kit kind as obor links it (answered in
-// process: livekinds.go); a project's plugin kind is a lab's (lab.kindOf).
+// kindOf is the agents.Kind name (the driver under test): a kit kind as obor links it (answered in process:
+// livekinds.go); a project's plugin kind is a lab's (lab.kindOf).
 func kindOf(name string) agents.Kind {
-	if k, ok := (agents.Kinds{}).Lookup(name); ok {
-		return k
-	}
 	if bin := config.KitKinds[name]; bin != "" {
 		return agents.Plugins.Kind(name, bin, "")
 	}
@@ -195,7 +192,7 @@ func ccS1(help, where string) {
 	if !regexp.MustCompile(`(?m)^\s*-p, --print\b`).MatchString(help) {
 		gone = append(gone, "-p (short for --print)")
 	}
-	where = at(claudeGo, "func (kind) Start") + ", " + at(claudeGo, "func (kind) Headless") + ", CAP §2.1"
+	where = at(claudeStart, "func start(") + ", " + at(claudeGo, `"headless"`) + ", CAP §2.1"
 	if len(gone) > 0 {
 		report("FAIL", "CC-S1", "claude --help no longer lists "+strings.Join(gone, ", "), where)
 		return
@@ -451,7 +448,7 @@ func opencodeStatic() {
 	nodeTests("OC-S2", "opencode/obor.js", "opencode/obor.test.js", ids["OC-S2"])
 }
 
-// ocS1: the TUI's flags obor uses, still no --model (the driver's StartEnv path for the model), and the subcommands
+// ocS1: the TUI's flags obor uses, still no --model (the model goes by the start's env), and the subcommands
 // the guard denies as headless (kinds/opencode/kind.go describe's headless: run, acp, serve, api).
 func ocS1(help, where string) {
 	flags, _, _ := strings.Cut(help, "GLOBAL FLAGS") // the TUI command's own flags

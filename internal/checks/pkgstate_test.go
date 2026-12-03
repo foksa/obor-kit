@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,20 +22,15 @@ var mutableAllowed = map[string]string{
 	"internal/project.markSeq": "a counter that makes each env line's mark unique in the process",
 }
 
-// initOnly are package variables written by one function of their package that only an init calls: "<pkg>.<var>" →
-// that function (the agents registry: Register, from each compiled kind's init).
-var initOnly = map[string]string{"internal/agents.kinds": "Register"}
-
 // syncWrites are the methods that change a sync.Map or a sync/atomic value.
 var syncWrites = []string{"Store", "LoadOrStore", "LoadAndDelete", "Delete", "Swap", "CompareAndSwap", "Add", "And",
 	"Or", "Clear"}
 
 // TestBaseStateWrittenOnlyInInit: a base package (docs/module-map.md: paths, config, roles, the store, …), and the
-// agents package whose registry every layer reads, holds no package variable that code writes outside an init (an
-// assignment, ++/--, delete or clear, a sync.Map or atomic write), in its own package or through its import: a read
-// (a config load) never changes what another caller of the package sees. mutableAllowed lists the deliberate
-// exceptions, initOnly the registry's one writer, which only inits may call. Test files are not scanned (a test may
-// point config.Warn at a buffer).
+// agents package every layer reads, holds no package variable that code writes outside an init (an assignment, ++/--,
+// delete or clear, a sync.Map or atomic write), in its own package or through its import: a read (a config load) never
+// changes what another caller of the package sees. mutableAllowed lists the deliberate exceptions. Test files and the
+// test helper packages are not scanned (a test may point config.Warn at a buffer, testkit links a test kind).
 func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 	root := filepath.Join("..", "..")
 	type pkgVar struct {
@@ -76,9 +70,7 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 		t.Fatalf("precondition: config's Warn and its warn-once sync.Map found, got %+v", v)
 	}
 
-	type write struct{ pos, fn string }  // where, in which function of the package ("": another's, or a literal)
-	found := map[string][]write{}        // "<pkg>.<var>" → its writes outside an init
-	outsideInit := map[string][]string{} // "<pkg>.<func>" of initOnly → the positions that call it outside an init
+	found := map[string][]string{} // "<pkg>.<var>" → the positions of its writes outside an init
 	scanned := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -87,7 +79,7 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		switch {
-		case !d.IsDir():
+		case !d.IsDir() || layer(rel) == testhelp: // a test helper's writes are a test's
 			return nil
 		case rel != "." && strings.HasPrefix(d.Name(), "."):
 			return filepath.SkipDir
@@ -154,16 +146,11 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 					}
 				}
 			}
-			check := func(body ast.Node, fn string) {
+			check := func(body ast.Node) {
 				note := func(v string, pos token.Pos) {
-					if v == "" {
-						return
+					if v != "" {
+						found[v] = append(found[v], f.fset.Position(pos).String())
 					}
-					w := write{pos: f.fset.Position(pos).String()}
-					if strings.HasPrefix(v, rel+".") {
-						w.fn = fn
-					}
-					found[v] = append(found[v], w)
 				}
 				target1 := func(e ast.Expr) string { v, _ := target(e); return v }
 				ast.Inspect(body, func(n ast.Node) bool {
@@ -185,10 +172,6 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 								note(v, x.Pos())
 							}
 						}
-						if callee := target1(x.Fun); callee != "" && slices.Contains(slices.Collect(maps.Values(initOnly)),
-							callee[strings.LastIndex(callee, ".")+1:]) {
-							outsideInit[callee] = append(outsideInit[callee], f.fset.Position(x.Pos()).String())
-						}
 					}
 					return true
 				})
@@ -197,7 +180,7 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 				switch x := d.(type) {
 				case *ast.FuncDecl:
 					if x.Body != nil && !(x.Recv == nil && x.Name.Name == "init") {
-						check(x.Body, x.Name.Name)
+						check(x.Body)
 					}
 				case *ast.GenDecl: // a package-level func literal runs when called, not at init
 					for _, s := range x.Specs {
@@ -205,7 +188,7 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 							for _, v := range vs.Values {
 								ast.Inspect(v, func(n ast.Node) bool {
 									if fl, ok := n.(*ast.FuncLit); ok {
-										check(fl.Body, "")
+										check(fl.Body)
 										return false
 									}
 									return true
@@ -224,42 +207,13 @@ func TestBaseStateWrittenOnlyInInit(t *testing.T) {
 	if scanned < 50 {
 		t.Fatalf("scanned %d Go files: not the module", scanned)
 	}
-	if len(found["internal/config.warned"]) == 0 || len(found["internal/agents.kinds"]) == 0 {
-		t.Fatal("precondition: warnOnce's write of config.warned and Register's of agents.kinds found")
+	if len(found["internal/config.warned"]) == 0 {
+		t.Fatal("precondition: warnOnce's write of config.warned found")
 	}
-	var vars []string
-	for v, ws := range found {
-		if _, ok := mutableAllowed[v]; ok {
-			continue
-		}
-		var at []string
-		for _, w := range ws {
-			if fn, ok := initOnly[v]; !ok || w.fn != fn {
-				at = append(at, w.pos)
-			}
-		}
-		if len(at) > 0 {
-			vars = append(vars, v)
-			found[v] = nil
-			for _, p := range at {
-				found[v] = append(found[v], write{pos: p})
-			}
-		}
-	}
-	sort.Strings(vars)
-	for _, v := range vars {
-		var at []string
-		for _, w := range found[v] {
-			at = append(at, w.pos)
-		}
-		t.Errorf("%s is written outside an init (%s): a base package holds no state a call changes for the next caller "+
-			"(pass it, or return it as a value)", v, strings.Join(at, ", "))
-	}
-	for v, fn := range initOnly {
-		callee := v[:strings.LastIndex(v, ".")+1] + fn
-		if at := outsideInit[callee]; len(at) > 0 {
-			t.Errorf("%s writes %s and is called outside an init (%s): only a kind package's init registers", callee, v,
-				strings.Join(at, ", "))
+	for _, v := range slices.Sorted(maps.Keys(found)) {
+		if _, ok := mutableAllowed[v]; !ok {
+			t.Errorf("%s is written outside an init (%s): a base package holds no state a call changes for the next "+
+				"caller (pass it, or return it as a value)", v, strings.Join(found[v], ", "))
 		}
 	}
 }

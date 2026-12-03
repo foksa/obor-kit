@@ -1,10 +1,9 @@
 // Package agents is the bridge layer (docs/module-map.md): what differs per agent CLI obor drives, as data and pure
 // functions over strings and bytes, plus the model-list cache the kinds that keep one share (ModelCache). No herdr, no
-// sockets, no exec: the adapters (launch, setup, guard, herdr, inbox) do that and ask the kind what differs. A compiled
-// kind is one package (agents/claude) that registers itself from its init; cmd/obor and testkit import it. A plugin
-// kind is an executable answering obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; the kit's Codex,
-// OpenCode, agy and pi, kinds/<name>, answered in process), built by the config that names it: a project's kinds are a
-// Kinds value (config.Config.Kinds), never the registry's.
+// sockets, no exec: the adapters (launch, setup, guard, herdr, inbox) do that and ask the kind what differs. Every kind
+// is a plugin kind: an executable answering obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; the
+// kit's Claude, Codex, OpenCode, agy and pi, kinds/<name>, answered in process), built by the config that names it: a
+// project's kinds are a Kinds value (config.Config.Kinds).
 package agents
 
 import (
@@ -26,7 +25,7 @@ import (
 type Kind interface {
 	Name() string // herdr's --kind and models.<name>.kind
 
-	// A kind's start is Split's two methods (a compiled kind) or Whole's one call (a plugin kind): StartOf.
+	// A kind's start is Whole's one call: StartOf.
 
 	// NotReady is why a just-started agent cannot take a prompt yet, from its screen ("": nothing of this kind's).
 	NotReady(screen string) string
@@ -83,16 +82,13 @@ type Start struct {
 	Kit      string         // this kit's root ("": no kit to name; no MCP registration on the command line)
 	Args     []string       // the type's args as given
 	Settings map[string]any // the settings to start with (config.Model.Launch); nil: none
-	// SettingsFile is the file that holds the start's settings in place of Settings and of the user's own (a
-	// Preparer wrote it: claude's settings file); "": none.
-	SettingsFile string
-	Resume       string // the session id to resume ("": fresh)
-	Prompt       string // the first prompt of a fresh start, one line ("": none)
+	Resume   string         // the session id to resume ("": fresh)
+	Prompt   string         // the first prompt of a fresh start, one line ("": none)
 	// Name is the session's display name, for a kind that takes one on its command line (claude: --name; pi: --name; a
 	// name the args set wins): a launch's start names it "<project> <agent>". A kind whose start takes none (codex,
 	// agy) ignores it. "" none.
 	Name string
-	Read ReadFile // reads a file an arg names (a config file); nil: none is read
+	Read ReadFile // reads a file for a kind's helper (UserSkills, ProjectFile); nil: none is read
 	// Effort is the effort to start with (a type reference's `:<effort>`): the kind sets it, replacing the one
 	// Args set; "": Args as given.
 	Effort string
@@ -110,22 +106,22 @@ type Start struct {
 	// false: the CLI's own default (a lead's and a read-only role's subagents stay).
 	NoSubagents bool
 	// TrimUser is every agent but a lead starting: the kind switches off its default part of the user's own
-	// settings (claude: the user's plugins, in Prepare's merged settings file; codex: -c features.plugins,
+	// settings (claude: the user's plugins, in its merged settings file; codex: -c features.plugins,
 	// features.apps and skills.bundled.enabled false, skills.config with enabled false per skill of the user's skills
 	// dir; opencode: OPENCODE_DISABLE_CLAUDE_CODE_SKILLS hides ~/.claude/skills and the project's .claude/skills).
 	// Every other user setting applies, and so do the project's own config and obor's wiring. false: the user's own
 	// settings are not trimmed (a lead).
 	TrimUser bool
-	// Root is the project's root (the main checkout), for a kind that reads what the user keeps per project
-	// (claude: the MCP servers ~/.claude.json holds for it); "": none is named.
+	// Root is the project's root (the main checkout), for a kind that reads the project's files beyond its start dir
+	// (agy: the main checkout's hooks file); "": none is named.
 	Root string
 	// Agent is the agent's name, for a kind that writes a state file per agent (claude's settings file); "": none
 	// is named.
 	Agent string
 	// Env is the start's environment (HOME, XDG_CONFIG_HOME, …), for a kind that reads its own config; nil: none.
 	Env func(string) string
-	// Dirs lists a dir's subdirectories by name (a user's skills dir, for a TrimUser start): the adapter's I/O; nil:
-	// none is listed.
+	// Dirs lists a dir's subdirectories by name (a user's skills dir, for UserSkills): the kind's I/O; nil: none is
+	// listed.
 	Dirs ListDirs
 	// Session is the session id this start runs as, for a kind that takes one on its command line (Claude's
 	// --session-id: obor chooses it and records it before the start); "" for one that takes none. A resume
@@ -231,7 +227,7 @@ func MergePatch(target, patch map[string]any) map[string]any {
 // ReadFile reads a file for a kind (os.ReadFile): the adapter's I/O, handed to a pure function.
 type ReadFile func(path string) ([]byte, error)
 
-// ListDirs is the names of dir's subdirectories (project.SubDirs): the adapter's I/O, handed to a pure function.
+// ListDirs is the names of dir's subdirectories: the kind's I/O, handed to a pure helper (UserSkills).
 type ListDirs func(dir string) ([]string, error)
 
 // UserDir is the user's config dir of a kind's CLI: $<envVar> when the start's environment sets it, else
@@ -618,42 +614,24 @@ func (s Kinds) StartVars(role, lane, pane string, kind map[string]string, keep .
 	return set, unset
 }
 
-// The registry: the compiled kinds, each registered from its kind package's init (Register), never written after.
-// A plugin kind is a project's (Kinds).
-var kinds = map[string]Kind{}
-
-// Register adds k (a kind package's init); a second kind of one name panics.
-func Register(k Kind) {
-	if _, dup := kinds[k.Name()]; dup {
-		panic("agents: kind " + k.Name() + " registered twice")
-	}
-	kinds[k.Name()] = k
-}
-
-// Kinds are the kinds one project runs: every compiled kind (the registry) and the plugin kinds its config names
-// (config.Config.Kinds). The zero Kinds holds the compiled kinds alone. A Kinds is never changed: a config load
-// builds a new one, so two projects' configs in one process each keep their own.
+// Kinds are the kinds one project runs: the plugin kinds its config names, the kit's among them
+// (config.Config.Kinds). The zero Kinds holds none. A Kinds is never changed: a config load builds a new one, so two
+// projects' configs in one process each keep their own.
 type Kinds struct {
 	plugins map[string]Kind
 }
 
-// WithPlugins is the compiled kinds and ks. A plugin kind never replaces a compiled one (obor config validate refuses
-// the name): it is left out.
+// WithPlugins is the kinds ks, by name (a later kind of a name replaces an earlier one).
 func WithPlugins(ks []Kind) Kinds {
 	s := Kinds{plugins: map[string]Kind{}}
 	for _, k := range ks {
-		if _, compiled := kinds[k.Name()]; !compiled {
-			s.plugins[k.Name()] = k
-		}
+		s.plugins[k.Name()] = k
 	}
 	return s
 }
 
 // Lookup is the kind of name; ok false: no such kind.
 func (s Kinds) Lookup(name string) (Kind, bool) {
-	if k, ok := kinds[name]; ok {
-		return k, true
-	}
 	k, ok := s.plugins[name]
 	return k, ok
 }
@@ -664,18 +642,9 @@ func (s Kinds) lookup(name string) Kind {
 	return k
 }
 
-// IsPlugin: name is one of s's plugin kinds (no compiled kind).
-func (s Kinds) IsPlugin(name string) bool {
-	_, ok := s.plugins[name]
-	return ok
-}
-
 // Names are s's kinds, sorted.
 func (s Kinds) Names() []string {
-	out := make([]string, 0, len(kinds)+len(s.plugins))
-	for n := range kinds {
-		out = append(out, n)
-	}
+	out := make([]string, 0, len(s.plugins))
 	for n := range s.plugins {
 		out = append(out, n)
 	}
@@ -733,58 +702,20 @@ type Launch struct {
 	Env  map[string]string
 }
 
-// Whole is a kind whose start is one call (a plugin kind runs its command once per start): the argv, the env and
-// the files it writes come from one reply to the complete Start, applied together.
+// Whole is a kind's start, one call (a plugin kind runs its command once per start): the argv, the env and the files
+// it writes come from one reply to the complete Start, applied together.
 type Whole interface {
 	StartWhole(in Start) (Launch, error)
 }
 
-// Preparer is a Split kind whose start reads or writes files before its argv is built (claude's merged settings
-// file): Prepare is in with that done and what it wrote named (Start.SettingsFile). An error refuses the start.
-type Preparer interface {
-	Prepare(in Start) (Start, error)
-}
-
-// Split is a compiled kind's start: its argv and its env by two methods (a plugin kind is Whole and has
-// neither).
-type Split interface {
-	Kind
-	// Start is the argv after the binary: the type's args, the kind's settings and MCP registration (none without a
-	// kit), then the resume form or the first prompt (never both).
-	Start(in Start) []string
-	// StartEnv is the environment a start needs beyond the pane's (variable → value; "" unsets it). An error: the
-	// start cannot carry in.Effort, or the kind refuses its args; it says why.
-	StartEnv(in Start) (map[string]string, error)
-}
-
-// StartOf is k's start of in, a complete Start built once at the launch boundary: a Whole kind's one call;
-// a Split kind's env (StartEnv) and its argv in two passes of Start: the type's launch args (Args with
-// Settings or SettingsFile, Effort, StrictMCP, TrimUser, NoSubagents with Env and Dirs, WriteDirs), then the
-// start over them (Kit, Resume, Session, Prompt), Dir and Read in both; a Preparer's Prepare comes first. An error: the start cannot carry
-// in.Effort or its args (StartEnv), a plugin kind's start or a Prepare failed, or k has no start.
+// StartOf is k's start of in, a complete Start built once at the launch boundary: its one call (Whole). An error: the
+// kind refused the start or its call failed, or k has no start.
 func StartOf(k Kind, in Start) (Launch, error) {
-	if w, ok := k.(Whole); ok {
-		return w.StartWhole(in)
-	}
-	s, ok := k.(Split)
+	w, ok := k.(Whole)
 	if !ok {
 		return Launch{}, fmt.Errorf("kind %s has no start", k.Name())
 	}
-	env, err := s.StartEnv(in)
-	if err != nil {
-		return Launch{}, err
-	}
-	if p, ok := k.(Preparer); ok {
-		if in, err = p.Prepare(in); err != nil {
-			return Launch{}, err
-		}
-	}
-	args := s.Start(Start{Args: in.Args, Settings: in.Settings, SettingsFile: in.SettingsFile,
-		Effort: in.Effort, StrictMCP: in.StrictMCP, TrimUser: in.TrimUser, NoSubagents: in.NoSubagents, Env: in.Env,
-		Dirs: in.Dirs, WriteDirs: in.WriteDirs, Dir: in.Dir, Read: in.Read})
-	args = s.Start(Start{Kit: in.Kit, Args: args, Resume: in.Resume, Session: in.Session, Prompt: in.Prompt,
-		Name: in.Name, Dir: in.Dir, Read: in.Read})
-	return Launch{Args: args, Env: env}, nil
+	return w.StartWhole(in)
 }
 
 // InstallOf is k.Install(kit, env), or a Fallible kind's InstallErr for the project at root.
@@ -886,24 +817,18 @@ func CheckEffortOf(k Kind, args []string, effort string) error {
 }
 
 // LaneRefusal is why a lane's start (a worker's or the drive agent's: Start.StrictMCP) of the kind named kind would
-// refuse args, "" when it takes them or there is no such kind: a Split kind's StartEnv, a Whole kind's start built to
-// check its wiring (Start.Check). A plugin kind in described (one obor config validate just described) answers in place
+// refuse args, "" when it takes them or there is no such kind: its start built to check its wiring (Start.Check). A plugin kind in described (one obor config validate just described) answers in place
 // of s's, whose manifest may not be cached. obor config validate reports a model whose args its kind refuses there.
 func (s Kinds) LaneRefusal(kind string, args []string, described map[string]Kind) string {
 	k := s.lookup(kind)
 	if d := described[kind]; d != nil {
 		k = d
 	}
-	switch t := k.(type) {
-	case Split:
-		if _, err := t.StartEnv(Start{Args: args, StrictMCP: true}); err != nil {
-			return err.Error()
-		}
-	case Whole:
-		// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check that
-		// runs project code (a check reads no such data).
+	// a check start (Start.Check): no file it names is written, WriteState giving no path, and no live CLI check that
+	// runs project code (a check reads no such data).
+	if w, ok := k.(Whole); ok {
 		noWrite := func(string, []byte) (string, error) { return "", nil }
-		if _, err := t.StartWhole(Start{Args: args, StrictMCP: true, Check: true, WriteState: noWrite}); err != nil {
+		if _, err := w.StartWhole(Start{Args: args, StrictMCP: true, Check: true, WriteState: noWrite}); err != nil {
 			return err.Error()
 		}
 	}

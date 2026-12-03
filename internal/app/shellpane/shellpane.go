@@ -2,7 +2,7 @@
 // login shell (hc's terminals, Rex's blocks): the agent start (Start: the command line typed, then up by the status
 // rule) and the wait for an agent's status (WaitStatus, over the terminal's port.Panes). Each adapter gives its own
 // facts (Terminal: a pane as the start reads it, its label, the typing); the rules are here, once. It imports
-// app/port, progstatus, project and agents only.
+// app/port, progstatus, project, config and agents only.
 package shellpane
 
 import (
@@ -14,6 +14,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/config"
 	"obor/internal/project"
 )
 
@@ -29,11 +30,11 @@ func Agents(ps []port.Pane) []port.Pane {
 	return out
 }
 
-// Kinds is a client's kinds now: its Kinds function's answer, or the compiled kinds when it has none (a client's
-// Kinds field is nil).
+// Kinds is a client's kinds now: its Kinds function's answer, or those of no config (config.NoConfigKinds) when it has
+// none (a client's Kinds field is nil).
 func Kinds(f func() agents.Kinds) agents.Kinds {
 	if f == nil {
-		return agents.Kinds{}
+		return config.NoConfigKinds()
 	}
 	return f()
 }

@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"obor/internal/agents"
-	"obor/internal/agents/claude"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
@@ -26,6 +25,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/testkit"
+	clkind "obor/kinds/claude/kind"
 )
 
 func TestMain(m *testing.M) {
@@ -727,7 +727,7 @@ const settings = `--setting-sources project,local --settings <file>`
 
 // laneArgs is a lane agent's start args before its first prompt: obor's MCP server, then the strict flag that
 // hides every other one, then the settings.
-var laneArgs = "--mcp-config " + claude.MCPConfig(kit) + " --strict-mcp-config " + settings
+var laneArgs = "--mcp-config " + clkind.MCPConfig(kit) + " --strict-mcp-config " + settings
 
 func TestPaneSplitsTheTabAndStartsTheAgentInOrder(t *testing.T) {
 	t.Parallel()
@@ -1275,7 +1275,7 @@ func TestKitManifestMCPServers(t *testing.T) {
 		t.Errorf("plugin.json mcpServers: %s", b)
 	}
 	// the bridge's entry is the shipped one.
-	k, _ := agents.Kinds{}.Lookup("claude")
+	k, _ := testkit.Kinds().Lookup("claude")
 	m := k.Install(kit, nil).MCP
 	if state, path, err := registration(m); state != entryPinned || err != nil || path != filepath.Join(kit, ".claude-plugin", "plugin.json") {
 		t.Errorf("registration of the kit's manifest = %d, %s, %v", state, path, err)

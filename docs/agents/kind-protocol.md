@@ -1,10 +1,9 @@
 # The kind protocol
 
-An agent kind is the part of obor that differs per agent CLI (`agents.Kind`, `internal/agents/agents.go`). One is a
-compiled kind (claude). A **plugin kind** is a kind obor's `internal/agents/plugin` package implements
-`agents.Kind` for: an executable, in any language, that answers this protocol, or a kit kind obor links into itself
-and answers in process. Both speak this protocol, so nothing above the bridge changes
-(`docs/plan/architecture-target.md` §2a).
+An agent kind is the part of obor that differs per agent CLI (`agents.Kind`, `internal/agents/agents.go`). Every kind
+is a **plugin kind**, one obor's `internal/agents/plugin` package implements `agents.Kind` for: an executable, in any
+language, that answers this protocol, or a kit kind obor links into itself and answers in process. Both speak this
+protocol, so nothing above the bridge changes (`docs/plan/architecture-target.md` §2a).
 
 **OpenCode is the reference plugin kind**: `kinds/opencode/` in the kit (the kind itself is package
 `kinds/opencode/kind`, standard library and obor's `agents` only). obor links it and answers it in process
@@ -50,6 +49,20 @@ The kit's fourth plugin kind is Codex, `kinds/codex` (`obor-kind-codex`): its `s
 line is typed (`typed`), a model goes on as `-m <id>` (`model_flags`), and `install-check` turns the quarantined files
 of its package (`install_files`) into a setup warning and a start's refusal.
 
+The kit's fifth plugin kind is Claude (Claude Code), `kinds/claude` (`obor-kind-claude`): its `start` reads the project's
+`.claude/settings.json`, `.claude/settings.local.json` and `.mcp.json` in `dir` and the user's `settings.json` (`env`'s
+`CLAUDE_CONFIG_DIR`, else `${HOME}/.claude`) itself. A trimmed start (`trim_user`) answers one file,
+`settings/<agent>.json` (the request's `agent`): the user's settings with the user's plugins off (the project's and
+obor's own left on), without what the project's settings set, and obor's `settings`; its args load it with
+`--setting-sources project,local --settings {file:settings/<agent>.json}`. An untrimmed start passes obor's
+`settings` inline (`--settings <json>`, none when they are empty), less the keys the project's settings set. A lane's start (`strict_mcp`) adds
+`--strict-mcp-config` and, before it, one `--mcp-config` with obor's server and the `.mcp.json` servers the project's
+settings approve, unless a config of the args names obor already; `--resume` or `--session-id` (`named_session`),
+`--name`, then `--` and the prompt follow. Its MCP server is the kit's plugin manifest's (`install`'s
+`where: manifest`, `.claude-plugin/plugin.json`), which `--strict-mcp-config` hides, so `mcp_lane` is `call: true`
+(its `mcp-lane` reads the start's argv). Its inbox is Claude Code's messaging socket (`inbox_socket`), its server
+definitions belong in `.mcp.json` (`mcp_project_file`), and its status is `terminal`.
+
 ## Register one
 
 ```json
@@ -57,8 +70,8 @@ of its package (`install_files`) into a setup warning and a start's refusal.
 ```
 
 - `agents.kinds.<name>.plugin`: the executable (relative: to the project root). `<name>` is the kind's name everywhere
-  (`agents.models.<model>.kind`, herdr's `--kind`); it may not be a compiled kind's.
-- A kit kind (`codex`, `opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
+  (`agents.models.<model>.kind`, herdr's `--kind`).
+- A kit kind (`claude`, `codex`, `opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
   has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A line naming
   the kit binary (or a path whose base name is that binary) is redundant: `obor config validate` warns of it and
   `obor setup agents` removes it. Any other path for a kit kind's name replaces it and runs as any plugin kind.
@@ -69,7 +82,7 @@ of its package (`install_files`) into a setup warning and a start's refusal.
   `obor setup agents` cache it too (setup agents then runs `install`, whose answer `obor setup mcp` checks). A call that runs
   the command describes it again by itself, too, once the command changed.
 - What the manifest answers is read from the cache, never by running the command: hooks and the guard load the config
-  and stay as fast as for a compiled kind. A kind with no cache has no answers: every call that would run it fails
+  and run no process. A kind with no cache has no answers: every call that would run it fails
   with `kind <name>: no manifest cached (…): run obor setup agents`, and the guard denies every command that runs its
   program (its headless forms are unknown).
 
@@ -81,7 +94,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready` and `install-check` 2 s. A timeout, a non-zero exit (its stderr's first line is
+  `deliver` 3 s, `not-ready`, `install-check` and `mcp-lane` 2 s. A timeout, a non-zero exit (its stderr's first line is
   quoted), a reply that does not parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
 - Bytes (a transcript's tail, a file's contents) travel as JSON strings (text).
@@ -93,13 +106,14 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | Call | Request fields | Reply | Replaces (`agents.Kind`) | When |
 |---|---|---|---|---|
 | `describe` | — | the manifest (below) | `Name`, `Caps`, `Efforts`, `Vars`, `Stop`, `Headless`, `Transcript`, `InboxRecord`, `MCPRegistration.Lane` | `obor setup agents`, `obor config validate`, a changed command |
-| `start` | `env`, `kit`, `args`, `settings`, `resume`, `prompt`, `name`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (a compiled kind's `Start` and `StartEnv`, `agents.Split`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
+| `start` | `env`, `kit`, `args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
 | `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
+| `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 
 An install reply registers nothing user-global: `mcp.where` is
 `manifest`, `start` or `project`, never `config`, and no `plugin` link is in it. A reply that carries either is refused
@@ -124,16 +138,22 @@ that keeps no transcript is not asked); a kind whose format the tail is not answ
 
 ### start: the closures as data
 
-The compiled kind gets three Go functions; a process gets data instead.
+Three things a start needs from obor's side travel as data:
 
-1. **Read a file** (`Start.Read`): the plugin reads it itself. `dir` is the start dir (the agent's cwd), where a project's
+1. **Read a file**: the kind reads it itself. `dir` is the start dir (the agent's cwd), where a project's
    committed CLI config lives; the plugin decides what of it outranks obor's flags.
 2. **Write a state file** (`Start.WriteState`): each of `files` is written as `<name>` in the project's state dir
    (`.obor/state/<name>`, a name, no `..`), and every `{file:<name>}` in the reply's `args` and `env` values is replaced
    with its path.
-3. **Whether a lane's start gets obor's MCP server** (`MCPRegistration.Lane`): the manifest's `mcp_lane`.
+3. **Whether a lane's start gets obor's MCP server** (`MCPRegistration.Lane`): the manifest's `mcp_lane`, or with
+   `call: true` the kind's `mcp-lane` reply.
 
-A kind's `start` owns its own fixed flags: it puts them in the `args` it returns; obor's tables hold none for a plugin kind.
+A kind's `start` owns its own fixed flags: it puts them in the `args` it returns. obor's one table of them is
+`config.KindBaseArgs`, Claude's `--permission-mode auto`, which a start of a model of the kind begins with (the
+type's args, given in `args`; a start with no model has none).
+
+`agent` is the agent's name (`agents.Start.Agent`), for a kind that writes a state file per agent (Claude's
+`settings/<agent>.json`); "" names none.
 
 Every variable in `env` that gives a value must be among the manifest's `vars` (`agents.Kinds.Vars`: a start unsets
 every registry var it does not set). A variable `env` names empty that `vars` does not is one this start clears from
@@ -184,9 +204,11 @@ What the CLI has no switch for stays visible.
   "inbox_record": ["MYKIND_INBOX"],
   "not_ready": {"pattern": "Updating", "why": "is updating itself"},
   "typed": true,
-  "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false},
+  "inbox_socket": {"socket": "MYKIND_SOCKET", "token": "MYKIND_TOKEN"},
+  "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false, "call": false},
   "project_warnings": false,
   "project_config": ".mykind/settings.json",
+  "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
   "model_flags": ["-m", "--model"],
   "install_files": ["mykind", "mykind-helper"]
@@ -206,11 +228,13 @@ What the CLI has no switch for stays visible.
 | `stop`, `headless` | `Stop` (the quit recipe; `dialog.key` a regular expression) and `Headless` (the argv forms the guard denies; `programs` empty: the name; `flags` are long flags that run it headless, as `print_flag` is `-p`/`--print`; `short_opts` are a kind's short options of more than one letter, `pi`'s `-np`/`-ne`, which the guard reads whole rather than as a cluster holding `p`; `always` and `except`: the program runs headless from a tool whatever its arguments, so the guard denies it unless its first argument is one of `except`, the forms that run no agent (`--help`, `--version`, `list`); the other denied forms still count after such a first argument) |
 | `transcript` | the glob of a session's transcript: `{sid}` the session id, `${VAR}` a variable of `env` (one empty, its `env_defaults` value aside: none) |
 | `inbox_record` | the variables whose values, as a JSON object, are a session's inbox record (written by the SessionStart hook from its env, and by any `obor` command run with them in its env but `obor hook`, `obor kind` and `obor mcp`; given back to `deliver` as `record`); one empty: no record. The writer asks `deliver` (empty `text`) for the record's socket, or `sent` (the kind sends with it), and keeps that beside the record: `obor serve` posts only while that socket is there, or while no send with a `sent` record was refused (a refusal marks it; the next `obor` command that records it clears the mark); else the lead's hooks take its lines |
+| `inbox_socket` | `{socket, token}`: the variables of an inbox record that names its socket itself, `{"socket": <socket's value>, "token": <token's value>}` (`token` omitted when it names none or is empty); the socket's empty: no record. In place of `inbox_record` (Claude's: Claude Code's messaging socket and token); the guard reads the socket from the record directly, and only the SessionStart hook records it |
 | `not_ready` | `{pattern, why}`: a regular expression on the start's screen, `why` the reason; `{call: true}`: run `not-ready` per poll; absent: ready once started |
 | `typed` | every line is typed into the pane: `deliver` is never called |
-| `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks) |
+| `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
+| `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |
 | `install_files` | the files of the CLI's package beside its program on `PATH` whose `com.apple.quarantine` obor reads on macOS for `install-check`; absent: no check |
 | `job_note` | the kind's note (`agents.JobNoter`): the text every work job of the kind's agents carries after the job's wake, what the CLI does that the job must know (`obor's extension, not a sandbox, enforces the role text's denials`); `""` none. A project's own rules belong in its `AGENTS.md`, not here |
@@ -220,8 +244,8 @@ What the CLI has no switch for stays visible.
 `Caps.Status` says where a kind's agent status and turns come from. The core reads it through `agents.TurnsRead` (status `transcript`) in
 `internal/herdr/panes.go` (`Panes.Turn`: a pane's last turn is read from its transcript) and `internal/app/stopped.go`
 (`turnsRead`: a worker's or role agent's stop and its end are read from the transcript). `terminal` and `hooks` change
-nothing yet: herdr's agent detection still gives every pane its status. The compiled kind claude: `terminal`; the plugin
-kinds: Codex `transcript`, OpenCode `terminal`.
+nothing yet: herdr's agent detection still gives every pane its status. Claude: `terminal`, Codex `transcript`,
+OpenCode `terminal`.
 
 ## Hook transport
 

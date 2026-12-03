@@ -92,7 +92,7 @@ func TestPluginKindStartsOnce(t *testing.T) {
 	for _, l := range cfg.Lanes() {
 		lanes[l.Name] = l.Dir
 	}
-	if !cfg.Kinds().IsPlugin("stub") {
+	if !slices.Contains(cfg.PluginKinds(), "stub") {
 		t.Fatal("precondition: the config has kind stub as a plugin kind")
 	}
 	file := filepath.Join(state, "stub.json")

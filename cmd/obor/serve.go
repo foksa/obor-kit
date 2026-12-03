@@ -245,12 +245,12 @@ type kindCache struct {
 // use makes k the kinds now returns: mergeLoop's, each pass, from the config it loaded.
 func (kc *kindCache) use(k agents.Kinds) { kc.cur.Store(&k) }
 
-// now are the kinds of the last pass's config (use); the compiled kinds before the first.
+// now are the kinds of the last pass's config (use); those of no config (config.NoConfigKinds) before the first.
 func (kc *kindCache) now() agents.Kinds {
 	if k := kc.cur.Load(); k != nil {
 		return *k
 	}
-	return agents.Kinds{}
+	return config.NoConfigKinds()
 }
 
 // refresh caches what cfg's plugin kinds lack, saying each cache written and each new failure on log; wrote says one

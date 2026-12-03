@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -45,7 +46,7 @@ func TestLeftoverOverrideFileChangesNoStart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !cfg.Kinds().IsPlugin("stub") {
+	if !slices.Contains(cfg.PluginKinds(), "stub") {
 		t.Fatal("precondition: the config has kind stub as a plugin kind")
 	}
 	x.p.Write(".obor/stub/stub_override.json", `{"theme": "dark"}`)
@@ -91,7 +92,7 @@ func TestLeftoverOverrideFileChangesNoStart(t *testing.T) {
 	}
 }
 
-// A compiled kind's start reads none of them either: a Claude worker's argv and its written settings file are the same
+// Claude's start reads none of them either: a Claude worker's argv and its written settings file are the same
 // with files left in .obor/claude/ as without, and no MCP state file is written.
 func TestLeftoverOverrideFilesChangeNoClaudeStart(t *testing.T) {
 	x := setup(t)

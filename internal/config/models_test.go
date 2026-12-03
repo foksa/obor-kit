@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"obor/internal/agents"
-	_ "obor/internal/agents/claude"
 )
 
 // models is an agents.models member naming one model of each kind and two more of codex: what the tests below start.
@@ -14,8 +13,8 @@ const models = `"models":{"opus":{"kind":"claude","id":"opus"},"deepseek":{"kind
 	`"terra":{"kind":"codex","id":"gpt-6.1-terra"},"sol":{"kind":"codex","id":"gpt-6.1-sol"},"luna":{"kind":"codex","id":"gpt-6-luna"}}`
 
 // a model name resolves from agents.models only: with no entry no name is a model (a name obor init's starter list
-// has too); each entry resolves to its kind, its id and a compiled kind's base args (a plugin kind's start adds its
-// own), the id as the kind takes it (claude --model, codex -m, opencode --model), in config order.
+// has too); each entry resolves to its kind, its id and its kind's base args (a kind's start adds its own fixed flags),
+// the id as the kind takes it (claude --model, codex -m, opencode --model), in config order.
 func TestModelsResolveFromConfigOnly(t *testing.T) {
 	none := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, "")
 	for _, name := range []string{"opus", "sonnet", "deepseek", "terra"} {
@@ -163,8 +162,7 @@ func TestUnknownModelRefused(t *testing.T) {
 func stateNamed(name string, _ []byte) (string, error) { return "/state/" + name, nil }
 
 // launchArgs is m.Launch's args of a start of agent a with no kit, dir, write dirs or prompt (the type's
-// launch args; a start file is named in /state, not written); an error fails the test (a compiled kind's start has
-// none).
+// launch args; a start file is named in /state, not written); an error fails the test.
 func launchArgs(t *testing.T, m Model, role, effort string) []string {
 	t.Helper()
 	// no user dir: a kind reads none of the developer's own files

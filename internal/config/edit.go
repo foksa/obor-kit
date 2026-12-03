@@ -123,7 +123,7 @@ func (c *Config) editNightlyAt(doc []byte, val json.RawMessage) (Change, error) 
 // list drops the key.
 func (c *Config) editKindArgs(doc []byte, kind string, val json.RawMessage) (Change, error) {
 	if _, ok := c.Kind(kind); !ok {
-		return Change{}, fmt.Errorf("%s is not a kind (kinds: %s)", Compact(kind), strings.Join(c.kinds.Names(), ", "))
+		return Change{}, fmt.Errorf("%s is not a kind (kinds: %s)", Compact(kind), strings.Join(c.Kinds().Names(), ", "))
 	}
 	var args []string
 	if err := json.Unmarshal(val, &args); err != nil {
