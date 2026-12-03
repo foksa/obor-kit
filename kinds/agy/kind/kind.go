@@ -19,7 +19,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -79,27 +78,6 @@ type request struct {
 	At        string            `json:"at"`
 	Text      string            `json:"text"`   // deliver: the text to send ("": the record's check)
 	Record    string            `json:"record"` // deliver: the session's inbox record (InboxRecord's variables)
-}
-
-// Main is the binary: call args[0] with the request on stdin, its reply on stdout; a request it cannot read, or an
-// unknown call, exits 2 with the reason on stderr.
-func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	if len(args) != 1 {
-		fmt.Fprintln(stderr, "usage: obor-kind-agy <call> < request.json (docs/agents/kind-protocol.md)")
-		return 2
-	}
-	req, err := io.ReadAll(stdin)
-	if err == nil {
-		var out []byte
-		if out, err = Handle(args[0], req); err == nil {
-			_, err = stdout.Write(append(out, '\n'))
-			if err == nil {
-				return 0
-			}
-		}
-	}
-	fmt.Fprintf(stderr, "obor-kind-agy: %s: %v\n", args[0], err)
-	return 2
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a

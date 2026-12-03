@@ -7,7 +7,10 @@ package main
 import (
 	"os"
 
+	"obor/internal/agents/plugin"
 	"obor/kinds/opencode/kind"
 )
 
-func main() { os.Exit(kind.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
+func main() {
+	os.Exit(plugin.Main(kind.Name, kind.Handle, os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+}

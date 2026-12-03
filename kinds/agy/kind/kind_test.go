@@ -657,13 +657,11 @@ func TestInstall(t *testing.T) {
 	}
 }
 
-// The kind binary answers the protocol's calls, and agy's hook transport is no call of it: `hook` is obor's own
-// (`obor kind agy hook`, which runs it in process), so this binary answers it like any name it does not know.
-func TestMainHasNoHookCall(t *testing.T) {
-	var out, errs strings.Builder
-	if rc := kind.Main([]string{"hook"}, strings.NewReader(`{"version":1}`), &out, &errs); rc != 2 || out.Len() != 0 ||
-		!strings.Contains(errs.String(), `no call "hook"`) {
-		t.Errorf("obor-kind-agy hook: exit %d, stdout %q, stderr %q; want 2 and no call \"hook\"", rc, out.String(), errs.String())
+// agy's hook transport is no call of its kind: `hook` is obor's own (`obor kind agy hook`, which runs it in process),
+// so Handle answers it like any name it does not know.
+func TestHandleHasNoHookCall(t *testing.T) {
+	if out, err := kind.Handle("hook", []byte(`{"version":1}`)); out != nil || err == nil || !strings.Contains(err.Error(), `no call "hook"`) {
+		t.Errorf("Handle(\"hook\") = %q, %v; want no reply and no call \"hook\"", out, err)
 	}
 }
 

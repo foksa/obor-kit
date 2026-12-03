@@ -543,30 +543,6 @@ func TestProjectWarnings(t *testing.T) {
 	}
 }
 
-// The binary's own edges: a request with another version, a call it does not answer and a request that is no JSON
-// exit 2 with the reason on stderr; a call with no argument prints its usage.
-func TestMainRefuses(t *testing.T) {
-	for _, c := range []struct {
-		name, req, why string
-		args           []string
-	}{
-		{"another version", `{"version":2}`, "request version 2", []string{"describe"}},
-		{"an unknown call", `{"version":1}`, `no call "mcp-lane"`, []string{"mcp-lane"}},
-		{"no JSON", `hello`, "malformed request", []string{"start"}},
-		{"no call", `{"version":1}`, "usage:", nil},
-	} {
-		var out, errs bytes.Buffer
-		if rc := kind.Main(c.args, strings.NewReader(c.req), &out, &errs); rc != 2 || out.Len() != 0 || !strings.Contains(errs.String(), c.why) {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 2, nothing, %q", c.name, rc, out.String(), errs.String(), c.why)
-		}
-	}
-	var out, errs bytes.Buffer
-	if rc := kind.Main([]string{"describe"}, strings.NewReader(`{"version":1,"call":"describe"}`), &out, &errs); rc != 0 ||
-		!strings.Contains(out.String(), `"name":"opencode"`) || errs.Len() != 0 {
-		t.Errorf("describe: exit %d, stdout %q, stderr %q", rc, out.String(), errs.String())
-	}
-}
-
 // servers of a generated config.
 func serversOf(doc map[string]any) map[string]any {
 	mcp, _ := doc["mcp"].(map[string]any)

@@ -1,7 +1,6 @@
 package kind_test
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -649,29 +648,5 @@ func TestDeliver(t *testing.T) {
 	d, ok := k.Deliver("[obor other] hi", rec)
 	if !ok || d.Typed || d.Socket != "/h/.obor/pi/s1.sock" {
 		t.Errorf("Deliver = %+v, %v; want the record's socket", d, ok)
-	}
-}
-
-// The binary's own edges: a request with another version, a call it does not answer and a request that is no JSON
-// exit 2 with the reason on stderr; a call with no argument prints its usage.
-func TestMainRefuses(t *testing.T) {
-	for _, c := range []struct {
-		name, req, why string
-		args           []string
-	}{
-		{"another version", `{"version":2}`, "request version 2", []string{"describe"}},
-		{"an unknown call", `{"version":1}`, `no call "mcp-lane"`, []string{"mcp-lane"}},
-		{"no JSON", `hello`, "malformed request", []string{"start"}},
-		{"no call", `{"version":1}`, "usage:", nil},
-	} {
-		var out, errs bytes.Buffer
-		if rc := kind.Main(c.args, strings.NewReader(c.req), &out, &errs); rc != 2 || out.Len() != 0 || !strings.Contains(errs.String(), c.why) {
-			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 2, nothing, %q", c.name, rc, out.String(), errs.String(), c.why)
-		}
-	}
-	var out, errs bytes.Buffer
-	if rc := kind.Main([]string{"describe"}, strings.NewReader(`{"version":1,"call":"describe"}`), &out, &errs); rc != 0 ||
-		!strings.Contains(out.String(), `"name":"pi"`) || errs.Len() != 0 {
-		t.Errorf("describe: exit %d, stdout %q, stderr %q", rc, out.String(), errs.String())
 	}
 }

@@ -72,7 +72,8 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   loaded config holds them (`cfg.Kinds()`, `cfg.Kind(name)`); a load changes no package state (boundary test).
   Base, not bridge: it runs processes and writes the cache. `Local`: the commands answered in process by a Go
   handler instead of a process, by the command a config names (the kit's kinds under their binary's name, which
-  `cmd/obor`'s `kinds.go` registers; testkit's in a test binary); any other command runs.
+  `cmd/obor`'s `kinds.go` registers; testkit's in a test binary); any other command runs. `Main`: the binary's side,
+  one call with the request on stdin and the reply on stdout, which `cmd/obor` and the conformance test mains use.
 - `help`: the one list of obor commands (`help.Commands`: name, usage, description, group), printed by
   `obor help` and shown by obor web's Help page, and README's "Install" and "Set up a project" sections (`Sections`).
 - `selfexec`: a long-running obor process follows a new obor binary: `Candidate` (the binary the kit's shim
@@ -115,8 +116,9 @@ what differs (the kinds' shared model-list cache, `agents.ModelCache`, is the on
 Adding a kind = a plugin kind's executable (`docs/agents/kind-protocol.md`) + `agents.kinds.<name>.plugin`.
 
 **kind packages** — `kinds/opencode`: the OpenCode kind as the reference plugin kind, linked into obor (its
-`kind.Handle` in `plugin.Local` under the name `obor-kind-opencode`, its `kind.Main` as `obor kind opencode`:
-`cmd/obor/kinds.go`); obor builds, ships and fetches no kind binary. Package `kinds/opencode/kind` is
+`kind.Handle` in `plugin.Local` under the name `obor-kind-opencode`, the shared kind binary `plugin.Main` as
+`obor kind opencode`: `cmd/obor/kinds.go`); obor builds, ships and fetches no kind binary. Package
+`kinds/opencode/kind` is
 the kind: the manifest, `start` (the args without `--model`, `--prompt`; `OBOR_OPENCODE_MODEL` model#effort and
 `OPENCODE_CONFIG`, the generated config with obor's MCP server and plugin `<kit>/opencode`), `turn` (a `rate_limit`'s
 reset; no turn, session or context read), `project-warnings`. It imports `agents` only (`Pin`, `ResetIn`); testkit

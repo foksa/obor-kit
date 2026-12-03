@@ -722,27 +722,3 @@ func TestReset(t *testing.T) {
 		}
 	}
 }
-
-// Main answers a call on stdin, its reply on stdout; a request of another version, an unknown call or no call exits 2
-// naming why.
-func TestMain(t *testing.T) {
-	var out, errOut strings.Builder
-	if code := kind.Main([]string{"describe"}, strings.NewReader(`{"version":1}`), &out, &errOut); code != 0 ||
-		!strings.Contains(out.String(), `"name":"claude"`) {
-		t.Errorf("describe: exit %d, %q %q", code, out.String(), errOut.String())
-	}
-	for _, c := range []struct {
-		args       []string
-		req, needs string
-	}{
-		{[]string{"describe"}, `{"version":2}`, "request version 2"},
-		{[]string{"nope"}, `{"version":1}`, `no call "nope"`},
-		{nil, `{"version":1}`, "usage:"},
-	} {
-		out.Reset()
-		errOut.Reset()
-		if code := kind.Main(c.args, strings.NewReader(c.req), &out, &errOut); code != 2 || !strings.Contains(errOut.String(), c.needs) {
-			t.Errorf("Main(%q, %s): exit %d, stderr %q; want 2 naming %q", c.args, c.req, code, errOut.String(), c.needs)
-		}
-	}
-}

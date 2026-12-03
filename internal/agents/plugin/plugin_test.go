@@ -3,6 +3,9 @@ package plugin_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -847,6 +850,65 @@ func TestTimeouts(t *testing.T) {
 		}
 		if want := "kind stub: " + c.name + ": no reply within 100ms"; !strings.Contains(err, want) {
 			t.Errorf("%s: error %q, want %q in it", c.name, err, want)
+		}
+	}
+}
+
+// failingReader and failingWriter are a request read and a reply write that fail.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("boom") }
+
+type failingWriter struct{}
+
+func (failingWriter) Write([]byte) (int, error) { return 0, errors.New("boom") }
+
+// Main is a kind binary: args[0] is the call, the request is on stdin, handle's reply and a newline go to stdout. A
+// wrong number of arguments, an unreadable request, an unwritable reply or a call the kind refuses (another version, an
+// unknown call, a malformed request) exits 2 naming obor-kind-<name> and the call, with nothing on stdout.
+func TestKindBinary(t *testing.T) {
+	handle := func(call string, req []byte) ([]byte, error) {
+		if call != "describe" {
+			return nil, fmt.Errorf("no call %q", call)
+		}
+		if string(req) != `{"version":1}` {
+			return nil, fmt.Errorf("malformed request: %s", req)
+		}
+		return []byte(`{"version":1,"name":"stub"}`), nil
+	}
+	for _, c := range []struct {
+		name   string
+		args   []string
+		stdin  io.Reader // nil: a describe request
+		stdout io.Writer // nil: a buffer
+		err    string    // stderr's text; "": success
+		out    string
+	}{
+		{"a call answered", []string{"describe"}, nil, nil, "", `{"version":1,"name":"stub"}` + "\n"},
+		{"no call", nil, nil, nil, "usage: obor-kind-stub <call>", ""},
+		{"an unknown call", []string{"mcp-lane"}, nil, nil, `obor-kind-stub: mcp-lane: no call "mcp-lane"`, ""},
+		{"a malformed request", []string{"describe"}, strings.NewReader("hello"), nil, "obor-kind-stub: describe: malformed request: hello", ""},
+		{"an unreadable request", []string{"describe"}, failingReader{}, nil, "obor-kind-stub: describe: boom", ""},
+		{"an unwritable reply", []string{"describe"}, nil, failingWriter{}, "obor-kind-stub: describe: boom", ""},
+	} {
+		var out strings.Builder
+		stdin, stdout := c.stdin, io.Writer(&out)
+		if stdin == nil {
+			stdin = strings.NewReader(`{"version":1}`)
+		}
+		if c.stdout != nil {
+			stdout = c.stdout
+		}
+		var errs strings.Builder
+		code := plugin.Main("stub", handle, c.args, stdin, stdout, &errs)
+		if c.err != "" {
+			if code != 2 || out.Len() != 0 || !strings.Contains(errs.String(), c.err) {
+				t.Errorf("%s: exit %d, stdout %q, stderr %q; want 2, nothing, %q", c.name, code, out.String(), errs.String(), c.err)
+			}
+			continue
+		}
+		if code != 0 || out.String() != c.out || errs.Len() != 0 {
+			t.Errorf("%s: exit %d, stdout %q, stderr %q; want 0, %q, nothing", c.name, code, out.String(), errs.String(), c.out)
 		}
 	}
 }
