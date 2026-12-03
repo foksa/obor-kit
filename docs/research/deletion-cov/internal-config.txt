@@ -1,0 +1,23 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); a greedy set cover over internal/config's tests kept the fewest tests covering every block they cover, and these are the tests it never needed (meta-tests that read source or docs as data left out).
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestFoldedRolesFromStrings	internal/config/customroles_test.go:15-73	59	TestCustomRoleRefusals, TestRemovedCustomRoleRow
+TestOverlayMatchesJq	internal/config/load_test.go:14-52	39	TestOrderedMapsKeepOrder, TestValidate, TestDefaultsAndDerivedKeys
+TestKindsPerConfig	internal/config/validate_test.go:736-766	31	TestKitKindInProcess
+TestLocalOverlay	internal/config/config_test.go:75-105	31	TestValidateTemplates, TestValidate, TestDefaultsAndDerivedKeys, TestEditIgnoresLocalElsewhere
+TestModelsResolveFromConfigOnly	internal/config/models_test.go:21-51	31	TestCustomRoleRefusals, TestDefaultsAndDerivedKeys
+TestValidateModelArgWarnNamesItsKind	internal/config/validate_test.go:770-799	30	TestPluginKindEffortsFromDescribe, TestValidate, TestKitKindReplacementPlugin
+TestModelRef	internal/config/validate_test.go:516-544	29	TestCustomRoleRefusals, TestUnknownModelRefused, TestAgentLookupPrecedence
+TestUnknownKeyFails	internal/config/config_test.go:109-137	29	TestShapeErrorsFailTheLoad, TestLoadUnknownPaths, TestEditIgnoresLocalElsewhere
+TestKindsArgsAppended	internal/config/models_test.go:112-139	28	TestEditSetsEachField, TestValidate
+TestKitKindCommand	internal/config/models_test.go:269-296	28	TestPluginKind, TestDefaultsAndDerivedKeys
+TestCodexStartsWithNoDaemon	internal/config/models_test.go:144-170	27	TestLaunchArgs, TestEditSetsEachField, TestOpencodeModelEffort
+TestLanesCount	internal/config/models_test.go:241-265	25	TestEditSetsEachField, TestAgentLookupPrecedence
+TestGet	internal/config/config_test.go:180-203	24	TestCustomRoleVerbs, TestDefaultsAndDerivedKeys, TestLookupCollectionDefaults
+TestModelsEntries	internal/config/models_test.go:174-197	24	TestCustomRoleRefusals, TestEditIgnoresLocalElsewhere, TestValidate
+TestEditNightlyAtOnOff	internal/config/edit_test.go:162-184	23	TestEditSetsEachField
+TestModelVersionedIDVerbatim	internal/config/models_test.go:55-75	21	TestLaunchArgs, TestEditCustomRoleModel
+TestWarnUnknownNamesBothCauses	internal/config/daemon_test.go:134-152	19	TestLoadUnknownPaths
+TestLanesCountRefused	internal/config/config_test.go:490-507	18	TestEditSetsEachField, TestOldShapeConfigHintsAtAnOlderObor, TestValidate
+TestDefaults	internal/config/config_test.go:206-222	17	TestEditRefuses
+TestDifficultyList	internal/config/validate_test.go:548-563	16	TestCustomRoleRefusals
+TestLoadTypeErrors	internal/config/daemon_test.go:155-163	9	TestOldShapeConfigHintsAtAnOlderObor

@@ -1,0 +1,8 @@
+# Made by the deep dive 2026-12-03 at 79cd2444 (docs/reviews/DD-deletion.md section 4): each top-level test run alone with go test -tags integration -cover -coverpkg=obor/... (set coverage, every block of obor's non-test code); a greedy set cover over internal/agents/codex's tests kept the fewest tests covering every block they cover, and these are the tests it never needed (meta-tests that read source or docs as data left out).
+# columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first; a name with a pkg/ prefix is that package's test). Coverage-redundant means no covered branch is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the kept tests before deleting.
+TestStartLaneArgsMCPRefused	internal/agents/codex/codex_test.go:671-693	23	TestStartLaneMCPServers, TestStartEntryPoints, TestStartEffort
+TestStartNoSubagents	internal/agents/codex/codex_test.go:602-622	21	TestStartTrimUser, TestStartEntryPoints
+TestStartWriteDirs	internal/agents/codex/codex_test.go:299-314	16	TestStartTrimUser
+TestStartLaneQuotedUserServerOff	internal/agents/codex/codex_test.go:697-708	12	TestStartLaneMCPServers, TestStartEntryPoints
+TestStartRoleAgentArgsMCP	internal/agents/codex/codex_test.go:723-733	11	TestStartEntryPoints, TestStartLaneMCPServers
+TestStartLaneBareUserServerDotted	internal/agents/codex/codex_test.go:711-719	9	TestStartLaneMCPServers, TestStartEntryPoints
