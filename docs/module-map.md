@@ -139,7 +139,8 @@ by the extension's session-start hook), and the hooks through the extension `pi/
 `sandbox_mode`/`approval_policy`, the effort, the trim and subagent `-c` keys that file leaves to obor, the user's MCP
 servers off on a lane's start, obor's MCP server as `-c` options; the TOML parser for those files), `install` (`where: start`), `install-check` (the
 quarantined package files obor read: a setup warning and a start's refusal), `turn` (`last`, `session` and `context`
-from the rollout, a usage limit's reset; `turn.go`), `project-warnings`; its lines are typed. `kinds/claude`
+from the rollout, a usage limit's reset; `turn.go`), `project-warnings` and `efforts` (each model's efforts from
+`codex debug models`, with `--bundled` as the retry; `efforts.go`); its lines are typed. `kinds/claude`
 (`obor-kind-claude`), linked the same way: package `kinds/claude/kind` is the manifest (`kind.go`: the stop recipe and
 its background-task dialog, the inbox socket, the print flag), `start` (`start.go`: the effort, a lane's strict MCP
 with the project's approved `.mcp.json` servers and obor's `--mcp-config`, the merged settings file of a trimmed start

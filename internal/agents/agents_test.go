@@ -138,16 +138,20 @@ func (noEffort) Name() string      { return "plain" }
 func (noEffort) Efforts() []string { return nil }
 
 // an effort is checked per kind: each kind's own list, a value outside it refused naming the list, a kind with
-// no effort and an unknown kind refused, "" always fine.
+// no effort and an unknown kind refused, "" always fine. Codex states the efforts per model, so a model's own entry
+// decides.
 func TestCheckEffort(t *testing.T) {
-	for _, c := range []struct{ kind, effort, refusal string }{
-		{"claude", "xhigh", ""}, {"claude", "max", ""}, {"claude", "minimal", "not one of claude's (low, medium, high, xhigh, max)"},
-		{"codex", "max", ""}, {"codex", "ultra", ""}, {"codex", "minimal", "not one of codex's (low, medium, high, xhigh, max, ultra)"},
-		{"opencode", "max", ""}, {"cursor", "high", "has no bridge"}, {"cursor", "", ""}, {"claude", "", ""},
+	for _, c := range []struct{ kind, model, effort, refusal string }{
+		{"claude", "", "xhigh", ""}, {"claude", "", "max", ""},
+		{"claude", "", "minimal", "not one of claude's (low, medium, high, xhigh, max)"},
+		{"codex", "gpt-6.1-terra", "max", ""}, {"codex", "gpt-6.1-terra", "ultra", ""},
+		{"codex", "gpt-6-luna", "max", ""},
+		{"codex", "gpt-6-luna", "ultra", "not one of the efforts codex debug models lists (low, medium, high, xhigh, max)"},
+		{"opencode", "", "max", ""}, {"cursor", "", "high", "has no bridge"}, {"cursor", "", "", ""}, {"claude", "", "", ""},
 	} {
-		err := kinds.CheckEffort(c.kind, "", nil, c.effort)
+		err := kinds.CheckEffort(c.kind, c.model, nil, c.effort)
 		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)) {
-			t.Errorf("CheckEffort(%s, %q) = %v, want %q", c.kind, c.effort, err, c.refusal)
+			t.Errorf("CheckEffort(%s, %s, %q) = %v, want %q", c.kind, c.model, c.effort, err, c.refusal)
 		}
 	}
 	if err := agents.CheckKindEffort(noEffort{}, "", nil, "high"); err == nil || !strings.Contains(err.Error(), "kind plain takes no effort") {
