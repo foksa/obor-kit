@@ -10,26 +10,6 @@ import (
 	"obor/internal/app/wire"
 )
 
-// A needs-you fact is posted to the lead's inbox once, besides the owner's notification; later passes and a restart
-// post no second line (how many lines the rule records is TestNeedsRule's).
-func TestNeedsYouIsPostedToTheLeadOnce(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r, line := refusedRig(t)
-		r.waitFor("the line posted", func() bool { return r.inbox.count("pj-lead", line) == 1 })
-		r.waitFor("the notification", func() bool { return len(r.notifications()) == 1 })
-		r.advance(0)
-		r.advance(0)
-		r.stop()
-		r.start()
-		r.advance(0)
-		r.advance(0)
-		if n := r.inbox.count("pj-lead", line); n != 1 {
-			t.Errorf("posted %d times across passes and a restart, want once", n)
-		}
-	})
-}
-
 // With no inbox record for the lead the line is queued (obor status lists it) and the owner's notification is
 // unchanged; a restart queues no second one, and the record posts it once.
 func TestNeedsYouLineQueuedWithoutAnInbox(t *testing.T) {

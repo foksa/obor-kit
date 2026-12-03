@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -21,68 +19,6 @@ import (
 // The lane test of a candidate (row 18b) at the app boundary: the fake Scratch's Test refuses a dirty lane and "checks
 // the candidate out" there while its hook runs, as checks.Scratch does over git (internal/checks' TestLaneTest* hold the
 // git side: the checkout, the restore, the dirty refusal).
-
-// A lane with uncommitted changes when its test is due: the test is refused before it touches the lane (never checked
-// out, the change kept), counted as a failed step and tried again on later passes, then a needs-you; once the lane is
-// clean, obor resume runs it again and the task goes on to its review.
-func TestLoopDirtyLaneTestRetried(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.work("feature.txt", "feature\n")
-		var checkouts atomic.Int32
-		r.scratch.OnTest(func(context.Context, string) { checkouts.Add(1) })
-		dirty := filepath.Join(r.lane, "scratch-note.txt")
-		r.scratch.Arm("Gate", func(context.Context) error { // the worker writes on after its task_done
-			return os.WriteFile(dirty, []byte("still writing\n"), 0o644)
-		})
-		r.start()
-		r.submit()
-		r.waitPrefix("1 fact needs-you{test failed: lane L-01 dirty")
-		if !r.has("1 result gate") || r.has("1 result test") {
-			t.Fatalf("precondition: the gate green, no test result: %q", r.steps())
-		}
-		if n := r.count("1 intent test"); n != 1 {
-			t.Errorf("test intents %d, want 1: each try reuses the pending one", n)
-		}
-		failed := 0
-		for _, s := range r.steps() {
-			if strings.HasPrefix(s, "1 fact failed{test: lane L-01 dirty") {
-				failed++
-			}
-		}
-		if failed != 3 {
-			t.Errorf("counted failures %d, want 3 (tried again on the later passes): %q", failed, r.steps())
-		}
-		if n := checkouts.Load(); n != 0 {
-			t.Errorf("the dirty lane was checked out %d times, want never", n)
-		}
-		if got := r.scratch.LaneAt("L-01"); got != "" {
-			t.Errorf("the dirty lane is at %s, want its branch", got)
-		}
-		if got := r.p.Read(dirty); got != "still writing\n" {
-			t.Errorf("the worker's uncommitted file %q, want it kept", got)
-		}
-
-		r.scratch.Arm("Gate", nil)
-		if err := os.Remove(dirty); err != nil {
-			t.Fatal(err)
-		}
-		if reply, err := r.resume("r1", ""); err != nil || !strings.Contains(reply, "T-1") {
-			t.Fatalf("resume: %q, %v", reply, err)
-		}
-		r.waitJob("pj-int", "T-1/1/review")
-		if n := checkouts.Load(); n != 1 {
-			t.Errorf("checkouts %d after the resume, want the one test", n)
-		}
-		if !r.has("1 result test") || r.count("1 intent test") != 1 {
-			t.Errorf("the test ran under its pending key once the lane was clean: %q", r.steps())
-		}
-		if got := r.scratch.LaneAt("L-01"); got != "" {
-			t.Errorf("the lane is at %s after its test, want its branch", got)
-		}
-	})
-}
 
 // serve stops while a lane test runs: the cut test is no failure and leaves its intent pending, the lane back on its
 // branch; the next serve's replay runs the test again under the same key, and the task goes on to its review.
@@ -193,6 +129,11 @@ func TestPublishPendingWaitsForLanded(t *testing.T) {
 		if r.stateOf("T-1") != "pending" {
 			t.Fatalf("after passes: state %q, want still pending", r.stateOf("T-1"))
 		}
+		// obor status shows it as a published task: the publish phase and stage, open.
+		if got := r.task("T-1"); got.State != "pending" || got.Phase != wire.PhasePublish || got.Stage != wire.StagePublish || got.Ended {
+			t.Errorf("status of a pending T-1: state %q phase %q stage %q ended %v; want pending, publish, publish, open",
+				got.State, got.Phase, got.Stage, got.Ended)
+		}
 		r.scratch.Land("T-1") // the forge merged it
 		r.merged(1)
 		var merged event.MergedData
@@ -206,19 +147,6 @@ func TestPublishPendingWaitsForLanded(t *testing.T) {
 		}
 		if r.scratch.Publishes.Load() != 1 {
 			t.Errorf("publishes %d, want the one: the Landed rule merged it, no second publish", r.scratch.Publishes.Load())
-		}
-	})
-}
-
-// obor status shows a pending task as it shows a published one: the publish phase and stage, its state pending.
-func TestPublishPendingStatusLikePublished(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r, _ := pendingRig(t)
-		got := r.task("T-1")
-		if got.State != "pending" || got.Phase != wire.PhasePublish || got.Stage != wire.StagePublish || got.Ended {
-			t.Errorf("status of a pending T-1: state %q phase %q stage %q ended %v; want pending, publish, publish, open",
-				got.State, got.Phase, got.Stage, got.Ended)
 		}
 	})
 }

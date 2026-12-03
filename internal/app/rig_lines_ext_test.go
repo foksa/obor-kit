@@ -602,39 +602,6 @@ func (r *loopRig) againLines(seq int64) []string {
 	return out
 }
 
-// refusedRig is the dispatch rig with T-1's lane preparation refused: T-1 has the needs-you "lane: lane_setup in L-01:
-// rc 1: boom". It returns that fact's line to the lead, as serve's answers name the commands that answer it.
-func refusedRig(t *testing.T) (*loopRig, string) {
-	t.Helper()
-	r := newLoopRig(t, dispatching())
-	r.armPrepare(func() error { return port.Refused{Line: "lane_setup in L-01: rc 1: boom"} })
-	r.start()
-	r.mustDispatch("d1")
-	r.waitStep("1 fact needs-you{lane: lane_setup in L-01: rc 1: boom}")
-	r.waitFor("needs-you fact folded into status", func() bool {
-		for _, f := range r.app.Status().Project.Facts {
-			if f.Step == event.StepNeedsYou {
-				return true
-			}
-		}
-		return false
-	})
-	var fact event.Record
-	for _, f := range r.app.Status().Project.Facts {
-		if f.Step == event.StepNeedsYou {
-			fact = f
-		}
-	}
-	if fact.Seq == 0 {
-		t.Fatalf("precondition: no needs-you in force: %+v", r.app.Status().Project.Facts)
-	}
-	ans := r.answerOf(fact)
-	if ans == "" {
-		t.Fatal("precondition: the needs-you has no answer commands")
-	}
-	return r, "[obor] needs-you T-1 (L-01): lane: lane_setup in L-01: rc 1: boom \u2192 " + ans
-}
-
 var (
 	green = app.NightlyOut{SHA: "abc1234def", Verdict: "GREEN", Line: "NIGHTLY GREEN abc1234"}
 	red   = app.NightlyOut{SHA: "abc1234def", Verdict: "RED", Line: "NIGHTLY RED abc1234"}

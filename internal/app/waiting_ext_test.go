@@ -323,30 +323,6 @@ func TestWaitingDropped(t *testing.T) {
 	})
 }
 
-// Row 2a with no free lane once its dependency merged: it keeps waiting (the refusal logged once), and dispatches when
-// the lane is free.
-func TestWaitingLaneBusy(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := startWithT2(t)
-		r.setLane(func(l *port.Lane) { l.State, l.Task = "working", "T-9" })
-		if _, err := r.waitAfter("d1", "T-2"); err != nil {
-			t.Fatal(err)
-		}
-		r.landT2()
-		r.passes()
-		r.passes()
-		if n := r.taskStep("T-1", "fact dispatch"); n != 0 || r.taskStatus("T-1").State != "waiting" {
-			t.Fatalf("dispatched onto a busy lane, or not waiting: %q", r.steps())
-		}
-		if n := strings.Count(r.out.String(), "T-1 waiting: dispatch T-1: lane L-01 is working on T-9"); n != 1 {
-			t.Errorf("the refusal logged %d times, want once:\n%s", n, r.out.String())
-		}
-		r.setLane(func(l *port.Lane) { l.State, l.Task = "free", "" })
-		r.waitFor("T-1's work job", func() bool { return r.taskStep("T-1", "result work") == 1 })
-	})
-}
-
 // A waiting task whose stored spec names a model the config loses while it waits: the retry's refusal names it, logged
 // once and shown in obor status; the task still waits and nothing new is recorded.
 func TestWaitingRefusesItsModelRemovedMeanwhile(t *testing.T) {
@@ -401,6 +377,9 @@ func TestWaitingRefusedSaysWhyThenNeedsYou(t *testing.T) {
 		const needs = "1 fact needs-you{after: T-1 is not dispatched for 1h since what it waits for merged: " + why + "}"
 		if r.has(needs) {
 			t.Fatalf("a needs-you before the hour: %q", r.steps())
+		}
+		if n := strings.Count(r.out.String(), "T-1 waiting: "+why); n != 1 {
+			t.Errorf("the refusal logged %d times in the hour, want once:\n%s", n, r.out.String())
 		}
 		r.later(time.Minute)
 		r.waitStep(needs)

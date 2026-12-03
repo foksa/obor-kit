@@ -42,6 +42,9 @@ func TestStatusSocket(t *testing.T) {
 		st.Project.Agents[1].Status != "working" {
 		t.Errorf("status over the socket = %+v", st)
 	}
+	if a := st.Project.Agents[0]; a.Pane != "w1:p1" || a.Lane != "L-01" || a.Task != "T-1" || a.Status != "idle" || a.Age != 11*60 {
+		t.Errorf("status agent = %+v, want w1:p1 L-01 T-1 idle for 11 min", a)
+	}
 	if _, err := wire.Ask(context.Background(), filepath.Join(dir, "none.sock")); err == nil ||
 		!strings.Contains(err.Error(), "not running") {
 		t.Errorf("Ask without a server: %v", err)

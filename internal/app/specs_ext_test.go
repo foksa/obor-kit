@@ -41,66 +41,6 @@ func workingT1(t *testing.T) *loopRig {
 	return r
 }
 
-// A spec set on a working task replies with the set line (its models' line after it) and sends the worker no line: its
-// next task_done at the older rev is the only notice.
-func TestSpecSetOnAWorkingTaskSendsNoLine(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := workingT1(t)
-		if got := r.setSpecT("s2", "# T-1 — Work\n\nDifficulty: medium\n\n## Files you may touch\n`more.txt`\n",
-			"widen the guard"); specSetLine(got) != "SET T-1 rev 2" {
-			t.Fatalf("spec set on a working task: %q, want SET T-1 rev 2", got)
-		}
-		if n := r.inbox.count("pj-l-01", "[obor] "+specRevLine("T-1", 2, "widen the guard")); n != 0 {
-			t.Errorf("the spec line posted %d times, want none", n)
-		}
-		r.passes()
-		if n := r.inbox.count("pj-l-01", "[obor] "+specRevLine("T-1", 2, "widen the guard")); n != 0 {
-			t.Errorf("the spec line posted %d times after the passes, want none", n)
-		}
-		if n := r.typedTo("pj-l-01", "[obor] "+specRevLine("T-1", 2, "widen the guard")); n != 0 {
-			t.Errorf("the spec line typed %d times, want none", n)
-		}
-		for _, m := range r.waiting() {
-			if m.To == "pj-l-01" {
-				t.Errorf("a line to the worker is queued: %+v", m)
-			}
-		}
-		if got := r.setSpecT("s2", "# T-1 — other text\n\nDifficulty: medium\n", "another note"); specSetLine(got) !=
-			"SET T-1 rev 2" {
-			t.Errorf("the same call id again: %q, want the stored reply", got)
-		}
-	})
-}
-
-// A task_done of work fetched at an older rev is refused once, naming the new rev and the set's note, and submits
-// nothing; the refusal marks the rev seen, so the worker's next task_done submits.
-func TestTaskDoneRefusesAnOlderSpecRev(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := workingT1(t)
-		if got := r.setSpecT("s2", "# T-1 — Work\n\nDifficulty: medium\n\n## Files you may touch\n`more.txt`\n",
-			"widen the guard"); specSetLine(got) != "SET T-1 rev 2" {
-			t.Fatalf("spec set: %q", got)
-		}
-		want := specRevLine("T-1", 2, "widen the guard")
-		if reply, err := r.callDone("pj-l-01", "worker", "t1", report); err == nil ||
-			!strings.Contains(err.Error(), want) {
-			t.Fatalf("task_done at rev 1: %q, %v; want the refusal naming %q", reply, err, want)
-		}
-		if r.has("1 fact submitted") {
-			t.Errorf("the refused task_done submitted: %q", r.steps())
-		}
-		if !r.hasPrefix("1 fact spec.seen") {
-			t.Errorf("the refusal did not mark the rev seen: %q", r.steps())
-		}
-		if reply, err := r.callDone("pj-l-01", "worker", "t2", report); err != nil || reply != "submitted" {
-			t.Fatalf("task_done once the rev is seen: %q, %v; want submitted", reply, err)
-		}
-		r.waitStep("1 fact submitted")
-	})
-}
-
 // A task_done on the rev its job carried submits: a spec set before the worker's fetch is the job's rev.
 func TestTaskDoneOnTheJobsSpecRevSubmits(t *testing.T) {
 	t.Parallel()
@@ -173,10 +113,31 @@ func TestTaskDoneSpecRefusalSurvivesARetry(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := workingT1(t)
-		r.setSpecT("s2", "# T-1 — Work\n\nDifficulty: medium\n\nmore\n", "widen the guard")
+		if got := r.setSpecT("s2", "# T-1 — Work\n\nDifficulty: medium\n\nmore\n", "widen the guard"); specSetLine(got) !=
+			"SET T-1 rev 2" {
+			t.Fatalf("spec set on a working task: %q, want SET T-1 rev 2", got)
+		}
+		// The set sends the worker no line: its next task_done at the older rev is the only notice.
+		r.passes()
+		notice := "[obor] " + specRevLine("T-1", 2, "widen the guard")
+		if n, m := r.inbox.count("pj-l-01", notice), r.typedTo("pj-l-01", notice); n != 0 || m != 0 {
+			t.Errorf("the spec line posted %d, typed %d times, want none", n, m)
+		}
+		for _, w := range r.waiting() {
+			if w.To == "pj-l-01" {
+				t.Errorf("a line to the worker is queued: %+v", w)
+			}
+		}
+		if got := r.setSpecT("s2", "# T-1 — other text\n\nDifficulty: medium\n", "another note"); specSetLine(got) !=
+			"SET T-1 rev 2" {
+			t.Errorf("the same call id again: %q, want the stored reply", got)
+		}
 		_, first := r.callDone("pj-l-01", "worker", "t1", report)
 		if first == nil || !strings.Contains(first.Error(), specRevLine("T-1", 2, "widen the guard")) {
 			t.Fatalf("precondition: task_done at rev 1 refused: %v", first)
+		}
+		if !r.hasPrefix("1 fact spec.seen") {
+			t.Errorf("the refusal did not mark the rev seen: %q", r.steps())
 		}
 		if reply, err := r.callDone("pj-l-01", "worker", "t1", report); err == nil || err.Error() != first.Error() {
 			t.Errorf("the same call id again: %q, %v; want the same refusal %q", reply, err, first)
@@ -236,6 +197,15 @@ func TestSpecSet(t *testing.T) {
 		}
 		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" {
 			t.Errorf("stored spec %+v, %v, %v; want rev 3 set by owner", row, ok, err)
+		}
+		// The receipt is a folded fact: a retry after a restart answers the original reply and keeps the newer spec.
+		r.stop()
+		r.start()
+		if got := r.setSpec("s1", "# T-1 — A\n\nDifficulty: medium\n"); specSetLine(got) != "SET T-1 rev 1" {
+			t.Errorf("s1 retried after the restart: %q, want its original SET T-1 rev 1", got)
+		}
+		if row, ok, err := r.specRow("T-1"); err != nil || !ok || row.Rev != 3 || row.SetBy != "owner" {
+			t.Errorf("spec after the retry %+v, %v, %v; want rev 3 set by owner", row, ok, err)
 		}
 	})
 }
@@ -420,32 +390,6 @@ func TestFixJobCarriesChangedSpec(t *testing.T) {
 			})
 		})
 	}
-}
-
-// spec_set's receipt is a folded fact, so a retry of a call id after a serve restart, with another writer's spec in
-// between, answers the original reply and does not write the old text over the newer spec.
-func TestSpecSetRetryAfterRestartPreservesNewerSpec(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t)
-		r.start()
-		a, b := "# T-1 — A\n\nDifficulty: medium\n", "# T-1 — B\n\nDifficulty: medium\n"
-		if got := r.setSpec("s1", a); specSetLine(got) != "SET T-1 rev 1" {
-			t.Fatalf("precondition: s1 replied %q", got)
-		}
-		if got := r.setSpec("s2", b); specSetLine(got) != "SET T-1 rev 2" {
-			t.Fatalf("precondition: s2 replied %q", got)
-		}
-		r.stop()
-		r.start() // serve restarts: the live reply cache is gone
-		if got := r.setSpec("s1", a); specSetLine(got) != "SET T-1 rev 1" {
-			t.Errorf("s1 retried after the restart: %q, want its original SET T-1 rev 1", got)
-		}
-		row, ok, err := r.specRow("T-1")
-		if err != nil || !ok || row.Rev != 2 || row.Text != b {
-			t.Errorf("spec after the retry %+v, %v, %v; want B at rev 2", row, ok, err)
-		}
-	})
 }
 
 // Simultaneous callers of one call id all get the first call's reply, and the spec is set once.
