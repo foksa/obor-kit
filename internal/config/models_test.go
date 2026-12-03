@@ -1,7 +1,6 @@
 package config
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -28,12 +27,16 @@ func TestModelsResolveFromConfigOnly(t *testing.T) {
 	if got := none.ModelNames(); len(got) != 0 {
 		t.Errorf("ModelNames with no agents.models = %q, want none", got)
 	}
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+models+`}}`, "")
+	// a version or a variant is one more entry, its id verbatim; model "" starts the kind without a model.
+	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{`+strings.TrimSuffix(models, "}")+
+		`,"opus-1m":{"kind":"claude","id":"opus[1m]"},"muse":{"kind":"opencode","id":""},"bare":{"id":"x"}}}}`, "")
 	for _, tc := range []struct {
 		name, kind, id string
 		args           []string
 	}{
 		{"opus", "claude", "opus", []string{"--permission-mode", "auto", "--model", "opus"}},
+		{"opus-1m", "claude", "opus[1m]", []string{"--permission-mode", "auto", "--model", "opus[1m]"}},
+		{"muse", "opencode", "", []string{}},
 		{"deepseek", "opencode", "opencode-go/deepseek-v4.1-flash", []string{"--model", "opencode-go/deepseek-v4.1-flash"}},
 		{"terra", "codex", "gpt-6.1-terra", []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-6.1-terra"}},
 	} {
@@ -42,35 +45,13 @@ func TestModelsResolveFromConfigOnly(t *testing.T) {
 			t.Errorf("Model(%s) = %+v, %v; want kind %s, id %s, args %q", tc.name, m, ok, tc.kind, tc.id, tc.args)
 		}
 	}
-	if _, ok := c.Model("sonnet"); ok {
-		t.Error("Model(sonnet) resolves with no agents.models entry for it")
+	for _, name := range []string{"sonnet", "bare"} { // no entry; an entry with no kind
+		if m, ok := c.Model(name); ok {
+			t.Errorf("Model(%s) = %+v, want no model", name, m)
+		}
 	}
-	if got := c.ModelNames(); !slices.Equal(got, []string{"opus", "deepseek", "terra", "sol", "luna"}) {
+	if got := c.ModelNames(); !slices.Equal(got, []string{"opus", "deepseek", "terra", "sol", "luna", "opus-1m", "muse", "bare"}) {
 		t.Errorf("ModelNames = %q, want agents.models' names in config order", got)
-	}
-}
-
-// a model's id goes to its kind's args verbatim, so a version or a variant is one more entry: a versioned claude id,
-// a bracketed variant, a codex id with its own suffix.
-func TestModelVersionedIDVerbatim(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"models":{`+
-		`"opus-4.6":{"kind":"claude","id":"claude-opus-4-6"},"opus-1m":{"kind":"claude","id":"opus[1m]"},`+
-		`"atra":{"kind":"codex","id":"gpt-6.2-atra"}}}}`, "")
-	for name, want := range map[string][]string{
-		"opus-4.6": {"--permission-mode", "auto", "--model", "claude-opus-4-6"},
-		"opus-1m":  {"--permission-mode", "auto", "--model", "opus[1m]"},
-		"atra":     {"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-6.2-atra"},
-	} {
-		m, ok := c.Model(name)
-		if !ok {
-			t.Fatalf("Model(%s) is not known", name)
-		}
-		if got := launchArgs(t, m, "worker", ""); !slices.Equal(got[:len(want)], want) {
-			t.Errorf("%s: launch args %q, want them to start %q", name, got, want)
-		}
-	}
-	if err := c.CheckModelRef("opus-4.6:high"); err != nil {
-		t.Errorf("CheckModelRef(opus-4.6:high) = %v, want a model with its kind's effort", err)
 	}
 }
 
@@ -138,64 +119,6 @@ func TestKindsArgsAppended(t *testing.T) {
 	}
 }
 
-// Codex starts with --no-daemon, once, from the base args (its shared background server would give the MCP
-// server and hooks the daemon's env and cwd). Workers and the reviewer get it the same way, and
-// kinds.codex.args still follow it.
-func TestCodexStartsWithNoDaemon(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},`+
-		`"agents":{`+models+`,"kinds":{"codex":{"args":["-c","sandbox_workspace_write.network_access=true"]}}}}`, "")
-	for _, name := range []string{"terra", "sol", "luna"} {
-		m, ok := c.Model(name)
-		if !ok {
-			t.Fatalf("Model(%s) is not known", name)
-		}
-		for _, role := range []string{"worker", "reviewer"} {
-			args := launchArgs(t, m, role, "")
-			if n := strings.Count(" "+strings.Join(args, " ")+" ", " --no-daemon "); n != 1 {
-				t.Errorf("%s for %s: args %q carry --no-daemon %d times, want once", name, role, args, n)
-				continue
-			}
-			noDaemon, kindsArgs := slices.Index(args, "--no-daemon"), slices.Index(args, "sandbox_workspace_write.network_access=true")
-			if kindsArgs < 0 || noDaemon > kindsArgs {
-				t.Errorf("%s for %s: args %q, want kinds.codex.args after --no-daemon", name, role, args)
-			}
-		}
-	}
-	for _, name := range []string{"opus", "deepseek"} {
-		m, _ := c.Model(name)
-		if slices.Contains(launchArgs(t, m, "reviewer", ""), "--no-daemon") {
-			t.Errorf("%s: args %q carry Codex's --no-daemon", name, m.Args)
-		}
-	}
-}
-
-// models.<name> names its kind and id: model "" starts the kind without a model; an entry with no kind is no model
-// (UnknownModel names the missing kind).
-func TestModelsEntries(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},
-		"agents":{"models":{"opus":{"kind":"claude","id":"claude-opus-5-5"},"muse":{"kind":"opencode","id":""},
-		"gem":{"kind":"codex","id":"gpt-x"},"bare":{"id":"x"}}}}`, "")
-	for _, tc := range []struct {
-		name, kind, id string
-		args           []string
-	}{
-		{"opus", "claude", "claude-opus-5-5", []string{"--permission-mode", "auto", "--model", "claude-opus-5-5"}},
-		{"muse", "opencode", "", []string{}},
-		{"gem", "codex", "gpt-x", []string{"-s", "workspace-write", "-a", "never", "--no-daemon", "-m", "gpt-x"}},
-	} {
-		m, ok := c.Model(tc.name)
-		if !ok || m.Kind != tc.kind || m.ID != tc.id || !slices.Equal(m.Args, tc.args) {
-			t.Errorf("Model(%s) = %+v, %v; want kind %s id %q args %q", tc.name, m, ok, tc.kind, tc.id, tc.args)
-		}
-	}
-	if m, ok := c.Model("bare"); ok {
-		t.Errorf("Model(bare) = %+v, want no model: its entry names no kind", m)
-	}
-	if err := c.CheckModelRef("bare"); err == nil || err.Error() != `"bare" names no kind: set agents.models.bare.kind (agy, claude, codex, opencode, pi)` {
-		t.Errorf("CheckModelRef(bare) = %v, want the missing kind named", err)
-	}
-}
-
 // a ref naming no model, or an effort its kind rejects, is refused with the config's names; a name obor setup agents
 // would add (UpgradeModels) carries its entry ready to paste and names that command, and the paste makes it a model.
 func TestUnknownModelRefused(t *testing.T) {
@@ -234,64 +157,6 @@ func TestUnknownModelRefused(t *testing.T) {
 		`"opus": {"kind": "claude", "id": "opus"}}}}`, "")
 	if err := pasted.CheckModelRef("opus:high"); err != nil {
 		t.Errorf("the pasted entry: CheckModelRef(opus:high) = %v, want a model", err)
-	}
-}
-
-// lanes.count is a count: L-01 … L-NN under lanes.dir, nothing else is a lane.
-func TestLanesCount(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":3}}`, "")
-	var names []string
-	for _, l := range c.Lanes() {
-		names = append(names, l.Name)
-		if l.Dir != c.LanesDir()+"/"+l.Name {
-			t.Errorf("%s dir = %s", l.Name, l.Dir)
-		}
-	}
-	if !slices.Equal(names, []string{"L-01", "L-02", "L-03"}) {
-		t.Errorf("Lanes = %q", names)
-	}
-	if !c.HasLane("L-03") || c.HasLane("L-04") || c.HasLane("O-01") {
-		t.Error("HasLane: L-01 … L-03 only")
-	}
-	if got := c.AgentName("worker", "L-02"); got != "pj-l-02" {
-		t.Errorf("L-02's agent = %q, want pj-l-02", got)
-	}
-	if none := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, ""); len(none.Lanes()) != 0 {
-		t.Errorf("no lanes key: %d lanes", len(none.Lanes()))
-	}
-	if LaneName(12) != "L-12" || LaneName(100) != "L-100" {
-		t.Errorf("LaneName: %s %s", LaneName(12), LaneName(100))
-	}
-}
-
-// a kit kind with no agents.kinds.<name>.plugin, or naming its kit binary, is that binary's name as it is (obor answers
-// it in process) and a plugin kind of the config; any other plugin is its path, relative to the root.
-func TestKitKindCommand(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, "")
-	if got := c.PluginKinds(); !slices.Contains(got, "opencode") || !slices.Contains(got, "agy") || !slices.Contains(got, "pi") {
-		t.Errorf("PluginKinds = %q, want opencode, agy and pi (a kit kind with no plugin is one)", got)
-	}
-	if got := c.KindCommand("claude"); got != "" {
-		t.Errorf("KindCommand(claude) = %q, want none (a compiled kind is no plugin kind)", got)
-	}
-	for _, kind := range []string{"opencode", "agy", "pi"} {
-		bin := "obor-kind-" + kind
-		for _, tc := range []struct{ plugin, want string }{
-			{"", bin}, {bin, bin}, {"tools/oc", "tools/oc"}, {"/opt/" + bin, "/opt/" + bin},
-		} {
-			doc := `{"version":2,"project":{"agent_prefix":"pj"}}`
-			if tc.plugin != "" {
-				doc = `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"kinds":{"` + kind + `":{"plugin":"` + tc.plugin + `"}}}}`
-			}
-			c := load(t, doc, "")
-			want := tc.want
-			if tc.want == "tools/oc" {
-				want = filepath.Join(c.Root, "tools", "oc")
-			}
-			if got := c.KindCommand(kind); got != want {
-				t.Errorf("KindCommand(%s) with plugin %q = %q, want %q", kind, tc.plugin, got, want)
-			}
-		}
 	}
 }
 

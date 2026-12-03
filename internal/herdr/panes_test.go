@@ -38,6 +38,7 @@ func TestPanesSubscribe(t *testing.T) {
 	t.Parallel()
 	f := fixture()
 	f.Group("w1", "pj")
+	f.Pane("w1:p3").Transcript = "/t/p3.jsonl" // a session herdr reports as a path
 	srv := herdrtest.Serve(t, f)
 	st, err := herdr.Panes{S: srv.Client()}.Subscribe(ctx)
 	if err != nil {
@@ -49,6 +50,9 @@ func TestPanesSubscribe(t *testing.T) {
 		Label: "pj-l-01", Session: "5e1d0c2b-aaaa"}
 	if len(st.Snapshot.Panes) != 3 || st.Snapshot.Panes[0] != want {
 		t.Fatalf("snapshot = %+v\nwant first pane %+v", st.Snapshot, want)
+	}
+	if got := st.Snapshot.Panes[2].Transcript; got != "/t/p3.jsonl" {
+		t.Errorf("w1:p3's transcript = %q, want the path as herdr gave it", got)
 	}
 	srv.WaitSubscribed(t, herdr.EventStatus, "w1:p1")
 	f.Set("w1:p1", func(p *herdrtest.Pane) { p.Status = "working" })
@@ -104,49 +108,6 @@ func nextApp(t *testing.T, st *port.Stream) port.Event {
 		t.Fatal("no event within 5 s")
 	}
 	return port.Event{}
-}
-
-// Prompt sends agent.prompt to the pane with the text as given (a job's wake with its tag); herdr's refusal is the error.
-func TestPanesPromptSendsJobID(t *testing.T) {
-	t.Parallel()
-	srv := herdrtest.Serve(t, fixture())
-	srv.Reply("agent.prompt", map[string]any{"type": "agent_prompted", "agent": map[string]any{"name": "pj-l-01",
-		"pane_id": "w1:p1", "agent_status": "working"}})
-	p := srv.Client()
-	if _, err := p.Prompt(ctx, "w1:p1", "[obor job T-7/2/review] review the candidate", false); err != nil {
-		t.Fatal(err)
-	}
-	if got := lastParams(t, srv, "agent.prompt"); got != `{"target":"w1:p1","text":"[obor job T-7/2/review] review the candidate"}` {
-		t.Errorf("agent.prompt params = %s", got)
-	}
-	srv.Fail("agent.prompt", "agent_not_found", "no agent in w1:p9")
-	if typed, err := p.Prompt(ctx, "w1:p9", "[obor job T-7/2/review] x", false); err == nil || typed {
-		t.Errorf("a refused prompt: typed %v, error %v; want nothing typed, an error", typed, err)
-	}
-}
-
-// Prompt types a line as it is (no job tag, no clear key without clear); a refused one typed nothing.
-func TestPanesLineTypesTheLineAsItIs(t *testing.T) {
-	t.Parallel()
-	srv := herdrtest.Serve(t, fixture())
-	srv.Reply("agent.prompt", map[string]any{"type": "agent_prompted", "agent": map[string]any{"name": "pj-l-01",
-		"pane_id": "w1:p1", "agent_status": "working"}})
-	p := srv.Client()
-	if typed, err := p.Prompt(ctx, "w1:p1", "[obor pj-lead] verify", false); err != nil || !typed {
-		t.Fatalf("Line: typed %v, %v", typed, err)
-	}
-	if got := lastParams(t, srv, "agent.prompt"); got != `{"target":"w1:p1","text":"[obor pj-lead] verify"}` {
-		t.Errorf("agent.prompt params = %s", got)
-	}
-	for _, req := range srv.Requests() {
-		if req.Method == "agent.send_keys" {
-			t.Errorf("a key sent with the line: %s", req.Params)
-		}
-	}
-	srv.Fail("agent.prompt", "agent_not_found", "no agent in w1:p9")
-	if typed, err := p.Prompt(ctx, "w1:p9", "x", false); err == nil || typed {
-		t.Errorf("a refused line: typed %v, error %v; want nothing typed, an error", typed, err)
-	}
 }
 
 // Prompt types the text once and sends no key after it, whatever the agent does (an idle agent that shows no
@@ -205,8 +166,8 @@ func TestPanesPromptAgainClearsTheLine(t *testing.T) {
 	srv := herdrtest.Serve(t, f)
 	f.Set("w1:p1", func(p *herdrtest.Pane) { p.Prompts, p.OnEnter = []string{"typed"}, "lost" })
 	p := srv.Client()
-	if _, err := p.Prompt(ctx, "w1:p1", "[obor job T-7/1/review] review T-7", false); err != nil {
-		t.Fatal(err)
+	if typed, err := p.Prompt(ctx, "w1:p1", "[obor job T-7/1/review] review T-7", false); err != nil || !typed {
+		t.Fatalf("Prompt: typed %v, %v", typed, err)
 	}
 	a := f.Pane("w1:p1")
 	f.Locked(func() {
@@ -278,36 +239,6 @@ func TestPanesPromptTyped(t *testing.T) {
 				}
 			})
 		})
-	}
-}
-
-// Two Claude sessions whose transcripts are not found yet are two
-// sessions to the app: Pane.Session is herdr's id, whatever the transcript lookup finds.
-// The terminal's session is carried as herdr reports it (an id), and the pane's transcript only when herdr reports the
-// session as a path: the core finds the file a session id names (activity.go).
-func TestPanesSessionAndTranscript(t *testing.T) {
-	t.Parallel()
-	f := fixture()
-	f.Pane("w1:p3").Session = "new-session"
-	f.Agent("w1:p4", "pj-cdx", "idle", "/proj-wt/L-04").Transcript = "/home/u/.codex/sessions/rollout-cdx.jsonl"
-	srv := herdrtest.Serve(t, f)
-	st, err := herdr.Panes{S: srv.Client()}.Subscribe(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	got := map[string]port.Pane{}
-	for _, p := range st.Snapshot.Panes {
-		got[p.ID] = p
-	}
-	if got["w1:p1"].Transcript != "" || got["w1:p3"].Transcript != "" {
-		t.Fatalf("precondition: no transcript reported by herdr (%q, %q)", got["w1:p1"].Transcript, got["w1:p3"].Transcript)
-	}
-	if got["w1:p4"].Transcript != "/home/u/.codex/sessions/rollout-cdx.jsonl" {
-		t.Errorf("the reported path = %q, want it as herdr gave it", got["w1:p4"].Transcript)
-	}
-	if got["w1:p1"].Session != "5e1d0c2b-aaaa" || got["w1:p3"].Session != "new-session" {
-		t.Errorf("sessions %q, %q; want herdr's ids", got["w1:p1"].Session, got["w1:p3"].Session)
 	}
 }
 

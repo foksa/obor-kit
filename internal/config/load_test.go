@@ -15,7 +15,7 @@ func TestOverlayMatchesJq(t *testing.T) {
 	cfg := `{"version":2,"project":{"agent_prefix":"pj"},"checks":{"output":{"summary":"T"},"heavy_at_once":4,"slot_dir":"/s"},
 		"agents":{"models":{"opus":{"kind":"claude","id":"opus"}},"kinds":{"claude":{"args":["a","b"],"job_note":"P"}}},
 		"merge":{"check":{"cmd":"x","heavy":true,"timeout":5}}}`
-	local := `{"project":{"agent_prefix":"qq"},
+	local := `{"project":{"agent_prefix":"qq"},"lanes":{"dir":"/wt"},
 		"agents":{"kinds":{"claude":{"args":["c"],"job_note":null}}},
 		"merge":{"check":{"heavy":null}},"checks":{"heavy_at_once":null}}`
 	c := load(t, cfg, local)
@@ -48,6 +48,9 @@ func TestOverlayMatchesJq(t *testing.T) {
 	}
 	if c.Data.Checks.HeavyAtOnce != nil || c.Data.Checks.SlotDir != "/s" {
 		t.Errorf("typed checks after a null heavy_at_once: %+v", c.Data.Checks)
+	}
+	if c.LanesDir() != "/wt" || c.ScratchDir() != "/wt/merge" {
+		t.Errorf("derived after the overlay: %s %s", c.LanesDir(), c.ScratchDir())
 	}
 }
 
@@ -203,6 +206,13 @@ func TestRetiredKeysWarnOnLoadFailValidate(t *testing.T) {
 			}
 			if n := strings.Count(out.String(), "\n"); n != len(keys) {
 				t.Errorf("Load warned %d lines, want one per key (%d):\n%s", n, len(keys), out.String())
+			}
+			// the warning names both causes: this binary is older than the config, or the key was retired.
+			for _, want := range []string{`unknown key "` + keys[0] + `"`, "older than the config (restart serve)",
+				"key was retired (obor config validate names it; delete it)"} {
+				if !strings.Contains(out.String(), want) {
+					t.Errorf("Load warned %q, want %q", out.String(), want)
+				}
 			}
 			out.Reset()
 			c, fails, err := LoadForValidate(root)

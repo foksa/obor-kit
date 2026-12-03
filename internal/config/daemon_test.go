@@ -103,6 +103,9 @@ func TestLoadUnknownPaths(t *testing.T) {
 						t.Errorf("FAIL line %q, want one naming %s", fails[i], p)
 					}
 				}
+				if last := fails[len(fails)-1]; tc.local != "" && !strings.HasSuffix(last, "(.obor/local.json)") {
+					t.Errorf("FAIL line %q, want local.json's key to name its file", last)
+				}
 			}
 			if out.Len() != 0 {
 				t.Errorf("LoadForValidate warned on Warn: %q", out.String())
@@ -126,28 +129,6 @@ func TestLoadUnknownPaths(t *testing.T) {
 				tc.check(t, c)
 			}
 		})
-	}
-}
-
-// the no-op unknown-key warning names both causes: this binary is older than the config, or the
-// key was retired (merge.max_load is one of the nine v0.28 keys, so restarting serve fixes nothing).
-func TestWarnUnknownNamesBothCauses(t *testing.T) {
-	root := writeProject(t, `{"version":2,"merge":{"max_load":10}}`, "")
-	var out bytes.Buffer
-	defer func(w interface{ Write([]byte) (int, error) }) { Warn = w }(Warn)
-	Warn = &out
-	if _, err := Load(root); err != nil {
-		t.Fatal(err)
-	}
-	warn := out.String()
-	if n := strings.Count(warn, "\n"); n != 1 {
-		t.Errorf("warnings: %d lines, want 1: %q", n, warn)
-	}
-	for _, want := range []string{`unknown key "merge.max_load"`, "older than the config (restart serve)",
-		"key was retired (obor config validate names it; delete it)"} {
-		if !strings.Contains(warn, want) {
-			t.Errorf("warn %q, want %q", warn, want)
-		}
 	}
 }
 

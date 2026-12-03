@@ -534,25 +534,6 @@ func TestModelRef(t *testing.T) {
 	}
 }
 
-// a level's model refs are the project's difficulty entry; a level it does not name, and a name that is no level,
-// have none.
-func TestDifficultyList(t *testing.T) {
-	p := newProject(t)
-	p.Config(set("agents.difficulty", map[string]any{"medium": []string{"haiku", "luna:high"}}))
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for level, want := range map[string]string{"hard": "", "medium": "haiku,luna:high", "simple": ""} {
-		if got := strings.Join(cfg.DifficultyList(level), ","); got != want {
-			t.Errorf("DifficultyList(%s) = %q, want %q", level, got, want)
-		}
-	}
-	if got := cfg.DifficultyList("easy"); got != nil {
-		t.Errorf("DifficultyList(easy) = %v, want none", got)
-	}
-}
-
 // the project's committed CLI config, notes only (never a FAIL): a .claude/settings.json with disableAllHooks
 // true, an opencode.json defining mcp.servers.obor; none for a clean project.
 func TestValidateProjectFiles(t *testing.T) {
@@ -615,6 +596,9 @@ func TestPluginKind(t *testing.T) {
 	}
 	if _, ok := c.Kind("mine"); !ok {
 		t.Error("Kind(mine): none")
+	}
+	if got := c.KindCommand("claude"); got != "" {
+		t.Errorf("KindCommand(claude) = %q, want none (a compiled kind is no plugin kind)", got)
 	}
 	for _, c := range []struct {
 		name string
@@ -701,8 +685,16 @@ func TestKitKindInProcess(t *testing.T) {
 				t.Fatal(err)
 			}
 			k, ok := cfg.Kind(kind)
-			if !ok || !cfg.Kinds().IsPlugin(kind) {
+			if !ok || !cfg.Kinds().IsPlugin(kind) || !slices.Contains(cfg.PluginKinds(), kind) {
 				t.Fatalf("%s, %s: precondition: a plugin kind %s (%v)", kind, c.name, kind, ok)
+			}
+			// its command: the kit binary's name as it is (no plugin, or naming it), else the path under the root
+			want := filepath.Join(p.Root, c.plugin)
+			if c.plugin == "" || c.plugin == bin {
+				want = bin
+			}
+			if got := cfg.KindCommand(kind); got != want {
+				t.Errorf("%s, %s: KindCommand = %q, want %q", kind, c.name, got, want)
 			}
 			wrote, err := plugin.Ensure(kind, cfg.KindCommand(kind), cfg.StateDir())
 			runs, _ := os.ReadFile(log)

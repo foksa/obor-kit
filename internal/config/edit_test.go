@@ -98,7 +98,9 @@ func TestEditSetsEachField(t *testing.T) {
 		check              func(*Config) bool
 	}{
 		{"agents.difficulty.hard", `["sonnet","opus:high"]`, `["opus:high"]`, `["sonnet","opus:high"]`,
-			func(n *Config) bool { return slices.Equal(n.DifficultyList("hard"), []string{"sonnet", "opus:high"}) }},
+			func(n *Config) bool {
+				return slices.Equal(n.DifficultyList("hard"), []string{"sonnet", "opus:high"}) && n.DifficultyList("easy") == nil
+			}},
 		{"agents.difficulty.simple", `["luna:xhigh","kimi"]`, `["deepseek","sonnet","haiku"]`, `["luna:xhigh","kimi"]`,
 			func(n *Config) bool { return slices.Equal(n.DifficultyList("simple"), []string{"luna:xhigh", "kimi"}) }},
 		{"lanes.count", `4`, `2`, `4`, func(n *Config) bool { return len(n.Lanes()) == 4 && n.HasLane("L-04") }},

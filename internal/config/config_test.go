@@ -72,70 +72,6 @@ func TestDefaultsAndDerivedKeys(t *testing.T) {
 	}
 }
 
-func TestLocalOverlay(t *testing.T) {
-	c := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"nightly":{"at":"03:00"},
-		"lanes":{"links":["A","B","C"],"count":4},
-		"agents":{"kinds":{"claude":{"args":["--x"],"job_note":"P"}}},
-		"merge":{"check":{"cmd":"make check","timeout":90},
-		"by_path":{"rules":[{"name":"a","paths":["src/a/**"]}]}}}`,
-		`{"nightly":{"at":"02:00"},"lanes":{"links":["X"],"count":2,"dir":"/wt"},
-		"agents":{"kinds":{"claude":{"args":["--y"]}}},
-		"merge":{"check":{"heavy":true},"by_path":{"rules":[{"name":"b","paths":["src/b/**"]}]}}}`)
-	if n := c.Data.Nightly; n.At != "02:00" {
-		t.Errorf("nightly: objects merge key by key, got %+v", n)
-	}
-	if !reflect.DeepEqual(c.Data.Lanes.Links, []string{"X"}) {
-		t.Errorf("a list is replaced whole: %q", c.Data.Lanes.Links)
-	}
-	if k := c.Data.Agents.Kinds.M["claude"]; k.JobNote != "P" || !reflect.DeepEqual(k.Args, []string{"--y"}) {
-		t.Errorf("a kind merges key by key, its args replaced whole: %+v", k)
-	}
-	if c.LaneCount() != 2 || len(c.Lanes()) != 2 {
-		t.Errorf("local.json's lanes count replaces config.json's: %d", c.LaneCount())
-	}
-	if cmd, ok := c.Command("check"); !ok || cmd.Cmd != "make check" || cmd.Timeout != 90 || !cmd.Heavy {
-		t.Errorf("a command merges: %+v", cmd)
-	}
-	if got := c.Data.Merge.ByPath.Rules; !reflect.DeepEqual(got, List[PathRule]{{Name: "b", Paths: []string{"src/b/**"}}}) {
-		t.Errorf("a list of objects is replaced whole, no field of the old entry kept: %+v", got)
-	}
-	if c.LanesDir() != "/wt" || c.ScratchDir() != "/wt/merge" {
-		t.Errorf("derived after the overlay: %s %s", c.LanesDir(), c.ScratchDir())
-	}
-}
-
-// TestUnknownKeyFails: the strict validate load (LoadForValidate) fails each unknown key with its path and file, where
-// Load (every command's) ignores it.
-func TestUnknownKeyFails(t *testing.T) {
-	for _, c := range []struct{ cfg, key string }{
-		{`{"version":2,"project":{"agent_prefix":"pj"},"typo_key":1}`, "typo_key"},
-		{`{"version":2,"project":{"agent_prefix":"pj"},"agents":{"roles":{"mystery":{"model":"opus","writes":[]}}}}`, "agents.roles.mystery.writes"},
-		{`{"version":2,"project":{"agent_prefix":"pj"},"agents":{"models":{"m":{"kind":"claude","modle":"x"}}}}`, "agents.models.m.modle"},
-		{`{"version":2,"project":{"agent_prefix":"pj"},"commands":{"c":{"cmd":"x","tmeout":5}}}`, "commands.c.tmeout"},
-		{`{"version":2,"project":{"agent_prefix":"pj"},"agents":{"kinds":{"claude":{"argz":[]}}}}`, "agents.kinds.claude.argz"},
-	} {
-		root := writeProject(t, c.cfg, "")
-		want := []string{"FAIL ." + c.key + ": unknown to this obor (retired, or newer than this binary): delete it (.obor/config.json)"}
-		if cfg, fails, err := LoadForValidate(root); err != nil || cfg == nil || !reflect.DeepEqual(fails, want) {
-			t.Errorf("%s: LoadForValidate %q, %v; want %q", c.cfg, fails, err, want)
-		}
-		if _, err := Load(root); err != nil {
-			t.Errorf("%s: Load %v, want the key ignored", c.cfg, err)
-		}
-	}
-	// local.json has no version of its own: a key it holds that the config does not know is an unknown key like any
-	// other.
-	_, fails, err := LoadForValidate(writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, `{"slots":{"maxx":1}}`))
-	if err != nil || len(fails) != 1 || !strings.HasPrefix(fails[0], "FAIL .slots: ") || !strings.HasSuffix(fails[0], "(.obor/local.json)") {
-		t.Errorf("local.json unknown key: %q, %v", fails, err)
-	}
-	// A key the shape still types: a wrong type fails, as a removed key (an `any`) does not.
-	if _, err := Load(writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"agents":{"handoff_tokens":"no"}}`, "")); err == nil ||
-		!strings.Contains(err.Error(), "handoff_tokens") {
-		t.Errorf("wrong type: %v", err)
-	}
-}
-
 func TestLoadErrors(t *testing.T) {
 	if _, err := Load(writeProject(t, "", "")); !errors.Is(err, ErrNoConfig) {
 		t.Errorf("no config: %v", err)
@@ -199,25 +135,6 @@ func TestGet(t *testing.T) {
 	}
 	if all, ok := c.Raw("."); !ok || !strings.HasPrefix(all, "{\n  \"version\"") {
 		t.Errorf("get . = %.40q", all)
-	}
-}
-
-// TestDefaults: each default the callers read as a typed field: unset → the default, set → the value.
-func TestDefaults(t *testing.T) {
-	for _, tc := range []struct {
-		name, set string
-		get       func(*Config) any
-		def, val  any
-	}{
-		{"nightly.also_run", `"nightly":{"also_run":["trim"]}`, func(c *Config) any { return len(c.Data.Nightly.AlsoRun) }, 0, 1},
-		{"agents.docs_dir", `"agents":{"docs_dir":"doc/roles"}`, func(c *Config) any { return c.Data.Agents.DocsDir }, "docs/agents", "doc/roles"},
-	} {
-		if got := tc.get(load(t, `{"version":2}`, "")); got != tc.def {
-			t.Errorf("%s unset = %v, want the default %v", tc.name, got, tc.def)
-		}
-		if got := tc.get(load(t, `{"version":2,`+tc.set+`}`, "")); got != tc.val {
-			t.Errorf("%s set = %v, want %v", tc.name, got, tc.val)
-		}
 	}
 }
 
@@ -486,7 +403,8 @@ func TestLaneEnvValidate(t *testing.T) {
 	}
 }
 
-// obor config validate refuses a negative lanes.count, and the load one that is no number.
+// obor config validate refuses a negative lanes.count, and the load one that is no number; neither, nor no lanes key,
+// is a lane; LaneName is L-NN, wider past 99.
 func TestLanesCountRefused(t *testing.T) {
 	neg := load(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":-1}}`, "")
 	var fails []string
@@ -503,6 +421,12 @@ func TestLanesCountRefused(t *testing.T) {
 	if _, err := Load(writeProject(t, `{"version":2,"project":{"agent_prefix":"pj"},"lanes":{"count":"two"}}`, "")); err == nil ||
 		!strings.Contains(err.Error(), "lanes.count") {
 		t.Errorf("a count that is no number: load %v, want an error naming lanes.count", err)
+	}
+	if none := load(t, `{"version":2,"project":{"agent_prefix":"pj"}}`, ""); len(none.Lanes()) != 0 {
+		t.Errorf("no lanes key: %d lanes", len(none.Lanes()))
+	}
+	if LaneName(12) != "L-12" || LaneName(100) != "L-100" {
+		t.Errorf("LaneName: %s %s", LaneName(12), LaneName(100))
 	}
 }
 

@@ -220,7 +220,9 @@ func TestPkillKillallDeniedKillPIDAllowed(t *testing.T) {
 // `pi "x"`, -p / --print, --mode, -np, -nc: pi starts print mode whenever stdin or stdout is no TTY) and opencode run /
 // acp / serve / api are denied for every role (lead included), wrapped or nested too; pi's --help, --version,
 // --list-models, --export and `pi list` run no agent and stay allowed as the first argument, and so do the interactive
-// forms and look-alikes and the other kinds' print clusters (-cp, -pc).
+// forms and look-alikes and the other kinds' print clusters (-cp, -pc). The command word is matched against a kind's
+// programs, not its name (xkind's is x-agent); a long flag of its manifest (--prompt) is denied in either spelling, a
+// longer flag that starts the same is not.
 func TestHeadlessAgentRunsDenied(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -294,6 +296,11 @@ func TestHeadlessAgentRunsDenied(t *testing.T) {
 		bash("lead", P, `pi --list-models sonnet`, ""),
 		bash("lead", P, `pi --export out.html`, ""),
 		bash("lead", P, `pi list`, ""),
+		bash("lead", P, `x-agent -p "summarise"`, "x-agent -p "+why),
+		bash("lead", P, `xkind -p hi`, ""),
+		bash("lead", P, `x-agent --prompt "summarise"`, "x-agent --prompt "+why),
+		bash("lead", P, `x-agent --prompt=hi`, "x-agent --prompt "+why),
+		bash("lead", P, `x-agent --prompt-interactive hi`, ""),
 	)
 	check(t, f.Project, cases)
 }

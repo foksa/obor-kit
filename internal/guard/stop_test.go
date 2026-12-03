@@ -145,24 +145,6 @@ func session(sid, tr string) string {
 	return `{"session_id":"` + sid + `","transcript_path":"` + tr + `"}`
 }
 
-// No Stop block for context size; the reminder rides on each prompt
-// (prompt_test.go). Above the limit the lead stops freely, and nothing is written.
-func TestStopAboveHandoffLimitNoBlock(t *testing.T) {
-	t.Parallel()
-	f := newHfx(t)
-	f.PlainLane("L-01", "task/T-01")
-	f.Config(testkit.Set("agents.handoff_tokens", 300000))
-	tr := transcript(f, f.Base+"/projects/p/s1.jsonl", 900000)
-	if c, ok := project.ContextOf(agents.Kinds{}, "claude", tr); !ok || c.Tokens != 900000 {
-		t.Fatalf("precondition: transcript context %d %v, want 900000", c.Tokens, ok)
-	}
-	f.stop(t, "lead", f.Root, session("s1", tr)).allow("a lead at 900k > 300k")
-	f.stop(t, "lead", f.Root, session("s2", tr), "OBOR_AGENT=pj-lead").allow("another lead session at 900k")
-	if f.Exists(f.nudges()) {
-		t.Error("a nudge ledger written")
-	}
-}
-
 // A worker's stop before its task_done.
 // One block per stop loop (stop_hook_active true allows, its look-alikes are a new loop); a running background task
 // allows, a finished one does not; at 900k context the block is still the task_done one (a worker gets no handoff
@@ -317,7 +299,7 @@ func TestStopWorkerNoServeTaskAllows(t *testing.T) {
 	f.State("L-01", `{"lane":"L-01","task":"T-09","agent":"pj-l1"}`)
 	f.stop(t, "-", o1, "").block("precondition: a row awaiting task_done blocks")
 	f.Write(".obor/state/obor.db", "not a database\n")
-	f.stop(t, "-", o1, "").allow("the lanes table unreadable: allow (the hook says so on stderr)")
+	f.allowsWithError(t, 2, "-", o1, "") // the lanes table unreadable: allow, saying so on stderr, every stop
 }
 
 // Once per stop loop, no ledger.
@@ -535,19 +517,9 @@ func (f hfx) allowsWithError(t *testing.T, n int, role, cwd, extra string) {
 	}
 }
 
-// an event log the worker hook cannot read allows the stop with the error on stderr.
-func TestStopRoleErrorWorkerLogUnreadable(t *testing.T) {
-	t.Parallel()
-	f := newHfx(t)
-	o1 := f.PlainLane("L-01", "task/T-01")
-	f.Config()
-	f.state(ago(100))
-	f.Write(".obor/state/obor.db", "not a database\n")
-	f.allowsWithError(t, 2, "-", o1, "")
-}
-
 // the lead and the integrator stop freely: a done lane (serve's), with or without an integrator
-// configured, serve down (no socket); nothing is written.
+// configured, serve down (no socket), at a context above the handoff limit (no Stop block for context size: the
+// reminder rides on each prompt, prompt_test.go); nothing is written.
 func TestStopLeadAndIntegratorNeverBlock(t *testing.T) {
 	t.Parallel()
 	for _, withInt := range []bool{false, true} {
@@ -566,6 +538,11 @@ func TestStopLeadAndIntegratorNeverBlock(t *testing.T) {
 				}
 				f.stop(t, role, f.Root, "", "OBOR_AGENT=pj-"+role).allow("a done lane")
 				f.stop(t, role, f.Root, "").allow("no agent name")
+				tr := transcript(f, f.Base+"/projects/p/s1.jsonl", 900000) // no block for context size: the prompt reminds
+				if c, ok := project.ContextOf(agents.Kinds{}, "claude", tr); !ok || c.Tokens != 900000 {
+					t.Fatalf("precondition: transcript context %d %v, want 900000", c.Tokens, ok)
+				}
+				f.stop(t, role, f.Root, session("s1", tr), "OBOR_AGENT=pj-"+role).allow("900k context, above the handoff limit")
 				if f.Exists(f.nudges()) {
 					t.Error("a nudge ledger written")
 				}
