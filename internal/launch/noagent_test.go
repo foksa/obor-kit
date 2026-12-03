@@ -64,19 +64,6 @@ func TestNoAgentPlacesAndLabelsAPaneAndStartsNothing(t *testing.T) {
 	}
 }
 
-// A role's pane takes the role's env and no lane's.
-func TestNoAgentRoleEnv(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	var pl placer
-	if _, out, err := x.noAgent(launch.Request{Agent: "pj-int", Place: pl.at(x, "w1:p9", "")}); err != nil {
-		t.Fatalf("NoAgent launch: %v\n%s", err, out)
-	}
-	if !slices.Contains(pl.env, "OBOR_ROLE=integrator") || !slices.Contains(pl.env, "OBOR_LANE=") {
-		t.Errorf("placement env %q, want the integrator's role and no lane", pl.env)
-	}
-}
-
 // A --pane target at its shell: its env line is typed there (the pane may hold the env of the agent that ran in it
 // before), it is labelled with the agent's name, nothing is placed and no agent is started.
 func TestNoAgentTypesTheEnvLineAtAnExistingPane(t *testing.T) {

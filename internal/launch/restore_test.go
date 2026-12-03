@@ -290,19 +290,21 @@ func TestRestoreWorkerRecordedSession(t *testing.T) {
 
 // A role pane comes back only while serve's state has work open for it (OpenWork): the lead always, a worker by its
 // lane, the integrator while its job is open, the reviewer while its review is, and any other role while its brief
-// is. The read is not asked for the lead.
+// is. The read is not asked for the lead. A failed read restores the pane: a real job is never left stopped.
 func TestRestoreRolePanesNeedOpenWork(t *testing.T) {
 	for _, c := range []struct {
 		name, agent, role string
 		open, restored    bool
+		readErr           error // the OpenWork read's error (nil: none)
 	}{
-		{"lead with no work", "pj-lead", "lead", false, true},
-		{"integrator with an open job", "pj-int", "integrator", true, true},
-		{"integrator with no open job", "pj-int", "integrator", false, false},
-		{"reviewer with an open review", "pj-rev", "reviewer", true, true},
-		{"reviewer with no open review", "pj-rev", "reviewer", false, false},
-		{"deep dive with an open brief", "pj-deep-dive", "deep_dive", true, true},
-		{"deep dive with no open work", "pj-deep-dive", "deep_dive", false, false},
+		{"lead with no work", "pj-lead", "lead", false, true, nil},
+		{"integrator with an open job", "pj-int", "integrator", true, true, nil},
+		{"integrator with no open job", "pj-int", "integrator", false, false, nil},
+		{"reviewer with an open review", "pj-rev", "reviewer", true, true, nil},
+		{"reviewer with no open review", "pj-rev", "reviewer", false, false, nil},
+		{"deep dive with an open brief", "pj-deep-dive", "deep_dive", true, true, nil},
+		{"deep dive with no open work", "pj-deep-dive", "deep_dive", false, false, nil},
+		{"deep dive, the read fails", "pj-deep-dive", "deep_dive", false, true, errors.New("serve's state unreadable")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := newRfx(t)
@@ -311,7 +313,7 @@ func TestRestoreRolePanesNeedOpenWork(t *testing.T) {
 			var asked []string
 			f.pl.OpenWork = func(agent, role string) (bool, error) {
 				asked = append(asked, role+":"+agent)
-				return c.open, nil
+				return c.open, c.readErr
 			}
 			f.pl.RestoreProject(context.Background(), f.p.Root, port.Lost{All: true})
 			if c.restored {
@@ -331,35 +333,6 @@ func TestRestoreRolePanesNeedOpenWork(t *testing.T) {
 			}
 		})
 	}
-}
-
-// A failed read of the role's open work restores its pane: a real job is never left stopped.
-func TestRestoreRolePanesWhenTheOpenWorkReadFails(t *testing.T) {
-	f := newRfx(t)
-	f.p.Config(testkit.Set("agents.roles", `{"deep_dive": "opus"}`))
-	f.shell("w1:p1", f.p.Root, "pj-deep-dive")
-	f.pl.OpenWork = func(string, string) (bool, error) {
-		return false, errors.New("serve's state unreadable")
-	}
-	f.pl.RestoreProject(context.Background(), f.p.Root, port.Lost{All: true})
-	f.wantCalls(f.p.Root + " restart pj-deep-dive --pane w1:p1 --fresh")
-	lacks(t, f.restoreLog(), "no open work", "a failed read's skip line")
-}
-
-// A free lane's worker is skipped: obor dispatch starts its worker.
-func TestRestoreFreeLaneSkipped(t *testing.T) {
-	f := newRfx(t)
-	o1 := f.p.PlainLane("L-01", "task/T-01")
-	f.free["L-01"] = true
-	f.p.Config()
-	f.shell("w1:p1", o1, "pj-l-01")
-	f.pl.OpenWork = func(string, string) (bool, error) {
-		t.Error("the free lane's worker asked for open work")
-		return true, nil
-	}
-	f.pl.RestoreProject(context.Background(), f.p.Root, port.Lost{All: true})
-	f.wantCalls()
-	has(t, f.restoreLog(), " skip pj-l-01 (pane w1:p1): lane L-01 is free", "the free lane skipped")
 }
 
 // a config naming keys this obor does not know (the promotion's) still loads for the

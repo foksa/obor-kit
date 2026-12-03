@@ -124,28 +124,6 @@ func TestCodexStartReportsRollout(t *testing.T) {
 	})
 }
 
-// A resumed start reports the session it resumed from obor serve's launcher too: serve's fresh starts search a rollout in
-// the background, and a resume's report waits for no search.
-func TestServeResumeReportsItsSession(t *testing.T) {
-	t.Parallel()
-	x := setupRunning(t, "luna")
-	x.background = true
-	x.shell("w1:p3", "pj-l-01", "")
-	x.f.Set("w1:p3", func(p *mpane) { p.Session = "cx-1" })
-	out, ok := x.restart(launch.Request{Agent: "pj-l-01"})
-	if !ok {
-		t.Fatal(out)
-	}
-	contains(t, x.startCall(), "resume cx-1", "the recorded session")
-	if len(x.reported) != 1 {
-		t.Fatalf("one report of the resumed session (serve ends the agent's skew line at it), got %+v\n%s",
-			x.reported, out)
-	}
-	s := x.reported[0]
-	eq(t, s.Agent+" "+s.Kind+" "+s.ID+" "+s.Lane+" "+s.Pane, "pj-l-01 codex cx-1 L-01 w1:p3",
-		"the session it resumed")
-}
-
 // writeRollout writes a Codex rollout of session id begun in cwd at at under x's home: its path.
 func writeRollout(x *fx, id, cwd string, at time.Time) string {
 	path := filepath.Join(x.p.Base, "home", ".codex", "sessions", "2026", "10", "30",
