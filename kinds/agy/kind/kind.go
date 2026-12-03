@@ -423,19 +423,19 @@ const ModelsFile = ".obor/agy/models"
 // fallback to the cache for a cause that is not a timeout, which the start checks; err is the live check's failure with
 // no cached list.
 func modelList(home string, models func() ([]byte, error), store bool) (list []model, from, warn string, err error) {
+	cache := agents.ModelCache{Path: modelsCache(home), Valid: func(b []byte) bool { return len(parseModels(b)) > 0 }}
 	out, liveErr := models()
 	if liveErr == nil {
 		if list = parseModels(out); len(list) > 0 {
 			if store {
-				keepModels(home, out)
+				cache.Keep(out)
 			}
 			return list, "the live list", "", nil
 		}
 		liveErr = errModelsEmpty
 	}
-	cached, ok := cachedModels(home)
-	if ok {
-		from = "the cached list in " + modelsCache(home)
+	if cached, ok := cache.Cached(); ok {
+		from = "the cached list in " + cache.Path
 		if errors.Is(liveErr, ErrModelsTimeout) {
 			return parseModels(cached), from, "", nil
 		}
@@ -443,8 +443,8 @@ func modelList(home string, models func() ([]byte, error), store bool) (list []m
 	}
 	if errors.Is(liveErr, ErrModelsTimeout) || errors.Is(liveErr, errModelsEmpty) {
 		where := "no cached list: the start names no HOME"
-		if p := modelsCache(home); p != "" {
-			where = "no cached list in " + p
+		if cache.Path != "" {
+			where = "no cached list in " + cache.Path
 		}
 		return nil, "", fmt.Sprintf("WARN agy models: %v and %s: the start's model is unchecked", liveErr, where), nil
 	}
@@ -457,50 +457,6 @@ func modelsCache(home string) string {
 		return ""
 	}
 	return filepath.Join(home, filepath.FromSlash(ModelsFile))
-}
-
-// cachedModels is the cached model list under home and whether there is one (no HOME, no file, or a file that names
-// no model: none).
-func cachedModels(home string) ([]byte, bool) {
-	p := modelsCache(home)
-	if p == "" {
-		return nil, false
-	}
-	b, err := os.ReadFile(p)
-	if err != nil || len(parseModels(b)) == 0 {
-		return nil, false
-	}
-	return b, true
-}
-
-// keepModels writes out as home's cached model list: best effort (a cache obor cannot write is no start's failure),
-// through a temp file and a rename, so a start reading it at the same time reads a whole list or none.
-func keepModels(home string, out []byte) {
-	p := modelsCache(home)
-	if p == "" {
-		return
-	}
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	f, err := os.CreateTemp(dir, "models-*")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.Write(out); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	if err := os.Chmod(name, 0o644); err != nil {
-		return
-	}
-	os.Rename(name, p)
 }
 
 // agyModels is `agy models` on the agent's PATH, in its own process group: its list, or an error naming the failure (a
@@ -522,7 +478,7 @@ func agyModels() ([]byte, error) {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return nil, ErrModelsTimeout
 	case errors.As(err, &ee):
-		why := lastLine(stderr.String())
+		why := agents.LastLine(stderr.String())
 		if why == "" {
 			why = "no stderr"
 		}
@@ -546,18 +502,6 @@ func signalGroup(cmd *exec.Cmd, sig syscall.Signal, grace time.Duration) error {
 		time.AfterFunc(grace, func() { syscall.Kill(-pgid, syscall.SIGKILL) })
 	}
 	return nil
-}
-
-// lastLine is text's last non-blank line, trimmed ("" none): agy prints `Fetching available models...` before the line
-// that says what failed.
-func lastLine(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if s := strings.TrimSpace(lines[i]); s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 // parseModels is `agy models`'s output as the models it lists: one slug, a tab and its label per line. Any other line

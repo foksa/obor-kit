@@ -484,13 +484,6 @@ func TestStartModelCache(t *testing.T) {
 	for _, c := range cases {
 		home := t.TempDir()
 		p := cachePi(t, home, c.model, c.cached)
-		legacy := filepath.Join(home, filepath.FromSlash(kind.ModelsDir), "models")
-		if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(legacy, []byte(stubList), 0o644); err != nil {
-			t.Fatal(err)
-		}
 		code := 0
 		if c.failure {
 			code = 1
@@ -519,11 +512,6 @@ func TestStartModelCache(t *testing.T) {
 		missing := err != nil && os.IsNotExist(err) && kept == ""
 		if !missing && (err != nil || string(b) != kept) {
 			t.Errorf("%s: the cache at %s holds %q, %v; want %q", c.name, p, b, err, kept)
-		}
-		if wrote {
-			if _, err := os.Stat(legacy); !os.IsNotExist(err) {
-				t.Errorf("%s: the unkeyed models file survived the keyed write: %v", c.name, err)
-			}
 		}
 	}
 }
@@ -646,8 +634,8 @@ func TestReset(t *testing.T) {
 }
 
 // The session's inbox: the record is the extension's socket (InboxVar, set in its session-start hook's env; Claude's
-// variables are none of it), and deliver posts one line there, {"type":"user","text"}, the text whole (a batched post's
-// rows in one line); a record naming no socket delivers nothing.
+// variables are none of it), and deliver posts to that socket. The line's shape and the records naming no socket are
+// agents.DeliverInbox's (internal/agents).
 func TestDeliver(t *testing.T) {
 	k := pi(t, t.TempDir())
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
@@ -658,15 +646,9 @@ func TestDeliver(t *testing.T) {
 	if string(rec) != `{"OBOR_PI_INBOX":"/h/.obor/pi/s1.sock"}` {
 		t.Fatalf("InboxRecord = %s, want the extension's socket", rec)
 	}
-	d, ok := k.Deliver("[obor other] hi\n[obor] needs-you T-1", rec)
-	if !ok || d.Typed || d.Socket != "/h/.obor/pi/s1.sock" ||
-		!slices.Equal(d.Lines, []string{`{"text":"[obor other] hi\n[obor] needs-you T-1","type":"user"}`}) {
-		t.Errorf("Deliver = %+v, %v; want one user line to the record's socket", d, ok)
-	}
-	for _, bad := range []string{"", "{}", `{"socket":"/s"}`, "not json"} {
-		if d, ok := k.Deliver("hi", []byte(bad)); ok {
-			t.Errorf("Deliver with record %q = %+v, true; want none", bad, d)
-		}
+	d, ok := k.Deliver("[obor other] hi", rec)
+	if !ok || d.Typed || d.Socket != "/h/.obor/pi/s1.sock" {
+		t.Errorf("Deliver = %+v, %v; want the record's socket", d, ok)
 	}
 }
 

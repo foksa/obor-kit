@@ -22,6 +22,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"obor/internal/agents"
 )
 
 // Version is the protocol version this kind speaks.
@@ -145,7 +147,9 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 	case "turn":
 		reply = turn(in)
 	case "deliver":
-		reply = deliver(in)
+		// The socket InboxVar names, one agents.DeliverInbox line to it: the extension hands it to pi as a custom
+		// message and wakes the session (at once when idle, at its settle when busy).
+		reply = agents.DeliverInbox(in.Text, in.Record, InboxVar)
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -193,18 +197,6 @@ func describe() map[string]any {
 			" (the extension registers " + filepath.Join("{kit}", "bin", "obor") + " mcp)"},
 		"job_note": JobNote,
 	}
-}
-
-// deliver posts text to the session's inbox as the record names it (InboxVar, the socket the extension binds): one
-// line, {"type":"user","text":<text>}, which the extension hands to pi as a custom message and wakes the session
-// with (at once when idle, at its settle when busy). ok false: the record names no socket.
-func deliver(in request) map[string]any {
-	var rec map[string]string
-	if json.Unmarshal([]byte(in.Record), &rec) != nil || rec[InboxVar] == "" {
-		return map[string]any{"ok": false}
-	}
-	line, _ := json.Marshal(map[string]string{"type": "user", "text": in.Text})
-	return map[string]any{"ok": true, "delivery": map[string]any{"socket": rec[InboxVar], "lines": []string{string(line)}}}
 }
 
 // TranscriptGlob is the manifest's transcript glob: pi's default session dir, one directory per cwd, and a session's

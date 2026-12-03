@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"syscall"
 	"time"
+
+	"obor/internal/agents"
 )
 
 // The inbox (docs/agents/kind-protocol.md "deliver"; docs/research/agy-probes.md P7): agy's language server takes a
@@ -107,7 +109,7 @@ func sendWithin(rec map[string]string, text string, limit time.Duration) error {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return fmt.Errorf("no answer within %s", limit)
 	case errors.As(err, &ee):
-		why := lastLine(out.String())
+		why := agents.LastLine(out.String())
 		if why == "" {
 			why = "no output"
 		}
