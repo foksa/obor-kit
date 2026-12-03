@@ -66,10 +66,12 @@ func (c *Config) KindFills() []NamedModel {
 }
 
 // UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
-// flags an unattended agent needs, and Codex's update check off. Only setup reads it: `obor setup agents` writes a
-// kind's seed when the config has a model of the kind and no args key (KindArgsFills; `"args": []` stays), `obor init`
-// for each kind whose CLI is on PATH. No start reads it: a project's args are its config's.
+// flags an unattended agent needs, Codex's update check off, and agy's settings (its mode auto). Only setup reads it:
+// `obor setup agents` writes a kind's seed when the config has a model of the kind and no args key (KindArgsFills;
+// `"args": []` stays), `obor init` for each kind whose CLI is on PATH. No start reads it: a project's args are its
+// config's.
 var UpgradeKindArgs = map[string][]string{
+	"agy":      {"--settings", `{"agentMode":"auto"}`},
 	"claude":   {"--permission-mode", "auto"},
 	"codex":    {"-s", "workspace-write", "-a", "never", "-c", "check_for_update_on_startup=false"},
 	"opencode": {"--auto"},

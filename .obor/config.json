@@ -84,6 +84,12 @@
       }
     },
     "kinds": {
+      "agy": {
+        "args": [
+          "--settings",
+          "{\"agentMode\":\"auto\"}"
+        ]
+      },
       "claude": {
         "args": [
           "--permission-mode",

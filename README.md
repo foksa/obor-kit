@@ -117,8 +117,9 @@ the flag for it:
 obor's MCP server, the session id, the prompt, the model ref each role and difficulty level names (`<model>[:<effort>]`,
 e.g. `opus:high`) and the rest of `agents.kinds.<kind>.args` stay (change those in `.obor/config.json`: `agents.roles`,
 `agents.difficulty`, `agents.kinds.<kind>.args`). The policy flags are those args: `obor init` writes Claude's
-`--permission-mode auto`, Codex's `-s workspace-write -a never -c check_for_update_on_startup=false` and OpenCode's
-`--auto`, and `obor setup agents` writes them for a kind with a model and no `args` key (`"args": []` means none). Codex reads a project's `.codex/` only when the
+`--permission-mode auto`, Codex's `-s workspace-write -a never -c check_for_update_on_startup=false`, OpenCode's
+`--auto` and agy's `--settings '{"agentMode":"auto"}'` (agy's mode auto, folded into the start's own settings file so
+obor's entries stay), and `obor setup agents` writes them for a kind with a model and no `args` key (`"args": []` means none). agy's args may not set `toolPermission`: they reach every agent, the lead included. Codex reads a project's `.codex/` only when the
 project is trusted in `~/.codex/config.toml`. A file that does not parse counts as
 absent. `obor config validate` warns on such a file, on `disableAllHooks: true` in `.claude/settings.json` (it turns
 off obor's guard hooks), on an OpenCode project config (`opencode.json[c]`, `.opencode/opencode.json[c]`) that

@@ -166,11 +166,13 @@ func describe() map[string]any {
 
 // start: the model and effort checked against agy's list (modelList and checkModel: not in a check, in.Check; a
 // resume's too, whose argv carries --model as a first start's does), then --settings <the start's settings file>, the
-// type's args but their --model and --effort, the model (with the ref's effort: --model <the slug without its effort
-// word> --effort <effort>; without: the slug alone, or the args' own --effort), --add-dir per write dir, then
-// --conversation <id> for a resume, else -i <prompt> for a first prompt.
+// type's args but their --model, --effort and --settings, the model (with the ref's effort: --model <the slug without
+// its effort word> --effort <effort>; without: the slug alone, or the args' own --effort), --add-dir per write dir,
+// then --conversation <id> for a resume, else -i <prompt> for a first prompt.
 // The settings file is SettingsFile's name in the state dir, its content Settings of the user's saved settings (read
-// from the request's HOME) and the start (its dir, root and kit; a lane start's toolPermission always-proceed). An
+// from the request's HOME), the start (its dir, root and kit; a lane start's toolPermission always-proceed) and the
+// object the args' --settings names (agents.kinds.agy.args: agy takes the last --settings alone, an earlier one's keys
+// unread in 1.5.23, so obor folds it into its own file rather than pass it beside the file and lose its wiring). An
 // effort with no model is the start's error: agy's --effort selects a variant of a
 // model named by its base. A model check with no list (a
 // live check that gave none and no cached list) is a reply's warning: the ref goes to agy unchecked. A fallback to the
@@ -180,6 +182,14 @@ func describe() map[string]any {
 // warning: obor logs it as `obor: kind agy: start: WARN …`.
 func start(in request, read func(string) ([]byte, error), models func() ([]byte, error), store bool) map[string]any {
 	rest, model, argEffort := splitModel(in.Args)
+	readSettings := read
+	if in.Check { // a check start reads no file the args name (agents.Kinds.LaneRefusal)
+		readSettings = nil
+	}
+	rest, project, err := SettingsArgs(rest, in.Dir, in.Env["HOME"], readSettings)
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
 	effort := in.Effort
 	if effort == "" {
 		effort = argEffort
@@ -210,7 +220,7 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 		}
 	}
 	name := SettingsFile(lead(in), in.Dir)
-	settings := Settings(UserSettings(in.Env, read), lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
+	settings := Settings(UserSettings(in.Env, read), project, lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
 	b, _ := json.MarshalIndent(settings, "", "  ")
 	args := append([]string{"--settings", "{file:" + name + "}"}, rest...)
 	switch {

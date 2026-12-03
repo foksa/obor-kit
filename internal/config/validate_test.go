@@ -122,6 +122,19 @@ func TestValidate(t *testing.T) {
 			"codex": map[string]any{"args": []any{}}, "opencode": map[string]any{"args": []any{}}})}},
 		{name: "a kind with no model needs no args key", edits: []edit{del("agents.kinds.codex"),
 			del("agents.models.terra"), del("agents.models.sol"), del("agents.models.luna")}},
+		// a check start reads no file the args name: a lane model whose agy args name a settings file path still
+		// validates (no FAIL for the path the lane, not the check, holds).
+		{name: "a check start reads no settings file the args name", edits: []edit{
+			set("agents.models.neon", map[string]any{"kind": "agy", "id": "gemini-4-neon-high"}),
+			set("agents.kinds.agy.args", []any{"--settings", "missing.json"}),
+			set("agents.difficulty.simple", []any{"neon"})}},
+		// agy's args reach every agent, a lead's too: a toolPermission among them is refused (a lane's is obor's).
+		{name: "agy's args may not set toolPermission", edits: []edit{
+			set("agents.models.neon", map[string]any{"kind": "agy", "id": "gemini-4-neon-high"}),
+			set("agents.kinds.agy.args", []any{"--settings", `{"toolPermission":"always-proceed"}`}),
+			set("agents.difficulty.simple", []any{"neon"})},
+			want: []string{"FAIL .agents.models.neon: kind agy refuses its args on a lane's start: kind agy: start: agents.kinds.agy.args: " +
+				"--settings names toolPermission, which every agy agent would take, a lead too (a lane's always-proceed is obor's own): remove it"}},
 		{name: "a kit kind's plugin line is redundant", edits: []edit{
 			set("agents.kinds.opencode.plugin", "obor-kind-opencode")},
 			want: []string{"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},

@@ -156,8 +156,12 @@ A kind's `start` owns its own fixed flags, only what obor's wiring needs (Codex 
 pi `--approve`): it puts them in the `args` it returns, around the type's args given in `args` (the model's flags, then
 `agents.kinds.<kind>.args`). A policy flag an agent CLI's release or the owner may change is no fixed flag: the
 permission, approval and sandbox flags (Claude `--permission-mode auto`; Codex `-s workspace-write -a never` and
-`-c check_for_update_on_startup=false`; OpenCode `--auto`) are `agents.kinds.<kind>.args`, which `obor init` writes and
-`obor setup agents` fills when the key is absent (`config.UpgradeKindArgs`; `"args": []` means none and stays).
+`-c check_for_update_on_startup=false`; OpenCode `--auto`; agy `--settings '{"agentMode":"auto"}'`) are
+`agents.kinds.<kind>.args`, which `obor init` writes and `obor setup agents` fills when the key is absent
+(`config.UpgradeKindArgs`; `"args": []` means none and stays). agy takes the last `--settings` alone, so its kind
+folds the args' object into the start's own settings file instead of passing it beside that file: obor's entries stay,
+the project's keys laid over them. A `toolPermission` in those args is refused: they reach a lead's start too, and
+a lane's always-proceed is obor's.
 
 `agent` is the agent's name (`agents.Start.Agent`), for a kind that writes a state file per agent (Claude's
 `settings/<agent>.json`); "" names none.

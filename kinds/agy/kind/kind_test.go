@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/agents/plugin"
+	"obor/internal/config"
 	"obor/kinds/agy/kind"
 )
 
@@ -200,6 +201,111 @@ func TestStartArgs(t *testing.T) {
 	}
 	if err := agents.CheckEffortOf(k, []string{"--model", "gemini-4-neon-high"}, "high"); err != nil {
 		t.Errorf("the args check with a model: %v", err)
+	}
+}
+
+// agents.kinds.agy.args' --settings reaches obor's one settings file, laid over obor's entries (the seeded agentMode
+// auto), and never the argv: agy reads the last --settings alone (1.5.23), so a second one would drop obor's wiring.
+// `"args": []` leaves the key out (agy's own mode), obor's entries intact.
+func TestStartSettingsFromArgs(t *testing.T) {
+	k := agy(t, t.TempDir())
+	env := home(t, "")
+	start := func(args []string) ([]string, map[string]any, error) {
+		return started(t, k, agents.Start{Args: args, TrimUser: true, Dir: "/p/wt/L-01", Root: "/p", Kit: "/kit",
+			Env: func(v string) string { return env[v] }})
+	}
+	args := append(append([]string(nil), config.UpgradeKindArgs["agy"]...), "--model", "gemini-4-neon-high")
+	argv, settings, err := start(args)
+	want := []string{"--settings", "{settings}", "--model", "gemini-4-neon-high"}
+	if err != nil || !slices.Equal(argv, want) {
+		t.Fatalf("a seeded start = %q, %v; want the file's one --settings, %q", argv, err, want)
+	}
+	if settings["agentMode"] != "auto" {
+		t.Errorf("a seeded start's agentMode = %v, want auto (the args' --settings)", settings["agentMode"])
+	}
+	allow, _ := settings["permissions"].(map[string]any)["allow"].([]any)
+	if !slices.Contains(allow, any(kind.MCPRule)) || !slices.Contains(allow, any(kind.CommandRule)) ||
+		!slices.Contains(allow, any(kind.TemplatesRule("/kit"))) {
+		t.Errorf("a seeded start's permissions = %v, want obor's rules beside the args'", allow)
+	}
+	_, plain, err := start([]string{"--model", "gemini-4-neon-high"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode, ok := plain["agentMode"]; ok {
+		t.Errorf("a start with args [] has agentMode %v, want none (agy's own mode)", mode)
+	}
+	if _, ok := plain["permissions"]; !ok {
+		t.Errorf("a start with args [] lost obor's permissions: %v", plain)
+	}
+	// the kind's args reach a lead's start too: a toolPermission in them is refused, a lane's being the code's
+	if _, _, err := started(t, k, agents.Start{Args: []string{"--settings", `{"toolPermission":"always-proceed"}`},
+		Dir: "/p", Root: "/p", Kit: "/kit", Env: func(v string) string { return env[v] }}); err == nil ||
+		!strings.Contains(err.Error(), "toolPermission") {
+		t.Errorf("a lead's seeded args with toolPermission: %v, want the refusal naming it", err)
+	}
+}
+
+// SettingsArgs is the args without their --settings flags, and the object they name: inline JSON or a file path
+// (relative to the start dir, ~/ home's), the later flags laid over the earlier ones by top-level key. A value that is
+// neither, or a file that does not hold an object, is the start's error naming the arg.
+func TestSettingsArgs(t *testing.T) {
+	dir, home := t.TempDir(), t.TempDir()
+	for name, doc := range map[string]string{"s.json": `{"agentMode":"plan","permissions":{"allow":["command(ls)"]}}`,
+		"h.json": `{"agentMode":"high"}`, "list.json": `[]`} {
+		where := dir
+		if name == "h.json" {
+			where = home
+		}
+		if err := os.WriteFile(filepath.Join(where, name), []byte(doc), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, c := range []struct {
+		name    string
+		args    []string
+		rest    []string
+		project map[string]any
+	}{
+		{"no flag", []string{"--sandbox"}, []string{"--sandbox"}, nil},
+		{"inline", []string{"--settings", `{"agentMode":"auto"}`, "--sandbox"}, []string{"--sandbox"},
+			map[string]any{"agentMode": "auto"}},
+		{"= spelling", []string{`--settings={"agentMode":"auto"}`}, []string{},
+			map[string]any{"agentMode": "auto"}},
+		{"a file of the start dir", []string{"--settings", "s.json"}, []string{},
+			map[string]any{"agentMode": "plan", "permissions": map[string]any{"allow": []any{"command(ls)"}}}},
+		{"a file of home", []string{"--settings", "~/h.json"}, []string{}, map[string]any{"agentMode": "high"}},
+		{"later flags win a key, both stay", []string{"--settings", `{"agentMode":"auto","colorScheme":"dark"}`,
+			"--settings", `{"agentMode":"plan"}`}, []string{}, map[string]any{"agentMode": "plan", "colorScheme": "dark"}},
+	} {
+		rest, project, err := kind.SettingsArgs(c.args, dir, home, os.ReadFile)
+		if err != nil || !slices.Equal(rest, c.rest) || !reflect.DeepEqual(project, c.project) {
+			t.Errorf("%s: SettingsArgs = %q, %v, %v; want %q, %v", c.name, rest, project, err, c.rest, c.project)
+		}
+	}
+	for name, args := range map[string][]string{
+		"no value":             {"--settings"},
+		"a broken object":      {"--settings", `{"agentMode":`},
+		"a missing file":       {"--settings", "missing.json"},
+		"a file not an object": {"--settings", "list.json"},
+	} {
+		if _, _, err := kind.SettingsArgs(args, dir, home, os.ReadFile); err == nil || !strings.Contains(err.Error(), "--settings") {
+			t.Errorf("%s: SettingsArgs = %v, want an error naming --settings", name, err)
+		}
+	}
+	// these args reach every agy agent, the lead too: toolPermission is refused, a lane's being the code's
+	if _, _, err := kind.SettingsArgs([]string{"--settings", `{"toolPermission":"always-proceed"}`}, dir, home, os.ReadFile); err == nil ||
+		!strings.Contains(err.Error(), "toolPermission") {
+		t.Errorf("SettingsArgs with toolPermission = %v, want the refusal naming it", err)
+	}
+	// a check start reads no file: a path value stays in the args, an inline object still parses
+	if rest, project, err := kind.SettingsArgs([]string{"--settings", "missing.json"}, dir, home, nil); err != nil ||
+		!slices.Equal(rest, []string{"--settings", "missing.json"}) || project != nil {
+		t.Errorf("a check start with a path: SettingsArgs = %q, %v, %v; want the flag kept, unread", rest, project, err)
+	}
+	if rest, project, err := kind.SettingsArgs([]string{`--settings={"agentMode":"auto"}`}, dir, home, nil); err != nil ||
+		len(rest) != 0 || project["agentMode"] != "auto" {
+		t.Errorf("a check start with an inline object: SettingsArgs = %q, %v, %v; want the object parsed", rest, project, err)
 	}
 }
 
@@ -473,11 +579,11 @@ func TestStartSettingsLeadAndWorker(t *testing.T) {
 	}
 	lane := []any{"/p/wt/L-01"}
 	lead := start(false)
-	if want := (map[string]any{"agentMode": "auto", "trustedWorkspaces": lane, "permissions": map[string]any{"allow": []any{"command(git status)", kind.MCPRule, kind.CommandRule},
+	if want := (map[string]any{"trustedWorkspaces": lane, "permissions": map[string]any{"allow": []any{"command(git status)", kind.MCPRule, kind.CommandRule},
 		"deny": []any{"command(rm)"}}}); !reflect.DeepEqual(lead, want) {
 		t.Errorf("a lead's settings = %v, want %v", lead, want)
 	}
-	wantWorker := map[string]any{"agentMode": "auto", "trustedWorkspaces": lane,
+	wantWorker := map[string]any{"trustedWorkspaces": lane,
 		"permissions": map[string]any{"allow": []any{"command(git status)", kind.MCPRule, kind.CommandRule, "read_file(/kit/templates)"},
 			"deny": []any{"command(rm)"}}}
 	if worker := start(true); !reflect.DeepEqual(worker, wantWorker) {
@@ -491,29 +597,45 @@ func TestStartSettingsLeadAndWorker(t *testing.T) {
 }
 
 // Each key the settings file names is obor's entry: the user's saved permissions gain obor's rules, the user's other
-// keys are left out (agy keeps its saved values), and agentMode is always auto.
+// keys are left out (agy keeps its saved values). The project's object (agents.kinds.agy.args' --settings) is laid
+// over them by top-level key, its permission list and trustedWorkspaces taking obor's rules and the start dir after,
+// and a lane start's toolPermission stays the code's.
 func TestSettingsMerge(t *testing.T) {
 	user := map[string]any{"colorScheme": "dark", "model": "gemini-4-neon-high",
 		"permissions": map[string]any{"allow": []any{"command(ls)"}, "ask": []any{"read_url(*)"}}}
-	got := kind.Settings(user, false, false, "", "", "")
-	want := map[string]any{"agentMode": "auto",
+	got := kind.Settings(user, nil, false, false, "", "", "")
+	want := map[string]any{
 		"permissions": map[string]any{"allow": []any{"command(ls)", kind.MCPRule, kind.CommandRule}, "ask": []any{"read_url(*)"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Settings = %v, want %v", got, want)
 	}
-	if gotLead := kind.Settings(user, true, false, "", "", ""); !reflect.DeepEqual(gotLead, want) {
+	if gotLead := kind.Settings(user, nil, true, false, "", "", ""); !reflect.DeepEqual(gotLead, want) {
 		t.Errorf("Settings (lead) = %v, want %v", gotLead, want)
 	}
 	if user["model"] != "gemini-4-neon-high" || len(user["permissions"].(map[string]any)["allow"].([]any)) != 1 {
 		t.Errorf("Settings changed the user's settings: %v", user)
 	}
-	if got := kind.Settings(nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
+	if got := kind.Settings(nil, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{
 		"permissions": map[string]any{"allow": []any{kind.MCPRule, kind.CommandRule}}}) {
 		t.Errorf("Settings with no user file = %v", got)
 	}
-	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{"agentMode": "auto",
+	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{
 		"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule, kind.MCPRule}}}) {
 		t.Errorf("Settings when the user already allows %s = %v", kind.CommandRule, got)
+	}
+
+	project := map[string]any{"agentMode": "plan", "toolPermission": "request-review",
+		"permissions":       map[string]any{"allow": []any{"command(make)"}, "deny": []any{"command(rm)"}},
+		"trustedWorkspaces": []any{"/main"}}
+	got = kind.Settings(user, project, false, true, "/p/wt/L-01", "/p", "/kit")
+	want = map[string]any{"agentMode": "plan", "toolPermission": "always-proceed",
+		"permissions":       map[string]any{"allow": []any{"command(make)", kind.MCPRule, kind.CommandRule, "read_file(/kit/templates)"}, "deny": []any{"command(rm)"}},
+		"trustedWorkspaces": []any{"/main", "/p/wt/L-01"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Settings with the args' object = %v, want %v", got, want)
+	}
+	if len(project["permissions"].(map[string]any)["allow"].([]any)) != 1 {
+		t.Errorf("Settings changed the project's object: %v", project)
 	}
 }
 
@@ -531,7 +653,7 @@ func TestSettingsToolPermission(t *testing.T) {
 		"a lead start": {lead: true},
 		"a role start": {},
 	} {
-		got, ok := kind.Settings(c.user, c.lead, c.lane, "", "", "")["toolPermission"]
+		got, ok := kind.Settings(c.user, nil, c.lead, c.lane, "", "", "")["toolPermission"]
 		if c.want == nil {
 			if ok {
 				t.Errorf("%s: toolPermission = %v, want no key from obor", name, got)
@@ -564,7 +686,7 @@ func TestSettingsTrust(t *testing.T) {
 		"no saved list":             {nil, []any{"/p/wt/L-01"}},
 		"the lane already in saved": {map[string]any{"trustedWorkspaces": []any{"/p/wt/L-01"}}, []any{"/p/wt/L-01"}},
 	} {
-		if got := kind.Settings(c.user, false, false, "/p/wt/L-01/", "/p", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
+		if got := kind.Settings(c.user, nil, false, false, "/p/wt/L-01/", "/p", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
 			t.Errorf("%s: trustedWorkspaces = %v, want %v", name, got["trustedWorkspaces"], c.want)
 		}
 	}
@@ -578,7 +700,7 @@ func TestSettingsTrust(t *testing.T) {
 		"no start dir":              {false, "", "/p"},
 		"no root (not obor's tree)": {false, "/p/wt/L-01", ""},
 	} {
-		if got, ok := kind.Settings(saved, c.lead, false, c.dir, c.root, "")["trustedWorkspaces"]; ok {
+		if got, ok := kind.Settings(saved, nil, c.lead, false, c.dir, c.root, "")["trustedWorkspaces"]; ok {
 			t.Errorf("%s: trustedWorkspaces = %v, want the key left to the saved value", name, got)
 		}
 	}
@@ -591,7 +713,7 @@ func TestSettingsTemplatesRule(t *testing.T) {
 		t.Errorf("TemplatesRule = %q, want read_file of the kit's templates dir", r)
 	}
 	allow := func(lead bool, kit string) []any {
-		return kind.Settings(nil, lead, false, "/p/wt/L-01", "/p", kit)["permissions"].(map[string]any)["allow"].([]any)
+		return kind.Settings(nil, nil, lead, false, "/p/wt/L-01", "/p", kit)["permissions"].(map[string]any)["allow"].([]any)
 	}
 	if got, want := allow(false, "/k"), []any{kind.MCPRule, kind.CommandRule, "read_file(/k/templates)"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a trimmed start's allow = %v, want %v", got, want)

@@ -212,18 +212,18 @@ func TestSetupAgentsFillsKindArgs(t *testing.T) {
 	doc := `{"version": 2, "project": {"name": "proj", "agent_prefix": "pj"},
   "agents": {"roles": {"lead": "opus"}, "difficulty": {"hard": ["opus"], "medium": ["opus"], "simple": ["opus"]},
     "models": {"opus": {"kind": "claude", "id": "opus"}, "terra": {"kind": "codex", "id": "gpt-6.1-terra"},
-      "kimi": {"kind": "opencode", "id": "opencode-go/kimi"}},
+      "kimi": {"kind": "opencode", "id": "opencode-go/kimi"}, "neon": {"kind": "agy", "id": "gemini-4-neon-high"}},
     "kinds": {"claude": {"job_note": "keep"}, "codex": {"args": []}, "opencode": {"args": ["--x"]}}}}
 `
 	x.Write(".obor/config.json", doc)
 	out := x.ok(t, "agents")
-	has(t, out, "config agents.kinds = args for claude (uncommitted: commit it)", "the absent key seeded")
+	has(t, out, "config agents.kinds = args for agy, claude (uncommitted: commit it)", "the absent keys seeded")
 	cfg, err := config.LoadMain(x.Root)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for kind, want := range map[string][]string{"claude": config.UpgradeKindArgs["claude"], "codex": {},
-		"opencode": {"--x"}} {
+	for kind, want := range map[string][]string{"agy": config.UpgradeKindArgs["agy"], "claude": config.UpgradeKindArgs["claude"],
+		"codex": {}, "opencode": {"--x"}} {
 		if got := cfg.KindEntry(kind).Args; got == nil || !slices.Equal(got, want) {
 			t.Errorf("agents.kinds.%s.args = %q, want %q", kind, got, want)
 		}
@@ -245,7 +245,7 @@ func TestSetupAgentsFillsKindArgs(t *testing.T) {
 	if cfg, err = config.LoadMain(x.Root); err != nil {
 		t.Fatal(err)
 	}
-	for _, kind := range []string{"codex", "opencode"} {
+	for _, kind := range []string{"agy", "codex", "opencode"} {
 		if got := cfg.KindEntry(kind).Args; got != nil {
 			t.Errorf("agents.kinds.%s.args = %q with no %s model, want no key", kind, got, kind)
 		}
