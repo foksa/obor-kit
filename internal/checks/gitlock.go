@@ -104,6 +104,14 @@ func lockGone(ctx context.Context, out io.Writer, alive func(string) bool, dir, 
 	}
 }
 
+// runsGit reports whether p is a git process: its executable is named git, or its command runs a git by path or is a
+// bare git call. The command's first word ends at a path's space (`/tmp/Git Tools/git` leaves `/tmp/Git` in Comm), so
+// the command itself is matched too; a false match only keeps a lock.
+func runsGit(p background.Proc) bool {
+	return filepath.Base(p.Comm) == "git" || strings.Contains(p.Command+" ", "/git ") ||
+		strings.HasPrefix(p.Command, "git ")
+}
+
 // gitAlive reports whether a git process runs in one of the worktrees of dir's repository (its cwd inside one); a git
 // whose cwd cannot be read counts as running, as does any doubt (ps or the worktree list unreadable).
 func gitAlive(dir string) bool {
@@ -113,7 +121,7 @@ func gitAlive(dir string) bool {
 	}
 	var pids []string
 	for _, p := range procs {
-		if filepath.Base(p.Comm) == "git" {
+		if runsGit(p) {
 			pids = append(pids, strconv.Itoa(p.PID))
 		}
 	}
