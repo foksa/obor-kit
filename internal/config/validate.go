@@ -792,7 +792,8 @@ func DefaultBranch(git func(args ...string) (string, error)) string {
 
 // warnings: merge.by_path.no_check globs (default docs/**, as Classify's) that may share a path with a rule's glob
 // (that rule's files would merge guard-only), a used model with no id of a kind that takes one, a seeded kind with a
-// model and no agents.kinds.<kind>.args key (KindArgsFills: no agent of it starts), and a kind's own args list that
+// model and no agents.kinds.<kind>.args key (KindArgsFills: no agent of it starts; one only .obor/local.json's models
+// use names local.json, where setup cannot seed it), and a kind's own args list that
 // does not set a seed policy flag the CLI's project file does not set either (KindArgsWarnings).
 func (c *Config) warnings(o ValidateOptions) []string {
 	var out []string
@@ -816,7 +817,18 @@ func (c *Config) warnings(o ValidateOptions) []string {
 				"may not work, and an effort needs one): set its \"id\"")
 		}
 	}
-	for _, kind := range c.KindArgsFills() { // no agent of the kind starts until setup writes the key
+	fills := c.KindArgsFills() // no agent of the kind starts until setup writes the key
+	var local []string
+	if len(fills) > 0 && c.Root != "" { // a kind only local.json's models use: setup cannot seed it, so name local.json
+		if shared, err := LoadMain(c.Root); err == nil {
+			local = c.KindArgsLocal(shared)
+		}
+	}
+	for _, kind := range fills {
+		if slices.Contains(local, kind) {
+			out = append(out, "WARN "+KindArgsLocalNote(kind))
+			continue
+		}
 		out = append(out, "WARN agents.kinds."+kind+".args: absent, so no "+kind+" agent starts: run obor setup agents")
 	}
 	for _, w := range c.KindArgsWarnings() { // a project's own list that lost a seed flag on upgrade

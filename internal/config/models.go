@@ -138,6 +138,25 @@ func (c *Config) KindArgsFills() []string {
 	return out
 }
 
+// KindArgsLocal are the kinds of c's KindArgsFills that only .obor/local.json's models use: shared (config.json alone)
+// has no model of the kind, so seeding it cannot make an agent of the kind start. The seed belongs in local.json.
+func (c *Config) KindArgsLocal(shared *Config) []string {
+	var out []string
+	for _, kind := range c.KindArgsFills() {
+		if !shared.HasModelOf(kind) {
+			out = append(out, kind)
+		}
+	}
+	return out
+}
+
+// KindArgsLocalNote is what config validate, launch.build and `obor setup agents` tell the owner of a kind whose model
+// only .obor/local.json names and whose agents.kinds.<kind>.args key is absent: the seed to add there, or [] for none.
+func KindArgsLocalNote(kind string) string {
+	return "agents.kinds." + kind + ".args is absent, and its model is only in .obor/local.json: add " +
+		Compact(UpgradeKindArgs[kind]) + " to .obor/local.json's agents.kinds." + kind + ".args (or [] for none)"
+}
+
 // KindArgsWarnings are the notes `obor config validate` and `obor setup agents` give a seeded kind that has a model and
 // its own non-empty agents.kinds.<kind>.args list: each seed policy flag (SeedFlags) neither the list sets in any
 // spelling nor the CLI's project config file (SeedProjectFile) sets, naming the flag, what the CLI does without it and

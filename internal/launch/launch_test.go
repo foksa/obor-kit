@@ -546,6 +546,32 @@ func TestStartArgsAbsentRefused(t *testing.T) {
 	}
 }
 
+// A typed start of a seeded kind whose model only .obor/local.json names is refused with the seed to add to local.json:
+// obor setup agents seeds .obor/config.json only, so it cannot give the kind its args.
+func TestStartArgsAbsentLocalOnlyNamesLocalJSON(t *testing.T) {
+	t.Parallel()
+	noCodexKind := func(c map[string]any) {
+		delete(c["agents"].(map[string]any)["kinds"].(map[string]any), "codex")
+	}
+	x := setup(t,
+		testkit.Set("agents.models", `{"opus": {"kind": "claude", "id": "opus"},
+			"deepseek": {"kind": "opencode", "id": "opencode-go/deepseek-v4.1-flash"}}`),
+		noCodexKind)
+	x.p.Write(".obor/local.json", `{"agents": {"models": {"local-luna": {"kind": "codex", "id": "gpt-6-luna"}},
+		"roles": {"reviewer": "local-luna"}}}`)
+	x.agent("w1:p7", "pj-rev", "codex", "idle")
+	out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true})
+	if ok {
+		t.Fatalf("a start without agents.kinds.codex.args ran: %s", out)
+	}
+	eq(t, failLine(out), `FAIL pj-rev: agents.kinds.codex.args is absent, and its model is only in .obor/local.json: add `+
+		`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"] to .obor/local.json's `+
+		`agents.kinds.codex.args (or [] for none)`, "result")
+	if n := len(x.calls("Stop")) + len(x.calls("Write")) + len(x.calls("Start")); n != 0 {
+		t.Errorf("%d calls stopped, typed or started, want none", n)
+	}
+}
+
 // index is the position of the first request matching query (-1: none).
 func (x *fx) index(query string) int {
 	for i, c := range x.f.Calls() {

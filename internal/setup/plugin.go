@@ -164,7 +164,8 @@ func (s *Setup) hooksLine(root string) string {
 // agentsCmd is `obor setup agents` (once per user, and after an upgrade): in a project, the agents.models entries its
 // levels and roles name without one are added and its former built-in entries with no kind get theirs
 // (upgradeModels: decided from config.json alone), each seeded kind with a model and no agents.kinds.<kind>.args key
-// gets its seed args (upgradeKindArgs), a kind's own non-empty args list that does not set a seed policy flag the CLI's
+// gets its seed args (upgradeKindArgs; a kind only .obor/local.json's models use gets a WARN naming the seed to add
+// there), a kind's own non-empty args list that does not set a seed policy flag the CLI's
 // project file does not set either is a WARN (config.KindArgsWarnings), a kit kind's redundant
 // agents.kinds.<name>.plugin line is removed (dropKitPlugins), then each plugin kind its config names
 // (agents.kinds.<name>.plugin) is described and its manifest cached in the state dir (plugin.Cache), what hooks and
@@ -185,6 +186,9 @@ func (s *Setup) agentsCmd(ctx context.Context, args []string) error {
 			return err
 		}
 		if err := s.upgradeKindArgs(); err != nil {
+			return err
+		}
+		if err := s.warnLocalKindArgs(); err != nil {
 			return err
 		}
 		if err := s.dropKitPlugins(); err != nil {

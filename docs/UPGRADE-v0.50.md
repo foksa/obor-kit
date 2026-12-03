@@ -32,6 +32,9 @@ obor config validate     # no "WARN agents.kinds.<kind>.args" line may remain
   file that holds the list (a `local.json` list replaces `config.json`'s whole). An `"args": []` you did not mean as "no
   flags": delete the key and run `obor setup agents` again. An agy list with its own `--settings` object needs
   `"agentMode":"auto"` in it; no WARN says so. Then `obor pause --clear`.
+- A model only `.obor/local.json` defines, with no model of its kind in `config.json`: `obor setup agents` seeds the
+  shared file only, so its WARN names the seed to add to `.obor/local.json`'s `agents.kinds.<kind>.args` (`"args": []`
+  there says none).
 - Agents already running keep the flags they started with; nothing needs a restart.
 - `.codex/config.toml` in the project: a top-level `approval_policy` or `sandbox_mode` now outranks the args' `-a` and
   `-s`, and the args' update-check setting outranks the file's `check_for_update_on_startup`. For unattended agents

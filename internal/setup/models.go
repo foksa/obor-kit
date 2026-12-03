@@ -95,6 +95,23 @@ func (s *Setup) upgradeKindArgs() error {
 	return s.seedKindArgs(shared.KindArgsFills(), ": commit it")
 }
 
+// warnLocalKindArgs is `obor setup agents`' note for a seeded kind whose model only .obor/local.json names and whose
+// agents.kinds.<kind>.args key is absent: the shared seed step cannot reach it, so the note names local.json and the
+// seed to add there (config.KindArgsLocal, config.KindArgsLocalNote).
+func (s *Setup) warnLocalKindArgs() error {
+	if s.cfg == nil || s.root == "" {
+		return nil
+	}
+	shared, err := config.LoadMain(s.root)
+	if err != nil {
+		return project.Failf("%v", err)
+	}
+	for _, kind := range s.cfg.KindArgsLocal(shared) {
+		s.say("WARN %s", config.KindArgsLocalNote(kind))
+	}
+	return nil
+}
+
 // initKindArgs is obor init's kind args step: each seeded kind (config.UpgradeKindArgs) whose CLI is on PATH and whose
 // agents.kinds.<kind> in .obor/config.json has no args key gets the seed.
 func (s *Setup) initKindArgs() error {
