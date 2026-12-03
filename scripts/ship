@@ -14,9 +14,8 @@
 #            run: scripts/publish (no release), or scripts/publish --upload of the missing assets only (its byte
 #            checks first)                                       fail: stop with the repair command
 #   install  done: `obor version` is v<version>     run: install.sh     fail: stop
-# A pushed tag never moves. The last line is the one follow-up: `obor serve restart` in the projects whose serve this
-# machine knows (obor projects, else launchd's labels; the generic line when it knows none), then the leads are told what
-# changed (one `obor send` per other project). POSIX sh.
+# A pushed tag never moves. Serves and web follow the new binary by themselves: within 30 s when idle, else when their
+# work ends (30 minutes at most); the leads are then told what changed (one `obor send` per other project). POSIX sh.
 set -eu
 
 usage() { echo "usage: ship <x.y.z>" >&2; exit 2; }
@@ -155,6 +154,6 @@ done
 [ "$told" = 0 ] && say "told the leads of this machine's projects"
 
 # Nothing to restart: serve and web watch the kit's binary and exec the new one themselves.
-echo "serves and web follow the new binary within a minute"
+echo "serves and web follow the new binary within 30 s when idle, else when their work ends (30 minutes at most)"
 [ "$told" = 0 ] ||
   fail "a lead was not told (above): obor send <project> \"obor $tag is installed. <the notes: git show $tag:docs/releases/$tag.md>\""

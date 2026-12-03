@@ -42,6 +42,7 @@ type request struct {
 	StrictMCP   bool              `json:"strict_mcp"`
 	TrimUser    bool              `json:"trim_user"`
 	NoSubagents bool              `json:"no_subagents"`
+	Check       bool              `json:"check"`
 	Session     string            `json:"session"`
 	Agent       string            `json:"agent"`
 	Dir         string            `json:"dir"`

@@ -112,12 +112,12 @@ func TestValidate(t *testing.T) {
 		// a kit kind's binary is the default (no FAIL for a missing plugin): a config that uses OpenCode (the
 		// default levels' deepseek) with no agents.kinds.opencode.plugin validates clean.
 		{name: "no agents.kinds.opencode.plugin, OpenCode used: answered in process, clean", edits: []edit{del("agents.kinds.opencode.plugin")}},
-		// a seeded kind with a model and no args key starts its agents without their permission flags; `[]` says none.
+		// a seeded kind with a model and no args key starts no agent of it; `[]` says none.
 		{name: "a kind with a model and no args key warns", edits: []edit{del("agents.kinds")},
 			want: []string{
-				"WARN agents.kinds.claude.args: absent, so claude agents start without their permission flags: run obor setup agents",
-				"WARN agents.kinds.codex.args: absent, so codex agents start without their permission flags: run obor setup agents",
-				"WARN agents.kinds.opencode.args: absent, so opencode agents start without their permission flags: run obor setup agents"}},
+				"WARN agents.kinds.claude.args: absent, so no claude agent starts: run obor setup agents",
+				"WARN agents.kinds.codex.args: absent, so no codex agent starts: run obor setup agents",
+				"WARN agents.kinds.opencode.args: absent, so no opencode agent starts: run obor setup agents"}},
 		{name: "args [] is no absent key", edits: []edit{set("agents.kinds", map[string]any{"claude": map[string]any{"args": []any{}},
 			"codex": map[string]any{"args": []any{}}, "opencode": map[string]any{"args": []any{}}})}},
 		{name: "a kind with no model needs no args key", edits: []edit{del("agents.kinds.codex"),

@@ -9,3 +9,6 @@
   `agents.kinds.agy.args` (`--settings '{"agentMode":"auto"}'`, the seed), which the kind folds into that file;
   `"args": []` leaves agy's own mode. The paragraph should say so, keep `toolPermission` as code's (lane-only), and the
   list should name agy's seed.
+- docs/design.md (O-F2b, v0.50.0): the ship paragraph says "`scripts/ship` restarts nothing: its last line says they
+  follow within a minute." That sentence should read "…its last line says they follow within 30 s when idle, else when
+  their work ends (30 minutes at most)." The paragraph already gives serve's first idle pass and the 30-minute bound.
