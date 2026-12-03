@@ -213,7 +213,7 @@ func TestEditRefuses(t *testing.T) {
 	for _, c := range []struct{ key, val, want string }{
 		{"agents.difficulty.extreme", `["opus"]`, "is not a level"},
 		{"agents.difficulty.hard", `["gpt"]`, `"gpt" is not a model (agents.models: kimi, opus, sonnet, haiku, deepseek, terra, luna)`},
-		{"agents.difficulty.hard", `["opus:turbo"]`, `effort "turbo" is not one of claude's`},
+		{"agents.difficulty.hard", `["opus:turbo"]`, `effort "turbo" is not one of the efforts claude --help lists`},
 		{"agents.difficulty.hard", `"opus"`, "takes a list of model refs"},
 		{"agents.difficulty.hard", `null`, "takes a list of model refs"},
 		{"lanes.count", `-1`, "takes a whole number"},

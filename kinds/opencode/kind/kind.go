@@ -78,11 +78,6 @@ func LaneConfigFile(dir string) string {
 // (opencode/obor.js, tokensPath) appends one line to per root session's step and reports as transcript_path.
 const TranscriptGlob = "${HOME}/.obor/opencode/{sid}.jsonl"
 
-// efforts are the variant names OpenCode gives a model's reasoning levels. They are per model (opencode 2.2.0:
-// `opencode api GET /api/model` lists deepseek-v4.1-flash's as low, high, max; its own fallback list is none, minimal,
-// low) and its help lists none, so this is the union obor accepts; a variant the model lacks starts its default.
-var efforts = []string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}
-
 // request is one call's request: the fields of every call (docs/agents/kind-protocol.md "The calls").
 type request struct {
 	Version  int               `json:"version"`
@@ -122,6 +117,10 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = describe()
 	case "start":
 		reply = start(in)
+	case "efforts":
+		// OpenCode states a model's variants only inside its running server, so no list answers here: any variant
+		// passes the early checks, and the CLI starts the model's default for one it lacks.
+		reply = map[string]any{}
 	case "install":
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
 	case "turn":
@@ -159,10 +158,10 @@ func describe() map[string]any {
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "typed_prompts": true, "resume": true,
 			"model_arg": true, "version_var": "OPENCODE_VERSION"},
-		"efforts": efforts,
-		"vars":    []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
-		"env":     []string{"HOME", "XDG_CONFIG_HOME"},
-		"stop":    map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"}},
+		"efforts_call": true,
+		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
+		"env":          []string{"HOME", "XDG_CONFIG_HOME"},
+		"stop":         map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"}},
 		"headless": map[string]any{"subcommands": []string{"run", "acp", "serve", "api"}, "anywhere": []string{"run"},
 			"value_opts": []string{"--server", "-s", "--session", "--prompt", "--completions", "--log-level"}},
 		"transcript":   TranscriptGlob,

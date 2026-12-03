@@ -34,19 +34,36 @@ import (
 // Claude, Codex, OpenCode, agy and pi are the kit's plugin kinds, which obor answers in process (plugin.Local, by their
 // binary's name: cmd/obor links them); a test binary does not link cmd/obor, so each is registered here with the
 // handler its binary runs. A loaded config's kinds hold them (config.Config.Kinds), and Kinds are the kinds of a test that has no
-// config. agy's start checks its model against AgyModels, pi's against PiModels, and codex's efforts against
-// CodexCatalog, never the host's `agy models`, `pi --list-models` or `codex debug models` (no unit test runs the real
-// CLI: agy needs a login, the network and a local socket a sandbox may refuse).
+// config. agy's start checks its model against AgyModels and pi's against PiModels, and codex's efforts against
+// CodexCatalog, never the host's `agy models`, `pi --list-models` or `codex debug models`, and Claude's, agy's and pi's
+// efforts against ClaudeEfforts, AgyEfforts and PiEfforts; no unit test runs the real CLI (agy needs a login, the
+// network and a local socket a sandbox may refuse).
 func init() {
-	plugin.Local[config.KitKinds[clkind.Name]] = clkind.Handle
+	plugin.Local[config.KitKinds[clkind.Name]] = clkind.HandleEfforts(effortsAnswer(ClaudeEfforts, clkind.Name))
 	plugin.Local[config.KitKinds[ockind.Name]] = ockind.Handle
 	plugin.Local[config.KitKinds[cxkind.Name]] = cxkind.HandleModels(func(bool) ([]byte, error) {
 		return []byte(CodexCatalog), nil
 	})
-	plugin.Local[config.KitKinds[agykind.Name]] = agykind.HandleModels(func() ([]byte, error) { return []byte(AgyModels), nil })
-	plugin.Local[config.KitKinds[pikind.Name]] = pikind.HandleModels(func([]string, string) ([]byte, error) {
+	plugin.Local[config.KitKinds[agykind.Name]] = agykind.HandleReads(
+		func() ([]byte, error) { return []byte(AgyModels), nil }, effortsAnswer(AgyEfforts, agykind.Name))
+	plugin.Local[config.KitKinds[pikind.Name]] = pikind.HandleReads(func([]string, string) ([]byte, error) {
 		return []byte(PiModels), nil
-	})
+	}, effortsAnswer(PiEfforts, pikind.Name))
+}
+
+// ClaudeEfforts, AgyEfforts and PiEfforts are the values the in-process kinds answer for their `--help` effort line:
+// what Claude's, agy's and pi's help lists, so a model ref's effort is checked against a list in tests too.
+var (
+	ClaudeEfforts = []string{"low", "medium", "high", "xhigh", "max"}
+	AgyEfforts    = []string{"low", "medium", "high", "xhigh", "max"}
+	PiEfforts     = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+)
+
+// effortsAnswer is the in-process kind's efforts call: list, with program's --help as its source.
+func effortsAnswer(list []string, program string) func() agents.EffortList {
+	return func() agents.EffortList {
+		return agents.EffortList{List: list, Source: program + " --help"}
+	}
 }
 
 // AgyModels is the model list the in-process agy kind's start checks against, in `agy models`'s shape (one slug, a tab

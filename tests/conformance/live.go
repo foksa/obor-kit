@@ -290,7 +290,7 @@ func (l *lab) makeProject() error {
 		models["agy-bogus"] = config.ModelEntry{Kind: "agy", ID: "gemini-9-bogus"} // AG-L7: no such model
 		if l.agyModel != "" {
 			models["agy-live"] = config.ModelEntry{Kind: "agy", ID: l.agyModel}
-			models["agy-bare"] = config.ModelEntry{Kind: "agy", ID: kind.Base(l.agyModel)} // AG-L16: the bare base
+			models["agy-bare"] = config.ModelEntry{Kind: "agy", ID: kind.Base(l.agyModel, agyEfforts())} // AG-L16: the bare base
 		}
 	}
 	if l.kind == "pi" { // the hc and Rex tiers' model (obor init's starter list has no pi entry)

@@ -235,8 +235,14 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 	if cerr := agents.CheckEffortOf(k, "", []string{"--auto"}, ""); cerr != nil {
 		t.Errorf("the args check, no effort: %v", cerr)
 	}
-	if cerr := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); cerr == nil || !strings.Contains(cerr.Error(), `effort "turbo" is not one of opencode's`) {
-		t.Errorf("an effort not among its efforts: %v; want a refusal", cerr)
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err != nil {
+		t.Errorf("a variant outside any list: %v; want it taken (OpenCode states its variants only inside its server)", err)
+	}
+	if got := agents.EffortsOf(k, "", nil); got != nil {
+		t.Errorf("EffortsOf = %q, want none: OpenCode answers no list", got)
+	}
+	if got := k.Efforts(); got != nil {
+		t.Errorf("Efforts = %q, want none in the manifest", got)
 	}
 }
 

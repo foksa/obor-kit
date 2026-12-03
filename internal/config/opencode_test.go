@@ -40,10 +40,11 @@ func TestOpencodeModelEffort(t *testing.T) {
 			t.Errorf("a %s start: %s = %q (in the env: %v), %v; want %q", role, skills, v, set, err, want)
 		}
 	}
-	for ref, refusal := range map[string]string{
-		"deepseek:big": `effort "big" is not one of opencode's`,
-		"muse:high":    "kind opencode: start: effort high needs a model id",
-	} {
+	// OpenCode states a model's variants only inside its running server: any variant passes the early checks.
+	if err := c.CheckModelRef("deepseek:big"); err != nil {
+		t.Errorf("CheckModelRef(deepseek:big) = %v, want it taken (OpenCode answers no list)", err)
+	}
+	for ref, refusal := range map[string]string{"muse:high": "kind opencode: start: effort high needs a model id"} {
 		if err := c.CheckModelRef(ref); err == nil || !strings.Contains(err.Error(), refusal) {
 			t.Errorf("CheckModelRef(%s) = %v, want %q", ref, err, refusal)
 		}

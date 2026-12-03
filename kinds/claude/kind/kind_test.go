@@ -16,10 +16,26 @@ import (
 	"obor/kinds/claude/kind"
 )
 
+// stubHelp is what the test's stub `claude --help` answers: Claude's --effort line, its list on the wrapped line.
+const stubHelp = "Usage: claude [options] [command] [prompt]\n" +
+	"  --effort <level>                      Effort level for the current session\n" +
+	"                                        (low, medium, high, xhigh, max)\n" +
+	"  --fallback-model <model>              Enable fallback\n"
+
 // claude is the kind as obor's plugin package runs it (agents.Kind from the protocol's replies), answered in process
-// by Handle: the same requests and replies as the binary's, without the exec.
-func claude(t *testing.T) agents.Kind {
+// by Handle: the same requests and replies as the binary's, without the exec, and a stub `claude` on PATH whose
+// --help answers stubHelp (the efforts call reads it), under a temp HOME its cache goes to.
+func claude(t *testing.T) agents.Kind { return claudeWith(t, stubHelp) }
+
+// claudeWith is claude with help as the stub `claude --help` answer.
+func claudeWith(t *testing.T, help string) agents.Kind {
 	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte("#!/bin/sh\ncat <<'EOF'\n"+help+"EOF\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
 	const cmd = "obor-kind-claude"
 	plugin.Local[cmd] = kind.Handle
 	t.Cleanup(func() { delete(plugin.Local, cmd) })
@@ -502,8 +518,46 @@ func TestStartEffort(t *testing.T) {
 		[]string{"--model", "opus", "--effort", "medium"}) {
 		t.Errorf("no effort: args as given: %q", got)
 	}
-	if !slices.Equal(k.Efforts(), []string{"low", "medium", "high", "xhigh", "max"}) {
-		t.Errorf("Efforts = %q", k.Efforts())
+}
+
+// The efforts come from `claude --help`: the manifest names none, the call reads the stub's line, an effort in it
+// passes and one outside it is refused naming the list and where it was read.
+func TestEfforts(t *testing.T) {
+	k := claude(t)
+	if got := k.Efforts(); got != nil {
+		t.Errorf("Efforts = %q, want none in the manifest (the CLI states them)", got)
+	}
+	want := []string{"low", "medium", "high", "xhigh", "max"}
+	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
+	}
+	if err := agents.CheckEffortOf(k, "", nil, "high"); err != nil {
+		t.Errorf("an effort the --help line lists: %v", err)
+	}
+	got := `effort "minimal" is not one of the efforts claude --help lists (low, medium, high, xhigh, max)`
+	if err := agents.CheckEffortOf(k, "", nil, "minimal"); err == nil || err.Error() != got {
+		t.Errorf("an effort the --help line lacks: %v, want %q", err, got)
+	}
+}
+
+// An unreadable `claude --help` (no --effort line) is no list: the effort goes to the CLI unchecked, with a WARN
+// naming why, never a refusal.
+func TestEffortsUnreadable(t *testing.T) {
+	k := claudeWith(t, "Usage: claude [options] [command] [prompt]\n  --fallback-model <model>  Enable fallback\n")
+	var log strings.Builder
+	old := agents.Log
+	agents.Log = &log
+	err := agents.CheckEffortOf(k, "", nil, "turbo")
+	agents.Log = old
+	if err != nil {
+		t.Errorf("an unreadable --help refused turbo: %v, want it passed unchecked", err)
+	}
+	if want := "obor: WARN kind claude: could not read the efforts claude takes (--help names no --effort list): " +
+		"effort turbo goes to it unchecked\n"; log.String() != want {
+		t.Errorf("logged %q, want %q", log.String(), want)
+	}
+	if got := agents.EffortsOf(k, "", nil); got != nil {
+		t.Errorf("EffortsOf with no readable list = %q, want none", got)
 	}
 }
 

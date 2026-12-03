@@ -52,6 +52,20 @@ func agyModels() ([]string, error) {
 	return kind.Slugs([]byte(out)), nil
 }
 
+// agyEfforts is the effort words `agy --help` lists in the tier's environment (the kind's Base and variants split
+// slugs on them).
+func agyEfforts() []string {
+	path, err := exec.LookPath("agy")
+	if err != nil {
+		return nil
+	}
+	out, err := output(30*time.Second, path, "--help")
+	if err != nil {
+		return nil
+	}
+	return agents.HelpValues(out, "--effort")
+}
+
 // agyStatic: `agy --help` still lists every flag and subcommand the kind's start and headless forms use.
 func agyStatic() {
 	where := at(agyGo, "func start(") + ", " + at(agyGo, `"headless"`)
@@ -744,7 +758,7 @@ func (l *lab) agyRoleRead(k agents.Kind, pane, sid, role string) {
 // variant). The agent is quit after.
 func (l *lab) agyBare(k agents.Kind, pane string, stop agents.Stop, turn bool) {
 	where := at(agyGo, "func checkModel(")
-	base := kind.Base(l.agyModel)
+	base := kind.Base(l.agyModel, agyEfforts())
 	if base == l.agyModel {
 		report("SKIP", "AG-L16", "the lab's model "+l.agyModel+" names no effort: it has no bare base to start", where)
 		return

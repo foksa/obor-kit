@@ -143,11 +143,11 @@ func (noEffort) Efforts() []string { return nil }
 func TestCheckEffort(t *testing.T) {
 	for _, c := range []struct{ kind, model, effort, refusal string }{
 		{"claude", "", "xhigh", ""}, {"claude", "", "max", ""},
-		{"claude", "", "minimal", "not one of claude's (low, medium, high, xhigh, max)"},
+		{"claude", "", "minimal", "not one of the efforts claude --help lists (low, medium, high, xhigh, max)"},
 		{"codex", "gpt-6.1-terra", "max", ""}, {"codex", "gpt-6.1-terra", "ultra", ""},
 		{"codex", "gpt-6-luna", "max", ""},
 		{"codex", "gpt-6-luna", "ultra", "not one of the efforts codex debug models lists (low, medium, high, xhigh, max)"},
-		{"opencode", "", "max", ""}, {"cursor", "", "high", "has no bridge"}, {"cursor", "", "", ""}, {"claude", "", "", ""},
+		{"opencode", "", "max", ""}, {"opencode", "", "turbo", ""}, {"cursor", "", "high", "has no bridge"}, {"cursor", "", "", ""}, {"claude", "", "", ""},
 	} {
 		err := kinds.CheckEffort(c.kind, c.model, nil, c.effort)
 		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)) {
