@@ -125,6 +125,9 @@ func describe() map[string]any {
 		"project_warnings": true,
 		"project_config":   SettingsFile,
 		"mcp_project_file": MCPFile,
+		// --bare skips the plugin's hooks, and an inline --settings with disableAllHooks turns them off: both drop
+		// obor's guard, so validate refuses them in any args.
+		"hook_off": map[string]any{"flags": []string{"--bare"}, "settings_flag": "--settings", "settings_key": "disableAllHooks"},
 	}
 }
 

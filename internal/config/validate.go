@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -239,6 +240,7 @@ func (v *validator) models() {
 		if slices.Contains(e.Args, "--") {
 			v.fail(".agents.kinds"+key(k)+".args", "`--` is not allowed: obor adds the first prompt itself")
 		}
+		v.hookOff(".agents.kinds"+key(k)+".args", e.Args, k)
 	}
 	for _, k := range a.Roles.Keys {
 		e, path := a.Roles.M[k], ".agents.roles"+key(k)
@@ -499,6 +501,7 @@ func (v *validator) customRoles() {
 				v.fail(path+".write"+idx(i), why+", got "+Compact(w))
 			}
 		}
+		v.roleArgs(path, e)
 		v.verbs(path, e.Verbs)
 		if _, isDefault := roles.DefaultRow(k); isDefault {
 			continue
@@ -507,6 +510,101 @@ func (v *validator) customRoles() {
 			v.fail(path, "no role doc: write "+doc+" (what the role does, what it writes)")
 		}
 	}
+}
+
+// roleArgs: a custom role's args (agents.roles.<name>.args.<kind>) name a kind the config has, no list carries a bare
+// `--` and no flag switches the kind's hooks off (hookOff), and a list for the kind of the role's model is what its
+// start appends: none matching it is a WARN.
+func (v *validator) roleArgs(path string, e RoleEntry) {
+	for _, kind := range slices.Sorted(maps.Keys(e.Args)) {
+		at := path + ".args" + key(kind)
+		if _, ok := v.c.Kind(kind); !ok {
+			v.fail(at, Compact(kind)+" is not a supported kind: use one of "+strings.Join(v.c.Kinds().Names(), ", "))
+			continue
+		}
+		args := e.Args[kind]
+		if slices.Contains(args, "--") {
+			v.fail(at, "`--` is not allowed: obor adds the first prompt itself")
+		}
+		v.hookOff(at, args, kind)
+	}
+	if len(e.Args) == 0 {
+		return
+	}
+	model, _ := ParseModelRef(e.Model)
+	m, ok := v.c.Model(model)
+	if !ok {
+		return // models() names the ref's own problem
+	}
+	if _, ok := e.Args[m.Kind]; !ok {
+		v.warns = append(v.warns, "WARN "+path+".args: no "+m.Kind+" list, the kind of its model "+Compact(e.Model)+
+			": a start of the role appends none")
+	}
+}
+
+// kindAt is kind name as validate sees it: the one a plugin's describe just answered (v.described), else the config's.
+func (v *validator) kindAt(name string) (agents.Kind, bool) {
+	if k := v.described[name]; k != nil {
+		return k, true
+	}
+	return v.c.Kind(name)
+}
+
+// hookOff: args may not name a flag that switches the kind's hooks off (agents.HookOffOf): obor's guard rides on them.
+func (v *validator) hookOff(path string, args []string, kind string) {
+	k, ok := v.kindAt(kind)
+	if !ok {
+		return
+	}
+	if why := hookOffArg(args, agents.HookOffOf(k)); why != "" {
+		v.fail(path, why)
+	}
+}
+
+// hookOffArg is why args name a flag of h that switches the hooks off ("" none): a flag of h.Flags, or h.SettingsFlag's
+// value, which is an inline JSON settings object, naming h.SettingsKey true.
+func hookOffArg(args []string, h agents.HookOff) string {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		for _, f := range h.Flags {
+			if a == f || strings.HasPrefix(a, f+"=") {
+				return f + " turns off obor's guard hooks (the kind's hooks): remove it from the args"
+			}
+		}
+		if h.SettingsFlag == "" || h.SettingsKey == "" {
+			continue
+		}
+		val, ok := "", false
+		switch {
+		case a == h.SettingsFlag && i+1 < len(args) && !strings.HasPrefix(args[i+1], "-"):
+			val, ok = args[i+1], true
+			i++
+		case strings.HasPrefix(a, h.SettingsFlag+"="):
+			val, ok = strings.TrimPrefix(a, h.SettingsFlag+"="), true
+		}
+		if ok && settingsTrue(val, h.SettingsKey) {
+			return h.SettingsFlag + " " + h.SettingsKey + " turns off obor's guard hooks (the kind's hooks): remove it from the args"
+		}
+	}
+	return ""
+}
+
+// settingsTrue is whether the inline JSON settings object val names key true (a dotted key, its objects by part).
+func settingsTrue(val, key string) bool {
+	m, err := agents.JSONObject([]byte(val))
+	if err != nil {
+		return false
+	}
+	var cur any = m
+	for _, part := range strings.Split(key, ".") {
+		obj, ok := cur.(map[string]any)
+		if !ok {
+			return false
+		}
+		cur = obj[part]
+	}
+	on, ok := cur.(bool)
+	return ok && on
 }
 
 // verbs: each of a custom role's verbs (agents.roles.<name>.verbs) is a wire method a role may be granted

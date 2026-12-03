@@ -186,6 +186,29 @@ func MCPProjectFileOf(k Kind) string {
 	return ""
 }
 
+// HookOff is a kind's args that switch off the hooks obor's guard rides on: a start that carries one runs unguarded.
+// Flags switch them off alone; SettingsFlag is an option whose value is an inline JSON settings object, and SettingsKey
+// true in that object switches them off (Claude's --settings disableAllHooks). A kind without one names a zero
+// HookOff.
+type HookOff struct {
+	Flags        []string
+	SettingsFlag string
+	SettingsKey  string
+}
+
+// HookOffer is a kind whose manifest names its own hook-off args (HookOff).
+type HookOffer interface {
+	HookOff() HookOff
+}
+
+// HookOffOf is k's hook-off args (HookOffer): the zero HookOff when the kind names none.
+func HookOffOf(k Kind) HookOff {
+	if h, ok := k.(HookOffer); ok {
+		return h.HookOff()
+	}
+	return HookOff{}
+}
+
 // JSONObject is b as a JSON object, its numbers as written; an error: it does not parse, or it is no object.
 func JSONObject(b []byte) (map[string]any, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))

@@ -661,6 +661,62 @@ func TestValidateKindArgsWarn(t *testing.T) {
 	}
 }
 
+// TestValidateRoleArgs: a custom role's args (agents.roles.<name>.args.<kind>) name a kind the config has, carry no
+// bare -- and no hook-off flag; a list that is not the role model's kind is a WARN. Hook-off flags are refused in a
+// kind's args too (R5): the manifest names them, Claude's --bare and an inline --settings with disableAllHooks.
+func TestValidateRoleArgs(t *testing.T) {
+	const (
+		advisor    = `agents.roles.advisor`
+		bare       = "--bare turns off obor's guard hooks (the kind's hooks): remove it from the args"
+		settings   = `--settings disableAllHooks turns off obor's guard hooks (the kind's hooks): remove it from the args`
+		nomatches  = `WARN .agents.roles.advisor.args: no claude list, the kind of its model "opus": a start of the role appends none`
+		kindCursor = `"cursor" is not a supported kind: use one of agy, claude, codex, opencode, pi`
+		dashdash   = "`--` is not allowed: obor adds the first prompt itself"
+	)
+	role := func(args string) edit { return set(advisor, `{"model": "opus", "args": `+args+`}`) }
+	for _, c := range []struct {
+		name  string
+		edits []edit
+		want  []string
+	}{
+		{name: "the model's kind", edits: []edit{role(`{"claude": ["--disallowedTools", "Agent"]}`)}},
+		{name: "another kind's list warns", edits: []edit{role(`{"codex": ["-c", "agents.enabled=false"]}`)},
+			want: []string{nomatches}},
+		{name: "an unknown kind fails", edits: []edit{role(`{"cursor": ["-x"], "claude": []}`)},
+			want: []string{`FAIL .agents.roles.advisor.args.cursor: ` + kindCursor}},
+		{name: "a bare -- fails", edits: []edit{role(`{"claude": ["--"]}`)},
+			want: []string{"FAIL .agents.roles.advisor.args.claude: " + dashdash}},
+		{name: "a role's --bare fails", edits: []edit{role(`{"claude": ["--bare"]}`)},
+			want: []string{"FAIL .agents.roles.advisor.args.claude: " + bare}},
+		{name: "a role's inline --settings disableAllHooks fails", edits: []edit{
+			role(`{"claude": ["--settings", "{\"disableAllHooks\": true}"]}`)},
+			want: []string{"FAIL .agents.roles.advisor.args.claude: " + settings}},
+		{name: "a role's --settings=<json> disableAllHooks fails", edits: []edit{
+			role(`{"claude": ["--settings={\"disableAllHooks\":true}"]}`)},
+			want: []string{"FAIL .agents.roles.advisor.args.claude: " + settings}},
+		{name: "a role's --settings with another key passes", edits: []edit{
+			role(`{"claude": ["--settings", "{\"disableAllHooks\": false}"]}`)}},
+		{name: "a role's --settings file passes (not inline JSON)", edits: []edit{
+			role(`{"claude": ["--settings", "docs/claude.json"]}`)}},
+		{name: "a kind's --bare fails", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--permission-mode", "auto", "--bare"})},
+			want: []string{"FAIL .agents.kinds.claude.args: " + bare}},
+		{name: "a kind's inline --settings disableAllHooks fails", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--permission-mode", "auto", "--settings",
+				`{"disableAllHooks": true}`})},
+			want: []string{"FAIL .agents.kinds.claude.args: " + settings}},
+		{name: "a kind's --settings with another key passes", edits: []edit{
+			set("agents.kinds.claude.args", []any{"--permission-mode", "auto", "--settings", `{"theme": "dark"}`})}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p := newProject(t)
+			if got := validate(t, p, c.edits...); !reflect.DeepEqual(got, c.want) {
+				t.Errorf("validate = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 // TestPluginKind: agents.kinds.<name>.plugin makes a plugin kind of the loaded config (Config.Kind finds it, a
 // model may name it); validate runs its describe: a command that answers passes, one that is not executable or answers
 // for another kind fails.

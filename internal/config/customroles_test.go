@@ -60,15 +60,31 @@ func TestFoldedRolesFromStrings(t *testing.T) {
 		}
 	}
 
-	// An object replaces the write list and keeps the model; an object without write keeps the default row's.
+	// An object replaces the write list and keeps the model; an object without write keeps the default row's; its
+	// args are the lists keyed by kind (RoleArgs).
 	validate(t, p, set("agents.roles.researcher", `{"model": "sonnet", "write": ["notes/"]}`),
-		set("agents.roles.advisor", `{"model": "opus"}`))
+		set("agents.roles.advisor", `{"model": "opus", "args": {"claude": ["--disallowedTools", "Agent"]}}`))
 	c, _ = config.Load(p.Root)
 	if rc, _ := c.Role("researcher"); rc.Type != "sonnet" || !reflect.DeepEqual(rc.Role.WritePaths, []string{"notes/"}) {
 		t.Errorf("researcher object = %+v, want sonnet writing notes/", rc)
 	}
 	if rc, _ := c.Role("advisor"); !reflect.DeepEqual(rc.Role.WritePaths, []string{"docs/research/", "docs/plan/"}) {
 		t.Errorf("advisor object without write = %+v, want the default row's writes", rc.Role.WritePaths)
+	}
+	if got := c.RoleArgs("advisor", "claude"); !reflect.DeepEqual(got, []string{"--disallowedTools", "Agent"}) {
+		t.Errorf("RoleArgs(advisor, claude) = %q, want its list", got)
+	}
+	if got := c.RoleArgs("advisor", "codex"); got != nil {
+		t.Errorf("RoleArgs(advisor, codex) = %q, want none", got)
+	}
+	if got := c.RoleArgs("lead", "claude"); got != nil {
+		t.Errorf("RoleArgs(lead, claude) = %q, want none (a string row names no args)", got)
+	}
+	// A built-in role's object row is refused by validate; its list still never reaches a lane's start.
+	p.Config(set("agents.roles.worker", `{"model": "opus", "args": {"claude": ["--x"]}}`))
+	c, _ = config.Load(p.Root)
+	if got := c.RoleArgs("worker", "claude"); got != nil {
+		t.Errorf("RoleArgs(worker, claude) = %q, want none", got)
 	}
 }
 
