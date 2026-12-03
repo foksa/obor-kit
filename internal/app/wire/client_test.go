@@ -1,6 +1,7 @@
 package wire
 
 import (
+	"bufio"
 	"context"
 	"io"
 	"net"
@@ -166,24 +167,30 @@ func TestVerdictStampsLeadLinesDeadline(t *testing.T) {
 			if err != nil {
 				return
 			}
+			_, _ = bufio.NewReader(c).ReadString('\n') // the request first: a reply before it lands can be lost to EPIPE
 			_, _ = c.Write([]byte(`{"reply":"[obor other] hi"}` + "\n"))
 			c.Close()
 		}
 	}()
 	t.Setenv("OBOR_CALL_DEADLINE", "")
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
+	// Each row gets its own ctx at its call: the deadline is measured from that call's start, not the first row's.
 	for _, c := range []struct {
-		name string
-		ctx  context.Context
-		want time.Duration
+		name    string
+		timeout time.Duration // 0: no ctx deadline
+		want    time.Duration
 	}{
-		{"the method's deadline", context.Background(), leadLinesDeadline},
-		{"ctx's earlier deadline", ctx, time.Second},
+		{"the method's deadline", 0, leadLinesDeadline},
+		{"ctx's earlier deadline", time.Second, time.Second},
 	} {
+		ctx := context.Background()
+		cancel := func() {}
+		if c.timeout > 0 {
+			ctx, cancel = context.WithTimeout(ctx, c.timeout)
+		}
 		r := &LeadLinesReq{}
 		at := time.Now()
-		got, err := Verdict(c.ctx, sock, r)
+		got, err := Verdict(ctx, sock, r)
+		cancel()
 		if err != nil || got != "[obor other] hi" {
 			t.Fatalf("%s: %q, %v", c.name, got, err)
 		}

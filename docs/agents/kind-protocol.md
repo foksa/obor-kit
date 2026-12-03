@@ -91,11 +91,13 @@ definitions belong in `.mcp.json` (`mcp_project_file`), and its status is `termi
 obor runs `<command> <call>` with one JSON object on stdin and reads one JSON object from stdout; the process exits.
 
 - The request always has `"version": 1` and `"call": "<call>"`, then the call's fields below.
+- A request and a manifest may gain fields: a kind ignores the ones it does not know.
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready`, `install-check` and `mcp-lane` 2 s. A timeout, a non-zero exit (its stderr's first line is
-  quoted), a reply that does not parse or names another version is an error naming the kind and the call:
+  `deliver` 3 s, `not-ready`, `install-check` and `mcp-lane` 2 s. A kit kind answered in process runs under no
+  timeout: it runs no process. A timeout, a non-zero exit (its stderr's first line is quoted), a reply that does not
+  parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
 - Bytes (a transcript's tail, a file's contents) travel as JSON strings (text).
 - `env` in a request is a snapshot of the variables the manifest's `env` names (from the start's environment where
