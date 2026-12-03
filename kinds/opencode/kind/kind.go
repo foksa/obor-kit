@@ -119,8 +119,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = start(in)
 	case "efforts":
 		// OpenCode states a model's variants only inside its running server, so no list answers here: any variant
-		// passes the early checks, and the CLI starts the model's default for one it lacks.
-		reply = map[string]any{}
+		// passes the early checks with a WARN saying it is unchecked, and the CLI starts the model's default for one
+		// it lacks.
+		reply = map[string]any{"warning": "OpenCode states variants only inside its server"}
 	case "install":
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
 	case "turn":
