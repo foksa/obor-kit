@@ -294,9 +294,9 @@ on a file missing from this table or a listed file that is gone); the entry is t
   workspaces and splits (`Place` reads herdr's tabs into `app/layout`'s types and does what its answer says), herdr's `resume_agents_on_restore` hint, the workspace rename); herdr's own `Pane` (tab and workspace ids, the name herdr runs an agent under) stays
   here; `cmd/obor`'s `terminal` builds the project's `port.Terminal` over these; `herdr/herdrtest` is its fake (test
   helper).
-- `hc`: the herdr-core (`hc`) socket client, the second terminal adapter (`docs/plan/herdr-core.md`; a project selects
-  it with `project.terminal: "hc"`, experimental): `hello` and the version rule (`client.go`), the core's environment
-  (`env.go`: `CheckEnv` refuses a core holding another terminal's identity (`project.ForeignIdentity`), `Check` for
+- `hc`: the herdr-core (`hc`) socket client, the second terminal adapter (its facts in `docs/research/hc-probes.md`;
+  a project selects it with `project.terminal: "hc"`, experimental): `hello` and the version rule (`client.go`), the
+  core's environment (`env.go`: `CheckEnv` refuses a core holding another terminal's identity (`project.ForeignIdentity`), `Check` for
   `obor setup check`, `Core` for serve's subscribe: a core that is down started from a scrubbed environment), a terminal record as a pane (labels `obor.project`/`obor.agent`
   as its group and label, the kind from its status's app, else the `obor.kind` label) and `port.Panes` (`panes.go`),
   one unfiltered `events.subscribe` and its endings (`stream.go`), `port.PaneControl`: its reads (`client.go`) and
@@ -305,7 +305,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   (`start.go`: `app/shellpane`'s start over the terminal record), `setup.go` (`RenameProject`, `ResumeHint`; `Place` is not built
   yet), and `contract.go` (what obor sends and reads, checked against a committed copy of hc's schema); `hc/hctest` is
   its fake (test helper).
-- `rex`: the Rex client, the third terminal adapter (`docs/plan/terminal-adapters.md` step 9; `project.terminal`
+- `rex`: the Rex client, the third terminal adapter (`project.terminal`
   "rex"): the `rex` CLI on PATH, one `rex api call` per request and its errors (`client.go`: exit status 4 is no server,
   Rex's `code=` its answer; no `rex` on PATH the refusal naming the app bundle's directory, `Check` for `obor setup
   check`), a terminal block as a pane (its session's label the group, its label the label, the root

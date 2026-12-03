@@ -52,7 +52,7 @@ The start checks, both ways:
      `obor config validate` fails naming it: delete or fix it. Never change a model setting without the owner's
      answer; `obor init` wrote what it found,
      not what they chose. If the table says `merge.check: not set`, say so after it: the first task sets the stack up
-     (see `commands.md`, "What init no longer says").
+     (see `commands.md`, "What init leaves to the lead").
 4. Read `BACKLOG.md` (Handoff, Owner decisions pending, Concerns), the top of `docs/decisions.md`, the day's plan
    (`docs/plan/<date>.md`) if there is one, and `AGENTS.md`.
 

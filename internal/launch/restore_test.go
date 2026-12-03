@@ -108,7 +108,6 @@ func repoAt(t *testing.T, dir string) {
 	}
 }
 
-// bash restore.test.sh case_labelled_obor_panes_restarted_others_skipped
 func TestRestoreLabelledOborPanes(t *testing.T) {
 	f := newRfx(t)
 	lane := f.p.PlainLane("L-01", "task/T-01")
@@ -167,7 +166,6 @@ func TestRestoreOnlyLostPanes(t *testing.T) {
 	f.wantCalls()
 }
 
-// bash restore.test.sh case_outside_obor_silent
 func TestRestoreOutsideOborSilent(t *testing.T) {
 	f := newRfx(t)
 	other := filepath.Join(f.p.Base, "other")
@@ -214,7 +212,7 @@ func TestRestoreIgnoresMonitorPane(t *testing.T) {
 	}
 }
 
-// bash restore.test.sh case_backgrounded_and_failure_logged (the return at once is cmd/obor's detach)
+// the return at once is cmd/obor's detach
 func TestRestoreFailureLoggedNextPaneRestarts(t *testing.T) {
 	f := newRfx(t)
 	lane := f.p.PlainLane("L-01", "task/T-01")
@@ -228,7 +226,6 @@ func TestRestoreFailureLoggedNextPaneRestarts(t *testing.T) {
 	f.wantCalls(f.p.Root+" restart pj-lead --pane w1:p1 --fresh", f.p.Root+" restart pj-l-01 --pane w1:p2 --fresh")
 }
 
-// bash restore.test.sh case_worker_without_session_fresh
 func TestRestoreWorkerWithoutSessionFresh(t *testing.T) {
 	f := newRfx(t)
 	o1, o2 := f.p.PlainLane("L-01", "task/T-01"), f.p.PlainLane("L-02", "task/T-02")

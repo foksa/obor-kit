@@ -9,7 +9,7 @@ import (
 	"obor/internal/testkit"
 )
 
-// bash config.test.sh case_validate_* through the binary: OK exit 0 with the reload line; WARN lines then it; FAIL lines
+// config validation through the binary: OK exit 0 with the reload line; WARN lines then it; FAIL lines
 // exit 1; a removed key past its two versions is an unknown key, a FAIL line (cache.warn_tokens).
 func TestConfigValidateBinary(t *testing.T) {
 	t.Parallel()
@@ -68,7 +68,7 @@ func TestWhoami(t *testing.T) {
 	lane := p.PlainLane("L-01", "task/T-02")
 	p.Config()
 
-	// bash config.test.sh case_whoami_unarmed
+	// whoami unarmed
 	text, j := whoamiIn(t, lane)
 	if text != "role: worker\nagent: pj-l-01\nlane: L-01\nsource: cwd\nlane row: none\n"+
 		"terminal: herdr (its manual: herdr --skill)\n" {
@@ -87,7 +87,7 @@ func TestWhoami(t *testing.T) {
 		t.Errorf("whoami --bogus: exit %d, want 2", rc)
 	}
 
-	// bash config.test.sh case_whoami_armed: no allowed globs, only the protected files the stored spec
+	// whoami armed: no allowed globs, only the protected files the stored spec
 	// unlocks; a spec file in the tree counts for nothing.
 	p.Write("docs/tasks/T-02.md", "# T-02\n\n## Protected files this task may edit\n`git/only.md`\n")
 	p.Spec("T-02", "# T-02\n\n## Files you may touch\n`lib/obor.sh`\n\n## Protected files this task may edit\n"+

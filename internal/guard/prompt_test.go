@@ -360,7 +360,6 @@ func TestPromptTypedSourceAndAgentID(t *testing.T) {
 	}
 }
 
-// bash user-prompt-submit case_auto_continuation_origin
 func TestPromptAutoContinuationOriginQuiet(t *testing.T) {
 	t.Parallel()
 	f, o1 := promptFx(t, true)
@@ -375,7 +374,6 @@ func TestPromptAutoContinuationOriginQuiet(t *testing.T) {
 	f.guarded(t, o1, `{"origin":{"kind":"auto-continuation-x"}}`, p)
 }
 
-// bash user-prompt-submit case_lead_role, case_no_config, case_fail_open
 func TestPromptOnlyWorkersAndFailOpen(t *testing.T) {
 	t.Parallel()
 	f, o1 := promptFx(t, true)

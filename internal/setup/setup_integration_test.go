@@ -17,7 +17,6 @@ import (
 	"obor/internal/testkit"
 )
 
-// bash setup.test.sh case_init_creates_config_docs_and_gitignore_uncommitted
 func TestInitCreatesConfigDocsAndGitignoreUncommitted(t *testing.T) {
 	t.Parallel()
 	x := bareGit(t)

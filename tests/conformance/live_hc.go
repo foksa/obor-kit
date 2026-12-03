@@ -1,6 +1,6 @@
 //go:build conformance
 
-// The hc probes (docs/plan/herdr-core.md step 0, P1-P11; facts in docs/research/hc-probes.md), run by
+// The hc probes (facts in docs/research/hc-probes.md; P1-P11), run by
 // `make conformance TIER=live KIND=hc [TURN=1]`. hc is not in the default kinds: it runs only when named. Each probe
 // gets a throwaway session, `HC_SESSION=obor-probe-<n>` with scratch XDG_STATE_HOME, XDG_CONFIG_HOME and
 // XDG_RUNTIME_DIR, HC_SOCKET unset and the core started from a scrubbed environment, and stops it at the end. The default
@@ -30,7 +30,7 @@ import (
 	"time"
 )
 
-const hcPlan = "docs/plan/herdr-core.md"
+const hcPlan = "docs/research/hc-probes.md"
 
 // hcLab is one probe's throwaway hc session.
 type hcLab struct {
@@ -44,7 +44,7 @@ var hcLabs []*hcLab
 func hcLive(turn bool) {
 	hc, err := exec.LookPath("hc")
 	if err != nil {
-		report("SKIP", "HC", "hc is not installed", hcPlan+" step 0")
+		report("SKIP", "HC", "hc is not installed", hcPlan)
 		return
 	}
 	v, _ := output(15*time.Second, hc, "--version")

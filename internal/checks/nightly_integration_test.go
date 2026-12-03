@@ -23,7 +23,6 @@ func TestNightly(t *testing.T) {
 		name string
 		test func(t *testing.T)
 	}{
-		// bash nightly.test.sh case_green_all_commands
 		{"GREEN runs lane_setup, check, check_milestone at the head; state file; lock/slot released", func(t *testing.T) {
 			x := newFx(t, cmd("lane_setup", logged("lane_setup", "true")),
 				cmd("check", map[string]any{"cmd": logged("check", "echo 7 pass; echo 0 fail"), "timeout": 10}),
@@ -64,7 +63,6 @@ func TestNightly(t *testing.T) {
 			x.is(x.nightly(), OK, `^NIGHTLY GREEN `+target[:7]+` on main `)
 			x.eq(x.Read(filepath.Join(x.Base, "ran")), "check "+target+" merge\n", "ran at the target's head, junk cleaned")
 		}},
-		// bash case_live_lock_waits_then_fails
 		{"a live nightly lock → waits (line), FAIL after its wait, nothing run", func(t *testing.T) {
 			x := newFx(t, cmd("check", logged("check", "true")))
 			x.windowWait = time.Second
@@ -75,7 +73,6 @@ func TestNightly(t *testing.T) {
 			x.gone(".obor/state/last-full-check", "no state written")
 			x.gone(x.nightlyDir(), "worktree not created")
 		}},
-		// bash case_live_lock_released_then_runs
 		{"a live lock that goes away → waits, then GREEN", func(t *testing.T) {
 			x := newFx(t, cmd("check", logged("check", "true")))
 			x.windowWait = 20 * time.Second
@@ -84,7 +81,6 @@ func TestNightly(t *testing.T) {
 			x.is(x.nightly(), OK, `^NIGHTLY GREEN `)
 			x.contains(x.out.String(), "waiting for "+x.window(), "waited")
 		}},
-		// bash case_stale_lock_replaced
 		{"a dead holder's lock file is not waited for", func(t *testing.T) {
 			x := newFx(t, cmd("check", logged("check", "true")))
 			x.Write(x.window(), fmt.Sprintf("%d\n", testkit.DeadPID(t)))

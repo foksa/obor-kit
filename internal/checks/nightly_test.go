@@ -254,7 +254,6 @@ func TestNightlySteps(t *testing.T) {
 			x.contains(x.out.String(), "--- conformance (non-gating)\nFAIL H-S1 a method is gone\n", "conformance details")
 			x.match(x.Read(".obor/state/last-full-check"), `^`+short+` [0-9]+ GREEN check 7 pass, 0 fail, WARN conformance \(rc 1, non-gating\): 3 pass, 1 fail, [0-9]+s\n$`, "state file")
 		}},
-		// bash case_lane_setup_failure_and_timeout
 		{"lane_setup failure → RED, nothing else runs", func(t *testing.T) {
 			x := newFk(t, cmd("lane_setup", "echo boom; exit 2"), cmd("check", ran("check", "true")))
 			x.is(x.steps(), Red, `^NIGHTLY RED `+head+` on main \(failed: lane_setup; lane_setup rc=2, [0-9]+s\) — lane_setup: log `)
@@ -265,7 +264,6 @@ func TestNightlySteps(t *testing.T) {
 			x := newFk(t, cmd("check", map[string]any{"cmd": "sleep 1", "timeout": 1}))
 			x.is(x.steps(), Red, `^NIGHTLY RED `+head+` on main \(failed: check; check timed out after 1 s, [0-9]+s\)`)
 		}},
-		// bash case_no_commands_green
 		{"no commands → GREEN no commands", func(t *testing.T) {
 			x := newFk(t)
 			x.is(x.steps(), OK, `^NIGHTLY GREEN `+head+` on main \(no commands, [0-9]+s\)$`)

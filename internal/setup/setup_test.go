@@ -436,7 +436,6 @@ func count(text, line string) int {
 
 // --- init -------------------------------------------------------------------------------------------------------------
 
-// bash setup.test.sh case_init_never_overwrites_and_is_idempotent
 func TestInitNeverOverwritesAndIsIdempotent(t *testing.T) {
 	t.Parallel()
 	x := bare(t)
@@ -480,7 +479,6 @@ func TestInitNeverOverwritesAndIsIdempotent(t *testing.T) {
 	hasNot(t, out, "created", "nothing created on rerun")
 }
 
-// bash setup.test.sh case_init_refuses_a_bad_prefix
 func TestInitRefusesABadPrefix(t *testing.T) {
 	t.Parallel()
 	x := bare(t)
@@ -731,7 +729,7 @@ func TestDriveStartHintNamesTheDrive(t *testing.T) {
 	})
 }
 
-// bash setup.test.sh case_lane_refuses_unknown_type_type_change_and_failing_setup: a failing lane_setup fails the lane.
+// a failing lane_setup fails the lane.
 func TestLaneRefusesAFailingSetup(t *testing.T) {
 	t.Parallel()
 	x := newFx(t, testkit.Set("lanes.setup", "echo boom; exit 3"))
@@ -782,7 +780,6 @@ const settings = `--setting-sources project,local --settings <file>`
 // hides every other one, then the settings.
 var laneArgs = "--mcp-config " + claude.MCPConfig(kit) + " --strict-mcp-config " + settings
 
-// bash setup.test.sh case_pane_splits_the_tab_and_starts_the_agent_in_order
 func TestPaneSplitsTheTabAndStartsTheAgentInOrder(t *testing.T) {
 	t.Parallel()
 	x := newFx(t)
@@ -890,7 +887,6 @@ func TestPaneFullTabOpensANewTab(t *testing.T) {
 // R-28 §2: the new pane is labelled the agent name before the start; a pane labelled with its name at its shell is
 // its home: the start goes there, no split, and --pane naming another pane → FAIL; --pane labelled for another agent
 // the config names → FAIL before any split or start; a failing rename → FAIL, no start.
-// bash setup.test.sh case_pane_label_set_and_refused
 func TestPaneLabelSetAndRefused(t *testing.T) {
 	t.Parallel()
 	x := newFx(t, testkit.Set("agents.roles.advisor", "opus"))
@@ -977,7 +973,6 @@ func TestPaneSkipsALaneWhoseAgentRuns(t *testing.T) {
 
 // A failed start reads the pane (only then, the one launch.Start): a trust dialog or a Codex self-update names
 // its fix; herdr's agent_not_ready alone says the agent waits; any other failure is herdr's.
-// bash setup.test.sh case_pane_trust_dialog_fails_with_hint, case_pane_codex_self_update_fails_with_hint
 func TestPaneNotReadyHints(t *testing.T) {
 	t.Parallel()
 	notReady := herdrtest.Failure{Code: "agent_not_ready", Message: "blocked during startup"}
@@ -1019,7 +1014,6 @@ func TestPaneNotReadyHints(t *testing.T) {
 	hasNot(t, afterStart, "pane.read", "a start herdr took: no screen read after it")
 }
 
-// bash setup.test.sh case_pane_refuses_an_unknown_lane_and_ambiguous_placement
 func TestPaneRefusesUnknownLaneAndAmbiguousPlacement(t *testing.T) {
 	t.Parallel()
 	x := newFx(t)
@@ -1188,7 +1182,6 @@ func envWords(t *testing.T, line string) (ok, bad string) {
 	return "obor-env-" + m[1], "obor-env-" + m[2]
 }
 
-// bash setup.test.sh case_role_lead_new_tab_gets_role_and_agent_env
 func TestRoleLeadNewTabGetsRoleEnv(t *testing.T) {
 	t.Parallel()
 	x := newFx(t, testkit.Set("agents.roles", `{"lead": "opus"}`))

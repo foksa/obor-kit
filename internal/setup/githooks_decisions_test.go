@@ -10,7 +10,6 @@ import (
 	"testing"
 )
 
-// tests/githooks.test.sh case_setup_githooks_sets_chains_removes
 func TestGithooksSetsChainsRemoves(t *testing.T) {
 	t.Parallel()
 	x := newFakeGitFx(t)

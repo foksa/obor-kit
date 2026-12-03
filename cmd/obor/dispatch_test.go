@@ -13,8 +13,7 @@ import (
 )
 
 // obor dispatch / drop (obor serve has drop's and dispatch's behaviour):
-// argument parsing, no config, the result line last with its exit code. bash dispatch.test.sh
-// case_unknown_lane_and_bad_id (usage); bash drop.test.sh case_unknown_lane (usage).
+// argument parsing, no config, the result line last with its exit code; an unknown lane or a bad id is a usage error.
 func TestLaneCommands(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)

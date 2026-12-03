@@ -106,7 +106,6 @@ func check(t *testing.T, p *testkit.Project, cases []tc, env ...string) {
 
 func TestMain(m *testing.M) { testkit.Main(m) }
 
-// bash case_git_push
 func TestGitPushDeniedInEveryFormLookAlikesAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -142,7 +141,7 @@ func TestGitPushDeniedInEveryFormLookAlikesAllowed(t *testing.T) {
 	})
 }
 
-// bash case_allow_push: an entry is a role ("lead"); the session's role is what counts, never the name in a
+// an entry is a role ("lead"); the session's role is what counts, never the name in a
 // (stale) OBOR_AGENT.
 func TestAllowPushListedNonWorkerOnly(t *testing.T) {
 	t.Parallel()
@@ -197,7 +196,6 @@ func TestAllowPushListedNonWorkerOnly(t *testing.T) {
 	}
 }
 
-// bash case_pkill_killall
 func TestPkillKillallDeniedKillPIDAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -520,7 +518,6 @@ func TestDenyCommands(t *testing.T) {
 	}
 }
 
-// bash case_commit_all_in_main_vs_lane
 func TestCommitAllDeniedInMainAllowedInALane(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -545,7 +542,6 @@ func TestCommitAllDeniedInMainAllowedInALane(t *testing.T) {
 	})
 }
 
-// bash case_worker_git_writes
 func TestWorkerGitWritesDeniedReadsAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -921,8 +917,6 @@ func TestProtectedUnlockReadsTheStoredSpec(t *testing.T) {
 	}
 }
 
-// bash case_protected_files
-// bash case_protected_files
 func TestProtectedFilesDeniedForNonLeads(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1070,7 +1064,6 @@ func TestProtectedExactEntryUnlocksOnlyARegularFile(t *testing.T) {
 	})
 }
 
-// bash case_nested_shell_double_dash
 func TestNestedShellDoubleDashParsesTheScript(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1098,7 +1091,6 @@ func TestNestedShellDoubleDashParsesTheScript(t *testing.T) {
 	))
 }
 
-// bash case_cd_options
 func TestCdOptionsMoveTheCwd(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1117,7 +1109,6 @@ func TestCdOptionsMoveTheCwd(t *testing.T) {
 	})
 }
 
-// bash case_cd_subshell_scope
 func TestCdScopedBySubshellPipelineAndNestedShell(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1143,7 +1134,6 @@ func TestCdScopedBySubshellPipelineAndNestedShell(t *testing.T) {
 	})
 }
 
-// bash case_protected_after_cd_options_and_scope
 func TestProtectedAfterCdUsesTheRightCwd(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1159,7 +1149,6 @@ func TestProtectedAfterCdUsesTheRightCwd(t *testing.T) {
 	})
 }
 
-// bash case_cp_source_not_a_target
 func TestCpChecksItsTargetNotItsSources(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1183,7 +1172,6 @@ func TestCpChecksItsTargetNotItsSources(t *testing.T) {
 	})
 }
 
-// bash case_no_config_allows_everything
 func TestNoConfigAllowsEverything(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -1205,7 +1193,6 @@ func TestNoConfigAllowsEverything(t *testing.T) {
 	})
 }
 
-// bash case_role_from_env_and_stdin_cwd_only
 func TestRoleFromEnvAndEventCwdNotClaudeProjectDir(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1220,7 +1207,6 @@ func TestRoleFromEnvAndEventCwdNotClaudeProjectDir(t *testing.T) {
 	})
 }
 
-// bash case_other_tools_and_bad_input
 func TestOtherToolsAndBadInputAllow(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1258,7 +1244,7 @@ func TestRecoveredPanicAllowsAndSaysSo(t *testing.T) {
 	}
 }
 
-// bash case_timing_50_runs (OBOR_TEST_PERF): go test -run - -bench Guard ./internal/guard
+// the guard's timing bench: go test -run - -bench Guard ./internal/guard
 func BenchmarkGuardBash(b *testing.B) {
 	b.StopTimer()
 	f := fixture(b)
@@ -1271,7 +1257,7 @@ func BenchmarkGuardBash(b *testing.B) {
 	}
 }
 
-// bash case_one_lead_unchanged: the lead edits anything, protected files included.
+// the lead edits anything, protected files included.
 func TestLeadEditsAnything(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1284,7 +1270,6 @@ func TestLeadEditsAnything(t *testing.T) {
 	})
 }
 
-// bash case_no_identity_from_session_id
 func TestNoIdentityFromTheSessionID(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1308,7 +1293,6 @@ func TestNoIdentityFromTheSessionID(t *testing.T) {
 	}
 }
 
-// bash case_reviews_write_profile
 func TestReviewsWriteProfile(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1457,7 +1441,6 @@ func TestRemovedCustomRoleFailsClosed(t *testing.T) {
 	})
 }
 
-// bash case_old_bypasses_denied
 func TestOldBashBypassesDenied(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -1636,7 +1619,6 @@ func TestUnresolvedCommandWordWithGitDenied(t *testing.T) {
 	})
 }
 
-// bash case_unresolved_command_verb
 func TestUnresolvedCommandWordDeniesOnlyWithAWriteVerb(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)

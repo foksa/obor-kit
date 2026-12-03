@@ -387,7 +387,7 @@ describe("matching docs by title (T-1306)", () => {
 
 describe("a match's highlight", () => {
   it("marks every piece that is a word of the filter, case aside", () => {
-    expect(marks("herdr-core.md", "CORE")).toEqual([{ text: "herdr-", hit: false }, { text: "core", hit: true }, { text: ".md", hit: false }]);
+    expect(marks("core-notes.md", "CORE")).toEqual([{ text: "core", hit: true }, { text: "-notes.md", hit: false }]);
     expect(marks("a-b-a", "a")).toEqual([
       { text: "a", hit: true }, { text: "-b-", hit: false }, { text: "a", hit: true }]);
     expect(marks("design", "des sign")).toEqual([{ text: "design", hit: true }]);

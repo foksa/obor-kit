@@ -119,7 +119,7 @@ func (f *fx) runErr(t *testing.T, dir string, env []string, interrupt <-chan int
 	return result{Run(o), out.String(), errOut.String()}
 }
 
-// bash run.test.sh case_rc_passthrough, case_rc_zero_and_unknown: the command's rc, run from the lane root with the
+// the command's rc, run from the lane root with the
 // args appended; an unknown name is rc 2.
 func TestRunRcArgs(t *testing.T) {
 	t.Parallel()
@@ -174,7 +174,7 @@ func TestRunChangedFilesBaseIsTarget(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_timeout: a command over its timeout is rc 124 with a note, ended at the timeout.
+// a command over its timeout is rc 124 with a note, ended at the timeout.
 // Slow: it waits out config's whole-second 1 s timeout.
 func TestRunTimeout(t *testing.T) {
 	t.Parallel()
@@ -188,9 +188,8 @@ func TestRunTimeout(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_lane_marker, case_lane_marker_unwritable: in a lane, <lane>/.task-run holds the pid during
-// the command, removed after (also after a failure); the main checkout writes none; an unwritable lane root → a note,
-// the command still runs.
+// in a lane, <lane>/.task-run holds the pid during the command, removed after (also after a failure); the main checkout
+// writes none; an unwritable lane root → a note, the command still runs.
 func TestRunLaneMarker(t *testing.T) {
 	t.Parallel()
 	f := setup(t, `{"m": "cat .task-run > seen.txt 2>/dev/null; ls -a > ls.txt; exit 3"}`)
@@ -228,9 +227,8 @@ func TestRunWarnsMarkerNotIgnored(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_heavy_holds_slot, case_not_heavy_no_slot_held, case_heavy_nested_reuses_slot: a heavy command
-// holds slot-0 while it runs (and gets CHECK_SLOT_HELD = it), released after; not heavy: no slot, no CHECK_SLOT_HELD.
-// A heavy command gets CHECK_CPUS (slots.cpus here, else cores / slots.max), a light one does not.
+// a heavy command holds slot-0 while it runs (and gets CHECK_SLOT_HELD = it), released after; not heavy: no slot, no
+// CHECK_SLOT_HELD. A heavy command gets CHECK_CPUS (slots.cpus here, else cores / slots.max), a light one does not.
 func TestRunHeavyHoldsSlot(t *testing.T) {
 	t.Parallel()
 	f := setup(t, `{"heavy": {"cmd": "ls \"$SLOTS\" > seen.txt; echo \"held=$CHECK_SLOT_HELD cpus=$CHECK_CPUS\" >> seen.txt", "heavy": true},
@@ -257,9 +255,8 @@ func TestRunHeavyHoldsSlot(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_heavy_waits_for_slot, case_heavy_waits_for_merge_marker, case_heavy_merge_prio_waits: a full
-// machine (slots.max live holders) or a young live merge marker of the project → a wait line, then the run once it
-// frees; under CHECK_PRIORITY=merge the project's merge marker is claimed (another live one waited for).
+// a full machine (slots.max live holders) or a young live merge marker of the project → a wait line, then the run once
+// it frees; under CHECK_PRIORITY=merge the project's merge marker is claimed (another live one waited for).
 func TestRunHeavyWaits(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -308,7 +305,6 @@ func TestRunHeavyWaits(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_heavy_inside_merge_check, case_heavy_slot_held_live_no_slot, case_heavy_slot_held_dead_acquires:
 // CHECK_SLOT_HELD naming a live holder → no slot claimed, the file untouched; a dead holder → a normal acquire.
 func TestRunHeavySlotHeld(t *testing.T) {
 	t.Parallel()
@@ -330,8 +326,8 @@ func TestRunHeavySlotHeld(t *testing.T) {
 	}
 }
 
-// bash run.test.sh case_lane_marker_signal, case_heavy_signal_releases: a signal while the command runs → the command
-// group is killed, the slot and marker released, the signal's code returned.
+// a signal while the command runs → the command group is killed, the slot and marker released, the signal's code
+// returned.
 func TestRunSignalReleases(t *testing.T) {
 	t.Parallel()
 	f := setup(t, `{"heavy": {"cmd": "touch started; sleep 30", "heavy": true}}`)

@@ -1,4 +1,4 @@
-// Package hc is obor's client of herdr-core (`hc`), the second terminal adapter (docs/plan/herdr-core.md): JSON-RPC 2.0
+// Package hc is obor's client of herdr-core (`hc`), the second terminal adapter (`docs/research/hc-probes.md`): JSON-RPC 2.0
 // over the core's unix socket, one message per line, each request on its own connection after `hello {generation: 1}`.
 // It implements port.Panes (Panes: the snapshot, the event stream, Notify), port.PaneControl (Client: its reads here,
 // the typing and the wait in control.go) and port.AgentStarter (start.go). A terminal is a pane: its address (`t7`) is

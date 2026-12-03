@@ -874,7 +874,6 @@ func TestStatusQueueWaitLines(t *testing.T) {
 	}
 }
 
-// bash status case_no_config_and_usage, the --lead flag of case_two_leads_filter and case_one_lead_unchanged.
 func TestStatusExitCodesAndLeadFlag(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
