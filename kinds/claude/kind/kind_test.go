@@ -290,6 +290,115 @@ func TestStartSettingsFile(t *testing.T) {
 	}
 }
 
+// A start that runs no subagents (no_subagents: a worker, the owner's drive agent, the integrator) denies Claude's
+// subagent tools in its settings file; a reviewer's file has none. The deny goes after every merge, so the project's
+// deny list and the args' cannot leave a subagent tool on.
+func TestStartNoSubagents(t *testing.T) {
+	k := claude(t)
+	for _, c := range []struct {
+		name   string
+		noSubs bool
+		lane   map[string]string
+		args   []string
+		want   string // the settings file
+	}{
+		{"a worker's start denies the subagent tools", true, nil, nil,
+			`{"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
+		{"a reviewer's start keeps them", false, nil, nil,
+			`{"autoMemoryEnabled":false,"remoteControlAtStartup":false}`},
+		{"the project's own deny list is the project's, loaded beside the file", true,
+			map[string]string{kind.SettingsFile: `{"permissions":{"deny":["Bash(rm)"]}}`}, nil,
+			`{"autoMemoryEnabled":false,"permissions":{"deny":["Agent","Workflow"]},"remoteControlAtStartup":false}`},
+		{"the args' deny list stays, the tools join it", true, nil,
+			[]string{"--model", "opus", "--settings", `{"permissions":{"deny":["Bash(rm)"]}}`},
+			`{"autoMemoryEnabled":false,"permissions":{"deny":["Bash(rm)","Agent","Workflow"]},"remoteControlAtStartup":false}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachine(t, nil, c.lane)
+			in := m.in(nil)
+			in.NoSubagents = c.noSubs
+			if c.args != nil {
+				in.Args = c.args
+			}
+			if _, err := agents.StartOf(k, in); err != nil {
+				t.Fatal(err)
+			}
+			if len(m.state) != 1 {
+				t.Fatalf("state files %v, want the settings file alone", m.state)
+			}
+			if file := m.written(t, kind.StateSettings("pj-l-01")); file != c.want {
+				t.Errorf("settings file\n %s\nwant\n %s", file, c.want)
+			}
+		})
+	}
+}
+
+// A --settings in the type's or role's args is merged into the one settings the start carries, its keys winning per
+// key over obor's file and the project's settings; the start names one --settings (Claude reads only the last flag).
+func TestStartArgsSettings(t *testing.T) {
+	k := claude(t)
+	const obor = `"remoteControlAtStartup":false`
+	file := filepath.Join(tree(t, map[string]string{"mine.json": `{"env":{"B":"2"},"autoMemoryEnabled":true}`}), "mine.json")
+	for _, c := range []struct {
+		name string
+		lane map[string]string // the project's settings
+		args []string          // in's args, after --model opus
+		want string            // the settings file
+	}{
+		{"inline JSON: obor's file gains its keys, the args' key wins", nil,
+			[]string{"--settings", `{"autoMemoryEnabled":true,"x":"1"}`},
+			`{"autoMemoryEnabled":true,` + obor + `,"x":"1"}`},
+		{"a file value, with =: merged the same way", nil,
+			[]string{"--settings=" + file},
+			`{"autoMemoryEnabled":true,"env":{"B":"2"},` + obor + `}`},
+		{"a relative file value: read under the start dir, the agent's cwd", map[string]string{"role.json": `{"env":{"C":"3"}}`},
+			[]string{"--settings", "role.json"},
+			`{"autoMemoryEnabled":false,"env":{"C":"3"},` + obor + `}`},
+		{"two flags: laid over each other, the last wins a key", nil,
+			[]string{"--settings", `{"model":"a","x":1}`, "--settings", `{"model":"b"}`},
+			`{"autoMemoryEnabled":false,"model":"b",` + obor + `,"x":1}`},
+		{"the project sets the key too: the args win", map[string]string{kind.SettingsFile: `{"model":"haiku","autoMemoryEnabled":true}`},
+			[]string{"--settings", `{"model":"opus"}`},
+			`{"model":"opus",` + obor + `}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := newMachine(t, nil, c.lane)
+			in := m.in(nil)
+			in.Args = append([]string{"--model", "opus"}, c.args...)
+			l, err := agents.StartOf(k, in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if want := []string{"--model", "opus", "--setting-sources", "project,local", "--settings", stateFile}; !slices.Equal(l.Args, want) {
+				t.Errorf("argv %q, want %q", l.Args, want)
+			}
+			if len(m.state) != 1 {
+				t.Fatalf("state files %v, want the settings file alone", m.state)
+			}
+			if got := m.written(t, kind.StateSettings("pj-l-01")); got != c.want {
+				t.Errorf("settings file\n %s\nwant\n %s", got, c.want)
+			}
+		})
+	}
+
+	// A lead's start (not trimmed) carries the args' settings and the request's merged into one flag, the args' key
+	// winning.
+	lead := agents.Start{Args: []string{"--model", "opus", "--settings", `{"autoMemoryEnabled":true,"model":"opus"}`},
+		Settings: map[string]any{"autoMemoryEnabled": false, "x": 1}, Prompt: "go", Env: noHome}
+	if got, want := start(t, k, lead), []string{"--model", "opus", "--settings",
+		`{"autoMemoryEnabled":true,"model":"opus","x":1}`, "go"}; !slices.Equal(got, want) {
+		t.Errorf("a lead's start =\n %q\nwant\n %q", got, want)
+	}
+
+	// A value that names no file, or no value at all, refuses the start: obor cannot merge what it cannot read.
+	for _, args := range [][]string{{"--settings", "/no/such/settings.json"}, {"--settings"}, {"--settings", "{"}} {
+		if _, err := agents.StartOf(k, agents.Start{Args: args, Env: noHome}); err == nil ||
+			!strings.Contains(err.Error(), "the args' --settings") {
+			t.Errorf("args %q: err %v, want the start refused, naming the args' --settings", args, err)
+		}
+	}
+}
+
 // A lane's start (StrictMCP) is strict on the inline config of the project's approved .mcp.json servers and obor's:
 // the user's own servers never reach it, and no state file of servers is written.
 func TestStartMCPLane(t *testing.T) {

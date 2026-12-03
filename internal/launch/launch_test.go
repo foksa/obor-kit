@@ -472,8 +472,8 @@ func (x *fx) settingsFile(agent string) string {
 
 // A Claude agent that is no lead starts on the project's settings and its own settings file,
 // <state>/settings/<agent>.json, written at each start (the last start's replaced): the user's settings with the
-// user's plugins off and obor's own keys. A lead starts on the user's settings as they are: no --setting-sources, no
-// --settings and no file.
+// user's plugins off and obor's own keys (a worker's and the integrator's subagent deny too). A lead starts on the
+// user's settings as they are: no --setting-sources, no --settings and no file.
 func TestStartWritesTheSettingsFile(t *testing.T) {
 	t.Parallel()
 	x := setup(t)
@@ -491,7 +491,8 @@ func TestStartWritesTheSettingsFile(t *testing.T) {
 		return calls[len(calls)-1]
 	}
 	const want = `{"autoMemoryEnabled":false,"enabledPlugins":{"a@m":false},"env":{"USER":"u"},` +
-		`"mcpServers":{"keep":{"command":"k"},"x-srv":{"command":"x"}},"remoteControlAtStartup":false}`
+		`"mcpServers":{"keep":{"command":"k"},"x-srv":{"command":"x"}},"permissions":{"deny":["Agent","Workflow"]},` +
+		`"remoteControlAtStartup":false}`
 	file := "--setting-sources project,local --settings " + filepath.Join(project.StateDir(x.p.Root), "settings", "pj-int.json")
 	if got := start("pj-int", "w1:p5", x.p.Root); !strings.Contains(got, file+" ") {
 		t.Errorf("the integrator's start %q lacks %q", got, file)
@@ -3275,8 +3276,8 @@ func (p startProbe) Start(ctx context.Context, s port.AgentStart) (port.Pane, er
 	return p.control.Start(ctx, s)
 }
 
-// a role with no configured model still gets its kind's launch defaults: Claude's memory off for
-// every role but the lead.
+// a role with no configured model still gets its kind's launch defaults: Claude's memory off for every role but the
+// lead, and the subagent deny for the integrator alone (a reviewer keeps its subagent tools).
 func TestUntypedRoleLaunchDefaults(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct{ role, agent string }{{"integrator", "pj-int"}, {"reviewer", "pj-rev"}, {"lead", "pj-lead"}} {
@@ -3289,6 +3290,10 @@ func TestUntypedRoleLaunchDefaults(t *testing.T) {
 			}
 			if got := strings.Contains(x.settingsFile(c.agent), `"autoMemoryEnabled":false`); got != (c.role != "lead") {
 				t.Errorf("memory off = %v in the settings file %q of %s", got, x.settingsFile(c.agent), x.startCall())
+			}
+			if got := strings.Contains(x.settingsFile(c.agent), `"permissions":{"deny":["Agent","Workflow"]}`); got != (c.role == "integrator") {
+				t.Errorf("subagent deny = %v in the settings file %q of %s, want it for the integrator alone", got,
+					x.settingsFile(c.agent), c.role)
 			}
 		})
 	}

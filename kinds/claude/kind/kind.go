@@ -34,27 +34,28 @@ var efforts = []string{"low", "medium", "high", "xhigh", "max"}
 
 // request is one call's request: the fields of every call (docs/agents/kind-protocol.md "The calls").
 type request struct {
-	Version   int               `json:"version"`
-	Env       map[string]string `json:"env"`
-	Kit       string            `json:"kit"`
-	Args      []string          `json:"args"`
-	Settings  map[string]any    `json:"settings"`
-	Resume    string            `json:"resume"`
-	Prompt    string            `json:"prompt"`
-	Name      string            `json:"name"`
-	Effort    string            `json:"effort"`
-	StrictMCP bool              `json:"strict_mcp"`
-	TrimUser  bool              `json:"trim_user"`
-	Session   string            `json:"session"`
-	Agent     string            `json:"agent"`
-	Dir       string            `json:"dir"`
-	What      string            `json:"what"`
-	Tail      string            `json:"tail"`
-	Error     string            `json:"error"`
-	Details   string            `json:"details"`
-	At        string            `json:"at"`
-	Text      string            `json:"text"`
-	Record    string            `json:"record"`
+	Version     int               `json:"version"`
+	Env         map[string]string `json:"env"`
+	Kit         string            `json:"kit"`
+	Args        []string          `json:"args"`
+	Settings    map[string]any    `json:"settings"`
+	Resume      string            `json:"resume"`
+	Prompt      string            `json:"prompt"`
+	Name        string            `json:"name"`
+	Effort      string            `json:"effort"`
+	StrictMCP   bool              `json:"strict_mcp"`
+	TrimUser    bool              `json:"trim_user"`
+	NoSubagents bool              `json:"no_subagents"`
+	Session     string            `json:"session"`
+	Agent       string            `json:"agent"`
+	Dir         string            `json:"dir"`
+	What        string            `json:"what"`
+	Tail        string            `json:"tail"`
+	Error       string            `json:"error"`
+	Details     string            `json:"details"`
+	At          string            `json:"at"`
+	Text        string            `json:"text"`
+	Record      string            `json:"record"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a

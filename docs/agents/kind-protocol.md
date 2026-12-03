@@ -172,8 +172,8 @@ the user's own MCP servers where its CLI has a way (Claude's `--strict-mcp-confi
 lead's start and a role agent's keep them.
 
 `no_subagents` (`agents.Start.NoSubagents`) is true for a worker, the owner's drive agent and the integrator: the kind
-switches off its CLI's subagent tools where it has them (Codex's `-c agents.enabled=false`); a lead's and a read-only
-role's start keep them.
+switches off its CLI's subagent tools where it has them (Codex's `-c agents.enabled=false`; Claude's
+`permissions.deny` of `Agent` and `Workflow` in its settings file); a lead's and a read-only role's start keep them.
 
 `trim_user` (`agents.Start.TrimUser`) is true for every agent but a lead: the kind switches off its default part of
 the user's own settings (the user's plugins and skills, as far as its CLI has a switch); every other user setting
