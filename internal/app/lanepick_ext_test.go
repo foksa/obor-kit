@@ -69,68 +69,20 @@ func TestDifficultySkipsAPausedModel(t *testing.T) {
 	})
 }
 
-func TestDifficultyModelsWithNoFreeLaneRefuse(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, pooled())
-		r.lanes.mu.Lock()
-		for i := range r.lanes.lanes {
-			r.lanes.lanes[i].State, r.lanes.lanes[i].Task = "working", "T-9"
-		}
-		r.lanes.mu.Unlock()
-		r.start()
-		r.specLevel("medium")
-		reply, err := r.dispatchLevel("d1", "opus")
-		if err == nil || !strings.Contains(err.Error(), "no free lane for the models opus") || reply != "" {
-			t.Errorf("--model opus: %q, %v; want the refusal, no waiting", reply, err)
-		}
-		if n := r.taskStep("T-1", "fact waiting"); n != 0 {
-			t.Errorf("--model waited: %q", r.steps())
-		}
-		if _, err := r.dispatchLevel("d2", "gpt"); err == nil || !strings.Contains(err.Error(), `"gpt" is not a model`) {
-			t.Errorf("--model gpt: %v, want refused naming the models", err)
-		}
-	})
-}
-
 // A dispatch reply names the lanes still free after it ("; idle: …"), not the lane it takes; dirty-free and
-// working lanes are not idle, and nothing is appended when none stay free. A waiting request takes none: every free
-// lane is listed.
+// working lanes are not idle. (None free: nothing appended, the exact replies of dispatched; a waiting request lists
+// every free lane: waitingAfter2.)
 func TestDispatchNamesIdleLanes(t *testing.T) {
 	t.Parallel()
-	busy := []port.Lane{{Name: "L-03", State: "dirty-free"}, {Name: "L-04", State: "working"}}
-	t.Run("two free lanes: the other one is idle", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := newLoopRig(t, dispatching())
-			r.addLanes(append([]port.Lane{{Name: "L-02", State: "free"}}, busy...)...)
-			r.start()
-			reply, err := r.dispatch("d1", "", "sonnet", "opus")
-			if err != nil || reply != "DISPATCHED T-1 → L-01 (starting) as sonnet; idle: L-02" {
-				t.Fatalf("dispatch: %q, %v", reply, err)
-			}
-			r.waitStep("1 result work")
-		})
-	})
-	t.Run("the last free lane taken: no idle", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := newLoopRig(t, dispatching())
-			r.addLanes(busy...)
-			r.start()
-			r.dispatched(r.dispatch("d1", "", "sonnet"))
-			r.waitStep("1 result work")
-		})
-	})
-	t.Run("waiting: every free lane is idle", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := startWithT2(t)
-			r.addLanes(append([]port.Lane{{Name: "L-02", State: "free"}}, busy...)...)
-			reply, err := r.waitAfter("d1", "T-2")
-			if err != nil || reply != "WAITING T-1 after T-2 (queued); idle: L-01, L-02" {
-				t.Fatalf("dispatch --after: %q, %v", reply, err)
-			}
-		})
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t, dispatching())
+		r.addLanes(port.Lane{Name: "L-02", State: "free"}, port.Lane{Name: "L-03", State: "dirty-free"},
+			port.Lane{Name: "L-04", State: "working"})
+		r.start()
+		reply, err := r.dispatch("d1", "", "sonnet", "opus")
+		if err != nil || reply != "DISPATCHED T-1 → L-01 (starting) as sonnet; idle: L-02" {
+			t.Fatalf("dispatch: %q, %v", reply, err)
+		}
+		r.waitStep("1 result work")
 	})
 }

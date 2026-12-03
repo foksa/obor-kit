@@ -38,21 +38,6 @@ func (r *loopRig) agentGone(pane, agent string, fn func(p *port.Pane)) {
 	})
 }
 
-// Serve's lines and job wakes reach a running agent as its kind takes them (agents.Kind.Deliver): a
-// Claude session gets them posted to its inbox (nothing typed into its pane, no ctrl+u), Codex and OpenCode panes get
-// them typed into theirs. A Claude session with no inbox record: a line stays queued, a job wake is typed (the fallback).
-
-// keysTo is the keys sent to agent (its name, or its pane): keys, and a prompt's clear of the input line.
-func (r *loopRig) keysTo(agent string) int {
-	n := 0
-	for _, c := range r.tt.Calls("") {
-		if rigAgent(c.Pane) == agent && (c.Op == testkit.OpKeys || c.Op == testkit.OpPrompt && c.Submit) {
-			n++
-		}
-	}
-	return n
-}
-
 // obor dispatch <T-xx> takes its models from the spec's Difficulty level (config difficulty, built-in
 // default), the spec's Model: line first: the first model not paused, on the first free lane (every lane is pooled);
 // no free lane: the task waits for one; every model of the request paused: it waits, the reply says why. The rig has
@@ -951,14 +936,6 @@ func (r *loopRig) idlePosts() []string {
 	return out
 }
 
-// logRecords appends recs to the project's event log before the app starts.
-func (r *loopRig) logRecords(recs ...event.Record) {
-	r.t.Helper()
-	if err := app.WriteLog(r.p.Root, time.Now(), recs...); err != nil {
-		r.t.Fatal(err)
-	}
-}
-
 // record is one fact or intent of task at attempt, its data as JSON.
 func record(t *testing.T, task string, attempt int, step, kind, class string, data any) event.Record {
 	t.Helper()
@@ -974,21 +951,6 @@ func (r *loopRig) mergedTask() {
 	r.t.Helper()
 	r.work("feature.txt", "feature\n")
 	r.mergedT1()
-}
-
-// idleAcked runs T-1 to its merge, waits for its idle line and acknowledges it; it returns the line.
-func (r *loopRig) idleAcked() string {
-	r.t.Helper()
-	r.start()
-	r.mergedTask()
-	line := idleLineFor(r, "T-1")
-	r.settleIdle()
-	r.waitFor("the idle line posted", func() bool { return r.inbox.count("pj-lead", line) == 1 })
-	if reply, err := r.line("i1", &wire.IdleReq{Why: "nothing to dispatch"}); err != nil ||
-		reply != "ACKED idle: nothing to dispatch" {
-		r.t.Fatalf("idle ack: %q, %v", reply, err)
-	}
-	return line
 }
 
 // The integrator's jobs: their delivery and stall timers on the app's clock, obor hold and obor resume.
@@ -1104,23 +1066,6 @@ func (r *loopRig) jobPrompts(job string) int {
 		}
 	}
 	return n
-}
-
-// candidatePatch is the patch hash of the attempt's last green candidate (the gate's result), what a review job names.
-func (r *loopRig) candidatePatch() string {
-	r.t.Helper()
-	var patch string
-	for _, rec := range r.records() {
-		if rec.Kind == event.KindResult && strings.HasPrefix(rec.Step, "gate") {
-			var g struct{ Candidate struct{ Patch string } }
-			_ = json.Unmarshal(rec.Data, &g)
-			patch = g.Candidate.Patch
-		}
-	}
-	if patch == "" {
-		r.t.Fatalf("no green candidate: %q", r.steps())
-	}
-	return patch
 }
 
 // hasPrefix: a record's "<attempt> <kind> <step>{reason}" line starts with s.

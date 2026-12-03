@@ -412,15 +412,6 @@ func (in *rigInbox) fail(partial bool) {
 	in.refused, in.partial, in.once, in.stale = !partial, partial, false, false
 }
 
-// failOnce makes the next post alone fail (partial false before a byte went out, true after one): the posts after it
-// go out. A test that means to see one refusal before the failure rule counts three needs no race with the merge
-// loop's passes over the post.
-func (in *rigInbox) failOnce(partial bool) {
-	in.mu.Lock()
-	defer in.mu.Unlock()
-	in.refused, in.partial, in.once, in.stale = !partial, partial, true, false
-}
-
 func (in *rigInbox) ok() {
 	in.mu.Lock()
 	defer in.mu.Unlock()

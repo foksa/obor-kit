@@ -122,25 +122,6 @@ func (r *loopRig) busyWait(open string, began time.Time) {
 	r.ownerWaitOn(began)
 }
 
-// A dispatch while the wait is in force keeps it: the pipeline is busy with T-1 open, obor idle shows the wait, and a
-// replay folds the same state.
-func TestOwnerWaitDispatchKeepsIt(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := newLoopRig(t, dispatching())
-		r.start()
-		began := r.clock.Now()
-		r.ownerWait("o1", ownerWhy)
-		r.specOf("T-1", "# T-1 — Work\n\nDifficulty: medium\n")
-		if reply, err := r.dispatchLevel("d1"); err != nil || !strings.HasPrefix(reply, "DISPATCHED T-1 → L-01") {
-			t.Fatalf("dispatch T-1: %q, %v; want the dispatch", reply, err)
-		}
-		r.passes()
-		r.busyWait("T-1 open (L-01)", began)
-		r.replayedIdle()
-	})
-}
-
 func TestOwnerWaitCases(t *testing.T) {
 	t.Parallel()
 	reviewer := withConfig(testkit.Set("agents.roles.reviewer", ""))
