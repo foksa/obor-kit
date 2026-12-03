@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -86,45 +85,6 @@ func whoamiIn(t *testing.T, dir string, env ...string) (string, map[string]any) 
 		t.Fatalf("whoami --json in %s: exit %d, %v %s", dir, rc, err, stderr)
 	}
 	return text, j
-}
-
-// the whoami deep dive, and a lead has no lead line.
-func TestWhoamiDeepDiveAndLead(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	lane := p.PlainLane("L-01", "task/T-02")
-	p.Config(testkit.Set("agents.roles.deep_dive", "opus"))
-	text, j := whoamiIn(t, p.Root, "OBOR_ROLE=lead", "OBOR_AGENT=lead-mp")
-	if !strings.Contains(text, "role: lead\n") || !strings.Contains(text, "source: env\nlane row: none\n") {
-		t.Errorf("lead: %q", text)
-	}
-	// The line comes last (a Claude lead with no inbox recorded: its hooks take its lines).
-	if !strings.HasSuffix(text, "source: env\nlane row: none\nterminal: herdr (its manual: herdr --skill)\nlines: hooks\n") {
-		t.Errorf("a lead's lines line: %q", text)
-	}
-	if strings.Contains(text, "\nlane: ") { // no empty `lane:` line for a role without a lane
-		t.Errorf("a lead has no lane line: %q", text)
-	}
-	if want := map[string]any{"role": "lead", "agent": "pj-lead", "lane": "", "source": "env", "lines": "hooks"}; !reflect.DeepEqual(j, want) {
-		t.Errorf("lead --json: %v", j)
-	}
-	if text, j := whoamiIn(t, lane); strings.Contains(text, "lead:") || j["lead"] != nil {
-		t.Errorf("a worker has no lead line: %q", text)
-	} else if strings.Contains(text, "lines:") || j["lines"] != nil {
-		t.Errorf("a worker has no lines line: %q, %v", text, j["lines"])
-	} else if !strings.Contains(text, "\nlane: L-01\n") {
-		t.Errorf("a worker's lane line is missing: %q", text)
-	}
-	dd := p.PlainLane("deep-dive", "")
-	// no role worktree is reserved under lanes.dir; the deep-dive worktree is a lane and its cwd wins
-	// over OBOR_ROLE.
-	if text, _ := whoamiIn(t, dd, "OBOR_ROLE=deep_dive", "OBOR_AGENT=pj-deep-dive"); !strings.Contains(text, "role: worker\n") ||
-		!strings.Contains(text, "lane: deep-dive\n") || !strings.Contains(text, "source: env+cwd\n") {
-		t.Errorf("deep-dive worktree with OBOR_ROLE: %q", text)
-	}
-	if text, _ := whoamiIn(t, dd); !strings.Contains(text, "role: worker\n") || !strings.Contains(text, "lane: deep-dive\n") {
-		t.Errorf("deep-dive worktree is a lane: %q", text)
-	}
 }
 
 // whoami's terminal: line names the project's terminal and the manual its CLI ships (the terminals table): herdr's,

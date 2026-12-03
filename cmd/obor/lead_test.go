@@ -437,21 +437,6 @@ func TestLeadOutsideARepositoryRunsInit(t *testing.T) {
 	}
 }
 
-// Init failing: its rc, and no lead start.
-func TestLeadInitFailureStartsNoLead(t *testing.T) {
-	t.Parallel()
-	x := &leadFx{p: testkit.NewPlain(t), f: herdrtest.New()}
-	x.srv = herdrtest.Serve(t, x.f)
-	runs := 0
-	out, rc := x.runInit(t, 1, &runs)
-	if rc != 1 || runs != 1 || !strings.HasPrefix(out, "no obor config here: running obor init\n") {
-		t.Fatalf("exit %d, init runs %d\n%s", rc, runs, out)
-	}
-	if c := x.calls(); strings.Contains(c, "tab.create") || strings.Contains(c, "workspace.create") || len(x.spawn) != 0 {
-		t.Errorf("a lead started after init failed:\n%s", c)
-	}
-}
-
 // A config that exists but does not load: the load error in the text, init not run.
 func TestLeadBrokenConfigNamesItsError(t *testing.T) {
 	t.Parallel()

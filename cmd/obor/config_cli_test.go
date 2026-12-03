@@ -77,8 +77,15 @@ func TestWhoami(t *testing.T) {
 	if want := map[string]any{"role": "worker", "agent": "pj-l-01", "lane": "L-01", "source": "cwd"}; !reflect.DeepEqual(j, want) {
 		t.Errorf("unarmed --json: %v", j)
 	}
-	if text, _ := whoamiIn(t, p.Root, "OBOR_ROLE=lead"); !strings.Contains(text, "role: lead\n") || !strings.Contains(text, "source: env\n") {
+	// The lead: no lane line, its agent derived (a stale OBOR_AGENT is never read), and how its lines reach it last (a
+	// Claude lead with no inbox recorded: its hooks take its lines).
+	text, j = whoamiIn(t, p.Root, "OBOR_ROLE=lead", "OBOR_AGENT=lead-mp")
+	if text != "role: lead\nagent: pj-lead\nsource: env\nlane row: none\nterminal: herdr (its manual: herdr --skill)\n"+
+		"lines: hooks\n" {
 		t.Errorf("OBOR_ROLE=lead: %q", text)
+	}
+	if want := map[string]any{"role": "lead", "agent": "pj-lead", "lane": "", "source": "env", "lines": "hooks"}; !reflect.DeepEqual(j, want) {
+		t.Errorf("lead --json: %v", j)
 	}
 	if text, j := whoamiIn(t, p.Root); !strings.Contains(text, "role: none\n") || strings.Contains(text, "agent:") || j["agent"] != nil {
 		t.Errorf("main checkout: %q, no agent line", text)
