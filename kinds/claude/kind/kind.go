@@ -28,10 +28,6 @@ const Name = "claude"
 // session itself is the true one.
 const TranscriptGlob = "${CLAUDE_CONFIG_DIR}/projects/*/{sid}.jsonl"
 
-// efforts are Claude Code's --effort values, as `claude --help` lists them (2.x, 2026-11-02: "Effort level for the
-// current session (low, medium, high, xhigh, max)").
-var efforts = []string{"low", "medium", "high", "xhigh", "max"}
-
 // request is one call's request: the fields of every call (docs/agents/kind-protocol.md "The calls").
 type request struct {
 	Version   int               `json:"version"`
@@ -60,7 +56,16 @@ type request struct {
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
 // call this kind does not answer. A start the kind refuses is a reply with error, not an error. The request's numbers
 // are read as written (a setting's value goes into the settings file as it came).
-func Handle(call string, req []byte) ([]byte, error) {
+func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, cliEfforts) }
+
+// HandleEfforts is Handle with efforts as the kind's read of the effort values `claude --help` lists: an in-process
+// kind with a fixed list runs no claude (internal/testkit's).
+func HandleEfforts(efforts func() agents.EffortList) func(call string, req []byte) ([]byte, error) {
+	return func(call string, req []byte) ([]byte, error) { return handle(call, req, efforts) }
+}
+
+// handle is Handle with efforts as the efforts call's read.
+func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, error) {
 	var in request
 	dec := json.NewDecoder(bytes.NewReader(req))
 	dec.UseNumber()
@@ -76,6 +81,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = describe()
 	case "start":
 		reply = start(in)
+	case "efforts":
+		l := efforts()
+		reply = map[string]any{"efforts": l.List, "source": l.Source, "warning": l.Warning}
 	case "install":
 		reply = install(in.Kit)
 	case "mcp-lane":
@@ -111,7 +119,7 @@ func describe() map[string]any {
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "native", "inbox": true, "hook_answers": true, "typed_prompts": true,
 			"resume": true, "skills": true, "named_session": true, "project_plugin": true, "app": "claude-code"},
-		"efforts":      efforts,
+		"efforts_call": true,
 		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},
 		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"ctrl+u"},

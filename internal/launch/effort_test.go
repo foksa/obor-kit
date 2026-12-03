@@ -101,7 +101,7 @@ func TestStartEffortRefused(t *testing.T) {
 		role, effort, want string
 		validate           bool // the line ends pointing at obor config validate
 	}{
-		{"opus", "turbo", `effort "turbo" is not one of claude's`, true},
+		{"opus", "turbo", `effort "turbo" is not one of the efforts claude --help lists`, true},
 		{"bare", "high", "needs a model", false},
 	} {
 		// the fixture's HOME is a temp dir: no opencode config or state names a model

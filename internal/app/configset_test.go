@@ -237,7 +237,7 @@ func TestConfigSetRefused(t *testing.T) {
 		role, want              string
 	}{
 		{name: "unknown ref", key: "agents.difficulty.hard", val: `["gpt"]`, want: `"gpt" is not a model`},
-		{name: "role ref", key: "agents.roles.lead", val: `"opus:turbo"`, want: `effort "turbo" is not one of claude's`},
+		{name: "role ref", key: "agents.roles.lead", val: `"opus:turbo"`, want: `effort "turbo" is not one of the efforts claude --help lists`},
 		{name: "no caps", key: "lane_types.opus.max", val: `2`, want: "is not an editable key"},
 		{name: "uncommitted", key: "lanes.count", val: `3`, want: ".obor/config.json has uncommitted changes",
 			refused: ".obor/config.json has uncommitted changes in /pj: commit or discard them first"},

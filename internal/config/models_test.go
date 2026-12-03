@@ -82,7 +82,7 @@ func TestModelEffortPerKind(t *testing.T) {
 		}
 	}
 	for ref, refusal := range map[string]string{
-		"opus:minimal": `effort "minimal" is not one of claude's`,
+		"opus:minimal": `effort "minimal" is not one of the efforts claude --help lists`,
 		"luna:minimal": `effort "minimal" is not one of codex's (low, medium, high, xhigh, max, ultra)`,
 	} {
 		if err := c.CheckModelRef(ref); err == nil || !strings.Contains(err.Error(), refusal) {

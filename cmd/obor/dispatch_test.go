@@ -146,8 +146,10 @@ func TestUnknownKeysStopNoCommand(t *testing.T) {
 		}
 	}
 	rc, stdout, stderr := run(t, p.Root, env, "config", "validate")
-	if rc != 1 || stderr != "" {
-		t.Errorf("validate: exit %d, stderr %q; want exit 1, nothing on stderr", rc, stderr)
+	// The unknown keys are FAILs on stdout. stderr may carry the effort check's WARN (the test's PATH holds agent stubs,
+	// so no CLI states a list); it never carries an unknown-key warning.
+	if rc != 1 || strings.Contains(stderr, "unknown key") {
+		t.Errorf("validate: exit %d, stderr %q; want exit 1 and no unknown-key warning on stderr", rc, stderr)
 	}
 	for _, k := range keys {
 		if want := "FAIL ." + k + ": unknown to this obor (retired, or newer than this binary): delete it (.obor/config.json)\n"; !strings.Contains(stdout, want) {

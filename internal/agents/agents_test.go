@@ -141,9 +141,10 @@ func (noEffort) Efforts() []string { return nil }
 // no effort and an unknown kind refused, "" always fine.
 func TestCheckEffort(t *testing.T) {
 	for _, c := range []struct{ kind, effort, refusal string }{
-		{"claude", "xhigh", ""}, {"claude", "max", ""}, {"claude", "minimal", "not one of claude's (low, medium, high, xhigh, max)"},
+		{"claude", "xhigh", ""}, {"claude", "max", ""},
+		{"claude", "minimal", "not one of the efforts claude --help lists (low, medium, high, xhigh, max)"},
 		{"codex", "max", ""}, {"codex", "ultra", ""}, {"codex", "minimal", "not one of codex's (low, medium, high, xhigh, max, ultra)"},
-		{"opencode", "max", ""}, {"cursor", "high", "has no bridge"}, {"cursor", "", ""}, {"claude", "", ""},
+		{"opencode", "max", ""}, {"opencode", "turbo", ""}, {"cursor", "high", "has no bridge"}, {"cursor", "", ""}, {"claude", "", ""},
 	} {
 		err := kinds.CheckEffort(c.kind, "", nil, c.effort)
 		if c.refusal == "" && err != nil || c.refusal != "" && (err == nil || !strings.Contains(err.Error(), c.refusal)) {

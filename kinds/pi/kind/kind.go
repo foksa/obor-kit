@@ -48,10 +48,6 @@ const InboxVar = "OBOR_PI_INBOX"
 // Extension is the extension a start loads with -e: {kit}/pi/obor.js, the hooks' and the inbox's transport.
 func Extension(kit string) string { return filepath.Join(kit, "pi", "obor.js") }
 
-// efforts are pi's --thinking levels (pi --help: off, minimal, low, medium, high, xhigh, max). Which of them a model
-// supports is pi's to clamp.
-var efforts = []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-
 // fixedArgs are the flags every start carries: --approve trusts the project for this run only (a lane's worktree is a
 // new path every start, and herdr shows the trust dialog as idle, not blocked; docs/research/pi-probes.md P1, P8).
 var fixedArgs = []string{"--approve"}
@@ -93,18 +89,22 @@ type request struct {
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
 // call this kind does not answer. A start that cannot be built is a reply with error, not an error. A launch's model
 // check runs `pi --list-models` live and keeps its answer as the cached list; a check start lists nothing.
-func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, piModels, true) }
-
-// HandleModels is Handle with models as pi's model list in place of `pi --list-models` (a launch reads it with
-// the type's args, the start's model and the start's dir), and so the cache it falls back to: an in-process kind with a
-// fixed list runs no pi (internal/testkit's). A supplied list is no live answer, so it is never stored as the cached
-// one.
-func HandleModels(models func(args []string, dir string) ([]byte, error)) func(call string, req []byte) ([]byte, error) {
-	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false) }
+func Handle(call string, req []byte) ([]byte, error) {
+	return handle(call, req, piModels, true, efforts)
 }
 
-// handle is Handle with models as the start's model list, kept as the cached list when store is set.
-func handle(call string, req []byte, models func([]string, string) ([]byte, error), store bool) ([]byte, error) {
+// HandleReads is Handle with models as pi's model list in place of `pi --list-models` (a launch reads it with
+// the type's args, the start's model and the start's dir), and so the cache it falls back to, and efforts as the
+// thinking levels `pi --help` lists: an in-process kind with fixed lists runs no pi (internal/testkit's). A supplied
+// model list is no live answer, so it is never stored as the cached one.
+func HandleReads(models func(args []string, dir string) ([]byte, error), efforts func() agents.EffortList) func(call string, req []byte) ([]byte, error) {
+	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false, efforts) }
+}
+
+// handle is Handle with models as the start's model list, kept as the cached list when store is set, and efforts as
+// the efforts call's read.
+func handle(call string, req []byte, models func([]string, string) ([]byte, error), store bool,
+	efforts func() agents.EffortList) ([]byte, error) {
 	var in request
 	if err := json.Unmarshal(req, &in); err != nil {
 		return nil, fmt.Errorf("malformed request: %v", err)
@@ -117,7 +117,10 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 	case "describe":
 		reply = describe()
 	case "start":
-		reply = start(in, models, store)
+		reply = start(in, models, store, efforts)
+	case "efforts":
+		l := efforts()
+		reply = map[string]any{"efforts": l.List, "source": l.Source, "warning": l.Warning}
 	case "install":
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
 	case "project-warnings":
@@ -158,10 +161,10 @@ func describe() map[string]any {
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "typed_prompts": true, "resume": true,
 			"named_session": true, "model_arg": true},
-		"efforts": efforts,
-		"vars":    []string{ResumeVar},
-		"env":     []string{"HOME"},
-		"stop":    map[string]any{"quit": "/quit", "clear_input": []string{"ctrl+u"}},
+		"efforts_call": true,
+		"vars":         []string{ResumeVar},
+		"env":          []string{"HOME"},
+		"stop":         map[string]any{"quit": "/quit", "clear_input": []string{"ctrl+u"}},
 		"headless": map[string]any{"print_flag": true, "value_opts": headlessValueOpts, "short_opts": headlessShortOpts,
 			"flags":       []string{"--mode"},
 			"subcommands": []string{"install", "remove", "uninstall", "update", "config", "auth", "mcp"},
@@ -204,13 +207,19 @@ const TranscriptGlob = "${HOME}/.pi/agent/sessions/*/*_{sid}.jsonl"
 // obor named, from its first line. A start with no id (a fresh start of a caller that names none) passes none and pi
 // picks its own. A resume's id reaches the extension as ResumeVar; a fresh start has that variable empty (unset). A
 // --name the args already carry is the start's (the args win). No file is written.
-func start(in request, models func([]string, string) ([]byte, error), store bool) map[string]any {
+func start(in request, models func([]string, string) ([]byte, error), store bool, efforts func() agents.EffortList) map[string]any {
 	if f := sessionFlag(in.Args); f != "" {
 		return map[string]any{"error": fmt.Sprintf("arg %s selects pi's session; obor starts and resumes it (remove it from "+
 			"agents.kinds.pi.args or the model's args)", f)}
 	}
 	rest, raw, argEffort := splitArgs(in.Args)
-	model, level, hasLevel := splitLevel(raw)
+	var levels []string
+	var levelWarn string
+	if in.Effort != "" || argEffort != "" || strings.Contains(raw, ":") {
+		l := efforts()
+		levels, levelWarn = l.List, l.Warning
+	}
+	model, level, hasLevel := splitLevel(raw, levels)
 	effort := in.Effort
 	if effort == "" {
 		effort = argEffort
@@ -221,12 +230,16 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 	switch {
 	case model == "" && effort != "":
 		return map[string]any{"error": fmt.Sprintf("effort %s needs a model id (models.<name>.id, provider/id)", effort)}
-	case effort != "" && !slices.Contains(efforts, effort):
-		return map[string]any{"error": fmt.Sprintf("effort %q is not one of pi's %s", effort, strings.Join(efforts, ", "))}
+	case effort != "" && len(levels) > 0 && !slices.Contains(levels, effort):
+		return map[string]any{"error": fmt.Sprintf("effort %q is not one of the efforts %s --help lists (%s)", effort, Name,
+			strings.Join(levels, ", "))}
 	case model != "" && !strings.Contains(model, "/"):
 		return map[string]any{"error": fmt.Sprintf("model %s names no provider (models.<name>.id, provider/id)", model)}
 	}
 	var warns []string
+	if levelWarn != "" {
+		warns = append(warns, "WARN "+levelWarn)
+	}
 	if model != "" && !in.Check {
 		list, from, warn := modelList(in.Env["HOME"], in.Dir, rest, model, models, store)
 		if warn != "" {
@@ -276,8 +289,8 @@ func start(in request, models func([]string, string) ([]byte, error), store bool
 
 // splitLevel is a model id without pi's thinking level: `provider/id:level` → `provider/id`, `level`, true when the
 // suffix is one of pi's levels; any other suffix is part of the id, as pi's model-resolver reads it (splitThinkingSuffix).
-func splitLevel(id string) (model, level string, ok bool) {
-	if i := strings.LastIndex(id, ":"); i >= 0 && slices.Contains(efforts, id[i+1:]) {
+func splitLevel(id string, levels []string) (model, level string, ok bool) {
+	if i := strings.LastIndex(id, ":"); i >= 0 && slices.Contains(levels, id[i+1:]) {
 		return id[:i], id[i+1:], true
 	}
 	return id, "", false

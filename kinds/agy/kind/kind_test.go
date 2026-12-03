@@ -22,6 +22,7 @@ import (
 func agy(t *testing.T, stateDir string) agents.Kind {
 	t.Helper()
 	stubAGY(t, stubList, 0)
+	t.Setenv("HOME", t.TempDir())
 	const cmd = "obor-kind-agy"
 	plugin.Local[cmd] = kind.Handle
 	t.Cleanup(func() { delete(plugin.Local, cmd) })
@@ -45,25 +46,40 @@ const stubList = "gemini-4-neon-high\tGemini 4 Neon (High)\n" +
 const stubSlugs = "gemini-4-neon-high, gemini-4-neon-medium, gemini-4-neon-low, gemini-pro-orchestrator-neon, " +
 	"gemini-3.8-flash-high, gemini-3.8-flash-medium, gemini-3.8-flash-low"
 
-// stubAGY puts an `agy` on PATH whose `models` prints out (code 0) or fails with exit code and an error line on stderr,
-// and reports whether it ran: a marker file it appends to on every run.
-func stubAGY(t *testing.T, out string, code int) (ran func() bool) {
+// stubHelp is what the test's stub `agy --help` answers: agy's --effort line, its list in parentheses, separated by
+// bars.
+const stubHelp = "Usage: agy [options]\n" +
+	"  --effort                        Reasoning effort for the current CLI session (low|medium|high|xhigh|max)\n" +
+	"  -i                              Short alias for --prompt-interactive\n"
+
+// stubAGY puts an `agy` on PATH whose `--help` prints stubHelp and whose `models` prints out (code 0) or fails with
+// exit code and an error line on stderr; ran reports whether it ran with arg. Each run appends arg to a marker file.
+func stubAGY(t *testing.T, out string, code int) (ran func(arg string) bool) {
 	t.Helper()
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "ran")
-	body := "#!/bin/sh\nprintf x >> " + marker + "\n"
+	body := "#!/bin/sh\nprintf '%s\\n' \"$1\" >> " + marker + "\n"
+	body += "case \"$1\" in\n  --help) cat <<'EOF'\n" + stubHelp + "EOF\n    ;;\n  models)\n"
 	if code == 0 {
 		body += "cat <<'EOF'\n" + out + "EOF\n"
 	} else {
 		body += "echo 'Error: timed out waiting for available models' >&2\nexit " + fmt.Sprint(code) + "\n"
 	}
+	body += "    ;;\nesac\n"
 	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte(body), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
-	return func() bool {
+	return func(arg string) bool {
 		b, err := os.ReadFile(marker)
-		return err == nil && len(b) > 0
+		return err == nil && slices.Contains(strings.Split(strings.TrimSpace(string(b)), "\n"), arg)
+	}
+}
+
+// stubEfforts is the efforts call's answer for tests that supply agy's lists instead of running it.
+func stubEfforts() func() agents.EffortList {
+	return func() agents.EffortList {
+		return agents.EffortList{List: []string{"low", "medium", "high", "xhigh", "max"}, Source: "agy --help"}
 	}
 }
 
@@ -78,8 +94,8 @@ func TestManifest(t *testing.T) {
 		Transcript: true, Status: agents.StatusTerminal, App: "antigravity"}) {
 		t.Errorf("Caps = %+v", c)
 	}
-	if got := k.Efforts(); !slices.Equal(got, []string{"low", "medium", "high", "xhigh", "max"}) {
-		t.Errorf("Efforts = %q", got)
+	if got := k.Efforts(); got != nil {
+		t.Errorf("Efforts = %q, want none in the manifest (agy --help states them)", got)
 	}
 	if s := k.Stop(); s.Quit != "/exit" || s.SecondEnter || !slices.Equal(s.ClearInput, []string{"ctrl+u"}) || s.Dialog != nil {
 		t.Errorf("Stop = %+v", s)
@@ -159,6 +175,47 @@ func started(t *testing.T, k agents.Kind, in agents.Start) ([]string, map[string
 		}
 	}
 	return l.Args, settings, nil
+}
+
+// The efforts come from `agy --help` (the stub's line): the manifest names none, the call reads the line, an effort in
+// it passes and one outside it is refused naming the list and where it was read.
+func TestEfforts(t *testing.T) {
+	k := agy(t, t.TempDir())
+	want := []string{"low", "medium", "high", "xhigh", "max"}
+	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
+	}
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "xhigh"); err != nil {
+		t.Errorf("an effort the --help line lists: %v", err)
+	}
+	got := `effort "turbo" is not one of the efforts agy --help lists (low, medium, high, xhigh, max)`
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "turbo"); err == nil || err.Error() != got {
+		t.Errorf("an effort the --help line lacks: %v, want %q", err, got)
+	}
+}
+
+// An unreadable `agy --help` (no --effort line) is no list: the effort goes to the CLI unchecked with a WARN naming
+// why, and a start reads the model list alone (the slug is not split on an effort word it could not read).
+func TestEffortsUnreadable(t *testing.T) {
+	k := agy(t, t.TempDir())
+	dir := t.TempDir()
+	body := "#!/bin/sh\nif [ \"$1\" = models ]; then cat <<'EOF'\n" + stubList + "EOF\nelse echo 'Usage: agy'; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	var log strings.Builder
+	old := agents.Log
+	agents.Log = &log
+	err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "turbo")
+	agents.Log = old
+	if err != nil {
+		t.Errorf("an unreadable --help refused turbo: %v, want it passed unchecked", err)
+	}
+	if want := "obor: WARN kind agy: could not read the efforts agy takes (--help names no --effort list): " +
+		"effort turbo goes to it unchecked\n"; log.String() != want {
+		t.Errorf("logged %q, want %q", log.String(), want)
+	}
 }
 
 // The start's argv per ref: the settings file first, the type's args, then the model (with an effort: the slug's base
@@ -256,12 +313,13 @@ func TestStartModels(t *testing.T) {
 		!strings.Contains(err.Error(), "agy models: exit 1: Error: timed out waiting for available models") {
 		t.Errorf("a failing agy models: %v, want the start's error naming its failure", err)
 	}
-	if !failed() {
+	if !failed("models") {
 		t.Error("precondition: the stub agy ran")
 	}
 	ran := stubAGY(t, "", 1)
-	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "high"); err != nil || ran() {
-		t.Errorf("the effort check: %v, ran %v; want no error and no agy run", err, ran())
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "high"); err != nil || !ran("--help") || ran("models") {
+		t.Errorf("the effort check: %v, ran help %v, models %v; want no error and only the --help read", err,
+			ran("--help"), ran("models"))
 	}
 }
 
@@ -272,7 +330,7 @@ type startReply struct {
 	Warnings []string `json:"warnings"`
 }
 
-// startCall is one start as the binary answers it (Handle, or HandleModels for a check whose list the test supplies),
+// startCall is one start as the binary answers it (Handle, or HandleReads for a check whose lists the test supplies),
 // its reply.
 func startCall(t *testing.T, handle func(call string, req []byte) ([]byte, error), env map[string]string, start map[string]any) startReply {
 	t.Helper()
@@ -324,7 +382,7 @@ func TestStartResumeChecksModel(t *testing.T) {
 			Env: func(v string) string { return env[v] }})
 		return argv, err
 	}
-	if argv, err := start("gemini-4-neon-high", ""); err != nil || !ran() {
+	if argv, err := start("gemini-4-neon-high", ""); err != nil || !ran("models") {
 		t.Errorf("precondition: a first start's check ran the fake agy: argv %q, %v", argv, err)
 	}
 	p := modelsCacheFile(t, env["HOME"], "")
@@ -333,8 +391,8 @@ func TestStartResumeChecksModel(t *testing.T) {
 	}
 	ran = stubAGY(t, stubList, 0)
 	argv, err := start("gemini-4-neon-high", "c1")
-	if err != nil || !ran() {
-		t.Errorf("a resume's check: ran agy models %v, err %v; want it run and the start built", ran(), err)
+	if err != nil || !ran("models") {
+		t.Errorf("a resume's check: ran agy models %v, err %v; want it run and the start built", ran("models"), err)
 	}
 	if want := []string{"--settings", "{settings}", "--model", "gemini-4-neon-high", "--conversation", "c1"}; !slices.Equal(argv, want) {
 		t.Errorf("a resume's argv = %q, want %q", argv, want)
@@ -383,7 +441,7 @@ func TestStartModelCache(t *testing.T) {
 	} {
 		env := home(t, "")
 		p := modelsCacheFile(t, env["HOME"], c.cached)
-		r := startCall(t, kind.HandleModels(c.live), env, map[string]any{"args": []string{"--model", c.ref}})
+		r := startCall(t, kind.HandleReads(c.live, stubEfforts()), env, map[string]any{"args": []string{"--model", c.ref}})
 		switch {
 		case c.wantErr != "":
 			if !strings.Contains(r.Error, c.wantErr) {
@@ -425,7 +483,7 @@ func TestStartRefusalNamesTheList(t *testing.T) {
 	for _, c := range cases {
 		env := home(t, "")
 		p := modelsCacheFile(t, env["HOME"], c.cached)
-		r := startCall(t, kind.HandleModels(c.live), env, map[string]any{"args": []string{"--model", "gemini-9-bogus"}})
+		r := startCall(t, kind.HandleReads(c.live, stubEfforts()), env, map[string]any{"args": []string{"--model", "gemini-9-bogus"}})
 		want := "model gemini-9-bogus is not in agy models (" + strings.ReplaceAll(c.from, "{cache}", p) + ": " +
 			stubSlugs + "; models.<name>.id names a slug the list shows)"
 		if r.Error != want {
@@ -449,7 +507,7 @@ func TestStartEmptyModelsKeepsCache(t *testing.T) {
 	if err != nil || !slices.Contains(argv, "gemini-4-neon-high") {
 		t.Fatalf("start = %q, %v; want the cached list's model", argv, err)
 	}
-	if !ran() {
+	if !ran("models") {
 		t.Error("precondition: the start ran the empty `agy models`")
 	}
 	if b, err := os.ReadFile(p); err != nil || string(b) != stubList {
@@ -709,7 +767,7 @@ const oldHooksEntry = `{"PreInvocation": [{"command": "obor kind agy hook", "tim
 func TestStartHooksFile(t *testing.T) {
 	current, _ := json.Marshal(map[string]any{"obor": kind.HooksEntry()})
 	beside, _ := json.Marshal(map[string]any{"mine": map[string]any{"Stop": []any{}}, "obor": kind.HooksEntry()})
-	models := kind.HandleModels(func() ([]byte, error) { return []byte(stubList), nil })
+	models := kind.HandleReads(func() ([]byte, error) { return []byte(stubList), nil }, stubEfforts())
 	const fix = ": run obor setup agents in the project, then commit .agents/hooks.json"
 	for _, c := range []struct {
 		name, file string // file: the hooks file's text ("": none)
@@ -769,7 +827,7 @@ func TestStartHooksFile(t *testing.T) {
 func TestStartHooksFileWorkspace(t *testing.T) {
 	current, _ := json.Marshal(map[string]any{"obor": kind.HooksEntry()})
 	stale := `{"obor": ` + oldHooksEntry + `}`
-	models := kind.HandleModels(func() ([]byte, error) { return []byte(stubList), nil })
+	models := kind.HandleReads(func() ([]byte, error) { return []byte(stubList), nil }, stubEfforts())
 	const setup = "run obor setup agents in the project, then commit .agents/hooks.json, then "
 	for _, c := range []struct {
 		name        string

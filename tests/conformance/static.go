@@ -140,7 +140,7 @@ func hasSubcommand(help, sub string) bool {
 }
 
 func claudeStatic() {
-	ids := map[string]string{"CC-S1": at(claudeGo, "var efforts") + ", CAP §2.1", "CC-S2": "hooks/hooks.json, CAP §2.3",
+	ids := map[string]string{"CC-S1": at("kinds/claude/kind/efforts.go", "func readEfforts(") + ", CAP §2.1", "CC-S2": "hooks/hooks.json, CAP §2.3",
 		"CC-S3": ".claude-plugin/plugin.json, hooks/hooks.json"}
 	path, _, ok := tool("claude", ids)
 	if !ok {
@@ -156,14 +156,14 @@ func claudeStatic() {
 	ccS3(path, ids["CC-S3"])
 }
 
-// ccS1: --effort lists exactly the driver's efforts; the flags the driver and the guard use are there.
+// ccS1: the --effort line parses to at least one level (the kind reads it at each valid CU), and the flags the driver
+// and the guard use are there.
 func ccS1(help, where string) {
-	want := kindOf("claude").Efforts()
 	got := agents.HelpValues(help, "--effort")
-	if !slices.Equal(got, want) {
-		report("FAIL", "CC-S1", fmt.Sprintf("--effort lists %q, the driver takes %q", got, want), where)
+	if len(got) == 0 {
+		report("FAIL", "CC-S1", "claude --help's --effort line parses to no level", where)
 	} else {
-		report("PASS", "CC-S1", "--effort lists exactly "+strings.Join(want, " "), where)
+		report("PASS", "CC-S1", "--effort lists "+strings.Join(got, " ")+" (the kind reads the line)", where)
 	}
 	flags := []string{"--mcp-config", "--strict-mcp-config", "--settings", "--setting-sources", "--resume", "--session-id", "--print", "--permission-mode", "--plugin-dir"}
 	var gone []string
@@ -546,7 +546,7 @@ func testCount(o string) string {
 
 func piStatic() {
 	ids := map[string]string{
-		"PI-S1": at(piGo, "func describe(") + ", " + at(piGo, "var efforts") + ", pi-probes P1, P8",
+		"PI-S1": at(piGo, "func describe(") + ", " + at("kinds/pi/kind/efforts.go", "func readEfforts(") + ", pi-probes P1, P8",
 		"PI-S2": "pi/obor.js, pi/obor.test.js",
 		"PI-S3": "pi/obor.js, pi/verified-version, tests/conformance/pi_paths.mjs",
 	}
@@ -610,7 +610,6 @@ func piS1(help, where string) {
 		return
 	}
 	var m struct {
-		Efforts  []string `json:"efforts"`
 		Headless struct {
 			PrintFlag   bool     `json:"print_flag"`
 			Flags       []string `json:"flags"`
@@ -640,14 +639,15 @@ func piS1(help, where string) {
 			gone = append(gone, "subcommand "+sub)
 		}
 	}
-	if levels := agents.HelpValues(help, "--thinking"); !slices.Equal(levels, m.Efforts) {
-		gone = append(gone, fmt.Sprintf("--thinking lists %q, the manifest takes %q", levels, m.Efforts))
+	levels := agents.HelpValues(help, "--thinking")
+	if len(levels) == 0 {
+		gone = append(gone, "--thinking parses to no level")
 	}
 	if len(gone) > 0 {
 		report("FAIL", "PI-S1", "pi --help no longer matches the pi kind's manifest: "+strings.Join(gone, ", "), where)
 		return
 	}
-	report("PASS", "PI-S1", "pi --help lists the kind's flags, its --thinking levels ("+strings.Join(m.Efforts, " ")+") and its headless subcommands ("+strings.Join(m.Headless.Subcommands, " ")+")", where)
+	report("PASS", "PI-S1", "pi --help lists the kind's flags, its --thinking levels ("+strings.Join(levels, " ")+") and its headless subcommands ("+strings.Join(m.Headless.Subcommands, " ")+")", where)
 }
 
 // piSubcommand: pi's Commands listing names sub as `pi <sub> …`.

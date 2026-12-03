@@ -186,7 +186,7 @@ func TestValidate(t *testing.T) {
 			set("agents.difficulty.hard", []any{"opus:high", "luna:xhigh", "opus"}),
 			set("agents.roles.lead", "opus:max"), set("agents.roles.reviewer", "luna:max")}},
 		{name: "difficulty with an effort its kind lacks", edits: []edit{set("agents.difficulty.hard", []any{"opus", "opus:minimal"})},
-			want: []string{`FAIL .agents.difficulty.hard[1]: opus:minimal: effort "minimal" is not one of claude's (low, medium, high, xhigh, max)`}},
+			want: []string{`FAIL .agents.difficulty.hard[1]: opus:minimal: effort "minimal" is not one of the efforts claude --help lists (low, medium, high, xhigh, max)`}},
 		// an OpenCode effort rides on the model's id (obor never guesses OpenCode's model).
 		{name: "an opencode effort needs the model's id", edits: []edit{
 			set("agents.models.oc", map[string]any{"kind": "opencode", "id": ""}),
@@ -196,7 +196,7 @@ func TestValidate(t *testing.T) {
 		{name: "difficulty with an unknown model and an effort", edits: []edit{set("agents.difficulty.hard", []any{"ghost:high"})},
 			want: []string{`FAIL .agents.difficulty.hard[0]: "ghost" is not a model (agents.models: deepseek, fable, haiku, luna, opus, sol, sonnet, terra)`}},
 		{name: "a role with an effort its kind lacks", edits: []edit{set("agents.roles.lead", "opus:turbo")},
-			want: []string{`FAIL .agents.roles.lead: opus:turbo: effort "turbo" is not one of claude's (low, medium, high, xhigh, max)`}},
+			want: []string{`FAIL .agents.roles.lead: opus:turbo: effort "turbo" is not one of the efforts claude --help lists (low, medium, high, xhigh, max)`}},
 		{name: "a role with a colon and no effort", edits: []edit{set("agents.roles.integrator", "opus:")},
 			want: []string{`FAIL .agents.roles.integrator: "opus:" names no effort after the colon`}},
 		// a model whose kind refuses its args on a lane's start (a worker's or the drive agent's, StrictMCP):
@@ -530,7 +530,7 @@ func TestModelRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for ref, refusal := range map[string]string{"opus": "", "opus:high": "", "opus:bad": `effort "bad" is not one of claude's`,
+	for ref, refusal := range map[string]string{"opus": "", "opus:high": "", "opus:bad": `effort "bad" is not one of the efforts claude --help lists`,
 		"luna:xhigh": "", "luna:max": "", "terra:ultra": "", "luna:minimal": `effort "minimal" is not one of codex's (low, medium, high, xhigh, max, ultra)`, "haiku:low": "",
 		"ghost": `"ghost" is not a model (agents.models: deepseek, fable, haiku, luna, opus, sol, sonnet, terra)`, "opus:": "names no effort"} {
 		err := cfg.CheckModelRef(ref)

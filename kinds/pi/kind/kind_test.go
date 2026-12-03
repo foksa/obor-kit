@@ -16,8 +16,8 @@ import (
 )
 
 // pi is the kind as obor's plugin package runs it (agents.Kind from the protocol's replies), answered in process by
-// HandleModels: the same requests and replies as the binary's, without the exec, and stubList as pi's model list (a
-// start reads it). stateDir: where a start's files would go.
+// HandleReads: the same requests and replies as the binary's, without the exec, and stubList as pi's model list (a
+// start reads it) and stubEfforts as its --help levels. stateDir: where a start's files would go.
 func pi(t *testing.T, stateDir string) agents.Kind {
 	t.Helper()
 	return piWith(t, stateDir, func([]string, string) ([]byte, error) { return []byte(stubList), nil })
@@ -27,7 +27,7 @@ func pi(t *testing.T, stateDir string) agents.Kind {
 func piWith(t *testing.T, stateDir string, models func(args []string, dir string) ([]byte, error)) agents.Kind {
 	t.Helper()
 	const cmd = "obor-kind-pi"
-	plugin.Local[cmd] = kind.HandleModels(models)
+	plugin.Local[cmd] = kind.HandleReads(models, stubEfforts())
 	t.Cleanup(func() { delete(plugin.Local, cmd) })
 	k := agents.Plugins.Kind(kind.Name, cmd, stateDir)
 	if k.Name() != kind.Name || k.Caps().Status != agents.StatusTerminal {
@@ -46,6 +46,13 @@ const stubList = "provider      model                    context  max-out  think
 // stubIds is stubList's ids as a start's refusal names them.
 const stubIds = "anthropic/claude-sonnet-5-5, anthropic/claude-haiku-4-5, p/m"
 
+// stubEfforts is the pi --help levels the in-process kind answers in tests.
+func stubEfforts() func() agents.EffortList {
+	return func() agents.EffortList {
+		return agents.EffortList{List: []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}, Source: "pi --help"}
+	}
+}
+
 // The manifest: obor's hooks through pi's extension, acting on their answers, a resume and a session obor names for a
 // fresh start, the model as a required provider/id, the session's inbox (the extension's socket, recorded from
 // InboxVar), the terminal's status, /quit with
@@ -58,8 +65,8 @@ func TestManifest(t *testing.T) {
 		NamedSession: true, Transcript: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
-	if got := k.Efforts(); !slices.Equal(got, []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}) {
-		t.Errorf("Efforts = %q", got)
+	if got := k.Efforts(); got != nil {
+		t.Errorf("Efforts = %q, want none in the manifest (pi --help states them)", got)
 	}
 	if s := k.Stop(); s.Quit != "/quit" || s.SecondEnter || !slices.Equal(s.ClearInput, []string{"ctrl+u"}) ||
 		s.AfterEscape != nil || s.Dialog != nil {
@@ -184,7 +191,7 @@ func TestStart(t *testing.T) {
 			"names no provider"},
 		{"an effort without a model", agents.Start{Kit: "/kit", Effort: "high"}, "needs a model id"},
 		{"an effort pi does not take", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m"}, Effort: "turbo"},
-			"is not one of pi's"},
+			"is not one of the efforts pi --help lists"},
 		{"a session flag, word form", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m", "-c"}},
 			"arg -c selects pi's session"},
 		{"a session flag, = form", agents.Start{Kit: "/kit", Args: []string{"--model", "p/m", "--session=01a2"}},
@@ -226,8 +233,68 @@ func TestStartEffortCheck(t *testing.T) {
 		t.Errorf("the args check without a model: %v; want the start's refusal", err)
 	}
 	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err == nil ||
-		!strings.Contains(err.Error(), `effort "turbo" is not one of pi's`) {
+		!strings.Contains(err.Error(), `effort "turbo" is not one of the efforts pi --help lists`) {
 		t.Errorf("an effort not among pi's: %v; want a refusal", err)
+	}
+}
+
+// stubHelp is what the test's stub `pi --help` answers: its --thinking line and levels.
+const stubHelp = "Usage: pi [options]\n" +
+	"  --thinking <level>             Set thinking level: off, minimal, low, medium, high, xhigh, max\n" +
+	"  --extension, -e <path>         Load an extension file\n"
+
+// piCLI is pi answered by the kind's own Handle (the real --help read) with a stub `pi` on PATH whose --help answers
+// help, under a temp HOME its cache goes to.
+func piCLI(t *testing.T, help string) agents.Kind {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, kind.Name), []byte("#!/bin/sh\ncat <<'EOF'\n"+help+"EOF\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	t.Setenv("HOME", t.TempDir())
+	const cmd = "obor-kind-pi"
+	plugin.Local[cmd] = kind.Handle
+	t.Cleanup(func() { delete(plugin.Local, cmd) })
+	k := agents.Plugins.Kind(kind.Name, cmd, t.TempDir())
+	if k.Name() != kind.Name || k.Caps().Status != agents.StatusTerminal {
+		t.Fatalf("precondition: the kind describes itself: %s %+v", k.Name(), k.Caps())
+	}
+	return k
+}
+
+// The efforts come from `pi --help`: the manifest names none, the call reads the stub's line, a level in it passes
+// and one outside it is refused naming the list and where it was read.
+func TestEfforts(t *testing.T) {
+	k := piCLI(t, stubHelp)
+	want := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
+	}
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "xhigh"); err != nil {
+		t.Errorf("a level the --help line lists: %v", err)
+	}
+	got := `effort "turbo" is not one of the efforts pi --help lists (off, minimal, low, medium, high, xhigh, max)`
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err == nil || err.Error() != got {
+		t.Errorf("a level the --help line lacks: %v, want %q", err, got)
+	}
+}
+
+// An unreadable `pi --help` (no --thinking line) is no list: the effort goes to the CLI unchecked with a WARN naming
+// why, never a refusal.
+func TestEffortsUnreadable(t *testing.T) {
+	k := piCLI(t, "Usage: pi [options]\n  --extension, -e <path>  Load an extension file\n")
+	var log strings.Builder
+	old := agents.Log
+	agents.Log = &log
+	err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo")
+	agents.Log = old
+	if err != nil {
+		t.Errorf("an unreadable --help refused turbo: %v, want it passed unchecked", err)
+	}
+	if want := "obor: WARN kind pi: could not read the efforts pi takes (--help names no --thinking list): " +
+		"effort turbo goes to it unchecked\n"; log.String() != want {
+		t.Errorf("logged %q, want %q", log.String(), want)
 	}
 }
 
@@ -305,10 +372,10 @@ func TestStartModelCheck(t *testing.T) {
 	}
 	var gotArgs []string
 	var gotDir string
-	handle := kind.HandleModels(func(args []string, dir string) ([]byte, error) {
+	handle := kind.HandleReads(func(args []string, dir string) ([]byte, error) {
 		gotArgs, gotDir = args, dir
 		return list(args), nil
-	})
+	}, stubEfforts())
 	dir := t.TempDir()
 	r := startCall(t, handle, map[string]string{}, map[string]any{
 		"dir": dir, "args": []string{"--api-key", key, "--model", "anthropic/claude-sonnet-5-5"}, "prompt": "go"})
@@ -365,10 +432,10 @@ func TestStartModelListTrustsProject(t *testing.T) {
 // project code, and pi's list with --approve loads the project's extensions. A real launch reads the list.
 func TestStartCheckRunsNoList(t *testing.T) {
 	called := false
-	handle := kind.HandleModels(func(args []string, dir string) ([]byte, error) {
+	handle := kind.HandleReads(func(args []string, dir string) ([]byte, error) {
 		called = true
 		return []byte(stubList), nil
-	})
+	}, stubEfforts())
 	r := startCall(t, handle, map[string]string{"HOME": t.TempDir()}, map[string]any{
 		"args": []string{"--model", "not/listed"}, "effort": "low", "check": true})
 	if r.Error != "" || !slices.Contains(r.Args, "--model") || len(r.Warnings) != 0 {

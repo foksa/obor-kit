@@ -43,10 +43,6 @@ const Name = "agy"
 // denials.
 const JobNote = "You run in Antigravity, not in a sandbox: obor's extension enforces the role text's denials."
 
-// efforts are agy's --effort values (agy --help: low|medium|high|xhigh|max). Which of them a model has is agy's (its
-// `agy models` lists a slug per model and effort); start refuses one the model lacks.
-var efforts = []string{"low", "medium", "high", "xhigh", "max"}
-
 // MCPFile is the project file that registers obor's MCP server for every agy session started in the project (or a
 // worktree of it), relative to its root: agy's workspace MCP config, loaded with no prompt in a trusted folder
 // (agents.ProjectMCPFile).
@@ -83,17 +79,20 @@ type request struct {
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
 // call this kind does not answer. A start that cannot be built is a reply with error, not an error. A start's model
 // check runs `agy models` live and keeps its answer as the cached list.
-func Handle(call string, req []byte) ([]byte, error) { return handle(call, req, agyModels, true) }
-
-// HandleModels is Handle with models as agy's model list in place of `agy models` (the start's check reads it, and
-// the cache it falls back to): an in-process kind with a fixed list runs no agy (internal/testkit's). A supplied list
-// is no live answer, so it is never stored as the cached one.
-func HandleModels(models func() ([]byte, error)) func(call string, req []byte) ([]byte, error) {
-	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false) }
+func Handle(call string, req []byte) ([]byte, error) {
+	return handle(call, req, agyModels, true, efforts)
 }
 
-// handle is Handle with models as the start's model list, kept as the cached list when store is set.
-func handle(call string, req []byte, models func() ([]byte, error), store bool) ([]byte, error) {
+// HandleReads is Handle with models as agy's model list in place of `agy models` (the start's check reads it, and the
+// cache it falls back to) and efforts as the effort values `agy --help` lists: an in-process kind with fixed lists
+// runs no agy (internal/testkit's). A supplied model list is no live answer, so it is never stored as the cached one.
+func HandleReads(models func() ([]byte, error), efforts func() agents.EffortList) func(call string, req []byte) ([]byte, error) {
+	return func(call string, req []byte) ([]byte, error) { return handle(call, req, models, false, efforts) }
+}
+
+// handle is Handle with models as the start's model list, kept as the cached list when store is set, and efforts as
+// the efforts call's read.
+func handle(call string, req []byte, models func() ([]byte, error), store bool, efforts func() agents.EffortList) ([]byte, error) {
 	var in request
 	if err := json.Unmarshal(req, &in); err != nil {
 		return nil, fmt.Errorf("malformed request: %v", err)
@@ -106,7 +105,10 @@ func handle(call string, req []byte, models func() ([]byte, error), store bool) 
 	case "describe":
 		reply = describe()
 	case "start":
-		reply = start(in, os.ReadFile, models, store)
+		reply = start(in, os.ReadFile, models, store, efforts)
+	case "efforts":
+		l := efforts()
+		reply = map[string]any{"efforts": l.List, "source": l.Source, "warning": l.Warning}
 	case "install":
 		reply = map[string]any{"mcp": map[string]any{"where": "project", "path": MCPFile,
 			"key": []string{"mcpServers", "obor"}, "entry": MCPEntry},
@@ -146,9 +148,9 @@ func describe() map[string]any {
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true,
 			"app": "antigravity"},
-		"efforts": efforts,
-		"env":     []string{"HOME"},
-		"stop":    map[string]any{"quit": "/exit", "clear_input": []string{"ctrl+u"}},
+		"efforts_call": true,
+		"env":          []string{"HOME"},
+		"stop":         map[string]any{"quit": "/exit", "clear_input": []string{"ctrl+u"}},
 		"headless": map[string]any{"subcommands": []string{"acp"}, "print_flag": true, "flags": []string{"--prompt"},
 			"value_opts": []string{"--add-dir", "--agent", "--conversation", "--effort", "-i", "--input-format",
 				"--json-schema", "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
@@ -178,7 +180,8 @@ func describe() map[string]any {
 // (root) whose start dir's HooksFile, the one agy runs (in.Dir's, root's when in.Dir is empty or the root), does not
 // hold this kit's entry (hooksStale; not in a check), an agent's start is refused and a lead's goes on with a reply's
 // warning: obor logs it as `obor: kind agy: start: WARN …`.
-func start(in request, read func(string) ([]byte, error), models func() ([]byte, error), store bool) map[string]any {
+func start(in request, read func(string) ([]byte, error), models func() ([]byte, error), store bool,
+	efforts func() agents.EffortList) map[string]any {
 	rest, model, argEffort := splitModel(in.Args)
 	effort := in.Effort
 	if effort == "" {
@@ -197,14 +200,22 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 		}
 	}
 	warn := ""
+	var words []string
 	if model != "" && !in.Check {
+		l := efforts()
+		words = l.List
+		if l.Warning != "" {
+			warns = append(warns, "WARN "+l.Warning)
+		}
 		list, from, w, err := modelList(in.Env["HOME"], models, store)
 		if err != nil {
 			return map[string]any{"error": err.Error()}
 		}
 		warn = w
 		if len(list) > 0 {
-			if why := checkModel(list, model, effort, from); why != "" {
+			if len(words) == 0 {
+				warns = append(warns, "WARN the efforts agy states could not be read: the start's model is unchecked")
+			} else if why := checkModel(list, model, effort, from, words); why != "" {
 				return map[string]any{"error": why}
 			}
 		}
@@ -215,7 +226,7 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 	args := append([]string{"--settings", "{file:" + name + "}"}, rest...)
 	switch {
 	case model != "" && effort != "":
-		args = append(args, "--model", Base(model), "--effort", effort)
+		args = append(args, "--model", Base(model, words), "--effort", effort)
 	case model != "":
 		args = append(args, "--model", model)
 	}
@@ -361,9 +372,9 @@ func worktreeHead(ws string, read func(string) ([]byte, error)) string {
 	return strings.TrimSpace(string(head))
 }
 
-// Base is slug without its effort word ("gemini-3.8-flash-low" → "gemini-3.8-flash"); a slug that ends in none is its
-// own base.
-func Base(slug string) string {
+// Base is slug without its effort word from efforts (agy --help's values; "gemini-3.8-flash-low" → "gemini-3.8-flash");
+// a slug that ends in none is its own base.
+func Base(slug string, efforts []string) string {
 	if i := strings.LastIndex(slug, "-"); i > 0 && slices.Contains(efforts, slug[i+1:]) {
 		return slug[:i]
 	}
@@ -528,8 +539,9 @@ func slugLine(list []model) string {
 	return line + ", …"
 }
 
-// variants are the efforts agy models lists for base: the slugs base-<effort>.
-func variants(list []model, base string) []string {
+// variants are the efforts agy models lists for base: the slugs base-<effort>, effort one of efforts (agy --help's
+// values).
+func variants(list []model, base string, efforts []string) []string {
 	var out []string
 	for _, m := range list {
 		if e, ok := strings.CutPrefix(m.slug, base+"-"); ok && slices.Contains(efforts, e) {
@@ -545,9 +557,9 @@ func variants(list []model, base string) []string {
 // list shows with variants (agy's default variant); a ref that names a variant the list has not ("…-xhigh" beside
 // low/medium/high) is no model agy runs. from names where list came from: the refusal of a model it does not hold
 // names it and the slugs it held (one line), so the failure shows what the check saw.
-func checkModel(list []model, ref, effort, from string) string {
-	base := Base(ref)
-	has := variants(list, base)
+func checkModel(list []model, ref, effort, from string, efforts []string) string {
+	base := Base(ref, efforts)
+	has := variants(list, base, efforts)
 	if effort == "" {
 		if slices.ContainsFunc(list, func(m model) bool { return m.slug == ref || m.label == ref }) ||
 			base == ref && len(has) > 0 {
