@@ -226,8 +226,8 @@ so a removal there is by OpenCode's own syntax: `"plugins": ["-<id>"]`. agy: the
 the user's saved settings by top-level key: each key it names replaces the user's saved value whole, and obor names
 `toolPermission: "always-proceed"` on a lane's start (a worker's or the drive agent's: agy's allow rules cover no
 compound command's every part, so its dialog would ask for a lane's checks; obor's hooks guard every call),
-`agentMode: "auto"` for every agent, a lead too (agy's sandbox runs its commands with no prompt, and its reviewer
-approves the re-run of one the sandbox refused), `permissions` (the user's list gaining `mcp(obor/*)` and
+`agentMode` as the project's `agents.kinds.agy.args` `--settings` gives it (the seed: `"auto"`, every agent, a lead
+too: agy's sandbox runs its commands with no prompt, and its reviewer approves the re-run of one the sandbox refused), `permissions` (the user's list gaining `mcp(obor/*)` and
 `command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check
 then asks for a file outside the workspace, and the session start names the role text there), and `trustedWorkspaces`
 gaining the start dir when it is a worktree obor made (a lane's or a role's: agy loads the workspace's
