@@ -15,6 +15,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"obor/internal/agents"
 )
 
 // model is one row of `pi --list-models`: the id a start's model ref names, provider/model.
@@ -64,7 +66,7 @@ func piModels(args []string, dir string) ([]byte, error) {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
 		return nil, errors.New("no reply within " + modelsLimit.String())
 	case errors.As(err, &ee):
-		why := lastLine(stderr.String())
+		why := agents.LastLine(stderr.String())
 		if why == "" {
 			why = "no stderr"
 		}
@@ -73,18 +75,6 @@ func piModels(args []string, dir string) ([]byte, error) {
 		return nil, err
 	}
 	return stdout.Bytes(), nil
-}
-
-// lastLine is text's last non-blank line, trimmed ("" none): pi's list may follow a notice, and a failure's own line
-// may follow one too.
-func lastLine(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := len(lines) - 1; i >= 0; i-- {
-		if s := strings.TrimSpace(lines[i]); s != "" {
-			return s
-		}
-	}
-	return ""
 }
 
 // parseModels is `pi --list-models`'s table as the models it lists: one line per model, its provider and its model id
@@ -113,7 +103,7 @@ var sizeRE = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?[KM]?$`)
 // list at all and no cached one (the model goes unchecked), or one that falls back to the cache. A live answer with no
 // model in it is no list and replaces no cache.
 func modelList(home, dir string, args []string, model string, models func([]string, string) ([]byte, error), store bool) (list []model, from, warn string) {
-	p := ModelsCache(home, dir, args, model)
+	cache := agents.ModelCache{Path: ModelsCache(home, dir, args, model), Valid: func(b []byte) bool { return len(parseModels(b)) > 0 }}
 	run := args
 	if model != "" {
 		run = append(slices.Clone(args), "--model", model)
@@ -122,19 +112,19 @@ func modelList(home, dir string, args []string, model string, models func([]stri
 	if err == nil {
 		if list = parseModels(out); len(list) > 0 {
 			if store {
-				keepModels(p, out)
+				cache.Keep(out)
 			}
 			return list, "the live list", ""
 		}
 		err = errors.New("no model listed")
 	}
-	if cached, ok := cachedModels(p); ok {
-		from = "the cached list in " + p
+	if cached, ok := cache.Cached(); ok {
+		from = "the cached list in " + cache.Path
 		return parseModels(cached), from, fmt.Sprintf("WARN pi --list-models: %v: the start checks %s", err, from)
 	}
 	where := "no cached list: the start names no HOME"
-	if p != "" {
-		where = "no cached list in " + p
+	if cache.Path != "" {
+		where = "no cached list in " + cache.Path
 	}
 	return nil, "", fmt.Sprintf("WARN pi --list-models: %v and %s: the start's model is unchecked", err, where)
 }
@@ -178,50 +168,6 @@ func noArgValues(text string, args []string) string {
 		}
 	}
 	return text
-}
-
-// cachedModels is the cached model list at p and whether there is one (no path, no file, or a file that names no
-// model: none).
-func cachedModels(p string) ([]byte, bool) {
-	if p == "" {
-		return nil, false
-	}
-	b, err := os.ReadFile(p)
-	if err != nil || len(parseModels(b)) == 0 {
-		return nil, false
-	}
-	return b, true
-}
-
-// keepModels writes out as p's cached model list: best effort (a cache obor cannot write is no start's failure),
-// through a temp file and a rename, so a start reading it at the same time reads a whole list or none. The unkeyed
-// `models` in its dir names no key's list and is removed with the write: no start reads it.
-func keepModels(p string, out []byte) {
-	if p == "" {
-		return
-	}
-	dir := filepath.Dir(p)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return
-	}
-	f, err := os.CreateTemp(dir, "models-*")
-	if err != nil {
-		return
-	}
-	name := f.Name()
-	defer os.Remove(name)
-	if _, err := f.Write(out); err != nil {
-		f.Close()
-		return
-	}
-	if err := f.Close(); err != nil {
-		return
-	}
-	if err := os.Chmod(name, 0o644); err != nil {
-		return
-	}
-	os.Rename(name, p)
-	os.Remove(filepath.Join(dir, "models"))
 }
 
 // idsMax bounds the ids a start's warning names: pi's own list fits, and a list that outgrows it is cut rather than

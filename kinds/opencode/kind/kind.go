@@ -149,7 +149,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "turn":
 		reply = turn(in)
 	case "deliver":
-		reply = deliver(in)
+		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
+		// (a turn when idle; when busy, read at the next model step).
+		reply = agents.DeliverInbox(in.Text, in.Record, InboxVar)
 	case "project-warnings":
 		reply = map[string]any{"warnings": ProjectWarnings(in.Dir, os.ReadFile)}
 	default:
@@ -193,18 +195,6 @@ func describe() map[string]any {
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
 	}
-}
-
-// deliver posts text to the session's inbox as the record names it (InboxVar, the socket the plugin binds): one line,
-// {"type":"user","text":<text>}, which the plugin turns into the session's prompt (a turn when idle; when busy, read at
-// the next model step). ok false: the record names no socket.
-func deliver(in request) map[string]any {
-	var rec map[string]string
-	if json.Unmarshal([]byte(in.Record), &rec) != nil || rec[InboxVar] == "" {
-		return map[string]any{"ok": false}
-	}
-	line, _ := json.Marshal(map[string]string{"type": "user", "text": in.Text})
-	return map[string]any{"ok": true, "delivery": map[string]any{"socket": rec[InboxVar], "lines": []string{string(line)}}}
 }
 
 // FixedArgs are the flags every start of this kind carries: --auto (permissions granted) and --standalone (the TUI's own

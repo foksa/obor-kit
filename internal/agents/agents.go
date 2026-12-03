@@ -1,6 +1,7 @@
 // Package agents is the bridge layer (docs/module-map.md): what differs per agent CLI obor drives, as data and pure
-// functions over strings and bytes. No herdr, no sockets, no exec, no file I/O: the adapters (launch, setup, guard,
-// herdr, inbox) do that and ask the kind what differs. A compiled kind is one package (agents/claude, agents/codex)
+// functions over strings and bytes, plus the model-list cache the kinds that keep one share (ModelCache). No herdr, no
+// sockets, no exec: the adapters (launch, setup, guard, herdr, inbox) do that and ask the kind what differs. A compiled
+// kind is one package (agents/claude, agents/codex)
 // that registers itself from its init; cmd/obor and testkit import all of them. A plugin kind is an executable answering
 // obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; OpenCode, kinds/opencode), built by the config
 // that names it: a project's kinds are a Kinds value (config.Config.Kinds), never the registry's.

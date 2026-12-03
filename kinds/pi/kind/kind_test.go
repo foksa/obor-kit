@@ -484,13 +484,6 @@ func TestStartModelCache(t *testing.T) {
 	for _, c := range cases {
 		home := t.TempDir()
 		p := cachePi(t, home, c.model, c.cached)
-		legacy := filepath.Join(home, filepath.FromSlash(kind.ModelsDir), "models")
-		if err := os.MkdirAll(filepath.Dir(legacy), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(legacy, []byte(stubList), 0o644); err != nil {
-			t.Fatal(err)
-		}
 		code := 0
 		if c.failure {
 			code = 1
@@ -519,11 +512,6 @@ func TestStartModelCache(t *testing.T) {
 		missing := err != nil && os.IsNotExist(err) && kept == ""
 		if !missing && (err != nil || string(b) != kept) {
 			t.Errorf("%s: the cache at %s holds %q, %v; want %q", c.name, p, b, err, kept)
-		}
-		if wrote {
-			if _, err := os.Stat(legacy); !os.IsNotExist(err) {
-				t.Errorf("%s: the unkeyed models file survived the keyed write: %v", c.name, err)
-			}
 		}
 	}
 }
