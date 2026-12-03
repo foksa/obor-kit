@@ -45,9 +45,21 @@ func kindOf(name string) agents.Kind {
 
 // output is the combined output of bin args, bounded by d.
 func output(d time.Duration, bin string, args ...string) (string, error) {
+	return outputEnv(d, nil, bin, args...)
+}
+
+// outputEnv is output with env replacing the inherited entries of the same name.
+func outputEnv(d time.Duration, env []string, bin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), d)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, bin, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, bin, args...)
+	cmd.Env = os.Environ()
+	for _, kv := range env {
+		k, _, _ := strings.Cut(kv, "=")
+		cmd.Env = slices.DeleteFunc(cmd.Env, func(e string) bool { return strings.HasPrefix(e, k+"=") })
+		cmd.Env = append(cmd.Env, kv)
+	}
+	b, err := cmd.CombinedOutput()
 	return string(b), err
 }
 
@@ -295,17 +307,61 @@ func cxS1(path, where string) {
 	} else {
 		report("PASS", "CX-S1", "codex --help lists -m, -c, --no-daemon, --strict-config, resume, exec", where)
 	}
-	keys := []string{"default_tools_approval_mode", "check_for_update_on_startup", "env_vars", "model_reasoning_effort"}
-	found, err := binaryHas(path, keys)
-	where = at(codexStart, "mcp_servers.obor.command") + ", CAP §3.2"
-	switch gone := missing(keys, found); {
-	case err != nil:
-		report("FAIL", "CX-S1", "reading the codex binary: "+err.Error(), where)
-	case len(gone) > 0:
-		report("FAIL", "CX-S1", "the codex binary lacks the -c keys obor sets: "+strings.Join(gone, ", "), where)
-	default:
-		report("PASS", "CX-S1", "the codex binary has the -c keys obor sets: "+strings.Join(keys, ", "), where)
+	// The -c settings obor passes: the update check, the effort, obor's own server, and the role-class switches (the
+	// user's plugins, app connectors and bundled skills and their skills off; no subagents). --strict-config rejects
+	// a key path this Codex release does not know, so a rename shows here; a scratch CODEX_HOME keeps the reader's
+	// own config out of it.
+	keys := []string{
+		"check_for_update_on_startup=false",
+		"model_reasoning_effort=low",
+		`mcp_servers.obor.command="obor"`,
+		`mcp_servers.obor.env_vars=["OBOR_ROLE"]`,
+		`mcp_servers.obor.default_tools_approval_mode="approve"`,
+		"features.plugins=false",
+		"features.apps=false",
+		"skills.bundled.enabled=false",
+		"agents.enabled=false",
+		"skills.config=[]",
 	}
+	home, err := os.MkdirTemp("", "obor-conformance-codex-")
+	if err != nil {
+		report("FAIL", "CX-S1", "a scratch CODEX_HOME: "+err.Error(), where)
+		return
+	}
+	defer os.RemoveAll(home)
+	args := []string{"app-server", "--print-startup-config", "--strict-config"}
+	keyNames := make([]string, len(keys))
+	for i, k := range keys {
+		args = append(args, "-c", k)
+		keyNames[i], _, _ = strings.Cut(k, "=")
+	}
+	out, err := outputEnv(30*time.Second, []string{"CODEX_HOME=" + home}, path, args...)
+	where = at(codexStart, "func start(") + ", CAP §3.2"
+	switch {
+	case err != nil:
+		report("FAIL", "CX-S1", "the codex binary refuses a -c key obor sets: "+codexConfigError(out, err), where)
+	default:
+		report("PASS", "CX-S1", "the codex binary takes the -c keys obor sets: "+strings.Join(keyNames, ", "), where)
+	}
+}
+
+// codexConfigError is why a strict-config run failed: Codex's JSON answer names the key it refuses.
+func codexConfigError(out string, err error) string {
+	var e struct {
+		Error struct {
+			Data struct {
+				Detail string `json:"detail"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if i := strings.IndexByte(out, '{'); i >= 0 {
+		line, _, _ := strings.Cut(out[i:], "\n")
+		_ = json.Unmarshal([]byte(line), &e)
+	}
+	if e.Error.Data.Detail != "" {
+		return firstLine(e.Error.Data.Detail)
+	}
+	return firstLine(out + err.Error())
 }
 
 // cxS2: the efforts of the built-in (listed) models in Codex's models cache ⊆ the driver's efforts ⊆ their union.
