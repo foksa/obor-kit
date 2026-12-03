@@ -219,13 +219,13 @@ func TestStart(t *testing.T) {
 // refuse a start before it runs.
 func TestStartEffortCheck(t *testing.T) {
 	k := pi(t, t.TempDir())
-	if err := agents.CheckEffortOf(k, []string{"--model", "p/m"}, "xhigh"); err != nil {
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "xhigh"); err != nil {
 		t.Errorf("the args check with a model: %v", err)
 	}
-	if err := agents.CheckEffortOf(k, []string{}, "high"); err == nil || !strings.Contains(err.Error(), "needs a model id") {
+	if err := agents.CheckEffortOf(k, "", []string{}, "high"); err == nil || !strings.Contains(err.Error(), "needs a model id") {
 		t.Errorf("the args check without a model: %v; want the start's refusal", err)
 	}
-	if err := agents.CheckEffortOf(k, []string{"--model", "p/m"}, "turbo"); err == nil ||
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err == nil ||
 		!strings.Contains(err.Error(), `effort "turbo" is not one of pi's`) {
 		t.Errorf("an effort not among pi's: %v; want a refusal", err)
 	}

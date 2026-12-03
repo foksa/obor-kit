@@ -927,7 +927,7 @@ func TestPluginKindEffortsFromDescribe(t *testing.T) {
 	}
 	if c, err := config.Load(p.Root); err != nil {
 		t.Fatal(err)
-	} else if err := c.Kinds().CheckEffort("mine", "high"); err == nil {
+	} else if err := c.Kinds().CheckEffort("mine", "", nil, "high"); err == nil {
 		t.Error("precondition: with no cache the config's kind declares no effort")
 	}
 

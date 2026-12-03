@@ -1,5 +1,5 @@
 // Package agents is the bridge layer (docs/module-map.md): what differs per agent CLI obor drives, as data and pure
-// functions over strings and bytes, plus the model-list cache the kinds that keep one share (ModelCache). No herdr, no
+// functions over strings and bytes, plus the caches the kinds share (ModelCache, EffortsCache). No herdr, no
 // sockets, no exec: the adapters (launch, setup, guard, herdr, inbox) do that and ask the kind what differs. Every kind
 // is a plugin kind: an executable answering obor's kind protocol (agents/plugin, docs/agents/kind-protocol.md; the
 // kit's Claude, Codex, OpenCode, agy and pi, kinds/<name>, answered in process), built by the config that names it: a
@@ -8,10 +8,13 @@ package agents
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -29,7 +32,8 @@ type Kind interface {
 
 	// NotReady is why a just-started agent cannot take a prompt yet, from its screen ("": nothing of this kind's).
 	NotReady(screen string) string
-	// Efforts are the effort values Start.Effort takes, from the CLI's own help; nil: this kind takes none.
+	// Efforts are the effort values Start.Effort takes, from the CLI's own help; nil: this kind takes none. An
+	// EffortLister's list, read from its CLI, is checked in their place.
 	Efforts() []string
 	// Vars are every variable a start's env may set: the kind's part of the registry (Kinds.Vars).
 	Vars() []string
@@ -774,9 +778,10 @@ func (s Kinds) NamedSession(name string) bool {
 	return ok && k.Caps().NamedSession
 }
 
-// CheckEffort is why the kind named kind cannot start with effort ("" takes any kind): an unknown kind, a kind that
-// takes no effort, or a value not among its Efforts (obor spec set, dispatch and config validate refuse it).
-func (s Kinds) CheckEffort(kind, effort string) error {
+// CheckEffort is why the kind named kind cannot start model (its id, "" none) with args and effort ("" takes any
+// kind): an unknown kind, or a value outside the list its CLI states (EffortLister), else outside its Efforts (a kind
+// with none takes no effort). obor spec set, dispatch, config validate and a launch refuse it; hooks never check one.
+func (s Kinds) CheckEffort(kind, model string, args []string, effort string) error {
 	if effort == "" {
 		return nil
 	}
@@ -784,7 +789,37 @@ func (s Kinds) CheckEffort(kind, effort string) error {
 	if !ok {
 		return fmt.Errorf("kind %s has no bridge, so no effort", kind)
 	}
-	return checkEffort(k, effort)
+	return checkEffort(k, model, args, effort)
+}
+
+// EffortList is what a kind's CLI states of the efforts a start takes (EffortLister): List (empty: the CLI states
+// none here, so any effort passes), Source where obor read it ("claude 2.1.335 --help"), Warning a note on how it was
+// read: the last cached list in place of one obor could not read, or no list read at all (EffortsCache).
+type EffortList struct {
+	List    []string
+	Source  string
+	Warning string
+}
+
+// EffortLister is a kind that reads the efforts a start takes from its CLI (a plugin kind whose manifest says
+// efforts_call): EffortList is the list for a start of model (its id) with args; ok false: the kind reads none, its
+// Efforts stand.
+type EffortLister interface {
+	EffortList(model string, args []string) (l EffortList, ok bool)
+}
+
+// Log receives the WARN line of an effort check made against a cached list or none (EffortList.Warning).
+var Log io.Writer = os.Stderr
+
+// EffortsOf are the efforts a start of model with args of k takes: the list its CLI states (EffortLister), else its
+// Efforts; empty: any (a lister's) or none (the Setup page's list).
+func EffortsOf(k Kind, model string, args []string) []string {
+	if l, ok := k.(EffortLister); ok {
+		if list, ok := l.EffortList(model, args); ok {
+			return list.List
+		}
+	}
+	return k.Efforts()
 }
 
 // ArgsChecker is a kind whose effort also depends on the type's args (OpenCode: --model; a plugin kind asks its
@@ -794,20 +829,23 @@ type ArgsChecker interface {
 }
 
 // CheckEffortArgs is CheckEffort and, for a kind that checks its args too (ArgsChecker), why args cannot carry effort.
-func (s Kinds) CheckEffortArgs(kind string, args []string, effort string) error {
-	if err := s.CheckEffort(kind, effort); err != nil || effort == "" {
+func (s Kinds) CheckEffortArgs(kind, model string, args []string, effort string) error {
+	if err := s.CheckEffort(kind, model, args, effort); err != nil || effort == "" {
 		return err
 	}
-	return CheckEffortOf(s.lookup(kind), args, effort)
+	if c, ok := s.lookup(kind).(ArgsChecker); ok {
+		return c.CheckEffort(args, effort)
+	}
+	return nil
 }
 
 // CheckEffortOf is CheckEffortArgs for a kind at hand (obor config validate's plugin kind as its describe just
 // answered), not a Kinds' kind of its name.
-func CheckEffortOf(k Kind, args []string, effort string) error {
+func CheckEffortOf(k Kind, model string, args []string, effort string) error {
 	if effort == "" {
 		return nil
 	}
-	if err := checkEffort(k, effort); err != nil {
+	if err := checkEffort(k, model, args, effort); err != nil {
 		return err
 	}
 	if c, ok := k.(ArgsChecker); ok {
@@ -889,13 +927,34 @@ func SetFlag(args, names []string, value string) []string {
 }
 
 // checkEffort is CheckEffort for a kind at hand.
-func checkEffort(k Kind, effort string) error {
+func checkEffort(k Kind, model string, args []string, effort string) error {
 	kind := k.Name()
+	if l, ok := k.(EffortLister); ok {
+		if list, ok := l.EffortList(model, args); ok {
+			return checkListed(kind, list, effort)
+		}
+	}
 	switch {
 	case len(k.Efforts()) == 0:
 		return fmt.Errorf("kind %s takes no effort (%q)", kind, effort)
 	case !slices.Contains(k.Efforts(), effort):
 		return fmt.Errorf("effort %q is not one of %s's (%s)", effort, kind, strings.Join(k.Efforts(), ", "))
+	}
+	return nil
+}
+
+// checkListed is why effort is outside l, the list kind's CLI states: refused naming the list and its source; no list
+// (the CLI states none, or none could be read) passes it. A warning (a cached list, or none read) goes to Log.
+func checkListed(kind string, l EffortList, effort string) error {
+	switch {
+	case l.Warning != "" && len(l.List) == 0:
+		fmt.Fprintf(Log, "obor: WARN kind %s: %s: effort %s goes to it unchecked\n", kind, l.Warning, effort)
+	case l.Warning != "":
+		fmt.Fprintf(Log, "obor: WARN kind %s: %s\n", kind, l.Warning)
+	}
+	if len(l.List) > 0 && !slices.Contains(l.List, effort) {
+		return fmt.Errorf("effort %q is not one of the efforts %s lists (%s)", effort, cmp.Or(l.Source, kind),
+			strings.Join(l.List, ", "))
 	}
 	return nil
 }

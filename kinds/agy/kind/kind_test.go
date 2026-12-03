@@ -195,10 +195,10 @@ func TestStartArgs(t *testing.T) {
 	if _, _, err := started(t, k, agents.Start{Effort: "high"}); err == nil || !strings.Contains(err.Error(), "needs a model id") {
 		t.Errorf("effort without a model: %v, want a refusal naming the model id", err)
 	}
-	if err := agents.CheckEffortOf(k, []string{"--sandbox"}, "high"); err == nil || !strings.Contains(err.Error(), "needs a model id") {
+	if err := agents.CheckEffortOf(k, "", []string{"--sandbox"}, "high"); err == nil || !strings.Contains(err.Error(), "needs a model id") {
 		t.Errorf("the args check without a model: %v, want the same refusal", err)
 	}
-	if err := agents.CheckEffortOf(k, []string{"--model", "gemini-4-neon-high"}, "high"); err != nil {
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "high"); err != nil {
 		t.Errorf("the args check with a model: %v", err)
 	}
 }
@@ -260,7 +260,7 @@ func TestStartModels(t *testing.T) {
 		t.Error("precondition: the stub agy ran")
 	}
 	ran := stubAGY(t, "", 1)
-	if err := agents.CheckEffortOf(k, []string{"--model", "gemini-4-neon-high"}, "high"); err != nil || ran() {
+	if err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "high"); err != nil || ran() {
 		t.Errorf("the effort check: %v, ran %v; want no error and no agy run", err, ran())
 	}
 }

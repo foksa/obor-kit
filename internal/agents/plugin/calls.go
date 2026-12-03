@@ -26,7 +26,7 @@ var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
-	"mcp-lane": 2 * time.Second,
+	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -242,6 +242,28 @@ func (k *Kind) CheckEffort(args []string, effort string) error {
 	}
 	var r startReply
 	return k.run("start", map[string]any{"args": args, "effort": effort, "check": true}, &r)
+}
+
+// EffortList (agents.EffortLister) runs efforts {model, args} for a manifest with efforts_call: the list the kind's CLI
+// states for that start, where it came from and a warning (no list: any effort passes). A failed call is no list,
+// its error the warning. ok false: the manifest names no efforts_call, its efforts stand.
+func (k *Kind) EffortList(model string, args []string) (agents.EffortList, bool) {
+	if m := k.cached(); m == nil || !m.EffortsCall {
+		return agents.EffortList{}, false
+	}
+	var r struct {
+		Efforts []string `json:"efforts"`
+		Source  string   `json:"source"`
+		Warning string   `json:"warning"`
+	}
+	_, err := k.manifest()
+	if err == nil {
+		err = k.run("efforts", map[string]any{"model": model, "args": args}, &r)
+	}
+	if err != nil {
+		return agents.EffortList{Warning: fmt.Sprintf("could not read the efforts %s takes (%v)", k.name, err)}, true
+	}
+	return agents.EffortList{List: r.Efforts, Source: r.Source, Warning: r.Warning}, true
 }
 
 // ProjectWarnings (agents.ProjectChecker) runs project-warnings {dir} for a manifest with project_warnings (the kind

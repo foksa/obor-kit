@@ -127,28 +127,6 @@ func missing(needles []string, found map[string]bool) []string {
 	return out
 }
 
-// helpOption is the text of the option flag in a --help listing: its line and the indented lines after it, up to the
-// next option, joined by spaces; "" when no line starts with the flag.
-func helpOption(help, flag string) string {
-	lines := strings.Split(help, "\n")
-	for i, l := range lines {
-		t := strings.TrimSpace(l)
-		if !strings.HasPrefix(t, flag+" ") && !strings.HasPrefix(t, flag+",") && t != flag {
-			continue
-		}
-		text := t
-		for _, next := range lines[i+1:] {
-			n := strings.TrimSpace(next)
-			if n == "" || strings.HasPrefix(n, "-") {
-				break
-			}
-			text += " " + n
-		}
-		return text
-	}
-	return ""
-}
-
 // hasOption: some line of help lists flag as an option (first word, or after "-x, ").
 func hasOption(help, flag string) bool {
 	re := regexp.MustCompile(`(?m)^\s*(-\w, )?` + regexp.QuoteMeta(flag) + `\b`)
@@ -181,14 +159,7 @@ func claudeStatic() {
 // ccS1: --effort lists exactly the driver's efforts; the flags the driver and the guard use are there.
 func ccS1(help, where string) {
 	want := kindOf("claude").Efforts()
-	effort := helpOption(help, "--effort")
-	m := regexp.MustCompile(`\(([^)]*)\)`).FindStringSubmatch(effort)
-	var got []string
-	if m != nil {
-		for _, e := range strings.Split(m[1], ",") {
-			got = append(got, strings.TrimSpace(e))
-		}
-	}
+	got := agents.HelpValues(help, "--effort")
 	if !slices.Equal(got, want) {
 		report("FAIL", "CC-S1", fmt.Sprintf("--effort lists %q, the driver takes %q", got, want), where)
 	} else {
@@ -669,7 +640,7 @@ func piS1(help, where string) {
 			gone = append(gone, "subcommand "+sub)
 		}
 	}
-	if levels := piThinking(help); !slices.Equal(levels, m.Efforts) {
+	if levels := agents.HelpValues(help, "--thinking"); !slices.Equal(levels, m.Efforts) {
 		gone = append(gone, fmt.Sprintf("--thinking lists %q, the manifest takes %q", levels, m.Efforts))
 	}
 	if len(gone) > 0 {
@@ -682,17 +653,4 @@ func piS1(help, where string) {
 // piSubcommand: pi's Commands listing names sub as `pi <sub> …`.
 func piSubcommand(help, sub string) bool {
 	return regexp.MustCompile(`(?m)^\s+pi\s+` + regexp.QuoteMeta(sub) + `(,|\s)`).MatchString(help)
-}
-
-// piThinking is the --thinking option's level list ("Set thinking level: off, minimal, …"), or nil.
-func piThinking(help string) []string {
-	_, list, ok := strings.Cut(helpOption(help, "--thinking"), "Set thinking level:")
-	if !ok {
-		return nil
-	}
-	var levels []string
-	for _, l := range strings.Split(list, ",") {
-		levels = append(levels, strings.TrimSpace(l))
-	}
-	return levels
 }

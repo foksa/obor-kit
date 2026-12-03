@@ -465,7 +465,7 @@ func TestManifestFromCache(t *testing.T) {
 		t.Errorf("Headless = %+v", h)
 	}
 	kinds := agents.WithPlugins([]agents.Kind{k})
-	if err := kinds.CheckEffort("stub", "max"); err == nil || kinds.CheckEffort("stub", "high") != nil {
+	if err := kinds.CheckEffort("stub", "", nil, "max"); err == nil || kinds.CheckEffort("stub", "", nil, "high") != nil {
 		t.Errorf("effort max: %v, want refused (efforts low, high), high taken", err)
 	}
 	if _, err := os.Stat(ran); err == nil {
@@ -718,6 +718,58 @@ cat >"$REQ"; echo '{"version":1,"how":"the args name it","registered":true}'`)
 		if !strings.Contains(how, want) || reg || static {
 			t.Errorf("a failed mcp-lane: %q, %v, %v; want %q, nothing registered", how, reg, static, want)
 		}
+	}
+}
+
+// TestEffortsCall: with efforts_call, an effort is checked against the kind's efforts reply to the model and its args,
+// not the manifest's efforts (an effort outside the reply refused naming its source; one inside it taken), and the
+// Setup page's list is the reply's; a failed call is no list, its error the WARN, and the effort passes. A manifest
+// without efforts_call answers no list.
+func TestEffortsCall(t *testing.T) {
+	m := `{"version":1,"name":"stub","status":"terminal","efforts":["low"],"efforts_call":true,"mcp_lane":{"how":"x"}}`
+	stub(t, reply(m), `cat >"$REQ"; echo '{"version":1,"efforts":["low","high"],"source":"stub 1.0 --help"}'`)
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	kinds := agents.WithPlugins([]agents.Kind{k})
+	if err := kinds.CheckEffort("stub", "m-1", []string{"--model", "m-1"}, "high"); err != nil {
+		t.Errorf("high, in the reply but not the manifest's efforts: %v, want taken", err)
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call  string   `json:"call"`
+		Model string   `json:"model"`
+		Args  []string `json:"args"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "efforts" || req.Model != "m-1" ||
+		!slices.Equal(req.Args, []string{"--model", "m-1"}) {
+		t.Errorf("request %s (%v), want efforts with the model and its args", b, err)
+	}
+	want := `effort "max" is not one of the efforts stub 1.0 --help lists (low, high)`
+	if err := kinds.CheckEffort("stub", "m-1", nil, "max"); err == nil || err.Error() != want {
+		t.Errorf("max: %v, want %q", err, want)
+	}
+	if got := agents.EffortsOf(k, "m-1", nil); !slices.Equal(got, []string{"low", "high"}) {
+		t.Errorf("the Setup page's list = %q, want the reply's", got)
+	}
+
+	stub(t, reply(m), "cat >/dev/null; exit 3")
+	var log bytes.Buffer
+	old := agents.Log
+	agents.Log = &log
+	err = kinds.CheckEffort("stub", "m-1", nil, "max")
+	agents.Log = old
+	if err != nil || !strings.Contains(log.String(), "obor: WARN kind stub: could not read the efforts stub takes (kind stub: efforts: exit 3") ||
+		!strings.HasSuffix(log.String(), ": effort max goes to it unchecked\n") {
+		t.Errorf("a failed efforts call: %v, logged %q; want the effort passed with a WARN naming why", err, log.String())
+	}
+
+	if k, _ := kind(t, "exit 1"); func() bool { _, ok := k.EffortList("m", nil); return ok }() {
+		t.Error("a manifest without efforts_call answered a list")
 	}
 }
 
