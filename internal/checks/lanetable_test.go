@@ -16,26 +16,9 @@ import (
 
 // The lane table's tests that need no git; the ones over real git are lanetable_integration_test.go's.
 
-// A configured lane with no worktree is missing: no git read, no branch, no type. A plain project (no git): the lane
-// table never asks git about a lane that is not there.
-func TestMissingLane(t *testing.T) {
-	p := testkit.NewPlain(t)
-	p.Config(testkit.Set("lanes.count", 1))
-	c, err := config.Load(p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.LaneCount() != 1 {
-		t.Fatalf("precondition: lanes %d, want 1", c.LaneCount())
-	}
-	s := NewLaneTable(context.Background(), c).States()
-	if len(s) != 1 || s[0].Name != "L-01" || s[0].State != "missing" || s[0].Branch != "" || s[0].Type != "" {
-		t.Errorf("States = %+v", s)
-	}
-}
-
-// A lane whose serve add has not finished (its add marker there) is missing whatever its worktree holds, with no git
-// read; with the marker gone the same clean worktree is free. Git is the table's fake: rev-parse names the lane dir,
+// A configured lane with no worktree is missing: no git read, no branch, no type. A lane whose serve add has not
+// finished (its add marker there) is missing whatever its worktree holds, with no git read; with the marker gone the
+// same clean worktree is free. Git is the table's fake: rev-parse names the lane dir,
 // status nothing.
 func TestLanePendingAddIsMissing(t *testing.T) {
 	p := testkit.NewPlain(t)
@@ -45,6 +28,10 @@ func TestLanePendingAddIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := c.Lanes()[0].Dir
+	if l := NewLaneTable(context.Background(), c).LaneState(c.Lanes()[0]); l.State != "missing" || l.Reason != "" ||
+		l.Branch != "" || l.Type != "" {
+		t.Errorf("no lane dir: %+v; want missing, no reason, branch or type", l)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

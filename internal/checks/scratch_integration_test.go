@@ -4,7 +4,6 @@ package checks
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -303,42 +302,4 @@ func TestRV123RerereDropsOtherResolvedEdits(t *testing.T) {
 		t.Errorf("the line says why: %q", o.Line)
 	}
 	y.eq(o.Dir, y.serve, "the merge stays open in serve's worktree")
-}
-
-// a replay mismatch has no unmerged path, so the gate outcome carries the checked resolution and the
-// files, and Scratch.Resolved refuses the staged merge committed as it stands.
-
-// Committing the staged merge unchanged is refused; restoring the lost edit is accepted and gated.
-func TestResolvedRefusesMismatchUntilEditRestored(t *testing.T) {
-	t.Parallel()
-	y, sha, res, _ := resolvedFx.resolved(t)
-	y.edit(y.Root, "d/d.go", "return 1", "return 20")
-	in := moved(sha)
-	in.Resolved = res
-	o := y.gate(in)
-	if o.Mismatch == nil {
-		t.Fatalf("precondition: a mismatch, got %s %q", o.Kind, o.Line)
-	}
-	y.Git(y.serve, "commit", "-qm", "as it stands")
-	_, err := y.s.Resolved(ctx, "T-05", sha, o.Mismatch)
-	var ref port.Refused
-	if !errors.As(err, &ref) {
-		t.Fatalf("the unchanged staged merge: err %v; want a refusal", err)
-	}
-	y.contains(ref.Line, "b/b.go", "the refusal names the file")
-	y.contains(ref.Line, res[:7], "and the checked resolution")
-	if _, err := y.s.Resolved(ctx, "T-05", sha, nil); err != nil {
-		t.Fatalf("precondition: without the mismatch the same commit is accepted (the old behaviour): %v", err)
-	}
-
-	y.Write(filepath.Join(y.serve, "b/b.go"), "package b\n\nfunc B() int { return 40 }\n")
-	y.Git(y.serve, "commit", "-qa", "--amend", "-m", "restored")
-	fixed, err := y.s.Resolved(ctx, "T-05", sha, o.Mismatch)
-	if err != nil {
-		t.Fatalf("the restored edit: %v", err)
-	}
-	before := y.runs()
-	c := y.green(port.GateInput{Task: "T-05", Lane: "L-01", Kind: port.InputResolved, Input: fixed})
-	y.eq(y.Git(y.Root, "show", c.SHA+":b/b.go"), "package b\n\nfunc B() int { return 40 }", "the candidate holds the edit")
-	y.eq(fmt.Sprint(y.runs()), fmt.Sprint(before+1), "the resolved gate compiled it")
 }

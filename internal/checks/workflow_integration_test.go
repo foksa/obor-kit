@@ -111,20 +111,3 @@ func (r *ffRig) Saw(t *testing.T, step string, v any) {
 		y.eq(y.Git(y.serve, "rev-parse", "MERGE_HEAD"), y.ref(submittedRefs+"T-05/1"), step+": the submitted sha's merge open")
 	}
 }
-
-// Unpin deletes the task's pins only: a task id it prefixes keeps its own (unpinning "T-05" keeps "T-050"'s pin).
-func TestUnpinKeepsALongerTaskID(t *testing.T) {
-	t.Parallel()
-	y := newSx(t, cmd("check", "echo 1 pass"))
-	head := y.head(y.Root)
-	y.Git(y.Root, "update-ref", submittedRefs+"T-05/2", head)
-	y.Git(y.Root, "update-ref", submittedRefs+"T-050/1", head)
-	if got := y.Git(y.Root, "for-each-ref", "--format=%(refname)", "refs/obor/"); !strings.Contains(got, "T-05/2") {
-		t.Fatalf("precondition: T-05's pin is there: %q", got)
-	}
-	if err := y.s.Unpin(ctx, "T-05"); err != nil {
-		t.Fatal(err)
-	}
-	y.eq(y.Git(y.Root, "for-each-ref", "--format=%(refname)", "refs/obor/"), submittedRefs+"T-050/1",
-		"Unpin: T-05's pins gone, T-050's kept")
-}

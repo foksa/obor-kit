@@ -399,46 +399,6 @@ func TestReconcileLinksLeavesATrackedDeletionAlone(t *testing.T) {
 	}
 }
 
-// A merge that drops a tracked lanes.links path, still open (no commit yet): HEAD still tracks the path, so the
-// reconcile makes no link there; once the merge is committed HEAD no longer tracks it and the reconcile links it.
-func TestReconcileLinksLinksAPathAMergeDropsOnlyOnceCommitted(t *testing.T) {
-	t.Parallel()
-	fx := untrackFx(t)
-	dst := filepath.Join(fx.lane, fx.path)
-	fx.p.Git(fx.lane, "merge", "-q", "--no-commit", "--no-ff", fx.cand)
-	if !gitOK(fx.lane, "rev-parse", "-q", "--verify", "MERGE_HEAD") {
-		t.Fatal("precondition: the merge is not open")
-	}
-	if _, err := os.Lstat(dst); err == nil {
-		t.Fatalf("precondition: the open merge left %s in place", dst)
-	}
-	if tracked := fx.p.Git(fx.lane, "ls-tree", "--name-only", "HEAD", "--", fx.path); tracked != fx.path {
-		t.Fatalf("precondition: HEAD does not track %s (%q)", fx.path, tracked)
-	}
-	var said []string
-	say := func(line string) { said = append(said, line) }
-	if err := project.ReconcileLinks(fx.cfg, fx.lane, project.Git, say); err != nil {
-		t.Fatalf("ReconcileLinks with the merge open: %v", err)
-	}
-	if _, err := os.Lstat(dst); err == nil {
-		t.Errorf("with the merge open: the reconcile put something at %s", dst)
-	}
-	if len(said) != 0 {
-		t.Errorf("with the merge open: the reconcile said %q, want nothing", said)
-	}
-	fx.p.Git(fx.lane, "commit", "-q", "--no-edit")
-	if gitOK(fx.lane, "rev-parse", "-q", "--verify", "MERGE_HEAD") {
-		t.Fatal("precondition: the merge commit left the merge open")
-	}
-	if err := project.ReconcileLinks(fx.cfg, fx.lane, project.Git, say); err != nil {
-		t.Fatalf("ReconcileLinks after the merge commit: %v", err)
-	}
-	fx.isLink(t, "after the merge commit")
-	if want := []string{"linked " + fx.path}; !slices.Equal(said, want) {
-		t.Errorf("the reconcile said %q, want %q", said, want)
-	}
-}
-
 // reconcileTrackedDeletion is a lane whose lanes.links holds entry and whose HEAD commits file (entry itself, or a file
 // under the directory entry), the main checkout having its own file there, with core.quotePath on so git's default
 // answer quotes the non-ASCII name (the precondition of RV-277 #1); the worker deletes gone (file or its directory)

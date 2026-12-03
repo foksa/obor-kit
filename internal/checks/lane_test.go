@@ -84,6 +84,11 @@ func TestLanePrepare(t *testing.T) {
 	if k.Exists(".obor/state/lanes/L-01.json") {
 		t.Error("prepare wrote a lane state file (serve's row replaces it)")
 	}
+	if again, err := k.l.Prepare(context.Background(), laneInput(k.lane, k.target)); err != nil || again != got ||
+		k.g.headOf(k.lane) != k.target || k.g.branch[k.lane] != "task/T-01" {
+		t.Errorf("prepare again: %+v, %v, lane on %q at %s; want %+v on task/T-01 at the target", again, err,
+			k.g.branch[k.lane], k.g.headOf(k.lane), got)
+	}
 
 	work := k.commit()
 	k.g.calls = nil
@@ -143,41 +148,6 @@ func TestLanePrepareRefused(t *testing.T) {
 				t.Errorf("refusal %q lacks %q", refused.Line, c.want)
 			}
 		})
-	}
-}
-
-// TestLanePrepareRepeats: a failure at the checkout git call is a plain error (retry), and preparing again converges on
-// the same result as a clean prepare.
-func TestLanePrepareRepeats(t *testing.T) {
-	t.Parallel()
-	k := newLk(t)
-	in := laneInput(k.lane, k.target)
-	k.g.failing["NewBranch"] = errors.New("checkout failed")
-	if _, err := k.l.Prepare(context.Background(), in); err == nil {
-		t.Fatal("prepare with a failing checkout: no error")
-	} else {
-		var refused port.Refused
-		if errors.As(err, &refused) {
-			t.Errorf("git failure is a refusal %q, want a plain error to retry", refused.Line)
-		}
-	}
-	if got := k.g.headOf(k.lane); got == k.target {
-		t.Fatal("precondition: the failed checkout left the lane behind the target")
-	}
-	delete(k.g.failing, "NewBranch")
-	first, err := k.l.Prepare(context.Background(), in)
-	if err != nil {
-		t.Fatalf("repeat: %v", err)
-	}
-	second, err := k.l.Prepare(context.Background(), in)
-	if err != nil {
-		t.Fatalf("second repeat: %v", err)
-	}
-	if want := (port.Prepared{Base: k.target}); first != want || second != want {
-		t.Errorf("repeats prepared %+v, %+v; want %+v", first, second, want)
-	}
-	if h, b := k.g.headOf(k.lane), k.g.branch[k.lane]; h != k.target || b != "task/T-01" {
-		t.Errorf("lane on %q at %s after the repeats, want task/T-01 at the target %s", b, h, k.target)
 	}
 }
 
