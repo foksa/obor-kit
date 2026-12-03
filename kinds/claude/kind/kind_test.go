@@ -415,6 +415,17 @@ func TestStartArgsSettings(t *testing.T) {
 	}
 }
 
+// A start is refused when the args' merged settings (a --settings file included) name disableAllHooks true: obor's
+// guard rides on the hooks. A custom role's args reach the start as args, so they are refused the same way.
+func TestStartRefusesDisableAllHooks(t *testing.T) {
+	k := claude(t)
+	file := filepath.Join(tree(t, map[string]string{"off.json": `{"disableAllHooks":true}`}), "off.json")
+	in := agents.Start{Args: []string{"--model", "opus"}, RoleArgs: []string{"--settings", file}, Env: noHome}
+	if _, err := agents.StartOf(k, in); err == nil || !strings.Contains(err.Error(), "disableAllHooks") {
+		t.Errorf("start = %v, want it refused, naming disableAllHooks", err)
+	}
+}
+
 // A lane's start (StrictMCP) is strict on the inline config of the project's approved .mcp.json servers and obor's:
 // the user's own servers never reach it, and no state file of servers is written.
 func TestStartMCPLane(t *testing.T) {

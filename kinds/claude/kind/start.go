@@ -61,13 +61,21 @@ func MCPConfig(kit string) string { return mcpConfig(kit, "") }
 // validate warns). The args' own settings rank above both (their keys win). A start that runs no subagents
 // (no_subagents: a worker, the owner's drive agent, the integrator) denies Claude's subagent tools after every merge,
 // so neither the project nor the args can leave one on. A trimmed start names its agent (the file's name): one that
-// names none is refused.
+// names none is refused. The args' merged settings that switch the hooks off (disableAllHooks true, a --settings file
+// included) refuse the start: obor's guard rides on them.
 func start(in request) map[string]any {
 	proj, _ := projectSettings(in.Dir)
 	args := withEffort(in.Args, in.Effort)
 	args, fromArgs, err := argsSettings(args, in.Dir)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
+	}
+	// config validate's check start reads no file the args name, so only a launch refuses what a settings file turns
+	// off; validate's own hook-off check covers the args' inline JSON.
+	if !in.Check {
+		if off, ok := fromArgs["disableAllHooks"].(bool); ok && off {
+			return map[string]any{"error": "the args' --settings name disableAllHooks true: it turns off obor's guard hooks (the plugin's hooks): remove it"}
+		}
 	}
 	if in.StrictMCP {
 		args = withStrict(args)

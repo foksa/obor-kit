@@ -126,8 +126,8 @@ var UpgradeKindArgs = func() map[string][]string {
 func SeedKinds() []string { return slices.Sorted(maps.Keys(UpgradeKindArgs)) }
 
 // KindArgsFills are the kinds of UpgradeKindArgs (SeedKinds' order) that an agents.models entry of c names and whose
-// agents.kinds.<kind> has no args key: what `obor setup agents` writes the seed for. c is the shared config (LoadMain)
-// for setup's fill, the merged one for config validate's warning.
+// agents.kinds.<kind> has no args key: what `obor setup agents` writes the seed for, and what launch.build refuses a
+// typed start of. c is the shared config (LoadMain) for setup's fill, the merged one for config validate's warning.
 func (c *Config) KindArgsFills() []string {
 	var out []string
 	for _, kind := range SeedKinds() {

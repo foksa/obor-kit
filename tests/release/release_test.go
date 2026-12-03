@@ -869,7 +869,7 @@ func TestMakeShip(t *testing.T) {
 	}
 	// The ship did its work and then failed at the tell: its four lines are all there, then the repair.
 	for _, want := range []string{"pushed main up to " + f.headShort(t) + " (checksums: v1.2.4) and v1.2.4", "published v1.2.4",
-		"installed the kit", "serves and web follow the new binary within a minute", "FAIL axis-alies: send: serve down",
+		"installed the kit", "serves and web follow the new binary within 30 s when idle, else when their work ends (30 minutes at most)", "FAIL axis-alies: send: serve down",
 		"obor send <project>"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("a failing notify must leave %q after the reminder (failed %v):\n%s", want, failed, out)
@@ -900,7 +900,7 @@ func TestMakeShip(t *testing.T) {
 	}
 	out, failed = f.make(t, "ship")
 	if failed || !strings.Contains(out, "told the leads") ||
-		!strings.Contains(out, "serves and web follow the new binary within a minute") {
+		!strings.Contains(out, "serves and web follow the new binary within 30 s when idle, else when their work ends (30 minutes at most)") {
 		t.Fatalf("the ship with a working notify must succeed and tell the leads (failed %v):\n%s", failed, out)
 	}
 	if strings.Contains(out, "restarted the serves") {
@@ -914,7 +914,7 @@ func TestMakeShip(t *testing.T) {
 		t.Fatalf("the second ship failed:\n%s", out)
 	}
 	for _, want := range []string{"push skipped", "publish skipped", "install skipped",
-		"serves and web follow the new binary within a minute", "told the leads"} {
+		"serves and web follow the new binary within 30 s when idle, else when their work ends (30 minutes at most)", "told the leads"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the second ship does not say %q:\n%s", want, out)
 		}

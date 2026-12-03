@@ -281,7 +281,8 @@ func spec(id, model string) string {
 }
 
 // step2: the new build replaces the old: the guide's steps in each project (the old serves still run, as they do
-// while the owner re-runs the installer), then each serve stopped as launchd stops it.
+// while the owner re-runs the installer), a clean config validate (no absent agents.kinds.<kind>.args), then each
+// serve stopped as launchd stops it.
 func (w *world) step2() error {
 	blocks, err := guideSteps(w.c.guide, w.c.prev, w.c.next)
 	if err != nil {
@@ -297,6 +298,14 @@ func (w *world) step2() error {
 				return fail(2, out, "the v%s steps of the guide in %s", b.version, p.name)
 			}
 			w.c.log("step 2: v%s steps in %s:\n%s", b.version, p.name, out)
+		}
+		// The guide leaves no seeded kind without its args key: a typed start of it would be refused.
+		out, ok := w.obor(p.root, "config", "validate")
+		if !ok || hasFail(out) {
+			return fail(2, out, "obor config validate in %s after the guide's steps", p.name)
+		}
+		if line := regexp.MustCompile(`(?m)^WARN agents\.kinds\.[^.]+\.args\b`).FindString(out); line != "" {
+			return fail(2, out, "%s: the guide's steps leave %s", p.name, line)
 		}
 	}
 	for _, p := range w.projs {

@@ -50,6 +50,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -1199,7 +1200,8 @@ func roleEnv(role string) string {
 // the type's ("": the type's), resume or the first prompt; its argv returned, t.env its own env (OpenCode's
 // model and effort, its generated config) for the env line, t.session the session obor names for it. An agent with
 // neither type nor role starts with no launch args: the kind's start over none, still with its env (OpenCode: its
-// generated config). An effort the start cannot carry is a Fail (nothing stopped yet).
+// generated config). An effort the start cannot carry, and a typed start of a seeded kind whose
+// agents.kinds.<kind>.args key is absent, are Fails (nothing stopped yet).
 func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, error) {
 	b := startSpec{Agent: t.agent, Kind: t.kind, Role: t.info.Role, Effort: effort, Dir: t.info.Cwd, Resume: resume,
 		Prompt: prompt, Bare: t.info.Type == "" && t.info.Role == ""}
@@ -1207,6 +1209,11 @@ func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, er
 	if t.info.Type != "" {
 		lt, _ := l.Cfg.Model(t.info.Type)
 		b.Kind, b.Args, model = lt.Kind, lt.Args, lt.ID
+		// A seeded kind's args are the project's: setup writes them, or "args": [] says none. Without the key the
+		// agent would start with no permission flags, so the start is refused before anything is stopped.
+		if slices.Contains(l.Cfg.KindArgsFills(), b.Kind) {
+			return nil, project.Failf("%s: agents.kinds.%s.args is absent: run obor setup agents (or set \"args\": [] for none)", t.agent, b.Kind)
+		}
 	}
 	if !b.Bare {
 		if err := l.Cfg.Kinds().CheckEffort(b.Kind, model, b.Args, effort); err != nil { // one the args cannot carry: the start's error

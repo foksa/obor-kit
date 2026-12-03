@@ -526,6 +526,26 @@ func TestStartRefusedWhenTheSettingsFileCannotBeWritten(t *testing.T) {
 	}
 }
 
+// A typed start of a seeded kind whose agents.kinds.<kind>.args key is absent is refused before anything is stopped:
+// without the key the agent would start with none of the project's permission flags (or "args": [] says none).
+func TestStartArgsAbsentRefused(t *testing.T) {
+	t.Parallel()
+	x := setup(t,
+		testkit.Set("agents.roles", `{"reviewer":"opus"}`),
+		func(c map[string]any) {
+			delete(c["agents"].(map[string]any)["kinds"].(map[string]any), "claude")
+		})
+	x.agent("w1:p7", "pj-rev", "claude", "idle")
+	out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true})
+	if ok {
+		t.Fatalf("a start without agents.kinds.claude.args ran: %s", out)
+	}
+	eq(t, failLine(out), `FAIL pj-rev: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`, "result")
+	if n := len(x.calls("Stop")) + len(x.calls("Write")) + len(x.calls("Start")); n != 0 {
+		t.Errorf("%d calls stopped, typed or started, want none", n)
+	}
+}
+
 // index is the position of the first request matching query (-1: none).
 func (x *fx) index(query string) int {
 	for i, c := range x.f.Calls() {
