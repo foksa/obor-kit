@@ -51,9 +51,11 @@ otherwise.
 - Auto mode can't check `bash -c '…'` scripts that contain `rm` → a permission prompt that auto-denies after ~2 min.
   Write probes to a script file in the scratchpad and run it.
 - Spawning panes/agents can be blocked by the auto-mode classifier → ask the user.
-- An agent can't `/clear` itself; send `/clear` via `herdr agent prompt <pane id> "/clear"` — the pane id, not the
-  agent name (herdr drops a name at times, and obor never reads it). If the pane shows the Background tasks
-  panel, send `esc` first — only while the agent is idle: Esc interrupts a working turn.
+- An agent can't `/clear` itself; send `/clear` to the pane by id, not by agent name (herdr drops a name at times, and
+  obor never reads it): herdr `herdr agent prompt <pane id> "/clear"`; hc `hc send <terminal id> "/clear"`; Rex
+  `rex send -b block:<id> "/clear"` then `rex send-key -b block:<id> enter`. If the pane shows the Background tasks
+  panel, send `esc` first (`herdr agent send-keys`, `hc keys`, Rex's `send-key`) — only while the agent is idle: Esc
+  interrupts a working turn.
 - TaskStop on a background shell can leave its child script running → check by script path, kill by PID.
 - Claude panes except leads start with Remote Control and auto memory off (only the lead on the phone and with auto
   memory), on their own settings file (`--setting-sources project,local --settings .obor/state/settings/<agent>.json`:

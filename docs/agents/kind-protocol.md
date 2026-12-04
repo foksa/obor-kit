@@ -73,7 +73,7 @@ definitions belong in `.mcp.json` (`mcp_project_file`), and its status is `termi
 ```
 
 - `agents.kinds.<name>.plugin`: the executable (relative: to the project root). `<name>` is the kind's name everywhere
-  (`agents.models.<model>.kind`, herdr's `--kind`).
+  (`agents.models.<model>.kind`, herdr's `--kind`). On herdr a kind's name must be one of herdr's agent kinds.
 - A kit kind (`claude`, `codex`, `opencode`, `agy`, `pi`: `config.KitKinds`) needs no line: obor answers it in process (`plugin.Local`
   has its handler), so no process runs, no manifest is cached, and `obor setup agents` and serve skip it. A line naming
   the kit binary (or a path whose base name is that binary) is redundant: `obor config validate` warns of it and
@@ -240,7 +240,7 @@ What the CLI has no switch for stays visible.
 | Field | Meaning (the `agents` field it fills) |
 |---|---|
 | `version`, `name` | 1, and the config's `<name>`: anything else is refused |
-| `status` | where the agents' status and turns come from (`Caps.Status`): `terminal` (herdr's agent detection), `hooks` (the kind's hooks report turns), `transcript` (`turn` reads them from the session's transcript) |
+| `status` | where the agents' status and turns come from (`Caps.Status`): `terminal` (the terminal's agent detection: herdr's own, else the `app` an agent reports in OSC 7501), `hooks` (the kind's hooks report turns), `transcript` (`turn` reads them from the session's transcript) |
 | `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
 "Lines to the lead"); `typed_prompts` (absent: false) says its `user-prompt-submit` carries a person's typed text only for a prompt a person typed (obor's own lines come tagged `[obor] ` or `[obor `), so the lead's hook reports the owner's typed prompt to serve (an owner-wait's end; design "Lines to the lead"); `app` is the name its agents report in a terminal's status (hc's OSC 7501 `status.app`; `""`: the kind's name). `Caps.Transcript` is `transcript` being set |
 | `efforts` | the values a model ref's `:<effort>` may take (`Efforts`; none: no effort) |
@@ -267,9 +267,9 @@ What the CLI has no switch for stays visible.
 ## Where the core branches on status
 
 `Caps.Status` says where a kind's agent status and turns come from. The core reads it through `agents.TurnsRead` (status `transcript`) in
-`internal/herdr/panes.go` (`Panes.Turn`: a pane's last turn is read from its transcript) and `internal/app/stopped.go`
+`AgentActivity.Turn` (`internal/app/activity.go`, answered by `internal/activity`) and `internal/app/stopped.go`
 (`turnsRead`: a worker's or role agent's stop and its end are read from the transcript). `terminal` and `hooks` change
-nothing yet: herdr's agent detection still gives every pane its status. Claude: `terminal`, Codex `transcript`,
+nothing yet: the terminal's agent detection still gives every pane its status. Claude: `terminal`, Codex `transcript`,
 OpenCode `terminal`.
 
 ## Hook transport
@@ -280,8 +280,8 @@ same calls (`opencode/obor.js`; agy's transport, which the project's `.agents/ho
 hook`: that command answers in process, and agy's transport runs obor's hook in process too, so a tool call starts
 obor once after the shim). A transport reads its CLI's event, runs `obor hook <name>` with the event's JSON on stdin
 and reads the answer; a transport that only rewrites events holds none of obor's rules. The hooks read the agent from
-its environment (`OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, and the pane's `HERDR_PANE_ID`), so a transport passes it
-through.
+its environment (`OBOR_ROLE`, `OBOR_LANE`, `OBOR_PANE`, and the pane's own variable: herdr's `HERDR_PANE_ID`, hc's
+`HC_TERMINAL_ID`, Rex's `REX_BLOCK`), so a transport passes it through.
 
 `bin/obor` runs both of those on its hook path: it never fetches a binary there, runs the first one that has the
 command (`hook <name>`, or `kind` for `obor kind <name> hook`), and

@@ -32,8 +32,8 @@ none of this replaces the task, and "nothing to flag" needs no line.
   (`make build` → `dist/obor`), with the kit's plugin kinds linked into it (`kinds/claude`, `kinds/codex`,
   `kinds/opencode`, `kinds/agy`, `kinds/pi`; no `obor-kind-*` binary is built, shipped or fetched); `bin/obor` is the only bash (bash 3.2
   compatible, macOS).
-- Runtime deps: **git, herdr, jq** (jq only in the `bin/obor` shim) + the binary. No python, node or bun in shipped
-  code.
+- Runtime deps: **git, a terminal (herdr, hc or rex), jq** (jq only in the `bin/obor` shim) + the binary. No python,
+  node or bun in shipped code.
 - Timeouts through `context`; processes that may leave children run as a process group (`run.Group`).
 - Hooks: fast, no network, never block on herdr; no-op outside an obor project (no `.obor/config.json`).
 

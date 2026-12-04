@@ -91,12 +91,12 @@ review request that follows the last merge is work, not idle), it sends you one 
 - `obor idle` — the state: `IDLE, not acknowledged since <time> (last: …)` or `IDLE: <why>`; before the first merge
   or drop `IDLE (last: no merge yet)`; `NOT IDLE: <what is in flight>` — the task, review or agent that keeps it busy,
   e.g. `NOT IDLE: T-12 open (L-02)`, `NOT IDLE: RV-4 verify pending`, `NOT IDLE: ob-deep-dive holds a brief`.
-- Unacknowledged 30 minutes after the line: one more line to you and a herdr notification to the owner; after that
-  only `obor status` and obor web show `idle, not acknowledged since <time>` (never a third line). After a serve
+- Unacknowledged 30 minutes after the line: one more line to you and the terminal's notification to the owner; after
+  that only `obor status` and obor web show `idle, not acknowledged since <time>` (never a third line). After a serve
   crash a line may come twice; a restart during the minute starts it again.
 - `obor idle --owner "<what you wait on>"` — you wait on the owner (idle or not, tasks may still run): it acknowledges
-  the state in force and the owner gets one herdr notification, `obor: <project> waits on you`. While the wait is in
-  force each new state gets one line that needs no answer:
+  the state in force and the owner gets one notification from the terminal, `obor: <project> waits on you`. While the
+  wait is in force each new state gets one line that needs no answer:
 
       [obor] idle: nothing in flight (last: T-xx merged <sha7>); waiting on owner: <why> — dispatch what does not need them
 
@@ -306,9 +306,9 @@ set` refuses a model the config lacks) puts those models first, then the level's
   `--force` is only for a worker that keeps working after Escape (or has
   background tasks): without it that stop is a needs-you naming `obor drop T-xx --force`, nothing freed. A refused free
   (a dirty lane without `--discard`) is a needs-you naming `--discard`, the worker stopped already: `obor drop T-xx
-  --discard` frees it. Any other stop that fails (a quit timeout, a forced stop failing, herdr unreachable, two panes
-  claiming the worker) is a needs-you too, nothing freed: fix what it names, then `obor resume T-xx` retries. `obor restart <agent> --stop` stops the
-  same way.
+  --discard` frees it. Any other stop that fails (a quit timeout, a forced stop failing, the terminal unreachable, two
+  panes claiming the worker) is a needs-you too, nothing freed: fix what it names, then `obor resume T-xx` retries.
+  `obor restart <agent> --stop` stops the same way.
 - `obor restart <lane's worker>` while its lane has a task restarts it with the task's open job: a fresh session gets
   the job's wake as its first prompt, a resumed one has it typed (`job T-xx/n/work: its wake …`). It never leaves an
   idle worker with no job; with no task on the lane it is unchanged.
@@ -317,9 +317,9 @@ set` refuses a model the config lacks) puts those models first, then the level's
 `obor stop ["<why>"] [--force]` puts the project to sleep: serve paused first, every agent but yours stopped, serve
 ended, the project out of `obor projects`, its hooks standing down (`STOPPED <name>`; files and config stay). A task in
 progress refuses it; `--force` goes on and keeps those tasks open in the log — `obor start` wakes the project and they
-continue there. It refuses from a worker lane, with serve down (start it first), and when herdr does not answer; a serve
-that is not launchd's (in a pane, or run by hand) is asked to exit over its socket. `obor start` installs serve again,
-registers the project and ends the stop's pause (`STARTED <name>`; agents start on first use).
+continue there. It refuses from a worker lane, with serve down (start it first), and when the terminal does not
+answer; a serve that is not launchd's (in a pane, or run by hand) is asked to exit over its socket. `obor start`
+installs serve again, registers the project and ends the stop's pause (`STARTED <name>`; agents start on first use).
 
 ## obor uninstall
 `obor uninstall [--dry-run] [--discard] [--purge] [--force]` undoes what `obor init` set up, in reverse order, and
