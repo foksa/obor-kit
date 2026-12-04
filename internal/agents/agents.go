@@ -836,14 +836,15 @@ type EffortLister interface {
 var Log io.Writer = os.Stderr
 
 // EffortsOf are the efforts a start of model with args of k takes: the list its CLI states (EffortLister), else its
-// Efforts; empty: any (a lister's) or none (the Setup page's list).
-func EffortsOf(k Kind, model string, args []string) []string {
+// Efforts. anyEffort: the kind's CLI states no list for that start, or none could be read, so any value passes
+// (checkListed); an empty list without it: the kind takes no effort.
+func EffortsOf(k Kind, model string, args []string) (list []string, anyEffort bool) {
 	if l, ok := k.(EffortLister); ok {
-		if list, ok := l.EffortList(model, args); ok {
-			return list.List
+		if read, ok := l.EffortList(model, args); ok {
+			return read.List, len(read.List) == 0
 		}
 	}
-	return k.Efforts()
+	return k.Efforts(), false
 }
 
 // ArgsChecker is a kind whose effort also depends on the type's args (OpenCode: --model; a plugin kind asks its

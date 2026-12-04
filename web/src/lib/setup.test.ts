@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addRef, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, move, NO_MODEL, roleModelOptions, pauseBody, show, splitRef, stage, usedBy, value,
+  addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, move, NO_MODEL, roleModelOptions, pauseBody, show, splitRef, stage, usedBy, value,
 } from "./setup";
 import type { Setup } from "./types";
 
@@ -9,12 +9,12 @@ const s: Setup = {
   difficulty: [{ level: "hard", types: ["opus:high"] }, { level: "medium", types: ["deepseek", "sonnet:medium"] }, { level: "simple", types: [] }],
   types: [],
   models: [
-    { name: "opus", kind: "claude", model: "opus", efforts: CLAUDE, paused: null },
-    { name: "sonnet", kind: "claude", model: "sonnet", efforts: CLAUDE, paused: null },
-    { name: "haiku", kind: "claude", model: "haiku", efforts: CLAUDE, paused: { until: null, reason: "quota", by: "owner" } },
-    { name: "fable", kind: "claude", model: "fable", efforts: CLAUDE, paused: null },
-    { name: "deepseek", kind: "opencode", model: "opencode-go/deepseek", efforts: [], paused: null },
-    { name: "terra", kind: "codex", model: "gpt-6.1-terra", efforts: ["low", "medium", "high", "xhigh"], paused: null },
+    { name: "opus", kind: "claude", model: "opus", efforts: CLAUDE, any_effort: false, paused: null },
+    { name: "sonnet", kind: "claude", model: "sonnet", efforts: CLAUDE, any_effort: false, paused: null },
+    { name: "haiku", kind: "claude", model: "haiku", efforts: CLAUDE, any_effort: false, paused: { until: null, reason: "quota", by: "owner" } },
+    { name: "fable", kind: "claude", model: "fable", efforts: CLAUDE, any_effort: false, paused: null },
+    { name: "deepseek", kind: "opencode", model: "opencode-go/deepseek", efforts: [], any_effort: true, paused: null },
+    { name: "terra", kind: "codex", model: "gpt-6.1-terra", efforts: ["low", "medium", "high", "xhigh"], any_effort: false, paused: null },
   ],
   kinds: [{ name: "claude", args: [] }],
   lanes: [
@@ -82,6 +82,24 @@ describe("the Setup page's controls", () => {
     expect(efforts(s, "terra")).toEqual(["low", "medium", "high", "xhigh"]);
     expect(efforts(s, "deepseek")).toEqual([]);
     expect(efforts(s, "nope")).toEqual([]);
+  });
+  it("takes any typed effort for a model whose kind lists none, never for one with a list, none or an unknown model", () => {
+    const plain = { ...s, models: [...s.models, { name: "plain", kind: "x", model: "", efforts: [], any_effort: false, paused: null }] };
+    expect(efforts(plain, "deepseek")).toEqual([]);
+    expect(anyEffort(plain, "deepseek")).toBe(true);
+    expect(anyEffort(plain, "terra")).toBe(false);
+    expect(anyEffort(plain, "plain")).toBe(false);
+    expect(anyEffort(plain, "nope")).toBe(false);
+  });
+  it("keeps the chosen effort over a model change when the new model takes it, else the kind's own", () => {
+    const plain = { ...s, models: [...s.models, { name: "plain", kind: "x", model: "", efforts: [], any_effort: false, paused: null }] };
+    expect(keepEffort(plain, "opus", "xhigh")).toBe("xhigh"); // in the new model's list
+    expect(keepEffort(plain, "terra", "max")).toBe(""); // not in it
+    expect(keepEffort(plain, "deepseek", "max")).toBe("max"); // the kind lists none: any typed effort
+    expect(keepEffort(plain, "deepseek", " high ")).toBe("high"); // typed: trimmed
+    expect(keepEffort(plain, "deepseek", "  ")).toBe("");
+    expect(keepEffort(plain, "plain", "high")).toBe(""); // the kind takes no effort
+    expect(keepEffort(plain, "nope", "high")).toBe("");
   });
   it("names what uses each model, staged edits in", () => {
     const u = usedBy({}, s, name);

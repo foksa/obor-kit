@@ -437,12 +437,15 @@ export interface SetupType {
   effort: string;
 }
 
-// SetupModel is a model the config knows (agents.models): its kind, model id, its kind's efforts and its pause.
+// SetupModel is a model the config knows (agents.models): its kind, model id, its kind's efforts (the list, or any
+// effort: the kind's CLI states none for it or none could be read; an empty list without any_effort: no effort) and
+// its pause.
 export interface SetupModel {
   name: string;
   kind: string;
   model: string;
   efforts: string[];
+  any_effort: boolean;
   paused: Pause | null;
 }
 

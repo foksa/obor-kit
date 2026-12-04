@@ -9,8 +9,8 @@
   import { api, post } from "../lib/api";
   import { roleName } from "../lib/format";
   import {
-    addRef, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, model, move, pauseBody, roleModelOptions,
-    show, splitRef, stage, usedBy, value, type Staged, type Value,
+    addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, model, move, pauseBody,
+    roleModelOptions, show, splitRef, stage, usedBy, value, type Staged, type Value,
   } from "../lib/setup";
   import type { Setup } from "../lib/types";
   import Pill from "../ui/Pill.svelte";
@@ -100,21 +100,23 @@
     return r;
   });
 
-  // level chains: a ref's chips, and the pick (model, effort) a level's add control holds
+  // level chains: a ref's chips, and the pick (model, effort) a level's add control holds; a model change keeps the
+  // picked effort when the new model takes it
   const chain = (level: string) => ((val("agents.difficulty." + level) as string[]) || []);
   const setChain = (level: string, list: string[]) => set("agents.difficulty." + level, list);
   let pick = $state<Record<string, { m: string; e: string }>>({});
+  const pickRef = (p: { m: string; e: string }) => (s ? joinRef(p.m, keepEffort(s, p.m, p.e)) : "");
   function add(level: string) {
     const p = pick[level];
     if (!p?.m) return;
-    setChain(level, addRef(chain(level), joinRef(p.m, p.e)));
+    setChain(level, addRef(chain(level), pickRef(p)));
     pick = { ...pick, [level]: { m: "", e: "" } };
   }
 
   // a role's model change keeps its effort only when the new model's kind takes it
   function setRole(role: string, m: string, e: string) {
     if (!s) return;
-    set("agents.roles." + role, joinRef(m, efforts(s, m).includes(e) ? e : ""));
+    set("agents.roles." + role, joinRef(m, keepEffort(s, m, e)));
   }
 
   // lanes: the count, and the lanes a lower count would drop that hold a task (serve refuses it)
@@ -206,18 +208,24 @@
               {:else}<span class="muted small">no model: tasks of this level wait</span>{/each}
               <span class="addref">
                 <select class="sel add" aria-label="Model to add to {d.level}" value={p.m} disabled={busy}
-                  onchange={(e) => (pick = { ...pick, [d.level]: { m: e.currentTarget.value, e: "" } })}>
+                  onchange={(e) => (pick = { ...pick, [d.level]: { m: e.currentTarget.value, e: keepEffort(s, e.currentTarget.value, p.e) } })}>
                   <option value="">+ Add model</option>
                   {#each s.models as m (m.name)}<option value={m.name}>{m.name} · {m.kind}</option>{/each}
                 </select>
                 {#if p.m}
-                  <select class="sel" aria-label="Effort of the model to add to {d.level}" value={p.e} disabled={busy || !efforts(s, p.m).length}
-                    onchange={(e) => (pick = { ...pick, [d.level]: { m: p.m, e: e.currentTarget.value } })}>
-                    <option value="">kind's effort</option>
-                    {#each efforts(s, p.m) as e (e)}<option value={e}>{e}</option>{/each}
-                  </select>
-                  <button class="btn sm" disabled={busy || list.includes(joinRef(p.m, p.e))} onclick={() => add(d.level)}
-                    title={list.includes(joinRef(p.m, p.e)) ? "already in this level" : ""}>Add</button>
+                  {#if anyEffort(s, p.m)}
+                    <input class="sel effort" aria-label="Effort of the model to add to {d.level}" value={p.e} disabled={busy}
+                      placeholder="kind's effort" title="any effort: the kind lists none"
+                      oninput={(e) => (pick = { ...pick, [d.level]: { m: p.m, e: e.currentTarget.value } })} />
+                  {:else}
+                    <select class="sel" aria-label="Effort of the model to add to {d.level}" value={p.e} disabled={busy || !efforts(s, p.m).length}
+                      onchange={(e) => (pick = { ...pick, [d.level]: { m: p.m, e: e.currentTarget.value } })}>
+                      <option value="">kind's effort</option>
+                      {#each efforts(s, p.m) as e (e)}<option value={e}>{e}</option>{/each}
+                    </select>
+                  {/if}
+                  <button class="btn sm" disabled={busy || list.includes(pickRef(p))} onclick={() => add(d.level)}
+                    title={list.includes(pickRef(p)) ? "already in this level" : ""}>Add</button>
                 {/if}
               </span>
             </div>
@@ -316,10 +324,15 @@
                       </select>
                     </td>
                     <td>
-                      <select class="sel" class:st={isStaged(k)} aria-label="Effort of {roleName(r.role)}" value={re} disabled={busy || !rm || !efforts(s, rm).length} onchange={(e) => setRole(r.role, rm, e.currentTarget.value)}>
-                        <option value="">kind's</option>
-                        {#each efforts(s, rm) as e (e)}<option value={e}>{e}</option>{/each}
-                      </select>
+                      {#if rm && anyEffort(s, rm)}
+                        <input class="sel effort" class:st={isStaged(k)} aria-label="Effort of {roleName(r.role)}" value={re} disabled={busy}
+                          placeholder="kind's" title="any effort: the kind lists none" onchange={(e) => setRole(r.role, rm, e.currentTarget.value)} />
+                      {:else}
+                        <select class="sel" class:st={isStaged(k)} aria-label="Effort of {roleName(r.role)}" value={re} disabled={busy || !rm || !efforts(s, rm).length} onchange={(e) => setRole(r.role, rm, e.currentTarget.value)}>
+                          <option value="">kind's</option>
+                          {#each efforts(s, rm) as e (e)}<option value={e}>{e}</option>{/each}
+                        </select>
+                      {/if}
                     </td>
                   </tr>
                 {/each}
@@ -426,6 +439,7 @@
     color: var(--fg); font: 13px var(--mono); max-width: 100%; cursor: pointer;
   }
   .sel:disabled { opacity: 0.55; cursor: default; }
+  .sel.effort { width: 120px; padding-right: 10px; cursor: text; }
   .sel.st, .stepper.st .num { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
   .stepper.st .num { border-radius: 6px; }
 

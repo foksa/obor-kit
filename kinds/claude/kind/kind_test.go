@@ -539,7 +539,7 @@ func TestEfforts(t *testing.T) {
 		t.Errorf("Efforts = %q, want none in the manifest (the CLI states them)", got)
 	}
 	want := []string{"low", "medium", "high", "xhigh", "max"}
-	if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+	if got, _ := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
 		t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
 	}
 	if err := agents.CheckEffortOf(k, "", nil, "high"); err != nil {
@@ -567,7 +567,7 @@ func TestEffortsUnreadable(t *testing.T) {
 		"effort turbo goes to it unchecked\n"; log.String() != want {
 		t.Errorf("logged %q, want %q", log.String(), want)
 	}
-	if got := agents.EffortsOf(k, "", nil); got != nil {
+	if got, _ := agents.EffortsOf(k, "", nil); got != nil {
 		t.Errorf("EffortsOf with no readable list = %q, want none", got)
 	}
 }
