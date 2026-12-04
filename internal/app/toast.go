@@ -21,14 +21,20 @@ func (a *App) toast(ctx context.Context, p *proj, title, body string) {
 // serve.log and not only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a
 // caller that holds a toast's failure as a rule failure (the idle ping's call) gets the error.
 func (a *App) notify(ctx context.Context, p *proj, title, body string) error {
-	err := a.panes.Notify(ctx, title, body)
-	result := "shown"
+	var err error
 	var ns *port.NotShown
+	result := "shown"
 	switch {
-	case errors.As(err, &ns):
-		result = "not shown: " + ns.Reason
-	case err != nil:
-		result = "failed: " + err.Error()
+	case a.notifier == nil:
+		result = "not shown: no notification path"
+	default:
+		err = a.notifier(ctx, title, body)
+		switch {
+		case errors.As(err, &ns):
+			result = "not shown: " + ns.Reason
+		case err != nil:
+			result = "failed: " + err.Error()
+		}
 	}
 	a.mu.Lock()
 	key := [2]string{title, result}

@@ -13,17 +13,14 @@ import (
 	"obor/internal/app/shellpane"
 )
 
-// control.go: port.PaneControl and port.AgentStarter over a Rex server. A pane is a terminal block named by its id
+// control.go: port.PaneOps over a Rex server. A pane is a terminal block named by its id
 // alone, and every block method needs the session that holds it, so each operation first finds the block
 // (target.resolve, one call). Typing is a paste (block.event) and the keys `rex send-key` presses; Rex refuses no
-// input of its own, so obor's guard (port.GuardPrompts) in front of Prompt is the only rule: a dialog that opens
+// input of its own, so obor's guard (port.Control) in front of Prompt is the only rule: a dialog that opens
 // between the guard's read and the paste gets the text (docs/research/rex-probes.md R3: a record arrives with its
 // dialog, within ~0.1-0.25 s).
 
-var (
-	_ port.PaneControl  = (*Client)(nil)
-	_ port.AgentStarter = (*Client)(nil)
-)
+var _ port.PaneOps = (*Client)(nil)
 
 // at is a block found by its id: the session and the window that hold it ("" for a detached block) and its label.
 type at struct {
@@ -253,7 +250,7 @@ func keyArgs(session, block string, keys []string) []string {
 }
 
 // Prompt types text to the agent in pane (port.Prompter): with clear ctrl+u first, then the paste and Enter. Rex
-// refuses no input, so this is only the typing behind obor's guard (port.GuardPrompts, where the terminal is built),
+// refuses no input, so this is only the typing behind obor's guard (port.Control, where the terminal is built),
 // which read the pane first: an agent that opens a dialog, or exits, between that read and this paste gets the text.
 // began is false only when nothing was typed.
 func (cl *Client) Prompt(ctx context.Context, pane, text string, clear bool) (bool, error) {
@@ -269,22 +266,7 @@ func (cl *Client) Prompt(ctx context.Context, pane, text string, clear bool) (bo
 	return cl.write(ctx, a.Session, pane, text, true)
 }
 
-// Named is the block labelled name whose agent's report counts (Pane.Agent): obor's labels are the only names Rex's
-// blocks carry. NotFound: no such block.
-func (cl *Client) Named(ctx context.Context, name string) (port.Pane, error) {
-	ps, err := cl.Panes(ctx)
-	if err != nil {
-		return port.Pane{}, err
-	}
-	for _, p := range ps {
-		if p.Label == name && p.Agent != "" {
-			return p, nil
-		}
-	}
-	return port.Pane{}, &Error{Op: "session.list_blocks", Code: "not_found", Msg: "no live agent is labelled " + name}
-}
-
-// Start is port.AgentStarter's start on Rex: shellpane's (the agent's command line typed at the block's shell, up by
+// Start is the agent start (port.PaneOps): shellpane's (the agent's command line typed at the block's shell, up by
 // the status rule) over the block: its shell is up when something holds its foreground, a program other than its
 // shell runs there (programRuns), and its status counts only while the root record's owner is the foreground
 // (ownerRuns: a record a dead agent left reads no status). The mark is the block's label (Rex keeps no kind: the

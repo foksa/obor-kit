@@ -8,7 +8,6 @@ import (
 	"obor/internal/hc"
 	"obor/internal/hc/hctest"
 	"obor/internal/herdrapp/herdrapptest"
-	"obor/internal/osnotify"
 	"obor/internal/testkit"
 )
 
@@ -23,16 +22,17 @@ func shellCore() *hctest.Core {
 }
 
 // contractTerminal is hc's adapter over shellCore, the herdr-app window bridged to it (its new tabs' terminals start
-// on the core), as cmd/obor builds the terminal: the guard in front of its Prompt. That is the terminal every contract
-// row runs against. hc's read is one text (Recent is Screen), so it has no stale view to make (Stale nil).
+// on the core), as cmd/obor builds the terminal: the guard in front of its Prompt and a toast (a stub here: the notify
+// row shows nothing on the machine running the tests). That is the terminal every contract row runs against. hc's read
+// is one text (Recent is Screen), so it has no stale view to make (Stale nil).
 func contractTerminal() testkit.Terminal {
 	core, win := shellCore(), herdrapptest.New()
 	win.StartTerminals(core.AppTerminals(false))
 	c := core.Client()
 	c.App = win.Client()
-	// The notify row shows nothing on the machine running the tests: its notifier is a stub.
-	panes := hc.Panes{C: c, Notifier: osnotify.Notifier{Post: func(context.Context, string, string) error { return nil }}}
-	return testkit.Terminal{Control: port.GuardPrompts(c), Setup: c, Panes: panes, Group: "proj", Cwd: "/proj"}
+	panes := hc.Panes{C: c}
+	return testkit.Terminal{Control: port.Control(c), Setup: c, Panes: panes, Group: "proj", Cwd: "/proj",
+		Notify: func(context.Context, string, string) error { return nil }}
 }
 
 // TestTerminalContract runs the terminal contract (testkit.Contract) against hc's adapter over hctest, as

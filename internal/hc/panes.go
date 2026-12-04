@@ -8,7 +8,6 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
-	"obor/internal/osnotify"
 	"obor/internal/progstatus"
 )
 
@@ -89,8 +88,6 @@ type Panes struct {
 	// Core, when set, is serve's hold on the core (env.go): each Subscribe first starts a core that is down and refuses
 	// one whose environment holds another terminal's identity. nil: a subscribe only dials.
 	Core *Core
-	// Notifier shows Notify's notification (osnotify: on macOS, osascript).
-	Notifier osnotify.Notifier
 }
 
 var _ port.Panes = Panes{}
@@ -133,23 +130,4 @@ func (p Panes) Snapshot(ctx context.Context) (port.Snapshot, error) {
 		return nil
 	})
 	return out, err
-}
-
-// Note is the adapter's note on a core that lacks a call obor makes (Snapshot's Note), for obor setup show: one
-// snapshot.
-func (p Panes) Note(ctx context.Context) (string, error) {
-	snap, err := p.Snapshot(ctx)
-	if err != nil {
-		return "", err
-	}
-	return snap.Note, nil
-}
-
-// Notify: hc has no notifications of its own (HD6), so the toast is the OS's notification with the same title and body
-// (osnotify), bounded by ctx; when none shows, it is a port.NotShown with the reason.
-func (p Panes) Notify(ctx context.Context, title, body string) error {
-	if err := p.Notifier.Show(ctx, title, body); err != nil {
-		return &port.NotShown{Reason: "hc: " + err.Error()}
-	}
-	return nil
 }

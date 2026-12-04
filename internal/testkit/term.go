@@ -32,7 +32,7 @@ const (
 	OpKeys        = "keys"         // PaneControl.SendKeys
 	OpNamed       = "named"        // PaneControl.Named
 	OpPrompt      = "prompt"       // Prompter.Prompt
-	OpStart       = "start"        // AgentStarter.Start
+	OpStart       = "start"        // PaneOps.Start
 )
 
 // Call is one call the terminal got: its operation and its arguments (Text: a write's, a prompt's or a rename's text;
@@ -272,7 +272,7 @@ func (t *Term) pane(id string) (port.Pane, error) {
 // Panes is the terminal's panes and events (port.Panes).
 func (t *Term) Panes() port.Panes { return termPanes{t} }
 
-// Control is the terminal's pane operations (port.PaneControl) and its agent start (port.AgentStarter).
+// Control is the terminal's pane operations (port.PaneControl).
 func (t *Term) Control() TermControl { return TermControl{t} }
 
 // ProcessInfo is pane's process info as set (SetInfo).
@@ -421,13 +421,12 @@ func (s *termStream) pump() {
 	}
 }
 
-// TermControl is port.PaneControl and port.AgentStarter on a Term.
+// TermControl is port.PaneControl on a Term: its pane operations, its agent start and its names.
 type TermControl struct{ *Term }
 
 var (
-	_ port.PaneControl  = TermControl{}
-	_ port.AgentStarter = TermControl{}
-	_ port.Prompter     = (*Term)(nil)
+	_ port.PaneControl = TermControl{}
+	_ port.Prompter    = (*Term)(nil)
 )
 
 // Pane is pane id from the table, its Group not set.

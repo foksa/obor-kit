@@ -69,7 +69,8 @@ func init() {
 func hContract(l *lab, pane, group, cwd string) {
 	where := "internal/testkit/terminal.go, the same rows as internal/herdr's TestTerminalContract"
 	s := &herdr.Socket{Path: l.sock, Timeout: 10 * time.Second}
-	t := testkit.Terminal{Control: s, Panes: herdr.Panes{S: s},
+	panes := herdr.Panes{S: s}
+	t := testkit.Terminal{Control: s, Panes: panes, Notify: panes.Notify,
 		Setup: &herdr.Setup{Socket: s, Env: project.OSEnv}, Group: group, Cwd: cwd}
 	for _, row := range testkit.Contract {
 		id := "H-C " + row.Name

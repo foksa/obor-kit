@@ -2,7 +2,7 @@
 // through and the plain types they exchange. It is a leaf below package app, so an adapter reaches the core's contract
 // without importing the core: the terminal's events and snapshot (Pane, Snapshot, Event, Stream, Panes) and the one
 // value cmd/obor builds of them (Terminal), the lane table (Lane, Lanes) and the effects (Launcher,
-// Prompter, PaneControl, AgentStarter, Scratch, LaneSetup and their types).
+// Prompter, PaneControl, PaneOps, Scratch, LaneSetup and their types).
 package port
 
 import (
@@ -109,17 +109,25 @@ type Terminal struct {
 	Setup   TerminalSetup
 	Check   func(ctx context.Context) (string, error)
 	// Note is the terminal's own line on a version it runs that obor knows less than ("": none, or a known one): obor
-	// setup show and obor init's summary print it. Nil for a terminal without one.
+	// setup show and obor init's summary print it.
 	Note func(ctx context.Context) (string, error)
+	// Notify shows the owner a notification: the adapter's own when it has one, else the OS notification osnotify
+	// shows (Toast).
+	Notify func(ctx context.Context, title, body string) error
 }
 
-// Panes is the terminal's panes and events, as the core uses it.
+// Panes is a terminal's panes and events, as an adapter implements it.
 type Panes interface {
 	Subscribe(ctx context.Context) (*Stream, error)
 	// Snapshot reads the terminal's session now: one session.snapshot, the same source Subscribe's Snapshot is built
 	// from. A pane's cwd can change with no event (a cd in it, obor setup pane moving it into a lane), so the snapshot
 	// the stream gave can be stale.
 	Snapshot(ctx context.Context) (Snapshot, error)
+}
+
+// Notifier is an optional capability of a terminal's Panes: Notify shows the owner a toast (herdr's
+// notification.show). A terminal whose adapter has none gets the OS notification (Toast).
+type Notifier interface {
 	Notify(ctx context.Context, title, body string) error
 }
 

@@ -90,27 +90,6 @@ func (cl *Client) label(ctx context.Context, pane string, labels map[string]stri
 	return cl.call(ctx, nil, "terminal.label", map[string]any{"terminal": pane, "labels": labels})
 }
 
-// Named is the live terminal labelled obor.agent=name whose program reports a status naming a kind: obor's labels
-// are the only names hc's terminals carry. NotFound: no such terminal.
-func (cl *Client) Named(ctx context.Context, name string) (port.Pane, error) {
-	var r struct {
-		Terminals []Record `json:"terminals"`
-	}
-	if err := cl.call(ctx, &r, "terminal.list", nil); err != nil {
-		return port.Pane{}, err
-	}
-	for _, rec := range r.Terminals {
-		if rec.State != "live" || rec.Labels[LabelAgent] != name {
-			continue
-		}
-		if p := rec.pane(shellpane.Kinds(cl.Kinds)); p.Agent != "" {
-			p.Group = ""
-			return p, nil
-		}
-	}
-	return port.Pane{}, &Error{Op: "terminal.list", Kind: "not_found", Msg: "no live agent is labelled " + name}
-}
-
 // WaitStatus waits up to timeout for the agent in pane to be in one of until: shellpane's wait on its own
 // subscription to the core (Panes, no Core: it only dials). A lost connection (no line for HeartbeatLost) is
 // NotRunning.

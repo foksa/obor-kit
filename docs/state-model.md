@@ -192,7 +192,7 @@ job)` (a nudge's reminder line before it): one constant line, harmless typed twi
 helper `App.send` (`internal/app/prompt.go`) sends it under its key: posted to the agent's session when its pane's kind
 has an inbox (Claude, OpenCode, agy, pi: `agents.Caps.Inbox`) and its session an inbox record (`Loop.Inbox.Post`), else
 typed into the pane `whereIs` resolves right before the send (row 48; never herdr's agent name), its input line cleared
-first (`Loop.Prompter.Prompt`, every terminal's `Prompt` behind `port.GuardPrompts`: one read of the pane — no agent, or
+first (`Loop.Prompter.Prompt`, every terminal's `Prompt` behind `port.Control`: one read of the pane — no agent, or
 blocked — then `ctrl+u` and the terminal's send, no key after it: a bare Enter could choose a dialog option). Not
 identified (two panes claim the agent, none proves it, not connected): nothing sent or recorded, the key stays pending.
 Refused before a byte went out (the guard's `NotFound` or `Blocked`, herdr's or hc's own refusal, no connection, a

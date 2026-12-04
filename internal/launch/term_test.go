@@ -11,7 +11,7 @@ import (
 	"obor/internal/app/port"
 )
 
-// term is a small in-memory terminal for launch's tests: port.PaneControl and port.AgentStarter over scripted panes,
+// term is a small in-memory terminal for launch's tests: port.PaneControl over scripted panes,
 // in the port's own terms (no terminal's protocol). Every call is recorded as a line (Calls: the method, then its
 // arguments as sorted key=value pairs, "Write pane=w1:p3 submit=true text=/exit"); Fail, Once and Before script a
 // method's errors and run a hook before each call. Its fields and its panes' change only through Set, Locked or the
@@ -26,8 +26,7 @@ type term struct {
 }
 
 var (
-	_ port.PaneControl  = (*term)(nil)
-	_ port.AgentStarter = (*term)(nil)
+	_ port.PaneControl = (*term)(nil)
 )
 
 // mpane is a scripted pane: the pane's and its agent's facts as the port reports them (Kind != "": an agent runs in
@@ -470,7 +469,7 @@ func (f *term) Prompt(ctx context.Context, id, text string, clear bool) (bool, e
 	return true, nil
 }
 
-// Start is the terminal's agent start (port.AgentStarter), as OnStart and StartBusy script it.
+// Start is the terminal's agent start, as OnStart and StartBusy script it.
 func (f *term) Start(ctx context.Context, s port.AgentStart) (port.Pane, error) {
 	err := f.call("Start", "pane", s.Pane, "label", s.Label, "kind", s.Kind, "argv", s.Argv)
 	defer f.mu.Unlock()
@@ -599,9 +598,5 @@ func (p *mpane) sendKeys(keys []string) {
 	}
 }
 
-// control is what a launcher's H is in these tests: the pane operations and the terminal's agent start (a wrapper
-// embeds it, so the launcher still finds the AgentStarter).
-type control interface {
-	port.PaneControl
-	port.AgentStarter
-}
+// control is what a launcher's H is in these tests: the pane operations and the terminal's agent start.
+type control = port.PaneControl

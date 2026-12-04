@@ -105,7 +105,7 @@ func rexTermKind(bin, root, kind string, turn bool) {
 	defer rl.stop()
 	cl := rl.cl
 	cl.Kinds = l.kinds
-	control := port.GuardPrompts(cl)
+	control := port.Control(cl)
 	ctx := context.Background()
 
 	env := []string{}

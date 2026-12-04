@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"obor/internal/app/port"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,7 +75,7 @@ func TestReadPrintsTheAgentsPane(t *testing.T) {
 		core.Add(hc.Record{Address: addr, Cwd: lane, Labels: map[string]string{hc.LabelAgent: agent}})
 		core.SetScreen(addr, "one\ntwo\nthree")
 		var buf bytes.Buffer
-		if rc := readOn(ctx, &buf, cfg, core.Client(), agent, 2); rc != 0 {
+		if rc := readOn(ctx, &buf, cfg, port.Control(core.Client()), agent, 2); rc != 0 {
 			t.Fatalf("exit %d, %q", rc, buf.String())
 		}
 		if buf.String() != "two\nthree\n" {
@@ -101,7 +102,7 @@ esac
 		}
 		cl := &rex.Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin", "REX_ROOT=" + lane, "REX_AGENT=" + agent}}
 		var buf bytes.Buffer
-		if rc := readOn(ctx, &buf, cfg, cl, agent, 2); rc != 0 {
+		if rc := readOn(ctx, &buf, cfg, port.Control(cl), agent, 2); rc != 0 {
 			t.Fatalf("exit %d, %q", rc, buf.String())
 		}
 		if buf.String() != "two\nthree\n" {
@@ -151,7 +152,7 @@ func TestReadRefusesUnknownAgentAndNoPane(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			if rc := readOn(context.Background(), &buf, cfg, core.Client(), c.agent, 60); rc != 1 {
+			if rc := readOn(context.Background(), &buf, cfg, port.Control(core.Client()), c.agent, 60); rc != 1 {
 				t.Fatalf("exit %d, %q; want 1", rc, buf.String())
 			}
 			if buf.String() != c.want {
@@ -168,7 +169,7 @@ func TestReadRefusesAnUnreachableTerminal(t *testing.T) {
 	core := hctest.New()
 	core.Down()
 	var buf bytes.Buffer
-	if rc := readOn(context.Background(), &buf, cfg, core.Client(), agent, 60); rc != 1 {
+	if rc := readOn(context.Background(), &buf, cfg, port.Control(core.Client()), agent, 60); rc != 1 {
 		t.Fatalf("exit %d, %q; want 1", rc, buf.String())
 	}
 	if got := buf.String(); !strings.HasPrefix(got, "FAIL terminal unreachable: ") {

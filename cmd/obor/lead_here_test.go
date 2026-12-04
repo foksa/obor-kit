@@ -135,7 +135,7 @@ func (k *hcCaller) run(t *testing.T) (string, int) {
 	t.Helper()
 	var out bytes.Buffer
 	r := leadRun{dir: k.p.Root, kit: k.p.Base, env: k.p.Env(k.env...), out: &out, tune: k.launcher,
-		t: port.Terminal{Panes: hc.Panes{C: k.cl}, Control: k.cl, Setup: k.cl}}
+		t: port.Terminal{Panes: hc.Panes{C: k.cl}, Control: port.Control(k.cl), Setup: k.cl}}
 	rc := r.run(context.Background(), nil)
 	return out.String(), rc
 }

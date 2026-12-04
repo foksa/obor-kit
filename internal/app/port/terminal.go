@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"obor/internal/osnotify"
 )
 
 // Keys are obor's names for the keys SendKeys takes: these and a digit ("1"); each terminal adapter maps them to its
@@ -16,11 +18,12 @@ const (
 	KeyCtrlU = "ctrl+u"
 )
 
-// PaneControl is the pane operations launch needs: read panes, look at one, type into it. A pane is named by its id,
-// an agent by its pane's label; the terminal's own name for an agent is read only by Named, on the agent layer's side
-// with Prompt and the terminal's AgentStarter. A "not found" error matches NotFound; every other kind of failure the
-// callers ask about is a predicate below (PaneBusy, NotReady, TimedOut, …), never a code of the terminal's.
-type PaneControl interface {
+// PaneOps is the pane operations a terminal adapter implements: read panes, look at one, type into it, start an agent.
+// Every terminal implements it; its own name registry (Namer) is optional, and Control adds a label scan when the
+// adapter has none. A pane is named by its id, an agent by its pane's label. A "not found" error matches NotFound;
+// every other kind of failure the callers ask about is a predicate below (PaneBusy, NotReady, TimedOut, …), never a
+// code of the terminal's.
+type PaneOps interface {
 	Prompter
 	// Pane is pane as the terminal reports it now: its label and cwd, and the facts of the agent that runs in it
 	// (Agent "" when none does). Group is not set. NotFound: the terminal has no such pane.
@@ -42,27 +45,77 @@ type PaneControl interface {
 	Write(ctx context.Context, pane, text string, submit bool) error
 	// SendKeys sends keys (Keys' names) to pane, whatever runs there.
 	SendKeys(ctx context.Context, pane string, keys ...string) error
-	// Named is the pane whose live agent the terminal holds under name, the agent as the terminal reports it (its
-	// label not read). NotFound: no live agent holds the name. An answer that names no pane is an error, never "no
-	// holder".
+	// Start is the terminal's own start of an agent CLI in a pane whose shell has the agent's env and cwd already
+	// (launch typed its env line there). Start returns once the agent runs in the pane, the pane as the terminal then
+	// shows it (its ID may be another pane than s.Pane: the agent runs there). A failed start's error matches PaneBusy
+	// when the pane is no available shell (the caller may wait for its shell and start again), NotReady when the agent
+	// waits at a startup dialog, TimedOut when no agent came up within s.Bound, NameHeld when a live agent in another
+	// pane holds the agent's name (a start that lost a race: a refusal for good), and Accepted when the terminal had
+	// accepted the start (its command ran: the agent may run, at a dialog say). What the terminal keeps of an earlier
+	// start of the name that a live agent does not hold is the adapter's to clear, said on s.Say.
+	Start(ctx context.Context, s AgentStart) (Pane, error)
+}
+
+// Namer is a terminal's own name registry: the pane whose live agent the terminal holds under name, the agent as the
+// terminal reports it (its label not read). NotFound: no live agent holds the name. An answer that names no pane is an
+// error, never "no holder". A terminal without one gets the label scan Control adds.
+type Namer interface {
 	Named(ctx context.Context, name string) (Pane, error)
 }
 
-// GuardPrompts is c with obor's rule in front of Prompt: a pane that runs no agent is refused as NotFound, a blocked one
-// as Blocked (its Note in the message), before any key; else c's own Prompt types, as its terminal does. The rule is
-// applied where the terminal is built, so every prompt of the core passes it on every terminal kind, and a terminal
-// that starts agents keeps that start (launch asks its PaneControl for it).
-func GuardPrompts(c PaneControl) PaneControl {
-	g := guarded{c}
-	if st, ok := c.(AgentStarter); ok {
-		return guardedStart{guarded: g, st: st}
-	}
-	return g
+// PaneControl is the pane operations launch and setup hold: PaneOps and the name registry. Control builds it; launch
+// starts an agent through its PaneControl's Start.
+type PaneControl interface {
+	PaneOps
+	Namer
 }
 
-// guarded is c's pane operations with the rule in front of Prompt: the wrapper a terminal without an agent start of its
-// own gets.
-type guarded struct{ PaneControl }
+// Control is c as the port's PaneControl: obor's rule in front of Prompt (a pane that runs no agent is refused as
+// NotFound, a blocked one as Blocked with its Note in the message, before any key; else c's own Prompt types, as its
+// terminal does) and the name registry (c's own Named when it has one, else the live pane labelled name whose program
+// reports an agent). The rule is applied where the terminal is built, so every prompt of the core passes it on every
+// terminal kind.
+func Control(c PaneOps) PaneControl {
+	g := guarded{c}
+	if n, ok := c.(Namer); ok {
+		return controlled{PaneOps: g, Namer: n}
+	}
+	return controlled{PaneOps: g, Namer: scan{c}}
+}
+
+// controlled is c as PaneControl: the guarded pane operations and the name registry, the adapter's own or the label
+// scan.
+type controlled struct {
+	PaneOps
+	Namer
+}
+
+// scan is the name registry a terminal without one of its own gets: the live pane labelled name whose program reports
+// an agent, from the adapter's pane list.
+type scan struct{ c PaneOps }
+
+func (s scan) Named(ctx context.Context, name string) (Pane, error) {
+	ps, err := s.c.Panes(ctx)
+	if err != nil {
+		return Pane{}, err
+	}
+	for _, p := range ps {
+		if p.Label == name && p.Agent != "" {
+			p.Group = ""
+			return p, nil
+		}
+	}
+	return Pane{}, &noName{name}
+}
+
+// noName is scan's refusal of a name no live agent holds (NotFound).
+type noName struct{ name string }
+
+func (e *noName) Error() string  { return "no live agent is labelled " + e.name }
+func (e *noName) NotFound() bool { return true }
+
+// guarded is c's pane operations with the rule in front of Prompt.
+type guarded struct{ PaneOps }
 
 // Prompt is the rule, then c's own Prompt: one read of the pane (its agent, its blocked status and Note) before any
 // key, so a dialog is never answered and a pane that runs no agent gets no text.
@@ -76,26 +129,16 @@ func (g guarded) Prompt(ctx context.Context, pane, text string, clear bool) (boo
 	case p.Status == "blocked":
 		return false, &blockedPane{pane: pane, note: p.Note}
 	}
-	return g.PaneControl.Prompt(ctx, pane, text, clear)
+	return g.PaneOps.Prompt(ctx, pane, text, clear)
 }
 
-// guardedStart is guarded over a terminal that starts agents: its Start types nothing, so it keeps the terminal's own.
-type guardedStart struct {
-	guarded
-	st AgentStarter
-}
-
-func (g guardedStart) Start(ctx context.Context, a AgentStart) (Pane, error) {
-	return g.st.Start(ctx, a)
-}
-
-// noAgent is GuardPrompts' refusal of a pane that runs no agent (NotFound): nothing was typed.
+// noAgent is the guard's refusal of a pane that runs no agent (NotFound): nothing was typed.
 type noAgent struct{ pane string }
 
 func (e *noAgent) Error() string  { return e.pane + " runs no agent" }
 func (e *noAgent) NotFound() bool { return true }
 
-// blockedPane is GuardPrompts' refusal of a pane whose agent waits at a dialog (Blocked): a key would answer it. note is
+// blockedPane is the guard's refusal of a pane whose agent waits at a dialog (Blocked): a key would answer it. note is
 // the terminal's own line on the status (port.Pane.Note), absent when it gives none.
 type blockedPane struct{ pane, note string }
 
@@ -108,20 +151,7 @@ func (e *blockedPane) Error() string {
 
 func (e *blockedPane) Blocked() bool { return true }
 
-// AgentStarter is a terminal's own start of an agent CLI in a pane whose shell has the agent's env and cwd already
-// (launch typed its env line there): launch asks the terminal's PaneControl for it. Start returns once the agent runs
-// in the pane, the pane as the terminal then shows it (its ID may be another pane than s.Pane: the agent runs there).
-// A failed start's error matches PaneBusy when the pane is no available shell (the caller may wait for its shell and
-// start again), NotReady when the agent waits at a startup dialog, TimedOut when no agent came up within s.Bound,
-// NameHeld when a live agent in another pane holds the agent's name (a start that lost a race: a refusal for good),
-// and Accepted when the terminal had accepted the start (its command ran: the agent may run, at a dialog say). What
-// the terminal keeps of an earlier start of the name that a live agent does not hold is the adapter's to clear, said
-// on s.Say.
-type AgentStarter interface {
-	Start(ctx context.Context, s AgentStart) (Pane, error)
-}
-
-// AgentStart is one agent start a terminal makes (AgentStarter): the pane, the agent's name (obor's label of the
+// AgentStart is one agent start a terminal makes (PaneOps.Start): the pane, the agent's name (obor's label of the
 // pane), its kind and the kind's program, argv after the program (the first prompt in it already, Prompt too), the env and cwd launch's env
 // line gave the pane's shell (an adapter that starts a program with its own env and cwd may pass them; one that types
 // the command at the shell reads neither), how long the agent may take to come up and how often the adapter looks,
@@ -179,7 +209,7 @@ func NameHeld(err error) (pane string, held bool) {
 	return e.NameHeld(), true
 }
 
-// Accepted: err is a failed agent start the terminal had accepted (AgentStarter; an error in the chain with
+// Accepted: err is a failed agent start the terminal had accepted (a start; an error in the chain with
 // Accepted() true): it ran the agent's command, so the agent may run, at a startup dialog say.
 func Accepted(err error) bool {
 	var e interface{ Accepted() bool }
@@ -238,21 +268,17 @@ type Adopter interface {
 }
 
 // TerminalSetup is what obor setup and obor init ask of the terminal, in terminal-neutral terms: the pane
-// operations launch needs, the panes that run an agent now, a new pane for an agent placed where app/layout
-// decides, the terminal's own setting for a restart, and a project rename's share. The herdr adapter (herdr.Setup)
-// implements it; setup decides whose pane and near what, never a tab, a workspace or a split (app/layout decides those).
+// operations launch needs, the panes that run an agent now, a new pane for an agent placed where app/layout decides,
+// and a project rename's share. Every terminal's setup implements it; setup decides whose pane and near what, never a
+// tab, a workspace or a split (app/layout decides those). A setup that resumes its own agents offers ResumeHint.
 type TerminalSetup interface {
-	PaneControl
+	PaneOps
 	// Agents is every pane that runs an agent now, with its label (obor's name of the agent; "": an agent obor did
 	// not start, or a pane nobody labelled) and the agent's cwd.
 	Agents(ctx context.Context) ([]Pane, error)
 	// Place makes a new pane for an agent where p says and returns its id; app/layout decides where, the adapter
 	// carries it out. Its refusals and failures are the lines setup prints after FAIL.
 	Place(ctx context.Context, p Placement) (string, error)
-	// ResumeHint is the optional line that saves a double start when the terminal resumes its own agents after a
-	// restart, which obor's restore then replaces ("" when the user's terminal config says it does not); obor never
-	// edits that config.
-	ResumeHint() string
 	// RenameProject renames the terminal's group of the project from old to name (herdr: the workspace labelled old)
 	// and relabels each pane of it whose label relabel maps to another label.
 	RenameProject(ctx context.Context, old, name string, relabel func(label string) string) (Renamed, error)
@@ -269,6 +295,13 @@ type TerminalSetup interface {
 	// after the project), so the project's panes go there and TakeLead takes the pane after them. Only the group is
 	// touched; Taken says the group is the caller's, Line what was done or why not.
 	LeadSpace(ctx context.Context, p LeadPane) (LeadTaken, error)
+}
+
+// ResumeHinter is an optional capability of a terminal's setup: ResumeHint is the line that saves a double start when
+// the terminal resumes its own agents after a restart, which obor's restore then replaces ("" when the user's terminal
+// config says it does not); obor never edits that config. A setup without it resumes no agent obor would restart.
+type ResumeHinter interface {
+	ResumeHint() string
 }
 
 // LeadPane is the caller's pane offered as the lead's home (obor lead): its id, the lead's agent name, the project
@@ -392,4 +425,29 @@ func (p Process) Program() string {
 		s = p.Name
 	}
 	return s[strings.LastIndex(s, "/")+1:]
+}
+
+// Toast is a terminal's toast: p's own Notify when the adapter has one, else the OS notification osnotify shows, its
+// failure a NotShown naming the terminal. A terminal is built with it (Terminal.Notify).
+func Toast(name string, p Panes) func(ctx context.Context, title, body string) error {
+	if n, ok := p.(Notifier); ok {
+		return n.Notify
+	}
+	return func(ctx context.Context, title, body string) error {
+		if err := (osnotify.Notifier{}).Show(ctx, title, body); err != nil {
+			return &NotShown{Reason: name + ": " + err.Error()}
+		}
+		return nil
+	}
+}
+
+// NoteOf is the note a terminal without one of its own gets: one snapshot's Note.
+func NoteOf(p Panes) func(ctx context.Context) (string, error) {
+	return func(ctx context.Context) (string, error) {
+		snap, err := p.Snapshot(ctx)
+		if err != nil {
+			return "", err
+		}
+		return snap.Note, nil
+	}
 }

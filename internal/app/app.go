@@ -89,12 +89,16 @@ type Options struct {
 	// ReadDir is how load reads the state's logs dir once for the tasks it folds as ended (logs.go;
 	// nil: os.ReadDir).
 	ReadDir func(dir string) ([]os.DirEntry, error)
+	// Notify shows the owner a notification (port.Terminal.Notify: the terminal's toast or the OS one); nil: panes'
+	// own Notifier when it has one, else none.
+	Notify func(ctx context.Context, title, body string) error
 }
 
 // App is `obor serve`'s state. Make it with New, run it with Serve.
 type App struct {
 	opt      Options
 	panes    port.Panes
+	notifier func(ctx context.Context, title, body string) error
 	lanes    port.Lanes
 	activity AgentActivity // what the agents themselves record of their work (activity.go, Options.Activity)
 

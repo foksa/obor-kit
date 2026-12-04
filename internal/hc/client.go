@@ -1,9 +1,9 @@
 // Package hc is obor's client of herdr-core (`hc`), the second terminal adapter (`docs/research/hc-probes.md`): JSON-RPC 2.0
 // over the core's unix socket, one message per line, each request on its own connection after `hello {generation: 1}`.
-// It implements port.Panes (Panes: the snapshot, the event stream, Notify), port.PaneControl (Client: its reads here,
-// the typing and the wait in control.go) and port.AgentStarter (start.go). A terminal is a pane: its address (`t7`) is
-// the pane's id, its labels obor.project and obor.agent are the pane's group and label. No project's terminal is hc
-// yet.
+// It implements port.Panes (Panes: the snapshot and the event stream), port.PaneOps (Client: its reads here, the typing
+// and the wait in control.go; start.go is the agent start) and port.TerminalSetup. A terminal is a pane: its address
+// (`t7`) is the pane's id, its labels obor.project and obor.agent are the pane's group and label. No project's terminal
+// is hc yet.
 //
 // Every failure is an *Error: hc's own answer carries its data.kind (not_found → port.NotFound); a core that does not
 // answer (no socket, a refused dial, a connection that went) is port.NotRunning; hc's `unavailable` (a terminal in
@@ -306,10 +306,7 @@ func connError(ctx context.Context, op string, err error) *Error {
 	return &Error{Op: op, Msg: "connection closed: " + err.Error(), down: true}
 }
 
-var (
-	_ port.PaneControl  = (*Client)(nil)
-	_ port.AgentStarter = (*Client)(nil)
-)
+var _ port.PaneOps = (*Client)(nil)
 
 // Pane is terminal.get: the terminal as a pane, no Group (PaneControl's answers carry none). A finished terminal is
 // no pane: NotFound.

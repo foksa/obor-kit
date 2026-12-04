@@ -240,18 +240,18 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `app/port` (core, a leaf below `app`): the ports and the types they exchange: the terminal's `Pane`
   (terminal-neutral: its `Group`, no tab or workspace), `Snapshot`, `Event`, `Stream`, `Panes`; `Lane`, `Lanes`;
   `TerminalSetup` (setup's terminal: `Agents`, `Place` a `Placement`, `Integrate`, `RenameProject`); and the
-  effects (`Launcher`, the one way an agent is started, `Prompter`, `PaneControl`,
+  effects (`Launcher`, the one way an agent is started, `Prompter`, `PaneOps`, `PaneControl`,
   `Scratch`, `LaneSetup`, `Review` and their inputs and outcomes, and `Workflow`, the git workflow behind one
-  interface: those three and the dispatch's `Target`), with the one rule of the port's own: `GuardPrompts` in front of
-  every terminal's `Prompt` (`cmd/obor` builds each kind behind it; `Blocked` reads its refusal). Adapters import it
-  instead of `app`.
+  interface: those three and the dispatch's `Target`), with the one rule of the port's own: `Control` in front of
+  every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through it; `Blocked` reads its refusal).
+  Adapters import it instead of `app`.
 - `app/layout` (core, a leaf below `app`): the one placement decision of every terminal adapter, pure: `Place` (an
   `Ask`: the new pane's kind, `Group`/`In`, the group's `Tab`s with their `Pane`s' kinds → an `Answer`: which tab, a new
   tab of which name, or the refusal's text), `Label` (a new tab's name for a kind) and `Home` (whether the caller's pane
   qualifies as the lead's home, from a `Caller`'s facts, else why not). No terminal call: each adapter reads its facts
   into these types and does what the answer says. It imports `app/port` only (`PaneKind`).
 - `app/shellpane` (core, a leaf below `app`): the shell pane model of the terminals that type an agent's command line
-  at a pane's login shell (`hc`, `rex`): `Start` (port.AgentStarter's start: the quoted command line (`CommandLine`)
+  at a pane's login shell (`hc`, `rex`): `Start` (the agent start, `port.PaneOps.Start`: the quoted command line (`CommandLine`)
   typed after the pane is marked, then up by the status rule, with its refusals and failures as the port's
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
   for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
@@ -310,9 +310,9 @@ on a file missing from this table or a listed file that is gone); the entry is t
 
 **adapters** — one outside system each.
 - `herdr`: herdr socket client (events.subscribe, session.snapshot, agent.prompt, pane.*). Implements `port.Panes`,
-  `port.PaneControl` (a pane read by its id, the two ways to type: `Write` into a pane, `Prompt` to its agent) with
-  `port.Prompter`, `port.AgentStarter` (`start.go`: herdr's agent start, its name-taken retry and the evidence rule on
-  `launch_pending`), and `port.TerminalSetup` as `Setup` (`setup.go`: setup's placements carried out in tabs,
+  `port.PaneOps` (a pane read by its id, the two ways to type: `Write` into a pane, `Prompt` to its agent; `start.go`:
+  herdr's agent start, its name-taken retry and the evidence rule on `launch_pending`) with `port.Prompter`,
+  `port.PaneControl` (its name registry), and `port.TerminalSetup` as `Setup` (`setup.go`: setup's placements carried out in tabs,
   workspaces and splits (`Place` reads herdr's tabs into `app/layout`'s types and does what its answer says), herdr's `resume_agents_on_restore` hint, the workspace rename); herdr's own `Pane` (tab and workspace ids, the name herdr runs an agent under) stays
   here; `cmd/obor`'s `terminal` builds the project's `port.Terminal` over these; `herdr/herdrtest` is its fake (test
   helper).
@@ -321,10 +321,10 @@ on a file missing from this table or a listed file that is gone); the entry is t
   core's environment (`env.go`: `CheckEnv` refuses a core holding another terminal's identity (`project.ForeignIdentity`), `Check` for
   `obor setup check`, `Core` for serve's subscribe: a core that is down started from a scrubbed environment), a terminal record as a pane (labels `obor.project`/`obor.agent`
   as its group and label, the kind from its status's app, else the `obor.kind` label) and `port.Panes` (`panes.go`),
-  one unfiltered `events.subscribe` and its endings (`stream.go`), `port.PaneControl`: its reads (`client.go`) and
+  one unfiltered `events.subscribe` and its endings (`stream.go`), `port.PaneOps`: its reads (`client.go`) and
   `control.go` (`Prompt`: `terminal.send`, whose native `blocked` answer is `port.Blocked`; `Write`, `SendKeys`,
-  `RenamePane`, `Named` by label, `WaitStatus`: `app/shellpane`'s on its own subscription), `port.AgentStarter`
-  (`start.go`: `app/shellpane`'s start over the terminal record), `setup.go` (`RenameProject`, `ResumeHint`; `Place` is not built
+  `RenamePane`, `WaitStatus`: `app/shellpane`'s on its own subscription), and its start
+  (`start.go`: `app/shellpane`'s start over the terminal record), `setup.go` (`RenameProject`; `Place` is not built
   yet), and `contract.go` (what obor sends and reads, checked against a committed copy of hc's schema); `hc/hctest` is
   its fake (test helper).
 - `rex`: the Rex client, the third terminal adapter (`project.terminal`
@@ -332,10 +332,10 @@ on a file missing from this table or a listed file that is gone); the entry is t
   Rex's `code=` its answer; no `rex` on PATH the refusal naming the app bundle's directory, `Check` for `obor setup
   check`), a terminal block as a pane (its session's label the group, its label the label, the root
   `program_status` record as a `progstatus.Report` only while its `owner.pid` is the foreground) and `port.Panes`
-  (`panes.go`; `Notify` by `osnotify`), one `rex events --all --json` with the client lines dropped, synced before
-  the snapshot, its block events applied and its exit a refresh (`stream.go`), `port.PaneControl` and
-  `port.AgentStarter` (`control.go`: a block found by its id (`target.resolve`), a paste and `rex send-key` for the
-  typing behind `port.GuardPrompts`, `WaitStatus` and `Start` by `app/shellpane`), `port.TerminalSetup` (`place.go`:
+  (`panes.go`), one `rex events --all --json` with the client lines dropped, synced before
+  the snapshot, its block events applied and its exit a refresh (`stream.go`), `port.PaneOps`
+  (`control.go`: a block found by its id (`target.resolve`), a paste and `rex send-key` for the
+  typing behind `port.Control`, `WaitStatus` and `Start` by `app/shellpane`), `port.TerminalSetup` (`place.go`:
   one session per project labelled with its name, its windows `app/layout`'s tabs, every window and block unfocused;
   `setup.go`: the agents, the rename, the close, the lead's home), a block's environment (`env.go`: every block obor
   makes runs its shell through `env -u` for each pane or session identity name the server's environment holds, read by
@@ -360,7 +360,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   (`Options.Info`); `ErrUnknown` is the child check's "cannot tell", never idle. serve builds it; the core reads no file
   or process table for activity.
 - `launch`: start, stop (the kill sequence) and restart an agent CLI in its pane (`Launcher`, panes via
-  `app.PaneControl`, the agent's start itself the terminal's `port.AgentStarter`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
+  `app.PaneControl`, the agent's start itself the terminal's `port.PaneOps.Start`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
   `RestartLock`); `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`
   answer, the pane list, the terminal's holder of the name), under that lock; the restore after the terminal restarts (`Restorer`: serve's run for its project, after a
   lost connection or at its first connect after a herdr restart, under its `RestoreLock`); `session.go`: the id obor names a fresh Claude

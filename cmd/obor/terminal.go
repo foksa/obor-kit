@@ -26,41 +26,61 @@ import (
 
 // terminalKind is one terminal kind: its data (terminals.Descriptor: PaneVar the variable its terminal sets in every
 // pane, Manual the manual its CLI ships for what obor does not wrap (obor whoami's terminal: line), Env the variables a
-// caller's serve needs to reach it, Group what it calls a pane's group) and Build, its adapter for env and a function
-// of the project's agent kinds (config.Config.Kinds), which the adapter calls at each use; the adapter's Control is the
-// kind's pane operations behind port.GuardPrompts, so every prompt on every kind passes obor's blocked-pane rule.
+// caller's serve needs to reach it, Group what it calls a pane's group) and how this binary builds it: Build, its
+// adapter for env and a function of the project's agent kinds (config.Config.Kinds), which the adapter calls at each
+// use; and Serve, what serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
+// built by port.Control, so every prompt on every kind passes obor's blocked-pane rule and answers Named.
 type terminalKind struct {
 	terminals.Descriptor
 	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
+	Serve func(t port.Terminal) port.Terminal
 }
 
-// builds are each terminal's adapter build, by its name (terminals.All).
-var builds = map[string]func(env project.Env, kinds func() agents.Kinds) port.Terminal{
-	terminals.Herdr.Name: func(env project.Env, _ func() agents.Kinds) port.Terminal {
+// terminalRows are each terminal's build, by its name (terminals.All), and serve's hook where it has one.
+var terminalRows = []terminalKind{{
+	Descriptor: terminals.Herdr,
+	Build: func(env project.Env, _ func() agents.Kinds) port.Terminal {
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
-		return port.Terminal{Panes: p, Control: port.GuardPrompts(s), Setup: &herdr.Setup{Socket: s, Env: env}, Note: p.Note}
+		return port.Terminal{Panes: p, Control: port.Control(s), Setup: &herdr.Setup{Socket: s, Env: env},
+			Note: port.NoteOf(p), Notify: port.Toast(terminals.Herdr.Name, p)}
 	},
-	terminals.HC.Name: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
+}, {
+	Descriptor: terminals.HC,
+	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
+		return port.Terminal{Panes: p, Control: port.Control(cl), Setup: cl, Check: cl.Check,
+			Note: port.NoteOf(p), Notify: port.Toast(terminals.HC.Name, p)}
 	},
-	terminals.Rex.Name: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
+	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
+	// scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core).
+	Serve: func(t port.Terminal) port.Terminal {
+		p := t.Panes.(hc.Panes)
+		p.Core = &hc.Core{Environ: os.Environ()}
+		t.Panes = p
+		return t
+	},
+}, {
+	Descriptor: terminals.Rex,
+	Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
+		return port.Terminal{Panes: p, Control: port.Control(cl), Setup: cl, Check: cl.Check,
+			Note: p.Note, Notify: port.Toast(terminals.Rex.Name, p)}
 	},
-}
+}}
 
 // kindOf is the row of cfg's terminal kind (nil cfg: the default's); ok is false for a kind obor does not know.
 func kindOf(cfg *config.Config) (terminalKind, bool) {
-	d, ok := terminals.Of(cfg.TerminalKind())
-	if !ok || builds[d.Name] == nil {
-		return terminalKind{}, false
+	name := cfg.TerminalKind()
+	for _, k := range terminalRows {
+		if k.Name == name {
+			return k, true
+		}
 	}
-	return terminalKind{Descriptor: d, Build: builds[d.Name]}, true
+	return terminalKind{}, false
 }
 
 // unknownTerminal is the error a kind obor has no adapter for gets: the kinds it knows.
@@ -85,15 +105,13 @@ func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) 
 	return k.Build(env, kinds), nil
 }
 
-// serveTerminal is t as serve watches it: on hc, each subscribe first starts a core that is down from serve's own
-// environment scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core); obor's other
-// commands only dial. herdr's is t.
+// serveTerminal is t as serve watches it: the row's Serve hook where it has one (hc's core hold), else t.
 func serveTerminal(cfg *config.Config, t port.Terminal) port.Terminal {
-	if p, ok := t.Panes.(hc.Panes); ok && cfg.TerminalKind() == terminals.HC.Name {
-		p.Core = &hc.Core{Environ: os.Environ()}
-		t.Panes = p
+	k, ok := kindOf(cfg)
+	if !ok || k.Serve == nil {
+		return t
 	}
-	return t
+	return k.Serve(t)
 }
 
 // terminalEnv is the terminal's environment for a serve launchd starts: the adapter's own variables, read from the

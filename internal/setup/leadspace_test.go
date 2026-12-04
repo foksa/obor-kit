@@ -62,7 +62,7 @@ func (k *hcInitFx) setup(t *testing.T) (*Setup, *bytes.Buffer) {
 	s, out := k.newSetup(t)
 	s.Dir, s.T = k.Root, k.cl
 	s.Launcher = func(cfg *config.Config) port.Launcher {
-		return &launch.Launcher{Cfg: cfg, Env: s.Env, Kit: s.Kit, H: k.cl, Out: out, Poll: k.poll, Up: k.up, Where: k.where}
+		return &launch.Launcher{Cfg: cfg, Env: s.Env, Kit: s.Kit, H: port.Control(k.cl), Out: out, Poll: k.poll, Up: k.up, Where: k.where}
 	}
 	return s, out
 }
