@@ -845,6 +845,9 @@ func warnOnce(kind, warning string) bool {
 	return !seen
 }
 
+// ResetEffortWarnings forgets the effort warnings logged so far, so a test that checks one WARN line starts with none.
+func ResetEffortWarnings() { effortWarnings.Clear() }
+
 // EffortsOf are the efforts a start of model with args of k takes: the list its CLI states (EffortLister), else its
 // Efforts; empty: any (a lister's) or none (the Setup page's list).
 func EffortsOf(k Kind, model string, args []string) []string {

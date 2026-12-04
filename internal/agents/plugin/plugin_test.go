@@ -800,6 +800,7 @@ func TestEffortsCall(t *testing.T) {
 	}
 
 	stub(t, reply(m), "cat >/dev/null; exit 3")
+	agents.ResetEffortWarnings()
 	var log bytes.Buffer
 	old := agents.Log
 	agents.Log = &log

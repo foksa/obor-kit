@@ -555,6 +555,7 @@ func TestEfforts(t *testing.T) {
 // naming why, never a refusal.
 func TestEffortsUnreadable(t *testing.T) {
 	k := claudeWith(t, "Usage: claude [options] [command] [prompt]\n  --fallback-model <model>  Enable fallback\n")
+	agents.ResetEffortWarnings()
 	var log strings.Builder
 	old := agents.Log
 	agents.Log = &log

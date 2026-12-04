@@ -304,6 +304,7 @@ func TestEfforts(t *testing.T) {
 // why, never a refusal.
 func TestEffortsUnreadable(t *testing.T) {
 	k := piCLI(t, "Usage: pi [options]\n  --extension, -e <path>  Load an extension file\n")
+	agents.ResetEffortWarnings()
 	var log strings.Builder
 	old := agents.Log
 	agents.Log = &log

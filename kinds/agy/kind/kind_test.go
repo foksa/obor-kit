@@ -232,6 +232,7 @@ func TestEffortsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
+	agents.ResetEffortWarnings()
 	var log strings.Builder
 	old := agents.Log
 	agents.Log = &log

@@ -17,9 +17,10 @@ import (
 // mutableAllowed are the package variables of a scanned package written outside an init, each "<pkg>.<var>" with
 // why: process-wide on purpose, never state one project's read sets for another.
 var mutableAllowed = map[string]string{
-	"internal/config.Warn":     "where Load's warnings go: a command or test points it elsewhere",
-	"internal/config.warned":   "the warn-once set: one warning per key and process",
-	"internal/project.markSeq": "a counter that makes each env line's mark unique in the process",
+	"internal/agents.effortWarnings": "the effort warn-once set: one WARN per kind and warning and process",
+	"internal/config.Warn":           "where Load's warnings go: a command or test points it elsewhere",
+	"internal/config.warned":         "the warn-once set: one warning per key and process",
+	"internal/project.markSeq":       "a counter that makes each env line's mark unique in the process",
 }
 
 // syncWrites are the methods that change a sync.Map or a sync/atomic value.

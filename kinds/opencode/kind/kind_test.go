@@ -252,6 +252,7 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 func TestEffortsUncheckedWarns(t *testing.T) {
 	k := opencode(t, t.TempDir())
 	const model = "opencode-go/deepseek-v4.1-flash"
+	agents.ResetEffortWarnings()
 	var log bytes.Buffer
 	old := agents.Log
 	agents.Log = &log
