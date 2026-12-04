@@ -13,6 +13,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/launch"
+	"obor/internal/testkit"
 )
 
 // spawned is one Spawn call: the args, the output file and the cwd.
@@ -117,6 +118,22 @@ func TestRestartOwnPane(t *testing.T) {
 			t.Errorf("nothing scheduled: %v", spawns)
 		}
 	})
+	t.Run("own pane, absent args: FAIL in the foreground, nothing scheduled", func(t *testing.T) {
+		t.Parallel()
+		kit, guide := guideKit(t, "0.50")
+		x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
+		x.agent("w1:p3", "pj-rev", "claude", "working")
+		out, ok, spawns := x.self("w1:p3", false, launch.Request{Agent: "pj-rev", Fresh: true}, false,
+			func(l *launch.Launcher) { l.Kit = kit })
+		eq(t, failLine(out), `FAIL pj-rev: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`, "result")
+		contains(t, out, guide, "the guide line")
+		if ok || len(spawns) != 0 {
+			t.Errorf("refused, nothing scheduled: %v\n%s", spawns, out)
+		}
+		if len(x.calls("Write")) > 0 || len(x.calls("SendKeys")) > 0 || x.startCall() != "" {
+			t.Errorf("nothing typed, stopped or started: %q", x.f.Calls())
+		}
+	})
 	t.Run("the detached run: waits while working, restarts once idle", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)
@@ -191,6 +208,36 @@ func TestRestartOwnPane(t *testing.T) {
 			t.Errorf("restarted in place, nothing scheduled: %v\n%s", spawns, out)
 		}
 	})
+}
+
+// A detached run's FAIL reaches the owner: the notifier names the agent, the FAIL line and the run's log, and the line
+// lands in the pane's scrollback as a comment when the pane is at its shell.
+func TestScheduledFailureReachesTheOwner(t *testing.T) {
+	t.Parallel()
+	x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
+	x.shell("w1:p3", "pj-rev", x.lane)
+	var notes []string
+	out, ok, _ := x.self("w1:p3", true, launch.Request{Agent: "pj-rev", Pane: "w1:p3", Fresh: true}, false,
+		func(l *launch.Launcher) {
+			l.Notify = func(_ context.Context, title, body string) error {
+				notes = append(notes, title+" | "+body)
+				return nil
+			}
+		})
+	want := `FAIL pj-rev: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`
+	eq(t, failLine(out), want, "result")
+	log := filepath.Join(x.p.Root, ".obor", "state", "restart-pj-rev.log")
+	if ok || len(notes) != 1 {
+		t.Fatalf("the failure told once, not a start: %v\n%s", notes, out)
+	}
+	contains(t, notes[0], "pj-rev", "names the agent")
+	contains(t, notes[0], want, "names the FAIL line")
+	contains(t, notes[0], log, "names the log")
+	w := x.calls("Write")
+	if len(w) != 1 || !strings.Contains(w[0], "submit=true") {
+		t.Fatalf("the line typed once at the shell: %q", w)
+	}
+	contains(t, w[0], "text=# "+want, "a comment line, not a command")
 }
 
 // polled runs hook before the n-th agent look of pane p (its error, if any, is the call's: herdr unavailable), and

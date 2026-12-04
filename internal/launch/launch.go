@@ -143,6 +143,9 @@ type Launcher struct {
 	// (Locate); nil: the where request to Cfg.Root's serve. An error is serve that cannot tell (wire.Absent: not
 	// running).
 	Where func(ctx context.Context, req wire.WhereReq) (wire.WhereReply, error)
+	// Notify shows the owner a notification (the terminal's port.Panes.Notify: herdr's toast, hc's and rex's OS one):
+	// the failure of a scheduled run names the agent, its FAIL line and its log there. nil: none.
+	Notify func(ctx context.Context, title, body string) error
 }
 
 // Request is one `obor restart` (the core's port.Launch: Launcher is a port.Launcher).
@@ -524,8 +527,18 @@ func (l *Launcher) Restart(ctx context.Context, req Request) (string, error) {
 // started, its first prompt taken once a person answers the dialog. A resumed one is a failed start (NotReady).
 // req.Place places the pane of an agent that has none (called once, the start goes there). req.NoStop refuses rather
 // than stop: its agent already running (a *port.Running), another agent in its lane (LaneFree), another program in
-// its pane (otherProgram). req.NoAgent labels the pane and types its env and starts no agent (panesOnly).
+// its pane (otherProgram). req.NoAgent labels the pane and types its env and starts no agent (panesOnly). A failure
+// of the scheduled run (ScheduledEnv) reaches the owner through scheduledFailed.
 func (l *Launcher) Launch(ctx context.Context, req Request) (port.Started, error) {
+	started, err := l.launch(ctx, req)
+	if err != nil {
+		l.scheduledFailed(ctx, req.Agent, req.Pane, err)
+	}
+	return started, err
+}
+
+// launch is Launch, before the scheduled run's failure is told.
+func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error) {
 	if !config.AgentNameRE.MatchString(req.Agent) {
 		return port.Started{}, project.Failf("%s", config.BadAgentName(l.Cfg, req.Agent))
 	}
@@ -581,13 +594,6 @@ func (l *Launcher) Launch(ctx context.Context, req Request) (port.Started, error
 		return port.Started{}, err
 	}
 	sid, src := resumed.sid, resumed.src
-	// The caller's own pane: schedule a detached run; that run waited for the agent to go idle (waitScheduled). A
-	// NoStop start stops nothing, so it has nothing to schedule (otherProgram refuses the pane its caller holds).
-	if !placing && !req.NoStop && l.ownPane(t) && !waited {
-		line, err := l.schedule(t, req, false)
-		return port.Started{Line: line}, err
-	}
-
 	// The effort: the request's (a dispatch's type reference), else the role's (roles.<role>.type), else the
 	// type's args; it applies to a resume too, so a role's session keeps the effort it was started with.
 	effort := req.Effort
@@ -603,6 +609,17 @@ func (l *Launcher) Launch(ctx context.Context, req Request) (port.Started, error
 	// stop: a start the kind refuses leaves a running agent running.
 	if err := l.roleWorktree(ctx, t); err != nil {
 		return port.Started{}, err
+	}
+	// The caller's own pane: schedule a detached run; that run waited for the agent to go idle (waitScheduled). A
+	// NoStop start stops nothing, so it has nothing to schedule (otherProgram refuses the pane its caller holds).
+	// The start's argv is built here first, so a start the build refuses refuses in the foreground and nothing is
+	// scheduled (the detached run's log is no place for it).
+	if !placing && !req.NoStop && l.ownPane(t) && !waited {
+		if _, err := l.build(t, effort, sid, first.prompt); err != nil {
+			return port.Started{}, err
+		}
+		line, err := l.schedule(t, req, false)
+		return port.Started{Line: line}, err
 	}
 	// The start, built once before anything is stopped: its argv and its env from one complete start.
 	args, err := l.build(t, effort, sid, first.prompt)
@@ -1195,7 +1212,17 @@ func roleEnv(role string) string {
 	return role
 }
 
-// build is t's one start, built before anything is stopped: the type's (a role without a type: the defaults
+// build is t's one start, built before anything is stopped; every refusal it returns ends with the kit's upgrade
+// guide (withGuide), the one class of start refusal that names it.
+func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, error) {
+	args, err := l.buildArgs(t, effort, resume, prompt)
+	if err != nil {
+		return nil, l.withGuide(err)
+	}
+	return args, nil
+}
+
+// buildArgs is the start itself: the type's (a role without a type: the defaults
 // of the resolved kind; a lead keeps Remote Control; a lane's agent starts strict) with effort in place of
 // the type's ("": the type's), resume or the first prompt; its argv returned, t.env its own env (OpenCode's
 // model and effort, its generated config) for the env line, t.session the session obor names for it. An agent with
@@ -1203,7 +1230,7 @@ func roleEnv(role string) string {
 // generated config). An effort the start cannot carry, and a typed start of a seeded kind whose
 // agents.kinds.<kind>.args key is absent (a kind only .obor/local.json's models use: that file's key), are Fails
 // (nothing stopped yet).
-func (l *Launcher) build(t *target, effort, resume, prompt string) ([]string, error) {
+func (l *Launcher) buildArgs(t *target, effort, resume, prompt string) ([]string, error) {
 	b := startSpec{Agent: t.agent, Kind: t.kind, Role: t.info.Role, Effort: effort, Dir: t.info.Cwd, Resume: resume,
 		Prompt: prompt, Bare: t.info.Type == "" && t.info.Role == ""}
 	model := ""

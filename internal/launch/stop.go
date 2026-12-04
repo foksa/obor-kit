@@ -25,8 +25,18 @@ const StopBound = port.StopBound
 // unless force; force → exits anyway after the wait (the kind's Stop.Dialog option when the dialog asks); an agent that
 // ignores the exit is terminated (terminate). The whole stop keeps to StopBound, whatever OBOR_RESTART_WAIT says
 // A stopped agent's probe dir is emptied (project.ClearProbeDir; a failure is said, never the stop's).
-// No session check, no start. Returns the STOPPED line.
+// No session check, no start. Returns the STOPPED line. A failure of the scheduled run (ScheduledEnv) reaches the
+// owner through scheduledFailed.
 func (l *Launcher) Stop(ctx context.Context, agent, pane string, force bool) (string, error) {
+	line, err := l.stopRun(ctx, agent, pane, force)
+	if err != nil {
+		l.scheduledFailed(ctx, agent, pane, err)
+	}
+	return line, err
+}
+
+// stopRun is Stop, before the scheduled run's failure is told.
+func (l *Launcher) stopRun(ctx context.Context, agent, pane string, force bool) (string, error) {
 	if !config.AgentNameRE.MatchString(agent) {
 		return "", project.Failf("%s", config.BadAgentName(l.Cfg, agent))
 	}

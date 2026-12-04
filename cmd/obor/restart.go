@@ -79,6 +79,9 @@ func restart(args []string) int {
 		return 1
 	}
 	l := &launch.Launcher{Env: project.OSEnv, H: t.Control, Out: out, Cfg: cfg}
+	if t.Panes != nil {
+		l.Notify = t.Panes.Notify // a scheduled run's failure reaches the owner, as serve's notifications do
+	}
 	l.Job = func(ctx context.Context, role, lane string) (string, error) {
 		return serveAgentJob(ctx, cfg, req.Agent, role, lane)
 	}
