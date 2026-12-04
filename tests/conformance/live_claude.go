@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/wire"
+	"obor/internal/project"
 )
 
 // sourceRegexp is the regexp a driver file compiles as `var <name> = regexp.MustCompile(` + "`…`" + `)`: the check
@@ -148,6 +150,7 @@ func claudeLive(l *lab, turn bool) {
 	}
 	ccL7(l, pane, turn)
 	ccL9(l, pane, turn)
+	ccL10(l, pane)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
 }
 
@@ -648,4 +651,146 @@ func ccL9(l *lab, pane string, turn bool) {
 	} else {
 		report("FAIL", "CC-L9", fact, where)
 	}
+}
+
+// ccL10: a worker's start as obor launches one (the config's args, a trimmed settings file whose no_subagents deny names
+// the subagent tools) runs one turn that calls job_next on the repository's own `obor mcp`: the call reaches the lab's
+// serve, and the tool lists the CLI sent the model carry neither Agent nor Workflow. The start is config.Model.Launch's,
+// one call with the real kit and the session obor names, so a start the case's own flags bought is not a pass.
+func ccL10(l *lab, pane string) {
+	where := at(claudeStart, "func start(") + ", " + at("internal/config/models.go", "func (m Model) LaunchOf") +
+		", " + at("docs/design.md", "runs no subagents")
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", "CC-L10", "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	if err := l.startStubServe(); err != nil {
+		report("FAIL", "CC-L10", err.Error(), where)
+		return
+	}
+	cfg := l.config()
+	if cfg == nil {
+		report("FAIL", "CC-L10", "the lab project's config does not load", where)
+		return
+	}
+	model, ok := liveModel("claude")
+	if !ok {
+		report("FAIL", "CC-L10", "obor init's starter list has no claude model", where)
+		return
+	}
+	m, ok := cfg.Model(model)
+	if !ok {
+		report("FAIL", "CC-L10", "the lab project's config has no model "+model, where)
+		return
+	}
+	k := kindOf("claude")
+	kindArgs := cfg.KindEntry("claude").Args
+	sid := uuid()
+	launch, err := m.Launch("worker", agents.Start{Agent: "live", Kit: real, Dir: l.lane, Root: l.main, Env: l.envOf,
+		Session: sid, WriteState: project.StateWriter(l.main)})
+	if err != nil {
+		report("FAIL", "CC-L10", "the worker launch of "+model+": "+err.Error(), where)
+		return
+	}
+	argv := launch.Args
+	settingsPath := flagValue(argv, "--settings")
+	var settings []byte
+	if settingsPath != "" {
+		settings, _ = os.ReadFile(settingsPath)
+	}
+	deny := deniedTools(settings)
+	argsIn := seqIn(argv, kindArgs)
+	switch {
+	case len(settings) == 0:
+		report("FAIL", "CC-L10", fmt.Sprintf("the worker launch names no settings file to read (--settings %q)", settingsPath), where)
+		return
+	case flagValue(argv, "--setting-sources") != "project,local":
+		report("FAIL", "CC-L10", fmt.Sprintf("the worker launch's --setting-sources %q does not trim the user's settings",
+			flagValue(argv, "--setting-sources")), where)
+		return
+	case len(kindArgs) == 0 || !argsIn:
+		report("FAIL", "CC-L10", fmt.Sprintf("the worker launch does not carry the config's agents.kinds.claude.args %q: %s",
+			strings.Join(kindArgs, " "), strings.Join(argv, " ")), where)
+		return
+	case !slices.Contains(deny, "Agent") || !slices.Contains(deny, "Workflow"):
+		report("FAIL", "CC-L10", fmt.Sprintf("the settings file's deny %q does not name both Agent and Workflow",
+			strings.Join(deny, " ")), where)
+		return
+	}
+
+	calls := jobNexts(l)
+	t0 := time.Now()
+	s := l.start("conf-claude-worker", "claude", pane, argv, 30*time.Second)
+	if l.readyAfter(s, t0, "idle") == 0 {
+		report("FAIL", "CC-L10", "claude did not come up for the worker launch: "+answer(s)+"; "+tail(l.visible(pane), 6), where)
+		l.stopAgent(pane)
+		return
+	}
+	path := k.Transcript(l.envOf, sid)
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": mcpPrompt}, 15*time.Second); err != nil {
+		report("FAIL", "CC-L10", "agent.prompt: "+err.Error(), where)
+		l.stopAgent(pane)
+		return
+	}
+	text, ok := waitTranscript(180*time.Second, func() string { return transcripts(path) }, mcpJobHead, mcpMarker)
+	st := k.Stop()
+	if code, err := l.quit(pane, st); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	tools, shapes := sessionToolNames(text)
+	reached := jobNexts(l) > calls
+	fact := fmt.Sprintf("a worker's launch (--setting-sources project,local, settings file %s whose deny lists %s, "+
+		"agents.kinds.claude.args %s) ran one turn: the stub serve was asked %s; %d API request shapes list %d tools: %s",
+		settingsPath, strings.Join(deny, " "), strings.Join(kindArgs, " "), orNone(strings.Join(l.app.asked(), " ")),
+		shapes, len(tools), orNone(strings.Join(tools, " ")))
+	switch {
+	case !ok:
+		fact += "; no job_next result reached the session record: " + tail(text, 3)
+	case !reached:
+		fact += "; no job_next call reached the stub serve"
+	case shapes == 0 || len(tools) == 0:
+		fact += "; the session record names no API request's tool list"
+	case slices.Contains(tools, "Agent") || slices.Contains(tools, "Workflow"):
+		fact += "; the tool list still offers the subagent tools"
+	}
+	if ok && reached && shapes > 0 && len(tools) > 0 && !slices.Contains(tools, "Agent") && !slices.Contains(tools, "Workflow") {
+		report("PASS", "CC-L10", fact, where)
+	} else {
+		report("FAIL", "CC-L10", fact, where)
+	}
+}
+
+// flagValue is flag's value in argv ("" when argv names no flag or no value after it).
+func flagValue(argv []string, flag string) string {
+	for i := 0; i+1 < len(argv); i++ {
+		if argv[i] == flag {
+			return argv[i+1]
+		}
+	}
+	return ""
+}
+
+// seqIn: seq appears in list as one contiguous run.
+func seqIn(list, seq []string) bool {
+	if len(seq) == 0 {
+		return false
+	}
+	for i := 0; i+len(seq) <= len(list); i++ {
+		if slices.Equal(list[i:i+len(seq)], seq) {
+			return true
+		}
+	}
+	return false
+}
+
+// jobNexts is how many job_next calls the lab's stub serve has answered.
+func jobNexts(l *lab) int {
+	n := 0
+	for _, method := range l.app.asked() {
+		if method == wire.MethodJobNext {
+			n++
+		}
+	}
+	return n
 }
