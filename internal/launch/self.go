@@ -19,7 +19,7 @@ import (
 // `obor restart` (own session, outside the agent's process tree), says SCHEDULED and exits; that run (ScheduledEnv
 // set) waits until the agent is idle, ≤ Sched (10 min), then restarts it as usual, from the top: who, where and which
 // session are decided after the wait. Its output goes to .obor/state/restart-<agent>.log; giving up is logged with
-// evidence in launch.log, like any other give-up, and the failure reaches the owner and the pane's scrollback
+// evidence in launch.log, like any other give-up, and the failure reaches the owner as a notification
 // (scheduledFailed).
 
 // ScheduledEnv marks the detached run of a scheduled restart or stop; its value is the operation (restart or stop),
@@ -183,12 +183,12 @@ func (l *Launcher) whenIdle(ctx context.Context, t *target, word string) error {
 	return l.giveUp(ctx, t, "%s still %s after %s: scheduled %s not run (pane %s)", t.agent, status, d, word, t.pane)
 }
 
-// scheduledFailed: the detached run (ScheduledEnv) of a restart or stop ended in err, so the owner hears it at once
-// and the same line lands in the pane's scrollback when the pane is at its shell (a comment line, so nothing runs
-// there). A run that is not the detached one, or one that succeeded: nothing.
-func (l *Launcher) scheduledFailed(ctx context.Context, agent, pane string, err error) {
+// scheduledFailed: the detached run (ScheduledEnv) of a restart or stop failed with err, so the owner hears it at once
+// as a notification. A run that is not the detached one, or a fresh start held by a trust dialog (serve's
+// blocked-dialog notification already tells the owner): nothing.
+func (l *Launcher) scheduledFailed(ctx context.Context, agent string, err error) {
 	op := l.envOrOS().Get(ScheduledEnv)
-	if op == "" || err == nil {
+	if op == "" || port.TrustHeld(err) != nil {
 		return
 	}
 	// One line: a refusal from the argv build ends with the upgrade guide on a line of its own.
@@ -204,15 +204,6 @@ func (l *Launcher) scheduledFailed(ctx context.Context, agent, pane string, err 
 		if err := l.Notify(ctx, name+": "+agent+" "+op+" failed", line); err != nil {
 			l.say("warning: the failed scheduled %s of %s not shown: %v", op, agent, err)
 		}
-	}
-	if pane == "" {
-		return
-	}
-	if pi, err := l.H.ProcessInfo(ctx, pane); err != nil || !pi.AtShell() {
-		return
-	}
-	if err := l.H.Write(ctx, pane, "# "+line, true); err != nil {
-		l.say("warning: the failed scheduled %s of %s not typed into pane %s: %v", op, agent, pane, err)
 	}
 }
 
