@@ -149,11 +149,11 @@ func (a *App) Serve(ctx context.Context) error {
 		a.mu.Unlock()
 		switch err := st.Err(); {
 		case ctx.Err() != nil || a.opt.Refresh(err):
-		case port.Answered(err): // herdr ended it with an answer (events_lost): it is there, say so now
+		case port.Answered(err): // the terminal ended it with an answer (events_lost): it is there, say so now
 			a.logf("terminal stream ended: %v; subscribing again", err)
 		case err == nil:
 			ended = errors.New("closed")
-		default: // the socket went: the next subscribe says whether herdr is gone (one line either way)
+		default: // the socket went: the next subscribe says whether the terminal is gone (one line either way)
 			ended, lost = err, port.NotRunning(err)
 		}
 	}

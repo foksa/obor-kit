@@ -24,8 +24,8 @@ type Launcher interface {
 }
 
 // Started is an agent start's outcome: its one-line result, the pane it ran the agent in and that pane's terminal id,
-// the agent's kind and the session id herdr reported for it ("": none, or nothing was started: a scheduled restart of
-// the caller's own pane).
+// the agent's kind and the session id the terminal reported for it ("": none, or nothing was started: a scheduled
+// restart of the caller's own pane).
 type Started struct {
 	Line, Pane, Terminal, Kind, Session string
 	// Idle (a NoAgent launch only): the agent's pane was there already, labelled, at its shell with no agent in it:

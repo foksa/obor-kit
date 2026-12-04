@@ -18,7 +18,7 @@
 // tool_input.mcp_server; a kind's transport maps its CLI's MCP tool to it) is denied for a lane-bound role (a worker,
 // the owner's drive agent) when it names a server the project's committed MCP config (agents.ProjectMCPFile) does not
 // declare; obor's own is always allowed. An agent CLI run headless (codex exec,
-// claude -p, opencode run) is denied for every role: agents run in herdr panes. A call a kind's transport says obor
+// claude -p, opencode run) is denied for every role: agents run in the terminal's panes. A call a kind's transport says obor
 // cannot guard (tool_name "unguarded": tool_input.tool its CLI's tool, tool_input.why the transport's reason) is denied
 // with that reason for every session but a role-less one in the main checkout (the owner's own), which has no opinion.
 // A write naming no file and a Bash call with no command are denied for every session: a renamed CLI argument

@@ -43,7 +43,7 @@ type sleeper struct {
 	Env project.Env
 	Cwd string // the process's cwd: a lane's is a worker's (project.DetectRole)
 	Out io.Writer
-	H   port.PaneControl // herdr: the project's agent panes
+	H   port.PaneControl // the terminal's: the project's agent panes
 	// Ask is serve's status, Call one request to serve (a pause; nil: the project's socket); Stop stops one agent
 	// (nil: launch.Launcher.Stop).
 	Ask  func(ctx context.Context) (wire.Status, error)

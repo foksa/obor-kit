@@ -13,7 +13,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/project"
-	herdrun "obor/internal/run"
+	oborrun "obor/internal/run"
 )
 
 // Lane is port.LaneSetup for one project: the lane.prepare step of a dispatched task, the target merged into a lane
@@ -479,14 +479,14 @@ func stderrLine(ls []string) string {
 // No lane_ready: nothing runs. Its errors are final (port.Refused in Lane.Prepare). Every command runs under ctx
 // a canceled prepare ends it with its process group.
 func LaneSetup(ctx context.Context, cfg *config.Config, lane, dir string, w io.Writer) error {
-	ready, ok := herdrun.Command(cfg, "lane_ready")
+	ready, ok := oborrun.Command(cfg, "lane_ready")
 	if !ok {
 		return nil
 	}
 	if rc, _ := runIn(ctx, dir, ready); rc == 0 {
 		return nil
 	}
-	setup, ok := herdrun.Command(cfg, "lane_setup")
+	setup, ok := oborrun.Command(cfg, "lane_setup")
 	if !ok {
 		return project.Failf("lane_setup in %s: lanes.ready fails and lanes.setup is not set", lane)
 	}
@@ -504,12 +504,12 @@ func LaneSetup(ctx context.Context, cfg *config.Config, lane, dir string, w io.W
 	return nil
 }
 
-// runIn runs a configured command in dir under ctx (run.Execute: bash, the whole process group killed when it returns,
-// the ctx ends or its timeout passes, rc 124; herdrun.Command sets the default timeout): its exit code and combined
+// runIn runs a configured command in dir under ctx (oborrun.Execute: bash, the whole process group killed when it returns,
+// the ctx ends or its timeout passes, rc 124; oborrun.Command sets the default timeout): its exit code and combined
 // output.
 func runIn(ctx context.Context, dir string, c config.Command) (int, string) {
 	var out bytes.Buffer
-	rc, timedOut := herdrun.Execute(ctx, c, dir, nil, nil, &out, &out)
+	rc, timedOut := oborrun.Execute(ctx, c, dir, nil, nil, &out, &out)
 	if timedOut {
 		return 124, out.String()
 	}

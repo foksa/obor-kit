@@ -37,20 +37,20 @@ func rank(src string) int {
 // Registry is one project's identity table (app's proj.reg): starts, serve's own starts by agent (folded,
 // RecordStart); owners, by terminal key the agent its pane runs, and agents its inverse; ambiguous, the agents two or
 // more panes claim with equal proof (their pane ids); strays, the labels logged as not their agent's pane;
-// herdrSession, the herdr session last logged as differing from an agent's recorded one, by agent (logged once). All
-// but starts and herdrSession are rebuilt by Reconcile. It has no lock of its own: under App.mu.
+// terminalSession, the terminal's session last logged as differing from an agent's recorded one, by agent (logged
+// once). All but starts and terminalSession are rebuilt by Reconcile. It has no lock of its own: under App.mu.
 type Registry struct {
-	starts       map[string]StartRow
-	owners       map[string]owner
-	agents       map[string]string
-	ambiguous    map[string][]string
-	strays       map[string]bool
-	herdrSession map[string]string
+	starts          map[string]StartRow
+	owners          map[string]owner
+	agents          map[string]string
+	ambiguous       map[string][]string
+	strays          map[string]bool
+	terminalSession map[string]string
 }
 
 // New is an empty table.
 func New() Registry {
-	return Registry{starts: map[string]StartRow{}, herdrSession: map[string]string{}}
+	return Registry{starts: map[string]StartRow{}, terminalSession: map[string]string{}}
 }
 
 // RecordStart records serve's start of agent in row's pane (app's foldStart): a row without a terminal keeps the one
@@ -251,16 +251,16 @@ func (r *Registry) logOwners(owners map[string]owner, agents map[string]string, 
 	}
 }
 
-// CrossCheck logs, once per value, that herdr reports another session than agent's recorded sid for pane, the pane
-// agent's start or label names (log takes the line): herdr's agent_session is a cross-check only, never
+// CrossCheck logs, once per value, that the terminal reports another session than agent's recorded sid for pane, the
+// pane agent's start or label names (log takes the line): the terminal's session is a cross-check only, never
 // adopted. A start row of an agent the config does not name (named false) is no cross-check: it is being retired.
 func (r *Registry) CrossCheck(agent, sid string, pane port.Pane, named bool, log func(string)) {
 	row, started := r.Start(agent)
 	ours := pane.Label == agent || named && started && (row.Terminal != "" && row.Terminal == pane.Terminal || row.Pane == pane.ID)
-	if sid == "" || pane.Session == "" || !ours || SameSession(pane.Session, sid) || r.herdrSession[agent] == pane.Session {
+	if sid == "" || pane.Session == "" || !ours || SameSession(pane.Session, sid) || r.terminalSession[agent] == pane.Session {
 		return
 	}
-	r.herdrSession[agent] = pane.Session
+	r.terminalSession[agent] = pane.Session
 	log(fmt.Sprintf("the terminal reports session %s for %s at pane %s; its recorded session is %s (kept)", pane.Session,
 		agent, pane.ID, sid))
 }

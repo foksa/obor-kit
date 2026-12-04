@@ -402,7 +402,7 @@ type ProcessInfo struct {
 	Processes []Process `json:"foreground_processes"`
 }
 
-// AtShell: the pane's shell has the foreground (false when herdr did not say).
+// AtShell: the pane's shell has the foreground (false when the terminal did not say).
 func (p ProcessInfo) AtShell() bool { return p.ShellPID != 0 && p.FgPGID == p.ShellPID }
 
 // Foreground is the program in the pane's foreground: the group leader's argv0 without its path ("" when unknown).

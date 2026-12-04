@@ -51,7 +51,7 @@ type Options struct {
 	Now                     func() time.Time
 	// DriveWait bounds how long serve holds a new drive's reply for its lane to be prepared (1 min).
 	DriveWait time.Duration
-	Out       io.Writer // one line per connect, stream end, herdr gone and back, and fact (nil: none)
+	Out       io.Writer // one line per connect, stream end, terminal gone and back, and fact (nil: none)
 	// Refresh: the stream ended with err only so the app works from a new snapshot (herdr's Code refresh): it
 	// subscribes again with no line in Out (nil: never).
 	Refresh func(err error) bool
@@ -107,7 +107,7 @@ type App struct {
 	// it reads (git, config, lanes, the spec store) with no lock, then checks, appends, folds and replies in one mu
 	// section (recordLocked); only an effect in flight is a claim (held, running, rv.what, a line's sending). Every
 	// append is inside mu with its fold (record, do's intent and result, a verdict's), so the live fold order is
-	// the log's seq order; only the store write joins the section, never an effect (git, herdr, a launch). The
+	// the log's seq order; only the store write joins the section, never an effect (git, the terminal, a launch). The
 	// event log's lock is taken inside mu, never the other way round. The dispatch-class verbs (verdict, drop,
 	// dispatch, drive, pause, job_next, resume, task_done, land, spec set, move) take a lock besides mu to order those
 	// verbs across their git reads: `verdicts` for dispatch, drop, drive, pause, job_next and resume;
@@ -115,7 +115,7 @@ type App struct {
 	mu        sync.Mutex
 	since     time.Time // when New made it: obor status's "serve: up since"
 	connected bool
-	streams   int              // herdr streams connected (connect): a pass that saw one end ran on no snapshot of it
+	streams   int              // terminal streams connected (connect): a pass that saw one end ran on no snapshot of it
 	termVer   string           // the terminal serve is connected to (or was last): its snapshot's version
 	termNote  string           // that snapshot's note: the adapter's sentence on a terminal newer than it knows ("" otherwise)
 	p         *proj            // Options.Root's project once loaded (loadProject); nil before
@@ -134,7 +134,7 @@ type App struct {
 	checks    int  // full checks done (a tick's, a connect's), for the tests to wait on
 	follows   int  // the binary watch's ticks (Options.Follow, follow.go), for it and the tests
 	passes    int  // merge loop passes done, for the tests to wait on
-	onStream  int  // of those, the passes that ran connected to one herdr stream (mergeLoop), for the tests to wait on
+	onStream  int  // of those, the passes that ran connected to one terminal stream (mergeLoop), for the tests to wait on
 	scratched int  // scratch effects started in their own goroutine, for the tests to wait on
 
 	life       context.Context    // the daemon's lifetime: the socket requests' effects run under it
