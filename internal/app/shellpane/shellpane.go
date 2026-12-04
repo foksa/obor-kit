@@ -81,7 +81,7 @@ type Terminal interface {
 	Type(ctx context.Context, pane, line string) (began bool, err error)
 }
 
-// Start is port.AgentStarter's start on a shell pane: s.Program and s.Argv as one command line (CommandLine) typed at
+// Start is the agent start (port.PaneOps) on a shell pane: s.Program and s.Argv as one command line (CommandLine) typed at
 // the pane's shell, which has the agent's env and cwd already (launch's env line; s.Env and s.Cwd are not read), after
 // the pane is marked with the agent's name and kind. It returns once the agent is up (started): a program other than
 // the shell holds the foreground and reports a status naming s.Kind, idle or done (or working, for a start with a

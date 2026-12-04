@@ -10,7 +10,6 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
-	"obor/internal/osnotify"
 	"obor/internal/progstatus"
 )
 
@@ -157,8 +156,6 @@ func isLogin(p Process) bool { return p.Path == "/usr/bin/login" || p.Path == ""
 // label.
 type Panes struct {
 	C *Client
-	// Notifier shows Notify's notification: Rex has none of its own (osnotify: on macOS, osascript).
-	Notifier osnotify.Notifier
 }
 
 var _ port.Panes = Panes{}
@@ -333,14 +330,5 @@ func (cl *Client) term(ctx context.Context, t *term) error {
 		return err
 	}
 	t.Status = root(ps.Records)
-	return nil
-}
-
-// Notify: Rex has no notifications of its own, so the toast is the OS's notification with the same title and body
-// (osnotify), bounded by ctx; when none shows, it is a port.NotShown with the reason.
-func (p Panes) Notify(ctx context.Context, title, body string) error {
-	if err := p.Notifier.Show(ctx, title, body); err != nil {
-		return &port.NotShown{Reason: "rex: " + err.Error()}
-	}
 	return nil
 }

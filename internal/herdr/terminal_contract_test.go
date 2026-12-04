@@ -20,8 +20,10 @@ func contractTerminal(t *testing.T) testkit.Terminal {
 	f.Group("w1", "proj")
 	srv := herdrtest.Serve(t, f)
 	c := srv.Client()
-	return testkit.Terminal{Control: port.GuardPrompts(c), Panes: herdr.Panes{S: c},
+	panes := herdr.Panes{S: c}
+	return testkit.Terminal{Control: port.Control(c), Panes: panes,
 		Setup: &herdr.Setup{Socket: c, Env: func(string) (string, bool) { return "", false }}, Group: "proj", Cwd: "/proj",
+		Notify: panes.Notify,
 		Stale: func(pane string) error {
 			if !f.Set(pane, func(p *herdrtest.Pane) { p.Stale = true }) {
 				return fmt.Errorf("no pane %s", pane)

@@ -12,7 +12,7 @@ import (
 	"obor/internal/project"
 )
 
-// The terminal this binary builds puts the blocked-prompt guard in front of its Prompt (port.GuardPrompts): a blocked
+// The terminal this binary builds puts the blocked-prompt guard in front of its Prompt (port.Control): a blocked
 // agent is refused as Blocked, a shell pane as NotFound, and neither typed to. The guard's own table is
 // internal/app/port's; this row is the wiring.
 func TestTerminalGuardsPrompts(t *testing.T) {

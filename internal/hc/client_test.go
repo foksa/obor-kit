@@ -2,7 +2,6 @@ package hc_test
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -10,7 +9,6 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/hc"
 	"obor/internal/hc/hctest"
-	"obor/internal/osnotify"
 	_ "obor/internal/testkit" // every agent kind registered, as cmd/obor registers them
 )
 
@@ -166,24 +164,6 @@ func TestSnapshot(t *testing.T) {
 	snap, err = hc.Panes{C: core.Client()}.Snapshot(ctx)
 	if err != nil || snap.Note != "hc 0.1.21 lacks terminal.read: obor's calls to them fail" {
 		t.Errorf("snapshot without terminal.read: note %q, %v", snap.Note, err)
-	}
-	if note, err := (hc.Panes{C: core.Client()}).Note(ctx); err != nil || note != snap.Note {
-		t.Errorf("Note without terminal.read: %q, %v; want the snapshot's note %q", note, err, snap.Note)
-	}
-}
-
-// A notification that does not show (osnotify's reason) is a NotShown naming hc and the reason, which the caller logs
-// and goes on from.
-func TestNotify(t *testing.T) {
-	core := hctest.New().Client()
-	fail := func(context.Context, string, string) error { return errors.New("execution error: not allowed") }
-	err := (hc.Panes{C: core, Notifier: osnotify.Notifier{GOOS: "darwin", Post: fail}}).Notify(context.Background(), "t", "b")
-	var ns *port.NotShown
-	if !errors.As(err, &ns) {
-		t.Fatalf("Notify = %v, want a NotShown", err)
-	}
-	if ns.Reason != "hc: osascript: execution error: not allowed" {
-		t.Errorf("reason = %q, want hc and osascript's error", ns.Reason)
 	}
 }
 

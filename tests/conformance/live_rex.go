@@ -27,7 +27,6 @@ import (
 	"time"
 
 	"obor/internal/app/port"
-	"obor/internal/osnotify"
 	"obor/internal/rex"
 	"obor/internal/testkit"
 )
@@ -470,8 +469,9 @@ func rexR4(l *rexLab, sid, block string) {
 func rexContract(l *rexLab, block string) {
 	where := "internal/testkit/terminal.go, on internal/rex (control.go, place.go)"
 	cl := l.cl
-	panes := rex.Panes{C: cl, Notifier: osnotify.Notifier{Post: func(context.Context, string, string) error { return nil }}}
-	t := testkit.Terminal{Control: port.GuardPrompts(cl), Panes: panes, Setup: cl, Group: "conf", Cwd: filepath.Join(l.root, "work")}
+	panes := rex.Panes{C: cl}
+	t := testkit.Terminal{Control: port.Control(cl), Panes: panes, Setup: cl, Group: "conf", Cwd: filepath.Join(l.root, "work"),
+		Notify: func(context.Context, string, string) error { return nil }}
 	for _, row := range testkit.Contract {
 		id := "REX-C " + row.Name
 		if row.Agent {

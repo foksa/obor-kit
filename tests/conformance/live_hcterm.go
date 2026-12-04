@@ -12,7 +12,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -144,7 +143,7 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 
 	where1 := at("internal/hc/start.go", "func (cl *Client) Start") + ", " + hcTermPlan
 	t0 := time.Now()
-	p, answered, err := startPastDialog(ctx, cl, port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind, Program: agents.Programs(k)[0],
+	p, answered, err := startPastDialog(ctx, port.Control(cl), port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind, Program: agents.Programs(k)[0],
 		Argv: start.Args, Bound: 45 * time.Second})
 	if answered != "" {
 		answered = "; " + answered
@@ -204,16 +203,12 @@ func hcLaunch(l *lab, kind string) (agents.Launch, agents.Kind, error) {
 	return launch, k, err
 }
 
-// startPastDialog starts s through control (its AgentStarter). A start that comes back NotReady (a CLI's startup
+// startPastDialog starts s through control. A start that comes back NotReady (a CLI's startup
 // dialog in the scratch lane, agy's brief "Sign in required") is answered as a person would, then waited for (45 s):
 // Enter, or for Claude's trust dialog, whose default option is "No, exit", down and Enter. answered is that dialog and
 // its keys, for the row's fact ("" when the start needed none). The hc and Rex drivers start every agent through it.
 func startPastDialog(ctx context.Context, control port.PaneControl, s port.AgentStart) (p port.Pane, answered string, err error) {
-	st, ok := control.(port.AgentStarter)
-	if !ok {
-		return port.Pane{}, "", errors.New("the terminal's PaneControl is no AgentStarter")
-	}
-	p, err = st.Start(ctx, s)
+	p, err = control.Start(ctx, s)
 	if !port.NotReady(err) {
 		return p, "", err
 	}

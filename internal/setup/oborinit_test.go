@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/hc"
 	"obor/internal/testkit"
@@ -361,6 +362,26 @@ func TestOborInitChecksTheTerminalFirstAndNamesItWhenUnreachable(t *testing.T) {
 	}
 	if y.Exists(".obor/config.json") || y.Exists("BACKLOG.md") || y.claudeCalls() != "" {
 		t.Errorf("wrote or called claude before the terminal's FAIL:\n%s", out2)
+	}
+}
+
+// noResume is a terminal setup without ResumeHint: the optional capability, hidden.
+type noResume struct{ port.TerminalSetup }
+
+// A terminal whose setup has no ResumeHint resumes no agent obor would restart: init's summary carries no restart hint.
+func TestOborInitNoRestartHintWithoutResumeHinter(t *testing.T) {
+	t.Parallel()
+	x := newFakeGitInitFx(t, true)
+	s, out := x.newSetup(t)
+	if _, ok := s.T.(port.ResumeHinter); !ok {
+		t.Fatal("precondition: the fixture's herdr setup has a restart hint to hide")
+	}
+	s.Dir, s.T = x.Root, noResume{s.T}
+	if rc := s.Run(context.Background(), []string{"obor-init", "--terminal", "herdr"}); rc != 0 {
+		t.Fatalf("obor init: exit %d\n%s", rc, out)
+	}
+	if strings.Contains(out.String(), "resume_agents_on_restore") {
+		t.Errorf("a restart hint on a setup with no ResumeHint:\n%s", out)
 	}
 }
 

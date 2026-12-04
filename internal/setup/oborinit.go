@@ -338,8 +338,10 @@ func (s *Setup) oborInit(ctx context.Context, args []string) error {
 
 	// herdr: serve restores its own panes after a herdr restart, replacing an agent herdr resumed there, so herdr's
 	// own resume is a double start; herdr's config is never edited, and the hint that saves it goes to the summary.
-	if h := s.T.ResumeHint(); h != "" {
-		hints = append(hints, h)
+	if rh, ok := s.T.(port.ResumeHinter); ok {
+		if h := rh.ResumeHint(); h != "" {
+			hints = append(hints, h)
+		}
 	}
 
 	// panes

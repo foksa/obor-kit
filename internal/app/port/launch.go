@@ -87,7 +87,7 @@ func (r *Running) Error() string { return r.Agent + " already running (pane " + 
 
 // Prompter types text to the agent in a pane, as it is (a job's wake with its [obor job <id>] tag, or a line carrying
 // its own [obor …]): the agent layer's way to type. A terminal's Prompt carries obor's rule in front of it
-// (GuardPrompts): a blocked agent is refused before any input (a dialog would take the text as its answer) and a pane
+// (Control): a blocked agent is refused before any input (a dialog would take the text as its answer) and a pane
 // that runs no agent is refused too (NotFound). Behind the rule the adapter only types, and its terminal's own refusal
 // of a blocked program is the atomic backstop. clear: the input line is cleared first (an earlier wake a dialog ate may
 // sit there). Delivery is proven later by the agent (a job's job_next), not by this call. began: a byte of the text may

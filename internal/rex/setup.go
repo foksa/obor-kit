@@ -12,9 +12,8 @@ import (
 	"obor/internal/app/shellpane"
 )
 
-// setup.go: port.TerminalSetup over Rex beside Place (place.go): the agents, the restart hint, a project rename's
-// share, the project's close, and the lead's home. The project's group is its session (labelled with its name), a
-// tab its window.
+// setup.go: port.TerminalSetup over Rex beside Place (place.go): the agents, a project rename's share, the project's
+// close, and the lead's home. The project's group is its session (labelled with its name), a tab its window.
 
 var _ port.TerminalSetup = (*Client)(nil)
 
@@ -26,10 +25,6 @@ func (cl *Client) Agents(ctx context.Context) ([]port.Pane, error) {
 	}
 	return shellpane.Agents(ps), nil
 }
-
-// ResumeHint is "": a Rex server that restores its sessions brings each block back as a fresh login shell, never its
-// program (docs/research/rex-probes.md R5), so it resumes no agent obor would restart itself.
-func (cl *Client) ResumeHint() string { return "" }
 
 // RenameProject relabels the project's session from old to name (session.set_label; a session labelled name already:
 // a rerun) and each of its blocks whose label relabel maps to another (session.set_block_label). No server running:

@@ -4,14 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"slices"
 	"testing"
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
-	"obor/internal/osnotify"
 	"obor/internal/testkit"
 )
 
@@ -277,15 +275,5 @@ func TestRevisionNote(t *testing.T) {
 	}
 	if got := revisionNote(serverVersion{Version: "0.1.0-preview.21", APIRevision: APIRevision}); got != "" {
 		t.Errorf("note on obor's own revision %d: %q, want none", APIRevision, got)
-	}
-}
-
-// A notification that does not show (osnotify's reason) is a NotShown naming rex and the reason.
-func TestNotify(t *testing.T) {
-	fail := func(context.Context, string, string) error { return errors.New("execution error: not allowed") }
-	err := (Panes{C: &Client{}, Notifier: osnotify.Notifier{GOOS: "darwin", Post: fail}}).Notify(context.Background(), "t", "b")
-	var ns *port.NotShown
-	if !errors.As(err, &ns) || ns.Reason != "rex: osascript: execution error: not allowed" {
-		t.Errorf("Notify = %v, want a NotShown with rex and osascript's error", err)
 	}
 }

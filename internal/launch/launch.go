@@ -34,7 +34,7 @@
 //	         refuses as PaneBusy is retried like that within the same bound; past it, no start and a FAIL naming the
 //	         pane. RESTARTED only when the start succeeded and its agent is seen.
 //	Start    the env line typed at the shell (never into another program), then Start (the one start, shared with
-//	         obor setup's --start): the pane labelled <agent>, the terminal's agent start (port.AgentStarter), a look for a
+//	         obor setup's --start): the pane labelled <agent>, the terminal's agent start (port.PaneOps.Start), a look for a
 //	         startup dialog. The start ends when the terminal says its agent runs in the pane.
 //	Self     the caller's own pane (project.PaneOf): scheduled, see self.go.
 //
@@ -143,7 +143,7 @@ type Launcher struct {
 	// (Locate); nil: the where request to Cfg.Root's serve. An error is serve that cannot tell (wire.Absent: not
 	// running).
 	Where func(ctx context.Context, req wire.WhereReq) (wire.WhereReply, error)
-	// Notify shows the owner a notification (the terminal's port.Panes.Notify: herdr's toast, hc's and rex's OS one):
+	// Notify shows the owner a notification (port.Terminal.Notify: herdr's toast, hc's and rex's OS one):
 	// the failure of a scheduled run names the agent, its FAIL line and its log there. nil: none.
 	Notify func(ctx context.Context, title, body string) error
 }

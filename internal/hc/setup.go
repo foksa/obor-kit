@@ -9,8 +9,7 @@ import (
 	"obor/internal/app/shellpane"
 )
 
-// setup.go: the parts of port.TerminalSetup hc answers without a layout: a project rename's share and the restart
-// hint.
+// setup.go: the parts of port.TerminalSetup hc answers without a layout: the agents and a project rename's share.
 
 var _ port.TerminalSetup = (*Client)(nil)
 
@@ -23,10 +22,6 @@ func (cl *Client) Agents(ctx context.Context) ([]port.Pane, error) {
 	}
 	return shellpane.Agents(ps), nil
 }
-
-// ResumeHint is "": hc never runs a terminal's program again (a kept terminal comes back as its shell), so it resumes
-// no agent obor would restart itself.
-func (cl *Client) ResumeHint() string { return "" }
 
 // RenameProject relabels the project's terminals: each live terminal labelled obor.project=old (or name: a rerun)
 // gets obor.project=name and, when relabel maps its obor.agent label to another, that label; then herdr-app's space

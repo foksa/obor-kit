@@ -56,7 +56,7 @@ type Start struct {
 // --start) and the live conformance's probe of it: the pane's shell waited for (s.Await, within s.Shell), the env line
 // (s.Env), the pane labelled, the launch line printed (a wrong model or permission mode is visible before the
 // agent starts; s.Args as its buildStart built them: no kind is asked again), the session obor chose recorded
-// (s.Session), then the terminal's agent start (port.AgentStarter, asked of the PaneControl): a PaneBusy answer
+// (s.Session), then the terminal's agent start (port.PaneOps.Start): a PaneBusy answer
 // retried once the pane is its shell again, within s.Shell. The terminal's start returns once its agent runs in the
 // pane, within Up; its own lines (a name it kept and cleared, a start it counts though its answer failed) are said
 // through Diag (else Out). A live agent in another pane that took the name after the start's decision (Locate) is a
@@ -64,9 +64,8 @@ type Start struct {
 // the terminal's error printed: NoShell when the pane never became its shell, NotReady with a hint when the pane shows
 // a trust dialog (Trust too when the terminal accepted a fresh start: the agent runs and holds its first prompt, in
 // its argv; the hint is agents.TrustHint) or a Codex self-update, or the terminal says NotReady. A failed env line is
-// its own error; a failed pane label is a Fail (nothing started); a terminal with no AgentStarter is a Fail (nothing
-// started). A start reports the confirmed start (serve ends the agent's skew entry) and, for a kind whose sessions
-// its transcript names, its session (done).
+// its own error; a failed pane label is a Fail (nothing started). A start reports the confirmed start (serve ends the
+// agent's skew entry) and, for a kind whose sessions its transcript names, its session (done).
 func (l *Launcher) Start(ctx context.Context, s Start) error {
 	_, err := l.start(ctx, s)
 	return err
@@ -100,10 +99,6 @@ func (l *Launcher) start(ctx context.Context, s Start) (port.Pane, error) {
 	if _, ok := l.Cfg.Kind(s.Kind); !ok { // dispatch and obor config validate refuse such a model's kind
 		return port.Pane{}, project.Failf("%s: kind %s has no bridge (obor config validate)", s.Agent, s.Kind)
 	}
-	starter, ok := l.H.(port.AgentStarter)
-	if !ok {
-		return port.Pane{}, project.Failf("%s: the terminal starts no agent in pane %s (no agent start of its own)", s.Agent, s.Pane)
-	}
 	// A quarantined install that reaches the start is the lead's or a drive's (Launch refuses every other one): the
 	// owner is at its screen, so it warns — the Gatekeeper dialog can be answered there.
 	if why := l.Cfg.Kinds().StartRefusal(s.Kind, l.installHost()); why != "" {
@@ -119,7 +114,7 @@ func (l *Launcher) start(ctx context.Context, s Start) (port.Pane, error) {
 	}
 	l.say("args (%s): %s", s.Kind, shown)
 	as := l.agentStart(s)
-	a, err := starter.Start(ctx, as)
+	a, err := l.H.Start(ctx, as)
 	said := false
 	for s.Shell > 0 && port.PaneBusy(err) {
 		if !said {
@@ -129,7 +124,7 @@ func (l *Launcher) start(ctx context.Context, s Start) (port.Pane, error) {
 		if !l.waitShell(ctx, s.Pane, by) {
 			break
 		}
-		a, err = starter.Start(ctx, as)
+		a, err = l.H.Start(ctx, as)
 	}
 	if err == nil {
 		if a.ID != "" {

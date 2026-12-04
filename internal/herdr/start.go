@@ -8,9 +8,9 @@ import (
 	"obor/internal/app/port"
 )
 
-var _ port.AgentStarter = (*Socket)(nil)
+var _ port.PaneOps = (*Socket)(nil)
 
-// Start is port.AgentStarter's start on herdr: herdr's agent start of s.Kind in s.Pane under the name s.Label
+// Start is the agent start (port.PaneOps) on herdr: herdr's agent start of s.Kind in s.Pane under the name s.Label
 // (startAgent: a name herdr kept with no live agent behind it is cleared and the start retried once), returning once
 // the agent runs in the pane (started), never at a fixed wait (herdr's own answer waits up to 30 s for an agent ready
 // for input, which an agent busy on its first prompt never is); a start with a first prompt whose agent works on it is

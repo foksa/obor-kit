@@ -297,7 +297,7 @@ func newTrialRig(t *testing.T) *trialRig {
 	lanes := map[string]string{"L-01": p.PlainLane("L-01", ""), "L-02": p.PlainLane("L-02", "")}
 	p.Config(testkit.Set("agents.roles", map[string]any{"integrator": "", "reviewer": "opus"}))
 	r := &trialRig{hcRig: &hcRig{t: t, core: hctest.New(), root: p.Root, home: t.TempDir(), fr: &fakeRestorer{}}}
-	pl := &launch.Restorer{Env: p.Env(), H: r.core.Client(),
+	pl := &launch.Restorer{Env: p.Env(), H: port.Control(r.core.Client()),
 		Sessions:  store.CurrentAt,
 		LaneState: func(*config.Config, config.Lane) string { return port.LaneFree },
 		OpenWork:  func(string, string) (bool, error) { return false, nil }}

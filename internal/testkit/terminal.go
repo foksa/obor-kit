@@ -27,9 +27,12 @@ type Terminal struct {
 	Control port.PaneControl
 	Panes   port.Panes
 	Setup   port.TerminalSetup
-	Group   string
-	Cwd     string
-	Stale   func(pane string) error
+	// Notify shows the owner a notification, as the terminal is built with it (port.Terminal.Notify): the adapter's
+	// own toast, or the OS one. A row that calls it needs it set.
+	Notify func(ctx context.Context, title, body string) error
+	Group  string
+	Cwd    string
+	Stale  func(pane string) error
 	// Agent is the agent the agent rows start in the pane (start, pane busy, named): its kind, program and argv. The
 	// zero value starts claude with no argv; a live tier that runs a kind's agent sets it to that kind's start.
 	Agent port.AgentStart
@@ -220,8 +223,11 @@ var Contract = []Row{
 		return nil
 	}},
 	{Name: "notify", Run: func(ctx context.Context, t Terminal, _ string) error {
+		if t.Notify == nil {
+			return errors.New("notify: the terminal has no toast")
+		}
 		var shown *port.NotShown
-		if err := t.Panes.Notify(ctx, "obor contract", "a terminal contract row"); err != nil && !errors.As(err, &shown) {
+		if err := t.Notify(ctx, "obor contract", "a terminal contract row"); err != nil && !errors.As(err, &shown) {
 			return fmt.Errorf("notify: %v; want shown, or not shown with a reason", err)
 		}
 		return nil
@@ -256,13 +262,9 @@ var Contract = []Row{
 // missing is a pane id no terminal has.
 const missing = "obor-contract-missing:p0"
 
-// start starts the row's agent named name in pane through the terminal's AgentStarter (launch asks its PaneControl
-// for one): t.Agent, or claude with no argv where the terminal names none.
+// start starts the row's agent named name in pane through the terminal's PaneControl: t.Agent, or claude with no argv
+// where the terminal names none.
 func start(ctx context.Context, t Terminal, name, pane string) error {
-	st, ok := t.Control.(port.AgentStarter)
-	if !ok {
-		return fmt.Errorf("the terminal's PaneControl is no AgentStarter")
-	}
 	s := t.Agent
 	s.Pane, s.Label = pane, name
 	if s.Kind == "" {
@@ -271,7 +273,7 @@ func start(ctx context.Context, t Terminal, name, pane string) error {
 	if s.Program == "" {
 		s.Program = s.Kind
 	}
-	_, err := st.Start(ctx, s)
+	_, err := t.Control.Start(ctx, s)
 	return err
 }
 

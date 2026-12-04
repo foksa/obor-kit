@@ -10,7 +10,7 @@ import (
 	"obor/internal/app/shellpane"
 )
 
-// Start is port.AgentStarter's start on hc: shellpane's (the agent's command line typed at the terminal's shell, up by
+// Start is the agent start (port.PaneOps) on hc: shellpane's (the agent's command line typed at the terminal's shell, up by
 // the status rule) over the terminal record: the shell is up when a foreground holds the terminal, a program other
 // than its own runs there (Record.programRuns), and a status is the program's report (hc keeps `reported` true after a
 // program exits, so a status, not `reported`, is the proof; a status clears when the agent exits to the shell). The
