@@ -121,7 +121,7 @@ func (r *renamer) stop(ctx context.Context) error {
 	}
 	running, err := r.T.Agents(ctx)
 	switch {
-	case port.NotRunning(err): // herdr is not running: no agent either
+	case port.NotRunning(err): // the terminal is not running: no agent either
 	case err != nil:
 		return project.Failf("cannot ask the terminal for the running agents: %v", err)
 	}

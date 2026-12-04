@@ -27,7 +27,7 @@ import (
 
 // Kind is one agent CLI as obor drives it.
 type Kind interface {
-	Name() string // herdr's --kind and models.<name>.kind
+	Name() string // the kind's name: models.<name>.kind (on herdr, its --kind)
 
 	// A kind's start is Whole's one call: StartOf.
 
@@ -475,7 +475,7 @@ type Context struct {
 
 // Delivery is how one text reaches a running session.
 type Delivery struct {
-	Typed  bool     // herdr agent.prompt with the text as it is
+	Typed  bool     // the terminal's prompt with the text as it is
 	Socket string   // inbox: the unix socket to dial
 	Lines  []string // inbox: the JSON lines to write, in order
 	// Sent: the kind delivered the text itself, no socket (its CLI's own send); for an empty text (the record's check)
@@ -552,7 +552,7 @@ func LeadLines(c Caps, live bool) string {
 type Status string
 
 const (
-	StatusTerminal   Status = "terminal"   // the terminal's agent detection (herdr's --kind)
+	StatusTerminal   Status = "terminal"   // the terminal's agent detection (herdr's own; OSC 7501 on hc and rex)
 	StatusHooks      Status = "hooks"      // the kind's hooks report a turn's start and stop
 	StatusTranscript Status = "transcript" // LastTurn reads the turns from the session's transcript
 )

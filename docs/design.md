@@ -829,7 +829,7 @@ its merges are reviewed and verified; adopting leads hear of it by `obor send`. 
   kit default) and execs `<binary> <subcommand> …` for the subcommands in `bin/go-commands`; others → usage, exit 2.
 - Hooks: the `has` check and the no-binary rule ("Hooks").
 
-## herdr integration (2026-10-09 — user direction)
+## Terminal integration (2026-10-09 — user direction)
 obor should be as simple and as integrated as possible: the terminal's own status is the source of agent state
 (herdr's agent detection; on hc and Rex, the status each agent reports itself, OSC 7501, which the terminal relays and
 `internal/progstatus` alone interprets for every adapter: its word decides, `error` as idle, and its blocked kind and msg or an error's msg are the pane's note, sanitized and shown on the agent's

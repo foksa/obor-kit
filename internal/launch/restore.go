@@ -181,7 +181,7 @@ func (p *Restorer) restoreRoot(ctx context.Context, root string, lost port.Lost,
 	if p.Settle > 0 {
 		settle = p.Settle
 	}
-	settleBy := time.Now().Add(settle) // one bound for the run: herdr starts its resumed agents one after another
+	settleBy := time.Now().Add(settle) // one bound for the run: the terminal starts its resumed agents one after another
 	for _, pane := range panes {
 		if !lost.Has(pane.ID) {
 			continue
@@ -196,7 +196,7 @@ func (p *Restorer) restoreRoot(ctx context.Context, root string, lost port.Lost,
 	}
 }
 
-// panes is herdr's pane list, bounded by panesTimeout; false when it cannot be read.
+// panes is the terminal's pane list, bounded by panesTimeout; false when it cannot be read.
 func (p *Restorer) panes(ctx context.Context) ([]port.Pane, bool) {
 	hctx, cancel := context.WithTimeout(ctx, panesTimeout)
 	defer cancel()

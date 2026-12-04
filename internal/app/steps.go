@@ -130,7 +130,7 @@ func (a *App) stopAgent(ctx context.Context, p *proj, fx *Loop, agent string, fo
 	switch {
 	case w.State == Ambiguous:
 		return "", false, errors.New(notIdentified(agent, w))
-	case w.State == Unavailable && w.Why == notConnected: // not "no agent": serve is cut off from herdr
+	case w.State == Unavailable && w.Why == notConnected: // not "no agent": serve is cut off from the terminal
 		return "", false, errCutOff
 	case w.State == Unavailable:
 		return w.Why, true, nil

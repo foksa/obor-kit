@@ -9,7 +9,7 @@ import (
 	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/project"
-	herdrun "obor/internal/run"
+	oborrun "obor/internal/run"
 )
 
 // runCmd is `obor run <name> [args…]` (internal/run). -h / --help first: usage; right after the name: usage and the
@@ -33,10 +33,10 @@ func runCmd(args []string) int {
 		fmt.Fprintln(out, "FAIL no usable .obor/config.json (obor config validate)")
 		return 2
 	}
-	c, ok := herdrun.Command(cfg, args[0])
+	c, ok := oborrun.Command(cfg, args[0])
 	if ok && len(args) > 1 && (args[1] == "-h" || args[1] == "--help") {
 		fmt.Fprintln(out, help.Usage("run"))
-		fmt.Fprintln(out, herdrun.Line(c))
+		fmt.Fprintln(out, oborrun.Line(c))
 		return 0
 	}
 	out.Flush() // the command writes to stdout itself
@@ -47,6 +47,6 @@ func runCmd(args []string) int {
 		codes := map[os.Signal]int{syscall.SIGINT: 130, syscall.SIGTERM: 143, syscall.SIGHUP: 129}
 		interrupted <- codes[<-sigs]
 	}()
-	return herdrun.Run(herdrun.Options{Cfg: cfg, Env: project.OSEnv, Environ: os.Environ(), Dir: cwd, Name: args[0],
+	return oborrun.Run(oborrun.Options{Cfg: cfg, Env: project.OSEnv, Environ: os.Environ(), Dir: cwd, Name: args[0],
 		Args: args[1:], Stdout: os.Stdout, Stderr: os.Stderr, PID: os.Getpid(), Interrupted: interrupted})
 }

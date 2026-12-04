@@ -17,9 +17,10 @@ func (a *App) toast(ctx context.Context, p *proj, title, body string) {
 }
 
 // notify is the one owner notification path, and logs its delivery result once per title and outcome in this serve's
-// log: a toast that was shown says so, and through which terminal, so a silent or in-app-only toast is visible in
-// serve.log and not only a failure (docs/research/owner-notifications.md "Concern"). The result is the action's: a
-// caller that holds a toast's failure as a rule failure (the idle ping's call) gets the error.
+// log: a toast that was shown says so, and through which terminal (or the OS notification it has none of its own),
+// so a silent or in-app-only toast is visible in serve.log and not only a failure
+// (docs/research/owner-notifications.md "Concern"). The result is the action's: a caller that holds a toast's failure
+// as a rule failure (the idle ping's call) gets the error.
 func (a *App) notify(ctx context.Context, p *proj, title, body string) error {
 	var err error
 	var ns *port.NotShown
@@ -44,6 +45,15 @@ func (a *App) notify(ctx context.Context, p *proj, title, body string) error {
 	}
 	a.toasts[key] = true
 	a.mu.Unlock()
-	a.logf("notification %q: %s through %s", title, result, p.terminal)
+	a.logf("notification %q: %s through %s", title, result, notifyVia(a.panes, p.terminal))
 	return err
+}
+
+// notifyVia is what showed a toast: the terminal's own notification when its panes have one (port.Notifier), else
+// the OS notification osnotify shows for a terminal that has none.
+func notifyVia(panes port.Panes, terminal string) string {
+	if _, ok := panes.(port.Notifier); ok {
+		return terminal
+	}
+	return "the OS notification"
 }

@@ -15,8 +15,8 @@ import (
 // never import each other (internal/checks boundary_test), so the hooks, guard, mcp, launch and setup reach it through
 // this base package.
 
-// PaneVars are every variable PaneOf reads, for any kind: a process that is no agent's (the herdr plugin's command,
-// serve's restore) drops them all.
+// PaneVars are every variable PaneOf reads, for any kind: a process that is no agent's (serve's restore) drops them
+// all.
 // OBOR_PANE, then every terminal's (terminal.All), in its order: no kind is named here.
 var PaneVars = func() []string {
 	vars := []string{agents.PaneVar}

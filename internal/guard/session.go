@@ -22,9 +22,8 @@ import (
 // the task's spec unlocks, the role's hook summary, the role text to read, a lost-identity warning). No
 // project → nothing; unknown config keys → a WARN line first; a config that does not load → only that line (the
 // session's records are still written). Records the session id for obor restart (a kind that resumes) and its inbox
-// (recordInbox; a write that fails says so on errw). paneLabel is a herdr pane's label ("" when
-// it cannot tell; cmd/obor: one bounded `herdr pane get`), asked only for the lost-identity warning. The session it
-// returns is what cmd/obor reports to serve (ok false: no project, no agent name or no session id).
+// (recordInbox; a write that fails says so on errw). The session it returns is what cmd/obor reports to serve (ok
+// false: no project, no agent name or no session id).
 func SessionStart(input []byte, env project.Env, out, errw io.Writer) (Began, bool) {
 	var ev struct {
 		Cwd            string `json:"cwd"`
