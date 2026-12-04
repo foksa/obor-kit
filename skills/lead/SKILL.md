@@ -105,7 +105,8 @@ one line once all merged (or the first dropped). `obor watch` lists them with th
 (`commands.md`).
 
 ## Needs-you
-`obor status` lists each `needs-you <T-xx> (<LANE>): <reason> → <commands>`; the owner is notified through herdr too.
+`obor status` lists each `needs-you <T-xx> (<LANE>): <reason> → <commands>`; the owner is notified through the
+terminal too.
 - To see what an agent's pane shows (a question in a dialog, a permission prompt, its input line, why it stalled):
   `obor read <agent> [--lines N]` (60 by default), on every terminal: it prints the pane labelled with the agent's
   name through the project's terminal adapter. `obor restart` and `obor lead` print the pane too. Read before you
