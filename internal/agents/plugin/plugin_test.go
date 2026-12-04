@@ -795,7 +795,7 @@ func TestEffortsCall(t *testing.T) {
 	if err := kinds.CheckEffort("stub", "m-1", nil, "max"); err == nil || err.Error() != want {
 		t.Errorf("max: %v, want %q", err, want)
 	}
-	if got := agents.EffortsOf(k, "m-1", nil); !slices.Equal(got, []string{"low", "high"}) {
+	if got, _ := agents.EffortsOf(k, "m-1", nil); !slices.Equal(got, []string{"low", "high"}) {
 		t.Errorf("the Setup page's list = %q, want the reply's", got)
 	}
 

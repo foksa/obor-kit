@@ -238,7 +238,7 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 	if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo"); err != nil {
 		t.Errorf("a variant outside any list: %v; want it taken (OpenCode states its variants only inside its server)", err)
 	}
-	if got := agents.EffortsOf(k, "", nil); got != nil {
+	if got, _ := agents.EffortsOf(k, "", nil); got != nil {
 		t.Errorf("EffortsOf = %q, want none: OpenCode answers no list", got)
 	}
 	if got := k.Efforts(); got != nil {

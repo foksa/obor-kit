@@ -52,12 +52,14 @@ type SetupType struct {
 }
 
 // SetupModel is one model the config knows (agents.models): its name, kind and model id, and the efforts its kind
-// takes.
+// takes: the list (Efforts), or any effort (AnyEffort: the kind's CLI states no list for it or none could be read, so
+// any value passes the check, as obor spec set or dispatch takes it). An empty list without AnyEffort: no effort.
 type SetupModel struct {
-	Name    string   `json:"name"`
-	Kind    string   `json:"kind"`
-	Model   string   `json:"model"`
-	Efforts []string `json:"efforts"`
+	Name      string   `json:"name"`
+	Kind      string   `json:"kind"`
+	Model     string   `json:"model"`
+	Efforts   []string `json:"efforts"`
+	AnyEffort bool     `json:"any_effort"`
 	// Paused is the model's pause in force (obor pause --model; nil: none): dispatch skips the model.
 	Paused *Pause `json:"paused"`
 }
@@ -176,12 +178,13 @@ func setup(cfg *config.Config, lanes []port.Lane, v Project, db *sql.DB, rev str
 	s.Types = setupTypes(cfg, s.Difficulty, s.Roles)
 	for _, name := range cfg.ModelNames() {
 		m, _ := cfg.Model(name)
-		efforts := []string{}
+		efforts, anyEffort := []string{}, false
 		if k, ok := cfg.Kind(m.Kind); ok {
-			efforts = append(efforts, agents.EffortsOf(k, m.ID, m.Args)...)
+			list, a := agents.EffortsOf(k, m.ID, m.Args)
+			efforts, anyEffort = append(efforts, list...), a
 		}
 		s.Models = append(s.Models, SetupModel{Name: name, Kind: m.Kind, Model: m.ID, Efforts: efforts,
-			Paused: v.ModelPauses[name]})
+			AnyEffort: anyEffort, Paused: v.ModelPauses[name]})
 	}
 	for _, kind := range cfg.Kinds().Names() {
 		k := cfg.KindEntry(kind)

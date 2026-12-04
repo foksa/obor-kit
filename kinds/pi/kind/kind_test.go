@@ -286,7 +286,7 @@ func TestEfforts(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			k := piCLIHelp(t, stubHelp, c.helpStderr)
 			want := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
-			if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+			if got, _ := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
 				t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
 			}
 			if err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "xhigh"); err != nil {

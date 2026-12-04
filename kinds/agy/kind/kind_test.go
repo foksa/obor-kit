@@ -205,7 +205,7 @@ func TestEfforts(t *testing.T) {
 			k := agy(t, t.TempDir())
 			ran := stubAGYHelp(t, stubList, 0, c.helpStderr)
 			want := []string{"low", "medium", "high", "xhigh", "max"}
-			if got := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
+			if got, _ := agents.EffortsOf(k, "", nil); !slices.Equal(got, want) {
 				t.Errorf("EffortsOf = %q, want the --help line's %q", got, want)
 			}
 			if !ran("--help") {
