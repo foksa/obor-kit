@@ -211,13 +211,13 @@ func TestCheckEffortListed(t *testing.T) {
 			t.Errorf("%s: logged %q, want %q", c.name, log.String(), c.warns)
 		}
 	}
-	if got := agents.EffortsOf(lister{l: read, ok: true}, "m", nil); !slices.Equal(got, read.List) {
+	if got, _ := agents.EffortsOf(lister{l: read, ok: true}, "m", nil); !slices.Equal(got, read.List) {
 		t.Errorf("EffortsOf a lister = %q, want the list read %q", got, read.List)
 	}
-	if got := agents.EffortsOf(lister{}, "m", nil); !slices.Equal(got, []string{"low"}) {
+	if got, _ := agents.EffortsOf(lister{}, "m", nil); !slices.Equal(got, []string{"low"}) {
 		t.Errorf("EffortsOf a kind that answers no list = %q, want its manifest's (low)", got)
 	}
-	// EffortChoice: any effort passes where the check passes any (no list stated or read), never beside a list
+	// EffortsOf: any effort passes where the check passes any (no list stated or read), never beside a list
 	for _, c := range []struct {
 		name string
 		k    agents.Kind
@@ -229,8 +229,8 @@ func TestCheckEffortListed(t *testing.T) {
 		{"the CLI states none", lister{ok: true}, true},
 		{"no list answered: the manifest's", lister{l: read}, false},
 	} {
-		if list, any := agents.EffortChoice(c.k, "m", nil); any != c.any || any && len(list) > 0 {
-			t.Errorf("EffortChoice %s = %q, any %v; want any %v", c.name, list, any, c.any)
+		if list, any := agents.EffortsOf(c.k, "m", nil); any != c.any || any && len(list) > 0 {
+			t.Errorf("EffortsOf %s = %q, any %v; want any %v", c.name, list, any, c.any)
 		}
 	}
 }

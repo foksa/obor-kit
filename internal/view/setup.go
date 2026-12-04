@@ -180,7 +180,7 @@ func setup(cfg *config.Config, lanes []port.Lane, v Project, db *sql.DB, rev str
 		m, _ := cfg.Model(name)
 		efforts, anyEffort := []string{}, false
 		if k, ok := cfg.Kind(m.Kind); ok {
-			list, a := agents.EffortChoice(k, m.ID, m.Args)
+			list, a := agents.EffortsOf(k, m.ID, m.Args)
 			efforts, anyEffort = append(efforts, list...), a
 		}
 		s.Models = append(s.Models, SetupModel{Name: name, Kind: m.Kind, Model: m.ID, Efforts: efforts,
