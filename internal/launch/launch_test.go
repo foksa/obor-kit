@@ -588,6 +588,18 @@ func TestStartRefusalNamesTheUpgradeGuide(t *testing.T) {
 			t.Errorf("the start ran:\n%s", out)
 		}
 	})
+	t.Run("the model's refusal ends with the guide", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, testkit.Set("agents.roles", `{"reviewer":"nope"}`))
+		x.agent("w1:p7", "pj-rev", "claude", "idle")
+		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-rev", Fresh: true}, false,
+			func(l *launch.Launcher) { l.Kit = kit })
+		contains(t, failLine(out), `"nope" is not a model`, "result")
+		eq(t, last(out), guide, "the guide line last")
+		if ok {
+			t.Errorf("the start ran:\n%s", out)
+		}
+	})
 	t.Run("the kit has no guide for its minor: no line", func(t *testing.T) {
 		t.Parallel()
 		noGuide := t.TempDir()

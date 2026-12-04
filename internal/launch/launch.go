@@ -376,13 +376,14 @@ func (l *Launcher) who(ctx context.Context, agent, asked, pane string) (*target,
 
 // model is t's model and kind, their one resolution: the dispatch's type (typ, else a lane agent's lane row:
 // dispatchType), else the configured one; the kind is that model's, else (no model) the kind the terminal reports
-// for t's pane, else agents.Default. A model the config does not have is a Fail.
+// for t's pane, else agents.Default. A model the config does not have is a Fail that ends with the kit's upgrade guide
+// (withGuide).
 func (l *Launcher) model(t *target, typ string) error {
 	l.dispatchType(t, typ)
 	if t.info.Type != "" {
 		lt, ok := l.Cfg.Model(t.info.Type)
 		if !ok {
-			return project.Failf("%v", l.Cfg.UnknownModel(t.info.Type))
+			return l.withGuide(project.Failf("%v", l.Cfg.UnknownModel(t.info.Type)))
 		}
 		t.kind = lt.Kind
 	}
