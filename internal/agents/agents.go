@@ -21,6 +21,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -835,6 +836,15 @@ type EffortLister interface {
 // Log receives the WARN line of an effort check made against a cached list or none (EffortList.Warning).
 var Log io.Writer = os.Stderr
 
+// effortWarnings are the (kind, warning) pairs this process has logged: a warning reads once per pair.
+var effortWarnings sync.Map
+
+// warnOnce reports whether the (kind, warning) pair has not been logged in this process yet.
+func warnOnce(kind, warning string) bool {
+	_, seen := effortWarnings.LoadOrStore(kind+"\x00"+warning, struct{}{})
+	return !seen
+}
+
 // EffortsOf are the efforts a start of model with args of k takes: the list its CLI states (EffortLister), else its
 // Efforts; empty: any (a lister's) or none (the Setup page's list).
 func EffortsOf(k Kind, model string, args []string) []string {
@@ -968,13 +978,16 @@ func checkEffort(k Kind, model string, args []string, effort string) error {
 }
 
 // checkListed is why effort is outside l, the list kind's CLI states: refused naming the list and its source; no list
-// (the CLI states none, or none could be read) passes it. A warning (a cached list, or none read) goes to Log.
+// (the CLI states none, or none could be read) passes it. A warning (a cached list, or none read) goes to Log, once
+// per (kind, warning) per process.
 func checkListed(kind string, l EffortList, effort string) error {
-	switch {
-	case l.Warning != "" && len(l.List) == 0:
-		fmt.Fprintf(Log, "obor: WARN kind %s: %s: effort %s goes to it unchecked\n", kind, l.Warning, effort)
-	case l.Warning != "":
-		fmt.Fprintf(Log, "obor: WARN kind %s: %s\n", kind, l.Warning)
+	if l.Warning != "" && warnOnce(kind, l.Warning) {
+		switch {
+		case len(l.List) == 0:
+			fmt.Fprintf(Log, "obor: WARN kind %s: %s: effort %s goes to it unchecked\n", kind, l.Warning, effort)
+		default:
+			fmt.Fprintf(Log, "obor: WARN kind %s: %s\n", kind, l.Warning)
+		}
 	}
 	if len(l.List) > 0 && !slices.Contains(l.List, effort) {
 		return fmt.Errorf("effort %q is not one of the efforts %s lists (%s)", effort, cmp.Or(l.Source, kind),

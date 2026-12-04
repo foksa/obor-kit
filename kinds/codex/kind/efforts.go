@@ -87,33 +87,45 @@ type binary struct {
 }
 
 // catalogMemo is the catalog this process read from one codex binary: a CLI update (another binary) reads it again.
-// The catalog changes without a binary change, so it has no file cache; a process's checks share one read.
-var catalogMemo struct {
+// The catalog changes without a binary change, so it has no file cache; a process's checks share one read. A read
+// that fails is not kept: the next call tries again.
+type catalogMemo struct {
 	sync.Mutex
 	bin    binary
 	cat    Catalog
 	source string
-	err    error
 	ok     bool
 }
 
+// read is the catalog from bin, read through read: the memo's success for that binary, else a read, kept only when it
+// succeeds.
+func (m *catalogMemo) read(bin binary, read func(bundled bool) ([]byte, error)) (Catalog, string, error) {
+	m.Lock()
+	defer m.Unlock()
+	if m.ok && m.bin == bin {
+		return m.cat, m.source, nil
+	}
+	cat, source, err := readCatalog(read)
+	if err != nil {
+		return nil, "", err
+	}
+	m.bin, m.cat, m.source, m.ok = bin, cat, source, true
+	return cat, source, nil
+}
+
+// catalogCache is this process's catalog read.
+var catalogCache catalogMemo
+
 // catalog is the catalog the codex on PATH states, read once per process and binary: the model's efforts, where it
-// came from, or the read's error.
+// came from, or the read's error (retried by the next call).
 func catalog() (Catalog, string, error) {
 	bin, err := codexBinary()
 	if err != nil {
 		return nil, "", err
 	}
-	catalogMemo.Lock()
-	defer catalogMemo.Unlock()
-	if catalogMemo.ok && catalogMemo.bin == bin {
-		return catalogMemo.cat, catalogMemo.source, catalogMemo.err
-	}
-	cat, source, err := readCatalog(func(bundled bool) ([]byte, error) {
+	return catalogCache.read(bin, func(bundled bool) ([]byte, error) {
 		return runCatalog(bin.path, bundled)
 	})
-	catalogMemo.bin, catalogMemo.cat, catalogMemo.source, catalogMemo.err, catalogMemo.ok = bin, cat, source, err, true
-	return cat, source, err
 }
 
 // codexBinary is codex's binary on PATH, symlinks followed, with its size and mtime.

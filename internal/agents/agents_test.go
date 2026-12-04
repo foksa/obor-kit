@@ -199,6 +199,7 @@ func TestCheckEffortListed(t *testing.T) {
 		{"the CLI states none: any passes, no WARN", "turbo", lister{ok: true}, "", ""},
 		{"no list answered: the manifest's efforts", "high", lister{l: read}, `effort "high" is not one of cli's (low)`, ""},
 	} {
+		agents.ResetEffortWarnings()
 		var log strings.Builder
 		old := agents.Log
 		agents.Log = &log
@@ -216,6 +217,35 @@ func TestCheckEffortListed(t *testing.T) {
 	}
 	if got := agents.EffortsOf(lister{}, "m", nil); !slices.Equal(got, []string{"low"}) {
 		t.Errorf("EffortsOf a kind that answers no list = %q, want its manifest's (low)", got)
+	}
+}
+
+// An effort warning is logged once per (kind, warning) per process: a second check with the same warning is silent, a
+// different warning still logs.
+func TestEffortWarningOnce(t *testing.T) {
+	agents.ResetEffortWarnings()
+	cached := lister{
+		l:  agents.EffortList{List: []string{"medium", "high"}, Source: "cli 1.2 --help"},
+		ok: true,
+	}
+	cached.l.Warning = "could not read the efforts cli takes (exit 1): the list cached from cli 1.2 --help"
+	var log strings.Builder
+	old := agents.Log
+	agents.Log = &log
+	defer func() { agents.Log = old }()
+	const warn = "obor: WARN kind cli: " + "could not read the efforts cli takes (exit 1): the list cached from cli 1.2 --help\n"
+
+	agents.CheckKindEffort(cached, "m", nil, "high")
+	agents.CheckKindEffort(cached, "m", nil, "medium")
+	if log.String() != warn {
+		t.Errorf("two checks with the same warning logged %q, want one WARN", log.String())
+	}
+
+	other := cached
+	other.l.Warning = "could not read the efforts cli takes (exit 1): the list cached from cli 2.0 --help"
+	agents.CheckKindEffort(other, "m", nil, "high")
+	if got := log.String(); strings.Count(got, "obor: WARN kind cli:") != 2 {
+		t.Errorf("a different warning logged %q, want the first and the new one", got)
 	}
 }
 

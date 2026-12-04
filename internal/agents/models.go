@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // ModelCache is a kind's cache of its CLI's model list: Path is the file of the list's last good answer ("" : no
@@ -59,9 +60,11 @@ func (c ModelCache) Keep(out []byte) {
 
 // EffortsCache is a kind's cache of the efforts its CLI states (EffortList: its --help line, a model catalog). File
 // keeps the last list read ("": none kept), keyed by the binary Program resolves to on PATH (symlinks followed), its
-// size and mtime: a hit costs a stat and a small read, and a CLI update reads the list again. Process (nil: none) is
-// for a list that changes without a binary change (a catalog the CLI fetches): a file hit does not count, and the
-// list is read once per obor process, kept in Process, which the kind holds for its process. Read is the kind's read of the list from the binary (its resolved path): the list (empty: the CLI
+// size and mtime: a hit costs a stat and a small read, and a CLI update reads the list again. A file older than
+// effortsTTL is read again though the binary's key matches, so an update behind a launcher script is picked up within
+// a day. Process (nil: none) is for a list that changes without a binary change (a catalog the CLI fetches): a file
+// hit does not count, and the list is read once per obor process, kept in Process, which the kind holds for its
+// process. Read is the kind's read of the list from the binary (its resolved path): the list (empty: the CLI
 // states none) and its source ("claude 2.1.335 --help"); an error: the list could not be read (a timeout, a line that
 // no longer parses).
 type EffortsCache struct {
@@ -95,9 +98,13 @@ type memoKey struct {
 	bin  binaryKey
 }
 
+// effortsTTL is how long an EffortsCache file stands without reading the CLI again: a day, so an update behind a
+// launcher script (a new binary at the same path, size and mtime) takes effect within one.
+const effortsTTL = 24 * time.Hour
+
 // List is the efforts the CLI states: the file's list when the binary is the one it was read from (Process: this
-// process's read of this binary), else Read's, kept. Read failing (or no binary on PATH): the last kept list with a
-// Warning naming why, and with none kept no list and that Warning.
+// process's read of this binary), else Read's, kept. A file older than effortsTTL is read again. Read failing (or no
+// binary on PATH): the last kept list with a Warning naming why, and with none kept no list and that Warning.
 func (c EffortsCache) List() EffortList {
 	file := ModelCache{Path: c.File, Valid: func(b []byte) bool {
 		var f effortsFile
@@ -108,6 +115,7 @@ func (c EffortsCache) List() EffortList {
 	if haveKept {
 		json.Unmarshal(b, &kept)
 	}
+	fresh := haveKept && !stale(c.File, time.Now())
 	bin, err := resolveBinary(c.Program)
 	if err == nil {
 		memo := memoKey{c.File, bin}
@@ -115,7 +123,7 @@ func (c EffortsCache) List() EffortList {
 			if l, ok := c.Process.lists.Load(memo); ok {
 				return l.(EffortList)
 			}
-		} else if haveKept && kept.Binary == bin {
+		} else if fresh && kept.Binary == bin {
 			return EffortList{List: kept.List, Source: kept.Source}
 		}
 		var list []string
@@ -136,6 +144,16 @@ func (c EffortsCache) List() EffortList {
 		return EffortList{List: kept.List, Source: kept.Source, Warning: why + ": the list cached from " + kept.Source}
 	}
 	return EffortList{Warning: why}
+}
+
+// stale is whether the cache file at path is older than effortsTTL (a file that cannot be stat'ed is stale: it is
+// read again).
+func stale(path string, now time.Time) bool {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return true
+	}
+	return now.Sub(fi.ModTime()) > effortsTTL
 }
 
 // resolveBinary is program's binary on PATH (a path with a slash as it is), symlinks followed, with its size and mtime.
