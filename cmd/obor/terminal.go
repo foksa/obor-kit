@@ -1,7 +1,8 @@
 package main
 
-// terminal.go: the one place this binary builds the terminal adapter. Every other caller asks for a port.Terminal,
-// so a second terminal is a case here and nothing else.
+// terminal.go: the one place this binary builds the terminal adapter. Every other caller asks for a port.Terminal;
+// what differs by terminal besides the adapter is its descriptor (internal/terminal), so a new terminal is a
+// descriptor there and a build here.
 
 import (
 	"context"
@@ -20,63 +21,55 @@ import (
 	"obor/internal/rex"
 	"obor/internal/service"
 	"obor/internal/setup"
+	terminals "obor/internal/terminal"
 )
 
-// terminalKind is one terminal kind's row, the one table of what differs by kind (terminals): PaneVar the variable its
-// terminal sets in every pane (config.TerminalPaneVars), Manual the manual its CLI ships for what obor does not wrap
-// (obor whoami's terminal: line), Env the variables a caller's serve needs to reach it, Group what it calls a pane's
-// group, Build its adapter for env and a function of the project's agent kinds (config.Config.Kinds), which the adapter
-// calls at each use; the adapter's Control is the kind's pane operations behind port.GuardPrompts, so every prompt on
-// every kind passes obor's blocked-pane rule.
+// terminalKind is one terminal kind: its data (terminals.Descriptor: PaneVar the variable its terminal sets in every
+// pane, Manual the manual its CLI ships for what obor does not wrap (obor whoami's terminal: line), Env the variables a
+// caller's serve needs to reach it, Group what it calls a pane's group) and Build, its adapter for env and a function
+// of the project's agent kinds (config.Config.Kinds), which the adapter calls at each use; the adapter's Control is the
+// kind's pane operations behind port.GuardPrompts, so every prompt on every kind passes obor's blocked-pane rule.
 type terminalKind struct {
-	Name    string
-	PaneVar string
-	Manual  string
-	Env     []string
-	Group   string
-	Build   func(env project.Env, kinds func() agents.Kinds) port.Terminal
+	terminals.Descriptor
+	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
 }
 
-var terminals = []terminalKind{
-	{Name: config.DefaultTerminal, PaneVar: config.TerminalPaneVars[config.DefaultTerminal], Manual: "herdr --skill",
-		Env: herdr.EnvNames, Group: "workspace", Build: func(env project.Env, _ func() agents.Kinds) port.Terminal {
-			s := &herdr.Socket{Path: herdr.SocketPath(env)}
-			p := herdr.Panes{S: s}
-			return port.Terminal{Panes: p, Control: port.GuardPrompts(s), Setup: &herdr.Setup{Socket: s, Env: env},
-				Note: p.Note}
-		}},
-	{Name: config.TerminalHC, PaneVar: config.TerminalPaneVars[config.TerminalHC], Manual: "hc --skill; window: herdr-app --skill",
-		Env: hc.EnvNames, Group: "space", Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
-			cl := hc.New(env)
-			cl.Kinds = kinds
-			p := hc.Panes{C: cl}
-			return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
-		}},
-	{Name: config.TerminalRex, PaneVar: config.TerminalPaneVars[config.TerminalRex], Manual: "rex skill show",
-		Env: rex.EnvNames, Group: "session", Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
-			cl := &rex.Client{Kinds: kinds}
-			p := rex.Panes{C: cl}
-			return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
-		}},
+// builds are each terminal's adapter build, by its name (terminals.All).
+var builds = map[string]func(env project.Env, kinds func() agents.Kinds) port.Terminal{
+	terminals.Herdr.Name: func(env project.Env, _ func() agents.Kinds) port.Terminal {
+		s := &herdr.Socket{Path: herdr.SocketPath(env)}
+		p := herdr.Panes{S: s}
+		return port.Terminal{Panes: p, Control: port.GuardPrompts(s), Setup: &herdr.Setup{Socket: s, Env: env}, Note: p.Note}
+	},
+	terminals.HC.Name: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
+		cl := hc.New(env)
+		cl.Kinds = kinds
+		p := hc.Panes{C: cl}
+		return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
+	},
+	terminals.Rex.Name: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
+		cl := &rex.Client{Kinds: kinds}
+		p := rex.Panes{C: cl}
+		return port.Terminal{Panes: p, Control: port.GuardPrompts(cl), Setup: cl, Check: cl.Check, Note: p.Note}
+	},
 }
 
 // kindOf is the row of cfg's terminal kind (nil cfg: the default's); ok is false for a kind obor does not know.
 func kindOf(cfg *config.Config) (terminalKind, bool) {
-	for _, k := range terminals {
-		if k.Name == cfg.TerminalKind() {
-			return k, true
-		}
+	d, ok := terminals.Of(cfg.TerminalKind())
+	if !ok || builds[d.Name] == nil {
+		return terminalKind{}, false
 	}
-	return terminalKind{}, false
+	return terminalKind{Descriptor: d, Build: builds[d.Name]}, true
 }
 
 // unknownTerminal is the error a kind obor has no adapter for gets: the kinds it knows.
 func unknownTerminal(cfg *config.Config) error {
-	return fmt.Errorf("terminal.kind %q: obor knows %s", cfg.TerminalKind(), strings.Join(config.TerminalKinds, ", "))
+	return fmt.Errorf("terminal.kind %q: obor knows %s", cfg.TerminalKind(), strings.Join(terminals.Names(), ", "))
 }
 
 // terminal is the project's terminal: one value for its panes and events, launch's pane operations with the wakes
-// serve types, and setup's placements. cfg names the kind (project.terminal; nil: config.DefaultTerminal), env finds its
+// serve types, and setup's placements. cfg names the kind (project.terminal; nil: the default terminal), env finds its
 // socket. A kind obor does not know is an error naming the ones it does.
 func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 	kinds := cfg.Kinds() // a command's terminal lives as long as the command: the kinds of the config it ran with
@@ -96,7 +89,7 @@ func terminalOn(cfg *config.Config, env project.Env, kinds func() agents.Kinds) 
 // environment scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core); obor's other
 // commands only dial. herdr's is t.
 func serveTerminal(cfg *config.Config, t port.Terminal) port.Terminal {
-	if p, ok := t.Panes.(hc.Panes); ok && cfg.TerminalKind() == config.TerminalHC {
+	if p, ok := t.Panes.(hc.Panes); ok && cfg.TerminalKind() == terminals.HC.Name {
 		p.Core = &hc.Core{Environ: os.Environ()}
 		t.Panes = p
 	}
@@ -172,33 +165,33 @@ func detectTerminal(ctx context.Context, env project.Env, flag string, p termina
 	// An hc terminal inherits its core's environment: a core started from a Rex block gave it that block's REX_BLOCK,
 	// which callerTerminal would take for Rex. The block itself, whose own REX_BLOCK Rex set, has a clean core: only the
 	// core's names decide that the caller sits in an hc terminal.
-	if env.Get(paneVarOf(config.TerminalHC)) != "" && env.Get(paneVarOf(config.TerminalRex)) != "" {
-		if _, leaked := p.hc(ctx); slices.Contains(leaked, paneVarOf(config.TerminalRex)) {
+	if env.Get(terminals.HC.PaneVar) != "" && env.Get(terminals.Rex.PaneVar) != "" {
+		if _, leaked := p.hc(ctx); slices.Contains(leaked, terminals.Rex.PaneVar) {
 			return "", "", project.Failf("terminal: %s and %s are both set: %s (its environment holds %s)",
-				paneVarOf(config.TerminalHC), paneVarOf(config.TerminalRex), hc.LeakLine, strings.Join(leaked, ", "))
+				terminals.HC.PaneVar, terminals.Rex.PaneVar, hc.LeakLine, strings.Join(leaked, ", "))
 		}
 	}
 	if k := callerTerminal(env); k != "" {
 		return k, "", nil
 	}
-	if env.Get(paneVarOf(config.TerminalHC)) != "" { // both set: HC_TERMINAL_ID was inherited by herdr's server unless the core
+	if env.Get(terminals.HC.PaneVar) != "" { // both set: HC_TERMINAL_ID was inherited by herdr's server unless the core
 		// was started from a herdr pane
 		if _, leaked := p.hc(ctx); len(leaked) > 0 {
 			return "", "", project.Failf("terminal: %s and %s are both set: %s (its environment holds %s)",
-				paneVarOf(config.TerminalHC), paneVarOf(config.DefaultTerminal), hc.LeakLine, strings.Join(leaked, ", "))
+				terminals.HC.PaneVar, terminals.Herdr.PaneVar, hc.LeakLine, strings.Join(leaked, ", "))
 		}
-		return config.DefaultTerminal, "", nil
+		return terminals.Default.Name, "", nil
 	}
 	herdrUp := p.herdr(ctx)
 	hcUp, _ := p.hc(ctx)
 	switch {
 	case herdrUp && hcUp:
-		return config.DefaultTerminal, "terminal herdr (herdr and hc both run; for hc: obor init --terminal hc, " +
+		return terminals.Default.Name, "terminal herdr (herdr and hc both run; for hc: obor init --terminal hc, " +
 			"or run it in a herdr-app terminal)", nil
 	case herdrUp:
-		return config.DefaultTerminal, "", nil
+		return terminals.Default.Name, "", nil
 	case hcUp:
-		return config.TerminalHC, "", nil
+		return terminals.HC.Name, "", nil
 	}
 	return "", "", project.Fail("no terminal runs: start herdr or open herdr-app, then obor init again")
 }
@@ -215,7 +208,7 @@ func initTerminalKind(ctx context.Context, env project.Env, root string, cfg *co
 			rest = append(rest, args[i])
 			continue
 		}
-		if i+1 == len(args) || !slices.Contains(config.TerminalKinds, args[i+1]) {
+		if i+1 == len(args) || !slices.Contains(terminals.Names(), args[i+1]) {
 			return "", "", nil, project.Fail(setup.InitUsage)
 		}
 		flag = args[i+1]
@@ -237,32 +230,24 @@ func initTerminalKind(ctx context.Context, env project.Env, root string, cfg *co
 	return kind, line, append(rest, "--terminal", kind), nil
 }
 
-// callerTerminal is the terminal the caller's pane belongs to by its environment: REX_BLOCK set is Rex whatever else
-// is (a block inherits the Rex server's whole environment, another terminal's pane variable with it:
-// docs/research/rex-probes.md R4); else the one kind whose variable is set ("": none, or both).
+// callerTerminal is the terminal the caller's pane belongs to by its environment: the pane variable of a terminal
+// whose panes inherit its server's whole environment (terminals.Descriptor.Inherits: Rex, docs/research/rex-probes.md
+// R4) decides whatever else is set; else the one kind whose variable is set ("": none, or more than one).
 func callerTerminal(env project.Env) string {
-	if env.Get(paneVarOf(config.TerminalRex)) != "" {
-		return config.TerminalRex
+	for _, d := range terminals.All {
+		if d.Inherits && env.Get(d.PaneVar) != "" {
+			return d.Name
+		}
 	}
 	in := ""
-	for _, k := range terminals {
-		if env.Get(k.PaneVar) == "" {
+	for _, d := range terminals.All {
+		if env.Get(d.PaneVar) == "" {
 			continue
 		}
 		if in != "" {
 			return ""
 		}
-		in = k.Name
+		in = d.Name
 	}
 	return in
-}
-
-// paneVarOf is kind's pane variable (the terminals table).
-func paneVarOf(kind string) string {
-	for _, k := range terminals {
-		if k.Name == kind {
-			return k.PaneVar
-		}
-	}
-	return ""
 }

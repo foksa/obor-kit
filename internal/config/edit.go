@@ -333,7 +333,7 @@ func write(key string, doc []byte, path []string, v any) (Write, error) {
 }
 
 // ProjectDoc is doc (the kit's config example, shape 2) as obor init writes a new project's config: name, prefix,
-// terminal (project.terminal, one of TerminalKinds) and lanesDir set, no lanes, project commands, lane links or
+// terminal (project.terminal, one of terminal.All's names) and lanesDir set, no lanes, project commands, lane links or
 // protected files, the commands init detects (lanes.setup, merge.check, nightly.slow_check) null; the example's
 // agents.difficulty, agents.models and agents.kinds go (init writes the models and levels of the kinds it detects; a
 // kit kind needs no plugin line: KindCommand).

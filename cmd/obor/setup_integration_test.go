@@ -98,7 +98,9 @@ func TestInitEndToEnd(t *testing.T) {
 }
 
 // initEnv is obor init's environment for a test (TestInitEndToEnd's doc): stub herdr on its socket, a fake claude and
-// a fake launchctl on PATH (their calls logged to log) with more, the scripts by name, HOME a temp dir.
+// a fake launchctl on PATH (their calls logged to log) with more, the scripts by name, HOME a temp dir. It is added to
+// the test binary's environment, which TestMain's testkit.Isolate cleared of every terminal's identity names and whose
+// terminal sockets it points nowhere: init detects herdr by its socket, never the caller's terminal.
 func initEnv(t *testing.T, more map[string]string) (env []string, log, home string) {
 	t.Helper()
 	x := herdrtest.New()
@@ -119,7 +121,7 @@ func initEnv(t *testing.T, more map[string]string) (env []string, log, home stri
 	kit, _ := filepath.Abs(filepath.Join("..", ".."))
 	home = t.TempDir()
 	env = []string{"HERDR_SOCKET_PATH=" + srv.Path, "PATH=" + bin + ":/usr/bin:/bin", "HOME=" + home,
-		"OBOR_PLUGIN_ROOT=" + kit, "OBOR_STATE_HOME=" + t.TempDir(), "HERDR_PANE_ID=", "OBOR_PANE=", "HERDR_CONFIG_PATH=",
+		"OBOR_PLUGIN_ROOT=" + kit, "OBOR_STATE_HOME=" + t.TempDir(),
 		callDown} // the lead's start reports to a serve that is not running: its retries end at once, not 1.8 s
 	return env, log, home
 }

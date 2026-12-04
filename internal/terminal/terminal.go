@@ -1,0 +1,167 @@
+// Package terminal describes each terminal obor drives panes through (herdr, hc on herdr-app, Rex) as data: the names
+// it sets in a pane's environment, the variables that pick its server, its manual and the CLIs that drive it. The
+// adapters (internal/herdr, internal/hc, internal/rex) implement the terminal; every table outside them that differs
+// by terminal (config's kinds, project's pane variables and identity names, the guard's CLI rules and banner, the
+// usage lines, testkit's isolation, cmd/obor's terminal rows) reads All. It imports no obor package.
+package terminal
+
+import "strings"
+
+// Descriptor is one terminal's data.
+type Descriptor struct {
+	Name    string // project.terminal
+	PaneVar string // the variable the terminal sets in each pane it runs (project.PaneOf's fallback)
+	// Identity are the environment names saying a process runs in this terminal; a name that ends in "_" is a prefix.
+	// A server started from another terminal's pane hands them to the panes it makes, so every other terminal's
+	// adapter drops them (project.ForeignIdentity), and tests unset them all (testkit.Isolate).
+	Identity []string
+	// Inherits: its panes inherit the server's whole environment, another terminal's pane variable with it, so its
+	// PaneVar set decides the caller's terminal whatever else is set (Rex: docs/research/rex-probes.md R4).
+	Inherits bool
+	Env      []string // the variables that pick the caller's server: a serve launchd starts carries the ones set
+	Socket   string   // the variable that points a client at the server's socket ("": none, the CLI finds its server)
+	Manual   string   // the command printing its CLI's manual (obor whoami)
+	Group    string   // its word for a pane's group
+	CLIs     []CLI    // the commands that drive it: the guard's rules
+}
+
+// CLI is one command that drives a terminal. Outside the lead the guard allows only its reads (Read): every other
+// command line is denied, so a command a release adds is denied until it is listed here.
+type CLI struct {
+	Program   string
+	ValueOpts []string // the options that take the next word: the command words are the other words
+	// Reads are the commands that only read, each with the subcommands that do (nil: any words after it; "": the
+	// command alone; "call": a method of Calls). A key that starts with "-" is an option that reads on its own, with no
+	// command (--skill, --version).
+	Reads  map[string][]string
+	Calls  []string // the methods of a call subcommand that only read
+	Object string   // what its writes make, end, type into or change: the denial names it
+}
+
+// Herdr is herdr (internal/herdr), over its socket. Its CLI's reads: herdr --skill and --help.
+var Herdr = Descriptor{
+	Name:     "herdr",
+	PaneVar:  "HERDR_PANE_ID",
+	Identity: []string{"HERDR_"}, // its pane, its socket with it
+	Env:      []string{"HERDR_SOCKET_PATH"},
+	Socket:   "HERDR_SOCKET_PATH",
+	Manual:   "herdr --skill",
+	Group:    "workspace",
+	CLIs: []CLI{{
+		Program:   "herdr",
+		ValueOpts: []string{"--session", "--machine", "--remote", "--remote-keybindings"},
+		Reads: map[string][]string{
+			"pane":        {"list", "get", "read", "layout", "process-info"},
+			"agent":       {"list", "get", "wait", "explain"},
+			"api":         {"schema"},
+			"integration": {"status"},
+			"--skill":     nil,
+		},
+		Object: "panes, tabs, workspaces or agents",
+	}},
+}
+
+// HC is herdr-core (internal/hc): hc's core, laid out in the herdr-app window. Its CLIs' reads: `hc --help` and
+// `herdr-app --help`.
+var HC = Descriptor{
+	Name:     "hc",
+	PaneVar:  "HC_TERMINAL_ID",
+	Identity: []string{"HC_TERMINAL_"}, // the terminal a caller inside hc runs in, its socket with it
+	Env:      []string{"HC_SOCKET", "HC_SESSION", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"},
+	Socket:   "HC_SOCKET",
+	Manual:   "hc --skill; window: herdr-app --skill",
+	Group:    "space",
+	CLIs: []CLI{{
+		Program: "hc",
+		Reads: map[string][]string{"ls": nil, "get": nil, "read": nil, "wait": nil, "schema": nil, "events": nil,
+			"--skill": nil, "--version": nil, "-V": nil, "--licenses": nil},
+		Object: "terminals or the core",
+	}, {
+		Program: "herdr-app",
+		Reads:   map[string][]string{"ls": nil, "status": nil, "commands": nil, "--skill": nil, "--version": nil},
+		Object:  "the window's spaces, tabs and terminals",
+	}},
+}
+
+// Rex is Rex (internal/rex), through its CLI. Its CLI's reads: `rex --help`, Rex 0.1.0-preview.21.
+var Rex = Descriptor{
+	Name:     "rex",
+	PaneVar:  "REX_BLOCK",
+	Identity: []string{"REX_BLOCK", "REX_SESSION"}, // its block, the session the block belongs to
+	Inherits: true,
+	Env:      []string{"XDG_RUNTIME_DIR"}, // moves the CLI's server registry (docs/research/rex-probes.md R10)
+	Manual:   "rex skill show",
+	Group:    "session",
+	CLIs: []CLI{{
+		Program: "rex",
+		ValueOpts: []string{"-S", "--server", "-C", "--client", "--color", "--timeout", "-s", "--session", "-b",
+			"--block", "-w", "--window"},
+		Reads: map[string][]string{
+			"ls": nil, "list": nil, "capture": nil, "events": nil, "wait": nil, "actions": nil, "keymap": nil,
+			"whoami": nil, "version": nil, "help": nil, "completion": nil,
+			"session": {"ls", "list", "inspect"}, "window": {"ls", "list", "inspect"}, "client": {"ls", "list", "inspect"},
+			"block":  {"ls", "list", "inspect", "types", "capture", "stream", "call"},
+			"api":    {"ls", "list", "describe", "call"},
+			"server": {"status", "logs"}, "config": {"check"}, "hosts": {"list", "check"}, "home": {""},
+			"terminfo": {"status", "show"}, "skill": {"status", "show"}, "forward": {"ls", "list"}, "fwd": {"ls", "list"},
+		},
+		// the server's version and status, the sessions, blocks and views, a target's resolution, the method list,
+		// and a terminal block's process, program status and text, by the block method's name or its API name
+		Calls: []string{"server.version", "server.status", "session.list", "session.list_blocks", "session.view",
+			"target.resolve", "help.all", "process", "program_status", "format", "com.superlogical.terminal.process",
+			"com.superlogical.terminal.program_status", "com.superlogical.terminal.format"},
+		Object: "sessions, windows, blocks or the server",
+	}},
+}
+
+// All are the terminals obor has an adapter for. Herdr is the default; hc and Rex are experimental: their live tiers
+// do not gate.
+var All = []Descriptor{Herdr, HC, Rex}
+
+// Default is the terminal of a project with no project.terminal.
+var Default = Herdr
+
+// Of is the terminal named name; ok is false for a name obor does not know.
+func Of(name string) (Descriptor, bool) {
+	for _, d := range All {
+		if d.Name == name {
+			return d, true
+		}
+	}
+	return Descriptor{}, false
+}
+
+// Names are All's names, in its order.
+func Names() []string {
+	var out []string
+	for _, d := range All {
+		out = append(out, d.Name)
+	}
+	return out
+}
+
+// Spelling is the terminal names as a usage line writes them: herdr|hc|rex.
+func Spelling() string { return strings.Join(Names(), "|") }
+
+// Programs are every terminal's CLI programs, in All's order.
+func Programs() []string {
+	var out []string
+	for _, d := range All {
+		for _, c := range d.CLIs {
+			out = append(out, c.Program)
+		}
+	}
+	return out
+}
+
+// CLIOf is the CLI whose program is name; ok is false for a program that drives no terminal.
+func CLIOf(name string) (CLI, bool) {
+	for _, d := range All {
+		for _, c := range d.CLIs {
+			if c.Program == name {
+				return c, true
+			}
+		}
+	}
+	return CLI{}, false
+}

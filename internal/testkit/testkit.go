@@ -1,6 +1,6 @@
 // Package testkit builds throwaway obor projects for the Go tests: a git repo (the main checkout) with lanes as linked
 // worktrees, a committed .obor/config.json, submissions and lane rows in its store, and a fake herdr. Everything lives under a
-// short temp dir removed when the test ends; the environment is cleared of the developer's OBOR_* / HERDR_* variables and git config.
+// short temp dir removed when the test ends; the environment is cleared of the developer's obor and terminal variables and git config.
 package testkit
 
 import (
@@ -24,6 +24,7 @@ import (
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/store"
+	"obor/internal/terminal"
 	agykind "obor/kinds/agy/kind"
 	clkind "obor/kinds/claude/kind"
 	cxkind "obor/kinds/codex/kind"
@@ -273,23 +274,30 @@ func scriptCopy(t testing.TB, body string) string {
 	return path
 }
 
-// Isolate keeps the tests away from the developer's shell: no OBOR_* / HERDR_* variables (but a herdr socket that is not there), no check-slot variables the
-// merge gate exports to `make check` (nor Claude's or Codex's config dirs, nor the inbox of the Claude session running the tests:
-// its CLAUDE_CODE_MESSAGING_* variables, which a hook records), git without global or system config, and
-// no installed agent CLI on PATH (agentStubDir's stubs first: no test, and no binary a test starts, runs one).
+// Isolate keeps the tests away from the developer's shell: no identity name of obor, a Claude session or any terminal
+// (project.ForeignIdentity: OBOR_*, a Claude session's CLAUDECODE and CLAUDE_CODE_* with its inbox's
+// CLAUDE_CODE_MESSAGING_* variables, which a hook records, and every terminal's pane and session names: a test that runs
+// obor init detects no caller's terminal), every terminal's socket variable pointing at a socket that is not there, no
+// check-slot variables the merge gate exports to `make check` (nor Claude's or Codex's config dirs), git without global
+// or system config, and no installed agent CLI on PATH (agentStubDir's stubs first: no test, and no binary a test
+// starts, runs one).
 func Isolate() {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
-		if strings.HasPrefix(k, "OBOR_") || strings.HasPrefix(k, "HERDR_") || k == "CLAUDE_CONFIG_DIR" || k == "CODEX_HOME" ||
-			strings.HasPrefix(k, "CLAUDE_CODE_MESSAGING_") ||
+		// kind "": every identity name is foreign to no terminal at all
+		if project.ForeignIdentity("", k) || k == "CLAUDE_CONFIG_DIR" || k == "CODEX_HOME" ||
 			k == "CHECK_PRIORITY" || k == "CHECK_SLOT_HELD" || k == "CHECK_SLOT_DIR" || k == "CHECK_SLOTS" {
 			os.Unsetenv(k)
 		}
 	}
 	stubAgentCLIs()
-	// obor reaches herdr over its socket: no socket here unless a test serves one (herdrtest.Serve), never the
-	// developer's own ($HOME/.config/herdr/herdr.sock).
-	os.Setenv("HERDR_SOCKET_PATH", "/nonexistent/herdr.sock")
+	// obor reaches a terminal's server over the socket its variable names: no socket here unless a test serves one
+	// (herdrtest.Serve), never the developer's own ($HOME/.config/herdr/herdr.sock, hc's default session).
+	for _, d := range terminal.All {
+		if d.Socket != "" {
+			os.Setenv(d.Socket, "/nonexistent/"+d.Name+".sock")
+		}
+	}
 	os.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
 	os.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	// No detached `git maintenance run --auto` after a commit: it can still write .git/objects while the test's temp

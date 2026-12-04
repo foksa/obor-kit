@@ -3,7 +3,7 @@ package project
 import (
 	"strings"
 
-	"obor/internal/config"
+	"obor/internal/terminal"
 )
 
 // identity.go: the names a terminal server passes to the panes it makes. A server keeps the environment of the process
@@ -11,24 +11,31 @@ import (
 // the Rex server's (docs/research/rex-probes.md R4). A server started from another terminal's pane or from a Claude
 // session therefore hands that one's identity to every pane it makes, so each adapter removes every identity name that
 // is not its own before it makes a pane, and hc's core, which a running server keeps, is refused while it holds one.
-// The list is here, beside the pane variables (pane.go), because hc and rex both read it and adapters never import each
-// other.
+// The rule is here, beside the pane variables (pane.go), because hc and rex both read it and adapters never import each
+// other; the names are the terminals' (internal/terminal).
 
 // identityNames are the environment names that say which terminal (or agent session) a process runs in, each with the
-// terminal kind it identifies ("" : obor's and a Claude session's, no terminal's own). A name that ends in "_" is a
-// prefix, else the whole name.
-var identityNames = []struct {
+// terminal kind it identifies ("" : obor's and a Claude session's, no terminal's own): obor's, a Claude session's, then
+// every terminal's Identity (terminal.All). A name that ends in "_" is a prefix, else the whole name.
+var identityNames = func() []identityName {
+	out := []identityName{
+		{"OBOR_", ""}, // obor's: every pane it starts, every server it starts
+		// a Claude session's markers: a Claude started in a server that holds them takes its parent's permission mode
+		{"CLAUDECODE", ""},
+		{"CLAUDE_CODE_", ""},
+	}
+	for _, d := range terminal.All {
+		for _, name := range d.Identity {
+			out = append(out, identityName{name, d.Name})
+		}
+	}
+	return out
+}()
+
+// identityName is one identity pattern and the terminal kind it identifies.
+type identityName struct {
 	Name string
 	Kind string
-}{
-	{"OBOR_", ""}, // obor's: every pane it starts, every server it starts
-	// a Claude session's markers: a Claude started in a server that holds them takes its parent's permission mode
-	{"CLAUDECODE", ""},
-	{"CLAUDE_CODE_", ""},
-	{"HERDR_", config.DefaultTerminal},  // herdr's pane, its socket with it
-	{"HC_TERMINAL_", config.TerminalHC}, // the pane a caller inside hc runs in
-	{"REX_BLOCK", config.TerminalRex},   // Rex's block
-	{"REX_SESSION", config.TerminalRex}, // the session the block belongs to
 }
 
 // identityMatch is whether the identity pattern covers the environment name: a pattern that ends in "_" is a prefix,

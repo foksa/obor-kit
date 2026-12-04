@@ -90,10 +90,6 @@ func (cl *Client) args(rest ...string) []string {
 // runs the CLI from there itself.
 const BundleDir = "/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS"
 
-// EnvNames are the environment variables that pick the server a caller's rex reaches: XDG_RUNTIME_DIR moves the CLI's
-// server registry (docs/research/rex-probes.md R10), so a serve launchd starts carries the caller's.
-var EnvNames = []string{"XDG_RUNTIME_DIR"}
-
 // bin is the CLI the client runs: Bin, else rex on the PATH of the CLI's environment (Env's, else obor's own); none
 // is an error named op that names BundleDir, never a path guessed.
 func (cl *Client) bin(op string) (string, error) {

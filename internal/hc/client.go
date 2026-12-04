@@ -82,10 +82,6 @@ func (e *Error) Error() string {
 	return fmt.Sprintf("hc %s: %s", e.Op, e.Msg)
 }
 
-// EnvNames are the environment variables that pick a caller's core, its socket (SocketPath), state and config: a serve
-// launchd starts gets the ones the caller has (cmd/obor/terminal.go), so it reaches and starts the same session.
-var EnvNames = []string{"HC_SOCKET", "HC_SESSION", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"}
-
 // SocketPath is the core's socket for env, as hc finds it: $HC_SOCKET, else $XDG_RUNTIME_DIR/herdr-core/<session>.sock,
 // else <state>/herdr-core/<session>/<session>.sock with <state> $XDG_STATE_HOME or ~/.local/state; the session is
 // $HC_SESSION, else default.

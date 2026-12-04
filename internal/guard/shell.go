@@ -13,6 +13,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/terminal"
 )
 
 // Bash commands are parsed with mvdan.cc/sh/v3/syntax and walked statement by statement, in source order:
@@ -696,10 +697,10 @@ loop:
 		}
 	case "sed":
 		s.sed(W, k)
-	case "hc", "herdr-app", "rex":
-		g.terminalCLI(name, W[k+1:])
 	default:
-		if kind, ok := g.cfg.Kinds().ByProgram(name); ok {
+		if cli, ok := terminal.CLIOf(name); ok {
+			g.terminalCLI(cli, W[k+1:])
+		} else if kind, ok := g.cfg.Kinds().ByProgram(name); ok {
 			// a plugin kind with no manifest has no headless forms to check: its program is denied
 			if u, ok := kind.(agents.Uncached); ok && u.Uncached() != nil {
 				deny(name + " is the CLI of plugin kind " + kind.Name() + ", whose manifest is not cached, so its " +
@@ -710,75 +711,40 @@ loop:
 	}
 }
 
-// hcWrites are the hc verbs that create, end, type into or relabel terminals, or run or update the core (`hc --help`):
-// terminalCLI denies them.
-var hcWrites = []string{"run", "kill", "rm", "send", "keys", "interrupt", "label", "attach", "server", "update"}
-
-// terminalCLI: in every agent's session but the lead's (restricted), the hc, herdr-app and rex commands that make, end,
-// type into or relabel terminals are denied: hc's verbs of hcWrites, a bare `hc` (it attaches), `herdr-app do` (any
-// window command) and every rex command but its reads (rexCLI). Any terminal of the session is reachable from inside
+// terminalCLI: in every agent's session but the lead's (restricted), a terminal's CLI runs only its reads
+// (terminal.CLI.Reads, an allowlist) and any --help: every other command line of herdr, hc, herdr-app or rex can make,
+// end, type into or relabel panes, terminals, windows or sessions. Any terminal of the session is reachable from inside
 // one (a rex in a Rex block reaches the default server: docs/research/rex-probes.md R4), so they are a way around
-// dispatch and the role's write limits. Reads stay allowed: hc ls, get, read, wait, schema, events, an option alone
-// (--version), any --help; herdr-app ls, status, commands; rex's of rexReads.
-func (g *guard) terminalCLI(name string, args []string) {
+// dispatch and the role's write limits.
+func (g *guard) terminalCLI(c terminal.CLI, args []string) {
 	if !g.restricted || slices.Contains(args, "--help") || slices.Contains(args, "-h") {
 		return
 	}
-	if name == "rex" {
-		g.rexCLI(args)
+	what, ok := cliRead(c, args)
+	if ok {
 		return
 	}
-	verb := subcommand(args, nil)
-	switch {
-	case name == "hc" && (len(args) == 0 || slices.Contains(hcWrites, verb)):
-		what := "hc " + verb
-		if verb == "" {
-			what = "hc (it attaches to a terminal)"
-		}
-		deny(what + " creates, ends, types into or relabels terminals — a way around dispatch and the " + g.role +
-			"'s write limits; only the lead drives terminals (reads are fine: hc ls, get, read, wait, schema, --help)")
-	case name == "herdr-app" && verb == "do":
-		deny("herdr-app do runs a window command (spaces, tabs, terminals) — a way around dispatch and the " + g.role +
-			"'s write limits; only the lead drives the window (reads are fine: herdr-app ls, status, commands, --help)")
-	}
+	deny(what + " is no read of " + c.Program + ": it can make, end, type into or change " + c.Object + " — a way " +
+		"around dispatch and the " + g.role + "'s write limits; only the lead drives terminals (reads are fine: " +
+		c.Program + " " + readList(c) + "; any --help)")
 }
 
-// rexValueOpts are the rex options that take a value (`rex --help` and its commands' own: -S server, -C client, -s
-// session, -b block, -w window): the command words are the other words.
-var rexValueOpts = []string{"-S", "--server", "-C", "--client", "--color", "--timeout", "-s", "--session", "-b",
-	"--block", "-w", "--window"}
-
-// rexReads are the rex commands that only read (`rex --help`, Rex 0.1.0-preview.21): a command with nil reads with any
-// words after it; a resource reads only by the subcommands listed ("": the resource alone; `call`: a method of
-// rexReadMethods). It is an allowlist: a command Rex adds is denied until it is read here.
-var rexReads = map[string][]string{
-	"ls": nil, "list": nil, "capture": nil, "events": nil, "wait": nil, "actions": nil, "keymap": nil, "whoami": nil,
-	"version": nil, "help": nil, "completion": nil,
-	"session": {"ls", "list", "inspect"}, "window": {"ls", "list", "inspect"}, "client": {"ls", "list", "inspect"},
-	"block":  {"ls", "list", "inspect", "types", "capture", "stream", "call"},
-	"api":    {"ls", "list", "describe", "call"},
-	"server": {"status", "logs"}, "config": {"check"}, "hosts": {"list", "check"}, "home": {""},
-	"terminfo": {"status", "show"}, "skill": {"status", "show"}, "forward": {"ls", "list"}, "fwd": {"ls", "list"},
-}
-
-// rexReadMethods are the API and block methods that only read (`rex api call`, `rex block call`): the server's
-// version and status, the sessions, blocks and views, a target's resolution, the method list, and a terminal block's
-// process, program status and text, by the block method's name or its API name.
-var rexReadMethods = []string{"server.version", "server.status", "session.list", "session.list_blocks", "session.view",
-	"target.resolve", "help.all", "process", "program_status", "format", "com.superlogical.terminal.process",
-	"com.superlogical.terminal.program_status", "com.superlogical.terminal.format"}
-
-// rexCLI denies every rex command line that is no read of rexReads: a bare rex (it attaches to a session), a command
-// that makes, ends, types into, moves or relabels sessions, windows and blocks (new, run, split, send, send-key, kill,
-// close, rename, do …), a call of a method that is no read, and the server's, config's, hosts', terminal type's and
-// agent skill's changes (server run/start/stop, config reload, …).
-func (g *guard) rexCLI(args []string) {
-	pos := positionals(args, rexValueOpts)
+// cliRead is whether the command line args of c only reads (c.Reads), else the words that name the command it runs
+// for the denial: with no command word, an option that reads on its own reads (a Reads key that starts with "-"),
+// anything else is the bare program (it attaches or opens a window); a command whose Reads entry is nil reads with
+// any words after it, one with subcommands reads by a listed subcommand only ("": alone), and a call subcommand by a
+// method of c.Calls only.
+func cliRead(c terminal.CLI, args []string) (what string, ok bool) {
+	pos := positionals(args, c.ValueOpts)
 	if len(pos) == 0 {
-		deny("rex (it attaches to a session) is a way around dispatch and the " + g.role + "'s write limits; only the " +
-			"lead drives terminals (reads are fine: rex ls, capture, events, wait, api describe, --help)")
+		for _, a := range args {
+			if _, ok := c.Reads[a]; ok && strings.HasPrefix(a, "-") {
+				return "", true
+			}
+		}
+		return "a bare " + c.Program + " (it attaches or opens a window)", false
 	}
-	subs, ok := rexReads[pos[0]]
+	subs, ok := c.Reads[pos[0]]
 	sub := ""
 	if len(pos) > 1 {
 		sub = pos[1]
@@ -786,21 +752,43 @@ func (g *guard) rexCLI(args []string) {
 	n := 1 // the words that name the command in the denial
 	switch {
 	case ok && subs == nil:
-		return
+		return "", true
 	case ok && sub == "call" && slices.Contains(subs, sub):
-		if len(pos) > 2 && slices.Contains(rexReadMethods, pos[2]) {
-			return
+		if len(pos) > 2 && slices.Contains(c.Calls, pos[2]) {
+			return "", true
 		}
 		n = 3
 	case ok && slices.Contains(subs, sub):
-		return
+		return "", true
 	case ok:
 		n = 2
 	}
-	deny("rex " + strings.Join(pos[:min(n, len(pos))], " ") + " creates, ends, types into or relabels sessions, " +
-		"windows or blocks, or changes the server — a way around dispatch and the " + g.role + "'s write limits; only " +
-		"the lead drives terminals (reads are fine: rex ls, capture, events, wait, session/window/block ls and " +
-		"inspect, api describe, api call of a read method, --help)")
+	return c.Program + " " + strings.Join(pos[:min(n, len(pos))], " "), false
+}
+
+// readList is c's reads as a denial lists them, sorted: each command with its subcommands (a|b), a call subcommand as
+// "call <read method>".
+func readList(c terminal.CLI) string {
+	var out []string
+	for cmd, subs := range c.Reads {
+		var words []string
+		for _, s := range subs {
+			switch s {
+			case "":
+			case "call":
+				words = append(words, "call <read method>")
+			default:
+				words = append(words, s)
+			}
+		}
+		if len(words) == 0 {
+			out = append(out, cmd)
+			continue
+		}
+		out = append(out, cmd+" "+strings.Join(words, "|"))
+	}
+	slices.Sort(out)
+	return strings.Join(out, ", ")
 }
 
 // gitWrites: the git verbs a worker may not run (git); after an unresolved command word they deny for every role.

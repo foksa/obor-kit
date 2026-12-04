@@ -23,6 +23,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/roles"
+	"obor/internal/terminal"
 )
 
 // AgentNameRE is what an agent name obor starts must match.
@@ -65,7 +66,7 @@ type Project struct {
 	AgentPrefix string `json:"agent_prefix,omitempty"`
 	// TaskIDPattern is what a task id looks like (Go RE2). Default T-[0-9]+[a-z]?.
 	TaskIDPattern string `json:"task_id_pattern"`
-	// Terminal is the terminal obor drives panes through: one of TerminalKinds; absent: herdr.
+	// Terminal is the terminal obor drives panes through: one of terminal.All's names; absent: herdr.
 	Terminal string `json:"terminal,omitempty"`
 }
 
@@ -237,28 +238,12 @@ func (c *Config) WorkflowKind() string {
 	return DefaultWorkflow
 }
 
-// The terminal kinds obor has an adapter for: herdr (internal/herdr), the default; herdr-core (internal/hc) and Rex
-// (internal/rex), experimental: their live tiers do not gate.
-const (
-	DefaultTerminal = "herdr"
-	TerminalHC      = "hc"
-	TerminalRex     = "rex"
-)
-
-var TerminalKinds = []string{DefaultTerminal, TerminalHC, TerminalRex}
-
-// TerminalPaneVars is each terminal kind's own pane variable (the terminal sets it in every pane it runs): the one
-// place the names are written. cmd/obor's terminal table reads them for the caller's terminal, project.PaneOf for the
-// pane; they live here because the adapters import project and project cannot import cmd/obor.
-var TerminalPaneVars = map[string]string{DefaultTerminal: "HERDR_PANE_ID", TerminalHC: "HC_TERMINAL_ID",
-	TerminalRex: "REX_BLOCK"}
-
-// TerminalKind is project.terminal, else DefaultTerminal.
+// TerminalKind is project.terminal, else the default terminal's (terminal.Default).
 func (c *Config) TerminalKind() string {
 	if c != nil && c.Data.Project.Terminal != "" {
 		return c.Data.Project.Terminal
 	}
-	return DefaultTerminal
+	return terminal.Default.Name
 }
 
 // Command is a command: commands.<name>, or one of the seven obor runs by a fixed name in its group (FixedCommands).

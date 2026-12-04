@@ -83,10 +83,11 @@ import (
 	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/run"
+	"obor/internal/terminal"
 )
 
 // InitUsage is obor init's usage line.
-const InitUsage = "usage: obor init [--name N] [--prefix P] [--terminal herdr|hc|rex]"
+var InitUsage = "usage: obor init [--name N] [--prefix P] [--terminal " + terminal.Spelling() + "]"
 
 // pluginTimeout bounds each claude plugin call.
 var pluginTimeout = 2 * time.Minute

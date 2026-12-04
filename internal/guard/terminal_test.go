@@ -1,91 +1,105 @@
 package guard
 
-import "testing"
+import (
+	"testing"
 
-// In every agent's session but the lead's, the hc verbs that create, end, type into or relabel terminals (and run or
-// update the core), a bare hc (it attaches) and herdr-app do are denied, wrapped or by path too; the reads (hc ls, get,
-// read, wait, schema, an option alone, any --help; herdr-app ls, status, commands) stay allowed. The lead and the
-// owner's role-less session in the main checkout run them all.
+	"obor/internal/terminal"
+)
+
+// cliRead, the one allowlist walk over a terminal CLI's reads: an option that reads on its own reads with no command
+// word (the value options skipped); a bare program, or one with only options that are no read, runs a command; a
+// command whose entry is nil reads with any words; a command with subcommands reads by a listed one only ("": the
+// command alone), naming the command and its subcommand when denied; a call reads only with a read method, naming the
+// method when denied.
+func TestCLIRead(t *testing.T) {
+	t.Parallel()
+	c := terminal.CLI{Program: "tm", ValueOpts: []string{"-S", "--server"},
+		Reads:  map[string][]string{"ls": nil, "--skill": nil, "home": {""}, "pane": {"list", "read"}, "api": {"call"}},
+		Calls:  []string{"server.status"},
+		Object: "panes"}
+	for _, x := range []struct {
+		name string
+		args []string
+		ok   bool
+		what string // the denial's command words when !ok
+	}{
+		{"an option that reads alone", []string{"--skill"}, true, ""},
+		{"a read option after a value option", []string{"-S", "s.sock", "--skill"}, true, ""},
+		{"bare", nil, false, "a bare tm (it attaches or opens a window)"},
+		{"an option that is no read, alone", []string{"--detach"}, false, "a bare tm (it attaches or opens a window)"},
+		{"a value option alone", []string{"--server", "ls"}, false, "a bare tm (it attaches or opens a window)"},
+		{"a command read with any words", []string{"ls", "--all", "x"}, true, ""},
+		{"a command after a value option", []string{"-S", "s.sock", "ls"}, true, ""},
+		{"a command that is no read", []string{"kill", "p1"}, false, "tm kill"},
+		{"a read option beside a command that is no read", []string{"--skill", "kill"}, false, "tm kill"},
+		{"a command read alone", []string{"home"}, true, ""},
+		{"a command read alone, with a subcommand", []string{"home", "set", "h1"}, false, "tm home set"},
+		{"a listed subcommand", []string{"pane", "read", "p1"}, true, ""},
+		{"a subcommand not listed", []string{"pane", "send-keys", "p1", "enter"}, false, "tm pane send-keys"},
+		{"a command with subcommands, alone", []string{"pane"}, false, "tm pane"},
+		{"a call of a read method", []string{"api", "call", "server.status"}, true, ""},
+		{"a call of another method", []string{"api", "call", "session.create", "{}"}, false, "tm api call session.create"},
+		{"a call with no method", []string{"api", "call"}, false, "tm api call"},
+	} {
+		what, ok := cliRead(c, x.args)
+		if ok != x.ok || what != x.what {
+			t.Errorf("%s: cliRead(%q) = %q, %v; want %q, %v", x.name, x.args, what, ok, x.what, x.ok)
+		}
+	}
+}
+
+// Each terminal's CLIs are guarded from its descriptor: outside the lead a read (and any --help, and the manual obor
+// whoami names) is allowed and a write is denied, wrapped or by path too; the lead and the owner's role-less session
+// in the main checkout run them all; the integrator and the reviewer are denied too. herdr's reads are the ones its
+// manual lists for inspecting panes and agents, one row each, and the writes that drive panes and agents (a prompt,
+// keys, a close, a start, a rename) are denied.
 func TestTerminalCLIDeniedOutsideTheLead(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
 	P, L := f.P, f.L
 	const why = "a way around dispatch"
+	writes := []string{
+		// herdr: the writes of a way around dispatch, a bare herdr (it attaches), a session's server
+		"herdr agent prompt w1:p2 'do it'", "herdr pane send-keys w1:p2 enter", "herdr pane close w1:p2",
+		"herdr agent start claude --pane w1:p2", "herdr pane rename w1:p2 x", "herdr", "herdr --session probe",
+		"herdr --session probe pane split w1:p2", "herdr server stop", "herdr workspace create --cwd /tmp",
+		"/Users/x/.local/bin/herdr agent prompt w1:p2 x", "env HERDR_SOCKET_PATH=/tmp/s herdr pane close w1:p2",
+		// hc, herdr-app and rex: a write each, a bare program, a verb no read lists
+		"hc send t3 'do it'", "hc", "hc keep t3", "/Users/x/.local/bin/hc kill t1",
+		"herdr-app do space.new --name x", "herdr-app", "herdr-app shot x.png",
+		"rex send -b block:1 'do it'", "rex", "rex -S unix:///tmp/s.sock kill s1",
+	}
 	var cases []tc
-	for _, cmd := range []string{"hc run --bg claude", "hc kill t3", "hc rm t3", "hc send t3 'do it'", "hc keys t3 enter",
-		"hc interrupt t3", "hc label t3 obor.agent=x", "hc attach t3", "hc server restart --fresh", "hc server stop",
-		"hc update", "hc --json run sleep 1", "/Users/x/.local/bin/hc kill t1", "env HC_SESSION=s hc send t1 x", "hc",
-		"herdr-app do space.new --name x", "herdr-app do '{\"command\":\"tab.new\"}'"} {
-		cases = append(cases, bash("worker", L, cmd, why))
-		cases = append(cases, bash("lead", P, cmd, ""))
-		cases = append(cases, bash("-", P, cmd, ""))
+	for _, cmd := range writes {
+		cases = append(cases, bash("worker", L, cmd, why), bash("lead", P, cmd, ""), bash("-", P, cmd, ""))
 	}
 	for _, role := range []string{"integrator", "reviewer"} {
-		cases = append(cases, bash(role, P, "hc send t1 x", "only the lead drives terminals"),
-			bash(role, P, "herdr-app do tab.new", "only the lead drives the window"))
+		for _, cmd := range []string{"herdr agent prompt w1:p2 x", "hc send t1 x", "herdr-app do tab.new",
+			"rex send -b block:1 x"} {
+			cases = append(cases, bash(role, P, cmd, "only the lead drives terminals"))
+		}
 	}
-	for _, cmd := range []string{"hc ls", "hc ls --all", "hc get t3", "hc read t3", "hc wait t3", "hc schema", "hc --version",
-		"hc -V", "hc run --help", "hc server --help", "hc send -h", "hc events", "herdr-app ls", "herdr-app status",
-		"herdr-app commands", "herdr-app do --help", "herdr-app --version", "echo hc run", "grep 'hc kill' notes.md"} {
+	reads := []string{
+		// herdr's reads, one row per verb
+		"herdr pane list", "herdr pane get w1:p2", "herdr pane read w1:p2 --lines 20", "herdr pane layout",
+		"herdr pane process-info w1:p2", "herdr agent list", "herdr agent get w1:p2", "herdr agent wait w1:p2 --state idle",
+		"herdr agent explain w1:p2", "herdr api schema", "herdr --skill", "herdr --help", "herdr integration status",
+		"herdr --session probe pane list", "herdr pane send-keys --help", "herdr agent prompt -h",
+		// a read of hc, herdr-app and rex each, and the manuals obor whoami names
+		"hc ls --all", "hc --version", "hc --skill", "herdr-app ls", "herdr-app --skill", "rex api call server.status",
+		"rex skill show", "rex --autostart=false api call session.list",
+		"echo herdr agent prompt w1:p2 x", "grep 'hc kill' notes.md",
+	}
+	for _, cmd := range reads {
 		cases = append(cases, bash("worker", L, cmd, ""))
 	}
 	cases = append(cases,
-		bash("worker", L, "hc ls && hc kill t2", "hc kill creates, ends, types into or relabels terminals"),
-		bash("worker", L, "hc", "hc (it attaches to a terminal)"),
-		bash("worker", L, "herdr-app do space.close", "herdr-app do runs a window command"))
-	check(t, f.Project, cases)
-}
-
-// In every agent's session but the lead's, every rex command that is no read is denied, wrapped or by path too: a bare
-// rex (it attaches), the commands that make, end, type into, move or relabel sessions, windows and blocks, a call of a
-// write method, and the server's and setup's changes. The reads (ls, capture, events, wait, the resources' ls and
-// inspect, api describe, a call of a read method, any --help) stay allowed. The lead and the owner's role-less session
-// in the main checkout run them all.
-func TestRexCLIDeniedOutsideTheLead(t *testing.T) {
-	t.Parallel()
-	f := fixture(t)
-	P, L := f.P, f.L
-	const why = "a way around dispatch"
-	var cases []tc
-	for _, cmd := range []string{"rex", "rex --autostart=false", "rex new work", "rex run -- claude", "rex split",
-		"rex send -b block:1 'do it'", "rex send-key -s s1 -b block:1 enter", "rex kill s1", "rex do layout.lua",
-		"rex focus block:1", "rex zoom", "rex move block:1", "rex swap block:1 block:2", "rex resize block:1",
-		"rex forward new 8080", "rex fwd open 8080", "rex login-server",
-		"rex session new x", "rex session rename s1 y", "rex session kill s1", "rex session move s1",
-		"rex window new", "rex window close w1", "rex window rename w1 x", "rex window focus w1",
-		"rex block new", "rex block send -b block:1 x", "rex block send-key enter", "rex block close block:1",
-		"rex block rename block:1 x", "rex block call write '{\"data\":\"ls\\n\"}'", "rex block call -b block:1 clear",
-		"rex api call session.create '{\"label\":\"x\"}'", "rex api call block.event @ev.json", "rex api call",
-		"rex api call -s work session.destroy", "rex api call com.superlogical.terminal.write '{}'",
-		"rex server stop", "rex server run --listen unix:///tmp/s.sock", "rex server start", "rex server install",
-		"rex config reload", "rex home set h1", "rex hosts add h1", "rex terminfo setup", "rex skill setup",
-		"rex session", "rex -S unix:///tmp/s.sock send x", "rex --server unix:///tmp/s.sock kill s1",
-		"/Applications/Rex\\ Beta.app/Contents/Helpers/Rex\\ Server.rex/Contents/MacOS/rex send x",
-		"env XDG_RUNTIME_DIR=/tmp/x rex send x"} {
-		cases = append(cases, bash("worker", L, cmd, why))
-		cases = append(cases, bash("lead", P, cmd, ""))
-		cases = append(cases, bash("-", P, cmd, ""))
-	}
-	for _, role := range []string{"integrator", "reviewer"} {
-		cases = append(cases, bash(role, P, "rex send -b block:1 x", "only the lead drives terminals"),
-			bash(role, P, "rex ls", ""))
-	}
-	for _, cmd := range []string{"rex ls", "rex list --json", "rex capture -b block:1", "rex events --all --json",
-		"rex wait block:1", "rex actions", "rex keymap", "rex whoami", "rex version", "rex help send", "rex completion zsh",
-		"rex session ls", "rex session inspect s1", "rex window list", "rex block ls -s s1", "rex block inspect --json",
-		"rex block types", "rex block capture -b block:1", "rex block stream -b block:1", "rex block call process",
-		"rex block call -b block:1 format '{\"format\":\"text\"}'", "rex client ls", "rex api ls", "rex api describe session.view",
-		"rex api call server.status", "rex api call -s work session.view", "rex --autostart=false api call session.list",
-		"rex api call com.superlogical.terminal.program_status '{}'", "rex server status", "rex server logs",
-		"rex config check", "rex hosts list", "rex home", "rex terminfo status", "rex skill show", "rex forward ls",
-		"rex send --help", "rex server stop -h", "rex -S unix:///tmp/s.sock ls", "echo rex send x", "grep 'rex kill' notes.md"} {
-		cases = append(cases, bash("worker", L, cmd, ""))
-	}
-	cases = append(cases,
-		bash("worker", L, "rex", "rex (it attaches to a session)"),
-		bash("worker", L, "rex ls && rex send -b block:1 x", "rex send creates, ends, types into or relabels sessions"),
-		bash("worker", L, "rex block close block:1", "rex block close creates"),
-		bash("worker", L, "rex api call session.create '{}'", "rex api call session.create creates"),
-		bash("worker", L, "rex server stop", "rex server stop creates, ends"))
+		bash("worker", L, "herdr pane list && herdr pane send-keys w1:p2 enter", "herdr pane send-keys is no read of "+
+			"herdr: it can make, end, type into or change panes, tabs, workspaces or agents — a way around dispatch and "+
+			"the worker's write limits; only the lead drives terminals (reads are fine: herdr --skill, agent "+
+			"list|get|wait|explain, api schema, integration status, pane list|get|read|layout|process-info; any --help)"),
+		bash("worker", L, "hc", "a bare hc (it attaches or opens a window) is no read of hc"),
+		bash("worker", L, "rex block close block:1", "rex block close is no read of rex"),
+		bash("worker", L, "rex api call session.create '{}'", "rex api call session.create is no read of rex"))
 	check(t, f.Project, cases)
 }

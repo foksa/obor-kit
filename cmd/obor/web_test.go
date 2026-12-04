@@ -9,6 +9,7 @@ import (
 	"obor/internal/hc"
 	"obor/internal/herdr"
 	"obor/internal/project"
+	terminals "obor/internal/terminal"
 	"obor/internal/testkit"
 )
 
@@ -57,10 +58,10 @@ func TestWebProcessPicksEachProjectsTerminal(t *testing.T) {
 		return v, ok
 	})
 	onHC := testkit.NewPlain(t)
-	onHC.Config(func(c map[string]any) { c["project"].(map[string]any)["terminal"] = config.TerminalHC })
+	onHC.Config(func(c map[string]any) { c["project"].(map[string]any)["terminal"] = terminals.HC.Name })
 	onHerdr := testkit.NewPlain(t)
 	onHerdr.Config()
-	if cfg, err := config.Load(onHC.Root); err != nil || cfg.TerminalKind() != config.TerminalHC {
+	if cfg, err := config.Load(onHC.Root); err != nil || cfg.TerminalKind() != terminals.HC.Name {
 		t.Fatalf("precondition: the hc project's config names hc: %v", err)
 	}
 	ht, err := webTerminal(env, onHC.Root)

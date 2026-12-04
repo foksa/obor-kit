@@ -22,6 +22,7 @@ import (
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
 	"obor/internal/store"
+	terminals "obor/internal/terminal"
 	"obor/internal/testkit"
 )
 
@@ -231,7 +232,7 @@ func TestServeTerminalKindsFollowTheLastPass(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
 	kinds := &kindCache{}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalHC}}}
+	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
 	term, err := terminalOn(hcCfg, p.Env(), kinds.now)
 	if err != nil {
 		t.Fatal(err)
