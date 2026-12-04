@@ -48,3 +48,9 @@ obor config validate     # no "WARN agents.kinds.<kind>.args" line may remain
 - Back to v0.49.2: `obor pause` first; remove the seeded flags from `agents.kinds.codex.args` and
   `agents.kinds.agy.args`, and every `agents.roles.<name>.args`; install v0.49.2; `obor serve restart`; `obor pause
   --clear`.
+
+## v0.50.1
+
+```sh
+# nothing to do
+```
