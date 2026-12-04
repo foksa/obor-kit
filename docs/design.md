@@ -595,8 +595,7 @@ When the user types into a worker's pane by mistake, the worker must not act on 
   then runs the handoff restart `obor restart <you> --handoff`, which from its own pane is scheduled: the start's
   argv is built first, so a start the build would refuse fails in the foreground and nothing is scheduled; else a
   detached run waits until the agent is idle and restarts it fresh, and its failure notifies the owner (the agent, the
-  FAIL line and the run's log) and leaves that line in the pane's scrollback when the pane is at its shell. That
-  restart's first prompt is the role's handoff form
+  FAIL line and the run's log). That restart's first prompt is the role's handoff form
   (`/obor:lead handoff`): the session runs its start checks and continues from the Handoff's next steps. `--handoff`
   implies `--fresh`, and only the lead takes it: a non-lead agent refuses it in one line. A session the owner starts
   (`obor lead`, a `/clear`, a typed `/obor:lead`) gets the role's plain prompt and presents the state and the options

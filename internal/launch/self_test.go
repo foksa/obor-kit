@@ -210,8 +210,8 @@ func TestRestartOwnPane(t *testing.T) {
 	})
 }
 
-// A detached run's FAIL reaches the owner: the notifier names the agent, the FAIL line and the run's log, and the line
-// lands in the pane's scrollback as a comment when the pane is at its shell.
+// A detached run's FAIL reaches the owner: the notifier names the agent, the FAIL line and the run's log; nothing is
+// typed into the pane.
 func TestScheduledFailureReachesTheOwner(t *testing.T) {
 	t.Parallel()
 	x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
@@ -233,11 +233,55 @@ func TestScheduledFailureReachesTheOwner(t *testing.T) {
 	contains(t, notes[0], "pj-rev", "names the agent")
 	contains(t, notes[0], want, "names the FAIL line")
 	contains(t, notes[0], log, "names the log")
-	w := x.calls("Write")
-	if len(w) != 1 || !strings.Contains(w[0], "submit=true") {
-		t.Fatalf("the line typed once at the shell: %q", w)
+	if w := x.calls("Write"); len(w) != 0 {
+		t.Fatalf("nothing typed into the pane: %q", w)
 	}
-	contains(t, w[0], "text=# "+want, "a comment line, not a command")
+}
+
+// A scheduled fresh start held by a trust dialog is not a failure: no FAIL notification (serve's blocked-dialog
+// notification already tells the owner). A scheduled resumed start at the dialog failed, so its failure is told.
+func TestScheduledTrustDialog(t *testing.T) {
+	t.Parallel()
+	const dialog = "> You are in /x\n  Do you trust the files in this folder?\n  Trust this folder? 1. Yes  2. No\n"
+	notes := func(l *launch.Launcher, got *[]string) {
+		l.Notify = func(_ context.Context, title, body string) error {
+			*got = append(*got, title+" | "+body)
+			return nil
+		}
+	}
+	t.Run("fresh: no failure notification", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t)
+		x.shell("w1:p3", "pj-l-01", "")
+		x.f.Set("w1:p3", func(p *mpane) { p.Screen = dialog })
+		x.f.Once("Start", notReady())
+		var got []string
+		out, ok, _ := x.self("w1:p3", true, launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "the brief"}, false,
+			func(l *launch.Launcher) { notes(l, &got) })
+		if !ok {
+			t.Fatalf("a fresh start held by the dialog is a start:\n%s", out)
+		}
+		eq(t, last(out), "RESTARTED pj-l-01 (pane w1:p3, session new): "+trustHint, "result")
+		eqInt(t, len(got), 0, "notifications")
+	})
+	t.Run("resume: the failure is told", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t)
+		x.sid("pj-l-01", "sid-1")
+		x.shell("w1:p3", "pj-l-01", "")
+		x.f.Set("w1:p3", func(p *mpane) { p.Screen = dialog })
+		x.f.Once("Start", notReady())
+		var got []string
+		out, ok, _ := x.self("w1:p3", true, launch.Request{Agent: "pj-l-01", Prompt: "the wake"}, false,
+			func(l *launch.Launcher) { notes(l, &got) })
+		want := "FAIL start failed in w1:p3 (" + trustHint + ")"
+		eq(t, failLine(out), want, "result")
+		if ok || len(got) != 1 {
+			t.Fatalf("the failure told once:\n%s", out)
+		}
+		contains(t, got[0], "pj-l-01 restart failed", "the title names the run")
+		contains(t, got[0], want, "the FAIL line")
+	})
 }
 
 // polled runs hook before the n-th agent look of pane p (its error, if any, is the call's: herdr unavailable), and

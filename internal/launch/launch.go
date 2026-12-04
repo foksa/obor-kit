@@ -533,7 +533,7 @@ func (l *Launcher) Restart(ctx context.Context, req Request) (string, error) {
 func (l *Launcher) Launch(ctx context.Context, req Request) (port.Started, error) {
 	started, err := l.launch(ctx, req)
 	if err != nil {
-		l.scheduledFailed(ctx, req.Agent, req.Pane, err)
+		l.scheduledFailed(ctx, req.Agent, err)
 	}
 	return started, err
 }

@@ -30,7 +30,7 @@ const StopBound = port.StopBound
 func (l *Launcher) Stop(ctx context.Context, agent, pane string, force bool) (string, error) {
 	line, err := l.stopRun(ctx, agent, pane, force)
 	if err != nil {
-		l.scheduledFailed(ctx, agent, pane, err)
+		l.scheduledFailed(ctx, agent, err)
 	}
 	return line, err
 }
