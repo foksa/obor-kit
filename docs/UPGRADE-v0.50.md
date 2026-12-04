@@ -54,3 +54,9 @@ obor config validate     # no "WARN agents.kinds.<kind>.args" line may remain
 ```sh
 # nothing to do
 ```
+
+## v0.50.2
+
+```sh
+# nothing to do
+```
