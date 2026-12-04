@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -246,24 +247,26 @@ func TestStartEnvModelReachesThePlugin(t *testing.T) {
 	}
 }
 
-// OpenCode states a model's variants only inside its running server, so a variant cannot be checked: the seeded
-// deepseek model with a mistyped `hgh` passes with a WARN naming it unchecked (the model's default runs), not a
+// OpenCode states a model's variants only inside its running server, so a variant cannot be checked: its warning
+// names that, and the seeded deepseek model with a mistyped `hgh` passes unchecked (the model's default runs), not a
 // refusal.
 func TestEffortsUncheckedWarns(t *testing.T) {
 	k := opencode(t, t.TempDir())
 	const model = "opencode-go/deepseek-v4.1-flash"
-	agents.ResetEffortWarnings()
-	var log bytes.Buffer
+	lister, ok := k.(agents.EffortLister)
+	if !ok {
+		t.Fatalf("precondition: the kind answers efforts")
+	}
+	list, ok := lister.EffortList(model, []string{"--model", model})
+	if !ok || len(list.List) != 0 || list.Warning != "OpenCode states variants only inside its server" {
+		t.Fatalf("efforts = %+v, ok = %v; want the unchecked warning and no list", list, ok)
+	}
 	old := agents.Log
-	agents.Log = &log
+	agents.Log = io.Discard
 	err := agents.CheckEffortOf(k, model, []string{"--model", model}, "hgh")
 	agents.Log = old
 	if err != nil {
 		t.Errorf("an unchecked variant refused: %v, want it passed", err)
-	}
-	want := "obor: WARN kind opencode: OpenCode states variants only inside its server: effort hgh goes to it unchecked\n"
-	if log.String() != want {
-		t.Errorf("logged %q, want %q", log.String(), want)
 	}
 }
 

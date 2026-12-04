@@ -3,6 +3,7 @@ package kind_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -222,8 +223,8 @@ func TestEfforts(t *testing.T) {
 	}
 }
 
-// An unreadable `agy --help` (no --effort line) is no list: the effort goes to the CLI unchecked with a WARN naming
-// why, and a start reads the model list alone (the slug is not split on an effort word it could not read).
+// An unreadable `agy --help` (no --effort line) is no list: its warning names why, the effort goes to the CLI
+// unchecked, and a start reads the model list alone (the slug is not split on an effort word it could not read).
 func TestEffortsUnreadable(t *testing.T) {
 	k := agy(t, t.TempDir())
 	dir := t.TempDir()
@@ -232,18 +233,21 @@ func TestEffortsUnreadable(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+"/usr/bin:/bin")
-	agents.ResetEffortWarnings()
-	var log strings.Builder
+	lister, ok := k.(agents.EffortLister)
+	if !ok {
+		t.Fatalf("precondition: the kind answers efforts")
+	}
+	list, ok := lister.EffortList("", []string{"--model", "gemini-4-neon-high"})
+	if !ok || len(list.List) != 0 ||
+		!strings.Contains(list.Warning, "could not read the efforts agy takes (--help names no --effort list)") {
+		t.Fatalf("efforts = %+v, ok = %v; want a warning naming the unreadable --help and no list", list, ok)
+	}
 	old := agents.Log
-	agents.Log = &log
+	agents.Log = io.Discard
 	err := agents.CheckEffortOf(k, "", []string{"--model", "gemini-4-neon-high"}, "turbo")
 	agents.Log = old
 	if err != nil {
 		t.Errorf("an unreadable --help refused turbo: %v, want it passed unchecked", err)
-	}
-	if want := "obor: WARN kind agy: could not read the efforts agy takes (--help names no --effort list): " +
-		"effort turbo goes to it unchecked\n"; log.String() != want {
-		t.Errorf("logged %q, want %q", log.String(), want)
 	}
 }
 

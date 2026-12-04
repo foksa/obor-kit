@@ -845,9 +845,6 @@ func warnOnce(kind, warning string) bool {
 	return !seen
 }
 
-// ResetEffortWarnings forgets the effort warnings logged so far, so a test that checks one WARN line starts with none.
-func ResetEffortWarnings() { effortWarnings.Clear() }
-
 // EffortsOf are the efforts a start of model with args of k takes: the list its CLI states (EffortLister), else its
 // Efforts. anyEffort: the kind's CLI states no list for that start, or none could be read, so any value passes
 // (checkListed); an empty list without it: the kind takes no effort.
