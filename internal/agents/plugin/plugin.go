@@ -109,6 +109,7 @@ type Stop struct {
 	Quit        string   `json:"quit,omitempty"`
 	SecondEnter bool     `json:"second_enter,omitempty"`
 	ClearInput  []string `json:"clear_input,omitempty"`
+	Interrupt   []string `json:"interrupt,omitempty"`
 	AfterEscape []string `json:"after_escape,omitempty"`
 	Program     string   `json:"program,omitempty"`
 	Dialog      *struct {
@@ -536,8 +537,8 @@ func (k *Kind) Stop() agents.Stop {
 		return agents.Stop{}
 	}
 	s := m.Stop
-	out := agents.Stop{Quit: s.Quit, SecondEnter: s.SecondEnter, ClearInput: s.ClearInput, AfterEscape: s.AfterEscape,
-		Program: s.Program}
+	out := agents.Stop{Quit: s.Quit, SecondEnter: s.SecondEnter, ClearInput: s.ClearInput, Interrupt: s.Interrupt,
+		AfterEscape: s.AfterEscape, Program: s.Program}
 	if s.Dialog != nil {
 		out.Dialog = &agents.Dialog{Option: s.Dialog.Option, Key: m.dialogKey}
 	}

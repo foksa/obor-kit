@@ -3182,6 +3182,34 @@ func TestStopEveryKind(t *testing.T) {
 			eq(t, last(out), "STOPPED pj-l-01 (pane w1:p3)", "result")
 		})
 	}
+	// a working agent is interrupted with its kind's interrupt keys, each sent on its own, before the idle wait; a kind
+	// that names none gets one Escape.
+	for _, c := range []struct{ kind, keys string }{
+		{"codex", "SendKeys keys=[esc] pane=w1:p3"},
+		{"opencode", "SendKeys keys=[esc] pane=w1:p3\nSendKeys keys=[esc] pane=w1:p3"},
+	} {
+		t.Run(c.kind+", working, no --force: its interrupt keys, then the idle wait, STOPPED", func(t *testing.T) {
+			t.Parallel()
+			x, p := kind(t, c.kind, port.Process{PID: 2, Argv0: c.kind})
+			x.f.Set(p.ID, func(p *mpane) { p.OnQuit, p.Status = "", "working" })
+			out, ok := x.stop("pj-l-01", "", false)
+			if !ok {
+				t.Fatal(out)
+			}
+			wait := x.index("WaitStatus")
+			if wait < 0 {
+				t.Fatalf("precondition: the idle wait ran: %q", x.f.Calls())
+			}
+			var before []string
+			for _, call := range x.f.Calls()[:wait] {
+				if strings.HasPrefix(call, "SendKeys") {
+					before = append(before, call)
+				}
+			}
+			eq(t, strings.Join(before, "\n"), c.keys, "the keys before the idle wait")
+			eq(t, last(out), "STOPPED pj-l-01 (pane w1:p3)", "result")
+		})
+	}
 	t.Run("claude, working, --force: Escape then ctrl+c only, no ctrl+u (unchanged)", func(t *testing.T) {
 		t.Parallel()
 		x, p := kind(t, "claude", port.Process{PID: 2, Argv0: "claude"})

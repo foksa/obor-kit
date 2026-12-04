@@ -75,6 +75,7 @@ func TestKind(t *testing.T) {
 		t.Error("NotReady sees Codex's screen")
 	}
 	if s := k.Stop(); s.Quit != "/exit" || !s.SecondEnter || !slices.Equal(s.ClearInput, []string{"esc", "ctrl+u"}) || s.AfterEscape != nil ||
+		!slices.Equal(s.Interrupt, []string{"esc", "esc"}) ||
 		s.Dialog != nil {
 		t.Errorf("Stop = %+v", s)
 	}
