@@ -5,8 +5,8 @@
 // session works in a scratch dir holding a main checkout with a minimal .obor/config.json, a lane worktree and a
 // scratch kit whose bin/obor is the stub (stubmcp): each driver's real start argv runs it where it would run obor. No
 // herdr plugin is linked. Agents start interactively in the session's panes (agent.start), never headless. Model calls
-// only with TURN=1. The stub proves the wiring; live_mcp.go's case per kind runs the repository's own `obor mcp`
-// against the same client.
+// only with TURN=1, except pi's extension rows and claude's CC-L10 (main.go names both). The stub proves the wiring;
+// live_mcp.go's case per kind runs the repository's own `obor mcp` against the same client.
 package main
 
 import (
