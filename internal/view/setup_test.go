@@ -104,11 +104,12 @@ func TestSetup(t *testing.T) {
 	if !slices.Equal(names, cfg.ModelNames()) || !slices.Contains(names, "kimi") {
 		t.Fatalf("models %q, want the config's %q", names, cfg.ModelNames())
 	}
-	if m := byName["opus"]; m.Kind != "claude" || m.Model != "opus" || !slices.Contains(m.Efforts, "high") {
-		t.Errorf("model opus %+v, want claude opus with claude's efforts", m)
+	if m := byName["opus"]; m.Kind != "claude" || m.Model != "opus" || !slices.Contains(m.Efforts, "high") || m.AnyEffort {
+		t.Errorf("model opus %+v, want claude opus with claude's efforts, not any", m)
 	}
-	if m := byName["kimi"]; m.Kind != "opencode" || m.Model != "opencode-go/kimi" {
-		t.Errorf("model kimi %+v, want the project's opencode kimi", m)
+	// an empty effort list the kind's CLI states (OpenCode lists none): any effort, as the CLI takes it
+	if m := byName["kimi"]; m.Kind != "opencode" || m.Model != "opencode-go/kimi" || len(m.Efforts) != 0 || !m.AnyEffort {
+		t.Errorf("model kimi %+v, want the project's opencode kimi with no list and any effort", m)
 	}
 	// a model's pause in force, none on the others
 	if m := byName["sonnet"]; m.Paused == nil || m.Paused.Reason != "quota" || m.Paused.By != "pj-lead" || m.Paused.Until != nil {

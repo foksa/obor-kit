@@ -82,8 +82,19 @@ export const addRef = (list: string[], ref: string) => (!ref || list.includes(re
 // model is the setup's model named name (undefined: none such).
 export const model = (s: Setup, name: string): SetupModel | undefined => s.models.find((m) => m.name === name);
 
-// efforts is the efforts model name's kind takes (none: the kind sets its own).
+// efforts is the efforts model name's kind lists (none: any effort, anyEffort says so, or the kind sets its own).
 export const efforts = (s: Setup, name: string) => model(s, name)?.efforts || [];
+
+// anyEffort: model name's kind takes any effort, typed (its CLI states no list or none could be read), as obor spec
+// set or dispatch takes it; an unknown model takes none.
+export const anyEffort = (s: Setup, name: string) => !!model(s, name)?.any_effort;
+
+// keepEffort is effort (trimmed) when model name takes it — one of its kind's efforts, or any typed effort — else ""
+// (the kind's own): what a model change keeps of the chosen effort.
+export function keepEffort(s: Setup, name: string, effort: string): string {
+  const e = effort.trim();
+  return e && (anyEffort(s, name) || efforts(s, name).includes(e)) ? e : "";
+}
 
 // usedBy is, by model name, what names it as the page shows the setup (staged edits in): its levels and roles. roleName
 // is a role as the page labels it.
