@@ -41,7 +41,8 @@ obor config validate     # no "WARN agents.kinds.<kind>.args" line may remain
   remove `approval_policy` or set it to `never`.
 - Claude workers, the drive agent and the integrator start without the `Agent` and `Workflow` tools.
 - Efforts come from each CLI. A Codex effort is checked per model (`luna:ultra` is refused: use `max`); an OpenCode
-  effort passes unchecked with a WARN. If pi refuses an effort its new version takes, delete `~/.obor/pi/efforts`.
+  effort passes unchecked with a WARN. If pi refuses an effort its new version takes, the cached list is read again
+  within a day; delete `~/.obor/pi/efforts` to read it again now.
 - A custom role may take its CLI's own flags: `agents.roles.<name>.args.<kind>` (`docs/design.md`, Custom roles).
 - A pane started by hand that obor restarts (no type, no role) gets no flags from obor.
 - Back to v0.49.2: `obor pause` first; remove the seeded flags from `agents.kinds.codex.args` and

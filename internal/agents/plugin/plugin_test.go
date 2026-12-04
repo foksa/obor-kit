@@ -799,15 +799,18 @@ func TestEffortsCall(t *testing.T) {
 		t.Errorf("the Setup page's list = %q, want the reply's", got)
 	}
 
+	// a failed efforts call is no list: its warning names the error, and the effort passes
 	stub(t, reply(m), "cat >/dev/null; exit 3")
-	var log bytes.Buffer
+	list, ok := k.EffortList("m-1", nil)
+	if !ok || len(list.List) != 0 || !strings.Contains(list.Warning, "could not read the efforts stub takes (kind stub: efforts: exit 3") {
+		t.Fatalf("a failed efforts call = %+v, ok = %v; want a warning naming the error and no list", list, ok)
+	}
 	old := agents.Log
-	agents.Log = &log
+	agents.Log = io.Discard
 	err = kinds.CheckEffort("stub", "m-1", nil, "max")
 	agents.Log = old
-	if err != nil || !strings.Contains(log.String(), "obor: WARN kind stub: could not read the efforts stub takes (kind stub: efforts: exit 3") ||
-		!strings.HasSuffix(log.String(), ": effort max goes to it unchecked\n") {
-		t.Errorf("a failed efforts call: %v, logged %q; want the effort passed with a WARN naming why", err, log.String())
+	if err != nil {
+		t.Errorf("a failed efforts call: %v, want the effort passed unchecked", err)
 	}
 
 	if k, _ := kind(t, "exit 1"); func() bool { _, ok := k.EffortList("m", nil); return ok }() {

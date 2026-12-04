@@ -84,7 +84,48 @@ func fakeCLI(t *testing.T, dir, content string, at time.Time) string {
 	return resolved
 }
 
-// An efforts cache reads the list once per CLI binary: a second look at the same binary is the kept file's list
+// An efforts cache file older than a day is read again even though the binary's key matches: an update behind a
+// launcher script keeps the path, size and mtime. The failed re-read keeps the last list.
+func TestEffortsCacheExpiry(t *testing.T) {
+	dir := t.TempDir()
+	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	fakeCLI(t, dir, "#!/bin/sh\n", at)
+	var reads int
+	list, source := []string{"low"}, "fakecli 1.0 --help"
+	var fail error
+	read := func(string) ([]string, string, error) {
+		reads++
+		return list, source, fail
+	}
+	file := filepath.Join(dir, "state", "fakecli", "efforts")
+	c := agents.EffortsCache{File: file, Program: "fakecli", Read: read}
+	if got := c.List(); !slices.Equal(got.List, list) || reads != 1 {
+		t.Fatalf("precondition: a first look = %+v, %d reads; want the list read once", got, reads)
+	}
+	if got := c.List(); !slices.Equal(got.List, list) || reads != 1 {
+		t.Errorf("a fresh file = %+v, %d reads; want the kept list, no read", got, reads)
+	}
+
+	old := time.Now().Add(-25 * time.Hour)
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	list, source = []string{"low", "high"}, "fakecli 1.1 --help"
+	if got := c.List(); !slices.Equal(got.List, list) || got.Source != source || reads != 2 {
+		t.Errorf("a file a day old = %+v, %d reads; want the CLI read again", got, reads)
+	}
+
+	// a failed re-read of an old file keeps the last list, with its warning
+	if err := os.Chtimes(file, old, old); err != nil {
+		t.Fatal(err)
+	}
+	fail = errors.New("no --effort line")
+	want := "could not read the efforts fakecli takes (no --effort line): the list cached from fakecli 1.1 --help"
+	if got := c.List(); !slices.Equal(got.List, list) || got.Source != source || got.Warning != want || reads != 3 {
+		t.Errorf("a failed re-read of an old file = %+v, %d reads; want the kept list and %q", got, reads, want)
+	}
+}
+
 // (no read), another binary (its size and mtime) reads it again. A read that fails gives the last kept list with a
 // warning naming why and the list's source; with none kept, no list and that warning; no binary on PATH fails as a
 // read does. A per-process list (its memo) ignores a kept file and reads once per memo, the process's.

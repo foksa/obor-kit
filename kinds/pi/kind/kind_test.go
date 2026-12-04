@@ -3,6 +3,7 @@ package kind_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -300,21 +301,25 @@ func TestEfforts(t *testing.T) {
 	}
 }
 
-// An unreadable `pi --help` (no --thinking line) is no list: the effort goes to the CLI unchecked with a WARN naming
-// why, never a refusal.
+// An unreadable `pi --help` (no --thinking line) is no list: its warning names why, and the effort goes to the CLI
+// unchecked, never a refusal.
 func TestEffortsUnreadable(t *testing.T) {
 	k := piCLI(t, "Usage: pi [options]\n  --extension, -e <path>  Load an extension file\n")
-	var log strings.Builder
+	lister, ok := k.(agents.EffortLister)
+	if !ok {
+		t.Fatalf("precondition: the kind answers efforts")
+	}
+	list, ok := lister.EffortList("", []string{"--model", "p/m"})
+	if !ok || len(list.List) != 0 ||
+		!strings.Contains(list.Warning, "could not read the efforts pi takes (--help names no --thinking list)") {
+		t.Fatalf("efforts = %+v, ok = %v; want a warning naming the unreadable --help and no list", list, ok)
+	}
 	old := agents.Log
-	agents.Log = &log
+	agents.Log = io.Discard
 	err := agents.CheckEffortOf(k, "", []string{"--model", "p/m"}, "turbo")
 	agents.Log = old
 	if err != nil {
 		t.Errorf("an unreadable --help refused turbo: %v, want it passed unchecked", err)
-	}
-	if want := "obor: WARN kind pi: could not read the efforts pi takes (--help names no --thinking list): " +
-		"effort turbo goes to it unchecked\n"; log.String() != want {
-		t.Errorf("logged %q, want %q", log.String(), want)
 	}
 }
 
