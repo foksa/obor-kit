@@ -546,6 +546,94 @@ func TestStartArgsAbsentRefused(t *testing.T) {
 	}
 }
 
+// absentKind is the config edit that leaves kind with no agents.kinds row: its args are absent, and a typed start of
+// it is refused.
+func absentKind(kind string) func(map[string]any) {
+	return func(c map[string]any) {
+		delete(c["agents"].(map[string]any)["kinds"].(map[string]any), kind)
+	}
+}
+
+// guideKit is a kit whose VERSION is minor and whose docs hold its upgrade guide: the guide line, and the kit's path.
+func guideKit(t *testing.T, minor string) (kit, guide string) {
+	t.Helper()
+	kit = t.TempDir()
+	if err := os.MkdirAll(filepath.Join(kit, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kit, "VERSION"), []byte(minor+".1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(kit, "docs", "UPGRADE-v"+minor+".md")
+	if err := os.WriteFile(path, []byte("# guide\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return kit, "after an obor upgrade: " + path
+}
+
+// Every refusal from the argv build ends with the installed kit's upgrade guide for its minor; a refusal that does
+// not come from the build (a busy agent) does not.
+func TestStartRefusalNamesTheUpgradeGuide(t *testing.T) {
+	t.Parallel()
+	kit, guide := guideKit(t, "0.50")
+	t.Run("the build's refusal ends with the guide", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
+		x.agent("w1:p7", "pj-rev", "claude", "idle")
+		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-rev", Fresh: true}, false,
+			func(l *launch.Launcher) { l.Kit = kit })
+		eq(t, failLine(out), `FAIL pj-rev: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`, "result")
+		eq(t, last(out), guide, "the guide line last")
+		if ok {
+			t.Errorf("the start ran:\n%s", out)
+		}
+	})
+	t.Run("the model's refusal ends with the guide", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t, testkit.Set("agents.roles", `{"reviewer":"nope"}`))
+		x.agent("w1:p7", "pj-rev", "claude", "idle")
+		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-rev", Fresh: true}, false,
+			func(l *launch.Launcher) { l.Kit = kit })
+		contains(t, failLine(out), `"nope" is not a model`, "result")
+		eq(t, last(out), guide, "the guide line last")
+		if ok {
+			t.Errorf("the start ran:\n%s", out)
+		}
+	})
+	t.Run("the kit has no guide for its minor: no line", func(t *testing.T) {
+		t.Parallel()
+		noGuide := t.TempDir()
+		if err := os.WriteFile(filepath.Join(noGuide, "VERSION"), []byte("0.50.1\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		x := setup(t, absentKind("claude"), testkit.Set("agents.roles", `{"reviewer":"opus"}`))
+		x.agent("w1:p7", "pj-rev", "claude", "idle")
+		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-rev", Fresh: true}, false,
+			func(l *launch.Launcher) { l.Kit = noGuide })
+		eq(t, failLine(out), `FAIL pj-rev: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`, "result")
+		lacks(t, out, "after an obor upgrade:", "no guide line when the file is not there")
+		if ok {
+			t.Errorf("the start ran:\n%s", out)
+		}
+	})
+	t.Run("a busy agent's refusal does not, and is no notification", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t)
+		x.sid("pj-l-01", "sid-1")
+		x.agent("w1:p3", "pj-l-01", "claude", "working")
+		notes := 0
+		out, ok, _ := x.self("", false, launch.Request{Agent: "pj-l-01"}, false, func(l *launch.Launcher) {
+			l.Kit = kit
+			l.Notify = func(context.Context, string, string) error { notes++; return nil }
+		})
+		eq(t, failLine(out), "FAIL pj-l-01 is working (--force to restart anyway)", "result")
+		lacks(t, out, "after an obor upgrade:", "no guide for a refusal that is not the build's")
+		if ok || notes != 0 {
+			t.Errorf("not restarted, no notification (not a scheduled run): %d\n%s", notes, out)
+		}
+	})
+}
+
 // A typed start of a seeded kind whose model only .obor/local.json names is refused with the seed to add to local.json:
 // obor setup agents seeds .obor/config.json only, so it cannot give the kind its args.
 func TestStartArgsAbsentLocalOnlyNamesLocalJSON(t *testing.T) {

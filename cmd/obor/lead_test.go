@@ -234,6 +234,31 @@ func TestLeadOwnPaneStartsOnceItExits(t *testing.T) {
 	}
 }
 
+// obor lead in the lead's own pane with the kind's args absent: the start's argv is built before anything is
+// scheduled, so obor lead itself refuses in the foreground and starts no detached run.
+func TestLeadOwnPaneRefusesBeforeScheduling(t *testing.T) {
+	t.Parallel()
+	x := newLeadFx(t, func(c map[string]any) {
+		delete(c["agents"].(map[string]any)["kinds"].(map[string]any), "claude")
+	})
+	x.f.Shell("w1:p1", "pj-lead", x.p.Root)
+	x.env = []string{"OBOR_PANE=w1:p1"}
+	x.srv.Reply("pane.process_info", map[string]any{"type": "pane_process_info", "process_info": map[string]any{
+		"pane_id": "w1:p1", "shell_pid": 1, "foreground_process_group_id": 77,
+		"foreground_processes": []any{map[string]any{"pid": 77, "argv0": "obor"}}}}) // obor lead itself has the foreground
+	out, rc := x.run(t)
+	want := `FAIL pj-lead: agents.kinds.claude.args is absent: run obor setup agents (or set "args": [] for none)`
+	if rc != 1 || lastLine(out) != want {
+		t.Fatalf("absent args in the lead's own pane: exit %d\n%s", rc, out)
+	}
+	if len(x.spawn) != 0 {
+		t.Errorf("refused before scheduling: %v", x.spawn)
+	}
+	if calls := x.calls(); strings.Contains(calls, "agent.start") || strings.Contains(calls, "pane.send_input") {
+		t.Errorf("nothing typed or started:\n%s", calls)
+	}
+}
+
 func TestLeadNoPaneSetsUp(t *testing.T) {
 	t.Parallel()
 	x := newLeadFx(t)
