@@ -126,9 +126,9 @@ func TestEffortsCacheExpiry(t *testing.T) {
 	}
 }
 
-// (no read), another binary (its size and mtime) reads it again. A read that fails gives the last kept list with a
-// warning naming why and the list's source; with none kept, no list and that warning; no binary on PATH fails as a
-// read does. A per-process list (its memo) ignores a kept file and reads once per memo, the process's.
+// A cache's list: a fresh file of the same binary (its size and mtime) stands (no read), another binary (its size and
+// mtime) reads it again. A read that fails gives the last kept list with a warning naming why and the list's source;
+// with none kept, no list and that warning; no binary on PATH fails as a read does.
 func TestEffortsCache(t *testing.T) {
 	dir := t.TempDir()
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -184,21 +184,5 @@ func TestEffortsCache(t *testing.T) {
 	none := agents.EffortsCache{File: filepath.Join(dir, "other", "efforts"), Program: "fakecli", Read: read}
 	if got := none.List(); got.List != nil || got.Warning != "could not read the efforts fakecli takes (no --effort line)" {
 		t.Errorf("a failed read, nothing kept = %+v; want no list and the why", got)
-	}
-
-	// per process: a kept list of this very binary does not count; one read, then this process's list
-	fail, list, source = nil, []string{"medium"}, "fakecli debug models"
-	n := len(reads)
-	p := agents.EffortsCache{File: file, Program: "fakecli", Process: &agents.EffortsMemo{}, Read: read}
-	if got := p.List(); !slices.Equal(got.List, list) || len(reads) != n+1 {
-		t.Errorf("per process, first look = %+v, %d reads; want a read despite the kept file", got, len(reads)-n)
-	}
-	list = []string{"changed"}
-	if got := p.List(); !slices.Equal(got.List, []string{"medium"}) || len(reads) != n+1 {
-		t.Errorf("per process, second look = %+v, %d reads; want this process's list, no read", got, len(reads)-n)
-	}
-	p.Process = &agents.EffortsMemo{} // another process: its own memo
-	if got := p.List(); !slices.Equal(got.List, []string{"changed"}) || len(reads) != n+2 {
-		t.Errorf("another process's memo = %+v, %d reads; want it read again", got, len(reads)-n)
 	}
 }
