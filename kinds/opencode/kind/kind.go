@@ -145,7 +145,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 // the plugin reports; no hook event carries the version, so the marker takes OPENCODE_VERSION; status from the terminal's agent
 // detection. Stop: /exit, typed with Enter (live 2026-10-17); its slash-command popup takes that Enter, a second one runs it (once the
 // agent has exited it reaches the shell as an empty line). When it did not exit: Escape (the popup), then Ctrl+U, so
-// the next typed message does not follow the quit. Headless: `opencode run` (as the subcommand or a later word),
+// the next typed message does not follow the quit. Interrupt: two Escapes, each its own key (a working TUI arms on the
+// first, "esc again to interrupt", and interrupts on the second within 5 s; live 2026-12-04). Headless: `opencode run` (as the subcommand or a later word),
 // `opencode acp`, `opencode serve` and `opencode api` (a request to the running server, a session's prompt included;
 // ValueOpts: opencode --help). Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
 // session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
@@ -162,7 +163,8 @@ func describe() map[string]any {
 		"efforts_call": true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
 		"env":          []string{"HOME", "XDG_CONFIG_HOME"},
-		"stop":         map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"}},
+		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"},
+			"interrupt": []string{"esc", "esc"}},
 		"headless": map[string]any{"subcommands": []string{"run", "acp", "serve", "api"}, "anywhere": []string{"run"},
 			"value_opts": []string{"--server", "-s", "--session", "--prompt", "--completions", "--log-level"}},
 		"transcript":   TranscriptGlob,

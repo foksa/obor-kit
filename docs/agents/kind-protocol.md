@@ -217,8 +217,8 @@ What the CLI has no switch for stays visible.
   "vars": ["MYKIND_CONFIG"],
   "env": ["HOME", "MYKIND_HOME"],
   "env_defaults": {"MYKIND_HOME": "${HOME}/.mykind"},
-  "stop": {"quit": "/exit", "second_enter": false, "clear_input": ["ctrl+u"], "after_escape": [], "program": "",
-           "dialog": {"option": "Quit anyway", "key": "(\\d)\\. Quit anyway"}},
+  "stop": {"quit": "/exit", "second_enter": false, "clear_input": ["ctrl+u"], "interrupt": ["esc"], "after_escape": [],
+           "program": "", "dialog": {"option": "Quit anyway", "key": "(\\d)\\. Quit anyway"}},
   "headless": {"programs": [], "subcommands": ["run"], "anywhere": [], "value_opts": ["--model"], "short_opts": ["-np"],
                "print_flag": false, "flags": ["--prompt"], "always": false, "except": []},
   "transcript": "${MYKIND_HOME}/sessions/{sid}.jsonl",
@@ -249,7 +249,7 @@ What the CLI has no switch for stays visible.
 | `vars` | every variable `start`'s `env` may set (`Vars`) |
 | `env` | the variables obor snapshots into each request, and the only ones `transcript` may name |
 | `env_defaults` | the value a variable of `env` takes in `transcript` when the environment has it empty, `${VAR}` of `env` in it (Codex's `CODEX_HOME`: `${HOME}/.codex`); one empty there too: no transcript |
-| `stop`, `headless` | `Stop` (the quit recipe; `dialog.key` a regular expression) and `Headless` (the argv forms the guard denies; `programs` empty: the name; `flags` are long flags that run it headless, as `print_flag` is `-p`/`--print`; `short_opts` are a kind's short options of more than one letter, `pi`'s `-np`/`-ne`, which the guard reads whole rather than as a cluster holding `p`; `always` and `except`: the program runs headless from a tool whatever its arguments, so the guard denies it unless its first argument is one of `except`, the forms that run no agent (`--help`, `--version`, `list`); the other denied forms still count after such a first argument) |
+| `stop`, `headless` | `Stop` (the quit recipe; `dialog.key` a regular expression; `interrupt` the keys a stop sends a working agent, each on its own, absent or empty: one `esc`) and `Headless` (the argv forms the guard denies; `programs` empty: the name; `flags` are long flags that run it headless, as `print_flag` is `-p`/`--print`; `short_opts` are a kind's short options of more than one letter, `pi`'s `-np`/`-ne`, which the guard reads whole rather than as a cluster holding `p`; `always` and `except`: the program runs headless from a tool whatever its arguments, so the guard denies it unless its first argument is one of `except`, the forms that run no agent (`--help`, `--version`, `list`); the other denied forms still count after such a first argument) |
 | `transcript` | the glob of a session's transcript: `{sid}` the session id, `${VAR}` a variable of `env` (one empty, its `env_defaults` value aside: none) |
 | `inbox_record` | the variables whose values, as a JSON object, are a session's inbox record (written by the SessionStart hook from its env, and by any `obor` command run with them in its env but `obor hook`, `obor kind` and `obor mcp`; given back to `deliver` as `record`); one empty: no record. The writer asks `deliver` (empty `text`) for the record's socket, or `sent` (the kind sends with it), and keeps that beside the record: `obor serve` posts only while that socket is there, or while no send with a `sent` record was refused (a refusal marks it; the next `obor` command that records it clears the mark); else the lead's hooks take its lines |
 | `inbox_socket` | `{socket, token}`: the variables of an inbox record that names its socket itself, `{"socket": <socket's value>, "token": <token's value>}` (`token` omitted when it names none or is empty); the socket's empty: no record. In place of `inbox_record` (Claude's: Claude Code's messaging socket and token); the guard reads the socket from the record directly, and only the SessionStart hook records it |

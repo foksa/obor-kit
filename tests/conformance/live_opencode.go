@@ -4,6 +4,8 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"cmp"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -33,7 +35,8 @@ const (
 // OpenCode kind obor links into itself, through obor's plugin package) gives it (OPENCODE_CONFIG naming its generated config, under the scratch dir): OC-L1, H-L1, OC-L3 (the start's own
 // mcp.servers.obor runs), OC-L4 (no global link; obor.js set up once, from the config's package dir), OC-L7 (the
 // tools ctx.tool.list() gives the plugin, against the transport's table: one WARN per tool it has no row for), OC-L5's
-// quit. With TURN=1 a role agent in the main checkout takes one turn (OC-L2, OC-L5).
+// quit. With TURN=1 a role agent in the main checkout takes one turn (OC-L2, OC-L5), the lane worker calls obor's
+// tool (OC-L6), and obor's stop interrupts a working worker without force (OC-L8).
 func opencodeLive(l *lab, turn bool) {
 	k := l.kindOf("opencode")
 	xdg := map[string]string{}
@@ -110,6 +113,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L2", "needs TURN=1: obor.js runs a hook only for a session's events, which need a turn", "F1.3, P5")
 		report("SKIP", "OC-L5", "session.execution.* reaching the plugin and OBOR_OPENCODE_MODEL's switch need TURN=1", at(opencodeGo, "const ModelVar"))
 		report("SKIP", "OC-L6", "needs TURN=1 (a model call that uses the tool)", at("internal/mcp/mcp.go", "func Serve")+", T-898")
+		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) interrupt("))
 		hL14(l, "opencode", pane, nil, turn)
 		return
 	}
@@ -122,6 +126,7 @@ func opencodeLive(l *lab, turn bool) {
 	} else {
 		hL14(l, "opencode", pane, prompted.Args, turn)
 	}
+	ocL8(l, pane, xdg)
 }
 
 // ocL3: the start's generated config's mcp.servers.obor is the one obor server that runs (its `obor mcp`, no label).
@@ -361,28 +366,22 @@ func (l *lab) opencodeAuth(xdg map[string]string) {
 	}
 }
 
-// ocL6: opencode starts as a worker of the lab's project with its generated config naming the repository's own
-// `obor mcp` (not the stub), and one job_next call's rendered reply reaches the session's store — opencode's own
-// database, where it keeps a session's messages (its plugin reports a token file as transcript_path instead). The
-// start is the shipped launch's (launchOf: its generated config and model env included), so a tool
-// the start does not wire is a FAIL, not a pass the case's own flags bought. A client that cannot
-// list the server's tools, or cannot call one, leaves no such result. Runs after ocTurn, so it sets the lane worker's
-// environment again (ocTurn left the main checkout as a researcher).
-func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
-	where := at("internal/mcp/mcp.go", "func Serve") + ", " + at("kinds/opencode/kind/config.go", "func Config") + ", T-898"
+// ocWorker readies pane for the lane worker's start of the lab's opencode model as obor launches it: the repository's
+// own obor as the kit (realKit), the stub serve, the shipped launch (launchOf: its generated config and model env), and
+// the worker's env line (OBOR_ROLE, OBOR_LANE, the pane, the start's env and the scratch XDG dirs) typed in the lane.
+// argv is the launch's own argv (a plugin kind's start is one call); a failure is why, and where when it is not the
+// case's own.
+func (l *lab) ocWorker(pane string, xdg map[string]string) (argv []string, why, where string) {
 	real, err := l.realKit()
 	if err != nil {
-		report("FAIL", "OC-L6", "the repository's own obor is not built: "+err.Error(), where)
-		return
+		return nil, "the repository's own obor is not built: " + err.Error(), ""
 	}
 	if err := l.startStubServe(); err != nil {
-		report("FAIL", "OC-L6", err.Error(), where)
-		return
+		return nil, err.Error(), ""
 	}
 	model, ok := liveModel("opencode")
 	if !ok {
-		report("FAIL", "OC-L6", "obor init's starter list has no opencode model", at("internal/setup/models.go", "var StarterModels")+", T-910")
-		return
+		return nil, "obor init's starter list has no opencode model", at("internal/setup/models.go", "var StarterModels") + ", T-910"
 	}
 	start, err := l.launchOf("opencode", model, real, func(name string, data []byte) (string, error) {
 		path := filepath.Join(l.root, "state", "mcp-"+name)
@@ -392,9 +391,8 @@ func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 		return path, os.WriteFile(path, data, 0o644)
 	}, nil)
 	if err != nil || start.env[ocConfigVar] == "" {
-		report("FAIL", "OC-L6", fmt.Sprintf("the launch of %s names no generated config (%v, %v)", model, start.env, err),
-			at("internal/config/models.go", "func (m Model) Launch")+", T-910")
-		return
+		return nil, fmt.Sprintf("the launch of %s names no generated config (%v, %v)", model, start.env, err),
+			at("internal/config/models.go", "func (m Model) Launch") + ", T-910"
 	}
 	paneEnv := map[string]string{"OBOR_ROLE": "worker", "OBOR_LANE": "L-01", agents.PaneVar: pane}
 	for name, v := range start.env {
@@ -405,10 +403,25 @@ func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 	}
 	l.stopAgent(pane)
 	if code, err := l.shell(pane, "cd "+shq(l.lane)+" && "+exports(paneEnv), 10*time.Second); err != nil || code != 0 {
-		report("FAIL", "OC-L6", fmt.Sprintf("the env line failed (status %d, %v)", code, err), at(launchGo, "func envLine"))
+		return nil, fmt.Sprintf("the env line failed (status %d, %v)", code, err), at(launchGo, "func envLine")
+	}
+	return start.args, "", ""
+}
+
+// ocL6: opencode starts as a worker of the lab's project with its generated config naming the repository's own
+// `obor mcp` (not the stub), and one job_next call's rendered reply reaches the session's store — opencode's own
+// database, where it keeps a session's messages (its plugin reports a token file as transcript_path instead). The
+// start is the shipped launch's (launchOf: its generated config and model env included), so a tool
+// the start does not wire is a FAIL, not a pass the case's own flags bought. A client that cannot
+// list the server's tools, or cannot call one, leaves no such result. Runs after ocTurn, so it sets the lane worker's
+// environment again (ocTurn left the main checkout as a researcher).
+func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
+	where := at("internal/mcp/mcp.go", "func Serve") + ", " + at("kinds/opencode/kind/config.go", "func Config") + ", T-898"
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L6", why, cmp.Or(whereWhy, where))
 		return
 	}
-	argv := start.args // the launch's own argv: a plugin kind's start is one call (launchOf)
 	t0 := time.Now()
 	s := l.start("conf-opencode-mcp", "opencode", pane, argv, 30*time.Second)
 	reportStart("opencode real mcp", s, l.readyAfter(s, t0, "idle"))
@@ -440,6 +453,84 @@ func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 		report("PASS", "OC-L6", fact, where)
 	} else {
 		report("FAIL", "OC-L6", fact, where)
+	}
+}
+
+// ocL8 (TURN=1): obor's stop interrupts a working opencode the way its TUI takes it. The lane worker (cf-l-01, the
+// shipped launch: ocWorker) takes a turn that keeps it working (hL14Prompt). First the probe, a fact: one Escape, then
+// 7 s, past the TUI's 5 s window (its count is back to 0 then). Then obor's own stop of the working agent
+// (launch.Launcher.Stop, no force): it sends the kind's interrupt keys, and the agent must go idle and quit to the shell
+// without --force. One Escape that already interrupts it is a WARN: the stop then meets an idle agent, so the row proves
+// nothing of the interrupt, and the kind's two keys may be more than OpenCode needs.
+func ocL8(l *lab, pane string, xdg map[string]string) {
+	where := at("internal/launch/stop.go", "func (l *Launcher) interrupt(") + ", " + at(opencodeGo, `"interrupt"`)
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L8", why, cmp.Or(whereWhy, where))
+		return
+	}
+	const agent = "cf-l-01" // the lab project's lane worker (agent_prefix cf): obor's stop finds its lane by the name
+	var err error
+	poll(30*time.Second, func() bool { // a pane whose agent just exited reads busy until herdr sees its shell
+		_, err = l.call("agent.start", map[string]any{"name": agent, "kind": "opencode", "pane_id": pane, "args": argv,
+			"timeout_ms": 30000}, 45*time.Second)
+		return errCode(err) != "agent_pane_busy"
+	})
+	// herdr answers at once (launch_pending): the agent is up once herdr reads it idle
+	status := func() string { a, _ := l.agent(pane); return a.Status }
+	if err != nil || !poll(45*time.Second, func() bool { return status() == "idle" }) {
+		report("FAIL", "OC-L8", fmt.Sprintf("opencode did not come up idle in 45 s (%s, status %s): %s", orOK(err),
+			orNone(status()), tail(l.screen(pane), 4)), where)
+		halt(l, "opencode", pane)
+		return
+	}
+	if _, err := l.call("agent.prompt", map[string]any{"target": pane, "text": "[obor conf] " + hL14Prompt}, 15*time.Second); err != nil {
+		report("FAIL", "OC-L8", "agent.prompt: "+err.Error(), where)
+		l.stopAgent(pane)
+		return
+	}
+	// working, and 10 s on (the model's call, its shell tool started) still working: the precondition
+	if !poll(60*time.Second, func() bool { return status() == "working" }) || !sleepCtx(l, 10*time.Second) || status() != "working" {
+		report("FAIL", "OC-L8", "precondition: opencode working on the turn: status "+orNone(status())+"; screen: "+
+			tail(l.visible(pane), 4), where)
+		halt(l, "opencode", pane)
+		return
+	}
+	_ = l.keys(pane, "esc")
+	sleepCtx(l, time.Second)
+	armed := strings.Contains(l.visible(pane), "again to interrupt")
+	sleepCtx(l, 6*time.Second)
+	one := status()
+	probe := fmt.Sprintf("one Escape: footer %s, %s 7 s later", map[bool]string{true: `"esc again to interrupt"`,
+		false: "not armed"}[armed], orNone(one))
+	if one != "working" {
+		report("WARN", "OC-L8", probe+": one Escape interrupts it, the stop meets an idle agent (the kind's interrupt "+
+			strings.Join(l.kindOf("opencode").Stop().Interrupt, ", ")+" may be more than it needs)", where)
+		halt(l, "opencode", pane)
+		return
+	}
+	var out bytes.Buffer
+	ln := l.launcher(&out, func(string) (store.Session, bool) { return store.Session{}, false })
+	t0 := time.Now()
+	line, err := ln.Stop(l.ctx, agent, pane, false)
+	took := time.Since(t0)
+	fact := fmt.Sprintf("%s; obor's stop (no --force, interrupt %s): %s after %.1fs", probe,
+		strings.Join(l.kindOf("opencode").Stop().Interrupt, ", "), cmp.Or(line, orOK(err)), took.Seconds())
+	if err != nil || !l.atShell(pane) {
+		report("FAIL", "OC-L8", fact+"; obor said: "+tail(out.String(), 4)+"; screen: "+tail(l.visible(pane), 4), where)
+		l.stopAgent(pane)
+		return
+	}
+	report("PASS", "OC-L8", fact+": the working agent went idle on the stop's interrupt and quit to the shell", where)
+}
+
+// sleepCtx waits d unless the lab closes first (an interrupt): whether the whole wait ran.
+func sleepCtx(l *lab, d time.Duration) bool {
+	select {
+	case <-time.After(d):
+		return true
+	case <-l.ctx.Done():
+		return false
 	}
 }
 

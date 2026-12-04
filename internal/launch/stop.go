@@ -20,8 +20,8 @@ const StopBound = port.StopBound
 // Stop quits agent in its pane (Locate's: the pane it runs in, else its home; pane the caller's target) and leaves the
 // pane labelled, at its shell:
 // idle/done → the kind's quit (agents.Kind.Stop), the exit dialog closed, wait for the shell; a kind with no quit is
-// terminated. Working/blocked → Escape, wait (≤ Idle, port.StopIdle) for it to go idle, then the same exit (no "left
-// running"); still working after Escape, or an agent whose quit opens its kind's dialog (background tasks) → FAIL
+// terminated. Working/blocked → the kind's interrupt (interrupt: one Escape unless the kind names its keys), wait
+// (≤ Idle, port.StopIdle) for it to go idle, then the same exit (no "left running"); still working after it, or an agent whose quit opens its kind's dialog (background tasks) → FAIL
 // unless force; force → exits anyway after the wait (the kind's Stop.Dialog option when the dialog asks); an agent that
 // ignores the exit is terminated (terminate). The whole stop keeps to StopBound, whatever OBOR_RESTART_WAIT says
 // A stopped agent's probe dir is emptied (project.ClearProbeDir; a failure is said, never the stop's).
@@ -78,9 +78,10 @@ func (l *Launcher) clearProbes(agent string) {
 	fmt.Fprintf(w, "warning: cannot empty the probe dir of %s: %v\n", agent, err)
 }
 
-// stop quits the agent running in t's pane, if any. A working (or blocked) one: escape (Stop) interrupts it with
-// Escape and quits it once idle, still working after the wait → FAIL unless force; else (a restart) FAIL unless force
-// (hint: what that refusal says to do). force: Escape, and the exit after the wait even when it is still working.
+// stop quits the agent running in t's pane, if any. A working (or blocked) one: escape (Stop) interrupts it (the
+// kind's interrupt keys) and quits it once idle, still working after the wait → FAIL unless force; else (a restart)
+// FAIL unless force (hint: what that refusal says to do). force: the interrupt, and the exit after the wait even when
+// it is still working.
 func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint string) error {
 	running := t.entry.Agent
 	if running == "" || l.atShell(ctx, t.pane) {
@@ -99,7 +100,7 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 		if !force && !escape {
 			return project.Failf("%s is %s (%s)", t.agent, status, hint)
 		}
-		_ = l.H.SendKeys(ctx, t.pane, port.KeyEsc)
+		l.interrupt(ctx, t.pane, recipe)
 		idle := min(l.idle(), left())
 		if !l.awaitIdle(ctx, t.pane, idle) {
 			if !force {
@@ -219,6 +220,19 @@ func (l *Launcher) recipeOf(kind string) agents.Stop {
 		return k.Stop()
 	}
 	return agents.Stop{}
+}
+
+// interrupt interrupts the working agent in pane: the kind's Stop.Interrupt keys, each on its own send (OpenCode's
+// TUI interrupts on a second Escape within its window, and two in one write may read as one Alt+Escape), or one Escape
+// for a kind that names none.
+func (l *Launcher) interrupt(ctx context.Context, pane string, recipe agents.Stop) {
+	keys := recipe.Interrupt
+	if len(keys) == 0 {
+		keys = []string{port.KeyEsc}
+	}
+	for _, k := range keys {
+		_ = l.H.SendKeys(ctx, pane, k)
+	}
 }
 
 // leads: leader (herdr's canonical executable) is the program an agent of kind leads its process group as: the
