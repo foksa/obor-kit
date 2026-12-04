@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"obor/internal/terminal"
 )
 
 // Isolate clears the check-slot variables the merge gate exports to `make check`: a test's heavy `obor run`
@@ -33,6 +35,55 @@ func TestIsolate(t *testing.T) {
 	p := New(t)
 	if got := p.Git(p.Root, "config", "--get", "maintenance.auto"); got != "false" {
 		t.Errorf("maintenance.auto = %q, want false", got)
+	}
+}
+
+// Isolate clears every terminal's identity names (terminal.All: a prefix by a name under it) and points every
+// terminal's socket variable at a socket that is not there: a test that runs obor init from an hc terminal or a Rex
+// block detects neither, and no test dials the developer's own server.
+func TestIsolateClearsEveryTerminal(t *testing.T) {
+	var names, sockets []string
+	for _, d := range terminal.All {
+		for _, id := range d.Identity {
+			if strings.HasSuffix(id, "_") {
+				id += "ID"
+			}
+			names = append(names, id)
+		}
+		if d.Socket != "" {
+			sockets = append(sockets, d.Socket)
+		}
+	}
+	if len(names) < len(terminal.All) || len(sockets) == 0 {
+		t.Fatalf("precondition: identity names %q and socket variables %q for %d terminals", names, sockets,
+			len(terminal.All))
+	}
+	sock := filepath.Join(t.TempDir(), "s.sock")
+	if err := os.WriteFile(sock, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range names {
+		t.Setenv(k, "x")
+	}
+	for _, k := range sockets {
+		t.Setenv(k, sock)
+	}
+	for _, k := range append(names, sockets...) {
+		if _, ok := os.LookupEnv(k); !ok {
+			t.Fatalf("precondition: %s is not set", k)
+		}
+	}
+	Isolate()
+	for _, k := range names {
+		if v, ok := os.LookupEnv(k); ok {
+			t.Errorf("%s still set to %q", k, v)
+		}
+	}
+	for _, k := range sockets {
+		v := os.Getenv(k)
+		if _, err := os.Stat(v); v == "" || !os.IsNotExist(err) {
+			t.Errorf("%s = %q (stat: %v), want a socket that is not there", k, v, err)
+		}
 	}
 }
 

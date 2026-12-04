@@ -18,6 +18,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/roles"
 	"obor/internal/spec"
+	"obor/internal/terminal"
 )
 
 var (
@@ -423,8 +424,8 @@ func (v *validator) workflow() {
 // terminal: project.terminal names a terminal obor has an adapter for.
 func (v *validator) terminal() {
 	k := v.d.Project.Terminal
-	if k != "" && !slices.Contains(TerminalKinds, k) {
-		v.fail(".project.terminal", "must be one of "+strings.Join(TerminalKinds, ", ")+", got "+Compact(k))
+	if _, ok := terminal.Of(k); k != "" && !ok {
+		v.fail(".project.terminal", "must be one of "+strings.Join(terminal.Names(), ", ")+", got "+Compact(k))
 	}
 }
 

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"obor/internal/config"
 	"obor/internal/project"
+	"obor/internal/terminal"
 )
 
 // env.go: a block's environment. A Rex block inherits the server's whole environment (docs/research/rex-probes.md
@@ -26,7 +26,7 @@ func scrubbed(environ []string) []string {
 		if !ok || name == "" || strings.ContainsAny(name, " \t") {
 			continue
 		}
-		if project.ForeignIdentity(config.TerminalRex, name) && !slices.Contains(out, name) {
+		if project.ForeignIdentity(terminal.Rex.Name, name) && !slices.Contains(out, name) {
 			out = append(out, name)
 		}
 	}

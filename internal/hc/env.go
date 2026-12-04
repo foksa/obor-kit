@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"obor/internal/app/port"
-	"obor/internal/config"
 	"obor/internal/project"
+	"obor/internal/terminal"
 )
 
 // env.go: the core's environment. Every terminal gets the core's environment (docs/research/hc-probes.md P4), and a
@@ -32,7 +32,7 @@ const LeakLine = "hc's core was started from an obor pane or another terminal: r
 func Leaked(env map[string]string) []string {
 	var out []string
 	for k, v := range env {
-		if v != "" && project.ForeignIdentity(config.TerminalHC, k) {
+		if v != "" && project.ForeignIdentity(terminal.HC.Name, k) {
 			out = append(out, k)
 		}
 	}
@@ -46,7 +46,7 @@ func Leaked(env map[string]string) []string {
 func Scrub(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
-		if name, _, _ := strings.Cut(kv, "="); !project.ForeignIdentity(config.TerminalHC, name) {
+		if name, _, _ := strings.Cut(kv, "="); !project.ForeignIdentity(terminal.HC.Name, name) {
 			out = append(out, kv)
 		}
 	}

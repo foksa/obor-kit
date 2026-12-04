@@ -57,6 +57,11 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 - `linestream`: a source of lines (a socket, a subprocess's stdout) as a channel of events: one goroutine drains the
   lines from the start, `Run` applies each with the caller's rules (`Apply`, `End`, an optional quiet timeout), the
   first error ends the stream once (`Err`, `Close`). The terminal adapters' event streams (`hc`, `rex`) run on it.
+- `terminal`: each terminal obor drives panes through as data, one `Descriptor` per terminal (`terminal.All`: herdr,
+  hc, rex): its pane variable, identity names, the variables that pick its server, its socket variable, manual, group
+  word and the CLIs that drive it with their reads. It imports no obor package; every per-terminal table outside the
+  adapters reads it (config's kinds, project's pane variables and identity names, the guard's CLI rules and banner, the
+  usage lines, testkit's isolation, cmd/obor's terminal rows).
 - `osnotify`: a desktop notification for a terminal that has none of its own (`Notifier.Show`: osascript on macOS,
   a reason elsewhere); `hc` and `rex` answer `port.Panes.Notify` with it.
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
@@ -372,7 +377,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `internal/hc` imports it, for the hc layout; `herdrapptest` is its fake (test helper).
 - `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`, the
   integrator's jobs and verdicts. The lead gets no tools: its chat work goes through the CLI, one request path.
-- `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, the `hc`/`herdr-app` terminal writes and every `rex` command but its reads outside the lead), Stop (the worker's
+- `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`)), Stop (the worker's
   task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, whoami.
 - `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, herdr/opencode plugin, MCP report; it
   starts agents through the launcher's one start (`port.Launcher.Launch`, given setup's placement and refusing rather

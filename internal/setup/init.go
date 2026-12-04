@@ -5,16 +5,16 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 
 	"obor/internal/config"
 	"obor/internal/project"
+	"obor/internal/terminal"
 )
 
-// initArgs parses [--name N] [--prefix P] [--terminal herdr|hc|rex]; terminal "": herdr.
-func initArgs(args []string) (name, prefix, terminal string, err error) {
+// initArgs parses [--name N] [--prefix P] [--terminal <one of terminal.All>]; kind "": the default terminal.
+func initArgs(args []string) (name, prefix, kind string, err error) {
 	for len(args) > 0 {
 		if len(args) < 2 || args[1] == "" {
 			return "", "", "", errUsage
@@ -25,22 +25,22 @@ func initArgs(args []string) (name, prefix, terminal string, err error) {
 		case "--prefix":
 			prefix = args[1]
 		case "--terminal":
-			if !slices.Contains(config.TerminalKinds, args[1]) {
+			if _, ok := terminal.Of(args[1]); !ok {
 				return "", "", "", errUsage
 			}
-			terminal = args[1]
+			kind = args[1]
 		default:
 			return "", "", "", errUsage
 		}
 		args = args[2:]
 	}
-	return name, prefix, terminal, nil
+	return name, prefix, kind, nil
 }
 
 // initTerminal is the terminal kind init writes into a new config: the --terminal's, else herdr.
 func (s *Setup) initTerminal() string {
 	if s.terminal == "" {
-		return config.DefaultTerminal
+		return terminal.Default.Name
 	}
 	return s.terminal
 }

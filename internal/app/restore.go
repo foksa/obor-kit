@@ -16,8 +16,8 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/config"
 	"obor/internal/project"
+	"obor/internal/terminal"
 )
 
 // Rule: serve restores a pane of its project only on the terminal's evidence that the pane lost its program, never
@@ -121,7 +121,7 @@ func (a *App) dropOtherKind() {
 	if kind == "" {
 		return
 	}
-	was := config.DefaultTerminal
+	was := terminal.Herdr.Name
 	b, err := os.ReadFile(KindFile(a.opt.Root))
 	switch {
 	case err == nil:

@@ -14,6 +14,7 @@ import (
 	"obor/internal/project"
 	"obor/internal/rex"
 	"obor/internal/setup"
+	terminals "obor/internal/terminal"
 )
 
 // fakeTerminal is the project's terminal over a fake herdr socket, as terminal builds one for herdr (a test's).
@@ -27,7 +28,7 @@ func fakeTerminal(s *herdr.Socket, env project.Env) port.Terminal {
 // guard at each subscribe), the other commands' only dial. herdr's has no check and serve's is unchanged.
 func TestTerminalSelectsHC(t *testing.T) {
 	t.Parallel()
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalHC}}}
+	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
 	env := project.Env(func(k string) (string, bool) {
 		v, ok := map[string]string{"HC_SOCKET": "/tmp/hc.sock", "HERDR_SOCKET_PATH": "/tmp/herdr.sock"}[k]
 		return v, ok
@@ -65,7 +66,7 @@ func TestTerminalSelectsHC(t *testing.T) {
 // rex CLI on PATH, with the CLI's PATH check as its check; serve's copy is the same terminal (no core to hold).
 func TestTerminalSelectsRex(t *testing.T) {
 	t.Parallel()
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalRex}}}
+	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
 	term, err := terminal(rexCfg, project.Env(func(string) (string, bool) { return "", false }))
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +98,7 @@ func TestTerminalEnvByKind(t *testing.T) {
 		}
 		return out
 	}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalHC}}}
+	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
 	if got, want := names(hcCfg), []string{"HC_SOCKET=/s", "HC_SESSION=obor", "XDG_RUNTIME_DIR=/r", "XDG_STATE_HOME=/st",
 		"XDG_CONFIG_HOME=/c"}; !slices.Equal(got, want) {
 		t.Errorf("hc's serve env %q, want %q", got, want)
@@ -105,9 +106,20 @@ func TestTerminalEnvByKind(t *testing.T) {
 	if got := names(nil); !slices.Equal(got, []string{"HERDR_SOCKET_PATH=/h"}) {
 		t.Errorf("herdr's serve env %q, want its socket only", got)
 	}
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalRex}}}
+	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
 	if got := names(rexCfg); !slices.Equal(got, []string{"XDG_RUNTIME_DIR=/r"}) {
 		t.Errorf("Rex's serve env %q, want the CLI's registry dir only", got)
+	}
+}
+
+// Every terminal the config accepts (terminal.All) has an adapter build: none of them is an unknown kind here.
+func TestEveryTerminalBuilds(t *testing.T) {
+	t.Parallel()
+	for _, d := range terminals.All {
+		cfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: d.Name}}}
+		if k, ok := kindOf(cfg); !ok || k.Name != d.Name || k.Build == nil {
+			t.Errorf("%s: kindOf = %q (ok %v, build %v), want its row with a build", d.Name, k.Name, ok, k.Build != nil)
+		}
 	}
 }
 
@@ -232,8 +244,8 @@ func TestInitTerminalKind(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".obor", "config.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalHC}}}
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalRex}}}
+	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
+	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
 	for _, c := range []struct {
 		name, line string
 		env        map[string]string

@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"obor/internal/config"
+	"obor/internal/terminal"
 )
 
 // Pane is the one resolver of an agent's pane: OBOR_PANE (every start obor makes exports it), else the pane variable of
@@ -13,9 +14,9 @@ import (
 func TestPane(t *testing.T) {
 	t.Parallel()
 	herdr := (*config.Config)(nil) // no config: the default kind
-	hc := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalHC}}}
-	rex := &config.Config{Data: config.Data{Project: config.Project{Terminal: config.TerminalRex}}}
-	if herdr.TerminalKind() != config.DefaultTerminal || hc.TerminalKind() != config.TerminalHC || rex.TerminalKind() != "rex" {
+	hc := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.HC.Name}}}
+	rex := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.Rex.Name}}}
+	if herdr.TerminalKind() != terminal.Default.Name || hc.TerminalKind() != terminal.HC.Name || rex.TerminalKind() != "rex" {
 		t.Fatalf("precondition: kinds %q, %q and %q, want herdr, hc and rex", herdr.TerminalKind(), hc.TerminalKind(),
 			rex.TerminalKind())
 	}
