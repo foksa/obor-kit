@@ -17,6 +17,9 @@
   import Dot from "../ui/Dot.svelte";
   import Section from "../ui/Section.svelte";
   import Segmented from "../ui/Segmented.svelte";
+  import Select from "../ui/Select.svelte";
+  import TextField from "../ui/TextField.svelte";
+  import NumberField from "../ui/NumberField.svelte";
   import AgentLink from "../ui/AgentLink.svelte";
   import Rel from "../ui/Rel.svelte";
 
@@ -175,7 +178,7 @@
         <button class="btn primary resume" disabled={busy} onclick={() => pause("", true, "", "")}>Resume now</button>
       {:else}
         <form class="pform" onsubmit={(e) => { e.preventDefault(); pause("", false, reason, pauseFor); }}>
-          <label class="small muted">Reason <input bind:value={reason} required placeholder="e.g. quota resets at 18:00" disabled={busy} /></label>
+          <TextField label="Reason" showLabel bind:value={reason} required placeholder="e.g. quota resets at 18:00" disabled={busy} />
           <Segmented label="Pause for" options={DURATIONS} bind:value={pauseFor} disabled={busy} />
           <button class="btn" disabled={busy || !reason.trim()} type="submit">Pause dispatch</button>
         </form>
@@ -207,22 +210,18 @@
                 </span>
               {:else}<span class="muted small">no model: tasks of this level wait</span>{/each}
               <span class="addref">
-                <select class="sel add" aria-label="Model to add to {d.level}" value={p.m} disabled={busy}
-                  onchange={(e) => (pick = { ...pick, [d.level]: { m: e.currentTarget.value, e: keepEffort(s, e.currentTarget.value, p.e) } })}>
-                  <option value="">+ Add model</option>
-                  {#each s.models as m (m.name)}<option value={m.name}>{m.name} · {m.kind}</option>{/each}
-                </select>
+                <Select class="add" label="Model to add to {d.level}" value={p.m} disabled={busy}
+                  options={[{ value: "", label: "+ Add model" }, ...s.models.map((m) => ({ value: m.name, label: `${m.name} · ${m.kind}` }))]}
+                  onchange={(v) => (pick = { ...pick, [d.level]: { m: v, e: keepEffort(s, v, p.e) } })} />
                 {#if p.m}
                   {#if anyEffort(s, p.m)}
-                    <input class="sel effort" aria-label="Effort of the model to add to {d.level}" value={p.e} disabled={busy}
+                    <TextField class="effort" label="Effort of the model to add to {d.level}" value={p.e} disabled={busy}
                       placeholder="kind's effort" title="any effort: the kind lists none"
-                      oninput={(e) => (pick = { ...pick, [d.level]: { m: p.m, e: e.currentTarget.value } })} />
+                      oninput={(v) => (pick = { ...pick, [d.level]: { m: p.m, e: v } })} />
                   {:else}
-                    <select class="sel" aria-label="Effort of the model to add to {d.level}" value={p.e} disabled={busy || !efforts(s, p.m).length}
-                      onchange={(e) => (pick = { ...pick, [d.level]: { m: p.m, e: e.currentTarget.value } })}>
-                      <option value="">kind's effort</option>
-                      {#each efforts(s, p.m) as e (e)}<option value={e}>{e}</option>{/each}
-                    </select>
+                    <Select label="Effort of the model to add to {d.level}" value={p.e} disabled={busy || !efforts(s, p.m).length}
+                      options={[{ value: "", label: "kind's effort" }, ...efforts(s, p.m)]}
+                      onchange={(v) => (pick = { ...pick, [d.level]: { m: p.m, e: v } })} />
                   {/if}
                   <button class="btn sm" disabled={busy || list.includes(pickRef(p))} onclick={() => add(d.level)}
                     title={list.includes(pickRef(p)) ? "already in this level" : ""}>Add</button>
@@ -256,7 +255,7 @@
                         </div>
                       {:else if pausing === m.name}
                         <form class="mform" aria-label="Pause {m.name}" onsubmit={(e) => { e.preventDefault(); pause(m.name, false, mReason, mFor); }}>
-                          <input bind:value={mReason} required placeholder="reason" aria-label="Reason to pause {m.name}" disabled={busy} />
+                          <TextField bind:value={mReason} required placeholder="reason" label="Reason to pause {m.name}" disabled={busy} />
                           <Segmented label="Pause {m.name} for" options={DURATIONS} bind:value={mFor} disabled={busy} compact />
                           <button class="btn sm" type="submit" disabled={busy || !mReason.trim()}>Pause</button>
                           <button class="btn ghost sm" type="button" disabled={busy} onclick={() => (pausing = "")}>Cancel</button>
@@ -278,11 +277,8 @@
 
         <Section title="Lanes" sub="every lane runs any model; a lane is removed from the end">
           {#snippet actions()}
-            <div class="stepper" class:st={isStaged("lanes.count")}>
-              <button class="btn sm" aria-label="Fewer lanes" disabled={busy || lanes <= 0} onclick={() => set("lanes.count", Math.max(0, lanes - 1))}>−</button>
-              <span class="mono num">{lanes} lane{lanes === 1 ? "" : "s"}</span>
-              <button class="btn sm" aria-label="More lanes" disabled={busy} onclick={() => set("lanes.count", lanes + 1)}>+</button>
-            </div>
+            <NumberField class={isStaged("lanes.count") ? "st" : ""} label="Lanes" decrementLabel="Fewer lanes" incrementLabel="More lanes"
+              suffix={lanes === 1 ? "lane" : "lanes"} min={0} value={lanes} disabled={busy} onchange={(n) => set("lanes.count", n)} />
           {/snippet}
           {#if dropsBusy.length}
             <p class="warn small"><Dot state="waiting" /> {dropsBusy.join(", ")} {dropsBusy.length > 1 ? "have" : "has"} a task: serve refuses fewer lanes until {dropsBusy.length > 1 ? "they are" : "it is"} free.</p>
@@ -319,19 +315,16 @@
                   <tr>
                     <td><span class="rname"><Dot state={r.status || "idle"} title={r.status || "no pane"} /> {roleName(r.role)}</span><span class="small"><AgentLink {project} agent={r.agent} /></span></td>
                     <td>
-                      <select class="sel" class:st={isStaged(k)} aria-label="Model of {roleName(r.role)}" value={rm} disabled={busy} onchange={(e) => setRole(r.role, e.currentTarget.value, re)}>
-                        {#each roleModelOptions(names, rm) as o (o.value)}<option value={o.value} disabled={o.disabled}>{o.label}</option>{/each}
-                      </select>
+                      <Select class={isStaged(k) ? "st" : ""} label="Model of {roleName(r.role)}" value={rm} disabled={busy}
+                        options={roleModelOptions(names, rm)} onchange={(v) => setRole(r.role, v, re)} />
                     </td>
                     <td>
                       {#if rm && anyEffort(s, rm)}
-                        <input class="sel effort" class:st={isStaged(k)} aria-label="Effort of {roleName(r.role)}" value={re} disabled={busy}
-                          placeholder="kind's" title="any effort: the kind lists none" onchange={(e) => setRole(r.role, rm, e.currentTarget.value)} />
+                        <TextField class={isStaged(k) ? "effort st" : "effort"} label="Effort of {roleName(r.role)}" value={re} disabled={busy}
+                          placeholder="kind's" title="any effort: the kind lists none" onchange={(v) => setRole(r.role, rm, v)} />
                       {:else}
-                        <select class="sel" class:st={isStaged(k)} aria-label="Effort of {roleName(r.role)}" value={re} disabled={busy || !rm || !efforts(s, rm).length} onchange={(e) => setRole(r.role, rm, e.currentTarget.value)}>
-                          <option value="">kind's</option>
-                          {#each efforts(s, rm) as e (e)}<option value={e}>{e}</option>{/each}
-                        </select>
+                        <Select class={isStaged(k) ? "st" : ""} label="Effort of {roleName(r.role)}" value={re} disabled={busy || !rm || !efforts(s, rm).length}
+                          options={[{ value: "", label: "kind's" }, ...efforts(s, rm)]} onchange={(v) => setRole(r.role, rm, v)} />
                       {/if}
                     </td>
                   </tr>
@@ -428,20 +421,14 @@
   .dicon { width: 40px; height: 40px; border-radius: 10px; display: flex; align-items: center; justify-content: center; background: color-mix(in srgb, var(--ok) 14%, transparent); flex: none; }
   .paused .dicon { background: color-mix(in srgb, var(--wait) 14%, transparent); }
   .pform { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .pform label { display: flex; align-items: center; gap: 8px; }
-  .pform input, .mform input { height: 32px; width: 240px; max-width: 60vw; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--sunk); color: var(--fg); }
-  .mform input { width: 160px; height: 28px; }
+  .mform :global(.ui-input) { width: 160px; height: 28px; }
   .resume { margin-left: auto; }
   .dispatch .err { flex-basis: 100%; }
 
-  .sel {
-    height: 32px; padding: 0 28px 0 10px; border-radius: 8px; border: 1px solid var(--line-strong); background-color: var(--surface-2);
-    color: var(--fg); font: 13px var(--mono); max-width: 100%; cursor: pointer;
-  }
-  .sel:disabled { opacity: 0.55; cursor: default; }
-  .sel.effort { width: 120px; padding-right: 10px; cursor: text; }
-  .sel.st, .stepper.st .num { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-  .stepper.st .num { border-radius: 6px; }
+  .page :global(.ui-input.effort) { width: 120px; background: var(--surface-2); font: 13px var(--mono); }
+  .page :global(.ui-input.effort:disabled) { opacity: 0.55; }
+  .page :global(:is(.ui-sel, .ui-input).st), .page :global(.ui-num.st .ui-num-value) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .page :global(.ui-sel.add) { font-family: var(--sans); color: var(--muted); }
 
   .lvl { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line-soft); }
   .lvl:last-child { border-bottom: 0; }
@@ -456,7 +443,6 @@
   .icon:hover:not(:disabled) { background: var(--surface-3); color: var(--fg); }
   .icon:disabled { opacity: 0.35; cursor: default; }
   .addref { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .add { font-family: var(--sans); color: var(--muted); }
 
   .kind { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; color: var(--c); background: color-mix(in srgb, var(--c) var(--tint), transparent); }
   .k-claude { --c: var(--accent); } .k-codex { --c: var(--info); } .k-opencode { --c: var(--done); }
@@ -465,9 +451,6 @@
   tr.mpaused td:first-child { box-shadow: inset 3px 0 0 var(--wait); }
   tr.dropped td { opacity: 0.5; text-decoration: line-through; }
   tr.added td { color: var(--accent); }
-  .stepper { display: flex; align-items: center; gap: 6px; }
-  .stepper .btn { width: 30px; padding: 0; }
-  .num { min-width: 64px; text-align: center; color: var(--fg); font-size: 13px; padding: 4px 6px; }
 
   .tw { overflow-x: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
