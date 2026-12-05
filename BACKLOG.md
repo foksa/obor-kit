@@ -53,8 +53,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   `docs/accepted.md`). DD-v0.51.0 (opus) + advice (`docs/research/v0.51.0-deep-dive-advice.md`). **Owner 12-05,
   after trying it: the agent page is half baked (jumping, no way in, cannot answer a dialog): no release of it; the
   designer designs the agent control experience (`docs/ui/agent-control.md`), then the advisor turns it into the
-  functionality to implement, then tasks.** T-1793 dropped. Kept, not page work: T-1794 (frame headers, gzip), T-1795
-  (interrupt is not a finish; silent worker), T-1796 (what each kind leaves in its input). Dev web for trying:
+  functionality to implement, then tasks.** T-1793 dropped; T-1794, T-1795 merged. Design `docs/ui/agent-control.md`,
+  owner's answers (decisions 12-05: chat in the first release, phone default; worker dialogs answerable), plan
+  `docs/research/agent-console-plan.md` (~27 tasks, S1-S15, W1-W9, probes Q1-Q7). Wave 1: T-1797 W1 console shell,
+  T-1798 S1 narrow rows, T-1799 Q1+Q2 probe, T-1800 Q3 probe, T-1801 Q4 probe, T-1802 W2 writes store, T-1803 W3
+  screen, T-1804 S10 sends, T-1805 S15 guard row; T-1796 is Q5. Trial 1 after S1, W1-W3 (watch); then S2, S3, S6, W4;
+  then S4, S7, S8, S11, S12, W5, W6, W8; then S5, S9, S13, S14, W7, W9; trial 2; texts, full check, deep dive. Dev web
   127.0.0.1:8788 (lead's background run; obor-kit's serve runs `dist/obor`). Later:
   I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
