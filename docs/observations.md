@@ -5,6 +5,11 @@ each handoff merge, update or delete items (an item goes when its cause is fixed
 live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working rules in its memory.
 
 ## Where we go in circles
+- **UI from a "first step" plan gets called half baked** (12-05: the agent page built from the advisor's phone step, pushed
+  toward a release; the owner tried it on a dev web and stopped it). Owner-facing UI: designer → advisor → tasks, the
+  owner tries a dev web before any release talk.
+- **A spec that forbids a file leaves the feature dormant** (T-1802: "do not edit Agent.svelte" → the store unused until
+  T-1808). Name who does the wiring in the same wave.
 - **A question becomes a survey becomes 5-10 tasks.** Before a survey, name the milestone it serves and what it may add.
 - **Fix chains** (RV-119..121, T-1053 → T-1059): each verify finds a gap the last fix opened. Specs list every
   consumer of a new state and every start form; a spec touching the terminal cites the probe findings.
@@ -38,6 +43,10 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
 - **Only obor-kit and axis-alies count for compat** (owner 11-10): judge old-version code by their current state.
 
 ## Local traps
+- **The handoff reminder can be above the window** (12-05: 500k default vs Claude's ~400k): watch the status line's ctx %
+  yourself; hand off at a wave boundary past ~60 %.
+- **Agents may not drive terminals** (herdr/hc/rex CLIs, `obor prompt`, headless runs are denied): live probes go in
+  `tests/conformance` through obor's adapters and run with `make conformance`.
 - **"Reproduce under load" in a spec invites CPU burners** (11-10: 16 orphaned busy loops from a lane, 100% CPU):
   say where the load comes from (`-cpu 1`, the package's other tests). The worker text now forbids burners.
 - **The lead cannot kill processes** (the auto-mode classifier denies `kill` by pid): give the owner the exact
