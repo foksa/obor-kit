@@ -148,8 +148,10 @@ export function createClient(opts: ClientOptions = {}) {
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
     // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
     // a screen, a page of an agent's chat rows (before: the offset it ends at, absent the file's end; limit: its last
-    // rows), the two streams (the agent stream's want: status, screen, messages; absent status and screen), and the
-    // writes, each with the client's call id (a retry with the same id gets serve's first answer).
+    // rows), the two streams (the agent stream's want: status, screen, messages; absent status and screen;
+    // messagesFrom: the end of the client's last message page, so the stream first sends the lines after it;
+    // messagesSession: that page's session, so another session is a reset), and the writes, each with the client's
+    // call id (a retry with the same id gets serve's first answer).
     agents: (p?: string, s?: AbortSignal) =>
       get<AgentRow[]>(p ? `/api/v1/agents?project=${enc(p)}` : "/api/v1/agents", s),
     attention: (s?: AbortSignal) => get<Attention[]>("/api/v1/attention", s),
@@ -162,8 +164,13 @@ export function createClient(opts: ClientOptions = {}) {
           (page.limit !== undefined ? `&limit=${page.limit}` : ""),
         s,
       ),
-    stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal, want?: string[]) =>
-      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}${want ? `&want=${want.map(enc).join(",")}` : ""}`, on, s),
+    stream: (
+      p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal, want?: string[], messagesFrom?: number,
+      messagesSession?: string,
+    ) =>
+      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}${want ? `&want=${want.map(enc).join(",")}` : ""}` +
+        (messagesFrom !== undefined ? `&messages_from=${messagesFrom}` : "") +
+        (messagesSession !== undefined ? `&messages_session=${enc(messagesSession)}` : ""), on, s),
     // feed is the list feed: every project's agents and attention, sent when they change (events agents and attention).
     feed: (on: (e: StreamEvent) => void, s?: AbortSignal) => stream("/api/v1/feed/stream", on, s),
     prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
