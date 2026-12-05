@@ -38,12 +38,6 @@ func (r *loopRig) ownerPrompt(callID, agent, text string) (string, error) {
 		Source: wire.PromptCLI})
 }
 
-// webPrompt is obor web's owner_prompt request (source web): text to agent.
-func (r *loopRig) webPrompt(callID, agent, text string) (string, error) {
-	return r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: callID}, To: agent, Text: text,
-		Source: wire.PromptWeb})
-}
-
 // promptRigWithControl is promptRig with web.control set to control ("" leaves it unset: off).
 func promptRigWithControl(t *testing.T, control string) *loopRig {
 	t.Helper()
@@ -301,9 +295,10 @@ func TestOwnerPromptClearThenFailedTextIsPartial(t *testing.T) {
 	})
 }
 
-// Each refusal carries its code and types nothing: a lane worker and the integrator (obor resume named), a name that
-// is no agent, a role agent no pane runs, one at a dialog (its note named), and a text longer than herdr types in one
-// prompt (the rig's terminal is the default, herdr). A caller that is an agent is refused too.
+// Each refusal carries its code and types nothing: the rule's refusals, one row each (admit's: a lane worker;
+// whereRefusal's: a role agent no pane runs; their texts are TestAdmit's and TestWhereRefusal's), one at a dialog (its
+// note named), and a text longer than herdr types in one prompt (the rig's terminal is the default, herdr). A caller
+// that is an agent is refused too.
 func TestOwnerPromptRefusals(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("x", 16385)
@@ -312,14 +307,8 @@ func TestOwnerPromptRefusals(t *testing.T) {
 		pre               func(r *loopRig)
 		code, why         string
 	}{
-		{"lane worker", "pj-l-01", "hi", nil, wire.PromptWorker,
-			`prompt: pj-l-01 is lane L-01's worker on T-1: an owner prompt goes to the lead, a role agent or a drive agent; obor resume T-1 "<text>" sends your word to it`},
-		{"integrator", "pj-int", "hi", nil, wire.PromptIntegrator,
-			`prompt: pj-int is the integrator, serve's job agent: an owner prompt goes to the lead, a role agent or a drive agent; obor resume <T-xx> "<text>" sends your word to the task it works on`},
-		{"no such agent", "pj-nobody", "hi", nil, wire.PromptNoAgent,
-			"prompt: pj-nobody is no agent of proj (the lead, a role agent or a drive agent)"},
-		{"not running", "pj-rev", "hi", func(r *loopRig) { r.removePane("w1:p6") }, wire.PromptStopped,
-			"prompt: pj-rev is not running (no proof): obor restart pj-rev starts it"},
+		{"lane worker", "pj-l-01", "hi", nil, wire.PromptWorker, ""},
+		{"not running", "pj-rev", "hi", func(r *loopRig) { r.removePane("w1:p6") }, wire.PromptStopped, ""},
 		{"blocked", "pj-rev", "hi", func(r *loopRig) {
 			r.setPane("w1:p6", func(p *port.Pane) { p.Status, p.Note = "blocked", "permission: approve Bash: ls" })
 		}, wire.PromptBlocked,
@@ -332,7 +321,7 @@ func TestOwnerPromptRefusals(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				r := promptRig(t, c.pre)
 				_, err := r.ownerPrompt("o1", c.agent, c.text)
-				if err == nil || refusalCode(err) != c.code || err.Error() != c.why {
+				if err == nil || refusalCode(err) != c.code || c.why != "" && err.Error() != c.why {
 					t.Fatalf("owner prompt to %s: %v (code %q); want refused %q with %q", c.agent, err,
 						refusalCode(err), c.code, c.why)
 				}
@@ -357,60 +346,6 @@ func TestOwnerPromptRefusals(t *testing.T) {
 			}
 			if p := r.prompted(); len(p) != 0 {
 				t.Errorf("an agent's owner prompt typed %+v", p)
-			}
-		})
-	})
-}
-
-// web.control gates obor web's owner prompt: off refuses it with code disabled, naming the key, before anything is
-// typed or recorded; on types it as the owner's own, recorded with source web; the owner's shell (source cli) is never
-// gated.
-func TestOwnerPromptWebControl(t *testing.T) {
-	t.Parallel()
-	const off = `prompt: obor web may not prompt while web.control is off (set web.control: "on" in .obor/config.json)`
-	t.Run("off", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := promptRig(t, nil) // the fixture names no web.control: off
-			_, err := r.webPrompt("o1", "pj-rev", "hi")
-			if err == nil || refusalCode(err) != wire.Disabled || err.Error() != off {
-				t.Fatalf("web prompt while off: %v (code %q); want %q with %q", err, refusalCode(err), wire.Disabled, off)
-			}
-			if p := r.prompted(); len(p) != 0 {
-				t.Errorf("a refused web prompt typed %+v", p)
-			}
-			if f := r.ownerPrompts(); len(f) != 0 {
-				t.Errorf("a refused web prompt recorded %+v", f)
-			}
-		})
-	})
-	t.Run("cli while off", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := promptRig(t, nil)
-			if reply, err := r.ownerPrompt("o1", "pj-rev", "hi"); err != nil || reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
-				t.Fatalf("cli prompt while off: %q, %v", reply, err)
-			}
-			if typed := r.typedInto("w1:p6"); len(typed) != 1 || typed[0].Text != "hi" {
-				t.Errorf("typed into pj-rev: %+v, want the cli prompt once", typed)
-			}
-			if f := r.ownerPrompts(); len(f) != 1 || f[0].Source != wire.PromptCLI {
-				t.Errorf("owner.prompt facts %+v, want one with source cli", f)
-			}
-		})
-	})
-	t.Run("on", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := promptRigWithControl(t, "on")
-			if reply, err := r.webPrompt("o1", "pj-rev", "hi"); err != nil || reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
-				t.Fatalf("web prompt while on: %q, %v", reply, err)
-			}
-			if typed := r.typedInto("w1:p6"); len(typed) != 1 || typed[0].Text != "hi" {
-				t.Errorf("typed into pj-rev: %+v, want the web prompt once", typed)
-			}
-			if f := r.ownerPrompts(); len(f) != 1 || f[0].Source != wire.PromptWeb {
-				t.Errorf("owner.prompt facts %+v, want one with source web", f)
 			}
 		})
 	})

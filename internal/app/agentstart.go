@@ -23,45 +23,28 @@ import (
 // Fresh, the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
 // first request still runs waits for that request's reply or refusal (joinCall): the agent starts once.
 //
-// Refused, nothing started: a caller with a role, a source other than cli or web, no call id or agent; then a
-// web-sourced start while web.control is off (disabled), the integrator (integrator: serve's job agent), a lane's agent
-// (lane: a worker's dispatch or a drive's obor drive starts it), a name of no agent of the project (no_agent), a
-// stopped project (stopped: serve runs none of obor start's steps), two panes claiming the agent or serve cut off from
-// its terminal (not_identified), the agent running (running), the lead with no session to resume and no fresh start
-// asked (no_session), a new pane for a role with no type (no_type), and a start the launcher failed (failed, its line).
+// Refused, nothing started: no call id or agent (ownerWrite), a caller with a role; then what admit refuses (a start
+// takes the lead and a role agent alone: the integrator is integrator, a lane's agent lane, a name of no agent of the
+// project no_agent), a stopped project (stopped: serve runs none of obor start's steps), what whereRefusal refuses (the
+// agent running is running), the lead with no session to resume and no fresh start asked (no_session), a new pane for
+// a role with no type (no_type), and a start the launcher failed (failed, its line).
 func (a *App) agentStartCall(ctx context.Context, c wire.AgentStartReq) (string, error) {
-	if c.CallID == "" || c.Agent == "" {
-		return "", refusal(wire.PromptNoAgent, "start: a call id and the agent are required")
-	}
-	a.mu.Lock()
-	p := a.projAt(c.Root)
-	a.mu.Unlock()
-	if p == nil {
-		return "", fmt.Errorf("start: no served project at %s", c.Root)
-	}
-	return a.joinCall(ctx, p, wire.MethodAgentStart, c.CallID, func() (string, error) { return a.agentStart(ctx, p, c) })
+	return a.ownerWrite(ctx, verbStart, wire.MethodAgentStart, c.Envelope, c.Agent, func(p *proj) (string, error) {
+		return a.agentStart(ctx, p, c)
+	})
 }
 
 // agentStart is agentStartCall's call in p once it holds the call id's claim.
 func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (string, error) {
-	switch {
-	case c.Role != "":
+	if c.Role != "" {
 		// The envelope's agent is the target (InterruptReq's exception): a role names a caller that is an agent.
 		return "", fmt.Errorf("start: a start of a stopped agent is the owner's own (obor web), not role %s's", c.Role)
-	case c.Source != wire.PromptCLI && c.Source != wire.PromptWeb:
-		return "", fmt.Errorf("start: source %q is neither %s nor %s", c.Source, wire.PromptCLI, wire.PromptWeb)
 	}
 	fx, err := a.loopOf(p)
 	if err != nil {
 		return "", fmt.Errorf("start: %v", err)
 	}
-	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
-		return "", refusal(wire.Disabled, "start: obor web may not start an agent while web.control is off "+
-			`(set web.control: "on" in .obor/config.json)`)
-	}
-	a.mu.Lock()
-	err = p.startable(c.Agent, fx)
-	a.mu.Unlock()
+	call, err := a.admission(p, fx.Cfg, verbStart, c.Source, c.Agent)
 	if err != nil {
 		return "", err
 	}
@@ -72,13 +55,8 @@ func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (st
 	a.mu.Lock()
 	w := a.whereIs(p, c.Agent)
 	a.mu.Unlock()
-	switch {
-	case w.State == Unavailable && w.Why == notConnected:
-		return "", refusal(wire.PromptNotIdentified, "start: "+c.Agent+": "+notConnected+" (serve is not connected to the terminal)")
-	case w.State == Ambiguous:
-		return "", refusal(wire.PromptNotIdentified, "start: "+notIdentified(c.Agent, w))
-	case w.State == Identified:
-		return "", refusal(wire.StartRunning, fmt.Sprintf("start: %s already runs (pane %s)", c.Agent, w.Pane.ID))
+	if err := whereRefusal(call, w); err != nil {
+		return "", err
 	}
 	if fx.Agents == nil {
 		return "", fmt.Errorf("start: serve has no launcher for %s", p.name)
@@ -105,23 +83,6 @@ func (a *App) agentStart(ctx context.Context, p *proj, c wire.AgentStartReq) (st
 		a.trustNeeds(p, c.Agent, trust)
 	}
 	return reply, nil
-}
-
-// startable refuses agent unless an owner's start takes it in p (under mu): the lead, or a role agent on no lane (roleOf),
-// never the integrator (integrator) or a lane's agent (lane); a name of no agent of the project is no_agent.
-func (p *proj) startable(agent string, fx *Loop) error {
-	switch {
-	case agent == p.integrator:
-		return refusal(wire.PromptIntegrator, fmt.Sprintf("start: %s is the integrator, serve's job agent: serve starts "+
-			"it for its jobs (obor resume <T-xx> re-prompts a merge-loop task's job)", agent))
-	case agent == p.out.Lead() || p.roleAgent(fx.Cfg, agent):
-		return nil
-	}
-	if _, ok := fx.Cfg.AgentLookup(agent, ""); ok {
-		return refusal(wire.StartLane, fmt.Sprintf("start: %s is a lane's agent: its dispatch starts a worker, obor drive "+
-			"a drive agent", agent))
-	}
-	return refusal(wire.PromptNoAgent, fmt.Sprintf("start: %s is no agent of %s", agent, p.name))
 }
 
 // placerOf is the start's Launch.Place for agent: fx.PlaceAgent, behind the rule that a new pane needs the role's type

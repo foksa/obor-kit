@@ -1,7 +1,8 @@
 package wire
 
-// The web's rule of what the owner may do to an agent: one predicate for serve's refusals and obor web's rows, so a
-// new restriction is written once. The rule is by role class, not by the agent's role name or kind.
+// The rule of what the owner may do to an agent: one role table for serve's refusals from every source and obor web's
+// rows, and the web's switch in front of it, so a new restriction is written once. The rule is by role class, not by
+// the agent's role name or kind.
 
 import (
 	"obor/internal/agents"
@@ -18,9 +19,9 @@ const (
 	RoleWorker     = "worker"
 )
 
-// Controls is what the owner may do from obor web to an agent of a role class: type a prompt into it, interrupt its
-// turn, resume its task, answer the dialog it waits at, or start it while it is stopped.
-type Controls struct {
+// Can is what the owner may do to an agent of a role class: type a prompt into it, interrupt its turn, resume its task,
+// answer the dialog it waits at, or start it while it is stopped.
+type Can struct {
 	Prompt    bool
 	Interrupt bool
 	Resume    bool
@@ -28,28 +29,33 @@ type Controls struct {
 	Start     bool
 }
 
-// WebControls is the one rule of what obor web may do to an agent of role class while the project's web.control is as
-// cfg reads it: nothing while it is off; the lead, a role agent and a drive agent take a prompt and an interrupt; a
-// lane's worker takes an interrupt and a resume, never a typed prompt; the integrator, serve's job agent, takes no
-// prompt, interrupt or resume (obor resume re-prompts its job). Each of the five takes an answer at a dialog (a key is
-// no prompt; a worker's answer is keys only, serve's rule). The lead and a role agent take a start while stopped; a
-// lane's agent starts by its dispatch or obor drive, the integrator by serve's jobs. A class outside these five gets
-// nothing.
-func WebControls(class string, cfg *config.Config) Controls {
-	if cfg == nil || !cfg.WebControlOn() {
-		return Controls{}
-	}
+// Controls is the role table: what the owner may do to an agent of role class from any source. The lead, a role agent
+// and a drive agent take a prompt and an interrupt; a lane's worker takes an interrupt and a resume, never a typed
+// prompt; the integrator, serve's job agent, takes no prompt, interrupt or resume (obor resume re-prompts its job).
+// Each of the five takes an answer at a dialog (a key is no prompt; a worker's answer is keys only, serve's rule). The
+// lead and a role agent take a start while stopped; a lane's agent starts by its dispatch or obor drive, the integrator
+// by serve's jobs. A class outside these five gets nothing.
+func Controls(class string) Can {
 	switch class {
 	case RoleWorker:
-		return Controls{Interrupt: true, Resume: true, Answer: true}
+		return Can{Interrupt: true, Resume: true, Answer: true}
 	case RoleIntegrator:
-		return Controls{Answer: true}
+		return Can{Answer: true}
 	case RoleLead, RoleRole:
-		return Controls{Prompt: true, Interrupt: true, Answer: true, Start: true}
+		return Can{Prompt: true, Interrupt: true, Answer: true, Start: true}
 	case RoleDrive:
-		return Controls{Prompt: true, Interrupt: true, Answer: true}
+		return Can{Prompt: true, Interrupt: true, Answer: true}
 	}
-	return Controls{}
+	return Can{}
+}
+
+// WebControls is what obor web may do to an agent of role class while the project's web.control is as cfg reads it:
+// the role table (Controls) while it is on, nothing while it is off or no config loads.
+func WebControls(class string, cfg *config.Config) Can {
+	if cfg == nil || !cfg.WebControlOn() {
+		return Can{}
+	}
+	return Controls(class)
 }
 
 // RoleClass is the web role class of a config role name: the lead, a lane worker, the drive agent, the integrator or

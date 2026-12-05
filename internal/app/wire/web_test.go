@@ -7,10 +7,11 @@ import (
 	"obor/internal/config"
 )
 
-// TestWebControls: the owner's web verbs by role class, with web.control off and on: off gives nothing; on gives the
-// lead, a role agent and a drive agent a prompt and an interrupt, a worker an interrupt and a resume (no prompt), the
-// integrator only an answer, every class an answer, and only the lead and a role agent a start.
-func TestWebControls(t *testing.T) {
+// TestControls: the owner's verbs by role class (the role table), and the web's switch in front of it: the lead, a
+// role agent and a drive agent take a prompt and an interrupt, a worker an interrupt and a resume (no prompt), the
+// integrator only an answer, every class an answer, and only the lead and a role agent a start; web.control off (or no
+// config) gives the web nothing, on gives it the table.
+func TestControls(t *testing.T) {
 	t.Parallel()
 	off, err := config.LoadWith(t.TempDir(), []byte(`{"version":2,"project":{"agent_prefix":"pj"}}`))
 	if err != nil {
@@ -23,23 +24,26 @@ func TestWebControls(t *testing.T) {
 	}
 	for _, c := range []struct {
 		class string
-		on    Controls
+		can   Can
 	}{
-		{RoleLead, Controls{Prompt: true, Interrupt: true, Answer: true, Start: true}},
-		{RoleRole, Controls{Prompt: true, Interrupt: true, Answer: true, Start: true}},
-		{RoleIntegrator, Controls{Answer: true}},
-		{RoleDrive, Controls{Prompt: true, Interrupt: true, Answer: true}},
-		{RoleWorker, Controls{Interrupt: true, Resume: true, Answer: true}},
-		{"", Controls{}},
+		{RoleLead, Can{Prompt: true, Interrupt: true, Answer: true, Start: true}},
+		{RoleRole, Can{Prompt: true, Interrupt: true, Answer: true, Start: true}},
+		{RoleIntegrator, Can{Answer: true}},
+		{RoleDrive, Can{Prompt: true, Interrupt: true, Answer: true}},
+		{RoleWorker, Can{Interrupt: true, Resume: true, Answer: true}},
+		{"", Can{}},
 	} {
-		if got := WebControls(c.class, off); got != (Controls{}) {
+		if got := Controls(c.class); got != c.can {
+			t.Errorf("Controls(%q) = %+v, want %+v", c.class, got, c.can)
+		}
+		if got := WebControls(c.class, off); got != (Can{}) {
 			t.Errorf("%q with web.control off: %+v, want nothing", c.class, got)
 		}
-		if got := WebControls(c.class, on); got != c.on {
-			t.Errorf("%q with web.control on: %+v, want %+v", c.class, got, c.on)
+		if got := WebControls(c.class, on); got != c.can {
+			t.Errorf("%q with web.control on: %+v, want the table's %+v", c.class, got, c.can)
 		}
 	}
-	if got := WebControls(RoleLead, nil); got != (Controls{}) {
+	if got := WebControls(RoleLead, nil); got != (Can{}) {
 		t.Errorf("no config: %+v, want nothing", got)
 	}
 }

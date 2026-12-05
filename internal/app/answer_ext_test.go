@@ -122,8 +122,9 @@ func TestAnswerRefusedAtNoDialog(t *testing.T) {
 }
 
 // Refusals before anything is sent, each with its code: a key outside the set (before any read of the pane), a text to
-// a lane worker (keys only), a text into a permission dialog (it would approve), a web answer while web.control is
-// off. Each records nothing.
+// a lane worker (keys only), a text into a permission dialog (it would approve); the rule's refusals reach the answer,
+// one row each (admit's: a web answer while web.control is off; whereRefusal's: a name no pane proves; their texts are
+// pinned by their own tests). Each records nothing.
 func TestAnswerRefusals(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -137,8 +138,8 @@ func TestAnswerRefusals(t *testing.T) {
 			`answer: pj-l-01 is a lane worker: it takes keys only, never a text (obor resume <T-xx> "<text>" sends your word to its task)`},
 		{"text into a permission", "pj-rev", wire.PromptCLI, "No, do not", nil, wire.AnswerNoText,
 			"answer: pj-rev's permission dialog (claude) takes no text: keys answer it; nothing is sent"},
-		{"web while off", "pj-rev", wire.PromptWeb, "", []string{"1"}, wire.Disabled,
-			`answer: obor web may not answer while web.control is off (set web.control: "on" in .obor/config.json)`},
+		{"web while off", "pj-rev", wire.PromptWeb, "", []string{"1"}, wire.Disabled, ""},
+		{"no such agent", "pj-nobody", wire.PromptCLI, "", []string{"1"}, wire.PromptNoAgent, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -147,7 +148,7 @@ func TestAnswerRefusals(t *testing.T) {
 				blockedAt(r, "claude", "permission: approve Bash: touch perm-1.txt")
 				reads := len(r.tt.Calls(testkit.OpPane))
 				_, err := r.dialogAnswer("a1", c.agent, c.source, c.keys, c.text)
-				if err == nil || refusalCode(err) != c.code || err.Error() != c.why {
+				if err == nil || refusalCode(err) != c.code || c.why != "" && err.Error() != c.why {
 					t.Fatalf("answer: %v (code %q); want refused %q with %q", err, refusalCode(err), c.code, c.why)
 				}
 				if c.code == wire.AnswerBadKey && len(r.tt.Calls(testkit.OpPane)) != reads {

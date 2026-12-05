@@ -27,33 +27,22 @@ import (
 // the text), the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
 // first request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
-// Refused, nothing sent: a caller with a role, a source other than cli or web, no call id or agent, no key and no
-// text, a key outside port.AnswerKey's set (bad_key, before any read); then a web-sourced answer while web.control is
-// off (disabled), a text to a lane worker (worker), a project that is stopped or an agent no pane runs (stopped), one
-// no pane proves (no_agent), two panes claiming it or serve cut off from its terminal (not_identified), a terminal that
-// cannot answer (serve_down); at the read, a pane whose agent waits at no dialog (not_blocked: there is no force) or
-// that runs none (stopped), and a text into a dialog that takes none (no_text).
+// Refused, nothing sent: no call id or agent (ownerWrite), a caller with a role, no key and no text, a key outside
+// port.AnswerKey's set (bad_key, before any read); then what admit refuses, a text to a lane worker (worker), a project
+// that is stopped (stopped), what whereRefusal refuses, a terminal that cannot answer (serve_down); at the read, a pane
+// whose agent waits at no dialog (not_blocked: there is no force) or that runs none (stopped), and a text into a
+// dialog that takes none (no_text).
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
-	if c.CallID == "" || c.Agent == "" {
-		return "", refusal(wire.PromptNoAgent, "answer: a call id and the agent are required")
-	}
-	a.mu.Lock()
-	p := a.projAt(c.Root)
-	a.mu.Unlock()
-	if p == nil {
-		return "", fmt.Errorf("answer: no served project at %s", c.Root)
-	}
-	return a.joinCall(ctx, p, wire.MethodAnswer, c.CallID, func() (string, error) { return a.answer(ctx, p, c) })
+	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
+		return a.answer(ctx, p, c)
+	})
 }
 
 // answer is answerCall's call in p once it holds the call id's claim.
 func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, error) {
-	switch {
-	case c.Role != "":
+	if c.Role != "" {
 		// The envelope's agent is the target (InterruptReq's exception): a role names a caller that is an agent.
 		return "", fmt.Errorf("answer: an answer at a dialog is the owner's own (obor answer, obor web), not role %s's", c.Role)
-	case c.Source != wire.PromptCLI && c.Source != wire.PromptWeb:
-		return "", fmt.Errorf("answer: source %q is neither %s nor %s", c.Source, wire.PromptCLI, wire.PromptWeb)
 	}
 	if err := answerKeys(c.Keys, c.Text); err != nil {
 		return "", err
@@ -62,14 +51,11 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if err != nil {
 		return "", fmt.Errorf("answer: %v", err)
 	}
-	a.mu.Lock()
-	class, known := p.webClass(fx.Cfg, c.Agent)
-	a.mu.Unlock()
-	if c.Source == wire.PromptWeb && (!fx.Cfg.WebControlOn() || known && !wire.WebControls(class, fx.Cfg).Answer) {
-		return "", refusal(wire.Disabled, "answer: obor web may not answer while web.control is off "+
-			`(set web.control: "on" in .obor/config.json)`)
+	call, err := a.admission(p, fx.Cfg, verbAnswer, c.Source, c.Agent)
+	if err != nil {
+		return "", err
 	}
-	if c.Text != "" && class == wire.RoleWorker {
+	if c.Text != "" && call.class == wire.RoleWorker {
 		return "", refusal(wire.PromptWorker, fmt.Sprintf("answer: %s is a lane worker: it takes keys only, never a text "+
 			"(obor resume <T-xx> \"<text>\" sends your word to its task)", c.Agent))
 	}
@@ -79,15 +65,8 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	a.mu.Lock()
 	w := a.whereIs(p, c.Agent)
 	a.mu.Unlock()
-	switch {
-	case w.State == Unavailable && w.Why == notConnected:
-		return "", refusal(wire.PromptNotIdentified, "answer: "+c.Agent+": "+notConnected+" (serve is not connected to the terminal)")
-	case w.State == Ambiguous:
-		return "", refusal(wire.PromptNotIdentified, "answer: "+notIdentified(c.Agent, w))
-	case w.State == Unavailable && w.Why == noProof:
-		return "", refusal(wire.PromptNoAgent, fmt.Sprintf("answer: %s is no agent of %s (no pane proves it)", c.Agent, p.name))
-	case w.State == Unavailable:
-		return "", refusal(wire.PromptStopped, fmt.Sprintf("answer: %s is not running (%s)", c.Agent, Dash(w.Why)))
+	if err := whereRefusal(call, w); err != nil {
+		return "", err
 	}
 	r, ok := fx.Prompter.(port.Answerer)
 	if !ok {
@@ -96,7 +75,7 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	var check port.AnswerCheck
 	if c.Text != "" {
 		check = func(pane port.Pane, screen func() (string, error)) error {
-			return textAnswerable(fx.Cfg, c.Agent, class, pane, screen)
+			return textAnswerable(fx.Cfg, c.Agent, call.class, pane, screen)
 		}
 	}
 	sent, err := r.Answer(ctx, w.Pane.ID, c.Keys, c.Text, check)
