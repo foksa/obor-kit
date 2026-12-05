@@ -3,9 +3,11 @@
 // lifecycle: a page only feeds it its agent's status reads (observe); the store settles the outcomes on that evidence
 // after every change, keeps one timer for the next deadline (a done line, a blocked refusal's fallback, a re-ask) and
 // asks an indeterminate send again with its own call id every REASK_EVERY_MS within REASK_FOR_MS of its first
-// indeterminate answer, then it waits for the owner (Ask again or Discard). The rules live in client/session.ts.
+// indeterminate answer, then it waits for the owner (Ask again or Discard). A page subscribes its agent while it lives:
+// an agent's evidence is fresh only while some page subscribes to it, so the last unsubscribe marks its last row stale
+// and no rule or timer settles a write on a row nobody reads. The rules live in client/session.ts.
 import {
-  answerOf, emptyWrites, finish, nextAsk, nextDeadline, noEvidence, observe as observeRule, restoreWrites,
+  answerOf, emptyWrites, finish, markStale, nextAsk, nextDeadline, noEvidence, observe as observeRule, restoreWrites,
   settle, writeTo, REASK_FOR_MS, type Evidence, type Write, type Writes,
 } from "../client/session";
 import type { AgentRow } from "../client/types";
@@ -54,6 +56,7 @@ interface Ask {
 export class PageWrites {
   #w = $state<Writes>(emptyWrites());
   #ev: Evidence = noEvidence();
+  #subs = new Map<string, number>(); // agent -> the pages observing it now
   readonly write: Write;
   #asks = new Map<string, Ask>(); // target key -> its send's re-ask
   #timer: ReturnType<typeof setTimeout> | null = null;
@@ -81,9 +84,28 @@ export class PageWrites {
     this.#apply(this.#w);
   }
 
+  // subscribe is a page observing agent: its evidence is fresh for as long as at least one page subscribes.
+  subscribe(agent: string): void {
+    this.#subs.set(agent, (this.#subs.get(agent) ?? 0) + 1);
+  }
+
+  // unsubscribe is a page leaving agent: the last one makes the agent's evidence stale, so its last row settles
+  // nothing (and its timers settle nothing) until a new subscription reads it fresh.
+  unsubscribe(agent: string): void {
+    const n = (this.#subs.get(agent) ?? 0) - 1;
+    if (n > 0) {
+      this.#subs.set(agent, n);
+      return;
+    }
+    this.#subs.delete(agent);
+    this.#ev = markStale(this.#ev, agent, "no page observes it");
+  }
+
   // observe takes one status read of agent (a stream event: the session's row and its status staleness) as evidence
-  // and settles the writes on it.
+  // and settles the writes on it. A read while no page subscribes to the agent (a late event of a destroyed page) is
+  // no evidence.
   observe(agent: string, row: AgentRow | null, stale: string): void {
+    if (!this.#subs.get(agent)) return;
     this.#ev = observeRule(this.#ev, agent, row, stale, Date.now());
     this.#apply(this.#w);
   }
