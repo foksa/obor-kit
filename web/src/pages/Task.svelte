@@ -4,12 +4,12 @@
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { href } from "../lib/route";
   import { clock, human, unixOf } from "../lib/format";
   import { gateOf, milestone, stageOf } from "../lib/stages";
   import { md } from "../lib/md";
-  import type { TaskDetail } from "../lib/types";
+  import type { TaskDetail } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Dot from "../ui/Dot.svelte";
   import Stepper from "../ui/Stepper.svelte";

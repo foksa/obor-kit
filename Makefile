@@ -222,7 +222,7 @@ check-race:
 
 # check-web: the Go side of the page (merge.classes "web"), with GO_CACHE as the other lane checks (the slot's
 # check-compile compiled the commit). `go test ./internal/web` is
-# TestDistFresh (the committed internal/web/dist was built from web/ as it is now), types_test (web/src/lib/types.ts
+# TestDistFresh (the committed internal/web/dist was built from web/ as it is now), types_test (web/src/client/types.ts
 # against the JSON the page reads) and TestPageIsEmbedded (the embedded build). The page's own suite — make web-test:
 # svelte-check and Vitest — needs web/node_modules, which only `make web` (npm ci, network) creates and no gate worktree
 # has: a lane that touches web/ runs `make web` (that suite runs there, and dist is rebuilt) and the gate proves dist is

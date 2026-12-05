@@ -1,7 +1,7 @@
 // A briefed role agent's card on the Project page (beside the open review's): which role agents get one, the brief's
 // stage and tone, and the brief's first line as the card shows it.
 import { roleName, type Tone } from "./format";
-import type { BriefStatus, Role } from "./types";
+import type { BriefStatus, Role } from "../client/types";
 
 // NO_CARD is the roles with no brief card: the reviewer has the review card, the integrator's work is the merge loop,
 // the lead briefs.

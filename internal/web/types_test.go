@@ -1,8 +1,8 @@
 package web
 
 // The page's hand-kept copy of the API's JSON, tied to the Go structs that write it (docs/research/data-model.md
-// task A1): every interface of web/src/lib/types.ts has the same property names as its Go struct's json tags, and every
-// string set of web/src/lib is made of Go's constants. A field one side has and the other lacks fails here, before it
+// task A1): every interface of web/src/client/types.ts has the same property names as its Go struct's json tags, and
+// every string set of web/src/lib is made of Go's constants. A field one side has and the other lacks fails here, before it
 // can drift to a page that reads a field Go never sets (Lane.hold) or misses one Go sends (MergeItem.stage).
 
 import (
@@ -21,7 +21,7 @@ import (
 
 // tsTypes is types.ts, and tsLib/tsPages the page's source, from this package's directory.
 var (
-	tsTypes = filepath.Join("..", "..", "web", "src", "lib", "types.ts")
+	tsTypes = filepath.Join("..", "..", "web", "src", "client", "types.ts")
 	tsLib   = filepath.Join("..", "..", "web", "src", "lib")
 	tsPages = filepath.Join("..", "..", "web", "src", "pages")
 )

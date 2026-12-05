@@ -5,7 +5,7 @@ import { render } from "svelte/server";
 import NewBuild from "../ui/NewBuild.svelte";
 
 const reload = vi.fn();
-let api: typeof import("./api").api;
+let api: typeof import("./client").api;
 let build: typeof import("./build.svelte");
 
 // answer makes the next fetch a JSON list with the server's build header (none: an obor web from before it).
@@ -18,7 +18,7 @@ beforeEach(async () => {
   vi.resetModules(); // a fresh module: no build loaded, no control raised
   reload.mockReset();
   vi.stubGlobal("location", { reload });
-  ({ api } = await import("./api"));
+  ({ api } = await import("./client"));
   build = await import("./build.svelte");
 });
 

@@ -3,9 +3,9 @@
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { unixOf } from "../lib/format";
-  import type { Prompt } from "../lib/types";
+  import type { Prompt } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Section from "../ui/Section.svelte";
   import TaskLink from "../ui/TaskLink.svelte";

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import Note from "../ui/Note.svelte";
 import { fleetRoles, projectState, waitingText } from "./fleet";
-import type { ProjectsEntry } from "./types";
+import type { ProjectsEntry } from "../client/types";
 
 // project is one /api/projects row: up, free and quiet unless a test says otherwise.
 const project = (over: Partial<ProjectsEntry> = {}): ProjectsEntry => ({

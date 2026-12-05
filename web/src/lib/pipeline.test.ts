@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { laneSteps, pipelineOf, queuedForLane, waitChips } from "./pipeline";
-import type { Lane, Queue } from "./types";
+import type { Lane, Queue } from "../client/types";
 
 const lane = (n: string, task: string | null, column: string): Lane => ({ lane: n, type: "", dir: "", branch: null, task,
   state: task ? "working" : "free", reason: null, done_age: null, dirty: false, warning: null, free: !task, column });

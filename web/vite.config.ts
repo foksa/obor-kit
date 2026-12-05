@@ -61,9 +61,11 @@ export default defineConfig({
       },
     },
   },
-  // src/lib's tests run on node; a component's (src/ui) in jsdom with svelte's browser build (mount needs it).
+  // src/client's and src/lib's tests run on node; a component's (src/ui) in jsdom with svelte's browser build (mount
+  // needs it).
   test: {
     projects: [
+      { extends: true, test: { name: "client", include: ["src/client/**/*.test.ts"], environment: "node" } },
       { extends: true, test: { name: "lib", include: ["src/lib/**/*.test.ts"], environment: "node" } },
       {
         extends: true,

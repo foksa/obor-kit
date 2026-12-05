@@ -2,7 +2,7 @@
   // HelpView is the Help page's body: README's setup sections, then every obor command by group under a filter box.
   import { md } from "../lib/md";
   import { filterHelp } from "../lib/help";
-  import type { Help } from "../lib/types";
+  import type { Help } from "../client/types";
   import Section from "./Section.svelte";
 
   let { help, q = $bindable("") }: { help: Help; q?: string } = $props();

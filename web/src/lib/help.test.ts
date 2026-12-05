@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import { filterHelp } from "./help";
-import type { Help } from "./types";
+import type { Help } from "../client/types";
 import HelpView from "../ui/HelpView.svelte";
 
 const help: Help = {

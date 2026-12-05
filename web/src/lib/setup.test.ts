@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, move, NO_MODEL, roleModelOptions, pauseBody, show, splitRef, stage, usedBy, value,
 } from "./setup";
-import type { Setup } from "./types";
+import type { Setup } from "../client/types";
 
 const CLAUDE = ["low", "medium", "high", "xhigh", "max"];
 const s: Setup = {

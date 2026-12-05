@@ -5,7 +5,7 @@
   // is out. The numbers are fg, the words muted.
   import { groupHits, matchDocs } from "../lib/docs";
   import type { TextSearch } from "../lib/docsearch.svelte";
-  import type { DocList } from "../lib/types";
+  import type { DocList } from "../client/types";
   import Dot from "./Dot.svelte";
 
   let { list, q, text = false, search = undefined }:

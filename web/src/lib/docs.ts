@@ -5,7 +5,7 @@
 import { esc, headings, inline, plainText, type Heading, type Links } from "./md";
 import type { Tone } from "./format";
 import { href } from "./route";
-import type { Doc, DocHit, DocList } from "./types";
+import type { Doc, DocHit, DocList } from "../client/types";
 
 // Order is how a folder's docs are listed: the server's newest first, or A–Z in natural order (v0.9 before v0.10).
 export type Order = "new" | "az";

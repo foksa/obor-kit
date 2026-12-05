@@ -1,7 +1,7 @@
 // fleet.ts: what the nav and the fleet page read of /api/projects: a project's state dot, the agents at work as the
 // fleet page lists them, and the agents waiting for the owner's input as a project's card words them.
 import { WAITING, relText, roleName } from "./format";
-import type { ProjectsEntry, Role, Waiting } from "./types";
+import type { ProjectsEntry, Role, Waiting } from "../client/types";
 
 // ProjectState is a project's dot in the nav: the worst of its facts first, then whether anything works in it.
 export type ProjectState = "fail" | "down" | "needs-you" | "working" | "free";

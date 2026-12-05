@@ -4,10 +4,10 @@
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { href } from "../lib/route";
   import { human, unixOf } from "../lib/format";
-  import type { AgentDetail } from "../lib/types";
+  import type { AgentDetail } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Section from "../ui/Section.svelte";
   import TaskLink from "../ui/TaskLink.svelte";

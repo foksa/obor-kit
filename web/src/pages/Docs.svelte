@@ -14,7 +14,7 @@
   // doc's kind (docKind) shows as a dot beside its name and a tint on its pinned card; ages show by freshness (DocAge).
   import { onDestroy, tick, untrack } from "svelte";
   import { Live } from "../lib/live.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { TextSearch } from "../lib/docsearch.svelte";
   import { headings, inline, md } from "../lib/md";
   import { replace } from "../lib/router.svelte";
@@ -24,7 +24,7 @@
     neighbours, outline, paths, pinnedCaption, progress, recent, sameName, sectionAt, splitTitle, tree, unfold,
     type Folds, type Order,
   } from "../lib/docs";
-  import type { Doc, DocList, DocText } from "../lib/types";
+  import type { Doc, DocList, DocText } from "../client/types";
   import DocAge from "../ui/DocAge.svelte";
   import DocCount from "../ui/DocCount.svelte";
   import DocIndex from "../ui/DocIndex.svelte";

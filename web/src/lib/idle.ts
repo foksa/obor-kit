@@ -1,7 +1,7 @@
 // The idle line: serve says when the pipeline empties, the lead acknowledges with obor idle "<why>". The page
 // words the state exactly as obor status does: "idle, not acknowledged since <time>", or "idle: <why>". An
 // owner-wait is its own line, in force whatever the pipeline does.
-import type { Idle, OwnerWait } from "./types";
+import type { Idle, OwnerWait } from "../client/types";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

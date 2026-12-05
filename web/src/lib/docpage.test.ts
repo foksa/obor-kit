@@ -4,7 +4,7 @@ import { render } from "svelte/server";
 import { compile } from "svelte/compiler";
 import indexSource from "../ui/DocIndex.svelte?raw";
 import { TextSearch } from "./docsearch.svelte";
-import type { DocHits, DocList } from "./types";
+import type { DocHits, DocList } from "../client/types";
 import DocIndex from "../ui/DocIndex.svelte";
 import DocModes from "../ui/DocModes.svelte";
 import DocOutline from "../ui/DocOutline.svelte";
