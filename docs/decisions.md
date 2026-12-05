@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (owner, against the design's sidebar Agents group): **the sidebar holds only a Lead link under the
+  project**; other agents are reached from the project page's list, the switcher and the jump box (it "pollutes the
+  UI"). The lead is easy to reach: the sidebar's Lead item and the project page's Lead button. T-1867.
 - 2026-12-05 (owner, against the design's desktop rail, board 9): **the agent page has no rail**: the agent's facts are
   in the header, its jobs, lines and sends in History; the Screen takes the console's full width (which also leaves
   less to reflow). T-1861.
