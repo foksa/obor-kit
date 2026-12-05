@@ -104,25 +104,30 @@ type AgentDetail struct {
 	Background []Background `json:"background,omitempty"`
 }
 
-// The verbs of Sent: the owner's prompt typed into an agent's pane, the interrupt of its turn, and the resume of its
-// task delivered to it.
+// The verbs of Sent: the owner's prompt typed into an agent's pane, the interrupt of its turn, the resume of its
+// task delivered to it, the answer at the dialog it waits at, and the start of it stopped.
 const (
 	SentPrompt    = "prompt"
 	SentInterrupt = "interrupt"
 	SentResume    = "resume"
+	SentAnswer    = "answer"
+	SentStart     = "start"
 )
 
-// Sent is one of the owner's sends to an agent, as its page lists them: the fact's time, the verb (prompt, interrupt
-// or resume), the text's length (0: no text), where it was sent from (cli or web), the call id, serve's reply and the
-// text while its prompts row lives (an owner prompt's only: the table keeps rows 3 days, the fact 30).
+// Sent is one of the owner's sends to an agent, as its page lists them: the fact's time, the verb (prompt, interrupt,
+// resume, answer or start), the text's length (0: no text), an answer's keys in order, whether a start was fresh,
+// where it was sent from (cli or web), the call id, serve's reply and the text while its prompts row lives (an owner
+// prompt's only: the table keeps rows 3 days, the fact 30; an answer's text is never kept).
 type Sent struct {
-	TS     string `json:"ts"`
-	Verb   string `json:"verb"`
-	Len    int    `json:"len,omitempty"`
-	Source string `json:"source,omitempty"`
-	Call   string `json:"call,omitempty"`
-	Reply  string `json:"reply,omitempty"`
-	Text   string `json:"text,omitempty"`
+	TS     string   `json:"ts"`
+	Verb   string   `json:"verb"`
+	Len    int      `json:"len,omitempty"`
+	Keys   []string `json:"keys,omitempty"`
+	Fresh  bool     `json:"fresh,omitempty"`
+	Source string   `json:"source,omitempty"`
+	Call   string   `json:"call,omitempty"`
+	Reply  string   `json:"reply,omitempty"`
+	Text   string   `json:"text,omitempty"`
 }
 
 // AgentSession is one recorded session of an agent (store.Session, the one session shape) and when its transcript was
@@ -437,7 +442,8 @@ func sessionOf(s store.Session) AgentSession {
 }
 
 // sentOf is r as an agent's page lists it (ok false: r is no send of this list's kinds): the owner's prompt, the
-// interrupt of its turn or the resume served to it, with text, its prompts row's text while that row lives.
+// interrupt of its turn, the resume served to it, the answer at its dialog (keys and the text's length) or its start,
+// with text, its prompts row's text while that row lives.
 func sentOf(r event.Record, text string) (Sent, bool) {
 	if r.Kind != event.KindFact {
 		return Sent{}, false
@@ -462,6 +468,18 @@ func sentOf(r event.Record, text string) (Sent, bool) {
 			return Sent{}, false
 		}
 		s.Verb, s.Len, s.Source, s.Call, s.Reply = SentResume, len(d.Line), d.Source, d.Call, d.Reply
+	case event.StepOwnerAnswer:
+		var d event.OwnerAnswer
+		if json.Unmarshal(r.Data, &d) != nil {
+			return Sent{}, false
+		}
+		s.Verb, s.Len, s.Keys, s.Source, s.Call, s.Reply = SentAnswer, d.Len, d.Keys, d.Source, d.Call, d.Reply
+	case event.StepOwnerStart:
+		var d event.OwnerStart
+		if json.Unmarshal(r.Data, &d) != nil {
+			return Sent{}, false
+		}
+		s.Verb, s.Fresh, s.Source, s.Call, s.Reply = SentStart, d.Fresh, d.Source, d.Call, d.Reply
 	default:
 		return Sent{}, false
 	}

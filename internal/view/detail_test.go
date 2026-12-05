@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -218,7 +219,7 @@ func TestAgentSentPerAgent(t *testing.T) {
 		{TS: at.Format(time.RFC3339), Verb: SentPrompt, Len: 5, Source: "web", Call: "p1", Reply: "PROMPTED pj-a",
 			Text: "hello"},
 	}
-	if !slices.Equal(a.Sent, want) {
+	if !reflect.DeepEqual(a.Sent, want) {
 		t.Errorf("pj-a's sends:\n%+v\nwant:\n%+v", a.Sent, want)
 	}
 	b, ok := Detail{Root: root}.Agent("pj-b")
@@ -227,6 +228,48 @@ func TestAgentSentPerAgent(t *testing.T) {
 	}
 	if len(b.Sent) != 1 || b.Sent[0].Verb != SentPrompt || b.Sent[0].Call != "p2" || b.Sent[0].Source != "cli" {
 		t.Errorf("pj-b's sends %+v, want its own prompt alone", b.Sent)
+	}
+}
+
+// The page lists the owner's answers at an agent's dialog and its starts beside its other sends, newest first: an
+// answer with its keys in order and its text's length (never the text), a start with whether it was fresh. Another
+// agent's answer and start are not its own.
+func TestAgentSentAnswerAndStart(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	recs := []event.Record{
+		{Task: event.PromptTask, Step: event.StepOwnerStart, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-a","pane":"w1:p1","source":"cli","call":"s1","reply":"started pj-a"}`)},
+		{Task: event.PromptTask, Step: event.StepOwnerAnswer, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-a","pane":"w1:p1","keys":["down","enter"],"len":4,"source":"web","call":"a1","reply":"ANSWERED pj-a (down, enter)"}`)},
+		{Task: event.PromptTask, Step: event.StepOwnerStart, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-a","pane":"w1:p3","fresh":true,"source":"web","call":"s2","reply":"started pj-a fresh"}`)},
+		{Task: event.PromptTask, Step: event.StepOwnerAnswer, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-b","pane":"w1:p2","keys":["1"],"source":"web","call":"a2","reply":"ANSWERED pj-b (1)"}`)},
+		{Task: event.PromptTask, Step: event.StepOwnerStart, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-b","pane":"w1:p2","source":"cli","call":"s3","reply":"started pj-b"}`)},
+	}
+	root := writeLog(t, recs, at)
+	a, ok := Detail{Root: root}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	want := []Sent{
+		{TS: at.Add(2 * time.Second).Format(time.RFC3339), Verb: SentStart, Fresh: true, Source: "web", Call: "s2",
+			Reply: "started pj-a fresh"},
+		{TS: at.Add(time.Second).Format(time.RFC3339), Verb: SentAnswer, Len: 4, Keys: []string{"down", "enter"},
+			Source: "web", Call: "a1", Reply: "ANSWERED pj-a (down, enter)"},
+		{TS: at.Format(time.RFC3339), Verb: SentStart, Source: "cli", Call: "s1", Reply: "started pj-a"},
+	}
+	if !reflect.DeepEqual(a.Sent, want) {
+		t.Errorf("pj-a's sends:\n%+v\nwant:\n%+v", a.Sent, want)
+	}
+	b, ok := Detail{Root: root}.Agent("pj-b")
+	if !ok {
+		t.Fatal("pj-b's page exists (its own answer and start facts)")
+	}
+	if len(b.Sent) != 2 || b.Sent[0].Call != "s3" || b.Sent[1].Call != "a2" || !slices.Equal(b.Sent[1].Keys, []string{"1"}) {
+		t.Errorf("pj-b's sends %+v, want its own start and answer alone", b.Sent)
 	}
 }
 

@@ -428,12 +428,14 @@ export interface AgentLine {
 }
 
 // Sent is one of the owner's sends to an agent, as its History lists them: the fact's time, the verb (prompt,
-// interrupt or resume), the text's length, where it was sent from, the call id, serve's reply and the text while its
-// prompts row lives.
+// interrupt, resume, answer or start), the text's length, an answer's keys in order, whether a start was fresh, where
+// it was sent from, the call id, serve's reply and the text while its prompts row lives (an answer's is never kept).
 export interface Sent {
   ts: string;
   verb: string;
   len?: number;
+  keys?: string[];
+  fresh?: boolean;
   source?: string;
   call?: string;
   reply?: string;
