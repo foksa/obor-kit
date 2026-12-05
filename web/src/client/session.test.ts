@@ -3,9 +3,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient, type StreamEvent } from "./api";
 import {
-  answerNote, applyEvent, asking, begin, BLOCKED_MS, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent,
-  gone, lost, noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent,
-  type Session, type Target, type Writes,
+  answerNote, applyEvent, asking, begin, BLOCKED_MS, dismiss, DONE_MS, emptySession, emptyWrites, endedLabel, finish,
+  followAgent, gone, lost, nextAsk, nextDeadline, noEvidence, noteGone, observe, refusalText, restoreWrites, sentTo,
+  setDraft, settle, shownSend, targetKey, tooLong, type Evidence, type Sent, type Session, type Target, type Writes,
 } from "./session";
 import type { AgentRow } from "./types";
 
@@ -102,6 +102,8 @@ describe("the writes", () => {
   const resume: Target = { kind: "resume", task: "T-01" };
   const interrupt: Target = { kind: "interrupt", agent: "pj-lead" };
   const row = (p: Partial<AgentRow> = {}): AgentRow => ({ ...lead, ...p });
+  // ev is the evidence of r read fresh at time at (ms), after the sends' answers at 1000 unless said
+  const ev = (r: AgentRow, at = 1000): Evidence => observe(noEvidence(), r.name, r, "", at);
   const answer = (p: Partial<Sent> = {}): Sent => ({
     target: prompt, text: "hi", callId: "call-1", state: "done", reply: "ok", code: "", why: "", at: 1000, ...p,
   });
@@ -134,21 +136,23 @@ describe("the writes", () => {
   it("pending: serve's answer settles it; meanwhile it never goes", () => {
     const w = begin(emptyWrites(), prompt, "hi", "call-1");
     expect(sentTo(w, prompt)).toMatchObject({ state: "pending", at: 0 });
-    expect(gone(sentTo(w, prompt)!, row(), "", 1000 + 60_000)).toBe(false);
+    expect(gone(sentTo(w, prompt)!, ev(row()), 1000 + 60_000)).toBe(false);
     const done = finish(w, prompt, "call-1", { state: "done", reply: "ok", code: "", why: "" });
     expect(sentTo(done, prompt)?.state).toBe("done");
   });
 
   it("done: it goes when the status turns to working, or after 10 s", () => {
     const s = answer();
-    expect(gone(s, row({ status: "idle" }), "", 1000 + 9_999)).toBe(false);
-    expect(gone(s, row({ status: "working" }), "", 1000)).toBe(true);
-    expect(gone(s, row({ status: "idle" }), "", 1000 + 10_000)).toBe(true);
+    expect(gone(s, ev(row({ status: "idle" })), 1000 + 9_999)).toBe(false);
+    expect(gone(s, ev(row({ status: "working" })), 1000)).toBe(true);
+    expect(gone(s, ev(row({ status: "working" }), 999), 1000), "a working row read before the answer").toBe(false);
+    expect(gone(s, ev(row({ status: "idle" })), 1000 + 10_000)).toBe(true);
+    expect(gone(s, noEvidence(), 1000 + 10_000), "no row at all: the clock alone").toBe(true);
   });
 
   it("indeterminate: it stays, asks again for 30 s, then waits for the owner", () => {
     const s = answer({ state: "indeterminate", reply: "", at: 1000 });
-    expect(gone(s, row({ status: "working" }), "", 1000 + 60_000), "never auto-dropped").toBe(false);
+    expect(gone(s, ev(row({ status: "working" })), 1000 + 60_000), "never auto-dropped").toBe(false);
     expect(asking(s, 1000 + 4_999)).toBe(true);
     expect(asking(s, 1000 + 30_000)).toBe(false);
   });
@@ -156,23 +160,24 @@ describe("the writes", () => {
   it("refused stopped or not_identified: it goes when a status with a pane comes back", () => {
     for (const code of ["stopped", "not_identified"]) {
       const s = answer({ state: "refused", code });
-      expect(gone(s, row({ status: "stopped" }), "", 1000)).toBe(false);
-      expect(gone(s, row({ status: undefined }), "", 1000)).toBe(false);
-      expect(gone(s, row({ status: "idle" }), "", 1000)).toBe(true);
+      expect(gone(s, ev(row({ status: "stopped" })), 1000)).toBe(false);
+      expect(gone(s, ev(row({ status: undefined })), 1000)).toBe(false);
+      expect(gone(s, ev(row({ status: "idle" })), 1000)).toBe(true);
     }
   });
 
   it("refused disabled: it goes when the row's can turns on", () => {
     const s = answer({ state: "refused", code: "disabled" });
     const off = row({ can: { ...lead.can, prompt: false, interrupt: false, resume: false } });
-    expect(gone(s, off, "", 1000)).toBe(false);
-    expect(gone(s, row(), "", 1000)).toBe(true);
+    expect(gone(s, ev(off), 1000)).toBe(false);
+    expect(gone(s, ev(row()), 1000)).toBe(true);
   });
 
   it("refused serve_down: it goes when serve answers again", () => {
     const s = answer({ state: "refused", code: "serve_down" });
-    expect(gone(s, row(), "obor serve is not running", 1000)).toBe(false);
-    expect(gone(s, row(), "", 1000)).toBe(true);
+    expect(gone(s, observe(noEvidence(), "pj-lead", row(), "obor serve is not running", 1000), 1000)).toBe(false);
+    expect(gone(s, ev(row(), 999), 1000), "a fresh status read before the refusal").toBe(false);
+    expect(gone(s, ev(row()), 1000)).toBe(true);
   });
 
   it("too_long: shown while typing, never sent", () => {
@@ -185,17 +190,17 @@ describe("the writes", () => {
     for (const code of ["worker", "integrator", "no_agent"]) {
       const s = answer({ state: "refused", code });
       const w = { ...emptyWrites(), sent: { [targetKey(prompt)]: s } };
-      expect(gone(s, row({ status: "working" }), "", 1000 + 60_000)).toBe(false);
-      expect(settle(w, row({ status: "working" }), "", 1000 + 60_000)).toBe(w);
+      expect(gone(s, ev(row({ status: "working" })), 1000 + 60_000)).toBe(false);
+      expect(settle(w, ev(row({ status: "working" })), 1000 + 60_000)).toBe(w);
       expect(dismiss(w, prompt).sent).toEqual({});
     }
   });
 
   it("interrupt: its done line goes on the next status, or after 10 s", () => {
     const s = answer({ target: interrupt, at: 10_000 });
-    expect(gone(s, row({ status: "idle", since: 9 }), "", 10_000)).toBe(false);
-    expect(gone(s, row({ status: "idle", since: 11 }), "", 10_000)).toBe(true);
-    expect(gone(s, row({ status: "idle", since: 9 }), "", 20_000)).toBe(true);
+    expect(gone(s, ev(row({ status: "idle", since: 9 })), 10_000)).toBe(false);
+    expect(gone(s, ev(row({ status: "idle", since: 11 })), 10_000)).toBe(true);
+    expect(gone(s, ev(row({ status: "idle", since: 9 })), 20_000)).toBe(true);
   });
 
   it("an answer key: its line waits for the next status or screen", () => {
@@ -205,9 +210,9 @@ describe("the writes", () => {
   });
 });
 
-// A blocked refusal's one rule, as the page drives it: each step is a stream event folded into the session (or the
-// stream lost, or the row and the status staleness given as such), then settle with the session's row and status
-// staleness at the refusal's time plus dt; after each step agent A's send is kept, kept and marked blockedSeen, or
+// A blocked refusal's one rule, as the store takes it: each step is a stream event folded into the session (or the
+// stream lost, or the row and the status staleness given as such), observed as A's evidence at the refusal's time plus
+// dt, then settle on that evidence then; after each step agent A's send is kept, kept and marked blockedSeen, or
 // gone. The store also holds blocked refusals for other targets (another agent, a task): no step changes them.
 describe("settle: a blocked refusal", () => {
   const A: Target = { kind: "prompt", agent: "pj-lead" };
@@ -244,12 +249,14 @@ describe("settle: a blocked refusal", () => {
     const others = { [targetKey(B)]: refusal(B), [targetKey(T)]: refusal(T) };
     let w: Writes = { ...emptyWrites(), sent: { [targetKey(A)]: refusal(A, p), ...others } };
     let s = emptySession();
+    let ev = noEvidence();
     expect(sentTo(w, A)?.blockedSeen ?? false, "precondition").toBe(p.blockedSeen ?? false);
-    for (const [ev, dt, want] of steps) {
-      if (ev === "lost") s = lost(s, "the stream ended");
-      else if ("event" in ev) s = applyEvent(s, ev);
-      const given: Given = ev === "lost" || "event" in ev ? { row: s.row, stale: s.stale.status } : ev;
-      w = settle(w, given.row, given.stale, AT + dt);
+    for (const [e, dt, want] of steps) {
+      if (e === "lost") s = lost(s, "the stream ended");
+      else if ("event" in e) s = applyEvent(s, e);
+      const given: Given = e === "lost" || "event" in e ? { row: s.row, stale: s.stale.status } : e;
+      ev = observe(ev, "pj-lead", given.row, given.stale, AT + dt);
+      w = settle(w, ev, AT + dt);
       const a = sentTo(w, A);
       if (want === "gone") expect(a, `step at +${dt}`).toBeNull();
       else expect(a?.blockedSeen ?? false, `step at +${dt}`).toBe(want === "seen");
@@ -272,7 +279,7 @@ describe("settle", () => {
   const row: AgentRow = { ...lead, status: "idle" };
   const done = { state: "done", reply: "ok", code: "", why: "" } as const;
 
-  it("drops the outcomes whose cause ended, keeps a done one once in the settled list, and leaves the rest", () => {
+  it("drops the outcomes whose cause ended and leaves the rest; a done one is in the settled list once, from its answer", () => {
     let w = begin(emptyWrites(), prompt, "hi", "p");
     w = finish(w, prompt, "p", done, 1000);
     w = begin(w, resume, "go on", "r");
@@ -280,12 +287,138 @@ describe("settle", () => {
     w = begin(w, interrupt, "", "i");
     w = finish(w, interrupt, "i", { state: "indeterminate", reply: "", code: "", why: "no answer" }, 1000);
 
-    const out = settle(w, row, "", 1000 + 10_000);
+    expect(w.settled.map((s) => s.callId), "listed when it became done").toEqual(["p"]);
+    const ev = observe(noEvidence(), row.name, row, "", 1000);
+    const out = settle(w, ev, 1000 + 10_000);
     expect(sentTo(out, prompt), "done: gone").toBeNull();
     expect(out.settled.map((s) => s.callId)).toEqual(["p"]);
     expect(sentTo(out, resume)?.code, "worker: only Dismiss").toBe("worker");
     expect(sentTo(out, interrupt)?.state, "indeterminate: not settled").toBe("indeterminate");
-    expect(settle(out, row, "", 1000 + 20_000).settled, "not listed twice").toHaveLength(1);
+    expect(settle(out, ev, 1000 + 20_000).settled, "not listed twice").toHaveLength(1);
+  });
+});
+
+// The store's evidence is per target and fresh: a send settles on state only from its own target's row read fresh
+// since its answer (serve_down: any fresh status of the project), and the clock alone (DONE_MS) otherwise.
+describe("settle: per-target, fresh evidence", () => {
+  const A: Target = { kind: "prompt", agent: "pj-a" };
+  const AT = 1000;
+  const rowOf = (name: string, status: string): AgentRow => ({ ...lead, name, status });
+  const sent = (p: Partial<Sent>): Sent => ({
+    target: A, text: "hi", callId: "a", state: "done", reply: "ok", code: "", why: "", at: AT, ...p,
+  });
+  const only = (s: Sent): Writes => ({ ...emptyWrites(), sent: { [targetKey(s.target)]: s } });
+  const read = (ev: Evidence, r: AgentRow, at: number, stale = "") => observe(ev, r.name, r, stale, at);
+
+  it("A done, B's fresh row working: A unchanged until its own evidence or DONE_MS", () => {
+    const w = only(sent({}));
+    let ev = read(noEvidence(), rowOf("pj-b", "working"), AT + 1);
+    expect(settle(w, ev, AT + 2), "B's row settles nothing").toBe(w);
+    expect(sentTo(settle(w, ev, AT + DONE_MS), A), "DONE_MS").toBeNull();
+    ev = read(ev, rowOf("pj-a", "working"), AT + 3);
+    expect(sentTo(settle(w, ev, AT + 3), A), "A's own working row").toBeNull();
+  });
+
+  it("A refused stopped: B's row running keeps it, A's fresh row running drops it", () => {
+    const w = only(sent({ state: "refused", code: "stopped", reply: "" }));
+    let ev = read(noEvidence(), rowOf("pj-b", "working"), AT + 1);
+    expect(settle(w, ev, AT + 60_000), "B running: kept").toBe(w);
+    ev = read(ev, rowOf("pj-a", "working"), AT + 2);
+    expect(sentTo(settle(w, ev, AT + 2), A), "A running: gone").toBeNull();
+  });
+
+  it("any send, a cached row after the stream is lost: nothing settles", () => {
+    const working = rowOf("pj-a", "working");
+    let ev = read(noEvidence(), rowOf("pj-a", "stopped"), AT + 1);
+    ev = read(ev, working, AT + 2);
+    ev = read(ev, working, AT + 3, "the stream ended");
+    const sends = [
+      sent({}), sent({ state: "refused", code: "stopped", reply: "" }), sent({ state: "refused", code: "disabled", reply: "" }),
+      sent({ state: "refused", code: "blocked", reply: "" }), sent({ target: { kind: "interrupt", agent: "pj-a" }, text: "" }),
+    ];
+    for (const s of sends) {
+      const w = only(s);
+      expect(settle(w, ev, AT + 1), `${s.target.kind} ${s.state} ${s.code}: precondition, nothing due by the clock`).toBe(w);
+      expect(settle(w, ev, AT + BLOCKED_MS + 1), `${s.target.kind} ${s.state} ${s.code}`).toBe(w);
+    }
+    expect(sentTo(settle(only(sends[0]), read(ev, { ...working }, AT + 4), AT + 4), A), "a fresh read settles again").toBeNull();
+  });
+
+  it("serve_down: a fresh status of any agent of the project since the refusal drops it", () => {
+    const w = only(sent({ state: "refused", code: "serve_down", reply: "" }));
+    let ev = read(noEvidence(), rowOf("pj-c", "idle"), AT - 1);
+    expect(settle(w, ev, AT + 60_000), "a status read before the refusal").toBe(w);
+    ev = read(ev, rowOf("pj-c", "idle"), AT + 1, "obor serve is not running");
+    expect(settle(w, ev, AT + 60_000), "a stale read").toBe(w);
+    ev = read(ev, rowOf("pj-c", "idle"), AT + 2);
+    expect(sentTo(settle(w, ev, AT + 2), A), "another agent's fresh status").toBeNull();
+  });
+
+  it("a done send replaced by a new send to its target, or dismissed, is in the settled list once", () => {
+    let w = finish(begin(emptyWrites(), A, "one", "a"), A, "a", { state: "done", reply: "ok", code: "", why: "" }, AT);
+    w = begin(w, A, "two", "b");
+    expect(sentTo(w, A)?.callId, "precondition: replaced").toBe("b");
+    w = finish(w, A, "b", { state: "done", reply: "ok", code: "", why: "" }, AT + 1);
+    w = dismiss(w, A);
+    expect(sentTo(w, A), "precondition: dismissed").toBeNull();
+    expect(w.settled.map((s) => s.callId)).toEqual(["b", "a"]);
+    w = finish(w, A, "b", { state: "done", reply: "ok", code: "", why: "" }, AT + 2);
+    expect(w.settled.map((s) => s.callId), "an answer to a send that is gone adds nothing").toEqual(["b", "a"]);
+  });
+});
+
+describe("the store's deadlines", () => {
+  const A: Target = { kind: "prompt", agent: "pj-a" };
+  const sent = (p: Partial<Sent>): Sent => ({
+    target: A, text: "hi", callId: "a", state: "done", reply: "ok", code: "", why: "", at: 1000, ...p,
+  });
+  const only = (s: Sent): Writes => ({ ...emptyWrites(), sent: { [targetKey(s.target)]: s } });
+
+  it("a done line at DONE_MS, an unseen blocked refusal at BLOCKED_MS, nothing for the rest", () => {
+    expect(nextDeadline(only(sent({})), 1000)).toBe(1000 + DONE_MS);
+    expect(nextDeadline(only(sent({})), 1000 + DONE_MS), "past it").toBe(0);
+    expect(nextDeadline(only(sent({ state: "refused", code: "blocked" })), 1000)).toBe(1000 + BLOCKED_MS);
+    expect(nextDeadline(only(sent({ state: "refused", code: "blocked", blockedSeen: true })), 1000)).toBe(0);
+    expect(nextDeadline(only(sent({ state: "refused", code: "worker" })), 1000)).toBe(0);
+    expect(nextDeadline(only(sent({ state: "indeterminate" })), 1000), "re-asks are the store's").toBe(0);
+  });
+
+  it("re-asks step every 5 s from the first indeterminate answer, up to 30 s after it", () => {
+    const s = sent({ state: "indeterminate", reply: "" });
+    expect(nextAsk(s, 1000)).toBe(6000);
+    expect(nextAsk(s, 6000)).toBe(11_000);
+    expect(nextAsk(s, 7500), "a late ask keeps the steps").toBe(11_000);
+    expect(nextAsk(s, 26_000)).toBe(31_000);
+    expect(nextAsk(s, 31_000), "the window is over").toBe(0);
+    expect(nextAsk(sent({}), 1000), "only an indeterminate send").toBe(0);
+  });
+});
+
+// One display rule: on the console of agent X, every target's send shows (the slot labels another's), except X's own
+// blocked refusal while X is blocked or the dialog was seen.
+describe("shownSend", () => {
+  const refusal = (agent: string, p: Partial<Sent> = {}): Sent => ({
+    target: { kind: "prompt", agent }, text: "hi", callId: agent, state: "refused", reply: "", code: "blocked",
+    why: refusalText("blocked", ""), at: 1000, ...p,
+  });
+  const writes = (s: Sent): Writes => ({ ...emptyWrites(), sent: { [targetKey(s.target)]: s }, last: targetKey(s.target) });
+  const rowOf = (name: string, status: string): AgentRow => ({ ...lead, name, status });
+
+  it("on B's page, B blocked, A's late blocked refusal: shows", () => {
+    const s = refusal("pj-a");
+    expect(shownSend(writes(s), rowOf("pj-b", "blocked"))).toBe(s);
+  });
+
+  it("on A's page, A blocked, A's blocked refusal: hidden (the Answer line speaks)", () => {
+    const s = refusal("pj-a");
+    expect(shownSend(writes(s), rowOf("pj-a", "working")), "precondition: shown while A works").toBe(s);
+    expect(shownSend(writes(s), rowOf("pj-a", "blocked"))).toBeNull();
+  });
+
+  it("a blockedSeen refusal for A on C's page (C not blocked): shows; on A's page: hidden", () => {
+    const s = refusal("pj-a", { blockedSeen: true });
+    expect(shownSend(writes(s), rowOf("pj-c", "idle"))).toBe(s);
+    expect(shownSend(writes(s), rowOf("pj-a", "idle"))).toBeNull();
   });
 });
 
@@ -306,6 +439,25 @@ describe("restoreWrites", () => {
     expect(w.drafts["prompt pj-lead"].text).toBe("unsent");
     expect(sentTo(w, resume)).toMatchObject({ state: "indeterminate", callId: "r", text: "go on" });
     expect(w.settled.map((s) => s.callId)).toEqual(["p"]);
+  });
+
+  it("an indeterminate send comes back waiting for the owner: its re-ask window is over", () => {
+    const now = 100_000;
+    const w = restoreWrites({
+      sent: { "resume T-01": { target: resume, text: "go on", callId: "r", state: "indeterminate", reply: "", code: "", why: "", at: now - 1000 } },
+    });
+    const s = sentTo(w, resume)!;
+    expect(s.state).toBe("indeterminate");
+    expect(asking(s, now), "not asking").toBe(false);
+    expect(nextAsk(s, now), "no automatic ask").toBe(0);
+  });
+
+  it("the newest target comes back with the writes, or is the newest send's by time", () => {
+    const refused = (task: string, at: number) =>
+      ({ target: { kind: "resume", task }, text: "x", callId: task, state: "refused", reply: "", code: "worker", why: "no", at });
+    const sent = { "resume T-01": refused("T-01", 5), "resume T-02": refused("T-02", 9) };
+    expect(restoreWrites({ sent, last: "resume T-01" }).last).toBe("resume T-01");
+    expect(restoreWrites({ sent }).last, "a save without last").toBe("resume T-02");
   });
 
   it("a value that is not saved writes is an empty set", () => {
