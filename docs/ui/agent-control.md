@@ -98,10 +98,10 @@ component; the view is a part of the route, never a remount of the console's sta
 
 ### Getting there (board 6, sidebar on board 9)
 
-- **Sidebar**: under the shown project, after Setup / Tasks / Docs, an **Agents** group: the running agents with a
-  status dot, waiting ones first with the word ("dialog", "waits"), then "+ n stopped" (opens the switcher). The
-  project row's badge counts needs-you plus waiting agents, amber when only agents wait. On a phone the sidebar is the
-  menu drawer it is today.
+- **Sidebar**: under the shown project, after Setup / Tasks / Docs, an **Agents** group holding only the **Lead** item:
+  a status dot, the word while the lead waits ("dialog", "waits"); it opens the lead's console. The other agents are
+  reached from the project page, the console's switcher and the jump box. The project row's badge counts needs-you
+  plus waiting agents, amber when only agents wait. On a phone the sidebar is the menu drawer it is today.
 - **Project page**: "Needs you" gets a row per waiting agent (the projects list's `waiting`: agent, role, lane, since,
   note) with **Answer** (opens the console, Answer panel up) or **Resume** for an interrupted worker (N2). Under it an
   **Agents** strip: one row of cards, sideways on a phone, waiting first, then working, then idle; "all agents →"
@@ -484,7 +484,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | dialogChoices (new) | `web/src/lib/dialog.ts` | numbered choices, their second lines and the selected one (glyph, else style, else none) from a screen's tail | the rows from `sgr.ts`, styled or text (pure function, table-tested) |
 | Writes store | `web/src/client/session.ts` + `web/src/lib/writes.svelte.ts` (new) | drafts, sends, settle rules, re-ask | v1 writes |
 | History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent from this page | `/api/agent`; N4 for sends across reloads |
-| Sidebar Agents | `web/src/App.svelte` | agents of the shown project | `/api/v1/agents?project=` |
+| Sidebar Lead item | `web/src/App.svelte` | the shown project's lead | `/api/v1/agents?project=` |
 | Needs you rows, Agents strip | `web/src/pages/Project.svelte` | waiting agents, running agents | `/api/projects` `waiting`, `/api/v1/agents` |
 
 UI SDK parts, styled over `web.css` from `data-slot` and state attributes: Tabs (view switch), Drawer (phone switcher,
@@ -541,8 +541,8 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 - `web/src/lib/writes.svelte.ts` (new): the Writes held per project above the page (switching agents keeps drafts and
   unresolved sends), mirrored to `sessionStorage` for a reload (read and write in try/catch; the page works without it).
 - `web/src/lib/route.ts`: the agent route's optional view (`history`, `chat`); `href.agent(p, a, view?)`.
-- `web/src/App.svelte`: sidebar Agents group under the shown project; the project badge counts waiting agents; the
-  global top bar hidden on the agent route under 700 px; the waiting count in `document.title`.
+- `web/src/App.svelte`: the sidebar's Lead item under the shown project (no other agents); the project badge counts
+  waiting agents; the global top bar hidden on the agent route under 700 px; the waiting count in `document.title`.
 - `web/src/pages/Project.svelte`: waiting agents in "Needs you" (Answer / Resume), the Agents strip.
 - `web/src/pages/Fleet.svelte`: waiting chips keep their link; their label says "Answer".
 - `web/src/lib/format.ts`: `agentStatusText("blocked")` reads "waiting for you".

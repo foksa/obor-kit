@@ -3,7 +3,7 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import type { AgentRow, Attention, ProjectsEntry } from "./client/types";
 import { feed } from "./lib/feed.svelte";
-import { can, click, flush, stubBrowser } from "./ui/testkit";
+import { can, flush, stubBrowser } from "./ui/testkit";
 
 // The shell in jsdom, every read left unanswered: on an agent's console the shell is held to the viewport (it does not
 // scroll), and under 700 px the console's header stands in for the top bar; every other page keeps it.
@@ -114,31 +114,34 @@ async function shell(hash: string, projects: ProjectsEntry[], rows = ROWS) {
   return t;
 }
 
-// sidebarAgents is the Agents group's rows: each agent's name and its word.
+// sidebarAgents is the Agents group's rows (its Lead item only): each name and its word.
 const sidebarAgents = (t: Element) =>
   [...t.querySelectorAll<HTMLAnchorElement>(".side a.item.sub")].filter((a) => a.getAttribute("href")?.startsWith("#/a/"))
     .map((a) => [a.querySelector(".nm")?.textContent, a.querySelector(".word")?.textContent ?? ""]);
 
 describe("the shell's way to an agent", () => {
-  test("the sidebar's Agents group: the shown project's running agents, waiting first with the word, then + n stopped opening the picker", async () => {
+  test("the sidebar's Agents group holds only the Lead item, opening its console: no other agent, no + n stopped", async () => {
     const t = await shell("#/p/pj", [project("pj", 0, []), project("qx", 0, [])]);
-    expect(sidebarAgents(t)).toEqual([["Lead", ""], ["pj-l2", "dialog"], ["pj-adv", "waits"], ["pj-l1", ""]]);
-    expect(t.querySelector(".side a[href='#/a/pj/pj-lead']")?.previousElementSibling?.textContent).toBe("Agents");
-    const more = t.querySelector<HTMLElement>(".side button.more");
-    expect(more?.textContent?.trim()).toBe("+ 2 stopped");
-    await click(more ?? undefined, "+ 2 stopped");
-    const stopped = document.querySelector(".agent-picker section[data-group='stopped']");
-    expect([...stopped!.querySelectorAll(".nm")].map((n) => n.textContent)).toEqual(["pj-l3", "pj-l4"]);
+    expect(feed.rows!.filter((r) => r.project === "pj").length, "the shown project has other agents").toBeGreaterThan(1);
+    expect(sidebarAgents(t)).toEqual([["Lead", ""]]);
+    const item = t.querySelector<HTMLAnchorElement>(".side a.item.sub[href^='#/a/']");
+    expect(item?.getAttribute("href")).toBe("#/a/pj/pj-lead");
+    expect(item?.previousElementSibling?.textContent).toBe("Agents");
+    expect(t.querySelector(".side .more")).toBeNull();
+    expect(t.querySelector(".side")?.textContent).not.toContain("stopped");
     expect(document.title).toBe("pj · obor");
   });
 
-  test("the Lead item comes first and stays while the lead is stopped, opening its console, never counted as stopped", async () => {
+  test("the Lead item stays while the lead is stopped", async () => {
     const rows = [row("pj", "pj-lead", "", { role: "lead" }), ...ROWS.slice(1)];
     const t = await shell("#/p/pj", [project("pj", 0, []), project("qx", 0, [])], rows);
-    expect(sidebarAgents(t)[0]).toEqual(["Lead", ""]);
-    const item = t.querySelector<HTMLAnchorElement>(".side a.item.sub[href^='#/a/']");
-    expect(item?.getAttribute("href")).toBe("#/a/pj/pj-lead");
-    expect(t.querySelector(".side button.more")?.textContent?.trim()).toBe("+ 2 stopped");
+    expect(sidebarAgents(t)).toEqual([["Lead", ""]]);
+    expect(t.querySelector(".side a.item.sub[href='#/a/pj/pj-lead'] .dot")?.getAttribute("title")).toBe("stopped");
+  });
+
+  test("the Lead item says its waiting word while the lead waits", async () => {
+    const t = await shell("#/p/qx", [project("pj", 0, []), project("qx", 0, [])]);
+    expect(sidebarAgents(t)).toEqual([["Lead", "dialog"]]);
   });
 
   test("a project's badge counts needs-you plus waiting agents, amber when only agents wait; the tab title starts with the count", async () => {
