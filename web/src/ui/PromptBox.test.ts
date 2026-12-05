@@ -4,7 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import PromptBox from "./PromptBox.svelte";
 
 // PromptBox on ui-sdk's textarea and button, in jsdom: what the button and Cmd/Ctrl+Enter send, that Enter alone does
-// not, that an empty or too long text is never sent, and the count against the limit.
+// not, that an empty or too long text is never sent, the count near the limit, the box's size and its button.
 
 let cleanup: (() => void) | undefined;
 afterEach(() => {
@@ -90,21 +90,48 @@ describe("PromptBox", () => {
     expect(sent).toEqual([]);
   });
 
-  test("the count against the limit is shown, in bytes; past it the text is refused with why", async () => {
+  test("the count shows only past 80 % of the limit, in bytes; past the limit the text is refused", async () => {
     const { target, area, button, sent } = await render({ limit: 10 });
-    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("0 / 10 bytes");
-    await type(area, "héllo");
-    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("6 / 10 bytes");
+    const count = () => target.querySelector(".pcount")?.textContent?.trim();
+    expect(count(), "empty: no count").toBe("");
+    await type(area, "héllo w");
+    expect(count(), "8 bytes is 80 %, not past it").toBe("");
     expect(button.disabled).toBe(false);
-    expect(target.querySelector("[role='alert']")).toBeNull();
-    await type(area, " world");
-    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("12 / 10 bytes");
+    await type(area, "o");
+    expect(count()).toBe("9 / 10 bytes");
+    expect(button.disabled).toBe(false);
+    await type(area, "rld");
+    expect(count()).toBe("too long: 12 / 10 bytes");
+    expect(target.querySelector(".pcount")?.classList.contains("bad")).toBe(true);
     expect(button.disabled).toBe(true);
-    expect(target.querySelector("[role='alert']")?.textContent).toContain("at most 10 bytes");
+    expect(target.querySelector("[role='alert']"), "no why under the box").toBeNull();
     button.click();
     await key(area, { metaKey: true });
     flushSync();
     await settle();
     expect(sent).toEqual([]);
+  });
+
+  test("with no limit there is no count", async () => {
+    const { target, area } = await render();
+    await type(area, "x".repeat(500));
+    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("");
+  });
+
+  test("the box is one line at rest, grows with its text up to five lines, then scrolls inside", async () => {
+    const { area } = await render();
+    // jsdom has no layout: what it shows is the box's sizing, the browser's to carry out
+    expect(area.rows).toBe(1);
+    await type(area, "one\ntwo\nthree\nfour\nfive\nsix\nseven");
+    expect(area.style.getPropertyValue("field-sizing"), "it grows with its text").toBe("content");
+    expect(area.style.maxHeight, "the bound: five of its lines").toBe("calc(5lh + 18px)");
+    expect(area.style.overflowY, "past it the text scrolls").toBe("auto");
+  });
+
+  test("the send button is named by its action, with an icon for a narrow screen and the shortcut in its title", async () => {
+    const { button } = await render();
+    expect(button.getAttribute("aria-label")).toBe("Send");
+    expect(button.querySelector("svg.picon")?.getAttribute("aria-hidden")).toBe("true");
+    expect(button.title).toBe("Send (⌘/Ctrl+Enter)");
   });
 });

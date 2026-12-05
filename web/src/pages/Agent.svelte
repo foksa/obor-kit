@@ -200,10 +200,6 @@
   .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; padding: 8px 0; }
   .body :global(.pane) { min-height: 0; min-width: 0; height: 100%; }
   .body :global(.pane[hidden]) { display: none; }
-  /* the screen takes its region's height */
-  .body :global(.screen-pane) { --screen-height: auto; }
-  .body :global(.screen-pane .screen) { height: 100%; }
-  .body :global(.screen-pane .screen-area) { flex: 1 1 0; min-height: 0; }
   .body :global(.history-pane) {
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }
