@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -279,14 +280,15 @@ func TestInterruptWebControl(t *testing.T) {
 	})
 }
 
-// interruptedWorker is the identified worker of T-1 on L-01 (newIdentHarness), its agent of kind, connected,
-// interrupted by the owner through a FakeAgents: its fact carries T-1 and T-1 is interrupted. The log's last seq is
-// returned.
-func interruptedWorker(t *testing.T, kind string) (*harness, int64) {
+// interruptedWorker is the identified worker of T-1 on L-01 (newIdentHarness), its agent of kind, connected, its
+// transcript's last turn turn (Codex; zero: none read), interrupted by the owner through a FakeAgents: its fact
+// carries T-1 and turn's id, and T-1 is interrupted. The log's last seq is returned.
+func interruptedWorker(t *testing.T, kind string, turn agents.Turn) (*harness, int64) {
 	t.Helper()
 	h, _ := newIdentHarness(t)
 	h.pane("w1:p1").Agent = kind
 	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{Agents: &FakeAgents{}}), nil }
+	h.panes.turn, h.panes.turned = turn, turn.ID != ""
 	h.connect()
 	if h.proj().interrupted("T-1") {
 		t.Fatal("precondition: T-1 is interrupted before any interrupt")
@@ -294,11 +296,12 @@ func interruptedWorker(t *testing.T, kind string) (*harness, int64) {
 	if _, err := interrupt(h, "pj-l-01", "cli", "c1", ""); err != nil {
 		t.Fatal(err)
 	}
-	if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].Task != "T-1" {
-		t.Fatalf("precondition: the interrupt facts %+v, want one carrying T-1", facts)
+	if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].Task != "T-1" || facts[0].Turn != turn.ID {
+		t.Fatalf("precondition: the interrupt facts %+v, want one carrying T-1 and turn %q", facts, turn.ID)
 	}
-	if !h.proj().interrupted("T-1") {
-		t.Fatal("precondition: T-1 is not interrupted after its worker's interrupt")
+	if !h.proj().interrupted("T-1") || h.proj().interruptTurn("T-1") != turn.ID {
+		t.Fatalf("precondition: T-1 interrupted %v, its turn %q after its worker's interrupt; want true, %q",
+			h.proj().interrupted("T-1"), h.proj().interruptTurn("T-1"), turn.ID)
 	}
 	return h, h.lastSeq()
 }
@@ -322,80 +325,39 @@ func replay(t *testing.T, h *harness) *proj {
 	return reloadProj(t, h)
 }
 
-// The interrupt wait ends by one rule (interruptEnds), one row per event it meets while in force, the event the first
-// action after the interrupt. An end the worker's turn shows is fact resumed{interrupted}; after any end of an open
-// task a quiet spell past Idle twice stalls and escalates; while the wait is in force the same spell records one
-// needs-you naming obor resume, no stall.
+// The interrupt wait ends by one rule (interruptEnds), one row per evidence it meets while in force that is no turn's
+// (a turn's evidence: the TestInterruptTurn rows, interruptwait_test.go), the event the first action after the
+// interrupt. An end the worker's turn shows is fact resumed{interrupted}; after the end a quiet spell past Idle twice
+// stalls and escalates.
 func TestInterruptWaitEnds(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		name  string
-		kind  string // the worker's kind
-		event func(t *testing.T, h *harness, seq int64)
-		ends  bool
+		event func(t *testing.T, h *harness)
 		fact  bool // the end is fact resumed{interrupted}
-		then  func(t *testing.T, h *harness)
 	}{
-		{name: "1 turn-start hook", kind: "claude", ends: true, fact: true,
-			event: func(t *testing.T, h *harness, _ int64) {
-				if reply := workerTurn(t, h, false); reply != "TURN pj-l-01 (the interrupt of T-1 ended)" {
-					t.Errorf("the turn-start hook answered %q", reply)
-				}
-			}},
-		{name: "2 the interrupted turn's end hook", kind: "claude",
-			event: func(t *testing.T, h *harness, _ int64) {
-				if reply := workerTurn(t, h, true); reply != "TURN pj-l-01 (no stop)" {
-					t.Errorf("the turn-end hook answered %q", reply)
-				}
-			}},
-		{name: "3 working after idle, no turn hook", kind: "codex", ends: true, fact: true,
-			event: func(t *testing.T, h *harness, seq int64) {
-				if h.proj().turnHooked("codex") {
-					t.Fatal("precondition: codex reports its turns by hook")
-				}
-				h.status("w1:p1", func(p *port.Pane) { p.Status = "working" }) // the interrupted turn ending
-				h.tick(minute)
-				if !h.proj().interrupted("T-1") || len(h.facts(seq)) != 0 {
-					t.Fatalf("a working status straight after the interrupt ended it: %v", h.facts(seq))
-				}
-				h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
-				h.tick(minute)
-				h.status("w1:p1", func(p *port.Pane) { p.Status = "working" }) // a new turn
-				h.tick(minute)
-			}},
-		{name: "4 active sample while ready", kind: "claude", ends: true, fact: true,
-			event: func(t *testing.T, h *harness, _ int64) {
+		{name: "1 active sample while ready", fact: true,
+			event: func(t *testing.T, h *harness) {
 				h.panes.busy = true
 				h.tick(minute)
 				h.panes.busy = false
 			}},
-		{name: "5 obor resume", kind: "claude", ends: true,
-			event: func(t *testing.T, h *harness, _ int64) {
+		{name: "2 obor resume",
+			event: func(t *testing.T, h *harness) {
 				h.fact(event.MsgTask, event.StepAnswered, event.Message{To: "pj-l-01", From: "owner",
 					Line: "[obor answer] go on", Call: "r1", Task: "T-1", Reply: "RESUMED T-1: reprompt (worker idle)"})
 			}},
-		{name: "6 drop", kind: "claude", ends: true,
-			event: func(t *testing.T, h *harness, _ int64) {
+		{name: "3 drop",
+			event: func(t *testing.T, h *harness) {
 				h.fact("T-1", event.StepDropped, event.FactData{Lane: "L-01"})
-			}},
-		{name: "7 replay", kind: "claude",
-			event: func(t *testing.T, h *harness, _ int64) {
-				replay(t, h)
-				t.Cleanup(func() { h.proj().log.Close(); h.a.closeLog() })
-			},
-			then: func(t *testing.T, h *harness) { // an end recorded stays ended
-				workerTurn(t, h, false)
-				if replay(t, h).interrupted("T-1") {
-					t.Error("a replay past the recorded end restored the interrupt")
-				}
 			}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
-			h, seq := interruptedWorker(t, c.kind)
-			c.event(t, h, seq)
-			if got := h.proj().interrupted("T-1"); got == c.ends {
-				t.Fatalf("T-1 interrupted %v after the event, want %v", got, !c.ends)
+			h, seq := interruptedWorker(t, "claude", agents.Turn{})
+			c.event(t, h)
+			if h.proj().interrupted("T-1") {
+				t.Fatal("T-1 still interrupted after the event")
 			}
 			if c.fact {
 				eq(t, h.facts(seq), []string{"T-1 resumed"}, "facts of the end")
@@ -403,7 +365,7 @@ func TestInterruptWaitEnds(t *testing.T) {
 					t.Errorf("the resumed fact %+v, want cause %s", recs[len(recs)-1].Fact(), causeInterrupted)
 				}
 			}
-			if c.name == "6 drop" { // a closed task has no stall timer
+			if c.name == "3 drop" { // a closed task has no stall timer
 				return
 			}
 			h.status("w1:p1", func(p *port.Pane) { p.Status = "idle" })
@@ -411,14 +373,8 @@ func TestInterruptWaitEnds(t *testing.T) {
 			h.tick(11 * minute) // the baseline
 			h.tick(11 * minute)
 			h.tick(11 * minute)
-			want := []string{"T-1 needs-you{" + reasonInterrupted("T-1") + "}"}
-			if c.ends {
-				want = []string{"T-1 stalled{idle}", "T-1 needs-you{stalled}"}
-			}
-			eq(t, h.facts(seq), want, "facts of the quiet spell after the event")
-			if c.then != nil {
-				c.then(t, h)
-			}
+			eq(t, h.facts(seq), []string{"T-1 stalled{idle}", "T-1 needs-you{stalled}"},
+				"facts of the quiet spell after the event")
 		})
 	}
 }
