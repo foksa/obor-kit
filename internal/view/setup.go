@@ -29,6 +29,8 @@ type Setup struct {
 	Roles        []SetupRole     `json:"roles"`        // every role the config names (the worker is the lanes)
 	Paused       *Pause          `json:"paused"`       // the pause in force (nil: none)
 	Distribution []DispatchCount `json:"distribution"` // one cell per level and chosen model
+	// WebControl is web.control: "off" (the default: obor web reads only) or "on" (it also prompts and interrupts).
+	WebControl string `json:"web_control"`
 	// ConfigRev is the revision of .obor/config.json this setup was read from (config.Rev; "": no file): the
 	// page's edits name it, and serve refuses them once the file is another one.
 	ConfigRev string `json:"config_rev"`
@@ -152,7 +154,7 @@ func configRev(root string) string {
 // rule; none named: every lane counts as locked).
 func setup(cfg *config.Config, lanes []port.Lane, v Project, db *sql.DB, rev string, free []string, now time.Time) Setup {
 	s := Setup{Difficulty: []SetupLevel{}, Types: []SetupType{}, Models: []SetupModel{}, Kinds: []SetupKind{}, Lanes: []SetupLane{},
-		Roles: []SetupRole{}, Distribution: []DispatchCount{}, ConfigRev: rev}
+		Roles: []SetupRole{}, Distribution: []DispatchCount{}, WebControl: cfg.WebControl(), ConfigRev: rev}
 	for _, level := range []string{"hard", "medium", "simple"} {
 		s.Difficulty = append(s.Difficulty, SetupLevel{Level: level, Types: append([]string{}, cfg.DifficultyList(level)...)})
 	}

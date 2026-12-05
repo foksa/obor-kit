@@ -1,5 +1,5 @@
 // The Setup page's staged edits: a change is a key (config.EditKeys: agents.difficulty.<level>,
-// agents.roles.<role>, lanes.count) and its new value, kept until the owner commits them all at once (POST /api/config:
+// agents.roles.<role>, lanes.count, web.control) and its new value, kept until the owner commits them all at once (POST /api/config:
 // one commit, all or nothing). They are made on the config revision the page read when the first was staged (base):
 // serve refuses them once config.json is another file, so a tab never overwrites what another tab, the lead or a hand
 // edit saved meanwhile.
@@ -14,6 +14,7 @@ export function current(s: Setup, key: string): Value | undefined {
   if (p[0] === "agents" && p[1] === "difficulty" && p.length === 3) return s.difficulty.find((d) => d.level === p[2])?.types;
   if (p[0] === "agents" && p[1] === "roles" && p.length === 3) return s.roles.find((r) => r.role === p[2])?.type;
   if (key === "lanes.count") return s.lanes.length;
+  if (key === "web.control") return s.web_control;
   return undefined;
 }
 

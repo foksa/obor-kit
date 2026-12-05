@@ -92,7 +92,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   `lanes` (each lane's dispatched task, serve's projection of the log; readers use `store.ReadLaneAt` /
   `ReadLanesAt`), `specs` (each task's spec and rev; `obor spec set` is a serve request, readers use
   `store.ReadSpecAt` / `ReadSpecsAt`; the gate puts the current rev into every merge's message), `prompts`
-  (the text of every job, brief and start prompt serve sent, by the seq of the fact it belongs to and
+  (the text of every job, brief, start and owner prompt serve sent, by the seq of the fact it belongs to and
   its own id, one row per distinct text a job's fetch returned; serve writes it, readers use `store.ReadPrompts`, pruned
   to 3 days at the nightly backup; `store.OpenAt` is the read-only handle a reader that runs several queries holds, as
   obor web's event poll does). The agents'
@@ -448,9 +448,12 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
   `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the view's
-  lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays)
+  lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays) and the
+  agent-session writes `/api/v1/agent/prompt` and `/api/v1/agent/interrupt` (`control.go`: the owner's text typed into
+  an agent's pane, and an agent's turn ended, with serve's refusal codes and their statuses)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).
-  Localhost only; its own process, never inside serve. Its two verbs, `POST /api/config` (a list of changes and
-  the config revision they were made on, one commit) and `POST /api/pause`, are requests on the project's app
-  socket (`wire`), taken only from the page's own origin: serve writes.
+  Localhost only; its own process, never inside serve. Its four verbs, `POST /api/config` (a list of changes and
+  the config revision they were made on, one commit), `POST /api/pause`, `POST /api/v1/agent/prompt` and
+  `POST /api/v1/agent/interrupt`, are requests on the project's app socket (`wire`), taken only from the page's own
+  origin: serve writes.

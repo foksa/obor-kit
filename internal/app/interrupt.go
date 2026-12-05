@@ -26,10 +26,11 @@ import (
 // it as quiet on a question (sample: no stalled, no needs-you) until the wait ends (interruptEnds: its next turn, obor
 // resume's line, its submission, or the task's end or drop).
 //
-// Refused with a code a client decides on (task E's HTTP mapping): integrator (serve's job agent: obor resume
-// re-prompts a merge-loop task's job), no_agent (no pane proves the agent), stopped (it is at its shell, exited, or
-// the project is stopped), not_identified (two panes claim it, or serve is not connected to the terminal). serve_down
-// is the caller's own: no serve answers its socket.
+// Refused with a code a client decides on (task E's HTTP mapping): disabled (a web-sourced interrupt while the
+// project's web.control is off), integrator (serve's job agent: obor resume re-prompts a merge-loop task's job),
+// no_agent (no pane proves the agent), stopped (it is at its shell, exited, or the project is stopped), not_identified
+// (two panes claim it, or serve is not connected to the terminal). serve_down is the caller's own: no serve answers its
+// socket.
 func (a *App) interruptCall(ctx context.Context, c wire.InterruptReq) (string, error) {
 	if c.CallID == "" || c.Agent == "" {
 		return "", interruptRefusal{"no_agent", "interrupt: a call id and the agent are required"}
@@ -48,6 +49,14 @@ func (a *App) interruptCall(ctx context.Context, c wire.InterruptReq) (string, e
 		// leadOrOwner names the envelope's agent as the caller, and this request's agent is the target: its refusal
 		// would name the wrong agent.
 		return "", fmt.Errorf("interrupt: the lead or the owner ends an agent's turn, not role %s", c.Role)
+	}
+	fx, err := a.loopOf(p)
+	if err != nil {
+		return "", err
+	}
+	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
+		return "", interruptRefusal{wire.Disabled, "interrupt: obor web may not interrupt while web.control is off " +
+			`(set web.control: "on" in .obor/config.json)`}
 	}
 	if c.Agent == p.integrator {
 		return "", interruptRefusal{"integrator", fmt.Sprintf("interrupt: %s is the integrator, serve's job agent "+
@@ -73,10 +82,6 @@ func (a *App) interruptCall(ctx context.Context, c wire.InterruptReq) (string, e
 		default:
 			return "", interruptRefusal{"stopped", fmt.Sprintf("interrupt: %s is stopped (%s)", c.Agent, w.Why)}
 		}
-	}
-	fx, err := a.loopOf(p)
-	if err != nil {
-		return "", err
 	}
 	if fx.Agents == nil {
 		return "", fmt.Errorf("interrupt: serve has no launcher for %s", p.name)
@@ -105,6 +110,17 @@ func (r interruptRefusal) Error() string { return r.line }
 
 // Code is the refusal's code (integrator, no_agent, stopped, not_identified).
 func (r interruptRefusal) Code() string { return r.code }
+
+// As makes the refusal a wire.Refusal to a caller that reads its code: the socket puts a refused call's code in the
+// answer through errors.As, and the web's API decides its status on it.
+func (r interruptRefusal) As(target any) bool {
+	p, ok := target.(**wire.Refusal)
+	if !ok {
+		return false
+	}
+	*p = &wire.Refusal{Code: r.code, Text: r.line}
+	return true
+}
 
 // workerTaskOf is the open task whose lane's worker is agent (under mu): the lane's agent as read, else its derived
 // worker name in cfg; "" for any other agent (the lead, a role agent, a drive agent) or a worker with no open task.

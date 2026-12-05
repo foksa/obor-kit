@@ -15,21 +15,23 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/roles"
+	"obor/internal/store"
 	"obor/internal/terminal"
 )
 
 // ownerPromptCall answers the socket's owner_prompt request (wire.OwnerPromptReq): the owner's c.Text typed into c.To's
 // pane as the identity registry resolves it right before the send, through the loop's Prompter (port.Control's rule in
 // front of it) with its input line kept: a draft there stays and the text lands after it. The fact owner.prompt
-// records who wrote it, where and to whom; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the
+// records who wrote it, where, to whom, the text's length and the stored reply; the text is a prompts row (kind owner),
+// pruned with the rest after three days; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the
 // owner wrote it, on every kind). A call id is required and a repeated one gets the stored reply.
 //
 // Refused, nothing typed: a caller that is an agent, a source other than cli or web, no agent or no text; then, with
-// their wire codes, an agent that is no lead, role or drive agent (no_agent), a lane worker (worker) or the integrator
-// (integrator), serve's job agents that obor resume reaches, an agent no pane runs (stopped) or two claim
-// (not_identified), serve cut off from its terminal (serve_down), a text longer than the terminal takes in one prompt
-// (too_long), and an agent at a dialog (blocked, its note named). A multi-line text is one prompt on every kind (live
-// rows OP-L4), so lines are never refused.
+// their wire codes, a web-sourced prompt while the project's web.control is off (disabled), an agent that is no lead,
+// role or drive agent (no_agent), a lane worker (worker) or the integrator (integrator), serve's job agents that obor
+// resume reaches, an agent no pane runs (stopped) or two claim (not_identified), serve cut off from its terminal
+// (serve_down), a text longer than the terminal takes in one prompt (too_long), and an agent at a dialog (blocked, its
+// note named). A multi-line text is one prompt on every kind (live rows OP-L4), so lines are never refused.
 func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (string, error) {
 	if c.CallID == "" {
 		return "", errors.New("prompt: a call id is required")
@@ -53,6 +55,10 @@ func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (strin
 	fx, err := a.loopOf(p)
 	if err != nil {
 		return "", fmt.Errorf("prompt: %v", err)
+	}
+	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
+		return "", refusal(wire.Disabled, "prompt: obor web may not prompt while web.control is off (set web.control: "+
+			`"on" in .obor/config.json)`)
 	}
 	a.mu.Lock()
 	lead := p.out.Lead()
@@ -88,11 +94,13 @@ func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (strin
 			reply += "; " + wire.OwnerTypedEnded + why
 		}
 	}
-	d := event.OwnerPrompt{To: c.To, Pane: w.Pane.ID, Text: c.Text, Source: c.Source, Call: c.CallID, Reply: reply}
-	if !a.record(p, event.Record{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact}, d) {
+	d := event.OwnerPrompt{To: c.To, Pane: w.Pane.ID, Len: len(c.Text), Source: c.Source, Call: c.CallID, Reply: reply}
+	seq, ok := a.recordSeq(p, event.Record{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact}, d)
+	if !ok {
 		return "", fmt.Errorf("prompt: typed into %s's pane %s, but the event log of %s refused its record", c.To,
 			w.Pane.ID, p.name)
 	}
+	a.prompt(p, seq, store.PromptOwner, c.To, "", "", c.Text, 0)
 	return reply, nil
 }
 

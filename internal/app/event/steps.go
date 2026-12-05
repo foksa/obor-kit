@@ -152,7 +152,7 @@ const (
 const StepIdleAck = "idle.ack"
 
 // StepOwnerPrompt is the fact of the owner's own prompt typed into an agent's pane (task PromptTask; data:
-// OwnerPrompt).
+// OwnerPrompt; its text is a prompts row of kind owner).
 const StepOwnerPrompt = "owner.prompt"
 
 // StepVersion is the fact of a tool's version as serve read it (task VersionTask; data: Version).

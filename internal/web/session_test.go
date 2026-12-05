@@ -49,8 +49,8 @@ func TestMetaAPI(t *testing.T) {
 }
 
 // TestAgentsAPI: /api/v1/agents lists the lead, the role agents and each lane's agent, each with its role class,
-// task, status, note, since and capabilities; a lane's worker cannot be prompted, a drive agent and a role can; the
-// shape is the AgentRow's JSON.
+// task, status, note, since and capabilities; with web.control off only screen is open, with it on every agent may
+// interrupt and all but a lane's worker may be prompted; the shape is the AgentRow's JSON.
 func TestAgentsAPI(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -105,11 +105,8 @@ func TestAgentsAPI(t *testing.T) {
 		if got.Since < before-w.age || got.Since > after-w.age {
 			t.Errorf("%s since %d, want now less its age %ds (%d..%d)", w.name, got.Since, w.age, before-w.age, after-w.age)
 		}
-		if !got.Can.Screen || !got.Can.Interrupt || got.Can.Answer || got.Can.Messages {
-			t.Errorf("%s can %+v, want screen and interrupt only from those", w.name, got.Can)
-		}
-		if got.Can.Prompt != w.prompt {
-			t.Errorf("%s can.prompt %v, want %v", w.name, got.Can.Prompt, w.prompt)
+		if want := (Can{Screen: true}); got.Can != want {
+			t.Errorf("%s can %+v while web.control is off, want %+v", w.name, got.Can, want)
 		}
 	}
 	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its five verbs.
@@ -124,6 +121,21 @@ func TestAgentsAPI(t *testing.T) {
 	}
 	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "screen"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
+	}
+	// web.control on: every agent may interrupt, and all but a lane's worker may be prompted.
+	p.Config(testkit.Set("web.control", "on"))
+	r = get(t, s.Handler(), "/api/v1/agents?project=pj")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agents with web.control on: %d %s", r.Code, r.Body.String())
+	}
+	decode(t, r, &rows)
+	if len(rows) != len(want) {
+		t.Fatalf("rows with web.control on %+v, want the same %d", rows, len(want))
+	}
+	for i, w := range want {
+		if got, wantCan := rows[i].Can, (Can{Screen: true, Prompt: w.prompt, Interrupt: true}); got != wantCan {
+			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
+		}
 	}
 }
 

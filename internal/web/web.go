@@ -8,14 +8,14 @@
 // process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
-// Two verbs, the owner's setup edits from the Setup page: POST /api/config (a list of config changes, one
-// commit) and POST
-// /api/pause (set or clear the pause). Neither writes anything itself: each is a request to the project's serve (its
-// app socket), the one writer; serve not running is 503. Every other route is GET or HEAD only (405). Every request,
-// on every route, must arrive under one of obor web's names — a loopback name on any port (localhost, 127.0.0.1, ::1:
-// the page itself, an SSH tunnel on any local port) or one of Server.Hosts — so a DNS rebinding page reads nothing
-// (403). A POST is taken only on those two routes and only when its Origin is the page's own origin and its
-// Content-Type application/json (403 otherwise): a page on another origin cannot send one.
+// Four verbs: the owner's setup edits from the Setup page, POST /api/config (a list of config changes, one commit) and
+// POST /api/pause (set or clear the pause), and the agent-session writes POST /api/v1/agent/prompt (type the owner's
+// text into an agent's pane) and POST /api/v1/agent/interrupt (end an agent's turn). None writes anything itself: each
+// is a request to the project's serve (its app socket), the one writer; serve not running is 503. Every other route is
+// GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback name on
+// any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port) or one of Server.Hosts — so a
+// DNS rebinding page reads nothing (403). A POST is taken only on those four routes and only when its Origin is the
+// page's own origin and its Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
 import (
@@ -110,9 +110,10 @@ func callWait(c wire.Req) time.Duration {
 }
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
-// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the two POST routes /api/config and
+// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
 // /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen and /api/v1/agent/stream,
-// and the page for every other path ("/" plus the hash routes the page itself reads).
+// the agent-session writes /api/v1/agent/prompt and /api/v1/agent/interrupt, and the page for every other path ("/"
+// plus the hash routes the page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
@@ -134,12 +135,19 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
 	mux.HandleFunc("/api/v1/agent/stream", s.streamAPI)
+	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
+	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
 	mux.HandleFunc("/", s.page)
 	return s.methods(mux)
 }
 
 // writeRoutes are the routes that take a POST (and only a POST).
-var writeRoutes = map[string]bool{"/api/config": true, "/api/pause": true}
+var writeRoutes = map[string]bool{
+	"/api/config":             true,
+	"/api/pause":              true,
+	"/api/v1/agent/prompt":    true,
+	"/api/v1/agent/interrupt": true,
+}
 
 // BuildHeader names the embedded page's build on every /api/ response: the page keeps the build it loaded with and
 // offers a reload when a later response names another one, so a UI change reaches a tab that was open before it.
@@ -188,7 +196,8 @@ func (s *Server) methods(h http.Handler) http.Handler {
 			return
 		default:
 			w.Header().Set("Allow", "GET, HEAD")
-			fail(w, http.StatusMethodNotAllowed, "obor web takes a POST on /api/config and /api/pause only")
+			fail(w, http.StatusMethodNotAllowed, "obor web takes a POST on /api/config, /api/pause, /api/v1/agent/prompt "+
+				"and /api/v1/agent/interrupt only")
 			return
 		}
 		h.ServeHTTP(w, r)
