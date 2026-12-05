@@ -30,34 +30,20 @@
     return `Prompt ${agent} — typed into its pane as yours`;
   }
 
-  // replaceOffered is whether the prompt box offers "Replace its input line": the agent's kind restores the interrupted
-  // prompt into its input line, this page's newest done send of the two that matter is an interrupt to it, not a prompt
-  // (any prompt, clear or not, consumed the restored input; settled: newest first), and the agent still runs the
-  // session it was interrupted in (session: its session id now, "" unknown; an interrupt without one is not compared).
-  export function replaceOffered(row: AgentRow, w: Writes, agent: string, session = ""): boolean {
-    if (row.after_interrupt !== "restores") return false;
-    for (const s of w.settled) {
-      if (s.target.kind === "interrupt" && s.target.agent === agent) return !s.session || !session || s.session === session;
-      if (s.target.kind === "prompt" && s.target.agent === agent) return false;
-    }
-    return false;
-  }
-
   // canInterruptNow is whether the header offers Interrupt: the row allows it and the agent works or waits.
   export const canInterruptNow = (row: AgentRow | null) =>
     !!row?.can.interrupt && (row.status === "working" || row.status === "blocked");
 
   // submit is a new send (or a retry, with its own id) of text to t from the console: the answered outcomes of other
   // targets go (the status line shows one; a done one is in the settled list already), t becomes the newest (the
-  // Writes' last), and sendWrite records it on the Writes, with the agent's session id when known: its answer, null
-  // when nothing was sent.
+  // Writes' last), and sendWrite records it on the Writes: its answer, null when nothing was sent.
   export function submit(
-    get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string, session = "",
+    get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
   ): Promise<Answer | null> {
     let w = get();
     for (const s of Object.values(w.sent)) if (targetKey(s.target) !== targetKey(t) && !unresolved(w, s.target)) w = dismiss(w, s.target);
     set({ ...w, last: targetKey(t) });
-    return sendWrite(get, set, write, t, text, id, session);
+    return sendWrite(get, set, write, t, text, id);
   }
 </script>
 
@@ -67,20 +53,24 @@
   // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
   // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The prompt box's
-  // placeholder says what the agent does with a prompt typed now (placeholderOf); after an interrupt from this page to a
-  // kind that restores the interrupted prompt into its input line, it offers "Replace its input line" until a prompt
-  // is sent or the agent runs another session (session: its messages' id, "" unknown) (replaceOffered: the prompt goes with clear; serve's line for a cleared input with nothing typed shows as its
-  // refusal, the draft kept). The Answer panel reads
+  // placeholder says what the agent does with a prompt typed now (placeholderOf); after an interrupt sent from this page
+  // to a kind that restores the interrupted prompt into its input line, it offers "Replace its input line" while
+  // replaceOffered says so (the page's own record: the status read when the interrupt settled done, the status reads
+  // since, row with stale as the page read it, and the prompts sent since; none of it survives a reload or a switch of
+  // agent). The option sends the prompt with clear; serve's line for a cleared input with nothing typed shows as its
+  // refusal, the draft kept. The Answer panel reads
   // its choices from rows (the screen's current rows) and presses each key as one send through the answer route, its
   // keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
+  import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import {
     asking, callId, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetLabel, type Sent,
   } from "../client/session";
   import { tick } from "../lib/clock.svelte";
+  import { replaceOffered, type StatusRead } from "../lib/replace";
   import { href } from "../lib/route";
   import type { Row } from "../lib/sgr";
   import AnswerPanel from "./AnswerPanel.svelte";
@@ -91,14 +81,14 @@
     agent: string;
     row: AgentRow | null;
     rows?: Row[];
-    session?: string;
+    stale?: string;
     write: Write;
     writes?: Writes;
     newId?: () => string;
   }
 
   let {
-    project, agent, row, rows = [], session = "", write, writes = $bindable(emptyWrites()), newId = callId,
+    project, agent, row, rows = [], stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const get = () => writes;
@@ -127,10 +117,50 @@
 
   const held = (t: Target) => unresolved(writes, t);
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
-  const send = (t: Target, text: string) => submit(get, set, write, t, text, newId(), session);
+  const send = (t: Target, text: string) => submit(get, set, write, t, text, newId());
+
+  // The offer's record, this page's own for this agent: the interrupts begun here (call id -> prompts sent before it),
+  // the call ids that are not this page's to take (found at mount, or taken already), the prompts sent, and the newest
+  // interrupt that settled done here (the status read then, the prompts sent before it began) with the reads since.
+  const begun = new Map<string, number>();
+  let taken = new Set<string>();
+  let prompts = $state(0);
+  let settled = $state.raw<{ at: StatusRead; prompts: number } | null>(null);
+  let reads = $state.raw<StatusRead[]>([]);
+  // a switch of agent (and the mount) starts the record anew: nothing found in the writes now is this page's
+  $effect.pre(() => {
+    void agent;
+    untrack(() => {
+      begun.clear();
+      taken = new Set([...Object.values(writes.sent), ...writes.settled].map((s) => s.callId));
+      prompts = 0;
+      settled = null;
+      reads = [];
+    });
+  });
+  // every status read after an interrupt settled
+  $effect.pre(() => {
+    const r: StatusRead = { row, stale };
+    untrack(() => {
+      if (settled) reads = [...reads, r];
+    });
+  });
+  // an interrupt to this agent begins here (its first sight, pending), then settles done: the offer's start
+  $effect.pre(() => {
+    const s = sentTo(writes, interruptTo);
+    const done = writes.settled.filter((d) => d.target.kind === "interrupt" && d.target.agent === agent);
+    untrack(() => {
+      if (s && !taken.has(s.callId) && !begun.has(s.callId)) begun.set(s.callId, prompts);
+      const fresh = done.filter((d) => !taken.has(d.callId));
+      for (const d of fresh) taken.add(d.callId);
+      if (!fresh.length) return;
+      settled = { at: { row, stale }, prompts: begun.get(fresh[0].callId) ?? 0 };
+      reads = [];
+    });
+  });
   // "Replace its input line" goes with one send (clear), then turns off
   let replace = $state(false);
-  const offered = $derived(!!row && replaceOffered(row, writes, agent, session));
+  const offered = $derived(replaceOffered(settled?.at ?? null, reads, prompts - (settled?.prompts ?? 0)));
   // it never carries over to another agent or to a later offer
   $effect.pre(() => {
     void [agent, offered];
@@ -139,9 +169,13 @@
   function sendPrompt(text: string) {
     const clear = offered && replace;
     replace = false;
+    prompts++;
     return send(clear ? { kind: "prompt", agent, clear } : promptTo, text);
   }
-  const retry = (s: Sent) => submit(get, set, write, s.target, s.text, s.callId, s.session);
+  function retry(s: Sent) {
+    if (s.target.kind === "prompt" && s.target.agent === agent) prompts++;
+    return submit(get, set, write, s.target, s.text, s.callId);
+  }
   const press = async (keys: string[], text?: string) =>
     (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
 

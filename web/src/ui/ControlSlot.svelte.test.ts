@@ -27,14 +27,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(row: AgentRow | null, rows: Row[] = [], session = "", writes: Writes = emptyWrites()) {
+async function render(row: AgentRow | null, rows: Row[] = [], writes: Writes = emptyWrites()) {
   let ids = 0;
   const props = $state({
     project: "pj",
     agent: row?.name || "pj-lead",
     row,
     rows,
-    session,
+    stale: "",
     write: writeTo(createClient(), "pj"),
     writes,
     newId: () => `id-${++ids}`,
@@ -49,11 +49,12 @@ async function render(row: AgentRow | null, rows: Row[] = [], session = "", writ
   return { target, props };
 }
 
-// status is a stream event as the page takes it: the slot gets the row, and the store observes it with the status
-// read's staleness ("": current) and settles the writes on its evidence.
+// status is a stream event as the page takes it: the slot gets the row and the status read's staleness ("": current),
+// and the store observes both and settles the writes on its evidence.
 let evidence: Evidence = noEvidence();
-async function status(props: { row: AgentRow | null; writes: Writes }, row: AgentRow, stale = "") {
+async function status(props: { row: AgentRow | null; stale: string; writes: Writes }, row: AgentRow, stale = "") {
   props.row = row;
+  props.stale = stale;
   evidence = observe(evidence, row.name, row, stale, Date.now());
   props.writes = settle(props.writes, evidence, Date.now());
   await flush();
@@ -179,16 +180,16 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
   const option = (t: Element) => t.querySelector<HTMLElement>(".poption [data-slot='checkbox']");
   const checked = (t: Element) => option(t)?.getAttribute("aria-checked");
   const clearOf = (b: object) => (b as { clear?: unknown }).clear;
-  // interrupt is the header's Interrupt from this page, answered done, with the session the page knows
-  async function interrupt(props: { writes: Writes; write: Parameters<typeof submit>[2]; session: string }, id = "id-int") {
-    await submit(() => props.writes, (w) => (props.writes = w), props.write, { kind: "interrupt", agent: "pj-lead" }, "", id, props.session);
+  // interrupt is the header's Interrupt from this page, answered done
+  async function interrupt(props: { writes: Writes; write: Parameters<typeof submit>[2] }, id = "id-int") {
+    await submit(() => props.writes, (w) => (props.writes = w), props.write, { kind: "interrupt", agent: "pj-lead" }, "", id);
     await flush();
   }
-  // reload is the page read again: the writes as saved (JSON) and restored, the slot mounted anew with session
-  async function reload(props: { row: AgentRow | null; writes: Writes }, session: string) {
+  // reload is the page read again: the writes as saved (JSON) and restored, the slot mounted anew
+  async function reload(props: { row: AgentRow | null; writes: Writes }) {
     const saved = JSON.parse(JSON.stringify(props.writes));
     cleanup?.();
-    return render(props.row, [], session, restoreWrites(saved));
+    return render(props.row, [], restoreWrites(saved));
   }
 
   test.each([
@@ -236,59 +237,27 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
     expect(clearOf(sent[2].body), "the next send keeps the input line").toBeUndefined();
   });
 
-  test("an interrupt with nothing after: offered, and still after a reload in the same session", async () => {
+  test("this page's interrupt: offered on a current idle row, hidden while the status is stale, gone after a reload", async () => {
     serve(ok("INTERRUPTED pj-lead"));
-    const { target, props } = await render(restoring(), [], "s-1");
-    expect(option(target), "precondition: no option before the interrupt").toBeNull();
+    const { target, props } = await render(restoring());
     await interrupt(props);
+    expect(option(target), "precondition: the row still reads working").toBeNull();
     await status(props, restoring("idle"));
-    expect(props.writes.settled[0]?.session, "the interrupt records its session").toBe("s-1");
     expect(labels(target), "offered").toEqual(["Prompt pj-lead", REPLACE]);
 
-    const again = await reload(props, "s-1");
-    expect(again.props.writes.settled[0]?.session, "the session survives the reload").toBe("s-1");
-    expect(labels(again.target), "offered after the reload").toEqual(["Prompt pj-lead", REPLACE]);
-  });
-
-  test("an interrupt, then a normal prompt that is done: no offer, nor after a reload", async () => {
-    const sent = serve(ok("INTERRUPTED pj-lead"), ok("PROMPTED pj-lead"));
-    const { target, props } = await render(restoring(), [], "s-1");
-    await interrupt(props);
-    await status(props, restoring("idle"));
-    expect(labels(target), "precondition: offered").toEqual(["Prompt pj-lead", REPLACE]);
-    expect(checked(target), "precondition: off").toBe("false");
-
-    await typeAndSend(target, "Prompt pj-lead", "Send", "go on");
-    expect(sent.slice(1).map((w) => [w.url, w.body.text, clearOf(w.body)]), "a prompt without clear").toEqual([
-      ["/api/v1/agent/prompt", "go on", undefined],
-    ]);
-    expect(props.writes.settled.map((s) => s.target.kind), "precondition: the prompt is done").toEqual(["prompt", "interrupt"]);
-    expect(option(target), "the typed prompt consumed the restored input").toBeNull();
-
-    const again = await reload(props, "s-1");
-    expect(area(again.target, "Prompt pj-lead"), "precondition: the prompt box").toBeDefined();
-    expect(option(again.target), "no offer after the reload").toBeNull();
-  });
-
-  test("an interrupt, then the agent runs another session (a restart): no offer, nor after a reload", async () => {
-    serve(ok("INTERRUPTED pj-lead"));
-    const { target, props } = await render(restoring(), [], "s-1");
-    await interrupt(props);
-    await status(props, restoring("idle"));
-    expect(labels(target), "precondition: offered in the interrupted session").toEqual(["Prompt pj-lead", REPLACE]);
-
-    props.session = "s-2";
-    await flush();
+    await status(props, restoring("idle"), "status: read failed");
     expect(area(target, "Prompt pj-lead"), "precondition: the prompt box").toBeDefined();
-    expect(option(target), "the new session ends the offer").toBeNull();
+    expect(option(target), "a stale status: in doubt").toBeNull();
+    await status(props, restoring("idle"));
+    expect(labels(target), "current again, the same spell").toEqual(["Prompt pj-lead", REPLACE]);
 
-    const again = await reload(props, "s-2");
+    const again = await reload(props);
     expect(again.props.writes.settled.map((s) => s.target.kind), "precondition: the interrupt is restored").toEqual(["interrupt"]);
     expect(area(again.target, "Prompt pj-lead"), "precondition: the prompt box after the reload").toBeDefined();
-    expect(option(again.target), "no offer after the reload").toBeNull();
+    expect(option(again.target), "nothing restores the offer").toBeNull();
   });
 
-  test("a clear send's partial reply: serve's line on the status line, the draft kept, the option shown and off", async () => {
+  test("a clear send's partial reply: serve's line on the status line, the draft kept, the offer over", async () => {
     const why = "prompt: pj-lead's input line was cleared (ctrl+u), then nothing was typed into its pane: term: agent blocked: permission";
     const sent = serve(ok("INTERRUPTED pj-lead"), () => json(400, { error: why }), ok("PROMPTED pj-lead"));
     const { target, props } = await render(restoring("idle"));
@@ -302,7 +271,7 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
     expect(out?.getAttribute("role")).toBe("alert");
     expect(outcomes(target)).toEqual([why]);
     expect(area(target, "Prompt pj-lead").value, "the draft stays to send again").toBe("do this instead");
-    expect(checked(target), "the option is off").toBe("false");
+    expect(option(target), "the cleared input ends the offer").toBeNull();
 
     await click(button(target, "Send"), "Send");
     expect(sent.slice(2).map((w) => [w.body.text, clearOf(w.body)]), "the resend types into the cleared line").toEqual([

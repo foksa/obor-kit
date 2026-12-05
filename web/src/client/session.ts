@@ -344,8 +344,6 @@ export type SendState = "pending" | "done" | "refused" | "indeterminate";
 // Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, when its state began
 // (ms; 0 while pending), and serve's reply (done) or the code and the prose a person reads (refused, indeterminate).
 // blockedSeen marks a blocked refusal whose agent a fresh status has shown blocked: the Answer line speaks for it.
-// session is the agent's session id (its messages') when the send began, when the page knew it: an interrupt's ends
-// the "Replace its input line" offer once the agent runs another session.
 export interface Sent {
   target: Target;
   text: string;
@@ -356,7 +354,6 @@ export interface Sent {
   why: string;
   at: number;
   blockedSeen?: boolean;
-  session?: string;
 }
 
 // Answer is what a send's answer sets on it.
@@ -424,13 +421,12 @@ export function unresolved(w: Writes, t: Target): boolean {
   return s?.state === "pending" || s?.state === "indeterminate";
 }
 
-// begin is w with a pending send of text to t under call id id, and the agent's session id when known ("": not): it is
-// t's last send now. While t's last send is
+// begin is w with a pending send of text to t under call id id: it is t's last send now. While t's last send is
 // unresolved under another call id it is w unchanged: a new send never overwrites a receipt that may have landed
 // (Retry reuses its id; Dismiss drops it first).
-export function begin(w: Writes, t: Target, text: string, id: string, session = ""): Writes {
+export function begin(w: Writes, t: Target, text: string, id: string): Writes {
   if (unresolved(w, t) && sentTo(w, t)!.callId !== id) return w;
-  const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "", at: 0, ...(session ? { session } : {}) };
+  const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "", at: 0 };
   return { ...w, sent: { ...w.sent, [targetKey(t)]: s } };
 }
 
@@ -672,7 +668,6 @@ function restoredSent(v: unknown): Sent | null {
     why: typeof v.why === "string" ? v.why : "",
     at: state !== "pending" && state !== "indeterminate" && typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
     ...(v.blockedSeen === true ? { blockedSeen: true } : {}),
-    ...(typeof v.session === "string" && v.session ? { session: v.session } : {}),
   };
 }
 
@@ -736,17 +731,16 @@ export function writeTo(client: Client, project: string): Write {
   };
 }
 
-// sendWrite is one send of text to t under call id on the Writes get reads and set keeps (with the agent's session id
-// when known, begin's): it is recorded pending, and
+// sendWrite is one send of text to t under call id on the Writes get reads and set keeps: it is recorded pending, and
 // its answer is recorded on the Writes as they are when it comes (a draft edited meanwhile stays as edited). A new
 // send takes a fresh id (callId); a retry of an indeterminate send takes its own. A new send to a target whose last
 // send is unresolved is not sent at all (begin keeps that receipt). It resolves to the send's answer, or null when
 // nothing was sent.
 export async function sendWrite(
-  get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string, session = "",
+  get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
 ): Promise<Answer | null> {
   const before = get();
-  const next = begin(before, t, text, id, session);
+  const next = begin(before, t, text, id);
   if (next === before) return null;
   set(next);
   const a = await answerOf(write(t, text, id));
