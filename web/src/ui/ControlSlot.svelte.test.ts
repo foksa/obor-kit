@@ -334,6 +334,29 @@ describe("ControlSlot: Start a stopped agent", () => {
     expect(outcomes(target)).toEqual(["RESTARTED pj-advisor (pane w1:p2, session s-1)"]);
   });
 
+  // the stopped line per lifecycle: serve starts the integrator and a lane worker, the lead and a role agent restart
+  test.each([
+    ["the integrator, web control on", stopped("pj-integrator", "integrator", { answer: true, start: true }),
+      "pj-integrator is stopped: serve starts it for its next job."],
+    ["the integrator, web control off", stopped("pj-integrator", "integrator", {}),
+      "pj-integrator is stopped: serve starts it for its next job."],
+    ["a lane worker on a task", { ...stopped("pj-l1", "worker", { resume: true, start: true }), task: "T-01" },
+      "pj-l1 is not running: serve starts it on T-01's dispatch, or in a shell: obor resume T-01"],
+    ["a lane worker on no task", stopped("pj-l1", "worker", { resume: true }),
+      "pj-l1 is not running: serve starts it when a task is dispatched to its lane."],
+    ["the lead", stopped("pj-lead", "lead", { prompt: true, start: true }),
+      "pj-lead is not running. In a shell: obor restart pj-lead"],
+    ["a role agent", stopped("pj-advisor", "role", { prompt: true, start: true }),
+      "pj-advisor is not running. In a shell: obor restart pj-advisor"],
+  ] as [string, AgentRow, string][])("stopped, %s: its lifecycle's line", async (_, row, want) => {
+    const { target } = await render(row);
+    expect(control(target)).toBe("stopped");
+    expect(target.querySelector(".card-line")?.textContent?.trim().replace(/\s+/g, " ")).toBe(want);
+    const restarts = row.role === "lead" || row.role === "role";
+    expect(target.textContent?.includes("obor restart"), "the restart twin only for the lead or a role agent").toBe(restarts);
+    expect(!!button(target, `Start ${row.name}`), "Start only for the lead or a role agent").toBe(restarts);
+  });
+
   test("the lead with no session: no_session's line and Start fresh, which sends fresh on a new call id", async () => {
     const sent = serve(() => json(409, { error: "start: no session to resume for pj-lead", code: "no_session" }),
       ok("RESTARTED pj-lead (pane w1:p3, session new)"));
