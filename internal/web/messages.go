@@ -25,8 +25,8 @@ import (
 	"obor/internal/view"
 )
 
-// codeNoMessages is the refusal of the messages route for an agent with no chat rows to read: no transcript recorded,
-// or a kind that is unknown or reads none.
+// codeNoMessages is the refusal of the messages route for an agent with no chat rows to read: no transcript or session
+// recorded, or a kind that is unknown or reads none.
 const codeNoMessages = "no_messages"
 
 const (
@@ -55,21 +55,24 @@ type MessageRow struct {
 	Cut   bool   `json:"cut,omitempty"`
 }
 
-// MessagesPage is /api/v1/agent/messages' answer: the rows of the whole lines between start and end (byte offsets of
-// the file). The page before it is asked with before=start; start 0 is the file's first page.
+// MessagesPage is /api/v1/agent/messages' answer: the agent's session id (the token a stream's messages_session is
+// compared with), the rows of the whole lines between start and end (byte offsets of the file). The page before it is
+// asked with before=start; start 0 is the file's first page.
 type MessagesPage struct {
+	Session  string       `json:"session"`
 	Messages []MessageRow `json:"messages"`
 	Start    int64        `json:"start"`
 	End      int64        `json:"end"`
 }
 
-// MessageEvent is a stream's message event: the rows of the whole lines the agent's transcript gained, and end, the
-// offset after them. Messages is an empty array, never absent, on an event with no rows that is no reset, so a client
-// learns where its next events follow. Reset: the file shrank, the agent's session has a new transcript, or the client's
-// messages_from is past the file or not at a line start; the rows shown are stale, and the stream goes on from end, the
-// new file's end (a client reads the page before it from the route).
+// MessageEvent is a stream's message event: the agent and its session id, the rows of the whole lines the transcript
+// gained, and end, the offset after them. Messages is an empty array, never absent, on an event with no rows that is no
+// reset, so a client learns where its next events follow. Reset: the file shrank, the agent's session is another one,
+// or the client's messages_from is past the file or not at a line start; the rows shown are stale, and the stream goes
+// on from end, the new file's end (a client reads the page before it from the route).
 type MessageEvent struct {
 	Agent    string       `json:"agent"`
+	Session  string       `json:"session"`
 	Messages []MessageRow `json:"messages,omitempty"`
 	End      int64        `json:"end"`
 	Reset    bool         `json:"reset,omitempty"`
@@ -80,10 +83,11 @@ type MessageEvent struct {
 func (e MessageEvent) MarshalJSON() ([]byte, error) {
 	if e.Reset {
 		return json.Marshal(struct {
-			Agent string `json:"agent"`
-			End   int64  `json:"end"`
-			Reset bool   `json:"reset"`
-		}{e.Agent, e.End, true})
+			Agent   string `json:"agent"`
+			Session string `json:"session"`
+			End     int64  `json:"end"`
+			Reset   bool   `json:"reset"`
+		}{e.Agent, e.Session, e.End, true})
 	}
 	rows := e.Messages
 	if rows == nil {
@@ -91,34 +95,40 @@ func (e MessageEvent) MarshalJSON() ([]byte, error) {
 	}
 	return json.Marshal(struct {
 		Agent    string       `json:"agent"`
+		Session  string       `json:"session"`
 		Messages []MessageRow `json:"messages"`
 		End      int64        `json:"end"`
-	}{e.Agent, rows, e.End})
+	}{e.Agent, e.Session, rows, e.End})
 }
 
-// errNoMessages is an agent whose chat rows cannot be read: no transcript, or a kind that is unknown or reads none.
+// errNoMessages is an agent whose chat rows cannot be read: no transcript or session, or a kind that is unknown or
+// reads none.
 var errNoMessages = errors.New("no chat rows to read")
 
-// transcriptOf is agent's transcript file and the kind that reads it, from serve's status in read: errNoMessages
-// (wrapped, with why) when serve's status names no transcript for it, or its kind is unknown or reads no chat rows.
-func transcriptOf(read view.Rows, agent string) (string, agents.Kind, error) {
+// transcriptOf is agent's transcript file, its session id and the kind that reads it, from serve's status in read:
+// errNoMessages (wrapped, with why) when serve's status names no transcript or session for it, or its kind is unknown
+// or reads no chat rows.
+func transcriptOf(read view.Rows, agent string) (path, session string, k agents.Kind, err error) {
 	for _, a := range read.Project.Agents {
 		if a.Name != agent {
 			continue
 		}
 		if a.Transcript == "" {
-			return "", nil, fmt.Errorf("%w: %s has no transcript recorded", errNoMessages, agent)
+			return "", "", nil, fmt.Errorf("%w: %s has no transcript recorded", errNoMessages, agent)
+		}
+		if a.Session == "" {
+			return "", "", nil, fmt.Errorf("%w: %s has no session recorded", errNoMessages, agent)
 		}
 		k, ok := read.Config.Kind(a.Agent)
 		if !ok {
-			return "", nil, fmt.Errorf("%w: %s's kind %q is unknown", errNoMessages, agent, a.Agent)
+			return "", "", nil, fmt.Errorf("%w: %s's kind %q is unknown", errNoMessages, agent, a.Agent)
 		}
 		if !k.Caps().Messages {
-			return "", nil, fmt.Errorf("%w: kind %s reads no chat rows", errNoMessages, a.Agent)
+			return "", "", nil, fmt.Errorf("%w: kind %s reads no chat rows", errNoMessages, a.Agent)
 		}
-		return a.Transcript, k, nil
+		return a.Transcript, a.Session, k, nil
 	}
-	return "", nil, fmt.Errorf("%w: serve's status lists no pane of %s", errNoMessages, agent)
+	return "", "", nil, fmt.Errorf("%w: serve's status lists no pane of %s", errNoMessages, agent)
 }
 
 // messagePage is the page of r (size bytes) that ends at before: the rows of the whole lines in up to messagePageMax
@@ -304,9 +314,10 @@ func openTranscript(path string) (*os.File, int64, error) {
 }
 
 // messagesAPI is /api/v1/agent/messages?project=<name>&agent=<name>&before=<offset>&limit=<n>: the page of the agent's
-// transcript that ends at before (absent: the file's end), its last limit rows (absent: all; a line's rows stay
-// together). An agent the read does not list is no_agent, one whose rows cannot be read (no transcript, a missing file,
-// an unknown kind or one that reads none) no_messages, a down serve serve_down, and a read that fails disabled.
+// transcript that ends at before (absent: the file's end) and names the agent's session, its last limit rows (absent:
+// all; a line's rows stay together). An agent the read does not list is no_agent, one whose rows cannot be read (no
+// transcript or session, a missing file, an unknown kind or one that reads none) no_messages, a down serve serve_down,
+// and a read that fails disabled.
 func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -350,7 +361,7 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
 		return
 	}
-	path, k, err := transcriptOf(read, agent)
+	path, session, k, err := transcriptOf(read, agent)
 	if err != nil {
 		refuseV1(w, http.StatusNotFound, codeNoMessages, err.Error())
 		return
@@ -373,6 +384,7 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
 		return
 	}
+	page.Session = session
 	writeJSON(w, http.StatusOK, limitRows(page, limit))
 }
 
@@ -423,30 +435,34 @@ func (c *messagesKnown) known(path string, k agents.Kind) bool {
 // file's last page is of the kind's format.
 func (s *Server) withMessages(read view.Rows, rows []AgentRow) []AgentRow {
 	for i := range rows {
-		if path, k, err := transcriptOf(read, rows[i].Name); err == nil {
+		if path, _, k, err := transcriptOf(read, rows[i].Name); err == nil {
 			rows[i].Can.Messages = s.known.known(path, k)
 		}
 	}
 	return rows
 }
 
-// messageFollow is a stream's messages read: the transcript it follows, the offset after its last whole line read, and,
-// before the first poll, the client's page end (messages_from) to start from.
+// messageFollow is a stream's messages read: the transcript and session it follows, the offset after its last whole
+// line read, and, before the first poll, the client's page end (messages_from) and session (messages_session) to check
+// it against.
 type messageFollow struct {
-	path    string
-	end     int64
-	started bool
-	from    int64
-	hasFrom bool
+	path      string
+	session   string // the agent's session last poll read
+	end       int64
+	started   bool
+	from      int64
+	hasFrom   bool
+	client    string // the client's messages_session
+	hasClient bool
 }
 
 // poll is the event the transcript's change since the last poll sends (nil: none). The first poll starts the follow:
-// with messages_from it sends the whole lines after that offset (none: no event); without it, it sends a message event
-// with no rows and the file's end, so the client knows where its later events follow. An offset past the file or not at
-// a line start (another session's file) is a reset at the file's end. After the first, a new path or a file shorter
-// than end is a reset at the new end; new whole lines are a message event with their rows. A file that does not exist
-// yet is empty.
-func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, error) {
+// a client session that is not the agent's current one is a reset at the file's end; with messages_from it sends the
+// whole lines after that offset (none: no event); without it, it sends a message event with no rows and the file's end,
+// so the client knows where its later events follow. An offset past the file or not at a line start is a reset too.
+// After the first, a new path, another session or a file shorter than end is a reset at the new end; new whole lines
+// are a message event with their rows. A file that does not exist yet is empty.
+func (f *messageFollow) poll(agent, session, path string, k agents.Kind) (*MessageEvent, error) {
 	file, size, err := openTranscript(path)
 	if err != nil {
 		return nil, err
@@ -459,15 +475,19 @@ func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, 
 		if err != nil {
 			return nil, err
 		}
-		f.path, f.started = path, true
+		f.path, f.session, f.started = path, session, true
+		if f.hasClient && f.client != session {
+			f.end = end
+			return &MessageEvent{Agent: agent, Session: session, End: end, Reset: true}, nil
+		}
 		if !f.hasFrom {
 			f.end = end
-			return &MessageEvent{Agent: agent, End: end}, nil
+			return &MessageEvent{Agent: agent, Session: session, End: end}, nil
 		}
 		f.end = f.from
 		if f.from > size {
 			f.end = end
-			return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
+			return &MessageEvent{Agent: agent, Session: session, End: end, Reset: true}, nil
 		}
 		start, err := atLineStart(file, f.from)
 		if err != nil {
@@ -475,15 +495,15 @@ func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, 
 		}
 		if !start {
 			f.end = end
-			return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
+			return &MessageEvent{Agent: agent, Session: session, End: end, Reset: true}, nil
 		}
-	} else if path != f.path || size < f.end {
+	} else if path != f.path || session != f.session || size < f.end {
 		end, err := messageEnd(file, size)
 		if err != nil {
 			return nil, err
 		}
-		f.path, f.end = path, end
-		return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
+		f.path, f.session, f.end = path, session, end
+		return &MessageEvent{Agent: agent, Session: session, End: end, Reset: true}, nil
 	}
 	if file == nil || size == f.end {
 		return nil, nil
@@ -493,7 +513,7 @@ func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, 
 		return nil, err
 	}
 	f.end = end
-	return &MessageEvent{Agent: agent, Messages: rows, End: end}, nil
+	return &MessageEvent{Agent: agent, Session: session, Messages: rows, End: end}, nil
 }
 
 // messageEnd is the offset after f's last whole line (size bytes): 0 for a transcript that does not exist, or has none.

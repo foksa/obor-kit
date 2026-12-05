@@ -142,16 +142,17 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ScreenText{Agent: agent, Text: text})
 }
 
-// streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>&want=<reads>&messages_from=<offset>: a server-sent
-// stream of the agent's state. want is a comma list of status, screen and messages (absent: status and screen). It polls
-// the agent rows read about once a second while the client stays, and the screen only when want names it; sends `status`
-// with an AgentRow (the first, and each change) when want names it, `screen` with a ScreenText (the first, and only when
-// the text changed), and with messages `message` with a MessageEvent: messages_from, the end of the client's last page,
-// starts the first poll there and sends the whole lines after it, and without it the first event has no rows and the
-// transcript's end, so the client pages back from there; then each poll sends the rows of each whole line the file
-// gains, and a reset when the file shrinks, the session's transcript is another file, or messages_from is past the file
-// or not at a line start (messageFollow). The status read runs whatever want names: its failures are the stream's. A
-// read that fails, a serve that is down or answers for another project, or a row that leaves the read, sends `unavailable` with
+// streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>&want=<reads>&messages_from=<offset>&messages_session=<id>:
+// a server-sent stream of the agent's state. want is a comma list of status, screen and messages (absent: status and
+// screen). It polls the agent rows read about once a second while the client stays, and the screen only when want names
+// it; sends `status` with an AgentRow (the first, and each change) when want names it, `screen` with a ScreenText (the
+// first, and only when the text changed), and with messages `message` with a MessageEvent, each event carrying the
+// agent's session id: messages_from, the end of the client's last page, starts the first poll there and sends the whole
+// lines after it, and without it the first event has no rows and the transcript's end, so the client pages back from
+// there; then each poll sends the rows of each whole line the file gains, and a reset when the file shrinks, the session
+// is another one, or messages_from is past the file or not at a line start (messageFollow). A messages_session that is
+// not the agent's current session is a reset too. The status read runs whatever want names: its failures are the
+// stream's. A read that fails, a serve that is down or answers for another project, or a row that leaves the read, sends `unavailable` with
 // the cause's code and the read it names (status, screen or messages) once per failure spell. An unavailable invalidates that
 // read's value only; each value is current again when its own event arrives, and the first successful read after the
 // spell sends the current status and screen again, even unchanged. The status read reloads the project's config each
@@ -182,6 +183,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		from, hasFrom = n, true
 	}
+	clientSession := r.URL.Query().Get("messages_session")
 	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 	read, err := s.rowsRead(ctx, p.Root)
 	cancel()
@@ -217,7 +219,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		lastScreen, sentScreen = "", false
 	}
 	failingStatus, failingScreen, failingMessages := false, false, false
-	follow := messageFollow{from: from, hasFrom: hasFrom}
+	follow := messageFollow{from: from, hasFrom: hasFrom, client: clientSession, hasClient: clientSession != ""}
 	// pollScreen is one screen read: the screen event when the text changed, or the read's unavailable once per
 	// failure spell; false when the client is gone.
 	pollScreen := func() bool {
@@ -247,11 +249,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	// unavailable once per failure spell; nothing while serve's status names no transcript the agent's kind reads.
 	// false when the client is gone.
 	pollMessages := func(read view.Rows) bool {
-		path, k, err := transcriptOf(read, agent)
+		path, session, k, err := transcriptOf(read, agent)
 		if err != nil {
 			return true
 		}
-		ev, err := follow.poll(agent, path, k)
+		ev, err := follow.poll(agent, session, path, k)
 		if err != nil {
 			if !failingMessages {
 				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Read: readMessages, Error: err.Error()}) {

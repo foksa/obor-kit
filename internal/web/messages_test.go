@@ -197,8 +197,9 @@ func TestMessagePageStepsOverALongLine(t *testing.T) {
 type msgAgents struct{ lead, reviewer, integrator, worker string }
 
 // messagesServer is the session rig of the flow tests: a project whose serve status lists the four agents, its rows
-// read counted (reads) and the transcript path of the lead set by setLead; the screen read counted (screens).
-func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead func(string), reads, screens *atomic.Int64) {
+// read counted (reads) and the transcript path and session of the lead set by setLead; the screen read counted
+// (screens).
+func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead func(path, session string), reads, screens *atomic.Int64) {
 	t.Helper()
 	p := testkit.NewPlain(t)
 	p.PlainLane("L-01", "task/T-01")
@@ -217,8 +218,8 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 	foreign := filepath.Join(dir, "worker.jsonl")
 	writeFile(t, foreign, `{"kind":"another tool's line"}`+"\n")
 	var mu sync.Mutex
-	leadPath := lead
-	setLead = func(path string) { mu.Lock(); leadPath = path; mu.Unlock() }
+	leadPath, leadSession := lead, "session-lead"
+	setLead = func(path, session string) { mu.Lock(); leadPath, leadSession = path, session; mu.Unlock() }
 	reads, screens = new(atomic.Int64), new(atomic.Int64)
 	s = &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
 		StreamPoll: 20 * time.Millisecond,
@@ -233,17 +234,18 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 				return view.Rows{}, err
 			}
 			mu.Lock()
-			path := leadPath
+			path, session := leadPath, leadSession
 			mu.Unlock()
 			v := view.Project{Serve: view.Serve{Up: true, Project: true},
 				Lead:  &view.Role{Role: "lead", Agent: a.lead, Status: "idle"},
 				Roles: []view.Role{{Role: "reviewer", Agent: a.reviewer, Status: "idle"}, {Role: "integrator", Agent: a.integrator, Status: "idle"}},
 				Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: a.worker}, AgentStatus: "working"}},
 				Agents: []wire.AgentStatus{
-					{Name: a.lead, Agent: "claude", Status: "idle", Transcript: path},
+					{Name: a.lead, Agent: "claude", Status: "idle", Session: session, Transcript: path},
 					{Name: a.reviewer, Agent: "claude", Status: "idle"},
-					{Name: a.integrator, Agent: "opencode", Status: "idle", Transcript: other},
-					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working", Transcript: foreign}}}
+					{Name: a.integrator, Agent: "opencode", Status: "idle", Session: "session-integrator", Transcript: other},
+					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working",
+						Session: "session-worker", Transcript: foreign}}}
 			return view.Rows{Project: v, Config: cfg}, nil
 		}}
 	return s, a, lead, setLead, reads, screens
@@ -307,8 +309,8 @@ func TestMessagesCan(t *testing.T) {
 }
 
 // TestMessagesAPI: the route answers the page of the lead's transcript that ends at before (the file's end without
-// it), its last rows with limit and the page before by start; an agent with no transcript is 404 no_messages, an
-// unknown one 404 no_agent, and a before that is no offset 400 disabled.
+// it) with the lead's session, its last rows with limit and the page before by start; an agent with no transcript is
+// 404 no_messages, an unknown one 404 no_agent, and a before that is no offset 400 disabled.
 func TestMessagesAPI(t *testing.T) {
 	t.Parallel()
 	s, a, lead, _, _, _ := messagesServer(t)
@@ -335,9 +337,14 @@ func TestMessagesAPI(t *testing.T) {
 	if got := texts(all); !slices.Equal(got, []string{"one", "two", "three"}) || all.Start != 0 || all.End != size {
 		t.Errorf("the whole page %v %d..%d, want one two three over 0..%d", got, all.Start, all.End, size)
 	}
+	if all.Session != "session-lead" {
+		t.Errorf("the page's session %q, want the lead's session-lead", all.Session)
+	}
 	last := page("&limit=1")
-	if got := texts(last); !slices.Equal(got, []string{"three"}) || last.Start != all.Messages[2].Off || last.End != size {
-		t.Errorf("limit 1 %v %d..%d, want three from its line %d", got, last.Start, last.End, all.Messages[2].Off)
+	if got := texts(last); !slices.Equal(got, []string{"three"}) || last.Start != all.Messages[2].Off || last.End != size ||
+		last.Session != all.Session {
+		t.Errorf("limit 1 %v %d..%d session %q, want three from its line %d with the session %q", got, last.Start,
+			last.End, last.Session, all.Messages[2].Off, all.Session)
 	}
 	before := page(fmt.Sprintf("&before=%d", last.Start))
 	if got := texts(before); !slices.Equal(got, []string{"one", "two"}) || before.End != last.Start {
@@ -397,10 +404,10 @@ func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
 	}
 }
 
-// TestStreamMessages: a stream with want=messages first sends one message event with no rows and the transcript's end,
-// then sends one message event with the rows of the lines the file gains (each off its file offset, end the new end),
-// nothing while it is unchanged, a reset at the new end when the file shrinks and when the session's transcript is
-// another file; it sends no status and reads no screen. A want that names another read is refused.
+// TestStreamMessages: a stream with want=messages first sends one message event with no rows, the transcript's end and
+// the agent's session, then sends one message event with the rows of the lines the file gains (each off its file offset,
+// end the new end), nothing while it is unchanged, a reset at the new end when the file shrinks and when the session's
+// transcript is another file; it sends no status and reads no screen. A want that names another read is refused.
 func TestStreamMessages(t *testing.T) {
 	t.Parallel()
 	s, a, lead, setLead, _, screens := messagesServer(t)
@@ -409,41 +416,46 @@ func TestStreamMessages(t *testing.T) {
 		t.Errorf("want=messages,chat: %d %s, want 400 disabled", status, code)
 	}
 	ch := streamQuery(t, s, a.lead, "&want=messages")
-	if m := messageEvent(t, ch); m.Messages == nil || len(m.Messages) != 0 || m.End != fileSize(t, lead) || m.Reset {
-		t.Errorf("the first message event %+v, want an empty messages array at the file's end %d", m, fileSize(t, lead))
+	if m := messageEvent(t, ch); m.Messages == nil || len(m.Messages) != 0 || m.End != fileSize(t, lead) ||
+		m.Session != "session-lead" || m.Reset {
+		t.Errorf("the first message event %+v, want an empty messages array at the file's end %d in session-lead", m,
+			fileSize(t, lead))
 	}
 	quiet(t, ch, 100*time.Millisecond)
 
 	was := fileSize(t, lead)
 	appendFile(t, lead, claudeLine("four"))
 	m := messageEvent(t, ch)
-	if len(m.Messages) != 1 || m.Messages[0].Text != "four" || m.Messages[0].Off != was || m.End != fileSize(t, lead) || m.Reset {
-		t.Errorf("message after a line %+v, want four at %d, end %d", m, was, fileSize(t, lead))
+	if len(m.Messages) != 1 || m.Messages[0].Text != "four" || m.Messages[0].Off != was || m.End != fileSize(t, lead) ||
+		m.Session != "session-lead" || m.Reset {
+		t.Errorf("message after a line %+v, want four at %d, end %d in session-lead", m, was, fileSize(t, lead))
 	}
 	quiet(t, ch, 150*time.Millisecond)
 
 	writeFile(t, lead, claudeLine("anew"))
-	if m := messageEvent(t, ch); !m.Reset || len(m.Messages) != 0 || m.End != fileSize(t, lead) {
-		t.Errorf("message after a shrink %+v, want a reset at %d", m, fileSize(t, lead))
+	if m := messageEvent(t, ch); !m.Reset || len(m.Messages) != 0 || m.End != fileSize(t, lead) ||
+		m.Session != "session-lead" {
+		t.Errorf("message after a shrink %+v, want a reset at %d in session-lead", m, fileSize(t, lead))
 	}
 	next := filepath.Join(t.TempDir(), "next.jsonl")
 	writeFile(t, next, claudeLine("a")+claudeLine("b"))
-	setLead(next)
-	if m := messageEvent(t, ch); !m.Reset || m.End != fileSize(t, next) {
-		t.Errorf("message after a new transcript %+v, want a reset at its end %d", m, fileSize(t, next))
+	setLead(next, "session-next")
+	if m := messageEvent(t, ch); !m.Reset || m.End != fileSize(t, next) || m.Session != "session-next" {
+		t.Errorf("message after a new transcript %+v, want a reset at its end %d in session-next", m, fileSize(t, next))
 	}
 	if n := screens.Load(); n != 0 {
 		t.Errorf("%d screen reads, want none for want=messages", n)
 	}
 }
 
-// TestStreamMessagesFrom: a stream whose messages_from is the end of the client's page first sends the rows of the
-// lines the file gained since that page, once; a reconnect with the last end sends only the lines gained since, so
-// nothing is lost or repeated; an offset past the file or one that is no line start (another session's file) is a reset
-// at the file's end, and one that is no offset is refused.
+// TestStreamMessagesFrom: a stream whose messages_from and messages_session are the client's page first sends the rows
+// of the lines the file gained since that page, once; a reconnect with the last end and session sends only the lines
+// gained since, so nothing is lost or repeated; an offset past the file or one that is no line start is a reset at the
+// file's end, one that is no offset is refused, and another session with a line break at the client's offset is a reset
+// with the new session (the case the offset alone misses).
 func TestStreamMessagesFrom(t *testing.T) {
 	t.Parallel()
-	s, a, lead, _, _, _ := messagesServer(t)
+	s, a, lead, setLead, _, _ := messagesServer(t)
 	for _, from := range []string{"-1", "x"} {
 		status, code, _ := refusal(t, get(t, s.Handler(),
 			"/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages&messages_from="+from))
@@ -457,26 +469,30 @@ func TestStreamMessagesFrom(t *testing.T) {
 	}
 	var page MessagesPage
 	decode(t, r, &page)
-	if len(page.Messages) != 3 || page.End != fileSize(t, lead) {
-		t.Fatalf("precondition: the page %d..%d has %d rows, want the file's three lines", page.Start, page.End,
-			len(page.Messages))
+	if len(page.Messages) != 3 || page.End != fileSize(t, lead) || page.Session != "session-lead" {
+		t.Fatalf("precondition: the page %d..%d has %d rows in session %q, want the file's three lines in session-lead",
+			page.Start, page.End, len(page.Messages), page.Session)
 	}
 
 	appendFile(t, lead, claudeLine("four"))
-	ch := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", page.End))
+	ch := streamQuery(t, s, a.lead,
+		fmt.Sprintf("&want=messages&messages_from=%d&messages_session=%s", page.End, page.Session))
 	m := messageEvent(t, ch)
 	if len(m.Messages) != 1 || m.Messages[0].Text != "four" || m.Messages[0].Off != page.End ||
-		m.End != fileSize(t, lead) || m.Reset {
-		t.Errorf("after the page and a line %+v, want four at %d, end %d", m, page.End, fileSize(t, lead))
+		m.End != fileSize(t, lead) || m.Session != page.Session || m.Reset {
+		t.Errorf("after the page and a line %+v, want four at %d, end %d in %q", m, page.End, fileSize(t, lead),
+			page.Session)
 	}
 	quiet(t, ch, 150*time.Millisecond)
 
 	appendFile(t, lead, claudeLine("five"))
-	again := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", m.End))
+	again := streamQuery(t, s, a.lead,
+		fmt.Sprintf("&want=messages&messages_from=%d&messages_session=%s", m.End, page.Session))
 	n := messageEvent(t, again)
 	if len(n.Messages) != 1 || n.Messages[0].Text != "five" || n.Messages[0].Off != m.End ||
-		n.End != fileSize(t, lead) || n.Reset {
-		t.Errorf("a reconnect at %d %+v, want five at %d alone, end %d", m.End, n, m.End, fileSize(t, lead))
+		n.End != fileSize(t, lead) || n.Session != page.Session || n.Reset {
+		t.Errorf("a reconnect at %d %+v, want five at %d alone, end %d in %q", m.End, n, m.End, fileSize(t, lead),
+			page.Session)
 	}
 	quiet(t, again, 150*time.Millisecond)
 
@@ -488,9 +504,33 @@ func TestStreamMessagesFrom(t *testing.T) {
 		{"past the file", size + 1},
 		{"inside a line", page.End + 1},
 	} {
-		past := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", c.from))
-		if m := messageEvent(t, past); !m.Reset || len(m.Messages) != 0 || m.End != size {
-			t.Errorf("messages_from %d (%s): %+v, want a reset at the file's end %d", c.from, c.name, m, size)
+		past := streamQuery(t, s, a.lead,
+			fmt.Sprintf("&want=messages&messages_from=%d&messages_session=%s", c.from, page.Session))
+		if m := messageEvent(t, past); !m.Reset || len(m.Messages) != 0 || m.End != size || m.Session != page.Session {
+			t.Errorf("messages_from %d (%s): %+v, want a reset at the file's end %d in %q", c.from, c.name, m, size,
+				page.Session)
 		}
 	}
+
+	// Another session whose first line breaks exactly at the client's offset: the offset is valid, so only the session
+	// id tells the stream the page is stale.
+	pad := int(page.End) - len(claudeLine(""))
+	if pad <= 0 {
+		t.Fatalf("precondition: the page end %d is shorter than one line", page.End)
+	}
+	bFirst := claudeLine(strings.Repeat("x", pad))
+	if len(bFirst) != int(page.End) {
+		t.Fatalf("precondition: the new session's first line is %d bytes, want a break at %d", len(bFirst), page.End)
+	}
+	bPath := filepath.Join(t.TempDir(), "session-b.jsonl")
+	writeFile(t, bPath, bFirst+claudeLine("b-two"))
+	setLead(bPath, "session-b")
+	other := streamQuery(t, s, a.lead,
+		fmt.Sprintf("&want=messages&messages_from=%d&messages_session=%s", page.End, page.Session))
+	if m := messageEvent(t, other); !m.Reset || len(m.Messages) != 0 || m.Session != "session-b" ||
+		m.End != fileSize(t, bPath) {
+		t.Errorf("a page from %q then session-b %+v, want a reset at its end %d in session-b", page.Session, m,
+			fileSize(t, bPath))
+	}
+	quiet(t, other, 150*time.Millisecond)
 }

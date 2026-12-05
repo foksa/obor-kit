@@ -149,8 +149,8 @@ export function createClient(opts: ClientOptions = {}) {
     // The agent-session API (v1): the agents, a screen, a page of an agent's chat rows (before: the offset it ends at,
     // absent the file's end; limit: its last rows), the stream of one agent's reads (want: status, screen, messages;
     // absent status and screen; messagesFrom: the end of the client's last message page, so the stream first sends the
-    // lines after it), and the writes, each with the client's call id (a retry with the same id gets serve's first
-    // answer).
+    // lines after it; messagesSession: that page's session, so another session is a reset), and the writes, each with the
+    // client's call id (a retry with the same id gets serve's first answer).
     agents: (p: string, s?: AbortSignal) => get<AgentRow[]>(`/api/v1/agents?project=${enc(p)}`, s),
     screen: (p: string, a: string, s?: AbortSignal) =>
       get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
@@ -161,9 +161,13 @@ export function createClient(opts: ClientOptions = {}) {
           (page.limit !== undefined ? `&limit=${page.limit}` : ""),
         s,
       ),
-    stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal, want?: string[], messagesFrom?: number) =>
+    stream: (
+      p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal, want?: string[], messagesFrom?: number,
+      messagesSession?: string,
+    ) =>
       stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}${want ? `&want=${want.map(enc).join(",")}` : ""}` +
-        (messagesFrom !== undefined ? `&messages_from=${messagesFrom}` : ""), on, s),
+        (messagesFrom !== undefined ? `&messages_from=${messagesFrom}` : "") +
+        (messagesSession !== undefined ? `&messages_session=${enc(messagesSession)}` : ""), on, s),
     prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),

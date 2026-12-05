@@ -662,20 +662,24 @@ export interface MessageRow {
   cut?: boolean;
 }
 
-// MessagesPage is /api/v1/agent/messages' answer: the rows of the whole lines between start and end (file offsets);
-// the page before it is asked with before=start, and start 0 is the file's first.
+// MessagesPage is /api/v1/agent/messages' answer: the agent's session id (the token a stream's messages_session is
+// compared with), the rows of the whole lines between start and end (file offsets); the page before it is asked with
+// before=start, and start 0 is the file's first.
 export interface MessagesPage {
+  session: string;
   messages: MessageRow[];
   start: number;
   end: number;
 }
 
-// MessageEvent is a stream's message event (want messages): the rows of the lines the transcript gained and the offset
-// after them; messages is an empty array on an event with no rows that is no reset, so a stream without messages_from
-// first sends its end and the client pages back from there; reset: the file shrank, the session has a new transcript or
-// messages_from is past the file or not a line start, so the rows shown are stale and the stream goes on from end.
+// MessageEvent is a stream's message event (want messages): the agent and its session id, the rows of the lines the
+// transcript gained and the offset after them; messages is an empty array on an event with no rows that is no reset, so
+// a stream without messages_from first sends its end and the client pages back from there; reset: the file shrank, the
+// session is another one or messages_from is past the file or not a line start, so the rows shown are stale and the
+// stream goes on from end.
 export interface MessageEvent {
   agent: string;
+  session: string;
   messages?: MessageRow[];
   end: number;
   reset?: boolean;
