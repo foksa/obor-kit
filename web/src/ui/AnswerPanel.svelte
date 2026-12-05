@@ -1,16 +1,4 @@
 <script lang="ts" module>
-  import type { Dialog } from "../lib/dialog";
-
-  // The keypad's keys, as the answer verb names them, with what the buttons and the pressed line show.
-  export const KEYPAD = [
-    { key: "up", label: "↑", name: "Up" },
-    { key: "down", label: "↓", name: "Down" },
-    { key: "left", label: "←", name: "Left" },
-    { key: "right", label: "→", name: "Right" },
-    { key: "enter", label: "Enter", name: "Enter" },
-    { key: "esc", label: "Esc", name: "Esc" },
-  ] as const;
-
   /** The line under the choices when no rule finds the selected one: a text screen, and a styled one. */
   export const UNSEEN_TEXT =
     "This terminal's screen has no colours, so the highlighted choice can't be seen. Tap a number: Enter would pick whichever is highlighted.";
@@ -28,11 +16,6 @@
     if (/^[1-9]$/.test(key)) return key;
     return DESKTOP[key] ?? "";
   }
-
-  // takesText is whether the panel can open its free-text box on dialog: the kind's dialog takes a digit and text, and
-  // a free-text choice is among its choices.
-  export const takesText = (dialog: Dialog | null, digits: boolean, text: boolean): boolean =>
-    digits && text && !!dialog?.choices.some((c) => c.free);
 </script>
 
 <script lang="ts">
@@ -49,7 +32,8 @@
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
-  import { styled, type Choice } from "../lib/dialog";
+  import { KEYPAD, takesText } from "../lib/console";
+  import { styled, type Choice, type Dialog } from "../lib/dialog";
   import type { Row } from "../lib/sgr";
   import TextField from "./TextField.svelte";
 

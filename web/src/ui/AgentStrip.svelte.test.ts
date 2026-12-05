@@ -41,8 +41,7 @@ describe("AgentStrip", () => {
       row("pj-gone", "role", ""),
     ]);
     expect(cards(t).map((c) => c.dataset.agent)).toEqual(["pj-l2", "pj-l3", "pj-l1", "pj-rev", "pj-lead"]);
-    const words = cards(t).map((c) => c.querySelector(".st")?.textContent?.trim());
-    expect(words).toEqual(["waiting for you 40s", "waiting for you 2m", "working", "working", "idle"]);
+    expect(cards(t)[0].querySelector(".st")?.textContent?.trim(), "a card's status in words: agentWords").toBe("waiting for you 40s");
     expect(cards(t)[0].getAttribute("href"), "a card opens the console").toBe("#/a/pj/pj-l2");
     expect(cards(t)[0].textContent, "a worker's card names its task").toContain("T-02");
     expect(t.querySelector("ul.strip")?.children.length, "one list of cards").toBe(5);

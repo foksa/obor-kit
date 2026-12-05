@@ -5,7 +5,8 @@ import { termVars } from "../lib/sgr";
 import appCSS from "../app.css?raw";
 import screenSource from "./ScreenView.svelte?raw";
 import uiCSS from "@ui-sdk/core/web.css?raw";
-import ScreenView, { screenLine, type Screen } from "./ScreenView.svelte";
+import type { Screen } from "../lib/screen";
+import ScreenView from "./ScreenView.svelte";
 
 // ScreenView on ui-sdk's scroll area, in jsdom: a screen's rows (sgr.ts) on the terminal surface in a named region that
 // follows its end, holds while the reader is scrolled up (counting the screens it does not show), and returns with the
@@ -791,14 +792,5 @@ describe("ScreenView", () => {
       expect(bar(r.target)).toBeNull();
       expect(r.chip().textContent?.trim(), "no update counted").toBe("Live ↓");
     });
-  });
-
-  test.each([
-    ["herdr's ansi", { text: "a", styled: "\x1b[1ma", format: "ansi" }, "Screen: styled"],
-    ["Rex's vt", { text: "a", styled: "\x1b[1ma", format: "vt" }, "Screen: styled"],
-    ["a text read", { text: "a", styled: "", format: "text" }, "Screen: text (hc gives no colours)"],
-    ["none read yet", null, ""],
-  ] as [string, Screen | null, string][])("the facts line: %s", (_, s, want) => {
-    expect(screenLine(s)).toBe(want);
   });
 });

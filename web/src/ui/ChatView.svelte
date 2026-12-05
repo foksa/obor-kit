@@ -49,7 +49,7 @@
   import {
     createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
   } from "@ui-sdk/svelte/scroll-area";
-  import { nextPage, type Chat } from "../client/session";
+  import { nextPage, type Chat } from "../client/chat";
   import { clock } from "../lib/format";
   import { md } from "../lib/md";
   import { href } from "../lib/route";

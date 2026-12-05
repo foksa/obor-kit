@@ -3,11 +3,12 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
 import {
   BLOCKED_MS, emptyWrites, noEvidence, observe, restoreWrites, settle, writeTo, type Evidence, type Writes,
-} from "../client/session";
+} from "../lib/writes";
 import type { AgentRow } from "../client/types";
 import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
-import ControlSlot, { submit } from "./ControlSlot.svelte";
+import { submit } from "../lib/console";
+import ControlSlot from "./ControlSlot.svelte";
 import {
   area, BLOCKED, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
   typeAndSend, worker, workerOn,

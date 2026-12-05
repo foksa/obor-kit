@@ -1,7 +1,8 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
-import { answerDraftLabel, BLOCKED_MS, emptyWrites, REASK_EVERY_MS, WARN_MS, type Target } from "../client/session";
+import { WARN_MS } from "../client/session";
+import { answerDraftLabel, BLOCKED_MS, emptyWrites, REASK_EVERY_MS, type Target } from "../lib/writes";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import agentSource from "./Agent.svelte?raw";

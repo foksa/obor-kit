@@ -5,10 +5,10 @@
 // agent's evidence is fresh only while a page subscribes to it: the last unsubscribe keeps its late blocked refusal.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../client/api";
+import { refusalText } from "../client/session";
 import {
-  BLOCKED_MS, DONE_MS, REASK_FOR_MS, begin, draftOf, finish, refusalText, sendWrite, sentTo, setDraft, type Target,
-  type Writes,
-} from "../client/session";
+  BLOCKED_MS, DONE_MS, REASK_FOR_MS, begin, draftOf, finish, sendWrite, sentTo, setDraft, type Target, type Writes,
+} from "./writes";
 import type { AgentRow } from "../client/types";
 import { PageWrites, pageWrites, writesKey } from "./writes.svelte";
 

@@ -1,12 +1,12 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
-import { writeTo } from "../client/session";
+import { writeTo } from "../lib/writes";
 import type { AgentRow } from "../client/types";
 import { tick } from "../lib/clock.svelte";
 import { feed } from "../lib/feed.svelte";
+import { reflowSaved, type Screen } from "../lib/screen";
 import AgentHeader from "./AgentHeader.svelte";
-import { reflowSaved, type Screen } from "./ScreenView.svelte";
 import { button, can, click, flush, lead, ok, serve, stubBrowser, workerOn } from "./testkit";
 
 // AgentHeader in jsdom: the status line in words (role, task chip, lane, status with its age, staleness), Interrupt
@@ -59,13 +59,7 @@ describe("AgentHeader", () => {
     expect(target.querySelector(".sline a.chip")?.getAttribute("href")).toBe("#/t/pj/T-07");
     expect(target.querySelector(".sline")?.textContent).toContain("worker");
     expect(target.querySelector(".sline")?.textContent).toContain("lane L-02");
-    expect(words(target)).toBe("working 2m");
-    props.row = { ...lead({}, "blocked"), since: 960 };
-    await flush();
-    expect(words(target)).toBe("waiting for you 40s");
-    props.row = { ...lead({}), status: undefined };
-    await flush();
-    expect(words(target)).toBe("not running");
+    expect(words(target), "agentWords at the clock's now").toBe("working 2m");
     expect(target.textContent).not.toContain("status stale");
     props.stale = "serve went away";
     await flush();

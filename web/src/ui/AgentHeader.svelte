@@ -13,15 +13,15 @@
   import {
     Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuTrigger,
   } from "@ui-sdk/svelte/menu";
-  import { saveReflow, screenLine, type Screen } from "./ScreenView.svelte";
-  import { callId, emptyWrites, unresolved, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
-  import { agentStatusText, dur } from "../lib/format";
+  import { agentWords, waitingOthers } from "../lib/agents";
   import { tick } from "../lib/clock.svelte";
-  import { href, type AgentView } from "../lib/route";
-  import { canInterruptNow, submit } from "./ControlSlot.svelte";
+  import { canInterruptNow, submit } from "../lib/console";
   import { feed } from "../lib/feed.svelte";
-  import AgentPicker, { waitingOthers } from "./AgentPicker.svelte";
+  import { href, type AgentView } from "../lib/route";
+  import { saveReflow, screenLine, type Screen } from "../lib/screen";
+  import { callId, emptyWrites, unresolved, type Target, type Write, type Writes } from "../lib/writes";
+  import AgentPicker from "./AgentPicker.svelte";
   import Dot from "./Dot.svelte";
   import TaskLink from "./TaskLink.svelte";
 
@@ -51,13 +51,7 @@
   const touch = new MediaQuery("pointer: coarse");
 
   const status = $derived(row?.status || "");
-  const age = $derived(row?.since ? tick.now - row.since : 0);
-  const words = $derived.by(() => {
-    if (!row) return "no session";
-    if (!status || status === "stopped") return "not running";
-    if (status === "blocked") return agentStatusText(status, age);
-    return status === "working" && age > 0 ? `working ${dur(age)}` : status;
-  });
+  const words = $derived(agentWords(row, tick.now));
 
   const waiting = $derived(waitingOthers(feed.items, project, agent));
   const switchLabel = $derived(

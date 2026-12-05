@@ -5,11 +5,11 @@
 // asks an indeterminate send again with its own call id every REASK_EVERY_MS within REASK_FOR_MS of its first
 // indeterminate answer, then it waits for the owner (Ask again or Discard). A page subscribes its agent while it lives:
 // an agent's evidence is fresh only while some page subscribes to it, so the last unsubscribe marks its last row stale
-// and no rule or timer settles a write on a row nobody reads. The rules live in client/session.ts.
+// and no rule or timer settles a write on a row nobody reads. The rules live in writes.ts.
 import {
   answerOf, emptyWrites, finish, markStale, nextAsk, nextDeadline, noEvidence, observe as observeRule, restoreWrites,
   settle, writeTo, REASK_FOR_MS, type Evidence, type Write, type Writes,
-} from "../client/session";
+} from "./writes";
 import type { AgentRow } from "../client/types";
 import { api } from "./client";
 
