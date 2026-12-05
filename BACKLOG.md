@@ -49,6 +49,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (lead 12-05, advice `docs/research/narrow-screen-advice.md` task 5) After T-1839 merges: bring the owner one choice on
+  push vs poll (the reopened "no PTY stream" trial default) together with "Fit the pane to this panel" on hc and Rex
+  (an action the owner takes, the pty at the panel's size, restored on leaving): both need a long-lived connection per
+  watched pane. Check T-1839 has its push section (the advisor found none in the draft).
 - (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
