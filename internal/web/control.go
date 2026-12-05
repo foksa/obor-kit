@@ -73,23 +73,23 @@ type resumeBody struct {
 // disabled are 403, too_long is 413, an answer's bad_key (a key outside its set) is 400, a start's no_type (the
 // config lacks the role's type) is 422, a start the launcher failed is 502, and serve_down is 503.
 var refusalStatus = map[string]int{
-	wire.StartRunning:     http.StatusConflict,
-	wire.StartNoSession:   http.StatusConflict,
-	wire.StartLane:        http.StatusForbidden,
-	wire.StartNoType:      http.StatusUnprocessableEntity,
-	wire.StartFailed:      http.StatusBadGateway,
-	codeBlocked:           http.StatusConflict,
-	wire.AnswerNotBlocked: http.StatusConflict,
-	wire.AnswerNoText:     http.StatusConflict,
-	wire.AnswerBadKey:     http.StatusBadRequest,
-	codeNoAgent:           http.StatusNotFound,
-	codeStopped:           http.StatusConflict,
-	codeNotIdentified:     http.StatusConflict,
-	codeWorker:            http.StatusForbidden,
-	codeIntegrator:        http.StatusForbidden,
-	codeDisabled:          http.StatusForbidden,
-	codeTooLong:           http.StatusRequestEntityTooLarge,
-	codeServeDown:         http.StatusServiceUnavailable,
+	wire.StartRunning:        http.StatusConflict,
+	wire.StartNoSession:      http.StatusConflict,
+	wire.StartLane:           http.StatusForbidden,
+	wire.StartNoType:         http.StatusUnprocessableEntity,
+	wire.StartFailed:         http.StatusBadGateway,
+	wire.PromptBlocked:       http.StatusConflict,
+	wire.AnswerNotBlocked:    http.StatusConflict,
+	wire.AnswerNoText:        http.StatusConflict,
+	wire.AnswerBadKey:        http.StatusBadRequest,
+	wire.PromptNoAgent:       http.StatusNotFound,
+	wire.PromptStopped:       http.StatusConflict,
+	wire.PromptNotIdentified: http.StatusConflict,
+	wire.PromptWorker:        http.StatusForbidden,
+	wire.PromptIntegrator:    http.StatusForbidden,
+	wire.Disabled:            http.StatusForbidden,
+	wire.PromptTooLong:       http.StatusRequestEntityTooLarge,
+	wire.PromptServeDown:     http.StatusServiceUnavailable,
 }
 
 // promptAPI is POST /api/v1/agent/prompt: the owner's text typed into the named agent's pane by the project's serve,
@@ -241,30 +241,26 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 		return
 	}
 	if errors.Is(err, errServeDown) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, fmt.Sprintf("%s: %v", p.Name, err))
+		refuseV1(w, http.StatusServiceUnavailable, wire.PromptServeDown, fmt.Sprintf("%s: %v", p.Name, err))
 		return
 	}
 	fail(w, http.StatusBadRequest, err.Error())
 }
 
-// refusalCode is err's refusal code (wire.Refusal's, or any coded error's; "" when it carries none).
+// refusalCode is err's refusal code: serve's wire.Refusal's, "" when err is none.
 func refusalCode(err error) string {
 	var r *wire.Refusal
 	if errors.As(err, &r) {
 		return r.Code
 	}
-	var coded interface{ Code() string }
-	if errors.As(err, &coded) {
-		return coded.Code()
-	}
 	return ""
 }
 
-// projectV1Name is the project named by a v1 write's body field: ok false when the refusal is written. A missing or
-// unknown project is not_identified (there is nothing of that name to identify).
+// projectV1Name is the project named by a v1 write's body field: ok false when the refusal is written. A missing
+// project is no_project (400), and so is one obor does not register (404).
 func (s *Server) projectV1Name(w http.ResponseWriter, name string) (project.Project, bool) {
 	if name == "" {
-		refuseV1(w, http.StatusBadRequest, codeNotIdentified, "missing project")
+		refuseV1(w, http.StatusBadRequest, codeNoProject, "missing project")
 		return project.Project{}, false
 	}
 	for _, p := range s.projects() {
@@ -272,6 +268,6 @@ func (s *Server) projectV1Name(w http.ResponseWriter, name string) (project.Proj
 			return p, true
 		}
 	}
-	refuseV1(w, http.StatusNotFound, codeNotIdentified, "no such project: "+name)
+	refuseV1(w, http.StatusNotFound, codeNoProject, "no such project: "+name)
 	return project.Project{}, false
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"obor/internal/app/event"
+	"obor/internal/app/wire"
 	"obor/internal/view"
 )
 
@@ -44,8 +45,8 @@ type Attention struct {
 	URL     string `json:"url"`
 }
 
-// feedDown is one project whose state the feed cannot read now: serve is down (codeServeDown: its rows are there
-// without status and it has no attention items) or the read failed (codeDisabled: the project is left out).
+// feedDown is one project whose state the feed cannot read now: serve is down (wire.PromptServeDown: its rows are there
+// without status and it has no attention items) or the read failed (codeUnreadable: the project is left out).
 type feedDown struct {
 	project string
 	code    string
@@ -68,7 +69,7 @@ func (s *Server) feedRead(ctx context.Context, now int64) feed {
 		read, err := s.rowsRead(pctx, p.Root)
 		cancel()
 		if err != nil {
-			f.down = append(f.down, feedDown{project: p.Name, code: codeDisabled, why: err.Error()})
+			f.down = append(f.down, feedDown{project: p.Name, code: codeUnreadable, why: err.Error()})
 			continue
 		}
 		rows := s.withDialogs(ctx, p.Root, read, s.withMessages(read, agentRows(read, now)))
@@ -77,7 +78,7 @@ func (s *Server) feedRead(ctx context.Context, now int64) feed {
 		}
 		f.rows = append(f.rows, rows...)
 		if serveDown(read.Project) {
-			f.down = append(f.down, feedDown{project: p.Name, code: codeServeDown, why: serveDownMsg(read.Project)})
+			f.down = append(f.down, feedDown{project: p.Name, code: wire.PromptServeDown, why: serveDownMsg(read.Project)})
 			continue
 		}
 		f.items = append(f.items, attentionOf(p.Name, rows, read.Project, now)...)
@@ -151,7 +152,7 @@ func (s *Server) attentionAPI(w http.ResponseWriter, r *http.Request) {
 // every two seconds, sends `agents` with every project's rows and `attention` with the items, each the first time and
 // then only when its JSON changes. A project whose serve is down contributes its rows without status and no items, and
 // the stream sends `unavailable` with serve_down once per failure spell, naming its project; a project whose
-// read fails is left out and sends unavailable with disabled once, also naming its project. Each poll reads the clock
+// read fails is left out and sends unavailable with unreadable once, also naming its project. Each poll reads the clock
 // and the change key leaves out the since values that come from a pane's age, so a live age and the two clocks'
 // rounding never resend an unchanged list.
 func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
@@ -163,7 +164,7 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, "a stream needs a flushing response")
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, "a stream needs a flushing response")
 		return
 	}
 	w.WriteHeader(http.StatusOK)

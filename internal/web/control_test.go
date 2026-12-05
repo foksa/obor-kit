@@ -115,15 +115,15 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		code   string
 		status int
 	}{
-		{codeBlocked, http.StatusConflict},
-		{codeNoAgent, http.StatusNotFound},
-		{codeStopped, http.StatusConflict},
-		{codeNotIdentified, http.StatusConflict},
-		{codeWorker, http.StatusForbidden},
-		{codeIntegrator, http.StatusForbidden},
-		{codeDisabled, http.StatusForbidden},
-		{codeTooLong, http.StatusRequestEntityTooLarge},
-		{codeServeDown, http.StatusServiceUnavailable},
+		{wire.PromptBlocked, http.StatusConflict},
+		{wire.PromptNoAgent, http.StatusNotFound},
+		{wire.PromptStopped, http.StatusConflict},
+		{wire.PromptNotIdentified, http.StatusConflict},
+		{wire.PromptWorker, http.StatusForbidden},
+		{wire.PromptIntegrator, http.StatusForbidden},
+		{wire.Disabled, http.StatusForbidden},
+		{wire.PromptTooLong, http.StatusRequestEntityTooLarge},
+		{wire.PromptServeDown, http.StatusServiceUnavailable},
 		{wire.AnswerNotBlocked, http.StatusConflict},
 		{wire.StartNoSession, http.StatusConflict},
 		{wire.StartFailed, http.StatusBadGateway},
@@ -143,6 +143,39 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 	}
 }
 
+// A body with no project is 400 no_project and one naming a project obor does not register 404 no_project, on every
+// write, and serve is never asked.
+func TestControlProjectRefusalsAreNoProject(t *testing.T) {
+	for _, route := range controlRoutes {
+		for _, c := range []struct {
+			name, project string
+			status        int
+		}{
+			{"missing", "", http.StatusBadRequest},
+			{"unknown", "nope", http.StatusNotFound},
+		} {
+			_, _, s := fixture(t)
+			called := false
+			s.Call = func(context.Context, string, wire.Req) (string, error) {
+				called = true
+				return "ok", nil
+			}
+			body := strings.Replace(route.body, `"project":"pj"`, `"project":"`+c.project+`"`, 1)
+			if body == route.body {
+				t.Fatalf("%s: the body %s names no project pj to replace", route.name, route.body)
+			}
+			status, code, msg := refusal(t, post(s.Handler(), route.url, body, DefaultListen))
+			if status != c.status || code != codeNoProject || msg == "" {
+				t.Errorf("%s, %s project: %d %q %q, want %d %q and its prose", route.name, c.name, status, code, msg,
+					c.status, codeNoProject)
+			}
+			if called {
+				t.Errorf("%s, %s project: serve was asked", route.name, c.name)
+			}
+		}
+	}
+}
+
 // Serve not there is 503 with serve_down, on every write, even though the transport's error carries no code.
 func TestControlServeDownIs503(t *testing.T) {
 	for _, route := range controlRoutes {
@@ -152,8 +185,8 @@ func TestControlServeDownIs503(t *testing.T) {
 		}
 		w := post(s.Handler(), route.url, route.body, DefaultListen)
 		status, code, _ := refusal(t, w)
-		if status != http.StatusServiceUnavailable || code != codeServeDown {
-			t.Errorf("%s with serve down: %d %q, want 503 %q", route.url, status, code, codeServeDown)
+		if status != http.StatusServiceUnavailable || code != wire.PromptServeDown {
+			t.Errorf("%s with serve down: %d %q, want 503 %q", route.url, status, code, wire.PromptServeDown)
 		}
 	}
 }

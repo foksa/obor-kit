@@ -328,7 +328,8 @@ func TestMessagesCan(t *testing.T) {
 
 // TestMessagesAPI: the route answers the page of the lead's transcript that ends at before (the file's end without
 // it) with the lead's session, its last rows with limit and the page before by start; an agent with no transcript is
-// 404 no_messages, an unknown one 404 no_agent, and a before that is no offset 400 disabled.
+// 404 no_messages, an unknown one 404 no_agent, and a before that is no offset or a limit that is no positive number
+// 400 bad_request.
 func TestMessagesAPI(t *testing.T) {
 	t.Parallel()
 	s, a, lead, _, _, _ := messagesServer(t)
@@ -373,8 +374,9 @@ func TestMessagesAPI(t *testing.T) {
 		status      int
 	}{
 		{"&agent=" + a.reviewer, codeNoMessages, http.StatusNotFound},
-		{"&agent=nobody", codeNoAgent, http.StatusNotFound},
-		{"&agent=" + a.lead + "&before=-1", codeDisabled, http.StatusBadRequest},
+		{"&agent=nobody", wire.PromptNoAgent, http.StatusNotFound},
+		{"&agent=" + a.lead + "&before=-1", codeBadRequest, http.StatusBadRequest},
+		{"&agent=" + a.lead + "&limit=0", codeBadRequest, http.StatusBadRequest},
 	} {
 		status, code, msg := refusal(t, get(t, h, "/api/v1/agent/messages?project=pj"+c.query))
 		if status != c.status || code != c.code || msg == "" {
@@ -430,8 +432,8 @@ func TestStreamMessages(t *testing.T) {
 	t.Parallel()
 	s, a, lead, setLead, _, screens := messagesServer(t)
 	status, code, _ := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages,chat"))
-	if status != http.StatusBadRequest || code != codeDisabled {
-		t.Errorf("want=messages,chat: %d %s, want 400 disabled", status, code)
+	if status != http.StatusBadRequest || code != codeBadRequest {
+		t.Errorf("want=messages,chat: %d %s, want 400 bad_request", status, code)
 	}
 	ch := streamQuery(t, s, a.lead, "&want=messages")
 	if m := messageEvent(t, ch); m.Messages == nil || len(m.Messages) != 0 || m.End != fileSize(t, lead) ||
@@ -477,8 +479,8 @@ func TestStreamMessagesFrom(t *testing.T) {
 	for _, from := range []string{"-1", "x"} {
 		status, code, _ := refusal(t, get(t, s.Handler(),
 			"/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages&messages_from="+from))
-		if status != http.StatusBadRequest || code != codeDisabled {
-			t.Errorf("messages_from=%s: %d %s, want 400 disabled", from, status, code)
+		if status != http.StatusBadRequest || code != codeBadRequest {
+			t.Errorf("messages_from=%s: %d %s, want 400 bad_request", from, status, code)
 		}
 	}
 	r := get(t, s.Handler(), "/api/v1/agent/messages?project=pj&agent="+a.lead)
