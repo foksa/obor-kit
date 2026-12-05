@@ -65,7 +65,7 @@ import (
 
 const (
 	causeStopped = "stopped" // a watchdog needs-you's cause: the worker's turn ended on an API error
-	// causeInterrupted is a resumed fact's cause: the interrupted worker's next active sample (interrupt.go)
+	// causeInterrupted is a resumed fact's cause: the end of an interrupted worker's wait (interrupt.go)
 	causeInterrupted = "interrupted"
 )
 
@@ -285,8 +285,9 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 }
 
 // turnCall answers the socket's turn request (a worker's UserPromptSubmit or Stop hook): a new turn of agent c.Agent
-// began or ended (c.Ended), so its task's stop, in force, ends (turnDecide): fact resumed (cause stopped). Nothing in
-// force (the usual case), or no open task: nothing recorded. A repeat finds the stop ended: no call id needed.
+// began or ended (c.Ended), so its task's stop, in force, ends (turnDecide): fact resumed (cause stopped); else its
+// interrupt wait, in force, ends at the turn's start (interruptEnds): fact resumed (cause interrupted). Nothing in
+// force (the usual case), or no open task: nothing recorded. A repeat finds it ended: no call id needed.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -301,17 +302,29 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 		return a.roleTurn(p, c)
 	}
 	task, w := p.stoppedTask(c.Lane, c.Agent)
-	if w == nil || turnDecide(turnCase{stopped: p.stops(task), worked: true, ended: c.Ended}) == turnNone {
+	if w == nil {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
-	v := verdict{step: event.StepResumed, cause: causeStopped, pane: w.agent}
+	v, ended := verdict{step: event.StepResumed, pane: w.agent}, ""
+	ev := waitTurnStart
+	if c.Ended {
+		ev = waitTurnEnd
+	}
+	switch {
+	case turnDecide(turnCase{stopped: p.stops(task), worked: true, ended: c.Ended}) != turnNone:
+		v.cause, ended = causeStopped, "stop"
+	case p.interrupted(task) && interruptEnds(waitCase{ev: ev}):
+		v.cause, ended = causeInterrupted, "interrupt"
+	default:
+		return "TURN " + c.Agent + " (no stop)", nil
+	}
 	if at, _ := a.agentOf(p, w.lane); at.State == Identified {
 		v.pane = at.Pane
 	}
 	if !a.fact(p, task, w, v) {
 		return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodTurn, p.name)
 	}
-	return "TURN " + c.Agent + " (the stop of " + task + " ended)", nil
+	return "TURN " + c.Agent + " (the " + ended + " of " + task + " ended)", nil
 }
 
 // roleTurn is turnCall for role agent c.Agent (under mu, released while the fact is recorded), by turnDecide: its

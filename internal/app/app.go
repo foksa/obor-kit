@@ -267,8 +267,8 @@ type proj struct {
 type folded struct {
 	active map[string][]event.Record // task → its watchdog facts since the last resumed
 	woke   map[string]time.Time      // task → its stopped worker's first wake since the last resumed (stopwake.go)
-	// interrupted: the open tasks whose worker the owner or the lead interrupted, until its next active sample, a
-	// resumed fact, an answer (obor resume) or the task's end (interrupt.go).
+	// interrupted: the open tasks whose worker the owner or the lead interrupted, until the wait ends (interrupt.go:
+	// interruptEnds).
 	interrupted map[string]bool
 	// calls: answered verdict calls: the stored reply by <method>.<call id>; verdicts: how many verdict results were
 	// folded (a start row holds the count at its start: "a verdict came since its start", rolestop.go).
@@ -329,6 +329,9 @@ type watch struct {
 	agent      port.Pane // the last pane an agent ran in while the lane held the task (ID "": none yet)
 	lost       time.Time // since when the lane's panes run no agent (zero: one runs)
 	quietTimer           // the stall timer's quiet time
+	// idleSeen: the agent's status was ready at a sample since its interrupt (a working status after it is a new
+	// turn: interruptEnds)
+	idleSeen bool
 }
 
 // unread: w's lane could not be read at the last check (unknown): the watchdog keeps its task and facts and

@@ -254,7 +254,8 @@ func TestResumeLineToAnIdleWorker(t *testing.T) {
 
 // The owner interrupts a working lane worker through serve's socket; it waits idle while the watchdog ticks past its
 // Idle, and is neither stalled nor needs-you; obor resume "<text>" reaches it as a line, its job still open in the
-// same attempt. The line ends the wait: a quiet spell after it stalls.
+// same attempt. The line ends the wait: a quiet spell after it stalls. Interrupted again, the worker's turn-start hook
+// ends the wait: a quiet spell after it stalls again.
 func TestInterruptThenResumeFlow(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -289,5 +290,21 @@ func TestInterruptThenResumeFlow(t *testing.T) {
 		r.later(2 * time.Hour)
 		r.later(2 * time.Hour)
 		r.waitStep("0 fact stalled{idle}")
+
+		// interrupted again, the worker's next turn starts (its hook): the wait ends, a quiet spell stalls again
+		if n := r.count("0 fact resumed"); n != 0 {
+			t.Fatalf("precondition: %d resumed facts before the turn", n)
+		}
+		if reply, err := r.ask(&wire.InterruptReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", CallID: "x2"},
+			Source: "cli"}); err != nil || reply != "INTERRUPTED pj-l-01 (pane w1:p1)" {
+			t.Fatalf("the second interrupt: %q, %v", reply, err)
+		}
+		if _, err := r.turnCall(); err != nil {
+			t.Fatal(err)
+		}
+		r.waitFor("the interrupt's end", func() bool { return r.count("0 fact resumed") == 1 })
+		r.later(2 * time.Hour)
+		r.later(2 * time.Hour)
+		r.waitFor("a second stall", func() bool { return r.count("0 fact stalled{idle}") == 2 })
 	})
 }

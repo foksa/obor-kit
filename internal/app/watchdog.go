@@ -173,7 +173,8 @@ type verdict struct {
 // judge is the watchdogs' decision for task (docs/state-model.md rows 10–15), from the observed panes, the task's
 // facts and ev, the evidence sampled by pane. Its lane's panes running no agent after one ran for the task: the pane
 // exited, or the agent did and its shell stays (after Gone: a restart takes a moment). Working: activity, the stall
-// ends. Blocked: the owner is needed at once, its text the question a person answers in the pane. Ready: sample.
+// ends (an interrupt wait by its own rule, interruptEnds). Blocked: the owner is needed at once, its text the question
+// a person answers in the pane. Ready: sample.
 func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string]*evidence) verdict {
 	at, panes := a.agentOf(p, w.lane)
 	if at.State == Ambiguous { // two panes claim the lane's agent: the owner says which, after Gone
@@ -201,8 +202,13 @@ func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string
 	v := verdict{pane: o}
 	switch {
 	case o.Status == "working":
-		if p.watched(task) && !p.stops(task) { // a worker's question stays: working does not end it; nor does
-			// it end a stop: only the next turn's hook does (turnCall)
+		switch {
+		case p.stops(task): // only the next turn's hook ends a stop (turnCall)
+		case p.interrupted(task): // the interrupt wait's rule decides: a working status straight after it is no turn
+			if interruptEnds(waitCase{ev: waitWorking, hooked: p.turnHooked(o.Agent), idleSeen: w.idleSeen}) {
+				v.step, v.cause = event.StepResumed, causeInterrupted
+			}
+		case p.watched(task): // a worker's question stays: working does not end it
 			v.step = event.StepResumed
 		}
 	case o.Status == "blocked":
@@ -213,6 +219,7 @@ func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string
 			}
 		}
 	case Ready(o.Status):
+		w.idleSeen = true // an interrupt resets it (foldInterrupt)
 		if e := ev[o.ID]; e != nil {
 			a.sample(p, task, w, now, e, &v)
 		}
@@ -237,7 +244,8 @@ const reasonStalled = "stalled"
 // or blocked, the agent or its pane changed, the task changed, a replay.
 //
 //	active                                       → quietSince = 0; stalled, escalated or interrupted in force: fact
-//	                                             resumed (asks stays: obor resume ends it)
+//	                                             resumed, cause interrupted for an interrupt (interruptEnds; asks
+//	                                             stays: obor resume ends it)
 //	unknown, or a reset event                    → quietSince = 0 (unknown keeps seenWrite)
 //	quiet, no baseline                           → quietSince = now (no fact)
 //	quiet, asks or interrupted in force          → nothing (the worker waits on its question, row 16a, or on the
@@ -257,11 +265,12 @@ func (a *App) sample(p *proj, task string, w *watch, now time.Time, e *evidence,
 	active, due := w.sample(now, e, a.opt.Idle)
 	switch {
 	case active:
-		if (stalled || escalated || interrupted) && !p.stops(task) { // a stop ends only with the next turn's hook (turnCall)
+		switch {
+		case p.stops(task): // a stop ends only with the next turn's hook (turnCall)
+		case interrupted && interruptEnds(waitCase{ev: waitActive}):
+			v.step, v.cause = event.StepResumed, causeInterrupted
+		case stalled || escalated:
 			v.step = event.StepResumed
-			if !stalled && !escalated {
-				v.cause = causeInterrupted
-			}
 		}
 	case !due, asked: // a worker waiting on its question is not stalled: the owner is told already
 	case !stalled:
