@@ -19,6 +19,7 @@ afterEach(() => {
   cleanup = undefined;
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
   location.hash = "";
 });
 
@@ -28,6 +29,28 @@ const detail = (over: Partial<AgentDetail> = {}): AgentDetail => ({
 });
 
 const sse = (events: { event: string; data: unknown }[]) => events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+
+// A visual viewport stand-in that counts the resize listeners a page adds and removes on it.
+class FakeViewport extends EventTarget {
+  height = 400;
+  offsetTop = 0;
+  adds = 0;
+  removes = 0;
+  override addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+    if (type === "resize") this.adds++;
+    super.addEventListener(type, callback, options);
+  }
+  override removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) {
+    if (type === "resize") this.removes++;
+    super.removeEventListener(type, callback, options);
+  }
+}
+
+function countViewport() {
+  const vv = new FakeViewport();
+  Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+  return vv;
+}
 
 // obor web answers GETs by route (the stream stays open after its events until the page goes; streamCode refuses it)
 // and the writes in order; push sends one more stream event.
@@ -305,5 +328,28 @@ describe("the agent console", () => {
     expect(outcomes(target)).toEqual([why]);
     await click(button(target, "Dismiss"), "Dismiss");
     expect(outcomes(target)).toEqual([]);
+  });
+
+  test("unmount removes the resize listener it registered on the visual viewport", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    expect(vv.adds, "registered on mount").toBe(1);
+    cleanup?.();
+    cleanup = undefined;
+    expect(vv.removes, "removed when the console goes").toBe(1);
+  });
+
+  test("after unmount a focus elsewhere leaves the viewport height unset", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    cleanup?.();
+    cleanup = undefined;
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "cleared with the console").toBe("");
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    vv.dispatchEvent(new Event("resize"));
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "another page's box is none of its business").toBe("");
   });
 });
