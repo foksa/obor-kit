@@ -3,11 +3,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient, type StreamEvent } from "./api";
 import {
-  answerNote, applyEvent, asking, begin, BLOCKED_MS, dismiss, DONE_MS, emptySession, emptyWrites, endedLabel, finish,
-  followAgent, gone, lost, nextAsk, nextDeadline, noEvidence, noteGone, observe, refusalText, restoreWrites, sentTo,
-  setDraft, settle, shownSend, targetKey, tooLong, type Evidence, type Sent, type Session, type Target, type Writes,
+  answerNote, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
+  emptySession, emptyWrites, endedLabel, finish, followAgent, gone, lost, nextAsk, nextDeadline, nextPage, noEvidence,
+  noteGone, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shownSend, targetKey,
+  tooLong, type Chat, type Evidence, type Sent, type Session, type Target, type Writes,
 } from "./session";
-import type { AgentRow } from "./types";
+import type { AgentRow, MessageEvent, MessageRow, MessagesPage } from "./types";
 
 const lead: AgentRow = {
   name: "pj-lead", role: "lead", status: "working",
@@ -80,6 +81,116 @@ describe("followAgent", () => {
     expect(seen[3].stale.screen).toBe("obor serve is not running");
     expect(seen[3].refused).toEqual({ code: "serve_down", text: "obor serve is not running for this project." });
     expect(urls.length).toBe(2);
+  });
+});
+
+// The chat reader's rule: a scripted sequence of stream events (ev) and pages (page, with the reset count it was asked
+// in: "now" the chat's at that step), each step checked by the rows held, the next page's offset and the resume point.
+const row = (off: number, text: string, role = "assistant"): MessageRow => ({ role, text, off });
+type Step =
+  | { ev: MessageEvent }
+  | { page: MessagesPage; asked?: "now" | "before" };
+type Want = { texts: string[]; next: number | null; paged?: boolean; from?: { from?: number; session?: string } };
+
+describe("the chat reader's rule", () => {
+  const first: Step = { ev: { agent: "a", session: "s1", messages: [], end: 300 } };
+  const tail: Step = { page: { session: "s1", messages: [row(100, "A"), row(200, "B")], start: 100, end: 300 } };
+  const cases: [string, [Step, Want][]][] = [
+    ["first the stream's end, then the page back from it", [
+      [first, { texts: [], next: 300, paged: false, from: { from: 300, session: "s1" } }],
+      [tail, { texts: ["A", "B"], next: 100, paged: true }],
+    ]],
+    ["appended events add at the end and move the resume point; a page back still goes before the first row", [
+      [first, { texts: [], next: 300 }],
+      [{ ev: { agent: "a", session: "s1", messages: [row(300, "C", "user")], end: 350 } }, { texts: ["C"], next: 300 }],
+      [tail, { texts: ["A", "B", "C"], next: 100, from: { from: 350, session: "s1" } }],
+      [{ ev: { agent: "a", session: "s1", messages: [], end: 350 } }, { texts: ["A", "B", "C"], next: 100 }],
+    ]],
+    ["a reset clears the rows and starts again at its end; a page asked before it is dropped", [
+      [first, { texts: [], next: 300 }],
+      [tail, { texts: ["A", "B"], next: 100 }],
+      [{ ev: { agent: "a", session: "s1", messages: [], end: 80, reset: true } }, { texts: [], next: 80, paged: false, from: { from: 80, session: "s1" } }],
+      [{ page: { session: "s1", messages: [row(0, "old")], start: 0, end: 80 }, asked: "before" }, { texts: [], next: 80, paged: false }],
+      [{ page: { session: "s1", messages: [row(0, "new")], start: 0, end: 80 } }, { texts: ["new"], next: null, paged: true }],
+    ]],
+    ["another session is a reset: its page is read, the old session's is dropped", [
+      [first, { texts: [], next: 300 }],
+      [tail, { texts: ["A", "B"], next: 100 }],
+      [{ ev: { agent: "a", session: "s2", messages: [], end: 40 } }, { texts: [], next: 40, from: { from: 40, session: "s2" } }],
+      [{ page: { session: "s1", messages: [row(0, "s1")], start: 0, end: 40 } }, { texts: [], next: 40, paged: false }],
+      [{ page: { session: "s2", messages: [row(0, "s2")], start: 0, end: 40 } }, { texts: ["s2"], next: null }],
+    ]],
+    ["paging stops at start 0", [
+      [first, { texts: [], next: 300 }],
+      [tail, { texts: ["A", "B"], next: 100 }],
+      [{ page: { session: "s1", messages: [row(0, "Z", "user")], start: 0, end: 100 } }, { texts: ["Z", "A", "B"], next: null }],
+    ]],
+    ["a page that does not end where the rows start is dropped", [
+      [first, { texts: [], next: 300 }],
+      [{ page: { session: "s1", messages: [row(0, "X")], start: 0, end: 250 } }, { texts: [], next: 300, paged: false }],
+    ]],
+  ];
+  it.each(cases)("%s", (_, steps) => {
+    let c = emptyChat();
+    expect(nextPage(c), "precondition: nothing to page before the stream's end").toBeNull();
+    expect(resumeFrom(c), "precondition: no resume point").toEqual({});
+    let gen = c.gen;
+    for (const [i, [step, want]] of steps.entries()) {
+      if ("ev" in step) c = applyMessage(c, step.ev);
+      else c = applyPage(c, step.page, step.asked === "before" ? gen : c.gen);
+      gen = "ev" in step && step.ev.reset ? gen : c.gen;
+      expect(c.rows.map((r) => r.text), `step ${i}: rows`).toEqual(want.texts);
+      expect(nextPage(c), `step ${i}: next page`).toBe(want.next);
+      if (want.paged !== undefined) expect(c.paged, `step ${i}: paged`).toBe(want.paged);
+      if (want.from) expect(resumeFrom(c), `step ${i}: resume point`).toEqual(want.from);
+    }
+  });
+
+  it("pageFailed marks the chat's own reset only", () => {
+    const c = applyMessage(emptyChat(), first.ev);
+    expect(pageFailed(c, c.gen, "no answer").failed).toBe("no answer");
+    expect(pageFailed(c, c.gen - 1, "no answer")).toBe(c);
+  });
+});
+
+describe("followAgent with a chat reader", () => {
+  it("wants messages, hands the reader its events, pages back from the end and opens again from the reader's end", async () => {
+    const urls: string[] = [];
+    let streams = 0;
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      urls.push(url);
+      if (url.startsWith("/api/v1/agent/messages")) {
+        return new Response(JSON.stringify({ session: "s1", messages: [row(0, "hello", "user")], start: 0, end: 120 }), { status: 200 });
+      }
+      streams++;
+      if (streams === 1) {
+        return sse(["status", lead], ["message", { agent: "pj-lead", session: "s1", messages: [], end: 120 }],
+          ["message", { agent: "pj-lead", session: "s1", messages: [row(120, "hi there")], end: 200 }],
+          ["unavailable", { code: "disabled", read: "messages", error: "transcript gone" }]);
+      }
+      return sse(["status", lead]);
+    }));
+    const ctl = new AbortController();
+    const chats: Chat[] = [];
+    const seen: Session[] = [];
+    const reader = chatReader(createClient(), "pj", "pj-lead", ctl.signal, (c) => chats.push(c));
+    let staleAtReopen: string | null = null;
+    await followAgent(createClient(), "pj", "pj-lead", ctl.signal, (s) => {
+      seen.push(s);
+      if (streams === 2 && s.row && !s.stale.status) {
+        staleAtReopen = reader.chat.stale;
+        ctl.abort();
+      }
+    }, 1, reader);
+    expect(urls[0]).toBe("/api/v1/agent/stream?project=pj&agent=pj-lead&want=status,screen,messages");
+    expect(urls[1], "the reader pages back from the stream's end").toBe("/api/v1/agent/messages?project=pj&agent=pj-lead&before=120");
+    expect(urls[2], "opened again from the reader's end and session")
+      .toBe("/api/v1/agent/stream?project=pj&agent=pj-lead&want=status,screen,messages&messages_from=200&messages_session=s1");
+    expect(reader.chat.rows.map((r) => r.text)).toEqual(["hello", "hi there"]);
+    expect(chats.some((c) => c.stale === "transcript gone"), "the messages read's unavailable is the chat's").toBe(true);
+    expect(seen.every((s) => s.stale.screen !== "transcript gone"), "and never the screen's").toBe(true);
+    expect(chats.some((c) => c.stale === "the stream ended"), "stale while the stream is gone").toBe(true);
+    expect(staleAtReopen, "the next stream's first event makes the rows current").toBe("");
   });
 });
 

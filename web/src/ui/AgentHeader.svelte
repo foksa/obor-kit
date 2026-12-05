@@ -125,7 +125,7 @@
         </MenuGroup>
         <MenuItem>
           {#snippet render({ props })}
-            {#if view === "history"}<a {...props} href={href.agent(project, agent)}>Screen</a>
+            {#if view === "history"}<a {...props} href={href.agent(project, agent, "screen")}>Screen</a>
             {:else}<a {...props} href={href.agent(project, agent, "history")}>History</a>{/if}
           {/snippet}
         </MenuItem>

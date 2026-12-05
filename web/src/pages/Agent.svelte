@@ -1,17 +1,21 @@
 <script lang="ts">
   // An agent's console: a viewport-tall grid of its header, the view switch, strips (only while true), the view and
-  // the docked control slot; the page never scrolls, only the screen and History scroll inside. The view comes from
-  // the route (Screen, or History: what it is on, its long-running processes, the jobs and briefs it was sent, the
-  // lines posted to it, its recorded sessions, and resume drafts whose task ended) and switching it never remounts the
-  // console. The Screen view takes the console's full width on every screen size.
+  // the docked control slot; the page never scrolls, only the screen, Chat and History scroll inside. The view comes
+  // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
+  // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, and resume
+  // drafts whose task ended) and switching it never remounts the console. With no view in the route a phone shows Chat
+  // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
+  // width on every screen size.
   import { onDestroy, onMount } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
   import {
-    emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, type Session,
+    chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, type Chat, type Session,
   } from "../client/session";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
+  import ChatView from "../ui/ChatView.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
   import ScreenView, { reflowSaved, screenRows } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
@@ -42,11 +46,15 @@
   // subscribes its agent's evidence while it lives: the last page of an agent makes that evidence stale.
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   const page = pageWrites(project);
+  // the agent's transcript as chat: the stream's message events and the pages read back before them
+  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
+  const reader = chatReader(api, project, id, stream.signal, (c) => (chat = c));
+  let chat = $state.raw<Chat>(reader.chat);
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   void followAgent(api, project, id, stream.signal, (s) => {
     session = s;
     page.observe(id, s.row, s.stale.status);
-  });
+  }, undefined, reader);
   onMount(() => {
     page.subscribe(id);
     return followViewport();
@@ -68,9 +76,16 @@
   const blocked = $derived(row?.status === "blocked");
   // the screen's current rows, read only at a dialog: the Answer panel's choices come from them
   const dialogRows = $derived(blocked && session.screen ? screenRows(session.screen) : []);
-  // Chat shows once the agent has messages to read; until then its route shows the screen
-  const tab = $derived(view === "history" ? "history" : "screen");
-  const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
+  // Chat shows once the agent has messages to read (until then its route shows the screen), and is a phone's default
+  // view then (the design's 700 px breakpoint); a pick of the default view leaves the view out of the route
+  const phone = new MediaQuery("max-width: 700px");
+  const chatOn = $derived(!!row?.can.messages);
+  const home = $derived(phone.current && chatOn ? "chat" : "screen");
+  const tab = $derived(view === "history" ? "history" : view === "screen" ? "screen" : view === "chat" && chatOn ? "chat" : home);
+  const pick = (v: string | null) => {
+    const to = v === "history" || v === "chat" ? v : "screen";
+    go(href.agent(project, id, to === home ? undefined : to));
+  };
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
 </script>
@@ -82,6 +97,7 @@
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
       <TabsTab value="screen">Screen</TabsTab>
+      {#if chatOn}<TabsTab value="chat">Chat</TabsTab>{/if}
       <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
     </TabsList>
     {#if row?.role === "worker" && row.task}<a class="small spec" href={href.task(project, row.task)}>{row.task} spec →</a>{/if}
@@ -96,6 +112,11 @@
       <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow}
         bind:show={showChrome} {blocked} bind:copy={copyScreen} />
     </TabsPanel>
+    {#if chatOn}
+      <TabsPanel value="chat" class="pane chat-pane">
+        <ChatView {chat} {project} label="Chat of {id}" more={reader.more} {blocked} answer={() => pick("screen")} />
+      </TabsPanel>
+    {/if}
     <TabsPanel value="history" class="pane history-pane">
       {#if ended.length}
         <Section title="Drafts not sent" count={ended.length}>

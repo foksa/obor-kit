@@ -45,10 +45,11 @@ describe("routes", () => {
     // a section belongs to a doc: anywhere else it is not part of the route
     expect(parseRoute("#/t/pj/T-12#h-x")).toEqual({ kind: "t", project: "pj", id: "T-12", section: "" });
   });
-  it("parses an agent's console with its optional view, an unknown view as the screen, and links to each", () => {
+  it("parses an agent's console with its optional view, an unknown view as the default, and links to each", () => {
     expect(parseRoute("#/a/pj/pj-lead/history")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "history" });
+    expect(parseRoute("#/a/pj/pj-lead/screen")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "screen" });
     expect(parseRoute("#/a/pj/pj-lead/chat")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "chat" });
-    expect(parseRoute("#/a/pj/pj-lead/x").view, "an unknown view is the screen").toBeUndefined();
+    expect(parseRoute("#/a/pj/pj-lead/x").view, "an unknown view is the default").toBeUndefined();
     expect(parseRoute("#/a/pj/pj-lead/x").id).toBe("pj-lead");
     expect(href.agent("a b", "pj-lead", "history")).toBe("#/a/a%20b/pj-lead/history");
     expect(href.agent("pj", "pj-lead")).toBe("#/a/pj/pj-lead");
