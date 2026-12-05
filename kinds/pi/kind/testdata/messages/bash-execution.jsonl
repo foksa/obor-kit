@@ -1,0 +1,2 @@
+{"type":"message","id":"b1","parentId":"u1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"bashExecution","command":"ls -la","output":"a.go\nb.go","exitCode":0,"cancelled":false,"truncated":false,"timestamp":1795940400000}}
+{"type":"message","id":"b2","parentId":"b1","timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"bashExecution","command":"pwd","cancelled":true,"timestamp":1795940401000}}
