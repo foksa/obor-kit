@@ -4,6 +4,10 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, lead's call on the rest): **the Screen on a narrow panel reflows plain paragraph rows** (rejoined where
+  the TUI broke them at the pane's width, rewrapped at the panel's); boxes, tables, rules, painted rows and indented
+  structure stay rows. Fit-to-width scaling is out (owner: text far too small on a phone); herdr offers no pane resize.
+  Chat stays the phone's reading view. Designer sets the join rules, then a task.
 - 2026-12-05 (owner, on the designer's styled-Screen sections of `docs/ui/agent-control.md`, all as recommended): the
   terminal surface stays dark in the light theme (colours as sent, 3:1 guard); a tapped link on a phone opens a sheet
   (URL, Open, Copy); the hidden input area leaves a thin bar with Show that quotes a terminal draft.
