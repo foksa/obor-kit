@@ -102,6 +102,18 @@ func main() {
 		}
 		return
 	}
+	if kind == "start" { // the agent console's start probe (live_start.go): live only, and only when named
+		if tier == "live" {
+			startProbe(turn)
+		} else {
+			report("SKIP", "ST", "the start probe runs in the live tier only (TIER=live)", startPlan)
+		}
+		fmt.Println(out.summary())
+		if out.failed() {
+			os.Exit(1)
+		}
+		return
+	}
 	if kind == "hc" { // the hc probes (live_hc.go): live only, and only when named
 		if tier == "live" {
 			hcLive(turn)
