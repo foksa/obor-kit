@@ -58,8 +58,8 @@ func TestStripEverySampleIsItsText(t *testing.T) {
 		}
 		styled = append(styled, m...)
 	}
-	if len(styled) != 31 { // SC-L1's 24, Q9's Claude, Codex and OpenCode drafts, and OpenCode's home screen
-		t.Fatalf("found %d styled samples in %s, want the probe's 31", len(styled), screens)
+	if len(styled) != 33 { // SC-L1's 24, Q9's Claude, Codex, OpenCode and pi drafts, and OpenCode's home screen
+		t.Fatalf("found %d styled samples in %s, want the probe's 33", len(styled), screens)
 	}
 	for _, path := range styled {
 		name := filepath.Base(path)

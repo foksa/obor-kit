@@ -56,7 +56,8 @@ func stubEfforts() func() agents.EffortList {
 
 // The manifest: obor's hooks through pi's extension, acting on their answers, a resume and a session obor names for a
 // fresh start, the model as a required provider/id, the session's inbox (the extension's socket, recorded from
-// InboxVar), the terminal's status, the session JSONL as the source of its chat rows, /quit with
+// InboxVar), the terminal's status, the session JSONL as the source of its chat rows, the input area's rule (Chrome),
+// /quit with
 // one Enter and Ctrl+U, every pi run from a tool headless but the forms that run no agent, -p/--print and --mode and
 // the config-writing subcommands denied, the multi-letter short options read whole, the default session dir's JSONL
 // under HOME, and obor's MCP server registered per start by the extension.
@@ -64,7 +65,7 @@ func TestManifest(t *testing.T) {
 	k := pi(t, t.TempDir())
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty, Inbox: true,
 		HookAnswers: true, TypedPrompts: true, Resume: true, NamedSession: true, Transcript: true, Messages: true,
-		ModelArg: true, Status: agents.StatusTerminal}) {
+		Chrome: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := k.Efforts(); got != nil {
