@@ -115,21 +115,16 @@ type Server struct {
 var errServeDown = errors.New("obor serve is not running")
 
 // callWait bounds a POST's request to serve: 12 s; an owner prompt's own deadline, above every terminal's send bound;
-// a start's startWait.
+// a start's wire.StartDeadline, the deadline wire gives the call too (past serve's own minute on a request's effect).
 func callWait(c wire.Req) time.Duration {
 	switch c.(type) {
 	case *wire.OwnerPromptReq:
 		return terminal.OwnerPromptDeadline()
 	case *wire.AgentStartReq:
-		return startWait
+		return wire.StartDeadline
 	}
 	return 12 * time.Second
 }
-
-// startWait bounds a start's request to serve: past serve's own minute on a request's effect, so a start that places a
-// pane and waits for its shell and its agent answers in the one request (a call it ends is indeterminate: a retry with
-// the same call id gets serve's first answer).
-const startWait = 65 * time.Second
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
