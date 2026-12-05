@@ -65,7 +65,9 @@ const text = (t: string): Screen => ({ text: t, styled: "", format: "text" });
 const ansi = (styled: string): Screen => ({ text: styled.replace(/\x1b\[[0-9;]*m/g, "").replaceAll("\r", ""), styled, format: "ansi" });
 const lines = (n: number, tag = "l") => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
 
-async function render(init: { screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean }) {
+async function render(init: {
+  screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean; show?: boolean; blocked?: boolean;
+}) {
   const props = $state({ label: "Screen of pj-lead", stale: "", ...init });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(ScreenView, { target, props });
@@ -336,7 +338,7 @@ describe("ScreenView", () => {
   });
 
   test("on a block narrower than the screen, a broken paragraph is drawn joined, its styles and links kept across the join", async () => {
-    const r = await render({ screen: opencode() });
+    const r = await render({ screen: opencode(), show: true });
     expect(r.target.querySelector(".row.para"), "precondition: as wide as the screen, rows").toBeNull();
     await narrow(r, 50);
     const block = r.target.querySelector(".screen")!;
@@ -357,13 +359,13 @@ describe("ScreenView", () => {
       expect(spanWith(t).style.backgroundColor, t).toBe("rgb(33, 37, 43)");
     }
     expect(spanWith("┃").style.color, "the gutter keeps its colour").toBe("rgb(198, 120, 221)");
-    // rows that cannot join stay rows: the input area's box edge among them, in a strip
+    // rows that cannot join stay rows: the input area's box edge (shown) among them, in a strip
     const edge = [...r.target.querySelectorAll<HTMLElement>(".strip .row")].find((e) => e.textContent?.includes("╹▀▀▀"));
     expect(edge, "the box edge, a row").toBeDefined();
   });
 
   test("with reflow off, a narrow block draws the screen's rows as the TUI drew them", async () => {
-    const r = await render({ screen: opencode(), reflow: false });
+    const r = await render({ screen: opencode(), reflow: false, show: true });
     await narrow(r, 50);
     expect(r.target.querySelector(".row.para")).toBeNull();
     expect(r.target.querySelector(".screen")!.hasAttribute("data-reflow")).toBe(false);
@@ -515,6 +517,101 @@ describe("ScreenView", () => {
       expect(shown()).toBe(rowsWith("l"));
       expect(viewport.scrollTop).toBe(40);
       expect(chip().textContent?.trim()).toBe("Live ↓ · 2 updates");
+    });
+  });
+
+  describe("the input area", () => {
+    // herdr's Claude with a draft in its box: its rule, the ❯ row, the closing rule and two status rows are rows 35-39
+    const draft = (over: Partial<Screen> = {}): Screen => ({
+      text: sample("herdr-claude-draft-1.txt"), styled: sample("herdr-claude-draft-1.ansi"), format: "ansi",
+      chrome: { from: 35, to: 40, draft: "SCD draft one" }, ...over,
+    });
+    const textRows = (s: Screen) => s.text.replace(/\n+$/, "").split("\n").map((r) => r.replace(/ +$/, ""));
+    const drawnRows = (r: Awaited<ReturnType<typeof render>>) => {
+      const got = r.rowEls().map((e) => e.textContent);
+      while (got.length && got[got.length - 1] === "") got.pop();
+      return got;
+    };
+    const bar = (t: Element) => t.querySelector<HTMLElement>(".screen > .foot");
+    const show = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>(".foot button")].find((b) => b.textContent?.trim() === "Show");
+
+    test("a sample with chrome draws its rows above the input area and, in its place, the foot bar with Show", async () => {
+      const r = await render({ screen: draft({ chrome: { from: 35, to: 40, draft: "" } }) });
+      expect(textRows(draft())[36], "precondition: row 36 is the box's ❯ row").toMatch(/^❯.SCD draft one$/);
+      expect(drawnRows(r)).toEqual(textRows(draft()).slice(0, 35));
+      expect(r.target.textContent, "no input box row drawn").not.toContain("SCD draft one");
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box and status rows · hidden");
+      expect(bar(r.target)?.hasAttribute("data-draft")).toBe(false);
+      expect(show(r.target), "Show").toBeDefined();
+    });
+
+    test("with a draft the bar quotes it on one line, a long one cut with an ellipsis", async () => {
+      const long = "Run the tests and then commit the result to the branch, then post a line to the lead about it";
+      const r = await render({ screen: draft() });
+      expect(bar(r.target)?.hasAttribute("data-draft")).toBe(true);
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box: “SCD draft one” ·");
+      await r.screen(draft({ text: sample("herdr-claude-draft-1.txt").replace("SCD draft one", long), chrome: { from: 35, to: 40, draft: long } }));
+      const quoted = bar(r.target)?.querySelector<HTMLElement>(".draft");
+      expect(quoted?.textContent).toBe(long);
+      // jsdom loads no css: the component's own rules go in by hand (:global() unwrapped, @media blocks dropped)
+      const own = (screenSource.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "")
+        .replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "")
+        .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+      const sheet = document.head.appendChild(document.createElement("style"));
+      try {
+        expect(getComputedStyle(quoted!).textOverflow, "precondition: no rule yet").not.toBe("ellipsis");
+        sheet.textContent = own;
+        const q = getComputedStyle(quoted!);
+        expect([q.textOverflow, q.overflow, q.whiteSpace]).toEqual(["ellipsis", "hidden", "nowrap"]);
+        expect(getComputedStyle(bar(r.target)!).height, "the 28 px bar").toBe("28px");
+        expect(getComputedStyle(bar(r.target)!.querySelector(".foot-text")!).whiteSpace, "one line").toBe("nowrap");
+      } finally {
+        sheet.remove();
+      }
+    });
+
+    test("Show draws the input area's rows and the bar goes; show bound true", async () => {
+      const r = await render({ screen: draft(), show: false });
+      expect(drawnRows(r), "precondition: hidden").toHaveLength(35);
+      show(r.target)!.click();
+      flushSync();
+      await settle();
+      expect(r.props.show).toBe(true);
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+    });
+
+    test("blocked draws every row, whatever chrome says, with no bar", async () => {
+      const r = await render({ screen: draft(), blocked: true });
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+      r.props.blocked = false;
+      flushSync();
+      expect(drawnRows(r), "the dialog ended: hidden again").toHaveLength(35);
+      expect(bar(r.target)).not.toBeNull();
+    });
+
+    test("no chrome: every row, no bar", async () => {
+      const r = await render({ screen: draft({ chrome: undefined }) });
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+    });
+
+    test("held, a change only in the hidden rows adds no update; a change in the drawn rows adds one", async () => {
+      const at = (status: string, out = "") => {
+        const t = sample("herdr-claude-draft-1.txt").replace("auto mode on", status).replace("● high", out || "● high");
+        return draft({ text: t, styled: "", format: "text" });
+      };
+      const r = await render({ screen: at("auto mode on") });
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      await r.screen(at("auto mode off"));
+      await r.screen(at("auto mode tick"));
+      expect(r.target.textContent, "precondition: the status row is hidden").not.toContain("auto mode");
+      expect(r.chip().textContent?.trim()).toBe("Live ↓");
+      await r.screen(at("auto mode tick", "● low"));
+      expect(r.chip().textContent?.trim()).toBe("Live ↓ · 1 update");
+      expect(drawnRows(r)[34], "still held").toContain("● high");
     });
   });
 
