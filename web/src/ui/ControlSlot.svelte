@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { dismiss, sendWrite, targetKey, unresolved, type Target, type Write, type Writes } from "../client/session";
+  import { dismiss, sendWrite, targetKey, unresolved, type Answer, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
 
   // Control is what the slot holds for a row: the prompt box (lead, role, drive), the Resume button and box (a lane
@@ -28,10 +28,10 @@
 
   // submit is a new send (or a retry, with its own id) of text to t from the console: the answered outcomes of other
   // targets go (the status line shows one; a done one is in the settled list already), t becomes the newest (the
-  // Writes' last), and sendWrite records it on the Writes.
+  // Writes' last), and sendWrite records it on the Writes: its answer, null when nothing was sent.
   export function submit(
     get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
-  ): Promise<void> {
+  ): Promise<Answer | null> {
     let w = get();
     for (const s of Object.values(w.sent)) if (targetKey(s.target) !== targetKey(t) && !unresolved(w, s.target)) w = dismiss(w, s.target);
     set({ ...w, last: targetKey(t) });
@@ -45,8 +45,9 @@
   // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
   // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The Answer panel reads
-  // its choices from rows (the screen's current rows) and presses each key as one send through the answer route; its
-  // desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
+  // its choices from rows (the screen's current rows) and presses each key as one send through the answer route, its
+  // keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
+  // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
   import { Button } from "@ui-sdk/svelte/button";
@@ -82,7 +83,8 @@
   const resumeTo: Target = $derived({ kind: "resume", task });
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
   const answering = $derived(control === "answer" && !!row?.can.answer);
-  const answerKey = $derived(targetKey({ kind: "answer", agent, keys: [] }));
+  const answerTo: Target = $derived({ kind: "answer", agent, keys: [] });
+  const answerKey = $derived(targetKey(answerTo));
   const startTo: Target = $derived({ kind: "start", agent, fresh: false });
   const starting = $derived(control === "stopped" && !!row?.can.start);
   // Start fresh shows once the last start was refused for no session, and stays while the last start was a fresh one
@@ -100,7 +102,8 @@
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
   const send = (t: Target, text: string) => submit(get, set, write, t, text, newId());
   const retry = (s: Sent) => submit(get, set, write, s.target, s.text, s.callId);
-  const press = (keys: string[], text?: string) => submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId());
+  const press = async (keys: string[], text?: string) =>
+    (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
 
   const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
@@ -159,6 +162,7 @@
     {/if}
   {:else if answering && row}
     <AnswerPanel note={row.note || ""} {rows} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
+      busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} />
   {:else if control === "answer"}
     <p class="line card-line" data-tone="wait">Waiting at a dialog{row?.note ? ` (${row.note})` : ""}: answer it in the terminal.</p>

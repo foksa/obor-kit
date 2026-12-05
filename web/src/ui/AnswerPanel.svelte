@@ -15,6 +15,9 @@
   export const UNSEEN_STYLED =
     "The highlighted choice can't be told from its screen. Tap a number: Enter would pick whichever is highlighted.";
 
+  /** The line for a press made while the last one has no answer yet: it is not sent. */
+  export const NOT_SENT = "Not sent: the last press has no answer yet.";
+
   // A desktop key's name for the answer verb: 1-9, the arrows, Enter and Esc ("" for any other key).
   const DESKTOP: Record<string, string> = {
     ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Escape: "esc",
@@ -30,10 +33,13 @@
   // note), the numbered choices read from the screen's rows (dialog.ts) as 48 px buttons that press their digit, each
   // with its second line, the selected one marked (or the line saying it can't be seen), and a keypad (↑ ↓ ← → Enter
   // Esc) that is always there. digits (the row's dialog.digits) says the kind's dialog takes a digit: without it the
-  // panel is the keypad alone. text (dialog.text) lets a free-text choice open a one-line box, sent as the answer's
-  // text. After a press the panel says so until the next screen. On desktop, with the focus outside a box (and inside
-  // keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter and Esc press too. Buttons
-  // draw in the page's tokens, never the terminal's colours.
+  // panel is the keypad alone. text (dialog.text, the server's word) lets a free-text choice open a one-line box, sent
+  // as the answer's text; the box stays open while it holds text. answer is bindable and never emptied here: its owner
+  // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
+  // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
+  // press says serve took it, the panel says what was pressed until the next screen. On desktop, with the focus
+  // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
+  // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
   import { dialogChoices, styled, type Choice } from "../lib/dialog";
   import type { Row } from "../lib/sgr";
@@ -44,48 +50,64 @@
     rows: Row[];
     digits: boolean;
     text: boolean;
-    press: (keys: string[], text?: string) => unknown;
+    // press sends keys (then text): true once serve took it
+    press: (keys: string[], text?: string) => Promise<boolean>;
+    busy?: boolean;
+    answer?: string;
     keysIn?: () => Element | null | undefined;
   }
 
-  let { note = "", rows, digits, text, press, keysIn }: Props = $props();
+  let { note = "", rows, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
 
   const dialog = $derived(dialogChoices(rows));
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
 
-  // the free-text box: open on its choice (by digit, 0: closed), its text
+  // the free-text box: opened on its choice (by digit, 0: closed), and open while it holds text
   let typing = $state(0);
-  let answer = $state("");
-  const boxOpen = $derived(text && choices.some((c) => c.free && c.digit === typing));
+  const boxOpen = $derived(text && choices.some((c) => c.free && (c.digit === typing || answer !== "")));
 
-  // pressed is what the last press sent and the screen it was sent on: shown until the next screen comes
-  let pressed = $state.raw<{ what: string; on: Row[] } | null>(null);
-  const waiting = $derived(pressed && pressed.on === rows ? pressed.what : "");
+  // a press is in flight from here (sending), or the last answer may still land (busy): nothing else goes
+  let sending = $state(false);
+  const held = $derived(busy || sending);
 
-  function send(keys: string[], what: string, typed?: string) {
-    pressed = { what, on: rows };
-    if (typed === undefined) press(keys);
-    else press(keys, typed);
+  // said is the line under the keypad and the screen it was said on: shown until the next screen comes
+  let said = $state.raw<{ what: string; on: Row[] } | null>(null);
+  const saying = $derived(said && said.on === rows ? said.what : "");
+
+  // send is one press: nothing while held; "what" is said once serve took it.
+  async function send(keys: string[], what: string, typed?: string): Promise<boolean> {
+    if (held) {
+      said = { what: NOT_SENT, on: rows };
+      return false;
+    }
+    sending = true;
+    let ok = false;
+    try {
+      ok = typed === undefined ? await press(keys) : await press(keys, typed);
+    } finally {
+      sending = false;
+    }
+    said = ok ? { what: `${what} · waiting for the screen`, on: rows } : null;
+    return ok;
   }
 
   const labelOf = (key: string) => KEYPAD.find((k) => k.key === key)?.label ?? key;
   const pressKey = (key: string) => send([key], `Pressed ${labelOf(key)}`);
+  const opens = (c: Choice) => text && c.free;
 
   function choose(c: Choice) {
-    if (text && c.free) {
+    if (opens(c)) {
       typing = typing === c.digit ? 0 : c.digit;
       return;
     }
-    pressKey(String(c.digit));
+    void pressKey(String(c.digit));
   }
 
-  function submit(e: SubmitEvent) {
+  async function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!answer.trim()) return;
-    send([], "Sent your answer", answer);
-    answer = "";
-    typing = 0;
+    if (await send([], "Sent your answer", answer)) typing = 0;
   }
 
   // A key typed outside a box presses that key; Enter on a button or link is that control's own click.
@@ -100,7 +122,7 @@
     if (key === "enter" && target?.closest("button, a")) return;
     if (/^[1-9]$/.test(key) && !choices.some((c) => String(c.digit) === key)) return;
     e.preventDefault();
-    pressKey(key);
+    void pressKey(key);
   }
 </script>
 
@@ -113,8 +135,8 @@
     <div class="choices">
       {#each choices as c (c.digit)}
         {@const selected = dialog?.selected === c.digit}
-        <Button class="btn choice" data-selected={selected ? "" : undefined} aria-expanded={text && c.free ? typing === c.digit : undefined}
-          onclick={() => choose(c)}>
+        <Button class="btn choice" data-selected={selected ? "" : undefined} aria-expanded={opens(c) ? boxOpen : undefined}
+          disabled={held && !opens(c)} onclick={() => choose(c)}>
           <span class="num">{c.digit}</span>
           <span class="words">
             <span class="label">{c.label}</span>
@@ -127,7 +149,7 @@
     {#if boxOpen}
       <form class="free" onsubmit={submit}>
         <TextField bind:value={answer} label="Your answer" placeholder="Your answer" class="freebox" />
-        <Button class="btn primary" type="submit" disabled={!answer.trim()}>Send</Button>
+        <Button class="btn primary" type="submit" disabled={held || !answer.trim()}>Send</Button>
       </form>
     {/if}
     {#if unseen}<p class="unseen">{unseen}</p>{/if}
@@ -136,11 +158,11 @@
 
   <div class="keypad" role="group" aria-label="Keys">
     {#each KEYPAD as k (k.key)}
-      <Button class="btn key" aria-label={k.name} onclick={() => pressKey(k.key)}>{k.label}</Button>
+      <Button class="btn key" aria-label={k.name} disabled={held} onclick={() => pressKey(k.key)}>{k.label}</Button>
     {/each}
   </div>
 
-  <p class="pressed" role="status">{waiting ? `${waiting} · waiting for the screen` : ""}</p>
+  <p class="pressed" role="status">{saying}</p>
 </section>
 
 <style>

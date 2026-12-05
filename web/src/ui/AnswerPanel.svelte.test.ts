@@ -1,12 +1,12 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
-import AnswerPanel, { UNSEEN_STYLED, UNSEEN_TEXT } from "./AnswerPanel.svelte";
+import AnswerPanel, { NOT_SENT, UNSEEN_STYLED, UNSEEN_TEXT } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
 
 // AnswerPanel in jsdom on the screen probe's dialog samples: choice buttons press their digit, the keypad its keys,
 // digits off leaves the keypad alone, the free-text box comes only with text, the two "can't be seen" lines, the
-// pressed line until the next screen, and the desktop keys.
+// pressed line (once serve took the press) until the next screen, presses one at a time, and the desktop keys.
 
 beforeAll(() => stubBrowser());
 
@@ -27,11 +27,23 @@ afterEach(() => {
   cleanup = undefined;
 });
 
-async function render(over: { rows: Row[]; digits?: boolean; text?: boolean; note?: string }) {
+// held is a press answer the test settles: true once serve took it.
+function held() {
+  let settle!: (took: boolean) => void;
+  const answer = new Promise<boolean>((r) => (settle = r));
+  return { answer, settle };
+}
+
+// render mounts the panel; each press records its keys (and text) and takes the next of answers (none left: serve
+// took it at once).
+async function render(over: { rows: Row[]; digits?: boolean; text?: boolean; note?: string; answer?: string }, answers: Promise<boolean>[] = []) {
   const presses: [string[], string?][] = [];
   const props = $state({
-    note: "question: Colour", digits: true, text: false, ...over,
-    press: (keys: string[], text?: string) => void presses.push(text === undefined ? [keys] : [keys, text]),
+    note: "question: Colour", digits: true, text: false, busy: false, answer: "", ...over,
+    press: (keys: string[], text?: string) => {
+      presses.push(text === undefined ? [keys] : [keys, text]);
+      return answers.shift() ?? Promise.resolve(true);
+    },
   });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(AnswerPanel, { target, props });
@@ -102,7 +114,7 @@ describe("AnswerPanel", () => {
   });
 
   test("with text, a free-text choice opens a box sent as the answer's text; other choices still press digits", async () => {
-    const { target, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true });
+    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true });
     expect(target.querySelector("form.free")).toBeNull();
     await click(choice(target, "Type your own answer"), "Type your own answer");
     expect(presses).toEqual([]);
@@ -111,12 +123,91 @@ describe("AnswerPanel", () => {
     input!.value = "Purple";
     input!.dispatchEvent(new InputEvent("input", { bubbles: true, data: "Purple", inputType: "insertText" }));
     await flush();
+    expect(props.answer, "the typed text is the bound answer").toBe("Purple");
     await click(target.querySelector<HTMLButtonElement>("form.free button[type=submit]")!, "Send");
     expect(presses).toEqual([[[], "Purple"]]);
     expect(pressedLine(target)).toBe("Sent your answer · waiting for the screen");
-    expect(target.querySelector("form.free")).toBeNull();
+    expect(input!.value, "the panel never empties it: its owner does").toBe("Purple");
+    props.answer = "";
+    await flush();
+    expect(target.querySelector("form.free"), "emptied after the send serve took: the box closes").toBeNull();
     await click(choice(target, "Blue"), "Blue");
     expect(presses).toEqual([[[], "Purple"], [["3"]]]);
+  });
+
+  test("the keypad: a press is said only once serve took it; a second press while it has no answer is not sent", async () => {
+    const first = held();
+    const { target, presses } = await render({ rows: screen("hc-codex-dialog.txt") }, [first.answer]);
+    expect(key(target, "Right").disabled, "precondition: the keys are live").toBe(false);
+    await click(key(target, "Right"), "Right");
+    expect(presses).toEqual([[["right"]]]);
+    expect(pressedLine(target), "no answer yet: nothing said").toBe("");
+    expect(key(target, "Enter").disabled, "the keys are held").toBe(true);
+    await click(key(target, "Enter"), "Enter");
+    expect(presses, "the second press is not sent").toEqual([[["right"]]]);
+    expect(pressedLine(target)).toBe("");
+    first.settle(true);
+    await flush();
+    expect(pressedLine(target)).toBe("Pressed → · waiting for the screen");
+    expect(key(target, "Enter").disabled).toBe(false);
+    await click(key(target, "Enter"), "Enter");
+    expect(presses, "after the first, the next press goes").toEqual([[["right"]], [["enter"]]]);
+    expect(pressedLine(target)).toBe("Pressed Enter · waiting for the screen");
+  });
+
+  test("desktop keys: a key while a press has no answer sends nothing and says it was not sent", async () => {
+    const first = held();
+    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt") }, [first.answer]);
+    await keydown(document.body, "ArrowRight");
+    await keydown(document.body, "Enter");
+    expect(presses, "only the first went").toEqual([[["right"]]]);
+    expect(pressedLine(target)).toBe(NOT_SENT);
+    expect(NOT_SENT).toBe("Not sent: the last press has no answer yet.");
+    first.settle(true);
+    await flush();
+    expect(pressedLine(target)).toBe("Pressed → · waiting for the screen");
+    await keydown(document.body, "Enter");
+    expect(presses).toEqual([[["right"]], [["enter"]]]);
+  });
+
+  test("numbered choices: held while a press has no answer (the free-text choice still opens its box); a refused press says nothing", async () => {
+    const first = held();
+    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true }, [first.answer]);
+    await click(choice(target, "Green"), "Green");
+    expect(choice(target, "Red").disabled, "the choices are held").toBe(true);
+    await click(choice(target, "Red"), "Red");
+    expect(presses, "the second choice is not sent").toEqual([[["2"]]]);
+    expect(pressedLine(target)).toBe("");
+    expect(choice(target, "Type something.").disabled, "the free-text choice presses nothing: it stays live").toBe(false);
+    await click(choice(target, "Type something."), "Type something.");
+    expect(target.querySelector("form.free"), "its box opens").not.toBeNull();
+    first.settle(false);
+    await flush();
+    expect(pressedLine(target), "refused: nothing said pressed").toBe("");
+    expect(choice(target, "Red").disabled).toBe(false);
+  });
+
+  test("free-text Send: held while its send has no answer, and while busy says the last answer may still land", async () => {
+    const first = held();
+    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true, answer: "Purple" },
+      [first.answer]);
+    const send = () => target.querySelector<HTMLButtonElement>("form.free button[type=submit]")!;
+    expect(target.querySelector("form.free"), "a held text opens the box").not.toBeNull();
+    expect(send().disabled, "precondition: Send is live").toBe(false);
+    await click(send(), "Send");
+    expect(presses).toEqual([[[], "Purple"]]);
+    expect(send().disabled, "Send is held").toBe(true);
+    target.querySelector("form.free")!.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
+    await flush();
+    expect(presses, "a second submit is not sent").toEqual([[[], "Purple"]]);
+    expect(pressedLine(target)).toBe(NOT_SENT);
+    first.settle(false);
+    await flush();
+    expect(target.querySelector<HTMLInputElement>("form.free input")!.value, "refused: the text stays").toBe("Purple");
+    expect(send().disabled).toBe(false);
+    props.busy = true;
+    await flush();
+    expect([send().disabled, key(target, "Esc").disabled], "busy holds Send and the keys").toEqual([true, true]);
   });
 
   test("a styled screen marks the choice its style selects; no line", async () => {
