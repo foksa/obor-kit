@@ -59,6 +59,7 @@ function countViewport() {
 // and the writes in order; push sends one more stream event.
 function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
   const sent: { url: string; body: Record<string, string> }[] = [];
+  const pages: string[] = [];
   const answers = [...(opts.writes || [])];
   let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
   const enc = new TextEncoder();
@@ -70,6 +71,10 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
       return a();
     }
     if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
+    if (url.startsWith("/api/v1/agent/messages")) {
+      pages.push(url);
+      return json(200, { session: "s1", messages: [{ role: "user", text: "hello lead", off: 0 }], start: 0, end: 100 });
+    }
     if (url.startsWith("/api/v1/agent/stream")) {
       if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
       const body = new ReadableStream<Uint8Array>({
@@ -87,8 +92,11 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
     ctl?.enqueue(enc.encode(sse([{ event, data }])));
     await settled();
   };
-  return { sent, push };
+  return { sent, push, pages };
 }
+
+// messages is the stream's first message event: the transcript's end, from which the page reads back.
+const firstMessage = { agent: "pj-lead", session: "s1", messages: [], end: 100 };
 
 // settled waits for the stream's and the detail's reads to reach the page.
 async function settled() {
@@ -145,6 +153,55 @@ describe("the agent console", () => {
     await settled();
     expect(visible(panel(target, "screen"))).toBe(true);
     expect(button(target, "Chat"), "no Chat tab while the agent has no messages").toBeUndefined();
+  });
+
+  test("with can.messages a Chat tab shows: the route's chat selects it, its rows read back and then streamed; a desktop opens on the Screen", async () => {
+    const { push, pages } = web(lead({ prompt: true, messages: true }));
+    const { target, props } = await render("pj-lead");
+    expect(visible(panel(target, "screen")), "a desktop's default view").toBe(true);
+    const tabs = () => [...target.querySelectorAll("[data-slot='tabs-tab']")].map((t) => t.textContent?.trim());
+    expect(tabs()).toEqual(["Screen", "Chat", "History1"]);
+    await push("message", firstMessage);
+    expect(pages, "the page back from the stream's end").toEqual(["/api/v1/agent/messages?project=pj&agent=pj-lead&before=100"]);
+    await push("message", { agent: "pj-lead", session: "s1", messages: [{ role: "assistant", text: "on it", off: 100 }], end: 160 });
+    props.view = "chat";
+    await settled();
+    expect(visible(panel(target, "chat"))).toBe(true);
+    expect(visible(panel(target, "screen"))).toBe(false);
+    const rows = [...panel(target, "chat")!.querySelectorAll(".rows > li")].map((li) => li.textContent?.trim());
+    expect(rows).toEqual(["hello lead", "on it"]);
+    expect(target.querySelector(".slot textarea"), "the prompt box stays below the view").not.toBeNull();
+    await push("status", lead({ prompt: true }));
+    expect(button(target, "Chat"), "the tab goes when the agent has no messages to read").toBeUndefined();
+    expect(visible(panel(target, "screen")), "and its route shows the screen").toBe(true);
+  });
+
+  test("on a phone Chat is the default view when the agent has messages, else the Screen; picking Screen puts it in the route", async () => {
+    stubBrowser((q) => q.includes("max-width: 700px"));
+    try {
+      const { push } = web(lead({ prompt: true }));
+      const { target } = await render("pj-lead");
+      expect(visible(panel(target, "screen")), "no messages: the Screen").toBe(true);
+      await push("status", lead({ prompt: true, messages: true }));
+      expect(visible(panel(target, "chat")), "messages: Chat").toBe(true);
+      expect(visible(panel(target, "screen"))).toBe(false);
+      await click([...target.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")].find((t) => t.textContent?.trim() === "Screen"), "Screen");
+      expect(location.hash).toBe("#/a/pj/pj-lead/screen");
+    } finally {
+      stubBrowser();
+    }
+  });
+
+  test("blocked, Chat's line takes the owner to the Screen, the Answer panel in the slot below", async () => {
+    const { push } = web(lead({ prompt: true, answer: true, messages: true }));
+    const { target } = await render("pj-lead", "chat");
+    await push("message", firstMessage);
+    expect(visible(panel(target, "chat")), "precondition: on Chat").toBe(true);
+    await push("status", { ...lead({ prompt: true, answer: true, messages: true }, "blocked"), dialog: { type: "", digits: false, text: false } });
+    expect(target.querySelector(".slot .answer"), "the Answer panel is in the slot").not.toBeNull();
+    expect(panel(target, "chat")!.querySelector(".answer"), "not in Chat").toBeNull();
+    await click(button(target, "Waiting at a dialog — answer it"), "the blocked line");
+    expect(location.hash, "the Screen: a desktop's default view").toBe("#/a/pj/pj-lead");
   });
 
   test("the screen's Show and the ⋯ menu's Show its input box are one switch; at a dialog every row shows", async () => {
