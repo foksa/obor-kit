@@ -76,10 +76,11 @@
   // ControlSlot is the console's docked bottom: one status line (the newest outcome of the page's sends) over the one
   // control the agent takes now (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task; while a target's last send is unresolved its Send or Resume sends nothing:
-  // Retry it (same call id), or Dismiss it to send anew.
+  // ask again with its call id, or discard it to send anew.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
-  import { callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
+  import { asking, callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
+  import { tick } from "../lib/clock.svelte";
   import { href } from "../lib/route";
   import PromptBox from "./PromptBox.svelte";
 
@@ -145,6 +146,19 @@
   const keep = (s: Sent) =>
     !blocked(s) || (row?.status !== "blocked" && !waits[targetKey(s.target)]?.cleared);
   const shown = $derived(shownSend(writes, last, keep));
+  // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
+  // the owner.
+  const shownText = $derived.by(() => {
+    if (!shown) return "";
+    if (shown.state === "pending") return "sending…";
+    if (shown.state === "done") return shown.reply || "sent";
+    if (shown.state === "indeterminate") {
+      return asking(shown, Math.max(tick.now, Date.now() / 1000) * 1000)
+        ? "No answer yet: it may have landed. Asking serve again…"
+        : "No answer yet: it may have landed.";
+    }
+    return shown.why;
+  });
   // the outcome names its target unless that target's control is on screen now
   const labelled = $derived.by(() => {
     if (!shown) return false;
@@ -160,10 +174,10 @@
     {@const label = labelled ? targetLabel(shown.target) + ": " : ""}
     {@const bad = shown.state === "refused" || shown.state === "indeterminate"}
     <p class="out" class:bad role={bad ? "alert" : "status"} data-state={shown.state} data-code={shown.code || undefined}>
-      <span class="otext">{label}{shown.state === "pending" ? "sending…" : shown.state === "done" ? shown.reply || "sent" : shown.why}</span>
+      <span class="otext">{label}{shownText}</span>
       {#if shown.code === "disabled"}<a href={href.setup(project)}>open Setup</a>{/if}
-      {#if shown.state === "indeterminate"}<Button class="btn sm" onclick={() => retry(shown)}>Retry</Button>{/if}
-      {#if shown.state !== "pending"}<Button class="btn sm" onclick={() => set(dismiss(writes, shown.target))}>Dismiss</Button>{/if}
+      {#if shown.state === "indeterminate"}<Button class="btn sm" onclick={() => retry(shown)}>Ask again</Button>{/if}
+      {#if shown.state !== "pending"}<Button class="btn sm" onclick={() => set(dismiss(writes, shown.target))}>{shown.state === "indeterminate" ? "Discard" : "Dismiss"}</Button>{/if}
     </p>
   {:else}
     <p class="out" role="status"></p>

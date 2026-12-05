@@ -90,7 +90,7 @@ describe("refusalText", () => {
     expect(refusalText("too_long", "x")).toContain("shorten it");
     expect(refusalText("stopped", "x")).toBe("The agent is not running.");
     expect(refusalText("serve_down", "x")).toBe("obor serve is not running for this project.");
-    expect(refusalText("indeterminate", "x")).toContain("Retry asks again with the same call");
+    expect(refusalText("indeterminate", "x")).toContain("Ask again sends the same call");
     expect(refusalText("no_agent", "no lane worker holds T-02")).toBe("No such agent here: no lane worker holds T-02");
     expect(refusalText("", "resume: T-01 is working")).toBe("resume: T-01 is working");
     expect(refusalText("new_code", "its prose")).toBe("its prose");

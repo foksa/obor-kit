@@ -80,7 +80,7 @@ export function refusalText(code: string, error: string): string {
     case "integrator": return "The integrator takes no prompt or interrupt: obor resume its task in a shell.";
     case "too_long": return "Too long for the terminal to type in one prompt: shorten it, or put the rest in a file and name it.";
     case "serve_down": return "obor serve is not running for this project.";
-    case "indeterminate": return "No answer came: it may still land. Retry asks again with the same call, never twice.";
+    case "indeterminate": return "No answer came: it may still land. Ask again sends the same call, never twice.";
   }
   return error;
 }
@@ -267,8 +267,8 @@ export const answerNote = (keys: string[]): string => `Pressed ${keys.join(" ")}
 export const noteGone = (at: number, eventAt: number): boolean => eventAt > at;
 
 // restoreWrites is saved writes as a page can use them: its drafts and sends come back, and a send saved as pending
-// comes back indeterminate, because no request is behind it any more: it may have landed, so Retry asks with its call
-// id (serve's first answer) and Dismiss drops it. A value that is not saved writes is an empty set.
+// comes back indeterminate, because no request is behind it any more: it may have landed, so Ask again asks with its
+// call id (serve's first answer) and Discard drops it. A value that is not saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 
 function restoredTarget(v: unknown): Target | null {

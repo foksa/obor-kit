@@ -3,7 +3,8 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
-import { button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, workerOn } from "../ui/testkit";
+import { writesKey } from "../lib/writes.svelte";
+import { button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
 // order with only the view scrolling, the route's view selecting the panel without a remount, the header's Interrupt
@@ -69,8 +70,8 @@ async function settled() {
   }
 }
 
-async function render(id: string, view?: AgentView) {
-  const props = $state<{ project: string; id: string; view?: AgentView }>({ project: "pj", id, view });
+async function render(id: string, view?: AgentView, project = "pj") {
+  const props = $state<{ project: string; id: string; view?: AgentView }>({ project, id, view });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(Agent, { target, props });
   cleanup = () => {
@@ -135,7 +136,7 @@ describe("the agent console", () => {
     expect(target.querySelector<HTMLTextAreaElement>(".slot textarea")?.value, "same console, same draft").toBe("kept");
   });
 
-  test("the header's Interrupt and the slot share the one status line; an indeterminate interrupt holds Interrupt until Retry or Dismiss", async () => {
+  test("the header's Interrupt and the slot share the one status line; an indeterminate interrupt holds Interrupt until Ask again or Discard", async () => {
     const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), {
       writes: [lost, ok("INTERRUPTED pj-lead"), lost, ok("PROMPTED pj-lead")],
     });
@@ -143,12 +144,12 @@ describe("the agent console", () => {
     await click(button(target, "Interrupt"), "Interrupt");
     expect(target.querySelector(".slot [data-state='indeterminate']"), "on the slot's status line").not.toBeNull();
     expect(button(target, "Interrupt").disabled, "held while it may have landed").toBe(true);
-    await click(button(target, "Retry"), "Retry");
+    await click(button(target, "Ask again"), "Ask again");
     expect(outcomes(target)).toEqual(["INTERRUPTED pj-lead"]);
     expect(button(target, "Interrupt").disabled).toBe(false);
     await click(button(target, "Interrupt"), "Interrupt");
-    await click(button(target, "Dismiss"), "Dismiss");
-    expect(button(target, "Interrupt").disabled, "free once dismissed").toBe(false);
+    await click(button(target, "Discard"), "Discard");
+    expect(button(target, "Interrupt").disabled, "free once discarded").toBe(false);
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target), "the newest wins").toEqual(["PROMPTED pj-lead"]);
     const ids = sent.map((w) => w.body.call_id);
@@ -190,5 +191,54 @@ describe("the agent console", () => {
     web({ ...workerOn("T-09"), can: can({ resume: true, interrupt: true }) });
     const { target } = await render("pj-l1");
     expect(target.querySelector(".switch a.spec")?.getAttribute("href")).toBe("#/t/pj/T-09");
+  });
+
+  test("a draft survives a remount and a switch of agent", async () => {
+    web(lead({ prompt: true }));
+    const project = "pj-draft";
+    // A page opened again finds its drafts in this tab's sessionStorage.
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: { "prompt pj-lead": { target: { kind: "prompt", agent: "pj-lead" }, text: "half typed" } },
+      sent: {},
+      settled: [],
+    }));
+    const first = await render("pj-lead", undefined, project);
+    expect(area(first.target, "Prompt pj-lead").value, "restored from this tab's sessionStorage").toBe("half typed");
+    await type(first.target, "Prompt pj-lead", "half typed, edited");
+    cleanup?.();
+    const other = await render("pj-l2", undefined, project);
+    expect(area(other.target, "Prompt pj-l2").value, "the other agent's box is empty").toBe("");
+    await type(other.target, "Prompt pj-l2", "for the other");
+    cleanup?.();
+    const back = await render("pj-lead", undefined, project);
+    expect(area(back.target, "Prompt pj-lead").value, "the first agent's draft is back, as edited").toBe("half typed, edited");
+    const saved = JSON.parse(sessionStorage.getItem(writesKey(project)) || "{}");
+    expect(saved.drafts?.["prompt pj-l2"]?.text, "the switch saved the other draft too").toBe("for the other");
+    await type(back.target, "Prompt pj-lead", "");
+  });
+
+  test("a done line clears when the row turns working", async () => {
+    const { push } = web(lead({ prompt: true }), { writes: [ok("PROMPTED pj-lead")] });
+    const { target } = await render("pj-lead", undefined, "pj-done");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the state it reports ended").toEqual([]);
+  });
+
+  test("a blocked refusal clears when the dialog ends", async () => {
+    const { push } = web(lead({ prompt: true }, "working"), {
+      writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
+    });
+    const { target } = await render("pj-lead", undefined, "pj-blocked");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
+    await push("status", lead({ prompt: true }, "blocked"));
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(outcomes(target), "the refusal leaves the status line").toEqual([]);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the dialog ended: cleared").toEqual([]);
+    expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
+    expect(button(target, "Send").disabled, "Send is live").toBe(false);
   });
 });
