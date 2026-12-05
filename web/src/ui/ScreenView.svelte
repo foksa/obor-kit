@@ -1,6 +1,6 @@
 <script lang="ts" module>
   import { rows, type Row, type ScreenFormat } from "../lib/sgr";
-  import { reflow as paragraphs, screenWidth, type Paragraph, type Range } from "../lib/reflow";
+  import { reflow as paragraphs, screenWidth, type Kind, type Paragraph, type Range } from "../lib/reflow";
   import type { ScreenText } from "../client/types";
 
   // Mark is a range of the screen's rows, [from, to), 0-based: the rows a dialog's choices came from.
@@ -44,7 +44,7 @@
     return from === null ? s.text : s.text.split("\n").slice(0, from).join("\n");
   }
 
-  // heldRows is the rows that stay rows when the screen reflows: its input area and the marked dialog.
+  // heldRows is the rows that never join when the screen reflows: its input area and the marked dialog.
   const heldRows = (s: Screen | null, mark: Mark | null): Range[] => [s?.chrome, mark].filter((r): r is Range => !!r);
 
   // reflows is whether the rows are drawn reflowed: reflow on, and the block (cells wide; 0: not measured) narrower
@@ -55,9 +55,9 @@
   // width in cells (0: not measured) and the marked dialog.
   export type Drawn = { show: boolean; blocked: boolean; reflow: boolean; cells: number; mark?: Mark | null };
 
-  // copyText is the screen as the view draws it, as text (the ⋯ menu's Copy screen): reflowed, a paragraph is one line
-  // (its prefix once, its rows' text joined as drawn) and a row that stays a row is its row; otherwise the rows. The
-  // hidden input area's rows are left out.
+  // copyText is the screen as the view draws it, as text (the ⋯ menu's Copy screen): reflowed, a paragraph of rows that
+  // joined is one line (its prefix once, its rows' text joined as drawn) and every other row is its row; otherwise the
+  // rows. The hidden input area's rows are left out.
   export function copyText(s: Screen, d: Drawn): string {
     const rs = screenRows(s);
     if (!reflows(rs, d.reflow, d.cells)) return shownText(s, d.show, d.blocked);
@@ -72,7 +72,8 @@
       }
       const p = b.paragraph;
       if (p.from >= to) break;
-      out.push([...p.prefix, ...p.runs].map((run) => run.text).join(""));
+      const joined = [...p.prefix, ...p.runs].map((run) => run.text).join("");
+      out.push(p.to - p.from > 1 ? joined : (lines[p.from] ?? joined));
     }
     return out.join("\n");
   }
@@ -95,35 +96,24 @@
     });
   }
 
-  // Item is one drawn element of a reflowed screen: row i as the TUI drew it, or a paragraph (its prefix and text as
-  // one row of runs) starting at row i. Group is a paragraph's item, or a run of rows: a strip that scrolls sideways
-  // on its own while wrap is off.
-  type Item = { key: string; row: Row; i: number; para?: Paragraph };
-  type Group = { key: string; strip: boolean; items: Item[] };
+  // Item is one drawn element of a reflowed screen: a paragraph of text rows (its prefix and text as one row of runs)
+  // starting at row i, or row i of another kind as the TUI drew it.
+  type Item = { key: string; row: Row; i: number; kind: Kind; para?: Paragraph };
 
-  // grouped is a screen reflowed: paragraphs keyed by their content, rows by keyed's keys (an unchanged row keeps its
-  // element), the input area and the dialog's rows held as rows.
-  function grouped(rs: Row[], held: Range[]): Group[] {
+  // items is a screen reflowed: paragraphs keyed by their content, rows by keyed's keys (an unchanged row keeps its
+  // element), the input area's and the dialog's rows never joined.
+  function items(rs: Row[], held: Range[]): Item[] {
     const keys = keyed(rs);
     const seen = new Map<string, number>();
-    const groups: Group[] = [];
-    for (const b of paragraphs(rs, held)) {
-      if ("paragraph" in b) {
-        const p = b.paragraph;
-        const sig = JSON.stringify(p);
-        const n = seen.get(sig) ?? 0;
-        seen.set(sig, n + 1);
-        const row: Row = p.painted ? { runs: [...p.prefix, ...p.runs], painted: p.painted, rule: false } : { runs: [...p.prefix, ...p.runs], rule: false };
-        const key = `p${n}:${sig}`;
-        groups.push({ key, strip: false, items: [{ key, row, i: p.from, para: p }] });
-        continue;
-      }
-      const item = { ...keys[b.at], i: b.at };
-      const last = groups[groups.length - 1];
-      if (last?.strip) last.items.push(item);
-      else groups.push({ key: `s:${item.key}`, strip: true, items: [item] });
-    }
-    return groups;
+    return paragraphs(rs, held).map((b) => {
+      if (!("paragraph" in b)) return { ...keys[b.at], i: b.at, kind: b.kind };
+      const p = b.paragraph;
+      const sig = JSON.stringify(p);
+      const n = seen.get(sig) ?? 0;
+      seen.set(sig, n + 1);
+      const row: Row = p.painted ? { runs: [...p.prefix, ...p.runs], painted: p.painted, rule: false } : { runs: [...p.prefix, ...p.runs], rule: false };
+      return { key: `p${n}:${sig}`, row, i: p.from, kind: "text", para: p };
+    });
   }
 
   // ruleColour is a rule row's colour: its glyphs' foreground (undefined: the surface's).
@@ -159,10 +149,12 @@
   // from in the left gutter; stale marks the shown screen as old, with why. A link run (sgr.ts: http and https only)
   // is a link: on desktop a click opens a new tab, its URL the title; on a phone a tap opens LinkSheet and outlines the
   // run while it is open. Neither scrolls the block, so a tap while scrolled up keeps the hold. On a block that holds
-  // fewer cells than the screen's widest row, with reflow on, the rows the TUI broke at its width are drawn as
-  // paragraphs (reflow.ts) with a hanging indent at their text column, wrapping at the block's width; every other row
-  // is drawn as before, and with wrap off each run of such rows scrolls sideways on its own. The input area (chrome)
-  // and the marked dialog stay rows. The input area is hidden behind a foot bar (quoting a draft typed in the terminal)
+  // fewer cells than the screen's widest row, with reflow on, each row is drawn by its kind (reflow.ts): text rows as
+  // paragraphs (the rows the TUI broke at its width joined) with a hanging indent at their text column, wrapping at the
+  // viewport's width; rules and blank rows at the viewport's width; grid rows keep their columns. Text, rule and blank
+  // rows are pinned to the viewport, so the viewport is the one scroller and scrolls sideways only for a grid row wider
+  // than it (wrap off). The input area's (chrome) and the marked dialog's rows never join. The input area is hidden
+  // behind a foot bar (quoting a draft typed in the terminal)
   // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog); while held, a screen
   // whose drawn rows are unchanged (a status row ticking under the bar) is not counted, and a screen that changes only
   // its input area is shown at once. `copy` is bound out: the screen on view as it is drawn, as text (the ⋯ menu's Copy
@@ -249,38 +241,40 @@
   const drawn = $derived(shownRows === null ? null : keyed(shownRows).slice(0, cut ?? undefined));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 
-  // cells is how many of the screen font's cells a line of the block holds (0: not measured, as before a layout)
+  // view is the viewport's width in px without its scrollbar, cells how many of the screen font's cells a line of it
+  // holds (0: not measured, as before a layout)
+  let view = $state(0);
   let cells = $state(0);
   let box: HTMLElement | undefined = $state();
   let probe: HTMLElement | undefined = $state();
+  const viewport = () => box?.querySelector<HTMLElement>("[data-slot='scroll-area-viewport']") ?? null;
   function measure() {
-    if (!box || !probe) return;
+    const vp = viewport();
+    if (!vp || !probe) return;
     const cell = probe.getBoundingClientRect().width / 10;
     const gutter = parseFloat(getComputedStyle(probe).getPropertyValue("--term-gutter")) || 0; // .term's, inside the block
-    cells = cell > 0 ? Math.floor((box.clientWidth - 2 * gutter) / cell) : 0;
+    view = vp.clientWidth;
+    cells = cell > 0 ? Math.floor((view - 2 * gutter) / cell) : 0;
   }
   $effect(() => {
-    if (!box) return;
+    const vp = box && viewport();
+    if (!vp) return;
     void phone.current; // the phone's font is smaller
     measure();
     const seen = new ResizeObserver(measure);
-    seen.observe(box);
+    seen.observe(vp);
     return () => seen.disconnect();
   });
-  // kept is the rows that stay rows: the input area and the marked dialog; reflowed the screen as paragraphs and
-  // strips of rows, while reflow is on and the block holds fewer cells than the screen's widest row (null: by row). The
-  // whole screen is reflowed (its width is the TUI's, the input area's rules included) and the hidden rows dropped after.
+  // kept is the rows that never join: the input area and the marked dialog; reflowed the screen drawn by row kind, while
+  // reflow is on and the viewport holds fewer cells than the screen's widest row (null: by row). The whole screen is
+  // reflowed (its width is the TUI's, the input area's rules included) and the hidden rows dropped after.
   const kept = $derived(heldRows(shown, mark));
   const reflowed = $derived(
-    shownRows !== null && reflows(shownRows, reflow, cells) ? above(grouped(shownRows, kept), cut) : null,
+    shownRows !== null && reflows(shownRows, reflow, cells) ? items(shownRows, kept).filter((it) => cut === null || it.i < cut) : null,
   );
-  function above(gs: Group[], to: number | null): Group[] {
-    if (to === null) return gs;
-    return gs.map((g) => ({ ...g, items: g.items.filter((it) => it.i < to) })).filter((g) => g.items.length > 0);
-  }
 
   // copy (bound out, null once the view is gone) is the shown screen as this view draws it, as text: the held one while
-  // scrolled up, with its input area hidden or shown, reflowed at the block's width, the dialog's rows kept as rows
+  // scrolled up, with its input area hidden or shown, reflowed at the viewport's width, the dialog's rows never joined
   $effect(() => {
     copy = () => (shown === null ? "" : copyText(shown, { show, blocked, reflow, cells, mark }));
     return () => (copy = null);
@@ -306,7 +300,7 @@
   data-tapped={isTapped(key, j) ? "" : undefined} onclick={(e) => tap(e, key, row, j)}>{run.text}</a
   >{:else}<span style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
   class:u={run.underline}>{run.text}</span>{/if}{/each}{/snippet}
-{#snippet line(key: string, row: Row, i: number)}<div class="row" data-painted={row.painted ? "" : undefined}
+{#snippet line(key: string, row: Row, i: number, kind?: Kind)}<div class="row" data-kind={kind} data-painted={row.painted ? "" : undefined}
   data-rule={row.rule ? "" : undefined} data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
   style:--rule={row.rule ? ruleColour(row) : undefined}
 >{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{@render runsOf(key, row)}{/if}</div>{/snippet}
@@ -321,11 +315,11 @@
         {#if drawn === null}
           <p class="screen-empty">{empty}</p>
         {:else if reflowed}
-          <div class="screen-rows">
-            {#each reflowed as g (g.key)}{#if g.strip}<div class="strip"><div class="strip-rows">{#each g.items as { key, row, i } (key)}{@render line(key, row, i)}{/each}</div></div
-            >{:else}{@const { key, row, para } = g.items[0]}<div class="row para" data-painted={row.painted ? "" : undefined}
-              style:background-color={row.painted} style:--col="{para?.column ?? 0}ch">{@render runsOf(key, row)}</div
-            >{/if}{/each}
+          <div class="screen-rows" style:--view={view ? `${view}px` : undefined}>
+            {#each reflowed as { key, row, i, kind, para } (key)}{#if para}<div class="row para" data-kind="text"
+              data-painted={row.painted ? "" : undefined} data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
+              style:--col="{para.column}ch">{@render runsOf(key, row)}</div
+            >{:else}{@render line(key, row, i, kind)}{/if}{/each}
           </div>
         {:else}
           <div class="screen-rows">
@@ -374,7 +368,6 @@
   @media (max-width: 700px) {
     .screen-rows, .cell-probe { font-size: 11.5px; }
     .screen:not([data-wrap="false"]) .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
-    .screen:not([data-wrap="false"]) .strip-rows { width: auto; }
   }
   .b { font-weight: 600; }
   .i { font-style: italic; }
@@ -394,17 +387,15 @@
     content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: var(--wait);
   }
   .row[data-mark]:not([data-painted]) { background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
-  /* reflowed: the rows stay at the block's width; a paragraph wraps at its spaces with a hanging indent at its text
-     column (--col, in cells), breaking a word only when it is longer than the line; a run of rows that cannot join
-     keeps its columns and scrolls sideways on its own while wrap is off */
-  .screen[data-reflow] .screen-rows { width: auto; }
+  /* reflowed, one scroller: a text, rule or blank row is pinned to the viewport's width (--view, measured), so it
+     neither moves nor widens the scroll; a grid row keeps its columns and is the only row that scrolls sideways (wrap
+     off). A paragraph wraps at its spaces with a hanging indent at its text column (--col, in cells), breaking a word
+     only when it is longer than the line */
+  .screen[data-reflow] .row:not([data-kind="grid"]) { position: sticky; left: 0; box-sizing: border-box; width: var(--view, 100%); }
   .row.para {
     white-space: pre-wrap; overflow-wrap: break-word; padding-left: calc(var(--term-gutter) + var(--col));
     text-indent: calc(-1 * var(--col));
   }
-  .strip { overflow-x: auto; overscroll-behavior-x: contain; }
-  .strip-rows { width: max-content; min-width: 100%; }
-  .screen[data-wrap="true"] .strip-rows { width: auto; }
   /* one cell of the screen's font, measured: how many cells a line of the block holds */
   .cell-probe { position: absolute; visibility: hidden; white-space: pre; font: 12px/1.5 var(--mono); pointer-events: none; }
   .screen[data-stale] .screen-rows { opacity: 0.6; }
