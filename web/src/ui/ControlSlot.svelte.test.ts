@@ -76,7 +76,8 @@ describe("ControlSlot: the control per row", () => {
     const { target } = await render(lead({ prompt: true, interrupt: true }));
     expect(labels(target)).toEqual(["Prompt pj-lead"]);
     expect(area(target, "Prompt pj-lead").placeholder).toBe("Prompt pj-lead — typed into its pane as yours");
-    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("0 / 100 bytes");
+    await type(target, "Prompt pj-lead", "x".repeat(81));
+    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("81 / 100 bytes");
   });
 
   test("blocked: the Answer line with the dialog's note replaces the box, and the draft comes back after", async () => {

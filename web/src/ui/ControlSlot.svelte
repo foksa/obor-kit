@@ -176,5 +176,4 @@
   .slot :global(.plabel) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
   }
-  .slot :global(.ptext) { min-height: var(--ui-touch); max-height: 9em; resize: none; }
 </style>
