@@ -105,9 +105,10 @@ func agyStatic() {
 // agent's own obor command records it; the kind's deliver through agentapi starts a turn in the idle session), AG-L14
 // P13's enumeration against the transport's table (one WARN per tool it has no row for), AG-L5 the
 // resume by the recorded conversation id, AG-L17 the role text the session start names read with no prompt (the kit
-// holds the shipped worker.md, outside the lane), AG-L16 a start with the bare base of the lab's model (agy runs its
-// default variant), and P10 (agy-probes.md): a lane's start runs `obor status`, a test that opens a unix socket and a
-// module download with no dialog of agy's (always-proceed in its own settings file; obor's hooks guard every call).
+// holds the shipped worker.md, outside the lane), AG-L18 the project's ui-sdk skill in the lane (live_skill.go), AG-L16
+// a start with the bare base of the lab's model (agy runs its default variant), and P10 (agy-probes.md): a lane's start
+// runs `obor status`, a test that opens a unix socket and a module download with no dialog of agy's (always-proceed in
+// its own settings file; obor's hooks guard every call).
 //
 // AG-L15: the first start is a lane's first in a fresh project (neither the lab's main checkout nor its lane is in the
 // user's saved trustedWorkspaces, which the lab never writes): the kind's settings file trusts the lane and agy shows no
@@ -171,6 +172,10 @@ func agyLive(l *lab, turn bool) {
 		return
 	}
 	l.agyDenies(pane)
+	var skillErr error // AG-L18's: the skill has to be in the lane before agy starts, which loads project skills once
+	if turn {
+		skillErr = l.installSkill()
+	}
 	stop := k.Stop()
 	whereStop := at(agyGo, `"stop"`)
 	if !turn {
@@ -181,7 +186,7 @@ func agyLive(l *lab, turn bool) {
 			report("SKIP", "AG-L7", "no agent runs in the pane (AG-L1's start did not come up): nothing to restart with the lab's bogus model", whereStart)
 		}
 		l.agyBare(k, pane, stop, false)
-		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "P10"} {
+		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "AG-L18", "P10"} {
 			report("SKIP", id, "needs TURN=1 (a model call)", whereStart)
 		}
 		return
@@ -238,6 +243,8 @@ func agyLive(l *lab, turn bool) {
 	}
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 	l.agyRoleRead(k, pane, sid, role)
+	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
+	agySkill(l, k, pane, sid, skillErr)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 	l.agyToolDrift(k, pane, sid)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
@@ -749,6 +756,23 @@ func (l *lab) agyRoleRead(k agents.Kind, pane, sid, role string) {
 			agyReadPaths(text), tail(text, 2), tail(l.screen(pane), 4)), where)
 	default:
 		report("PASS", "AG-L17", "read_file "+role+" (the role text the session start names, outside the lane): no prompt of agy's", where)
+	}
+}
+
+// agySkill is AG-L18 (TURN=1): a worker's start as obor launches one (agyLive's) sees the project's ui-sdk skill in the
+// lab's lane, as the other kinds' skill rows (live_skill.go). The session record is the conversation's transcript; setup
+// is installSkill's error, since the skill has to be in the lane before the start.
+func agySkill(l *lab, k agents.Kind, pane, sid string, setup error) {
+	where := at(agyGo, "func start(") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
+	if setup != nil {
+		report("FAIL", "AG-L18", setup.Error(), where)
+		return
+	}
+	fact, ok := l.skillTurn(pane, func() string { return l.agyTranscript(k, sid) })
+	if ok {
+		report("PASS", "AG-L18", fact, where)
+	} else {
+		report("FAIL", "AG-L18", fact, where)
 	}
 }
 

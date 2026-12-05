@@ -7,6 +7,6 @@ var liveIDs = map[string][]string{
 	"claude":   {"CC-L1", "CC-L2", "CC-L3", "CC-L4", "CC-L5", "CC-L6", "CC-L7", "CC-L8", "CC-L9", "CC-L10", "CC-L11", "H-L2"},
 	"codex":    {"CX-L1", "CX-L2", "CX-L3", "CX-L4", "CX-L5", "H-L11", "H-L14"},
 	"opencode": {"OC-L1", "OC-L2", "OC-L3", "OC-L4", "OC-L5", "OC-L6", "OC-L7", "OC-L8", "OC-L9", "H-L14"},
-	"agy":      {"AG-L1", "AG-L2", "AG-L3", "AG-L4", "AG-L5", "AG-L6", "AG-L7", "AG-L8", "AG-L9", "AG-L10", "AG-L11", "AG-L12", "AG-L13", "AG-L14", "AG-L15", "AG-L16", "AG-L17", "P10"},
+	"agy":      {"AG-L1", "AG-L2", "AG-L3", "AG-L4", "AG-L5", "AG-L6", "AG-L7", "AG-L8", "AG-L9", "AG-L10", "AG-L11", "AG-L12", "AG-L13", "AG-L14", "AG-L15", "AG-L16", "AG-L17", "AG-L18", "P10"},
 	"pi":       {"PI-L1", "PI-L2", "PI-L3", "PI-L4", "PI-L5", "PI-L6", "PI-L7", "PI-L8", "PI-L9", "PI-L10", "PI-L11", "PI-L12", "PI-L13", "PI-L14", "PI-L15", "PI-L16"},
 }
