@@ -31,8 +31,9 @@
   // with its second line, the selected one marked (or the line saying it can't be seen), and a keypad (↑ ↓ ← → Enter
   // Esc) that is always there. digits (the row's dialog.digits) says the kind's dialog takes a digit: without it the
   // panel is the keypad alone. text (dialog.text) lets a free-text choice open a one-line box, sent as the answer's
-  // text. After a press the panel says so until the next screen. On desktop, with the focus outside a box, the keys
-  // 1-9, the arrows, Enter and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
+  // text. After a press the panel says so until the next screen. On desktop, with the focus outside a box (and inside
+  // keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter and Esc press too. Buttons
+  // draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
   import { dialogChoices, styled, type Choice } from "../lib/dialog";
   import type { Row } from "../lib/sgr";
@@ -44,9 +45,10 @@
     digits: boolean;
     text: boolean;
     press: (keys: string[], text?: string) => unknown;
+    keysIn?: () => Element | null | undefined;
   }
 
-  let { note = "", rows, digits, text, press }: Props = $props();
+  let { note = "", rows, digits, text, press, keysIn }: Props = $props();
 
   const dialog = $derived(dialogChoices(rows));
   const choices = $derived(digits && dialog ? dialog.choices : []);
@@ -91,6 +93,8 @@
     if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
+    const scope = keysIn?.();
+    if (keysIn && target !== document.body && !(scope && target && scope.contains(target))) return;
     const key = desktopKey(e.key);
     if (!key) return;
     if (key === "enter" && target?.closest("button, a")) return;

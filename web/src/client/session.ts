@@ -81,6 +81,8 @@ export function refusalText(code: string, error: string): string {
     case "integrator": return "The integrator takes no prompt or interrupt: obor resume its task in a shell.";
     case "too_long": return "Too long for the terminal to type in one prompt: shorten it, or put the rest in a file and name it.";
     case "serve_down": return "obor serve is not running for this project.";
+    case "not_blocked": return "The agent is not at a dialog now: nothing was pressed.";
+    case "no_text": return "This dialog takes no typed answer: tap a choice or a key.";
     case "indeterminate": return "No answer came: it may still land. Ask again sends the same call, never twice.";
   }
   return error;
@@ -91,18 +93,21 @@ export function callId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-// Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task. A draft and a send belong
-// to their target, never to the row the stream shows now.
+// Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task, an answer's keys to the
+// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed). A draft and a
+// send belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string }
   | { kind: "interrupt"; agent: string }
+  | { kind: "answer"; agent: string; keys: string[] }
   | { kind: "resume"; task: string };
 
 export const targetKey = (t: Target): string => (t.kind === "resume" ? `resume ${t.task}` : `${t.kind} ${t.agent}`);
 
-// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Resume T-01".
+// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Answer pj-lead", "Resume T-01".
 export function targetLabel(t: Target): string {
   if (t.kind === "resume") return "Resume " + t.task;
+  if (t.kind === "answer") return "Answer " + t.agent;
   return (t.kind === "prompt" ? "Prompt " : "Interrupt ") + t.agent;
 }
 
@@ -311,8 +316,9 @@ export function afterBlocked(s: Sent, ev: Evidence, now = Date.now()): Sent | nu
 
 // gone is whether a send's outcome has gone away by now, by the outcomes table, on its own target's fresh row read
 // since its answer: a done send once the agent works or after DONE_MS (an interrupt's on the next status); a refusal
-// once its cause ended (a blocked one by afterBlocked, a pane again, web control on, and serve_down, project-wide, on
-// any fresh status of the project since); never a pending or indeterminate one, nor a refusal that only Dismiss clears.
+// once its cause ended (a blocked one by afterBlocked, an answer's not_blocked once the row is not blocked, a pane again,
+// web control on, and serve_down, project-wide, on any fresh status of the project since); never a pending or
+// indeterminate one, nor a refusal that only Dismiss clears.
 export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   const seen = ownSeen(ev, s);
   const row = seen && seen.at >= s.at ? seen.row : null;
@@ -323,6 +329,7 @@ export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   if (s.state !== "refused") return false;
   switch (s.code) {
     case "blocked": return afterBlocked(s, ev, now) === null;
+    case "not_blocked": return !!row && row.status !== "blocked";
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);
@@ -400,6 +407,10 @@ function restoredTarget(v: unknown): Target | null {
   if ((v.kind === "prompt" || v.kind === "interrupt") && typeof v.agent === "string" && v.agent) {
     return { kind: v.kind, agent: v.agent };
   }
+  if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
+    v.keys.every((k) => typeof k === "string")) {
+    return { kind: "answer", agent: v.agent, keys: v.keys as string[] };
+  }
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
   return null;
 }
@@ -466,7 +477,8 @@ export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   }
 }
 
-// Write sends text to t with call id: serve's reply, or the ApiError of a refusal or of an answer that never came.
+// Write sends text to t with call id (an answer: t's keys, then text when not ""): serve's reply, or the ApiError of a
+// refusal or of an answer that never came.
 export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 
 // writeTo is the Write of project's v1 write routes on client.
@@ -475,6 +487,7 @@ export function writeTo(client: Client, project: string): Write {
     switch (t.kind) {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
+      case "answer": return client.answer(project, t.agent, t.keys, text, call_id);
       case "resume": return client.resume({ project, task: t.task, text, call_id });
     }
   };

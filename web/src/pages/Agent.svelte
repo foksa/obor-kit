@@ -13,7 +13,7 @@
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
-  import ScreenView, { reflowSaved } from "../ui/ScreenView.svelte";
+  import ScreenView, { reflowSaved, screenRows } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
@@ -66,6 +66,8 @@
   // the screen on view as ScreenView draws it, as text (null while the screen view is not there): Copy screen copies it
   let copyScreen: (() => string) | null = $state(null);
   const blocked = $derived(row?.status === "blocked");
+  // the screen's current rows, read only at a dialog: the Answer panel's choices come from them
+  const dialogRows = $derived(blocked && session.screen ? screenRows(session.screen) : []);
   // Chat shows once the agent has messages to read; until then its route shows the screen
   const tab = $derived(view === "history" ? "history" : "screen");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
@@ -161,7 +163,7 @@
     </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} />
+  <ControlSlot {project} agent={id} {row} rows={dialogRows} write={page.write} bind:writes={page.writes} />
 </Tabs>
 
 <style>
