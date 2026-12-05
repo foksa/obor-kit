@@ -796,12 +796,18 @@ func noEvent(t *testing.T, ch <-chan sseEvent, name string, d time.Duration) {
 // streamEvents starts s's stream of agent and returns its events; the test's cleanup ends it.
 func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
 	t.Helper()
+	return streamQuery(t, s, agent, "")
+}
+
+// streamQuery is streamEvents with query added to the stream's URL ("&want=messages").
+func streamQuery(t *testing.T, s *Server, agent, query string) <-chan sseEvent {
+	t.Helper()
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent, nil)
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent+query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

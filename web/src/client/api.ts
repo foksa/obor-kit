@@ -1,7 +1,7 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, AgentRow, Cursor, DocHits, DocList, DocText, EventsPage, Help, Prompt, ProjectsEntry, ProjectView, ScreenText,
-  Setup, TaskDetail, TaskRow,
+  AgentDetail, AgentRow, Cursor, DocHits, DocList, DocText, EventsPage, Help, MessagesPage, Prompt, ProjectsEntry, ProjectView,
+  ScreenText, Setup, TaskDetail, TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -146,13 +146,22 @@ export function createClient(opts: ClientOptions = {}) {
     // config sends the owner's staged setup edits; pause pauses or clears the project (model "") or a model.
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
-    // The agent-session API (v1): the agents, a screen, the stream of one agent's status and screen, and the writes,
-    // each with the client's call id (a retry with the same id gets serve's first answer).
+    // The agent-session API (v1): the agents, a screen, a page of an agent's chat rows (before: the offset it ends at,
+    // absent the file's end; limit: its last rows), the stream of one agent's reads (want: status, screen, messages;
+    // absent status and screen), and the writes, each with the client's call id (a retry with the same id gets serve's
+    // first answer).
     agents: (p: string, s?: AbortSignal) => get<AgentRow[]>(`/api/v1/agents?project=${enc(p)}`, s),
     screen: (p: string, a: string, s?: AbortSignal) =>
       get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
-    stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal) =>
-      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}`, on, s),
+    messages: (p: string, a: string, page: { before?: number; limit?: number } = {}, s?: AbortSignal) =>
+      get<MessagesPage>(
+        `/api/v1/agent/messages?project=${enc(p)}&agent=${enc(a)}` +
+          (page.before !== undefined ? `&before=${page.before}` : "") +
+          (page.limit !== undefined ? `&limit=${page.limit}` : ""),
+        s,
+      ),
+    stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal, want?: string[]) =>
+      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}${want ? `&want=${want.map(enc).join(",")}` : ""}`, on, s),
     prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),
