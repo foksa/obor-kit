@@ -62,6 +62,11 @@ type Kind interface {
 	// transcript's tail): the kind's own line format, its last main-chain line with a token count. ok false: none in
 	// the part, or the line's time does not parse.
 	Context(tail []byte) (c Context, ok bool)
+	// Messages are the chat rows a part of a session's transcript records, whole lines only (a partial last line is
+	// not read), each with its line's offset in chunk; a line that does not parse is skipped. known false: no line of
+	// chunk is of this kind's format (a part of only bookkeeping lines is known with no rows). Callers use
+	// MessagesOf, which asks only a kind with Caps.Messages and cuts tool and result text.
+	Messages(chunk []byte) (msgs []Message, known bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
@@ -512,6 +517,7 @@ type Caps struct {
 	// turns from its transcript (Codex); StatusTerminal, herdr's agent detection; StatusHooks, its hooks.
 	Status   Status
 	Sessions bool // Session reads the session a transcript begins with: launch reports a fresh start's
+	Messages bool // Messages reads chat rows from its transcript (MessagesOf asks no other kind)
 	// NamedSession: a fresh start names its session id (Start.Session: obor's choice, recorded before the start) and
 	// its transcript is the path the session itself reports: obor is the only source of its session ids, so herdr's
 	// agent_session is never adopted for a resume.

@@ -1,0 +1,2 @@
+{"type":"assistant","uuid":"a0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","requestId":"r1","message":{"id":"m1","model":"m","role":"assistant","content":[{"type":"text","text":"First block."}],"stop_reason":null,"usage":{"input_tokens":3}}}
+{"type":"assistant","uuid":"a1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","requestId":"r1","message":{"id":"m1","model":"m","role":"assistant","content":[{"type":"text","text":"Second block, same message id."}],"stop_reason":"end_turn","usage":{"input_tokens":3}}}

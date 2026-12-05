@@ -1,0 +1,1 @@
+{"type":"user","uuid":"u0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","content":"ok  \tobor/x\t0.2s"}]},"toolUseResult":{"stdout":"ok  \tobor/x\t0.2s","stderr":""},"sourceToolAssistantUUID":"a0"}
