@@ -394,12 +394,10 @@ func TestHelpPrintsEveryGroupAndRow(t *testing.T) {
 			}
 		}
 	}
-	// gone commands stay gone (they were in the shim's old list)
+	// a gone command stays gone (it was in the shim's old list)
 	_, stdout, _ := run(t, t.TempDir(), nil, "help")
-	for _, gone := range []string{"answer", "sendback"} {
-		if strings.Contains(stdout, "  "+gone+" ") {
-			t.Errorf("obor help lists %q, a removed command", gone)
-		}
+	if strings.Contains(stdout, "  sendback ") {
+		t.Error("obor help lists sendback, a removed command")
 	}
 }
 

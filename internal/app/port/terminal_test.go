@@ -12,12 +12,14 @@ import (
 var ctx = context.Background()
 
 // fakeOps is an in-memory PaneOps for the port's tests: the pane each read reports (or the error it fails with), the
-// terminal's panes, each call in order (sent: "read", "keys k1,k2", "prompt text"), each text its Prompt typed and
-// each start asked of it; keysErr and promptErr fail SendKeys and Prompt (the latter before a byte).
+// terminal's panes, each call in order (sent: "read", "keys k1,k2", "prompt text", "write text +enter"), each text its
+// Prompt typed and each start asked of it; keysErr, promptErr and writeErr fail SendKeys, Prompt (before a byte) and
+// Write.
 type fakeOps struct {
 	pane               Pane
 	readErr            error
 	keysErr, promptErr error
+	writeErr           error
 	panes              []Pane
 	sent               []string
 	typed              []string
@@ -48,8 +50,12 @@ func (c *fakeOps) WaitStatus(context.Context, string, []string, time.Duration) e
 	return nil
 }
 func (c *fakeOps) RenamePane(context.Context, string, string) error { return nil }
-func (c *fakeOps) Write(context.Context, string, string, bool) error {
-	return nil
+func (c *fakeOps) Write(_ context.Context, _, text string, submit bool) error {
+	if submit {
+		text += " +enter"
+	}
+	c.sent = append(c.sent, "write "+text)
+	return c.writeErr
 }
 func (c *fakeOps) SendKeys(_ context.Context, _ string, keys ...string) error {
 	c.sent = append(c.sent, "keys "+strings.Join(keys, ","))
@@ -168,6 +174,101 @@ func TestControlReplaceInput(t *testing.T) {
 				t.Errorf("calls %q, want %q", tc.c.sent, tc.sent)
 			}
 		})
+	}
+}
+
+// The answer's key set: enter, esc, the four arrows, shift+left, tab, space and the digits 1-9; nothing else (ctrl+c,
+// ctrl+u, 0, two digits, a letter, a name a terminal may know, any case but its own).
+func TestAnswerKey(t *testing.T) {
+	t.Parallel()
+	for _, k := range []string{KeyEnter, KeyEsc, KeyUp, KeyDown, KeyLeft, KeyRight, KeyShiftLeft, KeyTab, KeySpace,
+		"1", "2", "3", "4", "5", "6", "7", "8", "9"} {
+		if !AnswerKey(k) {
+			t.Errorf("AnswerKey(%q) false, want an answer's key", k)
+		}
+	}
+	for _, k := range []string{"", KeyCtrlC, KeyCtrlU, "0", "10", "y", "f5", "Enter", "shift+right", "nosuchkey"} {
+		if AnswerKey(k) {
+			t.Errorf("AnswerKey(%q) true, want no answer's key", k)
+		}
+	}
+}
+
+// Answer through Control is the reverse of the prompt's rule, one read before the first key: a pane with no agent
+// (NotFound), an agent at no dialog (NotBlocked, its status named), an unreadable pane, and the check's refusal send
+// nothing (sent false); an agent blocked at that read gets every key in order and then the text with Enter, with no
+// read between them. Keys that fail send no text (sent false); a text that fails after the keys is sent true.
+func TestControlAnswer(t *testing.T) {
+	t.Parallel()
+	readErr := errors.New("hc terminal.get: no core answered")
+	keysErr := errors.New("herdr pane.send_keys: unknown key")
+	writeErr := errors.New("herdr pane.send_input: gone")
+	checkErr := errors.New("no text at this dialog")
+	blocked := Pane{ID: "t1", Agent: "claude", Status: "blocked", Note: "question: answer: Colour?"}
+	for _, tc := range []struct {
+		name  string
+		c     *fakeOps
+		check func(Pane) error
+		sent  bool
+		is    func(err error) bool // nil: no error
+		why   string               // the refusal's message, when it is the port's own
+		calls []string
+	}{
+		{"no agent", &fakeOps{pane: Pane{ID: "t1"}}, nil, false, NotFound, "t1 runs no agent", []string{"read"}},
+		{"idle", &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "idle"}}, nil, false, NotBlocked,
+			"t1 is at no dialog (idle): a key would type into its input", []string{"read"}},
+		{"working", &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "working"}}, nil, false, NotBlocked,
+			"t1 is at no dialog (working): a key would type into its input", []string{"read"}},
+		{"no status", &fakeOps{pane: Pane{ID: "t1", Agent: "claude"}}, nil, false, NotBlocked,
+			"t1 is at no dialog (no status): a key would type into its input", []string{"read"}},
+		{"pane read fails", &fakeOps{readErr: readErr}, nil, false, func(err error) bool { return errors.Is(err, readErr) },
+			"", []string{"read"}},
+		{"check refuses", &fakeOps{pane: blocked}, func(Pane) error { return checkErr }, false,
+			func(err error) bool { return errors.Is(err, checkErr) }, "", []string{"read"}},
+		{"blocked", &fakeOps{pane: blocked}, func(p Pane) error {
+			if p.Note != blocked.Note {
+				return errors.New("check got another pane")
+			}
+			return nil
+		}, true, nil, "", []string{"read", "keys down,4", "write Purple +enter"}},
+		{"keys fail", &fakeOps{pane: blocked, keysErr: keysErr}, nil, false,
+			func(err error) bool { return errors.Is(err, keysErr) }, "", []string{"read", "keys down,4"}},
+		{"text fails", &fakeOps{pane: blocked, writeErr: writeErr}, nil, true,
+			func(err error) bool { return errors.Is(err, writeErr) }, "", []string{"read", "keys down,4", "write Purple +enter"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			a, ok := Control(tc.c).(Answerer)
+			if !ok {
+				t.Fatal("Control's PaneControl is no Answerer")
+			}
+			sent, err := a.Answer(ctx, "t1", []string{KeyDown, "4"}, "Purple", tc.check)
+			if sent != tc.sent {
+				t.Errorf("Answer sent %v, want %v", sent, tc.sent)
+			}
+			switch {
+			case tc.is == nil && err != nil:
+				t.Errorf("Answer error %v, want none", err)
+			case tc.is != nil && !tc.is(err):
+				t.Errorf("Answer error %v, want the case's", err)
+			case tc.why != "" && err.Error() != tc.why:
+				t.Errorf("refusal %q, want %q", err.Error(), tc.why)
+			}
+			if strings.Join(tc.c.sent, " | ") != strings.Join(tc.calls, " | ") {
+				t.Errorf("calls %q, want %q", tc.c.sent, tc.calls)
+			}
+		})
+	}
+	// Keys alone send no text; a text alone sends no keys.
+	keysOnly := &fakeOps{pane: blocked}
+	if sent, err := Control(keysOnly).(Answerer).Answer(ctx, "t1", []string{"1"}, "", nil); !sent || err != nil ||
+		strings.Join(keysOnly.sent, " | ") != "read | keys 1" {
+		t.Errorf("keys alone: sent %v, %v, calls %q; want read, keys 1", sent, err, keysOnly.sent)
+	}
+	textOnly := &fakeOps{pane: blocked}
+	if sent, err := Control(textOnly).(Answerer).Answer(ctx, "t1", nil, "Purple", nil); !sent || err != nil ||
+		strings.Join(textOnly.sent, " | ") != "read | write Purple +enter" {
+		t.Errorf("text alone: sent %v, %v, calls %q; want read, the text with enter", sent, err, textOnly.sent)
 	}
 }
 

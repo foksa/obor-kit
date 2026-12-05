@@ -48,6 +48,8 @@ type sentCall struct {
 	SID     string              `json:"session"`
 	Record  *project.Inbox      `json:"record"`
 	Began   bool                `json:"began"`
+	Keys    []string            `json:"keys"`
+	Text    string              `json:"text"`
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with

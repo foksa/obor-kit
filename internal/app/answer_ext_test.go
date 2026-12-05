@@ -1,0 +1,183 @@
+package app_test
+
+import (
+	"encoding/json"
+	"reflect"
+	"strings"
+	"testing"
+
+	"obor/internal/app/event"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
+	"obor/internal/testkit"
+)
+
+// dialogAnswer is the owner's answer request (obor answer, source cli; source web: obor web's): keys, then text, to agent.
+func (r *loopRig) dialogAnswer(callID, agent, source string, keys []string, text string) (string, error) {
+	return r.ask(&wire.AnswerReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: agent, CallID: callID}, Keys: keys,
+		Text: text, Source: source})
+}
+
+// ownerAnswers is the log's owner.answer facts' data, oldest first.
+func (r *loopRig) ownerAnswers() []event.OwnerAnswer {
+	var out []event.OwnerAnswer
+	for _, rec := range r.records() {
+		if rec.Task == event.PromptTask && rec.Step == event.StepOwnerAnswer && rec.Kind == event.KindFact {
+			var d event.OwnerAnswer
+			_ = json.Unmarshal(rec.Data, &d)
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// sentInto is every key press and write the terminal got for pane, in order ("keys a,b", "write text +enter").
+func (r *loopRig) sentInto(pane string) []string {
+	var out []string
+	for _, c := range r.tt.Calls("") {
+		switch {
+		case c.Pane != pane:
+		case c.Op == testkit.OpKeys:
+			out = append(out, "keys "+strings.Join(c.Keys, ","))
+		case c.Op == testkit.OpWrite && c.Submit:
+			out = append(out, "write "+c.Text+" +enter")
+		case c.Op == testkit.OpWrite:
+			out = append(out, "write "+c.Text)
+		}
+	}
+	return out
+}
+
+// blockedAt puts pj-rev's pane (w1:p6) at a dialog the terminal reports with note, its kind kind; the observed row
+// is not told (the answer's own read decides).
+func blockedAt(r *loopRig, kind, note string) {
+	r.setPane("w1:p6", func(p *port.Pane) { p.Agent, p.Status, p.Note = kind, "blocked", note })
+}
+
+// An answer to an agent blocked at a dialog sends its keys in order behind the read, then a question's text with
+// Enter, and records fact owner.answer (agent, pane, keys, the text's length, source, call, reply; never the text); a
+// repeated call id gets the stored reply and sends nothing again.
+func TestAnswerSendsKeysAtADialog(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		blockedAt(r, "claude", "question: answer: Which colour do you prefer? (Red · Green · Blue)")
+		if s := r.sentInto("w1:p6"); len(s) != 0 {
+			t.Fatalf("precondition: sent into w1:p6 before the answer: %q", s)
+		}
+		const want = "ANSWERED pj-rev (down, 4, a text of 6 bytes, enter)"
+		reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, []string{port.KeyDown, "4"}, "Purple")
+		if err != nil || reply != want {
+			t.Fatalf("answer: %q, %v; want %q", reply, err, want)
+		}
+		if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "keys down,4 | write Purple +enter" {
+			t.Errorf("sent into w1:p6: %q; want the keys in order, then the text with Enter", s)
+		}
+		wantFact := event.OwnerAnswer{From: "owner", Agent: "pj-rev", Pane: "w1:p6", Keys: []string{"down", "4"}, Len: 6,
+			Source: wire.PromptCLI, Call: "a1", Reply: want}
+		if f := r.ownerAnswers(); len(f) != 1 || !reflect.DeepEqual(f[0], wantFact) {
+			t.Errorf("owner.answer facts %+v; want one %+v", f, wantFact)
+		}
+		for _, rec := range r.records() {
+			if strings.Contains(string(rec.Data), "Purple") {
+				t.Errorf("the log holds the answer's text: %s %s", rec.Step, rec.Data)
+			}
+		}
+		if again, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, []string{port.KeyDown, "4"}, "Purple"); err != nil || again != want {
+			t.Errorf("the repeated call: %q, %v; want the stored reply %q", again, err, want)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 2 {
+			t.Errorf("the repeated call sent again: %q", s)
+		}
+	})
+}
+
+// An agent at no dialog at the answer's read (working or idle, whatever the observed row says) is refused with
+// not_blocked: no key, no fact. There is no force.
+func TestAnswerRefusedAtNoDialog(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"working", "idle"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := promptRig(t, nil)
+				r.setPane("w1:p6", func(p *port.Pane) { p.Status = status })
+				_, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, []string{"1"}, "")
+				why := "answer: w1:p6 is at no dialog (" + status + "): a key would type into its input; nothing is sent " +
+					"(obor read pj-rev shows it)"
+				if err == nil || refusalCode(err) != wire.AnswerNotBlocked || err.Error() != why {
+					t.Fatalf("answer at no dialog: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerNotBlocked, why)
+				}
+				if s := r.sentInto("w1:p6"); len(s) != 0 {
+					t.Errorf("a refused answer sent %q", s)
+				}
+				if f := r.ownerAnswers(); len(f) != 0 {
+					t.Errorf("a refused answer recorded %+v", f)
+				}
+			})
+		})
+	}
+}
+
+// Refusals before anything is sent, each with its code: a key outside the set (before any read of the pane), a text to
+// a lane worker (keys only), a text into a permission dialog (it would approve), a web answer while web.control is
+// off. Each records nothing.
+func TestAnswerRefusals(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, agent, source, text string
+		keys                      []string
+		code, why                 string
+	}{
+		{"unknown key", "pj-rev", wire.PromptCLI, "", []string{"1", "ctrl+c"}, wire.AnswerBadKey,
+			`answer: "ctrl+c" is no key an answer sends (enter, esc, up, down, left, right, shift+left, tab, space, 1-9)`},
+		{"text to a worker", "pj-l-01", wire.PromptCLI, "Purple", nil, wire.PromptWorker,
+			`answer: pj-l-01 is a lane worker: it takes keys only, never a text (obor resume <T-xx> "<text>" sends your word to its task)`},
+		{"text into a permission", "pj-rev", wire.PromptCLI, "No, do not", nil, wire.AnswerNoText,
+			"answer: pj-rev's permission dialog (claude) takes no text: keys answer it; nothing is sent"},
+		{"web while off", "pj-rev", wire.PromptWeb, "", []string{"1"}, wire.Disabled,
+			`answer: obor web may not answer while web.control is off (set web.control: "on" in .obor/config.json)`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := promptRig(t, nil)
+				blockedAt(r, "claude", "permission: approve Bash: touch perm-1.txt")
+				reads := len(r.tt.Calls(testkit.OpPane))
+				_, err := r.dialogAnswer("a1", c.agent, c.source, c.keys, c.text)
+				if err == nil || refusalCode(err) != c.code || err.Error() != c.why {
+					t.Fatalf("answer: %v (code %q); want refused %q with %q", err, refusalCode(err), c.code, c.why)
+				}
+				if c.code == wire.AnswerBadKey && len(r.tt.Calls(testkit.OpPane)) != reads {
+					t.Errorf("an unknown key's refusal read the pane: %v", r.tt.Calls(testkit.OpPane)[reads:])
+				}
+				for _, pane := range []string{"w1:p6", "w1:p1"} {
+					if s := r.sentInto(pane); len(s) != 0 {
+						t.Errorf("a refused answer sent into %s: %q", pane, s)
+					}
+				}
+				if f := r.ownerAnswers(); len(f) != 0 {
+					t.Errorf("a refused answer recorded %+v", f)
+				}
+			})
+		})
+	}
+}
+
+// With web.control on, obor web's answer goes through as the owner's, recorded with source web.
+func TestAnswerFromTheWebWhileControlIsOn(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRigWithControl(t, "on")
+		blockedAt(r, "claude", "permission: approve Bash: ls")
+		if reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptWeb, []string{"1"}, ""); err != nil || reply != "ANSWERED pj-rev (1)" {
+			t.Fatalf("web answer while on: %q, %v", reply, err)
+		}
+		if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "keys 1" {
+			t.Errorf("sent into w1:p6: %q, want the key once", s)
+		}
+		if f := r.ownerAnswers(); len(f) != 1 || f[0].Source != wire.PromptWeb {
+			t.Errorf("owner.answer facts %+v, want one with source web", f)
+		}
+	})
+}

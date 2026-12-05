@@ -414,3 +414,61 @@ func TestMergePatch(t *testing.T) {
 		t.Errorf("MergePatch(a, nil) shares a's object: %v", a)
 	}
 }
+
+// DialogOf names the dialog type of a blocked pane's note by its first word (hc's and Rex's notes); a note that names
+// no type, and herdr's empty one, name none.
+func TestDialogOf(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ note, want string }{
+		{"permission: approve Bash: touch perm-1.txt", agents.DialogPermission},
+		{"question: answer: Which colour do you prefer? (Red · Green · Blue)", agents.DialogQuestion},
+		{"question: Input needs response", agents.DialogQuestion},
+		{"permission", agents.DialogPermission},
+		{"permission: trust this folder", agents.DialogPermission},
+		{"Trust: this folder", agents.DialogTrust},
+		{"", ""},
+		{"error: quota", ""},
+		{"questions about it", ""},
+	} {
+		if got := agents.DialogOf(c.note); got != c.want {
+			t.Errorf("DialogOf(%q) = %q, want %q", c.note, got, c.want)
+		}
+	}
+}
+
+// The answer's text rule per kind × dialog type, the probe's table (docs/research/console-probes-dialogs.md): a text
+// reaches a question's free-text choice on Claude, Codex (once opened) and OpenCode; never agy's (Enter picks the
+// selected choice), never a permission or trust dialog of any kind, and pi has no dialogs. Digits answer every
+// numbered permission and question dialog, never a trust dialog or OpenCode's one-row permission.
+func TestDialogFactsPerKind(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind                              string
+		permDigits, questDigits, questTxt bool
+	}{
+		{"claude", true, true, true},
+		{"codex", true, true, true},
+		{"opencode", false, true, true},
+		{"agy", true, true, false},
+		{"pi", false, false, false},
+	} {
+		k, ok := kinds.Lookup(c.kind)
+		if !ok {
+			t.Fatalf("precondition: no kind %s", c.kind)
+		}
+		d := k.Caps().Dialog
+		text := func(note string) bool { return d.Of(agents.DialogOf(note)).Text }
+		if got := text("question: answer: Which colour?"); got != c.questTxt {
+			t.Errorf("%s question: text %v, want %v", c.kind, got, c.questTxt)
+		}
+		for _, note := range []string{"permission: approve Bash: ls", "permission: trust this folder", "trust", ""} {
+			if text(note) {
+				t.Errorf("%s at note %q takes a text, want none (Enter there approves, or no type is named)", c.kind, note)
+			}
+		}
+		if d.Permission.Digits != c.permDigits || d.Question.Digits != c.questDigits || d.Trust.Digits {
+			t.Errorf("%s digits: permission %v, question %v, trust %v; want %v, %v, false", c.kind, d.Permission.Digits,
+				d.Question.Digits, d.Trust.Digits, c.permDigits, c.questDigits)
+		}
+	}
+}

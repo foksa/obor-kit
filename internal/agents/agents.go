@@ -516,13 +516,65 @@ const (
 // AfterInterrupts are the values of Caps.AfterInterrupt, as a manifest writes them.
 var AfterInterrupts = []AfterInterrupt{AfterInterruptEmpty, AfterInterruptRestores, AfterInterruptUnknown}
 
+// The dialog types a terminal reports an agent blocked at (its note's first word, DialogOf): a permission to run a
+// tool, a question to the user, and the trust of a folder at the start.
+const (
+	DialogPermission = "permission"
+	DialogQuestion   = "question"
+	DialogTrust      = "trust"
+)
+
+// DialogFacts are what a kind's dialog of one type takes: Digits, a digit alone chooses and confirms a numbered choice;
+// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves).
+type DialogFacts struct {
+	Digits bool
+	Text   bool
+}
+
+// Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.
+type Dialogs struct {
+	Permission DialogFacts
+	Question   DialogFacts
+	Trust      DialogFacts
+}
+
+// Of is the facts of dialog type dialog (DialogPermission, DialogQuestion, DialogTrust); any other type, or "", takes
+// neither.
+func (d Dialogs) Of(dialog string) DialogFacts {
+	switch dialog {
+	case DialogPermission:
+		return d.Permission
+	case DialogQuestion:
+		return d.Question
+	case DialogTrust:
+		return d.Trust
+	}
+	return DialogFacts{}
+}
+
+// DialogOf is the dialog type a blocked pane's note names (port.Pane.Note): its first word before a colon, when that
+// is one of the dialog types (hc's and Rex's "question: answer: Which colour …", "permission: approve Bash: ls"); ""
+// for a note that names none, and for no note (herdr reports blocked with none). A trust dialog may report itself as
+// a permission ("permission: trust this folder").
+func DialogOf(note string) string {
+	word, _, _ := strings.Cut(note, ":")
+	switch word = strings.ToLower(strings.TrimSpace(word)); word {
+	case DialogPermission, DialogQuestion, DialogTrust:
+		return word
+	}
+	return ""
+}
+
 // Caps are a kind's capabilities.
 type Caps struct {
 	Hooks HookTransport
 	// AfterInterrupt is what the kind leaves in its input line when a turn is interrupted: empty (nothing), restores
 	// (the interrupted prompt comes back; an owner prompt then replaces it only with clear) or unknown (not probed).
 	AfterInterrupt AfterInterrupt
-	Inbox          bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
+	// Dialog is what the kind's dialogs take per dialog type: the owner's answer types text only where its type's
+	// Text says so.
+	Dialog Dialogs
+	Inbox  bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
 	// HookAnswers: its hook transport acts on the hooks' answers (user-prompt-submit's context, stop's block), so a
 	// lead with no live inbox takes its lines through them (LeadLines)
 	HookAnswers bool

@@ -38,7 +38,8 @@ type Pane struct {
 	Run string
 	// Note is the terminal's own one-line description of the agent's status (hc: what its OSC 7501 record says, such
 	// as "permission: approve Bash: ls"), "" when it gives none: shown (obor status, a blocked pane's needs-you, the
-	// web), never decided on.
+	// web); the one decision on it is the owner's answer at a dialog, which types a text only where the dialog type it
+	// names (agents.DialogOf) takes one.
 	Note string
 }
 

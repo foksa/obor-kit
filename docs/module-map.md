@@ -164,6 +164,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | file | concern | entry function |
 |---|---|---|
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
+| `answer.go` | the owner's answer at an agent's dialog (`obor answer`, `obor web`): keys from a closed set, and a question's text, behind the port's one read of a blocked pane; the text rule, fact `owner.answer`, and the refusal codes | `App.answerCall` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |
@@ -249,7 +250,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   effects (`Launcher`, the one way an agent is started, `Prompter`, `PaneOps`, `PaneControl`,
   `Scratch`, `LaneSetup`, `Review` and their inputs and outcomes, and `Workflow`, the git workflow behind one
   interface: those three and the dispatch's `Target`), with the one rule of the port's own: `Control` in front of
-  every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through it; `Blocked` reads its refusal).
+  every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through it; `Blocked` reads its refusal),
+  and its reverse, `Answerer`'s one read of a blocked pane before an answer's keys (`AnswerKey`, `NotBlocked`).
   Adapters import it instead of `app`.
 - `app/layout` (core, a leaf below `app`): the one placement decision of every terminal adapter, pure: `Place` (an
   `Ask`: the new pane's kind, `Group`/`In`, the group's `Tab`s with their `Pane`s' kinds → an `Answer`: which tab, a new
@@ -299,8 +301,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
   `Scratch*`) and the `Backup` client. The web rule (`web.go`): the role classes of a web agent row (`RoleLead`,
   `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name) and `WebControls`,
-  what the owner may do from obor web to a class (prompt, interrupt, resume), the one predicate serve's refusals and
-  the web's rows call. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
+  what the owner may do from obor web to a class (prompt, interrupt, resume, answer), the one predicate serve's
+  refusals and the web's rows call. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
   one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`,
   `store`, `project`, `config` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it
   instead of `app`. `Listen` and the handlers stay in `app`.

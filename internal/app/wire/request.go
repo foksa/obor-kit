@@ -428,8 +428,8 @@ const (
 	PromptServeDown     = "serve_down"
 )
 
-// Disabled is serve's refusal of a prompt, interrupt or resume whose source is the web while the project's web.control
-// is off: the owner's shell (source cli, or none) is never gated.
+// Disabled is serve's refusal of a prompt, interrupt, answer or resume whose source is the web while the project's
+// web.control is off: the owner's shell (source cli, or none) is never gated.
 const Disabled = "disabled"
 
 // Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose. A call no
@@ -525,6 +525,32 @@ type InterruptReq struct {
 }
 
 func (InterruptReq) Method() string { return MethodInterrupt }
+
+// AnswerReq is the owner's answer at the dialog an agent waits at (obor answer <agent> <key>… [--text "<t>"], obor
+// web): the envelope's Agent is the target, as InterruptReq's is (the owner and the web have no agent name; a caller
+// with a role is refused), Keys the keys in order (port.AnswerKey's set), Text typed with Enter after them ("": none),
+// Source where (PromptCLI, PromptWeb). Serve reads the agent's pane once and sends every key of the call behind that
+// read; it records fact owner.answer (the keys and the text's length, never the text). Reply: ANSWERED <agent>
+// (<keys>). A refusal carries its code (Refusal: AnswerBadKey, AnswerNotBlocked, AnswerNoText, Disabled, PromptWorker,
+// PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent.
+type AnswerReq struct {
+	Envelope
+	Keys   []string `json:"keys,omitempty"`
+	Text   string   `json:"text,omitempty"`
+	Source string   `json:"source"`
+}
+
+func (AnswerReq) Method() string { return MethodAnswer }
+
+// The codes of an answer's refusal that are its own (AnswerReq): a key outside the answer's set (refused before any
+// read), an agent at no dialog at the read (a key would type into its input; there is no force), a text where the
+// dialog takes none (a permission or trust dialog, a kind whose question has no free-text choice, a dialog the
+// terminal names no type for). A text to a lane worker is PromptWorker: a worker takes keys only.
+const (
+	AnswerBadKey     = "bad_key"
+	AnswerNotBlocked = "not_blocked"
+	AnswerNoText     = "no_text"
+)
 
 // WhereReq is anyone's, as status is (launch's start decision): which pane runs agent Name in the envelope's Root's
 // project, and which agent each pane of Panes runs (pane ids: a start's target, a live pane labelled Name). Serve

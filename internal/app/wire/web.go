@@ -16,28 +16,30 @@ const (
 )
 
 // Controls is what the owner may do from obor web to an agent of a role class: type a prompt into it, interrupt its
-// turn, or resume its task.
+// turn, resume its task, or answer the dialog it waits at.
 type Controls struct {
 	Prompt    bool
 	Interrupt bool
 	Resume    bool
+	Answer    bool
 }
 
 // WebControls is the one rule of what obor web may do to an agent of role class while the project's web.control is as
 // cfg reads it: nothing while it is off; the lead, a role agent and a drive agent take a prompt and an interrupt; a
-// lane's worker takes an interrupt and a resume, never a typed prompt; the integrator, serve's job agent, takes none
-// (obor resume re-prompts its job). A class outside these five gets nothing.
+// lane's worker takes an interrupt and a resume, never a typed prompt; the integrator, serve's job agent, takes no
+// prompt, interrupt or resume (obor resume re-prompts its job). Each of the five takes an answer at a dialog (a key is
+// no prompt; a worker's answer is keys only, serve's rule). A class outside these five gets nothing.
 func WebControls(class string, cfg *config.Config) Controls {
 	if cfg == nil || !cfg.WebControlOn() {
 		return Controls{}
 	}
 	switch class {
 	case RoleWorker:
-		return Controls{Interrupt: true, Resume: true}
+		return Controls{Interrupt: true, Resume: true, Answer: true}
 	case RoleIntegrator:
-		return Controls{}
+		return Controls{Answer: true}
 	case RoleLead, RoleRole, RoleDrive:
-		return Controls{Prompt: true, Interrupt: true}
+		return Controls{Prompt: true, Interrupt: true, Answer: true}
 	}
 	return Controls{}
 }

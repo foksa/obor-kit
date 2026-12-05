@@ -125,12 +125,16 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 // subcommand (`codex "hello" exec hi`); the alias is too short to count there (ValueOpts: codex --help).
 // Not ready: Codex updated itself and exited. Typed: every line is typed into the pane, no inbox. MCP: obor's server
 // as launch args on every start, nothing installed. Model: -m <id>. Efforts: per model, from `codex debug models`
-// (efforts). Install files: the package's binaries install-check reads.
+// (efforts). Install files: the package's binaries install-check reads. Dialog: a digit answers its permission and
+// question dialogs, and text with Enter its question's "Other" once the question is opened (shift+left); its trust
+// dialog takes neither (docs/research/console-probes-dialogs.md).
 func describe() map[string]any {
 	return map[string]any{
-		"name":         Name,
-		"status":       "transcript",
-		"caps":         map[string]any{"hooks": "none", "after_interrupt": "empty", "resume": true, "sessions": true},
+		"name":   Name,
+		"status": "transcript",
+		"caps": map[string]any{"hooks": "none", "after_interrupt": "empty", "resume": true, "sessions": true,
+			"dialog": map[string]any{"permission": map[string]any{"digits": true},
+				"question": map[string]any{"digits": true, "text": true}}},
 		"messages":     true,
 		"chrome":       true,
 		"efforts_call": true,

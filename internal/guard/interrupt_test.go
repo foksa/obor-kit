@@ -20,3 +20,16 @@ func TestOborInterruptDeniedToEveryAgent(t *testing.T) {
 		bash("-", P, "obor status", ""),
 	})
 }
+
+// obor answer presses keys at the dialog another agent waits at: denied to every obor agent beside obor interrupt and
+// obor prompt, the owner (no role) runs it.
+func TestOborAnswerDeniedToEveryAgent(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	P, L := f.P, f.L
+	check(t, f.Project, []tc{
+		bash("worker", L, "obor answer pj-lead 1", "obor answer answers the dialog another agent waits at"),
+		bash("lead", P, "bin/obor answer pj-l-01 down enter", "obor answer"),
+		bash("-", P, "obor answer pj-l-01 1", ""),
+	})
+}

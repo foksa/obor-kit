@@ -157,6 +157,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodPrune:        handle(timed(a, a.pruneCall)),
 		wire.MethodWhere:        handle(a.whereCall),
 		wire.MethodInterrupt:    handle(timed(a, a.interruptCall)),
+		wire.MethodAnswer:       handle(timed(a, a.answerCall)),
 	}
 }
 
@@ -213,9 +214,9 @@ func (a *App) noteSkew(method string, c wire.Envelope) {
 	switch method {
 	case wire.MethodStarted:
 		return
-	case wire.MethodInterrupt:
-		// interrupt's envelope names the target agent, not the caller (the owner or the web): it says nothing of the
-		// caller's release, and the target did not send it.
+	case wire.MethodInterrupt, wire.MethodAnswer:
+		// interrupt's and answer's envelopes name the target agent, not the caller (the owner or the web): they say
+		// nothing of the caller's release, and the target did not send them.
 		return
 	}
 	if c.Agent != "" { // the owner's own CLI is not an agent: nothing to restart

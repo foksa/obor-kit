@@ -125,6 +125,7 @@ func (p *proj) foldRecord(r event.Record) {
 	}
 	p.foldIdle(r)
 	p.foldOwnerPrompt(r)
+	p.foldOwnerAnswer(r)
 	p.foldVersion(r)
 	p.foldWake(r)
 	if p.folded.lr.live {

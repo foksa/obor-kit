@@ -19,7 +19,7 @@ import (
 
 // manifest is the stub kind's describe reply.
 const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","resume":true,
-"sessions":true,"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
+"sessions":true,"hook_answers":true,"app":"stub-code","dialog":{"question":{"digits":true,"text":true}}},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
 "dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"]},
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
 "mcp_lane":{"how":"STUB_CONFIG (the start's config)","registered":true}}`
@@ -569,7 +569,8 @@ func TestManifestFromCache(t *testing.T) {
 	k := plugin.New("stub", stubCmd, state)
 	caps := k.Caps()
 	if caps.Status != agents.StatusTranscript || !caps.Resume || !caps.Sessions || !caps.Transcript || caps.Hooks != agents.HooksNone ||
-		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
+		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox ||
+		caps.Dialog != (agents.Dialogs{Question: agents.DialogFacts{Digits: true, Text: true}}) {
 		t.Errorf("Caps = %+v", caps)
 	}
 	if !agents.TurnsRead(k) {

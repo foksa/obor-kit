@@ -120,14 +120,18 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
 // obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
-// the input area on a screen's rows (Chrome).
+// the input area on a screen's rows (Chrome). Dialog: a digit answers its permission and question dialogs, and text
+// with Enter its question's "Type something."; its trust dialog is unnumbered
+// (docs/research/console-probes-dialogs.md).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "native", "after_interrupt": "restores", "inbox": true, "hook_answers": true,
 			"typed_prompts": true, "resume": true, "skills": true, "named_session": true, "project_plugin": true,
-			"app": "claude-code"},
+			"app": "claude-code",
+			"dialog": map[string]any{"permission": map[string]any{"digits": true},
+				"question": map[string]any{"digits": true, "text": true}}},
 		"efforts_call": true,
 		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},

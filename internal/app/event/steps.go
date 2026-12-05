@@ -33,7 +33,8 @@ const (
 	PruneTask = "prune"
 	// IdleTask is the task key of the lead's acknowledgement of the project's idle state.
 	IdleTask = "idle"
-	// PromptTask is the task key of the owner's own prompts typed into an agent's pane (obor prompt, obor web).
+	// PromptTask is the task key of the owner's own sends into an agent's pane: a prompt typed there, an answer at its
+	// dialog (obor prompt, obor answer, obor web).
 	PromptTask = "prompt"
 	// RuleTask is the task key of the needs-you of a rule whose action failed ruleFails passes in a row.
 	RuleTask = "rule"
@@ -154,6 +155,10 @@ const StepIdleAck = "idle.ack"
 // StepOwnerPrompt is the fact of the owner's own prompt typed into an agent's pane (task PromptTask; data:
 // OwnerPrompt; its text is a prompts row of kind owner).
 const StepOwnerPrompt = "owner.prompt"
+
+// StepOwnerAnswer is the fact of the owner's answer at the dialog an agent waits at: keys, and a text, sent into its
+// pane (task PromptTask; data: OwnerAnswer; the text itself is never stored).
+const StepOwnerAnswer = "owner.answer"
 
 // StepVersion is the fact of a tool's version as serve read it (task VersionTask; data: Version).
 const StepVersion = "version"

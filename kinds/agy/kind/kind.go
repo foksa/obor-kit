@@ -143,13 +143,16 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 // Inbox: InboxRecord, the agentapi variables of the commands the agent runs, which deliver sends with (agy's agentapi
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
 // setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
-// denials.
+// denials. Dialog: a digit answers its permission and question dialogs; text with Enter picks the selected choice, not
+// its write-in, and its trust dialog is unnumbered (docs/research/console-probes-dialogs.md).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "unknown", "inbox": true, "hook_answers": true,
-			"resume": true, "model_arg": true, "app": "antigravity"},
+			"resume": true, "model_arg": true, "app": "antigravity",
+			"dialog": map[string]any{"permission": map[string]any{"digits": true},
+				"question": map[string]any{"digits": true}}},
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME"},

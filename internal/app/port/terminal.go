@@ -95,7 +95,8 @@ type PaneControl interface {
 // agent is refused as NotFound, a blocked one as Blocked with its Note in the message, before any key; else c's own
 // keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
 // labelled name whose program reports an agent). The rule is applied where the terminal is built, so every prompt of
-// the core passes it on every terminal kind.
+// the core passes it on every terminal kind; Answer (Answerer) is its reverse there, for the owner's answer at a
+// dialog.
 func Control(c PaneOps) PaneControl {
 	g := guarded{c}
 	if n, ok := c.(Namer); ok {
@@ -112,6 +113,27 @@ type InputReplacer interface {
 	// own). cleared: the keys went out; began: a byte of the text may have reached the pane. A refusal of the rule, or
 	// keys that failed, is cleared false: nothing was sent.
 	ReplaceInput(ctx context.Context, pane string, keys []string, text string) (cleared, began bool, err error)
+}
+
+// AnswerKey: name is one of the keys an answer at a dialog may send (Answerer): enter, esc, the four arrows,
+// shift+left (it opens Codex's held question), tab, space and a digit 1-9. Every terminal types them alike
+// (docs/research/console-probes-dialogs.md); ctrl+c and ctrl+u are no answer.
+func AnswerKey(name string) bool {
+	switch name {
+	case KeyEnter, KeyEsc, KeyUp, KeyDown, KeyLeft, KeyRight, KeyShiftLeft, KeyTab, KeySpace:
+		return true
+	}
+	return len(name) == 1 && name[0] >= '1' && name[0] <= '9'
+}
+
+// Answerer answers the dialog an agent waits at (Control's PaneControl has it): the owner's keys, and a text, behind
+// one read of the pane.
+type Answerer interface {
+	// Answer is one read of pane, then keys (AnswerKey names) in order, then text typed with Enter ("": none). Refused
+	// before any key: a pane that runs no agent (NotFound), an agent that is not blocked at that read (NotBlocked: a
+	// key into an idle pane types into its input or submits a draft), or check's refusal of the pane as read (nil: no
+	// check). sent: the keys went out (a text alone: it did); an error with sent true is the text's, after the keys.
+	Answer(ctx context.Context, pane string, keys []string, text string, check func(Pane) error) (sent bool, err error)
 }
 
 // controlled is c as PaneControl: the guarded pane operations and the name registry, the adapter's own or the label
@@ -169,6 +191,37 @@ func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, t
 	return true, began, err
 }
 
+// Answer is the answer's rule, the reverse of Prompt's: one read of the pane, which must run an agent blocked at a
+// dialog and pass check; then c's own SendKeys of keys and Write of text with Enter (Answerer). The one read covers
+// every key of the call.
+func (g guarded) Answer(ctx context.Context, pane string, keys []string, text string, check func(Pane) error) (bool, error) {
+	p, err := g.Pane(ctx, pane)
+	switch {
+	case err != nil:
+		return false, err
+	case p.Agent == "":
+		return false, &noAgent{pane}
+	case p.Status != "blocked":
+		return false, &notBlocked{pane: pane, status: p.Status}
+	}
+	if check != nil {
+		if err := check(p); err != nil {
+			return false, err
+		}
+	}
+	if len(keys) > 0 {
+		if err := g.PaneOps.SendKeys(ctx, pane, keys...); err != nil {
+			return false, err
+		}
+	}
+	if text != "" {
+		if err := g.PaneOps.Write(ctx, pane, text, true); err != nil {
+			return len(keys) > 0, err
+		}
+	}
+	return true, nil
+}
+
 // rule is obor's rule in front of any key to an agent: one read of the pane (its agent, its blocked status and Note),
 // so a dialog is never answered and a pane that runs no agent gets nothing.
 func (g guarded) rule(ctx context.Context, pane string) error {
@@ -202,6 +255,20 @@ func (e *blockedPane) Error() string {
 }
 
 func (e *blockedPane) Blocked() bool { return true }
+
+// notBlocked is the answer's refusal of a pane whose agent waits at no dialog (NotBlocked): a key would type into its
+// input. status is the terminal's word for the agent's status then ("" none).
+type notBlocked struct{ pane, status string }
+
+func (e *notBlocked) Error() string {
+	status := e.status
+	if status == "" {
+		status = "no status"
+	}
+	return e.pane + " is at no dialog (" + status + "): a key would type into its input"
+}
+
+func (e *notBlocked) NotBlocked() bool { return true }
 
 // AgentStart is one agent start a terminal makes (PaneOps.Start): the pane, the agent's name (obor's label of the
 // pane), its kind and the kind's program, argv after the program (the first prompt in it already, Prompt too), the env and cwd launch's env
@@ -249,6 +316,13 @@ func NotReady(err error) bool {
 func Blocked(err error) bool {
 	var e interface{ Blocked() bool }
 	return errors.As(err, &e) && e.Blocked()
+}
+
+// NotBlocked: err says the agent in the pane waits at no dialog, so an answer's key would type into its input (an
+// error in the chain with NotBlocked() true).
+func NotBlocked(err error) bool {
+	var e interface{ NotBlocked() bool }
+	return errors.As(err, &e) && e.NotBlocked()
 }
 
 // NameHeld: err says a start was refused for good because a live agent in another pane holds the agent's name; it

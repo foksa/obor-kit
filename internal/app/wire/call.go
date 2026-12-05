@@ -59,6 +59,7 @@ const (
 	MethodOwnerPrompt = "owner_prompt" // OwnerPromptReq
 	MethodInbox       = "inbox"        // InboxReq
 	MethodInterrupt   = "interrupt"    // InterruptReq
+	MethodAnswer      = "answer"       // AnswerReq
 )
 
 // OwnerTypedEnded is the prefix of owner_typed's reply when the call ended the wait on owner (OwnerTypedReq): the why

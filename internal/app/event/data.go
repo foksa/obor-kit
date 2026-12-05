@@ -47,6 +47,20 @@ type OwnerPrompt struct {
 	Reply  string `json:"reply"`
 }
 
+// OwnerAnswer is an owner's answer's fact data: its sender (from), the agent whose dialog it answered and its pane, the
+// keys in order, the text's byte length (0: none), where it was sent from (cli, web), and the call that recorded it
+// with its reply. Only Call and Reply are folded. The text itself is never stored.
+type OwnerAnswer struct {
+	From   string   `json:"from,omitempty"`
+	Agent  string   `json:"agent"`
+	Pane   string   `json:"pane"`
+	Keys   []string `json:"keys,omitempty"`
+	Len    int      `json:"len,omitempty"`
+	Source string   `json:"source"`
+	Call   string   `json:"call,omitempty"`
+	Reply  string   `json:"reply"`
+}
+
 // ConfigSetChange is one change of a ConfigSet: the key and its value before and after (one line of JSON each, ""
 // unset).
 type ConfigSetChange struct {
