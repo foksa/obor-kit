@@ -640,10 +640,42 @@ export interface ScreenText {
   text: string;
 }
 
-// Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why. It makes
-// that read's shown value stale until its own event arrives.
+// Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why.
+// It makes that read's shown value stale until its own event arrives.
 export interface Unavailable {
   code: string;
   read: string;
   error: string;
+}
+
+// MessageRow is one chat row of an agent's transcript: who (user, assistant, tool or result), its text, when (epoch
+// seconds; absent: none known), the byte offset of its line in the file, a tool call's and its result's id, a tool's
+// name, whether the tool failed and whether the text was cut.
+export interface MessageRow {
+  role: string;
+  text: string;
+  at?: number;
+  off: number;
+  id?: string;
+  name?: string;
+  error?: boolean;
+  cut?: boolean;
+}
+
+// MessagesPage is /api/v1/agent/messages' answer: the rows of the whole lines between start and end (file offsets);
+// the page before it is asked with before=start, and start 0 is the file's first.
+export interface MessagesPage {
+  messages: MessageRow[];
+  start: number;
+  end: number;
+}
+
+// MessageEvent is a stream's message event (want messages): the rows of the lines the transcript gained and the offset
+// after them; reset: the file shrank or the session has a new transcript, so the rows shown are stale and the stream
+// goes on from end.
+export interface MessageEvent {
+  agent: string;
+  messages?: MessageRow[];
+  end: number;
+  reset?: boolean;
 }
