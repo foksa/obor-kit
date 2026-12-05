@@ -58,6 +58,12 @@
 // StructuredError, content?}. Text is written whole (obor cuts a tool's or result's text when it reads it); at is the
 // event's created. Only what happens while the plugin runs is there: a session's turns before it have no lines.
 //
+// The session files are private and pruned: `~/.obor/opencode` is 0700 and each `<session>.jsonl` 0600 (an existing dir
+// or file is narrowed before this process first appends to it), so no other local user reads the prompts, assistant
+// text and tool output inside; a dir or file that cannot be narrowed skips the write (a message's failure is warned as
+// any failed message write) and never throws. At plugin start the plugin deletes the directory's `*.jsonl` files older
+// than 30 days (Claude Code's default cleanupPeriodDays), the session it resumes excepted.
+//
 // The start's model and effort: obor's opencode kind exports OBOR_OPENCODE_MODEL=<provider>/<model>[#<variant>]
 // for the start (the type's --model, the effort as its variant). With it set, the session hook prompt switches each new
 // root session of this location to it, once, before its first turn (ctx.session.switchModel); a child (a subagent's)
@@ -323,6 +329,60 @@ export function tokensPath(sid, env = process.env) {
   return path.join(env.HOME, ".obor", "opencode", sid + ".jsonl");
 }
 
+// SESSION_DIR_MODE and SESSION_FILE_MODE are the session state's permissions: only its owner reads the full prompts,
+// assistant text and tool output inside.
+const SESSION_DIR_MODE = 0o700;
+const SESSION_FILE_MODE = 0o600;
+const privateDirs = new Set(); // session dirs this process made private
+const privateFiles = new Set(); // session files this process narrowed
+
+// openSession makes a session's token file private and returns it for the caller's write: its directory 0700 (created
+// if missing, narrowed if wider) and the file 0600 (created if missing, an existing one narrowed before this process's
+// first append). The inbox socket keeps its own handling (bindInbox). A mode this process cannot set throws: the
+// caller skips its write, so nothing another local user could read is appended.
+function openSession(file) {
+  const dir = path.dirname(file);
+  if (!privateDirs.has(dir)) {
+    fs.mkdirSync(dir, { recursive: true, mode: SESSION_DIR_MODE });
+    fs.chmodSync(dir, SESSION_DIR_MODE);
+    privateDirs.add(dir);
+  }
+  if (!privateFiles.has(file)) {
+    if (fs.existsSync(file)) fs.chmodSync(file, SESSION_FILE_MODE);
+    else fs.writeFileSync(file, "", { mode: SESSION_FILE_MODE, flag: "wx" });
+    privateFiles.add(file);
+  }
+  return file;
+}
+
+// PRUNE_AGE_MS is how old a session file must be for the plugin's start to delete it: 30 days, Claude Code's default
+// cleanupPeriodDays (the files hold full prompts, assistant text and tool output).
+const PRUNE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+
+// pruneSessions deletes the session directory's *.jsonl files older than PRUNE_AGE_MS at plugin start, except keep's (the
+// session this process resumed, which is about to be appended to). A failed read or delete is logged, never thrown: a
+// file left behind is tried again at the next start. Other files (the inbox sockets) stay.
+function pruneSessions(dir, keep) {
+  let names;
+  try {
+    names = fs.readdirSync(dir);
+  } catch (e) {
+    if (e?.code !== "ENOENT") console.error(`obor: old session files in ${dir} not pruned (${e?.message ?? e})`);
+    return;
+  }
+  const cutoff = Date.now() - PRUNE_AGE_MS;
+  for (const name of names) {
+    if (!name.endsWith(".jsonl") || (keep && name === keep + ".jsonl")) continue;
+    const file = path.join(dir, name);
+    try {
+      if (fs.statSync(file).mtimeMs >= cutoff) continue;
+      fs.unlinkSync(file);
+    } catch (e) {
+      if (e?.code !== "ENOENT") console.error(`obor: old session file ${file} not pruned (${e?.message ?? e})`);
+    }
+  }
+}
+
 // RESUME_VAR names the session a start resumes (kinds/opencode/kind.ResumeVar): the kind's start sets it on a resume
 // and unsets it on a fresh start. The plugin's hooks run in a server process opencode spawns, whose argv carries no
 // --session but whose env is the TUI's.
@@ -523,8 +583,7 @@ export function sessionHooks(cwd, transcriptOf) {
     if (!file || !tk) return;
     const tokens = (tk.input ?? 0) + (tk.cache?.read ?? 0) + (tk.cache?.write ?? 0);
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, JSON.stringify({ type: "context", tokens, at: new Date(created || Date.now()).toISOString() }) + "\n");
+      fs.appendFileSync(openSession(file), JSON.stringify({ type: "context", tokens, at: new Date(created || Date.now()).toISOString() }) + "\n");
     } catch {}
   }
 
@@ -536,8 +595,7 @@ export function sessionHooks(cwd, transcriptOf) {
     const file = transcriptOf(id);
     if (!file) return;
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      fs.appendFileSync(file, JSON.stringify({ obor: "msg", role, text, ...fields, at: new Date(created || Date.now()).toISOString() }) + "\n");
+      fs.appendFileSync(openSession(file), JSON.stringify({ obor: "msg", role, text, ...fields, at: new Date(created || Date.now()).toISOString() }) + "\n");
     } catch (e) {
       if (!unwritten.has(id)) console.error(`obor: session ${id}'s message line not written (${e?.message ?? e}); the chat misses it`);
       unwritten.add(id);
@@ -552,8 +610,7 @@ export function sessionHooks(cwd, transcriptOf) {
     const file = transcriptOf(id);
     if (!file) return;
     try {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      if (!fs.existsSync(file)) fs.writeFileSync(file, "");
+      openSession(file);
       const now = new Date();
       fs.utimesSync(file, now, now);
     } catch {}
@@ -731,6 +788,7 @@ async function setup(ctx) {
   // outside one, so the plugin does not gate on the directory's tree, which in a lane may lack the uncommitted config.
   if (!inProject(cwd) && !oborStarted(env)) return;
   const kit = kitRoot();
+  if (env.HOME) pruneSessions(path.join(env.HOME, ".obor", "opencode"), resumed);
   const sessions = sessionHooks(path.resolve(cwd), (id) => tokensPath(id, env));
   const context = new Map(); // session → its session-start run: the context text
   const inboxes = new Map(); // session → its bound inbox socket

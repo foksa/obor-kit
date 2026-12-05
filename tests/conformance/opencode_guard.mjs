@@ -15,6 +15,9 @@ if (!mode) {
 }
 const root = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url)))); // the repo root
 const base = fs.mkdtempSync(path.join(os.tmpdir(), "obor-conf-guard-"));
+// setup prunes the session state at plugin start: this run's HOME is the scratch dir, never the runner's real
+// ~/.obor/opencode.
+process.env.HOME = base;
 try {
   // the kit the plugin's kitRoot() finds: a copy of the shipped plugin, and the stub guard beside it
   const kit = path.join(base, "kit");
