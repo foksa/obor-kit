@@ -49,13 +49,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
-- (lead 12-05) **Console deep dives, in flight**: ob-deep-dive (opus:high) briefed with `.obor/drafts/DD-console.md`,
-  writes `docs/reviews/DD-console.md`. When it finishes: move that file out of the project (scratchpad), stop the dive,
-  set `agents.roles.deep_dive` to `sol` (owner 12-05), `obor brief ob-deep-dive --fresh` on the same brief, set the role
-  back to `opus:high`; then the advisor verifies both against the code and says what to fix before the tag.
-- (lead 12-05) **Console deep-dive fix wave** (brief `.obor/drafts/DD-console.md`, after T-1870): carry RV-336 verify 2 #1
-  (accepted): History's answer-draft wording neutral when delivery is unproven (`answerDraftLabel` in
-  `web/src/client/session.ts`, the "Drafts not sent" heading in `web/src/pages/Agent.svelte`).
+- (lead 12-06) **Console deep-dive fix wave in flight** (verdict `docs/research/console-deep-dive-verdict.md`): T-1876
+  (S1 admission rule, hard: reviewed on merge), T-1877 (W1 codes) → T-1880 (W2 routes), T-1881 (W3 stream); T-1878 (P1
+  slot reads `can`) → T-1882 (P2 dialog + mark, carries RV-336 v2 #1) → T-1883 (G1 History answers/starts) → T-1884 (P3
+  rule files); T-1879 (L1 design.md contract, after T-1876/T-1877); T-1885 (A1 dialog.go move). Then a review round,
+  the owner's trial 2 (gate), release texts, Codex smoke, `make release`. Left for after the tag: verdict section 3.
 - (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
