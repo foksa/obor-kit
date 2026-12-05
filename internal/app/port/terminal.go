@@ -18,6 +18,15 @@ const (
 	KeyCtrlU = "ctrl+u"
 )
 
+// The formats of a styled read (PaneOps.Styled): herdr's ansi (SGR escapes), Rex's vt (SGR escapes, OSC 8 links, runs
+// of spaces as cursor-forward), and text (no escapes: hc's only read, and a styled read that failed or ran over its
+// budget).
+const (
+	FormatANSI = "ansi"
+	FormatVT   = "vt"
+	FormatText = "text"
+)
+
 // PaneOps is the pane operations a terminal adapter implements: read panes, look at one, type into it, start an agent.
 // Every terminal implements it; its own name registry (Namer) is optional, and Control adds a label scan when the
 // adapter has none. A pane is named by its id, an agent by its pane's label. A "not found" error matches NotFound;
@@ -36,6 +45,11 @@ type PaneOps interface {
 	// printed reads (the env line's mark). The visible screen can lag behind what the shell printed after an agent
 	// exits, while recent output carries the mark; a terminal without that distinction serves Screen's text.
 	Recent(ctx context.Context, pane string, lines int) (string, error)
+	// Styled is the pane's screen as the terminal draws it, its last lines, in one read: styled in format FormatANSI
+	// (herdr's viewport), FormatVT (Rex's screen and scrollback, cut to its last lines with what the cut left open
+	// carried into its first) or FormatText (hc, which has no styled read). A styled read that fails, or Rex's over its
+	// byte budget, answers the text read of the same screen, FormatText; a pane that is gone is NotFound.
+	Styled(ctx context.Context, pane string, lines int) (styled, format string, err error)
 	// WaitStatus waits (up to timeout) for the agent in pane to be in one of until (idle, done): the error matches
 	// TimedOut when it is not; any other error says no agent is there to wait for (none ran, or it left the pane).
 	WaitStatus(ctx context.Context, pane string, until []string, timeout time.Duration) error

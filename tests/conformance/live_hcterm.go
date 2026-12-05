@@ -141,7 +141,7 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 	}
 	poll(10*time.Second, func() bool { return hl.get(pane).Foreground != nil && hl.get(pane).Foreground.PID == hl.get(pane).PID })
 	if screenProbe() {
-		scShell(port.Control(cl), "hc", pane, hcForms(hl, pane), scHCExtra(hl, pane))
+		scShell(port.Control(cl), "hc", pane, hcForms(hl, pane), func() string { return scHCExtra(hl, pane) })
 		start.Args = scArgs(kind, start.Args)
 	}
 

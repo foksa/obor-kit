@@ -26,6 +26,7 @@ const (
 	OpProcessInfo = "process-info" // PaneControl.ProcessInfo
 	OpScreen      = "screen"       // PaneControl.Screen
 	OpRecent      = "recent"       // PaneControl.Recent
+	OpStyled      = "styled"       // PaneControl.Styled
 	OpWaitStatus  = "wait-status"  // PaneControl.WaitStatus
 	OpRename      = "rename"       // PaneControl.RenamePane
 	OpWrite       = "write"        // PaneControl.Write
@@ -85,7 +86,7 @@ type Term struct {
 	mu     sync.Mutex
 	panes  []port.Pane
 	names  map[string]string           // by pane: the terminal's own name of its agent
-	screen map[string]string           // by pane: its visible text (Screen, Recent)
+	screen map[string]string           // by pane: its visible text (Screen, Recent, Styled)
 	info   map[string]port.ProcessInfo // by pane: its process info
 	stream *termStream                 // the live stream (nil: none)
 	calls  []Call
@@ -157,7 +158,7 @@ func (t *Term) Drop(id string) {
 // SetName sets the name the terminal runs pane id's agent under ("" none; Named answers by it).
 func (t *Term) SetName(id, name string) { t.mu.Lock(); t.names[id] = name; t.mu.Unlock() }
 
-// SetScreen sets what pane id shows (Screen and Recent answer it).
+// SetScreen sets what pane id shows (Screen, Recent and Styled answer it).
 func (t *Term) SetScreen(id, text string) { t.mu.Lock(); t.screen[id] = text; t.mu.Unlock() }
 
 // SetInfo sets pane id's process info (ProcessInfo answers it).
@@ -473,6 +474,15 @@ func (c TermControl) Panes(context.Context) ([]port.Pane, error) {
 // Recent is pane's text as set (SetScreen).
 func (c TermControl) Recent(_ context.Context, pane string, _ int) (string, error) {
 	return c.text(Call{Op: OpRecent, Pane: pane})
+}
+
+// Styled is pane's text as set (SetScreen), in format text: the in-memory terminal draws no styles.
+func (c TermControl) Styled(_ context.Context, pane string, _ int) (string, string, error) {
+	text, err := c.text(Call{Op: OpStyled, Pane: pane})
+	if err != nil {
+		return "", "", err
+	}
+	return text, port.FormatText, nil
 }
 
 // WaitStatus answers at once: nil when pane's agent is in one of until now, a timeout when it runs in another status.

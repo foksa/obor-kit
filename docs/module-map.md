@@ -262,7 +262,10 @@ on a file missing from this table or a listed file that is gone); the entry is t
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
   for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
   both clients answer the same way: `Agents` (the panes whose status names an agent), `Kinds`, `Timeout` and
-  `LastLines`. It imports `app/port`, `progstatus`, `project` and `agents` only.
+  `LastLines`; `styled.go`, the styled read's rules (`port.PaneOps.Styled`), pure: `Strip` (a styled read's escapes
+  removed, its rows trimmed as the terminal's text read trims them: launch's text of the read) and `CutVT` (Rex's vt
+  read cut to its last rows, the open SGR and OSC 8 link carried into the cut). It imports `app/port`, `progstatus`,
+  `project` and `agents` only.
 - `app/event` (core, a leaf below `app`): the event log's vocabulary and its store: `Record`, `Key`, `Intent`,
   `FactData`, the `Kind*`/`Class*` constants, every exported `Step*` and the task keys (`MsgTask` …), the data type of
   every record kind serve writes (`Pause`, `Message`, `MergedData`, `Submit`, `Stop`, `GateIn`, `GateOut`,
@@ -454,9 +457,9 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
   `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes;
   `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
-  the store's lane rows, no git and no ps; `launch.Screen`'s one screen read; SSE polled while a client stays) and the
-  agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume` (`control.go`: the
-  owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
+  the store's lane rows, no git and no ps; the text of `launch.Styled`'s one styled read; SSE polled while a client
+  stays) and the agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume`
+  (`control.go`: the owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
   serve's refusal codes and their statuses, and `indeterminate` (504) for a call its deadline ended unanswered)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).

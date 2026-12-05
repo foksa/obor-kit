@@ -95,8 +95,9 @@ type Server struct {
 	// Docs is each project's doc list, cached per HEAD, git index and each doc's file stat (zero value: real git), for
 	// /api/docs, /api/doc and /api/docsearch.
 	Docs view.DocCache
-	// Screen is one agent's screen read by its pane lines, with launch.Screen's typed refusals (default: none; cmd/obor
-	// wires obor's one screen read through the project's terminal): /api/v1/agent/screen and the stream's screen.
+	// Screen is one agent's screen read by its pane lines, with launch's typed refusals (default: none; cmd/obor wires
+	// the text of the terminal's one styled read, launch.Styled, through the project's terminal): /api/v1/agent/screen
+	// and the stream's screen.
 	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
