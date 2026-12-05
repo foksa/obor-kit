@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// The project-skill rows (T-1768: CC-L11, CX-L5, OC-L9, PI-L16, TURN=1): a lane worker obor starts sees the project's
-// skills. The lab's lane gets the repository's own ui-sdk skill as obor-kit lays it out (skills/lead/agent-setup.md
-// row "a skill": .agents/skills/<name>, .claude/skills a symlink to ../.agents/skills), the kind starts as obor starts
+// The project-skill rows (T-1768: CC-L11, CX-L5, OC-L9, AG-L18, PI-L16, TURN=1): a lane worker obor starts sees the
+// project's skills. The lab's lane gets the repository's own ui-sdk skill as obor-kit lays it out
+// (skills/lead/agent-setup.md row "a skill": .agents/skills/<name>, .claude/skills a symlink to ../.agents/skills), the kind starts as obor starts
 // a worker, and one turn asks it, using no tool, for that skill's description. The description's opening words in
 // the session record are the proof: the CLI put the skill in the model's context (a CLI update that stops loading
 // project skills, or a trim of obor's that hides them, is the FAIL). The fact names the SKILL.md path the record
