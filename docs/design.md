@@ -895,6 +895,13 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
 - **A needs-you reaches the lead** (the herdr notification reaches the owner, the lead is the one who acts):
   each needs-you fact in force, once, queues the line `[obor] needs-you <task> (<lane>): <cause, one line> → <the
   commands that answer it>` to the lead (row 47).
+- **The owner's own prompt is the one text obor types untagged:** `obor prompt <agent> "<text>"` (serve request
+  `owner_prompt`, source `cli` or `web`) types it into the lead's, a role agent's or a drive agent's pane as the owner
+  wrote it, a draft kept, refused before any key at a dialog, never cut (longer than the terminal's `PromptMax`:
+  `too_long`); recorded as fact `owner.prompt`; to the lead it ends the owner-wait; a lane worker or the integrator
+  gets `obor resume`; agents are denied it. **`obor interrupt <agent>`** (request `interrupt`) sends the kind's
+  interrupt keys without the quit; an interrupted lane worker waits on the owner (no stall) until its next turn start,
+  `obor resume` or the task's end; the integrator is refused.
 - **Lines to the lead are posted, never typed** (owner 2026-10-28: nothing types into the pane the owner writes
   in, and an idle lead must still be woken; the one exception is the owner's own prompt sent from obor web or
   `obor prompt`, typed untagged as the owner's turn, decisions 2026-12-05). Claude Code binds an inbox socket per session
