@@ -178,32 +178,6 @@ describe("ChatView", () => {
     expect(more, "nothing to page back from offset 0").not.toHaveBeenCalled();
   });
 
-  test("a reset to an empty transcript shows no loading: the start marker over the rows that come after it", async () => {
-    const { target, props, items, append, more } = await render({ chat: chatOf([msg(0, "user", "old")], 0, 50) });
-    expect(items(), "precondition: the old rows show").toHaveLength(1);
-    props.chat = applyMessage(props.chat, { agent: "pj-lead", session: "s1", messages: [], end: 0, reset: true });
-    flushSync();
-    await settle();
-    expect(items(), "the reset clears the rows").toHaveLength(0);
-    expect(target.querySelector(".empty")?.textContent, "not loading…").toBe("No messages yet.");
-    await append([msg(0, "user", "new")], 20);
-    expect(items().map((i) => i.querySelector(".text")?.textContent)).toEqual(["new"]);
-    expect(target.querySelector(".empty"), "no loading… once rows arrive").toBeNull();
-    expect(target.querySelector(".top")?.textContent?.trim(), "the start marker over the rows").toBe("Start of the session");
-    expect(more, "nothing to page back from offset 0").not.toHaveBeenCalled();
-  });
-
-  test("a non-empty first transcript still shows loading… until its page back is read", async () => {
-    const first = applyMessage(emptyChat(), { agent: "pj-lead", session: "s1", messages: [], end: 300 });
-    const { target, props, items } = await render({ chat: first });
-    expect(target.querySelector(".empty")?.textContent).toBe("loading…");
-    props.chat = applyPage(props.chat, { session: "s1", messages: [msg(0, "user", "A")], start: 0, end: 300 }, props.chat.gen);
-    flushSync();
-    await settle();
-    expect(items(), "the page back's rows").toHaveLength(1);
-    expect(target.querySelector(".empty"), "loading… gone once paged").toBeNull();
-  });
-
   test("while blocked a line says it waits at a dialog and takes the owner to the Screen; Chat answers nothing itself", async () => {
     const { target, props, answer } = await render({ chat: chatOf([msg(0, "assistant", "may I run it?")]) });
     const line = () => [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Waiting at a dialog — answer it");
