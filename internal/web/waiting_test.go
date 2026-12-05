@@ -151,22 +151,22 @@ func TestRowsListTheOwnerWait(t *testing.T) {
 		byAgent[w.Agent] = w
 	}
 	lead := byAgent["pj-lead"]
-	if lead.Role != "lead" || lead.Waits != waitOwner || lead.WaitsSince != 100 || lead.WaitsWhy != "the API key" ||
+	if !lead.Blocked || lead.Role != "lead" || lead.Waits != waitOwner || lead.WaitsSince != 100 || lead.WaitsWhy != "the API key" ||
 		lead.Note == "" || lead.Since < before-21 || lead.Since > after-21 {
 		t.Errorf("the lead's entry %+v, want its dialog and the owner-wait since 100", lead)
 	}
 	rev := byAgent["pj-rev"]
-	if rev.Role != "reviewer" || rev.Waits != waitOwner || rev.WaitsSince != 900 || rev.WaitsWhy != worker.Why ||
+	if rev.Blocked || rev.Role != "reviewer" || rev.Waits != waitOwner || rev.WaitsSince != 900 || rev.WaitsWhy != worker.Why ||
 		rev.Since != 900 {
 		t.Errorf("the reviewer's entry %+v, want the wait since 900 alone", rev)
 	}
 	blocked := byAgent["pj-l1"]
-	if blocked.Role != "worker" || blocked.Lane != "L-01" || blocked.Waits != "" || blocked.Note == "" ||
+	if !blocked.Blocked || blocked.Role != "worker" || blocked.Lane != "L-01" || blocked.Waits != "" || blocked.Note == "" ||
 		blocked.Since < before-300 || blocked.Since > after-300 {
 		t.Errorf("the blocked worker's entry %+v, want its dialog alone", blocked)
 	}
 	waiting := byAgent["pj-l2"]
-	if waiting.Role != "worker" || waiting.Lane != "L-02" || waiting.Waits != waitOwner || waiting.WaitsSince != 900 ||
+	if waiting.Blocked || waiting.Role != "worker" || waiting.Lane != "L-02" || waiting.Waits != waitOwner || waiting.WaitsSince != 900 ||
 		waiting.Since != 900 {
 		t.Errorf("the waiting worker's entry %+v, want the wait since 900 alone", waiting)
 	}

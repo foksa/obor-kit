@@ -8,7 +8,7 @@
   import Stale from "../ui/Stale.svelte";
   import { href } from "../lib/route";
   import { dur, human, now, tone, unixOf } from "../lib/format";
-  import { fleetRoles, waitingText } from "../lib/fleet";
+  import { fleetRoles, waitingText, waitingTitle } from "../lib/fleet";
   import { ownerWaitText } from "../lib/idle";
   import { tick } from "../lib/clock.svelte";
   import { stageOf } from "../lib/stages";
@@ -140,7 +140,7 @@
             {#if p.waiting?.length}
               <div class="waiting" aria-label="Waiting for you">
                 {#each p.waiting as w (w.agent)}
-                  <a class="wait" href={href.agent(p.name, w.agent)} title="{w.role}{w.lane ? ' on ' + w.lane : ''}: its pane waits at a prompt"><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /></a>
+                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /></a>
                 {/each}
               </div>
             {/if}
