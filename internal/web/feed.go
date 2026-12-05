@@ -141,19 +141,19 @@ func needsURL(project, task string) string {
 }
 
 // attentionAPI is /api/v1/attention: the machine's needs-you items and waiting agents, newest first. A project whose
-// serve is down has no items.
+// serve is down has no items. Each project's read has its own askTimeout under the request's context: a slow project
+// never spends another's budget.
 func (s *Server) attentionAPI(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-	defer cancel()
-	writeJSON(w, http.StatusOK, s.feedRead(ctx, time.Now().Unix()).items)
+	writeJSON(w, http.StatusOK, s.feedRead(r.Context(), s.feedTime().Unix()).items)
 }
 
 // feedStreamAPI is /api/v1/feed/stream: the list feed as server-sent events. It polls every project's narrow read about
 // every two seconds, sends `agents` with every project's rows and `attention` with the items, each the first time and
 // then only when its JSON changes. A project whose serve is down contributes its rows without status and no items, and
 // the stream sends `unavailable` with serve_down once per failure spell, its prose naming the project; a project whose
-// read fails is left out and sends unavailable with disabled once. The rows' since come from the stream's start, not
-// each poll's clock, so an age drifting with the wall clock never resends an unchanged list.
+// read fails is left out and sends unavailable with disabled once. Each poll reads the clock and the change key leaves
+// out the since values that come from a pane's age, so a live age and the two clocks' rounding never resend an
+// unchanged list.
 func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -168,12 +168,11 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	fl.Flush()
-	now := time.Now().Unix()
 	lastAgents, lastAttention := "", ""
 	sentAgents, sentAttention := false, false
 	failing := map[string]bool{}
 	for {
-		f := s.feedRead(r.Context(), now)
+		f := s.feedRead(r.Context(), s.feedTime().Unix())
 		down := map[string]bool{}
 		for _, d := range f.down {
 			down[d.project] = true
@@ -190,14 +189,14 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 				delete(failing, name)
 			}
 		}
-		agents := marshalString(f.rows)
+		agents := agentsKey(f.rows)
 		if agents != lastAgents || !sentAgents {
 			if !writeEvent(w, fl, "agents", f.rows) {
 				return
 			}
 			lastAgents, sentAgents = agents, true
 		}
-		attention := marshalString(f.items)
+		attention := attentionKey(f.items)
 		if attention != lastAttention || !sentAttention {
 			if !writeEvent(w, fl, "attention", f.items) {
 				return
@@ -219,6 +218,40 @@ func marshalString(v any) string {
 		return ""
 	}
 	return string(b)
+}
+
+// agentsKey is the agents event's change key: the rows' JSON with each since zeroed. A row's since is serve's age of the
+// pane back from the poll's clock, so a live age moving and the serve/web clock rounding apart by a second would change
+// it with nothing else changed; a changed since alone is no event. The next real change sends the current since.
+func agentsKey(rows []AgentRow) string {
+	key := make([]AgentRow, len(rows))
+	for i, r := range rows {
+		r.Since = 0
+		key[i] = r
+	}
+	return marshalString(key)
+}
+
+// attentionKey is the attention event's change key: the items' JSON with a waiting item's since zeroed, since that is
+// the pane's age back from the clock like a row's; a needs-you fact's since is the fact's own time and stays in the key.
+func attentionKey(items []Attention) string {
+	key := make([]Attention, len(items))
+	for i, a := range items {
+		if a.Kind == attentionWaiting {
+			a.Since = 0
+		}
+		key[i] = a
+	}
+	return marshalString(key)
+}
+
+// feedTime is the feed's clock: Server.clock when a test supplies one (its rows' fake ages grow with it), time.Now
+// otherwise.
+func (s *Server) feedTime() time.Time {
+	if s.clock != nil {
+		return s.clock()
+	}
+	return time.Now()
 }
 
 // feedPoll is how often the feed stream polls its reads.

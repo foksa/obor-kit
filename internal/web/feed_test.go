@@ -24,12 +24,35 @@ import (
 	"obor/internal/view"
 )
 
+// feedClock is the feed's fake clock: the test moves it, and the fakes' pane ages grow with it, as serve's ages grow
+// with the real clock.
+type feedClock struct {
+	mu   sync.Mutex
+	unix int64
+}
+
+func (c *feedClock) now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return time.Unix(c.unix, 0)
+}
+
+func (c *feedClock) add(seconds int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.unix += seconds
+}
+
 // feedState is the feed's injected narrow read: each project root's view (a test changes it mid-stream) and its config,
-// loaded from the project as view.LoadRows loads it.
+// loaded from the project as view.LoadRows loads it, with every live pane's age as serve reports it at the fake
+// clock's now (now less the pane's start).
 type feedState struct {
 	mu       sync.Mutex
+	clock    *feedClock
 	projects map[string]*testkit.Project // root -> project
 	views    map[string]view.Project     // root -> the view the narrow read builds from
+	starts   map[string]map[string]int64 // root -> agent -> its pane status's start (epoch seconds)
+	wobble   bool                        // serve's age a second off, as two clocks' rounding can be
 	reads    int
 }
 
@@ -45,7 +68,45 @@ func (f *feedState) rows(_ context.Context, root string) (view.Rows, error) {
 	if err != nil {
 		return view.Rows{}, err
 	}
-	return view.Rows{Project: f.views[root], Config: cfg}, nil
+	return view.Rows{Project: f.aged(root, f.views[root], f.clock.now().Unix()), Config: cfg}, nil
+}
+
+// aged is v with each live pane's age as serve reports it now: now less its start, a second off while wobble is on.
+func (f *feedState) aged(root string, v view.Project, now int64) view.Project {
+	age := func(agent string) (int64, bool) {
+		start, ok := f.starts[root][agent]
+		if !ok {
+			return 0, false
+		}
+		n := now - start
+		if f.wobble {
+			n--
+		}
+		return max(n, 0), true
+	}
+	if v.Lead != nil {
+		if n, ok := age(v.Lead.Agent); ok {
+			v.Lead.Age = n
+		}
+	}
+	for i := range v.Roles {
+		if n, ok := age(v.Roles[i].Agent); ok {
+			v.Roles[i].Age = n
+		}
+	}
+	for i := range v.Agents {
+		if n, ok := age(v.Agents[i].Name); ok {
+			v.Agents[i].Age = n
+		}
+	}
+	return v
+}
+
+// setWobble makes the fakes' ages a second off serve's clock, as the two clocks' rounding can leave them.
+func (f *feedState) setWobble(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.wobble = on
 }
 
 // readCount is how many narrow reads the feed ran.
@@ -53,6 +114,13 @@ func (f *feedState) readCount() int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.reads
+}
+
+// start is the pane status's start of agent in the project at root.
+func (f *feedState) start(root, agent string) int64 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.starts[root][agent]
 }
 
 // feedFixture is three projects: pj has a lead and a lane worker at work with two needs-you facts, px has a lead, a
@@ -114,12 +182,28 @@ func newFeedFixture(t *testing.T) *feedFixture {
 	}
 	f.dview = view.Project{Serve: view.Serve{Error: "obor serve is not running"},
 		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-04", Agent: f.dWorker}}}}
+	clock := &feedClock{unix: time.Now().Unix()}
+	starts := map[string]map[string]int64{a.Root: {}, b.Root: {}, d.Root: {}}
+	for root, v := range map[string]view.Project{a.Root: f.aview, b.Root: f.bview, d.Root: f.dview} {
+		if v.Lead != nil {
+			starts[root][v.Lead.Agent] = clock.unix - v.Lead.Age
+		}
+		for _, r := range v.Roles {
+			starts[root][r.Agent] = clock.unix - r.Age
+		}
+		for _, a := range v.Agents {
+			starts[root][a.Name] = clock.unix - a.Age
+		}
+	}
 	f.state = &feedState{
+		clock:    clock,
 		projects: map[string]*testkit.Project{a.Root: a, b.Root: b, d.Root: d},
-		views:    map[string]view.Project{a.Root: f.aview, b.Root: f.bview, d.Root: f.dview}}
+		views:    map[string]view.Project{a.Root: f.aview, b.Root: f.bview, d.Root: f.dview},
+		starts:   starts}
 	f.s = &Server{Projects: func() []project.Project {
 		return []project.Project{{Name: "pj", Root: a.Root}, {Name: "px", Root: b.Root}, {Name: "pd", Root: d.Root}}
 	}, Rows: f.state.rows}
+	f.s.clock = clock.now
 	return f
 }
 
@@ -237,6 +321,21 @@ func TestFeedStreamSendsOnChange(t *testing.T) {
 		t.Errorf("the first attention event %+v, want the three items", items)
 	}
 
+	// serve's ages grow with the clock between polls; an unchanged pane is no event even then.
+	f.state.clock.add(2)
+	if again := feedBurst(t, events, 10*f.s.FeedPoll, 5*f.s.FeedPoll); len(again) != 0 {
+		t.Errorf("the stream sent %v while only the panes' ages grew", namesOf(again))
+	}
+	// serve's age a second off web's clock moves only a since: still no event, and turning it off is no event either.
+	f.state.setWobble(true)
+	if again := feedBurst(t, events, 10*f.s.FeedPoll, 5*f.s.FeedPoll); len(again) != 0 {
+		t.Errorf("the stream sent %v while a since only rounded a second", namesOf(again))
+	}
+	f.state.setWobble(false)
+	if again := feedBurst(t, events, 10*f.s.FeedPoll, 5*f.s.FeedPoll); len(again) != 0 {
+		t.Errorf("the stream sent %v when the rounding ended", namesOf(again))
+	}
+
 	v := f.view(f.a.Root)
 	v.NeedsYou = append(slices.Clone(v.NeedsYou), view.NeedsYou{Task: "T-03", Reason: "held: a review question", Since: 500})
 	f.set(f.a.Root, v)
@@ -255,8 +354,12 @@ func TestFeedStreamSendsOnChange(t *testing.T) {
 	if got, want := namesOf(next), []string{"agents"}; !slices.Equal(got, want) {
 		t.Fatalf("after a status change the events %v, want %v", got, want)
 	}
-	if rows := feedRows(t, next[0]); rows[0].Status != "working" {
+	rows := feedRows(t, next[0])
+	if rows[0].Status != "working" {
 		t.Errorf("the changed agents event starts with %+v, want pj's lead working", rows[0])
+	}
+	if start := f.state.start(f.a.Root, f.aLead); rows[0].Since != start {
+		t.Errorf("the changed row's since %d, want its start %d: the poll's clock, not the stream's start", rows[0].Since, start)
 	}
 
 	if again := feedBurst(t, events, 10*f.s.FeedPoll, 5*f.s.FeedPoll); len(again) != 0 {

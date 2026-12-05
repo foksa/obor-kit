@@ -85,12 +85,11 @@ func (s *Server) metaAPI(w http.ResponseWriter, r *http.Request) {
 // (docs/research/web-control-advice.md §1's list, the same rows the overview's waiting list reads) — with the role
 // class, task, status, note and capabilities a session client needs. Without project it is the machine's list: every
 // registered project's rows, each naming its project, read narrow (feedRead); a project whose serve is down contributes
-// its rows without status, and one whose read fails is left out.
+// its rows without status, and one whose read fails is left out. Each project's read has its own askTimeout under the
+// request's context: a slow project never spends another's budget.
 func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("project") == "" {
-		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-		defer cancel()
-		writeJSON(w, http.StatusOK, s.feedRead(ctx, time.Now().Unix()).rows)
+		writeJSON(w, http.StatusOK, s.feedRead(r.Context(), s.feedTime().Unix()).rows)
 		return
 	}
 	p, ok := s.projectV1(w, r)

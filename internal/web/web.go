@@ -102,6 +102,8 @@ type Server struct {
 	StreamPoll time.Duration
 	// FeedPoll is how often /api/v1/feed/stream polls the list feed's reads (0: 2s).
 	FeedPoll time.Duration
+	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
+	clock func() time.Time
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
