@@ -12,10 +12,17 @@ import (
 // Keys are obor's names for the keys SendKeys takes: these and a digit ("1"); each terminal adapter maps them to its
 // terminal's own.
 const (
-	KeyEnter = "enter"
-	KeyEsc   = "esc"
-	KeyCtrlC = "ctrl+c"
-	KeyCtrlU = "ctrl+u"
+	KeyEnter     = "enter"
+	KeyEsc       = "esc"
+	KeyCtrlC     = "ctrl+c"
+	KeyCtrlU     = "ctrl+u"
+	KeyUp        = "up"
+	KeyDown      = "down"
+	KeyLeft      = "left"
+	KeyRight     = "right"
+	KeyShiftLeft = "shift+left"
+	KeyTab       = "tab"
+	KeySpace     = "space"
 )
 
 // The formats of a styled read (PaneOps.Styled): herdr's ansi (SGR escapes), Rex's vt (SGR escapes, OSC 8 links, runs

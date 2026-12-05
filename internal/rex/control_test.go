@@ -31,6 +31,46 @@ func TestTypingRequests(t *testing.T) {
 	}
 }
 
+// The dialog keys reach `rex send-key` as they are, and so does a name Rex does not know: Rex refuses it.
+func TestSendKeysDialogKeys(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> ` + shq(log) + `
+case "$1" in
+api) printf '%s\n' '{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;;
+send-key) ;;
+*) printf 'unexpected call %s\n' "$1" >&2; exit 1 ;;
+esac
+`
+	bin := filepath.Join(dir, "rex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cl := &Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}
+	ctx := context.Background()
+	keys := []string{port.KeyUp, port.KeyDown, port.KeyLeft, port.KeyRight, port.KeyShiftLeft, port.KeyTab, port.KeySpace}
+	if err := cl.SendKeys(ctx, "block:b", keys...); err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.SendKeys(ctx, "block:b", "nosuchkey"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`api call target.resolve {"kinds":["block"],"queries":["block:b"]}`,
+		`send-key -s s1 -b block:b up down left right shift+left tab space`,
+		`api call target.resolve {"kinds":["block"],"queries":["block:b"]}`,
+		`send-key -s s1 -b block:b nosuchkey`,
+	}
+	if got := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Equal(got, want) {
+		t.Errorf("calls %q, want %q", got, want)
+	}
+}
+
 // A start reads a block as up only by the owner rule: a program in the foreground (not the shell) whose root record
 // it owns is up (its report's word); one that has not reported is a program with no report (shellpane: NotReady at
 // the bound); a record a dead agent left, its shell back in the foreground, is no start at all (no program), and one
