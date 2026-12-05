@@ -402,6 +402,16 @@ export function endedLabel(w: Writes, d: Draft): string {
   return `Draft for ${task}, which ended`;
 }
 
+// answerDraftOf is agent's kept free-text answer (null: none): the answer target's draft, emptied only by a send serve
+// took, so it outlasts the dialog it was typed for.
+export const answerDraftOf = (w: Writes, agent: string): Draft | null =>
+  w.drafts[targetKey({ kind: "answer", agent, keys: [] })] ?? null;
+
+// answerDraftLabel is what a kept answer the Answer panel does not show says of its delivery, from its target's last
+// send: "Answer may not have been sent" while that send may still land, otherwise the neutral "Answer not sent".
+export const answerDraftLabel = (w: Writes, d: Draft): string =>
+  unresolved(w, d.target) ? "Answer may not have been sent" : "Answer not sent";
+
 export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
 
 // unresolved is whether t's last send may still land (pending or indeterminate): until it is answered, retried to an
