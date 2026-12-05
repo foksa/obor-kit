@@ -17,7 +17,14 @@
 //	every turn's end                  → its root session's token file dated to now (activity), created empty when the
 //	                                     session has none, content unchanged
 //	session.step.ended                → one line in the session's token file (turn what: context), no hook
-//	the session's inbox socket        → a line obor serve posts becomes the session's prompt (below)
+//	session.inbox.enqueued            → also a message line {"obor":"msg","role":"user","text","at"} in the token file
+//	                                     (turn what: messages; the prompt's payload text)
+//	session.text.ended                → a message line, role assistant: the text block whole, no hook
+//	session.tool.input.started        → nothing written: it names the call's tool for its tool line
+//	session.tool.called               → a message line, role tool, id, name, text the call's input JSON, no hook
+//	session.tool.success | .failed    → a message line, role result, id, error (true for .failed), text the content's
+//	                                     text (.failed: and its error's message), no hook
+//	the session's inbox socket       → a line obor serve posts becomes the session's prompt (below)
 //
 // The plugin acts on the hooks' answers (agents.Caps.HookAnswers: design "Lines to the lead"): the session prompt hook
 // runs `obor hook user-prompt-submit` before admission (the hook holds admission) and appends its additionalContext to
@@ -40,6 +47,16 @@
 // the session's hooks run without the variable, no inbox is recorded, and the lead's lines come through its hooks. The
 // socket is
 // removed when it closes and when the process exits, so a record naming it is no live inbox.
+//
+// The session's messages (agents.Caps.Messages: the agent console's chat): opencode keeps them in its own database,
+// which obor does not read, so the plugin appends one message line per message event of the agent's own session (the
+// same rule as its steps: this location's root session, never a child's) to the session's token file, and the kind's
+// Messages reads them. The events (opencode 2.2.0, docs/research/console-probes-messages.md and its bundled schemas):
+// session.inbox.enqueued {item: {type: "user", payload: {text}}}, session.text.ended {assistantMessageID, ordinal,
+// text} (a whole block: the deltas are not needed), session.tool.input.started {id, name}, session.tool.called {id,
+// input}, session.tool.success {id, content: [{type: "text", text}]} and session.tool.failed {id, error:
+// StructuredError, content?}. Text is written whole (obor cuts a tool's or result's text when it reads it); at is the
+// event's created. Only what happens while the plugin runs is there: a session's turns before it have no lines.
 //
 // The start's model and effort: obor's opencode kind exports OBOR_OPENCODE_MODEL=<provider>/<model>[#<variant>]
 // for the start (the type's --model, the effort as its variant). With it set, the session hook prompt switches each new
@@ -457,7 +474,8 @@ export function stopBlock(stdout) {
 }
 
 // The opencode events the plugin reads (a session's first event or hook names it; a turn's start runs no hook: the
-// prompt hook reports the user's prompt, its answer included, and a turn's end only ends its stop loop).
+// prompt hook reports the user's prompt, its answer included, and a turn's end only ends its stop loop). The text and
+// tool events run no hook: each writes a message line (a tool's input.started only names the call's tool for its line).
 const EVENT_TYPES = [
   "session.created",
   "session.inbox.enqueued",
@@ -465,15 +483,26 @@ const EVENT_TYPES = [
   "session.execution.failed",
   "session.execution.interrupted",
   "session.step.ended",
+  "session.text.ended",
+  "session.tool.input.started",
+  "session.tool.called",
+  "session.tool.success",
+  "session.tool.failed",
 ];
+
+// contentText is a tool result's content as text: its text parts joined by newlines, any other part as [<its type>].
+function contentText(content) {
+  if (!Array.isArray(content)) return "";
+  return content.map((p) => (p?.type === "text" ? String(p.text ?? "") : `[${p?.type ?? "part"}]`)).join("\n");
+}
 
 // TURN_ENDS are opencode's turn endings: each ends any stop loop the session has, whatever the outcome (a continuation
 // that failed or was interrupted leaves no loop, so the next independent turn's stop is a new one).
 const TURN_ENDS = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
 
 // sessionHooks is the state of one location's sessions (which are its, the turn a stop's block began) and turns each
-// opencode event into the Claude hook calls it means: [{name, event}], appending a root session's step to its token file
-// as a side effect. prompt(id, text) is a user prompt's user-prompt-submit call; block(id) records a stop's block, so
+// opencode event into the Claude hook calls it means: [{name, event}], appending a root session's step and messages to
+// its token file as a side effect. prompt(id, text) is a user prompt's user-prompt-submit call; block(id) records a stop's block, so
 // the session's next stop ends that turn (stop_hook_active). transcriptOf(id) is a session's token file (tokensPath);
 // start(id) is a session's session-start call.
 export function sessionHooks(cwd, transcriptOf) {
@@ -498,6 +527,23 @@ export function sessionHooks(cwd, transcriptOf) {
       fs.appendFileSync(file, JSON.stringify({ type: "context", tokens, at: new Date(created || Date.now()).toISOString() }) + "\n");
     } catch {}
   }
+
+  // message appends one message line to a root session's token file (kinds/opencode/kind.Messages reads it):
+  // {"obor":"msg","role","text",…fields,"at"}, its text whole and at the event's time. A failed write is a warning, once
+  // per session, and never a throw into opencode: the chat misses that line, the turn goes on.
+  const unwritten = new Set(); // sessions whose message write failed: warned once
+  function message(id, role, text, fields, created) {
+    const file = transcriptOf(id);
+    if (!file) return;
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.appendFileSync(file, JSON.stringify({ obor: "msg", role, text, ...fields, at: new Date(created || Date.now()).toISOString() }) + "\n");
+    } catch (e) {
+      if (!unwritten.has(id)) console.error(`obor: session ${id}'s message line not written (${e?.message ?? e}); the chat misses it`);
+      unwritten.add(id);
+    }
+  }
+  const toolNames = new Map(); // "<session> <call id>" → the tool's name (session.tool.input.started), until its call
 
   // touch dates a root session's token file to now, its content unchanged, and creates it empty when the session has
   // none yet: obor reads a role agent's done time from that file's mtime, and a turn's end is activity even when its
@@ -537,6 +583,29 @@ export function sessionHooks(cwd, transcriptOf) {
       case "session.step.ended":
         step(id, d.tokens, e.created);
         break;
+      case "session.inbox.enqueued":
+        if (d.item?.type === "user" && typeof d.item.payload?.text === "string" && d.item.payload.text !== "") message(id, "user", d.item.payload.text, {}, e.created);
+        break;
+      case "session.text.ended":
+        if (typeof d.text === "string" && d.text !== "") message(id, "assistant", d.text, {}, e.created);
+        break;
+      case "session.tool.input.started":
+        if (d.id) toolNames.set(id + " " + d.id, d.name ?? "");
+        break;
+      case "session.tool.called": {
+        const key = id + " " + d.id;
+        message(id, "tool", JSON.stringify(d.input ?? {}), { id: d.id ?? "", name: toolNames.get(key) ?? "" }, e.created);
+        toolNames.delete(key);
+        break;
+      }
+      case "session.tool.success":
+        message(id, "result", contentText(d.content), { id: d.id ?? "", error: false }, e.created);
+        break;
+      case "session.tool.failed": {
+        const text = [contentText(d.content), d.error?.message ?? ""].filter((s) => s !== "").join("\n");
+        message(id, "result", text, { id: d.id ?? "", error: true }, e.created);
+        break;
+      }
     }
     return calls;
   }

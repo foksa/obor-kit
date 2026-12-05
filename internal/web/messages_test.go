@@ -192,7 +192,7 @@ func TestMessagePageStepsOverALongLine(t *testing.T) {
 }
 
 // msgAgents is the four agents the flow tests read: the lead's claude session with a Claude transcript, the reviewer's
-// claude session with none recorded, the integrator's opencode session (a kind that reads no chat rows) over a Claude
+// claude session with none recorded, the integrator's agy session (a kind that reads no chat rows) over a Claude
 // transcript, and the worker's claude session over a file of another format.
 type msgAgents struct{ lead, reviewer, integrator, worker string }
 
@@ -206,8 +206,8 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 	cfg := p.Cfg()
 	a = msgAgents{cfg.AgentName("lead", ""), cfg.AgentName("reviewer", ""), cfg.AgentName("integrator", ""),
 		cfg.AgentName("worker", "L-01")}
-	if k, ok := cfg.Kind("opencode"); !ok || k.Caps().Messages {
-		t.Fatalf("precondition: the config's opencode kind reads no chat rows: %v", ok)
+	if k, ok := cfg.Kind("agy"); !ok || k.Caps().Messages {
+		t.Fatalf("precondition: the config's agy kind reads no chat rows: %v", ok)
 	}
 	dir := t.TempDir()
 	lead = filepath.Join(dir, "lead.jsonl")
@@ -242,7 +242,7 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 				Agents: []wire.AgentStatus{
 					{Name: a.lead, Agent: "claude", Status: "idle", Transcript: path},
 					{Name: a.reviewer, Agent: "claude", Status: "idle"},
-					{Name: a.integrator, Agent: "opencode", Status: "idle", Transcript: other},
+					{Name: a.integrator, Agent: "agy", Status: "idle", Transcript: other},
 					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working", Transcript: foreign}}}
 			return view.Rows{Project: v, Config: cfg}, nil
 		}}
