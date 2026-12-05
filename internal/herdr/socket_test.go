@@ -281,9 +281,10 @@ func TestErrorCodesAsPredicates(t *testing.T) {
 }
 
 // agent.start's name-taken retry: a name herdr still holds with no live agent behind it (a pane that ran the agent
-// before, the pane's own lingering name, or one no agent holds) is cleared and the start retried once, said on the
-// start's say; a live agent in another pane holding the name is a refusal (port.NameHeld: its pane, no label read),
-// nothing cleared.
+// before, the pane's own lingering name, or one no agent holds) is cleared and the start retried, said on the start's
+// say; a name the answer names as the start's own pane with no live agent is retried within the start's bound (herdr
+// freeing the name once it reaps the exit); a live agent in another pane holding the name is a refusal
+// (port.NameHeld: its pane, no label read), nothing cleared.
 func TestSocketStartNameTaken(t *testing.T) {
 	t.Parallel()
 	t.Run("a name no agent holds: cleared by name, retried once", func(t *testing.T) {
@@ -410,6 +411,74 @@ func TestSocketStartNameTaken(t *testing.T) {
 		}
 		if want := "agent start: name pj-l-04 taken (pane w1:p4): clearing it and retrying"; len(said) != 1 || said[0] != want {
 			t.Errorf("say got %q, want only %q", said, want)
+		}
+	})
+	t.Run("this pane's own kept name, no live agent, then free: retried until it starts", func(t *testing.T) {
+		t.Parallel()
+		f := fixture()
+		srv := herdrtest.Serve(t, f)
+		taken := herdrtest.Failure{Code: "agent_name_taken", Message: "agent name pj-l-04 is already used; " +
+			"candidates: terminal_id=term4 pane_id=w1:p2 workspace_id=w1 tab_id=w1:t1 cwd=/proj-wt/L-02 status=Idle"}
+		srv.Once("agent.start", taken, taken, taken)
+		if count(srv, "agent.start") != 0 {
+			t.Fatal("precondition: no start yet")
+		}
+		var said []string
+		say := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+		a, err := srv.Client().StartAgent(ctx, "pj-l-04", "claude", "w1:p2", say)
+		if err != nil || a.ID != "w1:p2" || f.Pane("w1:p2").Name != "pj-l-04" {
+			t.Fatalf("Start = %+v, %v; want the agent started in w1:p2 once herdr freed the name", a, err)
+		}
+		if n := count(srv, "agent.start"); n != 4 {
+			t.Errorf("agent.start sent %d times, want the three taken answers and the one that ran", n)
+		}
+		if len(said) != 2 {
+			t.Errorf("say got %q, want the retry line and the failed clear's warning once, not a line per retry", said)
+		}
+	})
+	t.Run("this pane's own kept name for the whole bound: the failure names it", func(t *testing.T) {
+		t.Parallel()
+		srv := herdrtest.Serve(t, fixture())
+		srv.Fail("agent.start", "agent_name_taken", "agent name pj-l-04 is already used; "+
+			"candidates: terminal_id=term4 pane_id=w1:p2 workspace_id=w1 tab_id=w1:t1 cwd=/proj-wt/L-02 status=Idle")
+		s := port.AgentStart{Pane: "w1:p2", Label: "pj-l-04", Kind: "claude", Bound: 300 * time.Millisecond, Poll: time.Millisecond}
+		if count(srv, "agent.start") != 0 {
+			t.Fatal("precondition: no start yet")
+		}
+		a, err := srv.Client().Start(ctx, s)
+		if err == nil {
+			t.Fatalf("Start = %+v, nil; want the kept name's failure at the bound", a)
+		}
+		if !strings.Contains(err.Error(), "pj-l-04") || !strings.Contains(err.Error(), "agent_name_taken") {
+			t.Errorf("Start error = %v, want herdr's name-taken answer naming pj-l-04", err)
+		}
+		if strings.Contains(err.Error(), "no claude agent came up") || strings.Contains(err.Error(), "mid-command") {
+			t.Errorf("Start error = %v, want the kept name's failure, not a missing agent", err)
+		}
+		if n := count(srv, "agent.start"); n < 3 {
+			t.Errorf("agent.start sent %d times, want the retries within the bound, not one and no more", n)
+		}
+	})
+	t.Run("a live agent elsewhere holds the name: NameHeld at once though the answer names this pane", func(t *testing.T) {
+		t.Parallel()
+		srv := herdrtest.Serve(t, fixture())
+		srv.Once("agent.start", herdrtest.Failure{Code: "agent_name_taken", Message: "agent name pj-l-01 is already used; " +
+			"candidates: terminal_id=term2 pane_id=w1:p2 workspace_id=w1 tab_id=w1:t1 cwd=/proj-wt/L-02 status=Idle"})
+		var said []string
+		say := func(format string, args ...any) { said = append(said, fmt.Sprintf(format, args...)) }
+		if _, err := srv.Client().StartAgent(ctx, "pj-l-01", "claude", "w1:p2", say); err == nil {
+			t.Fatal("a start whose name a live agent in w1:p1 holds succeeded")
+		} else if pane, held := port.NameHeld(err); !held || pane != "w1:p1" {
+			t.Fatalf("Start = %v; NameHeld = pane %q, held %t; want the live holder w1:p1", err, pane, held)
+		}
+		if n := count(srv, "agent.start"); n != 1 {
+			t.Errorf("agent.start sent %d times, want the refusal at once", n)
+		}
+		if n := count(srv, "agent.rename"); n != 0 {
+			t.Errorf("agent.rename sent %d times, want the live holder's name left alone", n)
+		}
+		if len(said) != 0 {
+			t.Errorf("say got %q, want no retry line", said)
 		}
 	})
 	t.Run("taken twice: the refusal, no third start", func(t *testing.T) {
