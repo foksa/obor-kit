@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The shell: the sidebar (the fleet's projects; the shown project's pages and its running agents), the top bar (where
+  // The shell: the sidebar (the fleet's projects; the shown project's pages and its lead), the top bar (where
   // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
   // around it; on a narrow screen the console's own header stands in for the top bar.
   import { onDestroy } from "svelte";
@@ -21,9 +21,7 @@
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
   import Help from "./pages/Help.svelte";
-  import AgentPicker, {
-    agentsOf, dotState, findAgent, groupOf, sortAgents, waitingOf, waitWord,
-  } from "./ui/AgentPicker.svelte";
+  import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./ui/AgentPicker.svelte";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
 
@@ -33,8 +31,8 @@
 
   // The projects list feeds the sidebar on every page (the fleet page shows the same read).
   onDestroy(holdProjects());
-  // The list feed feeds the shown project's Agents group (its Lead item first, whatever the lead's status, then the
-  // running agents and "+ n stopped"), the console's switcher and the jump box's agent names.
+  // The list feed feeds the shown project's Lead item (whatever the lead's status; the other agents are reached from the
+  // project page, the console's switcher and the jump box), the console's switcher and the jump box's agent names.
   const shown = $derived(route.project !== "");
   $effect(() => {
     if (shown) return holdFeed();
@@ -148,33 +146,15 @@
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"></path><path d="M9 1.8V5.2h3.5M6.2 8.2h4M6.2 11h4"></path></svg>
             Docs
           </a>
-          {@const all = sortAgents(agentsOf(feed.rows, p.name), agentsWaiting)}
-          {@const lead = all.find((r) => r.role === "lead")}
-          {@const mine = all.filter((r) => r !== lead)}
-          {@const running = mine.filter((r) => groupOf(r, agentsWaiting) !== "stopped")}
-          {#if all.length}
+          {@const lead = agentsOf(feed.rows, p.name).find((r) => r.role === "lead")}
+          {#if lead}
+            {@const word = waitWord(lead, agentsWaiting)}
             <h3 class="lbl sublbl">Agents</h3>
-            {#if lead}
-              {@const word = waitWord(lead, agentsWaiting)}
-              <a class="item sub" class:on={route.kind === "a" && route.id === lead.name} href={href.agent(p.name, lead.name)} title={lead.name}>
-                <Dot state={dotState(lead, agentsWaiting)} />
-                <span class="ell nm">Lead</span>
-                {#if word}<span class="word">{word}</span>{/if}
-              </a>
-            {/if}
-            {#each running as r (r.name)}
-              {@const word = waitWord(r, agentsWaiting)}
-              <a class="item sub" class:on={route.kind === "a" && route.id === r.name} href={href.agent(p.name, r.name)}>
-                <Dot state={dotState(r, agentsWaiting)} />
-                <span class="ell mono nm">{r.name}</span>
-                {#if word}<span class="word">{word}</span>{/if}
-              </a>
-            {/each}
-            {#if mine.length > running.length}
-              <AgentPicker project={p.name} agent={route.kind === "a" ? route.id : ""} class="more">
-                + {mine.length - running.length} stopped
-              </AgentPicker>
-            {/if}
+            <a class="item sub" class:on={route.kind === "a" && route.id === lead.name} href={href.agent(p.name, lead.name)} title={lead.name}>
+              <Dot state={dotState(lead, agentsWaiting)} />
+              <span class="ell nm">Lead</span>
+              {#if word}<span class="word">{word}</span>{/if}
+            </a>
           {/if}
         {/if}
       {:else}
@@ -250,11 +230,6 @@
   .badge.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
   .sublbl { margin: 6px 0 2px; padding: 0 10px 0 28px; }
   .word { margin-left: auto; font-size: 11px; color: var(--wait); }
-  .items :global(.more) {
-    display: flex; align-items: center; height: 30px; padding: 0 10px 0 28px; border: 0; border-radius: 7px;
-    background: transparent; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; text-align: left;
-  }
-  .items :global(.more:hover), .items :global(.more[data-open]) { background: var(--surface-2); color: var(--fg); }
   .note { margin: 0; padding: 0 10px; font-size: 12px; color: var(--bad); }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
