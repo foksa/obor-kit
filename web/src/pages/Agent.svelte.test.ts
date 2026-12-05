@@ -166,7 +166,7 @@ describe("the agent console", () => {
     expect(target.querySelector("textarea")).toBeNull();
   });
 
-  test("a resume draft whose task ended moves to History, worded as not sent, with Discard", async () => {
+  test("a resume draft whose task ended moves to History, worded neutrally, with Discard", async () => {
     const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
     const { target, props } = await render("pj-l1");
     await click(button(target, "Resume T-01…"), "Resume T-01…");
@@ -180,7 +180,7 @@ describe("the agent console", () => {
     props.view = "history";
     await settled();
     const ended = panel(target, "history")!.querySelector(".ended");
-    expect(ended?.querySelector("p")?.textContent).toBe("Draft for T-01, which ended: not sent.");
+    expect(ended?.querySelector("p")?.textContent).toBe("Draft for T-01, which ended.");
     expect(ended?.querySelector(".etext")?.textContent).toBe("for T-01");
     await click(button(ended!, "Discard"), "Discard");
     expect(panel(target, "history")!.querySelector(".ended")).toBeNull();

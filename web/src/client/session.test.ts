@@ -2,7 +2,11 @@
 // stream read off the wire and opened again, each refusal code's prose, and the writes' call ids.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient } from "./api";
-import { applyEvent, emptySession, followAgent, refusalText, type Session } from "./session";
+import {
+  answerNote, applyEvent, asking, begin, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent, gone,
+  noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent, type Session,
+  type Target,
+} from "./session";
 import type { AgentRow } from "./types";
 
 const lead: AgentRow = {
@@ -80,7 +84,7 @@ describe("followAgent", () => {
 
 describe("refusalText", () => {
   it("words each refusal code for a person; an unknown code or none shows the server's prose", () => {
-    expect(refusalText("blocked", "x")).toBe("Waiting at a dialog: answer it in the terminal.");
+    expect(refusalText("blocked", "x")).toBe("Waiting at a dialog: answer it in the Answer panel.");
     expect(refusalText("disabled", "x")).toBe("Web control is off for this project: turn web.control on under Setup → Web.");
     expect(refusalText("worker", "x")).toBe("A lane worker takes no typed prompt: use Resume on its task.");
     expect(refusalText("too_long", "x")).toContain("shorten it");
@@ -94,6 +98,14 @@ describe("refusalText", () => {
 });
 
 describe("the writes", () => {
+  const prompt: Target = { kind: "prompt", agent: "pj-lead" };
+  const resume: Target = { kind: "resume", task: "T-01" };
+  const interrupt: Target = { kind: "interrupt", agent: "pj-lead" };
+  const row = (p: Partial<AgentRow> = {}): AgentRow => ({ ...lead, ...p });
+  const answer = (p: Partial<Sent> = {}): Sent => ({
+    target: prompt, text: "hi", callId: "call-1", state: "done", reply: "ok", code: "", why: "", at: 1000, ...p,
+  });
+
   it("the writes post their bodies to their v1 routes", async () => {
     const calls: { url: string; body: unknown }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
@@ -116,4 +128,151 @@ describe("the writes", () => {
     expect(err).toBeInstanceOf(ApiError);
     expect([err.status, err.code, err.message, err.network]).toEqual([404, "no_agent", "no such agent: x", false]);
   });
+
+  // One test per row of docs/ui/agent-control.md's outcomes table: when its outcome goes away (the "Shown" texts
+  // stay the page's).
+  it("pending: serve's answer settles it; meanwhile it never goes", () => {
+    const w = begin(emptyWrites(), prompt, "hi", "call-1");
+    expect(sentTo(w, prompt)).toMatchObject({ state: "pending", at: 0 });
+    expect(gone(sentTo(w, prompt)!, row(), "", 1000 + 60_000)).toBe(false);
+    const done = finish(w, prompt, "call-1", { state: "done", reply: "ok", code: "", why: "" });
+    expect(sentTo(done, prompt)?.state).toBe("done");
+  });
+
+  it("done: it goes when the status turns to working, or after 10 s", () => {
+    const s = answer();
+    expect(gone(s, row({ status: "idle" }), "", 1000 + 9_999)).toBe(false);
+    expect(gone(s, row({ status: "working" }), "", 1000)).toBe(true);
+    expect(gone(s, row({ status: "idle" }), "", 1000 + 10_000)).toBe(true);
+  });
+
+  it("indeterminate: it stays, asks again for 30 s, then waits for the owner", () => {
+    const s = answer({ state: "indeterminate", reply: "", at: 1000 });
+    expect(gone(s, row({ status: "working" }), "", 1000 + 60_000), "never auto-dropped").toBe(false);
+    expect(asking(s, 1000 + 4_999)).toBe(true);
+    expect(asking(s, 1000 + 30_000)).toBe(false);
+  });
+
+  it("refused blocked: it goes when the status is not blocked", () => {
+    const s = answer({ state: "refused", code: "blocked" });
+    expect(gone(s, row({ status: "blocked" }), "", 1000)).toBe(false);
+    expect(gone(s, row({ status: "idle" }), "", 1000)).toBe(true);
+  });
+
+  it("refused stopped or not_identified: it goes when a status with a pane comes back", () => {
+    for (const code of ["stopped", "not_identified"]) {
+      const s = answer({ state: "refused", code });
+      expect(gone(s, row({ status: "stopped" }), "", 1000)).toBe(false);
+      expect(gone(s, row({ status: undefined }), "", 1000)).toBe(false);
+      expect(gone(s, row({ status: "idle" }), "", 1000)).toBe(true);
+    }
+  });
+
+  it("refused disabled: it goes when the row's can turns on", () => {
+    const s = answer({ state: "refused", code: "disabled" });
+    const off = row({ can: { ...lead.can, prompt: false, interrupt: false, resume: false } });
+    expect(gone(s, off, "", 1000)).toBe(false);
+    expect(gone(s, row(), "", 1000)).toBe(true);
+  });
+
+  it("refused serve_down: it goes when serve answers again", () => {
+    const s = answer({ state: "refused", code: "serve_down" });
+    expect(gone(s, row(), "obor serve is not running", 1000)).toBe(false);
+    expect(gone(s, row(), "", 1000)).toBe(true);
+  });
+
+  it("too_long: shown while typing, never sent", () => {
+    expect(tooLong("abcd", 3)).toBe(true);
+    expect(tooLong("abc", 3)).toBe(false);
+    expect(tooLong("anything", 0)).toBe(false);
+  });
+
+  it("refused worker, integrator or no_agent: only Dismiss clears it", () => {
+    for (const code of ["worker", "integrator", "no_agent"]) {
+      const s = answer({ state: "refused", code });
+      const w = { ...emptyWrites(), sent: { [targetKey(prompt)]: s } };
+      expect(gone(s, row({ status: "working" }), "", 1000 + 60_000)).toBe(false);
+      expect(settle(w, row({ status: "working" }), "", 1000 + 60_000)).toBe(w);
+      expect(dismiss(w, prompt).sent).toEqual({});
+    }
+  });
+
+  it("interrupt: its done line goes on the next status, or after 10 s", () => {
+    const s = answer({ target: interrupt, at: 10_000 });
+    expect(gone(s, row({ status: "idle", since: 9 }), "", 10_000)).toBe(false);
+    expect(gone(s, row({ status: "idle", since: 11 }), "", 10_000)).toBe(true);
+    expect(gone(s, row({ status: "idle", since: 9 }), "", 20_000)).toBe(true);
+  });
+
+  it("an answer key: its line waits for the next status or screen", () => {
+    expect(answerNote(["1"])).toBe("Pressed 1 · waiting for the screen");
+    expect(noteGone(1000, 1000)).toBe(false);
+    expect(noteGone(1000, 1001)).toBe(true);
+  });
 });
+
+describe("settle", () => {
+  const prompt: Target = { kind: "prompt", agent: "pj-lead" };
+  const resume: Target = { kind: "resume", task: "T-01" };
+  const interrupt: Target = { kind: "interrupt", agent: "pj-lead" };
+  const row: AgentRow = { ...lead, status: "idle" };
+  const done = { state: "done", reply: "ok", code: "", why: "" } as const;
+
+  it("drops the outcomes whose cause ended, keeps a done one once in the settled list, and leaves the rest", () => {
+    let w = begin(emptyWrites(), prompt, "hi", "p");
+    w = finish(w, prompt, "p", done, 1000);
+    w = begin(w, resume, "go on", "r");
+    w = finish(w, resume, "r", { state: "refused", code: "worker", reply: "", why: "no" }, 1000);
+    w = begin(w, interrupt, "", "i");
+    w = finish(w, interrupt, "i", { state: "indeterminate", reply: "", code: "", why: "no answer" }, 1000);
+
+    const out = settle(w, row, "", 1000 + 10_000);
+    expect(sentTo(out, prompt), "done: gone").toBeNull();
+    expect(out.settled.map((s) => s.callId)).toEqual(["p"]);
+    expect(sentTo(out, resume)?.code, "worker: only Dismiss").toBe("worker");
+    expect(sentTo(out, interrupt)?.state, "indeterminate: not settled").toBe("indeterminate");
+    expect(settle(out, row, "", 1000 + 20_000).settled, "not listed twice").toHaveLength(1);
+  });
+});
+
+describe("restoreWrites", () => {
+  const prompt: Target = { kind: "prompt", agent: "pj-lead" };
+  const resume: Target = { kind: "resume", task: "T-01" };
+
+  it("keeps drafts and settled sends, and a send saved pending comes back indeterminate", () => {
+    const w = restoreWrites({
+      drafts: { "prompt pj-lead": { target: prompt, text: "unsent" } },
+      sent: {
+        "resume T-01": { target: resume, text: "go on", callId: "r", state: "pending", reply: "", code: "", why: "", at: 0 },
+      },
+      settled: [
+        { target: prompt, text: "hi", callId: "p", state: "done", reply: "ok", code: "", why: "", at: 5 },
+      ],
+    });
+    expect(w.drafts["prompt pj-lead"].text).toBe("unsent");
+    expect(sentTo(w, resume)).toMatchObject({ state: "indeterminate", callId: "r", text: "go on" });
+    expect(w.settled.map((s) => s.callId)).toEqual(["p"]);
+  });
+
+  it("a value that is not saved writes is an empty set", () => {
+    expect(restoreWrites(null)).toEqual(emptyWrites());
+    expect(restoreWrites({ drafts: 3, sent: [], settled: "x" })).toEqual(emptyWrites());
+  });
+});
+
+describe("endedLabel", () => {
+  const resume: Target = { kind: "resume", task: "T-01" };
+
+  it("an unedited draft that went is not shown; any other reads neutrally", () => {
+    const done = { state: "done", reply: "ok", code: "", why: "" } as const;
+    const w = finish(begin(emptyWrites(), resume, "go on", "r"), resume, "r", done, 1);
+    expect(endedLabel(w, { target: resume, text: "go on" })).toBe("");
+    const edited = setDraft(w, resume, "after the end");
+    expect(endedLabel(edited, { target: resume, text: "after the end" })).toBe("Draft for T-01, which ended");
+    const refused = finish(begin(emptyWrites(), resume, "go on", "r"), resume, "r",
+      { state: "refused", code: "worker", reply: "", why: "no" }, 1);
+    expect(endedLabel(refused, { target: resume, text: "go on" })).toBe("Draft for T-01, which ended");
+    expect(endedLabel(emptyWrites(), { target: resume, text: "go on" })).toBe("Draft for T-01, which ended");
+  });
+});
+
