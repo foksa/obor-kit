@@ -16,6 +16,8 @@ import ScreenView, { screenLine, type Mark, type Screen } from "./ScreenView.sve
 
 const observers = new Set<{ cb: ResizeObserverCallback; els: Element[] }>();
 const scrolls: Element[] = [];
+// phone makes the next render's screen a phone's (the design's 700 px breakpoint matches)
+let phone = false;
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => [];
@@ -28,7 +30,7 @@ beforeAll(() => {
     this.dispatchEvent(new Event("scroll"));
   } as Element["scrollTo"];
   window.matchMedia = (query: string) => ({
-    matches: query.includes("reduce"), media: query, onchange: null,
+    matches: query.includes("reduce") || (phone && query.includes("max-width: 700px")), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   }) as MediaQueryList;
   globalThis.ResizeObserver = class {
@@ -45,6 +47,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   scrolls.length = 0;
+  phone = false;
 });
 
 // The probe's saved reads (as sgr.test.ts): a terminal's styled form beside its text form.
@@ -345,6 +348,110 @@ describe("ScreenView", () => {
     const { target, shown } = await render({ screen: null });
     expect(shown()).toBeNull();
     expect(target.textContent).toContain("nothing read yet");
+  });
+
+  describe("links", () => {
+    const vt = (styled: string): Screen => ({ text: "", styled, format: "vt" });
+    const osc8 = (params: string, uri: string, body: string) => `\x1b]8;${params};${uri}\x1b\\${body}\x1b]8;;\x1b\\`;
+    const sheet = () => document.querySelector<HTMLElement>("[data-slot='drawer-content']");
+    const sheetButton = (name: string) =>
+      [...(sheet()?.querySelectorAll<HTMLElement>("button, a") ?? [])].find((b) => b.textContent?.trim() === name);
+    async function press(el: HTMLElement | undefined, name: string) {
+      expect(el, name).toBeDefined();
+      el!.click();
+      flushSync();
+      await settle();
+    }
+    // prevented records whether the page kept each click from following its link, then keeps jsdom from navigating
+    const prevented: boolean[] = [];
+    const record = (e: Event) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault();
+    };
+    beforeAll(() => window.addEventListener("click", record));
+    afterEach(() => {
+      prevented.length = 0;
+    });
+
+    test("on desktop a link run is a link to its URL in a new tab with the URL as its title; a click opens no sheet; file:// stays text", async () => {
+      const { target, shown } = await render({
+        screen: vt(`see https://example.com/a.\r\n${osc8("", "file:///Users/me/notes.md", "notes.md")} here`),
+      });
+      expect(shown(), "precondition: both rows drawn").toBe("see https://example.com/a.\nnotes.md here");
+      const links = [...target.querySelectorAll<HTMLAnchorElement>(".row a")];
+      expect(links).toHaveLength(1);
+      const [a] = links;
+      expect(a.textContent).toBe("https://example.com/a");
+      expect(a.getAttribute("href")).toBe("https://example.com/a");
+      expect(a.getAttribute("title")).toBe("https://example.com/a");
+      expect(a.getAttribute("target")).toBe("_blank");
+      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+      a.click();
+      flushSync();
+      await settle();
+      expect(prevented, "the click follows the link").toEqual([false]);
+      expect(sheet()).toBeNull();
+      expect(target.querySelector(".row:nth-child(2)")?.textContent, "the file link's text is plain text").toBe("notes.md here");
+    });
+
+    test("on a phone a tap opens the sheet with the full URL and outlines the run; Copy writes the URL; Cancel closes it", async () => {
+      phone = true;
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      const { target } = await render({ screen: text("open https://example.com/sc-probe?x=1 now") });
+      const a = target.querySelector<HTMLAnchorElement>(".row a");
+      expect(a?.textContent, "precondition: the printed URL is a link").toBe("https://example.com/sc-probe?x=1");
+      await press(a!, "the link");
+      expect(prevented, "the tap does not follow the link").toEqual([true]);
+      expect(sheet(), "the sheet").not.toBeNull();
+      expect(sheet()!.querySelector("[data-slot='drawer-title']")?.textContent).toBe("Open this link?");
+      expect(sheet()!.querySelector("[data-url]")?.textContent).toBe("https://example.com/sc-probe?x=1");
+      expect(sheet()!.querySelector("[data-url] .host")?.textContent).toBe("example.com");
+      expect(sheet()!.querySelector(".said-kind")?.textContent).toBe("a printed URL");
+      expect(a!.hasAttribute("data-tapped"), "the tapped run is outlined").toBe(true);
+      const open = sheetButton("Open in a new tab") as HTMLAnchorElement | undefined;
+      expect(open?.getAttribute("href")).toBe("https://example.com/sc-probe?x=1");
+      expect(open?.getAttribute("target")).toBe("_blank");
+      expect(open?.getAttribute("rel")).toBe("noopener noreferrer");
+      await press(sheetButton("Copy link"), "Copy link");
+      expect(writeText).toHaveBeenCalledWith("https://example.com/sc-probe?x=1");
+      expect(sheetButton("Copied"), "Copy says it copied").toBeDefined();
+      await press(sheetButton("Cancel"), "Cancel");
+      expect(sheet()).toBeNull();
+      expect(a!.hasAttribute("data-tapped")).toBe(false);
+    });
+
+    test("an OSC 8 link whose text differs from its URL shows both in the sheet, the link's whole text, as a terminal link", async () => {
+      phone = true;
+      const { target } = await render({
+        screen: vt(`read ${osc8("id=d", "https://example.com/docs", "the \x1b[1mdocs\x1b[22m")} first`),
+      });
+      const links = [...target.querySelectorAll<HTMLAnchorElement>(".row a")];
+      expect(links.map((l) => l.textContent), "precondition: the link is two runs").toEqual(["the ", "docs"]);
+      await press(links[1], "the link's bold run");
+      expect(sheet()!.querySelector(".said-text")?.textContent).toBe("the docs");
+      expect(sheet()!.querySelector(".said-kind")?.textContent).toBe("a terminal link");
+      expect(sheet()!.querySelector("[data-url]")?.textContent).toBe("https://example.com/docs");
+    });
+
+    test("a tap while scrolled up keeps the hold: the view stays put and new screens are counted, with the sheet open and after it closes", async () => {
+      phone = true;
+      const rowsWith = (tag: string) => lines(10, tag).replace(`${tag}2`, `${tag}2 https://example.com/x`);
+      const { viewport, shown, screen, up, chip, target } = await render({ screen: text(rowsWith("l")) });
+      await up(40);
+      await press(target.querySelector<HTMLElement>(".row a")!, "the link");
+      expect(sheet(), "precondition: the sheet is open").not.toBeNull();
+      await screen(text(rowsWith("b")));
+      expect(shown()).toBe(rowsWith("l"));
+      expect(viewport.scrollTop).toBe(40);
+      expect(chip().textContent?.trim()).toBe("Live ↓ · 1 update");
+      await press(sheetButton("Cancel"), "Cancel");
+      expect(sheet(), "precondition: the sheet is closed").toBeNull();
+      await screen(text(rowsWith("c")));
+      expect(shown()).toBe(rowsWith("l"));
+      expect(viewport.scrollTop).toBe(40);
+      expect(chip().textContent?.trim()).toBe("Live ↓ · 2 updates");
+    });
   });
 
   test.each([

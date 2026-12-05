@@ -39,6 +39,20 @@
   // ruleColour is a rule row's colour: its glyphs' foreground (undefined: the surface's).
   const ruleColour = (r: Row) => r.runs.find((run) => run.fg && run.text.trim())?.fg;
   const textOf = (r: Row) => r.runs.map((run) => run.text).join("");
+
+  // linkText is the text a link has in its row: run j and the runs beside it that carry the same link.
+  function linkText(r: Row, j: number): string {
+    const l = r.runs[j].link;
+    const sameLink = (k: number) => {
+      const o = r.runs[k]?.link;
+      return !!l && !!o && o.href === l.href && o.terminal === l.terminal && o.id === l.id;
+    };
+    let from = j;
+    let to = j;
+    while (sameLink(from - 1)) from--;
+    while (sameLink(to + 1)) to++;
+    return r.runs.slice(from, to + 1).map((run) => run.text).join("");
+  }
 </script>
 
 <script lang="ts">
@@ -50,8 +64,12 @@
   // newest; scrolling back to the end does too. Only the block's own viewport ever scrolls. A row's trailing
   // background paints it to the block's edge; a row of line glyphs is a 1 px rule; wrap breaks long rows (default: on a
   // narrow screen only), without it they scroll sideways inside the block. mark rules the rows a dialog's choices came
-  // from in the left gutter; stale marks the shown screen as old, with why.
+  // from in the left gutter; stale marks the shown screen as old, with why. A link run (sgr.ts: http and https only)
+  // is a link: on desktop a click opens a new tab, its URL the title; on a phone a tap opens LinkSheet and outlines the
+  // run while it is open. Neither scrolls the block, so a tap while scrolled up keeps the hold.
   import { untrack } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
+  import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
   import {
     createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
   } from "@ui-sdk/svelte/scroll-area";
@@ -103,6 +121,19 @@
 
   const drawn = $derived(shown === null ? null : keyed(screenRows(shown)));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
+
+  // the design's phone breakpoint (App.svelte's narrow)
+  const phone = new MediaQuery("max-width: 700px");
+  // tapped is the link the sheet shows, with the row (by key) and run it came from
+  let tapped: { key: string; j: number; link: Tapped } | null = $state(null);
+
+  function tap(e: MouseEvent, key: string, row: Row, j: number) {
+    const link = row.runs[j].link;
+    if (!phone.current || !link) return;
+    e.preventDefault();
+    tapped = { key, j, link: { text: linkText(row, j), href: link.href, terminal: link.terminal } };
+  }
+  const isTapped = (key: string, j: number) => !!tapped && tapped.key === key && tapped.j === j;
 </script>
 
 <div class="screen" data-stale={stale ? "" : undefined} data-wrap={wrap === undefined ? undefined : String(wrap)}>
@@ -118,9 +149,12 @@
               <div class="row" data-painted={row.painted ? "" : undefined} data-rule={row.rule ? "" : undefined}
                 data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
                 style:--rule={row.rule ? ruleColour(row) : undefined}
-              >{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{#each row.runs as run, j (j)}<span
+              >{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{#each row.runs as run, j (j)}{#if run.link}<a
+                href={run.link.href} target="_blank" rel="noopener noreferrer" title={run.link.href}
                 style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
-                class:u={run.underline}>{run.text}</span>{/each}{/if}</div>
+                data-tapped={isTapped(key, j) ? "" : undefined} onclick={(e) => tap(e, key, row, j)}>{run.text}</a
+                >{:else}<span style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
+                class:u={run.underline}>{run.text}</span>{/if}{/each}{/if}</div>
             {/each}
           </div>
         {/if}
@@ -130,6 +164,7 @@
     {#if stale}<p class="screen-stale" role="status"><span class="ld"></span><span>screen not read: {stale}</span></p>{/if}
   </ScrollArea>
 </div>
+<LinkSheet link={tapped?.link ?? null} onclose={() => (tapped = null)} />
 
 <style>
   /* the block takes its parent's height; the chips sit over it, so nothing around it moves when they come and go. Its
@@ -162,6 +197,10 @@
   .b { font-weight: 600; }
   .i { font-style: italic; }
   .u { text-decoration: underline 1px; text-underline-offset: 2px; }
+  /* a link: underlined in its run's own colour, a printed URL with none in --term-link; visited looks the same */
+  .row a { color: var(--term-link); text-decoration: underline 1px; text-underline-offset: 2px; cursor: pointer; }
+  .row a:hover { text-decoration-thickness: 2px; }
+  .row a[data-tapped] { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
   /* a row of line glyphs: one 1 px rule in their colour across the block, its text kept (copied, not seen) */
   .row[data-rule] { height: 1.5em; overflow: hidden; white-space: pre; }
   .rule-text { color: transparent; }
