@@ -262,6 +262,11 @@ the bottom). The samples are `<terminal>-<kind>-<idle|working|dialog>.*`.
 - **pi**: `-5` a `─` rule (`38;5;6`; working: `── ⠦ Working ──…`), `-4` the input row (its cursor cell inverse, `7`),
   `-3` a `─` rule, `-2` the cwd (and branch), `-1` tokens, cost and model. Top and bottom: the last two full-width
   rules. Rex's cursor: row 21, column 1 (the input row).
+- **Claude with a draft** (Q9, herdr, no model call; `herdr-claude-draft-1.*`, `-3.*`): the text typed and not sent
+  sits on the `❯` row after `❯` and a no-break space; each further row (Ctrl+J, a line feed) is a row of its own,
+  indented two spaces, and the box grows upwards: the bottom rule and the two status rows stay put, the top rule
+  rises one row per draft row (the empty box's top at row 35 of 41, a three-row draft's at 33). A box of several
+  rows adds `ctrl+g to edit in Vim`, right-aligned on the row above the top rule. Ctrl+C clears the box.
 
 So the page can find the input area from text on every kind, and from the bottom up: the last frame (Claude's and
 pi's rule pair, OpenCode's `╹▀` edge, Codex's `› ` row) and the status rows below it. When the frame is not found (a
@@ -307,4 +312,5 @@ Facts are on the rows' lines. Sizes are bytes of the decoded content, gzip at th
   long session was not measured.
 - Claude's permission dialog (not reached under `--permission-mode auto`), OpenCode's permission dialog (OpenCode 2.2
   ran `touch ../file` unasked without `--auto`), agy.
-- The input area with a typed draft (several lines), or with a queued prompt: only the empty box was read.
+- The input area with a queued prompt, and a draft on Codex, OpenCode and pi, or on hc and Rex: only Claude's draft on
+  herdr was read (Q9).

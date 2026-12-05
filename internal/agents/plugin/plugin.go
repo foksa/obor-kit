@@ -4,10 +4,10 @@
 // Ensure), obor init and obor setup agents run its describe and cache the reply (the manifest) in the state dir. What
 // the manifest answers (caps, stop, headless forms, the transcript glob, the inbox record) is read from that cache,
 // never by running the command: hooks and the guard load the config, and hook time stays the binary's own; without a
-// cache the guard denies the kind's program outright. The calls that run it (start, not-ready, install, turn, deliver)
-// first describe it again when the command changed (its mtime, or another path) since the cache was written. A command
-// this binary links (Local: the kit's own kinds, by their binary's name) is answered in process: no process runs and
-// nothing is cached, so it leaves no file under the state dir's kinds/.
+// cache the guard denies the kind's program outright. The calls that run it (start, not-ready, install, turn, deliver,
+// chrome) first describe it again when the command changed (its mtime, or another path) since the cache was written.
+// A command this binary links (Local: the kit's own kinds, by their binary's name) is answered in process: no process
+// runs and nothing is cached, so it leaves no file under the state dir's kinds/.
 package plugin
 
 import (
@@ -68,6 +68,8 @@ type Manifest struct {
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
 	// Messages: the kind answers turn's what: messages, the chat rows of a transcript part (agents.Caps.Messages).
 	Messages bool `json:"messages,omitempty"`
+	// Chrome: the kind answers chrome, its TUI's input area on a screen's rows (agents.Caps.Chrome).
+	Chrome bool `json:"chrome,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
@@ -462,7 +464,8 @@ func (k *Kind) Uncached() error {
 	return k.missing
 }
 
-// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, Messages its messages.
+// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, Messages its messages,
+// Chrome its chrome.
 func (k *Kind) Caps() agents.Caps {
 	m := k.cached()
 	if m == nil {
@@ -471,7 +474,7 @@ func (k *Kind) Caps() agents.Caps {
 	c := m.Caps
 	return agents.Caps{Hooks: hookTransports[c.Hooks], Inbox: c.Inbox, HookAnswers: c.HookAnswers,
 		TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills, Transcript: m.Transcript != "",
-		Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages,
+		Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages, Chrome: m.Chrome,
 		NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg, VersionVar: c.VersionVar,
 		App: c.App}
 }

@@ -26,7 +26,7 @@ var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
-	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second,
+	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "chrome": 2 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -594,6 +594,31 @@ func (k *Kind) Messages(chunk []byte) ([]agents.Message, bool) {
 			Name: m.Name, Error: m.Error})
 	}
 	return msgs, true
+}
+
+// Chrome runs chrome {rows}: the reply's area as the kind gives it (agents.ChromeOf checks it against the rows), ok
+// its ok. A failed call is no area, its error to Log.
+func (k *Kind) Chrome(rows []string) (agents.Chrome, bool) {
+	var r struct {
+		OK     bool `json:"ok"`
+		Chrome struct {
+			From  int    `json:"from"`
+			To    int    `json:"to"`
+			Draft string `json:"draft"`
+		} `json:"chrome"`
+	}
+	if _, err := k.manifest(); err != nil {
+		fmt.Fprintf(Log, "obor: %v\n", err)
+		return agents.Chrome{}, false
+	}
+	if err := k.run("chrome", map[string]any{"rows": rows}, &r); err != nil {
+		fmt.Fprintf(Log, "obor: %v\n", err)
+		return agents.Chrome{}, false
+	}
+	if !r.OK {
+		return agents.Chrome{}, false
+	}
+	return agents.Chrome{From: r.Chrome.From, To: r.Chrome.To, Draft: r.Chrome.Draft}, true
 }
 
 // Reset runs turn {what: reset, error, details, at}.

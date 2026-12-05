@@ -98,7 +98,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready`, `install-check` and `mcp-lane` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
+  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane` and `chrome` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
   timeout: it runs no process. A timeout, a non-zero exit (its stderr's first line is quoted), a reply that does not
   parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
@@ -117,6 +117,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
 | `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: messages` + `chunk`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; messages: `ok` (a line of the chunk is of the kind's format), `messages: [{role, text, at, off, id, name, error}]`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Messages`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, the agent console's Chat view (`what: messages`, only when the manifest says `messages: true`), a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
+| `chrome` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a frame of the kind's found), `chrome: {from, to, draft}` | `Chrome` (`agents.ChromeOf`) | obor web, on each screen it sends of an agent the status read lists as the kind, when the manifest says `chrome: true` |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
 | `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 | `efforts` | `model` (the model id, "" none), `args` (the model's args) | `efforts` (the list the CLI states for that start; none: it states none here, any effort passes), `source` (where the kind read it: `claude 2.1.335 --help`), `warning` (a cached list in place of one it could not read, or none read: obor logs it as a WARN) | `agents.EffortLister` (in place of the manifest's `efforts`) | when the manifest says `efforts_call: true`: `obor spec set`, dispatch, a move, the drive, `obor config` edits and validate, a launch, and the Setup page's list; hooks never run it. An effort outside the list is refused naming the list and its source; no list passes it (with the warning a WARN naming why); a failed call is no list, its error the WARN. A kind keys what it reads on its CLI's binary (`agents.EffortsCache`: the binary's resolved path, size and mtime; per obor process for a list that changes without a binary change) |
@@ -152,6 +153,15 @@ format; a chunk of only bookkeeping lines is `ok` with no rows; a line that does
 `text` of every `tool` and `result` row to 4 KiB (`agents.MessageCut`, at a UTF-8 boundary) whatever the kind returns
 (`agents.MessagesOf`); user and assistant text is not cut. A kind whose manifest does not say `messages: true` is never
 asked; one asked that reads none answers `ok: false`.
+
+`chrome` finds the TUI's input area on a screen, from text and from the bottom up, by the kind's own rule (its frame
+changes with its CLI): `from`..`to` are rows of `rows` (0-based, `to` exclusive), from the area's top to the screen's
+end, its status rows included; `draft` is the text typed in the box and not sent, the frame and the kind's placeholder
+left out (`""` an empty box; a draft's rows joined by `\n`). obor web sends it with the screen (the screen event's and
+`/api/v1/agent/screen`'s `chrome`) so the page can hide the box; an area that is not rows of the screen (`from` below
+`to`, `to` at most the row count) is dropped (`agents.ChromeOf`). No rule ever fails a screen: a dialog, a shell or a
+screen the rule does not know answers `ok: false`, and the screen is sent whole. A kind whose manifest does not say
+`chrome: true` is never asked; a failed call is no area, logged.
 
 ### start: the closures as data
 
@@ -240,6 +250,7 @@ What the CLI has no switch for stays visible.
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false, "call": false},
   "project_warnings": false,
   "messages": false,
+  "chrome": false,
   "project_config": ".mykind/settings.json",
   "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
@@ -270,6 +281,7 @@ What the CLI has no switch for stays visible.
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
 | `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (the kit's Claude kind says true) |
+| `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude kind says true) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |
