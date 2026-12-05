@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (owner, against the design's desktop rail, board 9): **the agent page has no rail**: the agent's facts are
+  in the header, its jobs, lines and sends in History; the Screen takes the console's full width (which also leaves
+  less to reflow). T-1861.
 - 2026-12-05 (trial default: owner took the recommendation, on probe T-1839 `docs/research/console-probes-reflow.md`
   "Push instead of poll"): **the Screen keeps the 1 s poll on every terminal; no push stream.** Only herdr has a
   documented push (`terminal session observe`, ~5 ms, silent at rest) and it would need a terminal emulator in obor
