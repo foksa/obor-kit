@@ -1,6 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
+import { BLOCKED_MS } from "../client/session";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import { writesKey } from "../lib/writes.svelte";
@@ -240,5 +241,31 @@ describe("the agent console", () => {
     expect(outcomes(target), "the dialog ended: cleared").toEqual([]);
     expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
     expect(button(target, "Send").disabled, "Send is live").toBe(false);
+  });
+
+  test("a blocked refusal stays through the status lag and goes once the window and the dialog end", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    const blocked = ["Waiting at a dialog: answer it in the Answer panel."];
+    const { push } = web(lead({ prompt: true }, "working"), {
+      writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
+    });
+    const { target } = await render("pj-lead", undefined, "pj-lag");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(blocked);
+    // the stream's status read still lags at working: a screen repaint and another working status keep the line
+    await push("screen", { agent: "pj-lead", text: "$ dialog" });
+    expect(outcomes(target), "a screen event within the window").toEqual(blocked);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "a working status within the window").toEqual(blocked);
+    // the dialog is reported, then ends after the window: the line goes
+    await push("status", lead({ prompt: true }, "blocked"));
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(outcomes(target)).toEqual([]);
+    vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the window and the dialog have ended").toEqual([]);
+    const saved = JSON.parse(sessionStorage.getItem(writesKey("pj-lag")) || "{}");
+    expect(saved.sent?.["prompt pj-lead"], "the store dropped it once the window passed").toBeUndefined();
   });
 });

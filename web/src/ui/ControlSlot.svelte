@@ -42,9 +42,6 @@
     return waiting[0] ?? newest;
   }
 
-  // BLOCKED_MS is how long a blocked refusal waits, with no blocked row in sight, for the stream to report the dialog.
-  const BLOCKED_MS = 5000;
-
   // Wait follows one blocked refusal off the status line: the send it belongs to, when the refusal arrived, whether a
   // blocked row has been seen, and whether it is cleared. It shows until the Answer line takes over (a blocked row),
   // and clears when that blocked state ends; with no blocked row ever, the first non-blocked status after BLOCKED_MS
@@ -79,7 +76,7 @@
   // ask again with its call id, or discard it to send anew.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
-  import { asking, callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
+  import { asking, BLOCKED_MS, callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
   import { tick } from "../lib/clock.svelte";
   import { href } from "../lib/route";
   import PromptBox from "./PromptBox.svelte";

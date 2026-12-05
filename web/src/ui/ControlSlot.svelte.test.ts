@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
-import { writeTo } from "../client/session";
+import { BLOCKED_MS, writeTo } from "../client/session";
 import type { AgentRow } from "../client/types";
 import ControlSlot from "./ControlSlot.svelte";
 import {
@@ -255,7 +255,7 @@ describe("ControlSlot: the status line and the writes", () => {
     props.row = lead({ prompt: true }, "working");
     await flush();
     expect(outcomes(target), "still waiting inside 5 s").toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
-    vi.setSystemTime(new Date(Date.now() + 5000));
+    vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
     props.row = lead({ prompt: true }, "working");
     await flush();
     expect(outcomes(target), "the next status after 5 s clears it").toEqual([]);

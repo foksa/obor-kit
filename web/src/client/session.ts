@@ -209,6 +209,7 @@ export function dismiss(w: Writes, t: Target): Writes {
 // The outcomes table (docs/ui/agent-control.md) as rules: one status line, newest wins; a message tied to the agent's
 // state clears itself when that state ends; only a send that may have landed waits for the owner.
 export const DONE_MS = 10_000; // a done line goes after this even if no status event arrives
+export const BLOCKED_MS = 5_000; // a blocked refusal waits this long for the stream to report the dialog
 export const REASK_EVERY_MS = 5_000; // an indeterminate send asks serve again this often
 export const REASK_FOR_MS = 30_000; // and waits for the owner after this
 
@@ -223,8 +224,9 @@ const interruptSeen = (s: Sent, row: AgentRow | null): boolean =>
   !!row && row.since !== undefined && row.since * 1000 >= s.at;
 
 // gone is whether a send's outcome has gone away by now, by the outcomes table: a done send once the agent works or
-// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (not blocked, a pane again, web
-// control on, serve answering again); never a pending or indeterminate one, nor a refusal that only Dismiss clears.
+// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (a blocked one once the status is
+// not blocked and BLOCKED_MS has passed, a pane again, web control on, serve answering again); never a pending or
+// indeterminate one, nor a refusal that only Dismiss clears.
 export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): boolean {
   if (s.state === "done") {
     if (s.target.kind === "interrupt") return interruptSeen(s, row) || now - s.at >= DONE_MS;
@@ -232,7 +234,7 @@ export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.no
   }
   if (s.state !== "refused") return false;
   switch (s.code) {
-    case "blocked": return row?.status !== "blocked";
+    case "blocked": return row?.status !== "blocked" && now - s.at >= BLOCKED_MS;
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);

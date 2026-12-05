@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient } from "./api";
 import {
-  answerNote, applyEvent, asking, begin, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent, gone,
-  noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent, type Session,
+  answerNote, applyEvent, asking, begin, BLOCKED_MS, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent,
+  gone, noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent, type Session,
   type Target,
 } from "./session";
 import type { AgentRow } from "./types";
@@ -153,10 +153,11 @@ describe("the writes", () => {
     expect(asking(s, 1000 + 30_000)).toBe(false);
   });
 
-  it("refused blocked: it goes when the status is not blocked", () => {
+  it("refused blocked: it goes when the status is not blocked and the 5 s window has passed", () => {
     const s = answer({ state: "refused", code: "blocked" });
     expect(gone(s, row({ status: "blocked" }), "", 1000)).toBe(false);
-    expect(gone(s, row({ status: "idle" }), "", 1000)).toBe(true);
+    expect(gone(s, row({ status: "idle" }), "", 1000 + BLOCKED_MS - 1)).toBe(false);
+    expect(gone(s, row({ status: "idle" }), "", 1000 + BLOCKED_MS)).toBe(true);
   });
 
   it("refused stopped or not_identified: it goes when a status with a pane comes back", () => {
