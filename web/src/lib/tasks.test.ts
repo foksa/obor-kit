@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ALL, NONE, counts, emptyFilter, filterRows, matches, modelOf } from "./tasks";
-import type { TaskRow } from "./types";
+import type { TaskRow } from "../client/types";
 
 const rows: TaskRow[] = [
   { task: "T-30", title: "Tasks page in obor web", state: "running", difficulty: "medium", model: "opus", ran: "opus:high" },

@@ -4,9 +4,9 @@
   // read again every few seconds, and a few hundred rows less keeps each refresh's redraw small.
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { ALL, PAGE, counts, emptyFilter, filterRows, stateTone, type Facet, type Filter } from "../lib/tasks";
-  import type { TaskRow } from "../lib/types";
+  import type { TaskRow } from "../client/types";
   import Section from "../ui/Section.svelte";
   import Pill from "../ui/Pill.svelte";
   import TaskLink from "../ui/TaskLink.svelte";

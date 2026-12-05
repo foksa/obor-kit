@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   BRIEF_LINE, briefActive, briefBadge, briefBusy, briefCards, briefFirstLine, briefFull, briefStage, briefText, briefTone,
 } from "./brief";
-import type { Role } from "./types";
+import type { Role } from "../client/types";
 
 const role = (over: Partial<Role> = {}, brief: Partial<NonNullable<Role["brief"]>> | null = {}): Role => ({
   role: "deep_dive",

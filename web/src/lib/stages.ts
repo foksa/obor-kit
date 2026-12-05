@@ -3,7 +3,7 @@
 // needs-you, held, ended, no phase — the furthest step its records reached); a task's fields from the view by id; and a
 // record as one line of its timeline.
 import { tone, type Tone } from "./format";
-import type { Task, TaskRecord } from "./types";
+import type { Task, TaskRecord } from "../client/types";
 
 export const TASK_STEPS = ["dispatched", "working", "submitted", "gate", "review", "merging", "merged"] as const;
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   // EventList is worded events, newest first: an icon per kind, a line to an agent as "→ agent: text", task ids
   // linked, long lines cut to two lines with the rest on a click; a filter by kind; the project shown when asked.
-  import type { Event } from "../lib/types";
+  import type { Event } from "../client/types";
   import { EVENT_FILTERS, eventKind, lineTo, unixOf, type EventKind } from "../lib/format";
   import Linked from "./Linked.svelte";
   import AgentLink from "./AgentLink.svelte";

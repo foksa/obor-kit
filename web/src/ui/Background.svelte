@@ -2,7 +2,7 @@
   // Background is an agent's long-running processes: "bg:" a recorded background call, "running" a
   // long foreground command; its description or command and how long it has run.
   import { dur } from "../lib/format";
-  import type { Background } from "../lib/types";
+  import type { Background } from "../client/types";
   let { list }: { list: Background[] | undefined } = $props();
 </script>
 

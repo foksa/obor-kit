@@ -5,7 +5,7 @@ import {
   labelHtml, markHtml, sectionAt, sortDocs, splitTitle, tree, unfold, docKind, freshness, KIND_TONE,
 } from "./docs";
 import { md } from "./md";
-import type { DocList } from "./types";
+import type { DocList } from "../client/types";
 
 const list: DocList = {
   head: "h",

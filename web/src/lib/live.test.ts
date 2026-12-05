@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const events = vi.fn();
 const view = vi.fn();
 const cursor = vi.fn();
-vi.mock("./api", () => ({
+vi.mock("./client", () => ({
   api: {
     events: (...a: unknown[]) => events(...a), view: (...a: unknown[]) => view(...a),
     cursor: (...a: unknown[]) => cursor(...a),

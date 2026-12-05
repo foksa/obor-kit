@@ -2,7 +2,7 @@
   // Prompt is one prompt serve sent an agent (a job, a brief): its header, and its text, open or folded.
   import { unixOf } from "../lib/format";
   import { href } from "../lib/route";
-  import type { Prompt } from "../lib/types";
+  import type { Prompt } from "../client/types";
   import Rel from "./Rel.svelte";
   import AgentLink from "./AgentLink.svelte";
   let { project, p, open = false, showTask = false }: { project: string; p: Prompt; open?: boolean; showTask?: boolean } = $props();

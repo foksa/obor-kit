@@ -1,7 +1,7 @@
 // The tasks page's list logic: a row's filter values, the search over id and title, the filters, and the counts per
 // filter value (each facet counted under the search and the other facets, so a count is what clicking it shows).
 import type { Tone } from "./format";
-import type { TaskRow } from "./types";
+import type { TaskRow } from "../client/types";
 
 // STATES is the order the state filter shows them: what needs a person first, the ended last.
 export const STATES = ["needs-you", "running", "in the merge loop", "waiting", "merged", "dropped", "never dispatched"];

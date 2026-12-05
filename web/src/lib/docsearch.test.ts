@@ -2,7 +2,7 @@
 // empty text.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DELAY, TextSearch } from "./docsearch.svelte";
-import type { DocHits } from "./types";
+import type { DocHits } from "../client/types";
 
 const answer = (q: string): DocHits => ({ q, hits: [{ path: "a.md", line: 1, text: q }], truncated: false });
 

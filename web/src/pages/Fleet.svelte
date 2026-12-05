@@ -14,7 +14,7 @@
   import { stageOf } from "../lib/stages";
   import { reviewBadge, reviewTone } from "../lib/review";
   import { briefBadge, briefBusy, briefCards, briefStage, briefTone } from "../lib/brief";
-  import type { LaneDot, ProjectsEntry } from "../lib/types";
+  import type { LaneDot, ProjectsEntry } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Note from "../ui/Note.svelte";
   import Stat from "../ui/Stat.svelte";

@@ -4,7 +4,7 @@
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
-  import { api } from "../lib/api";
+  import { api } from "../lib/client";
   import { href } from "../lib/route";
   import { agentStatusText, dur, now, roleName, splitTasks, unixOf } from "../lib/format";
   import { idleText, ownerWaitBanner } from "../lib/idle";
@@ -12,7 +12,7 @@
   import { briefActive, briefCards, briefFirstLine, briefFull, briefStage, briefTone } from "../lib/brief";
   import { stageOf, taskOf } from "../lib/stages";
   import { WAITS_NEVER, laneSteps, pipelineOf, queuedForLane, waitChips } from "../lib/pipeline";
-  import type { Lane, ProjectView, Role, WaitItem } from "../lib/types";
+  import type { Lane, ProjectView, Role, WaitItem } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Note from "../ui/Note.svelte";
   import Dot from "../ui/Dot.svelte";

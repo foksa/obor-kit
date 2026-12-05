@@ -2,7 +2,7 @@
 // then one request goes out; a newer text aborts the request still out and its wait. An empty text sends nothing and
 // clears the result. One TextSearch serves the page (the list page, the reading sidebar and the narrow drawer show the
 // same result). A failed request clears the result; resultFor shows an answer only under its own words.
-import type { DocHits } from "./types";
+import type { DocHits } from "../client/types";
 
 export const DELAY = 250;
 

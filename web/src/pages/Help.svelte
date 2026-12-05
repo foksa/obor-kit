@@ -2,8 +2,8 @@
   // The Help page: how to install obor and set up a project (the kit's README, read by obor web at each
   // request), then every obor command by group with a filter box (the table `obor help` prints).
   import { onDestroy } from "svelte";
-  import { api } from "../lib/api";
-  import type { Help } from "../lib/types";
+  import { api } from "../lib/client";
+  import type { Help } from "../client/types";
   import HelpView from "../ui/HelpView.svelte";
 
   let help: Help | null = $state(null);

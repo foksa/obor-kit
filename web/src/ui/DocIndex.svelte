@@ -17,7 +17,7 @@
     type Folder, type Folds, type Match, type Order,
   } from "../lib/docs";
   import type { TextSearch } from "../lib/docsearch.svelte";
-  import type { Doc, DocHit, DocList } from "../lib/types";
+  import type { Doc, DocHit, DocList } from "../client/types";
   import DocAge from "./DocAge.svelte";
   import DocCount from "./DocCount.svelte";
   import DocModes from "./DocModes.svelte";

@@ -2,7 +2,7 @@
 // the reviewer at work (reviewing, verifying) is the active colour, the lead's turn (written, approved) waits, fixes
 // are in the merge loop.
 import type { Tone } from "./format";
-import type { ReviewOpenStatus } from "./types";
+import type { ReviewOpenStatus } from "../client/types";
 
 export const REVIEW_STAGES = ["reviewing", "written", "fixes", "verifying", "approved"] as const;
 export type ReviewStage = (typeof REVIEW_STAGES)[number];

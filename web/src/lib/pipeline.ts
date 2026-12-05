@@ -2,7 +2,7 @@
 // Merging (Held only while a task is), the queue's count and the busy lanes' steps. A task in the merge
 // loop still holds its lane, so the counts never add a task twice: the queue counts the dispatches with no lane yet,
 // the lanes count every busy lane and say each one's step (serve's phase, Lane.column).
-import type { Lane, MergeItem, Queue, WaitItem } from "./types";
+import type { Lane, MergeItem, Queue, WaitItem } from "../client/types";
 
 // WAITS_NEVER is WaitItem.waits_on of a stored spec never dispatched (view.WaitsNever): no dispatch, so not queued.
 export const WAITS_NEVER = "never dispatched";

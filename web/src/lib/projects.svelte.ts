@@ -1,8 +1,8 @@
 // The projects list: one /api/projects read for every page that shows it (the shell's sidebar and the fleet page), so
 // the fleet page reads it once per refresh, not twice. The first hold starts it, the last release stops it.
 import { Live } from "./live.svelte";
-import { api } from "./api";
-import type { ProjectsEntry } from "./types";
+import { api } from "./client";
+import type { ProjectsEntry } from "../client/types";
 
 export const projects = new Live<ProjectsEntry[]>((s) => api.projects(s));
 

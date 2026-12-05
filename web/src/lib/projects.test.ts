@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const read = vi.fn();
-vi.mock("./api", () => ({ api: { projects: (...a: unknown[]) => read(...a) } }));
+vi.mock("./client", () => ({ api: { projects: (...a: unknown[]) => read(...a) } }));
 
 const { projects, holdProjects } = await import("./projects.svelte");
 

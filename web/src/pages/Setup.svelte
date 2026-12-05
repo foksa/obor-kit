@@ -6,13 +6,13 @@
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
-  import { api, post } from "../lib/api";
+  import { api } from "../lib/client";
   import { roleName } from "../lib/format";
   import {
     addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, model, move, pauseBody,
     roleModelOptions, show, splitRef, stage, usedBy, value, type Staged, type Value,
   } from "../lib/setup";
-  import type { Setup } from "../lib/types";
+  import type { Setup } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Dot from "../ui/Dot.svelte";
   import Section from "../ui/Section.svelte";
@@ -54,7 +54,7 @@
     if (!s || busy || !count) return;
     busy = true; saveErr = ""; saved = "";
     try {
-      const r = await post<{ reply: string }>(`/api/config?project=${encodeURIComponent(project)}`, body(staged, base));
+      const r = await api.config(project, body(staged, base));
       staged = {}; base = ""; reviewing = false;
       saved = r.reply;
     } catch (e) {
@@ -79,7 +79,7 @@
     busy = true;
     if (m) mErr = { ...mErr, [m]: "" }; else pauseErr = "";
     try {
-      await post(`/api/pause?project=${encodeURIComponent(project)}`, pauseBody(m, clear, why, dur));
+      await api.pause(project, pauseBody(m, clear, why, dur));
       if (m) { pausing = ""; mReason = ""; } else reason = "";
     } catch (e) {
       if (m) mErr = { ...mErr, [m]: (e as Error).message }; else pauseErr = (e as Error).message;
