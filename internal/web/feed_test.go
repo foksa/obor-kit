@@ -307,22 +307,22 @@ func TestFeedCanMessages(t *testing.T) {
 // can.messages true, and none while it stays true.
 func TestFeedStreamsMessagesTurn(t *testing.T) {
 	t.Parallel()
-	s, a, lead, setLead, _, _ := messagesServer(t)
+	s, a, lead, _, _, _ := messagesServer(t)
 	s.FeedPoll = 20 * time.Millisecond
-	setLead(lead + ".missing")
+	writeFile(t, lead, `{"kind":"another tool's line"}`+"\n")
 	events := feedStream(t, s)
 	first := feedBurst(t, events, 3*time.Second, 5*s.FeedPoll)
 	if got, want := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, want) {
 		t.Fatalf("the first events %v, want %v", got, want)
 	}
 	if row := feedRow(t, feedRows(t, first[0]), a.lead); row.Can.Messages {
-		t.Fatalf("the lead's row %+v, want can.messages false with no transcript", row)
+		t.Fatalf("the lead's row %+v, want can.messages false while its file has none of Claude's lines", row)
 	}
 
-	setLead(lead)
+	appendFile(t, lead, claudeLine("one"))
 	next := feedBurst(t, events, 3*time.Second, 5*s.FeedPoll)
 	if got, want := namesOf(next), []string{"agents"}; !slices.Equal(got, want) {
-		t.Fatalf("when the transcript appears the events %v, want %v", got, want)
+		t.Fatalf("when a Claude line appears the events %v, want %v", got, want)
 	}
 	if row := feedRow(t, feedRows(t, next[0]), a.lead); !row.Can.Messages {
 		t.Errorf("the lead's row %+v, want can.messages true", row)
