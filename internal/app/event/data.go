@@ -34,12 +34,13 @@ type ConfigSet struct {
 	Reply   string            `json:"reply"`
 }
 
-// OwnerPrompt is an owner prompt's fact data: the agent it was typed to and its pane, the text as the owner wrote it,
-// where it was written (cli, web), and the call that recorded it with its reply. Only Call and Reply are folded.
+// OwnerPrompt is an owner prompt's fact data: the agent it was typed to and its pane, the text's byte length, where it
+// was written (cli, web), and the call that recorded it with its reply. Only Call and Reply are folded. The text itself
+// is a prompts row (store.PromptOwner), pruned with the rest after three days.
 type OwnerPrompt struct {
 	To     string `json:"to"`
 	Pane   string `json:"pane"`
-	Text   string `json:"text"`
+	Len    int    `json:"len"`
 	Source string `json:"source"`
 	Call   string `json:"call,omitempty"`
 	Reply  string `json:"reply"`

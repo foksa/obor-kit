@@ -1,15 +1,18 @@
 package app_test
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/store"
 	"obor/internal/testkit"
 )
 
@@ -53,21 +56,30 @@ func refusalCode(err error) string {
 	return ""
 }
 
-// ownerPrompts is the log's owner.prompt facts' data.
-func (r *loopRig) ownerPrompts() []event.OwnerPrompt {
-	var out []event.OwnerPrompt
+// ownerPromptRecords is the log's owner.prompt facts, oldest first.
+func (r *loopRig) ownerPromptRecords() []event.Record {
+	var out []event.Record
 	for _, rec := range r.records() {
 		if rec.Task == event.PromptTask && rec.Step == event.StepOwnerPrompt && rec.Kind == event.KindFact {
-			var d event.OwnerPrompt
-			_ = json.Unmarshal(rec.Data, &d)
-			out = append(out, d)
+			out = append(out, rec)
 		}
 	}
 	return out
 }
 
+// ownerPrompts is the log's owner.prompt facts' data.
+func (r *loopRig) ownerPrompts() []event.OwnerPrompt {
+	var out []event.OwnerPrompt
+	for _, rec := range r.ownerPromptRecords() {
+		var d event.OwnerPrompt
+		_ = json.Unmarshal(rec.Data, &d)
+		out = append(out, d)
+	}
+	return out
+}
+
 // An owner prompt reaches the lead, a role agent and a drive agent: typed once into the agent's pane as the owner
-// wrote it (no tag), its input line kept (clear false), recorded as fact owner.prompt (to, pane, text, source, call);
+// wrote it (no tag), its input line kept (clear false), recorded as fact owner.prompt (to, pane, len, source, call);
 // a repeated call id gets the stored reply and types nothing.
 func TestOwnerPromptTypedToEachTarget(t *testing.T) {
 	t.Parallel()
@@ -97,7 +109,7 @@ func TestOwnerPromptTypedToEachTarget(t *testing.T) {
 					t.Errorf("typed into %s: %+v; want the text once, untagged, its input not cleared", c.pane, typed)
 				}
 				facts := r.ownerPrompts()
-				wantFact := event.OwnerPrompt{To: c.agent, Pane: c.pane, Text: text, Source: wire.PromptCLI, Call: "o1",
+				wantFact := event.OwnerPrompt{To: c.agent, Pane: c.pane, Len: len(text), Source: wire.PromptCLI, Call: "o1",
 					Reply: want}
 				if len(facts) != 1 || facts[0] != wantFact {
 					t.Errorf("owner.prompt facts %+v; want one %+v", facts, wantFact)
@@ -197,5 +209,147 @@ func TestOwnerPromptEndsTheOwnerWaitForTheLeadOnly(t *testing.T) {
 			t.Errorf("the owner prompt to the lead left the owner-wait %+v", w)
 		}
 		r.replayedIdle()
+	})
+}
+
+// An owner prompt from the CLI leaves the text out of its fact and in the prompts table: the fact keeps the target, its
+// pane, the text's length, the source, the call and the reply; the prompts row (kind owner) carries the fact's seq.
+func TestOwnerPromptCLITextIsAPromptsRow(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		const text = "look at the failing test\nthen tell me"
+		const want = "PROMPTED pj-rev (typed into pane w1:p6)"
+		if reply, err := r.ownerPrompt("o1", "pj-rev", text); err != nil || reply != want {
+			t.Fatalf("owner prompt: %q, %v; want %q", reply, err, want)
+		}
+		facts := r.ownerPromptRecords()
+		if len(facts) != 1 {
+			t.Fatalf("owner.prompt facts: %d, want one", len(facts))
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(facts[0].Data, &raw); err != nil {
+			t.Fatalf("the fact's data: %v", err)
+		}
+		if _, ok := raw["text"]; ok {
+			t.Errorf("the fact carries the text: %s", facts[0].Data)
+		}
+		var d event.OwnerPrompt
+		_ = json.Unmarshal(facts[0].Data, &d)
+		wantFact := event.OwnerPrompt{To: "pj-rev", Pane: "w1:p6", Len: len(text), Source: wire.PromptCLI, Call: "o1",
+			Reply: want}
+		if d != wantFact {
+			t.Errorf("owner.prompt fact %+v; want %+v", d, wantFact)
+		}
+		rows := r.promptRows(t, store.PromptQuery{Agent: "pj-rev"})
+		if len(rows) != 1 || rows[0].Kind != store.PromptOwner || rows[0].Text != text ||
+			rows[0].Seq != facts[0].Seq || rows[0].Agent != "pj-rev" || rows[0].Task != "" || rows[0].Job != "" ||
+			rows[0].Rev != 0 || rows[0].TS == "" {
+			t.Errorf("the owner prompt's rows: %+v; want the text under kind owner at fact %d", rows, facts[0].Seq)
+		}
+	})
+}
+
+// An owner prompt from the web takes the same path: its fact carries no text and the prompts table keeps it.
+func TestOwnerPromptWebTextIsAPromptsRow(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		const text = "please look at the failing test"
+		const want = "PROMPTED pj-rev (typed into pane w1:p6)"
+		reply, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "w1"}, To: "pj-rev",
+			Text: text, Source: wire.PromptWeb})
+		if err != nil || reply != want {
+			t.Fatalf("the web's owner prompt: %q, %v; want %q", reply, err, want)
+		}
+		facts := r.ownerPromptRecords()
+		if len(facts) != 1 {
+			t.Fatalf("owner.prompt facts: %d, want one", len(facts))
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(facts[0].Data, &raw); err != nil {
+			t.Fatalf("the fact's data: %v", err)
+		}
+		if _, ok := raw["text"]; ok {
+			t.Errorf("the fact carries the text: %s", facts[0].Data)
+		}
+		var d event.OwnerPrompt
+		_ = json.Unmarshal(facts[0].Data, &d)
+		if d.To != "pj-rev" || d.Pane != "w1:p6" || d.Len != len(text) || d.Source != wire.PromptWeb || d.Call != "w1" ||
+			d.Reply != want {
+			t.Errorf("owner.prompt fact %+v; want the web's prompt without its text", d)
+		}
+		rows := r.promptRows(t, store.PromptQuery{Agent: "pj-rev"})
+		if len(rows) != 1 || rows[0].Kind != store.PromptOwner || rows[0].Text != text ||
+			rows[0].Seq != facts[0].Seq {
+			t.Errorf("the owner prompt's rows: %+v; want the text under kind owner", rows)
+		}
+	})
+}
+
+// A repeated call id answers the first reply and writes nothing more: one fact, one text row, one prompt typed.
+func TestOwnerPromptRetryKeepsTheFirstReplyAndOneTextRow(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		const text = "look at the failing test"
+		const want = "PROMPTED pj-rev (typed into pane w1:p6)"
+		if reply, err := r.ownerPrompt("o1", "pj-rev", text); err != nil || reply != want {
+			t.Fatalf("owner prompt: %q, %v; want %q", reply, err, want)
+		}
+		again, err := r.ownerPrompt("o1", "pj-rev", "a different text")
+		if err != nil || again != want {
+			t.Fatalf("the repeated call: %q, %v; want the stored reply %q", again, err, want)
+		}
+		if n := len(r.typedInto("w1:p6")); n != 1 {
+			t.Errorf("the repeated call typed again: %d prompts into w1:p6", n)
+		}
+		if facts := r.ownerPromptRecords(); len(facts) != 1 {
+			t.Errorf("the repeated call wrote %d facts, want one", len(facts))
+		}
+		rows := r.promptRows(t, store.PromptQuery{Agent: "pj-rev"})
+		if len(rows) != 1 || rows[0].Text != text {
+			t.Errorf("the owner prompt's rows: %+v; want the first text once", rows)
+		}
+	})
+}
+
+// The prompts prune drops the owner prompt's text once it is three days old; the fact that records it stays.
+func TestOwnerPromptTextIsPrunedAndTheFactStays(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		const text = "look at the failing test"
+		at := r.clock.Now()
+		if reply, err := r.ownerPrompt("o1", "pj-rev", text); err != nil ||
+			reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+			t.Fatalf("owner prompt: %q, %v", reply, err)
+		}
+		if rows := r.promptRows(t, store.PromptQuery{Agent: "pj-rev"}); len(rows) != 1 || rows[0].Text != text {
+			t.Fatalf("precondition: the owner prompt's rows %+v, want its text", rows)
+		}
+		var n int64
+		if err := r.withStore(func(db *sql.DB) error {
+			var err error
+			n, err = store.PrunePrompts(db, at.Add(3*24*time.Hour+time.Second))
+			return err
+		}); err != nil {
+			t.Fatalf("prune prompts: %v", err)
+		}
+		if n != 1 {
+			t.Errorf("pruned %d prompts, want the owner prompt's one", n)
+		}
+		if rows := r.promptRows(t, store.PromptQuery{Agent: "pj-rev"}); len(rows) != 0 {
+			t.Errorf("the text after the prune: %+v, want none", rows)
+		}
+		facts := r.ownerPromptRecords()
+		if len(facts) != 1 {
+			t.Fatalf("the fact after the prune: %d, want its receipt", len(facts))
+		}
+		var d event.OwnerPrompt
+		_ = json.Unmarshal(facts[0].Data, &d)
+		if d.Len != len(text) || d.To != "pj-rev" || d.Reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+			t.Errorf("the fact after the prune: %+v; want its receipt", d)
+		}
 	})
 }

@@ -7,24 +7,25 @@ import (
 	"time"
 )
 
-// The prompts table: the text of every job, brief and start prompt serve sent, one row per prompt it sent
-// (Seq: the delivered fact for a job, the briefed one for a brief or a start). Its own id is the key: a job
-// fetched again after its text changed (a new spec rev, a re-gate) gets another row, so a job may have several, its
-// newest first. Serve is its only writer (WritePrompt); a reader opens the project store read-only (OpenAt) and calls
+// The prompts table: the text of every job, brief, start and owner prompt serve sent, one row per prompt it sent
+// (Seq: the delivered fact for a job, the briefed one for a brief or a start, the owner.prompt fact for an owner
+// prompt). Its own id is the key: a job fetched again after its text changed (a new spec rev, a re-gate) gets another
+// row, so a job may have several, its newest first. Serve is its only writer (WritePrompt); a reader opens the project store read-only (OpenAt) and calls
 // ReadPrompts. A payload, not state: never folded or replayed, so the log's replay never carries it. A line (a message
 // fact) carries its text already and has no row here. Rows older than 3 days are pruned with the daily backup
 // (PrunePrompts).
 
-// Prompt kinds: a job's text (job_next's reply), a brief's line, a fresh start's first prompt.
+// Prompt kinds: a job's text (job_next's reply), a brief's line, a fresh start's first prompt, the owner's own prompt.
 const (
 	PromptJob   = "job"
 	PromptBrief = "brief"
 	PromptStart = "start"
+	PromptOwner = "owner"
 )
 
 // PromptRow is one prompt serve sent: the seq of the fact it belongs to, the agent it went to, its kind, the job id
-// (jobs only), the task (a job's; "" for a brief or a start), when it was recorded (RFC 3339), the spec rev a job's
-// text was built from (0: none) and its text.
+// (jobs only), the task (a job's; "" for a brief, a start or an owner prompt), when it was recorded (RFC 3339), the spec
+// rev a job's text was built from (0: none) and its text.
 type PromptRow struct {
 	Seq   int64
 	Agent string
@@ -43,7 +44,7 @@ func WritePrompt(db *sql.DB, r PromptRow) error {
 		return errors.New("prompts: no seq")
 	case r.Agent == "":
 		return errors.New("prompts: no agent")
-	case r.Kind != PromptJob && r.Kind != PromptBrief && r.Kind != PromptStart:
+	case r.Kind != PromptJob && r.Kind != PromptBrief && r.Kind != PromptStart && r.Kind != PromptOwner:
 		return fmt.Errorf("prompts: %q is no kind", r.Kind)
 	}
 	if _, err := db.Exec(`INSERT INTO prompts (seq, agent, kind, job, task, ts, rev, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
