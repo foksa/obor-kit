@@ -38,17 +38,50 @@
     return s?.chrome && !show && !blocked ? s.chrome.from : null;
   }
 
-  // shownText is the screen's text as the view draws it: every row, or the rows above its hidden input area.
-  export function shownText(s: Screen, show: boolean, blocked: boolean): string {
+  // shownText is the screen's text by row: every row, or the rows above its hidden input area.
+  function shownText(s: Screen, show: boolean, blocked: boolean): string {
     const from = hiddenFrom(s, show, blocked);
     return from === null ? s.text : s.text.split("\n").slice(0, from).join("\n");
   }
 
+  // heldRows is the rows that stay rows when the screen reflows: its input area and the marked dialog.
+  const heldRows = (s: Screen | null, mark: Mark | null): Range[] => [s?.chrome, mark].filter((r): r is Range => !!r);
+
+  // reflows is whether the rows are drawn reflowed: reflow on, and the block (cells wide; 0: not measured) narrower
+  // than the screen's widest row.
+  const reflows = (rs: Row[], on: boolean, cells: number) => on && cells > 0 && cells < screenWidth(rs);
+
+  // Drawn is how the view draws a screen: the input area shown or not, at a dialog, the reflow switch, the block's
+  // width in cells (0: not measured) and the marked dialog.
+  export type Drawn = { show: boolean; blocked: boolean; reflow: boolean; cells: number; mark?: Mark | null };
+
+  // copyText is the screen as the view draws it, as text (the ⋯ menu's Copy screen): reflowed, a paragraph is one line
+  // (its prefix once, its rows' text joined as drawn) and a row that stays a row is its row; otherwise the rows. The
+  // hidden input area's rows are left out.
+  export function copyText(s: Screen, d: Drawn): string {
+    const rs = screenRows(s);
+    if (!reflows(rs, d.reflow, d.cells)) return shownText(s, d.show, d.blocked);
+    const to = hiddenFrom(s, d.show, d.blocked) ?? rs.length;
+    const lines = s.text.split("\n");
+    const out: string[] = [];
+    for (const b of paragraphs(rs, heldRows(s, d.mark ?? null))) {
+      if (!("paragraph" in b)) {
+        if (b.at >= to) break;
+        out.push(lines[b.at] ?? textOf(rs[b.at]));
+        continue;
+      }
+      const p = b.paragraph;
+      if (p.from >= to) break;
+      out.push([...p.prefix, ...p.runs].map((run) => run.text).join(""));
+    }
+    return out.join("\n");
+  }
+
+  const sameDrawing = (a: Screen, b: Screen) => a.text === b.text && a.styled === b.styled && a.format === b.format;
   const sameChrome = (a: Screen["chrome"], b: Screen["chrome"]) =>
     a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.draft === b.draft);
   const same = (a: Screen | null, b: Screen | null) =>
-    a === b ||
-    (!!a && !!b && a.text === b.text && a.styled === b.styled && a.format === b.format && sameChrome(a.chrome, b.chrome));
+    a === b || (!!a && !!b && sameDrawing(a, b) && sameChrome(a.chrome, b.chrome));
 
   // keyed gives each row a key from its content (and its place among equal rows): a repaint keeps every unchanged
   // row's element and replaces only the rows that changed.
@@ -95,7 +128,9 @@
 
   // ruleColour is a rule row's colour: its glyphs' foreground (undefined: the surface's).
   const ruleColour = (r: Row) => r.runs.find((run) => run.fg && run.text.trim())?.fg;
-  const textOf = (r: Row) => r.runs.map((run) => run.text).join("");
+  function textOf(r: Row): string {
+    return r.runs.map((run) => run.text).join("");
+  }
 
   // linkText is the text a link has in its row: run j and the runs beside it that carry the same link.
   function linkText(r: Row, j: number): string {
@@ -129,7 +164,8 @@
   // is drawn as before, and with wrap off each run of such rows scrolls sideways on its own. The input area (chrome)
   // and the marked dialog stay rows. The input area is hidden behind a foot bar (quoting a draft typed in the terminal)
   // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog); while held, a screen
-  // whose drawn rows are unchanged (a status row ticking under the bar) is not counted.
+  // whose drawn rows are unchanged (a status row ticking under the bar) is not counted, and a screen that changes only
+  // its input area is shown at once. `cells`, the block's width in cells, is bound out: copyText draws from it.
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
@@ -148,11 +184,12 @@
     reflow?: boolean;
     show?: boolean;
     blocked?: boolean;
+    cells?: number;
   }
 
   let {
     screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null, reflow = true,
-    show = $bindable(false), blocked = false,
+    show = $bindable(false), blocked = false, cells = $bindable(0),
   }: Props = $props();
 
   const area = createScrollAreaController();
@@ -171,12 +208,20 @@
     return JSON.stringify(from === null ? rs : rs.slice(0, from));
   }
 
+  // take follows a screen event. Held, a screen that differs from the shown one only in its input area (chrome come,
+  // gone or moved) is shown at once and nothing is pending; one that differs from the last given only there, or only
+  // in the hidden rows, is not counted.
   function take(s: Screen | null) {
     if (same(s, newest)) return;
     const prev = newest;
     newest = s;
     if (shown !== null && s !== null && !following()) {
-      if (prev === null || drawnOf(prev) !== drawnOf(s)) held++;
+      if (sameDrawing(shown, s)) {
+        shown = s;
+        held = 0;
+        return;
+      }
+      if (prev === null || (!sameDrawing(prev, s) && drawnOf(prev) !== drawnOf(s))) held++;
       return;
     }
     catchUp();
@@ -203,10 +248,10 @@
   const drawn = $derived(shownRows === null ? null : keyed(shownRows).slice(0, cut ?? undefined));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 
-  // cells is how many of the screen font's cells a line of the block holds (0: not measured, as before a layout)
+  // cells (bound out, for Copy screen) is how many of the screen font's cells a line of the block holds (0: not
+  // measured, as before a layout)
   let box: HTMLElement | undefined = $state();
   let probe: HTMLElement | undefined = $state();
-  let cells = $state(0);
   function measure() {
     if (!box || !probe) return;
     const cell = probe.getBoundingClientRect().width / 10;
@@ -224,9 +269,9 @@
   // kept is the rows that stay rows: the input area and the marked dialog; reflowed the screen as paragraphs and
   // strips of rows, while reflow is on and the block holds fewer cells than the screen's widest row (null: by row). The
   // whole screen is reflowed (its width is the TUI's, the input area's rules included) and the hidden rows dropped after.
-  const kept = $derived<Range[]>([shown?.chrome, mark].filter((r): r is Range => !!r));
+  const kept = $derived(heldRows(shown, mark));
   const reflowed = $derived(
-    reflow && shownRows !== null && cells > 0 && cells < screenWidth(shownRows) ? above(grouped(shownRows, kept), cut) : null,
+    shownRows !== null && reflows(shownRows, reflow, cells) ? above(grouped(shownRows, kept), cut) : null,
   );
   function above(gs: Group[], to: number | null): Group[] {
     if (to === null) return gs;

@@ -613,6 +613,37 @@ describe("ScreenView", () => {
       expect(r.chip().textContent?.trim()).toBe("Live ↓ · 1 update");
       expect(drawnRows(r)[34], "still held").toContain("● high");
     });
+
+    test("held, the same text again with chrome: its input rows stay rows (no paragraph), the bar comes, no update counted", async () => {
+      const r = await render({ screen: draft({ chrome: undefined }), show: true });
+      await narrow(r, 50);
+      const paraWith = (t: string) => [...r.target.querySelectorAll<HTMLElement>(".row.para")].find((p) => p.textContent?.includes(t));
+      const stripRowWith = (t: string) => [...r.target.querySelectorAll<HTMLElement>(".strip .row")].find((p) => p.textContent?.includes(t));
+      expect(paraWith("SCD draft one"), "precondition: no chrome, the ❯ row is drawn as a paragraph").toBeDefined();
+      // reflowed, most rows sit in strips, which render's height counts not: the content is 40 rows tall
+      Object.defineProperty(r.viewport, "scrollHeight", { configurable: true, get: () => 20 * 40 });
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      await r.screen(draft());
+      expect(paraWith("SCD draft one"), "no paragraph in the input area").toBeUndefined();
+      expect(stripRowWith("SCD draft one"), "the ❯ row is a row").toBeDefined();
+      expect(paraWith("auto mode on"), "the status row is no paragraph").toBeUndefined();
+      expect(r.chip().textContent?.trim(), "no update counted").toBe("Live ↓");
+      r.props.show = false;
+      flushSync();
+      expect(bar(r.target), "hidden again: the bar, from the new chrome").not.toBeNull();
+    });
+
+    test("held, chrome removed with the text unchanged: every row is drawn, no bar, no update counted", async () => {
+      const r = await render({ screen: draft() });
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      expect(drawnRows(r), "precondition: the input area hidden").toHaveLength(35);
+      await r.screen(draft({ chrome: undefined }));
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+      expect(r.chip().textContent?.trim(), "no update counted").toBe("Live ↓");
+    });
   });
 
   test.each([
