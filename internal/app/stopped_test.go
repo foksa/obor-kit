@@ -126,7 +126,8 @@ func TestStoppedCurrentTaskNotAnOldWatch(t *testing.T) {
 // rows below run the socket-free core (lineApp: pj-rev, a briefed reviewer, over the fake herdr) with the real log and
 // folds; each ends with a replay that must give no second line and the same state.
 
-// TestTurnDecide is the table itself, row by row (stopped.go).
+// TestTurnDecide is the table itself, row by row (stopped.go), with no interrupt in force (its rows: the
+// TestInterruptTurn tests, interruptwait_test.go).
 func TestTurnDecide(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -145,10 +146,6 @@ func TestTurnDecide(t *testing.T) {
 		{"neither, end: none (seen work arms the finish)", turnCase{worked: true, ended: true}, turnNone},
 		{"neither, end on an error after work: stop", turnCase{worked: true, ended: true, failed: true}, turnStop},
 		{"neither, end on an error, no work: none", turnCase{ended: true, failed: true}, turnNone},
-		{"interrupt, start: resume", turnCase{interrupted: true, worked: true}, turnResume},
-		{"interrupt, end: none (the interrupted turn's own)", turnCase{interrupted: true, worked: true, ended: true}, turnNone},
-		{"interrupt, followed, end on an error: none", turnCase{interrupted: true, followed: true, worked: true, ended: true,
-			failed: true}, turnNone},
 	} {
 		if got := turnDecide(c.in); got != c.want {
 			t.Errorf("%s: turnDecide(%+v) = %d, want %d", c.name, c.in, got, c.want)

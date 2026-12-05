@@ -81,6 +81,10 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	}
 	a.mu.Lock()
 	w := a.whereIs(p, c.Agent)
+	read, transcript := w.State == Identified && p.turnsRead(w.Pane.Agent), ""
+	if read {
+		transcript = a.transcript(p, w.Pane)
+	}
 	a.mu.Unlock()
 	switch w.State {
 	case Ambiguous:
@@ -100,6 +104,12 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	if fx.Agents == nil {
 		return "", fmt.Errorf("interrupt: serve has no launcher for %s", p.name)
 	}
+	turn := "" // the interrupted turn: the transcript's last before the keys go out (a kind whose turns are read)
+	if read {
+		if t, ok := a.activity.Turn(p.kind(w.Pane.Agent), w.Pane, transcript); ok {
+			turn = t.ID
+		}
+	}
 	line, err := fx.Agents.Interrupt(ctx, c.Agent, w.Pane.ID, w.Pane.Agent)
 	if err != nil {
 		return "", err
@@ -111,8 +121,8 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 		brief = b.Seq()
 	}
 	a.mu.Unlock()
-	d := event.Interrupted{Agent: c.Agent, Task: task, Brief: brief, Source: c.Source, Pane: w.Pane.ID, Call: c.CallID,
-		Reply: line}
+	d := event.Interrupted{Agent: c.Agent, Task: task, Brief: brief, Turn: turn, Source: c.Source, Pane: w.Pane.ID,
+		Call: c.CallID, Reply: line}
 	if !a.record(p, event.Record{Task: event.InterruptTask, Step: event.StepInterrupted, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("interrupt: the event log of %s refused it", p.name)
 	}
@@ -180,8 +190,9 @@ func (p *proj) workerTaskOf(cfg *config.Config, agent string) string {
 // meets while in force:
 //
 //	evidence                                                     ends
-//	the worker's turn-start hook (TurnReq, not Ended)             yes: fact resumed{interrupted} (turnCall)
-//	the interrupted turn's own end hook (TurnReq Ended)           no
+//	a turn's evidence: a turn hook, a transcript's last turn      by turnDecide (stopped.go), against the interrupted
+//	                                                              turn's identity: fact resumed{interrupted} (turnCall,
+//	                                                              turnStop)
 //	a working status, a kind with no turn hook                    yes once its status was ready at a sample since the
 //	                                                              interrupt (judge): a working status straight after
 //	                                                              the interrupt is the interrupted turn ending
@@ -192,20 +203,18 @@ func (p *proj) workerTaskOf(cfg *config.Config, agent string) string {
 //	the task's submission, end or drop                            yes (foldInterrupt, foldRecord)
 //
 // Live evidence ends it through the resumed fact it records, so a replay of the log leaves the wait as the facts left
-// it: an interrupt with no end after it is in force, an end recorded stays ended. After an end the stall timer runs as
-// usual.
+// it: an interrupt with no end after it is in force with its turn's identity, an end recorded stays ended. After an end
+// the stall timer runs as usual.
 
 // waitEvidence is what the interrupt wait of a task meets (interruptEnds).
 type waitEvidence int
 
 const (
-	waitTurnStart waitEvidence = iota // the worker's turn-start hook
-	waitTurnEnd                       // a turn-end hook: the interrupted turn's own
-	waitWorking                       // a working status sample
-	waitActive                        // an active child or transcript sample while ready
-	waitResumed                       // a resumed fact of the task
-	waitAnswered                      // obor resume of the task
-	waitEnded                         // the task's submission, end or drop
+	waitWorking  waitEvidence = iota // a working status sample
+	waitActive                       // an active child or transcript sample while ready
+	waitResumed                      // a resumed fact of the task
+	waitAnswered                     // obor resume of the task
+	waitEnded                        // the task's submission, end or drop
 )
 
 // waitCase is the evidence the interrupt wait meets: for a working status, whether the worker's kind reports its turns
@@ -217,10 +226,7 @@ type waitCase struct {
 
 // interruptEnds is the table above: the interrupt wait in force ends on c.
 func interruptEnds(c waitCase) bool {
-	switch c.ev {
-	case waitTurnEnd:
-		return false
-	case waitWorking:
+	if c.ev == waitWorking {
 		return !c.hooked && c.idleSeen
 	}
 	return true
@@ -229,7 +235,7 @@ func interruptEnds(c waitCase) bool {
 // waitMeets folds evidence ev of task's interrupt wait that a fact carries (resume, answered, foldRecord,
 // foldInterrupt): the wait in force ends when interruptEnds says so, and its needs-you (reasonInterrupted) with it.
 func (p *proj) waitMeets(task string, ev waitEvidence) {
-	if !p.folded.interrupted[task] || !interruptEnds(waitCase{ev: ev}) {
+	if !p.interrupted(task) || !interruptEnds(waitCase{ev: ev}) {
 		return
 	}
 	delete(p.folded.interrupted, task)
@@ -262,8 +268,8 @@ func (p *proj) turnHooked(kind string) bool {
 // foldInterrupt folds an interrupt fact: its call's stored reply, so a retried call id answers the original line
 // without sending the keys again, a role agent's open brief as interrupted (outbox.Interrupt), and a lane worker's
 // task as interrupted (unless the task is closed), its stall timer starting afresh (a reset event: the time before the
-// interrupt counts for nothing) and no ready status seen since. The task's submission ends the wait here; its other
-// ends are above (interruptEnds).
+// interrupt counts for nothing) and no ready status seen since; both keep the interrupted turn's identity. The task's
+// submission ends the wait here; its other ends are above (interruptEnds).
 func (p *proj) foldInterrupt(r event.Record) {
 	if r.Kind == event.KindFact && r.Step == event.StepSubmitted {
 		p.waitMeets(r.Task, waitEnded)
@@ -280,16 +286,23 @@ func (p *proj) foldInterrupt(r event.Record) {
 		p.folded.calls[verdictStep(wire.MethodInterrupt, d.Call)] = d.Reply
 	}
 	if d.Brief != 0 {
-		p.out.Interrupt(d.Agent, d.Brief)
+		p.out.Interrupt(d.Agent, d.Brief, d.Turn)
 	}
 	if d.Task == "" || p.closed(d.Task) {
 		return
 	}
-	p.folded.interrupted[d.Task] = true
+	p.folded.interrupted[d.Task] = d.Turn
 	if w := p.tasks[d.Task]; w != nil {
 		w.quietSince, w.seenWrite, w.idleSeen = time.Time{}, time.Time{}, false
 	}
 }
 
 // interrupted: task's worker waits on the owner after an interrupt (foldInterrupt).
-func (p *proj) interrupted(task string) bool { return p.folded.interrupted[task] }
+func (p *proj) interrupted(task string) bool {
+	_, ok := p.folded.interrupted[task]
+	return ok
+}
+
+// interruptTurn is the id of the turn task's worker had interrupted, the wait in force ("": none, or its kind's
+// evidence gives none).
+func (p *proj) interruptTurn(task string) string { return p.folded.interrupted[task] }
