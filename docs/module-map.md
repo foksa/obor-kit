@@ -196,6 +196,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `nightly.go` | the nightly run | `App.nightly` |
 | `nightlygreen.go` | the lead's line for a GREEN full check's new or changed non-gating failure | `nightlyGreenRule` |
 | `openwork.go` | whether a role agent has work open, the restore's question before it restarts the agent's pane | `App.OpenWork` |
+| `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
 | `panes.go` | herdr events to projects | `App.connect` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
 | `preview.go` | `obor merge preview`: whether a lane's work merges cleanly now | `App.mergePreview` |
