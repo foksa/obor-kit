@@ -25,13 +25,12 @@
     screen?: string | null;
     view?: AgentView;
     writes?: Writes;
-    last?: Target | null;
     newId?: () => string;
   }
 
   let {
     project, agent, row, write, lane = "", stale = "", screen = null, view = undefined,
-    writes = $bindable(emptyWrites()), last = $bindable(null), newId = callId,
+    writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const ARM_MS = 3000; // a first tap on a touch screen arms Interrupt this long
@@ -57,7 +56,7 @@
     }
     clearTimeout(disarm);
     armed = false;
-    void submit(() => writes, (w) => (writes = w), (t) => (last = t), write, interruptTo, "", newId());
+    void submit(() => writes, (w) => (writes = w), write, interruptTo, "", newId());
   }
 
   function act(value: string) {

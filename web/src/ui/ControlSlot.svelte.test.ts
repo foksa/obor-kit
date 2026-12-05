@@ -1,9 +1,11 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
-import { BLOCKED_MS, emptyWrites, settle, writeTo, type Writes } from "../client/session";
+import {
+  BLOCKED_MS, emptyWrites, noEvidence, observe, settle, writeTo, type Evidence, type Writes,
+} from "../client/session";
 import type { AgentRow } from "../client/types";
-import ControlSlot from "./ControlSlot.svelte";
+import ControlSlot, { submit } from "./ControlSlot.svelte";
 import {
   area, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
   typeAndSend, worker, workerOn,
@@ -19,6 +21,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  evidence = noEvidence();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -43,11 +46,13 @@ async function render(row: AgentRow | null) {
   return { target, props };
 }
 
-// status is a stream event as the page takes it: the slot gets the row, and the store settles the writes on it with
-// the status read's staleness ("": current).
+// status is a stream event as the page takes it: the slot gets the row, and the store observes it with the status
+// read's staleness ("": current) and settles the writes on its evidence.
+let evidence: Evidence = noEvidence();
 async function status(props: { row: AgentRow | null; writes: Writes }, row: AgentRow, stale = "") {
   props.row = row;
-  props.writes = settle(props.writes, row, stale);
+  evidence = observe(evidence, row.name, row, stale, Date.now());
+  props.writes = settle(props.writes, evidence, Date.now());
   await flush();
 }
 
@@ -380,5 +385,29 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(outcomes(target), "the newest replaces the settled one").toEqual(["A lane worker takes no typed prompt: use Resume on its task."]);
     await click(button(target, "Dismiss"), "Dismiss");
     expect(outcomes(target), "the replaced outcome does not come back").toEqual([]);
+  });
+  test("on B's page, B blocked: A's late blocked refusal shows, labelled with A", async () => {
+    const held = later();
+    serve(held.answer);
+    const { target, props } = await render(lead({ prompt: true }, "working"));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    props.agent = "pj-b";
+    await status(props, { ...lead({ prompt: true }, "blocked"), name: "pj-b" });
+    expect(control(target), "precondition: B's Answer line").toBe("answer");
+    held.release(json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
+    await flush();
+    expect(outcomes(target)).toEqual(["Prompt pj-lead: Waiting at a dialog: answer it in the terminal."]);
+  });
+
+  test("a done send, then a send to another target: the first is in the settled list once", async () => {
+    serve(ok("PROMPTED pj-lead"), ok("RESUMED T-01"));
+    const { target, props } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(props.writes.sent["prompt pj-lead"]?.state, "precondition: done").toBe("done");
+    const t = { kind: "resume", task: "T-01" } as const;
+    await submit(() => props.writes, (w) => (props.writes = w), props.write, t, "go on", "id-9");
+    expect(props.writes.sent["prompt pj-lead"], "its line went").toBeUndefined();
+    expect(props.writes.last).toBe("resume T-01");
+    expect(props.writes.settled.map((s) => s.callId)).toEqual(["id-9", "id-1"]);
   });
 });

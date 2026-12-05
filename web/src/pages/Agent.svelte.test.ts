@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
-import { BLOCKED_MS } from "../client/session";
+import { BLOCKED_MS, REASK_EVERY_MS } from "../client/session";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import { writesKey } from "../lib/writes.svelte";
@@ -17,6 +17,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   location.hash = "";
 });
@@ -267,5 +268,42 @@ describe("the agent console", () => {
     expect(outcomes(target), "the window and the dialog have ended").toEqual([]);
     const saved = JSON.parse(sessionStorage.getItem(writesKey("pj-lag")) || "{}");
     expect(saved.sent?.["prompt pj-lead"], "the store dropped it once the window passed").toBeUndefined();
+  });
+  test("an indeterminate send's re-ask outlasts its page: after a switch of agent the store asks again, its answer labelled on the other console", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const project = "pj-reask-switch";
+    const first = web(lead({ prompt: true }), { writes: [lost] });
+    const a = await render("pj-lead", undefined, project);
+    await typeAndSend(a.target, "Prompt pj-lead", "Send", "hi");
+    expect(a.target.querySelector(".slot [data-state='indeterminate']"), "precondition: indeterminate").not.toBeNull();
+    cleanup?.();
+    cleanup = undefined;
+    const other = web({ ...lead({ prompt: true }), name: "pj-l2" }, { writes: [ok("PROMPTED pj-lead")] });
+    const b = await render("pj-l2", undefined, project);
+    await vi.advanceTimersByTimeAsync(REASK_EVERY_MS);
+    await settled();
+    expect(other.sent.map((w) => [w.url, w.body.call_id]), "asked again with its own call id")
+      .toEqual([["/api/v1/agent/prompt", first.sent[0].body.call_id]]);
+    expect(outcomes(b.target)).toEqual(["Prompt pj-lead: PROMPTED pj-lead"]);
+  });
+
+  test("a refusal only Dismiss clears comes back with a reload: shown, and dismissable", async () => {
+    web(lead({ prompt: true }));
+    const project = "pj-reload-refusal";
+    const why = "A lane worker takes no typed prompt: use Resume on its task.";
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {},
+      sent: {
+        "prompt pj-lead": {
+          target: { kind: "prompt", agent: "pj-lead" }, text: "hi", callId: "c", state: "refused", reply: "", code: "worker", why, at: 5,
+        },
+      },
+      settled: [],
+      last: "prompt pj-lead",
+    }));
+    const { target } = await render("pj-lead", undefined, project);
+    expect(outcomes(target)).toEqual([why]);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target)).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@
   import { Button } from "@ui-sdk/svelte/button";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
+  import { tooLong } from "../client/session";
 
   interface Props {
     label: string;
@@ -37,7 +38,7 @@
   let sending = $state(false);
   const bytes = $derived(new TextEncoder().encode(text).length);
   const empty = $derived(text.trim() === "");
-  const over = $derived(limit > 0 && bytes > limit);
+  const over = $derived(tooLong(text, limit));
   const near = $derived(limit > 0 && bytes > limit * NEAR);
 
   // ui-sdk's submitShortcut "mod+enter" takes one modifier by platform; Cmd and Ctrl both send here.
