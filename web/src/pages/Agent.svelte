@@ -3,8 +3,7 @@
   // the docked control slot; the page never scrolls, only the screen and History scroll inside. The view comes from
   // the route (Screen, or History: what it is on, its long-running processes, the jobs and briefs it was sent, the
   // lines posted to it, its recorded sessions, and resume drafts whose task ended) and switching it never remounts the
-  // console. On a wide screen a rail beside the screen shows the agent's facts, its latest lines and first processes:
-  // a short form that never scrolls, the History link at its foot.
+  // console. The Screen view takes the console's full width on every screen size.
   import { onDestroy, onMount } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
@@ -14,7 +13,7 @@
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
-  import ScreenView, { reflowSaved, screenLine } from "../ui/ScreenView.svelte";
+  import ScreenView, { reflowSaved } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
@@ -71,9 +70,6 @@
   const tab = $derived(view === "history" ? "history" : "screen");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
-  // the rail is a short form that never scrolls: its newest lines and first processes; History holds them all
-  const RAIL_LINES = 3;
-  const RAIL_PROCESSES = 2;
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
 </script>
 
@@ -93,7 +89,7 @@
     {#if session.refused}<p class="strip" role="alert" data-code={session.refused.code}>{session.refused.text}</p>{/if}
   </div>
 
-  <div class="body" data-rail={tab === "screen" ? "" : undefined}>
+  <div class="body">
     <TabsPanel value="screen" class="pane screen-pane">
       <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow}
         bind:show={showChrome} {blocked} bind:copy={copyScreen} />
@@ -163,41 +159,6 @@
         {/if}
       {/if}
     </TabsPanel>
-    {#if tab === "screen"}
-      <aside class="rail" aria-label="About {id}">
-        <div class="rail-body">
-          <Section title="Agent">
-            <div class="card pad small">
-              <dl class="facts">
-                <dt>role</dt><dd>{row?.role || "—"}</dd>
-                {#if row?.task || a?.task}<dt>task</dt><dd><a class="mono" href={href.task(project, row?.task || a?.task || "")}>{row?.task || a?.task}</a></dd>{/if}
-                {#if a?.lane}<dt>lane</dt><dd class="mono">{a.lane}</dd>{/if}
-                <dt>status</dt><dd>{row?.status || a?.status || "no pane"}{#if row?.since} · <Rel at={row.since} />{/if}</dd>
-                {#if row?.note}<dt>note</dt><dd>{row.note}</dd>{/if}
-              </dl>
-              {#if session.screen}<p class="form muted">{screenLine(session.screen)}</p>{/if}
-            </div>
-          </Section>
-          {#if a?.lines.length}
-            <Section title="Lines posted to it" count={a.lines.length}>
-              <div class="card">
-                {#each a.lines.slice(0, RAIL_LINES) as l (l.seq)}
-                  <div class="rline small"><span class="muted mono"><Rel at={unixOf(l.ts)} /></span> <Linked {project} text={l.line} /></div>
-                {/each}
-              </div>
-            </Section>
-          {/if}
-          {#if a?.background?.length}
-            <Section title="Long-running processes" count={a.background.length}>
-              <div class="card pad"><Background list={a.background.slice(0, RAIL_PROCESSES)} />
-                {#if a.background.length > RAIL_PROCESSES}<p class="more small muted">and {a.background.length - RAIL_PROCESSES} more in History</p>{/if}
-              </div>
-            </Section>
-          {/if}
-        </div>
-        <a class="small rail-foot" href={href.agent(project, id, "history")}>History: jobs, briefs, lines, sessions →</a>
-      </aside>
-    {/if}
   </div>
 
   <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} />
@@ -229,25 +190,6 @@
   .body :global(.history-pane) {
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }
-  .rail { display: none; }
-  @media (min-width: 1100px) {
-    .body[data-rail] { grid-template-columns: minmax(0, 1fr) 320px; }
-    /* the rail never scrolls: what does not fit is clipped, the History link stays at its foot */
-    .rail { display: flex; flex-direction: column; gap: 12px; min-height: 0; overflow: clip; }
-  }
-  .rail-body { display: flex; flex-direction: column; gap: 18px; flex: 0 1 auto; min-height: 0; overflow: clip; }
-  .rail-foot { flex: none; }
-  .more { margin: 4px 0 0; }
-  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; }
-  .facts dt { color: var(--muted); }
-  .facts dd { margin: 0; overflow-wrap: anywhere; }
-  .form { margin: 8px 0 0; }
-  /* a rail line: two lines at most */
-  .rline {
-    padding: 7px 12px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere;
-    display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
-  }
-  .rline:last-child { border-bottom: 0; }
   .pad { padding: 12px 16px; }
   .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; }
   .ended p { margin: 0; }

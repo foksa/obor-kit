@@ -129,20 +129,17 @@ describe("the agent console", () => {
     expect(grid!.querySelector(".slot textarea"), "the box is in the docked slot").not.toBeNull();
   });
 
-  test("routes select the view: none is the screen (its rows, how it is read in the rail), history its panel, chat the screen until the agent has messages", async () => {
+  test("routes select the view: none is the screen (its rows), history its panel, chat the screen until the agent has messages", async () => {
     web(lead({ prompt: true }));
     const { target, props } = await render("pj-lead");
     expect(visible(panel(target, "screen"))).toBe(true);
     expect(target.querySelector(".screen-rows")?.textContent).toBe("$ screen");
-    expect(target.querySelector(".rail .form")?.textContent, "a text read").toBe("Screen: text (hc gives no colours)");
     expect(visible(panel(target, "history"))).toBe(false);
-    expect(target.querySelector(".rail"), "the rail beside the screen").not.toBeNull();
 
     props.view = "history";
     await settled();
     expect(visible(panel(target, "history"))).toBe(true);
     expect(visible(panel(target, "screen"))).toBe(false);
-    expect(target.querySelector(".rail"), "History holds what the rail shows").toBeNull();
 
     props.view = "chat";
     await settled();
@@ -446,53 +443,19 @@ const WIDE = "(min-width: 1100px)";
 const long = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
 
 describe("the console's scroll areas: one per region", () => {
-  test("the rail never scrolls: nothing in it is a scroll container, the History link sits at its foot outside the clipped part", async () => {
-    const lines = Array.from({ length: 6 }, (_, i) => ({ seq: 6 - i, ts: "2026-12-05T10:00:00Z", line: `line ${6 - i} ` + "word ".repeat(80) }));
-    const background = Array.from({ length: 5 }, (_, i) => ({ pid: 100 + i, command: `make watch-${i}`, background: true, age: 60 }));
-    web(lead({ prompt: true }), { detail: detail({ lines, background } as Partial<AgentDetail>) });
+  test("on a desktop width there is no rail: the screen is the body's one column, spanning the console", async () => {
+    web(lead({ prompt: true }), { detail: detail({ background: [{ pid: 100, command: "make watch", background: true, age: 60 }] } as Partial<AgentDetail>) });
     const { target } = await render("pj-lead");
     const done = withCSS(ownCSS(agentSource, WIDE));
     try {
-      const rail = target.querySelector(".rail")!;
-      expect(getComputedStyle(rail).display, "precondition: the wide rules apply").toBe("flex");
-      expect(scrolls(panel(target, "screen")!.closest(".body")!), "precondition: the body clips, it does not scroll").toBe(false);
-      expect(scrollers(rail), "no scroll area in the rail").toEqual([]);
-      const body = rail.querySelector(".rail-body")!;
-      expect(getComputedStyle(body).overflow, "what does not fit is clipped").toBe("clip");
-      const foot = rail.querySelector<HTMLAnchorElement>(":scope > .rail-foot");
-      expect(foot?.textContent, "the History link is the rail's last child, outside its clipped body").toContain("History");
-      expect(rail.lastElementChild).toBe(foot);
-      expect(getComputedStyle(foot!).flexShrink, "the link never shrinks out of view").toBe("0");
-    } finally {
-      done();
-    }
-  });
-
-  test("the rail holds at most the 3 newest lines, each cut to 2 lines, and the first 2 processes with their count", async () => {
-    const lines = Array.from({ length: 6 }, (_, i) => ({ seq: 6 - i, ts: "2026-12-05T10:00:00Z", line: `line ${6 - i} ` + "word ".repeat(80) }));
-    const background = Array.from({ length: 5 }, (_, i) => ({ pid: 100 + i, command: `make watch-${i}`, background: true, age: 60 }));
-    web(lead({ prompt: true }), { detail: detail({ lines, background } as Partial<AgentDetail>) });
-    const { target } = await render("pj-lead");
-    const rail = target.querySelector(".rail")!;
-    const rlines = [...rail.querySelectorAll<HTMLElement>(".rline")];
-    expect(rlines.map((l) => l.textContent?.match(/line \d/)?.[0])).toEqual(["line 6", "line 5", "line 4"]);
-    const lineSection = rail.querySelector("section[aria-label='Lines posted to it']");
-    expect(lineSection?.querySelector(".count")?.textContent, "the section counts every line").toBe("6");
-    const procs = rail.querySelector("section[aria-label='Long-running processes']")!;
-    expect([...procs.querySelectorAll(".bg")].map((b) => b.textContent), "the first 2 processes").toEqual([
-      "bg: make watch-0 · 1m", "bg: make watch-1 · 1m",
-    ]);
-    expect(procs.querySelector(".count")?.textContent, "their count").toBe("5");
-    expect(procs.querySelector(".more")?.textContent).toBe("and 3 more in History");
-    const done = withCSS(ownCSS(agentSource, WIDE));
-    try {
-      for (const l of rlines) {
-        const s = getComputedStyle(l);
-        // (jsdom drops -webkit-line-clamp; the standard line-clamp beside it holds the count)
-        expect([s.display, s.getPropertyValue("-webkit-box-orient"), s.getPropertyValue("line-clamp")], "cut to 2 lines")
-          .toEqual(["-webkit-box", "vertical", "2"]);
-        expect(s.overflow, "the rest hidden").toBe("hidden");
-      }
+      const body = target.querySelector<HTMLElement>(".agent-console > .body")!;
+      const screen = panel(target, "screen")!;
+      expect(visible(screen), "precondition: the screen view is on").toBe(true);
+      expect(target.querySelector(".screen-rows")?.textContent, "precondition: the screen is drawn").toBe("$ screen");
+      expect(target.querySelector("aside, .rail, [data-rail]"), "no rail").toBeNull();
+      expect(getComputedStyle(body).gridTemplateColumns, "one column at the desktop width").toBe("minmax(0px, 1fr)");
+      const shown = [...body.children].filter((c) => getComputedStyle(c).display !== "none");
+      expect(shown, "the screen is the body's only shown child: it spans the console").toEqual([screen]);
     } finally {
       done();
     }

@@ -52,7 +52,7 @@ What the design changes:
 5. **Agents are one tap away**: an Agents group in the sidebar, a "Needs you" row and an Agents strip on the project
    page, and a switcher on the agent's name in the console (board 5). Drafts and unresolved sends survive the switch.
 6. **History moves to its own view** (Jobs, Briefs, Lines sent, Sessions, Long-running processes, Sent from this page);
-   on desktop a right rail shows the short form beside the console.
+   the Screen view takes the console's full width on every screen size.
 7. **Chat view** (board 7) from each kind's transcript, as new data: the phone's default view.
 8. **The screen looks like the terminal** (boards 10-14): colours and styles where the terminal gives them (herdr,
    Rex), links that open, and the TUI's own input box and status rows hidden, the page's box being the input. hc
@@ -132,10 +132,8 @@ Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewpor
    it waits for your word" (worker, N2).
 5. **Control slot**, docked at the bottom: the status line (fixed 18 px) and one control (below).
 
-Desktop (board 9): sidebar · console · a 320 px rail, a short form that never scrolls. It holds at most the Agent facts,
-the last 3 lines posted to it (each cut to 2 lines), the long-running processes as a count with the first 2, and the
-link to History at its foot, always in view; what does not fit is clipped, History holds it all. Under 1100 px the
-rail folds into History.
+Desktop (board 9): sidebar · console; the Screen view spans the console's full width on every screen size. The
+agent's facts are in the header, the rest in History.
 
 ### The control slot: which control
 
@@ -314,11 +312,10 @@ the area's top to the screen's end, its status rows included, and the text typed
 #### hc: text only
 
 hc's read has no styles and drops OSC 8 links, so the screen is `--term-fg` text on the terminal surface, printed URLs
-linked, the input area hidden from text as on the other terminals. The screen itself says nothing about it. Agent facts
-(the desktop rail) and the ⋯ menu carry one muted line: "Screen: text (hc gives no colours)"; on herdr and Rex
-"Screen: styled". The one place it is said aloud is the Answer panel's line when OpenCode's selection
-cannot be read (board 13). A link Claude or Codex prints as OSC 8 on hc is lost (the text has its label only); the page
-cannot show it.
+linked, the input area hidden from text as on the other terminals. The screen itself says nothing about it. The ⋯ menu
+carries one muted line: "Screen: text (hc gives no colours)"; on herdr and Rex "Screen: styled". The one place it is
+said aloud is the Answer panel's line when OpenCode's selection cannot be read (board 13). A link Claude or Codex
+prints as OSC 8 on hc is lost (the text has its label only); the page cannot show it.
 
 #### Reflow on a narrow panel
 
@@ -441,8 +438,8 @@ stream changes, the view stays, drafts stay.
 ## States and outcomes over time (board 8, the owner's addendum)
 
 The rule: **one status line, newest wins; a message tied to the agent's state clears itself when that state ends; only
-a send that may have landed waits for the owner.** Settled sends go to "Sent from this page" (History, desktop rail)
-for this page's life.
+a send that may have landed waits for the owner.** Settled sends go to "Sent from this page" (History) for
+this page's life.
 
 | State | Shown | Goes away when |
 |---|---|---|
@@ -474,7 +471,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 
 | Component | File | Shows | Reads |
 |---|---|---|---|
-| Console page | `web/src/pages/Agent.svelte` | header, view switch, view, slot, desktop rail | v1 stream (`followAgent`), `/api/agent` (History, rail) |
+| Console page | `web/src/pages/Agent.svelte` | header, view switch, view, slot | v1 stream (`followAgent`), `/api/agent` (History) |
 | AgentHeader (new) | `web/src/ui/AgentHeader.svelte` | name + switcher button, status line, Interrupt (two-tap), ⋯ | stream `status` (`AgentRow`: role, task, status, note, since, can) |
 | AgentPicker (new) | `web/src/ui/AgentPicker.svelte` | grouped agents, filter, other projects | `/api/v1/agents?project=` (polled while open; N3 for a stream), `/api/projects` (`waiting`, `needs_you`) |
 | ScreenView | `web/src/ui/ScreenView.svelte` | styled or text screen on the terminal surface, follow/hold, wrap, dialog mark, stale, links, the hidden input area and its bar | stream `screen` (`text`, `styled`, `chrome`), `unavailable`; `/api/v1/agent/screen?lines=200` for "more" |
@@ -501,8 +498,8 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 
 - `web/src/pages/Agent.svelte`: the console layout (a viewport-height grid: header, strips, view, slot; the page does
   not scroll); the "Session" section and the page head go; Jobs, Briefs, Lines sent, Sessions and Long-running
-  processes move unchanged into the History view; desktop rail. Keeps: `Live` on `/api/agent`, `followAgent`,
-  `writeTo`.
+  processes move unchanged into the History view; the Screen view spans the console's full width. Keeps: `Live` on
+  `/api/agent`, `followAgent`, `writeTo`.
 - `web/src/ui/AgentSession.svelte`: split into `AgentHeader.svelte` and `ControlSlot.svelte`; the stacked `outcome`
   snippet, `others` and `ended` go (status line + History). Keeps: the role rules (`SWITCHED`, worker → resume), the
   held/pending logic.
@@ -554,7 +551,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   `--faint`, `--line`, `--surface`, `--sunk`) and `--term-link`, so the marks, chips and links inside the screen look
   the same in both themes; `.term ::selection` from `--accent`.
 - `web/src/pages/Agent.svelte` (also): the ⋯ menu's "Show its input box" switch and the "Screen: styled" / "Screen:
-  text (hc gives no colours)" line; the same line in the rail's Agent facts; the ⋯ menu's "Reflow paragraphs" switch
+  text (hc gives no colours)" line; the ⋯ menu's "Reflow paragraphs" switch
   (on by default, kept in `localStorage`, read and written in try/catch).
 
 ## New data and API (separate items, for the advisor)
