@@ -4,6 +4,7 @@ import { createClient } from "../client/api";
 import { writeTo } from "../client/session";
 import type { AgentRow } from "../client/types";
 import { tick } from "../lib/clock.svelte";
+import { feed } from "../lib/feed.svelte";
 import AgentHeader from "./AgentHeader.svelte";
 import { reflowSaved, type Screen } from "./ScreenView.svelte";
 import { button, can, click, flush, lead, ok, serve, stubBrowser, workerOn } from "./testkit";
@@ -17,6 +18,7 @@ afterEach(() => {
   cleanup = undefined;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  feed.rows = null;
 });
 
 async function render(
@@ -173,5 +175,29 @@ describe("AgentHeader", () => {
     await flush();
     expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/interrupt"]);
     expect(button(target, "Interrupt"), "disarmed after sending").toBeDefined();
+  });
+  test("the name is the button that opens the switcher, its badge counting the other agents waiting in every project", async () => {
+    stubBrowser();
+    const { target, props } = await render(lead({}));
+    const name = () => target.querySelector<HTMLElement>("h1 button");
+    expect(name()?.getAttribute("aria-label")).toBe("Switch agent: pj-lead");
+    expect(target.querySelector("h1 .waiting"), "no badge while none waits").toBeNull();
+    feed.rows = [
+      { ...lead({}, "blocked"), project: "pj" },
+      { ...workerOn("T-01"), project: "pj", status: "blocked" },
+      { ...lead({}), project: "qx", name: "qx-lead", waits: "owner" },
+      { ...lead({}, "working"), project: "qx", name: "qx-l1" },
+    ];
+    props.row = lead({}, "blocked");
+    await flush();
+    expect(target.querySelector("h1 .waiting")?.textContent).toBe("2");
+    expect(name()?.getAttribute("aria-label")).toBe("Switch agent: pj-lead, 2 others waiting");
+    expect(document.querySelector(".agent-picker"), "closed before the click").toBeNull();
+    await click(name() ?? undefined, "the name");
+    const picker = document.querySelector(".agent-picker");
+    expect(picker, "the switcher opened").not.toBeNull();
+    expect(picker!.closest("h1"), "its panel is outside the heading").toBeNull();
+    expect(picker?.querySelector("[aria-current='page'] .nm")?.textContent).toBe("pj-lead");
+    expect([...picker!.querySelectorAll("section h3")].map((h) => h.textContent)).toEqual(["Waiting for you", "Other projects"]);
   });
 });
