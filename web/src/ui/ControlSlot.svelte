@@ -3,7 +3,8 @@
   import type { AgentRow } from "../client/types";
 
   // Control is what the slot holds for a row: the prompt box (lead, role, drive), the Resume button and box (a lane
-  // worker on a task; "free": a lane with none), the interim Answer line (blocked at a dialog), or a line: the
+  // worker on a task; "free": a lane with none), the Answer panel (blocked at a dialog; without can.answer the line
+  // "answer it in the terminal"), or a line: the
   // integrator's, a stopped agent's, web control off ("off" for the role classes it switches, "readonly" for others);
   // "" holds nothing (no row yet, or a row whose only verb is Interrupt, in the header).
   export type Control = "" | "prompt" | "resume" | "free" | "answer" | "integrator" | "stopped" | "off" | "readonly";
@@ -42,27 +43,32 @@
   // ControlSlot is the console's docked bottom: one status line (the send shownSend picks from the project's writes,
   // labelled with its target unless that target's control is on screen) over the one control the agent takes now
   // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
-  // resume draft stays with its task; while a target's last send is unresolved its Send or Resume sends nothing:
-  // ask again with its call id, or discard it to send anew.
+  // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
+  // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The Answer panel reads
+  // its choices from rows (the screen's current rows) and presses each key as one send through the answer route; its
+  // desktop keys press only with the focus in the console the slot docks in (its parent).
   import { Button } from "@ui-sdk/svelte/button";
   import {
     asking, callId, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetLabel, type Sent,
   } from "../client/session";
   import { tick } from "../lib/clock.svelte";
   import { href } from "../lib/route";
+  import type { Row } from "../lib/sgr";
+  import AnswerPanel from "./AnswerPanel.svelte";
   import PromptBox from "./PromptBox.svelte";
 
   interface Props {
     project: string;
     agent: string;
     row: AgentRow | null;
+    rows?: Row[];
     write: Write;
     writes?: Writes;
     newId?: () => string;
   }
 
   let {
-    project, agent, row, write, writes = $bindable(emptyWrites()), newId = callId,
+    project, agent, row, rows = [], write, writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const get = () => writes;
@@ -73,6 +79,9 @@
   const promptTo: Target = $derived({ kind: "prompt", agent });
   const resumeTo: Target = $derived({ kind: "resume", task });
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
+  const answering = $derived(control === "answer" && !!row?.can.answer);
+  const answerKey = $derived(targetKey({ kind: "answer", agent, keys: [] }));
+  let slotEl: HTMLElement | undefined = $state();
 
   // the Resume box opens on its button, and stays open while its task has a draft or a send that may still land
   let opened = $state("");
@@ -82,6 +91,7 @@
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
   const send = (t: Target, text: string) => submit(get, set, write, t, text, newId());
   const retry = (s: Sent) => submit(get, set, write, s.target, s.text, s.callId);
+  const press = (keys: string[], text?: string) => submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId());
 
   const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
@@ -102,12 +112,12 @@
     if (!shown) return false;
     const k = targetKey(shown.target);
     const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
-      canInterruptNow(row) ? targetKey(interruptTo) : ""];
+      canInterruptNow(row) ? targetKey(interruptTo) : "", answering ? answerKey : ""];
     return !here.includes(k);
   });
 </script>
 
-<div class="slot" data-control={control || undefined}>
+<div class="slot" data-control={control || undefined} bind:this={slotEl}>
   {#if shown}
     {@const label = labelled ? targetLabel(shown.target) + ": " : ""}
     {@const bad = shown.state === "refused" || shown.state === "indeterminate"}
@@ -137,6 +147,9 @@
     {:else}
       <Button class="btn touch" onclick={() => (opened = task)}>Resume {task}…</Button>
     {/if}
+  {:else if answering && row}
+    <AnswerPanel note={row.note || ""} {rows} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
+      keysIn={() => slotEl?.parentElement} />
   {:else if control === "answer"}
     <p class="line card-line" data-tone="wait">Waiting at a dialog{row?.note ? ` (${row.note})` : ""}: answer it in the terminal.</p>
   {:else if control === "stopped"}

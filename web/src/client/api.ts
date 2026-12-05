@@ -179,6 +179,9 @@ export function createClient(opts: ClientOptions = {}) {
       write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),
+    // answer presses keys, in order, at the dialog agent waits at, then types text with Enter ("": none).
+    answer: (p: string, agent: string, keys: string[], text: string, call_id: string) =>
+      write("/api/v1/agent/answer", { project: p, agent, keys, text, call_id }),
   };
 }
 

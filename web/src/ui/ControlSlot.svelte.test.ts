@@ -5,6 +5,7 @@ import {
   BLOCKED_MS, emptyWrites, noEvidence, observe, settle, writeTo, type Evidence, type Writes,
 } from "../client/session";
 import type { AgentRow } from "../client/types";
+import { rows as sgrRows, type Row } from "../lib/sgr";
 import ControlSlot, { submit } from "./ControlSlot.svelte";
 import {
   area, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
@@ -13,7 +14,7 @@ import {
 
 // ControlSlot in jsdom, its writes through the real client on a stubbed fetch: the one control each row gets (the
 // design's table), the status line's one outcome, drafts kept by their target, and Ask again with the same call id
-// only for an indeterminate send.
+// only for an indeterminate send; at a dialog the Answer panel on the screen's rows, its presses through the answer route.
 
 beforeAll(() => stubBrowser());
 
@@ -26,12 +27,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(row: AgentRow | null) {
+async function render(row: AgentRow | null, rows: Row[] = []) {
   let ids = 0;
   const props = $state({
     project: "pj",
     agent: row?.name || "pj-lead",
     row,
+    rows,
     write: writeTo(createClient(), "pj"),
     writes: emptyWrites() as Writes,
     newId: () => `id-${++ids}`,
@@ -53,6 +55,21 @@ async function status(props: { row: AgentRow | null; writes: Writes }, row: Agen
   props.row = row;
   evidence = observe(evidence, row.name, row, stale, Date.now());
   props.writes = settle(props.writes, evidence, Date.now());
+  await flush();
+}
+
+const dialogSample = Object.values(
+  import.meta.glob("../lib/testdata/screens/herdr-claude-dialog.txt", { query: "?raw", import: "default", eager: true }),
+)[0] as string;
+const dialogRows = () => sgrRows(dialogSample, "text");
+// blockedLead is the lead at Claude's question dialog with can.answer (dialog: digits and text).
+const blockedLead = (dialog = { type: "question" as const, digits: true, text: true }): AgentRow =>
+  ({ ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), note: "question: Colour", dialog });
+const choiceLabels = (t: Element) => [...t.querySelectorAll("button.choice .label")].map((l) => l.textContent);
+const choice = (t: Element, label: string) =>
+  [...t.querySelectorAll<HTMLButtonElement>("button.choice")].find((b) => b.querySelector(".label")?.textContent === label);
+async function keydown(el: Element, k: string) {
+  el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
   await flush();
 }
 
@@ -95,16 +112,31 @@ describe("ControlSlot: the control per row", () => {
     expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("81 / 100 bytes");
   });
 
-  test("blocked: the Answer line with the dialog's note replaces the box, and the draft comes back after", async () => {
-    const { target, props } = await render(lead({ prompt: true, interrupt: true }));
+  test("blocked without can.answer: the line saying to answer in the terminal, with the dialog's note, replaces the box", async () => {
+    const { target } = await render({ ...lead({ prompt: true, interrupt: true }, "blocked"), note: "question: Layout" }, dialogRows());
+    expect(control(target)).toBe("answer");
+    expect(target.querySelector(".answer"), "no Answer panel").toBeNull();
+    expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toBe(
+      "Waiting at a dialog (question: Layout): answer it in the terminal.");
+  });
+
+  test("blocked with can.answer: the Answer panel with the row's note, digits and text replaces the box, and the draft comes back after", async () => {
+    const { target, props } = await render(lead({ prompt: true, interrupt: true, answer: true }), dialogRows());
     await type(target, "Prompt pj-lead", "my draft");
-    props.row = { ...lead({ prompt: true, interrupt: true }, "blocked"), note: "question: Layout" };
+    props.row = blockedLead();
     await flush();
     expect(target.querySelector("textarea"), "no box while blocked").toBeNull();
-    expect(target.textContent).toContain("Waiting at a dialog (question: Layout): answer it in the terminal.");
-    props.row = lead({ prompt: true, interrupt: true });
+    expect(target.querySelector(".card-line"), "no interim line").toBeNull();
+    expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
+    expect(choiceLabels(target), "digits: the screen's choices").toEqual(["Red", "Green", "Blue", "Type something.", "Chat about this"]);
+    expect(choice(target, "Type something.")?.getAttribute("aria-expanded"), "text: the free choice opens a box").toBe("false");
+    props.row = blockedLead({ type: "question", digits: false, text: false });
     await flush();
-    expect(target.textContent, "the line clears itself").not.toContain("Waiting at a dialog");
+    expect(choiceLabels(target), "no digits: the keypad alone").toEqual([]);
+    expect(target.querySelectorAll(".keypad button")).toHaveLength(6);
+    props.row = lead({ prompt: true, interrupt: true, answer: true });
+    await flush();
+    expect(target.querySelector(".answer"), "the panel goes with blocked").toBeNull();
     expect(area(target, "Prompt pj-lead").value).toBe("my draft");
   });
 
@@ -135,6 +167,55 @@ describe("ControlSlot: the control per row", () => {
     expect(target.textContent).toContain("Web control is off: reads only");
     expect(target.textContent).toContain("to resume and interrupt");
     expect(target.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
+  });
+});
+
+describe("ControlSlot: the Answer panel's presses", () => {
+  test("a digit press sends the answer route with that key and a call id; the reply shows unlabelled", async () => {
+    const sent = serve(ok("ANSWERED pj-lead: 2"), ok("ANSWERED pj-lead: text"));
+    const { target } = await render(blockedLead(), dialogRows());
+    await click(choice(target, "Green"), "Green");
+    expect(sent).toEqual([{ url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", keys: ["2"], text: "", call_id: "id-1" } }]);
+    expect(outcomes(target)).toEqual(["ANSWERED pj-lead: 2"]);
+    await click(choice(target, "Type something."), "Type something.");
+    const input = target.querySelector<HTMLInputElement>("form.free input")!;
+    expect(input, "the free-text box opened").not.toBeNull();
+    input.value = "teal";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await flush();
+    await click(button(target, "Send"), "Send");
+    expect(sent[1]?.body, "the text goes with no keys, on its own call id").toEqual(
+      { project: "pj", agent: "pj-lead", keys: [], text: "teal", call_id: "id-2" });
+  });
+
+  test("a refusal shows on the status line; not_blocked goes once a fresh status is not blocked", async () => {
+    serve(() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" }));
+    const { target, props } = await render(blockedLead(), dialogRows());
+    await click(button(target, "Esc"), "Esc");
+    expect(outcomes(target)).toEqual(["The agent is not at a dialog now: nothing was pressed."]);
+    expect(target.querySelector(".out")?.getAttribute("data-code")).toBe("not_blocked");
+    await status(props, blockedLead());
+    expect(outcomes(target), "still blocked: it stays").toEqual(["The agent is not at a dialog now: nothing was pressed."]);
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    expect(props.writes.sent["answer pj-lead"], "the store dropped it").toBeUndefined();
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("desktop keys press from inside the console the slot docks in, never from outside it", async () => {
+    const sent = serve(ok("ANSWERED pj-lead: down"));
+    const { target } = await render(blockedLead(), dialogRows());
+    const outside = document.body.appendChild(document.createElement("button"));
+    try {
+      await keydown(outside, "ArrowDown");
+      await keydown(outside, "1");
+      expect(sent, "focus outside the console presses nothing").toEqual([]);
+      const inside = target.appendChild(document.createElement("div"));
+      await keydown(inside, "ArrowDown");
+      expect(sent.map((w) => w.body), "focus in the console presses").toEqual(
+        [{ project: "pj", agent: "pj-lead", keys: ["down"], text: "", call_id: "id-1" }]);
+    } finally {
+      outside.remove();
+    }
   });
 });
 
