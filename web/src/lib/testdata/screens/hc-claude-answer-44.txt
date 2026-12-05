@@ -1,0 +1,50 @@
+  terminal grid has a fixed number of
+  columns, and any character that would land
+  past the last column has to go somewhere,
+  so the emulator moves it to the start of
+  the next row and keeps going. This keeps
+  text readable without the program needing
+  to know the window width, and it lets the
+  same output look right when the window is
+  resized. Hard wrapping inserts real
+  newline characters, while soft wrapping
+  only changes display, which is why copying
+  a wrapped line usually gives back the
+  original text. RFPEND
+
+  echo RFCMD alpha beta gamma delta epsilon
+  zeta eta theta iota kappa lambda mu nu xi
+  omicron pi rho sigma tau upsilon phi chi
+  psi omega RFCEND
+
+  RFTAB: herdr
+  Wraps: Yes
+  Reflows: Yes
+  Notes: This row describes how the herdr
+    terminal handles long lines when the
+    window width changes during an active
+    session.
+  ────────────────────────────────────────
+  RFTAB: hc
+  Wraps: Yes
+  Reflows: Partly
+  Notes: This row describes how the hc
+    terminal handles long lines, where
+    reflow depends on whether the line was
+    soft wrapped.
+  ────────────────────────────────────────
+  RFTAB: rex
+  Wraps: Yes
+  Reflows: No
+  Notes: This row describes how the rex
+    terminal handles long lines, where
+    existing text keeps its original
+    column breaks after resizing. RFTEND
+
+✻ Churned for 2s · done 9:11 PM
+
+────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────
+  /private/tmp/obt-616678065/claude/proj-…
+  ⏵⏵ auto mode on (shift+tab to cycle)

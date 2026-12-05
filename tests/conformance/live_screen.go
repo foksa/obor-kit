@@ -83,32 +83,9 @@ func hcForms(hl *hcLab, pane string) []scForm {
 // rexForms are the terminal block's format method (the call obor's Recent makes) in its three formats: the screen and
 // the whole scrollback, trimmed; vt with the cursor and the hyperlink at it.
 func rexForms(rl *rexLab, pane string) []scForm {
-	session := func() (string, error) {
-		q, _ := json.Marshal(map[string]any{"kinds": []string{"block"}, "queries": []string{pane}})
-		o, err := rl.rex("api", "call", "target.resolve", string(q))
-		if err != nil {
-			return "", err
-		}
-		var r struct {
-			Results []struct {
-				Target *struct {
-					SessionID string `json:"session_id"`
-				} `json:"target"`
-			} `json:"results"`
-		}
-		if json.Unmarshal([]byte(o), &r) != nil || len(r.Results) != 1 || r.Results[0].Target == nil {
-			return "", fmt.Errorf("target.resolve: no session for %s", pane)
-		}
-		return r.Results[0].Target.SessionID, nil
-	}
 	read := func(args map[string]any) func() (string, error) {
 		return func() (string, error) {
-			sid, err := session()
-			if err != nil {
-				return "", err
-			}
-			p, _ := json.Marshal(map[string]any{"session_id": sid, "block_id": pane, "args": args})
-			o, err := rl.rex("api", "call", "com.superlogical.terminal.format", string(p))
+			o, err := rexBlockCall(rl, pane, "com.superlogical.terminal.format", args)
 			if err != nil {
 				return "", err
 			}
@@ -126,6 +103,37 @@ func rexForms(rl *rexLab, pane string) []scForm {
 		{"html", "html", read(map[string]any{"format": "html", "trim": true})},
 		{"vt", "vt", read(map[string]any{"format": "vt", "trim": true, "extra_cursor": true, "extra_hyperlink": true})},
 	}
+}
+
+// rexSessionOf is the session that holds block pane (target.resolve).
+func rexSessionOf(rl *rexLab, pane string) (string, error) {
+	q, _ := json.Marshal(map[string]any{"kinds": []string{"block"}, "queries": []string{pane}})
+	o, err := rl.rex("api", "call", "target.resolve", string(q))
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		Results []struct {
+			Target *struct {
+				SessionID string `json:"session_id"`
+			} `json:"target"`
+		} `json:"results"`
+	}
+	if json.Unmarshal([]byte(o), &r) != nil || len(r.Results) != 1 || r.Results[0].Target == nil {
+		return "", fmt.Errorf("target.resolve: no session for %s", pane)
+	}
+	return r.Results[0].Target.SessionID, nil
+}
+
+// rexBlockCall is one block method on pane with args, its answer as the CLI printed it; pre are rex's flags before
+// `api call` (a client to act as: -C <id>).
+func rexBlockCall(rl *rexLab, pane, method string, args map[string]any, pre ...string) (string, error) {
+	sid, err := rexSessionOf(rl, pane)
+	if err != nil {
+		return "", err
+	}
+	p, _ := json.Marshal(map[string]any{"session_id": sid, "block_id": pane, "args": args})
+	return rl.rex(append(pre, "api", "call", method, string(p))...)
 }
 
 // scLine is the shell line SC-L0 types: bold, italic, underline, inverse, a 16-colour, a 256-colour and a truecolour

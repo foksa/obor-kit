@@ -144,6 +144,12 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		scShell(port.Control(cl), "hc", pane, hcForms(hl, pane), func() string { return scHCExtra(hl, pane) })
 		start.Args = scArgs(kind, start.Args)
 	}
+	if reflowProbe() {
+		rfDocs("hc", rfHCDocs(hl))
+		t := rfHC(hl, pane)
+		rfShell(port.Control(cl), t, pane, rfHCExtra(port.Control(cl), hl, t, pane))
+		rfPushShell(port.Control(cl), t, pane)
+	}
 
 	where1 := at("internal/hc/start.go", "func (cl *Client) Start") + ", " + hcTermPlan
 	t0 := time.Now()
@@ -180,6 +186,9 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 	switch {
 	case screenProbe():
 		scRow(port.Control(cl), kind, "hc", pane, hcForms(hl, pane), turn)
+	case reflowProbe():
+		rfAgent(port.Control(cl), kind, "hc", pane, rfHC(hl, pane), turn)
+		rfPushAgent(port.Control(cl), kind, "hc", pane, rfHC(hl, pane), turn)
 	case turn:
 		wwRow(port.Control(cl), kind, "hc", pane, l.lane, wwRead(l, kind, func() string { return hl.screen(pane) }))
 	default:

@@ -1,0 +1,50 @@
+ complete messages and commands without
+ tediously navigating left and right across
+ the terminal window, making command-line
+ interaction substantially more efficient
+ and intuitive RFPEND
+
+ ```
+   echo RFCMD alpha beta gamma delta
+ epsilon zeta eta theta iota kappa lambda
+ mu nu xi omicron pi rho sigma tau upsilon
+ phi chi psi omega RFCEND
+ ```
+
+ ┌───────┬───────┬─────────┬──────────────┐
+ │ RFTAB │ Wraps │ Reflows │ Notes        │
+ ├───────┼───────┼─────────┼──────────────┤
+ │ herdr │ Yes   │ Yes     │ herdr is a   │
+ │       │       │         │ command line │
+ │       │       │         │ tool that    │
+ │       │       │         │ provides     │
+ │       │       │         │ excellent    │
+ │       │       │         │ terminal     │
+ │       │       │         │ line         │
+ │       │       │         │ wrapping     │
+ ├───────┼───────┼─────────┼──────────────┤
+ │ hc    │ Yes   │ No      │ hc is a      │
+ │       │       │         │ helpful      │
+ │       │       │         │ command      │
+ │       │       │         │ utility      │
+ │       │       │         │ program that │
+ │       │       │         │ handles      │
+ │       │       │         │ terminal     │
+ │       │       │         │ line reflow  │
+ ├───────┼───────┼─────────┼──────────────┤
+ │ rex   │ No    │ Yes     │ rex is a     │
+ │       │       │         │ utility that │
+ │       │       │         │ manages      │
+ │       │       │         │ terminal     │
+ │       │       │         │ text         │
+ │       │       │         │ reflowing    │
+ │       │       │         │ with         │
+ │       │       │         │ constraints  │
+ │       │       │         │ RFTEND       │
+ └───────┴───────┴─────────┴──────────────┘
+
+────────────────────────────────────────────
+
+────────────────────────────────────────────
+/private/tmp/obrt-2988974153/pi/proj-wt/L...
+↑4.6k ↓2.0k $0.014 2.2%/200k (auto)  claude-

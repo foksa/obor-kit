@@ -1,0 +1,49 @@
+     where each line ends. Different
+     programs often count character width
+     differently in practice, especially
+     with wide or combining characters, so
+     renderers and applications must agree
+     on the same rules. RFPEND
+
+     echo RFCMD alpha beta gamma delta
+     epsilon zeta eta theta iota kappa
+     lambda mu nu xi omicron pi rho sigma
+     tau upsilon phi chi psi omega RFCEND
+
+     ┌─────┬─────┬──────┬────────────────┐
+     │ RFT │ Wra │ Refl │ Notes          │
+     │ AB  │ ps  │ ows  │                │
+     ├─────┼─────┼──────┼────────────────┤
+     │ her │ Yes │ No   │ Wraps at the   │
+     │ dr  │     │      │ viewport edge  │
+     │     │     │      │ while          │
+     │     │     │      │ preserving the │
+     │     │     │      │ original       │
+     │     │     │      │ logical        │
+     │     │     │      │ content.       │
+     ├─────┼─────┼──────┼────────────────┤
+     │ hc  │ No  │ Yes  │ Reflows text   │
+     │     │     │      │ to fit each    │
+     │     │     │      │ width so       │
+     │     │     │      │ paragraphs     │
+     │     │     │      │ stay visually  │
+     │     │     │      │ continuous.    │
+     ├─────┼─────┼──────┼────────────────┤
+     │ rex │ Yes │ No   │ Keeps each     │
+     │     │     │      │ line intact    │
+     │     │     │      │ and wraps only │
+     │     │     │      │ when rendering │
+     │     │     │      │ to a narrower  │
+     │     │     │      │ viewport       │
+     │     │     │      │ RFTEND.        │
+     └─────┴─────┴──────┴────────────────┘
+
+     Build · DeepSeek V4.1 Flash 1017 ·
+     12.3s · 115.8 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 10…
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/obc…/proj-wt/L-01:task/T-1  6.9K (1%)

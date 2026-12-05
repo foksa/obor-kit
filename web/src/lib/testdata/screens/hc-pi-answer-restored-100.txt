@@ -1,0 +1,40 @@
+ I'm checking the word count on the paragraph and plan to stretch it toward 90 words.
+
+ Next I'm laying out the shell command and the three-row table, then checking the paragraph against
+ its word target.
+
+ Checking the word count on the paragraph again, then finalizing the three-row table so the last
+ Notes cell closes with the required ending.
+
+ Checking the word counts on each Notes cell now, and making sure the last row still closes with
+ RFTEND.
+
+ Checking the table rows now and tightening the Notes sentences to about twelve words each.
+
+ Checking the table's Notes cells now, confirming each one runs about twelve words and that the
+ last one closes with RFTEND.
+
+ Wrapping up the final checks on the paragraph and table now.
+
+ RFPARA terminals wrap long lines because most displays have finite widths, and without wrapping,
+ text would extend beyond the visible area, causing horizontal scrolling or content truncation that
+ degrades readability and user experience; wrapping ensures content fits within the terminal window
+ while maintaining visual coherence and accessibility, allowing users to view complete text without
+ navigation issues, which is particularly important for command output, system logs, and
+ documentation that must be easily readable and comprehensible without excessive scrolling RFPEND
+
+ ```
+   echo RFCMD alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi
+ rho sigma tau upsilon phi chi psi omega RFCEND
+ ```
+
+ | RFTAB | Wraps | Reflows | Notes |
+ | herdr | Yes | No | Herdr terminals wrap long lines but do not reflow text dynamically. |
+ | hc | Yes | Yes | HC terminals wrap and reflow content automatically within the display window. |
+ | rex | No | No | Rex terminals do not support line wrapping or dynamic text reflowing RFTEND |
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+/private/tmp/obt-1122736657/pi/proj-wt/L-01 (task/T-1)
+↑4.6k ↓2.0k $0.015 2.2%/200k (auto)                            (anthropic) claude-haiku-4-5 • medium
