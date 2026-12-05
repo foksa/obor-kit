@@ -5,7 +5,7 @@
   // staleness), Interrupt while it can (canInterruptNow: two taps on a touch screen, one click elsewhere) and the ⋯
   // menu (how the screen is read, copy the screen's shown rows as text, the "Reflow paragraphs" switch, the "Show its
   // input box" switch while the screen has one, the other view). Interrupt's send goes on the page's Writes, beside the
-  // slot's, with the agent's session id (session: its messages', "" unknown). The reflow switch binds `reflow` and keeps the choice in this browser; the input box switch binds `show`
+  // slot's. The reflow switch binds `reflow` and keeps the choice in this browser; the input box switch binds `show`
   // (ScreenView's, for this page's life). Copy screen writes what `copy` gives (ScreenView's, bound out: the screen on
   // view as it is drawn, the held one while scrolled up) and is off while no screen view is there to copy.
   import { MediaQuery } from "svelte/reactivity";
@@ -29,7 +29,6 @@
     project: string;
     agent: string;
     row: AgentRow | null;
-    session?: string;
     write: Write;
     lane?: string;
     stale?: string;
@@ -43,7 +42,7 @@
   }
 
   let {
-    project, agent, row, session = "", write, lane = "", stale = "", screen = null, view = undefined,
+    project, agent, row, write, lane = "", stale = "", screen = null, view = undefined,
     writes = $bindable(emptyWrites()), newId = callId, reflow = $bindable(true),
     show = $bindable(false), copy = null,
   }: Props = $props();
@@ -76,7 +75,7 @@
     }
     clearTimeout(disarm);
     armed = false;
-    void submit(() => writes, (w) => (writes = w), write, interruptTo, "", newId(), session);
+    void submit(() => writes, (w) => (writes = w), write, interruptTo, "", newId());
   }
 
   function act(value: string) {
