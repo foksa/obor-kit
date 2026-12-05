@@ -139,7 +139,8 @@ obor's hook in process; agy's event → `obor hook <name>` → agy's answer). `k
 way: package `kinds/pi/kind` is the manifest, `start` (`--approve`, `-e <kit>/pi/obor.js`, `--model <provider/id>`,
 `--thinking`, `--session` on a resume, then `--` and the prompt; `OBOR_PI_RESUME`), `install`
 (`where: start`: the extension registers obor's MCP server), `turn` (`last`, `session` and `context` from the session
-JSONL, a limit's reset; `turn.go`), `deliver` (one line to the session's inbox socket, recorded from `OBOR_PI_INBOX`
+JSONL, a limit's reset and its chat rows; `turn.go`, `messages.go`), `deliver` (one line to the session's inbox socket,
+recorded from `OBOR_PI_INBOX`
 by the extension's session-start hook), and the hooks through the extension `pi/obor.js`. `kinds/codex`
 (`obor-kind-codex`), linked the same way: package `kinds/codex/kind` is the manifest, `start` (`start.go`: `resume
 <sid>`, its fixed flag `--no-daemon`, the args' `-s`/`-a` dropped where a project's `.codex/config.toml` sets
