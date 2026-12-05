@@ -665,7 +665,7 @@ func TestScreenChrome(t *testing.T) {
 	if k, ok := cfg.Kind("agy"); !ok || k.Caps().Chrome {
 		t.Fatalf("precondition: the config's agy kind has no Chrome call: %v", ok)
 	}
-	want := Chrome{From: 35, To: 41}
+	want := agents.Chrome{From: 35, To: 41}
 	got := screenText(t, waitEvent(t, streamEvents(t, s, a.lead), "screen", 3*time.Second))
 	if got.Text != string(b) || got.Chrome == nil || *got.Chrome != want {
 		t.Errorf("the Claude lead's screen chrome %+v, want %+v", got.Chrome, want)

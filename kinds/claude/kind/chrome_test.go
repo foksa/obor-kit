@@ -61,8 +61,8 @@ func TestChrome(t *testing.T) {
 }
 
 // The rule's edges on rows built from a sample's box: a status row more than the two, a blank row among them, a top
-// rule of another width, a row in the box that is no draft row (not indented), and a dialog's numbered choice in the
-// box each find none; a draft's blank middle row is kept.
+// rule of another width, a row in the box that is no draft row (not indented), and a dialog's further choice row
+// below the closing rule each find none; a draft's blank middle row is kept, and so is a numbered draft.
 func TestChromeEdges(t *testing.T) {
 	rule := strings.Repeat("─", 40)
 	box := func(rows ...string) []string { return append([]string{"text above", rule}, rows...) }
@@ -75,12 +75,17 @@ func TestChromeEdges(t *testing.T) {
 		{"the box", box("❯\u00a0", rule, "  status", "  mode"), "", true},
 		{"no status rows", box("❯ hi", rule), "hi", true},
 		{"a blank draft row", box("❯ one", "", "  three", rule, "  status", "  mode"), "one\n\nthree", true},
+		{"a draft starting with a number", box("❯ 1. Fix the bug", rule, "  status", "  mode"), "1. Fix the bug", true},
+		{"a draft starting with a numbered bracket", box("❯ 1) Fix", rule, "  status", "  mode"), "1) Fix", true},
+		{"a three-line numbered draft", box("❯ 1. one", "  2. two", "  3. three", rule, "  status", "  mode"),
+			"1. one\n2. two\n3. three", true},
 		{"three status rows", box("❯ hi", rule, "  a", "  b", "  c"), "", false},
 		{"a blank status row", box("❯ hi", rule, "", "  mode"), "", false},
 		{"a short top rule", []string{"x", strings.Repeat("─", 39), "❯ hi", rule, "  status"}, "", false},
 		{"a row wider than the rules", box("❯ hi", rule, "  "+rule), "", false},
 		{"an unindented row in the box", box("❯ hi", "not a draft row", rule, "  status"), "", false},
-		{"a dialog's choice", box("❯ 1. Red", "  2. Green", rule, "  status"), "", false},
+		{"a dialog's choice", box("❯ 1. Red", "  2. Green", rule, "  5. Chat about this",
+			"Enter to select · ↑/↓ to navigate · Esc to cancel"), "", false},
 		{"no prompt row", box("  hi", rule, "  status"), "", false},
 	} {
 		got, ok := agents.ChromeOf(claude(t), strings.Join(c.rows, "\n"))
