@@ -4,6 +4,9 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (lead, reversible, from RV-319): **The integrator is serve's job agent, as a lane worker is: `obor prompt`
+  and `obor interrupt` refuse it** (code `integrator`, pointing at `obor resume`); an interrupted worker waits on the
+  owner (no stall) until its next turn, `obor resume` or the task's end (T-1779).
 - 2026-12-05 (owner, on `docs/research/web-control-advice.md`, all as recommended): **obor web becomes a control
   surface over one agent-session API in serve** (`/api/v1`, JSON + SSE; state from `internal/view`, the screen from
   `PaneOps.Recent`, every write a serve request with a CLI twin). **The owner's own prompt from the web is typed into
