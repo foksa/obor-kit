@@ -14,9 +14,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
@@ -144,21 +146,12 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok || term.PromptMax <= 0 {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
-	// answer per class with web.control on: the one rule's own Answer, every class (the integrator too, which takes no
-	// prompt or interrupt).
-	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: true,
-		wire.RoleWorker: true, wire.RoleDrive: true}
-	for class, want := range wantAnswer {
-		if got := wire.WebControls(class, cfg).Answer; got != want {
-			t.Fatalf("precondition: WebControls(%s).Answer = %v, want %v", class, got, want)
-		}
-	}
-	// start per class with web.control on: the lead and a role agent, never the integrator or a lane's agent.
-	wantStart := map[string]bool{wire.RoleLead: true, wire.RoleRole: true}
+	// The wiring: each row's can is the one rule's (wire.WebControls, whose per-class table its own tests hold) for
+	// its class, with screen.
 	for i, w := range want {
 		web := wire.WebControls(w.role, cfg)
 		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
-			Answer: wantAnswer[w.role], Start: wantStart[w.role]}
+			Answer: web.Answer, Start: web.Start}
 		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
 		}
@@ -260,11 +253,75 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 }
 
-// TestAgentRowDialogFromTheScreen: the lead's Claude row blocked with no note (herdr) takes its dialog's type from
-// Claude's rule on its pane's screen, one text read of the agent's last lines (Server.withDialogs): at a question a
-// question that takes a digit and a text, at a permission dialog a permission that takes a digit and no text. A row
-// whose note names a type reads no screen.
-func TestAgentRowDialogFromTheScreen(t *testing.T) {
+// dialogFrames is Claude's herdr screens at a question and at a permission dialog, by type, and the dialog each is
+// as a stream's status row of the lead (which may answer with a text) carries it.
+func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDialog) {
+	t.Helper()
+	frames = map[string]string{}
+	for typ, file := range map[string]string{"question": "claude-herdr-question.txt", "permission": "claude-herdr-permission.txt"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames[typ] = string(b)
+	}
+	return frames, map[string]RowDialog{"question": {Type: "question", Digits: true, Text: true},
+		"permission": {Type: "permission", Digits: true}}
+}
+
+// TestStreamDialogFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr) takes the
+// dialog's type from the poll's own screen read: the terminal's frames alternate between a question and a permission
+// dialog, and each poll's status names the dialog of the screen event that follows it (one frame), with a single
+// terminal read per poll.
+func TestStreamDialogFromThePollsScreen(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	frames, want := dialogFrames(t)
+	order := []string{"question", "permission"}
+	v := leadAt(lead)("blocked", "")
+	v.Serve = view.Serve{Up: true, Project: true}
+	rows := rowsOf(p, v)
+	var reads, screens atomic.Int64
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		StreamPoll: 20 * time.Millisecond,
+		Rows: func(ctx context.Context, root string) (view.Rows, error) {
+			reads.Add(1)
+			return rows(ctx, root)
+		},
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			n := screens.Add(1)
+			return launch.Screen{Text: frames[order[(n-1)%2]], Format: port.FormatText}, nil
+		}}
+	ch := streamEvents(t, s, lead)
+	for poll := range 4 {
+		st := nextEvent(t, ch, 3*time.Second)
+		sc := nextEvent(t, ch, 3*time.Second)
+		if st.name != "status" || sc.name != "screen" {
+			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
+		}
+		row, text := statusRow(t, st), screenText(t, sc).Text
+		if row.Dialog == nil || frames[row.Dialog.Type] != text || *row.Dialog != want[row.Dialog.Type] {
+			t.Errorf("poll %d: status dialog %+v, want the dialog of the screen sent after it (%q first)", poll,
+				row.Dialog, strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+		}
+	}
+	// Each poll reads the rows before the screen, and the start's rows read has no screen: one terminal read a poll is
+	// at most one read fewer than the rows reads.
+	n := screens.Load()
+	if r := reads.Load(); n < 4 || n > r-1 {
+		t.Errorf("%d screen reads over %d rows reads (the start's included), want one per poll", n, r)
+	}
+}
+
+// TestListRowsReadNoTerminal: the agents route (one project's and the machine's), the attention route and the feed's
+// agents event read no terminal: the lead's Claude row blocked with no note (herdr), at a screen Claude's rule reads as
+// a question, lists a dialog with no type (the keypad).
+func TestListRowsReadNoTerminal(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config()
@@ -273,37 +330,45 @@ func TestAgentRowDialogFromTheScreen(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names a lead")
 	}
-	for _, c := range []struct {
-		file string
-		want RowDialog
-	}{
-		{"claude-herdr-question.txt", RowDialog{Type: "question", Digits: true, Text: true}},
-		{"claude-herdr-permission.txt", RowDialog{Type: "permission", Digits: true}},
-	} {
-		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", c.file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var reads []string
-		s := &Server{Screen: func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
-			reads = append(reads, fmt.Sprintf("%s %s %d %v", root, agent, lines, styled))
-			return launch.Screen{Text: string(b), Format: port.FormatText}, nil
+	frames, _ := dialogFrames(t)
+	if k, ok := cfg.Kind("claude"); !ok || agents.DialogOnScreen(k, frames["question"]) != "question" {
+		t.Fatalf("precondition: Claude's rule reads the screen as a question (kind known %v)", ok)
+	}
+	v := leadAt(lead)("blocked", "")
+	v.Serve = view.Serve{Up: true, Project: true}
+	var screens atomic.Int64
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		FeedPoll: 20 * time.Millisecond, Rows: rowsOf(p, v),
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			screens.Add(1)
+			return launch.Screen{Text: frames["question"], Format: port.FormatText}, nil
 		}}
-		read := view.Rows{Project: leadAt(lead)("blocked", ""), Config: cfg}
-		rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix()))
-		if len(rows) != 1 || rows[0].Dialog == nil || *rows[0].Dialog != c.want {
-			t.Errorf("%s: rows %+v, want one with dialog %+v", c.file, rows, c.want)
+	keypad := func(where string, rows []AgentRow) {
+		t.Helper()
+		if len(rows) != 1 || rows[0].Status != "blocked" || rows[0].Dialog == nil || *rows[0].Dialog != (RowDialog{}) {
+			t.Errorf("%s: rows %+v, want the blocked lead with a dialog of no type", where, rows)
 		}
-		if want := fmt.Sprintf("/pj %s %d false", lead, port.AnswerScreen); len(reads) != 1 || reads[0] != want {
-			t.Errorf("%s: screen reads %q, want one %q", c.file, reads, want)
+	}
+	for _, path := range []string{"/api/v1/agents?project=pj", "/api/v1/agents"} {
+		r := get(t, s.Handler(), path)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, r.Code, r.Body.String())
 		}
-		read = view.Rows{Project: leadAt(lead)("blocked", "question: answer: Which colour?"), Config: cfg}
-		reads = nil
-		if rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix())); len(rows) != 1 ||
-			rows[0].Dialog == nil || rows[0].Dialog.Type != "question" || len(reads) != 0 {
-			t.Errorf("%s with a question note: rows %+v, screen reads %q; want the note's question and no read",
-				c.file, rows, reads)
-		}
+		var rows []AgentRow
+		decode(t, r, &rows)
+		keypad(path, rows)
+	}
+	r := get(t, s.Handler(), "/api/v1/attention")
+	var items []Attention
+	decode(t, r, &items)
+	if r.Code != http.StatusOK || len(items) != 1 || items[0].Agent != lead {
+		t.Errorf("/api/v1/attention: %d %+v, want the waiting lead", r.Code, items)
+	}
+	ch := feedStream(t, s)
+	keypad("the feed's agents event", feedRows(t, waitEvent(t, ch, "agents", 3*time.Second)))
+	waitEvent(t, ch, "attention", 3*time.Second)
+	if n := screens.Load(); n != 0 {
+		t.Errorf("%d screen reads by the list routes and the feed, want none", n)
 	}
 }
 

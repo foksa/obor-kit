@@ -42,6 +42,7 @@ import (
 	"syscall"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/help"
@@ -108,6 +109,8 @@ type Server struct {
 	FeedPoll time.Duration
 	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
 	clock func() time.Time
+	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
+	chrome func(read view.Rows, agent, text string) *agents.Chrome
 
 	known messagesKnown // can.messages' file reads, per transcript and size
 }
