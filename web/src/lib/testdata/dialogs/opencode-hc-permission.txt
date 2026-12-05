@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  △ Permission required
+  ┃
+  ┃  $ mkdir perm-2.txt
+  ┃
+  ┃
+  ┃   Allow once   Always allow   Reject                                                                       ctrl+f fullscreen  ⇆ select  enter confirm
+  ┃                                                                                                                                                             /…/t…/obd-4188108165/w/opencode-1:main
