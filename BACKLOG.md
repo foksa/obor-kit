@@ -80,6 +80,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   until its next prompt. Fold into phase 6's context % (status-line JSON).
 - (T-563) OpenCode usage % is not read (its session store is not parsed; resets come from the plugin's `rate_limit` error, the done reminder from the token mtime, T-1499). Parsing it would also give OpenCode role agents the done reminder (T-1348/T-1353 need a last-activity time; RV-215 verify #1, accepted).
 ## Concerns
+- (RV-317 design, 12-05) Each v1 stream subscriber rebuilds the whole project view per poll (lane git reads, a process scan; `internal/web/session.go` ~200): fine for one phone; a narrower shared read before several session clients (the app). T-1774 measures one poll.
 - RV-303 (12-03): the test-cut review audited the deleted tests the reports cited, not every deletion; a lost
   assertion may remain in T-1720..T-1728. Restore one if a regression slips past where a deleted test would have caught it.
 - (11-25, RV-264 design) Rex's stream protocol has sequence numbers but the `rex events` CLI drops them (`internal/rex/contract.go:71-79`): obor relies on Rex's delivery and disconnect guarantee and cannot detect a gap. On each Rex upgrade re-run the burst probe (`make conformance TIER=live KIND=rex`); move to a transport that keeps `seq` if Rex documents one, or if a gap is ever seen.
