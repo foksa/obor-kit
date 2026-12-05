@@ -277,7 +277,7 @@
 
         <Section title="Lanes" sub="every lane runs any model; a lane is removed from the end">
           {#snippet actions()}
-            <NumberField class={isStaged("lanes.count") ? "st" : ""} label="Lanes" decrementLabel="Fewer lanes" incrementLabel="More lanes"
+            <NumberField class={isStaged("lanes.count") ? "st" : ""} integer label="Lanes" decrementLabel="Fewer lanes" incrementLabel="More lanes"
               suffix={lanes === 1 ? "lane" : "lanes"} min={0} value={lanes} disabled={busy} onchange={(n) => set("lanes.count", n)} />
           {/snippet}
           {#if dropsBusy.length}

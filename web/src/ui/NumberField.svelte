@@ -1,7 +1,9 @@
 <script lang="ts">
-  // NumberField is a whole number with − and + beside it: ui-sdk's number input (a spinbutton: ArrowUp and ArrowDown
-  // step, Home and End go to the bounds, typing a number sets it; the buttons step and stay out of the tab order).
-  // An emptied field reports nothing and goes back to its value when focus leaves.
+  // NumberField is a number with − and + beside it: ui-sdk's number input (ArrowUp and ArrowDown step, Home and End go
+  // to the bounds, typing a number sets it), its native text input exposed as a spinbutton, both buttons in the tab
+  // order. An integer field steps by whole steps only (Alt with an arrow too) and reports no fraction while typing;
+  // ui-sdk snaps the typed text to the step when it commits. An emptied field reports nothing and goes back to its
+  // value when focus leaves.
   import {
     NumberInput,
     NumberInputControl,
@@ -20,6 +22,7 @@
     min?: number;
     max?: number;
     step?: number;
+    integer?: boolean;
     disabled?: boolean;
     class?: string;
     onchange?: (v: number) => void;
@@ -27,26 +30,35 @@
 
   let {
     value = $bindable(), label, decrementLabel, incrementLabel, suffix = "", min = undefined, max = undefined, step = 1,
-    disabled = false, class: cls = "", onchange = undefined,
+    integer = false, disabled = false, class: cls = "", onchange = undefined,
   }: Props = $props();
 
   const ctl = createNumberInputController();
+  const format = $derived(integer ? { maximumFractionDigits: 0, useGrouping: false } : { useGrouping: false });
 
   function change(next: number | null) {
     if (next === null || next === value) return;
+    if (integer && !Number.isInteger(next)) return;
     value = next;
     onchange?.(next);
   }
 </script>
 
-<NumberInput {value} {min} {max} {step} {disabled} format={{ maximumFractionDigits: 0, useGrouping: false }}
+<NumberInput {value} {min} {max} {step} smallStep={integer ? step : undefined} {disabled} {format}
   controller={ctl} onValueChange={change} onValueCommit={(v) => { if (v === null) ctl.setValue(value); }}>
   <NumberInputGroup class={cls ? "ui-num " + cls : "ui-num"}>
-    <NumberInputDecrement class="btn sm ui-num-step" aria-label={decrementLabel}>−</NumberInputDecrement>
+    <!-- ui-sdk keeps the step buttons out of the tab order (the input's arrows step too); here Tab reaches them. At a
+      bound a button is aria-disabled only: natively disabled, it would drop the focus of the key press that got there -->
+    <NumberInputDecrement class="btn sm ui-num-step" aria-label={decrementLabel}>
+      {#snippet render({ props })}<button {...props} tabindex={0} disabled={disabled}>−</button>{/snippet}
+    </NumberInputDecrement>
     <span class="ui-num-value">
-      <NumberInputControl class="ui-num-input" aria-label={label} />{#if suffix}<span class="ui-num-suffix">{suffix}</span>{/if}
+      <NumberInputControl class="ui-num-input" aria-label={label} role="spinbutton" aria-valuenow={value}
+        aria-valuemin={min} aria-valuemax={max} />{#if suffix}<span class="ui-num-suffix">{suffix}</span>{/if}
     </span>
-    <NumberInputIncrement class="btn sm ui-num-step" aria-label={incrementLabel}>+</NumberInputIncrement>
+    <NumberInputIncrement class="btn sm ui-num-step" aria-label={incrementLabel}>
+      {#snippet render({ props })}<button {...props} tabindex={0} disabled={disabled}>+</button>{/snippet}
+    </NumberInputIncrement>
   </NumberInputGroup>
 </NumberInput>
 
