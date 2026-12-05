@@ -49,6 +49,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (lead 12-05) **Console deep dives, in flight**: ob-deep-dive (opus:high) briefed with `.obor/drafts/DD-console.md`,
+  writes `docs/reviews/DD-console.md`. When it finishes: move that file out of the project (scratchpad), stop the dive,
+  set `agents.roles.deep_dive` to `sol` (owner 12-05), `obor brief ob-deep-dive --fresh` on the same brief, set the role
+  back to `opus:high`; then the advisor verifies both against the code and says what to fix before the tag.
 - (lead 12-05) **Console deep-dive fix wave** (brief `.obor/drafts/DD-console.md`, after T-1870): carry RV-336 verify 2 #1
   (accepted): History's answer-draft wording neutral when delivery is unproven (`answerDraftLabel` in
   `web/src/client/session.ts`, the "Drafts not sent" heading in `web/src/pages/Agent.svelte`).
