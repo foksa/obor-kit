@@ -22,7 +22,9 @@ import (
 // ownerPromptCall answers the socket's owner_prompt request (wire.OwnerPromptReq): the owner's c.Text typed into c.To's
 // pane as the identity registry resolves it right before the send, through the loop's Prompter (port.Control's rule in
 // front of it). Its input line is kept, so a draft there stays and the text lands after it, unless c.Clear: then the
-// kind's clear keys go first and the text replaces what was there. The fact owner.prompt records who wrote it, where,
+// kind's clear keys go first, behind the same rule (port.InputReplacer: the pane read before the first key), and the
+// text replaces what was there; keys sent and then a text that failed before a byte is an error that says the input
+// line was cleared and nothing typed. The fact owner.prompt records who wrote it, where,
 // to whom, the text's length and the stored reply; the text is a prompts row (kind owner), pruned with the rest after
 // three days; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the owner wrote it, on every
 // kind). A call id is required; a repeated one gets the stored reply, and one repeated while its first request still
@@ -81,23 +83,9 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 	if fx.Prompter == nil {
 		return "", refusal(wire.PromptServeDown, "prompt: serve has no terminal to type into")
 	}
-	if c.Clear {
-		keys, err := promptClearKeys(fx.Cfg, w)
-		if err != nil {
-			return "", err
-		}
-		ks, ok := fx.Prompter.(port.KeySender)
-		if !ok {
-			return "", fmt.Errorf("prompt: nothing typed into %s's pane: this terminal cannot send its clear keys (%s)",
-				c.To, strings.Join(keys, ", "))
-		}
-		if err := ks.SendKeys(ctx, w.Pane.ID, keys...); err != nil {
-			return "", fmt.Errorf("prompt: nothing typed into %s's pane: clearing its input line: %v", c.To, err)
-		}
-	}
-	began, err := fx.Prompter.Prompt(ctx, w.Pane.ID, c.Text, false)
+	began, err := typeOwnerPrompt(ctx, fx, c, w)
 	if err != nil && !began {
-		return "", promptRefused(c.To, err)
+		return "", err
 	}
 	reply := "PROMPTED " + c.To + " (typed into pane " + w.Pane.ID + ")"
 	if err != nil { // a byte went out: the text may have reached the agent, so it is recorded as typed
@@ -120,6 +108,38 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 	}
 	a.prompt(p, seq, store.PromptOwner, c.To, "", "", c.Text, 0)
 	return reply, nil
+}
+
+// typeOwnerPrompt types c.Text into w's pane through fx.Prompter: as Prompt types it, or with c.Clear behind the kind's
+// clear keys in one guarded call (port.InputReplacer), so the rule's read of the pane comes before the first key. began:
+// a byte of the text may have gone out; when it is false, err is the reply: a refusal before any key (promptRefused), or
+// the clear keys sent and the text then failed before a byte (the input line cleared, nothing typed).
+func typeOwnerPrompt(ctx context.Context, fx *Loop, c wire.OwnerPromptReq, w Where) (began bool, err error) {
+	if !c.Clear {
+		began, err = fx.Prompter.Prompt(ctx, w.Pane.ID, c.Text, false)
+		if err != nil && !began {
+			return false, promptRefused(c.To, err)
+		}
+		return began, err
+	}
+	keys, err := promptClearKeys(fx.Cfg, w)
+	if err != nil {
+		return false, err
+	}
+	r, ok := fx.Prompter.(port.InputReplacer)
+	if !ok {
+		return false, fmt.Errorf("prompt: nothing typed into %s's pane: this terminal cannot send its clear keys (%s)",
+			c.To, strings.Join(keys, ", "))
+	}
+	cleared, began, err := r.ReplaceInput(ctx, w.Pane.ID, keys, c.Text)
+	switch {
+	case err == nil || began:
+		return began, err
+	case !cleared:
+		return false, promptRefused(c.To, err)
+	}
+	return false, fmt.Errorf("prompt: %s's input line was cleared (%s), then nothing was typed into its pane: %v", c.To,
+		strings.Join(keys, ", "), err)
 }
 
 // foldOwnerPrompt folds an owner prompt's fact: its call's stored reply.

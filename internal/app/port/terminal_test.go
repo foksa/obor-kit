@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -11,22 +12,32 @@ import (
 var ctx = context.Background()
 
 // fakeOps is an in-memory PaneOps for the port's tests: the pane each read reports (or the error it fails with), the
-// terminal's panes, each text its Prompt typed and each start asked of it.
+// terminal's panes, each call in order (sent: "read", "keys k1,k2", "prompt text"), each text its Prompt typed and
+// each start asked of it; keysErr and promptErr fail SendKeys and Prompt (the latter before a byte).
 type fakeOps struct {
-	pane    Pane
-	readErr error
-	panes   []Pane
-	typed   []string
-	starts  []AgentStart
+	pane               Pane
+	readErr            error
+	keysErr, promptErr error
+	panes              []Pane
+	sent               []string
+	typed              []string
+	starts             []AgentStart
 }
 
 func (c *fakeOps) Prompt(_ context.Context, pane, text string, _ bool) (bool, error) {
+	c.sent = append(c.sent, "prompt "+text)
+	if c.promptErr != nil {
+		return false, c.promptErr
+	}
 	c.typed = append(c.typed, pane+": "+text)
 	return true, nil
 }
 
-func (c *fakeOps) Pane(context.Context, string) (Pane, error) { return c.pane, c.readErr }
-func (c *fakeOps) Panes(context.Context) ([]Pane, error)      { return c.panes, nil }
+func (c *fakeOps) Pane(context.Context, string) (Pane, error) {
+	c.sent = append(c.sent, "read")
+	return c.pane, c.readErr
+}
+func (c *fakeOps) Panes(context.Context) ([]Pane, error) { return c.panes, nil }
 func (c *fakeOps) ProcessInfo(context.Context, string) (ProcessInfo, error) {
 	return ProcessInfo{}, nil
 }
@@ -40,7 +51,10 @@ func (c *fakeOps) RenamePane(context.Context, string, string) error { return nil
 func (c *fakeOps) Write(context.Context, string, string, bool) error {
 	return nil
 }
-func (c *fakeOps) SendKeys(context.Context, string, ...string) error { return nil }
+func (c *fakeOps) SendKeys(_ context.Context, _ string, keys ...string) error {
+	c.sent = append(c.sent, "keys "+strings.Join(keys, ","))
+	return c.keysErr
+}
 func (c *fakeOps) Start(_ context.Context, a AgentStart) (Pane, error) {
 	c.starts = append(c.starts, a)
 	return Pane{ID: a.Pane}, nil
@@ -95,6 +109,63 @@ func TestControl(t *testing.T) {
 			}
 			if got := tc.c.typed; len(got) != 0 {
 				t.Errorf("typed %q, want nothing", got)
+			}
+		})
+	}
+}
+
+// The guard's rule comes before the first clear key: ReplaceInput through Control reads the pane once, refuses an
+// agentless, blocked or unreadable pane with nothing sent (cleared false), and on an idle agent sends the keys and then
+// the text (no read between them); keys that fail send no text (cleared false), a text that fails before a byte after
+// the keys is cleared true, began false.
+func TestControlReplaceInput(t *testing.T) {
+	t.Parallel()
+	readErr := errors.New("hc terminal.get: no core answered")
+	keysErr := errors.New("herdr pane.send_keys: unknown key")
+	promptErr := errors.New("herdr agent.prompt: agent_blocked")
+	idle := Pane{ID: "t1", Agent: "opencode", Status: "idle"}
+	for _, tc := range []struct {
+		name           string
+		c              *fakeOps
+		cleared, began bool
+		err            error // nil: no error; else errors.Is it, or the predicate check
+		check          func(err error) bool
+		sent           []string
+	}{
+		{"no agent", &fakeOps{pane: Pane{ID: "t1"}}, false, false, nil, NotFound, []string{"read"}},
+		{"blocked", &fakeOps{pane: Pane{ID: "t1", Agent: "opencode", Status: "blocked", Note: "question"}}, false, false,
+			nil, Blocked, []string{"read"}},
+		{"pane read fails", &fakeOps{readErr: readErr}, false, false, readErr, nil, []string{"read"}},
+		{"idle", &fakeOps{pane: idle}, true, true, nil, nil, []string{"read", "keys esc,ctrl+u", "prompt hi"}},
+		{"keys fail", &fakeOps{pane: idle, keysErr: keysErr}, false, false, keysErr, nil,
+			[]string{"read", "keys esc,ctrl+u"}},
+		{"text fails", &fakeOps{pane: idle, promptErr: promptErr}, true, false, promptErr, nil,
+			[]string{"read", "keys esc,ctrl+u", "prompt hi"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			r, ok := Control(tc.c).(InputReplacer)
+			if !ok {
+				t.Fatal("Control's PaneControl is no InputReplacer")
+			}
+			cleared, began, err := r.ReplaceInput(ctx, "t1", []string{KeyEsc, KeyCtrlU}, "hi")
+			if cleared != tc.cleared || began != tc.began {
+				t.Errorf("ReplaceInput = cleared %v, began %v; want %v, %v", cleared, began, tc.cleared, tc.began)
+			}
+			switch {
+			case tc.check != nil:
+				if !tc.check(err) {
+					t.Errorf("ReplaceInput error %v, want the guard's refusal", err)
+				}
+			case tc.err != nil:
+				if !errors.Is(err, tc.err) {
+					t.Errorf("ReplaceInput error %v, want %v", err, tc.err)
+				}
+			case err != nil:
+				t.Errorf("ReplaceInput error %v, want none", err)
+			}
+			if strings.Join(tc.c.sent, " | ") != strings.Join(tc.sent, " | ") {
+				t.Errorf("calls %q, want %q", tc.c.sent, tc.sent)
 			}
 		})
 	}

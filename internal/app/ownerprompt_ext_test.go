@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -17,10 +18,11 @@ import (
 )
 
 // promptRig is the rig with the lead pj-lead (w1:p5) and the reviewer pj-rev (w1:p6, a role agent of the config)
-// idle in their panes; pre (nil: none) edits them before serve starts.
+// idle in their panes, its Prompter serve's (the port's Control); pre (nil: none) edits them before serve starts.
 func promptRig(t *testing.T, pre func(r *loopRig)) *loopRig {
 	t.Helper()
 	r := newLoopRig(t, noCheck(), withConfig(testkit.Set("agents.roles.reviewer", "")))
+	r.guarded = true
 	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
 	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
 	if pre != nil {
@@ -50,6 +52,7 @@ func promptRigWithControl(t *testing.T, control string) *loopRig {
 		edits = append(edits, testkit.Set("web.control", control))
 	}
 	r := newLoopRig(t, noCheck(), withConfig(edits...))
+	r.guarded = true
 	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
 	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
 	r.start()
@@ -156,8 +159,9 @@ func (r *loopRig) keysInto(pane string) []testkit.Call {
 	return out
 }
 
-// An owner prompt with clear sends the kind's clear keys before the text (the kind's Stop.ClearInput), then types the
-// text without a clear of its own; without clear it types the text alone, a draft kept, as before.
+// An owner prompt with clear, on every built-in kind, reads the pane (the guard's rule), then sends the kind's clear
+// keys (its Stop.ClearInput), then types the text without a clear of its own; without clear it types the text alone,
+// a draft kept.
 func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 	t.Parallel()
 	const pane = "w1:p6"
@@ -166,7 +170,10 @@ func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 		keys []string
 	}{
 		{"claude", []string{port.KeyCtrlU}},
+		{"codex", []string{port.KeyCtrlU}},
 		{"opencode", []string{port.KeyEsc, port.KeyCtrlU}},
+		{"agy", []string{port.KeyCtrlU}},
+		{"pi", []string{port.KeyCtrlU}},
 	} {
 		t.Run(c.kind, func(t *testing.T) {
 			t.Parallel()
@@ -189,17 +196,19 @@ func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 				if len(typed) != 1 || typed[0].Text != text || typed[0].Submit {
 					t.Errorf("typed into %s: %+v; want the text once, after the keys, no clear flag", pane, typed)
 				}
-				keyAt, promptAt := -1, -1
+				readAt, keyAt, promptAt := -1, -1, -1
 				for i, call := range r.tt.Calls("") {
-					if call.Op == testkit.OpKeys && call.Pane == pane {
+					switch {
+					case call.Op == testkit.OpPane && call.Pane == pane && keyAt < 0:
+						readAt = i
+					case call.Op == testkit.OpKeys && call.Pane == pane:
 						keyAt = i
-					}
-					if call.Op == testkit.OpPrompt && call.Pane == pane {
+					case call.Op == testkit.OpPrompt && call.Pane == pane:
 						promptAt = i
 					}
 				}
-				if keyAt < 0 || promptAt < 0 || keyAt > promptAt {
-					t.Errorf("calls %v: want the clear keys before the text", r.tt.Calls(""))
+				if readAt < 0 || keyAt < 0 || promptAt < 0 || readAt > keyAt || keyAt > promptAt {
+					t.Errorf("calls %v: want the pane read, then the clear keys, then the text", r.tt.Calls(""))
 				}
 			})
 		})
@@ -216,6 +225,78 @@ func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
 		}
 		if typed := r.typedInto(pane); len(typed) != 1 || typed[0].Text != text || typed[0].Submit {
 			t.Errorf("typed into %s: %+v; want the text once, its input not cleared", pane, typed)
+		}
+	})
+}
+
+// An owner prompt with clear to an agent whose observed row says working while its pane reads blocked (the stream
+// missed the dialog) is refused by the guard's read as blocked, its note named, before any key: no clear key, no text,
+// no fact. From the CLI (obor prompt --clear) and the web (POST /api/v1/agent/prompt with clear, web.control on): each
+// is this owner_prompt request with its source.
+func TestOwnerPromptClearRefusedWhenThePaneReadsBlocked(t *testing.T) {
+	t.Parallel()
+	const pane = "w1:p6"
+	for _, c := range []struct {
+		name   string
+		source string
+		rig    func(t *testing.T) *loopRig
+	}{
+		{"cli", wire.PromptCLI, func(t *testing.T) *loopRig { return promptRig(t, nil) }},
+		{"web", wire.PromptWeb, func(t *testing.T) *loopRig { return promptRigWithControl(t, "on") }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := c.rig(t)
+				r.setPane(pane, func(p *port.Pane) { p.Agent, p.Status = "opencode", "working" })
+				r.tt.Set(pane, func(*port.Pane) {}) // the stream carries the working row
+				r.waitFor("the observed row working", func() bool {
+					return app.ObservedStatus(r.app, r.p.Root, "pj-rev") == "working"
+				})
+				r.setPane(pane, func(p *port.Pane) { p.Status, p.Note = "blocked", "question: pick one" }) // no event
+				if s := app.ObservedStatus(r.app, r.p.Root, "pj-rev"); s != "working" {
+					t.Fatalf("precondition: the observed row says %q, want working", s)
+				}
+				_, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "o1"}, To: "pj-rev",
+					Text: "replace it", Source: c.source, Clear: true})
+				const why = "prompt: w1:p6 is blocked (question: pick one): typing would answer its dialog (obor read pj-rev shows it)"
+				if err == nil || refusalCode(err) != wire.PromptBlocked || err.Error() != why {
+					t.Fatalf("owner prompt with clear: %v (code %q); want refused %q with %q", err, refusalCode(err),
+						wire.PromptBlocked, why)
+				}
+				if keys := r.keysInto(pane); len(keys) != 0 {
+					t.Errorf("a refused clear sent keys %+v", keys)
+				}
+				if typed := r.typedInto(pane); len(typed) != 0 {
+					t.Errorf("a refused clear typed %+v", typed)
+				}
+				if f := r.ownerPrompts(); len(f) != 0 {
+					t.Errorf("a refused clear recorded %+v", f)
+				}
+			})
+		})
+	}
+}
+
+// An owner prompt with clear whose keys went out and whose text the terminal then refused before a byte says so: the
+// input line was cleared, nothing typed; no fact records it as typed.
+func TestOwnerPromptClearThenFailedTextIsPartial(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		const pane = "w1:p6"
+		r := promptRig(t, nil)
+		r.promptBlocked("permission")
+		_, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "o1"}, To: "pj-rev",
+			Text: "replace it", Source: wire.PromptCLI, Clear: true})
+		const why = "prompt: pj-rev's input line was cleared (ctrl+u), then nothing was typed into its pane: term: agent blocked: permission"
+		if err == nil || err.Error() != why {
+			t.Fatalf("owner prompt with clear: %v; want %q", err, why)
+		}
+		if keys := r.keysInto(pane); len(keys) != 1 || strings.Join(keys[0].Keys, ",") != port.KeyCtrlU {
+			t.Errorf("clear keys %+v, want the kind's once (the partial action)", keys)
+		}
+		if f := r.ownerPrompts(); len(f) != 0 {
+			t.Errorf("a prompt that typed nothing recorded %+v", f)
 		}
 	})
 }
