@@ -176,6 +176,37 @@ func TestControlProjectRefusalsAreNoProject(t *testing.T) {
 	}
 }
 
+// A body with no call id is 400 on every write, as is a resume with no task, and serve is never asked.
+func TestControlBodyWithoutCallIDIs400(t *testing.T) {
+	_, _, s := fixture(t)
+	spy := &callSpy{reply: "ok"}
+	s.Call = spy.call
+	h := s.Handler()
+	bodies := map[string]string{"resume without a task": strings.Replace(controlRoutes[4].body, `"task":"T-01",`, "", 1)}
+	if bodies["resume without a task"] == controlRoutes[4].body {
+		t.Fatalf("precondition: the resume body %s names the task T-01", controlRoutes[4].body)
+	}
+	for _, route := range controlRoutes {
+		body := strings.Replace(route.body, `,"call_id":"c"`, "", 1)
+		if body == route.body {
+			t.Fatalf("precondition: the %s body %s ends with its call id", route.name, route.body)
+		}
+		bodies[route.name+" without a call id"] = body
+	}
+	urls := map[string]string{"resume without a task": controlRoutes[4].url}
+	for _, route := range controlRoutes {
+		urls[route.name+" without a call id"] = route.url
+	}
+	for name, body := range bodies {
+		if w := post(h, urls[name], body, DefaultListen); w.Code != http.StatusBadRequest {
+			t.Errorf("%s: %d %s, want 400", name, w.Code, w.Body.String())
+		}
+	}
+	if calls := spy.all(); len(calls) != 0 {
+		t.Errorf("a body the write refuses asked serve: %+v", calls)
+	}
+}
+
 // Serve not there is 503 with serve_down, on every write, even though the transport's error carries no code.
 func TestControlServeDownIs503(t *testing.T) {
 	for _, route := range controlRoutes {
@@ -213,17 +244,32 @@ func TestControlServeDeadlineIsIndeterminate(t *testing.T) {
 	}
 }
 
+// A POST on a route that takes none is 405 with Allow GET, HEAD, and its text names every write route of the table:
+// the start's included.
+func TestPostElsewhereNamesEveryWriteRoute(t *testing.T) {
+	_, _, s := fixture(t)
+	w := post(s.Handler(), "/api/view?project=pj", `{}`, DefaultListen)
+	if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "GET, HEAD" {
+		t.Fatalf("POST /api/view: %d (Allow %q), want 405 with Allow GET, HEAD", w.Code, w.Header().Get("Allow"))
+	}
+	paths := WritePaths()
+	if len(paths) != 7 || !slices.Contains(paths, "/api/v1/agent/start") {
+		t.Fatalf("precondition: the table's seven write routes, the start's among them: %q", paths)
+	}
+	for _, path := range paths {
+		if !strings.Contains(w.Body.String(), path+",") && !strings.Contains(w.Body.String(), path+" ") {
+			t.Errorf("the 405 %s does not name the write route %s", w.Body.String(), path)
+		}
+	}
+}
+
 // The writes are POST only, and a POST on one from another origin is 403 and asks serve nothing.
 func TestControlWritesArePostOnlyFromThePage(t *testing.T) {
 	_, _, s := fixture(t)
 	spy := &callSpy{reply: "ok"}
 	s.Call = spy.call
 	h := s.Handler()
-	for _, route := range []struct{ url, body string }{
-		{"/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
-		{"/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
-		{"/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`},
-	} {
+	for _, route := range controlRoutes {
 		for _, m := range []string{http.MethodGet, http.MethodPut, http.MethodDelete} {
 			w := at(h, m, route.url, DefaultListen)
 			if w.Code != http.StatusMethodNotAllowed || w.Header().Get("Allow") != "POST" {

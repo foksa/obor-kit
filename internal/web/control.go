@@ -21,50 +21,87 @@ import (
 	"obor/internal/project"
 )
 
-// promptBody is POST /api/v1/agent/prompt's body: the project, the agent to prompt, the owner's text, whether to
-// replace the input line first (clear) and the client's call id.
+// v1Head is what every agent-session write's body carries: the project and the client's call id.
+type v1Head struct {
+	Project string `json:"project"`
+	CallID  string `json:"call_id"`
+}
+
+func (h *v1Head) head() *v1Head { return h }
+
+// v1Body is a pointer to an agent-session write's body, which embeds its v1Head.
+type v1Body[B any] interface {
+	*B
+	head() *v1Head
+}
+
+// v1Write is an agent-session write's handler: the body decoded into a B (readBody), its project resolved
+// (projectV1Name), its call id required, then req's request, with the project's root and the call id in its envelope,
+// sent to the project's serve (control). An error from req is a 400 with its text, and serve is not asked.
+func v1Write[B any, PB v1Body[B]](req func(b *B) (wire.Req, error)) func(*Server, http.ResponseWriter, *http.Request) {
+	return func(s *Server, w http.ResponseWriter, r *http.Request) {
+		var b B
+		if !readBody(w, r, &b) {
+			return
+		}
+		h := PB(&b).head()
+		p, ok := s.projectV1Name(w, h.Project)
+		if !ok {
+			return
+		}
+		if h.CallID == "" {
+			fail(w, http.StatusBadRequest, "a call_id is required")
+			return
+		}
+		c, err := req(&b)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		env := c.Env()
+		env.Root, env.CallID = p.Root, h.CallID
+		s.control(w, r, p, c)
+	}
+}
+
+// promptBody is POST /api/v1/agent/prompt's body: the project and the call id, the agent to prompt, the owner's text
+// and whether to replace the input line first (clear).
 type promptBody struct {
-	Project string `json:"project"`
-	Agent   string `json:"agent"`
-	Text    string `json:"text"`
-	Clear   bool   `json:"clear,omitempty"`
-	CallID  string `json:"call_id"`
+	v1Head
+	Agent string `json:"agent"`
+	Text  string `json:"text"`
+	Clear bool   `json:"clear,omitempty"`
 }
 
-// interruptBody is POST /api/v1/agent/interrupt's body: the project, the agent whose turn ends and the client's call
-// id.
+// interruptBody is POST /api/v1/agent/interrupt's body: the project and the call id, and the agent whose turn ends.
 type interruptBody struct {
-	Project string `json:"project"`
-	Agent   string `json:"agent"`
-	CallID  string `json:"call_id"`
+	v1Head
+	Agent string `json:"agent"`
 }
 
-// answerBody is POST /api/v1/agent/answer's body: the project, the agent at a dialog, the keys in order (serve's closed
-// set), the text typed with Enter after them ("": none) and the client's call id.
+// answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
+// order (serve's closed set) and the text typed with Enter after them ("": none).
 type answerBody struct {
-	Project string   `json:"project"`
-	Agent   string   `json:"agent"`
-	Keys    []string `json:"keys"`
-	Text    string   `json:"text"`
-	CallID  string   `json:"call_id"`
+	v1Head
+	Agent string   `json:"agent"`
+	Keys  []string `json:"keys"`
+	Text  string   `json:"text"`
 }
 
-// startBody is POST /api/v1/agent/start's body: the project, the stopped agent to start, whether to start it fresh (a
-// new session with its role's first prompt; absent: its recorded session resumed) and the client's call id.
+// startBody is POST /api/v1/agent/start's body: the project and the call id, the stopped agent to start and whether
+// to start it fresh (a new session with its role's first prompt; absent: its recorded session resumed).
 type startBody struct {
-	Project string `json:"project"`
-	Agent   string `json:"agent"`
-	Fresh   bool   `json:"fresh,omitempty"`
-	CallID  string `json:"call_id"`
+	v1Head
+	Agent string `json:"agent"`
+	Fresh bool   `json:"fresh,omitempty"`
 }
 
-// resumeBody is POST /api/v1/task/resume's body: the project, the lane worker's task, the owner's word and the client's
-// call id.
+// resumeBody is POST /api/v1/task/resume's body: the project and the call id, the lane worker's task and the owner's
+// word.
 type resumeBody struct {
-	Project string `json:"project"`
-	Task    string `json:"task"`
-	Text    string `json:"text"`
-	CallID  string `json:"call_id"`
+	v1Head
+	Task string `json:"task"`
+	Text string `json:"text"`
 }
 
 // refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped, not_identified,
@@ -92,123 +129,44 @@ var refusalStatus = map[string]int{
 	wire.PromptServeDown:     http.StatusServiceUnavailable,
 }
 
-// promptAPI is POST /api/v1/agent/prompt: the owner's text typed into the named agent's pane by the project's serve,
+// promptReq is POST /api/v1/agent/prompt: the owner's text typed into the named agent's pane by the project's serve,
 // from the web, with the input line kept or, when the body asks (clear), replaced first. A refusal is serve's, its
 // code unchanged.
-func (s *Server) promptAPI(w http.ResponseWriter, r *http.Request) {
-	var b promptBody
-	if !readBody(w, r, &b) {
-		return
-	}
-	p, ok := s.projectV1Name(w, b.Project)
-	if !ok {
-		return
-	}
-	if b.CallID == "" {
-		fail(w, http.StatusBadRequest, "a call_id is required")
-		return
-	}
-	s.control(w, r, p, &wire.OwnerPromptReq{
-		Envelope: wire.Envelope{Root: p.Root, CallID: b.CallID},
-		To:       b.Agent,
-		Text:     b.Text,
-		Source:   wire.PromptWeb,
-		Clear:    b.Clear,
-	})
+func promptReq(b *promptBody) (wire.Req, error) {
+	return &wire.OwnerPromptReq{To: b.Agent, Text: b.Text, Source: wire.PromptWeb, Clear: b.Clear}, nil
 }
 
-// interruptAPI is POST /api/v1/agent/interrupt: the named agent's turn ended by its kind's interrupt keys, through the
+// interruptReq is POST /api/v1/agent/interrupt: the named agent's turn ended by its kind's interrupt keys, through the
 // project's serve, from the web; the agent keeps running.
-func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
-	var b interruptBody
-	if !readBody(w, r, &b) {
-		return
-	}
-	p, ok := s.projectV1Name(w, b.Project)
-	if !ok {
-		return
-	}
-	if b.CallID == "" {
-		fail(w, http.StatusBadRequest, "a call_id is required")
-		return
-	}
-	s.control(w, r, p, &wire.InterruptReq{
-		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
-		Source:   "web",
-	})
+func interruptReq(b *interruptBody) (wire.Req, error) {
+	return &wire.InterruptReq{Envelope: wire.Envelope{Agent: b.Agent}, Source: "web"}, nil
 }
 
-// answerAPI is POST /api/v1/agent/answer: the owner's keys, then the text with Enter, into the named agent's pane at
+// answerReq is POST /api/v1/agent/answer: the owner's keys, then the text with Enter, into the named agent's pane at
 // the dialog it waits at, through the project's serve, from the web. Serve decides it (refused unless the agent is
 // blocked at its read; a worker takes keys only; a text only into a dialog that takes one); a refusal is serve's, its
 // code unchanged.
-func (s *Server) answerAPI(w http.ResponseWriter, r *http.Request) {
-	var b answerBody
-	if !readBody(w, r, &b) {
-		return
-	}
-	p, ok := s.projectV1Name(w, b.Project)
-	if !ok {
-		return
-	}
-	if b.CallID == "" {
-		fail(w, http.StatusBadRequest, "a call_id is required")
-		return
-	}
-	s.control(w, r, p, &wire.AnswerReq{
-		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
-		Keys:     b.Keys,
-		Text:     b.Text,
-		Source:   wire.PromptWeb,
-	})
+func answerReq(b *answerBody) (wire.Req, error) {
+	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Source: wire.PromptWeb},
+		nil
 }
 
-// startAPI is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
+// startReq is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
 // serve, from the web, in its pane or one serve places (obor restart's twin). Serve decides it; a refusal is serve's,
 // its code unchanged.
-func (s *Server) startAPI(w http.ResponseWriter, r *http.Request) {
-	var b startBody
-	if !readBody(w, r, &b) {
-		return
-	}
-	p, ok := s.projectV1Name(w, b.Project)
-	if !ok {
-		return
-	}
-	if b.CallID == "" {
-		fail(w, http.StatusBadRequest, "a call_id is required")
-		return
-	}
-	s.control(w, r, p, &wire.AgentStartReq{
-		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
-		Source:   wire.PromptWeb,
-		Fresh:    b.Fresh,
-	})
+func startReq(b *startBody) (wire.Req, error) {
+	return &wire.AgentStartReq{Envelope: wire.Envelope{Agent: b.Agent}, Source: wire.PromptWeb, Fresh: b.Fresh}, nil
 }
 
-// resumeAPI is POST /api/v1/task/resume: the owner's word to a lane worker's task, obor resume's request from the web
-// (the owner's: no agent, no role; source web). Serve decides it: a repeated call id gets its stored reply, and a new
-// call is refused with disabled while web.control is off and with no_agent for a task no lane worker holds; it picks
-// the action from the task's state.
-func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
-	var b resumeBody
-	if !readBody(w, r, &b) {
-		return
+// resumeReq is POST /api/v1/task/resume: the owner's word to a lane worker's task, obor resume's request from the web
+// (the owner's: no agent, no role; source web); a body with no task is a 400. Serve decides it: a repeated call id
+// gets its stored reply, and a new call is refused with disabled while web.control is off and with no_agent for a
+// task no lane worker holds; it picks the action from the task's state.
+func resumeReq(b *resumeBody) (wire.Req, error) {
+	if b.Task == "" {
+		return nil, errors.New("a task is required")
 	}
-	p, ok := s.projectV1Name(w, b.Project)
-	if !ok {
-		return
-	}
-	if b.CallID == "" || b.Task == "" {
-		fail(w, http.StatusBadRequest, "a task and a call_id are required")
-		return
-	}
-	s.control(w, r, p, &wire.ResumeReq{
-		Envelope: wire.Envelope{Root: p.Root, CallID: b.CallID},
-		Task:     b.Task,
-		Text:     b.Text,
-		Source:   wire.PromptWeb,
-	})
+	return &wire.ResumeReq{Task: b.Task, Text: b.Text, Source: wire.PromptWeb}, nil
 }
 
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
