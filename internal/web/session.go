@@ -73,9 +73,9 @@ type AgentRow struct {
 	Can    Can    `json:"can"`
 }
 
-// Can is an AgentRow's verbs: screen, prompt, interrupt, answer and messages. Prompt is false for a lane's worker
-// (the decision: a worker gets a resume box, never a typed side prompt); answer and messages are false until their
-// routes exist.
+// Can is an AgentRow's verbs: screen, prompt, interrupt, answer and messages. Prompt and interrupt are false while the
+// project's web.control is off; prompt is false for a lane's worker too (the decision: a worker gets a resume box,
+// never a typed side prompt); answer and messages are false until their routes exist.
 type Can struct {
 	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
@@ -402,19 +402,20 @@ func writeEvent(w http.ResponseWriter, fl http.Flusher, event string, v any) boo
 // agentRows is v's agents as /api/v1/agents lists them: the lead, then the role agents (role "role"), then each
 // lane's agent (role "worker", or "drive" when cfg names it the lane's drive agent). The order is the view's.
 func agentRows(v view.Project, cfg *config.Config, now int64) []AgentRow {
+	webOn := cfg.WebControlOn()
 	out := []AgentRow{}
 	if v.Lead != nil {
 		l := v.Lead
-		out = append(out, agentRow(l.Agent, roleLead, "", l.Status, l.Note, l.Age, now))
+		out = append(out, agentRow(l.Agent, roleLead, "", l.Status, l.Note, l.Age, now, webOn))
 	}
 	for _, r := range v.Roles {
-		out = append(out, agentRow(r.Agent, roleRole, "", r.Status, r.Note, r.Age, now))
+		out = append(out, agentRow(r.Agent, roleRole, "", r.Status, r.Note, r.Age, now, webOn))
 	}
 	for _, l := range v.Lanes {
 		if l.Agent == "" {
 			continue
 		}
-		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now))
+		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, webOn))
 	}
 	return out
 }
@@ -430,18 +431,22 @@ func agentRowIn(v view.Project, cfg *config.Config, agent string, now int64) (Ag
 }
 
 // agentRow is one row: Since is the status's age back from now for a live pane (a stopped agent's stop time is
-// unknown, so it has none), and Can is by role class.
-func agentRow(name, role, task, status, note string, age, now int64) AgentRow {
-	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role)}
+// unknown, so it has none), and Can is by role class and web.control.
+func agentRow(name, role, task, status, note string, age, now int64, webOn bool) AgentRow {
+	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role, webOn)}
 	if status != "" && status != view.RoleStopped {
 		row.Since = now - age
 	}
 	return row
 }
 
-// canOf is the verbs of a role class: screen and interrupt for every agent, a typed prompt for all but a lane's
-// worker (the owner's decision), no answer or messages yet.
-func canOf(role string) Can {
+// canOf is the verbs of a role class with web.control webOn: screen for every agent; a typed prompt and interrupt
+// only while web.control is on, and a prompt for all but a lane's worker (the owner's decision); no answer or messages
+// yet.
+func canOf(role string, webOn bool) Can {
+	if !webOn {
+		return Can{Screen: true}
+	}
 	return Can{Screen: true, Prompt: role != roleWorker, Interrupt: true}
 }
 

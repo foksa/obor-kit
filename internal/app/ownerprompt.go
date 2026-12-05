@@ -25,11 +25,11 @@ import (
 // owner wrote it, on every kind). A call id is required and a repeated one gets the stored reply.
 //
 // Refused, nothing typed: a caller that is an agent, a source other than cli or web, no agent or no text; then, with
-// their wire codes, an agent that is no lead, role or drive agent (no_agent), a lane worker (worker) or the integrator
-// (integrator), serve's job agents that obor resume reaches, an agent no pane runs (stopped) or two claim
-// (not_identified), serve cut off from its terminal (serve_down), a text longer than the terminal takes in one prompt
-// (too_long), and an agent at a dialog (blocked, its note named). A multi-line text is one prompt on every kind (live
-// rows OP-L4), so lines are never refused.
+// their wire codes, a web-sourced prompt while the project's web.control is off (disabled), an agent that is no lead,
+// role or drive agent (no_agent), a lane worker (worker) or the integrator (integrator), serve's job agents that obor
+// resume reaches, an agent no pane runs (stopped) or two claim (not_identified), serve cut off from its terminal
+// (serve_down), a text longer than the terminal takes in one prompt (too_long), and an agent at a dialog (blocked, its
+// note named). A multi-line text is one prompt on every kind (live rows OP-L4), so lines are never refused.
 func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (string, error) {
 	if c.CallID == "" {
 		return "", errors.New("prompt: a call id is required")
@@ -53,6 +53,10 @@ func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (strin
 	fx, err := a.loopOf(p)
 	if err != nil {
 		return "", fmt.Errorf("prompt: %v", err)
+	}
+	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
+		return "", refusal(wire.Disabled, "prompt: obor web may not prompt while web.control is off (set web.control: "+
+			`"on" in .obor/config.json)`)
 	}
 	a.mu.Lock()
 	lead := p.out.Lead()

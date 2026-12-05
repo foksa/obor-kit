@@ -486,6 +486,7 @@ export interface Setup {
   roles: SetupRole[];
   paused: Pause | null;
   distribution: DispatchCount[];
+  web_control: string; // web.control: "off" (reads only) or "on" (prompt and interrupt)
   config_rev: string;
 }
 

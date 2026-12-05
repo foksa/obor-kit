@@ -50,6 +50,7 @@ func (c *Config) Validate(o ValidateOptions) (warns, fails []string) {
 	v.workflow()
 	v.laneEnv()
 	v.terminal()
+	v.web()
 	v.projectFiles()
 	v.leftoverKindFiles()
 	for _, w := range TrackedLinkWarnings(c.LaneLinks(), o.Tracked) {
@@ -426,6 +427,16 @@ func (v *validator) terminal() {
 	k := v.d.Project.Terminal
 	if _, ok := terminal.Of(k); k != "" && !ok {
 		v.fail(".project.terminal", "must be one of "+strings.Join(terminal.Names(), ", ")+", got "+Compact(k))
+	}
+}
+
+// web: web.control is "off" (the default) or "on".
+func (v *validator) web() {
+	switch v.d.Web.Control {
+	case "", WebControlOff, WebControlOn:
+	default:
+		v.fail(".web.control", fmt.Sprintf("must be %q or %q, got %s", WebControlOff, WebControlOn,
+			Compact(v.d.Web.Control)))
 	}
 }
 

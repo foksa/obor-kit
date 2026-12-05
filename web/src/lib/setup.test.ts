@@ -1,8 +1,21 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { render } from "svelte/server";
 import {
   addRef, anyEffort, body, busyDropped, chip, current, DIST_RANGES, distCount, efforts, inUse, joinRef, keepEffort, move, NO_MODEL, roleModelOptions, pauseBody, show, splitRef, stage, usedBy, value,
 } from "./setup";
 import type { Setup } from "../client/types";
+import SetupPage from "../pages/Setup.svelte";
+
+// The Setup page reads its setup through a Live: here one that has the fixture's setup from the start.
+const served = vi.hoisted(() => ({ data: null as unknown }));
+vi.mock("./live.svelte", () => ({
+  Live: class {
+    data = served.data;
+    error = "";
+    start() {}
+    stop() {}
+  },
+}));
 
 const CLAUDE = ["low", "medium", "high", "xhigh", "max"];
 const s: Setup = {
@@ -25,6 +38,7 @@ const s: Setup = {
   roles: [{ role: "reviewer", agent: "pj-rev", type: "terra:xhigh", status: "" }, { role: "lead", agent: "pj-lead", type: "", status: "" }],
   paused: null,
   distribution: [],
+  web_control: "off",
   config_rev: "r1",
 };
 const name = (r: string) => r.toUpperCase();
@@ -35,6 +49,7 @@ describe("staged setup edits", () => {
     expect(current(s, "agents.roles.reviewer")).toBe("terra:xhigh");
     expect(current(s, "agents.roles.lead")).toBe("");
     expect(current(s, "lanes.count")).toBe(3);
+    expect(current(s, "web.control")).toBe("off");
     expect(current(s, "lane_types.opus.max")).toBeUndefined();
     expect(current(s, "agents.roles.reviewer.type")).toBeUndefined();
     expect(current(s, "difficulty.hard")).toBeUndefined(); // shape 1's names are no keys
@@ -50,6 +65,13 @@ describe("staged setup edits", () => {
     st = stage(st, s, "lanes.count", 3);
     expect(Object.keys(st)).toEqual(["agents.difficulty.hard"]);
     expect(body(st, "r1")).toEqual({ changes: [{ key: "agents.difficulty.hard", value: ["opus:high", "terra"] }], base: "r1" });
+  });
+  it("stages web.control and drops it back at the setup's own value", () => {
+    let st = stage({}, s, "web.control", "on");
+    expect(value(st, s, "web.control")).toBe("on");
+    expect(body(st, s.config_rev)).toEqual({ changes: [{ key: "web.control", value: "on" }], base: "r1" });
+    st = stage(st, s, "web.control", "off");
+    expect(Object.keys(st)).toEqual([]);
   });
   it("moves within a list and keeps it at its ends", () => {
     expect(move(["a", "b", "c"], 2, -1)).toEqual(["a", "c", "b"]);
@@ -121,6 +143,16 @@ describe("the Setup page's controls", () => {
     expect(pauseBody("sonnet", false, "quota", "until cleared")).toEqual({ model: "sonnet", reason: "quota", for: "" });
     expect(pauseBody("sonnet", true)).toEqual({ model: "sonnet", clear: true });
     expect(pauseBody("", false, "lunch", "1h")).toEqual({ model: "", reason: "lunch", for: "1h" });
+  });
+});
+
+describe("the Setup page's web.control row", () => {
+  it("renders the control with the config's switch", () => {
+    served.data = s;
+    const html = render(SetupPage, { props: { project: "pj" } }).body;
+    expect(html).toContain("web.control");
+    expect(html).toContain('aria-label="Web control"');
+    expect(html).toContain(">off<");
   });
 });
 

@@ -21,6 +21,7 @@ import (
 //	lanes.count                 how many lanes (L-01 … L-NN)
 //	agents.kinds.<kind>.args    the args appended to every start of a kind
 //	nightly.at                  the nightly's switch: a local time "HH:MM" (on, every night then) or null (off)
+//	web.control                 obor web's control switch: "off" or "on"
 //
 // Any other key stays obor setup's or a hand edit's. A key names one member of shape 2, and so does the write.
 //
@@ -45,7 +46,7 @@ func Rev(doc []byte) string {
 }
 
 // EditKeys are the editable keys as patterns, for errors.
-const EditKeys = "agents.difficulty.<level>, agents.roles.<role>, lanes.count, agents.kinds.<kind>.args, nightly.at"
+const EditKeys = "agents.difficulty.<level>, agents.roles.<role>, lanes.count, agents.kinds.<kind>.args, nightly.at, web.control"
 
 // Edit is the change of the setup value at key to val (JSON) in doc, the bytes of c's config.json, and c's local.json
 // as it is, an error names why the key is not editable, val not a value it takes (an unknown level, role or kind, a
@@ -65,6 +66,8 @@ func (c *Config) Edit(doc []byte, key string, val json.RawMessage) (Change, erro
 		return c.editKindArgs(doc, parts[2], val)
 	case key == "nightly.at":
 		return c.editNightlyAt(doc, val)
+	case key == "web.control":
+		return c.editWebControl(doc, val)
 	}
 	return Change{}, fmt.Errorf("%s is not an editable key (%s)", Compact(key), EditKeys)
 }
@@ -117,6 +120,16 @@ func (c *Config) editNightlyAt(doc []byte, val json.RawMessage) (Change, error) 
 		v, newLine = *at, Compact(*at)
 	}
 	return c.change("nightly.at", doc, []string{"nightly", "at"}, v, unsetOr(c.Data.Nightly.At), newLine)
+}
+
+// editWebControl sets web.control: "off" (the default: obor web reads only) or "on" (it prompts and interrupts too).
+func (c *Config) editWebControl(doc []byte, val json.RawMessage) (Change, error) {
+	var v string
+	if err := json.Unmarshal(val, &v); err != nil || (v != WebControlOff && v != WebControlOn) {
+		return Change{}, fmt.Errorf("web.control takes %q or %q (obor web's prompt and interrupt switch)", WebControlOff,
+			WebControlOn)
+	}
+	return c.change("web.control", doc, []string{"web", "control"}, v, Compact(c.WebControl()), Compact(v))
 }
 
 // editKindArgs sets agents.kinds.<kind>.args: a list of args with no bare -- (obor adds the first prompt itself); an empty

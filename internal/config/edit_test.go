@@ -124,6 +124,7 @@ func TestEditSetsEachField(t *testing.T) {
 		}},
 		{"nightly.at", `"03:00"`, "", `"03:00"`, func(n *Config) bool { return n.Data.Nightly.At == "03:00" }},
 		{"nightly.at", `null`, "", "", func(n *Config) bool { return n.Data.Nightly.At == "" }},
+		{"web.control", `"on"`, `"off"`, `"on"`, func(n *Config) bool { return n.WebControl() == WebControlOn }},
 	} {
 		cfg := editProject(t)
 		ch, err := cfg.Edit([]byte(editDoc), c.key, json.RawMessage(c.val))
@@ -242,6 +243,9 @@ func TestEditRefuses(t *testing.T) {
 		{"nightly.at", `""`, "nightly.at takes a local time HH:MM"},
 		{"nightly.at", `300`, "nightly.at takes a local time HH:MM"},
 		{"nightly.at", ``, "nightly.at takes a local time HH:MM"},
+		{"web.control", `"prompt"`, `web.control takes "off" or "on"`},
+		{"web.control", `null`, `web.control takes "off" or "on"`},
+		{"web", `"on"`, "is not an editable key"},
 		// the Setup page's old alias is no key now
 		{"difficulty.hard", `["opus"]`, "is not an editable key"},
 		{"roles.lead", `"opus"`, "is not an editable key"},

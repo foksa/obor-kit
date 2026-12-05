@@ -390,7 +390,8 @@ func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 // lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb). The envelope
 // names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, a draft
 // in the input kept, and records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED
-// <agent> …. A refusal of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed.
+// <agent> …. A refusal of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed. A web-sourced
+// prompt is refused (Disabled) while the project's web.control is off; a cli-sourced one is never gated.
 type OwnerPromptReq struct {
 	Envelope
 	To     string `json:"to"`
@@ -409,8 +410,8 @@ const (
 // The codes of an owner prompt's refusal (OwnerPromptReq), a closed set a client decides on without reading the prose:
 // the agent waits at a dialog, is no agent the owner prompts (none of that name, or not the lead, a role or a drive
 // agent), is not running, two panes claim it, is a lane worker or the integrator (serve's job agents: obor resume
-// reaches the task they work on), the text is longer than the terminal takes in one typed text, and serve is not
-// running or not connected to its terminal.
+// reaches the task they work on), the text is longer than the terminal takes in one typed text, the source is the web
+// while the project's web.control is off (Disabled), and serve is not running or not connected to its terminal.
 const (
 	PromptBlocked       = "blocked"
 	PromptNoAgent       = "no_agent"
@@ -421,6 +422,10 @@ const (
 	PromptTooLong       = "too_long"
 	PromptServeDown     = "serve_down"
 )
+
+// Disabled is serve's refusal of a prompt or interrupt whose source is the web while the project's web.control is off:
+// the owner's shell (source cli) is never gated.
+const Disabled = "disabled"
 
 // Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose. A call no
 // serve took (Absent) carries no Refusal: its code is PromptServeDown.
@@ -506,8 +511,8 @@ func (MergePreviewReq) Method() string { return MethodMergePreview }
 // web have no agent name), and Source where the caller ran it ("cli", "web"). Serve sends the agent's kind's interrupt
 // keys to the pane its identity table proves and nothing else: the agent keeps running, and what the input holds after
 // it is the kind's. The fact records the agent, Source, a lane worker's open task and the call's reply. Refused with a
-// code (integrator, no_agent, stopped, not_identified): the integrator, no call id or agent, no source, an unknown or
-// stopped agent, two panes claiming it.
+// code (integrator, no_agent, stopped, not_identified, disabled): the integrator, no call id or agent, no source, an
+// unknown or stopped agent, two panes claiming it, and a web-sourced interrupt while the project's web.control is off.
 type InterruptReq struct {
 	Envelope
 	Source string `json:"source,omitempty"`
