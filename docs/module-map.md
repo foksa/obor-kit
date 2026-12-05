@@ -458,17 +458,20 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `/api/help`: `help.Commands` and the kit's README sections, read at the request; `/api/docs` and `/api/doc`: the
   markdown files git's index tracks in the main checkout, `view.DocCache` per HEAD, index and each doc's file stat, a
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
-  holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
-  `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes;
+  holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session API (v1; its
+  contract is `docs/design.md` "obor web's agent-session API (v1)"): the reads `/api/v1/meta`, `/api/v1/agents`,
+  `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes and the reads' refusal codes;
   `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
   the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
-  lines over the viewport; SSE polled while a client
-  stays) and the agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume`
-  (`control.go`: the owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
-  serve's refusal codes and their statuses, and `indeterminate` (504) for a call its deadline ended unanswered)
-  and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
-  `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).
-  Localhost only; its own process, never inside serve. Its five verbs, `POST /api/config` (a list of changes and
-  the config revision they were made on, one commit), `POST /api/pause`, `POST /api/v1/agent/prompt`,
-  `POST /api/v1/agent/interrupt` and `POST /api/v1/task/resume`, are requests on the project's app socket (`wire`),
-  taken only from the page's own origin: serve writes.
+  lines over the viewport; SSE polled while a client stays), `/api/v1/agent/messages` (`messages.go`: an agent's
+  transcript as chat rows, paged and followed), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`: every
+  project's rows and what needs the owner, one stream), and the writes `/api/v1/agent/prompt`,
+  `/api/v1/agent/interrupt`, `/api/v1/agent/answer`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
+  the owner's text typed into an agent's pane, an agent's turn ended, the owner's keys and text at an agent's dialog, a
+  stopped agent started, and the owner's word to a lane worker's task, with serve's refusal codes and their statuses,
+  and `indeterminate` (504) for a call its deadline ended unanswered); and the page: a Svelte app whose source is
+  `web/` at the repo's root, built by `make web` into `internal/web/dist` (committed, `embed`; the Go build needs no
+  Node, `TestDistFresh` fails on a stale build). Localhost only; its own process, never inside serve. Its seven write
+  routes, one table (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of
+  changes and the config revision they were made on, one commit), `POST /api/pause` and the five agent-session writes,
+  are requests on the project's app socket (`wire`), taken only from the page's own origin: serve writes.

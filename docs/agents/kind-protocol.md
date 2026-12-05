@@ -293,7 +293,7 @@ What the CLI has no switch for stays visible.
 | `typed` | every line is typed into the pane: `deliver` is never called |
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
-| `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (the kit's Claude kind says true) |
+| `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (every kit kind but agy says true) |
 | `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and pi kinds say true) |
 | `dialog_call` | the kind answers `dialog`, the type of the dialog on a screen (`Caps.DialogCall`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and agy kinds say true; pi has no dialogs) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
