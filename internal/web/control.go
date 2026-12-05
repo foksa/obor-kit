@@ -96,7 +96,7 @@ func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
 // status, 503 when serve is not there, 400 for any other error.
 func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
-	ctx, cancel := context.WithTimeout(r.Context(), callWait)
+	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
 	call := s.Call
 	if call == nil {
