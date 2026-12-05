@@ -4,6 +4,10 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner): **obor web styles the UI SDK way**: `@ui-sdk/core/web.css` themed by a `--ui-*` → obor token map
+  in `web/src/app.css`; components keep only obor-specific tweaks against `data-slot` and state attributes (T-1782).
+  UI SDK's bundle cost (Select ~150 KB raw, popup machinery shared by later popups) is accepted for its structure and
+  reuse, and because agents build better with it.
 - 2026-12-05 (lead, reversible, from RV-319): **The integrator is serve's job agent, as a lane worker is: `obor prompt`
   and `obor interrupt` refuse it** (code `integrator`, pointing at `obor resume`); an interrupted worker waits on the
   owner (no stall) until its next turn, `obor resume` or the task's end (T-1779).
