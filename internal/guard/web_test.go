@@ -1,6 +1,25 @@
 package guard
 
-import "testing"
+import (
+	"slices"
+	"testing"
+
+	"obor/internal/web"
+)
+
+// TestWebWriteRoutesAreWebsTable: the guard's list of obor web's write routes is web's route table, path for path, so
+// a write route added to obor web is denied to an agent too.
+func TestWebWriteRoutesAreWebsTable(t *testing.T) {
+	t.Parallel()
+	table := slices.Sorted(slices.Values(web.WritePaths()))
+	guarded := slices.Sorted(slices.Values(webWriteRoutes))
+	if len(table) == 0 {
+		t.Fatal("precondition: web's route table has write routes")
+	}
+	if !slices.Equal(guarded, table) {
+		t.Errorf("the guard's web write routes are %q, web's table %q", guarded, table)
+	}
+}
 
 // obor web's writes trust the OS user, so a guard row denies an agent's shell command aimed at its write routes: the
 // agent-session writes under /api/v1/agent/ (prompt, interrupt, answer, start), /api/v1/task/resume, and the Setup writes /api/config and /api/pause, at

@@ -7,10 +7,14 @@ package web
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -243,6 +247,171 @@ func TestTSStringSetsMatchGo(t *testing.T) {
 	if !strings.Contains(page, "!s.terminal") || strings.Contains(page, "s.herdr") {
 		t.Errorf("Project.svelte: the terminal warning is not on s.terminal (view.Serve)")
 	}
+}
+
+// TestRefusalTextHasEveryCode: every refusal code this package can send has its own case in the page's refusalText
+// (client/session.ts), so the page never shows a code's raw prose by accident. The codes are read from this package's
+// source: refusalStatus's keys (serve's codes the writes pass on), refuseV1's code, an Unavailable event's Code, and
+// what a *Code helper returns, each a constant of this package or of wire.
+func TestRefusalTextHasEveryCode(t *testing.T) {
+	t.Parallel()
+	codes := serverCodes(t)
+	for _, anchor := range []string{wire.PromptBlocked, wire.PromptServeDown, wire.Disabled, wire.AnswerNotBlocked,
+		wire.StartNoSession, wire.Indeterminate} {
+		if !slices.Contains(codes, anchor) {
+			t.Fatalf("precondition: the server's codes %v lack %q: the source reader broke", codes, anchor)
+		}
+	}
+	cases := refusalCases(readTS(t, tsSession))
+	if !slices.Contains(cases, wire.PromptBlocked) {
+		t.Fatalf("precondition: refusalText's cases %v lack %q: the TS reader broke", cases, wire.PromptBlocked)
+	}
+	for _, c := range codes {
+		if !slices.Contains(cases, c) {
+			t.Errorf("session.ts: refusalText has no case for %q, a code obor web sends", c)
+		}
+	}
+}
+
+// tsSession is the page's session client, where refusalText words each code.
+var tsSession = filepath.Join("..", "..", "web", "src", "client", "session.ts")
+
+// refusalCases is the codes of the `case "…":` lines in src's refusalText.
+func refusalCases(src string) []string {
+	_, body, ok := strings.Cut(src, "export function refusalText(")
+	if !ok {
+		return nil
+	}
+	body, _, _ = strings.Cut(body, "\n}\n")
+	var out []string
+	for _, part := range strings.Split(body, `case "`)[1:] {
+		if c, _, ok := strings.Cut(part, `":`); ok {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// serverCodes is the refusal codes this package's source sends (see TestRefusalTextHasEveryCode), sorted: an
+// expression that is no constant (a variable passed on) is read where its value is set.
+func serverCodes(t *testing.T) []string {
+	t.Helper()
+	files, local := parseConsts(t, ".")
+	_, wireConsts := parseConsts(t, filepath.Join("..", "app", "wire"))
+	var resolve func(e ast.Expr) string
+	resolve = func(e ast.Expr) string {
+		switch e := e.(type) {
+		case *ast.BasicLit:
+			s, _ := strconv.Unquote(e.Value)
+			return s
+		case *ast.Ident:
+			if v, ok := local[e.Name]; ok {
+				return resolve(v)
+			}
+		case *ast.SelectorExpr:
+			if x, ok := e.X.(*ast.Ident); ok && x.Name == "wire" {
+				if v, ok := wireConsts[e.Sel.Name]; ok {
+					return resolve(v)
+				}
+			}
+		}
+		return ""
+	}
+	seen := map[string]bool{}
+	add := func(e ast.Expr) {
+		if c := resolve(e); c != "" {
+			seen[c] = true
+		}
+	}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			switch n := n.(type) {
+			case *ast.ValueSpec:
+				for i, name := range n.Names {
+					if name.Name != "refusalStatus" || i >= len(n.Values) {
+						continue
+					}
+					if lit, ok := n.Values[i].(*ast.CompositeLit); ok {
+						for _, el := range lit.Elts {
+							if kv, ok := el.(*ast.KeyValueExpr); ok {
+								add(kv.Key)
+							}
+						}
+					}
+				}
+			case *ast.CallExpr:
+				if fn, ok := n.Fun.(*ast.Ident); ok && fn.Name == "refuseV1" && len(n.Args) == 4 {
+					add(n.Args[2])
+				}
+			case *ast.CompositeLit:
+				if typ, ok := n.Type.(*ast.Ident); ok && typ.Name == "Unavailable" {
+					for _, el := range n.Elts {
+						if kv, ok := el.(*ast.KeyValueExpr); ok {
+							if k, ok := kv.Key.(*ast.Ident); ok && k.Name == "Code" {
+								add(kv.Value)
+							}
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if !strings.HasSuffix(n.Name.Name, "Code") || n.Body == nil {
+					return true
+				}
+				ast.Inspect(n.Body, func(m ast.Node) bool {
+					if r, ok := m.(*ast.ReturnStmt); ok {
+						for _, e := range r.Results {
+							add(e)
+						}
+					}
+					return true
+				})
+			}
+			return true
+		})
+	}
+	out := make([]string, 0, len(seen))
+	for c := range seen {
+		out = append(out, c)
+	}
+	slices.Sort(out)
+	return out
+}
+
+// parseConsts is dir's non-test Go files and their package-level constants' values, by name.
+func parseConsts(t *testing.T, dir string) ([]*ast.File, map[string]ast.Expr) {
+	t.Helper()
+	names, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := gotoken.NewFileSet()
+	var files []*ast.File
+	consts := map[string]ast.Expr{}
+	for _, name := range names {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		files = append(files, f)
+		for _, d := range f.Decls {
+			g, ok := d.(*ast.GenDecl)
+			if !ok || g.Tok != gotoken.CONST {
+				continue
+			}
+			for _, s := range g.Specs {
+				v := s.(*ast.ValueSpec)
+				for i, n := range v.Names {
+					if i < len(v.Values) {
+						consts[n.Name] = v.Values[i]
+					}
+				}
+			}
+		}
+	}
+	return files, consts
 }
 
 // readTS is path's source.

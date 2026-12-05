@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,9 +14,11 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
@@ -143,21 +146,12 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok || term.PromptMax <= 0 {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
-	// answer per class with web.control on: the one rule's own Answer, every class (the integrator too, which takes no
-	// prompt or interrupt).
-	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: true,
-		wire.RoleWorker: true, wire.RoleDrive: true}
-	for class, want := range wantAnswer {
-		if got := wire.WebControls(class, cfg).Answer; got != want {
-			t.Fatalf("precondition: WebControls(%s).Answer = %v, want %v", class, got, want)
-		}
-	}
-	// start per class with web.control on: the lead and a role agent, never the integrator or a lane's agent.
-	wantStart := map[string]bool{wire.RoleLead: true, wire.RoleRole: true}
+	// The wiring: each row's can is the one rule's (wire.WebControls, whose per-class table its own tests hold) for
+	// its class, with screen.
 	for i, w := range want {
 		web := wire.WebControls(w.role, cfg)
 		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
-			Answer: wantAnswer[w.role], Start: wantStart[w.role]}
+			Answer: web.Answer, Start: web.Start}
 		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
 		}
@@ -259,11 +253,75 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 }
 
-// TestAgentRowDialogFromTheScreen: the lead's Claude row blocked with no note (herdr) takes its dialog's type from
-// Claude's rule on its pane's screen, one text read of the agent's last lines (Server.withDialogs): at a question a
-// question that takes a digit and a text, at a permission dialog a permission that takes a digit and no text. A row
-// whose note names a type reads no screen.
-func TestAgentRowDialogFromTheScreen(t *testing.T) {
+// dialogFrames is Claude's herdr screens at a question and at a permission dialog, by type, and the dialog each is
+// as a stream's status row of the lead (which may answer with a text) carries it.
+func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDialog) {
+	t.Helper()
+	frames = map[string]string{}
+	for typ, file := range map[string]string{"question": "claude-herdr-question.txt", "permission": "claude-herdr-permission.txt"} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames[typ] = string(b)
+	}
+	return frames, map[string]RowDialog{"question": {Type: "question", Digits: true, Text: true},
+		"permission": {Type: "permission", Digits: true}}
+}
+
+// TestStreamDialogFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr) takes the
+// dialog's type from the poll's own screen read: the terminal's frames alternate between a question and a permission
+// dialog, and each poll's status names the dialog of the screen event that follows it (one frame), with a single
+// terminal read per poll.
+func TestStreamDialogFromThePollsScreen(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	frames, want := dialogFrames(t)
+	order := []string{"question", "permission"}
+	v := leadAt(lead)("blocked", "")
+	v.Serve = view.Serve{Up: true, Project: true}
+	rows := rowsOf(p, v)
+	var reads, screens atomic.Int64
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		StreamPoll: 20 * time.Millisecond,
+		Rows: func(ctx context.Context, root string) (view.Rows, error) {
+			reads.Add(1)
+			return rows(ctx, root)
+		},
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			n := screens.Add(1)
+			return launch.Screen{Text: frames[order[(n-1)%2]], Format: port.FormatText}, nil
+		}}
+	ch := streamEvents(t, s, lead)
+	for poll := range 4 {
+		st := nextEvent(t, ch, 3*time.Second)
+		sc := nextEvent(t, ch, 3*time.Second)
+		if st.name != "status" || sc.name != "screen" {
+			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
+		}
+		row, text := statusRow(t, st), screenText(t, sc).Text
+		if row.Dialog == nil || frames[row.Dialog.Type] != text || *row.Dialog != want[row.Dialog.Type] {
+			t.Errorf("poll %d: status dialog %+v, want the dialog of the screen sent after it (%q first)", poll,
+				row.Dialog, strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+		}
+	}
+	// Each poll reads the rows before the screen, and the start's rows read has no screen: one terminal read a poll is
+	// at most one read fewer than the rows reads.
+	n := screens.Load()
+	if r := reads.Load(); n < 4 || n > r-1 {
+		t.Errorf("%d screen reads over %d rows reads (the start's included), want one per poll", n, r)
+	}
+}
+
+// TestListRowsReadNoTerminal: the agents route (one project's and the machine's), the attention route and the feed's
+// agents event read no terminal: the lead's Claude row blocked with no note (herdr), at a screen Claude's rule reads as
+// a question, lists a dialog with no type (the keypad).
+func TestListRowsReadNoTerminal(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config()
@@ -272,37 +330,45 @@ func TestAgentRowDialogFromTheScreen(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names a lead")
 	}
-	for _, c := range []struct {
-		file string
-		want RowDialog
-	}{
-		{"claude-herdr-question.txt", RowDialog{Type: "question", Digits: true, Text: true}},
-		{"claude-herdr-permission.txt", RowDialog{Type: "permission", Digits: true}},
-	} {
-		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", c.file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		var reads []string
-		s := &Server{Screen: func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
-			reads = append(reads, fmt.Sprintf("%s %s %d %v", root, agent, lines, styled))
-			return launch.Screen{Text: string(b), Format: port.FormatText}, nil
+	frames, _ := dialogFrames(t)
+	if k, ok := cfg.Kind("claude"); !ok || agents.DialogOnScreen(k, frames["question"]) != "question" {
+		t.Fatalf("precondition: Claude's rule reads the screen as a question (kind known %v)", ok)
+	}
+	v := leadAt(lead)("blocked", "")
+	v.Serve = view.Serve{Up: true, Project: true}
+	var screens atomic.Int64
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		FeedPoll: 20 * time.Millisecond, Rows: rowsOf(p, v),
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			screens.Add(1)
+			return launch.Screen{Text: frames["question"], Format: port.FormatText}, nil
 		}}
-		read := view.Rows{Project: leadAt(lead)("blocked", ""), Config: cfg}
-		rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix()))
-		if len(rows) != 1 || rows[0].Dialog == nil || *rows[0].Dialog != c.want {
-			t.Errorf("%s: rows %+v, want one with dialog %+v", c.file, rows, c.want)
+	keypad := func(where string, rows []AgentRow) {
+		t.Helper()
+		if len(rows) != 1 || rows[0].Status != "blocked" || rows[0].Dialog == nil || *rows[0].Dialog != (RowDialog{}) {
+			t.Errorf("%s: rows %+v, want the blocked lead with a dialog of no type", where, rows)
 		}
-		if want := fmt.Sprintf("/pj %s %d false", lead, port.AnswerScreen); len(reads) != 1 || reads[0] != want {
-			t.Errorf("%s: screen reads %q, want one %q", c.file, reads, want)
+	}
+	for _, path := range []string{"/api/v1/agents?project=pj", "/api/v1/agents"} {
+		r := get(t, s.Handler(), path)
+		if r.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, r.Code, r.Body.String())
 		}
-		read = view.Rows{Project: leadAt(lead)("blocked", "question: answer: Which colour?"), Config: cfg}
-		reads = nil
-		if rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix())); len(rows) != 1 ||
-			rows[0].Dialog == nil || rows[0].Dialog.Type != "question" || len(reads) != 0 {
-			t.Errorf("%s with a question note: rows %+v, screen reads %q; want the note's question and no read",
-				c.file, rows, reads)
-		}
+		var rows []AgentRow
+		decode(t, r, &rows)
+		keypad(path, rows)
+	}
+	r := get(t, s.Handler(), "/api/v1/attention")
+	var items []Attention
+	decode(t, r, &items)
+	if r.Code != http.StatusOK || len(items) != 1 || items[0].Agent != lead {
+		t.Errorf("/api/v1/attention: %d %+v, want the waiting lead", r.Code, items)
+	}
+	ch := feedStream(t, s)
+	keypad("the feed's agents event", feedRows(t, waitEvent(t, ch, "agents", 3*time.Second)))
+	waitEvent(t, ch, "attention", 3*time.Second)
+	if n := screens.Load(); n != 0 {
+		t.Errorf("%d screen reads by the list routes and the feed, want none", n)
 	}
 }
 
@@ -415,8 +481,8 @@ func TestScreenAPI(t *testing.T) {
 }
 
 // TestScreenRefusalCodes: each v1 read refusal is {error, code} with its code from the closed set: the screen read's
-// typed refusals map to no_agent, not_identified and disabled, an unknown project is not_identified, and a missing
-// agent or bad lines is refused before any read.
+// typed refusals map to no_agent, not_identified and unreadable, a missing or unknown project is no_project, and a
+// missing agent (no_agent) or bad lines (bad_request) is refused before any read.
 func TestScreenRefusalCodes(t *testing.T) {
 	t.Parallel()
 	_, _, s := fixture(t)
@@ -428,16 +494,16 @@ func TestScreenRefusalCodes(t *testing.T) {
 		code      string
 	}{
 		{"the agent is unknown", "/api/v1/agent/screen?project=pj&agent=pj-nobody",
-			fmt.Errorf("%w pj-nobody (no lane, role or recorded session)", launch.ErrUnknownAgent), http.StatusNotFound, codeNoAgent},
+			fmt.Errorf("%w pj-nobody (no lane, role or recorded session)", launch.ErrUnknownAgent), http.StatusNotFound, wire.PromptNoAgent},
 		{"the pane is not identified", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-			fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane), http.StatusNotFound, codeNotIdentified},
+			fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane), http.StatusNotFound, wire.PromptNotIdentified},
 		{"the terminal is unreachable", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-			fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable), http.StatusServiceUnavailable, codeDisabled},
+			fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable), http.StatusServiceUnavailable, codeUnreadable},
 		{"the project is unknown", "/api/v1/agent/screen?project=nope&agent=pj-l1", nil,
-			http.StatusNotFound, codeNotIdentified},
-		{"the project is missing", "/api/v1/agent/screen?agent=pj-l1", nil, http.StatusBadRequest, codeNotIdentified},
-		{"the agent is missing", "/api/v1/agent/screen?project=pj", nil, http.StatusBadRequest, codeNoAgent},
-		{"lines is no number", "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=x", nil, http.StatusBadRequest, codeDisabled},
+			http.StatusNotFound, codeNoProject},
+		{"the project is missing", "/api/v1/agent/screen?agent=pj-l1", nil, http.StatusBadRequest, codeNoProject},
+		{"the agent is missing", "/api/v1/agent/screen?project=pj", nil, http.StatusBadRequest, wire.PromptNoAgent},
+		{"lines is no number", "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=x", nil, http.StatusBadRequest, codeBadRequest},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) { return launch.Screen{}, c.err }
@@ -491,8 +557,8 @@ func TestStreamRefusesAnUnknownAgent(t *testing.T) {
 	t.Parallel()
 	_, _, s := fixture(t)
 	r := get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent=pj-nobody")
-	if r.Code != http.StatusNotFound || !strings.Contains(r.Body.String(), codeNoAgent) {
-		t.Errorf("stream of an unknown agent: %d %s, want 404 and code %q", r.Code, r.Body.String(), codeNoAgent)
+	if r.Code != http.StatusNotFound || !strings.Contains(r.Body.String(), wire.PromptNoAgent) {
+		t.Errorf("stream of an unknown agent: %d %s, want 404 and code %q", r.Code, r.Body.String(), wire.PromptNoAgent)
 	}
 }
 
@@ -521,9 +587,9 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeNotIdentified ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != wire.PromptNotIdentified ||
 		read != readScreen || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the pane's prose", code, read, msg, codeNotIdentified, readScreen)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the pane's prose", code, read, msg, wire.PromptNotIdentified, readScreen)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -535,7 +601,7 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 }
 
 // TestStreamScreenTerminalUnreachableIsUnavailable: a terminal that cannot read the pane sends one unavailable with
-// the screen read's code (disabled) and read (screen), not a stale screen, and not one per poll.
+// the screen read's code (unreadable) and read (screen), not a stale screen, and not one per poll.
 func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
@@ -555,14 +621,14 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeUnreadable ||
 		read != readScreen || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the terminal's prose", code, read, msg, codeDisabled, readScreen)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the terminal's prose", code, read, msg, codeUnreadable, readScreen)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 }
 
-// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (disabled, read status, its prose);
+// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (unreadable, read status, its prose);
 // the stream keeps polling without a second one, and the first successful read after it sends the current status
 // again even unchanged.
 func TestStreamStatusReadIsUnavailable(t *testing.T) {
@@ -591,9 +657,9 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeUnreadable ||
 		read != readStatus || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the build's prose", code, read, msg, codeDisabled, readStatus)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the build's prose", code, read, msg, codeUnreadable, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -629,7 +695,7 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 }
 
 // TestStreamConfigFailureIsUnavailable: a config that cannot be loaded breaks the status read: the stream sends one
-// unavailable {disabled, status} with its prose, then the status again once the config loads.
+// unavailable {unreadable, status} with its prose, then the status again once the config loads.
 func TestStreamConfigFailureIsUnavailable(t *testing.T) {
 	p, _, s := fixture(t)
 	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
@@ -642,9 +708,9 @@ func TestStreamConfigFailureIsUnavailable(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(p.Root, ".obor", "config.json"), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeUnreadable ||
 		read != readStatus || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the config's prose", code, read, msg, codeDisabled, readStatus)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the config's prose", code, read, msg, codeUnreadable, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	p.Config()
@@ -694,9 +760,9 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	mu.Lock()
 	gone = true
 	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != wire.PromptServeDown ||
 		read != readStatus || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, codeServeDown, readStatus)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, wire.PromptServeDown, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -747,9 +813,9 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 	mu.Lock()
 	gone = true
 	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown ||
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != wire.PromptServeDown ||
 		read != readStatus || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, codeServeDown, readStatus)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, wire.PromptServeDown, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -771,8 +837,8 @@ func TestStreamStartingServeIsNotNoAgent(t *testing.T) {
 		code     string
 		msg      string
 	}{
-		{"a starting serve lists no lead yet", true, codeServeDown, errServeStarting},
-		{"a serve that is up lists no lead", false, codeNoAgent, ""},
+		{"a starting serve lists no lead yet", true, wire.PromptServeDown, errServeStarting},
+		{"a serve that is up lists no lead", false, wire.PromptNoAgent, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -835,12 +901,12 @@ func TestStreamStartStartingServe(t *testing.T) {
 	}
 	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Up: true, Project: true, Starting: true}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
-	if status != http.StatusServiceUnavailable || code != codeServeDown || msg != errServeStarting {
-		t.Errorf("stream start of the lead, serve starting: %d %q %q, want 503 %q %q", status, code, msg, codeServeDown, errServeStarting)
+	if status != http.StatusServiceUnavailable || code != wire.PromptServeDown || msg != errServeStarting {
+		t.Errorf("stream start of the lead, serve starting: %d %q %q, want 503 %q %q", status, code, msg, wire.PromptServeDown, errServeStarting)
 	}
 	status, code, _ = refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent=pj-nobody"))
-	if status != http.StatusNotFound || code != codeNoAgent {
-		t.Errorf("stream start of an unknown agent, serve starting: %d %q, want 404 %q", status, code, codeNoAgent)
+	if status != http.StatusNotFound || code != wire.PromptNoAgent {
+		t.Errorf("stream start of an unknown agent, serve starting: %d %q, want 404 %q", status, code, wire.PromptNoAgent)
 	}
 }
 
@@ -850,8 +916,22 @@ func TestAgentsAPIServeDown(t *testing.T) {
 	p, _, s := fixture(t)
 	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
-	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
-		t.Errorf("/api/v1/agents with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
+	if status != http.StatusServiceUnavailable || code != wire.PromptServeDown || msg == "" {
+		t.Errorf("/api/v1/agents with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, wire.PromptServeDown)
+	}
+}
+
+// TestAgentsAPIUnreadable: a project whose rows read fails (a config that does not load) is refused 503 with
+// unreadable and the read's prose, never disabled: web control has nothing to do with it.
+func TestAgentsAPIUnreadable(t *testing.T) {
+	_, _, s := fixture(t)
+	s.Rows = func(context.Context, string) (view.Rows, error) {
+		return view.Rows{}, errors.New("config: cannot read the project")
+	}
+	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
+	if status != http.StatusServiceUnavailable || code != codeUnreadable || msg != "config: cannot read the project" {
+		t.Errorf("/api/v1/agents with a failing read: %d %q %q, want 503 %q and the read's prose", status, code, msg,
+			codeUnreadable)
 	}
 }
 
@@ -861,8 +941,8 @@ func TestAgentsAPIWrongProjectIsServeDown(t *testing.T) {
 	p, _, s := fixture(t)
 	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Up: true}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
-	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
-		t.Errorf("/api/v1/agents for another project: %d %q %q, want 503 %q and its prose", status, code, msg, codeServeDown)
+	if status != http.StatusServiceUnavailable || code != wire.PromptServeDown || msg == "" {
+		t.Errorf("/api/v1/agents for another project: %d %q %q, want 503 %q and its prose", status, code, msg, wire.PromptServeDown)
 	}
 }
 
@@ -876,8 +956,8 @@ func TestStreamStartServeDown(t *testing.T) {
 	}
 	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
-	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
-		t.Errorf("stream start with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
+	if status != http.StatusServiceUnavailable || code != wire.PromptServeDown || msg == "" {
+		t.Errorf("stream start with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, wire.PromptServeDown)
 	}
 }
 

@@ -8,15 +8,16 @@
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
-// Six verbs: the owner's setup edits from the Setup page, POST /api/config (a list of config changes, one commit) and
-// POST /api/pause (set or clear the pause), and the agent-session writes POST /api/v1/agent/prompt (type the owner's
-// text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's turn), POST /api/v1/agent/answer (keys, and
-// a question's text, into an agent at a dialog) and POST /api/v1/task/resume (the
+// Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
+// of config changes, one commit) and POST /api/pause (set or clear the pause), and the agent-session writes POST
+// /api/v1/agent/prompt (type the owner's text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's
+// turn), POST /api/v1/agent/answer (keys, and a question's text, into an agent at a dialog), POST /api/v1/agent/start
+// (start a stopped agent) and POST /api/v1/task/resume (the
 // owner's word to a lane worker's task, obor resume's request). None writes anything itself: each
 // is a request to the project's serve (its app socket), the one writer; serve not running is 503. Every other route is
 // GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback name on
 // any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port) or one of Server.Hosts — so a
-// DNS rebinding page reads nothing (403). A POST is taken only on those six routes and only when its Origin is the
+// DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when its Origin is the
 // page's own origin and its Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
@@ -41,6 +42,7 @@ import (
 	"syscall"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/help"
@@ -107,6 +109,8 @@ type Server struct {
 	FeedPoll time.Duration
 	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
 	clock func() time.Time
+	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
+	chrome func(read view.Rows, agent, text string) *agents.Chrome
 
 	known messagesKnown // can.messages' file reads, per transcript and size
 }
@@ -127,11 +131,10 @@ func callWait(c wire.Req) time.Duration {
 }
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
-// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
-// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/screen,
-// /api/v1/agent/messages, /api/v1/agent/stream and /api/v1/feed/stream, the agent-session writes /api/v1/agent/prompt,
-// /api/v1/agent/interrupt, /api/v1/agent/answer, /api/v1/agent/start and /api/v1/task/resume, and the page for every other path ("/" plus
-// the hash routes the page itself reads).
+// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
+// /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/messages, /api/v1/agent/stream and
+// /api/v1/feed/stream, the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
+// page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
@@ -147,8 +150,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/docs", s.docsAPI)
 	mux.HandleFunc("/api/doc", s.docAPI)
 	mux.HandleFunc("/api/docsearch", s.docsearchAPI)
-	mux.HandleFunc("/api/config", s.configAPI)
-	mux.HandleFunc("/api/pause", s.pauseAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
@@ -156,11 +157,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agent/messages", s.messagesAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
-	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
-	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
-	mux.HandleFunc("/api/v1/agent/answer", s.answerAPI)
-	mux.HandleFunc("/api/v1/agent/start", s.startAPI)
-	mux.HandleFunc("/api/v1/task/resume", s.resumeAPI)
+	for _, route := range writeRoutes {
+		mux.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) { route.handler(s, w, r) })
+	}
 	mux.HandleFunc("/", s.page)
 	return gzipHandler(s.methods(mux))
 }
@@ -168,16 +167,39 @@ func (s *Server) Handler() http.Handler {
 // streamPath is the agent stream: its response flushes per event, so gzipHandler never compresses it.
 const streamPath = "/api/v1/agent/stream"
 
-// writeRoutes are the routes that take a POST (and only a POST).
-var writeRoutes = map[string]bool{
-	"/api/config":             true,
-	"/api/pause":              true,
-	"/api/v1/agent/prompt":    true,
-	"/api/v1/agent/interrupt": true,
-	"/api/v1/agent/answer":    true,
-	"/api/v1/agent/start":     true,
-	"/api/v1/task/resume":     true,
+// writeRoute is one of obor web's write routes: its path and its handler. It takes a POST, and only a POST.
+type writeRoute struct {
+	path    string
+	handler func(*Server, http.ResponseWriter, *http.Request)
 }
+
+// writeRoutes are obor web's write routes, the one list of them: Handler registers them, methods takes a POST on
+// them alone and names them in its 405, and the guard's list of web writes matches their paths (WritePaths).
+var writeRoutes = []writeRoute{
+	{"/api/config", (*Server).configAPI},
+	{"/api/pause", (*Server).pauseAPI},
+	{"/api/v1/agent/prompt", v1Write(promptReq)},
+	{"/api/v1/agent/interrupt", v1Write(interruptReq)},
+	{"/api/v1/agent/answer", v1Write(answerReq)},
+	{"/api/v1/agent/start", v1Write(startReq)},
+	{"/api/v1/task/resume", v1Write(resumeReq)},
+}
+
+// WritePaths are the write routes' paths, in writeRoutes' order.
+func WritePaths() []string {
+	paths := make([]string, len(writeRoutes))
+	for i, route := range writeRoutes {
+		paths[i] = route.path
+	}
+	return paths
+}
+
+// postOnly is the 405 of a request no route takes: the write routes' paths, the only ones a POST reaches.
+var postOnly = func() string {
+	paths := WritePaths()
+	last := len(paths) - 1
+	return "obor web takes a POST on " + strings.Join(paths[:last], ", ") + " and " + paths[last] + " only"
+}()
 
 // BuildHeader names the embedded page's build on every /api/ response: the page keeps the build it loaded with and
 // offers a reload when a later response names another one, so a UI change reaches a tab that was open before it.
@@ -216,7 +238,7 @@ func (s *Server) methods(h http.Handler) http.Handler {
 				"(localhost, 127.0.0.1, [::1])")
 			return
 		}
-		write := writeRoutes[r.URL.Path]
+		write := slices.ContainsFunc(writeRoutes, func(route writeRoute) bool { return route.path == r.URL.Path })
 		switch {
 		case write && r.Method == http.MethodPost:
 			if why := s.sameOrigin(r); why != "" {
@@ -230,8 +252,7 @@ func (s *Server) methods(h http.Handler) http.Handler {
 			return
 		default:
 			w.Header().Set("Allow", "GET, HEAD")
-			fail(w, http.StatusMethodNotAllowed, "obor web takes a POST on /api/config, /api/pause, /api/v1/agent/prompt, "+
-				"/api/v1/agent/interrupt, /api/v1/agent/answer and /api/v1/task/resume only")
+			fail(w, http.StatusMethodNotAllowed, postOnly)
 			return
 		}
 		h.ServeHTTP(w, r)

@@ -3,13 +3,13 @@ package web
 // The agent-session API (v1): the reads obor web and a later app share. Identity is (project, agent); a row's state is
 // the project's rows read (view.LoadRows: serve's answer, the config and the store's lane rows; no git and no ps), and
 // its screen is the terminal's one styled read (launch.Styled: the screen as the terminal draws it, with its text). A
-// refusal carries the closed code set of the API (docs/research/web-control-advice.md §1) so a client decides without
-// reading prose:
-// blocked, no_agent, stopped, not_identified, disabled, serve_down, too_long and no_messages (the messages route's:
-// messages.go). These reads produce no_agent (the
-// agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot
-// run: no screen reader, a terminal that is unreachable, or a request it cannot take); the writes' routes add blocked,
-// stopped, serve_down and too_long, and the outcome indeterminate (no refusal: serve may still complete the call, a
+// refusal carries a code of the API's closed set so a client decides without reading prose: serve's codes (wire's) and
+// the reads' own four. These reads produce no_project (the request names no project, or one obor does not register),
+// bad_request (a query value the route cannot take), no_agent (the agent is unknown), not_identified (the agent's pane
+// is not identified), unreadable (the read cannot run now: a config that does not load, a terminal or transcript read
+// that fails, a response that cannot stream) and no_messages (the messages route's: messages.go); the writes' routes
+// pass serve's codes through (blocked, stopped, worker, integrator, disabled for web control off, serve_down, too_long
+// and the answer's and start's own), and the outcome indeterminate (no refusal: serve may still complete the call, a
 // retry with the same call id gets its first answer). The list and a stream's start refuse serve_down while the project's serve is down
 // or answers for another project, and a live stream says unavailable {code, read, error} when a read fails. That event
 // invalidates the value of the read it names only (status, screen or messages); each value is current again when its own event
@@ -28,23 +28,21 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/version"
 	"obor/internal/view"
 )
 
-// The refusal codes of /api/v1: the closed set of docs/research/web-control-advice.md §1, by cause.
+// The reads' own refusal codes, beside serve's (wire's): a project the request does not name or obor does not register
+// (no_project, 400 or 404), a query value the route cannot take (bad_request, 400), and a read that cannot run now
+// (unreadable, 503: a config that does not load, a terminal or transcript read that fails, a response that cannot
+// stream). disabled is serve's alone: web control is off.
 const (
-	codeBlocked       = "blocked"
-	codeNoAgent       = "no_agent"
-	codeStopped       = "stopped"
-	codeNotIdentified = "not_identified"
-	codeWorker        = "worker"
-	codeIntegrator    = "integrator"
-	codeDisabled      = "disabled"
-	codeServeDown     = "serve_down"
-	codeTooLong       = "too_long"
+	codeNoProject  = "no_project"
+	codeBadRequest = "bad_request"
+	codeUnreadable = "unreadable"
 )
 
 // screenLines is the stream's screen read and the screen route's default: what `obor read` shows without --lines.
@@ -67,6 +65,24 @@ type ScreenText struct {
 	Styled string         `json:"styled"`
 	Format string         `json:"format"`
 	Chrome *agents.Chrome `json:"chrome,omitempty"`
+}
+
+// chromeRule is the input-area rule the stream runs: Server.chrome when a test supplies one, chromeOf otherwise.
+func (s *Server) chromeRule(read view.Rows, agent, text string) *agents.Chrome {
+	if s.chrome != nil {
+		return s.chrome(read, agent, text)
+	}
+	return chromeOf(read, agent, text)
+}
+
+// kindNameOf is the kind name the status read lists agent as ("": none).
+func kindNameOf(read view.Rows, agent string) string {
+	for _, a := range read.Project.Agents {
+		if a.Name == agent {
+			return a.Agent
+		}
+	}
+	return ""
 }
 
 // chromeOf is the input area on agent's screen text by the rule of the kind the status read lists the agent as
@@ -116,8 +132,8 @@ func (s *Server) metaAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // agentsAPI is /api/v1/agents?project=<name>: the project's agents — its lead, its role agents and each lane's agent
-// (docs/research/web-control-advice.md §1's list, the same rows the overview's waiting list reads) — with the role
-// class, task, status, note and capabilities a session client needs. Without project it is the machine's list: every
+// (the same rows the overview's waiting list reads) — with the role class, task, status, note and capabilities a
+// session client needs. Without project it is the machine's list: every
 // registered project's rows, each naming its project, read narrow (feedRead); a project whose serve is down contributes
 // its rows without status, and one whose read fails is left out. Each project's read has its own askTimeout under the
 // request's context: a slow project never spends another's budget.
@@ -134,14 +150,14 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	read, err := s.rowsRead(ctx, p.Root)
 	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, err.Error())
 		return
 	}
 	if serveDown(read.Project) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
+		refuseV1(w, http.StatusServiceUnavailable, wire.PromptServeDown, serveDownMsg(read.Project))
 		return
 	}
-	rows := s.withDialogs(r.Context(), p.Root, read, s.withMessages(read, agentRows(read, time.Now().Unix())))
+	rows := s.withMessages(read, agentRows(read, time.Now().Unix()))
 	if rows == nil {
 		rows = []AgentRow{}
 	}
@@ -152,7 +168,7 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 // lines), obor read's read. The default is the stream's read, the terminal's styled form; lines over the viewport are
 // answered by the text read, format text, with no styled form. Its chrome is the input area by the kind a rows read
 // lists the agent as (chromeOf; none when that read fails). An unknown agent is no_agent, one with no identified pane
-// not_identified, and a screen that cannot be read disabled.
+// not_identified, and a screen that cannot be read unreadable (lines that is no positive number: bad_request).
 func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -160,14 +176,14 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	agent := r.URL.Query().Get("agent")
 	if agent == "" {
-		refuseV1(w, http.StatusBadRequest, codeNoAgent, "missing agent")
+		refuseV1(w, http.StatusBadRequest, wire.PromptNoAgent, "missing agent")
 		return
 	}
 	lines := screenLines
 	if q := r.URL.Query().Get("lines"); q != "" {
 		n, err := strconv.Atoi(q)
 		if err != nil || n <= 0 {
-			refuseV1(w, http.StatusBadRequest, codeDisabled, "lines is no positive number: "+q)
+			refuseV1(w, http.StatusBadRequest, codeBadRequest, "lines is no positive number: "+q)
 			return
 		}
 		lines = n
@@ -189,10 +205,12 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 
 // streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>&want=<reads>&messages_from=<offset>&messages_session=<id>:
 // a server-sent stream of the agent's state. want is a comma list of status, screen and messages (absent: status and
-// screen). It polls the agent rows read about once a second while the client stays, and the screen only when want names
-// it; sends `status` with an AgentRow (the first, and each change) when want names it, `screen` with a ScreenText (the
-// first, and only when its read changed: the styled form, or the text where the terminal gives none, or its chrome by
-// the kind of that poll's status read), and with messages
+// screen). It polls the agent rows read about once a second while the client stays, and the screen at most once a poll:
+// when want names it, or when the status row is blocked at a dialog its note names no type of (herdr), which takes its
+// type from that read's last port.AnswerScreen rows before the status is sent, so the row and the screen describe one
+// frame. It sends `status` with an AgentRow (the first, and each change) when want names it, `screen` with a ScreenText
+// (the first, and only when its read changed: the styled form, or the text where the terminal gives none, or its chrome
+// by the kind of that poll's status read, found again only when the text or that kind changed), and with messages
 // `message` with a MessageEvent, each event carrying the agent's session id: messages_from, the end of the client's last
 // page, starts the first poll there and sends the whole lines after it, and without it the first event has no rows and
 // the transcript's end, so the client pages back from there; then each poll sends the rows of each whole line the file
@@ -203,10 +221,11 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // the config names), or a row that leaves the read, sends `unavailable` with
 // the cause's code and the read it names (status, screen or messages) once per failure spell. An unavailable invalidates that
 // read's value only; each value is current again when its own event arrives, and the first successful read after the
-// spell sends the current status and screen again, even unchanged. The status read reloads the project's config each
-// poll, so can follows a web.control change; a config that cannot be loaded is unavailable {disabled, status}. The
+// spell sends the current status and screen again, even unchanged, and a messages read that recovers with nothing
+// gained a message event with no rows at the current end. The status read reloads the project's config each
+// poll, so can follows a web.control change; a config that cannot be loaded is unavailable {unreadable, status}. The
 // start refuses a down, foreign or starting serve with serve_down, an agent the read does not list with no_agent, a want that
-// names another read and a messages_from that is no offset with disabled.
+// names another read and a messages_from that is no offset with bad_request.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -214,19 +233,19 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	agent := r.URL.Query().Get("agent")
 	if agent == "" {
-		refuseV1(w, http.StatusBadRequest, codeNoAgent, "missing agent")
+		refuseV1(w, http.StatusBadRequest, wire.PromptNoAgent, "missing agent")
 		return
 	}
 	want, err := streamWant(r.URL.Query().Get("want"))
 	if err != nil {
-		refuseV1(w, http.StatusBadRequest, codeDisabled, err.Error())
+		refuseV1(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
 	from, hasFrom := int64(0), false
 	if v := r.URL.Query().Get("messages_from"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			refuseV1(w, http.StatusBadRequest, codeDisabled, "messages_from is no offset: "+v)
+			refuseV1(w, http.StatusBadRequest, codeBadRequest, "messages_from is no offset: "+v)
 			return
 		}
 		from, hasFrom = n, true
@@ -235,21 +254,12 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 	read, err := s.rowsRead(ctx, p.Root)
 	cancel()
-	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
-		return
-	}
-	if serveDown(read.Project) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
-		return
-	}
-	_, found := agentRowIn(read, agent, time.Now().Unix())
-	if serveStarting(read, agent, found) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, errServeStarting)
-		return
-	}
-	if !found {
-		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
+	if _, u := agentState(read, err, agent, time.Now().Unix()); u != nil {
+		status := http.StatusServiceUnavailable
+		if u.Code == wire.PromptNoAgent {
+			status = http.StatusNotFound
+		}
+		refuseV1(w, status, u.Code, u.Error)
 		return
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
@@ -260,7 +270,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	fl, ok := w.(http.Flusher)
 	if !ok {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, "a stream needs a flushing response")
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, "a stream needs a flushing response")
 		return
 	}
 	w.WriteHeader(http.StatusOK)
@@ -275,14 +285,14 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	failingStatus, failingScreen, failingMessages := false, false, false
 	follow := messageFollow{from: from, hasFrom: hasFrom, client: clientSession, hasClient: clientSession != ""}
 	listed := view.Rows{} // the last status read that listed the agent: the screen's kind
-	// pollScreen is one screen read: the screen event when the read changed (the styled form, or the text where the
-	// terminal gives none) or its input area did (chromeOf, by the kind of the last status read that listed the agent:
-	// read, so a failed status read leaves the screen as it was), or the read's unavailable once per failure spell;
-	// false when the client is gone.
-	pollScreen := func(read view.Rows) bool {
-		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-		screen, err := s.screenRead(ctx, p.Root, agent, screenLines, true)
-		cancel()
+	// The input area of the last screen text by the kind it was found by (chromeOf runs again only when either changed).
+	chromeText, chromeKind, chromed := "", "", false
+	var chrome *agents.Chrome
+	// sendScreen is the poll's screen read as the stream sends it: the screen event when the read changed (the styled
+	// form, or the text where the terminal gives none) or its input area did (chromeOf, by the kind of the last status
+	// read that listed the agent: read, so a failed status read leaves the screen as it was), or the read's unavailable
+	// once per failure spell; false when the client is gone.
+	sendScreen := func(read view.Rows, screen launch.Screen, err error) bool {
 		if err != nil {
 			if !failingScreen {
 				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Read: readScreen, Error: err.Error()}) {
@@ -294,8 +304,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		failingScreen = false
+		if kind := kindNameOf(read, agent); !chromed || screen.Text != chromeText || kind != chromeKind {
+			chrome, chromeText, chromeKind, chromed = s.chromeRule(read, agent, screen.Text), screen.Text, kind, true
+		}
 		b, err := json.Marshal(ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format,
-			Chrome: chromeOf(read, agent, screen.Text)})
+			Chrome: chrome})
 		if err == nil && (string(b) != lastScreen || !sentScreen) {
 			if !writeEvent(w, fl, "screen", json.RawMessage(b)) {
 				return false
@@ -305,8 +318,9 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		return true
 	}
 	// pollMessages is one transcript read: the message event of what it gained (or its reset), or the read's
-	// unavailable once per failure spell; nothing while serve's status names no transcript the agent's kind reads.
-	// false when the client is gone.
+	// unavailable once per failure spell; nothing while serve's status names no transcript the agent's kind reads. The
+	// first read after a failure spell that gains nothing sends a message event with no rows at the current end, so the
+	// client knows its messages are current again. false when the client is gone.
 	pollMessages := func(read view.Rows) bool {
 		path, session, k, err := transcriptOf(read, agent)
 		if err != nil {
@@ -315,7 +329,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		ev, err := follow.poll(agent, session, path, k)
 		if err != nil {
 			if !failingMessages {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Read: readMessages, Error: err.Error()}) {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeUnreadable, Read: readMessages, Error: err.Error()}) {
 					return false
 				}
 				reset()
@@ -323,7 +337,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			failingMessages = true
 			return true
 		}
+		recovered := failingMessages
 		failingMessages = false
+		if ev == nil && recovered {
+			ev = &MessageEvent{Agent: agent, Session: follow.session, End: follow.end}
+		}
 		return ev == nil || writeEvent(w, fl, "message", ev)
 	}
 	// failStatus is a failed status read: its unavailable once per failure spell; false when the client is gone.
@@ -341,32 +359,34 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		read, err := s.rowsRead(ctx, p.Root)
 		cancel()
-		row, found := AgentRow{}, false
-		if err == nil {
-			row, found = agentRowIn(read, agent, time.Now().Unix())
+		// The poll's one screen read, run on first use: a blocked row's dialog and the screen event read the same frame.
+		var screen launch.Screen
+		var screenErr error
+		screenDone := false
+		readScreen := func() (launch.Screen, error) {
+			if !screenDone {
+				ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
+				screen, screenErr = s.screenRead(ctx, p.Root, agent, screenLines, true)
+				cancel()
+				screenDone = true
+			}
+			return screen, screenErr
 		}
-		switch {
-		case err != nil:
-			if !failStatus(Unavailable{Code: codeDisabled, Read: readStatus, Error: err.Error()}) {
+		if row, u := agentState(read, err, agent, time.Now().Unix()); u != nil {
+			if !failStatus(*u) {
 				return
 			}
-		case serveDown(read.Project):
-			if !failStatus(Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(read.Project)}) {
-				return
-			}
-		case serveStarting(read, agent, found):
-			if !failStatus(Unavailable{Code: codeServeDown, Read: readStatus, Error: errServeStarting}) {
-				return
-			}
-		case !found:
-			if !failStatus(Unavailable{Code: codeNoAgent, Read: readStatus, Error: "no such agent: " + agent}) {
-				return
-			}
-		default:
+		} else {
 			failingStatus = false
 			listed = read
 			if want.status {
-				row = s.withDialogs(r.Context(), p.Root, read, s.withMessages(read, []AgentRow{row}))[0]
+				row = s.withMessages(read, []AgentRow{row})[0]
+				if row.Dialog != nil && row.Dialog.Type == "" {
+					row.Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, func() (string, error) {
+						sc, err := readScreen()
+						return answerRows(sc.Text), err
+					})
+				}
 				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
 					if !writeEvent(w, fl, "status", row) {
 						return
@@ -378,8 +398,10 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		if want.screen && !pollScreen(listed) {
-			return
+		if want.screen {
+			if sc, err := readScreen(); !sendScreen(listed, sc, err) {
+				return
+			}
 		}
 		select {
 		case <-r.Context().Done():
@@ -387,6 +409,40 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		case <-time.After(s.streamPoll()):
 		}
 	}
+}
+
+// agentState is a rows read's verdict on agent, for the stream's start and each of its polls: its row, or the
+// unavailable (read status) that says why there is none: the read failed (err: unreadable), serve is down or answers
+// for another project, serve has not read its terminal yet (serveStarting; all three serve_down), or the read does not
+// list the agent (no_agent).
+func agentState(read view.Rows, err error, agent string, now int64) (AgentRow, *Unavailable) {
+	fail := func(code, msg string) (AgentRow, *Unavailable) {
+		return AgentRow{}, &Unavailable{Code: code, Read: readStatus, Error: msg}
+	}
+	if err != nil {
+		return fail(codeUnreadable, err.Error())
+	}
+	if serveDown(read.Project) {
+		return fail(wire.PromptServeDown, serveDownMsg(read.Project))
+	}
+	row, found := agentRowIn(read, agent, now)
+	if serveStarting(read, agent, found) {
+		return fail(wire.PromptServeDown, errServeStarting)
+	}
+	if !found {
+		return fail(wire.PromptNoAgent, "no such agent: "+agent)
+	}
+	return row, nil
+}
+
+// answerRows is a screen text's last port.AnswerScreen rows (agents.ScreenRows): the bottom of the screen, where a
+// kind's rule finds a dialog.
+func answerRows(text string) string {
+	rows := agents.ScreenRows(text)
+	if len(rows) > port.AnswerScreen {
+		rows = rows[len(rows)-port.AnswerScreen:]
+	}
+	return strings.Join(rows, "\n")
 }
 
 // The reads a stream sends (its want): status and screen when the request names none.
@@ -414,8 +470,8 @@ func streamWant(q string) (wants, error) {
 	return w, nil
 }
 
-// projectV1 is the project a v1 request names: ok false when the refusal is written. A missing or unknown project is
-// not_identified (there is nothing of that name to identify).
+// projectV1 is the project a v1 request names: ok false when the refusal is written. A missing project is
+// no_project (400), and so is one obor does not register (404).
 func (s *Server) projectV1(w http.ResponseWriter, r *http.Request) (project.Project, bool) {
 	return s.projectV1Name(w, r.URL.Query().Get("project"))
 }
@@ -429,25 +485,25 @@ func refuseV1(w http.ResponseWriter, status int, refusal, msg string) {
 }
 
 // refuseScreen maps the screen read's typed refusals to their v1 codes: launch.ErrUnknownAgent is no_agent, its
-// ErrNoPane not_identified, and anything else (the terminal, a config that does not load) disabled.
+// ErrNoPane not_identified, and anything else (the terminal, a config that does not load) unreadable.
 func refuseScreen(w http.ResponseWriter, err error) {
 	status, code := http.StatusServiceUnavailable, screenCode(err)
-	if code != codeDisabled {
+	if code != codeUnreadable {
 		status = http.StatusNotFound
 	}
 	refuseV1(w, status, code, err.Error())
 }
 
 // screenCode is the v1 code of a screen read's refusal: launch.ErrUnknownAgent is no_agent, its ErrNoPane
-// not_identified, and anything else (the terminal, a config that does not load) disabled.
+// not_identified, and anything else (the terminal, a config that does not load) unreadable.
 func screenCode(err error) string {
 	switch {
 	case errors.Is(err, launch.ErrUnknownAgent):
-		return codeNoAgent
+		return wire.PromptNoAgent
 	case errors.Is(err, launch.ErrNoPane):
-		return codeNotIdentified
+		return wire.PromptNotIdentified
 	default:
-		return codeDisabled
+		return codeUnreadable
 	}
 }
 

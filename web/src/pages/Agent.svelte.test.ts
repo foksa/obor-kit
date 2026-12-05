@@ -317,7 +317,7 @@ describe("the agent console", () => {
     await vi.advanceTimersByTimeAsync(WARN_MS);
     await settled();
     const strip = target.querySelector(".strips [data-code='serve_down']");
-    expect(strip?.textContent).toBe("obor serve is not running for this project.");
+    expect(strip?.textContent).toBe("serve is down");
     expect(target.querySelector(".slot")?.hasAttribute("data-control")).toBe(false);
     expect(target.querySelector("textarea")).toBeNull();
   });

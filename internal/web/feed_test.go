@@ -6,6 +6,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -440,6 +441,33 @@ func TestFeedStreamSendsOnChange(t *testing.T) {
 	}
 }
 
+// TestFeedReadFailureIsUnreadable: a project whose rows read fails is left out of the feed and listed down with
+// unreadable and the read's prose, never disabled; the other projects are read as before.
+func TestFeedReadFailureIsUnreadable(t *testing.T) {
+	f := newFeedFixture(t)
+	rows := f.s.Rows
+	f.s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
+		if root == f.b.Root {
+			return view.Rows{}, errors.New("config: cannot read the project")
+		}
+		return rows(ctx, root)
+	}
+	got := f.s.feedRead(context.Background(), time.Now().Unix())
+	i := slices.IndexFunc(got.down, func(d feedDown) bool { return d.project == "px" })
+	if i < 0 {
+		t.Fatalf("down %+v, want px listed", got.down)
+	}
+	if d := got.down[i]; d.code != codeUnreadable || d.why != "config: cannot read the project" {
+		t.Errorf("px down %+v, want code %q and the read's prose", d, codeUnreadable)
+	}
+	if slices.ContainsFunc(got.rows, func(r AgentRow) bool { return r.Project == "px" }) {
+		t.Errorf("rows %+v, want none of px", got.rows)
+	}
+	if !slices.ContainsFunc(got.rows, func(r AgentRow) bool { return r.Project == "pj" }) {
+		t.Errorf("rows %+v, want pj's rows still read", got.rows)
+	}
+}
+
 // TestFeedStreamServeDownIsUnavailable: a project whose serve goes down sends one unavailable with serve_down and read
 // agents, its rows stay without status, its attention items go, and nothing is repeated while it stays down; its
 // recovery sends the rows and the items again without another unavailable.
@@ -458,9 +486,9 @@ func TestFeedStreamServeDownIsUnavailable(t *testing.T) {
 	if got, want := namesOf(next), []string{"unavailable", "agents", "attention"}; !slices.Equal(got, want) {
 		t.Fatalf("when px goes down the events %v, want %v", got, want)
 	}
-	if code, read, msg := unavailableEvent(t, next[0]); code != codeServeDown || read != readAgents ||
+	if code, read, msg := unavailableEvent(t, next[0]); code != wire.PromptServeDown || read != readAgents ||
 		!strings.Contains(msg, "px") {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and px's serve prose", code, read, msg, codeServeDown, readAgents)
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and px's serve prose", code, read, msg, wire.PromptServeDown, readAgents)
 	}
 	if u := feedUnavailable(t, next[0]); u.Project != "px" {
 		t.Errorf("unavailable project %q, want %q", u.Project, "px")

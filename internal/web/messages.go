@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"obor/internal/agents"
+	"obor/internal/app/wire"
 	"obor/internal/view"
 )
 
@@ -317,7 +318,7 @@ func openTranscript(path string) (*os.File, int64, error) {
 // transcript that ends at before (absent: the file's end) and names the agent's session, its last limit rows (absent:
 // all; a line's rows stay together). An agent the read does not list is no_agent, one whose rows cannot be read (no
 // transcript or session, a missing file, an unknown kind or one that reads none) no_messages, a down serve serve_down,
-// and a read that fails disabled.
+// a query value it cannot take bad_request, and a read that fails unreadable.
 func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -326,14 +327,14 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	agent := q.Get("agent")
 	if agent == "" {
-		refuseV1(w, http.StatusBadRequest, codeNoAgent, "missing agent")
+		refuseV1(w, http.StatusBadRequest, wire.PromptNoAgent, "missing agent")
 		return
 	}
 	before, limit := int64(-1), 0
 	if v := q.Get("before"); v != "" {
 		n, err := strconv.ParseInt(v, 10, 64)
 		if err != nil || n < 0 {
-			refuseV1(w, http.StatusBadRequest, codeDisabled, "before is no offset: "+v)
+			refuseV1(w, http.StatusBadRequest, codeBadRequest, "before is no offset: "+v)
 			return
 		}
 		before = n
@@ -341,7 +342,7 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || n <= 0 {
-			refuseV1(w, http.StatusBadRequest, codeDisabled, "limit is no positive number: "+v)
+			refuseV1(w, http.StatusBadRequest, codeBadRequest, "limit is no positive number: "+v)
 			return
 		}
 		limit = n
@@ -350,15 +351,15 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	read, err := s.rowsRead(ctx, p.Root)
 	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, err.Error())
 		return
 	}
 	if serveDown(read.Project) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
+		refuseV1(w, http.StatusServiceUnavailable, wire.PromptServeDown, serveDownMsg(read.Project))
 		return
 	}
 	if _, found := agentRowIn(read, agent, time.Now().Unix()); !found {
-		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
+		refuseV1(w, http.StatusNotFound, wire.PromptNoAgent, "no such agent: "+agent)
 		return
 	}
 	path, session, k, err := transcriptOf(read, agent)
@@ -368,7 +369,7 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	f, size, err := openTranscript(path)
 	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, err.Error())
 		return
 	}
 	if f == nil {
@@ -381,7 +382,7 @@ func (s *Server) messagesAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	page, _, err := messagePage(f, size, before, k)
 	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, err.Error())
 		return
 	}
 	page.Session = session
