@@ -138,6 +138,8 @@
   --term-13: #cdb9ff;
   --term-14: #7fd8e3;
   --term-15: #e6e8eb;
+  --term-scroll-thumb: #3a3f46; /* the surface's scrollbar: thin, in its own colours */
+  --term-scroll-track: #121416;
   --surface: #15171a;
   --surface-2: #1a1d21;
   --sunk: #121416;
@@ -152,6 +154,10 @@
   --tint: 14%;
 }
 .term ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+/* ui-sdk's scroll area draws no bar of its own here (no ScrollAreaScrollbar): the viewport's native bar, kept quiet */
+.term [data-slot="scroll-area-viewport"] {
+  scrollbar-width: thin; scrollbar-color: var(--term-scroll-thumb) var(--term-scroll-track);
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
