@@ -14,8 +14,8 @@ import (
 	"obor/internal/app/wire"
 )
 
-// obor web's two verbs. A POST is taken only on /api/config and /api/pause, and only from the page itself (its
-// Origin, the listen address as Host, a JSON body); each is one request to the project's serve.
+// obor web's Setup POSTs. A POST is taken only on a write route, and only from the page itself (its Origin, the
+// listen address as Host, a JSON body); each is one request to the project's serve.
 
 // callSpy is a Server.Call that records each request and answers reply (or err).
 type callSpy struct {
@@ -37,6 +37,7 @@ type spiedCall struct {
 	Changes []wire.ConfigChange `json:"changes"`
 	Base    string              `json:"base"`
 	Source  string              `json:"source"`
+	To      string              `json:"to"`
 	Note    string              `json:"note"`
 	Until   int64               `json:"until"`
 	Model   string              `json:"model"`
@@ -138,7 +139,7 @@ func TestPostOnlyFromThePage(t *testing.T) {
 	}
 }
 
-// POST anywhere but the two routes is 405, as is any other method on them; the GET routes answer as before.
+// POST anywhere but a write route is 405, as is any other method on one; the GET routes answer as before.
 func TestPostElsewhereIs405(t *testing.T) {
 	_, _, s := fixture(t)
 	spy := &callSpy{}

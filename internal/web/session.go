@@ -35,6 +35,8 @@ const (
 	codeNoAgent       = "no_agent"
 	codeStopped       = "stopped"
 	codeNotIdentified = "not_identified"
+	codeWorker        = "worker"
+	codeIntegrator    = "integrator"
 	codeDisabled      = "disabled"
 	codeServeDown     = "serve_down"
 	codeTooLong       = "too_long"
@@ -306,18 +308,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 // projectV1 is the project a v1 request names: ok false when the refusal is written. A missing or unknown project is
 // not_identified (there is nothing of that name to identify).
 func (s *Server) projectV1(w http.ResponseWriter, r *http.Request) (project.Project, bool) {
-	name := r.URL.Query().Get("project")
-	if name == "" {
-		refuseV1(w, http.StatusBadRequest, codeNotIdentified, "missing project")
-		return project.Project{}, false
-	}
-	for _, p := range s.projects() {
-		if p.Name == name {
-			return p, true
-		}
-	}
-	refuseV1(w, http.StatusNotFound, codeNotIdentified, "no such project: "+name)
-	return project.Project{}, false
+	return s.projectV1Name(w, r.URL.Query().Get("project"))
 }
 
 // refuseV1 writes a v1 refusal: the prose a person reads and its code, one of the closed set.
