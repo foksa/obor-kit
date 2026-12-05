@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/identity"
 	"obor/internal/app/wire"
@@ -22,8 +23,8 @@ import (
 // fact and no failed step), never a crash.
 //
 // A lane worker's fact carries its open task: the worker waits on the owner (foldInterrupt), and the watchdog treats
-// it as quiet on a question (sample: no stalled, no needs-you) until its next active sample (it took a turn: fact
-// resumed), obor resume's line (fact answered), its submission, or the task's end or drop.
+// it as quiet on a question (sample: no stalled, no needs-you) until the wait ends (interruptEnds: its next turn, obor
+// resume's line, its submission, or the task's end or drop).
 //
 // Refused with a code a client decides on (task E's HTTP mapping): integrator (serve's job agent: obor resume
 // re-prompts a merge-loop task's job), no_agent (no pane proves the agent), stopped (it is at its shell, exited, or
@@ -117,13 +118,78 @@ func (p *proj) workerTaskOf(cfg *config.Config, agent string) string {
 	return ""
 }
 
+// The interrupt wait of a task (its worker waits on the owner) ends by one rule, interruptEnds, from the evidence it
+// meets while in force:
+//
+//	evidence                                                     ends
+//	the worker's turn-start hook (TurnReq, not Ended)             yes: fact resumed{interrupted} (turnCall)
+//	the interrupted turn's own end hook (TurnReq Ended)           no
+//	a working status, a kind with no turn hook                    yes once its status was ready at a sample since the
+//	                                                              interrupt (judge): a working status straight after
+//	                                                              the interrupt is the interrupted turn ending
+//	a working status, a kind whose hooks report its turns         no: its turn-start hook is the evidence
+//	an active child or transcript sample while ready              yes: fact resumed{interrupted} (sample)
+//	a resumed fact (an end above, a stall's or a stop's end)      yes (resume)
+//	obor resume of the task (its answer)                          yes (answered)
+//	the task's submission, end or drop                            yes (foldInterrupt, foldRecord)
+//
+// Live evidence ends it through the resumed fact it records, so a replay of the log leaves the wait as the facts left
+// it: an interrupt with no end after it is in force, an end recorded stays ended. After an end the stall timer runs as
+// usual.
+
+// waitEvidence is what the interrupt wait of a task meets (interruptEnds).
+type waitEvidence int
+
+const (
+	waitTurnStart waitEvidence = iota // the worker's turn-start hook
+	waitTurnEnd                       // a turn-end hook: the interrupted turn's own
+	waitWorking                       // a working status sample
+	waitActive                        // an active child or transcript sample while ready
+	waitResumed                       // a resumed fact of the task
+	waitAnswered                      // obor resume of the task
+	waitEnded                         // the task's submission, end or drop
+)
+
+// waitCase is the evidence the interrupt wait meets: for a working status, whether the worker's kind reports its turns
+// by hook (hooked) and whether its status was ready at a sample since the interrupt (idleSeen).
+type waitCase struct {
+	ev               waitEvidence
+	hooked, idleSeen bool
+}
+
+// interruptEnds is the table above: the interrupt wait in force ends on c.
+func interruptEnds(c waitCase) bool {
+	switch c.ev {
+	case waitTurnEnd:
+		return false
+	case waitWorking:
+		return !c.hooked && c.idleSeen
+	}
+	return true
+}
+
+// waitMeets folds evidence ev of task's interrupt wait that a fact carries (resume, answered, foldRecord,
+// foldInterrupt): the wait in force ends when interruptEnds says so.
+func (p *proj) waitMeets(task string, ev waitEvidence) {
+	if p.folded.interrupted[task] && interruptEnds(waitCase{ev: ev}) {
+		delete(p.folded.interrupted, task)
+	}
+}
+
+// turnHooked: the agents of kind report their turns by hook (a turn-start hook ends an interrupt wait, not their
+// working status). An unknown kind reports none.
+func (p *proj) turnHooked(kind string) bool {
+	k := p.kind(kind)
+	return k != nil && k.Caps().Hooks != agents.HooksNone
+}
+
 // foldInterrupt folds an interrupt fact: its call's stored reply, so a retried call id answers the original line
 // without sending the keys again, and a lane worker's task as interrupted (unless the task is closed), its stall timer
-// starting afresh (a reset event: the time before the interrupt counts for nothing). The task's submission ends it;
-// a resumed fact, an answer and the task's end or drop end it beside its watchdog facts (resume, answered, foldRecord).
+// starting afresh (a reset event: the time before the interrupt counts for nothing) and no ready status seen since. The
+// task's submission ends the wait here; its other ends are above (interruptEnds).
 func (p *proj) foldInterrupt(r event.Record) {
 	if r.Kind == event.KindFact && r.Step == event.StepSubmitted {
-		delete(p.folded.interrupted, r.Task)
+		p.waitMeets(r.Task, waitEnded)
 		return
 	}
 	if r.Kind != event.KindFact || r.Step != event.StepInterrupted {
@@ -141,7 +207,7 @@ func (p *proj) foldInterrupt(r event.Record) {
 	}
 	p.folded.interrupted[d.Task] = true
 	if w := p.tasks[d.Task]; w != nil {
-		w.quietSince, w.seenWrite = time.Time{}, time.Time{}
+		w.quietSince, w.seenWrite, w.idleSeen = time.Time{}, time.Time{}, false
 	}
 }
 

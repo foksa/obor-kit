@@ -432,7 +432,7 @@ func driveAnswerable(mt mtask) string {
 // stall).
 func (p *proj) answered(task string) {
 	p.clear(task)
-	delete(p.folded.interrupted, task)
+	p.waitMeets(task, waitAnswered)
 	if w := p.tasks[task]; w != nil {
 		w.quietSince, w.seenWrite = time.Time{}, time.Time{}
 	}
