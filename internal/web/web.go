@@ -1,6 +1,6 @@
 // Package web is `obor web`: a localhost page for every obor project on the machine. It serves the read model's
 // JSON — each project's view as view.Build builds it for `obor status --json` (view.Load), the pages' narrow reads
-// (view.LoadTask, LoadAgent, LoadSetup) and the drill-down pages of
+// (view.LoadTask, LoadAgent, LoadSetup, the v1 agent rows' view.LoadRows) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
 // web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream) are the
@@ -67,6 +67,9 @@ const (
 type Server struct {
 	Projects func() []project.Project                            // the machine's projects (default: project.Projects)
 	Build    func(context.Context, string) (view.Project, error) // one project's view by root (default: view.Load)
+	// Rows is the agent rows' narrow read (default: view.LoadRows): serve's answer, the config and the store's lane
+	// rows, with no git and no ps. The v1 agents route and a stream's status read rows, never the overview.
+	Rows func(context.Context, string) (view.Rows, error)
 	// Process is the process info of the project at root's panes, the overview's background scan: its own terminal's
 	// (nil, or a nil answer: none read).
 	Process func(root string) func(ctx context.Context, pane string) (port.ProcessInfo, error)
