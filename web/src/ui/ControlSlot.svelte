@@ -6,8 +6,9 @@
   import type { Dialog } from "../lib/dialog";
   import { takesText } from "./AnswerPanel.svelte";
 
-  // Control is what the slot holds for a row, read from its verbs (can): a stopped agent's line (with Start when
-  // can.start), at a dialog the Answer panel (can.answer; without it the line "answer it in the terminal", with the
+  // Control is what the slot holds for a row, read from its verbs (can): a stopped agent's line by its lifecycle (the
+  // integrator: serve starts it for its next job; a lane worker: its lane's task, started on dispatch or obor resume;
+  // the lead or a role agent: obor restart, with Start when can.start), at a dialog the Answer panel (can.answer; without it the line "answer it in the terminal", with the
   // Setup link while web control is off), web control off ("off": every verb false), else the agent's own control: the
   // Resume button and box (can.resume, a lane worker on a task; "free": a lane with none), the prompt box (can.prompt),
   // or the integrator's line; "" holds nothing (no row yet, or a row whose only verb is Interrupt, in the header).
@@ -116,7 +117,8 @@
   const answerTo: Target = $derived({ kind: "answer", agent, keys: [] });
   const answerKey = $derived(targetKey(answerTo));
   const startTo: Target = $derived({ kind: "start", agent, fresh: false });
-  const starting = $derived(control === "stopped" && !!row?.can.start);
+  // Start is the lead's or a role agent's: serve starts the integrator and a lane worker itself
+  const starting = $derived(control === "stopped" && !!row?.can.start && row.role !== "integrator" && row.role !== "worker");
   // Start fresh shows once the last start was refused for no session, and stays while the last start was a fresh one
   const freshOffered = $derived.by(() => {
     const s = sentTo(writes, startTo);
@@ -255,6 +257,12 @@
   {:else if control === "answer" && row}
     <p class="line card-line" data-tone="wait">
       Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it here.{/if}
+    </p>
+  {:else if control === "stopped" && row?.role === "integrator"}
+    <p class="line card-line">{agent} is stopped: serve starts it for its next job.</p>
+  {:else if control === "stopped" && row?.role === "worker"}
+    <p class="line card-line">
+      {#if row.task}{agent} is not running: serve starts it on {row.task}'s dispatch, or in a shell: <code>obor resume {row.task}</code>{:else}{agent} is not running: serve starts it when a task is dispatched to its lane.{/if}
     </p>
   {:else if control === "stopped"}
     <p class="line card-line">{agent} is not running. In a shell: <code>obor restart {agent}</code></p>
