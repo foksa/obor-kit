@@ -1,6 +1,7 @@
 // An agent's session as a client follows it (/api/v1): the stream's status and screen, each marked stale while its read
 // is unavailable, the prose a refusal's code shows, and the page's writes apart from the stream: drafts and sends keyed
-// by their target, with the client's call ids. No framework: a page keeps the state it is handed.
+// by their target, with the client's call ids, the rule that settles them, and their storage. No framework: a page keeps
+// the state it is handed.
 import { ApiError, INDETERMINATE, type Client, type Reply, type StreamEvent } from "./api";
 import type { AgentRow, ScreenText, Unavailable } from "./types";
 
@@ -70,7 +71,7 @@ export async function followAgent(
 // own prose.
 export function refusalText(code: string, error: string): string {
   switch (code) {
-    case "blocked": return "Waiting at a dialog: answer it in the terminal.";
+    case "blocked": return "Waiting at a dialog: answer it in the Answer panel.";
     case "disabled": return "Web control is off for this project: turn web.control on under Setup → Web.";
     case "stopped": return "The agent is not running.";
     case "no_agent": return "No such agent here: " + error;
@@ -109,8 +110,8 @@ export function targetLabel(t: Target): string {
 // with the same call id and gets serve's first answer).
 export type SendState = "pending" | "done" | "refused" | "indeterminate";
 
-// Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, and serve's reply
-// (done) or the code and the prose a person reads (refused, indeterminate).
+// Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, when its state began
+// (ms; 0 while pending), and serve's reply (done) or the code and the prose a person reads (refused, indeterminate).
 export interface Sent {
   target: Target;
   text: string;
@@ -119,6 +120,7 @@ export interface Sent {
   reply: string;
   code: string;
   why: string;
+  at: number;
 }
 
 // Answer is what a send's answer sets on it.
@@ -130,13 +132,15 @@ export interface Draft {
   text: string;
 }
 
-// Writes is a page's drafts and the last send to each target, both keyed by targetKey.
+// Writes is a page's drafts and the last send to each target, both keyed by targetKey, and the sends that settled
+// during this page's life ("Sent from this page", newest first).
 export interface Writes {
   drafts: Record<string, Draft>;
   sent: Record<string, Sent>;
+  settled: Sent[];
 }
 
-export const emptyWrites = (): Writes => ({ drafts: {}, sent: {} });
+export const emptyWrites = (): Writes => ({ drafts: {}, sent: {}, settled: [] });
 
 export const draftOf = (w: Writes, t: Target): string => w.drafts[targetKey(t)]?.text ?? "";
 
@@ -153,15 +157,14 @@ export function otherResumeDrafts(w: Writes, task: string): Draft[] {
   return Object.values(w.drafts).filter((d) => d.target.kind === "resume" && d.target.task !== task);
 }
 
-// endedLabel is what a resume draft whose task ended says of its delivery, from its target's last send: none (or a
-// refusal) "not sent"; pending or indeterminate "may have been sent (Retry or Dismiss)"; done "" (not shown: the
-// send's own outcome says it went), unless the draft was edited since that send, whose edits were not sent.
+// endedLabel is what a resume draft whose task ended says of its delivery, from its target's last send: "" while the
+// unedited draft went (the send's own outcome says it), otherwise the neutral "Draft for T-xx, which ended" (a
+// dismissed receipt or an edit since then says nothing about whether the word landed).
 export function endedLabel(w: Writes, d: Draft): string {
   const task = d.target.kind === "resume" ? d.target.task : "";
   const s = sentTo(w, d.target);
-  if (s?.state === "done") return d.text === s.text ? "" : `Draft for ${task}, which ended: not sent`;
-  if (unresolved(w, d.target)) return `Draft for ${task}, which ended: may have been sent (Retry or Dismiss)`;
-  return `Draft for ${task}, which ended: not sent`;
+  if (s?.state === "done" && d.text === s.text) return "";
+  return `Draft for ${task}, which ended`;
 }
 
 export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
@@ -178,17 +181,19 @@ export function unresolved(w: Writes, t: Target): boolean {
 // (Retry reuses its id; Dismiss drops it first).
 export function begin(w: Writes, t: Target, text: string, id: string): Writes {
   if (unresolved(w, t) && sentTo(w, t)!.callId !== id) return w;
-  const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "" };
+  const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "", at: 0 };
   return { ...w, sent: { ...w.sent, [targetKey(t)]: s } };
 }
 
-// finish is w with answer a to the send id to t. A send that is not t's last any more changes nothing; done clears t's
-// draft only while it still equals the text submitted, so edits made since stay.
-export function finish(w: Writes, t: Target, id: string, a: Answer): Writes {
+// finish is w with answer a to the send id to t, recorded at now. A send that is not t's last any more changes nothing;
+// done clears t's draft only while it still equals the text submitted, so edits made since stay. A re-ask's answer
+// that is still indeterminate keeps the first indeterminate time, so the bounded re-ask has one window.
+export function finish(w: Writes, t: Target, id: string, a: Answer, now = Date.now()): Writes {
   const k = targetKey(t);
   const s = w.sent[k];
   if (!s || s.callId !== id) return w;
-  const next = { ...w, sent: { ...w.sent, [k]: { ...s, ...a } } };
+  const at = a.state === "indeterminate" && s.state === "indeterminate" ? s.at || now : now;
+  const next = { ...w, sent: { ...w.sent, [k]: { ...s, ...a, at } } };
   return a.state === "done" && draftOf(w, t) === s.text ? setDraft(next, t, "") : next;
 }
 
@@ -199,6 +204,123 @@ export function dismiss(w: Writes, t: Target): Writes {
   const sent = { ...w.sent };
   delete sent[k];
   return { ...w, sent };
+}
+
+// The outcomes table (docs/ui/agent-control.md) as rules: one status line, newest wins; a message tied to the agent's
+// state clears itself when that state ends; only a send that may have landed waits for the owner.
+export const DONE_MS = 10_000; // a done line goes after this even if no status event arrives
+export const REASK_EVERY_MS = 5_000; // an indeterminate send asks serve again this often
+export const REASK_FOR_MS = 30_000; // and waits for the owner after this
+
+// asking is whether an indeterminate send is still being asked: within REASK_FOR_MS of the first answer that did not
+// come. After that it stays shown and waits for the owner (Ask again or Discard).
+export function asking(s: Sent, now = Date.now()): boolean {
+  return s.state === "indeterminate" && now - s.at < REASK_FOR_MS;
+}
+
+// interruptSeen is whether a status began after the interrupt's answer: the next status, which ends "Turn ended".
+const interruptSeen = (s: Sent, row: AgentRow | null): boolean =>
+  !!row && row.since !== undefined && row.since * 1000 >= s.at;
+
+// gone is whether a send's outcome has gone away by now, by the outcomes table: a done send once the agent works or
+// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (not blocked, a pane again, web
+// control on, serve answering again); never a pending or indeterminate one, nor a refusal that only Dismiss clears.
+export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): boolean {
+  if (s.state === "done") {
+    if (s.target.kind === "interrupt") return interruptSeen(s, row) || now - s.at >= DONE_MS;
+    return row?.status === "working" || now - s.at >= DONE_MS;
+  }
+  if (s.state !== "refused") return false;
+  switch (s.code) {
+    case "blocked": return row?.status !== "blocked";
+    case "stopped":
+    case "not_identified": return !!row?.status && row.status !== "stopped";
+    case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);
+    case "serve_down": return stale === "";
+  }
+  return false;
+}
+
+// settle is w without the sends whose outcomes have gone away; a done one joins the settled-sends list ("Sent from
+// this page"), newest first, once.
+export function settle(w: Writes, row: AgentRow | null, stale: string, now = Date.now()): Writes {
+  let next = w;
+  for (const s of Object.values(w.sent)) {
+    if (!gone(s, row, stale, now)) continue;
+    next = dismiss(next, s.target);
+    if (s.state === "done" && !next.settled.some((o) => o.callId === s.callId)) {
+      next = { ...next, settled: [s, ...next.settled] };
+    }
+  }
+  return next;
+}
+
+// tooLong is whether text is past a prompt's byte limit (0: no limit): the status line says so while typing and the
+// text is never sent.
+export function tooLong(text: string, limit: number): boolean {
+  return limit > 0 && new TextEncoder().encode(text).length > limit;
+}
+
+// An answer key's line (N1, docs/ui/agent-control.md): shown while the screen catches up, gone on the stream's next
+// status or screen. noteGone compares the note's time (ms) with that event's time.
+export const answerNote = (keys: string[]): string => `Pressed ${keys.join(" ")} · waiting for the screen`;
+export const noteGone = (at: number, eventAt: number): boolean => eventAt > at;
+
+// restoreWrites is saved writes as a page can use them: its drafts and sends come back, and a send saved as pending
+// comes back indeterminate, because no request is behind it any more: it may have landed, so Retry asks with its call
+// id (serve's first answer) and Dismiss drops it. A value that is not saved writes is an empty set.
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
+
+function restoredTarget(v: unknown): Target | null {
+  if (!isRecord(v)) return null;
+  if ((v.kind === "prompt" || v.kind === "interrupt") && typeof v.agent === "string" && v.agent) {
+    return { kind: v.kind, agent: v.agent };
+  }
+  if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
+  return null;
+}
+
+function restoredSent(v: unknown): Sent | null {
+  if (!isRecord(v)) return null;
+  const target = restoredTarget(v.target);
+  const state = v.state;
+  if (!target) return null;
+  if (state !== "done" && state !== "refused" && state !== "pending" && state !== "indeterminate") return null;
+  return {
+    target,
+    text: typeof v.text === "string" ? v.text : "",
+    callId: typeof v.callId === "string" ? v.callId : "",
+    state: state === "pending" ? "indeterminate" : state,
+    reply: typeof v.reply === "string" ? v.reply : "",
+    code: typeof v.code === "string" ? v.code : "",
+    why: typeof v.why === "string" ? v.why : "",
+    at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
+  };
+}
+
+export function restoreWrites(data: unknown): Writes {
+  const w = emptyWrites();
+  if (!isRecord(data)) return w;
+  if (isRecord(data.drafts)) {
+    for (const v of Object.values(data.drafts)) {
+      if (!isRecord(v)) continue;
+      const target = restoredTarget(v.target);
+      if (target && typeof v.text === "string" && v.text !== "") w.drafts[targetKey(target)] = { target, text: v.text };
+    }
+  }
+  if (isRecord(data.sent)) {
+    for (const v of Object.values(data.sent)) {
+      const s = restoredSent(v);
+      if (s) w.sent[targetKey(s.target)] = s;
+    }
+  }
+  if (Array.isArray(data.settled)) {
+    for (const v of data.settled) {
+      const s = restoredSent(v);
+      if (s?.state === "done") w.settled.push(s);
+    }
+  }
+  return w;
 }
 
 // answerOf is a write's answer as a send's state: serve's reply is done; the indeterminate code, an answer that never
