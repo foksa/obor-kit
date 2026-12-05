@@ -3,6 +3,8 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { termVars } from "../lib/sgr";
 import appCSS from "../app.css?raw";
+import screenSource from "./ScreenView.svelte?raw";
+import uiCSS from "@ui-sdk/core/web.css?raw";
 import ScreenView, { screenLine, type Mark, type Screen } from "./ScreenView.svelte";
 
 // ScreenView on ui-sdk's scroll area, in jsdom: a screen's rows (sgr.ts) on the terminal surface in a named region that
@@ -167,6 +169,51 @@ describe("ScreenView", () => {
     expect(rule.style.getPropertyValue("--rule")).toBe("var(--term-8)");
     expect(rule.textContent).toBe("────────");
     expect(plain.hasAttribute("data-painted") || plain.hasAttribute("data-rule")).toBe(false);
+  });
+
+  test("the outer border owns the edge: the scroll area's content has no inset and its root no border or radius; a painted row's background spans the row", async () => {
+    const { target, rowEls } = await render({ screen: ansi("\x1b[48;2;55;55;55m> hi     \x1b[0m") });
+    const root = target.querySelector<HTMLElement>(".screen [data-slot='scroll-area']");
+    const content = target.querySelector<HTMLElement>(".screen [data-slot='scroll-area-content']");
+    expect(root, "the scroll area's root in the screen block").not.toBeNull();
+    expect(content, "the scroll area's content in the screen block").not.toBeNull();
+    expect(root!.classList.contains("screen-area") && content!.classList.contains("screen-content"), "the override's targets").toBe(true);
+    // jsdom loads no css: ui-sdk's own scroll-area rules (web.css, with app.css's --ui-* map and .term tokens), then the
+    // component's rules (:global() unwrapped, @media blocks dropped) go in by hand, in the page's order
+    const uiRule = (slot: string) => uiCSS.match(new RegExp(`\\[data-slot="${slot}"\\] \\{[^}]*\\}`))?.[0] ?? "";
+    const tokens = appCSS.match(/\n:root \{[^}]*\}/)?.[0] ?? "";
+    const term = appCSS.match(/\n\.term \{[^}]*\}/)?.[0] ?? "";
+    const gutter = term.match(/--term-gutter: ([^;]+);/)?.[1];
+    expect(gutter, "precondition: app.css's .term has the gutter token").toMatch(/^[1-9]\d*px$/);
+    const own = (screenSource.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "")
+      .replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "")
+      .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+    const sdk = document.head.appendChild(document.createElement("style"));
+    // (jsdom drops a border shorthand that holds a var(): the root's border colour goes in as currentcolor)
+    sdk.textContent = tokens + term + uiRule("scroll-area").replace("var(--ui-border)", "currentcolor") + uiRule("scroll-area-content");
+    const sheet = document.head.appendChild(document.createElement("style"));
+    try {
+      const c = getComputedStyle(content!);
+      const r = getComputedStyle(root!);
+      expect(c.paddingRight, "precondition: ui-sdk insets the content").toBe("16px");
+      expect(c.paddingTop, "precondition: ui-sdk insets the content").toBe("12px");
+      expect(r.borderTopWidth, "precondition: ui-sdk borders the root").toBe("1px");
+      expect(r.borderRadius, "precondition: ui-sdk rounds the root").toBe("8px");
+      sheet.textContent = own;
+      const viewport = getComputedStyle(target.querySelector("[data-slot='scroll-area-viewport']")!);
+      expect(viewport.overflow, "precondition: the component's rules apply").toBe("auto");
+      expect([c.paddingTop, c.paddingRight, c.paddingBottom, c.paddingLeft]).toEqual(["0px", "0px", "0px", "0px"]);
+      expect([r.borderTopWidth, r.borderRightWidth, r.borderBottomWidth, r.borderLeftWidth]).toEqual(["0px", "0px", "0px", "0px"]);
+      expect(r.borderRadius).toBe("0px");
+      const [band] = rowEls();
+      expect(band.hasAttribute("data-painted")).toBe(true);
+      expect(band.style.backgroundColor, "the row element itself carries the band").toBe("rgb(55, 55, 55)");
+      expect(getComputedStyle(band).paddingRight, "the gutter is the row's own padding, under its background").toBe(gutter);
+      expect(getComputedStyle(band).paddingLeft).toBe(gutter);
+    } finally {
+      sheet.remove();
+      sdk.remove();
+    }
   });
 
   test("the surface's --term-* tokens in app.css's .term are sgr.ts's palette", () => {

@@ -109,7 +109,7 @@
   <ScrollArea stickToEnd controller={area} class="screen-area term">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region is reached by keyboard to scroll it) -->
     <ScrollAreaViewport class="screen-viewport" role="region" aria-label={label} tabindex={0} onscroll={scrolled}>
-      <ScrollAreaContent>
+      <ScrollAreaContent class="screen-content">
         {#if drawn === null}
           <p class="screen-empty">{empty}</p>
         {:else}
@@ -142,13 +142,18 @@
   .screen :global(.screen-area) {
     position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--term-bg); overflow: clip;
   }
+  /* the outer border owns the edge: ui-sdk's root keeps no border or radius of its own inside it, and its content no
+     inset, so a row reaches the surface's edge */
+  .screen :global(.screen-area[data-slot="scroll-area"]) { border: 0; border-radius: 0; }
+  .screen :global(.screen-content[data-slot="scroll-area-content"]) { padding: 0; }
   .screen :global(.screen-viewport) { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
-  /* 8 px of left gutter kept free for the dialog mark; rows reach the right edge so a painted row fills it */
+  /* rows reach both edges, their gutter (--term-gutter) inside them, so a painted row fills it; the dialog mark sits in
+     the left one */
   .screen-rows {
-    padding: 10px 0 10px 8px; font: 12px/1.5 var(--mono); color: var(--term-fg); white-space: pre; width: max-content;
+    padding: 10px 0; font: 12px/1.5 var(--mono); color: var(--term-fg); white-space: pre; width: max-content;
     min-width: 100%;
   }
-  .row { position: relative; min-height: 1.5em; padding: 0 12px 0 4px; }
+  .row { position: relative; min-height: 1.5em; padding: 0 var(--term-gutter); }
   .screen[data-wrap="true"] .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
   @media (max-width: 700px) {
     .screen-rows { font-size: 11.5px; }
@@ -161,11 +166,11 @@
   .row[data-rule] { height: 1.5em; overflow: hidden; white-space: pre; }
   .rule-text { color: transparent; }
   .row[data-rule]::after {
-    content: ""; position: absolute; left: 4px; right: 12px; top: 50%; height: 1px; background: var(--rule, var(--term-fg));
+    content: ""; position: absolute; left: var(--term-gutter); right: var(--term-gutter); top: 50%; height: 1px; background: var(--rule, var(--term-fg));
   }
   /* the dialog mark: a 2 px rule in the gutter; the tint only where the row has no painted background */
   .row[data-mark]::before {
-    content: ""; position: absolute; top: 0; bottom: 0; left: -6px; width: 2px; background: var(--wait);
+    content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: var(--wait);
   }
   .row[data-mark]:not([data-painted]) { background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
   .screen[data-stale] .screen-rows { opacity: 0.6; }
