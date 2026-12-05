@@ -37,9 +37,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   T-1759; RV-311/RV-312; **v0.50.1 shipped**. Terminal-layer deep dive (`docs/research/`, 12-04) → T-1760..T-1765 (a
   failed start never silent, one descriptor per terminal, Start required, herdr leftovers renamed); RV-313..RV-315
   closed; **v0.50.2 shipped**.
-- 12-05: Open rows of the v0.49.x advice deleted (done by T-1703..T-1713). In flight: T-1766 (one notify field, the
-  RV-315 note), T-1767 (rows for OpenCode's new tools, OC-L7; `Review: on merge`).
-- **Next:** review after T-1766/T-1767 if due; Rex field issues as they come; owner notifications stay parked (Ideas).
+- 12-05: Open rows of the v0.49.x advice deleted (done by T-1703..T-1713); T-1766 (one notify field), T-1767 (rows
+  for OpenCode's new tools, OC-L7) merged, RV-316 closed approved.
+- **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
 ## Owner decisions pending
 ## Later candidates
@@ -57,7 +57,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
-- (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) OC-L2 passes (the `[obor] read …` start prompt runs a turn); pi 18/18. Two leftovers: H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0); OC-L7 warns on 45 new OpenCode tools (`browser_*` and others) with no row in the transport's table: denied for obor's agents today (the safe side); classify them in `opencode/obor.js` with the next OpenCode task.
+- (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
 - (lead 12-01, nit for the next review's note) T-1701 prefixes another project's line twice: `[obor] [obor axis-alies] …`; a line starting with `[obor ` already counts as serve's (`personTyped`), so the prefix could be skipped for it.
