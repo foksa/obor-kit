@@ -11,7 +11,10 @@ import (
 	"sync"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
+
+	"obor/internal/terminal"
 )
 
 // OBOR_CALL_DEADLINE, in seconds (fractions allowed), is every method's deadline when set; unset or no
@@ -33,11 +36,13 @@ func TestCallDeadline(t *testing.T) {
 		{"", MethodDispatch, 15 * time.Second},
 		{"", MethodDrop, 15 * time.Second},
 		{"", MethodPrune, 90 * time.Second},
-		{"", MethodDrive, 75 * time.Second}, // serve holds its reply for the new drive's lane
+		{"", MethodDrive, 75 * time.Second},       // serve holds its reply for the new drive's lane
+		{"", MethodOwnerPrompt, 80 * time.Second}, // above serve's bound and every terminal's send bound
 		{"0.2", MethodAccept, 200 * time.Millisecond},
 		{"0.2", MethodTurn, 200 * time.Millisecond},
 		{"0.2", MethodStopped, 200 * time.Millisecond},
 		{"0.2", MethodDrive, 200 * time.Millisecond},
+		{"0.2", MethodOwnerPrompt, 200 * time.Millisecond},
 		{"bogus", MethodAccept, 15 * time.Second},
 	} {
 		t.Setenv("OBOR_CALL_DEADLINE", c.env)
@@ -69,7 +74,7 @@ func TestWaitsOnContext(t *testing.T) {
 	short := Waits{
 		Verdict: 1 * time.Second, Turn: 60 * time.Millisecond, StopFailure: 40 * time.Millisecond,
 		LeadLines: 30 * time.Millisecond, Prune: 900 * time.Millisecond, Drive: 70 * time.Millisecond,
-		RetryWait: 5 * time.Millisecond, Margin: 2 * time.Millisecond,
+		OwnerPrompt: 80 * time.Millisecond, RetryWait: 5 * time.Millisecond, Margin: 2 * time.Millisecond,
 	}
 	ctx := context.WithValue(context.Background(), WaitsKey{}, short)
 	for _, c := range []struct {
@@ -82,6 +87,7 @@ func TestWaitsOnContext(t *testing.T) {
 		{MethodLeadLines, 30 * time.Millisecond},
 		{MethodPrune, 900 * time.Millisecond},
 		{MethodDrive, 70 * time.Millisecond},
+		{MethodOwnerPrompt, 80 * time.Millisecond},
 	} {
 		if w, d := waitsFor(ctx, c.method); w != short || d != c.want {
 			t.Errorf("waitsFor(%s) under a test's waits = %+v, %v; want %+v's %v", c.method, w, d, short, c.want)
@@ -146,6 +152,69 @@ func TestVerdictDeadlineLine(t *testing.T) {
 			t.Errorf("Verdict(%s) error carries the transport's text: %q", method, err)
 		}
 	}
+}
+
+// An owner prompt's caller outlasts a slow send (a reply 65 s after the request, above the old 15 s default and under
+// every bound, is the caller's to read, not a deadline line) and, when it does give up first, says the send may still
+// land and names the screen to read before retrying: a retry with the same call id gets the first answer.
+func TestOwnerPromptDeadline(t *testing.T) {
+	if ownerPromptDeadline != terminal.OwnerPromptDeadline() || ownerPromptDeadline <= terminal.OwnerPromptTimeout() ||
+		ownerPromptDeadline <= terminal.HCSendBound {
+		t.Fatalf("precondition: the owner prompt deadline %s, serve's bound %s, hc's send bound %s; want the caller's "+
+			"the longest", ownerPromptDeadline, terminal.OwnerPromptTimeout(), terminal.HCSendBound)
+	}
+	call := func() *OwnerPromptReq {
+		return &OwnerPromptReq{Envelope: Envelope{Root: "/p", CallID: "o1"}, To: "pj-lead", Text: "hi", Source: PromptCLI}
+	}
+	t.Run("under the bound", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer server.Close()
+				if _, err := bufio.NewReader(server).ReadBytes('\n'); err != nil {
+					return
+				}
+				time.Sleep(65 * time.Second)
+				_, _ = server.Write([]byte(`{"reply":"PROMPTED pj-lead (typed into pane w1:p1)"}` + "\n"))
+			}()
+			const want = "PROMPTED pj-lead (typed into pane w1:p1)"
+			got, err := verdict(context.Background(), oneConn(client), call())
+			if err != nil || got != want {
+				t.Errorf("an owner prompt answered 65 s on: %q, %v; want %q", got, err, want)
+			}
+			<-done // the fake terminal's send, even when the old deadline ended the call first
+		})
+	})
+	t.Run("gave up", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			client, server := net.Pipe()
+			defer client.Close()
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				defer server.Close()
+				if _, err := bufio.NewReader(server).ReadBytes('\n'); err != nil {
+					return
+				}
+				_, _ = io.Copy(io.Discard, server) // no answer: the caller gives up first
+			}()
+			_, err := verdict(context.Background(), oneConn(client), call())
+			want := "obor serve did not answer owner_prompt in 1m20s: the send may still land; check the agent's screen " +
+				"(obor read pj-lead) before retrying — a retry with the same call id gets the first answer"
+			if err == nil || err.Error() != want {
+				t.Errorf("an owner prompt the caller gave up on: %v; want %q", err, want)
+			}
+			<-done // the caller closed the connection under the fake server's read
+		})
+	})
+}
+
+// oneConn is a verdict's connection opener on c: an in-memory pipe a testing/synctest bubble can wait on.
+func oneConn(c net.Conn) func(context.Context) (net.Conn, error) {
+	return func(context.Context) (net.Conn, error) { return c, nil }
 }
 
 // A lead_lines verdict names the instant its call ends, so serve records what it hands only while the hook that
@@ -356,7 +425,8 @@ func TestRefusalCode(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
-	_, err = Verdict(context.WithValue(ctx, WaitsKey{}, Waits{Verdict: 100 * time.Millisecond, RetryWait: 10 * time.Millisecond,
+	_, err = Verdict(context.WithValue(ctx, WaitsKey{}, Waits{Verdict: 100 * time.Millisecond,
+		OwnerPrompt: 100 * time.Millisecond, RetryWait: 10 * time.Millisecond,
 		Margin: 50 * time.Millisecond}),
 		dir+"/none.sock", req)
 	if err == nil || !Absent(err) || codeOf(err) != "" {

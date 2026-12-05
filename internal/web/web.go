@@ -45,6 +45,7 @@ import (
 	"obor/internal/help"
 	"obor/internal/project"
 	"obor/internal/store"
+	"obor/internal/terminal"
 	"obor/internal/view"
 )
 
@@ -100,8 +101,14 @@ type Server struct {
 // errServeDown is a request the project's serve cannot take: it is not running (503).
 var errServeDown = errors.New("obor serve is not running")
 
-// callWait bounds a POST's request to serve: inside the socket's own 10 s per connection.
-const callWait = 12 * time.Second
+// callWait bounds a POST's request to serve: inside the socket's own 10 s per connection, or an owner prompt's own
+// deadline, above every terminal's send bound.
+func callWait(c wire.Req) time.Duration {
+	if _, ok := c.(*wire.OwnerPromptReq); ok {
+		return terminal.OwnerPromptDeadline()
+	}
+	return 12 * time.Second
+}
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
@@ -675,7 +682,7 @@ func readBody(w http.ResponseWriter, r *http.Request, v any) bool {
 // 503 when serve is not running, 400 with serve's refusal.
 func (s *Server) ask(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
 	*c.Env() = wire.Envelope{Root: p.Root, CallID: wire.NewCallID()}
-	ctx, cancel := context.WithTimeout(r.Context(), callWait)
+	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
 	call := s.Call
 	if call == nil {

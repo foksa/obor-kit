@@ -59,9 +59,11 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   first error ends the stream once (`Err`, `Close`). The terminal adapters' event streams (`hc`, `rex`) run on it.
 - `terminal`: each terminal obor drives panes through as data, one `Descriptor` per terminal (`terminal.All`: herdr,
   hc, rex): its pane variable, identity names, the variables that pick its server, its socket variable, manual, group
-  word and the CLIs that drive it with their reads. It imports no obor package; every per-terminal table outside the
-  adapters reads it (config's kinds, project's pane variables and identity names, the guard's CLI rules and banner, the
-  usage lines, testkit's isolation, cmd/obor's terminal rows).
+  word, the longest prompt it takes and the bound on one send, and the CLIs that drive it with their reads. The owner
+  prompt's caller deadline and serve's operation bound derive from the longest send bound (`OwnerPromptDeadline`,
+  `OwnerPromptTimeout`). It imports no obor package; every per-terminal table outside the adapters reads it (config's
+  kinds, project's pane variables and identity names, the guard's CLI rules and banner, the usage lines, testkit's
+  isolation, cmd/obor's terminal rows).
 - `osnotify`: a desktop notification for a terminal that has none of its own (`Notifier.Show`: osascript on macOS,
   a reason elsewhere); `hc` and `rex` answer `port.Panes.Notify` with it.
 - `inbox`: the one post into an agent's session inbox, `app.Poster`: `Poster{Root, Kinds}.Post` reads the project's
@@ -291,8 +293,9 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `Method*`, `Call`, `Request`/`Answer`, `Ask`, `Verdict` (with its retries and `OBOR_CALL_DEADLINE`), `SocketPath`,
   `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
   `Scratch*`) and the `Backup` client. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
-  one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`, `store` and `project`, never `app`; `mcp`, `launch`,
-  `checks`, `view` and `web` import it instead of `app`. `Listen` and the handlers stay in `app`.
+  one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`, `store`,
+  `project` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it instead of `app`. `Listen`
+  and the handlers stay in `app`.
 - `app/describe` (core, a leaf below `app`): a record as the readers word it, decoded with the types serve writes it
   with: `Describe` (`Described`, the event list's line and the facts the pages read), the event kinds
   (`Kind*`: the web's icons and filters), `NeedsText` (a needs-you fact's text) and `Age` (an age as obor status

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net"
 	"obor/internal/app/wire"
+	"obor/internal/terminal"
 	"obor/internal/version"
 	"sort"
 	"strings"
@@ -17,6 +18,11 @@ import (
 // requestTimeout bounds a socket request's effect (a resolved's Git). It outlasts the connection's 10 s: an effect
 // the caller stopped waiting for still completes, its reply stored for the repeated call id.
 const requestTimeout = time.Minute
+
+// ownerPromptTimeout bounds an owner prompt's effect: terminal.OwnerPromptTimeout, above every terminal's send bound,
+// so serve does not cut a send the terminal still holds; the caller's deadline (terminal.OwnerPromptDeadline)
+// outlasts it.
+var ownerPromptTimeout = terminal.OwnerPromptTimeout()
 
 // Listen answers the app socket's requests on ln until it is closed: one request line per connection. A request's
 // effect runs under the daemon's lifetime and requestTimeout; once Serve has ended, a connection is closed unanswered.
@@ -138,7 +144,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodTurn:         handle(a.turnCall),
 		wire.MethodLeadLines:    handle(a.leadLinesCall),
 		wire.MethodOwnerTyped:   handle(a.ownerTypedCall),
-		wire.MethodOwnerPrompt:  handle(timed(a, a.ownerPromptCall)),
+		wire.MethodOwnerPrompt:  handle(timedFor(a, ownerPromptTimeout, a.ownerPromptCall)),
 		wire.MethodInbox:        handle(a.inboxCall),
 		wire.MethodSession:      handle(a.sessionCall),
 		wire.MethodStarted:      handle(a.startedCall),
@@ -171,8 +177,13 @@ func handle[R any](f func(R) (string, error)) handler {
 // timed is f under the daemon's lifetime and requestTimeout: a dispatch's and a drive's effect outlives a caller that
 // stopped waiting.
 func timed[R any](a *App, f func(context.Context, R) (string, error)) func(R) (string, error) {
+	return timedFor(a, requestTimeout, f)
+}
+
+// timedFor is timed under d: an effect with its own bound.
+func timedFor[R any](a *App, d time.Duration, f func(context.Context, R) (string, error)) func(R) (string, error) {
 	return func(r R) (string, error) {
-		ctx, cancel := context.WithTimeout(a.life, requestTimeout)
+		ctx, cancel := context.WithTimeout(a.life, d)
 		defer cancel()
 		return f(ctx, r)
 	}

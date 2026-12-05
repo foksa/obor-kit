@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"obor/internal/terminal"
 	"obor/internal/version"
 )
 
@@ -48,9 +49,22 @@ func NewCallID() string {
 // union's keys less the ones no serve reads for its method (request_test.go's drops), never a promise of the old
 // bytes. The call has its method's deadline
 // (callDeadline) or ctx's, the earlier; the waits a test puts on ctx (WaitsKey) replace the table and its retries'
-// waits. A call its deadline ends says serve may still be working on it. A DeadlineReq
-// carries that instant when it is sent, so serve lands nothing a caller that gave up would never see.
+// waits. A call its deadline ends says serve may still be working on it; an owner prompt's says more (gaveUp). A
+// DeadlineReq carries that instant when it is sent, so serve lands nothing a caller that gave up would never see.
 func Verdict(ctx context.Context, path string, r Req) (string, error) {
+	return verdict(ctx, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "unix", path)
+		if err != nil {
+			return nil, dialErr(path, err)
+		}
+		return c, nil
+	}, r)
+}
+
+// verdict is Verdict over open, which dials one attempt's connection: production's dials the socket at path, a test's
+// an in-memory pipe (which a testing/synctest bubble can wait on).
+func verdict(ctx context.Context, open func(context.Context) (net.Conn, error), r Req) (string, error) {
 	method := r.Method()
 	w, d := waitsFor(ctx, method)
 	if dl, ok := ctx.Deadline(); ok { // ctx's earlier deadline is the one that ends the call
@@ -69,15 +83,26 @@ func Verdict(ctx context.Context, path string, r Req) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("%s: %v", method, err)
 	}
-	ans, err := verdictAsk(ctx, path, Request{Method: method, Call: b}, w)
+	ans, err := verdictAsk(ctx, open, Request{Method: method, Call: b}, w)
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) && cut(err) {
-			return "", fmt.Errorf("obor serve did not answer %s in %s: it may still be working on it (obor status shows whether it landed)",
-				method, d.Round(time.Millisecond))
+			return "", gaveUp(r, d)
 		}
 		return "", err
 	}
 	return ans.Reply, nil
+}
+
+// gaveUp is a call its deadline ended: serve may still be working on it. An owner prompt's says the send may have
+// landed, and names the screen to read before retrying; a retry with the same call id gets the first answer.
+func gaveUp(r Req, d time.Duration) error {
+	if p, ok := r.(*OwnerPromptReq); ok {
+		return fmt.Errorf("obor serve did not answer %s in %s: the send may still land; check the agent's screen "+
+			"(obor read %s) before retrying — a retry with the same call id gets the first answer",
+			r.Method(), d.Round(time.Millisecond), p.To)
+	}
+	return fmt.Errorf("obor serve did not answer %s in %s: it may still be working on it (obor status shows whether it landed)",
+		r.Method(), d.Round(time.Millisecond))
 }
 
 // Notify sends the request r once to the app listening at path, its envelope stamped with this binary's version, and
@@ -125,6 +150,10 @@ const (
 	driveDeadline       = 75 * time.Second // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
 )
 
+// ownerPromptDeadline is an owner prompt's caller deadline: terminal.OwnerPromptDeadline, above serve's own bound and
+// so above every terminal's send bound, so a send the terminal still holds reaches it first.
+var ownerPromptDeadline = terminal.OwnerPromptDeadline()
+
 // The retries' production waits: a call waits RetryWait between attempts, and none starts later than Margin before
 // its deadline, so the last attempt still has time to be answered.
 const (
@@ -136,8 +165,8 @@ const (
 // shorter ones a test puts on a call's context under WaitsKey, so a serve restart it wants to survive costs it tens of
 // milliseconds instead of seconds.
 type Waits struct {
-	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive time.Duration
-	RetryWait, Margin                                          time.Duration
+	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive, OwnerPrompt time.Duration
+	RetryWait, Margin                                                       time.Duration
 }
 
 // WaitsKey is the context key of a call's waits: a test gives one call short ones with
@@ -153,6 +182,7 @@ var waits = Waits{
 	Inbox:       inboxDeadline,
 	Prune:       pruneDeadline,
 	Drive:       driveDeadline,
+	OwnerPrompt: ownerPromptDeadline,
 	RetryWait:   askRetryWait,
 	Margin:      askMargin,
 }
@@ -172,6 +202,8 @@ func (w Waits) deadline(method string) time.Duration {
 		return w.Prune
 	case MethodDrive:
 		return w.Drive
+	case MethodOwnerPrompt:
+		return w.OwnerPrompt
 	}
 	return w.Verdict
 }
@@ -206,13 +238,13 @@ func ask(ctx context.Context, path string, req Request) (Answer, error) {
 // nothing (serve binds only once its project is loaded, so a restart is a socket not there yet), and a reply lost
 // after the request was written is sent again with the same call id, which the app's stored reply answers
 // (docs/state-model.md, class F). Any other error, the app's refusal included, is returned at once.
-func verdictAsk(ctx context.Context, path string, req Request, w Waits) (Answer, error) {
+func verdictAsk(ctx context.Context, open func(context.Context) (net.Conn, error), req Request, w Waits) (Answer, error) {
 	last := time.Now().Add(-w.Margin) // no deadline: one attempt
 	if d, ok := ctx.Deadline(); ok {
 		last = d.Add(-w.Margin)
 	}
 	for {
-		ans, err := askOnce(ctx, path, req)
+		ans, err := askOpen(ctx, open, req)
 		if err == nil || ctx.Err() != nil || !(absent(err) || lostReply(err)) {
 			return ans, err
 		}
@@ -262,23 +294,36 @@ func dialErr(path string, err error) error {
 }
 
 // cut is a transport failure the call's own deadline caused: ctx closed the connection under the read (net.ErrClosed,
-// "use of closed network connection") or ended the dial. A verdict maps it to the deadline's own line.
+// "use of closed network connection"; io.ErrClosedPipe on an in-memory pipe) or ended the dial. A verdict maps it to
+// the deadline's own line.
 func cut(err error) bool {
-	return errors.Is(err, net.ErrClosed) || errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded)
+	return errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, os.ErrDeadlineExceeded) ||
+		errors.Is(err, context.DeadlineExceeded)
 }
 
 // askOnce is one request on its own connection; see ask.
 func askOnce(ctx context.Context, path string, req Request) (Answer, error) {
+	return askOpen(ctx, func(ctx context.Context) (net.Conn, error) {
+		var d net.Dialer
+		c, err := d.DialContext(ctx, "unix", path)
+		if err != nil {
+			return nil, dialErr(path, err)
+		}
+		return c, nil
+	}, req)
+}
+
+// askOpen is one request on the connection open makes; see ask.
+func askOpen(ctx context.Context, open func(context.Context) (net.Conn, error), req Request) (Answer, error) {
 	// A caller with no deadline still has one; a caller's own (a verdict's table) is its own.
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, verdictDeadline)
 		defer cancel()
 	}
-	var d net.Dialer
-	c, err := d.DialContext(ctx, "unix", path)
+	c, err := open(ctx)
 	if err != nil {
-		return Answer{}, dialErr(path, err)
+		return Answer{}, err
 	}
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })

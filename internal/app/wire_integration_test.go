@@ -98,6 +98,7 @@ var shortWaits = wire.Waits{
 	Inbox:       30 * time.Millisecond,
 	Prune:       2 * time.Second,
 	Drive:       2 * time.Second,
+	OwnerPrompt: 2 * time.Second,
 	RetryWait:   5 * time.Millisecond,
 	Margin:      15 * time.Millisecond,
 }
