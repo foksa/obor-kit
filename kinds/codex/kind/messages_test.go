@@ -45,7 +45,7 @@ func TestMessages(t *testing.T) {
 			{role: "result", text: "x body", id: "mcp1"}}},
 		{"mcp-error", true, []row{{role: "tool", text: "{}", id: "mcp2", name: "read/file"},
 			{role: "result", text: "denied", id: "mcp2", err: true}}},
-		{"file-change", true, []row{{role: "tool", text: "/w/a.go\n/w/b.go", id: "f1", name: "FileChange"},
+		{"file-change", true, []row{{role: "tool", text: "/w/a.go ⏎ /w/b.go", id: "f1", name: "FileChange"},
 			{role: "result", text: "completed", id: "f1"}}},
 		{"response-item", true, nil},
 		{"reasoning", true, nil},
@@ -59,7 +59,7 @@ func TestMessages(t *testing.T) {
 			{role: "result", text: "a.go\nb.go", id: "cmd1", line: 4},
 			{role: "tool", text: `{"path":"/w/x.go"}`, id: "mcp1", name: "read/file", line: 5},
 			{role: "result", text: "x body", id: "mcp1", line: 5},
-			{role: "tool", text: "/w/a.go\n/w/b.go", id: "f1", name: "FileChange", line: 6},
+			{role: "tool", text: "/w/a.go ⏎ /w/b.go", id: "f1", name: "FileChange", line: 6},
 			{role: "result", text: "completed", id: "f1", line: 6},
 		}},
 	} {

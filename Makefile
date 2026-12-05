@@ -270,8 +270,8 @@ vulncheck:
 # Pinned; the module cache comes before the proxy, so a warm cache needs no network (a Codex sandbox has none).
 # Test support (herdrtest, hctest, testkit, herdrapptest) is excepted. port.Blocked is the port's predicate of a blocked
 # refusal: the prompt guard's refusal answers it, and the tests of the guard and of each adapter's native refusal read
-# it. agents.MessagesOf (with its cutText) is the one read of a kind's chat rows, which no command makes yet (the agent
-# console's Chat view will); its tests and the kinds' read it.
+# it. agents.MessagesOf (with its cutText and oneLine) is the one read of a kind's chat rows, which no command makes
+# yet (the agent console's Chat view will); its tests and the kinds' read it.
 # -tags conformance,release,integration:
 # tests/conformance's main and tests/release are behind those tags, and their untagged files (conformance's report.go)
 # are reached only from them; integration is the gate's tag too, so a tagged file is analysed as it is tested.
@@ -280,7 +280,8 @@ deadcode:
 	out=$$(printf '%s\n' "$$out" | grep -v -e '/herdrtest/' -e '/hctest/' -e '/testkit/' -e '/herdrapptest/' \
 	  -e '^internal/app/port/terminal\.go:[0-9:]*: unreachable func: Blocked$$' \
 	  -e '^internal/agents/messages\.go:[0-9:]*: unreachable func: MessagesOf$$' \
-	  -e '^internal/agents/messages\.go:[0-9:]*: unreachable func: cutText$$'); \
+	  -e '^internal/agents/messages\.go:[0-9:]*: unreachable func: cutText$$' \
+	  -e '^internal/agents/messages\.go:[0-9:]*: unreachable func: oneLine$$'); \
 	if [ -n "$$out" ]; then printf '%s\n' "$$out"; exit 1; fi
 
 # upgrade-check: a project made by the previous release survives this build installed over it. The previous

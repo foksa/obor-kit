@@ -57,6 +57,54 @@ func TestMessagesOfCutsToolAndResultText(t *testing.T) {
 	}
 }
 
+// MessagesOf makes a tool row's Text one line before its cut: each run of line breaks is " ⏎ ", with leading and
+// trailing space trimmed; a result's, user's and assistant's text keeps its newlines.
+func TestMessagesOfToolTextIsOneLine(t *testing.T) {
+	for _, c := range []struct{ name, in, want string }{
+		{"a heredoc command", "cat <<EOF\nhello\nEOF", "cat <<EOF ⏎ hello ⏎ EOF"},
+		{"a CRLF and a run of breaks", "one\r\ntwo\rthree\n\nfour", "one ⏎ two ⏎ three ⏎ four"},
+		{"paths joined by newlines", "a/b.go\nc/d.go", "a/b.go ⏎ c/d.go"},
+		{"a trailing break and spaces", "  ls -la\n", "ls -la ⏎"},
+	} {
+		k := &chatKind{caps: agents.Caps{Messages: true}, msgs: []agents.Message{
+			{Role: agents.RoleTool, Text: c.in, ID: "t1", Name: "Bash"},
+		}}
+		msgs, known := agents.MessagesOf(k, []byte("x\n"))
+		if !known || len(msgs) != 1 {
+			t.Fatalf("%s: MessagesOf = %d rows, known %v; want the kind's 1", c.name, len(msgs), known)
+		}
+		if got := msgs[0].Text; got != c.want {
+			t.Errorf("%s: tool text %q, want %q", c.name, got, c.want)
+		}
+	}
+	text := "one\n two\r\nthree "
+	for _, role := range []string{agents.RoleUser, agents.RoleAssistant, agents.RoleResult} {
+		k := &chatKind{caps: agents.Caps{Messages: true}, msgs: []agents.Message{{Role: role, Text: text, ID: "t1"}}}
+		msgs, _ := agents.MessagesOf(k, []byte("x\n"))
+		if msgs[0].Text != text {
+			t.Errorf("%s keeps its newlines: %q, want %q", role, msgs[0].Text, text)
+		}
+	}
+}
+
+// A tool Text is joined before it is cut: the cut still lands on a rune boundary after the join.
+func TestMessagesOfJoinsThenCutsAtARuneBoundary(t *testing.T) {
+	in := strings.Repeat("a", agents.MessageCut-1) + "é\nrest"
+	joined := strings.Repeat("a", agents.MessageCut-1) + "é ⏎ rest"
+	if len(joined) <= agents.MessageCut || utf8.RuneStart(joined[agents.MessageCut]) {
+		t.Fatalf("precondition: joined %d bytes, a rune's middle at MessageCut", len(joined))
+	}
+	k := &chatKind{caps: agents.Caps{Messages: true}, msgs: []agents.Message{
+		{Role: agents.RoleTool, Text: in, ID: "t1", Name: "Bash"},
+	}}
+	msgs, _ := agents.MessagesOf(k, []byte("x\n"))
+	want := strings.Repeat("a", agents.MessageCut-1)
+	if m := msgs[0]; m.Text != want || !m.Cut || !utf8.ValidString(m.Text) {
+		t.Errorf("tool text: %d bytes, Cut %v, valid %v; want %d (the rune left out), Cut, valid", len(m.Text), m.Cut,
+			utf8.ValidString(m.Text), len(want))
+	}
+}
+
 // A kind without Caps.Messages is never asked: no rows, not known.
 func TestMessagesOfAsksOnlyAKindWithTheFact(t *testing.T) {
 	k := &chatKind{msgs: []agents.Message{{Role: agents.RoleUser, Text: "hi"}}}
