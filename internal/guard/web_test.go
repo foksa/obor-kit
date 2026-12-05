@@ -18,16 +18,18 @@ func webWriteCases(P, L, url string) []tc {
 	}
 }
 
-// TestWebWriteAgentRoutesDenied: the agent-session writes under /api/v1/agent/ are denied, in the three loopback
-// spellings and with any port (obor web's own, a tunnel's, an --listen port).
+// TestWebWriteAgentRoutesDenied: the agent-session writes /api/v1/agent/prompt and /api/v1/agent/interrupt are
+// denied, with and without a query string, in the three loopback spellings and with any port (obor web's own, a
+// tunnel's, an --listen port).
 func TestWebWriteAgentRoutesDenied(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
 	var cases []tc
 	for _, url := range []string{
 		"http://127.0.0.1:8787/api/v1/agent/prompt",
+		"http://127.0.0.1:8787/api/v1/agent/prompt?project=pj",
 		"http://localhost:8788/api/v1/agent/interrupt",
-		"http://[::1]:9000/api/v1/agent/answer",
+		"http://[::1]:9000/api/v1/agent/interrupt?project=pj",
 	} {
 		cases = append(cases, webWriteCases(f.P, f.L, url)...)
 	}
@@ -56,7 +58,8 @@ func TestWebWritePauseDenied(t *testing.T) {
 	check(t, f.Project, webWriteCases(f.P, f.L, "http://[::1]/api/pause#x"))
 }
 
-// TestWebReadRouteAllowed: a read route at the same address is no write: /api/v1/agents is allowed to every agent.
+// TestWebReadRouteAllowed: a read route at the same address is no write: /api/v1/agents and the agent-session reads
+// /api/v1/agent/screen and /api/v1/agent/stream are allowed to every agent.
 func TestWebReadRouteAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -64,6 +67,9 @@ func TestWebReadRouteAllowed(t *testing.T) {
 		bash("worker", f.L, "curl http://127.0.0.1:8787/api/v1/agents?project=pj", ""),
 		bash("reviewer", f.P, "curl -s http://localhost:8787/api/v1/agents", ""),
 		bash("lead", f.P, "curl http://[::1]:8787/api/v1/agents", ""),
+		bash("worker", f.L, "curl http://127.0.0.1:8787/api/v1/agent/screen?project=pj", ""),
+		bash("reviewer", f.P, "curl -s http://localhost:8787/api/v1/agent/screen", ""),
+		bash("lead", f.P, "curl http://[::1]:8787/api/v1/agent/stream", ""),
 	})
 }
 
