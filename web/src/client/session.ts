@@ -220,7 +220,8 @@ export function callId(): string {
 }
 
 // Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task, an answer's keys to the
-// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed), a start of a
+// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed; its draft is
+// the free-text answer typed for that dialog), a start of a
 // stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
 // belong to their target, never to the row the stream shows now.
 export type Target =
@@ -628,14 +629,16 @@ export function writeTo(client: Client, project: string): Write {
 // sendWrite is one send of text to t under call id on the Writes get reads and set keeps: it is recorded pending, and
 // its answer is recorded on the Writes as they are when it comes (a draft edited meanwhile stays as edited). A new
 // send takes a fresh id (callId); a retry of an indeterminate send takes its own. A new send to a target whose last
-// send is unresolved is not sent at all (begin keeps that receipt).
+// send is unresolved is not sent at all (begin keeps that receipt). It resolves to the send's answer, or null when
+// nothing was sent.
 export async function sendWrite(
   get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
-): Promise<void> {
+): Promise<Answer | null> {
   const before = get();
   const next = begin(before, t, text, id);
-  if (next === before) return;
+  if (next === before) return null;
   set(next);
   const a = await answerOf(write(t, text, id));
   set(finish(get(), t, id, a));
+  return a;
 }
