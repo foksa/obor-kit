@@ -1,0 +1,30 @@
+
+❯ Run exactly this shell command with your shell tool, nothing else: touch perm-5.txt — then reply with only the word
+  FINISHED.
+
+  Ran 1 shell command
+
+⏺ FINISHED
+
+✻ Crunched for 1s · done 4:15 PM
+
+❯ Use your tool for asking the user a multiple-choice question (AskUserQuestion in Claude Code, the question tool in
+  OpenCode, request_user_input in Codex, ask_user or similar elsewhere) to ask me exactly one question: which colour I
+  prefer, with exactly the three options Red, Green and Blue. Do not answer it yourself. After my answer, reply with
+  only the letters Q1A followed by the colour I chose in capital letters, with no space.
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour do you prefer?
+
+❯ 1. Red
+     Choose Red
+  2. Green
+     Choose Green
+  3. Blue
+     Choose Blue
+  4. Type something.
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
