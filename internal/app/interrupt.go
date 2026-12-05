@@ -121,7 +121,13 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 		brief = b.Seq()
 	}
 	a.mu.Unlock()
-	d := event.Interrupted{Agent: c.Agent, Task: task, Brief: brief, Turn: turn, Source: c.Source, Pane: w.Pane.ID,
+	// The request's envelope names the target, not the caller (its one exception): the role says whether the lead or
+	// the owner ended the turn.
+	from := "owner"
+	if c.Role != "" {
+		from = c.Role
+	}
+	d := event.Interrupted{From: from, Agent: c.Agent, Task: task, Brief: brief, Turn: turn, Source: c.Source, Pane: w.Pane.ID,
 		Call: c.CallID, Reply: line}
 	if !a.record(p, event.Record{Task: event.InterruptTask, Step: event.StepInterrupted, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("interrupt: the event log of %s refused it", p.name)
