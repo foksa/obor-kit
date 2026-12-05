@@ -190,8 +190,8 @@
           <Section title="Sent from this page" count={mine.length}>
             <div class="card">
               {#each mine as s (s.callId)}
-                <SentRow verb={s.target.kind} text={s.text || (s.target.kind === "answer" ? s.target.keys.join(" ") : "")}
-                  outcome={s.reply} at={s.at / 1000} call={s.callId} />
+                <SentRow verb={s.target.kind} text={s.text} outcome={s.reply} at={s.at / 1000} call={s.callId}
+                  keys={s.target.kind === "answer" ? s.target.keys : []} fresh={s.target.kind === "start" && s.target.fresh} />
               {/each}
             </div>
           </Section>
