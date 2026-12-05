@@ -136,12 +136,22 @@ export interface AgentStatus {
   lane?: string;
   task?: string;
   status: string;
+  // Waits is why the agent waits on the owner without a dialog, when serve derives one from its folded state (an
+  // interrupted lane worker or role brief, the lead's owner-wait): the line to show and since when (epoch seconds).
+  waits?: WaitStatus;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
   transcript?: string;
   started?: number;
   hint?: string;
+}
+
+// WaitStatus is an agent's wait on the owner: why it waits (the line the page shows as is) and since when (epoch
+// seconds, the fact's time). A blocked pane's dialog is no wait of its own.
+export interface WaitStatus {
+  why: string;
+  since: number;
 }
 
 export interface MessageStatus {
@@ -310,15 +320,19 @@ export interface LaneDot {
   job?: Job;
 }
 
-// Waiting is an agent whose pane waits for the owner's input (serve's status blocked): its name, role (a lane's
-// worker: "worker", with its lane), since when (epoch seconds; absent: unknown) and its pane's note (what it waits
-// for, as the terminal says: hc's blocked kind and msg; absent: none).
+// Waiting is an agent whose pane waits for the owner's input (serve's status blocked) or that serve's status says waits
+// on the owner: its name, role (a lane's worker: "worker", with its lane), since when (epoch seconds; absent: unknown),
+// its pane's note (what it waits for, as the terminal says: hc's blocked kind and msg; absent: none), and, for a wait on
+// the owner, why, since when and the line to show. An agent that is both is one entry.
 export interface Waiting {
   agent: string;
   role: string;
   lane?: string;
   since?: number;
   note?: string;
+  waits?: string;
+  waits_since?: number;
+  waits_why?: string;
 }
 
 export interface ProjectsEntry {
@@ -602,8 +616,9 @@ export interface Can {
 }
 
 // AgentRow is one agent of /api/v1/agents and a stream's status event: its role class (lead, role, drive, worker), its
-// lane's task, its pane's status, note and since (epoch seconds), its verbs, and the longest prompt in bytes its
-// terminal types whole when it can be prompted (absent: no prompt, or none known).
+// lane's task, its pane's status, note and since (epoch seconds), why it waits on the owner when serve knows (waits,
+// waits_since, waits_why), its verbs, and the longest prompt in bytes its terminal types whole when it can be prompted
+// (absent: no prompt, or none known).
 export interface AgentRow {
   name: string;
   role: string;
@@ -611,6 +626,9 @@ export interface AgentRow {
   status?: string;
   note?: string;
   since?: number;
+  waits?: string;
+  waits_since?: number;
+  waits_why?: string;
   can: Can;
   prompt_max?: number;
 }

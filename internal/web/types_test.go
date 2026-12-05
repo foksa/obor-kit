@@ -43,6 +43,7 @@ var goStructs = map[string]reflect.Type{
 	"Pause":            reflect.TypeOf(view.Pause{}),
 	"PendingStep":      reflect.TypeOf(wire.PendingStep{}),
 	"AgentStatus":      reflect.TypeOf(wire.AgentStatus{}),
+	"WaitStatus":       reflect.TypeOf(wire.WaitStatus{}),
 	"MessageStatus":    reflect.TypeOf(wire.MessageStatus{}),
 	"WatchStatus":      reflect.TypeOf(wire.WatchStatus{}),
 	"Idle":             reflect.TypeOf(view.Idle{}),

@@ -228,7 +228,7 @@ func (o *Outbox) Move(q *Line, e Event) {
 // had one), whether that work is in the log (fact worked), its agent's stop on a usage limit in force (nil: none), whether a turn that ended that stop is
 // followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
 // interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish) with that turn's id
-// ("": its kind's evidence gives none). Those are the fold's
+// ("": its kind's evidence gives none) and the fact's time. Those are the fold's
 // (worked also SawWork's). Logging (app's logWorked records its fact worked now: its claim, not folded), where its
 // agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
 type Brief struct {
@@ -241,6 +241,7 @@ type Brief struct {
 	followed    bool
 	interrupted bool
 	interruptOf string
+	interruptAt time.Time
 
 	Logging bool
 	Term    string    // the terminal (identity.TermOf) its agent was last identified in ("": not seen since replay)
@@ -271,6 +272,9 @@ func (b *Brief) Interrupted() bool { return b.interrupted }
 
 // InterruptTurn is the id of the turn that was interrupted, while Interrupted ("": its kind's evidence gives none).
 func (b *Brief) InterruptTurn() string { return b.interruptOf }
+
+// InterruptAt is when the brief's agent was interrupted, while Interrupted (zero: not interrupted).
+func (b *Brief) InterruptAt() time.Time { return b.interruptAt }
 
 // Stop is a copy of the brief's agent's stop in force (nil: none).
 func (b *Brief) Stop() *RoleStop {
@@ -306,12 +310,12 @@ func (o *Outbox) SawWork(agent string) {
 	}
 }
 
-// Interrupt folds an interrupt of agent's brief seq (app's foldInterrupt; an older brief's does not mark a newer
-// one): interrupted until its next turn (fact turned), turn the interrupted turn's id, no turn followed, no ready
-// status seen since.
-func (o *Outbox) Interrupt(agent string, seq int64, turn string) {
+// Interrupt folds an interrupt of agent's brief seq at at (app's foldInterrupt; an older brief's does not mark a newer
+// one): interrupted until its next turn (fact turned), turn the interrupted turn's id, its time, no turn followed, no
+// ready status seen since.
+func (o *Outbox) Interrupt(agent string, seq int64, turn string, at time.Time) {
 	if b := o.briefs[agent]; b != nil && b.seq == seq {
-		b.interrupted, b.interruptOf, b.followed, b.IdleSeen = true, turn, false, false
+		b.interrupted, b.interruptOf, b.interruptAt, b.followed, b.IdleSeen = true, turn, at, false, false
 	}
 }
 
@@ -455,7 +459,7 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 			b.stop = &RoleStop{Seq: r.Seq, At: e.At, Line: d.Line, Turn: d.Turn, Reset: d.Reset}
 			b.worked, b.logged, b.followed = false, false, false
 			if d.Turn != "" { // a transcript's turn stopped: one after any interrupt (app's turnDecide), which it ends
-				b.interrupted, b.interruptOf = false, ""
+				b.interrupted, b.interruptOf, b.interruptAt = false, "", time.Time{}
 			}
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepTurned:
@@ -463,7 +467,7 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		_ = json.Unmarshal(r.Data, &d)
 		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // the turn's start: followed, its work not seen yet
 			// (a lingering status of the stopped or interrupted turn is not); its end: the work done
-			b.stop, b.interrupted, b.interruptOf = nil, false, ""
+			b.stop, b.interrupted, b.interruptOf, b.interruptAt = nil, false, "", time.Time{}
 			b.worked, b.logged, b.followed = d.Worked, d.Worked, !d.Worked
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepAnswered:
