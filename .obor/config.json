@@ -310,5 +310,8 @@
   },
   "reviews": {
     "dir": "docs/reviews"
+  },
+  "web": {
+    "control": "on"
   }
 }
