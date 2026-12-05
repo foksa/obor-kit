@@ -80,10 +80,11 @@ type Of struct {
 }
 
 // Interrupted is an interrupt fact's data: the agent whose turn ended, where the caller ran it (Source: "cli" or
-// "web"), the pane serve sent the keys to, and the call that recorded it with its reply. Only Call and Reply are
-// folded.
+// "web"), the pane serve sent the keys to, the open task of a lane worker ("" for any other agent), and the call that
+// recorded it with its reply. Call and Reply are folded, and Task: the worker's wait on the owner.
 type Interrupted struct {
 	Agent  string `json:"agent"`
+	Task   string `json:"task,omitempty"`
 	Source string `json:"source,omitempty"`
 	Pane   string `json:"pane,omitempty"`
 	Call   string `json:"call,omitempty"`

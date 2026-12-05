@@ -155,6 +155,7 @@ func (p *proj) fold(r event.Record) {
 // (asks: obor resume, the task's submission or a drop ends it, state model row 12).
 func (p *proj) resume(task string) {
 	delete(p.folded.woke, task)
+	delete(p.folded.interrupted, task)
 	var kept []event.Record
 	for _, f := range p.folded.active[task] {
 		if isAsk(f) {
@@ -175,10 +176,11 @@ func (p *proj) closed(task string) bool {
 	return mt != nil && states[mt.state].ended
 }
 
-// clear drops task's watchdog facts in force.
+// clear drops task's watchdog facts in force and its worker's interrupt.
 func (p *proj) clear(task string) {
 	delete(p.folded.active, task)
 	delete(p.folded.woke, task)
+	delete(p.folded.interrupted, task)
 }
 
 // asks: task has a worker's question in force (needs-you{asks: …}).
