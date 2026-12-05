@@ -324,11 +324,12 @@ func TestOwnerPromptCLITextIsAPromptsRow(t *testing.T) {
 	})
 }
 
-// An owner prompt from the web takes the same path: its fact carries no text and the prompts table keeps it.
+// An owner prompt from the web (web.control on) takes the same path: its fact carries no text and the prompts table
+// keeps it.
 func TestOwnerPromptWebTextIsAPromptsRow(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		r := promptRig(t, nil)
+		r := promptRigWithControl(t, "on")
 		const text = "please look at the failing test"
 		const want = "PROMPTED pj-rev (typed into pane w1:p6)"
 		reply, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "w1"}, To: "pj-rev",
