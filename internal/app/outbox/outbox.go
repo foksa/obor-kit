@@ -225,23 +225,28 @@ func (o *Outbox) Move(q *Line, e Event) {
 
 // Brief is a role agent's open brief: its fact's seq, when its line was delivered (else the fact's time), its line
 // ("": a fresh start's prompt carried it), whether its pane worked since (its line delivered; since its stop, when it
-// had one), whether that work is in the log (fact worked), its agent's stop on a usage limit in force (nil: none), and whether a turn that ended that stop is
-// followed (its start seen, its end not yet: app's stopped.go turnDecide). Those are the fold's (worked also
-// SawWork's). Logging (app's logWorked records its fact worked now: its claim, not folded) and where its agent was
-// last seen (Term, PaneID, Lost; app's gone) are the delivery's, live.
+// had one), whether that work is in the log (fact worked), its agent's stop on a usage limit in force (nil: none), whether a turn that ended that stop is
+// followed (its start seen, its end not yet: app's stopped.go turnDecide), and whether its agent's turn was
+// interrupted (fact interrupted; until its next turn, fact turned, its end-of-turn is no finish). Those are the fold's
+// (worked also SawWork's). Logging (app's logWorked records its fact worked now: its claim, not folded), where its
+// agent was last seen (Term, PaneID, Lost; app's gone) and IdleSeen are the delivery's, live.
 type Brief struct {
-	seq      int64
-	at       time.Time
-	line     string
-	worked   bool
-	logged   bool
-	stop     *RoleStop
-	followed bool
+	seq         int64
+	at          time.Time
+	line        string
+	worked      bool
+	logged      bool
+	stop        *RoleStop
+	followed    bool
+	interrupted bool
 
 	Logging bool
 	Term    string    // the terminal (identity.TermOf) its agent was last identified in ("": not seen since replay)
 	PaneID  string    // that pane's id then
 	Lost    time.Time // since when its agent is not identified while connected (zero: identified, or not connected)
+	// IdleSeen: its agent's pane was ready since the interrupt (app's roleTurns): a transcript's turn read before that
+	// is the interrupted turn's
+	IdleSeen bool
 }
 
 // Seq is the brief's fact's seq.
@@ -258,6 +263,9 @@ func (b *Brief) Logged() bool { return b.logged }
 
 // Followed: a turn that ended the brief's stop is followed (its start seen, its end not yet).
 func (b *Brief) Followed() bool { return b.followed }
+
+// Interrupted: the brief's agent's turn was interrupted and its next turn has not begun: its end-of-turn is no finish.
+func (b *Brief) Interrupted() bool { return b.interrupted }
 
 // Stop is a copy of the brief's agent's stop in force (nil: none).
 func (b *Brief) Stop() *RoleStop {
@@ -290,6 +298,14 @@ func (o *Outbox) SawWork(agent string) {
 	}
 	if q := o.msgs[b.seq]; q == nil || q.state != Waiting {
 		b.worked = true
+	}
+}
+
+// Interrupt folds an interrupt of agent's brief seq (app's foldInterrupt; an older brief's does not mark a newer
+// one): interrupted until its next turn (fact turned), no turn followed, no ready status seen since.
+func (o *Outbox) Interrupt(agent string, seq int64) {
+	if b := o.briefs[agent]; b != nil && b.seq == seq {
+		b.interrupted, b.followed, b.IdleSeen = true, false, false
 	}
 }
 
@@ -342,8 +358,8 @@ type Stopped struct {
 }
 
 // Turned is fact turned's data: the role agent, the seq of its brief, and whether the evidence was the turn's end
-// (Worked: the brief's work is done, its finished line follows when idle; false: the turn has only begun, the stop in
-// force ended, the brief follows the turn until its end; app's turnDecide).
+// (Worked: the brief's work is done, its finished line follows when idle; false: the turn has only begun, the stop or
+// interrupt in force ended, the brief follows the turn until its end; app's turnDecide).
 type Turned struct {
 	To     string `json:"to"`
 	Brief  int64  `json:"brief"`
@@ -437,8 +453,8 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		var d Turned
 		_ = json.Unmarshal(r.Data, &d)
 		if b := o.briefs[d.To]; b != nil && b.seq == d.Brief { // the turn's start: followed, its work not seen yet
-			// (a lingering status of the stopped turn is not); its end: the work done
-			b.stop = nil
+			// (a lingering status of the stopped or interrupted turn is not); its end: the work done
+			b.stop, b.interrupted = nil, false
 			b.worked, b.logged, b.followed = d.Worked, d.Worked, !d.Worked
 		}
 	case r.Kind == event.KindFact && r.Step == event.StepAnswered:

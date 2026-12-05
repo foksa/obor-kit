@@ -43,8 +43,13 @@ import (
 // A turn's start and its end are different evidence. The evidence: a hook's turn request
 // (UserPromptSubmit: the start; Stop: the end, TurnReq.Ended), or a transcript's last turn (Codex: task_started the
 // start; task_complete, turn_aborted the end, with its error; agents.Turn.Ended). What it does is decided in one place,
-// turnDecide, from the state it meets: a stop in force; for a role agent's open brief, a turn followed (one started
-// since the stop, its end not seen yet) and the brief's work seen (its pane working since its line):
+// turnDecide, from the state it meets: for a role agent's open brief, an interrupt in force (its agent's turn
+// interrupted, its next turn not begun; it decides first); a stop in force; for the brief, a turn followed (one started
+// since the stop or the interrupt, its end not seen yet) and the brief's work seen (its pane working since its line):
+//
+//	interrupt  evidence | act
+//	yes        start    | resume: the interrupt ends, the brief follows the turn, its finish not armed
+//	yes        end      | none: the interrupted turn's own end is no finish (nor a stop)
 //
 //	stop  followed  evidence     work seen | act
 //	yes   -         start        -         | resume: the stop ends, the brief stays open, its finish not armed
@@ -193,9 +198,11 @@ const (
 	turnStop                  // a new stop
 )
 
-// turnCase is a turn's evidence and the state it meets (see above): a stop in force, a turn followed (a role agent's
-// brief), the work seen (a worker: always); the evidence the turn's end (false: its start), on an error.
+// turnCase is a turn's evidence and the state it meets (see above): an interrupt in force (a role agent's brief), a
+// stop in force, a turn followed (a role agent's brief), the work seen (a worker: always); the evidence the turn's end
+// (false: its start), on an error.
 type turnCase struct {
+	interrupted               bool
 	stopped, followed, worked bool
 	ended, failed             bool
 }
@@ -203,6 +210,10 @@ type turnCase struct {
 // turnDecide is the table above: what the evidence of c does.
 func turnDecide(c turnCase) turnAct {
 	switch {
+	case c.interrupted && c.ended:
+		return turnNone
+	case c.interrupted:
+		return turnResume
 	case !c.ended && c.stopped:
 		return turnResume
 	case !c.ended:
@@ -328,19 +339,23 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 }
 
 // roleTurn is turnCall for role agent c.Agent (under mu, released while the fact is recorded), by turnDecide: its
-// brief's stop in force ends at the turn's start (fact turned: the brief follows the turn, its finished line waits for
-// the turn's end or its work), the turn's end finishes it (fact turned, worked: the finished line when idle), also when
-// the start was missed. Neither: nothing.
+// brief's interrupt or stop in force ends at the turn's start (fact turned: the brief follows the turn, its finished
+// line waits for the turn's end or its work), the turn's end finishes it (fact turned, worked: the finished line when
+// idle), also when the start was missed; an interrupted turn's own end does nothing. Neither: nothing.
 func (a *App) roleTurn(p *proj, c wire.TurnReq) (string, error) {
 	b := p.out.Brief(c.Agent)
 	if b == nil {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
-	act := turnDecide(turnCase{stopped: b.Stop() != nil, followed: b.Followed(), worked: b.Worked(), ended: c.Ended})
+	act := turnDecide(turnCase{interrupted: b.Interrupted(), stopped: b.Stop() != nil, followed: b.Followed(),
+		worked: b.Worked(), ended: c.Ended})
 	if act == turnNone {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
 	reply := "TURN " + c.Agent + " (the stop of its brief ended)"
+	if b.Interrupted() {
+		reply = "TURN " + c.Agent + " (the interrupt of its brief ended)"
+	}
 	if act == turnFinish {
 		reply = "TURN " + c.Agent + " (its brief's turn ended)"
 	}

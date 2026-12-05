@@ -145,6 +145,10 @@ func TestTurnDecide(t *testing.T) {
 		{"neither, end: none (seen work arms the finish)", turnCase{worked: true, ended: true}, turnNone},
 		{"neither, end on an error after work: stop", turnCase{worked: true, ended: true, failed: true}, turnStop},
 		{"neither, end on an error, no work: none", turnCase{ended: true, failed: true}, turnNone},
+		{"interrupt, start: resume", turnCase{interrupted: true, worked: true}, turnResume},
+		{"interrupt, end: none (the interrupted turn's own)", turnCase{interrupted: true, worked: true, ended: true}, turnNone},
+		{"interrupt, followed, end on an error: none", turnCase{interrupted: true, followed: true, worked: true, ended: true,
+			failed: true}, turnNone},
 	} {
 		if got := turnDecide(c.in); got != c.want {
 			t.Errorf("%s: turnDecide(%+v) = %d, want %d", c.name, c.in, got, c.want)

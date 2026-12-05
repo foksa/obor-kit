@@ -253,8 +253,8 @@ func TestResumeLineToAnIdleWorker(t *testing.T) {
 }
 
 // The owner interrupts a working lane worker through serve's socket; it waits idle while the watchdog ticks past its
-// Idle, and is neither stalled nor needs-you; obor resume "<text>" reaches it as a line, its job still open in the
-// same attempt. The line ends the wait: a quiet spell after it stalls. Interrupted again, the worker's turn-start hook
+// Idle, never stalled, with one needs-you naming obor resume; obor resume "<text>" reaches it as a line, its job still
+// open in the same attempt, and ends that needs-you. The line ends the wait: a quiet spell after it stalls. Interrupted again, the worker's turn-start hook
 // ends the wait: a quiet spell after it stalls again.
 func TestInterruptThenResumeFlow(t *testing.T) {
 	t.Parallel()
@@ -276,12 +276,17 @@ func TestInterruptThenResumeFlow(t *testing.T) {
 		r.later(2 * time.Hour) // each longer than the stall timer's Idle
 		r.later(2 * time.Hour)
 		r.later(2 * time.Hour)
-		if r.hasPrefix("0 fact stalled") || r.hasPrefix("0 fact needs-you") || r.facts() != 0 {
-			t.Fatalf("the interrupted worker was stalled or needs-you: %d in force, %q", r.facts(), r.steps())
+		const waiting = "0 fact needs-you{interrupted by the owner, waiting: obor resume T-1}"
+		if r.hasPrefix("0 fact stalled") || r.countPrefix("0 fact needs-you") != 1 || r.count(waiting) != 1 || r.facts() != 1 {
+			t.Fatalf("the interrupted worker: %d in force, %q; want one needs-you naming obor resume, no stall",
+				r.facts(), r.steps())
 		}
 		const want = "RESUMED T-1: reprompt (worker idle)"
 		if reply, err := r.answer("", "i1", "carry on"); err != nil || reply != want {
 			t.Fatalf("resume of the interrupted worker: %q, %v; want %q", reply, err, want)
+		}
+		if r.facts() != 0 {
+			t.Errorf("obor resume left %d facts in force, want its needs-you ended", r.facts())
 		}
 		r.waitFor("the line posted to pj-l-01", func() bool { return r.inbox.count("pj-l-01", "[obor answer] carry on") == 1 })
 		if r.taskState() != "working" || r.hasPrefix("2 ") || r.has("1 fact submitted") {

@@ -324,7 +324,8 @@ func replay(t *testing.T, h *harness) *proj {
 
 // The interrupt wait ends by one rule (interruptEnds), one row per event it meets while in force, the event the first
 // action after the interrupt. An end the worker's turn shows is fact resumed{interrupted}; after any end of an open
-// task a quiet spell past Idle twice stalls and escalates; while the wait is in force the same spell records nothing.
+// task a quiet spell past Idle twice stalls and escalates; while the wait is in force the same spell records one
+// needs-you naming obor resume, no stall.
 func TestInterruptWaitEnds(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -410,7 +411,7 @@ func TestInterruptWaitEnds(t *testing.T) {
 			h.tick(11 * minute) // the baseline
 			h.tick(11 * minute)
 			h.tick(11 * minute)
-			var want []string
+			want := []string{"T-1 needs-you{" + reasonInterrupted("T-1") + "}"}
 			if c.ends {
 				want = []string{"T-1 stalled{idle}", "T-1 needs-you{stalled}"}
 			}
