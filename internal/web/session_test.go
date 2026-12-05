@@ -143,9 +143,13 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok || term.PromptMax <= 0 {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
+	// answer per class with web.control on: every class the web may prompt or interrupt, never the integrator.
+	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: false,
+		wire.RoleWorker: true, wire.RoleDrive: true}
 	for i, w := range want {
 		web := wire.WebControls(w.role, cfg)
-		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}
+		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
+			Answer: wantAnswer[w.role]}
 		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
 		}
@@ -199,6 +203,53 @@ func TestAgentRowKindFacts(t *testing.T) {
 	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
 		rows[0].Can.Prompt || rows[0].AfterInterrupt != "" || rows[0].WhileWorking != "" {
 		t.Errorf("worker row: %+v, want no after_interrupt or while_working (it takes no typed prompt)", rows)
+	}
+}
+
+// TestAgentRowDialog: a blocked row carries its dialog: a question note on a Claude row is a question that takes a
+// digit and a text, a blocked row with no note (herdr) has no type and takes neither (the page shows the keypad); a row
+// that is not blocked has no dialog in its JSON.
+func TestAgentRowDialog(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	k, ok := cfg.Kind("claude")
+	if q := k.Caps().Dialog.Question; !ok || !q.Digits || !q.Text {
+		t.Fatalf("precondition: Claude's question dialog takes a digit and a text: %+v (kind known %v)", q, ok)
+	}
+	rowOf := func(status, note string) AgentRow {
+		t.Helper()
+		v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: status, Note: note},
+			Agents: []wire.AgentStatus{{Name: lead, Agent: "claude", Status: status, Note: note}}}
+		rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix())
+		if len(rows) != 1 {
+			t.Fatalf("rows %+v, want the lead's", rows)
+		}
+		return rows[0]
+	}
+	for _, c := range []struct {
+		name, note string
+		want       RowDialog
+	}{
+		{"question note", "question: answer: Which colour?", RowDialog{Type: "question", Digits: true, Text: true}},
+		{"no note", "", RowDialog{}},
+	} {
+		if got := rowOf("blocked", c.note).Dialog; got == nil || *got != c.want {
+			t.Errorf("blocked, %s: dialog %+v, want %+v", c.name, got, c.want)
+		}
+	}
+	row := rowOf("working", "question: answer: Which colour?")
+	b, err := json.Marshal(row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Dialog != nil || strings.Contains(string(b), `"dialog"`) {
+		t.Errorf("working row: dialog %+v, JSON %s, want none", row.Dialog, b)
 	}
 }
 
@@ -486,7 +537,7 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 
 // TestStreamStatusFollowsWebControl: the status read reloads the config each poll, so a web.control change reaches the
 // open stream: the next status carries the new can, off → on and on → off, the prompt, interrupt and resume flags the
-// one rule gives the row's class.
+// one rule gives the row's class, and the answer beside them.
 func TestStreamStatusFollowsWebControl(t *testing.T) {
 	p, _, s := fixture(t)
 	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
@@ -498,7 +549,7 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 		t.Fatalf("first status can %+v while web.control is off, want only screen", got.Can)
 	}
 	p.Config(testkit.Set("web.control", "on"))
-	if got := waitStatusCan(t, events, Can{Screen: true, Interrupt: true, Resume: true}, 3*time.Second); got.Name != "pj-l1" {
+	if got := waitStatusCan(t, events, Can{Screen: true, Interrupt: true, Resume: true, Answer: true}, 3*time.Second); got.Name != "pj-l1" {
 		t.Errorf("the status after web.control on is %+v, want the lane's worker", got)
 	}
 	p.Config(testkit.Set("web.control", "off"))

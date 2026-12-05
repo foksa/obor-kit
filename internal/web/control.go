@@ -1,9 +1,10 @@
 package web
 
 // The agent-session writes (v1): the owner's prompt typed into an agent's pane, the interrupt that ends an agent's
-// turn, and the owner's word to a lane worker's task (obor resume's request: a worker takes no typed prompt). Each is a
-// request to the project's serve, which resolves the agent to a pane through its identity table (or the task to its
-// action) and records the fact; obor web writes nothing itself. The body names the project and the agent or task, and
+// turn, the owner's answer at the dialog an agent waits at (keys, and a question's text), and the owner's word to a lane
+// worker's task (obor resume's request: a worker takes no typed prompt). Each is a request to the project's serve,
+// which resolves the agent to a pane through its identity table (or the task to its action) and records the fact; obor
+// web writes nothing itself. The body names the project and the agent or task, and
 // its call_id is the client's, so a retry with the same id gets serve's first answer. A refusal is serve's code passed
 // through unchanged {error, code}, with one HTTP status per code (refusalStatus); a call its deadline ended unanswered
 // is {error, code: indeterminate}, 504: serve may still complete it, and a retry with the same call id gets its first
@@ -38,6 +39,16 @@ type interruptBody struct {
 	CallID  string `json:"call_id"`
 }
 
+// answerBody is POST /api/v1/agent/answer's body: the project, the agent at a dialog, the keys in order (serve's closed
+// set), the text typed with Enter after them ("": none) and the client's call id.
+type answerBody struct {
+	Project string   `json:"project"`
+	Agent   string   `json:"agent"`
+	Keys    []string `json:"keys"`
+	Text    string   `json:"text"`
+	CallID  string   `json:"call_id"`
+}
+
 // resumeBody is POST /api/v1/task/resume's body: the project, the lane worker's task, the owner's word and the client's
 // call id.
 type resumeBody struct {
@@ -47,19 +58,23 @@ type resumeBody struct {
 	CallID  string `json:"call_id"`
 }
 
-// refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped and
-// not_identified (the agent's state refuses the request now) are 409, no_agent (an unknown agent) is 404, worker,
-// integrator and disabled are 403, too_long is 413, and serve_down is 503.
+// refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped, not_identified,
+// and an answer's not_blocked and no_text (the agent's state, or its dialog's, refuses the request now) are 409,
+// no_agent (an unknown agent) is 404, worker, integrator and disabled are 403, too_long is 413, an answer's bad_key (a
+// key outside its set) is 400, and serve_down is 503.
 var refusalStatus = map[string]int{
-	codeBlocked:       http.StatusConflict,
-	codeNoAgent:       http.StatusNotFound,
-	codeStopped:       http.StatusConflict,
-	codeNotIdentified: http.StatusConflict,
-	codeWorker:        http.StatusForbidden,
-	codeIntegrator:    http.StatusForbidden,
-	codeDisabled:      http.StatusForbidden,
-	codeTooLong:       http.StatusRequestEntityTooLarge,
-	codeServeDown:     http.StatusServiceUnavailable,
+	codeBlocked:           http.StatusConflict,
+	wire.AnswerNotBlocked: http.StatusConflict,
+	wire.AnswerNoText:     http.StatusConflict,
+	wire.AnswerBadKey:     http.StatusBadRequest,
+	codeNoAgent:           http.StatusNotFound,
+	codeStopped:           http.StatusConflict,
+	codeNotIdentified:     http.StatusConflict,
+	codeWorker:            http.StatusForbidden,
+	codeIntegrator:        http.StatusForbidden,
+	codeDisabled:          http.StatusForbidden,
+	codeTooLong:           http.StatusRequestEntityTooLarge,
+	codeServeDown:         http.StatusServiceUnavailable,
 }
 
 // promptAPI is POST /api/v1/agent/prompt: the owner's text typed into the named agent's pane by the project's serve,
@@ -105,6 +120,31 @@ func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
 	s.control(w, r, p, &wire.InterruptReq{
 		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
 		Source:   "web",
+	})
+}
+
+// answerAPI is POST /api/v1/agent/answer: the owner's keys, then the text with Enter, into the named agent's pane at
+// the dialog it waits at, through the project's serve, from the web. Serve decides it (refused unless the agent is
+// blocked at its read; a worker takes keys only; a text only into a dialog that takes one); a refusal is serve's, its
+// code unchanged.
+func (s *Server) answerAPI(w http.ResponseWriter, r *http.Request) {
+	var b answerBody
+	if !readBody(w, r, &b) {
+		return
+	}
+	p, ok := s.projectV1Name(w, b.Project)
+	if !ok {
+		return
+	}
+	if b.CallID == "" {
+		fail(w, http.StatusBadRequest, "a call_id is required")
+		return
+	}
+	s.control(w, r, p, &wire.AnswerReq{
+		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
+		Keys:     b.Keys,
+		Text:     b.Text,
+		Source:   wire.PromptWeb,
 	})
 }
 

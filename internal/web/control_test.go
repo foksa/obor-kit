@@ -1,14 +1,15 @@
 package web
 
-// obor web's agent-session writes: POST /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume. Each
-// is one request to the project's serve from the owner on the web, its call id the client's, and its refusal serve's
-// code with the code's status; a POST is taken only from the page itself.
+// obor web's agent-session writes: POST /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/answer and
+// /api/v1/task/resume. Each is one request to the project's serve from the owner on the web, its call id the client's,
+// and its refusal serve's code with the code's status; a POST is taken only from the page itself.
 
 import (
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
@@ -60,10 +61,31 @@ func TestPromptAndInterruptViaWeb(t *testing.T) {
 	}
 }
 
-// controlRoutes is the three agent-session writes, each with a body serve is asked for.
+// The answer reaches serve as the owner's web request: the target agent, the body's keys in order and its text, the
+// client's call id and source web, and answers serve's reply.
+func TestAnswerViaWeb(t *testing.T) {
+	p, _, s := fixture(t)
+	spy := &callSpy{reply: "ANSWERED pj-lead (2, text)"}
+	s.Call = spy.call
+	w := post(s.Handler(), "/api/v1/agent/answer",
+		`{"project":"pj","agent":"pj-lead","keys":["down","2"],"text":"blue","call_id":"c-4"}`, DefaultListen)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reply":"ANSWERED pj-lead`) {
+		t.Fatalf("answer: %d %s", w.Code, w.Body.String())
+	}
+	calls := spy.all()
+	if len(calls) != 1 || calls[0].method != wire.MethodAnswer || calls[0].root != p.Root ||
+		calls[0].c.Agent != "pj-lead" || calls[0].c.Role != "" || calls[0].c.CallID != "c-4" ||
+		!slices.Equal(calls[0].c.Keys, []string{"down", "2"}) || calls[0].c.Text != "blue" ||
+		calls[0].c.Source != wire.PromptWeb {
+		t.Fatalf("serve was asked %+v, want one answer at pj-lead, keys down 2, text blue, call c-4, from the web", calls)
+	}
+}
+
+// controlRoutes is the four agent-session writes, each with a body serve is asked for.
 var controlRoutes = []struct{ name, url, body string }{
 	{"prompt", "/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
 	{"interrupt", "/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
+	{"answer", "/api/v1/agent/answer", `{"project":"pj","agent":"pj-lead","keys":["1"],"call_id":"c"}`},
 	{"resume", "/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`},
 }
 
@@ -82,6 +104,7 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{codeDisabled, http.StatusForbidden},
 		{codeTooLong, http.StatusRequestEntityTooLarge},
 		{codeServeDown, http.StatusServiceUnavailable},
+		{wire.AnswerNotBlocked, http.StatusConflict},
 	} {
 		for _, route := range controlRoutes {
 			_, _, s := fixture(t)
