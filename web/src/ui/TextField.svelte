@@ -32,7 +32,7 @@
 
 {#if showLabel}
   <Field class="ui-field" {disabled}>
-    <FieldLabel class="ui-field-label">{label}</FieldLabel>
+    <FieldLabel>{label}</FieldLabel>
     <Input class={inputClass} {value} {placeholder} {title} {required} {disabled} onValueChange={edit} onchange={commit} />
   </Field>
 {:else}
@@ -41,10 +41,7 @@
 {/if}
 
 <style>
-  :global(.ui-field) { display: inline-flex; align-items: center; gap: 8px; }
-  :global(.ui-field-label) { font-size: 12px; color: var(--muted); }
-  :global(.ui-input) {
-    height: 32px; width: 240px; max-width: 60vw; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line-strong);
-    background: var(--sunk); color: var(--fg);
-  }
+  :global(.ui-field) { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; }
+  :global(.ui-field [data-slot="field-label"]) { color: var(--ui-muted-foreground); font-weight: 400; }
+  :global(.ui-input) { width: 240px; max-width: 60vw; background: var(--sunk); font-size: inherit; }
 </style>

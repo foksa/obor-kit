@@ -1,6 +1,34 @@
 @import "@ui-sdk/core/layer.css";
+@import "@ui-sdk/core/web.css";
 /* obor web's tokens and base styles. Dark by default with the system's light mode, or the toggle's choice
-   (data-theme on <html>, kept in localStorage "obor-theme"). Components use the tokens, never raw colors. */
+   (data-theme on <html>, kept in localStorage "obor-theme"). Components use the tokens, never raw colors.
+   web.css (in @layer ui-sdk, so every rule here wins) styles ui-sdk's parts from these tokens through the --ui-* map
+   below; color-scheme follows the toggle in each theme block, so web.css's light-dark() agrees with it. */
+:root {
+  --ui-background: var(--surface-2);
+  --ui-foreground: var(--fg);
+  --ui-muted: var(--surface-3);
+  --ui-muted-foreground: var(--muted);
+  --ui-border: var(--line);
+  --ui-input: var(--line-strong);
+  --ui-primary: var(--accent);
+  --ui-primary-foreground: var(--accent-fg);
+  --ui-destructive: var(--bad);
+  --ui-ring: var(--accent);
+  --ui-ring-border: var(--faint);
+  --ui-overlay: color-mix(in srgb, var(--bg) 70%, transparent);
+  --ui-shadow: var(--shadow);
+  --ui-radius: 8px;
+  --ui-spacing: 4px;
+  --ui-font-size: 13px;
+  --ui-line-height: 1.45;
+  --ui-font-sans: var(--sans);
+  --ui-font-mono: var(--mono);
+  --ui-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
+  --ui-icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  --ui-icon-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9'/%3E%3C/svg%3E");
+  --ui-icon-plus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9M8 3.5v9'/%3E%3C/svg%3E");
+}
 :root {
   color-scheme: dark;
   --bg: #0d0e10;
@@ -87,9 +115,10 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body { font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
-a { color: var(--accent); text-decoration: none; }
+a { color: var(--accent); text-decoration: none; text-underline-offset: auto; }
 a:hover { text-decoration: underline; }
-button, input, select { font: inherit; color: inherit; }
+/* not ui-sdk's parts: an unlayered reset would beat web.css's font and color on them */
+:where(button:not([data-slot]), input:not([data-slot]), select:not([data-slot])) { font: inherit; color: inherit; }
 code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; }
 .mono { font-family: var(--mono); }
 .muted { color: var(--muted); }
