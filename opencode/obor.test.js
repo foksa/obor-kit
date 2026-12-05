@@ -206,8 +206,8 @@ function feed() {
 // collects the ctx.session.prompt calls (a stop's block, an inbox line). inbox() is each hook call's OBOR_OPENCODE_INBOX
 // ("<hook> <path>", "" unset). tools is ctx.tool.list()'s answer (the plugin asks it for a name its mapping does not
 // know; absent: the context has no list), and mcp the servers ctx.mcp.list() reports (the runtime's {location, data};
-// absent: none connected).
-async function stubPlugin(t, { project = true, checkout = "", lane = false, mode = "allow", ident, model, version = "2.2.0", switched, prompted = [], resume, argv, parents, gets = [], tools, mcp, noBin = false } = {}) {
+// absent: none connected). seed(base) runs before setup, to place session files (the start's prune).
+async function stubPlugin(t, { project = true, checkout = "", lane = false, mode = "allow", ident, model, version = "2.2.0", switched, prompted = [], resume, argv, parents, gets = [], tools, mcp, noBin = false, seed } = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "obor-oc-"));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const kit = path.join(base, "kit");
@@ -260,6 +260,7 @@ esac
       dir = wt;
     }
   }
+  if (seed) seed(base);
   const mod = await import(pathToFileURL(path.join(kit, "opencode", "obor.js")).href + "?" + base);
   const hooked = {};
   const events = feed();
@@ -853,6 +854,100 @@ test("tokensPath: a session's token file under the HOME the kind's transcript gl
   assert.equal(tokensPath("s1", { HOME: "/h" }), "/h/.obor/opencode/s1.jsonl");
   assert.equal(tokensPath("ses_a", { HOME: "/h" }), "/h/.obor/opencode/ses_a.jsonl", "the session id is the file name");
   assert.equal(tokensPath("s1", {}), "", "no HOME: no file to name");
+});
+
+// The session files hold full prompts, assistant text and tool output: the directory is 0700 and each file 0600. Under
+// the runner's 022 umask a default create would leave 0755/0644, so these fail without the writer's own modes.
+test("session files: under umask 022 a fresh file is 0600 and its directory 0700", async (t) => {
+  const was = process.umask(0o022);
+  t.after(() => process.umask(was));
+  assert.equal(process.umask(), 0o022, "precondition: a default file here would be 0644");
+  const { emit, dir, token } = await stubPlugin(t);
+  await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "hi" }));
+  const file = token("s1");
+  assert.ok(fs.existsSync(file), "precondition: the event wrote the session's file " + file);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, "the session file is owner-only");
+  assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700, "the session directory is owner-only");
+});
+
+// A file an earlier version created under the default mode is narrowed before this process appends to it: the old
+// lines stay, no readable copy of the new content is written first.
+test("session files: an existing 0644 file becomes 0600 before the append, its lines kept", async (t) => {
+  const { emit, dir, token } = await stubPlugin(t);
+  const file = token("s1");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, "old\n");
+  fs.chmodSync(file, 0o644);
+  assert.equal(fs.statSync(file).mode & 0o777, 0o644, "precondition: the earlier version's file is public");
+  await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "new" }));
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600, "the file is narrowed");
+  assert.match(fs.readFileSync(file, "utf8"), /^old\n(.*\n)*.*"role":"assistant"/, "the old line is kept and the new one appended");
+});
+
+// A directory or file the process cannot narrow fails closed: the write is skipped and the message warns once, as the
+// plugin reports any failed message write; nothing throws into opencode.
+test("session files: a failed chmod on the directory or the file skips the write and warns", async (t) => {
+  for (const what of ["directory", "file"]) {
+    const { emit, dir, token } = await stubPlugin(t);
+    const file = token("s1");
+    const state = path.dirname(file);
+    fs.mkdirSync(state, { recursive: true });
+    if (what === "file") {
+      fs.writeFileSync(file, "old\n");
+      fs.chmodSync(file, 0o644);
+    } else {
+      fs.chmodSync(state, 0o755);
+    }
+    const target = what === "file" ? file : state;
+    const real = fs.chmodSync;
+    const mocked = t.mock.method(fs, "chmodSync", (p, mode) => {
+      if (p === target) throw new Error("EPERM: cannot narrow");
+      return real(p, mode);
+    });
+    const errs = [];
+    const orig = console.error;
+    console.error = (line) => errs.push(String(line));
+    try {
+      await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
+      await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "private" }));
+    } finally {
+      console.error = orig;
+      mocked.mock.restore();
+    }
+    const kept = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+    assert.equal(kept, what === "file" ? "old\n" : "", `${what}: the write was skipped`);
+    assert.equal(errs.filter((line) => line.includes("message line not written")).length, 1, `${what}: warned once`);
+  }
+});
+
+// At plugin start the plugin deletes session files older than 30 days, but never the resumed session's file (about to
+// be appended to) and never the inbox sockets; a recent file stays.
+test("prune: a 31-day-old file goes, a 1-day-old and the resumed session's old file stay", async (t) => {
+  const day = 24 * 60 * 60 * 1000;
+  const aged = (home, sid, days) => {
+    const file = tokensPath(sid, { HOME: home });
+    fs.writeFileSync(file, "x\n");
+    const at = new Date(Date.now() - days * day);
+    fs.utimesSync(file, at, at);
+  };
+  const { token } = await stubPlugin(t, {
+    resume: "ses_current",
+    parents: {},
+    seed: (home) => {
+      const state = path.dirname(tokensPath("x", { HOME: home }));
+      fs.mkdirSync(state, { recursive: true });
+      aged(home, "ses_old", 31);
+      aged(home, "ses_fresh", 1);
+      aged(home, "ses_current", 40);
+      fs.writeFileSync(path.join(state, "ses_old.sock"), "");
+    },
+  });
+  assert.equal(fs.existsSync(token("ses_old")), false, "a 31-day-old session file is pruned");
+  assert.equal(fs.existsSync(token("ses_fresh")), true, "a 1-day-old one stays");
+  assert.equal(fs.existsSync(token("ses_current")), true, "the session being resumed stays however old");
+  assert.equal(fs.existsSync(path.join(path.dirname(token("ses_old")), "ses_old.sock")), true, "the inbox socket is no session file");
 });
 
 // Each mapped event carries the fields its Go hook reads: UserPromptSubmit against a Claude capture
