@@ -1,5 +1,6 @@
 <script lang="ts">
-  // AgentHeader is the console's head: back to the project, the agent's name with its status dot, one status line
+  // AgentHeader is the console's head: back to the project, the agent's name with its status dot (the button that opens
+  // the AgentPicker, with a badge counting the other agents waiting in every project, from the list feed), one status line
   // (role class, task chip and lane for a lane agent, the status in words with its age, and the status read's
   // staleness), Interrupt while it can (canInterruptNow: two taps on a touch screen, one click elsewhere) and the ⋯
   // menu (how the screen is read, copy the screen's shown rows as text, the "Reflow paragraphs" switch, the "Show its
@@ -19,6 +20,8 @@
   import { tick } from "../lib/clock.svelte";
   import { href, type AgentView } from "../lib/route";
   import { canInterruptNow, submit } from "./ControlSlot.svelte";
+  import { feed } from "../lib/feed.svelte";
+  import AgentPicker, { waitingOthers } from "./AgentPicker.svelte";
   import Dot from "./Dot.svelte";
   import TaskLink from "./TaskLink.svelte";
 
@@ -56,6 +59,11 @@
     return status === "working" && age > 0 ? `working ${dur(age)}` : status;
   });
 
+  const waiting = $derived(waitingOthers(feed.items, project, agent));
+  const switchLabel = $derived(
+    `Switch agent: ${agent}` + (waiting ? `, ${waiting} other${waiting === 1 ? "" : "s"} waiting` : ""),
+  );
+
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
   let armed = $state(false);
   let disarm: ReturnType<typeof setTimeout> | undefined;
@@ -80,7 +88,7 @@
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
   </a>
   <div class="who">
-    <h1 class="name mono"><Dot state={status || "idle"} title={words} />{agent}</h1>
+    <h1 class="name mono"><AgentPicker {project} {agent} label={switchLabel} class="switch"><Dot state={status || "idle"} title={words} />{agent}{#if waiting}<span class="waiting" aria-hidden="true">{waiting}</span>{/if}</AgentPicker></h1>
     <p class="sline small">
       {#if row}<span class="muted">{row.role}</span>{/if}
       {#if row?.task}<TaskLink {project} task={row.task} chip />{/if}
@@ -131,6 +139,15 @@
   .back { width: var(--ui-touch); height: var(--ui-touch); padding: 0; flex: none; }
   .who { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
   .name { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 16px; font-weight: 600; min-width: 0; }
+  .name :global(.switch) {
+    display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; padding: 2px 6px; margin-left: -6px;
+    border: 0; border-radius: 7px; background: transparent; color: inherit; font: inherit; cursor: pointer;
+  }
+  .name :global(.switch:hover), .name :global(.switch[data-open]) { background: var(--surface-2); }
+  .waiting {
+    font: 600 11px var(--sans); padding: 1px 7px; border-radius: 999px; color: var(--wait);
+    background: color-mix(in srgb, var(--wait) var(--tint), transparent);
+  }
   .sline { display: flex; align-items: center; gap: 4px 8px; margin: 0; min-width: 0; white-space: nowrap; overflow: hidden; }
   .words { color: var(--fg-2); }
   .words[data-status="blocked"] { color: var(--wait); }

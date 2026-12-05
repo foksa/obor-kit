@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The shell: the sidebar (the fleet's projects; the shown project's pages), the top bar (where you are, a jump box,
-  // the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
+  // The shell: the sidebar (the fleet's projects; the shown project's pages and its running agents), the top bar (where
+  // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
   // around it; on a narrow screen the console's own header stands in for the top bar.
   import { onDestroy } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
@@ -10,6 +10,8 @@
   import { projects, holdProjects } from "./lib/projects.svelte";
   import { build, reload } from "./lib/build.svelte";
   import { projectState } from "./lib/fleet";
+  import { feed, holdFeed } from "./lib/feed.svelte";
+  import type { AgentRow, ProjectsEntry } from "./client/types";
   import Fleet from "./pages/Fleet.svelte";
   import Project from "./pages/Project.svelte";
   import Task from "./pages/Task.svelte";
@@ -19,6 +21,9 @@
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
   import Help from "./pages/Help.svelte";
+  import AgentPicker, {
+    agentsOf, dotState, findAgent, groupOf, sortAgents, waitingOf, waitWord,
+  } from "./ui/AgentPicker.svelte";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
 
@@ -28,6 +33,17 @@
 
   // The projects list feeds the sidebar on every page (the fleet page shows the same read).
   onDestroy(holdProjects());
+  // The list feed feeds the shown project's Agents group (its Lead item first, whatever the lead's status, then the
+  // running agents and "+ n stopped"), the console's switcher and the jump box's agent names.
+  const shown = $derived(route.project !== "");
+  $effect(() => {
+    if (shown) return holdFeed();
+  });
+  const agentsWaiting = $derived(waitingOf(feed.items));
+
+  // waiting is what waits for the owner in every project: needs-you records plus agents waiting for the owner's input.
+  const waitsOf = (p: ProjectsEntry) => p.needs_you + (p.waiting || []).length;
+  const waiting = $derived((projects.data || []).reduce((n, p) => n + waitsOf(p), 0));
 
   // crumbs is where you are, after the fleet.
   const crumbs = $derived.by(() => {
@@ -47,11 +63,12 @@
   });
   $effect(() => {
     const tail = crumbs.map((c) => c.text).reverse();
-    document.title = [...tail, "obor"].join(" · ");
+    document.title = (waiting ? `(${waiting}) ` : "") + [...tail, "obor"].join(" · ");
   });
 
-  // The jump box: a task id goes to its page, a project's name to the project, anything else to the agent of that
-  // name in the shown project.
+  // The jump box: a task id goes to its page, a project's name to the project, an agent's name (findAgent: the shown
+  // project's first, then any project's, or the one name holding the text) to its console, anything else to the agent
+  // of that name in the shown project.
   let jump = $state("");
   function onJump(e: SubmitEvent) {
     e.preventDefault();
@@ -60,8 +77,10 @@
     const list = projects.data || [];
     const proj = list.find((p) => p.name === q);
     const cur = route.project || (list.length === 1 ? list[0].name : "");
+    let found: AgentRow | null;
     if (proj) go(href.project(proj.name));
     else if (/^t-\d+$/i.test(q) && cur) go(href.task(cur, q.toUpperCase()));
+    else if ((found = findAgent(feed.rows, q, cur))) go(href.agent(found.project || cur, found.name));
     else if (cur) go(href.agent(cur, q));
     jump = "";
   }
@@ -113,7 +132,7 @@
         <a class="item" class:on={here && route.kind === "p"} href={href.project(p.name)}>
           <Dot state={state} title={state} />
           <span class="ell">{p.name}</span>
-          {#if p.needs_you}<span class="badge bad">{p.needs_you}</span>
+          {#if waitsOf(p)}<span class="badge" class:bad={p.needs_you > 0} class:wait={!p.needs_you}>{waitsOf(p)}</span>
           {:else}<span class="meta mono">{p.busy}/{p.busy + p.free}</span>{/if}
         </a>
         {#if here}
@@ -129,6 +148,34 @@
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"></path><path d="M9 1.8V5.2h3.5M6.2 8.2h4M6.2 11h4"></path></svg>
             Docs
           </a>
+          {@const all = sortAgents(agentsOf(feed.rows, p.name), agentsWaiting)}
+          {@const lead = all.find((r) => r.role === "lead")}
+          {@const mine = all.filter((r) => r !== lead)}
+          {@const running = mine.filter((r) => groupOf(r, agentsWaiting) !== "stopped")}
+          {#if all.length}
+            <h3 class="lbl sublbl">Agents</h3>
+            {#if lead}
+              {@const word = waitWord(lead, agentsWaiting)}
+              <a class="item sub" class:on={route.kind === "a" && route.id === lead.name} href={href.agent(p.name, lead.name)} title={lead.name}>
+                <Dot state={dotState(lead, agentsWaiting)} />
+                <span class="ell nm">Lead</span>
+                {#if word}<span class="word">{word}</span>{/if}
+              </a>
+            {/if}
+            {#each running as r (r.name)}
+              {@const word = waitWord(r, agentsWaiting)}
+              <a class="item sub" class:on={route.kind === "a" && route.id === r.name} href={href.agent(p.name, r.name)}>
+                <Dot state={dotState(r, agentsWaiting)} />
+                <span class="ell mono nm">{r.name}</span>
+                {#if word}<span class="word">{word}</span>{/if}
+              </a>
+            {/each}
+            {#if mine.length > running.length}
+              <AgentPicker project={p.name} agent={route.kind === "a" ? route.id : ""} class="more">
+                + {mine.length - running.length} stopped
+              </AgentPicker>
+            {/if}
+          {/if}
         {/if}
       {:else}
         {#if projects.error}<p class="note">{projects.error}</p>{/if}
@@ -200,6 +247,14 @@
   .meta { margin-left: auto; font-size: 11px; color: var(--muted); }
   .badge { margin-left: auto; font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; }
   .badge.bad { color: var(--bad); background: color-mix(in srgb, var(--bad) var(--tint), transparent); }
+  .badge.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
+  .sublbl { margin: 6px 0 2px; padding: 0 10px 0 28px; }
+  .word { margin-left: auto; font-size: 11px; color: var(--wait); }
+  .items :global(.more) {
+    display: flex; align-items: center; height: 30px; padding: 0 10px 0 28px; border: 0; border-radius: 7px;
+    background: transparent; font: inherit; font-size: 12px; color: var(--muted); cursor: pointer; text-align: left;
+  }
+  .items :global(.more:hover), .items :global(.more[data-open]) { background: var(--surface-2); color: var(--fg); }
   .note { margin: 0; padding: 0 10px; font-size: 12px; color: var(--bad); }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
