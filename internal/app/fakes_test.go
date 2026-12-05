@@ -19,6 +19,9 @@ type FakeAgents struct {
 	// OnStop is each stop's error (nil: stopped, "STOPPED <agent>"): a quit timeout, a stop only force gets past, a
 	// pane event while the stop runs.
 	OnStop func(ctx context.Context, agent, pane string, force bool) error
+	// OnInterrupt is each interrupt's error (nil: interrupted, "INTERRUPTED <agent>"): a refused send, a pane that
+	// changed under it.
+	OnInterrupt func(ctx context.Context, agent, pane, kind string) error
 	// OnPrompt is each prompt's outcome (nil: typed): refused before typing, a scripted outcome per call, a prompt that
 	// never returns.
 	OnPrompt func(ctx context.Context, pane, text string, clear bool) (bool, error)
@@ -60,6 +63,19 @@ func (f *FakeAgents) Stop(ctx context.Context, agent, pane string, force bool) (
 	return "STOPPED " + agent, nil
 }
 
+func (f *FakeAgents) Interrupt(ctx context.Context, agent, pane, kind string) (string, error) {
+	f.mu.Lock()
+	f.events = append(f.events, fmt.Sprintf("interrupt %s %s %s", agent, pane, kind))
+	on := f.OnInterrupt
+	f.mu.Unlock()
+	if on != nil {
+		if err := on(ctx, agent, pane, kind); err != nil {
+			return "", err
+		}
+	}
+	return "INTERRUPTED " + agent + " (pane " + pane + ")", nil
+}
+
 func (f *FakeAgents) Prompt(ctx context.Context, pane, text string, clear bool) (bool, error) {
 	f.mu.Lock()
 	n := len(f.prompts)
@@ -88,7 +104,8 @@ func (f *FakeAgents) Launches() []port.Launch {
 	return append([]port.Launch(nil), f.launches...)
 }
 
-// Events is every start and stop, in order: "start <agent> <pane>", "stop <agent> <pane> force=<force>".
+// Events is every start, stop and interrupt, in order: "start <agent> <pane>", "stop <agent> <pane> force=<force>",
+// "interrupt <agent> <pane> <kind>".
 func (f *FakeAgents) Events() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

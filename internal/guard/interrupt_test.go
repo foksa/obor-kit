@@ -1,0 +1,22 @@
+package guard
+
+import "testing"
+
+// obor interrupt ends another agent's turn in its pane: every obor agent is denied it, the lead included, while the
+// owner (no role) may run it. It is not the terminal CLIs' rule: obor itself is the command.
+func TestOborInterruptDeniedToEveryAgent(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	P, L := f.P, f.L
+	check(t, f.Project, []tc{
+		bash("worker", L, "obor interrupt pj-l-01", "obor interrupt"),
+		bash("integrator", P, "obor interrupt pj-l-01", "obor interrupt"),
+		bash("lead", P, "obor interrupt pj-l-01", "obor interrupt"),
+		bash("lead", P, "bin/obor interrupt pj-l-01", "obor interrupt"),
+		bash("lead", P, "env OBOR_NO_SELF_HOST=1 obor interrupt pj-l-01", "obor interrupt"),
+		bash("lead", P, "bash -c 'obor interrupt pj-l-01'", "obor interrupt"),
+		bash("-", P, "obor interrupt pj-l-01", ""),
+		bash("lead", P, "obor status", ""),
+		bash("-", P, "obor status", ""),
+	})
+}

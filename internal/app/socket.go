@@ -145,6 +145,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodBackup:       handle(a.backup),
 		wire.MethodPrune:        handle(timed(a, a.pruneCall)),
 		wire.MethodWhere:        handle(a.whereCall),
+		wire.MethodInterrupt:    handle(timed(a, a.interruptCall)),
 	}
 }
 
@@ -193,7 +194,12 @@ func versionSkew(c wire.Envelope) string {
 // request names the agent a launcher started, not a caller beside it: its reporter's release is not that agent's, so it
 // holds nothing here and logs nothing.
 func (a *App) noteSkew(method string, c wire.Envelope) {
-	if method == wire.MethodStarted {
+	switch method {
+	case wire.MethodStarted:
+		return
+	case wire.MethodInterrupt:
+		// interrupt's envelope names the target agent, not the caller (the owner or the web): it says nothing of the
+		// caller's release, and the target did not send it.
 		return
 	}
 	if c.Agent != "" { // the owner's own CLI is not an agent: nothing to restart

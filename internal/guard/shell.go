@@ -629,6 +629,8 @@ loop:
 		s.git(W, k, s.cwd, env)
 	case "gh":
 		g.gh(W, k)
+	case "obor":
+		g.oborCLI(W[k+1:])
 	case "pkill", "killall":
 		deny(name + " kills by pattern and can hit other lanes' processes — stop only processes you started, by PID (kill <pid>)")
 	case "cd":
@@ -708,6 +710,25 @@ loop:
 			}
 			headless(kind.Headless(), name, W[k+1:])
 		}
+	}
+}
+
+// oborCLI denies an obor command that drives another agent's pane to an obor agent, the lead included: obor interrupt
+// ends the turn of an agent in its pane, a way around the wrong-tab guard and the role's own turns. The owner (no role)
+// and obor web (a process, not a session) may run it; no agent may.
+func (g *guard) oborCLI(args []string) {
+	if g.role == "" || g.role == "none" {
+		return
+	}
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			continue // a global flag; the subcommand is the first other word
+		}
+		if a == "interrupt" {
+			deny("obor interrupt ends another agent's turn in its pane: only the owner runs it (obor interrupt, or obor web), " +
+				"not an obor agent (the lead included)")
+		}
+		return
 	}
 }
 

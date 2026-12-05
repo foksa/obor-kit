@@ -51,6 +51,8 @@ var Commands = []Command{
 		"agents"},
 	{"read", "obor read <agent> [--lines <n>]",
 		"an agent's pane as the project's terminal shows it: its last lines (60 unless --lines says another)", "agents"},
+	{"interrupt", "obor interrupt <agent>",
+		"end an agent's turn without quitting it (the agent stays running and takes the next prompt; the input stays as its CLI leaves it)", "agents"},
 	{"brief", `obor brief <role-agent> [--fresh] "<text>"`,
 		"give a role agent (integrator, reviewer, …) a brief once it is idle", "agents"},
 	{"send", `obor send <project> "<text>"`, "post a line to another project's lead", "agents"},

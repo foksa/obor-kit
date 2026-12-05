@@ -178,6 +178,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `gitprune.go` | `obor prune`: branches and worktrees of ended tasks | `App.pruneCall` |
 | `idle.go` | the idle rules and `obor idle` | `proj.foldIdle` |
 | `inbox.go` | an agent session's inbox registration (its hooks' inbox request), recorded for the session when the stored record is missing or differs, a prompt or stop keeping another live session's record | `App.inboxCall` |
+| `interrupt.go` | the owner's or the web's interrupt: the kind's keys to an agent's pane through the launcher, fact `interrupted`, and the refusal codes | `App.interruptCall` |
 | `jobs.go` | the watch on an open job, its timer, and the job's id | `App.watchJob` |
 | `jobstart.go` | job start, texts | `App.job` |
 | `laneadd.go` | serve's add of a configured lane's missing worktree, as `obor setup lane` does, off the pass | `App.laneAddPass` |
@@ -302,7 +303,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   yet).
 - Watchdogs: idle with a task, working without activity, blocked, pane exited.
 - Interfaces it drives adapters through: `Panes` (subscribe, snapshot, notify), `Lanes` (a project's lanes), and,
-  on its `Loop`, `Scratch` (submit/gate/resolved/publish/after_merge/landed/unpin), `Agents` (launch/stop), `Prompter`
+  on its `Loop`, `Scratch` (submit/gate/resolved/publish/after_merge/landed/unpin), `Agents` (launch/stop/interrupt), `Prompter`
   (a job's wake, a line typed to the agent in a pane), `Poster` (posted to a session's inbox), `Specs`, `Nightly` and `Restart` (serve's own restart after a code merge).
   API: `app.New(Options, Panes, Lanes)`, `(*App).Serve(ctx)`. Its rig tests (`*_ext_test.go`) run in a
   `testing/synctest` bubble on in-memory connections (`bubble`, `rig_bubble_ext_test.go`), and the ones that need a unix
@@ -359,7 +360,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   and the machine's process table (`background.ReadProcs`), with a pane's process info from the terminal
   (`Options.Info`); `ErrUnknown` is the child check's "cannot tell", never idle. serve builds it; the core reads no file
   or process table for activity.
-- `launch`: start, stop (the kill sequence) and restart an agent CLI in its pane (`Launcher`, panes via
+- `launch`: start, stop (the kill sequence), interrupt (stop's first half: the kind's keys alone) and restart an agent
+  CLI in its pane (`Launcher`, panes via
   `app.PaneControl`, the agent's start itself the terminal's `port.PaneOps.Start`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
   `RestartLock`); `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`
   answer, the pane list, the terminal's holder of the name), under that lock; the restore after the terminal restarts (`Restorer`: serve's run for its project, after a

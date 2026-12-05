@@ -31,6 +31,7 @@ type sentCall struct {
 	Discard bool                `json:"discard"`
 	Report  string              `json:"report"`
 	Spec    string              `json:"spec"`
+	Source  string              `json:"source"`
 	Changes []wire.ConfigChange `json:"changes"`
 	Until   int64               `json:"until"`
 	UntilMS int64               `json:"until_ms"`

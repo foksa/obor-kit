@@ -42,6 +42,9 @@ type Where struct {
 // notConnected is whereIs's Why while serve is not connected to herdr: nothing is known, not "no agent".
 const notConnected = "not connected"
 
+// noProof is whereIs's Why when no pane and no start proves the agent: no agent of that name, not one that stopped.
+const noProof = "no proof"
+
 // whereIs is agent's pane in p now (under mu): the only agent → pane lookup.
 func (a *App) whereIs(p *proj, agent string) Where {
 	if !a.connected {
@@ -109,7 +112,7 @@ func (a *App) why(p *proj, agent string) string {
 			return "at its shell"
 		}
 	}
-	return "no proof"
+	return noProof
 }
 
 // reconcile rebuilds p's table from the proofs that hold now (under mu): every candidate agent × agent pane of p, each

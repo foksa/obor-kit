@@ -123,6 +123,9 @@ var goldenRequests = []requestLine{
 	// merge_preview is a method this release's serve answers: as where's, its row is the union's line with its own field.
 	{&MergePreviewReq{Envelope: env, Lane: "L-01"},
 		`{"method":"merge_preview","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","lane":"L-01"}}`, []droppedKey{dropTask}},
+	// interrupt is a method this release's serve answers: as where's, its row is the union's line with its own field.
+	{&InterruptReq{Envelope: env, Source: "cli"},
+		`{"method":"interrupt","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","source":"cli"}}`, []droppedKey{dropTask}},
 }
 
 // callerRequests is the same oracle for the requests a real caller builds with the fields it sets: the MCP
@@ -262,7 +265,7 @@ func TestRequestLinesDropOnlyUnreadKeys(t *testing.T) {
 		MethodConfig,
 		MethodBackup, MethodSend, MethodBrief, MethodStopped, MethodTurn, MethodRestartJob, MethodExit, MethodDrive,
 		MethodLand, MethodTellLead, MethodIdle, MethodReviewClose, MethodEvents, MethodJobNext, MethodTaskDone, MethodMergePreview,
-		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox} {
+		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox, MethodInterrupt} {
 		if !methods[m] {
 			t.Errorf("no golden row for %s", m)
 		}

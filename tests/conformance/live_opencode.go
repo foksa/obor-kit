@@ -113,8 +113,9 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L2", "needs TURN=1: obor.js runs a hook only for a session's events, which need a turn", "F1.3, P5")
 		report("SKIP", "OC-L5", "session.execution.* reaching the plugin and OBOR_OPENCODE_MODEL's switch need TURN=1", at(opencodeGo, "const ModelVar"))
 		report("SKIP", "OC-L6", "needs TURN=1 (a model call that uses the tool)", at("internal/mcp/mcp.go", "func Serve")+", T-898")
-		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) interrupt("))
+		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) sendInterrupt("))
 		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
+		report("SKIP", "OC-L10", "needs TURN=1 (two model calls)", at("internal/launch/stop.go", "func (l *Launcher) Interrupt("))
 		hL14(l, "opencode", pane, nil, turn)
 		return
 	}
@@ -122,6 +123,7 @@ func opencodeLive(l *lab, turn bool) {
 	ocTurn(l, pane, argv, xdg, st)
 	ocL6(l, pane, xdg, st)
 	ocL9(l, pane, xdg, st)
+	ocInterrupt(l, pane, xdg)
 	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit.
 	if prompted, err := agents.StartOf(k, agents.Start{Args: []string{"--standalone"}, Prompt: hL14Prompt}); err != nil {
 		report("FAIL", "H-L14", "opencode: the first-prompt start: "+err.Error(), at(opencodeGo, "func start("))
@@ -507,7 +509,7 @@ func ocL9(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 // without --force. One Escape that already interrupts it is a WARN: the stop then meets an idle agent, so the row proves
 // nothing of the interrupt, and the kind's two keys may be more than OpenCode needs.
 func ocL8(l *lab, pane string, xdg map[string]string) {
-	where := at("internal/launch/stop.go", "func (l *Launcher) interrupt(") + ", " + at(opencodeGo, `"interrupt"`)
+	where := at("internal/launch/stop.go", "func (l *Launcher) sendInterrupt(") + ", " + at(opencodeGo, `"interrupt"`)
 	argv, why, whereWhy := l.ocWorker(pane, xdg)
 	if why != "" {
 		report("FAIL", "OC-L8", why, cmp.Or(whereWhy, where))
@@ -566,6 +568,28 @@ func ocL8(l *lab, pane string, xdg map[string]string) {
 		return
 	}
 	report("PASS", "OC-L8", fact+": the working agent went idle on the stop's interrupt and quit to the shell", where)
+}
+
+// ocInterrupt (OC-L10): the shipped opencode worker (ocWorker) takes a turn that keeps it working, obor's interrupt
+// ends the turn with the kind's keys and nothing else, and the agent stays running and takes the next prompt.
+func ocInterrupt(l *lab, pane string, xdg map[string]string) {
+	where := at("internal/launch/stop.go", "func (l *Launcher) Interrupt(") + ", " + at(opencodeGo, `"interrupt"`)
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L10", why, cmp.Or(whereWhy, where))
+		return
+	}
+	t0 := time.Now()
+	s := l.start("conf-opencode-interrupt", "opencode", pane, argv, 30*time.Second)
+	if s.err != nil || l.readyAfter(s, t0, "idle") == 0 || l.atShell(pane) {
+		report("FAIL", "OC-L10", "opencode did not come up for the interrupt: "+answer(s)+"; "+tail(l.screen(pane), 6), where)
+		l.stopAgent(pane)
+		return
+	}
+	interruptLiveRow(l, pane, "opencode", "OC-L10", true)
+	if code, err := l.quit(pane, l.kindOf("opencode").Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
 }
 
 // sleepCtx waits d unless the lab closes first (an interrupt): whether the whole wait ran.
