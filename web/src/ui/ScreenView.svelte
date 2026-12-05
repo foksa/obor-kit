@@ -1,13 +1,24 @@
 <script lang="ts" module>
   import { rows, type Row, type ScreenFormat } from "../lib/sgr";
+  import { reflow as paragraphs, screenWidth, type Paragraph, type Range } from "../lib/reflow";
   import type { ScreenText } from "../client/types";
 
   // Mark is a range of the screen's rows, [from, to), 0-based: the rows a dialog's choices came from.
   export type Mark = { from: number; to: number };
 
   // Screen is what the view draws: a screen event's text, and its styled form with that form's format (ansi, vt or
-  // text; a text read has no styled form).
-  export type Screen = Pick<ScreenText, "text" | "styled" | "format">;
+  // text; a text read has no styled form), and the TUI's input area when its kind's rule found it.
+  export type Screen = Pick<ScreenText, "text" | "styled" | "format" | "chrome">;
+
+  // The ⋯ menu's "Reflow paragraphs" is on unless this browser kept it off (every access may throw: then it is on, and
+  // a choice lasts this page only).
+  const REFLOW_KEY = "obor-reflow";
+  export function reflowSaved(): boolean {
+    try { return localStorage.getItem(REFLOW_KEY) !== "off"; } catch { return true; }
+  }
+  export function saveReflow(on: boolean) {
+    try { localStorage.setItem(REFLOW_KEY, on ? "on" : "off"); } catch { /* kept for this page only */ }
+  }
 
   // screenRows is the one drawing path: a styled read's rows from its styled form, any other's from its text.
   export function screenRows(s: Screen): Row[] {
@@ -34,6 +45,37 @@
       seen.set(sig, n + 1);
       return { key: `${n}:${sig}`, row };
     });
+  }
+
+  // Item is one drawn element of a reflowed screen: row i as the TUI drew it, or a paragraph (its prefix and text as
+  // one row of runs) starting at row i. Group is a paragraph's item, or a run of rows: a strip that scrolls sideways
+  // on its own while wrap is off.
+  type Item = { key: string; row: Row; i: number; para?: Paragraph };
+  type Group = { key: string; strip: boolean; items: Item[] };
+
+  // grouped is a screen reflowed: paragraphs keyed by their content, rows by keyed's keys (an unchanged row keeps its
+  // element), the input area and the dialog's rows held as rows.
+  function grouped(rs: Row[], held: Range[]): Group[] {
+    const keys = keyed(rs);
+    const seen = new Map<string, number>();
+    const groups: Group[] = [];
+    for (const b of paragraphs(rs, held)) {
+      if ("paragraph" in b) {
+        const p = b.paragraph;
+        const sig = JSON.stringify(p);
+        const n = seen.get(sig) ?? 0;
+        seen.set(sig, n + 1);
+        const row: Row = p.painted ? { runs: [...p.prefix, ...p.runs], painted: p.painted, rule: false } : { runs: [...p.prefix, ...p.runs], rule: false };
+        const key = `p${n}:${sig}`;
+        groups.push({ key, strip: false, items: [{ key, row, i: p.from, para: p }] });
+        continue;
+      }
+      const item = { ...keys[b.at], i: b.at };
+      const last = groups[groups.length - 1];
+      if (last?.strip) last.items.push(item);
+      else groups.push({ key: `s:${item.key}`, strip: true, items: [item] });
+    }
+    return groups;
   }
 
   // ruleColour is a rule row's colour: its glyphs' foreground (undefined: the surface's).
@@ -66,7 +108,11 @@
   // narrow screen only), without it they scroll sideways inside the block. mark rules the rows a dialog's choices came
   // from in the left gutter; stale marks the shown screen as old, with why. A link run (sgr.ts: http and https only)
   // is a link: on desktop a click opens a new tab, its URL the title; on a phone a tap opens LinkSheet and outlines the
-  // run while it is open. Neither scrolls the block, so a tap while scrolled up keeps the hold.
+  // run while it is open. Neither scrolls the block, so a tap while scrolled up keeps the hold. On a block that holds
+  // fewer cells than the screen's widest row, with reflow on, the rows the TUI broke at its width are drawn as
+  // paragraphs (reflow.ts) with a hanging indent at their text column, wrapping at the block's width; every other row
+  // is drawn as before, and with wrap off each run of such rows scrolls sideways on its own. The input area (chrome)
+  // and the marked dialog stay rows.
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -81,9 +127,12 @@
     empty?: string;
     wrap?: boolean;
     mark?: Mark | null;
+    reflow?: boolean;
   }
 
-  let { screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null }: Props = $props();
+  let {
+    screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null, reflow = true,
+  }: Props = $props();
 
   const area = createScrollAreaController();
   // shown is the screen on view; newest the last screen given, and held how many screens came since shown was taken
@@ -119,8 +168,34 @@
     if (held && following()) catchUp();
   }
 
-  const drawn = $derived(shown === null ? null : keyed(screenRows(shown)));
+  const shownRows = $derived(shown === null ? null : screenRows(shown));
+  const drawn = $derived(shownRows === null ? null : keyed(shownRows));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
+
+  // cells is how many of the screen font's cells a line of the block holds (0: not measured, as before a layout)
+  let box: HTMLElement | undefined = $state();
+  let probe: HTMLElement | undefined = $state();
+  let cells = $state(0);
+  function measure() {
+    if (!box || !probe) return;
+    const cell = probe.getBoundingClientRect().width / 10;
+    const gutter = parseFloat(getComputedStyle(probe).getPropertyValue("--term-gutter")) || 0; // .term's, inside the block
+    cells = cell > 0 ? Math.floor((box.clientWidth - 2 * gutter) / cell) : 0;
+  }
+  $effect(() => {
+    if (!box) return;
+    void phone.current; // the phone's font is smaller
+    measure();
+    const seen = new ResizeObserver(measure);
+    seen.observe(box);
+    return () => seen.disconnect();
+  });
+  // kept is the rows that stay rows: the input area and the marked dialog; reflowed the screen as paragraphs and
+  // strips of rows, while reflow is on and the block holds fewer cells than the screen's widest row (null: by row)
+  const kept = $derived<Range[]>([shown?.chrome, mark].filter((r): r is Range => !!r));
+  const reflowed = $derived(
+    reflow && shownRows !== null && cells > 0 && cells < screenWidth(shownRows) ? grouped(shownRows, kept) : null,
+  );
 
   // the design's phone breakpoint (App.svelte's narrow)
   const phone = new MediaQuery("max-width: 700px");
@@ -136,26 +211,36 @@
   const isTapped = (key: string, j: number) => !!tapped && tapped.key === key && tapped.j === j;
 </script>
 
-<div class="screen" data-stale={stale ? "" : undefined} data-wrap={wrap === undefined ? undefined : String(wrap)}>
+{#snippet runsOf(key: string, row: Row)}{#each row.runs as run, j (j)}{#if run.link}<a
+  href={run.link.href} target="_blank" rel="noopener noreferrer" title={run.link.href}
+  style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
+  data-tapped={isTapped(key, j) ? "" : undefined} onclick={(e) => tap(e, key, row, j)}>{run.text}</a
+  >{:else}<span style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
+  class:u={run.underline}>{run.text}</span>{/if}{/each}{/snippet}
+{#snippet line(key: string, row: Row, i: number)}<div class="row" data-painted={row.painted ? "" : undefined}
+  data-rule={row.rule ? "" : undefined} data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
+  style:--rule={row.rule ? ruleColour(row) : undefined}
+>{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{@render runsOf(key, row)}{/if}</div>{/snippet}
+
+<div class="screen" bind:this={box} data-stale={stale ? "" : undefined} data-wrap={wrap === undefined ? undefined : String(wrap)}
+  data-reflow={reflowed ? "" : undefined}>
   <ScrollArea stickToEnd controller={area} class="screen-area term">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region is reached by keyboard to scroll it) -->
     <ScrollAreaViewport class="screen-viewport" role="region" aria-label={label} tabindex={0} onscroll={scrolled}>
       <ScrollAreaContent class="screen-content">
+        <span class="cell-probe" aria-hidden="true" bind:this={probe}>0000000000</span>
         {#if drawn === null}
           <p class="screen-empty">{empty}</p>
+        {:else if reflowed}
+          <div class="screen-rows">
+            {#each reflowed as g (g.key)}{#if g.strip}<div class="strip"><div class="strip-rows">{#each g.items as { key, row, i } (key)}{@render line(key, row, i)}{/each}</div></div
+            >{:else}{@const { key, row, para } = g.items[0]}<div class="row para" data-painted={row.painted ? "" : undefined}
+              style:background-color={row.painted} style:--col="{para?.column ?? 0}ch">{@render runsOf(key, row)}</div
+            >{/if}{/each}
+          </div>
         {:else}
           <div class="screen-rows">
-            {#each drawn as { key, row }, i (key)}
-              <div class="row" data-painted={row.painted ? "" : undefined} data-rule={row.rule ? "" : undefined}
-                data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
-                style:--rule={row.rule ? ruleColour(row) : undefined}
-              >{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{#each row.runs as run, j (j)}{#if run.link}<a
-                href={run.link.href} target="_blank" rel="noopener noreferrer" title={run.link.href}
-                style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
-                data-tapped={isTapped(key, j) ? "" : undefined} onclick={(e) => tap(e, key, row, j)}>{run.text}</a
-                >{:else}<span style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
-                class:u={run.underline}>{run.text}</span>{/if}{/each}{/if}</div>
-            {/each}
+            {#each drawn as { key, row }, i (key)}{@render line(key, row, i)}{/each}
           </div>
         {/if}
       </ScrollAreaContent>
@@ -191,8 +276,9 @@
   .row { position: relative; min-height: 1.5em; padding: 0 var(--term-gutter); }
   .screen[data-wrap="true"] .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
   @media (max-width: 700px) {
-    .screen-rows { font-size: 11.5px; }
+    .screen-rows, .cell-probe { font-size: 11.5px; }
     .screen:not([data-wrap="false"]) .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
+    .screen:not([data-wrap="false"]) .strip-rows { width: auto; }
   }
   .b { font-weight: 600; }
   .i { font-style: italic; }
@@ -212,6 +298,19 @@
     content: ""; position: absolute; top: 0; bottom: 0; left: 2px; width: 2px; background: var(--wait);
   }
   .row[data-mark]:not([data-painted]) { background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
+  /* reflowed: the rows stay at the block's width; a paragraph wraps at its spaces with a hanging indent at its text
+     column (--col, in cells), breaking a word only when it is longer than the line; a run of rows that cannot join
+     keeps its columns and scrolls sideways on its own while wrap is off */
+  .screen[data-reflow] .screen-rows { width: auto; }
+  .row.para {
+    white-space: pre-wrap; overflow-wrap: break-word; padding-left: calc(var(--term-gutter) + var(--col));
+    text-indent: calc(-1 * var(--col));
+  }
+  .strip { overflow-x: auto; overscroll-behavior-x: contain; }
+  .strip-rows { width: max-content; min-width: 100%; }
+  .screen[data-wrap="true"] .strip-rows { width: auto; }
+  /* one cell of the screen's font, measured: how many cells a line of the block holds */
+  .cell-probe { position: absolute; visibility: hidden; white-space: pre; font: 12px/1.5 var(--mono); pointer-events: none; }
   .screen[data-stale] .screen-rows { opacity: 0.6; }
   .screen-empty { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 13px; }
   .screen :global(.screen-end) { position: absolute; right: 10px; bottom: 10px; display: none; }

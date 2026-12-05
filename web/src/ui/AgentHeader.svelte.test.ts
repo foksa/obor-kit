@@ -5,7 +5,7 @@ import { writeTo } from "../client/session";
 import type { AgentRow } from "../client/types";
 import { tick } from "../lib/clock.svelte";
 import AgentHeader from "./AgentHeader.svelte";
-import type { Screen } from "./ScreenView.svelte";
+import { reflowSaved, type Screen } from "./ScreenView.svelte";
 import { button, can, click, flush, lead, ok, serve, stubBrowser, workerOn } from "./testkit";
 
 // AgentHeader in jsdom: the status line in words (role, task chip, lane, status with its age, staleness), Interrupt
@@ -19,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function render(row: AgentRow | null, extra: { lane?: string; stale?: string; screen?: Screen } = {}) {
+async function render(row: AgentRow | null, extra: { lane?: string; stale?: string; screen?: Screen; reflow?: boolean } = {}) {
   let ids = 0;
   const props = $state({
     project: "pj", agent: row?.name || "pj-lead", row, write: writeTo(createClient(), "pj"), newId: () => `id-${++ids}`,
@@ -79,6 +79,26 @@ describe("AgentHeader", () => {
     const label = document.querySelector("[data-slot='menu-group-label']");
     expect(label?.textContent).toBe("Screen: styled");
     expect(label?.parentElement?.textContent).toContain("Copy screen");
+  });
+
+  test("the ⋯ menu's Reflow paragraphs switch, on by default, turns reflow off and this browser keeps the choice", async () => {
+    stubBrowser();
+    localStorage.removeItem("obor-reflow");
+    expect(reflowSaved(), "nothing kept: on").toBe(true);
+    const { target, props } = await render(lead({}), { reflow: true });
+    await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+    const item = [...document.querySelectorAll<HTMLElement>("[data-slot='menu-checkbox-item']")].find((e) =>
+      e.textContent?.includes("Reflow paragraphs"),
+    );
+    expect(item?.getAttribute("aria-checked")).toBe("true");
+    await click(item, "Reflow paragraphs");
+    try {
+      expect(props.reflow).toBe(false);
+      expect(localStorage.getItem("obor-reflow")).toBe("off");
+      expect(reflowSaved()).toBe(false);
+    } finally {
+      localStorage.removeItem("obor-reflow");
+    }
   });
 
   test("with a mouse one click interrupts", async () => {

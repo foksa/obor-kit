@@ -65,7 +65,7 @@ const text = (t: string): Screen => ({ text: t, styled: "", format: "text" });
 const ansi = (styled: string): Screen => ({ text: styled.replace(/\x1b\[[0-9;]*m/g, "").replaceAll("\r", ""), styled, format: "ansi" });
 const lines = (n: number, tag = "l") => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
 
-async function render(init: { screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null }) {
+async function render(init: { screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean }) {
   const props = $state({ label: "Screen of pj-lead", stale: "", ...init });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(ScreenView, { target, props });
@@ -318,6 +318,70 @@ describe("ScreenView", () => {
     a.props.wrap = undefined;
     flushSync();
     expect(block().hasAttribute("data-wrap")).toBe(false);
+  });
+
+  // narrow gives the block a width of `cells` cells of 7 px (jsdom has no layout: the block's width and the measured
+  // cell are set by hand, then the resize the block's observer hears)
+  async function narrow(r: Awaited<ReturnType<typeof render>>, cells: number) {
+    const box = r.target.querySelector<HTMLElement>(".screen")!;
+    const probe = r.target.querySelector<HTMLElement>(".cell-probe");
+    expect(probe, "the cell probe").not.toBeNull();
+    Object.defineProperty(box, "clientWidth", { configurable: true, get: () => cells * 7 });
+    probe!.getBoundingClientRect = () => ({ width: 70 }) as DOMRect;
+    await r.resized();
+  }
+  const opencode = (): Screen => ({
+    text: sample("herdr-opencode-working.txt"), styled: sample("herdr-opencode-working.ansi"), format: "ansi",
+    chrome: { from: 33, to: 40, draft: "" },
+  });
+
+  test("on a block narrower than the screen, a broken paragraph is drawn joined, its styles and links kept across the join", async () => {
+    const r = await render({ screen: opencode() });
+    expect(r.target.querySelector(".row.para"), "precondition: as wide as the screen, rows").toBeNull();
+    await narrow(r, 50);
+    const block = r.target.querySelector(".screen")!;
+    expect(block.hasAttribute("data-reflow")).toBe(true);
+    const paras = [...r.target.querySelectorAll<HTMLElement>(".row.para")];
+    const prompt = paras.find((p) => p.textContent?.includes("Reply with only this"))!;
+    expect(prompt.textContent).toBe(
+      "  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link " +
+        "[probe](https://example.com/sc-probe), then the file path .obor/config.json",
+    );
+    expect(prompt.style.getPropertyValue("--col"), "its hanging indent: the text column").toBe("5ch");
+    expect(prompt.style.backgroundColor, "the band to the edge").toBe("rgb(40, 44, 52)");
+    const links = [...prompt.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["https://example.com/sc-probe", "https://example.com/sc-probe"]]);
+    const spanWith = (t: string) => [...prompt.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent?.includes(t))!;
+    for (const t of ["Reply with only", "then the file path"]) {
+      expect(spanWith(t).style.color, t).toBe("rgb(171, 178, 191)");
+      expect(spanWith(t).style.backgroundColor, t).toBe("rgb(33, 37, 43)");
+    }
+    expect(spanWith("┃").style.color, "the gutter keeps its colour").toBe("rgb(198, 120, 221)");
+    // rows that cannot join stay rows: the input area's box edge among them, in a strip
+    const edge = [...r.target.querySelectorAll<HTMLElement>(".strip .row")].find((e) => e.textContent?.includes("╹▀▀▀"));
+    expect(edge, "the box edge, a row").toBeDefined();
+  });
+
+  test("with reflow off, a narrow block draws the screen's rows as the TUI drew them", async () => {
+    const r = await render({ screen: opencode(), reflow: false });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para")).toBeNull();
+    expect(r.target.querySelector(".screen")!.hasAttribute("data-reflow")).toBe(false);
+    const want = sample("herdr-opencode-working.txt").replace(/\n+$/, "").split("\n");
+    expect(r.rowEls().map((e) => e.textContent).slice(0, want.length)).toEqual(want);
+    r.props.reflow = true;
+    flushSync();
+    expect(r.target.querySelector(".row.para"), "on again: paragraphs").not.toBeNull();
+  });
+
+  test("a dialog sample on a narrow block: the marked dialog's rows are rows, each with the mark", async () => {
+    const screen: Screen = { text: sample("herdr-claude-dialog.txt"), styled: sample("herdr-claude-dialog.ansi"), format: "ansi" };
+    const r = await render({ screen, mark: { from: 27, to: 40 } });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para"), "precondition: it reflows").not.toBeNull();
+    const marked = [...r.target.querySelectorAll<HTMLElement>(".row[data-mark]")];
+    expect(marked.map((e) => e.textContent)).toEqual(sample("herdr-claude-dialog.txt").split("\n").slice(27, 40));
+    expect(marked.every((e) => !e.classList.contains("para") && e.closest(".strip"))).toBe(true);
   });
 
   test("mark rules the dialog's rows in the gutter and keeps every row's text as it was", async () => {
