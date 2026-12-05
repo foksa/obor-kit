@@ -100,11 +100,11 @@ export const emptyChat = (): Chat =>
   ({ session: "", rows: [], start: -1, end: -1, paged: false, gen: 0, stale: "", failed: "" });
 
 // applyMessage is c after one message event. The first event, a reset or another session starts the chat over at the
-// event's end with no rows (the page back from there reads them, nextPage); any other event appends its rows and moves
-// the end.
+// event's end with no rows (the page back from there reads them, nextPage; at end 0 the history is empty, so already
+// paged); any other event appends its rows and moves the end.
 export function applyMessage(c: Chat, ev: MessageEvent): Chat {
   if (ev.reset || c.end < 0 || ev.session !== c.session) {
-    return { ...emptyChat(), session: ev.session, start: ev.end, end: ev.end, gen: c.gen + 1 };
+    return { ...emptyChat(), session: ev.session, start: ev.end, end: ev.end, paged: ev.end === 0, gen: c.gen + 1 };
   }
   const rows = ev.messages?.length ? [...c.rows, ...ev.messages] : c.rows;
   return { ...c, rows, end: ev.end, stale: "" };
