@@ -5,7 +5,7 @@
   // length below, the text never kept), a start as "started" or "started fresh".
   import Rel from "./Rel.svelte";
   import Folded from "./Folded.svelte";
-  import { KEYPAD } from "./AnswerPanel.svelte";
+  import { KEYPAD } from "../lib/console";
   let { verb, text = "", len = 0, outcome = "", at, source = "", call = "", keys = [], fresh = false }: {
     verb: string; text?: string; len?: number; outcome?: string; at: number; source?: string; call?: string;
     keys?: string[]; fresh?: boolean;

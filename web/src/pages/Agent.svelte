@@ -11,16 +11,19 @@
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
+  import { chatReader, type Chat } from "../client/chat";
+  import { emptySession, followAgent, statusStale, type Session } from "../client/session";
+  import { answerBoxOf } from "../lib/console";
+  import { reflowSaved, screenRows } from "../lib/screen";
   import {
-    answerDraftLabel, answerDraftOf, chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, statusStale,
-    targetKey, type Chat, type Session,
-  } from "../client/session";
+    answerDraftLabel, answerDraftOf, endedLabel, otherResumeDrafts, setDraft, targetKey,
+  } from "../lib/writes";
   import { dialogChoices } from "../lib/dialog";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ChatView from "../ui/ChatView.svelte";
-  import ControlSlot, { answerBoxOf } from "../ui/ControlSlot.svelte";
-  import ScreenView, { reflowSaved, screenRows } from "../ui/ScreenView.svelte";
+  import ControlSlot from "../ui/ControlSlot.svelte";
+  import ScreenView from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";

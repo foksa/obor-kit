@@ -21,7 +21,7 @@
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
   import Help from "./pages/Help.svelte";
-  import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./ui/AgentPicker.svelte";
+  import { agentsOf, dotState, findAgent, waitingOf, waitWord } from "./lib/agents";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
 

@@ -19,7 +19,7 @@
   import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
-  import { tooLong } from "../client/session";
+  import { tooLong } from "../lib/writes";
 
   interface Props {
     label: string;

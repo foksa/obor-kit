@@ -1,5 +1,5 @@
-// Rows of styled runs from a terminal screen (plan W10, decision 15; design docs/ui/agent-control.md "The screen drawn
-// as the terminal draws it"; the subset is the probe's "What the page must parse", docs/research/console-probes-screen.md).
+// Rows of styled runs from a terminal screen (design docs/ui/agent-control.md "The screen drawn as the terminal draws
+// it": the subset of the ansi and vt reads the page parses).
 // A pure parser: herdr's `ansi` read, Rex's `vt` read or a text read in, rows of runs out. Nothing from the terminal
 // becomes markup: a run's text is text, its colours are CSS values built from parsed numbers only, and a link is an
 // http(s) URL parsed by URL.

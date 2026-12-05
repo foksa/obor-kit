@@ -482,7 +482,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
 | AnswerPanel (new) | `web/src/ui/AnswerPanel.svelte` | note, choices with their second lines, the selected one or the "can't be seen" line, keypad | `AgentRow.status/note/can.answer`, the screen's rows; writes N1 |
 | dialogChoices (new) | `web/src/lib/dialog.ts` | numbered choices, their second lines and the selected one (glyph, else style, else none) from a screen's tail | the rows from `sgr.ts`, styled or text (pure function, table-tested) |
-| Writes store | `web/src/client/session.ts` + `web/src/lib/writes.svelte.ts` (new) | drafts, sends, settle rules, re-ask | v1 writes |
+| Writes store | `web/src/lib/writes.ts` (the rules) + `web/src/lib/writes.svelte.ts` (the store) | drafts, sends, settle rules, re-ask | v1 writes |
 | History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent from this page | `/api/agent`; N4 for sends across reloads |
 | Sidebar Lead item | `web/src/App.svelte` | the shown project's lead | `/api/v1/agents?project=` |
 | Needs you rows, Agents strip | `web/src/pages/Project.svelte` | waiting agents, running agents | `/api/projects` `waiting`, `/api/v1/agents` |

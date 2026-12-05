@@ -15,21 +15,13 @@
   // AgentStrip is a project's running agents as one row of cards, each a link to its console with the agent's role,
   // its task and its status in words; on a narrow screen the row scrolls sideways (the strip's own scroll).
   import { href } from "../lib/route";
-  import { WAITING, agentStatusText, dur, roleName, tone } from "../lib/format";
+  import { agentWords } from "../lib/agents";
+  import { roleName, tone } from "../lib/format";
   import { tick } from "../lib/clock.svelte";
   import Dot from "./Dot.svelte";
 
   let { project, rows }: { project: string; rows: AgentRow[] } = $props();
   const shown = $derived(stripOf(rows));
-  const ageOf = (at: number | undefined) => (at ? Math.max(0, Math.max(tick.now, Date.now() / 1000) - at) : undefined);
-  function words(r: AgentRow): string {
-    if (r.status === "blocked") return agentStatusText(r.status, ageOf(r.since));
-    if (r.waits) {
-      const age = ageOf(r.waits_since);
-      return age ? WAITING + " " + dur(age) : WAITING;
-    }
-    return agentStatusText(r.status);
-  }
 </script>
 
 {#if shown.length}
@@ -38,7 +30,7 @@
       <li><a class="card acard" href={href.agent(project, r.name)} data-agent={r.name} data-waits={waits(r) || undefined}>
         <span class="aname mono ell">{r.name}</span>
         <span class="muted small ell">{roleName(r.role)}{#if r.task} · <span class="mono">{r.task}</span>{/if}</span>
-        <span class="st small"><Dot tone={waits(r) ? "wait" : tone(r.status)} /><span class="ell">{words(r)}</span></span>
+        <span class="st small"><Dot tone={waits(r) ? "wait" : tone(r.status)} /><span class="ell">{agentWords(r, Math.max(tick.now, Date.now() / 1000))}</span></span>
       </a></li>
     {/each}
   </ul>

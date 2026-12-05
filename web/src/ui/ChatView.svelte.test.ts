@@ -1,7 +1,7 @@
 import { settle } from "@ui-sdk/core/testing";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
-import { applyMessage, applyPage, emptyChat, type Chat } from "../client/session";
+import { applyMessage, applyPage, emptyChat, type Chat } from "../client/chat";
 import type { MessageRow } from "../client/types";
 import ChatView from "./ChatView.svelte";
 
