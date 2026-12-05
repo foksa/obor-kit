@@ -145,6 +145,81 @@ func TestOwnerPromptTypedToEachTarget(t *testing.T) {
 	}
 }
 
+// keysInto is every key press the terminal got for pane, in order.
+func (r *loopRig) keysInto(pane string) []testkit.Call {
+	var out []testkit.Call
+	for _, c := range r.tt.Calls(testkit.OpKeys) {
+		if c.Pane == pane {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// An owner prompt with clear sends the kind's clear keys before the text (the kind's Stop.ClearInput), then types the
+// text without a clear of its own; without clear it types the text alone, a draft kept, as before.
+func TestOwnerPromptClearSendsTheKindsKeysFirst(t *testing.T) {
+	t.Parallel()
+	const pane = "w1:p6"
+	for _, c := range []struct {
+		kind string
+		keys []string
+	}{
+		{"claude", []string{port.KeyCtrlU}},
+		{"opencode", []string{port.KeyEsc, port.KeyCtrlU}},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := promptRig(t, func(r *loopRig) {
+					r.setPane(pane, func(p *port.Pane) { p.Agent = c.kind })
+				})
+				const text = "replace what is there"
+				const want = "PROMPTED pj-rev (typed into pane w1:p6)"
+				reply, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "o1"}, To: "pj-rev",
+					Text: text, Source: wire.PromptCLI, Clear: true})
+				if err != nil || reply != want {
+					t.Fatalf("owner prompt with clear: %q, %v; want %q", reply, err, want)
+				}
+				keys := r.keysInto(pane)
+				if len(keys) != 1 || strings.Join(keys[0].Keys, ",") != strings.Join(c.keys, ",") {
+					t.Errorf("clear keys %+v, want one %v into %s (the kind's)", keys, c.keys, pane)
+				}
+				typed := r.typedInto(pane)
+				if len(typed) != 1 || typed[0].Text != text || typed[0].Submit {
+					t.Errorf("typed into %s: %+v; want the text once, after the keys, no clear flag", pane, typed)
+				}
+				keyAt, promptAt := -1, -1
+				for i, call := range r.tt.Calls("") {
+					if call.Op == testkit.OpKeys && call.Pane == pane {
+						keyAt = i
+					}
+					if call.Op == testkit.OpPrompt && call.Pane == pane {
+						promptAt = i
+					}
+				}
+				if keyAt < 0 || promptAt < 0 || keyAt > promptAt {
+					t.Errorf("calls %v: want the clear keys before the text", r.tt.Calls(""))
+				}
+			})
+		})
+	}
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		const text = "a draft stays before this"
+		if reply, err := r.ownerPrompt("o1", "pj-rev", text); err != nil ||
+			reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+			t.Fatalf("owner prompt without clear: %q, %v", reply, err)
+		}
+		if keys := r.keysInto(pane); len(keys) != 0 {
+			t.Errorf("an owner prompt without clear sent keys %+v", keys)
+		}
+		if typed := r.typedInto(pane); len(typed) != 1 || typed[0].Text != text || typed[0].Submit {
+			t.Errorf("typed into %s: %+v; want the text once, its input not cleared", pane, typed)
+		}
+	})
+}
+
 // Each refusal carries its code and types nothing: a lane worker and the integrator (obor resume named), a name that
 // is no agent, a role agent no pane runs, one at a dialog (its note named), and a text longer than herdr types in one
 // prompt (the rig's terminal is the default, herdr). A caller that is an agent is refused too.

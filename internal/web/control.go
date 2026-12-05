@@ -20,12 +20,13 @@ import (
 	"obor/internal/project"
 )
 
-// promptBody is POST /api/v1/agent/prompt's body: the project, the agent to prompt, the owner's text and the client's
-// call id.
+// promptBody is POST /api/v1/agent/prompt's body: the project, the agent to prompt, the owner's text, whether to
+// replace the input line first (clear) and the client's call id.
 type promptBody struct {
 	Project string `json:"project"`
 	Agent   string `json:"agent"`
 	Text    string `json:"text"`
+	Clear   bool   `json:"clear,omitempty"`
 	CallID  string `json:"call_id"`
 }
 
@@ -62,7 +63,8 @@ var refusalStatus = map[string]int{
 }
 
 // promptAPI is POST /api/v1/agent/prompt: the owner's text typed into the named agent's pane by the project's serve,
-// from the web. A refusal is serve's, its code unchanged.
+// from the web, with the input line kept or, when the body asks (clear), replaced first. A refusal is serve's, its
+// code unchanged.
 func (s *Server) promptAPI(w http.ResponseWriter, r *http.Request) {
 	var b promptBody
 	if !readBody(w, r, &b) {
@@ -81,6 +83,7 @@ func (s *Server) promptAPI(w http.ResponseWriter, r *http.Request) {
 		To:       b.Agent,
 		Text:     b.Text,
 		Source:   wire.PromptWeb,
+		Clear:    b.Clear,
 	})
 }
 

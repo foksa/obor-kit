@@ -389,17 +389,19 @@ type OwnerTypedReq struct {
 
 func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 
-// OwnerPromptReq is the owner's own prompt to an agent (obor prompt <agent> "<text>", obor web): To the agent (the
-// lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb). The envelope
-// names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, a draft
-// in the input kept, and records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED
-// <agent> …. A refusal of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed. A web-sourced
-// prompt is refused (Disabled) while the project's web.control is off; a cli-sourced one is never gated.
+// OwnerPromptReq is the owner's own prompt to an agent (obor prompt <agent> "<text>" [--clear], obor web): To the agent
+// (the lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb), Clear to
+// replace the input line first (the kind's clear keys) instead of keeping its draft and typing after it. The envelope
+// names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, and
+// records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED <agent> …. A refusal
+// of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed. A web-sourced prompt is refused
+// (Disabled) while the project's web.control is off; a cli-sourced one is never gated.
 type OwnerPromptReq struct {
 	Envelope
 	To     string `json:"to"`
 	Text   string `json:"note"`
 	Source string `json:"source"`
+	Clear  bool   `json:"clear,omitempty"`
 }
 
 func (OwnerPromptReq) Method() string { return MethodOwnerPrompt }

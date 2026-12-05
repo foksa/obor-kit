@@ -126,7 +126,7 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":         Name,
 		"status":       "transcript",
-		"caps":         map[string]any{"hooks": "none", "resume": true, "sessions": true},
+		"caps":         map[string]any{"hooks": "none", "after_interrupt": "empty", "resume": true, "sessions": true},
 		"messages":     true,
 		"efforts_call": true,
 		"role_args":    true,

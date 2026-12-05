@@ -104,8 +104,9 @@ func stubEfforts() func() agents.EffortList {
 // not-ready pattern that fails a start on agy's wrong-model notice (each notice of probes P5) and on no ready screen.
 func TestManifest(t *testing.T) {
 	k := agy(t, t.TempDir())
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, Inbox: true, HookAnswers: true, Resume: true, ModelArg: true,
-		Transcript: true, Status: agents.StatusTerminal, App: "antigravity"}) {
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptUnknown, Inbox: true,
+		HookAnswers: true, Resume: true, ModelArg: true, Transcript: true, Status: agents.StatusTerminal,
+		App: "antigravity"}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := k.Efforts(); got != nil {

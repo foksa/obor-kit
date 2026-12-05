@@ -148,8 +148,8 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true,
-			"app": "antigravity"},
+		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "unknown", "inbox": true, "hook_answers": true,
+			"resume": true, "model_arg": true, "app": "antigravity"},
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME"},

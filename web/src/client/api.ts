@@ -173,7 +173,10 @@ export function createClient(opts: ClientOptions = {}) {
         (messagesSession !== undefined ? `&messages_session=${enc(messagesSession)}` : ""), on, s),
     // feed is the list feed: every project's agents and attention, sent when they change (events agents and attention).
     feed: (on: (e: StreamEvent) => void, s?: AbortSignal) => stream("/api/v1/feed/stream", on, s),
-    prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
+    // clear replaces the agent's input line first (the slot's "replace the input"); absent keeps its draft and types
+    // after it.
+    prompt: (b: { project: string; agent: string; text: string; call_id: string; clear?: boolean }) =>
+      write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),
   };

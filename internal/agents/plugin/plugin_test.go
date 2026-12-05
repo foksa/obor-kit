@@ -18,8 +18,8 @@ import (
 )
 
 // manifest is the stub kind's describe reply.
-const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","resume":true,"sessions":true,
-"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
+const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","resume":true,
+"sessions":true,"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
 "dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"]},
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
 "mcp_lane":{"how":"STUB_CONFIG (the start's config)","registered":true}}`
@@ -569,7 +569,7 @@ func TestManifestFromCache(t *testing.T) {
 	k := plugin.New("stub", stubCmd, state)
 	caps := k.Caps()
 	if caps.Status != agents.StatusTranscript || !caps.Resume || !caps.Sessions || !caps.Transcript || caps.Hooks != agents.HooksNone ||
-		caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
+		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
 		t.Errorf("Caps = %+v", caps)
 	}
 	if !agents.TurnsRead(k) {
@@ -727,6 +727,8 @@ func TestManifestChecks(t *testing.T) {
 		{`{"version":2,"name":"stub","status":"terminal"}`, "reply version 2"},
 		{`{"version":1,"name":"stub","status":"busy"}`, `manifest status "busy"`},
 		{`{"version":1,"name":"stub","status":"hooks","caps":{"hooks":"sometimes"}}`, `caps.hooks "sometimes"`},
+		{`{"version":1,"name":"stub","status":"hooks","caps":{"after_interrupt":"sometimes"}}`,
+			`caps.after_interrupt "sometimes"`},
 		{`{"version":1,"name":"stub","status":"hooks","not_ready":{"pattern":"("}}`, "not_ready.pattern"},
 		{`{"version":1,"name":"stub","status":"hooks","not_ready":{}}`, "one of them"},
 	} {
@@ -744,6 +746,15 @@ func TestManifestChecks(t *testing.T) {
 		t.Errorf("Check of a good manifest: %v", err)
 	} else if !slices.Equal(k.Efforts(), []string{"low", "high"}) {
 		t.Errorf("Check's kind: efforts %q, want the manifest's (low, high)", k.Efforts())
+	}
+	// a manifest that names no fact leaves it unknown, not empty.
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal"}`), "exit 1")
+	k, err := agents.Plugins.Check("stub", stubCmd)
+	if err != nil || k == nil {
+		t.Fatalf("Check of a minimal manifest: %v", err)
+	}
+	if got := k.Caps().AfterInterrupt; got != agents.AfterInterruptUnknown {
+		t.Errorf("a manifest without after_interrupt: %q, want %q", got, agents.AfterInterruptUnknown)
 	}
 	if _, err := agents.Plugins.Check("stub", "/no/such/obor-kind"); err == nil {
 		t.Error("Check of a missing command: no error")
