@@ -2,6 +2,10 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -990,4 +994,144 @@ func TestLeadSendbackRefusals(t *testing.T) {
 	if st := r.state("pr", "T-4"); st != stAwaiting {
 		t.Errorf("refused sendbacks moved T-4 to %s", st)
 	}
+}
+
+// setWebControl sets web.control in h's config.json to val, the rest of the config kept.
+func setWebControl(t *testing.T, h *harness, val string) {
+	t.Helper()
+	path := filepath.Join(h.root, ".obor", "config.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]any
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	cfg["web"] = map[string]any{"control": val}
+	out, _ := json.Marshal(cfg)
+	h.write(path, string(out))
+}
+
+// answeredSources is the Source of each answered fact in h's log, oldest first.
+func answeredSources(t *testing.T, h *harness) []string {
+	t.Helper()
+	var out []string
+	for _, r := range readLog(t, h.root) {
+		var m event.Message
+		if r.Step == event.StepAnswered && json.Unmarshal(r.Data, &m) == nil {
+			out = append(out, m.Source)
+		}
+	}
+	return out
+}
+
+// web.control gates the web's resume in serve: while it is off a resume with source web is refused with code disabled,
+// naming the key, and records nothing; a cli resume (and the lead's, no source) is never gated; with it on the web's
+// resume goes through; a source of neither is refused.
+func TestResumeWebControl(t *testing.T) {
+	t.Parallel()
+	const off = `resume: obor web may not resume a task while web.control is off (set web.control: "on" in .obor/config.json)`
+	call := func(h *harness, id, source string) (string, error) {
+		return h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, CallID: id}, Task: "T-1",
+			Text: "keep the guard", Source: source})
+	}
+	t.Run("off refuses the web", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true) // the fixture names no web.control: off
+		_, err := call(h, "w1", wire.PromptWeb)
+		var r *wire.Refusal
+		if !errors.As(err, &r) || r.Code != wire.Disabled || err.Error() != off {
+			t.Fatalf("web resume with web.control off: %v; want code %q, %q", err, wire.Disabled, off)
+		}
+		if got := answeredSources(t, h); len(got) != 0 {
+			t.Errorf("a refused resume recorded answered facts from %q", got)
+		}
+	})
+	t.Run("off takes the cli", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true)
+		if reply, err := call(h, "c1", wire.PromptCLI); err != nil || reply != "RESUMED T-1: reprompt (stalled)" {
+			t.Fatalf("cli resume with web.control off: %q, %v; want it taken", reply, err)
+		}
+		if got := answeredSources(t, h); !slices.Equal(got, []string{"cli"}) {
+			t.Errorf("answered sources %q, want [cli]", got)
+		}
+	})
+	t.Run("on takes the web", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true)
+		setWebControl(t, h, "on")
+		if reply, err := call(h, "w2", wire.PromptWeb); err != nil || reply != "RESUMED T-1: reprompt (stalled)" {
+			t.Fatalf("web resume with web.control on: %q, %v; want it taken", reply, err)
+		}
+		if got := answeredSources(t, h); !slices.Equal(got, []string{"web"}) {
+			t.Errorf("answered sources %q, want [web]", got)
+		}
+	})
+	t.Run("an unknown source", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true)
+		if _, err := call(h, "x1", "phone"); err == nil || err.Error() != `resume: source "phone" is neither cli nor web` {
+			t.Errorf("source phone: %v; want refused", err)
+		}
+	})
+}
+
+// A resume's facts record where the owner sent it: the unblocked fact of --regate, the answered line, and the lead's
+// sendback's verdict intent.
+func TestResumeRecordsItsSource(t *testing.T) {
+	t.Parallel()
+	t.Run("unblocked", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonAsks+"re-gate, not my diff", "", "", true)
+		setWebControl(t, h, "on")
+		if _, err := h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, CallID: "r1"}, Task: "T-1",
+			Flag: wire.ResumeRegate, Source: wire.PromptWeb}); err != nil {
+			t.Fatalf("resume --regate: %v", err)
+		}
+		var got []string
+		for _, r := range readLog(t, h.root) {
+			if r.Step == event.StepUnblocked {
+				got = append(got, r.Fact().Source)
+			}
+		}
+		if !slices.Equal(got, []string{"web"}) {
+			t.Errorf("unblocked facts' sources %q, want [web]", got)
+		}
+	})
+	t.Run("answered", func(t *testing.T) {
+		t.Parallel()
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true)
+		if _, err := h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, CallID: "a1"}, Task: "T-1",
+			Text: "go on", Source: wire.PromptCLI}); err != nil {
+			t.Fatalf("resume: %v", err)
+		}
+		if got := answeredSources(t, h); !slices.Equal(got, []string{"cli"}) {
+			t.Errorf("answered sources %q, want [cli]", got)
+		}
+	})
+	t.Run("sendback", func(t *testing.T) {
+		t.Parallel()
+		h, f := seedQuestions(t, "Summary: done.\nSelf-check: ok.\nSkipped: none.")
+		if mt := pickGreenStep(t, h, f, false); mt.state != stAwaiting {
+			t.Fatalf("precondition: T-1 %s; want the review job out", mt.state)
+		}
+		setWebControl(t, h, "on")
+		reply, err := h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, CallID: "s1"}, Task: "T-1",
+			Flag: wire.ResumeSendback, Text: "drop the extra test", Source: wire.PromptWeb})
+		if err != nil || !strings.HasPrefix(reply, "SENDBACK T-1") {
+			t.Fatalf("sendback: %q, %v", reply, err)
+		}
+		var got []string
+		for _, r := range readLog(t, h.root) {
+			var v event.Verdict
+			if r.Step == verdictStep(wire.MethodSendback, "s1") && r.Kind == event.KindIntent && json.Unmarshal(r.Data, &v) == nil {
+				got = append(got, v.Source)
+			}
+		}
+		if !slices.Equal(got, []string{"web"}) {
+			t.Errorf("sendback intents' sources %q, want [web]", got)
+		}
+	})
 }

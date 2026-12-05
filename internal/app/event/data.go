@@ -67,7 +67,9 @@ type Message struct {
 	Drive  int    `json:"drive,omitempty"`  // the attempt of the drive Task whose come-back this line tells the lead
 	// Driver: a line between a drive and the lead: message, the drive agent's to the lead (obor tell-lead);
 	// answered, the lead's answer to the drive agent (no question ends; each answer is its own line)
-	Driver bool   `json:"driver,omitempty"`
+	Driver bool `json:"driver,omitempty"`
+	// Source: answered's, where the obor resume that wrote it was sent from (web: obor web; cli or "": a shell)
+	Source string `json:"source,omitempty"`
 	Call   string `json:"call,omitempty"`
 	Reply  string `json:"reply,omitempty"`
 	// Supersedes: briefed's, the seqs of the agent's undelivered brief lines this brief ends
@@ -326,12 +328,14 @@ type Job struct {
 	Patch string `json:"patch,omitempty"`
 }
 
-// Verdict is a verdict's intent data; VerdictResult its result, the stored reply.
+// Verdict is a verdict's intent data; VerdictResult its result, the stored reply. Source is where obor resume's
+// sendback was sent from (web: obor web; cli or "": a shell; the integrator's verdicts carry none).
 type Verdict struct {
 	Job    string `json:"job"`
 	Caller string `json:"caller"`
 	Patch  string `json:"patch,omitempty"`
 	Note   string `json:"note,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 // VerdictResult is a verdict's result: the stored reply.

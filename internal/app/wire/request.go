@@ -79,12 +79,15 @@ func (DropReq) Method() string { return MethodDrop }
 // ResumeArgs), or to the nightly (Task "nightly", obor resume nightly "<why>"): serve picks the action from the
 // task's state (a question's answer, a stalled or stopped worker's line, a drive's line, a sendback, a needs-you's
 // decision; the nightly: end its full-check RED), Text the word, Flag ResumeRegate or ResumeSendback where two fit
-// ("": the action the task's state takes).
+// ("": the action the task's state takes). Source is where it was sent from (PromptWeb: obor web; PromptCLI or "": a
+// shell, the lead's or the owner's): its facts record it, and a web-sourced resume is refused (Disabled) while the
+// project's web.control is off.
 type ResumeReq struct {
 	Envelope
-	Task string `json:"task"`
-	Text string `json:"note,omitempty"`
-	Flag string `json:"to,omitempty"`
+	Task   string `json:"task"`
+	Text   string `json:"note,omitempty"`
+	Flag   string `json:"to,omitempty"`
+	Source string `json:"source,omitempty"`
 }
 
 func (ResumeReq) Method() string { return MethodResume }
@@ -423,8 +426,8 @@ const (
 	PromptServeDown     = "serve_down"
 )
 
-// Disabled is serve's refusal of a prompt or interrupt whose source is the web while the project's web.control is off:
-// the owner's shell (source cli) is never gated.
+// Disabled is serve's refusal of a prompt, interrupt or resume whose source is the web while the project's web.control
+// is off: the owner's shell (source cli, or none) is never gated.
 const Disabled = "disabled"
 
 // Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose. A call no

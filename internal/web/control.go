@@ -1,10 +1,11 @@
 package web
 
-// The agent-session writes (v1): the owner's prompt typed into an agent's pane and the interrupt that ends an agent's
-// turn. Both are requests to the project's serve, which resolves the agent to a pane through its identity table and
-// records the fact; obor web writes nothing itself. The body names the project and the agent, and its call_id is the
-// client's, so a retry with the same id gets serve's first answer. A refusal is serve's code passed through unchanged
-// {error, code}, with one HTTP status per code (refusalStatus).
+// The agent-session writes (v1): the owner's prompt typed into an agent's pane, the interrupt that ends an agent's
+// turn, and the owner's word to a lane worker's task (obor resume's request: a worker takes no typed prompt). Each is a
+// request to the project's serve, which resolves the agent to a pane through its identity table (or the task to its
+// action) and records the fact; obor web writes nothing itself. The body names the project and the agent or task, and
+// its call_id is the client's, so a retry with the same id gets serve's first answer. A refusal is serve's code passed
+// through unchanged {error, code}, with one HTTP status per code (refusalStatus).
 
 import (
 	"context"
@@ -12,8 +13,10 @@ import (
 	"fmt"
 	"net/http"
 	"syscall"
+	"time"
 
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/project"
 )
 
@@ -31,6 +34,15 @@ type promptBody struct {
 type interruptBody struct {
 	Project string `json:"project"`
 	Agent   string `json:"agent"`
+	CallID  string `json:"call_id"`
+}
+
+// resumeBody is POST /api/v1/task/resume's body: the project, the lane worker's task, the owner's word and the client's
+// call id.
+type resumeBody struct {
+	Project string `json:"project"`
+	Task    string `json:"task"`
+	Text    string `json:"text"`
 	CallID  string `json:"call_id"`
 }
 
@@ -91,6 +103,63 @@ func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
 		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
 		Source:   "web",
 	})
+}
+
+// resumeAPI is POST /api/v1/task/resume: the owner's word to a lane worker's task, obor resume's request from the web
+// (the owner's: no agent, no role; source web, which serve refuses with disabled while web.control is off); serve picks
+// the action from the task's state. Only a task a lane worker holds now is taken (no_agent otherwise: a lead, role or
+// drive agent takes a typed prompt, and the rest is obor resume's in a shell), so the view is read first: serve down is
+// serve_down.
+func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
+	var b resumeBody
+	if !readBody(w, r, &b) {
+		return
+	}
+	p, ok := s.projectV1Name(w, b.Project)
+	if !ok {
+		return
+	}
+	if b.CallID == "" || b.Task == "" {
+		fail(w, http.StatusBadRequest, "a task and a call_id are required")
+		return
+	}
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
+	v, err := s.build(ctx, p.Root)
+	cancel()
+	if err != nil {
+		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		return
+	}
+	if serveDown(v) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
+		return
+	}
+	if !workerTask(agentRows(v, cfg, time.Now().Unix()), b.Task) {
+		refuseV1(w, http.StatusNotFound, codeNoAgent, "no lane worker holds "+b.Task+
+			": obor web resumes a worker's task (obor resume "+b.Task+" in a shell for the rest)")
+		return
+	}
+	s.control(w, r, p, &wire.ResumeReq{
+		Envelope: wire.Envelope{Root: p.Root, CallID: b.CallID},
+		Task:     b.Task,
+		Text:     b.Text,
+		Source:   wire.PromptWeb,
+	})
+}
+
+// workerTask is whether one of rows is a lane worker holding task.
+func workerTask(rows []AgentRow, task string) bool {
+	for _, row := range rows {
+		if row.Role == roleWorker && row.Task == task {
+			return true
+		}
+	}
+	return false
 }
 
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's

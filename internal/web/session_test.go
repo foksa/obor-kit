@@ -19,6 +19,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/terminal"
 	"obor/internal/testkit"
 	"obor/internal/version"
 	"obor/internal/view"
@@ -50,7 +51,7 @@ func TestMetaAPI(t *testing.T) {
 
 // TestAgentsAPI: /api/v1/agents lists the lead, the role agents and each lane's agent, each with its role class,
 // task, status, note, since and capabilities; with web.control off only screen is open, with it on every agent may
-// interrupt and all but a lane's worker may be prompted; the shape is the AgentRow's JSON.
+// interrupt, all but a lane's worker may be prompted and only a lane's worker resumed; the shape is the AgentRow's JSON.
 func TestAgentsAPI(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -109,7 +110,7 @@ func TestAgentsAPI(t *testing.T) {
 			t.Errorf("%s can %+v while web.control is off, want %+v", w.name, got.Can, want)
 		}
 	}
-	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its five verbs.
+	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its six verbs.
 	var maps []map[string]any
 	decode(t, r, &maps)
 	if got, want := jsonKeys(maps[2]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
@@ -119,10 +120,10 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker row can %T, want an object", maps[2]["can"])
 	}
-	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "screen"}; !slices.Equal(got, want) {
+	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "resume", "screen"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
 	}
-	// web.control on: every agent may interrupt, and all but a lane's worker may be prompted.
+	// web.control on: every agent may interrupt, all but a lane's worker may be prompted, only the worker resumed.
 	p.Config(testkit.Set("web.control", "on"))
 	r = get(t, s.Handler(), "/api/v1/agents?project=pj")
 	if r.Code != http.StatusOK {
@@ -132,9 +133,21 @@ func TestAgentsAPI(t *testing.T) {
 	if len(rows) != len(want) {
 		t.Fatalf("rows with web.control on %+v, want the same %d", rows, len(want))
 	}
+	term, ok := terminal.Of(cfg.TerminalKind())
+	if !ok || term.PromptMax <= 0 {
+		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
+	}
 	for i, w := range want {
-		if got, wantCan := rows[i].Can, (Can{Screen: true, Prompt: w.prompt, Interrupt: true}); got != wantCan {
+		if got, wantCan := rows[i].Can, (Can{Screen: true, Prompt: w.prompt, Interrupt: true, Resume: w.role == roleWorker}); got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
+		}
+		// the prompt's limit rides a row that can be prompted only: the terminal's, never a worker's.
+		wantMax := 0
+		if w.prompt {
+			wantMax = term.PromptMax
+		}
+		if rows[i].PromptMax != wantMax {
+			t.Errorf("%s prompt_max %d with web.control on, want %d", w.name, rows[i].PromptMax, wantMax)
 		}
 	}
 }
