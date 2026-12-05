@@ -74,6 +74,10 @@
         "kind": "agy",
         "id": "gemini-4-neon"
       },
+      "hydrogen": {
+        "kind": "agy",
+        "id": "gemini-4-hydrogen"
+      },
       "pi-sonnet": {
         "kind": "pi",
         "id": "anthropic/claude-sonnet-5-5"
