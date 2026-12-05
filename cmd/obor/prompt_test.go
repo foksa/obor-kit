@@ -18,7 +18,7 @@ func TestPromptRequest(t *testing.T) {
 	home, serve := startFakeServe(t, p.Root, wire.Status{}, "PROMPTED pj-lead (typed into pane w1:p1)", "")
 	env := []string{"OBOR_STATE_HOME=" + home}
 	for _, args := range [][]string{{"prompt"}, {"prompt", "pj-lead"}, {"prompt", "pj-lead", " "},
-		{"prompt", " ", "hi"}, {"prompt", "pj-lead", "a", "b"}} {
+		{"prompt", " ", "hi"}, {"prompt", "pj-lead", "a", "b"}, {"prompt", "pj-lead", "hi", "--clear", "x"}} {
 		if rc, stdout, _ := run(t, p.Root, env, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor prompt") {
 			t.Errorf("obor %q: exit %d, %q; want 1, FAIL usage", args, rc, stdout)
 		}
@@ -36,8 +36,17 @@ func TestPromptRequest(t *testing.T) {
 		t.Fatalf("requests %+v (methods %q), want one owner_prompt", calls, serve.sentMethods())
 	}
 	if c := calls[0]; c.To != "pj-lead" || c.Note != text || c.Source != wire.PromptCLI || c.Role != "" ||
-		c.Agent != "" || c.Root != p.Root || c.CallID == "" {
-		t.Errorf("request %+v, want to pj-lead, the text, source cli, the owner's envelope", c)
+		c.Agent != "" || c.Root != p.Root || c.CallID == "" || c.Clear {
+		t.Errorf("request %+v, want to pj-lead, the text, source cli, the owner's envelope, no clear", c)
+	}
+	// --clear is the request's clear: the owner replaces the input line first.
+	if rc, stdout, _ := run(t, p.Root, env, "prompt", "pj-lead", "replace it", "--clear"); rc != 0 ||
+		stdout != "PROMPTED pj-lead (typed into pane w1:p1)\n" {
+		t.Errorf("obor prompt --clear: exit %d, %q", rc, stdout)
+	}
+	calls, _ = serve.requests()
+	if len(calls) != 2 || calls[1].Note != "replace it" || !calls[1].Clear || calls[1].Source != wire.PromptCLI {
+		t.Errorf("requests %+v, want the second one the text with clear", calls)
 	}
 
 	const why = "prompt: pj-l-01 is lane L-01's worker on T-1: an owner prompt goes to the lead, a role agent or a drive agent"

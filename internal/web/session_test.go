@@ -160,6 +160,45 @@ func TestAgentsAPI(t *testing.T) {
 	}
 }
 
+// after_interrupt rides a row that can be prompted, from the kind serve's pane status names: restores for Claude, empty
+// for a kind that leaves nothing, unknown for no pane or a kind the config does not know; a worker, which takes no
+// typed prompt, carries none.
+func TestAgentRowAfterInterrupt(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("web.control", "on"))
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	for _, c := range []struct{ kind, want string }{
+		{"claude", "restores"},
+		{"codex", "empty"},
+		{"pi", "empty"},
+		{"nonesuch", "unknown"},
+	} {
+		v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle"},
+			Agents: []wire.AgentStatus{{Name: lead, Agent: c.kind, Status: "idle"}}}
+		rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix())
+		if len(rows) != 1 || rows[0].AfterInterrupt != c.want {
+			t.Errorf("lead on kind %q: rows %+v, want after_interrupt %q", c.kind, rows, c.want)
+		}
+	}
+	v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "stopped"}}
+	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
+		rows[0].AfterInterrupt != "unknown" {
+		t.Errorf("lead with no pane: rows %+v, want after_interrupt unknown", rows)
+	}
+	worker := cfg.AgentName("worker", "L-01")
+	v = view.Project{Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}, AgentStatus: "working"}},
+		Agents: []wire.AgentStatus{{Name: worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working"}}}
+	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
+		rows[0].Can.Prompt || rows[0].AfterInterrupt != "" {
+		t.Errorf("worker row: %+v, want no after_interrupt (it takes no typed prompt)", rows)
+	}
+}
+
 // TestAgentRowsAreTheViews: the agents route and a stream's first status give the fixture's rows as the overview built
 // them: the same agents in the same order with the same role, task, status, note, can and prompt limit (since is the
 // moment of the read).

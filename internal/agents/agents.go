@@ -393,7 +393,7 @@ func TrustHint(kind, agent, pane string) string {
 type Stop struct {
 	Quit        string   // typed with Enter ("/exit", "/quit")
 	SecondEnter bool     // the slash-command popup takes the first Enter; a second one, a poll later, runs the quit
-	ClearInput  []string // the keys that clear the input (what a person typed; the quit and its popup): before the quit, and when it did not exit
+	ClearInput  []string // the keys that clear the input line (what a person typed, an owner prompt with Clear): before the quit, and when it did not exit
 	Interrupt   []string // the keys that interrupt a working agent, each sent on its own (empty: one Escape)
 	AfterEscape []string // the keys after a forced Escape, before the quit (the interrupted prompt is put back)
 	Program     string   // the leader's program when it is not Name() ("": Name())
@@ -499,10 +499,26 @@ const (
 	HooksPlugin                      // obor's plugin for the CLI: it leaves a marker obor status checks
 )
 
+// AfterInterrupt is what a kind leaves in its input line after an interrupt (Caps.AfterInterrupt): empty, the
+// interrupted prompt restored, or unknown (not probed).
+type AfterInterrupt string
+
+const (
+	AfterInterruptEmpty    AfterInterrupt = "empty"
+	AfterInterruptRestores AfterInterrupt = "restores"
+	AfterInterruptUnknown  AfterInterrupt = "unknown"
+)
+
+// AfterInterrupts are the values of Caps.AfterInterrupt, as a manifest writes them.
+var AfterInterrupts = []AfterInterrupt{AfterInterruptEmpty, AfterInterruptRestores, AfterInterruptUnknown}
+
 // Caps are a kind's capabilities.
 type Caps struct {
 	Hooks HookTransport
-	Inbox bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
+	// AfterInterrupt is what the kind leaves in its input line when a turn is interrupted: empty (nothing), restores
+	// (the interrupted prompt comes back; an owner prompt then replaces it only with clear) or unknown (not probed).
+	AfterInterrupt AfterInterrupt
+	Inbox          bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
 	// HookAnswers: its hook transport acts on the hooks' answers (user-prompt-submit's context, stop's block), so a
 	// lead with no live inbox takes its lines through them (LeadLines)
 	HookAnswers bool

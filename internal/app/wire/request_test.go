@@ -291,6 +291,28 @@ func TestLeadLinesDeadlineKey(t *testing.T) {
 	}
 }
 
+// An owner prompt's clear is the call's "clear", absent when false (today's line): serve replaces the input line first.
+func TestOwnerPromptClearKey(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		clear bool
+		want  string
+	}{
+		{true, "true"},
+		{false, ""},
+	} {
+		r := &OwnerPromptReq{Envelope: env, To: "pj-lead", Text: "hi", Source: PromptCLI, Clear: c.clear}
+		call, err := json.Marshal(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		line, _ := json.Marshal(Request{Method: r.Method(), Call: call})
+		if got := string(callObject(t, r.Method(), string(line))["clear"]); got != c.want {
+			t.Errorf("clear %v: key = %q, want %q", c.clear, got, c.want)
+		}
+	}
+}
+
 // The caller-built rows keep the same guarantee, and each differs from its golden row (it has a dropped key the
 // caller set and the type cannot send).
 func TestCallerBuiltRequestLinesDropOnlyUnreadKeys(t *testing.T) {

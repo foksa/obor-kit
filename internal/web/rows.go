@@ -6,6 +6,7 @@ package web
 import (
 	"context"
 
+	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/terminal"
@@ -16,8 +17,8 @@ import (
 // identity), the role class a client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's
 // status, note and since (epoch seconds; 0: none: no pane, or a stopped agent), why it waits on the owner when serve
 // knows, what the API can do with it, and, when it can be prompted, the longest prompt in bytes the project's terminal
-// types whole (terminal.Descriptor.PromptMax; 0: none known, or no prompt). A client reads Can, never the agent's kind
-// or terminal.
+// types whole (terminal.Descriptor.PromptMax; 0: none known, or no prompt) and what its kind leaves in the input after
+// an interrupt (after_interrupt). A client reads Can, never the agent's kind or terminal.
 type AgentRow struct {
 	Project string `json:"project,omitempty"`
 	Name    string `json:"name"`
@@ -33,6 +34,9 @@ type AgentRow struct {
 	WaitsWhy   string `json:"waits_why,omitempty"`
 	Can        Can    `json:"can"`
 	PromptMax  int    `json:"prompt_max,omitempty"`
+	// AfterInterrupt is what the agent's kind leaves in its input line after an interrupt: empty, restores, or unknown
+	// (agents.AfterInterrupt). Set on a row that can be prompted: the page offers "replace the input" only for restores.
+	AfterInterrupt string `json:"after_interrupt,omitempty"`
 }
 
 // waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
@@ -91,7 +95,29 @@ func agentRows(read view.Rows, now int64) []AgentRow {
 			}
 		}
 	}
+	for i := range out {
+		if out[i].Can.Prompt {
+			out[i].AfterInterrupt = afterInterruptOf(read, out[i].Name)
+		}
+	}
 	return out
+}
+
+// afterInterruptOf is the fact agent's kind states (agents.Caps.AfterInterrupt), from serve's pane status in read:
+// unknown when serve sees no pane of the agent, or names a kind this config does not know.
+func afterInterruptOf(read view.Rows, agent string) string {
+	for _, a := range read.Project.Agents {
+		if a.Name != agent || a.Agent == "" {
+			continue
+		}
+		if k, ok := read.Config.Kind(a.Agent); ok {
+			if v := k.Caps().AfterInterrupt; v != "" {
+				return string(v)
+			}
+		}
+		return string(agents.AfterInterruptUnknown)
+	}
+	return string(agents.AfterInterruptUnknown)
 }
 
 // agentRowIn is agent's row of read: ok false when the read lists no such agent.
