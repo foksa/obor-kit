@@ -2,7 +2,7 @@
 // stream read off the wire and opened again, each refusal code's prose, and the writes' call ids.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient } from "./api";
-import { applyEvent, emptySession, followAgent, refusalText, send, type Session } from "./session";
+import { applyEvent, emptySession, followAgent, refusalText, type Session } from "./session";
 import type { AgentRow } from "./types";
 
 const lead: AgentRow = {
@@ -86,45 +86,14 @@ describe("refusalText", () => {
     expect(refusalText("too_long", "x")).toContain("shorten it");
     expect(refusalText("stopped", "x")).toBe("The agent is not running.");
     expect(refusalText("serve_down", "x")).toBe("obor serve is not running for this project.");
+    expect(refusalText("indeterminate", "x")).toContain("Retry asks again with the same call");
     expect(refusalText("no_agent", "no lane worker holds T-02")).toBe("No such agent here: no lane worker holds T-02");
     expect(refusalText("", "resume: T-01 is working")).toBe("resume: T-01 is working");
     expect(refusalText("new_code", "its prose")).toBe("its prose");
   });
 });
 
-describe("send", () => {
-  it("every send carries a fresh call id; a send whose answer never came retries with the same id", async () => {
-    const bodies: { call_id: string; text: string }[] = [];
-    let fail = true;
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      bodies.push(JSON.parse(String(init.body)));
-      if (fail) throw new TypeError("Failed to fetch");
-      return new Response(JSON.stringify({ reply: "PROMPTED pj-lead" }), { status: 200 });
-    }));
-    const c = createClient();
-    let ids = 0;
-    const newId = () => `id-${++ids}`;
-    const write = (text: string) => (id: string) => c.prompt({ project: "pj", agent: "pj-lead", text, call_id: id });
-
-    const first = await send(write("hi"), newId);
-    expect(first.ok).toBe(false);
-    if (first.ok) return;
-    expect(first.retry, "a network failure can be retried").toBeDefined();
-    fail = false;
-    const again = await first.retry!();
-    expect(again).toEqual({ ok: true, reply: "PROMPTED pj-lead" });
-    const next = await send(write("hi"), newId);
-    expect(next.ok).toBe(true);
-    expect(bodies.map((b) => b.call_id)).toEqual(["id-1", "id-1", "id-2"]);
-  });
-
-  it("a refusal shows its code's prose and offers no retry", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () =>
-      new Response(JSON.stringify({ error: "prompt: pj-lead is blocked", code: "blocked" }), { status: 409 })));
-    const out = await send((id) => createClient().prompt({ project: "pj", agent: "pj-lead", text: "hi", call_id: id }));
-    expect(out).toEqual({ ok: false, code: "blocked", text: "Waiting at a dialog: answer it in the terminal." });
-  });
-
+describe("the writes", () => {
   it("the writes post their bodies to their v1 routes", async () => {
     const calls: { url: string; body: unknown }[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {

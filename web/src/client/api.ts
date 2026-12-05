@@ -28,6 +28,10 @@ export interface Reply {
   reply: string;
 }
 
+// INDETERMINATE is the code of a write whose answer could not be had: serve's deadline ended it unanswered (504), or a
+// success's body could not be read. It may have landed; a retry with the same call id gets serve's first answer.
+export const INDETERMINATE = "indeterminate";
+
 // StreamEvent is one server-sent event of /api/v1/agent/stream: its name and its JSON data.
 export interface StreamEvent {
   event: string;
@@ -98,11 +102,23 @@ export function createClient(opts: ClientOptions = {}) {
 
   const get = <T>(path: string, signal?: AbortSignal) => send<T>(path, { cache: "no-store", signal });
 
+  const postInit = (body: unknown): RequestInit => ({
+    method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+
   // post sends body to a write route; its error is serve's refusal (or why obor web refused it).
-  const post = <T>(path: string, body: unknown) =>
-    send<T>(path, {
-      method: "POST", cache: "no-store", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-    });
+  const post = <T>(path: string, body: unknown) => send<T>(path, postInit(body));
+
+  // write sends body to a v1 write route: serve's reply, or its refusal; a success whose body is not a reply it can
+  // read is an indeterminate ApiError, never a silent success (the call may have landed with a reply worth reading).
+  async function write(path: string, body: unknown): Promise<Reply> {
+    const r = await open(path, postInit(body));
+    if (!r.ok) throw await refused(r);
+    let got: Partial<Reply> | null = null;
+    try { got = await r.json(); } catch { got = null; }
+    if (typeof got?.reply === "string") return { reply: got.reply };
+    throw new ApiError(`obor web's answer (${r.status}) could not be read`, r.status, INDETERMINATE);
+  }
 
   return {
     projects: (s?: AbortSignal) => get<ProjectsEntry[]>("/api/projects", s),
@@ -130,9 +146,9 @@ export function createClient(opts: ClientOptions = {}) {
       get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
     stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal) =>
       stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}`, on, s),
-    prompt: (b: { project: string; agent: string; text: string; call_id: string }) => post<Reply>("/api/v1/agent/prompt", b),
-    interrupt: (b: { project: string; agent: string; call_id: string }) => post<Reply>("/api/v1/agent/interrupt", b),
-    resume: (b: { project: string; task: string; text: string; call_id: string }) => post<Reply>("/api/v1/task/resume", b),
+    prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
+    interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
+    resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),
   };
 }
 

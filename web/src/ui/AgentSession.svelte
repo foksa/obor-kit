@@ -1,11 +1,16 @@
 <script lang="ts">
   // AgentSession is an agent's live session: its status and note, its screen following the end, and the controls its
   // row's verbs allow: a prompt box (can.prompt), an Interrupt button (can.interrupt), and for a lane worker a Resume box
-  // on its task (can.resume) instead of a prompt. Each control shows its outcome inline: serve's reply, a refusal's prose by its
-  // code, or a send whose answer never came with Retry (the same call id). The page does the sending: prompt, interrupt
-  // and resume answer an Outcome.
+  // on its task (can.resume) instead of a prompt. A row with no control says why, from its role.
+  // Drafts and sends live in the page's Writes (client/session), keyed by their target, never by the row: a resume draft
+  // stays with its task (shown as ended, with Discard, once the lane is on another), and each send's outcome shows under
+  // its control, or in the list below once its control is gone, until dismissed. An indeterminate send offers Retry
+  // with its own call id; a refusal does not.
   import { Button } from "@ui-sdk/svelte/button";
-  import type { Outcome, Session } from "../client/session";
+  import {
+    callId, dismiss, draftOf, emptyWrites, otherResumeDrafts, sendWrite, sentTo, setDraft, targetKey, targetLabel,
+    type Sent, type Session, type Target, type Write, type Writes,
+  } from "../client/session";
   import { agentStatusText } from "../lib/format";
   import { href } from "../lib/route";
   import Pill from "./Pill.svelte";
@@ -16,50 +21,60 @@
     project: string;
     agent: string;
     session: Session;
-    prompt: (text: string) => Promise<Outcome>;
-    interrupt: () => Promise<Outcome>;
-    resume: (task: string, text: string) => Promise<Outcome>;
+    write: Write;
+    newId?: () => string;
   }
 
-  let { project, agent, session, prompt, interrupt, resume }: Props = $props();
+  let { project, agent, session, write, newId = callId }: Props = $props();
 
-  type Kind = "prompt" | "resume" | "interrupt";
-  let outcomes = $state<Record<Kind, Outcome | null>>({ prompt: null, resume: null, interrupt: null });
-  let promptText = $state("");
-  let resumeText = $state("");
+  let writes = $state<Writes>(emptyWrites());
+  const get = () => writes;
+  const set = (w: Writes) => (writes = w);
+
+  // The role classes whose controls only web.control turns off; the integrator takes none.
+  const SWITCHED = ["lead", "role", "drive", "worker"];
 
   const row = $derived(session.row);
   const worker = $derived(row?.role === "worker");
-  const resumeTask = $derived(worker && row?.can.resume ? row.task || "" : "");
   const status = $derived(row?.status || "");
+  const promptTo: Target = $derived({ kind: "prompt", agent });
+  const interruptTo: Target = $derived({ kind: "interrupt", agent });
+  const resumeTask = $derived(worker && row?.can.resume ? row.task || "" : "");
+  const resumeTo: Target = $derived({ kind: "resume", task: resumeTask });
+  const canPrompt = $derived(!!row?.can.prompt && !worker);
+  const canInterrupt = $derived(!!row?.can.interrupt);
+  const controlled = $derived(!!row && (row.can.prompt || row.can.interrupt || row.can.resume));
 
-  async function run(kind: Kind, write: () => Promise<Outcome>): Promise<boolean> {
-    outcomes[kind] = null;
-    const out = await write();
-    outcomes[kind] = out;
-    return out.ok;
-  }
+  const shown = $derived(new Set([
+    canPrompt ? targetKey(promptTo) : "", canInterrupt ? targetKey(interruptTo) : "", resumeTask ? targetKey(resumeTo) : "",
+  ].filter(Boolean)));
+  const others = $derived(Object.values(writes.sent).filter((s) => !shown.has(targetKey(s.target))));
+  const ended = $derived(otherResumeDrafts(writes, worker ? row?.task || "" : ""));
 
-  async function retry(kind: Kind) {
-    const again = outcomes[kind];
-    if (!again || again.ok || !again.retry) return;
-    const out = await again.retry();
-    outcomes[kind] = out;
-    if (out.ok && kind === "prompt") promptText = "";
-    if (out.ok && kind === "resume") resumeText = "";
-  }
+  const taskOf = (t: Target) => (t.kind === "resume" ? t.task : "");
+  const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
+  const submit = (t: Target, text: string) => sendWrite(get, set, write, t, text, newId());
+  const retry = (s: Sent) => sendWrite(get, set, write, s.target, s.text, s.callId);
 </script>
 
-{#snippet outcome(kind: Kind)}
-  {@const o = outcomes[kind]}
-  {#if o?.ok}
-    <p class="out ok small" role="status">{o.reply || "sent"}</p>
-  {:else if o}
-    <p class="out bad small" role="alert" data-code={o.code || undefined}>
-      <span>{o.text}</span>
-      {#if o.code === "disabled"}<a href={href.setup(project)}>open Setup</a>{/if}
-      {#if o.retry}<Button class="btn sm" onclick={() => retry(kind)}>Retry</Button>{/if}
-    </p>
+{#snippet outcome(s: Sent | null, labelled: boolean)}
+  {#if s}
+    {@const label = labelled ? targetLabel(s.target) + ": " : ""}
+    {#if s.state === "pending"}
+      <p class="out small muted" role="status" data-state="pending"><span class="otext">{label}sending…</span></p>
+    {:else if s.state === "done"}
+      <p class="out ok small" role="status" data-state="done">
+        <span class="otext">{label}{s.reply || "sent"}</span>
+        <Button class="btn sm" onclick={() => set(dismiss(writes, s.target))}>Dismiss</Button>
+      </p>
+    {:else}
+      <p class="out bad small" role="alert" data-state={s.state} data-code={s.code || undefined}>
+        <span class="otext">{label}{s.why}</span>
+        {#if s.code === "disabled"}<a href={href.setup(project)}>open Setup</a>{/if}
+        {#if s.state === "indeterminate"}<Button class="btn sm" onclick={() => retry(s)}>Retry</Button>{/if}
+        <Button class="btn sm" onclick={() => set(dismiss(writes, s.target))}>Dismiss</Button>
+      </p>
+    {/if}
   {/if}
 {/snippet}
 
@@ -78,27 +93,49 @@
 
   <ScreenView text={session.screen} label="Screen of {agent}" stale={session.stale.screen} />
 
-  {#if row}
+  {#if row || others.length || ended.length}
     <div class="controls">
-      {#if row.can.prompt && !worker}
-        <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} bind:text={promptText}
-          placeholder="Typed into its pane as yours" send={(t) => run("prompt", () => prompt(t))} />
-        {@render outcome("prompt")}
+      {#if row}
+        {#if canPrompt}
+          <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)}
+            bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
+            placeholder="Typed into its pane as yours" send={(t) => submit(promptTo, t)} />
+          {@render outcome(sentTo(writes, promptTo), false)}
+        {/if}
+        {#if resumeTask}
+          {#key resumeTask}
+            <PromptBox label="Resume {resumeTask}" action="Resume" pending={pending(resumeTo)}
+              bind:text={() => draftOf(writes, resumeTo), (v) => set(setDraft(writes, resumeTo, v))}
+              placeholder="Your word on the task (obor resume)" send={(t) => submit(resumeTo, t)} />
+          {/key}
+          {@render outcome(sentTo(writes, resumeTo), false)}
+        {/if}
+        {#if canInterrupt}
+          <div class="irow">
+            <Button class="btn" disabled={pending(interruptTo)} onclick={() => submit(interruptTo, "")}
+              pendingAnnouncement="Interrupting">Interrupt</Button>
+            <span class="small muted">ends its turn; the agent keeps running</span>
+          </div>
+          {@render outcome(sentTo(writes, interruptTo), false)}
+        {/if}
+        {#if !controlled}
+          {#if row.role === "integrator"}
+            <p class="small muted off">The integrator takes its work from serve: use obor resume in the terminal.</p>
+          {:else if SWITCHED.includes(row.role)}
+            <p class="small muted off">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to {worker ? "resume and interrupt" : "prompt and interrupt"}.</p>
+          {:else}
+            <p class="small muted off">No web control for this agent: reads only.</p>
+          {/if}
+        {/if}
       {/if}
-      {#if resumeTask}
-        <PromptBox label="Resume {resumeTask}" action="Resume" bind:text={resumeText}
-          placeholder="Your word on the task (obor resume)" send={(t) => run("resume", () => resume(resumeTask, t))} />
-        {@render outcome("resume")}
-      {/if}
-      {#if row.can.interrupt}
-        <div class="irow">
-          <Button class="btn" onclick={() => run("interrupt", interrupt)} pendingAnnouncement="Interrupting">Interrupt</Button>
-          <span class="small muted">ends its turn; the agent keeps running</span>
+      {#each others as s (targetKey(s.target))}{@render outcome(s, true)}{/each}
+      {#each ended as d (targetKey(d.target))}
+        <div class="ended">
+          <p class="small muted">Draft for {taskOf(d.target)}, which ended: not sent.</p>
+          <pre class="etext">{d.text}</pre>
+          <Button class="btn sm" onclick={() => set(setDraft(writes, d.target, ""))}>Discard</Button>
         </div>
-        {@render outcome("interrupt")}
-      {:else}
-        <p class="small muted off">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to {worker ? "resume and interrupt" : "prompt and interrupt"}.</p>
-      {/if}
+      {/each}
     </div>
   {/if}
 </div>
@@ -117,6 +154,12 @@
   .out.ok { color: var(--muted); }
   .out.bad { color: var(--bad); }
   .off { margin: 0; }
+  .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+  .ended p { margin: 0; }
+  .etext {
+    flex: 1 1 100%; margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--sunk); font: 12px/1.45 var(--mono);
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20vh; overflow: auto;
+  }
   /* a phone: the controls stay at the bottom of the screen while the page scrolls */
   @media (max-width: 700px) {
     .session { --screen-height: 52vh; }

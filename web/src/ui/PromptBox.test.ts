@@ -12,12 +12,12 @@ afterEach(() => {
   cleanup = undefined;
 });
 
-async function render(props: { limit?: number; answer?: boolean } = {}) {
+async function render(props: { limit?: number } = {}) {
   const sent: string[] = [];
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(PromptBox, {
     target,
-    props: { label: "Prompt pj-lead", limit: props.limit ?? 0, send: async (t: string) => { sent.push(t); return props.answer ?? true; } },
+    props: { label: "Prompt pj-lead", limit: props.limit ?? 0, send: async (t: string) => { sent.push(t); } },
   });
   cleanup = () => {
     unmount(c);
@@ -54,14 +54,14 @@ describe("PromptBox", () => {
     expect(area.getAttribute("aria-labelledby")).toBe(lbl!.id);
   });
 
-  test("the button sends the text and empties the box", async () => {
+  test("the button sends the text and leaves it for the caller, which owns the draft, to empty", async () => {
     const { area, button, sent } = await render();
     await type(area, "look at\nthe log");
     button.click();
     flushSync();
     await settle();
     expect(sent).toEqual(["look at\nthe log"]);
-    expect(area.value).toBe("");
+    expect(area.value).toBe("look at\nthe log");
   });
 
   test("Cmd+Enter and Ctrl+Enter send; Enter alone does not", async () => {
@@ -71,19 +71,10 @@ describe("PromptBox", () => {
     expect(sent, "Enter alone").toEqual([]);
     await key(area, { metaKey: true });
     expect(sent).toEqual(["first"]);
+    area.value = "";
     await type(area, "second");
     await key(area, { ctrlKey: true });
     expect(sent).toEqual(["first", "second"]);
-  });
-
-  test("a send that did not go keeps the text", async () => {
-    const { area, button, sent } = await render({ answer: false });
-    await type(area, "keep me");
-    button.click();
-    flushSync();
-    await settle();
-    expect(sent).toEqual(["keep me"]);
-    expect(area.value).toBe("keep me");
   });
 
   test("an empty or blank text is refused: the button is disabled and the shortcut sends nothing", async () => {

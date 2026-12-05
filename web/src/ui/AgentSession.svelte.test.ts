@@ -1,13 +1,15 @@
 import { settle } from "@ui-sdk/core/testing";
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
-import { ApiError, type Reply } from "../client/api";
-import { applyEvent, emptySession, send, type Session } from "../client/session";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { createClient } from "../client/api";
+import { applyEvent, emptySession, writeTo, type Session } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
 import AgentSession from "./AgentSession.svelte";
 
-// AgentSession in jsdom: which controls a row's verbs show (a worker: Resume, never Prompt), a refusal's prose by its
-// code inline, Retry on a send whose answer never came, and the screen's stale mark on unavailable.
+// AgentSession in jsdom, its writes through the real client on a stubbed fetch: which controls a row's verbs show (a
+// worker: Resume, never Prompt) and why none when there are none, drafts kept by their target, a send's outcome kept
+// apart from the row until dismissed, Retry with the same call id only for an indeterminate send, and the screen's
+// stale mark on unavailable.
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => [];
@@ -25,12 +27,16 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.unstubAllGlobals();
 });
 
 const can = (c: Partial<Can>): Can =>
   ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, messages: false, ...c });
 const lead = (c: Partial<Can>): AgentRow => ({ name: "pj-lead", role: "lead", status: "idle", can: can(c), prompt_max: 100 });
-const worker = (c: Partial<Can>): AgentRow => ({ name: "pj-l1", role: "worker", task: "T-01", status: "working", can: can(c) });
+// worker is a lane worker's row on task (null: an idle lane, no task).
+const worker = (c: Partial<Can>, task: string | null = "T-01"): AgentRow =>
+  ({ name: "pj-l1", role: "worker", task: task ?? undefined, status: task ? "working" : "idle", can: can(c) });
+const workerOn = (task: string | null) => worker({ interrupt: true, resume: true }, task);
 
 function sessionOf(row: AgentRow): Session {
   let s = applyEvent(emptySession(), { event: "status", data: row });
@@ -38,18 +44,44 @@ function sessionOf(row: AgentRow): Session {
   return s;
 }
 
-type Write = (id: string) => Promise<Reply>;
-const replied: Write = async () => ({ reply: "PROMPTED pj-lead" });
+// Serve answers the writes in order: each answer is a Response, a promise of one, or a throw (no answer reached the
+// page). Every write's URL and body are kept.
+type Answer = () => Response | Promise<Response>;
+const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const ok = (reply: string): Answer => () => json(200, { reply });
+const offline: Answer = () => { throw new TypeError("Failed to fetch"); };
 
-async function render(session: Session, writes: { prompt?: Write; interrupt?: Write; resume?: Write } = {}) {
-  const calls: string[] = [];
+function serve(...answers: Answer[]) {
+  const writes: { url: string; body: { call_id: string; text?: string; task?: string } }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    writes.push({ url, body: JSON.parse(String(init.body)) });
+    const a = answers.shift();
+    if (!a) throw new Error("no answer for " + url);
+    return a();
+  }));
+  return writes;
+}
+
+// later is an answer held until release.
+function later() {
+  let release!: (r: Response) => void;
+  const held = new Promise<Response>((r) => (release = r));
+  return { answer: (() => held) as Answer, release };
+}
+
+async function flush() {
+  flushSync();
+  await settle();
+}
+
+async function render(session: Session) {
+  let ids = 0;
   const props = $state({
     project: "pj",
     agent: session.row?.name || "pj-lead",
     session,
-    prompt: (t: string) => { calls.push("prompt " + t); return send(writes.prompt || replied); },
-    interrupt: () => { calls.push("interrupt"); return send(writes.interrupt || replied); },
-    resume: (task: string, t: string) => { calls.push(`resume ${task} ${t}`); return send(writes.resume || replied); },
+    write: writeTo(createClient(), "pj"),
+    newId: () => `id-${++ids}`,
   });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(AgentSession, { target, props });
@@ -57,26 +89,38 @@ async function render(session: Session, writes: { prompt?: Write; interrupt?: Wr
     unmount(c);
     target.remove();
   };
-  flushSync();
-  await settle();
-  return { target, props, calls };
+  await flush();
+  return { target, props };
 }
 
 const labels = (t: HTMLElement) => [...t.querySelectorAll("label")].map((l) => l.textContent?.trim());
-const button = (t: HTMLElement, name: string) =>
-  [...t.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === name);
+const buttons = (t: Element, name: string) =>
+  [...t.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === name);
+const button = (t: Element, name: string) => buttons(t, name)[0];
+const outcomes = (t: HTMLElement) => [...t.querySelectorAll(".out .otext")].map((o) => o.textContent);
 
-async function typeAndSend(t: HTMLElement, label: string, action: string, text: string) {
+function area(t: HTMLElement, label: string): HTMLTextAreaElement {
   const lbl = [...t.querySelectorAll("label")].find((l) => l.textContent?.trim() === label);
   expect(lbl, label).toBeDefined();
-  const area = document.getElementById(lbl!.htmlFor) as HTMLTextAreaElement;
-  area.value = text;
-  area.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
-  flushSync();
-  await settle();
-  button(t, action)!.click();
-  flushSync();
-  await settle();
+  return document.getElementById(lbl!.htmlFor) as HTMLTextAreaElement;
+}
+
+async function type(t: HTMLElement, label: string, text: string) {
+  const a = area(t, label);
+  a.value = text;
+  a.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+  await flush();
+}
+
+async function click(b: HTMLButtonElement | undefined, name: string) {
+  expect(b, name).toBeDefined();
+  b!.click();
+  await flush();
+}
+
+async function typeAndSend(t: HTMLElement, label: string, action: string, text: string) {
+  await type(t, label, text);
+  await click(button(t, action), action);
 }
 
 describe("AgentSession", () => {
@@ -89,15 +133,14 @@ describe("AgentSession", () => {
   });
 
   test("prompt and interrupt open: the prompt box (with the row's limit) and Interrupt", async () => {
-    const { target, calls } = await render(sessionOf(lead({ prompt: true, interrupt: true })));
+    const sent = serve(ok("INTERRUPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ prompt: true, interrupt: true })));
     expect(labels(target)).toEqual(["Prompt pj-lead"]);
     expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("0 / 100 bytes");
     expect(target.textContent).not.toContain("Web control is off");
-    button(target, "Interrupt")!.click();
-    flushSync();
-    await settle();
-    expect(calls).toEqual(["interrupt"]);
-    expect(target.querySelector("[role='status'].out")?.textContent).toBe("PROMPTED pj-lead");
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/interrupt"]);
+    expect(outcomes(target)).toEqual(["INTERRUPTED pj-lead"]);
   });
 
   test("interrupt alone: Interrupt without a prompt box", async () => {
@@ -107,54 +150,145 @@ describe("AgentSession", () => {
   });
 
   test("a worker shows Resume on its task, not Prompt, and resume sends the task and the text", async () => {
-    const { target, calls } = await render(sessionOf(worker({ prompt: true, interrupt: true, resume: true })));
+    const sent = serve(ok("RESUMED T-01"));
+    const { target } = await render(sessionOf(worker({ prompt: true, interrupt: true, resume: true })));
     expect(labels(target)).toEqual(["Resume T-01"]);
     expect(button(target, "Send")).toBeUndefined();
     expect(button(target, "Interrupt")).toBeDefined();
     await typeAndSend(target, "Resume T-01", "Resume", "go on");
-    expect(calls).toEqual(["resume T-01 go on"]);
+    expect(sent).toEqual([{ url: "/api/v1/task/resume", body: { project: "pj", task: "T-01", text: "go on", call_id: "id-1" } }]);
+    expect(area(target, "Resume T-01").value, "the draft that went is emptied").toBe("");
   });
 
-  test("can.resume false hides a worker's Resume box (web.control off): reads only, and says so", async () => {
-    const { target } = await render(sessionOf(worker({})));
-    expect(target.querySelector("textarea")).toBeNull();
-    expect(labels(target)).toEqual([]);
-    expect(button(target, "Interrupt")).toBeUndefined();
-    expect(target.textContent).toContain("to resume and interrupt");
-  });
-
-  test("a refusal's prose shows inline by its code: blocked and disabled (with a Setup link)", async () => {
-    const refuse = (code: string): Write => async () => { throw new ApiError("serve's prose", 409, code); };
-    const a = await render(sessionOf(lead({ prompt: true, interrupt: true })), { prompt: refuse("blocked"), interrupt: refuse("disabled") });
-    await typeAndSend(a.target, "Prompt pj-lead", "Send", "hi");
-    const blocked = a.target.querySelector("[data-code='blocked']");
-    expect(blocked?.textContent).toContain("Waiting at a dialog: answer it in the terminal.");
-    expect(a.target.querySelector("textarea")?.value, "the refused text stays").toBe("hi");
-    expect(button(a.target, "Retry"), "a refusal is not retried").toBeUndefined();
-    button(a.target, "Interrupt")!.click();
-    flushSync();
-    await settle();
-    const disabled = a.target.querySelector("[data-code='disabled']");
+  test("a disabled refusal shows its prose with a Setup link", async () => {
+    serve(() => json(403, { error: "web.control is off", code: "disabled" }));
+    const { target } = await render(sessionOf(lead({ interrupt: true })));
+    await click(button(target, "Interrupt"), "Interrupt");
+    const disabled = target.querySelector("[data-code='disabled']");
     expect(disabled?.textContent).toContain("turn web.control on under Setup → Web");
     expect(disabled?.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
   });
 
-  test("a send whose answer never came offers Retry, and the retry that goes empties the box", async () => {
-    let n = 0;
-    const flaky: Write = async () => {
-      if (++n === 1) throw new ApiError("could not reach obor web: Failed to fetch", 0, "", true);
-      return { reply: "PROMPTED pj-lead" };
-    };
-    const { target } = await render(sessionOf(lead({ prompt: true })), { prompt: flaky });
+  test("a resume draft stays with its task: on T-02 (directly or after idle) the box is empty, and T-01's draft is shown as ended with Discard, never sent to T-02", async () => {
+    const sent = serve(ok("RESUMED T-02"));
+    const { target, props } = await render(sessionOf(workerOn("T-01")));
+    await type(target, "Resume T-01", "for T-01");
+
+    props.session = sessionOf(workerOn("T-02"));
+    await flush();
+    expect(labels(target)).toEqual(["Resume T-02"]);
+    expect(area(target, "Resume T-02").value, "T-02 starts empty").toBe("");
+    const ended = target.querySelector(".ended");
+    expect(ended?.textContent).toContain("Draft for T-01, which ended");
+    expect(ended?.querySelector(".etext")?.textContent).toBe("for T-01");
+    expect([...ended!.querySelectorAll("button")].map((b) => b.textContent?.trim()), "no send on an ended draft").toEqual(["Discard"]);
+    await typeAndSend(target, "Resume T-02", "Resume", "for T-02");
+    expect(sent.map((w) => [w.body.task, w.body.text])).toEqual([["T-02", "for T-02"]]);
+    await click(button(ended!, "Discard"), "Discard");
+    expect(target.querySelector(".ended"), "discarded").toBeNull();
+
+    await type(target, "Resume T-02", "second word");
+    props.session = sessionOf(workerOn(null));
+    await flush();
+    expect(target.querySelector("textarea"), "an idle lane has no Resume box").toBeNull();
+    expect(target.querySelector(".ended")?.textContent).toContain("Draft for T-02, which ended");
+    props.session = sessionOf(workerOn("T-03"));
+    await flush();
+    expect(area(target, "Resume T-03").value, "T-03 starts empty").toBe("");
+    expect(target.querySelector(".ended .etext")?.textContent).toBe("second word");
+  });
+
+  test("a send that failed (network) and is retried keeps the owner's edits made since", async () => {
+    const sent = serve(offline, ok("PROMPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(target.querySelector("[role='alert'].out")?.textContent).toContain("could not reach obor web");
-    expect(target.querySelector("textarea")?.value).toBe("hi");
-    button(target, "Retry")!.click();
-    flushSync();
-    await settle();
-    expect(n).toBe(2);
-    expect(target.querySelector("[role='status'].out")?.textContent).toBe("PROMPTED pj-lead");
-    expect(target.querySelector("textarea")?.value).toBe("");
+    expect(target.querySelector("[data-state='indeterminate']")?.textContent).toContain("could not reach obor web");
+    await type(target, "Prompt pj-lead", "hi, and more");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    expect(area(target, "Prompt pj-lead").value).toBe("hi, and more");
+  });
+
+  test("an indeterminate answer offers Retry with the same call id, and its reply empties the unchanged box", async () => {
+    const sent = serve(() => json(504, { error: "pj: no answer in 30s", code: "indeterminate" }), ok("PROMPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-state='indeterminate']");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    expect(out?.textContent).toContain("it may still land");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => w.body.call_id)).toEqual(["id-1", "id-1"]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    expect(area(target, "Prompt pj-lead").value).toBe("");
+  });
+
+  test("a refusal (blocked) shows its prose, offers no Retry and keeps the text", async () => {
+    serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const blocked = target.querySelector("[data-code='blocked']");
+    expect(blocked?.getAttribute("data-state")).toBe("refused");
+    expect(blocked?.textContent).toContain("Waiting at a dialog: answer it in the terminal.");
+    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+    expect(area(target, "Prompt pj-lead").value, "the refused text stays").toBe("hi");
+  });
+
+  test("a resume answered after its task ended shows its outcome, labelled, until dismissed", async () => {
+    const held = later();
+    serve(held.answer);
+    const { target, props } = await render(sessionOf(workerOn("T-01")));
+    await typeAndSend(target, "Resume T-01", "Resume", "go on");
+    props.session = sessionOf(workerOn(null));
+    await flush();
+    expect(outcomes(target)).toEqual(["Resume T-01: sending…"]);
+    held.release(json(200, { reply: "RESUMED T-01" }));
+    await flush();
+    expect(outcomes(target)).toEqual(["Resume T-01: RESUMED T-01"]);
+    expect(target.querySelector(".ended"), "the draft that went is emptied").toBeNull();
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("a send pending when web control turns off shows its outcome once answered", async () => {
+    const held = later();
+    serve(held.answer);
+    const { target, props } = await render(sessionOf(lead({ prompt: true, interrupt: true })));
+    await click(button(target, "Interrupt"), "Interrupt");
+    props.session = sessionOf(lead({}));
+    await flush();
+    expect(button(target, "Interrupt"), "the control is gone").toBeUndefined();
+    expect(outcomes(target)).toEqual(["Interrupt pj-lead: sending…"]);
+    held.release(json(200, { reply: "INTERRUPTED pj-lead" }));
+    await flush();
+    expect(outcomes(target)).toEqual(["Interrupt pj-lead: INTERRUPTED pj-lead"]);
+  });
+
+  test("a 200 whose body cannot be read is indeterminate: Retry, and the draft kept", async () => {
+    const broken = () => new Response(new ReadableStream({ start(c) { c.error(new Error("connection reset")); } }), { status: 200 });
+    serve(broken);
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-state='indeterminate']");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    expect(button(target, "Retry")).toBeDefined();
+    expect(target.querySelector("[data-state='done']"), "never a success").toBeNull();
+    expect(area(target, "Prompt pj-lead").value).toBe("hi");
+  });
+
+  test("the integrator's page, web control on, says it takes its work from serve, not that control is off", async () => {
+    const { target } = await render(sessionOf({ name: "pj-integrator", role: "integrator", status: "idle", can: can({}) }));
+    expect(target.querySelector("textarea")).toBeNull();
+    expect(target.textContent).toContain("The integrator takes its work from serve: use obor resume in the terminal.");
+    expect(target.textContent).not.toContain("Web control is off");
+  });
+
+  test("a worker's page, web control off, says web control is off: reads only", async () => {
+    const { target } = await render(sessionOf(worker({})));
+    expect(target.querySelector("textarea")).toBeNull();
+    expect(button(target, "Interrupt")).toBeUndefined();
+    expect(target.textContent).toContain("Web control is off: reads only");
+    expect(target.textContent).toContain("to resume and interrupt");
   });
 
   test("an unavailable screen read marks the screen stale until the next screen event", async () => {
