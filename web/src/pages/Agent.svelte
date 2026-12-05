@@ -2,8 +2,8 @@
   // An agent's console: a viewport-tall grid of its header, the view switch, strips (only while true), the view and
   // the docked control slot; the page never scrolls, only the screen, Chat and History scroll inside. The view comes
   // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
-  // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, and resume
-  // drafts whose task ended) and switching it never remounts the console. With no view in the route a phone shows Chat
+  // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
+  // sends to it (this page's, and every source's), and resume drafts whose task ended) and switching it never remounts the console. With no view in the route a phone shows Chat
   // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
   // width on every screen size.
   import { onDestroy, onMount } from "svelte";
@@ -31,6 +31,7 @@
   import Rel from "../ui/Rel.svelte";
   import Prompt from "../ui/Prompt.svelte";
   import Background from "../ui/Background.svelte";
+  import SentRow from "../ui/SentRow.svelte";
 
   let { project, id, view = undefined }: { project: string; id: string; view?: AgentView } = $props();
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent: another is a new page)
@@ -87,6 +88,15 @@
     go(href.agent(project, id, to === home ? undefined : to));
   };
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
+  // "Sent from this page": this page's settled sends to this agent, newest first: a prompt, interrupt or answer to it,
+  // or a resume of the task it is on now or that serve says reached it (the detail's sends name its call id)
+  const calls = $derived(new Set((a?.sent ?? []).map((s) => s.call).filter(Boolean)));
+  const mine = $derived(page.writes.settled.filter((s) => s.target.kind === "resume"
+    ? s.target.task === (row?.task || a?.task) || calls.has(s.callId)
+    : s.target.agent === id).sort((x, y) => y.at - x.at));
+  // "Sent by the owner": the detail's sends from every source (CLI and web), newest first, less those listed above
+  const ours = $derived(new Set(mine.map((s) => s.callId)));
+  const owners = $derived((a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)));
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
 </script>
 
@@ -160,6 +170,25 @@
             </div>
           </Section>
         {/if}
+        {#if mine.length}
+          <Section title="Sent from this page" count={mine.length}>
+            <div class="card">
+              {#each mine as s (s.callId)}
+                <SentRow verb={s.target.kind} text={s.text || (s.target.kind === "answer" ? s.target.keys.join(" ") : "")}
+                  outcome={s.reply} at={s.at / 1000} call={s.callId} />
+              {/each}
+            </div>
+          </Section>
+        {/if}
+        {#if owners.length}
+          <Section title="Sent by the owner" count={owners.length}>
+            <div class="card">
+              {#each owners as s}
+                <SentRow verb={s.verb} text={s.text} len={s.len} outcome={s.reply} at={unixOf(s.ts)} source={s.source} call={s.call} />
+              {/each}
+            </div>
+          </Section>
+        {/if}
         {#if a.sessions.length}
           <Section title="Sessions" count={a.sessions.length}>
             <div class="card">
@@ -177,7 +206,7 @@
             </div>
           </Section>
         {/if}
-        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length}
+        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length && !mine.length && !owners.length}
           <p class="muted">Nothing recorded for this agent yet.</p>
         {/if}
       {/if}
