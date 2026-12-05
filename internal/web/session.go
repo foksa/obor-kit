@@ -25,6 +25,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/terminal"
 	"obor/internal/version"
 	"obor/internal/view"
 )
@@ -63,16 +64,18 @@ type Meta struct {
 
 // AgentRow is one agent of /api/v1/agents: its name (with the request's project, its identity), the role class a
 // client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's status, note and since
-// (epoch seconds; 0: none: no pane, or a stopped agent), and what the API can do with it. A client reads Can, never
-// the agent's kind or terminal.
+// (epoch seconds; 0: none: no pane, or a stopped agent), what the API can do with it, and, when it can be prompted,
+// the longest prompt in bytes the project's terminal types whole (terminal.Descriptor.PromptMax; 0: none known, or
+// no prompt). A client reads Can, never the agent's kind or terminal.
 type AgentRow struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	Task   string `json:"task,omitempty"`
-	Status string `json:"status,omitempty"`
-	Note   string `json:"note,omitempty"`
-	Since  int64  `json:"since,omitempty"`
-	Can    Can    `json:"can"`
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	Task      string `json:"task,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Note      string `json:"note,omitempty"`
+	Since     int64  `json:"since,omitempty"`
+	Can       Can    `json:"can"`
+	PromptMax int    `json:"prompt_max,omitempty"`
 }
 
 // Can is an AgentRow's verbs: screen, prompt, interrupt, answer and messages. Prompt and interrupt are false while the
@@ -407,6 +410,13 @@ func agentRows(v view.Project, cfg *config.Config, now int64) []AgentRow {
 			continue
 		}
 		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, webOn))
+	}
+	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
+		for i := range out {
+			if out[i].Can.Prompt {
+				out[i].PromptMax = t.PromptMax
+			}
+		}
 	}
 	return out
 }

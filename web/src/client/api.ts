@@ -1,6 +1,7 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, Cursor, DocHits, DocList, DocText, EventsPage, Help, Prompt, ProjectsEntry, ProjectView, Setup, TaskDetail, TaskRow,
+  AgentDetail, AgentRow, Cursor, DocHits, DocList, DocText, EventsPage, Help, Prompt, ProjectsEntry, ProjectView, ScreenText,
+  Setup, TaskDetail, TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -14,20 +15,85 @@ export interface ClientOptions {
 
 export type Client = ReturnType<typeof createClient>;
 
+// ApiError is a request that failed: the prose a person reads, the HTTP status (0: no answer), a v1 refusal's code
+// ("": none), and network: no answer reached the client (the request may or may not have arrived).
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number, readonly code = "", readonly network = false) {
+    super(message);
+  }
+}
+
+// Reply is a write's answer: serve's reply line.
+export interface Reply {
+  reply: string;
+}
+
+// StreamEvent is one server-sent event of /api/v1/agent/stream: its name and its JSON data.
+export interface StreamEvent {
+  event: string;
+  data: unknown;
+}
+
 const enc = encodeURIComponent;
 
 export function createClient(opts: ClientOptions = {}) {
   const base = (opts.base || "").replace(/\/+$/, "");
   const token = opts.token || "";
 
-  async function send<T>(path: string, init: RequestInit): Promise<T> {
+  // open is the response to path, ok or not; an answer that never came is a network ApiError (an abort stays itself).
+  async function open(path: string, init: RequestInit): Promise<Response> {
     if (token) init.headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` };
-    const r = await fetch(base + path, init);
+    let r: Response;
+    try {
+      r = await fetch(base + path, init);
+    } catch (e) {
+      if (init.signal?.aborted) throw e;
+      throw new ApiError(`could not reach obor web: ${(e as Error).message}`, 0, "", true);
+    }
     opts.onResponse?.(r);
+    return r;
+  }
+
+  // refused is a response that is not ok as its ApiError: its {error, code} when it has one.
+  async function refused(r: Response): Promise<ApiError> {
+    let body: { error?: string; code?: string } | null = null;
+    try { body = await r.json(); } catch { body = null; }
+    return new ApiError(body?.error || `${r.status} ${r.statusText}`, r.status, body?.code || "");
+  }
+
+  async function send<T>(path: string, init: RequestInit): Promise<T> {
+    const r = await open(path, init);
+    if (!r.ok) throw await refused(r);
     let body: unknown = null;
     try { body = await r.json(); } catch { body = null; }
-    if (!r.ok) throw new Error((body as { error?: string } | null)?.error || `${r.status} ${r.statusText}`);
     return body as T;
+  }
+
+  // stream reads path's server-sent events into on until the stream ends (it returns) or signal aborts; a refusal at
+  // its start, or a connection lost on the way, is thrown.
+  async function stream(path: string, on: (e: StreamEvent) => void, signal?: AbortSignal): Promise<void> {
+    const r = await open(path, { cache: "no-store", signal, headers: { Accept: "text/event-stream" } });
+    if (!r.ok) throw await refused(r);
+    if (!r.body) throw new ApiError("the stream has no body", r.status);
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      let chunk: ReadableStreamReadResult<string>;
+      try {
+        chunk = await reader.read();
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        throw new ApiError(`the stream broke: ${(e as Error).message}`, 0, "", true);
+      }
+      if (chunk.done) return;
+      buf += chunk.value.replace(/\r\n/g, "\n");
+      let cut: number;
+      while ((cut = buf.indexOf("\n\n")) >= 0) {
+        const ev = parseEvent(buf.slice(0, cut));
+        buf = buf.slice(cut + 2);
+        if (ev) on(ev);
+      }
+    }
   }
 
   const get = <T>(path: string, signal?: AbortSignal) => send<T>(path, { cache: "no-store", signal });
@@ -57,5 +123,31 @@ export function createClient(opts: ClientOptions = {}) {
     // config sends the owner's staged setup edits; pause pauses or clears the project (model "") or a model.
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
+    // The agent-session API (v1): the agents, a screen, the stream of one agent's status and screen, and the writes,
+    // each with the client's call id (a retry with the same id gets serve's first answer).
+    agents: (p: string, s?: AbortSignal) => get<AgentRow[]>(`/api/v1/agents?project=${enc(p)}`, s),
+    screen: (p: string, a: string, s?: AbortSignal) =>
+      get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
+    stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal) =>
+      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}`, on, s),
+    prompt: (b: { project: string; agent: string; text: string; call_id: string }) => post<Reply>("/api/v1/agent/prompt", b),
+    interrupt: (b: { project: string; agent: string; call_id: string }) => post<Reply>("/api/v1/agent/interrupt", b),
+    resume: (b: { project: string; task: string; text: string; call_id: string }) => post<Reply>("/api/v1/task/resume", b),
   };
+}
+
+// parseEvent is one server-sent event block (its lines up to the blank line): null for a comment or one without data.
+function parseEvent(block: string): StreamEvent | null {
+  let event = "message";
+  const data: string[] = [];
+  for (const line of block.split("\n")) {
+    if (line.startsWith("event:")) event = line.slice(6).trim();
+    else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
+  }
+  if (!data.length) return null;
+  try {
+    return { event, data: JSON.parse(data.join("\n")) };
+  } catch {
+    return null;
+  }
 }

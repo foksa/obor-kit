@@ -446,11 +446,12 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
   `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the view's
   lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays) and the
-  agent-session writes `/api/v1/agent/prompt` and `/api/v1/agent/interrupt` (`control.go`: the owner's text typed into
-  an agent's pane, and an agent's turn ended, with serve's refusal codes and their statuses)
+  agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume` (`control.go`: the
+  owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
+  serve's refusal codes and their statuses)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).
-  Localhost only; its own process, never inside serve. Its four verbs, `POST /api/config` (a list of changes and
-  the config revision they were made on, one commit), `POST /api/pause`, `POST /api/v1/agent/prompt` and
-  `POST /api/v1/agent/interrupt`, are requests on the project's app socket (`wire`), taken only from the page's own
-  origin: serve writes.
+  Localhost only; its own process, never inside serve. Its five verbs, `POST /api/config` (a list of changes and
+  the config revision they were made on, one commit), `POST /api/pause`, `POST /api/v1/agent/prompt`,
+  `POST /api/v1/agent/interrupt` and `POST /api/v1/task/resume`, are requests on the project's app socket (`wire`),
+  taken only from the page's own origin: serve writes.

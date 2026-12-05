@@ -576,3 +576,40 @@ export interface DocHits {
   hits: DocHit[];
   truncated: boolean;
 }
+
+// Can is an AgentRow's verbs (/api/v1): what a client may do with the agent, never read from its kind or terminal.
+export interface Can {
+  screen: boolean;
+  prompt: boolean;
+  interrupt: boolean;
+  answer: boolean;
+  messages: boolean;
+}
+
+// AgentRow is one agent of /api/v1/agents and a stream's status event: its role class (lead, role, drive, worker), its
+// lane's task, its pane's status, note and since (epoch seconds), its verbs, and the longest prompt in bytes its
+// terminal types whole when it can be prompted (absent: no prompt, or none known).
+export interface AgentRow {
+  name: string;
+  role: string;
+  task?: string;
+  status?: string;
+  note?: string;
+  since?: number;
+  can: Can;
+  prompt_max?: number;
+}
+
+// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines.
+export interface ScreenText {
+  agent: string;
+  text: string;
+}
+
+// Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why. It makes
+// that read's shown value stale until its own event arrives.
+export interface Unavailable {
+  code: string;
+  read: string;
+  error: string;
+}

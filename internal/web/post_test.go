@@ -30,14 +30,15 @@ type spied struct {
 	c            spiedCall
 }
 
-// spiedCall is a request as serve reads it off the socket: the keys of the web's two (wire.ConfigSetReq,
-// wire.PauseReq).
+// spiedCall is a request as serve reads it off the socket: the keys of the web's writes (wire.ConfigSetReq,
+// wire.PauseReq, wire.OwnerPromptReq, wire.InterruptReq, wire.ResumeReq).
 type spiedCall struct {
 	wire.Envelope
 	Changes []wire.ConfigChange `json:"changes"`
 	Base    string              `json:"base"`
 	Source  string              `json:"source"`
 	To      string              `json:"to"`
+	Task    string              `json:"task"`
 	Note    string              `json:"note"`
 	Until   int64               `json:"until"`
 	Model   string              `json:"model"`

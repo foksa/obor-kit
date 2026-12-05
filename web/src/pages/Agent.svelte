@@ -1,7 +1,10 @@
 <script lang="ts">
-  // An agent's page: what it is on now, its long-running processes, the jobs and briefs it was sent, the lines posted
-  // to it and its recorded sessions.
+  // An agent's page: its live session (status, screen, and the prompt, interrupt or resume its verbs allow, from the
+  // agent-session stream), what it is on now, its long-running processes, the jobs and briefs it was sent, the lines
+  // posted to it and its recorded sessions.
   import { onDestroy } from "svelte";
+  import { emptySession, followAgent, send, type Session } from "../client/session";
+  import AgentSession from "../ui/AgentSession.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
@@ -20,21 +23,41 @@
   // svelte-ignore state_referenced_locally (the page is keyed by its route: a new project or id is a new page)
   const live = new Live<AgentDetail>((s) => api.agent(project, id, s), project);
   live.start();
-  onDestroy(() => live.stop());
   const a = $derived(live.data);
+
+  let session = $state<Session>(emptySession());
+  const stream = new AbortController();
+  // svelte-ignore state_referenced_locally (the page is keyed by its route)
+  void followAgent(api, project, id, stream.signal, (s) => (session = s));
+  onDestroy(() => {
+    live.stop();
+    stream.abort();
+  });
+
+  // Each send has a fresh call id; a retry of one whose answer never came keeps its id (client/session).
+  const prompt = (text: string) => send((call_id) => api.prompt({ project, agent: id, text, call_id }));
+  const interrupt = () => send((call_id) => api.interrupt({ project, agent: id, call_id }));
+  const resume = (task: string, text: string) => send((call_id) => api.resume({ project, task, text, call_id }));
 </script>
 
 <div class="page">
-  {#if !a}
-    <p class={live.error ? "failed" : "loading"}>{live.error ? "Could not load this agent: " + live.error : "loading…"}</p>
-  {:else}
-    <div class="page-head">
-      <h1 class="mono">{a.agent}</h1>
+  <div class="page-head">
+    <h1 class="mono">{id}</h1>
+    {#if a}
       {#if a.status}<Pill state={a.status === "done" ? "idle" : a.status} text={a.status} />{:else}<Pill state="idle" text="no pane" />{/if}
       {#if a.task}<span class="small">on <TaskLink {project} task={a.task} chip /></span>{/if}
       {#if a.lane}<span class="small muted">lane <span class="mono">{a.lane}</span></span>{/if}
       <Stale error={live.data ? live.error : ""} />
-    </div>
+    {/if}
+  </div>
+
+  <Section title="Session" sub="its pane's screen, live">
+    <AgentSession {project} agent={id} {session} {prompt} {interrupt} {resume} />
+  </Section>
+
+  {#if !a}
+    <p class={live.error ? "failed" : "loading"}>{live.error ? "Could not load this agent: " + live.error : "loading…"}</p>
+  {:else}
 
     {#if a.background?.length}
       <Section title="Long-running processes" count={a.background.length}>

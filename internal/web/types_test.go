@@ -83,6 +83,10 @@ var goStructs = map[string]reflect.Type{
 	"DocText":          reflect.TypeOf(DocText{}),
 	"DocHit":           reflect.TypeOf(view.DocHit{}),
 	"DocHits":          reflect.TypeOf(view.DocHits{}),
+	"Can":              reflect.TypeOf(Can{}),
+	"AgentRow":         reflect.TypeOf(AgentRow{}),
+	"ScreenText":       reflect.TypeOf(ScreenText{}),
+	"Unavailable":      reflect.TypeOf(Unavailable{}),
 }
 
 // tsOnly are the interfaces with no same-named Go struct: help's rows are help.Command and help.Section (web.Help ties

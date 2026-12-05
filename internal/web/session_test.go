@@ -19,6 +19,7 @@ import (
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
+	"obor/internal/terminal"
 	"obor/internal/testkit"
 	"obor/internal/version"
 	"obor/internal/view"
@@ -132,9 +133,21 @@ func TestAgentsAPI(t *testing.T) {
 	if len(rows) != len(want) {
 		t.Fatalf("rows with web.control on %+v, want the same %d", rows, len(want))
 	}
+	term, ok := terminal.Of(cfg.TerminalKind())
+	if !ok || term.PromptMax <= 0 {
+		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
+	}
 	for i, w := range want {
 		if got, wantCan := rows[i].Can, (Can{Screen: true, Prompt: w.prompt, Interrupt: true}); got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
+		}
+		// the prompt's limit rides a row that can be prompted only: the terminal's, never a worker's.
+		wantMax := 0
+		if w.prompt {
+			wantMax = term.PromptMax
+		}
+		if rows[i].PromptMax != wantMax {
+			t.Errorf("%s prompt_max %d with web.control on, want %d", w.name, rows[i].PromptMax, wantMax)
 		}
 	}
 }
