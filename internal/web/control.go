@@ -5,7 +5,9 @@ package web
 // request to the project's serve, which resolves the agent to a pane through its identity table (or the task to its
 // action) and records the fact; obor web writes nothing itself. The body names the project and the agent or task, and
 // its call_id is the client's, so a retry with the same id gets serve's first answer. A refusal is serve's code passed
-// through unchanged {error, code}, with one HTTP status per code (refusalStatus).
+// through unchanged {error, code}, with one HTTP status per code (refusalStatus); a call its deadline ended unanswered
+// is {error, code: indeterminate}, 504: serve may still complete it, and a retry with the same call id gets its first
+// answer.
 
 import (
 	"context"
@@ -13,10 +15,8 @@ import (
 	"fmt"
 	"net/http"
 	"syscall"
-	"time"
 
 	"obor/internal/app/wire"
-	"obor/internal/config"
 	"obor/internal/project"
 )
 
@@ -106,10 +106,9 @@ func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // resumeAPI is POST /api/v1/task/resume: the owner's word to a lane worker's task, obor resume's request from the web
-// (the owner's: no agent, no role; source web, which serve refuses with disabled while web.control is off); serve picks
-// the action from the task's state. Only a task a lane worker holds now is taken (no_agent otherwise: a lead, role or
-// drive agent takes a typed prompt, and the rest is obor resume's in a shell), so the view is read first: serve down is
-// serve_down.
+// (the owner's: no agent, no role; source web). Serve decides it: a repeated call id gets its stored reply, and a new
+// call is refused with disabled while web.control is off and with no_agent for a task no lane worker holds; it picks
+// the action from the task's state.
 func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 	var b resumeBody
 	if !readBody(w, r, &b) {
@@ -123,27 +122,6 @@ func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "a task and a call_id are required")
 		return
 	}
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-	v, err := s.build(ctx, p.Root)
-	cancel()
-	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
-		return
-	}
-	if serveDown(v) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
-		return
-	}
-	if !workerTask(agentRows(v, cfg, time.Now().Unix()), b.Task) {
-		refuseV1(w, http.StatusNotFound, codeNoAgent, "no lane worker holds "+b.Task+
-			": obor web resumes a worker's task (obor resume "+b.Task+" in a shell for the rest)")
-		return
-	}
 	s.control(w, r, p, &wire.ResumeReq{
 		Envelope: wire.Envelope{Root: p.Root, CallID: b.CallID},
 		Task:     b.Task,
@@ -152,18 +130,10 @@ func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// workerTask is whether one of rows is a lane worker holding task.
-func workerTask(rows []AgentRow, task string) bool {
-	for _, row := range rows {
-		if row.Role == wire.RoleWorker && row.Task == task {
-			return true
-		}
-	}
-	return false
-}
-
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
-// status, 503 when serve is not there, 400 for any other error.
+// status, 503 serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
+// unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
+// error.
 func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
 	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
@@ -176,6 +146,11 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 		writeJSON(w, http.StatusOK, replyBody{Reply: reply})
 		return
 	}
+	var gave *wire.GaveUp
+	if errors.As(err, &gave) || errors.Is(err, context.DeadlineExceeded) {
+		refuseV1(w, http.StatusGatewayTimeout, wire.Indeterminate, fmt.Sprintf("%s: %v", p.Name, err))
+		return
+	}
 	if code := refusalCode(err); code != "" {
 		status, ok := refusalStatus[code]
 		if !ok {
@@ -184,8 +159,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 		refuseV1(w, status, code, err.Error())
 		return
 	}
-	if errors.Is(err, errServeDown) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) ||
-		errors.Is(err, context.DeadlineExceeded) {
+	if errors.Is(err, errServeDown) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ENOENT) {
 		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, fmt.Sprintf("%s: %v", p.Name, err))
 		return
 	}

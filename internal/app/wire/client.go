@@ -93,16 +93,28 @@ func verdict(ctx context.Context, open func(context.Context) (net.Conn, error), 
 	return ans.Reply, nil
 }
 
-// gaveUp is a call its deadline ended: serve may still be working on it. An owner prompt's says the send may have
-// landed, and names the screen to read before retrying; a retry with the same call id gets the first answer.
+// Indeterminate is the code of a call its deadline ended before serve answered (GaveUp): no refusal, serve may still
+// complete it, and a retry with the same call id gets its first answer.
+const Indeterminate = "indeterminate"
+
+// GaveUp is a call its deadline ended before serve answered: its code Indeterminate, its Error the prose.
+type GaveUp struct{ Text string }
+
+func (g *GaveUp) Error() string { return g.Text }
+
+// Code is GaveUp's code: Indeterminate.
+func (g *GaveUp) Code() string { return Indeterminate }
+
+// gaveUp is a call its deadline ended (GaveUp): serve may still be working on it. An owner prompt's says the send may
+// have landed, and names the screen to read before retrying; a retry with the same call id gets the first answer.
 func gaveUp(r Req, d time.Duration) error {
 	if p, ok := r.(*OwnerPromptReq); ok {
-		return fmt.Errorf("obor serve did not answer %s in %s: the send may still land; check the agent's screen "+
-			"(obor read %s) before retrying — a retry with the same call id gets the first answer",
-			r.Method(), d.Round(time.Millisecond), p.To)
+		return &GaveUp{fmt.Sprintf("obor serve did not answer %s in %s: the send may still land; check the agent's "+
+			"screen (obor read %s) before retrying — a retry with the same call id gets the first answer",
+			r.Method(), d.Round(time.Millisecond), p.To)}
 	}
-	return fmt.Errorf("obor serve did not answer %s in %s: it may still be working on it (obor status shows whether it landed)",
-		r.Method(), d.Round(time.Millisecond))
+	return &GaveUp{fmt.Sprintf("obor serve did not answer %s in %s: it may still be working on it (obor status shows "+
+		"whether it landed)", r.Method(), d.Round(time.Millisecond))}
 }
 
 // Notify sends the request r once to the app listening at path, its envelope stamped with this binary's version, and

@@ -455,7 +455,7 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays) and the
   agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume` (`control.go`: the
   owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
-  serve's refusal codes and their statuses)
+  serve's refusal codes and their statuses, and `indeterminate` (504) for a call its deadline ended unanswered)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).
   Localhost only; its own process, never inside serve. Its five verbs, `POST /api/config` (a list of changes and

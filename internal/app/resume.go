@@ -165,6 +165,8 @@ func (a *App) resumeNightly(p *proj, c wire.ResumeReq) (string, error) {
 		return "", mergeOff(p)
 	case refused != nil:
 		return "", refused
+	case c.Source == wire.PromptWeb: // no lane worker holds the nightly
+		return "", webNoWorker(c.Task)
 	case c.Flag != "":
 		return "", errors.New(`resume nightly: no flag: say the why, obor resume nightly "<why>"`)
 	case strings.TrimSpace(c.Text) == "":
@@ -197,8 +199,8 @@ func nightlyResumeReply(reason, why string) string {
 }
 
 // resumeDecide is resume's decision (under mu): the action and the task as it is now, or the stored reply of the call
-// id, or the refusal: the merge loop off, a caller of another role, the task not open, busy, no action that fits
-// (resumeAct), no text where its action needs one.
+// id, or the refusal: the merge loop off, a caller of another role, a web-sourced resume of a task no lane worker holds
+// (workerHolds), the task not open, busy, no action that fits (resumeAct), no text where its action needs one.
 func (a *App) resumeDecide(p *proj, c wire.ResumeReq) (string, mtask, string, error) {
 	if p == nil {
 		return "", mtask{}, "", fmt.Errorf("resume: no served project at %s", c.Root)
@@ -218,6 +220,8 @@ func (a *App) resumeDecide(p *proj, c wire.ResumeReq) (string, mtask, string, er
 		return "", mtask{}, "", mergeOff(p)
 	case refused != nil:
 		return "", mtask{}, "", refused
+	case c.Source == wire.PromptWeb && !p.workerHolds(mt):
+		return "", mtask{}, "", webNoWorker(c.Task)
 	case mt.task == "":
 		return "", mtask{}, "", fmt.Errorf("resume: %s is not open in obor serve", c.Task)
 	}
@@ -236,6 +240,19 @@ func (a *App) resumeDecide(p *proj, c wire.ResumeReq) (string, mtask, string, er
 			resumeDoes(act))
 	}
 	return act, mt, "", nil
+}
+
+// workerHolds: a lane worker holds mt now (under mu), the one task a web-sourced resume takes (a lead, role or drive
+// agent takes a typed prompt; the rest is obor resume's in a shell): open on a lane whose row holds it, not a drive.
+func (p *proj) workerHolds(mt mtask) bool {
+	return mt.task != "" && mt.lane != "" && mt.state != stMerged && !states[mt.state].ended && !mt.drive &&
+		p.laneTask(mt.lane) == mt.task
+}
+
+// webNoWorker is a web-sourced resume's refusal of a task no lane worker holds (code no_agent).
+func webNoWorker(task string) error {
+	return refusal(wire.PromptNoAgent, "resume: no lane worker holds "+task+": obor web resumes a worker's task "+
+		"(obor resume "+task+" in a shell for the rest)")
 }
 
 // resumeNeedsText: obor resume's act on mt needs a text: an answer, a line, a sendback (its why), a hold's decision.

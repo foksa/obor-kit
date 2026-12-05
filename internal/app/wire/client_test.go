@@ -148,6 +148,9 @@ func TestVerdictDeadlineLine(t *testing.T) {
 		if err.Error() != want {
 			t.Errorf("Verdict(%s) error = %q, want %q", method, err, want)
 		}
+		if g := (*GaveUp)(nil); !errors.As(err, &g) || g.Code() != Indeterminate {
+			t.Errorf("Verdict(%s) error %T, want a *GaveUp, code %q", method, err, Indeterminate)
+		}
 		if strings.Contains(err.Error(), "closed network connection") {
 			t.Errorf("Verdict(%s) error carries the transport's text: %q", method, err)
 		}
@@ -206,6 +209,9 @@ func TestOwnerPromptDeadline(t *testing.T) {
 				"(obor read pj-lead) before retrying — a retry with the same call id gets the first answer"
 			if err == nil || err.Error() != want {
 				t.Errorf("an owner prompt the caller gave up on: %v; want %q", err, want)
+			}
+			if g := (*GaveUp)(nil); !errors.As(err, &g) || g.Code() != Indeterminate {
+				t.Errorf("an owner prompt the caller gave up on: %T, want a *GaveUp, code %q", err, Indeterminate)
 			}
 			<-done // the caller closed the connection under the fake server's read
 		})

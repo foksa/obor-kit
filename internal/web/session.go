@@ -6,7 +6,8 @@ package web
 // blocked, no_agent, stopped, not_identified, disabled, serve_down and too_long. These reads produce no_agent (the
 // agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot
 // run: no screen reader, a terminal that is unreachable, or a request it cannot take); the writes' routes add blocked,
-// stopped, serve_down and too_long. The list and a stream's start refuse serve_down while the project's serve is down
+// stopped, serve_down and too_long, and the outcome indeterminate (no refusal: serve may still complete the call, a
+// retry with the same call id gets its first answer). The list and a stream's start refuse serve_down while the project's serve is down
 // or answers for another project, and a live stream says unavailable {code, read, error} when a read fails. That event
 // invalidates the value of the read it names only (status or screen); each value is current again when its own event
 // arrives, and the stream sends the current status and screen again once it can read them. No pane, tab, kind or
