@@ -4,6 +4,9 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, on the designer's styled-Screen sections of `docs/ui/agent-control.md`, all as recommended): the
+  terminal surface stays dark in the light theme (colours as sent, 3:1 guard); a tapped link on a phone opens a sheet
+  (URL, Open, Copy); the hidden input area leaves a thin bar with Show that quotes a terminal draft.
 - 2026-12-05 (owner, on probe T-1812 `docs/research/console-probes-screen.md`, as recommended): **The console's Screen is
   styled and hides the TUI's own input box, in this release.** A styled snapshot on the stream's existing poll, sent
   only when changed (herdr `pane.read` ansi, Rex `format` vt); hc stays text; printed URLs are linkified on every

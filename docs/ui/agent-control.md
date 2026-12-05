@@ -464,13 +464,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 
 ## Open questions for the owner
 
-1. **The screen in the light theme**: a dark terminal surface with the colours as sent and a 3:1 guard (recommended:
-   what the terminal shows, no remap, OpenCode's painted cells fit), or a light surface with each colour's lightness
-   flipped (OKLCH) and a 4.5:1 guard?
-2. **Links on a phone**: a tap opens the sheet with the URL, Open and Copy (recommended: small targets, OSC 8 text can
-   hide its target, a cut URL is seen), or a tap opens the link at once as on desktop?
-3. **In place of the hidden input area**: the foot bar with Show and the quoted draft (recommended: the screen says it
-   was cut, and a terminal draft is not lost from sight), or nothing?
+None.
 
 ## Notes
 
