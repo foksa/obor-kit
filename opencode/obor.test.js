@@ -334,6 +334,11 @@ test("setup: the guard, the context, the prompt and the session events through i
     "session.execution.succeeded",
     "session.inbox.enqueued",
     "session.step.ended",
+    "session.text.ended",
+    "session.tool.called",
+    "session.tool.failed",
+    "session.tool.input.started",
+    "session.tool.success",
   ]);
 });
 
@@ -613,6 +618,66 @@ test("session steps: a root session's tokens append one line to its token file",
   assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 2, "the root session's file keeps its two lines");
   assert.equal(fs.existsSync(token("c1")), false, "a child writes none");
   assert.equal(fs.existsSync(token("s9")), false, "another directory's session writes none");
+});
+
+// A root session's message events append one message line each to its token file (kinds/opencode/kind.Messages reads
+// them), at the event's time: the prompt's payload text (user), a text block whole (assistant), a tool call with the
+// name its input.started gave and its input's JSON (tool), and its result's text, a failure's with its error message
+// (result, error). They run no hook; a child's or another directory's session's write nothing.
+const msgEvents = (dir, id) => {
+  const at = (type, data, n, loc) => ({ ...oc(type, { sessionID: id, ...data }, loc), created: CREATED + n * 1000 });
+  return [
+    at("session.inbox.enqueued", { inboxID: "msg_1", item: { type: "user", payload: { text: wake }, delivery: "steer" } }, 0, dir),
+    at("session.text.ended", { assistantMessageID: "msg_2", ordinal: 0, text: "Listing them.\nThen reading." }, 1),
+    at("session.tool.input.started", { assistantMessageID: "msg_2", id: "call_1", name: "shell" }, 2),
+    at("session.tool.called", { assistantMessageID: "msg_2", id: "call_1", input: { command: "ls -la" }, executed: true }, 3),
+    at("session.tool.success", { assistantMessageID: "msg_2", id: "call_1", content: [{ type: "text", text: "a.go\nb.go" }, { type: "image" }], metadata: {} }, 4),
+    at("session.tool.input.started", { assistantMessageID: "msg_2", id: "call_2", name: "read" }, 5),
+    at("session.tool.called", { assistantMessageID: "msg_2", id: "call_2", input: { path: "/w/a.go" }, executed: true }, 6),
+    at("session.tool.failed", { assistantMessageID: "msg_2", id: "call_2", error: { type: "internal", message: "File not found: /w/a.go" } }, 7),
+  ];
+};
+const iso = (n) => new Date(CREATED + n * 1000).toISOString();
+
+test("session messages: a root session's prompt, text block, tool call and result append message lines to its token file; no hook", async (t) => {
+  const { emit, names, dir, token } = await stubPlugin(t);
+  await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(...msgEvents(dir, "s1"));
+  const file = token("s1");
+  assert.ok(fs.existsSync(file), "precondition: the events wrote the session's token file " + file);
+  const lines = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepEqual(lines, [
+    { obor: "msg", role: "user", text: wake, at: iso(0) },
+    { obor: "msg", role: "assistant", text: "Listing them.\nThen reading.", at: iso(1) },
+    { obor: "msg", role: "tool", text: '{"command":"ls -la"}', id: "call_1", name: "shell", at: iso(3) },
+    { obor: "msg", role: "result", text: "a.go\nb.go\n[image]", id: "call_1", error: false, at: iso(4) },
+    { obor: "msg", role: "tool", text: '{"path":"/w/a.go"}', id: "call_2", name: "read", at: iso(6) },
+    { obor: "msg", role: "result", text: "File not found: /w/a.go", id: "call_2", error: true, at: iso(7) },
+  ]);
+  assert.deepEqual(names(), [], "a message runs no hook");
+  await emit(oc("session.created", { sessionID: "c1", parentID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(...msgEvents(dir, "c1"));
+  const other = path.join(path.dirname(dir), "elsewhere");
+  await emit(oc("session.created", { sessionID: "s9", slug: "x", version: "2.2.0" }, other));
+  await emit(...msgEvents(other, "s9"));
+  assert.equal(fs.existsSync(token("c1")), false, "a child writes none");
+  assert.equal(fs.existsSync(token("s9")), false, "another directory's session writes none");
+  assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 6, "the root session's file keeps its six lines");
+});
+
+// A message line that cannot be written warns once per session and throws nothing into opencode: the next events of
+// the session and of another one are handled.
+test("session messages: a failed write warns once and the events go on", async (t) => {
+  const { emit, dir, token } = await stubPlugin(t);
+  const warned = t.mock.method(console, "error", () => {});
+  fs.mkdirSync(token("s2"), { recursive: true }); // a directory where the file goes: every append fails
+  await emit(oc("session.created", { sessionID: "s2", slug: "x", version: "2.2.0" }, dir), oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
+  await emit(...msgEvents(dir, "s2"));
+  const warnings = warned.mock.calls.map((c) => String(c.arguments[0])).filter((l) => l.includes("message line not written"));
+  assert.equal(warnings.length, 1, "one warning for the session's failed writes: " + JSON.stringify(warnings));
+  assert.match(warnings[0], /^obor: session s2's message line not written \(/);
+  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_9", ordinal: 0, text: "Still here." }));
+  assert.deepEqual(JSON.parse(fs.readFileSync(token("s1"), "utf8")), { obor: "msg", role: "assistant", text: "Still here.", at: new Date(CREATED).toISOString() }, "a later event is handled");
 });
 
 // A turn's end dates its root session's token file to now, its content unchanged, whatever the outcome: obor reads the
