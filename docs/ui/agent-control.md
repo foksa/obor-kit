@@ -575,10 +575,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 
 ## Open questions for the owner
 
-- **A painted band joins** ("Reflow on a narrow panel"): the decision keeps "painted rows" as rows; the design reads
-  that as rows whose paint is the drawing (a selection bar, a status bar, logo art), and joins text on one background
-  (the owner's own prompts on Claude's, Codex's and OpenCode's bands), keeping the band. Read literally, the owner's
-  prompts never reflow on those three kinds; the agents' unpainted replies still would. Recommended: join the band.
+None.
 
 ## Notes
 

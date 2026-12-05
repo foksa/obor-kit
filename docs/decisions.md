@@ -13,7 +13,8 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   requirement**; it is reopened on probe T-1839's findings (push latency and cost per terminal, per-client size).
 - 2026-12-05 (owner, lead's call on the rest): **the Screen on a narrow panel reflows plain paragraph rows** (rejoined where
   the TUI broke them at the pane's width, rewrapped at the panel's); boxes, tables, rules, painted rows and indented
-  structure stay rows. Fit-to-width scaling is out (owner: text far too small on a phone); herdr offers no pane resize.
+  structure stay rows; text on one painted band (a prompt's background) joins and keeps its band (lead's call on the
+  designer's question). Fit-to-width scaling is out (owner: text far too small on a phone); herdr offers no pane resize.
   Chat stays the phone's reading view. Designer sets the join rules, then a task.
 - 2026-12-05 (trial default: owner took the recommendation, on the designer's styled-Screen sections of `docs/ui/agent-control.md`): the
   terminal surface stays dark in the light theme (colours as sent, 3:1 guard); a tapped link on a phone opens a sheet
