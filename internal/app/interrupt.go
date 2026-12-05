@@ -23,9 +23,11 @@ import (
 // fact and no failed step), never a crash. A repeated call id gets the stored reply, and one repeated while its first
 // request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
-// A lane worker's fact carries its open task: the worker waits on the owner (foldInterrupt), and the watchdog treats
-// it as quiet on a question (sample: no stalled, no needs-you) until the wait ends (interruptEnds: its next turn, obor
-// resume's line, its submission, or the task's end or drop).
+// A lane worker's fact carries its open task: the worker waits on the owner (foldInterrupt), and the watchdog never
+// stalls it: quiet for Idle, it records one needs-you{interrupted…} (sample, reasonInterrupted) until the wait ends
+// (interruptEnds: its next turn, obor resume's line, its submission, or the task's end or drop), which ends that
+// needs-you too. A role agent's fact carries its open brief: the brief's end-of-turn is no finish until its next turn
+// (briefDone, turnDecide).
 //
 // Refused with a code a client decides on (task E's HTTP mapping): disabled (a web-sourced interrupt while the
 // project's web.control is off), integrator (serve's job agent: obor resume re-prompts a merge-loop task's job),
@@ -104,8 +106,13 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	}
 	a.mu.Lock()
 	task := p.workerTaskOf(fx.Cfg, c.Agent)
+	var brief int64
+	if b := p.out.Brief(c.Agent); b != nil {
+		brief = b.Seq()
+	}
 	a.mu.Unlock()
-	d := event.Interrupted{Agent: c.Agent, Task: task, Source: c.Source, Pane: w.Pane.ID, Call: c.CallID, Reply: line}
+	d := event.Interrupted{Agent: c.Agent, Task: task, Brief: brief, Source: c.Source, Pane: w.Pane.ID, Call: c.CallID,
+		Reply: line}
 	if !a.record(p, event.Record{Task: event.InterruptTask, Step: event.StepInterrupted, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("interrupt: the event log of %s refused it", p.name)
 	}
@@ -220,11 +227,29 @@ func interruptEnds(c waitCase) bool {
 }
 
 // waitMeets folds evidence ev of task's interrupt wait that a fact carries (resume, answered, foldRecord,
-// foldInterrupt): the wait in force ends when interruptEnds says so.
+// foldInterrupt): the wait in force ends when interruptEnds says so, and its needs-you (reasonInterrupted) with it.
 func (p *proj) waitMeets(task string, ev waitEvidence) {
-	if p.folded.interrupted[task] && interruptEnds(waitCase{ev: ev}) {
-		delete(p.folded.interrupted, task)
+	if !p.folded.interrupted[task] || !interruptEnds(waitCase{ev: ev}) {
+		return
 	}
+	delete(p.folded.interrupted, task)
+	var kept []event.Record
+	for _, f := range p.folded.active[task] {
+		if f.Step != event.StepNeedsYou || f.Fact().Reason != reasonInterrupted(task) {
+			kept = append(kept, f)
+		}
+	}
+	if len(kept) == 0 {
+		delete(p.folded.active, task)
+		return
+	}
+	p.folded.active[task] = kept
+}
+
+// reasonInterrupted is the reason of the watchdog's needs-you on an interrupted worker of task quiet for Idle (sample):
+// the wait's end ends it (waitMeets).
+func reasonInterrupted(task string) string {
+	return "interrupted by the owner, waiting: obor resume " + task
 }
 
 // turnHooked: the agents of kind report their turns by hook (a turn-start hook ends an interrupt wait, not their
@@ -235,9 +260,10 @@ func (p *proj) turnHooked(kind string) bool {
 }
 
 // foldInterrupt folds an interrupt fact: its call's stored reply, so a retried call id answers the original line
-// without sending the keys again, and a lane worker's task as interrupted (unless the task is closed), its stall timer
-// starting afresh (a reset event: the time before the interrupt counts for nothing) and no ready status seen since. The
-// task's submission ends the wait here; its other ends are above (interruptEnds).
+// without sending the keys again, a role agent's open brief as interrupted (outbox.Interrupt), and a lane worker's
+// task as interrupted (unless the task is closed), its stall timer starting afresh (a reset event: the time before the
+// interrupt counts for nothing) and no ready status seen since. The task's submission ends the wait here; its other
+// ends are above (interruptEnds).
 func (p *proj) foldInterrupt(r event.Record) {
 	if r.Kind == event.KindFact && r.Step == event.StepSubmitted {
 		p.waitMeets(r.Task, waitEnded)
@@ -252,6 +278,9 @@ func (p *proj) foldInterrupt(r event.Record) {
 	}
 	if d.Call != "" {
 		p.folded.calls[verdictStep(wire.MethodInterrupt, d.Call)] = d.Reply
+	}
+	if d.Brief != 0 {
+		p.out.Interrupt(d.Agent, d.Brief)
 	}
 	if d.Task == "" || p.closed(d.Task) {
 		return

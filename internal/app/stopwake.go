@@ -170,9 +170,11 @@ func (p *proj) alarmed(task string) bool {
 
 // roleTurns reads the transcripts of p's briefed role agents whose turns are read (Codex) and decides by turnDecide
 // (stopped.go), as turnStop does a worker's (each read outside mu, the facts recorded after). Read: a stop in force
-// read from the transcript, a turn followed since (until its end is read), or the brief's work seen with the pane
-// idle. The stopped turn itself decides nothing; a later turn's start ends the stop (fact turned, the brief open, no
-// finish armed), its end finishes the brief (fact turned, worked); an end on an error with the pane idle,
+// read from the transcript, a turn followed since (until its end is read), the brief's work seen with the pane
+// idle, or an interrupt in force once the pane was ready since it (Brief.IdleSeen: a turn read before that is the
+// interrupted one's), whatever its status then. The stopped turn itself decides nothing; a later turn's start ends the
+// stop or the interrupt (fact turned, the brief open, no finish armed), its end finishes the brief (fact turned,
+// worked); an interrupted turn's end does nothing; an end on an error with the pane idle,
 // not recorded for that turn, is a new stop (fact stopped, call id "turn.<id>"), as the StopFailure hook's for a
 // Claude role agent (roleStop).
 func (a *App) roleTurns(ctx context.Context, p *proj) {
@@ -188,7 +190,11 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 		if agent == p.out.Lead() || w.State != Identified || !p.turnsRead(w.Pane.Agent) {
 			continue
 		}
-		if s := b.Stop(); (s != nil && s.Turn != "") || (s == nil && (b.Followed() || (b.Worked() && Ready(w.Pane.Status)))) {
+		if b.Interrupted() && Ready(w.Pane.Status) {
+			b.IdleSeen = true
+		}
+		if s := b.Stop(); (s != nil && s.Turn != "") ||
+			(s == nil && (b.Followed() || (b.Worked() && Ready(w.Pane.Status)) || (b.Interrupted() && b.IdleSeen))) {
 			reads = append(reads, read{agent, w.Pane, a.transcript(p, w.Pane)})
 		}
 	}
@@ -207,8 +213,8 @@ func (a *App) roleTurns(ctx context.Context, p *proj) {
 		act := turnNone
 		if b != nil {
 			if s := b.Stop(); (s == nil || (s.Turn != "" && s.Turn != t.ID)) && counts(t, rd.pane.Status, done) {
-				act = turnDecide(turnCase{stopped: s != nil, followed: b.Followed(), worked: b.Worked(), ended: t.Ended,
-					failed: t.Error != ""})
+				act = turnDecide(turnCase{interrupted: b.Interrupted(), stopped: s != nil, followed: b.Followed(),
+					worked: b.Worked(), ended: t.Ended, failed: t.Error != ""})
 			}
 		}
 		switch act {

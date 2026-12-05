@@ -248,8 +248,10 @@ const reasonStalled = "stalled"
 //	                                             stays: obor resume ends it)
 //	unknown, or a reset event                    → quietSince = 0 (unknown keeps seenWrite)
 //	quiet, no baseline                           → quietSince = now (no fact)
-//	quiet, asks or interrupted in force          → nothing (the worker waits on its question, row 16a, or on the
-//	                                             owner after an interrupt)
+//	quiet, asks or a stop in force               → nothing (the worker waits on its question, row 16a, or on its
+//	                                             API error)
+//	quiet, interrupted, ≥ Idle                   → fact needs-you{interrupted…} unless in force (once per interrupt:
+//	                                             the wait's end ends it, waitMeets); never stalled
 //	quiet, not stalled, now − quietSince ≥ Idle  → fact stalled, quietSince = now
 //	quiet, stalled, not escalated, ≥ Idle        → fact needs-you{stalled}
 //	otherwise                                    → nothing
@@ -261,7 +263,7 @@ func (a *App) sample(p *proj, task string, w *watch, now time.Time, e *evidence,
 	escalated := p.has(task, event.StepNeedsYou, reasonStalled)
 	interrupted := p.interrupted(task)
 	// a stopped worker waits on its API error, an interrupted one on the owner: neither is stalled
-	asked := p.asks(task) || p.stops(task) || interrupted
+	asked := p.asks(task) || p.stops(task)
 	active, due := w.sample(now, e, a.opt.Idle)
 	switch {
 	case active:
@@ -273,6 +275,10 @@ func (a *App) sample(p *proj, task string, w *watch, now time.Time, e *evidence,
 			v.step = event.StepResumed
 		}
 	case !due, asked: // a worker waiting on its question is not stalled: the owner is told already
+	case interrupted: // waits on the owner: told once, while the wait lasts
+		if !p.has(task, event.StepNeedsYou, reasonInterrupted(task)) {
+			v.step, v.reason = event.StepNeedsYou, reasonInterrupted(task)
+		}
 	case !stalled:
 		v.step, v.reason = event.StepStalled, "idle"
 	case !escalated:
