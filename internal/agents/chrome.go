@@ -4,10 +4,11 @@ import "strings"
 
 // Chrome is a TUI's input area on a screen (Kind.Chrome): its rows From..To (0-based, To exclusive: from the area's
 // top to the screen's end, its status rows included) and Draft, the text typed in the box and not sent, the frame and
-// the kind's placeholder left out ("" an empty box).
+// the kind's placeholder left out ("" an empty box). It is the wire's chrome too (the page's Chrome interface).
 type Chrome struct {
-	From, To int
-	Draft    string
+	From  int    `json:"from"`
+	To    int    `json:"to"`
+	Draft string `json:"draft"`
 }
 
 // ScreenRows are a screen text's rows as the page counts them: split at "\n", a "\r" dropped, so row i is the page's
