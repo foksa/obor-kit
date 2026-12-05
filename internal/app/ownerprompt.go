@@ -21,11 +21,12 @@ import (
 
 // ownerPromptCall answers the socket's owner_prompt request (wire.OwnerPromptReq): the owner's c.Text typed into c.To's
 // pane as the identity registry resolves it right before the send, through the loop's Prompter (port.Control's rule in
-// front of it) with its input line kept: a draft there stays and the text lands after it. The fact owner.prompt
-// records who wrote it, where, to whom, the text's length and the stored reply; the text is a prompts row (kind owner),
-// pruned with the rest after three days; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the
-// owner wrote it, on every kind). A call id is required; a repeated one gets the stored reply, and one repeated while
-// its first request still runs waits for that request's reply or refusal (joinCall): the text is typed once.
+// front of it). Its input line is kept, so a draft there stays and the text lands after it, unless c.Clear: then the
+// kind's clear keys go first and the text replaces what was there. The fact owner.prompt records who wrote it, where,
+// to whom, the text's length and the stored reply; the text is a prompts row (kind owner), pruned with the rest after
+// three days; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the owner wrote it, on every
+// kind). A call id is required; a repeated one gets the stored reply, and one repeated while its first request still
+// runs waits for that request's reply or refusal (joinCall): the text is typed once.
 //
 // Refused, nothing typed: a caller that is an agent, a source other than cli or web, no agent or no text; then, with
 // their wire codes, a web-sourced prompt while the project's web.control is off (disabled), an agent that is no lead,
@@ -80,6 +81,20 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 	if fx.Prompter == nil {
 		return "", refusal(wire.PromptServeDown, "prompt: serve has no terminal to type into")
 	}
+	if c.Clear {
+		keys, err := promptClearKeys(fx.Cfg, w)
+		if err != nil {
+			return "", err
+		}
+		ks, ok := fx.Prompter.(port.KeySender)
+		if !ok {
+			return "", fmt.Errorf("prompt: nothing typed into %s's pane: this terminal cannot send its clear keys (%s)",
+				c.To, strings.Join(keys, ", "))
+		}
+		if err := ks.SendKeys(ctx, w.Pane.ID, keys...); err != nil {
+			return "", fmt.Errorf("prompt: nothing typed into %s's pane: clearing its input line: %v", c.To, err)
+		}
+	}
 	began, err := fx.Prompter.Prompt(ctx, w.Pane.ID, c.Text, false)
 	if err != nil && !began {
 		return "", promptRefused(c.To, err)
@@ -97,7 +112,7 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 			reply += "; " + wire.OwnerTypedEnded + why
 		}
 	}
-	d := event.OwnerPrompt{To: c.To, Pane: w.Pane.ID, Len: len(c.Text), Source: c.Source, Call: c.CallID, Reply: reply}
+	d := event.OwnerPrompt{From: "owner", To: c.To, Pane: w.Pane.ID, Len: len(c.Text), Source: c.Source, Call: c.CallID, Reply: reply}
 	seq, ok := a.recordSeq(p, event.Record{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact}, d)
 	if !ok {
 		return "", fmt.Errorf("prompt: typed into %s's pane %s, but the event log of %s refused its record", c.To,
@@ -186,6 +201,21 @@ func integratorPromptRefusal(agent string) error {
 func webPromptOff() error {
 	return refusal(wire.Disabled, "prompt: obor web may not prompt while web.control is off (set web.control: "+
 		`"on" in .obor/config.json)`)
+}
+
+// promptClearKeys is the keys that clear the input line of the kind running in w's pane: the kind's quit recipe names
+// them (agents.Stop.ClearInput, the same keys a stop sends before its quit). A clear is the owner's choice, so a pane
+// whose kind is unknown, or whose kind names no such keys, is an error: nothing is typed.
+func promptClearKeys(cfg *config.Config, w Where) ([]string, error) {
+	k, ok := cfg.Kinds().Lookup(w.Pane.Agent)
+	if !ok {
+		return nil, fmt.Errorf("prompt: cannot clear the input line: pane %s runs the unknown kind %q", w.Pane.ID, w.Pane.Agent)
+	}
+	keys := k.Stop().ClearInput
+	if len(keys) == 0 {
+		return nil, fmt.Errorf("prompt: kind %s names no keys that clear the input line", k.Name())
+	}
+	return keys, nil
 }
 
 // promptable refuses agent, resolved now as w, unless one pane runs it at no dialog: serve cut off from its terminal

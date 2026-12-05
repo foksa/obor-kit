@@ -98,7 +98,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready`, `install-check` and `mcp-lane` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
+  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane` and `chrome` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
   timeout: it runs no process. A timeout, a non-zero exit (its stderr's first line is quoted), a reply that does not
   parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
@@ -115,8 +115,9 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
-| `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, a stop on an error |
+| `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: messages` + `chunk`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; messages: `ok` (a line of the chunk is of the kind's format), `messages: [{role, text, at, off, id, name, error}]`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Messages`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, the agent console's Chat view (`what: messages`, only when the manifest says `messages: true`), a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
+| `chrome` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a frame of the kind's found), `chrome: {from, to, draft}` | `Chrome` (`agents.ChromeOf`) | obor web, on each screen it sends of an agent the status read lists as the kind, when the manifest says `chrome: true` |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
 | `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 | `efforts` | `model` (the model id, "" none), `args` (the model's args) | `efforts` (the list the CLI states for that start; none: it states none here, any effort passes), `source` (where the kind read it: `claude 2.1.335 --help`), `warning` (a cached list in place of one it could not read, or none read: obor logs it as a WARN) | `agents.EffortLister` (in place of the manifest's `efforts`) | when the manifest says `efforts_call: true`: `obor spec set`, dispatch, a move, the drive, `obor config` edits and validate, a launch, and the Setup page's list; hooks never run it. An effort outside the list is refused naming the list and its source; no list passes it (with the warning a WARN naming why); a failed call is no list, its error the WARN. A kind keys what it reads on its CLI's binary (`agents.EffortsCache`: the binary's resolved path, size and mtime; per obor process for a list that changes without a binary change) |
@@ -141,6 +142,26 @@ Times are RFC 3339 strings ("" none).
 time and the cache TTL the line names (`"1h"`, `"5m"`, `"30m"`; `""` none). obor reads a session's context this way
 (`project.ContextOf`): the file's last 400 lines go to the kind the session is recorded as, that kind alone (a kind
 that keeps no transcript is not asked); a kind whose format the tail is not answers `ok: false`.
+
+`turn` `what: messages` reads a part of the session's transcript as chat rows: `chunk` is whole lines (a partial last
+line is not read), and each row is `role` (`user`, `assistant`, `tool`, `result`), `text`, `at` (its line's time),
+`off` (the byte offset of its line in `chunk`, so the caller pages by file offset), and for a `tool` row `id` and
+`name`, for a `result` row `id` and `error`. A tool call and its result are two rows linked by `id`, each from its own
+line; a pair may straddle two chunks. A `tool` row's `text` is a one-line summary of its input (a shell's command, a
+file tool's path, else the input's JSON), a `result`'s its text. `ok` false: no line of the chunk is of the kind's
+format; a chunk of only bookkeeping lines is `ok` with no rows; a line that does not parse is skipped. obor cuts the
+`text` of every `tool` and `result` row to 4 KiB (`agents.MessageCut`, at a UTF-8 boundary) whatever the kind returns
+(`agents.MessagesOf`); user and assistant text is not cut. A kind whose manifest does not say `messages: true` is never
+asked; one asked that reads none answers `ok: false`.
+
+`chrome` finds the TUI's input area on a screen, from text and from the bottom up, by the kind's own rule (its frame
+changes with its CLI): `from`..`to` are rows of `rows` (0-based, `to` exclusive), from the area's top to the screen's
+end, its status rows included; `draft` is the text typed in the box and not sent, the frame and the kind's placeholder
+left out (`""` an empty box; a draft's rows joined by `\n`). obor web sends it with the screen (the screen event's and
+`/api/v1/agent/screen`'s `chrome`) so the page can hide the box; an area that is not rows of the screen (`from` below
+`to`, `to` at most the row count) is dropped (`agents.ChromeOf`). No rule ever fails a screen: a dialog, a shell or a
+screen the rule does not know answers `ok: false`, and the screen is sent whole. A kind whose manifest does not say
+`chrome: true` is never asked; a failed call is no area, logged.
 
 ### start: the closures as data
 
@@ -208,9 +229,9 @@ What the CLI has no switch for stays visible.
   "version": 1,
   "name": "mykind",
   "status": "terminal",
-  "caps": {"hooks": "none", "inbox": false, "hook_answers": false, "typed_prompts": false, "resume": true, "skills": false,
-           "sessions": false, "named_session": false, "project_plugin": false, "model_arg": false, "version_var": "",
-           "app": ""},
+  "caps": {"hooks": "none", "after_interrupt": "unknown", "inbox": false, "hook_answers": false, "typed_prompts": false,
+           "resume": true, "skills": false, "sessions": false, "named_session": false, "project_plugin": false,
+           "model_arg": false, "version_var": "", "app": ""},
   "efforts": ["low", "high"],
   "efforts_call": false,
   "role_args": false,
@@ -228,6 +249,8 @@ What the CLI has no switch for stays visible.
   "inbox_socket": {"socket": "MYKIND_SOCKET", "token": "MYKIND_TOKEN"},
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false, "call": false},
   "project_warnings": false,
+  "messages": false,
+  "chrome": false,
   "project_config": ".mykind/settings.json",
   "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
@@ -241,7 +264,7 @@ What the CLI has no switch for stays visible.
 |---|---|
 | `version`, `name` | 1, and the config's `<name>`: anything else is refused |
 | `status` | where the agents' status and turns come from (`Caps.Status`): `terminal` (the terminal's agent detection: herdr's own, else the `app` an agent reports in OSC 7501), `hooks` (the kind's hooks report turns), `transcript` (`turn` reads them from the session's transcript) |
-| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
+| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `after_interrupt` is what the kind leaves in its input line after an interrupt: `empty`, `restores` (the interrupted prompt comes back) or `unknown` (absent: `unknown`; the fact a client uses to offer "replace the input" only where it is needed); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
 "Lines to the lead"); `typed_prompts` (absent: false) says its `user-prompt-submit` carries a person's typed text only for a prompt a person typed (obor's own lines come tagged `[obor] ` or `[obor `), so the lead's hook reports the owner's typed prompt to serve (an owner-wait's end; design "Lines to the lead"); `app` is the name its agents report in a terminal's status (hc's OSC 7501 `status.app`; `""`: the kind's name). `Caps.Transcript` is `transcript` being set |
 | `efforts` | the values a model ref's `:<effort>` may take (`Efforts`; none: no effort) |
 | `efforts_call` | the kind answers `efforts` (the list its CLI states per start), which obor checks in place of `efforts`; absent: `efforts` is the list |
@@ -249,7 +272,7 @@ What the CLI has no switch for stays visible.
 | `vars` | every variable `start`'s `env` may set (`Vars`) |
 | `env` | the variables obor snapshots into each request, and the only ones `transcript` may name |
 | `env_defaults` | the value a variable of `env` takes in `transcript` when the environment has it empty, `${VAR}` of `env` in it (Codex's `CODEX_HOME`: `${HOME}/.codex`); one empty there too: no transcript |
-| `stop`, `headless` | `Stop` (the quit recipe; `dialog.key` a regular expression; `interrupt` the keys a stop sends a working agent, each on its own, absent or empty: one `esc`) and `Headless` (the argv forms the guard denies; `programs` empty: the name; `flags` are long flags that run it headless, as `print_flag` is `-p`/`--print`; `short_opts` are a kind's short options of more than one letter, `pi`'s `-np`/`-ne`, which the guard reads whole rather than as a cluster holding `p`; `always` and `except`: the program runs headless from a tool whatever its arguments, so the guard denies it unless its first argument is one of `except`, the forms that run no agent (`--help`, `--version`, `list`); the other denied forms still count after such a first argument) |
+| `stop`, `headless` | `Stop` (the quit recipe; `dialog.key` a regular expression; `clear_input` the keys that clear the input line, which an owner prompt with `clear` sends before its text, and which a stop sends before its quit; `interrupt` the keys a stop sends a working agent, each on its own, absent or empty: one `esc`) and `Headless` (the argv forms the guard denies; `programs` empty: the name; `flags` are long flags that run it headless, as `print_flag` is `-p`/`--print`; `short_opts` are a kind's short options of more than one letter, `pi`'s `-np`/`-ne`, which the guard reads whole rather than as a cluster holding `p`; `always` and `except`: the program runs headless from a tool whatever its arguments, so the guard denies it unless its first argument is one of `except`, the forms that run no agent (`--help`, `--version`, `list`); the other denied forms still count after such a first argument) |
 | `transcript` | the glob of a session's transcript: `{sid}` the session id, `${VAR}` a variable of `env` (one empty, its `env_defaults` value aside: none) |
 | `inbox_record` | the variables whose values, as a JSON object, are a session's inbox record (written by the SessionStart hook from its env, and by any `obor` command run with them in its env but `obor hook`, `obor kind` and `obor mcp`; given back to `deliver` as `record`); one empty: no record. The writer asks `deliver` (empty `text`) for the record's socket, or `sent` (the kind sends with it), and keeps that beside the record: `obor serve` posts only while that socket is there, or while no send with a `sent` record was refused (a refusal marks it; the next `obor` command that records it clears the mark); else the lead's hooks take its lines |
 | `inbox_socket` | `{socket, token}`: the variables of an inbox record that names its socket itself, `{"socket": <socket's value>, "token": <token's value>}` (`token` omitted when it names none or is empty); the socket's empty: no record. In place of `inbox_record` (Claude's: Claude Code's messaging socket and token); the guard reads the socket from the record directly, and only the SessionStart hook records it |
@@ -257,6 +280,8 @@ What the CLI has no switch for stays visible.
 | `typed` | every line is typed into the pane: `deliver` is never called |
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
+| `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (the kit's Claude kind says true) |
+| `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and pi kinds say true) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |

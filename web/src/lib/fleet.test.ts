@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import Note from "../ui/Note.svelte";
-import { fleetRoles, projectState, waitingText } from "./fleet";
+import { fleetRoles, projectState, waitingText, waitingTitle } from "./fleet";
 import type { ProjectsEntry } from "../client/types";
 
 // project is one /api/projects row: up, free and quiet unless a test says otherwise.
@@ -55,6 +55,18 @@ describe("the agents waiting for you", () => {
   });
   it("render the line without an age when since is unknown", () => {
     expect(waitingText({ agent: "pj-rev", role: "reviewer" }, 1300)).toBe("waiting for you: pj-rev");
+  });
+  it("title a blocked agent's wait as its prompt dialog, with the pane's note", () => {
+    expect(waitingTitle({ agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, since: 1000, note: "question: may I edit?" }))
+      .toBe("worker on L-01: its pane waits at a prompt: question: may I edit?");
+  });
+  it("title an agent that only waits on the owner with its why", () => {
+    expect(waitingTitle({ agent: "pj-rev", role: "reviewer", waits: "owner", waits_since: 900, waits_why: "interrupted by the owner: resume its task" }))
+      .toBe("reviewer: interrupted by the owner: resume its task");
+  });
+  it("title an agent that is both as the dialog, then the wait's why", () => {
+    expect(waitingTitle({ agent: "pj-lead", role: "lead", blocked: true, since: 1000, waits: "owner", waits_since: 100, waits_why: "the API key" }))
+      .toBe("lead: its pane waits at a prompt · the API key");
   });
   it("show the pane's note as one muted line, its full text in the title, markup as text", () => {
     const { body } = render(Note, { props: { text: "question: <b>Trust</b> this folder?" } });

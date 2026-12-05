@@ -64,8 +64,8 @@ export default defineConfig({
       },
     },
   },
-  // src/client's and src/lib's tests run on node; a component's (src/ui) in jsdom with svelte's browser build (mount
-  // needs it).
+  // src/client's and src/lib's tests run on node; a component's, a page's and the shell's (src/ui, src/pages, src) in
+  // jsdom with svelte's browser build (mount needs it).
   test: {
     projects: [
       { extends: true, test: { name: "client", include: ["src/client/**/*.test.ts"], environment: "node" } },
@@ -73,7 +73,11 @@ export default defineConfig({
       {
         extends: true,
         resolve: { conditions: ["browser"] },
-        test: { name: "ui", include: ["src/ui/**/*.test.ts"], environment: "jsdom" },
+        test: {
+          name: "ui", include: ["src/ui/**/*.test.ts", "src/pages/**/*.test.ts", "src/*.test.ts"], environment: "jsdom",
+          // tests read app.css's tokens and ui-sdk's web.css rules (?raw); other css stays empty
+          css: { include: [/app\.css/, /@ui-sdk\/core\/dist\/web\.css/] },
+        },
       },
     ],
   },

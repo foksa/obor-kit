@@ -108,7 +108,8 @@ func agyStatic() {
 // holds the shipped worker.md, outside the lane), AG-L18 the project's ui-sdk skill in the lane (live_skill.go), AG-L16
 // a start with the bare base of the lab's model (agy runs its default variant), and P10 (agy-probes.md): a lane's start
 // runs `obor status`, a test that opens a unix socket and a module download with no dialog of agy's (always-proceed in
-// its own settings file; obor's hooks guard every call).
+// its own settings file; obor's hooks guard every call). With TURN=1 also AG-L19: an interrupt of a working turn, and
+// what it leaves in the input line.
 //
 // AG-L15: the first start is a lane's first in a fresh project (neither the lab's main checkout nor its lane is in the
 // user's saved trustedWorkspaces, which the lab never writes): the kind's settings file trusts the lane and agy shows no
@@ -186,6 +187,7 @@ func agyLive(l *lab, turn bool) {
 			report("SKIP", "AG-L7", "no agent runs in the pane (AG-L1's start did not come up): nothing to restart with the lab's bogus model", whereStart)
 		}
 		l.agyBare(k, pane, stop, false)
+		interruptLiveRow(l, pane, "agy", "AG-L19", false)
 		for _, id := range []string{"AG-L2", "AG-L3", "AG-L5", "AG-L6", "AG-L8", "AG-L9", "AG-L10", "AG-L14", "AG-L17", "AG-L18", "P10"} {
 			report("SKIP", id, "needs TURN=1 (a model call)", whereStart)
 		}
@@ -252,6 +254,7 @@ func agyLive(l *lab, turn bool) {
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
 	l.agyDenied(k, pane, sid, whereHooks)
 	poll(60*time.Second, func() bool { a, err := l.agent(s.name); return err == nil && a.Status == "idle" })
+	interruptLiveRow(l, pane, "agy", "AG-L19", turn)
 	agyQuit(l, pane, stop, whereStop)
 
 	const resumed = "AGY-RESUMED-OK"

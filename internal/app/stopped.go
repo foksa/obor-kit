@@ -43,13 +43,29 @@ import (
 // A turn's start and its end are different evidence. The evidence: a hook's turn request
 // (UserPromptSubmit: the start; Stop: the end, TurnReq.Ended), or a transcript's last turn (Codex: task_started the
 // start; task_complete, turn_aborted the end, with its error; agents.Turn.Ended). What it does is decided in one place,
-// turnDecide, from the state it meets: for a role agent's open brief, an interrupt in force (its agent's turn
-// interrupted, its next turn not begun; it decides first); a stop in force; for the brief, a turn followed (one started
-// since the stop or the interrupt, its end not seen yet) and the brief's work seen (its pane working since its line):
+// turnDecide, from the state it meets: an interrupt in force (a role agent's brief, a worker's wait: its agent's turn T
+// interrupted, its next turn not begun); a stop in force; for the brief, a turn followed (one started since the stop or
+// the interrupt, its end not seen yet) and the brief's work seen (its pane working since its line).
 //
-//	interrupt  evidence | act
-//	yes        start    | resume: the interrupt ends, the brief follows the turn, its finish not armed
-//	yes        end      | none: the interrupted turn's own end is no finish (nor a stop)
+// An interrupt keeps T's identity (fact interrupted's Turn), and the evidence is compared to it (turnIs): a
+// transcript's turn by its id (Codex: the rollout's turn_id; T is the transcript's last turn read before the keys go
+// out); a hook's start is another turn's by its order (T began before the interrupt); a hook's end and a working status
+// carry none (Claude, OpenCode, agy and pi report their turns by hook: no turn id). With no stop in force, the
+// interrupt decides first:
+//
+//	interrupt  evidence                                  | act
+//	yes        a start (or a working read) of turn ≠ T    | resume: the interrupt ends, the brief follows the turn, its
+//	                                                      | finish not armed (a read: no ready sample needed first)
+//	yes        any evidence of T itself                   | none: the interrupted turn's own end is no finish (nor a stop)
+//	yes        a completed turn ≠ T, its start never seen | the turn's end as the table below has it, the turn followed:
+//	                                                      | finish, or stop on an error; the interrupt ends with it
+//	yes        a start, no identity                       | resume (a transcript's: read only once the pane was ready
+//	                                                      | since the interrupt, Brief.IdleSeen; a worker's: judge's
+//	                                                      | working rule, interruptEnds)
+//	yes        an end, no identity                        | none
+//
+// A stop in force decides by its own rows below, an interrupt beside it or not: a stopped agent was idle, so the
+// evidence of a later turn is no interrupted turn's.
 //
 //	stop  followed  evidence     work seen | act
 //	yes   -         start        -         | resume: the stop ends, the brief stays open, its finish not armed
@@ -63,10 +79,11 @@ import (
 //	no    no        end, error   no        | none: no turn of the brief
 //
 // A role agent's resume is fact turned{worked: false} (the brief follows the turn), its finish fact turned{worked:
-// true}, its stop fact stopped; the folds read those facts, live and on replay alike. A worker has no brief: never a
-// turn followed, its open task its work; resume and finish are both fact resumed (cause stopped), and a new stop met
-// with one in force ends that one first (fact resumed), the next check recording the new one. A transcript's error end
-// counts once (its turn's call id) and only with the pane idle.
+// true}, its stop fact stopped (a transcript turn's stop ends the brief's interrupt too); the folds read those facts,
+// live and on replay alike, an interrupt's T with it. A worker has no brief: never a turn followed, its open task its
+// work; resume and finish are both fact resumed (cause stopped, or interrupted for its interrupt wait), and a new stop
+// met with a stop or an interrupt in force ends that one first (fact resumed), the next check recording the new one.
+// A transcript's error end counts once (its turn's call id) and only with the pane idle.
 
 const (
 	causeStopped = "stopped" // a watchdog needs-you's cause: the worker's turn ended on an API error
@@ -198,22 +215,59 @@ const (
 	turnStop                  // a new stop
 )
 
-// turnCase is a turn's evidence and the state it meets (see above): an interrupt in force (a role agent's brief), a
-// stop in force, a turn followed (a role agent's brief), the work seen (a worker: always); the evidence the turn's end
-// (false: its start), on an error.
+// turnIs is what the evidence's turn is to the interrupted turn T (see above).
+type turnIs int
+
+const (
+	turnUnknown turnIs = iota // no identity: a hook's end, a kind or a read that gives no id, T's id unknown
+	turnSame                  // T itself
+	turnOther                 // another turn
+)
+
+// turnOf compares a transcript's turn id to the interrupted turn's, t ("": either is unknown).
+func turnOf(t, id string) turnIs {
+	switch {
+	case t == "" || id == "":
+		return turnUnknown
+	case id == t:
+		return turnSame
+	}
+	return turnOther
+}
+
+// hookTurn is a hook's turn request to the interrupted turn: a start is another turn's (T began before the
+// interrupt), an end carries no identity.
+func hookTurn(ended bool) turnIs {
+	if ended {
+		return turnUnknown
+	}
+	return turnOther
+}
+
+// turnCase is a turn's evidence and the state it meets (see above): an interrupt in force and the evidence's turn to
+// the interrupted one, a stop in force, a turn followed (a role agent's brief), the work seen (a worker: always); the
+// evidence the turn's end (false: its start), on an error.
 type turnCase struct {
 	interrupted               bool
+	turn                      turnIs
 	stopped, followed, worked bool
 	ended, failed             bool
 }
 
 // turnDecide is the table above: what the evidence of c does.
 func turnDecide(c turnCase) turnAct {
+	if c.interrupted && !c.stopped {
+		switch {
+		case c.turn == turnSame:
+			return turnNone
+		case !c.ended:
+			return turnResume
+		case c.turn == turnUnknown:
+			return turnNone
+		}
+		c.followed = true // a completed turn after the interrupt: the brief's turn, its start missed
+	}
 	switch {
-	case c.interrupted && c.ended:
-		return turnNone
-	case c.interrupted:
-		return turnResume
 	case !c.ended && c.stopped:
 		return turnResume
 	case !c.ended:
@@ -232,15 +286,18 @@ func counts(t agents.Turn, status string, done bool) bool {
 	return t.Error == "" || (Ready(status) && !done)
 }
 
-// turnStop decides task's stop from its worker's transcript (ev, sampled by pane), for a kind whose turns are read
-// (under mu; true: the turn ended on an error and its stop was recorded, so nothing else is decided for task in this
-// check), by turnDecide:
+// turnStop decides task's stop and interrupt wait from its worker's transcript (ev, sampled by pane), for a kind whose
+// turns are read (under mu; true: the turn ended on an error and its stop was recorded, so nothing else is decided for
+// task in this check), by turnDecide:
 //   - a stop in force read from the transcript, and a later turn there (another id), its start or its end → fact
 //     resumed (cause stopped), and the check goes on to judge what the resumed worker shows now;
+//   - else an interrupt wait in force with its turn's id, and a turn there of another id, its start (whatever the
+//     pane's status) or its end → fact resumed (cause interrupted), the same; a turn on an error ends the wait first,
+//     the next check recording its stop; the interrupted turn itself → nothing;
 //   - none in force, its last turn ended on an error, the worker idle, no stop recorded for that turn → fact stopped
 //     (call id "turn.<id>": a replay folds it into the calls, so the turn is never recorded twice).
 //
-// A stop the hook reported (no turn) is left to its hook (turnCall).
+// A stop the hook reported (no turn) is left to its hook (turnCall); a wait with no turn's id, to judge and sample.
 func (a *App) turnStop(p *proj, task string, w *watch, ev map[string]*evidence) bool {
 	at, _ := a.agentOf(p, w.lane)
 	if at.State != Identified {
@@ -260,12 +317,19 @@ func (a *App) turnStop(p *proj, task string, w *watch, ev map[string]*evidence) 
 	if !counts(e.turn, o.Status, done) {
 		return false
 	}
-	act := turnDecide(turnCase{stopped: stopped, worked: true, ended: e.turn.Ended, failed: e.turn.Error != ""})
+	is := turnOf(p.interruptTurn(task), e.turn.ID)
+	interrupted := p.interrupted(task) && is != turnUnknown // no identity: the wait is judge's and sample's
+	act := turnDecide(turnCase{interrupted: interrupted, turn: is, stopped: stopped, worked: true, ended: e.turn.Ended,
+		failed: e.turn.Error != ""})
 	if act == turnNone {
 		return false
 	}
-	if act != turnStop || stopped { // the stop in force ends (a new stop: the next check records it)
-		a.fact(p, task, w, verdict{step: event.StepResumed, cause: causeStopped, pane: o})
+	if act != turnStop || stopped || interrupted { // the stop or the wait in force ends (a new stop: the next check)
+		cause := causeStopped
+		if !stopped {
+			cause = causeInterrupted
+		}
+		a.fact(p, task, w, verdict{step: event.StepResumed, cause: cause, pane: o})
 		return false // judge decides on the same check: a dialog the resumed turn shows is the owner's now
 	}
 	d, said := newStop(cmp.Or(w.lane.Agent, a.shownAs(p, o)), e.turn.Error, e.turn.Details, callID)
@@ -296,9 +360,9 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 }
 
 // turnCall answers the socket's turn request (a worker's UserPromptSubmit or Stop hook): a new turn of agent c.Agent
-// began or ended (c.Ended), so its task's stop, in force, ends (turnDecide): fact resumed (cause stopped); else its
-// interrupt wait, in force, ends at the turn's start (interruptEnds): fact resumed (cause interrupted). Nothing in
-// force (the usual case), or no open task: nothing recorded. A repeat finds it ended: no call id needed.
+// began or ended (c.Ended), decided by turnDecide: its task's stop, in force, ends: fact resumed (cause stopped); else
+// its interrupt wait, in force, ends at the turn's start: fact resumed (cause interrupted). Nothing in force (the usual
+// case), or no open task: nothing recorded. A repeat finds it ended: no call id needed.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -316,18 +380,14 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if w == nil {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
-	v, ended := verdict{step: event.StepResumed, pane: w.agent}, ""
-	ev := waitTurnStart
-	if c.Ended {
-		ev = waitTurnEnd
-	}
-	switch {
-	case turnDecide(turnCase{stopped: p.stops(task), worked: true, ended: c.Ended}) != turnNone:
-		v.cause, ended = causeStopped, "stop"
-	case p.interrupted(task) && interruptEnds(waitCase{ev: ev}):
-		v.cause, ended = causeInterrupted, "interrupt"
-	default:
+	stopped := p.stops(task)
+	if turnDecide(turnCase{interrupted: p.interrupted(task), turn: hookTurn(c.Ended), stopped: stopped, worked: true,
+		ended: c.Ended}) == turnNone {
 		return "TURN " + c.Agent + " (no stop)", nil
+	}
+	v, ended := verdict{step: event.StepResumed, pane: w.agent, cause: causeInterrupted}, "interrupt"
+	if stopped {
+		v.cause, ended = causeStopped, "stop"
 	}
 	if at, _ := a.agentOf(p, w.lane); at.State == Identified {
 		v.pane = at.Pane
@@ -340,20 +400,22 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 
 // roleTurn is turnCall for role agent c.Agent (under mu, released while the fact is recorded), by turnDecide: its
 // brief's interrupt or stop in force ends at the turn's start (fact turned: the brief follows the turn, its finished
-// line waits for the turn's end or its work), the turn's end finishes it (fact turned, worked: the finished line when
-// idle), also when the start was missed; an interrupted turn's own end does nothing. Neither: nothing.
+// line waits for the turn's end or its work), the turn's end finishes a stop or a turn followed (fact turned, worked:
+// the finished line when idle), also when the start was missed; an end hook while interrupted (it carries no turn's
+// identity: the interrupted turn's own) does nothing. Neither: nothing.
 func (a *App) roleTurn(p *proj, c wire.TurnReq) (string, error) {
 	b := p.out.Brief(c.Agent)
 	if b == nil {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
-	act := turnDecide(turnCase{interrupted: b.Interrupted(), stopped: b.Stop() != nil, followed: b.Followed(),
-		worked: b.Worked(), ended: c.Ended})
+	stopped := b.Stop() != nil
+	act := turnDecide(turnCase{interrupted: b.Interrupted(), turn: hookTurn(c.Ended), stopped: stopped,
+		followed: b.Followed(), worked: b.Worked(), ended: c.Ended})
 	if act == turnNone {
 		return "TURN " + c.Agent + " (no stop)", nil
 	}
 	reply := "TURN " + c.Agent + " (the stop of its brief ended)"
-	if b.Interrupted() {
+	if b.Interrupted() && !stopped {
 		reply = "TURN " + c.Agent + " (the interrupt of its brief ended)"
 	}
 	if act == turnFinish {

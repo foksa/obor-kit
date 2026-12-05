@@ -48,6 +48,8 @@ type request struct {
 	Dir         string            `json:"dir"`
 	What        string            `json:"what"`
 	Tail        string            `json:"tail"`
+	Chunk       string            `json:"chunk"`
+	Rows        []string          `json:"rows"`
 	Error       string            `json:"error"`
 	Details     string            `json:"details"`
 	At          string            `json:"at"`
@@ -93,6 +95,9 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 		reply = map[string]any{"how": how, "registered": registered, "static": static}
 	case "turn":
 		reply = turn(in)
+	case "chrome":
+		c, ok := Chrome(in.Rows)
+		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "deliver":
 		reply = deliver(in.Text, in.Record)
 	case "project-warnings":
@@ -114,13 +119,15 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // after the first poll submits it (never into the dialog). Headless: claude has no headless subcommand; its headless
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
-// obor's --mcp-config (mcp-lane reads the start's args).
+// obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
+// the input area on a screen's rows (Chrome).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "native", "inbox": true, "hook_answers": true, "typed_prompts": true,
-			"resume": true, "skills": true, "named_session": true, "project_plugin": true, "app": "claude-code"},
+		"caps": map[string]any{"hooks": "native", "after_interrupt": "restores", "inbox": true, "hook_answers": true,
+			"typed_prompts": true, "resume": true, "skills": true, "named_session": true, "project_plugin": true,
+			"app": "claude-code"},
 		"efforts_call": true,
 		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},
@@ -132,6 +139,8 @@ func describe() map[string]any {
 		"inbox_socket":     map[string]any{"socket": "CLAUDE_CODE_MESSAGING_SOCKET", "token": "CLAUDE_CODE_MESSAGING_TOKEN"},
 		"mcp_lane":         map[string]any{"call": true},
 		"project_warnings": true,
+		"messages":         true,
+		"chrome":           true,
 		"project_config":   SettingsFile,
 		"mcp_project_file": MCPFile,
 		// --bare skips the plugin's hooks, and an inline --settings with disableAllHooks turns them off: both drop
@@ -151,9 +160,10 @@ func install(kit string) map[string]any {
 		"unpinned": map[string]any{"command": "bash", "args": shim}}}
 }
 
-// turn: the transcript tail's context size (Context) and whether an error a turn ended on is the usage limit (Reset).
-// No turn and no session are read from a transcript (status terminal: the StopFailure hook reports a stop, the
-// SessionStart hook the session id and its transcript_path). Times go as RFC 3339 with their fraction.
+// turn: the transcript tail's context size (Context), a transcript part's chat rows (Messages) and whether an error a
+// turn ended on is the usage limit (Reset). No turn and no session are read from a transcript (status terminal: the
+// StopFailure hook reports a stop, the SessionStart hook the session id and its transcript_path). Times go as RFC 3339
+// with their fraction.
 func turn(in request) map[string]any {
 	format := func(t time.Time) string {
 		if t.IsZero() {
@@ -170,6 +180,14 @@ func turn(in request) map[string]any {
 			return map[string]any{"ok": false}
 		}
 		return map[string]any{"ok": true, "context": map[string]any{"tokens": c.Tokens, "at": format(c.At), "ttl": c.TTL}}
+	case "messages":
+		msgs, known := Messages([]byte(in.Chunk))
+		rows := make([]map[string]any, 0, len(msgs))
+		for _, m := range msgs {
+			rows = append(rows, map[string]any{"role": m.Role, "text": m.Text, "at": format(m.At), "off": m.Off,
+				"id": m.ID, "name": m.Name, "error": m.Error})
+		}
+		return map[string]any{"ok": known, "messages": rows}
 	case "reset":
 		at, _ := time.Parse(time.RFC3339, in.At)
 		r, limited := Reset(in.Error, in.Details, at)

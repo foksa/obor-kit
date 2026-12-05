@@ -1,0 +1,23 @@
+ ? Exact OK reply                +
+  ┃
+  ┃  Use your question tool to ask me one question: which colour I want, with
+  ┃  the options Red, Green and Blue. Do nothing else.
+  ┃
+
+     → Asked 1 question
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Which colour do you want?
+  ┃
+  ┃  1. Red
+  ┃     Choose red
+  ┃  2. Green
+  ┃     Choose green
+  ┃  3. Blue
+  ┃     Choose blue
+  ┃  4. Type your own answer
+  ┃
+  ┃  ↑↓ select  enter submit  esc dismiss
+  ┃

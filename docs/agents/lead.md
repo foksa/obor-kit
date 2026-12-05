@@ -44,6 +44,12 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
 - axis-alies (`~/Gamedev/axis-alies`) is source material only, read-only for obor-kit; its lead is the Claude session
   `axis-alies-30` or its successor; changes go to it as a change list.
 
+- **Owner decision vs trial default** (owner 2026-12-05): an option the owner picks because it was recommended is a
+  trial default in `docs/decisions.md` (the file's header says what each binds); only what the owner stated or chose
+  against the default is an owner decision. Never write "your decision" or "the owner decided" for a trial default;
+  when a request runs into one, name it and ask keep or drop. Questions say which options are easy to change after
+  seeing them. A trial (dev web, scratch project) ends with the list of trial defaults its feature rests on.
+
 ## Panes (user, 2026-10-24)
 - The lead's tab (`lead`) holds only the lead pane: never split it for another agent (the user types into the wrong
   pane). obor-kit's tabs: `lead`, `workers` (L-01..L-04), `roles` (integrator, reviewers,

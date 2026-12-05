@@ -7,57 +7,31 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-11-30 (lead; previous Handoff: `git show 6ffed1b8:BACKLOG.md`). v0.48.0 (pi kind) shipped 11-28; **v0.48.1
-  released 11-30** (pi parity: lead and role agents; main 6b60a24f), owner ships. Then the **backlog sweep**
-  (`docs/research/backlog-sweep-2026-11-30.md`): 17 rows deleted or accepted, 7 small tasks T-1672..T-1678, owner
-  questions asked the same day.
-- 11-30 later: sweep tasks T-1672..T-1678, then the owner's 11-30 consolidation (settings at project level:
-  keep-agent lanes T-1679, override files T-1680, job_note T-1681), Codex subagents T-1682, `obor idle --owner`
-  T-1683/T-1687/T-1688/T-1690-T-1692, fold-rule test T-1684, activity adapter T-1685; RV-292..RV-295 closed; DD-v0.49.0
-  opus + sol + advice; **v0.49.0 shipped 11-30** (owner; main d529b87f); job_note message sent to axis-alies/axis-maps.
-  Open: the owner's phone check of the owner-wait.
-- 11-30 evening: city-defender's lost inbox (a hook ran mid-install with no binary): T-1693/T-1694/T-1696 inbox
-  self-heal, T-1695/T-1697/T-1698/T-1699 atomic kit install (`~/.obor/kit` a link to `~/.obor/kits/<tag>`, verified
-  fallback, trees and binaries kept 14 days); RV-296..RV-298 closed; DD-v0.49.1 opus + sol + advice;
-  **v0.49.1 released 11-30** (main 0578e565), owner ships. After ship: restart pi/OpenCode sessions open during it.
-- 12-01: **v0.49.1 shipped** (owner). After-tag wave T-1701..T-1711 (owner-wait prefix and ending line, agy live model
-  pick, fallback candidate choice, installer version check, inbox ownership, status/web owner-wait, validate/socket
-  nits, trust toast once); RV-299..RV-301 closed; DD-v0.49.2 opus + sol + advice; **v0.49.2 released 12-01** (main
-  38dc6884), **shipped 12-02**. gemini stays disabled (owner 12-01). T-1712 (start prompt tagged), T-1713 (installer wording) merged for the next release.
-- 12-03 (owner: "delete half the codebase without breaking anything" = no feature removed): deletion survey
-  (`docs/research/deletion-survey.md`, per-test lists in `docs/research/deletion-cov/`); prod cleanup T-1714..T-1718;
-  test cuts T-1719..T-1728 with lost assertions restored (T-1729..T-1733, RV-302/RV-303); codex and claude moved to kit
-  kinds, the compiled-kind Split path deleted (T-1734/T-1735, decision 11-22 D5), one kit-kind Main runner (T-1736);
-  RV-302..RV-305 closed. Net since v0.49.2: prod Go +103 (the kind moves cost what the Split path saved), test Go
-  −5.8k. Not done on purpose: a second coverage pass over tests (lost-assertion rate too high for the lines).
-- 12-03 later: settings into config (owner decision 12-03: a setting a CLI release or the owner may change lives in
-  config): policy flags, efforts call and cache, config-move wave T-1737..T-1752; RV-306..RV-310 closed; v0.50.0 deep
-  dives and advice (`docs/research/v0.50.0-*`); **v0.50.0 shipped**.
-- 12-04: efforts cache and web Setup fixes T-1753/T-1756/T-1758, live Claude worker conformance T-1757, OpenCode stop
-  T-1759; RV-311/RV-312; **v0.50.1 shipped**. Terminal-layer deep dive (`docs/research/`, 12-04) → T-1760..T-1765 (a
-  failed start never silent, one descriptor per terminal, Start required, herdr leftovers renamed); RV-313..RV-315
-  closed; **v0.50.2 shipped**.
-- 12-05: Open rows of the v0.49.x advice deleted (done by T-1703..T-1713); T-1766 (one notify field), T-1767 (rows
-  for OpenCode's new tools, OC-L7) merged, RV-316 closed approved.
-- 12-05 (owner): **obor web as a control surface** — rebuild on UI SDK (T-1768: packages, `ui-sdk` skill as the
-  first project skill on every kind, pilot `Segmented`), prompts to the lead, role and drive agents from the web on
-  every kind and terminal, abstracted so a future app can replace the TUI. Advisor briefed
-  (`docs/research/web-control-advice.md`); owner decided all as recommended (decisions 12-05). Wave 1: T-1769 (C,
-  screen read), T-1770 (A, `obor prompt`), T-1771 (B, `obor interrupt`), T-1772 (D, v1 reads, after T-1769), T-1773
-  (G, frontend split, after T-1768); watch on A/B/D → E (v1 writes), F (`web.control`), then H (agent page). Later:
-  T-1772 merged, RV-317 closed (T-1774/T-1775); T-1768 merged: `ui-sdk` skill seen by claude/codex/opencode/pi
-  workers (live rows CC-L11, CX-L5, OC-L9, PI-L16, agy AG-L18); T-1773, T-1776/T-1781 (UI SDK form components),
-  T-1782 (web.css + token map), T-1770 (`obor prompt`), T-1771/T-1779/T-1780 (`obor interrupt`) merged; RV-318..RV-320
-  closed. T-1783 (E), T-1784 (F), T-1785 (H, agent page), RV-321..RV-323 fixes T-1786..T-1792 merged; RV-323
-  closed with one accept: the next agent-page task also takes the neutral resume-draft label (RV-323 verify 2 #1,
-  `docs/accepted.md`). DD-v0.51.0 (opus) + advice (`docs/research/v0.51.0-deep-dive-advice.md`). **Owner 12-05,
-  after trying it: the agent page is half baked (jumping, no way in, cannot answer a dialog): no release of it; the
-  designer designs the agent control experience (`docs/ui/agent-control.md`), then the advisor turns it into the
-  functionality to implement, then tasks.** T-1793 dropped. Kept, not page work: T-1794 (frame headers, gzip), T-1795
-  (interrupt is not a finish; silent worker), T-1796 (what each kind leaves in its input). Dev web for trying:
-  127.0.0.1:8788 (lead's background run; obor-kit's serve runs `dist/obor`). Later:
-  I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
-- **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
+- 2026-12-05 evening (lead; previous Handoff: `git show 1d3d7042:BACKLOG.md`). v0.50.2 shipped 12-04. **No release:**
+  the agent console ships complete, after the owner's trial 2.
+- **Trial defaults (owner 12-05, read first):** a recommendation the owner picks is a *trial default*, never "your
+  decision" (`docs/decisions.md` header; `docs/agents/lead.md`; memory `trial-defaults`). Name one when it blocks a
+  request; trial 2 ends with the list of trial defaults the console rests on. T-1840 puts the rule into the kit's lead
+  skill (gating at handoff).
+- **Merged this session (console, all reviews closed up to RV-333):** S6 Messages call + readers claude/codex/pi
+  (T-1809, T-1817, T-1819), OpenCode messages via plugin + private files/30-day prune (T-1823, T-1828), S9 messages
+  over v1 + offset/session handoff (T-1822, T-1825), S2 waits (T-1811), S11 feed (T-1824, T-1830), writes-store
+  lifecycle rewrite (T-1810, T-1813, T-1816, T-1818), owner sends (T-1814), guard reads (T-1815), styled Screen: S16
+  read (T-1826), S17 event (T-1829), W10 `sgr.ts` (T-1827), W11 drawing (T-1831, T-1834), S18 Chrome + Claude rule
+  (T-1832, T-1838), S19 codex/opencode (T-1835, T-1836), S12 replace the input (T-1833), probe Q8 screen (T-1812).
+- **In flight:** T-1837 (pi Chrome rule, testing), T-1840 (kit trial-default rule, gating), T-1799 (Q1+Q2 keys and
+  dialogs probe, L-03, long live runs; S3 and W4 wait on it), T-1839 (Q10 reflow + push per terminal, L-04: reopens
+  the "no PTY stream" trial default; bring its table to the owner as one choice: push, real reflow on hc/Rex, guessed
+  reflow fallback). Queued: T-1841 (W12 links + phone sheet), T-1842 (reflow.ts, `--after T-1841`).
+- **Owner's trial 1 still open:** dev web http://127.0.0.1:8788 (pid 16380, build 1fc0638, started by the lead with
+  `nohup ./dist/obor web --listen 127.0.0.1:8788`); restart after console merges (owner runs the kill). No findings
+  given yet on jumping / the way to the box / phone keyboard (Q7); they change W1 before W4-W9.
+- **Next (plan `docs/research/agent-console-plan.md` §3, second pass):** W13 (hidden input area: after T-1837 and
+  T-1842, same ScreenView file), S3 (after T-1799 + S16), W4 (Answer panel on `sgr.ts` rows, after Q2), S13, S14,
+  S4/S5, W5, W6, W7 (Chat), W8, W9; agy reader low priority. `rows.go`/stream takers one at a time; ScreenView takers
+  one at a time. A review is requested by serve per hard task; ~3 merges otherwise.
+- **Open, owner:** the handoff threshold (`agents.handoff_tokens` 500k vs Claude's ~400k window: no reminder came
+  this session either).
 
 ## Owner decisions pending
 ## Later candidates
@@ -75,6 +49,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
@@ -92,6 +67,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   until its next prompt. Fold into phase 6's context % (status-line JSON).
 - (T-563) OpenCode usage % is not read (its session store is not parsed; resets come from the plugin's `rate_limit` error, the done reminder from the token mtime, T-1499). Parsing it would also give OpenCode role agents the done reminder (T-1348/T-1353 need a last-activity time; RV-215 verify #1, accepted).
 ## Concerns
+- (RV-331 design, 12-05) The Go screen stripper (`internal/shellpane/styled.go`) and the TS parser (`web/src/lib/sgr.ts`) read the same escape subset separately: both test against `web/src/lib/testdata/screens/`; a task changing either parser adds the new sequence's sample to that shared set so text and drawn rows stay equal.
+- (RV-325 design, 12-05) The console decides Interrupt and the dialog control from streamed status strings while serve decides the write: ship the action and dialog predicates from serve on the row (with N1's `dialog` and S2's `waits`) and keep refusal evidence until the stream catches up. Put it in S2's and S4/S5's specs.
 - (RV-322 design, 12-05) The web capability rule (`WebControls`) is not yet the only check: `promptTarget` decides the lead before it, and prompt/interrupt check the switch separately. Route them through it when that policy next changes.
 - (RV-321 design, 12-05) Owner-prompt live rows run on herdr only, and OP-L3 gates on 2 KB while 8/16 KB are informational though `PromptMax` admits 16 KB: make the admitted limit follow a gated measurement per terminal and kind.
 - (RV-319 design, 12-05) The interrupt wait's evidence enum routes unconditional fold-time deletes through a predicate that always accepts them (`internal/app/interrupt.go` ~158-180): narrow it to the cases that differ, with the next task there.

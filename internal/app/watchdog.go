@@ -97,8 +97,8 @@ func (p *proj) openTasks() []string {
 // plan installs the lanes read and observes each open task's agent (a task on an unknown lane: none, its
 // baselines dropped): another agent or pane, none, or a status that is not ready resets the stall timer (see
 // sample). It is the panes to sample: every ready agent with an open task, at every check; a blocked one while its
-// needs-you is not in force, for the question it shows; and a stopped worker of a kind whose turns are read whatever
-// its status (its next turn ends the stop: turnStop).
+// needs-you is not in force, for the question it shows; and a stopped or interrupted worker whose next turn its
+// transcript tells whatever its status (turnWaits: its next turn ends the stop or the wait, turnStop).
 func (a *App) plan(p *proj, ls []port.Lane, now time.Time) []port.Pane {
 	var ask []port.Pane
 	p.setLanes(ls)
@@ -129,19 +129,25 @@ func (a *App) plan(p *proj, ls []port.Lane, now time.Time) []port.Pane {
 		case pane.Status == "blocked":
 			w.quietSince, w.seenWrite = time.Time{}, time.Time{}
 			// The needs-you is due at once (judge), its question read from the pane: ask only while there is none
-			// to record, or for the turn that ends a stopped worker.
-			if !p.has(task, event.StepNeedsYou, "blocked") || p.stops(task) && p.turnsRead(pane.Agent) {
+			// to record, or for the turn that ends a stopped or interrupted worker's wait.
+			if !p.has(task, event.StepNeedsYou, "blocked") || p.turnWaits(task, pane) {
 				ask = append(ask, pane)
 			}
 			continue
 		default:
 			w.quietSince, w.seenWrite = time.Time{}, time.Time{}
 		}
-		if p.stops(task) && p.turnsRead(pane.Agent) {
+		if p.turnWaits(task, pane) {
 			ask = append(ask, pane)
 		}
 	}
 	return ask
+}
+
+// turnWaits: task's worker, in pane, waits on a turn its transcript tells (its kind's turns are read): a stop in
+// force, or an interrupt wait whose interrupted turn's id is known (turnStop compares the transcript's turn to it).
+func (p *proj) turnWaits(task string, pane port.Pane) bool {
+	return (p.stops(task) || p.interruptTurn(task) != "") && p.turnsRead(pane.Agent)
 }
 
 // decide records the facts due for p's open tasks (its lanes just read), with the evidence sampled.

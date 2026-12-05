@@ -139,7 +139,8 @@ obor's hook in process; agy's event → `obor hook <name>` → agy's answer). `k
 way: package `kinds/pi/kind` is the manifest, `start` (`--approve`, `-e <kit>/pi/obor.js`, `--model <provider/id>`,
 `--thinking`, `--session` on a resume, then `--` and the prompt; `OBOR_PI_RESUME`), `install`
 (`where: start`: the extension registers obor's MCP server), `turn` (`last`, `session` and `context` from the session
-JSONL, a limit's reset; `turn.go`), `deliver` (one line to the session's inbox socket, recorded from `OBOR_PI_INBOX`
+JSONL, a limit's reset and its chat rows; `turn.go`, `messages.go`), `deliver` (one line to the session's inbox socket,
+recorded from `OBOR_PI_INBOX`
 by the extension's session-start hook), and the hooks through the extension `pi/obor.js`. `kinds/codex`
 (`obor-kind-codex`), linked the same way: package `kinds/codex/kind` is the manifest, `start` (`start.go`: `resume
 <sid>`, its fixed flag `--no-daemon`, the args' `-s`/`-a` dropped where a project's `.codex/config.toml` sets
@@ -261,7 +262,10 @@ on a file missing from this table or a listed file that is gone); the entry is t
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
   for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
   both clients answer the same way: `Agents` (the panes whose status names an agent), `Kinds`, `Timeout` and
-  `LastLines`. It imports `app/port`, `progstatus`, `project` and `agents` only.
+  `LastLines`; `styled.go`, the styled read's rules (`port.PaneOps.Styled`), pure: `Strip` (a styled read's escapes
+  removed, its rows trimmed as the terminal's text read trims them: launch's text of the read) and `CutVT` (Rex's vt
+  read cut to its last rows, the open SGR and OSC 8 link carried into the cut). It imports `app/port`, `progstatus`,
+  `project` and `agents` only.
 - `app/event` (core, a leaf below `app`): the event log's vocabulary and its store: `Record`, `Key`, `Intent`,
   `FactData`, the `Kind*`/`Class*` constants, every exported `Step*` and the task keys (`MsgTask` …), the data type of
   every record kind serve writes (`Pause`, `Message`, `MergedData`, `Submit`, `Stop`, `GateIn`, `GateOut`,
@@ -419,9 +423,9 @@ matching are `internal/background`'s.
 `view.Detail` is the drill-down the API serves and nothing else: a task's state, spec, report, gate line and log,
 needs-you, records and jobs; every task the store knows (`TaskList`, the tasks page: one read each of the specs, the
 dispatch, merge, drop and review facts and the log's activity per task); an agent's sessions (a transcript path and last write, never contents), briefs, lines and
-jobs; a job's text (a `prompts` row). The pages read narrow: `view.LoadTask`, `view.LoadAgent` and
-`view.LoadSetup` build only their page's facts (a task or agent page runs no git and no ps; setup reads the lane
-states). `EventsSince` pages the log by seq for the page's long poll. `docs.go` is the docs page's list (`DocCache`: the
+jobs; a job's text (a `prompts` row). The pages read narrow: `view.LoadTask`, `view.LoadAgent`, `view.LoadSetup`
+and `view.LoadRows` (the v1 agent rows) build only their read's facts (a task, agent or rows read runs no git and no
+ps; setup reads the lane states). `EventsSince` pages the log by seq for the page's long poll. `docs.go` is the docs page's list (`DocCache`: the
 tracked `.md` files `checks.TrackedDocs` reads, each with its first level-1 heading (`DocTitle`), pinned and grouped by
 `BuildDocs`, read again when HEAD, git's index or one of those files moves) and `ReadDoc`, the one read of a doc's text
 (only a path git's index tracks at the read, as a regular file, never out of the root); `docsearch.go` is `Search`, the
@@ -451,10 +455,12 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   markdown files git's index tracks in the main checkout, `view.DocCache` per HEAD, index and each doc's file stat, a
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
-  `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the view's
-  lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays) and the
-  agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume` (`control.go`: the
-  owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
+  `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes;
+  `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
+  the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
+  lines over the viewport; SSE polled while a client
+  stays) and the agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume`
+  (`control.go`: the owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
   serve's refusal codes and their statuses, and `indeterminate` (504) for a call its deadline ended unanswered)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).

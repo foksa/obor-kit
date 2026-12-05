@@ -33,6 +33,8 @@ import (
 //     Nothing is evaluated (no environment reads beyond the above).
 //   - git -C / --git-dir / --work-tree / GIT_DIR= / GIT_WORK_TREE= name the repo a rule is about: git commit -a in
 //     the main checkout; a reviewer's or deep dive's checkout of a commit in its own role worktree.
+//   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause) at its loopback address
+//     (127.0.0.1, localhost or [::1], any port) in any command of an obor agent: denied, the writes are the owner's.
 //   - writers: > >> &> >| <> targets, tee, rm, mv and cp targets (incl. <dir>/<source basename>), sed -i, git
 //     checkout/restore paths (non-workers; workers can't run them at all): each goes through checkWrite, the same
 //     path policy as the editor tools (protected files, the role's write profile, a final symlink at its target).
@@ -623,6 +625,7 @@ loop:
 	}
 	s.resolved(W, k)
 	s.denyCommands(W, k)
+	s.g.webWrite(W[k:])
 	g := s.g
 	switch name := W[k][strings.LastIndexByte(W[k], '/')+1:]; name {
 	case "git":
@@ -713,6 +716,78 @@ loop:
 			headless(kind.Headless(), name, W[k+1:])
 		}
 	}
+}
+
+// webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
+// writes /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume, and the Setup writes /api/config and
+// /api/pause. A new write route is added here beside web.go's; a read route needs no entry.
+var webWriteRoutes = []string{
+	"/api/v1/agent/prompt",
+	"/api/v1/agent/interrupt",
+	"/api/v1/task/resume",
+	"/api/config",
+	"/api/pause",
+}
+
+// webWrite denies a shell command of any obor agent (the lead included) that names one of obor web's write routes at
+// its loopback address, in any spelling: a scheme or none, any port, 127.0.0.1, localhost or [::1]. obor web's writes
+// are the owner's (their shell, the page); this is a best effort row beside obor prompt and obor interrupt, not a
+// barrier — the writes trust the OS user. The owner's role-less session and obor web itself (a process, not a
+// session) run them.
+func (g *guard) webWrite(W []string) {
+	if g.role == "" || g.role == "none" {
+		return
+	}
+	for _, w := range W {
+		if webWriteURL(w) {
+			deny("obor web's write routes are the owner's (their shell, the page), never an agent's (" + g.role + "): " +
+				"reach another agent through obor's lines (obor brief <role agent> \"<text>\", obor resume <T-xx> " +
+				"\"<text>\") or the lead (obor tell-lead \"<text>\")")
+		}
+	}
+}
+
+// webWriteURL reports w names obor web's loopback address followed by one of its write routes: a URL (with a scheme
+// or not) whose host is 127.0.0.1, localhost or [::1] on any port, and whose path is a web write route.
+func webWriteURL(w string) bool {
+	l := strings.ToLower(w)
+	for _, host := range []string{"127.0.0.1", "localhost", "[::1]"} {
+		i := strings.Index(l, host)
+		if i < 0 {
+			continue
+		}
+		if i > 0 && isHostChar(l[i-1]) {
+			continue // a longer name, such as notlocalhost
+		}
+		rest := l[i+len(host):]
+		if strings.HasPrefix(rest, ":") {
+			j := 1
+			for j < len(rest) && rest[j] >= '0' && rest[j] <= '9' {
+				j++
+			}
+			if j == 1 {
+				continue // a colon with no port
+			}
+			rest = rest[j:]
+		}
+		for _, route := range webWriteRoutes {
+			if strings.HasPrefix(rest, route) && routeEnd(rest[len(route):]) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// isHostChar is whether c continues a host name, so a loopback name inside a longer one (notlocalhost) is no match.
+func isHostChar(c byte) bool {
+	return c == '.' || c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z'
+}
+
+// routeEnd is whether rest (what follows a write route in a URL) ends the path: nothing, a slash, a query or a
+// fragment. It keeps /api/config from matching a path such as /api/configuration.
+func routeEnd(rest string) bool {
+	return rest == "" || rest[0] == '/' || rest[0] == '?' || rest[0] == '#'
 }
 
 // oborCLI denies to an obor agent, the lead included, the obor commands that drive another agent's pane; the owner

@@ -100,6 +100,12 @@ type Prompter interface {
 	Prompt(ctx context.Context, pane, text string, clear bool) (began bool, err error)
 }
 
+// KeySender is a Prompter whose terminal also presses keys (PaneControl.SendKeys): an owner prompt that replaces the
+// input line sends the kind's own clear keys through it before the text.
+type KeySender interface {
+	SendKeys(ctx context.Context, pane string, keys ...string) error
+}
+
 // Restorer restores the labelled panes of a project that lost their program (launch.Restorer): each at its shell, or
 // running an agent the terminal started on its own, comes back with obor's start or is left at its shell. Serve calls
 // it once a connect shows panes that lost their program (lost names them; internal/app/restore.go). It is

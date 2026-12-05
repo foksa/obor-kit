@@ -1,117 +1,245 @@
 <script lang="ts">
-  // An agent's page: its live session (status, screen, and the prompt, interrupt or resume its verbs allow, from the
-  // agent-session stream), what it is on now, its long-running processes, the jobs and briefs it was sent, the lines
-  // posted to it and its recorded sessions.
-  import { onDestroy } from "svelte";
-  import { emptySession, followAgent, writeTo, type Session } from "../client/session";
-  import AgentSession from "../ui/AgentSession.svelte";
+  // An agent's console: a viewport-tall grid of its header, the view switch, strips (only while true), the view and
+  // the docked control slot; the page never scrolls, only the screen and History scroll inside. The view comes from
+  // the route (Screen, or History: what it is on, its long-running processes, the jobs and briefs it was sent, the
+  // lines posted to it, its recorded sessions, and resume drafts whose task ended) and switching it never remounts the
+  // console. On a wide screen a rail beside the screen shows the agent's facts, its latest lines and processes.
+  import { onDestroy, onMount } from "svelte";
+  import { Button } from "@ui-sdk/svelte/button";
+  import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
+  import {
+    emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, type Session,
+  } from "../client/session";
+  import { pageWrites } from "../lib/writes.svelte";
+  import AgentHeader from "../ui/AgentHeader.svelte";
+  import ControlSlot from "../ui/ControlSlot.svelte";
+  import ScreenView, { screenLine } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
-  import { href } from "../lib/route";
+  import { go } from "../lib/router.svelte";
+  import { href, type AgentView } from "../lib/route";
+  import { followViewport } from "../lib/viewport";
   import { human, unixOf } from "../lib/format";
   import type { AgentDetail } from "../client/types";
-  import Pill from "../ui/Pill.svelte";
   import Section from "../ui/Section.svelte";
-  import TaskLink from "../ui/TaskLink.svelte";
   import Linked from "../ui/Linked.svelte";
   import Rel from "../ui/Rel.svelte";
   import Prompt from "../ui/Prompt.svelte";
   import Background from "../ui/Background.svelte";
 
-  let { project, id }: { project: string; id: string } = $props();
-  // svelte-ignore state_referenced_locally (the page is keyed by its route: a new project or id is a new page)
+  let { project, id, view = undefined }: { project: string; id: string; view?: AgentView } = $props();
+  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent: another is a new page)
   const live = new Live<AgentDetail>((s) => api.agent(project, id, s), project);
   live.start();
   const a = $derived(live.data);
 
   let session = $state<Session>(emptySession());
   const stream = new AbortController();
-  // svelte-ignore state_referenced_locally (the page is keyed by its route)
-  void followAgent(api, project, id, stream.signal, (s) => (session = s));
+  // The console's writes live in this project's store for the tab's life: drafts, sends and their re-asks outlast
+  // the page (a reload restores the writes from this tab's sessionStorage) and a switch of agent keeps both agents'.
+  // The header (Interrupt) and the slot bind its writes; the page only feeds it each stream event's status read, and
+  // subscribes its agent's evidence while it lives: the last page of an agent makes that evidence stale.
+  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
+  const page = pageWrites(project);
+  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
+  void followAgent(api, project, id, stream.signal, (s) => {
+    session = s;
+    page.observe(id, s.row, s.stale.status);
+  });
+  onMount(() => {
+    page.subscribe(id);
+    return followViewport();
+  });
   onDestroy(() => {
     live.stop();
     stream.abort();
+    page.unsubscribe(id);
   });
 
-  // The session's writes go to the project's v1 routes; AgentSession keeps their drafts, call ids and outcomes.
-  // svelte-ignore state_referenced_locally (the page is keyed by its route)
-  const write = writeTo(api, project);
+  const row = $derived(session.row);
+  // Chat shows once the agent has messages to read; until then its route shows the screen
+  const tab = $derived(view === "history" ? "history" : "screen");
+  const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
+  const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
+  const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
 </script>
 
-<div class="page">
-  <div class="page-head">
-    <h1 class="mono">{id}</h1>
-    {#if a}
-      {#if a.status}<Pill state={a.status === "done" ? "idle" : a.status} text={a.status} />{:else}<Pill state="idle" text="no pane" />{/if}
-      {#if a.task}<span class="small">on <TaskLink {project} task={a.task} chip /></span>{/if}
-      {#if a.lane}<span class="small muted">lane <span class="mono">{a.lane}</span></span>{/if}
-      <Stale error={live.data ? live.error : ""} />
+<Tabs class="agent-console" value={tab} onValueChange={pick}>
+  <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
+    view={view === "history" ? "history" : undefined} bind:writes={page.writes} />
+
+  <div class="switch">
+    <TabsList class="tabs" aria-label="View">
+      <TabsTab value="screen">Screen</TabsTab>
+      <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
+    </TabsList>
+    {#if row?.role === "worker" && row.task}<a class="small spec" href={href.task(project, row.task)}>{row.task} spec →</a>{/if}
+  </div>
+
+  <div class="strips">
+    {#if session.refused}<p class="strip" role="alert" data-code={session.refused.code}>{session.refused.text}</p>{/if}
+  </div>
+
+  <div class="body" data-rail={tab === "screen" ? "" : undefined}>
+    <TabsPanel value="screen" class="pane screen-pane">
+      <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} />
+    </TabsPanel>
+    <TabsPanel value="history" class="pane history-pane">
+      {#if ended.length}
+        <Section title="Drafts not sent" count={ended.length}>
+          <div class="card">
+            {#each ended as d (d.target.kind === "resume" ? d.target.task : "")}
+              <div class="ended">
+                <p class="small muted">{endedLabel(page.writes, d)}.</p>
+                <pre class="etext">{d.text}</pre>
+                <Button class="btn sm" onclick={() => (page.writes = setDraft(page.writes, d.target, ""))}>Discard</Button>
+              </div>
+            {/each}
+          </div>
+        </Section>
+      {/if}
+      {#if !a}
+        <p class={live.error ? "failed" : "loading"}>{live.error ? "Could not load this agent: " + live.error : "loading…"}</p>
+      {:else}
+        <Stale error={live.error} />
+        {#if a.background?.length}
+          <Section title="Long-running processes" count={a.background.length}>
+            <div class="card pad"><Background list={a.background} /></div>
+          </Section>
+        {/if}
+        {#if a.jobs.length}
+          <Section title="Jobs" count={a.jobs.length}>
+            <div class="card">{#each a.jobs as j, i (j.seq)}<Prompt {project} p={j} open={i === 0 && j.text.length < 6000} showTask />{/each}</div>
+          </Section>
+        {/if}
+        {#if a.briefs.length}
+          <Section title="Briefs" count={a.briefs.length}>
+            <div class="card">{#each a.briefs as j, i (j.seq)}<Prompt {project} p={j} open={i === 0} showTask />{/each}</div>
+          </Section>
+        {/if}
+        {#if a.lines.length}
+          <Section title="Lines sent" count={a.lines.length}>
+            <div class="card">
+              {#each a.lines as l (l.seq)}
+                <div class="line"><span class="muted small mono"><Rel at={unixOf(l.ts)} /></span>
+                  <span>{#if l.from}<span class="muted small">{l.from} </span>{/if}<Linked {project} text={l.line} /></span></div>
+              {/each}
+            </div>
+          </Section>
+        {/if}
+        {#if a.sessions.length}
+          <Section title="Sessions" count={a.sessions.length}>
+            <div class="card">
+              {#each a.sessions as s (s.id)}
+                <div class="sess">
+                  <span class="mono small" title={s.id}>{s.id.slice(0, 8)}</span>
+                  <div class="sbody">
+                    <span>{s.kind || ""}{#if s.task} · <a class="mono" href={href.task(project, s.task)}>{s.task}</a>{/if}{s.lane ? " · " + s.lane : ""}{#if s.pane}<span class="muted small"> pane {s.pane}</span>{/if}</span>
+                    {#if s.transcript}<span class="muted small mono ell" title={s.transcript}>{human(s.transcript)}</span>{/if}
+                  </div>
+                  <span class="muted small">started <Rel at={s.started} /></span>
+                  <span class="muted small r">{#if s.last_write}wrote <Rel at={s.last_write} />{/if}</span>
+                </div>
+              {/each}
+            </div>
+          </Section>
+        {/if}
+        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length}
+          <p class="muted">Nothing recorded for this agent yet.</p>
+        {/if}
+      {/if}
+    </TabsPanel>
+    {#if tab === "screen"}
+      <aside class="rail" aria-label="About {id}">
+        <Section title="Agent">
+          <div class="card pad small">
+            <dl class="facts">
+              <dt>role</dt><dd>{row?.role || "—"}</dd>
+              {#if row?.task || a?.task}<dt>task</dt><dd><a class="mono" href={href.task(project, row?.task || a?.task || "")}>{row?.task || a?.task}</a></dd>{/if}
+              {#if a?.lane}<dt>lane</dt><dd class="mono">{a.lane}</dd>{/if}
+              <dt>status</dt><dd>{row?.status || a?.status || "no pane"}{#if row?.since} · <Rel at={row.since} />{/if}</dd>
+              {#if row?.note}<dt>note</dt><dd>{row.note}</dd>{/if}
+            </dl>
+            {#if session.screen}<p class="form muted">{screenLine(session.screen)}</p>{/if}
+          </div>
+        </Section>
+        {#if a?.lines.length}
+          <Section title="Lines posted to it" count={a.lines.length}>
+            <div class="card">
+              {#each a.lines.slice(0, 5) as l (l.seq)}
+                <div class="rline small"><span class="muted mono"><Rel at={unixOf(l.ts)} /></span> <Linked {project} text={l.line} /></div>
+              {/each}
+            </div>
+          </Section>
+        {/if}
+        {#if a?.background?.length}
+          <Section title="Long-running processes" count={a.background.length}>
+            <div class="card pad"><Background list={a.background} /></div>
+          </Section>
+        {/if}
+        <a class="small" href={href.agent(project, id, "history")}>History: jobs, briefs, lines, sessions →</a>
+      </aside>
     {/if}
   </div>
 
-  <Section title="Session" sub="its pane's screen, live">
-    <AgentSession {project} agent={id} {session} {write} />
-  </Section>
-
-  {#if !a}
-    <p class={live.error ? "failed" : "loading"}>{live.error ? "Could not load this agent: " + live.error : "loading…"}</p>
-  {:else}
-
-    {#if a.background?.length}
-      <Section title="Long-running processes" count={a.background.length}>
-        <div class="card pad"><Background list={a.background} /></div>
-      </Section>
-    {/if}
-    {#if a.jobs.length}
-      <Section title="Jobs" count={a.jobs.length}>
-        <div class="card">{#each a.jobs as j, i (j.seq)}<Prompt {project} p={j} open={i === 0 && j.text.length < 6000} showTask />{/each}</div>
-      </Section>
-    {/if}
-    {#if a.briefs.length}
-      <Section title="Briefs" count={a.briefs.length}>
-        <div class="card">{#each a.briefs as j, i (j.seq)}<Prompt {project} p={j} open={i === 0} showTask />{/each}</div>
-      </Section>
-    {/if}
-    {#if a.lines.length}
-      <Section title="Lines sent" count={a.lines.length}>
-        <div class="card">
-          {#each a.lines as l (l.seq)}
-            <div class="line"><span class="muted small mono"><Rel at={unixOf(l.ts)} /></span>
-              <span>{#if l.from}<span class="muted small">{l.from} </span>{/if}<Linked {project} text={l.line} /></span></div>
-          {/each}
-        </div>
-      </Section>
-    {/if}
-    {#if a.sessions.length}
-      <Section title="Sessions" count={a.sessions.length}>
-        <div class="card">
-          {#each a.sessions as s (s.id)}
-            <div class="sess">
-              <span class="mono small" title={s.id}>{s.id.slice(0, 8)}</span>
-              <div class="sbody">
-                <span>{s.kind || ""}{#if s.task} · <a class="mono" href={href.task(project, s.task)}>{s.task}</a>{/if}{s.lane ? " · " + s.lane : ""}{#if s.pane}<span class="muted small"> pane {s.pane}</span>{/if}</span>
-                {#if s.transcript}<span class="muted small mono ell" title={s.transcript}>{human(s.transcript)}</span>{/if}
-              </div>
-              <span class="muted small">started <Rel at={s.started} /></span>
-              <span class="muted small r">{#if s.last_write}wrote <Rel at={s.last_write} />{/if}</span>
-            </div>
-          {/each}
-        </div>
-      </Section>
-    {/if}
-    {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length}
-      <p class="muted">Nothing recorded for this agent yet.</p>
-    {/if}
-  {/if}
-</div>
+  <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} />
+</Tabs>
 
 <style>
+  /* the console fills what App's shell gives it (the viewport's height on this route) and never scrolls itself */
+  :global(.agent-console) {
+    display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; flex: 1 1 auto; width: 100%; min-height: 0;
+    max-width: 1600px; margin: 0 auto; padding: 0 28px; overflow: hidden;
+  }
+  .switch { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 0 12px; border-bottom: 1px solid var(--line-soft); }
+  .switch :global(.tabs) { display: flex; gap: 4px; }
+  .switch :global([data-slot="tabs-tab"]) {
+    height: 36px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none;
+    color: var(--muted); font-size: 13px; cursor: pointer;
+  }
+  .switch :global([data-slot="tabs-tab"][data-selected]) { color: var(--fg); border-bottom-color: var(--accent); }
+  .count { margin-left: 6px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .spec { margin-left: auto; white-space: nowrap; }
+  .strips { display: flex; flex-direction: column; min-width: 0; }
+  .strip {
+    margin: 6px 12px 0; padding: 6px 10px; border-radius: 8px; font-size: 12px; overflow-wrap: anywhere; color: var(--bad);
+    background: color-mix(in srgb, var(--bad) var(--tint), transparent);
+  }
+  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; padding: 8px 0; }
+  .body :global(.pane) { min-height: 0; min-width: 0; height: 100%; }
+  .body :global(.pane[hidden]) { display: none; }
+  .body :global(.history-pane) {
+    display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
+  }
+  .rail { display: none; }
+  @media (min-width: 1100px) {
+    .body[data-rail] { grid-template-columns: minmax(0, 1fr) 320px; }
+    .rail { display: flex; flex-direction: column; gap: 18px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  }
+  .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .form { margin: 8px 0 0; }
+  .rline { padding: 7px 12px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
+  .rline:last-child { border-bottom: 0; }
   .pad { padding: 12px 16px; }
+  .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; }
+  .ended p { margin: 0; }
+  .etext {
+    flex: 1 1 100%; margin: 0; padding: 6px 8px; border-radius: 6px; background: var(--sunk); font: 12px/1.45 var(--mono);
+    white-space: pre-wrap; overflow-wrap: anywhere; max-height: 20vh; overflow: auto;
+  }
   .line { display: grid; grid-template-columns: 80px minmax(0, 1fr); gap: 12px; padding: 9px 16px; border-bottom: 1px solid var(--line-soft); font-size: 13px; overflow-wrap: anywhere; }
   .line:last-child, .sess:last-child { border-bottom: 0; }
   .sess { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto auto; gap: 14px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line-soft); font-size: 13px; }
   .sbody { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .r { text-align: right; min-width: 90px; }
-  @media (max-width: 700px) { .sess { grid-template-columns: 70px minmax(0, 1fr); } }
+  @media (max-width: 860px) { :global(.agent-console) { padding: 0; } }
+  @media (max-width: 700px) {
+    .sess { grid-template-columns: 70px minmax(0, 1fr); }
+    .body { padding: 6px 8px; }
+    /* the keyboard is open: the view switch gives its row to the screen */
+    :global(.agent-console:has(textarea:focus)) .switch { display: none; }
+  }
 </style>

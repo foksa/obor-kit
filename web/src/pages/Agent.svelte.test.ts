@@ -1,0 +1,356 @@
+import { mount, unmount } from "svelte";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import type { AgentDetail, AgentRow } from "../client/types";
+import { BLOCKED_MS, REASK_EVERY_MS } from "../client/session";
+import type { AgentView } from "../lib/route";
+import Agent from "./Agent.svelte";
+import { writesKey } from "../lib/writes.svelte";
+import { button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
+
+// The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
+// order with only the view scrolling, the route's view selecting the panel without a remount, the header's Interrupt
+// and the slot sharing one status line, a refused stream as a strip, and a resume draft whose task ended in History.
+
+beforeAll(() => stubBrowser());
+
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
+  location.hash = "";
+});
+
+const detail = (over: Partial<AgentDetail> = {}): AgentDetail => ({
+  agent: "pj-lead", status: "idle", sessions: [], briefs: [], jobs: [], sent: [],
+  lines: [{ seq: 1, ts: "2026-12-05T10:00:00Z", line: "a line for the lead" }] as AgentDetail["lines"], ...over,
+});
+
+const sse = (events: { event: string; data: unknown }[]) => events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+
+// A visual viewport stand-in that counts the resize listeners a page adds and removes on it.
+class FakeViewport extends EventTarget {
+  height = 400;
+  offsetTop = 0;
+  adds = 0;
+  removes = 0;
+  override addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+    if (type === "resize") this.adds++;
+    super.addEventListener(type, callback, options);
+  }
+  override removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) {
+    if (type === "resize") this.removes++;
+    super.removeEventListener(type, callback, options);
+  }
+}
+
+function countViewport() {
+  const vv = new FakeViewport();
+  Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+  return vv;
+}
+
+// obor web answers GETs by route (the stream stays open after its events until the page goes; streamCode refuses it)
+// and the writes in order; push sends one more stream event.
+function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
+  const sent: { url: string; body: Record<string, string> }[] = [];
+  const answers = [...(opts.writes || [])];
+  let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const enc = new TextEncoder();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === "POST") {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      const a = answers.shift();
+      if (!a) throw new Error("no answer for " + url);
+      return a();
+    }
+    if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
+    if (url.startsWith("/api/v1/agent/stream")) {
+      if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          ctl = c;
+          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }, { event: "screen", data: { agent: row.name, text: "$ screen", styled: "", format: "text" } }])));
+        },
+      });
+      init.signal?.addEventListener("abort", () => { try { ctl?.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
+      return new Response(body, { status: 200 });
+    }
+    throw new Error("unexpected " + url);
+  }));
+  const push = async (event: string, data: unknown) => {
+    ctl?.enqueue(enc.encode(sse([{ event, data }])));
+    await settled();
+  };
+  return { sent, push };
+}
+
+// settled waits for the stream's and the detail's reads to reach the page.
+async function settled() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await flush();
+  }
+}
+
+async function render(id: string, view?: AgentView, project = "pj") {
+  const props = $state<{ project: string; id: string; view?: AgentView }>({ project, id, view });
+  const target = document.body.appendChild(document.createElement("div"));
+  const c = mount(Agent, { target, props });
+  cleanup = () => {
+    unmount(c);
+    target.remove();
+  };
+  await settled();
+  return { target, props };
+}
+
+const panel = (t: Element, name: string) =>
+  [...t.querySelectorAll<HTMLElement>("[data-slot='tabs-panel']")].find((p) => p.classList.contains(name + "-pane"));
+const visible = (el: HTMLElement | undefined) => !!el && !el.hidden && el.childElementCount > 0;
+
+describe("the agent console", () => {
+  test("the page never scrolls: one grid of header, view switch, strips, the view and the docked slot, History inside the view", async () => {
+    web(lead({ prompt: true, interrupt: true }));
+    const { target } = await render("pj-lead", "history");
+    const grid = target.querySelector(".agent-console");
+    expect(grid, "the console grid is the page's root").toBe(target.firstElementChild);
+    const names = ["ahead", "switch", "strips", "body", "slot"];
+    const regions = [...grid!.children].map((c) => names.find((n) => c.classList.contains(n)) || c.tagName);
+    expect(regions).toEqual(names);
+    const history = panel(target, "history")!;
+    expect(history.closest(".body"), "History scrolls inside the view region").not.toBeNull();
+    expect(history.textContent).toContain("a line for the lead");
+    expect(grid!.querySelector(".slot textarea"), "the box is in the docked slot").not.toBeNull();
+  });
+
+  test("routes select the view: none is the screen (its rows, how it is read in the rail), history its panel, chat the screen until the agent has messages", async () => {
+    web(lead({ prompt: true }));
+    const { target, props } = await render("pj-lead");
+    expect(visible(panel(target, "screen"))).toBe(true);
+    expect(target.querySelector(".screen-rows")?.textContent).toBe("$ screen");
+    expect(target.querySelector(".rail .form")?.textContent, "a text read").toBe("Screen: text (hc gives no colours)");
+    expect(visible(panel(target, "history"))).toBe(false);
+    expect(target.querySelector(".rail"), "the rail beside the screen").not.toBeNull();
+
+    props.view = "history";
+    await settled();
+    expect(visible(panel(target, "history"))).toBe(true);
+    expect(visible(panel(target, "screen"))).toBe(false);
+    expect(target.querySelector(".rail"), "History holds what the rail shows").toBeNull();
+
+    props.view = "chat";
+    await settled();
+    expect(visible(panel(target, "screen"))).toBe(true);
+    expect(button(target, "Chat"), "no Chat tab while the agent has no messages").toBeUndefined();
+  });
+
+  test("picking a tab puts its view in the route, and the console keeps its draft across views", async () => {
+    web(lead({ prompt: true }));
+    const { target, props } = await render("pj-lead");
+    const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
+    box.value = "kept";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: "kept", inputType: "insertText" }));
+    await flush();
+    const tab = [...target.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")].find((t) => t.textContent?.startsWith("History"));
+    await click(tab, "History");
+    expect(location.hash).toBe("#/a/pj/pj-lead/history");
+    props.view = "history";
+    await settled();
+    expect(target.querySelector<HTMLTextAreaElement>(".slot textarea")?.value, "same console, same draft").toBe("kept");
+  });
+
+  test("the header's Interrupt and the slot share the one status line; an indeterminate interrupt holds Interrupt until Ask again or Discard", async () => {
+    const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), {
+      writes: [lost, ok("INTERRUPTED pj-lead"), lost, ok("PROMPTED pj-lead")],
+    });
+    const { target } = await render("pj-lead");
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(target.querySelector(".slot [data-state='indeterminate']"), "on the slot's status line").not.toBeNull();
+    expect(button(target, "Interrupt").disabled, "held while it may have landed").toBe(true);
+    await click(button(target, "Ask again"), "Ask again");
+    expect(outcomes(target)).toEqual(["INTERRUPTED pj-lead"]);
+    expect(button(target, "Interrupt").disabled).toBe(false);
+    await click(button(target, "Interrupt"), "Interrupt");
+    await click(button(target, "Discard"), "Discard");
+    expect(button(target, "Interrupt").disabled, "free once discarded").toBe(false);
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target), "the newest wins").toEqual(["PROMPTED pj-lead"]);
+    const ids = sent.map((w) => w.body.call_id);
+    expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/interrupt", "/api/v1/agent/interrupt", "/api/v1/agent/interrupt", "/api/v1/agent/prompt"]);
+    expect(ids[1], "Retry sends the same call").toBe(ids[0]);
+    expect(new Set([ids[0], ids[2], ids[3]]).size, "each new send is a new call").toBe(3);
+  });
+
+  test("a stream refused before any status is a strip with its prose, and the slot holds no control", async () => {
+    web(null, { streamCode: "serve_down" });
+    const { target } = await render("pj-lead");
+    const strip = target.querySelector(".strips [data-code='serve_down']");
+    expect(strip?.textContent).toBe("obor serve is not running for this project.");
+    expect(target.querySelector(".slot")?.hasAttribute("data-control")).toBe(false);
+    expect(target.querySelector("textarea")).toBeNull();
+  });
+
+  test("a resume draft whose task ended moves to History, worded neutrally, with Discard", async () => {
+    const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
+    const { target, props } = await render("pj-l1");
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
+    box.value = "for T-01";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: "for T-01", inputType: "insertText" }));
+    await flush();
+    await push("status", workerOn("T-02"));
+    expect(target.querySelector(".slot textarea"), "T-02's box is closed at rest").toBeNull();
+    expect(target.querySelector(".slot")?.textContent, "no stacked draft under the slot").not.toContain("for T-01");
+    props.view = "history";
+    await settled();
+    const ended = panel(target, "history")!.querySelector(".ended");
+    expect(ended?.querySelector("p")?.textContent).toBe("Draft for T-01, which ended.");
+    expect(ended?.querySelector(".etext")?.textContent).toBe("for T-01");
+    await click(button(ended!, "Discard"), "Discard");
+    expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
+  });
+
+  test("a worker's switch row links its task's spec", async () => {
+    web({ ...workerOn("T-09"), can: can({ resume: true, interrupt: true }) });
+    const { target } = await render("pj-l1");
+    expect(target.querySelector(".switch a.spec")?.getAttribute("href")).toBe("#/t/pj/T-09");
+  });
+
+  test("a draft survives a remount and a switch of agent", async () => {
+    web(lead({ prompt: true }));
+    const project = "pj-draft";
+    // A page opened again finds its drafts in this tab's sessionStorage.
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: { "prompt pj-lead": { target: { kind: "prompt", agent: "pj-lead" }, text: "half typed" } },
+      sent: {},
+      settled: [],
+    }));
+    const first = await render("pj-lead", undefined, project);
+    expect(area(first.target, "Prompt pj-lead").value, "restored from this tab's sessionStorage").toBe("half typed");
+    await type(first.target, "Prompt pj-lead", "half typed, edited");
+    cleanup?.();
+    const other = await render("pj-l2", undefined, project);
+    expect(area(other.target, "Prompt pj-l2").value, "the other agent's box is empty").toBe("");
+    await type(other.target, "Prompt pj-l2", "for the other");
+    cleanup?.();
+    const back = await render("pj-lead", undefined, project);
+    expect(area(back.target, "Prompt pj-lead").value, "the first agent's draft is back, as edited").toBe("half typed, edited");
+    const saved = JSON.parse(sessionStorage.getItem(writesKey(project)) || "{}");
+    expect(saved.drafts?.["prompt pj-l2"]?.text, "the switch saved the other draft too").toBe("for the other");
+    await type(back.target, "Prompt pj-lead", "");
+  });
+
+  test("a done line clears when the row turns working", async () => {
+    const { push } = web(lead({ prompt: true }), { writes: [ok("PROMPTED pj-lead")] });
+    const { target } = await render("pj-lead", undefined, "pj-done");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the state it reports ended").toEqual([]);
+  });
+
+  test("a blocked refusal clears when the dialog ends", async () => {
+    const { push } = web(lead({ prompt: true }, "working"), {
+      writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
+    });
+    const { target } = await render("pj-lead", undefined, "pj-blocked");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    await push("status", lead({ prompt: true }, "blocked"));
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(outcomes(target), "the refusal leaves the status line").toEqual([]);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the dialog ended: cleared").toEqual([]);
+    expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
+    expect(button(target, "Send").disabled, "Send is live").toBe(false);
+  });
+
+  test("a blocked refusal stays through the status lag and goes once the window and the dialog end", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    const blocked = ["Waiting at a dialog: answer it in the terminal."];
+    const { push } = web(lead({ prompt: true }, "working"), {
+      writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
+    });
+    const { target } = await render("pj-lead", undefined, "pj-lag");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(blocked);
+    // the stream's status read still lags at working: a screen repaint and another working status keep the line
+    await push("screen", { agent: "pj-lead", text: "$ dialog" });
+    expect(outcomes(target), "a screen event within the window").toEqual(blocked);
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "a working status within the window").toEqual(blocked);
+    // the dialog is reported, then ends after the window: the line goes
+    await push("status", lead({ prompt: true }, "blocked"));
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(outcomes(target)).toEqual([]);
+    vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
+    await push("status", lead({ prompt: true }, "working"));
+    expect(outcomes(target), "the window and the dialog have ended").toEqual([]);
+    const saved = JSON.parse(sessionStorage.getItem(writesKey("pj-lag")) || "{}");
+    expect(saved.sent?.["prompt pj-lead"], "the store dropped it once the window passed").toBeUndefined();
+  });
+  test("an indeterminate send's re-ask outlasts its page: after a switch of agent the store asks again, its answer labelled on the other console", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const project = "pj-reask-switch";
+    const first = web(lead({ prompt: true }), { writes: [lost] });
+    const a = await render("pj-lead", undefined, project);
+    await typeAndSend(a.target, "Prompt pj-lead", "Send", "hi");
+    expect(a.target.querySelector(".slot [data-state='indeterminate']"), "precondition: indeterminate").not.toBeNull();
+    cleanup?.();
+    cleanup = undefined;
+    const other = web({ ...lead({ prompt: true }), name: "pj-l2" }, { writes: [ok("PROMPTED pj-lead")] });
+    const b = await render("pj-l2", undefined, project);
+    await vi.advanceTimersByTimeAsync(REASK_EVERY_MS);
+    await settled();
+    expect(other.sent.map((w) => [w.url, w.body.call_id]), "asked again with its own call id")
+      .toEqual([["/api/v1/agent/prompt", first.sent[0].body.call_id]]);
+    expect(outcomes(b.target)).toEqual(["Prompt pj-lead: PROMPTED pj-lead"]);
+  });
+
+  test("a refusal only Dismiss clears comes back with a reload: shown, and dismissable", async () => {
+    web(lead({ prompt: true }));
+    const project = "pj-reload-refusal";
+    const why = "A lane worker takes no typed prompt: use Resume on its task.";
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {},
+      sent: {
+        "prompt pj-lead": {
+          target: { kind: "prompt", agent: "pj-lead" }, text: "hi", callId: "c", state: "refused", reply: "", code: "worker", why, at: 5,
+        },
+      },
+      settled: [],
+      last: "prompt pj-lead",
+    }));
+    const { target } = await render("pj-lead", undefined, project);
+    expect(outcomes(target)).toEqual([why]);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("unmount removes the resize listener it registered on the visual viewport", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    expect(vv.adds, "registered on mount").toBe(1);
+    cleanup?.();
+    cleanup = undefined;
+    expect(vv.removes, "removed when the console goes").toBe(1);
+  });
+
+  test("after unmount a focus elsewhere leaves the viewport height unset", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    cleanup?.();
+    cleanup = undefined;
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "cleared with the console").toBe("");
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    vv.dispatchEvent(new Event("resize"));
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "another page's box is none of its business").toBe("");
+  });
+});

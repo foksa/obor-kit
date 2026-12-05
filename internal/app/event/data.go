@@ -34,10 +34,11 @@ type ConfigSet struct {
 	Reply   string            `json:"reply"`
 }
 
-// OwnerPrompt is an owner prompt's fact data: the agent it was typed to and its pane, the text's byte length, where it
-// was written (cli, web), and the call that recorded it with its reply. Only Call and Reply are folded. The text itself
-// is a prompts row (store.PromptOwner), pruned with the rest after three days.
+// OwnerPrompt is an owner prompt's fact data: its sender (from), the agent it was typed to and its pane, the text's byte
+// length, where it was written (cli, web), and the call that recorded it with its reply. Only Call and Reply are folded.
+// The text itself is a prompts row (store.PromptOwner), pruned with the rest after three days.
 type OwnerPrompt struct {
+	From   string `json:"from,omitempty"`
 	To     string `json:"to"`
 	Pane   string `json:"pane"`
 	Len    int    `json:"len"`
@@ -93,14 +94,18 @@ type Of struct {
 	Seq  int64  `json:"seq"`
 }
 
-// Interrupted is an interrupt fact's data: the agent whose turn ended, where the caller ran it (Source: "cli" or
-// "web"), the pane serve sent the keys to, the open task of a lane worker ("" for any other agent), the seq of the
-// agent's open brief (0: none), and the call that recorded it with its reply. Call and Reply are folded, Task (the
-// worker's wait on the owner) and Brief (the brief's end-of-turn is no finish until its next turn).
+// Interrupted is an interrupt fact's data: its sender (from: the owner, or the lead), the agent whose turn ended, where
+// the caller ran it (Source: "cli" or "web"), the pane serve sent the keys to, the open task of a lane worker ("" for any
+// other agent), the seq of the agent's open brief (0: none), the interrupted turn's id as the agent's transcript records
+// it ("": its kind's evidence gives none, or none was read), and the call that recorded it with its reply. Call and
+// Reply are folded, Task (the worker's wait on the owner), Brief (the brief's end-of-turn is no finish until its next
+// turn) and Turn (turn evidence compared to it: app's turnDecide).
 type Interrupted struct {
+	From   string `json:"from,omitempty"`
 	Agent  string `json:"agent"`
 	Task   string `json:"task,omitempty"`
 	Brief  int64  `json:"brief,omitempty"`
+	Turn   string `json:"turn,omitempty"`
 	Source string `json:"source,omitempty"`
 	Pane   string `json:"pane,omitempty"`
 	Call   string `json:"call,omitempty"`

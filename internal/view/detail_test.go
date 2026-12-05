@@ -3,6 +3,8 @@ package view
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -169,5 +171,186 @@ func TestPrunedTaskPage(t *testing.T) {
 	}
 	if len(d.Records) != 1 || d.Records[0].Step != event.StepMerged {
 		t.Errorf("records %+v, want the merged fact alone", d.Records)
+	}
+}
+
+// The page lists the owner's sends to one agent and no other's: its prompt, the interrupt of its turn and the resume
+// served to it, newest first, each with its time, verb, length, source, call id, reply and (the prompt's) text. A lead's
+// or another agent's resume and interrupt of the same agent are not the owner's sends.
+func TestAgentSentPerAgent(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	recs := []event.Record{
+		{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","to":"pj-a","pane":"w1:p1","len":5,"source":"web","call":"p1","reply":"PROMPTED pj-a"}`)},
+		{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","to":"pj-b","pane":"w1:p2","len":7,"source":"cli","call":"p2","reply":"PROMPTED pj-b"}`)},
+		{Task: event.InterruptTask, Step: event.StepInterrupted, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","agent":"pj-a","source":"web","call":"i1","reply":"INTERRUPTED pj-a"}`)},
+		{Task: event.InterruptTask, Step: event.StepInterrupted, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"lead","agent":"pj-a","source":"cli","call":"i2","reply":"INTERRUPTED pj-a"}`)},
+		{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact,
+			Data: json.RawMessage(`{"to":"pj-a","from":"owner","line":"[obor answer] go on","source":"web","call":"r1","reply":"RESUMED T-1: the line"}`)},
+		{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact,
+			Data: json.RawMessage(`{"to":"pj-a","from":"pj-lead","line":"[obor answer] lead","source":"web","call":"r2","reply":"RESUMED T-1: the lead's"}`)},
+		{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact,
+			Data: json.RawMessage(`{"to":"pj-a","from":"pj-x","line":"[obor answer] other","source":"cli","call":"r3","reply":"RESUMED T-1: another"}`)},
+	}
+	root := writeLog(t, recs, at)
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WritePrompt(db, store.PromptRow{Seq: 1, Agent: "pj-a", Kind: store.PromptOwner,
+		TS: at.Format(time.RFC3339), Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	a, ok := Detail{Root: root}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	want := []Sent{
+		{TS: at.Add(4 * time.Second).Format(time.RFC3339), Verb: SentResume, Len: len("[obor answer] go on"),
+			Source: "web", Call: "r1", Reply: "RESUMED T-1: the line"},
+		{TS: at.Add(2 * time.Second).Format(time.RFC3339), Verb: SentInterrupt, Source: "web", Call: "i1",
+			Reply: "INTERRUPTED pj-a"},
+		{TS: at.Format(time.RFC3339), Verb: SentPrompt, Len: 5, Source: "web", Call: "p1", Reply: "PROMPTED pj-a",
+			Text: "hello"},
+	}
+	if !slices.Equal(a.Sent, want) {
+		t.Errorf("pj-a's sends:\n%+v\nwant:\n%+v", a.Sent, want)
+	}
+	b, ok := Detail{Root: root}.Agent("pj-b")
+	if !ok {
+		t.Fatal("pj-b's page exists (its own prompt fact)")
+	}
+	if len(b.Sent) != 1 || b.Sent[0].Verb != SentPrompt || b.Sent[0].Call != "p2" || b.Sent[0].Source != "cli" {
+		t.Errorf("pj-b's sends %+v, want its own prompt alone", b.Sent)
+	}
+}
+
+// The owner filter runs before the page's send limit: 60 newer sends that are not the owner's (a lead's resumes) push
+// no owner send off the page.
+func TestAgentSentLimitAfterOwnerFilter(t *testing.T) {
+	t.Parallel()
+	at := time.Date(2026, 12, 2, 9, 0, 0, 0, time.UTC)
+	recs := []event.Record{
+		{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","to":"pj-a","pane":"w1:p1","len":5,"source":"cli","call":"p0","reply":"PROMPTED pj-a"}`)},
+		{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact,
+			Data: json.RawMessage(`{"from":"owner","to":"pj-a","line":"[obor answer] mine","source":"cli","call":"r0","reply":"RESUMED T-0"}`)},
+	}
+	for i := 0; i < detailSends+10; i++ {
+		recs = append(recs, event.Record{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact,
+			Data: json.RawMessage(fmt.Sprintf(`{"from":"pj-lead","to":"pj-a","line":"[obor answer] lead %d",`+
+				`"source":"cli","call":"l%d","reply":"RESUMED T-1"}`, i, i))})
+	}
+	a, ok := Detail{Root: writeLog(t, recs, at)}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	if len(a.Sent) != 2 || a.Sent[0].Call != "r0" || a.Sent[1].Call != "p0" {
+		t.Errorf("pj-a's sends %+v, want the owner's answer and prompt under the lead's %d newer sends", a.Sent, detailSends+10)
+	}
+}
+
+// An owner prompt's text is read for its send fact's seq, not from the newest mixed prompt rows: 60 newer job and brief
+// prompts push it out of the agent's newest-50 read and its send still has the text.
+func TestAgentSentTextBehindNewerPrompts(t *testing.T) {
+	t.Parallel()
+	at := time.Now().Add(-time.Hour)
+	recs := []event.Record{{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact,
+		Data: json.RawMessage(`{"from":"owner","to":"pj-a","pane":"w1:p1","len":5,"source":"cli","call":"p1","reply":"PROMPTED pj-a"}`)}}
+	for i := 0; i < detailPrompts+10; i++ {
+		recs = append(recs, event.Record{Task: event.MsgTask, Step: event.StepBriefed, Kind: event.KindFact})
+	}
+	root := writeLog(t, recs, at)
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WritePrompt(db, store.PromptRow{Seq: 1, Agent: "pj-a", Kind: store.PromptOwner,
+		TS: at.Format(time.RFC3339), Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < detailPrompts+10; i++ {
+		kind := store.PromptJob
+		if i%2 == 0 {
+			kind = store.PromptBrief
+		}
+		if err := store.WritePrompt(db, store.PromptRow{Seq: int64(i + 2), Agent: "pj-a", Kind: kind,
+			TS: at.Format(time.RFC3339), Text: "newer"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	a, ok := Detail{Root: root}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	if len(a.Sent) != 1 || a.Sent[0].Verb != SentPrompt || a.Sent[0].Text != "hello" || a.Sent[0].Len != 5 {
+		t.Errorf("an owner send behind %d newer prompts: %+v, want its prompt with its text", detailPrompts+10, a.Sent)
+	}
+}
+
+// A prompt's text is on its send while the prompts table keeps the row (3 days): a row older than the prune's cutoff
+// is gone.
+func TestAgentSentTextWithinKeep(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	root := sentRoot(t, now.Add(-2*24*time.Hour))
+	prunePrompts(t, root, now)
+	a, ok := Detail{Root: root}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	if len(a.Sent) != 1 || a.Sent[0].Verb != SentPrompt || a.Sent[0].Text != "hello" || a.Sent[0].Len != 5 {
+		t.Errorf("a send inside the 3-day keep %+v, want its prompt with its text", a.Sent)
+	}
+}
+
+// After the prune the send stays (its fact lives 30 days) and its text is gone.
+func TestAgentSentTextAfterPrune(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	root := sentRoot(t, now.Add(-4*24*time.Hour))
+	prunePrompts(t, root, now)
+	a, ok := Detail{Root: root}.Agent("pj-a")
+	if !ok {
+		t.Fatal("precondition: pj-a's page exists")
+	}
+	if len(a.Sent) != 1 || a.Sent[0].Verb != SentPrompt || a.Sent[0].Text != "" || a.Sent[0].Len != 5 {
+		t.Errorf("a pruned send %+v, want its fact with no text and its length", a.Sent)
+	}
+}
+
+// sentRoot is a store with pj-a's owner prompt fact and its prompts row, both recorded at ts.
+func sentRoot(t *testing.T, ts time.Time) string {
+	t.Helper()
+	root := writeLog(t, []event.Record{{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact,
+		Data: json.RawMessage(`{"from":"owner","to":"pj-a","pane":"w1:p1","len":5,"source":"web","call":"p1","reply":"PROMPTED pj-a"}`)}}, ts)
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := store.WritePrompt(db, store.PromptRow{Seq: 1, Agent: "pj-a", Kind: store.PromptOwner,
+		TS: ts.Format(time.RFC3339), Text: "hello"}); err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+// prunePrompts is serve's nightly prune at now: the rows older than 3 days go.
+func prunePrompts(t *testing.T, root string, now time.Time) {
+	t.Helper()
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := store.PrunePrompts(db, now.Add(-3*24*time.Hour)); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -271,8 +271,8 @@ type folded struct {
 	active map[string][]event.Record // task → its watchdog facts since the last resumed
 	woke   map[string]time.Time      // task → its stopped worker's first wake since the last resumed (stopwake.go)
 	// interrupted: the open tasks whose worker the owner or the lead interrupted, until the wait ends (interrupt.go:
-	// interruptEnds).
-	interrupted map[string]bool
+	// interruptEnds), each with its interrupted turn's id ("": its kind's evidence gives none) and the fact's time.
+	interrupted map[string]interruptWait
 	// calls: answered verdict calls: the stored reply by <method>.<call id>; verdicts: how many verdict results were
 	// folded (a start row holds the count at its start: "a verdict came since its start", rolestop.go).
 	calls    map[string]string
@@ -320,7 +320,7 @@ type folded struct {
 
 // newFolded is the folded state before the log's first record.
 func newFolded() folded {
-	return folded{active: map[string][]event.Record{}, woke: map[string]time.Time{}, interrupted: map[string]bool{}, calls: map[string]string{},
+	return folded{active: map[string][]event.Record{}, woke: map[string]time.Time{}, interrupted: map[string]interruptWait{}, calls: map[string]string{},
 		refusals: map[string]string{}, loop: map[string]*mtask{}, starts: map[string]time.Time{}, delivered: map[string]idleEnd{}, watches: map[string]*mergeWatch{}, did: map[event.Of]time.Time{},
 		briefEnds: map[string]idleEnd{}, versions: map[string]versionAt{}, lr: laneRows{rows: map[string]store.LaneRow{}, submitted: map[string]int64{}}}
 }

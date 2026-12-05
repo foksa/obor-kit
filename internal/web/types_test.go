@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"obor/internal/agents"
 	"obor/internal/app/describe"
 	"obor/internal/app/wire"
 	"obor/internal/view"
@@ -27,8 +28,9 @@ var (
 )
 
 // goStructs is the Go struct each TS interface mirrors, by the interface's name: view's read model, wire's serve answer,
-// and web's own answer shapes. An interface with no same-named struct (HelpCommand is help.Command, ProjectView is
-// view.Project) is in tsOnly; a new interface must be one or the other, so the test never silently skips one.
+// agents' chrome, and web's own answer shapes. An interface with no same-named struct (HelpCommand is help.Command,
+// ProjectView is view.Project) is in tsOnly; a new interface must be one or the other, so the test never silently
+// skips one.
 var goStructs = map[string]reflect.Type{
 	"Background":       reflect.TypeOf(view.Background{}),
 	"Running":          reflect.TypeOf(view.Running{}),
@@ -43,6 +45,7 @@ var goStructs = map[string]reflect.Type{
 	"Pause":            reflect.TypeOf(view.Pause{}),
 	"PendingStep":      reflect.TypeOf(wire.PendingStep{}),
 	"AgentStatus":      reflect.TypeOf(wire.AgentStatus{}),
+	"WaitStatus":       reflect.TypeOf(wire.WaitStatus{}),
 	"MessageStatus":    reflect.TypeOf(wire.MessageStatus{}),
 	"WatchStatus":      reflect.TypeOf(wire.WatchStatus{}),
 	"Idle":             reflect.TypeOf(view.Idle{}),
@@ -67,6 +70,7 @@ var goStructs = map[string]reflect.Type{
 	"TaskFixes":        reflect.TypeOf(view.TaskFixes{}),
 	"AgentSession":     reflect.TypeOf(view.AgentSession{}),
 	"AgentLine":        reflect.TypeOf(view.AgentLine{}),
+	"Sent":             reflect.TypeOf(view.Sent{}),
 	"AgentDetail":      reflect.TypeOf(view.AgentDetail{}),
 	"SetupLevel":       reflect.TypeOf(view.SetupLevel{}),
 	"SetupType":        reflect.TypeOf(view.SetupType{}),
@@ -85,8 +89,13 @@ var goStructs = map[string]reflect.Type{
 	"DocHits":          reflect.TypeOf(view.DocHits{}),
 	"Can":              reflect.TypeOf(Can{}),
 	"AgentRow":         reflect.TypeOf(AgentRow{}),
+	"Attention":        reflect.TypeOf(Attention{}),
 	"ScreenText":       reflect.TypeOf(ScreenText{}),
+	"Chrome":           reflect.TypeOf(agents.Chrome{}),
 	"Unavailable":      reflect.TypeOf(Unavailable{}),
+	"MessageRow":       reflect.TypeOf(MessageRow{}),
+	"MessagesPage":     reflect.TypeOf(MessagesPage{}),
+	"MessageEvent":     reflect.TypeOf(MessageEvent{}),
 }
 
 // tsOnly are the interfaces with no same-named Go struct: help's rows are help.Command and help.Section (web.Help ties

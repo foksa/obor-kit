@@ -1,11 +1,11 @@
 // Package web is `obor web`: a localhost page for every obor project on the machine. It serves the read model's
 // JSON — each project's view as view.Build builds it for `obor status --json` (view.Load), the pages' narrow reads
-// (view.LoadTask, LoadAgent, LoadSetup) and the drill-down pages of
+// (view.LoadTask, LoadAgent, LoadSetup, the v1 agent rows' view.LoadRows) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
-// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream) are the
-// contract a later app shares with the page. Its own
-// process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
+// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention, screen and a stream;
+// messages.go: an agent's chat rows; feed.go: every project's feed) are the contract a later app shares with the page.
+// Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
 // Five verbs: the owner's setup edits from the Setup page, POST /api/config (a list of config changes, one commit) and
@@ -43,6 +43,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/help"
+	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/terminal"
@@ -67,6 +68,10 @@ const (
 type Server struct {
 	Projects func() []project.Project                            // the machine's projects (default: project.Projects)
 	Build    func(context.Context, string) (view.Project, error) // one project's view by root (default: view.Load)
+	// Rows is the agent rows' narrow read (default: view.LoadRows): serve's answer, the config and the store's lane
+	// rows, with no git and no ps. The v1 agents route, the list feed and a stream's status read rows, never the
+	// overview.
+	Rows func(context.Context, string) (view.Rows, error)
 	// Process is the process info of the project at root's panes, the overview's background scan: its own terminal's
 	// (nil, or a nil answer: none read).
 	Process func(root string) func(ctx context.Context, pane string) (port.ProcessInfo, error)
@@ -91,11 +96,18 @@ type Server struct {
 	// Docs is each project's doc list, cached per HEAD, git index and each doc's file stat (zero value: real git), for
 	// /api/docs, /api/doc and /api/docsearch.
 	Docs view.DocCache
-	// Screen is one agent's screen read by its pane lines, with launch.Screen's typed refusals (default: none; cmd/obor
-	// wires obor's one screen read through the project's terminal): /api/v1/agent/screen and the stream's screen.
-	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
+	// Screen is one agent's screen read at lines: styled asks for the terminal's styled form (the stream's read), false
+	// for its plain text read (the screen route's, over the viewport), with launch's typed refusals (default: none;
+	// cmd/obor wires both reads through the project's terminal): /api/v1/agent/screen and the stream's screen.
+	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
+	// FeedPoll is how often /api/v1/feed/stream polls the list feed's reads (0: 2s).
+	FeedPoll time.Duration
+	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
+	clock func() time.Time
+
+	known messagesKnown // can.messages' file reads, per transcript and size
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -112,9 +124,10 @@ func callWait(c wire.Req) time.Duration {
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
-// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen and /api/v1/agent/stream,
-// the agent-session writes /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume, and the page for
-// every other path ("/" plus the hash routes the page itself reads).
+// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/screen,
+// /api/v1/agent/messages, /api/v1/agent/stream and /api/v1/feed/stream, the agent-session writes /api/v1/agent/prompt,
+// /api/v1/agent/interrupt and /api/v1/task/resume, and the page for every other path ("/" plus the hash routes the
+// page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
@@ -134,8 +147,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/pause", s.pauseAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
+	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
+	mux.HandleFunc("/api/v1/agent/messages", s.messagesAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
+	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
 	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
 	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
 	mux.HandleFunc("/api/v1/task/resume", s.resumeAPI)
@@ -298,40 +314,57 @@ type LaneDot struct {
 }
 
 // Waiting is an agent waiting for the owner's input: its name, its role (a lane's worker: "worker", with its lane),
-// since when its pane waits (epoch seconds; 0: unknown) and its pane's note (wire.AgentStatus.Note: what it waits for,
-// as the terminal says; "": none), shown as text.
+// whether its pane is blocked at a prompt, since when its wait began (epoch seconds; 0: unknown), its pane's note
+// (wire.AgentStatus.Note: what it waits for, as the terminal says; "": none), shown as text, and, when serve's status
+// says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. An agent that is both
+// blocked and waiting on the owner is one entry.
 type Waiting struct {
-	Agent string `json:"agent"`
-	Role  string `json:"role"`
-	Lane  string `json:"lane,omitempty"`
-	Since int64  `json:"since,omitempty"`
-	Note  string `json:"note,omitempty"`
+	Agent   string `json:"agent"`
+	Role    string `json:"role"`
+	Lane    string `json:"lane,omitempty"`
+	Blocked bool   `json:"blocked,omitempty"`
+	Since   int64  `json:"since,omitempty"`
+	Note    string `json:"note,omitempty"`
+	// Waits, WaitsSince, WaitsWhy: why it waits on the owner ("owner"; "": not a wait of serve's), since when (epoch
+	// seconds) and the line the page shows as is.
+	Waits      string `json:"waits,omitempty"`
+	WaitsSince int64  `json:"waits_since,omitempty"`
+	WaitsWhy   string `json:"waits_why,omitempty"`
 }
 
-// waitingOf is v's agents whose pane is blocked at now (epoch seconds): the lead, the role agents, then each lane's
-// worker; a pane's age and note are serve's, as of the read.
+// waitingOf is v's agents that wait on the owner at now (epoch seconds): the lead, the role agents, then each lane's
+// worker. An agent whose pane is blocked at a prompt is listed with its blocked flag, pane's since and note; one
+// serve's status says waits on the owner is listed with its wait's since and why; an agent that is both is listed once,
+// both on the entry.
 func waitingOf(v view.Project, now int64) []Waiting {
 	out := []Waiting{}
 	since := func(age int64) int64 { return now - age }
-	if v.Lead != nil && v.Lead.Status == "blocked" {
-		out = append(out, Waiting{Agent: v.Lead.Agent, Role: "lead", Since: since(v.Lead.Age), Note: v.Lead.Note})
-	}
-	for _, r := range v.Roles {
-		if r.Status == "blocked" {
-			out = append(out, Waiting{Agent: r.Agent, Role: r.Role, Since: since(r.Age), Note: r.Note})
+	add := func(agent, role, lane, status, note string, age int64) {
+		waits, at, why := agentWait(v, agent)
+		blocked := status == "blocked"
+		if !blocked && waits == "" {
+			return
 		}
-	}
-	for _, l := range v.Lanes {
-		if l.AgentStatus != "blocked" {
-			continue
+		w := Waiting{Agent: agent, Role: role, Lane: lane}
+		if blocked {
+			w.Blocked, w.Since, w.Note = true, since(age), note
 		}
-		w := Waiting{Agent: l.Agent, Role: "worker", Lane: l.Name, Note: l.AgentNote}
-		for _, a := range v.Agents {
-			if a.Name == l.Agent && a.Lane == l.Name {
-				w.Since = since(a.Age)
+		if waits != "" {
+			if !blocked {
+				w.Since = at
 			}
+			w.Waits, w.WaitsSince, w.WaitsWhy = waits, at, why
 		}
 		out = append(out, w)
+	}
+	if v.Lead != nil {
+		add(v.Lead.Agent, "lead", "", v.Lead.Status, v.Lead.Note, v.Lead.Age)
+	}
+	for _, r := range v.Roles {
+		add(r.Agent, r.Role, "", r.Status, r.Note, r.Age)
+	}
+	for _, l := range v.Lanes {
+		add(l.Agent, "worker", l.Name, l.AgentStatus, l.AgentNote, laneAge(v, l))
 	}
 	return out
 }

@@ -1,13 +1,22 @@
+<script lang="ts" module>
+  // The box is one line tall at rest and grows with its text up to LINES lines; past them its text scrolls inside.
+  export const LINES = 5;
+  // The byte count shows from this share of the limit on.
+  export const NEAR = 0.8;
+</script>
+
 <script lang="ts">
-  // PromptBox is a multi-line text sent with its button or Cmd/Ctrl+Enter (ui-sdk's textarea and button); Enter starts a
-  // new line. An empty text, or one longer than limit bytes (0: no limit), is never sent; the count against the limit is
-  // shown. send gets the text; the box is read-only until it settles and never empties itself: text is bindable, and
-  // the caller, which owns the draft, empties it. pending (a send of the caller's to this box's target is not answered
-  // yet) keeps it read-only and sending nothing too; blocked (the caller holds new sends to this target, and says why
-  // beside it) sends nothing but leaves the text editable.
+  // PromptBox is a compact multi-line text sent with its button or Cmd/Ctrl+Enter (ui-sdk's textarea and button); Enter
+  // starts a new line. An empty text, or one longer than limit bytes (0: no limit), is never sent; the count against
+  // the limit shows only past NEAR of it, over the box's edge so nothing moves when it comes. Under 700 px the button
+  // is a touch-sized icon, still named by action. send gets the text; the box is read-only until it settles and never
+  // empties itself: text is bindable, and the caller, which owns the draft, empties it. pending (a send of the
+  // caller's to this box's target is not answered yet) keeps it read-only and sending nothing too; blocked (the caller
+  // holds new sends to this target, and says why on its status line) sends nothing but leaves the text editable.
   import { Button } from "@ui-sdk/svelte/button";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
+  import { tooLong } from "../client/session";
 
   interface Props {
     label: string;
@@ -29,8 +38,8 @@
   let sending = $state(false);
   const bytes = $derived(new TextEncoder().encode(text).length);
   const empty = $derived(text.trim() === "");
-  const over = $derived(limit > 0 && bytes > limit);
-  const why = $derived(empty ? "" : over ? `too long: the terminal types at most ${limit} bytes in one prompt` : "");
+  const over = $derived(tooLong(text, limit));
+  const near = $derived(limit > 0 && bytes > limit * NEAR);
 
   // ui-sdk's submitShortcut "mod+enter" takes one modifier by platform; Cmd and Ctrl both send here.
   function keydown(e: KeyboardEvent) {
@@ -53,29 +62,40 @@
 <div class="pbox" data-over={over ? "" : undefined}>
   <Field class="pfield" {disabled}>
     <FieldLabel class="plabel">{label}</FieldLabel>
-    <Textarea class="ptext" bind:value={text} {placeholder} autoResize onkeydown={keydown} readOnly={sending || pending} />
+    <!-- the bound in lines is inline: lh is the box's own line height, 18px its padding and borders -->
+    <Textarea class="ptext" bind:value={text} {placeholder} rows={1} autoResize onkeydown={keydown}
+      readOnly={sending || pending} aria-keyshortcuts="Meta+Enter Control+Enter"
+      style="max-height: calc({LINES}lh + 18px); overflow-y: auto" />
   </Field>
-  <div class="prow">
-    <span class="pcount small" class:bad={over} aria-live="polite">
-      {#if limit > 0}{bytes} / {limit} bytes{:else if bytes}{bytes} bytes{/if}
-    </span>
-    {#if why}<span class="pwhy small" role="alert">{why}</span>{/if}
-    <span class="pkeys small muted">⌘/Ctrl+Enter</span>
-    <Button class="btn primary" disabled={empty || over || pending || blocked || disabled} onclick={submit} pendingAnnouncement="Sending">{action}</Button>
-  </div>
+  <span class="pcount small" class:bad={over} aria-live="polite">{#if near}{over ? "too long: " : ""}{bytes} / {limit} bytes{/if}</span>
+  <Button class="btn primary psend" aria-label={action} title="{action} (⌘/Ctrl+Enter)"
+    disabled={empty || over || pending || blocked || disabled} onclick={submit} pendingAnnouncement="Sending">
+    <span class="pword">{action}</span>
+    <svg class="picon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M3.5 7.5 8 3l4.5 4.5" /></svg>
+  </Button>
 </div>
 
 <style>
-  .pbox { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .pbox :global(.pfield) { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .pbox { position: relative; display: flex; align-items: flex-end; gap: 8px; min-width: 0; }
+  .pbox :global(.pfield) { display: flex; flex-direction: column; gap: 4px; flex: 1 1 auto; min-width: 0; }
   .pbox :global(.plabel) { font-size: 12px; color: var(--muted); }
   .pbox :global(.ptext) {
-    width: 100%; min-height: 64px; max-height: 40vh; resize: vertical; background: var(--sunk); font: 13px/1.45 var(--mono);
+    width: 100%; min-height: var(--ui-touch); resize: none; background: var(--sunk); font: 13px/1.45 var(--mono);
+    padding-block: 8px;
   }
   .pbox[data-over] :global(.ptext) { border-color: var(--bad); }
-  .prow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-  .pcount { color: var(--muted); font-variant-numeric: tabular-nums; }
-  .pcount.bad, .pwhy { color: var(--bad); }
-  .pkeys { margin-left: auto; }
-  @media (hover: none) { .pkeys { display: none; } .prow :global(.btn) { margin-left: auto; } }
+  /* the count sits on the box's top edge, over nothing that moves */
+  .pcount {
+    position: absolute; top: -9px; right: calc(var(--ui-touch) + 16px); padding: 0 4px; background: var(--surface);
+    color: var(--muted); font-variant-numeric: tabular-nums; line-height: 16px; pointer-events: none;
+  }
+  .pcount:empty { padding: 0; }
+  .pcount.bad { color: var(--bad); }
+  .pbox :global(.psend) { flex: none; height: var(--ui-touch); }
+  .picon { display: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  @media (max-width: 700px) {
+    .pbox :global(.psend) { width: var(--ui-touch); padding: 0; justify-content: center; }
+    .pword { display: none; }
+    .picon { display: block; }
+  }
 </style>

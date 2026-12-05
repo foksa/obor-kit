@@ -4,10 +4,10 @@
 // Ensure), obor init and obor setup agents run its describe and cache the reply (the manifest) in the state dir. What
 // the manifest answers (caps, stop, headless forms, the transcript glob, the inbox record) is read from that cache,
 // never by running the command: hooks and the guard load the config, and hook time stays the binary's own; without a
-// cache the guard denies the kind's program outright. The calls that run it (start, not-ready, install, turn, deliver)
-// first describe it again when the command changed (its mtime, or another path) since the cache was written. A command
-// this binary links (Local: the kit's own kinds, by their binary's name) is answered in process: no process runs and
-// nothing is cached, so it leaves no file under the state dir's kinds/.
+// cache the guard denies the kind's program outright. The calls that run it (start, not-ready, install, turn, deliver,
+// chrome) first describe it again when the command changed (its mtime, or another path) since the cache was written.
+// A command this binary links (Local: the kit's own kinds, by their binary's name) is answered in process: no process
+// runs and nothing is cached, so it leaves no file under the state dir's kinds/.
 package plugin
 
 import (
@@ -66,6 +66,10 @@ type Manifest struct {
 	MCPLane     MCPLane      `json:"mcp_lane"`
 	// ProjectWarnings: the kind answers project-warnings (obor config validate's notes on the project's CLI files).
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
+	// Messages: the kind answers turn's what: messages, the chat rows of a transcript part (agents.Caps.Messages).
+	Messages bool `json:"messages,omitempty"`
+	// Chrome: the kind answers chrome, its TUI's input area on a screen's rows (agents.Caps.Chrome).
+	Chrome bool `json:"chrome,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
@@ -90,18 +94,21 @@ type Manifest struct {
 // Caps are agents.Caps as the manifest spells them; Status and Transcript come from the manifest's status and
 // transcript.
 type Caps struct {
-	Hooks         string `json:"hooks,omitempty"` // none | native | plugin
-	Inbox         bool   `json:"inbox,omitempty"`
-	HookAnswers   bool   `json:"hook_answers,omitempty"`
-	TypedPrompts  bool   `json:"typed_prompts,omitempty"`
-	Resume        bool   `json:"resume,omitempty"`
-	Skills        bool   `json:"skills,omitempty"`
-	Sessions      bool   `json:"sessions,omitempty"`
-	NamedSession  bool   `json:"named_session,omitempty"`
-	ProjectPlugin bool   `json:"project_plugin,omitempty"`
-	ModelArg      bool   `json:"model_arg,omitempty"`
-	VersionVar    string `json:"version_var,omitempty"`
-	App           string `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
+	Hooks string `json:"hooks,omitempty"` // none | native | plugin
+	// AfterInterrupt is what the kind leaves in its input line after an interrupt: empty | restores | unknown
+	// (absent: unknown).
+	AfterInterrupt string `json:"after_interrupt,omitempty"`
+	Inbox          bool   `json:"inbox,omitempty"`
+	HookAnswers    bool   `json:"hook_answers,omitempty"`
+	TypedPrompts   bool   `json:"typed_prompts,omitempty"`
+	Resume         bool   `json:"resume,omitempty"`
+	Skills         bool   `json:"skills,omitempty"`
+	Sessions       bool   `json:"sessions,omitempty"`
+	NamedSession   bool   `json:"named_session,omitempty"`
+	ProjectPlugin  bool   `json:"project_plugin,omitempty"`
+	ModelArg       bool   `json:"model_arg,omitempty"`
+	VersionVar     string `json:"version_var,omitempty"`
+	App            string `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
 }
 
 // Stop is agents.Stop; Dialog.Key a regular expression.
@@ -187,6 +194,10 @@ func parse(name string, b []byte) (*manifest, error) {
 	}
 	if _, ok := hookTransports[m.Caps.Hooks]; !ok {
 		return nil, fmt.Errorf("manifest caps.hooks %q is none of none, native, plugin", m.Caps.Hooks)
+	}
+	if m.Caps.AfterInterrupt != "" &&
+		!slices.ContainsFunc(agents.AfterInterrupts, func(v agents.AfterInterrupt) bool { return string(v) == m.Caps.AfterInterrupt }) {
+		return nil, fmt.Errorf("manifest caps.after_interrupt %q is none of empty, restores, unknown", m.Caps.AfterInterrupt)
 	}
 	var err error
 	if nr := m.NotReady; nr != nil {
@@ -460,16 +471,21 @@ func (k *Kind) Uncached() error {
 	return k.missing
 }
 
-// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob.
+// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, Messages its messages,
+// Chrome its chrome.
 func (k *Kind) Caps() agents.Caps {
 	m := k.cached()
 	if m == nil {
 		return agents.Caps{}
 	}
 	c := m.Caps
-	return agents.Caps{Hooks: hookTransports[c.Hooks], Inbox: c.Inbox, HookAnswers: c.HookAnswers,
+	after := agents.AfterInterrupt(c.AfterInterrupt)
+	if after == "" {
+		after = agents.AfterInterruptUnknown
+	}
+	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, Inbox: c.Inbox, HookAnswers: c.HookAnswers,
 		TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills, Transcript: m.Transcript != "",
-		Status: agents.Status(m.Status), Sessions: c.Sessions,
+		Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages, Chrome: m.Chrome,
 		NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg, VersionVar: c.VersionVar,
 		App: c.App}
 }

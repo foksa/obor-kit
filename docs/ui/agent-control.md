@@ -1,9 +1,11 @@
 # Agent control: the owner's console in obor web
 
-Design: https://claude.ai/artifact/GbakVTebp1xTJBcJePRiwW (a private Design canvas with 9 boards: five phone screens
+Design: https://claude.ai/artifact/GbakVTebp1xTJBcJePRiwW (a private Design canvas with 14 boards: five phone screens
 in row 1 (lead working, keyboard open while sending, answering a dialog, a lane worker after an interrupt, switching
 agents), then the project page as the way in, the chat view (new data), every state of the control slot, and the
-desktop console).
+desktop console; row 4 is the styled screen: Claude on herdr with its input box hidden (10), a link tapped on a phone
+(11), OpenCode's dialog with the selection read from style (12), the same dialog on hc, text only (13), and the
+drawing rules: colours, styles, wrap, links, each kind's input area, the light theme and hc (14)).
 
 ## Why
 
@@ -51,31 +53,40 @@ What the design changes:
    page, and a switcher on the agent's name in the console (board 5). Drafts and unresolved sends survive the switch.
 6. **History moves to its own view** (Jobs, Briefs, Lines sent, Sessions, Long-running processes, Sent from this page);
    on desktop a right rail shows the short form beside the console.
-7. **Chat view** (board 7) from each kind's transcript, as new data: the better phone view once it exists.
+7. **Chat view** (board 7) from each kind's transcript, as new data: the phone's default view.
+8. **The screen looks like the terminal** (boards 10-14): colours and styles where the terminal gives them (herdr,
+   Rex), links that open, and the TUI's own input box and status rows hidden, the page's box being the input. hc
+   stays text with linked URLs.
 
 Everything except the items in "New data and API" is built from what `/api/v1/agents`, the v1 stream, the v1 writes,
 `/api/agent`, `/api/projects` and `/api/view` serve today.
 
-## What reading the screen as text costs
+## What the screen is
 
-The screen is the pane's last 60 lines as plain text (`launch.Screen` through `PaneOps.Recent`), the TUI's own frame:
+The screen is the pane's last rows (60; on herdr's styled read, its visible viewport), the TUI's own frame, read on the stream's one-second poll and sent only when it
+changed (no PTY stream). Where the terminal gives a styled snapshot it carries colours and styles: herdr's
+`pane.read` (`visible`, `format: "ansi"`, `strip_ansi: false`) and Rex's `format` (`vt`, `trim`, cut to the last rows
+by serve). hc's read is text only. Probe: `docs/research/console-probes-screen.md`; samples:
+`web/src/lib/testdata/screens/`.
 
-- **It repaints.** A spinner, a token counter, a timer and the TUI's own input box change every second. A text diff
-  says "changed", the stream sends a new screen, and the whole block re-renders. That is the jumping, and it costs a
-  read per second per open page.
+- **It repaints.** A spinner, a token counter, a timer and the TUI's own input box change every second. The stream
+  sends a new screen and the page replaces the rows that changed. The status rows and the input box are hidden, so
+  most of that repaint is not drawn.
 - **It is laid out for the pane's width**, often 150-200 columns. At 375 px a 11.5 px mono line holds about 50
   characters: no-wrap means sideways scrolling for every line; wrap breaks the TUI's box drawing and tables but makes
   prose readable. The phone defaults to wrap, desktop to no-wrap, a toggle in the ⋯ menu switches.
 - **It carries the TUI's chrome**: its input box, status line and hints duplicate the page's own box and are the
-  noisiest lines. Hiding them needs per-kind knowledge (N6).
+  noisiest lines. Each kind's rule finds them from text and the page hides them (below, "The input area").
 - **It is only 60 lines.** What the agent said three turns ago is gone; a long answer scrolls off while it is written.
-  The screen route takes `lines=` (desktop's "more" asks 200), but it is still a frame, not a history.
-- **A dialog is readable, its state is not**: the selection is a `❯` glyph and the keys are the TUI's.
+  The screen route takes `lines=` (desktop's "more" asks 200, as text: herdr's styled read is the viewport only), but
+  it is still a frame, not a history.
+- **A dialog is readable, its state is partly**: Claude and Codex mark the selected choice with a glyph (`❯`, `›`);
+  OpenCode marks it by colour alone, so only a styled screen shows it.
 
-So the screen stays the one view that works on every kind and terminal today, and the one that shows dialogs, drafts
-and the CLI's own UI exactly. For a phone a **chat view** serves better: append-only (nothing moves), reflows to any
-width, the whole session, tool calls folded. It needs a message reader per kind (N5); the screen stays its fallback and
-the place a dialog is answered from.
+So the screen is the one view that works on every kind and terminal, and the one that shows dialogs, drafts and the
+CLI's own UI exactly. For a phone the **chat view** serves better: append-only (nothing moves), reflows to any width,
+the whole session, tool calls folded. It needs a message reader per kind (N5); the screen is its fallback and the place
+a dialog is answered from.
 
 ## Structure
 
@@ -110,8 +121,9 @@ Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewpor
    40s", "idle", "not running"). Right: **Interrupt** while it can (`can.interrupt` and the agent works or waits) and
    ⋯ (wrap lines, text size, copy screen, History). Desktop: crumbs and jump box stay; the console head is the name,
    status, view switch and Interrupt.
-2. **View switch**: Screen · Chat (only when `can.messages`) · History (count). On a phone it hides while the keyboard
-   is open.
+2. **View switch**: Screen · Chat (only when `can.messages`) · History (count). On a phone Chat is the default view
+   when it exists, and the switch hides while the keyboard is open. A dialog brings the Screen up with the Answer
+   panel.
 3. **The view**: Screen (board 1) fills the rest. Chat (board 7). History: today's sections, unchanged in content.
 4. **Strips** that sit between header and view only while true: serve down, screen stale, "You interrupted it 3m ago:
    it waits for your word" (worker, N2).
@@ -137,26 +149,264 @@ Send is a 44 px icon button at the thumb on a phone, a labelled button on deskto
 shows only past 80 % of `prompt_max` (and then in the status line). While a send is pending the box is read-only and
 keeps its text.
 
-**Answer panel** (board 3): its head says "Waiting at a dialog" and the terminal's note ("question: Layout",
+**Answer panel** (boards 3, 12, 13): its head says "Waiting at a dialog" and the terminal's note ("question: Layout",
 "permission: approve Bash: ls"). Choices: the numbered lines of the screen's tail (`1. Console (Recommended)`), each a
-48 px button that presses that digit; the one under `❯` is marked selected. A "Type something" choice opens a one-line
-box (needs text into a dialog, N1). Keypad: ↑ ↓ Enter Esc. A line says the choices are read from the screen and a tap
-presses that key, nothing else. Desktop: the same as one row; with focus in the console (not in a box) the keys 1-9,
-arrows, Enter and Esc go to the dialog. Until the answer verb exists, the panel is the one line "Answer it in the
-terminal", with the note: it still replaces the refused-prompt dead end and clears itself.
+48 px button that presses that digit; the indented rows under a choice (Claude's `Choose red.`, OpenCode's) are its
+button's second line, in `--muted`. A "Type something" choice opens a one-line box (needs text into a dialog, N1).
+Keypad: ↑ ↓ Enter Esc. A line says the choices are read from the screen and a tap presses that key, nothing else.
+Desktop: the same as one row; with focus in the console (not in a box) the keys 1-9, arrows, Enter and Esc go to the
+dialog. Until the answer verb exists, the panel is the one line "Answer it in the terminal", with the note: it still
+replaces the refused-prompt dead end and clears itself.
+
+The selected choice, read from the screen's rows (text and style), in this order:
+
+1. a glyph before the number on the row: Claude's `❯`, Codex's `›` (text: every terminal);
+2. else the one choice row whose style differs from the others' shared style: foreground, background, inverse or bold
+   of its number and label (OpenCode: the selected label is blue, `38;2;97;175;239`, the rest grey). Needs a styled
+   screen and two or more choices;
+3. else none.
+
+The selected button gets the `--accent` border, a filled number and the word "selected" (board 12). Buttons never take
+the terminal's colours: the screen above shows the terminal's own highlight inside the dialog mark. After ↑ or ↓ the
+next screen (within a second) moves the mark; the status line says "Pressed ↓ · waiting for the screen" until then.
+
+Where the selection cannot be read (OpenCode on hc, or any screen that came as text), no button is marked and the
+panel's line reads, in `--fg-2` rather than the quiet `--faint`: "This terminal's screen has no colours, so the
+highlighted choice can't be seen. Tap a number: Enter would pick whichever is highlighted." (board 13). On a styled
+screen where no rule finds it, the first sentence reads "The highlighted choice can't be told from its screen." The
+keypad stays; digits answer regardless.
 
 **Resume box** (board 4): "Resume T-1795 — your word goes on the task (obor resume)"; the line under it says a worker
 takes no typed prompt.
 
 ### The screen
 
-- Fills its region; follows the end; a repaint while the reader is at the end replaces the text in place.
-- **Scrolled up, it holds**: new screens are counted, not shown; a chip "Live ↓ · 4 updates" returns to the end.
-- Phone: wrap on, 11.5 px; desktop: no wrap, 12 px, sideways scroll inside the block only.
+- Fills its region; follows the end; a repaint while the reader is at the end replaces the rows that changed in place
+  (rows keep their DOM while their content is the same).
+- **Scrolled up, it holds**: new screens are counted, not shown; a chip "Live ↓ · 4 updates" returns to the end. A
+  screen that differs only in hidden rows is no update.
+- Phone: wrap on, 11.5 px; desktop: no wrap, 12 px, sideways scroll inside the block only. On a block narrower than
+  the screen, paragraphs reflow ("Reflow on a narrow panel").
 - While blocked, the dialog's lines (from the last paragraph before the first numbered choice to the end) get an amber
   rule, so the owner reads what the buttons came from.
 - Stale: text at 60 %, a chip "screen not read for 12 s: <why>"; the status line keeps its own staleness.
 - Empty: "Nothing read yet"; stopped: the last read, dimmed, under the state card.
+- Styles, links and the hidden input area: the next section.
+
+### The screen drawn as the terminal draws it (boards 10-14)
+
+#### What renders
+
+The page parses one subset of what herdr's `ansi` and Rex's `vt` reads carry (the probe's "What the page must parse"),
+in `web/src/lib/sgr.ts`, a pure function from the styled string to rows of runs `{text, fg, bg, bold, dim, italic,
+underline, inverse, link}`:
+
+| Sequence | Drawn as |
+|---|---|
+| `0` reset; `39` / `49` default fg / bg | `--term-fg` / `--term-bg` |
+| `1` bold, `22` off | font weight 600; the colour stays (no bright-on-bold) |
+| `2` dim, `22` off | the foreground mixed 60 % with the run's background |
+| `3` italic, `23` off | italic |
+| `4` underline, `24` off | underline, 1 px, offset 2 px, in the text's colour |
+| `7` inverse, `27` off | foreground and background swapped after defaults resolve: inverse with default colours is a `--term-fg` bar with `--term-bg` text (Codex's selected choice) |
+| `30`-`37`, `90`-`97`, `40`-`47`, `100`-`107`, `38;5;n` / `48;5;n` with n 0-15 | the 16 terminal colours below |
+| `38;5;n` / `48;5;n` with n 16-255 | the xterm 256-colour values (6×6×6 cube and 24 greys), computed |
+| `38;2;r;g;b` / `48;2;r;g;b` | the colour as sent |
+| OSC 8 (`ESC ] 8 ; params ; URI ST`, ST `ESC \` or BEL) | a link for `http`/`https` URIs; an empty URI ends it; same `id=` across rows is one link |
+| Rex `CSI n C` | n spaces with no background |
+| Rex's final `CSI row;col H` (cursor) | ignored: the cursor sits in the input area, which is hidden |
+| anything else (other CSI, OSC, charset, blink `5`, conceal `8`, strike `9`) | dropped, never shown as text |
+
+Rows end at `\r\n` (or `\n`). The page builds runs as text nodes and spans whose style comes only from parsed numbers:
+nothing from the terminal becomes markup. Rex's `html` form is not used.
+
+#### Colours: a terminal surface, dark in both themes
+
+The TUIs choose their colours against the terminal they run in, and herdr and Rex answer dark: Claude writes white
+(`38;2;255;255;255`) and paints the owner's prompt rows `48;2;55;55;55`; Codex's prompt rows are `238` on `68`;
+OpenCode paints every cell (`48;2;40;44;52` and `33;37;43`). So the screen **keeps the colours as sent** and draws
+them on a surface that is **dark in the light theme too** (board 14): remapping would show colours the owner never sees
+in the terminal, and OpenCode's painted cells would stay dark bands on a light block anyway.
+
+- `--term-bg` `#121416` (the dark `--sunk`), `--term-fg` `#c9ced6` (the dark `--fg-2`), the block's border `--line`
+  of the page's theme.
+- The 16 colours, from obor's dark tokens: 0 `#1f2226`, 1 `#f26d6d` (`--bad`), 2 `#4cc38a` (`--ok`), 3 `#f2b441`
+  (`--wait`), 4 `#6aa6f8` (`--info`), 5 `#b39dfa` (`--done`), 6 `#4fc1d0`, 7 `#c9ced6` (`--fg-2`), 8 `#6b727c`
+  (`--faint`), 9 `#ff8a8a`, 10 `#6fdca6`, 11 `#ffcf6b`, 12 `#8fbcff`, 13 `#cdb9ff`, 14 `#7fd8e3`, 15 `#e6e8eb`
+  (`--fg`). One table in `sgr.ts`; `ScreenView` sets `--term-bg` and `--term-fg` on its root from it.
+- **Contrast guard**: a run that holds a letter or digit and whose foreground is under 3:1 against its cell's
+  background (WCAG contrast, after dim and inverse) is lifted to 3:1, lightness only (OKLCH), hue kept. Runs of box
+  drawing and block glyphs (U+2500-U+259F) stay as drawn: OpenCode's `╹▀▀▀` edge is low contrast on purpose. The
+  guard rescues near-invisible text; deliberate grey (Claude's `153`, about 7:1) is untouched.
+- Inside the block the page's own marks use the dark tokens in both themes (the dialog mark's `--wait`, the chips, the
+  link colour, text selection): `app.css` gets a `.term` scope holding the dark values, set on the screen block.
+- The text-only screen (hc, or a styled read that failed) uses the same surface: `--term-fg` on `--term-bg`.
+
+#### Wrap, rules and painted rows
+
+- A row's trailing spaces are dropped. If they carried a background, the row takes that background to the block's
+  right edge, on every wrapped line (Claude's prompt band, OpenCode's panel), so wrapping leaves no coloured scraps.
+- A row of only horizontal line glyphs (`─ ━ ═ ▀ ▄ ╌`) and spaces is drawn as a 1 px rule in its colour across the
+  block: on a phone a 119-column rule is one line, not three.
+- Wrap is per row, `pre-wrap` with `overflow-wrap: anywhere`, as the text view does; no wrap scrolls sideways in the
+  block. A block narrower than the screen joins paragraph rows first (below, "Reflow on a narrow panel").
+- **The dialog mark on styled rows**: the 2 px `--wait` rule in the block's left gutter (8 px kept free for it); the
+  tint shows only on rows without a painted background. Row indices are the same as the text's, since hiding only
+  ever removes rows at the bottom and never at a dialog.
+
+#### Links
+
+- **Printed URLs, on every terminal**: in each row's text, `http://` or `https://` up to whitespace; trailing
+  `. , ; : ! ?` and an unmatched `)` `]` `>` `'` `"` are left out (`probe (https://example.com/sc-probe)` links the
+  URL alone). A run already inside an OSC 8 link is not scanned. Linked within one row: a URL the TUI broke across two
+  rows links its first row's part, and the phone sheet and desktop title show that URL before it opens.
+- **OSC 8 links, where kept** (Rex): the link's text keeps its colour (Claude's `38;5;12`) and gets the underline;
+  the target is the sequence's URI. Rows that share the link's `id=` are one link.
+- Only `http` and `https` become links, parsed with `URL`. A `file://` URI or any other scheme stays plain text and its
+  URI is dropped: it names a path on the agent's machine, not the viewer's.
+- **Look**: the underline (1 px, offset 2 px) in the run's own colour; a printed URL with no colour of its own is
+  `#6aa6f8` (`--term-link`, the dark `--info`). Hover thickens the underline; focus shows the `--accent` ring; visited
+  links look the same.
+- **Desktop**: a click opens a new tab (`target="_blank"`, `rel="noopener noreferrer"`); the hover title shows the URL,
+  so an OSC 8 link whose text differs from its target can be checked.
+- **Phone** (board 11): a tap opens a bottom sheet (Drawer) with "Open this link?", the text it had on the screen and
+  whether it was a terminal link, the full URL in mono (scheme and path in `--muted`, the host in `--fg`), "An agent
+  printed it. It opens in a new tab; nothing is fetched until you open it.", then Open in a new tab (primary), Copy
+  link and Cancel, each 48 px. The sheet is there because a line of 11.5 px mono is no touch target, an OSC 8 link's
+  text hides its target, and a cut link should be seen before it is followed. The tapped run is outlined while the
+  sheet is open. A tap that scrolls is no tap.
+- Nothing is fetched for a link: no preview, no unfurl.
+
+#### The input area
+
+Each kind's rule (Go, kept with the kind like `agents.TrustDialog`, checked by a live row) finds the TUI's input area
+from text and from the bottom up, and serve sends it with the screen as `chrome: {from, to, draft}` (N6): the rows from
+the area's top to the screen's end, its status rows included, and the text typed in the box if any. Per kind (board
+14):
+
+| Kind | Hidden rows | Found by |
+|---|---|---|
+| claude | the `─` rule, the `❯` row(s), the `─` rule, the two status rows below | the last `❯` row directly under a full-width `─` rule, the rule pair closing it, and no more than the status rows after it |
+| codex | the `› ` input row, the blank row and the three status rows | the last row starting `› ` that is no numbered choice (`› 1.` is a choice) |
+| opencode | the `┃` run of the box, its agent and model row, the `╹▀▀▀` edge, the status row | the run of `┃` rows ending at the `╹▀` row, after a blank row (transcript messages use `┃` too) |
+| pi | the top rule (`── ⠦ Working ──` while working), the input row, the bottom rule, the two status rows | the last two full-width `─` rules |
+
+- **In its place** (board 10): a 28 px bar at the block's foot, under a dashed hairline: "its input box and status rows
+  · hidden" in `--faint` and a Show button. When the box holds text (a draft typed in the terminal, which a web prompt
+  does not replace), the bar quotes it, one line with an ellipsis, in `--fg-2`: "its input box: “Run the tests and…” ·
+  Show". Show draws the rows for this page's life; the ⋯ menu holds the same switch ("Show its input box").
+- **When the area cannot be told** (no rule for the kind, a shell, the rule finds no frame, or `chrome` is absent):
+  nothing is hidden and there is no bar. The screen is simply whole; nothing says so.
+- **At a dialog**: nothing is hidden, whatever `chrome` says, while the status is blocked or the Answer panel is up.
+  Every kind's box is gone at its dialog and the dialog runs to the bottom row, inside the amber mark. Claude's
+  question dialog has two full-width rules with `❯ 1. Red` between them; the "directly under the rule" condition and
+  the blocked check both keep it shown (the hc, herdr and Rex `claude-dialog` samples are the test's negative rows).
+- "Copy screen" copies the shown rows as text: hidden rows only when shown.
+- The live check: a CLI release that changes its frame makes the rule find nothing, and the screen shows whole.
+
+#### hc: text only
+
+hc's read has no styles and drops OSC 8 links, so the screen is `--term-fg` text on the terminal surface, printed URLs
+linked, the input area hidden from text as on the other terminals. The screen itself says nothing about it. Agent facts
+(the desktop rail) and the ⋯ menu carry one muted line: "Screen: text (hc gives no colours)"; on herdr and Rex
+"Screen: styled". The one place it is said aloud is the Answer panel's line when OpenCode's selection
+cannot be read (board 13). A link Claude or Codex prints as OSC 8 on hc is lost (the text has its label only); the page
+cannot show it.
+
+#### Reflow on a narrow panel
+
+A TUI wraps its prose at the pane's width (80 columns on Rex, 119 on herdr, 200 on hc in the samples). On a narrower
+panel the page joins the rows the TUI broke into one paragraph again and wraps it at the panel's width; boxes, tables,
+rules, painted rows and indented structure stay rows. The screen is never scaled to fit. The rule is the page's own,
+in `web/src/lib/reflow.ts`, and needs no table per kind: it reads only the rows of runs `sgr.ts` gives, `chrome` and
+the dialog's rows.
+
+**When it reflows.** *W* is the screen's widest row in cells: up to its last non-space cell, painted trailing cells
+counted (a band or OpenCode's ground running to the edge counts its whole width); wide characters count 2. The block
+reflows when it holds fewer cells than *W* (its content width over one cell's advance in the screen's font). At
+11.5 px a phone holds about 50, so every sample reflows there; at 12 px a desktop holds Rex's 80 columns and reflows
+herdr's 119 below about 870 px of block. The joins depend on the screen alone; the panel's width only says whether they
+are drawn, so a rotate or resize lays out again without deciding again.
+
+- **Off**: "Reflow paragraphs" in the ⋯ menu, a switch beside "Wrap lines", on by default, remembered in this browser
+  (`localStorage` in try/catch; without it, on). Off, every row is drawn as the TUI drew it, under the wrap toggle.
+- Nothing on the screen says it reflowed: the words are the TUI's, only the line breaks move.
+
+**Which rows join.** Row A joins the next row B (and B the row after, and so on, one paragraph) when all of these hold:
+
+1. **Both are prose rows**: not blank (only spaces or a gutter glyph); not a rule (line glyphs only); no box drawing in
+   the text (`│ ┌ ┐ └ ┘ ├ ┤ ╭ ╮ ╰ ╯`); no block glyphs (U+2580-U+259F: logos, OpenCode's `╹▀▀▀` edge); not a table
+   or aligned row (three or more spaces between two words of its text); not cut by the TUI (ends in `…`); not painted
+   (below); its text does not reach the screen's last column (the TUIs keep 2-4 columns free at the right; a row that
+   fills the last column was wrapped by the terminal, mid-word: a shell's command line).
+2. **No item starts**: neither row's text begins with a list marker (`1.` `1)` `a.` `-` `*` `+`, or a checkbox
+   `☐ ☑ ☒ ✓ ✗`), and B carries no mark. A **mark** is one non-ASCII symbol followed by spaces at the start of a row's
+   text: Claude's `❯ ⏺ ⎿ ✻ ✢`, Codex's `› •`. A may carry one: its paragraph starts there. (Codex's `└` is box
+   drawing: its rows never join.)
+3. **Same indent**: B's text starts at A's text column, the column after leading spaces (a no-break space counts as a
+   space), the gutter glyph (`┃ │ ▌`) and A's mark with its spaces. With a gutter, B has the same glyph at the same
+   column in the same style.
+4. **A reaches the edge**: B's first word would not have fitted after A: A's last text cell + 1 + the word's width is
+   more than *W* − 4 (4 the widest right margin in the samples, Codex's); and A's text passes three quarters of *W*,
+   so a short row followed by a long word (a shell's prompt after its output) is no wrap.
+5. **Same style at the join**: the same background on both sides of the join, and the same body style (the style that
+   holds most of each row's letters). A link, a code span or a bold word at either end does not count. On hc there are
+   no styles; the other tests decide.
+6. **Neither is in the input area** (`chrome`'s rows, hidden or shown) **or in the dialog** (the amber-marked rows, while
+   blocked or the Answer panel is up).
+
+**Painted** means the row's paint is the drawing: its background changes within its text (from the text column to its
+last text cell), or a run is inverse (`7`): a selection bar (Codex's selected choice), a segmented status bar, logo
+art. A row whose text sits on one background is plain text on it: the screen's ground, OpenCode's panel
+(`33;37;43`), Claude's prompt band (`55;55;55`), Codex's (`68;68;68`). It joins only a row on the same background (test
+5), and its paragraph carries the band to the block's edge on every line, as a painted row does now.
+
+**Never joined**: blank rows, rules, boxes, block glyphs, tables and aligned rows, rows cut with `…`, painted rows, rows
+that fill the last column, list items, a row with a mark as B, the input area, the dialog.
+
+**How a paragraph rewraps.**
+
+- A paragraph is A's prefix (indent, gutter, mark, each in its own style) and one text: each row's runs from its text
+  column, joined by one plain space on A's background (never inside a link). No space is added after an unfinished URL (A's last word
+  starts `http://` or `https://` and ends in `/ . - ? = & #`), so a URL the TUI broke is whole again.
+- It is drawn with a hanging indent: the prefix, then lines that start at the text column (`padding-left` of the text
+  column in `ch`, a negative `text-indent` of the same). `white-space: pre-wrap`, breaking at spaces;
+  `overflow-wrap: break-word` only for a word longer than the line (a path).
+- Runs keep their styles across the join. An OSC 8 link with the same `id=` on both rows is one link (one URL in the
+  sheet and the title). Printed URLs are found on the joined text, so a broken URL links whole.
+- A prose row that joins nothing gets the same hanging indent (a paragraph of one row): hc's 200-column prompt wraps
+  under its text, not under the `❯`.
+- **By row, still**: a paragraph knows its rows (from, to). The dialog mark, `chrome`'s hidden rows and its bar, the
+  update count and the keyed DOM work on rows as before, and no paragraph reaches into the input area or the dialog,
+  since their rows never join. A repaint that changes one row of a paragraph redraws that paragraph. The Answer panel
+  reads `sgr.ts`'s rows, not the drawing. "Copy screen" copies a paragraph as one line.
+
+**When a row cannot join**, it is drawn as now, under the wrap toggle. Wrap on (the phone's default): it wraps on its
+own, its band to the edge, a rule still a 1 px rule. Wrap off (the desktop's default): it keeps its columns; while the
+block reflows, each run of rows that cannot join and are wider than the block scrolls sideways as one strip (a table or
+box keeps its alignment), and the paragraphs wrap at the block's width and never scroll.
+
+**Cases the samples show, and the rule's answer:**
+
+| Sample, rows | What goes wrong | The rule |
+|---|---|---|
+| Claude, Codex, OpenCode prompts (herdr-claude-working 7-8, herdr-codex-working 6-7, herdr-opencode-working 5-6) | the only wrapped paragraphs of three kinds sit on a painted band; "painted rows stay rows" would leave them all as rows | one background under the text is a band, not paint: they join and keep the band |
+| herdr-codex-working 6-7: `…the link probe` · `(https://…` | the run at the join is a link on one side, plain on the other | test 5 compares the background and the body style, not the edge runs: joins |
+| herdr-opencode-working 5-6: `[probe](https://` · `example.com/sc-probe),` | OpenCode breaks a URL after `//`; a joining space splits it | unfinished URL: no space; the URL links whole |
+| herdr-opencode-working 13-22 | the prompt's `┃` is purple, a tool block's `┃` is ground-coloured, and gutter-only rows sit between | gutter glyph and style must match; a gutter-only row is blank and ends the paragraph |
+| herdr-claude-working 22-23: `⎿  $ sleep 20 (4s)` · `(ctrl+b to run in background)` | same text column | A ends at column 20: test 4 fails, rows |
+| rex-claude-working 17-18: `⎿ Tip: … making changes.` · `Press shift+tab twice to enable.` | the space after `⎿` is a no-break space, so a count of plain spaces puts the texts at 4 and 5 | a no-break space counts: joins (a wrapped tip) |
+| herdr-codex-working 38-39, rex-codex-working 22-23 (Codex's status row: `…the letters SCL` · `followed…`) | passes the width test | the input area never joins; `…` ends a row too |
+| herdr-codex-dialog 1: `… [probe](https://exa…` | an earlier prompt, cut at the top | ends in `…`: a row |
+| herdr-claude-dialog 23-40, rex-codex-dialog 19-22 (`2. Yes, and don't ask … sc-probe-file\`` · `(p)`) | dialog text and a wrapped choice | the prompt above the dialog joins; the dialog's rows and list items stay rows; the Answer panel reads choices by row as before |
+| herdr-pi-working 9-11, 25-26: `1. The letters…` `2. Then…` | pi's thinking is a list | list items stay rows; pi's prompt (no band, indent 1: rows 4-5, 20-21) joins |
+| herdr-claude-draft-3 35-37: `SCD draft one` · `SCD row two` | the owner's own line breaks in the box | the input area; short rows fail test 4 anyway |
+| herdr-shell 4-7, rex-shell 2-10 | the terminal wraps a command at the last column, mid-word (`…308211004` · `2/proj-wt…`); a space would split the path | a row that fills the last column never joins: the shell stays rows |
+| rex-shell 11-12: `BOLD … SC42` · `djordjeradakovic@Djordjes-Mac-mini L-01 %` | output ends at column 43 and the prompt's first word is 34 wide, so it "would not have fitted" | A must pass three quarters of *W* (60 of 80): no join |
+| hc-shell 2 | hc's shell row is 278 columns and wraps nothing, so it is the widest row, followed by output | same rule: it fills the last column, no join |
+| hc-claude-working 13, 19 | hc's 200-column pane wrapped nothing | nothing joins; each prose row is a paragraph of one row with its hanging indent |
+| Claude's logo rows (every terminal: `▐▛███▛█` on a black background) | prose-looking text beside the logo | block glyphs and a background change: rows |
+| OpenCode on herdr and Rex | every cell painted with its ground (`40;44;52`), rows padded to the edge | *W* counts painted cells (119) while the text ends at 115-117: test 4's margin covers it; the ground is one background, not paint |
 
 ### Switching agents (board 5)
 
@@ -193,7 +443,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 
 - **Lead, role, drive**: prompt box, Interrupt, Answer. The drive agent's status line reads "drive · L-02".
 - **Lane worker**: screen, Interrupt, Resume, Answer (a worker can wait at a permission dialog too; answering it is a
-  key, not a side prompt, so it keeps the decision "no typed side prompt"; open question 6). Header shows the task
+  key into its pane, never typed text). Header shows the task
   chip and lane; a link to the task's spec sits on the view switch row.
 - **Integrator**: screen only; no Interrupt; the line.
 
@@ -204,11 +454,14 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | Console page | `web/src/pages/Agent.svelte` | header, view switch, view, slot, desktop rail | v1 stream (`followAgent`), `/api/agent` (History, rail) |
 | AgentHeader (new) | `web/src/ui/AgentHeader.svelte` | name + switcher button, status line, Interrupt (two-tap), ⋯ | stream `status` (`AgentRow`: role, task, status, note, since, can) |
 | AgentPicker (new) | `web/src/ui/AgentPicker.svelte` | grouped agents, filter, other projects | `/api/v1/agents?project=` (polled while open; N3 for a stream), `/api/projects` (`waiting`, `needs_you`) |
-| ScreenView | `web/src/ui/ScreenView.svelte` | screen, follow/hold, wrap, dialog mark, stale | stream `screen`, `unavailable`; `/api/v1/agent/screen?lines=200` for "more" |
+| ScreenView | `web/src/ui/ScreenView.svelte` | styled or text screen on the terminal surface, follow/hold, wrap, dialog mark, stale, links, the hidden input area and its bar | stream `screen` (`text`, `styled`, `chrome`), `unavailable`; `/api/v1/agent/screen?lines=200` for "more" |
+| sgr (new) | `web/src/lib/sgr.ts` | rows of styled runs from a styled screen; the 16-colour table, 256 values, contrast guard, printed-URL and OSC 8 links | `screen.styled` or `screen.text` (pure functions, table-tested on `web/src/lib/testdata/screens/`) |
+| reflow (new) | `web/src/lib/reflow.ts` | the screen's paragraphs (rows joined, prefix, text column) and the rows that stay rows; *W* | `sgr.ts`'s rows, `chrome`, the dialog's rows (pure function, table-tested on the samples) |
+| LinkSheet (new) | `web/src/ui/LinkSheet.svelte` | the phone's link sheet: its text, the URL, Open, Copy, Cancel | the tapped run's link |
 | ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control | `AgentRow`, the page's Writes |
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
-| AnswerPanel (new) | `web/src/ui/AnswerPanel.svelte` | note, choices, keypad | `AgentRow.status/note/can.answer`, the screen text; writes N1 |
-| dialogChoices (new) | `web/src/lib/dialog.ts` | numbered choices and the selected one from a screen's tail | screen text (pure function, table-tested) |
+| AnswerPanel (new) | `web/src/ui/AnswerPanel.svelte` | note, choices with their second lines, the selected one or the "can't be seen" line, keypad | `AgentRow.status/note/can.answer`, the screen's rows; writes N1 |
+| dialogChoices (new) | `web/src/lib/dialog.ts` | numbered choices, their second lines and the selected one (glyph, else style, else none) from a screen's tail | the rows from `sgr.ts`, styled or text (pure function, table-tested) |
 | Writes store | `web/src/client/session.ts` + `web/src/lib/writes.svelte.ts` (new) | drafts, sends, settle rules, re-ask | v1 writes |
 | History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent from this page | `/api/agent`; N4 for sends across reloads |
 | Sidebar Agents | `web/src/App.svelte` | agents of the shown project | `/api/v1/agents?project=` |
@@ -216,8 +469,10 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 
 UI SDK parts, styled over `web.css` from `data-slot` and state attributes: Tabs (view switch), Drawer (phone switcher,
 ⋯ menu), Popover (desktop switcher), Scroll Area (screen, keeps `stickToEnd`), Textarea (box), Button (all buttons),
-Segmented Control (wrap toggle in ⋯), Toast not used (the status line is the one place). No new colour: amber is
-`--wait`, the selected choice `--accent`; one size token, `--ui-touch: 44px`, in `app.css`'s map.
+Drawer (phone link sheet), Segmented Control (wrap toggle in ⋯), Toast not used (the status line is the one place).
+No new page colour: amber is `--wait`, the selected choice `--accent`; one size token, `--ui-touch: 44px`, in
+`app.css`'s map. The screen's own colours are the terminal palette (`--term-bg`, `--term-fg`, `--term-link`, the 16 in
+`sgr.ts`), used only inside the screen block.
 
 ## Change list by file
 
@@ -229,13 +484,34 @@ Segmented Control (wrap toggle in ⋯), Toast not used (the status line is the o
   snippet, `others` and `ended` go (status line + History). Keeps: the role rules (`SWITCHED`, worker → resume), the
   held/pending logic.
 - `web/src/ui/ScreenView.svelte`: height from its parent (no `--screen-height`); hold while scrolled up with the update
-  count chip; wrap prop; dialog mark prop (line range); stale chip over the block. Keeps: Scroll Area, `stickToEnd`,
-  the end button (becomes the "Live ↓" chip).
+  count chip; wrap prop; dialog mark prop (line range); stale chip over the block. Draws rows of runs from `sgr.ts`
+  (keyed rows; unchanged rows keep their DOM) on the `.term` surface; rules for line-only rows, painted rows filled to
+  the edge; the mark as a gutter rule; links (desktop: new tab with the URL as title; phone: `LinkSheet`); hides
+  `chrome`'s rows unless shown or blocked, with the foot bar and the draft quote; counts an update only when the shown
+  rows change. Keeps: Scroll Area, `stickToEnd`, the end button (becomes the "Live ↓" chip).
+- `web/src/lib/sgr.ts` (new): the parser of the subset in "What renders", the colour table, the 256 values, dim mix,
+  inverse, contrast guard (3:1, text runs only), trailing-space and rule-row handling, printed-URL linkifying, OSC 8
+  links (http/https only). Tests: every sample in `web/src/lib/testdata/screens/` parses with no escape left in the
+  text, its text equals the matching `.txt` row for row (herdr, Rex), and Rex's links come out with their URIs.
+- `web/src/lib/reflow.ts` (new): the join tests, the paragraph's text (one space, none after an unfinished URL), *W*.
+  Tests: each sample's joins are exactly these (rows 1-based, A-B), and every other sample has none:
+  herdr-claude-dialog 3-4, 14-15, 23-24; herdr-claude-idle 7-8; herdr-claude-working 7-8, 18-19; herdr-codex-dialog
+  7-8; herdr-codex-idle 6-7; herdr-codex-working 6-7, 15-16; herdr-opencode-dialog 2-3, 19-20; herdr-opencode-idle
+  5-6; herdr-opencode-working 5-6, 14-15; herdr-pi-idle 12-13; herdr-pi-working 4-5, 20-21; rex-claude-dialog 7-8;
+  rex-claude-idle 12-14; rex-claude-working 1-3, 9-10, 17-18; rex-codex-dialog 3-4; rex-codex-idle 11-12;
+  rex-codex-working 2-3, 11-12; rex-opencode-dialog 3-4; rex-opencode-idle 7-9; rex-opencode-working 6-7; rex-pi-idle
+  3-4; rex-pi-working 2-3; hc-pi-idle and hc-pi-working 34-35. Codex's status rows (rex-codex-idle and -working
+  22-23) pass every test but `chrome`'s and stay rows; OpenCode's URL joins with no space; the shells join nothing.
+- `web/src/ui/ScreenView.svelte` (also): measures cells per line (ResizeObserver, one cell's advance in the screen's
+  font); when narrower than *W* and reflow is on, draws `reflow.ts`'s paragraphs with their hanging indent and band,
+  and with wrap off puts each run of rows that cannot join into its own sideways-scrolling strip.
+- `web/src/ui/LinkSheet.svelte` (new): the phone's link sheet (Drawer).
 - `web/src/ui/PromptBox.svelte`: compact variant (one line at rest, max five, icon Send under 700 px), count only near
   the limit, the "why" text moves to the slot's status line. Keeps: bytes check, ⌘/Ctrl+Enter, bindable text, never
   empties itself.
 - `web/src/ui/AnswerPanel.svelte` (new), `web/src/lib/dialog.ts` (new, with a test table of real screens from each
-  kind's dialogs).
+  kind's dialogs: the `*-dialog` samples; the selected choice is Red on every styled one, from the glyph on Claude and
+  Codex (all terminals) and from style on OpenCode (herdr, Rex), and none on `hc-opencode-dialog.txt`).
 - `web/src/ui/AgentPicker.svelte` (new).
 - `web/src/client/session.ts`: `settle(writes, row, stale)`: drops a refusal whose cause ended (by the table above) and
   a done send on working or after 10 s; the re-ask loop for indeterminate (same call id, bounded); a settled-sends list;
@@ -249,12 +525,17 @@ Segmented Control (wrap toggle in ⋯), Toast not used (the status line is the o
 - `web/src/pages/Fleet.svelte`: waiting chips keep their link; their label says "Answer".
 - `web/src/lib/format.ts`: `agentStatusText("blocked")` reads "waiting for you".
 - `web/src/app.css`: `--ui-touch`; the console's grid uses `100dvh` (with a `--vvh` set from `visualViewport` while a
-  box has focus).
+  box has focus); a `.term` scope that holds the dark token values (`--wait`, `--accent`, `--fg`, `--fg-2`, `--muted`,
+  `--faint`, `--line`, `--surface`, `--sunk`) and `--term-link`, so the marks, chips and links inside the screen look
+  the same in both themes; `.term ::selection` from `--accent`.
+- `web/src/pages/Agent.svelte` (also): the ⋯ menu's "Show its input box" switch and the "Screen: styled" / "Screen:
+  text (hc gives no colours)" line; the same line in the rail's Agent facts; the ⋯ menu's "Reflow paragraphs" switch
+  (on by default, kept in `localStorage`, read and written in try/catch).
 
 ## New data and API (separate items, for the advisor)
 
 - **N1 Answer a dialog.** `POST /api/v1/agent/answer {project, agent, keys, call_id}` through serve with a CLI twin
-  (`obor answer <agent> <key>…`), `can.answer` true for the lead, role, drive and (open question 6) worker agents when
+  (`obor answer <agent> <key>…`), `can.answer` true for the lead, role, drive and worker agents when
   web.control is on; refused unless the agent is blocked. Keys: digits, enter, esc today (`port` key names), plus up,
   down, tab and space (new key names, per terminal adapter). "Type something" needs text typed into a dialog, which
   the blocked-prompt guard refuses now: a separate `text` field on this verb, only while blocked. Probe P3 of the
@@ -266,35 +547,45 @@ Segmented Control (wrap toggle in ⋯), Toast not used (the status line is the o
   list stream, so the sidebar, switcher and the app need not poll each project.
 - **N4 Owner sends as history.** The owner-prompt facts serve records (`event.OwnerPrompt`: to, pane, length, source,
   call) and the interrupt and resume facts, per agent, on `/api/agent` or `GET /api/v1/agent/sent`: "Sent from this
-  page" across reloads and devices. The text is not in the fact (length only): open question 4.
+  page" across reloads and devices. The text is not in the fact (length only), so History shows a send's length and
+  time on other devices.
 - **N5 Messages.** A kind call `Messages(tail)` → neutral `{role, text, at, tool}`, a stream `message` event, and
   `can.messages`; per kind, OpenCode's source unknown (probe P4). Drives the Chat view.
-- **N6 Screen chrome.** Per kind, which bottom lines are the TUI's own input box and status line (a manifest field), so
-  the phone can hide them behind "show". Optional; without it the screen shows everything.
+- **N6 Screen chrome.** A rule per kind (Go, with the kind, as `agents.TrustDialog`; the table in "The input area"),
+  run by serve on each screen it sends: the stream's `screen` event and `/api/v1/agent/screen` gain
+  `chrome: {from, to, draft}` (rows from the input area's top to the screen's end, 0-based, end exclusive; `draft` the
+  text typed in the box with the frame and the kind's placeholder left out, empty when none), absent when the rule
+  finds nothing or the kind has none. A live conformance row per kind (the probe's SC-L1 states) checks idle and
+  working find it and the dialog finds none. Not probed: a typed draft of several lines, a queued prompt, Codex's
+  placeholder against a typed draft.
+- **N11 Styled screen.** serve reads a styled snapshot where the terminal has one (herdr `pane.read` with `visible`,
+  `format: "ansi"`, `strip_ansi: false`; Rex `format` with `vt`, `trim: true`, cut to the last rows by serve) on the
+  same one-second poll, and sends the screen when the styled form changed (OpenCode's selection moves by colour alone,
+  so a text compare would miss it). `ScreenText` gains `styled` (the read as the terminal gave it, last rows only) next
+  to `text` (the same read with the escapes removed, so its rows are the styled rows), and `format: "ansi" | "vt" |
+  "text"`. hc, or a styled read that fails, sends `text` alone and `format: "text"`. Ask hc's author for a `format`
+  argument on `terminal.read`.
 - **N7 Attention feed.** `GET /api/v1/attention` (+ stream): needs-you items and waiting agents across projects, with
   the console URL of each; what the app pushes as notifications and the page counts in its title.
 - **N8 Prompt while working.** Per kind, what a typed prompt does while the agent works (queued for after the turn,
   typed into the live input, refused), from probe P1, as a row field, so the box's placeholder can say it.
 - **N9 Start a stopped agent** from the page: a start/restart verb with the CLI twin `obor restart`.
-- **N10 Pane size** on `ScreenText` (`cols`, `rows`), so a client picks wrap or fit per screen. Optional.
+- **N10 Pane size** on `ScreenText` (`cols`, `rows`), so reflow knows the TUI's width instead of taking the widest row
+  as *W*. Optional.
 
 ## Open questions for the owner
 
-1. **Choices read from the screen**: the Answer panel turns the screen's numbered lines into buttons (a best-effort
-   reading of what is shown, no per-kind parser; the keypad always works). Recommended. Or keypad only?
-2. **Default phone view once Chat exists**: Chat (recommended: nothing moves, the whole session) or Screen?
-3. **Interrupt on a phone**: two taps (recommended) or one?
-4. **Should serve keep the text of the owner's prompts** in its facts, so History shows them on every device, or only
-   their length (today)?
-5. **Hide the TUI's own input box and status line on a phone** (N6): worth a per-kind field?
-6. **Answering a lane worker's dialog** (a permission prompt) from the page: a key into its pane, no typed text. The
-   design allows it; it touches the decision "a lane worker gets screen, interrupt and resume".
-7. **The global top bar hidden on the agent page on a phone** (the console header carries back and the switcher): ok?
+None.
 
 ## Notes
 
 - Tools: the Design canvas and a browser were available. Chrome's window would not go narrower than 500 px, so the
-  375 px layout was not seen live; the boards draw it at 390 × 844.
-- Concern: the screen as the phone's main view keeps asking for per-TUI fixes (chrome to hide, choices to read, wrap
-  versus box art). The chat view (N5) removes most of them; probing P4 early would tell whether it can be the phone's
-  default in the same release.
+  375 px layout was not seen live; the boards draw it at 390 × 844. Boards 10-14 are drawn from the probe's samples
+  (`web/src/lib/testdata/screens/`), their colours as the reads carry them.
+- Concern: the screen keeps asking for per-TUI knowledge (each kind's frame, its selection glyph or colour, its
+  placeholder), and every CLI release can move it. The live rows (N6) catch a change; the fallback (show everything,
+  no selection marked) keeps the page usable while a rule is out of date. Chat as the phone's default view keeps most
+  reading off the screen.
+- Not covered by the samples: wide characters (CJK, emoji) against the terminal's cell width, a URL the TUI broke
+  across rows (linked in part), herdr's and Rex's 16-colour palettes (the page uses its own), and a long Rex session's
+  read size (serve cuts the rows, the read still carries the scrollback).

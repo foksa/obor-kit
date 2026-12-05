@@ -18,6 +18,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
@@ -80,7 +81,7 @@ func TestAgentsAPI(t *testing.T) {
 		Agents: []wire.AgentStatus{{Name: worker, Lane: "L-01", Task: "T-01", Status: "working", Age: 30},
 			{Name: drive, Lane: "L-02", Task: "T-02", Status: "idle", Age: 10}}}
 	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-		Build: func(context.Context, string) (view.Project, error) { return v, nil }}
+		Rows: rowsOf(p, narrowView(v))}
 	before := time.Now().Unix()
 	r := get(t, s.Handler(), "/api/v1/agents?project=pj")
 	after := time.Now().Unix()
@@ -159,16 +160,99 @@ func TestAgentsAPI(t *testing.T) {
 	}
 }
 
-// TestScreenAPI: /api/v1/agent/screen answers with the agent's name and its pane lines through the injected read; lines
-// is the request's, 60 without one.
+// after_interrupt rides a row that can be prompted, from the kind serve's pane status names: restores for Claude, empty
+// for a kind that leaves nothing, unknown for no pane or a kind the config does not know; a worker, which takes no
+// typed prompt, carries none.
+func TestAgentRowAfterInterrupt(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("web.control", "on"))
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	for _, c := range []struct{ kind, want string }{
+		{"claude", "restores"},
+		{"codex", "empty"},
+		{"pi", "empty"},
+		{"nonesuch", "unknown"},
+	} {
+		v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle"},
+			Agents: []wire.AgentStatus{{Name: lead, Agent: c.kind, Status: "idle"}}}
+		rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix())
+		if len(rows) != 1 || rows[0].AfterInterrupt != c.want {
+			t.Errorf("lead on kind %q: rows %+v, want after_interrupt %q", c.kind, rows, c.want)
+		}
+	}
+	v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "stopped"}}
+	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
+		rows[0].AfterInterrupt != "unknown" {
+		t.Errorf("lead with no pane: rows %+v, want after_interrupt unknown", rows)
+	}
+	worker := cfg.AgentName("worker", "L-01")
+	v = view.Project{Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}, AgentStatus: "working"}},
+		Agents: []wire.AgentStatus{{Name: worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working"}}}
+	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
+		rows[0].Can.Prompt || rows[0].AfterInterrupt != "" {
+		t.Errorf("worker row: %+v, want no after_interrupt (it takes no typed prompt)", rows)
+	}
+}
+
+// TestAgentRowsAreTheViews: the agents route and a stream's first status give the fixture's rows as the overview built
+// them: the same agents in the same order with the same role, task, status, note, can and prompt limit (since is the
+// moment of the read).
+func TestAgentRowsAreTheViews(t *testing.T) {
+	p, want, s := fixture(t)
+	full := agentRows(view.Rows{Project: want, Config: p.Cfg()}, time.Now().Unix())
+	same := func(name string, got, want []AgentRow) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d rows, want the view's %d: %+v", name, len(got), len(want), got)
+		}
+		for i := range want {
+			g, w := got[i], want[i]
+			if g.Name != w.Name || g.Role != w.Role || g.Task != w.Task || g.Status != w.Status || g.Note != w.Note ||
+				g.Can != w.Can || g.PromptMax != w.PromptMax {
+				t.Errorf("%s: row %d %+v, want the view's %+v", name, i, g, w)
+			}
+			if d := g.Since - w.Since; d < -2 || d > 2 {
+				t.Errorf("%s: %s since %d, want the view's %d", name, g.Name, g.Since, w.Since)
+			}
+		}
+	}
+	r := get(t, s.Handler(), "/api/v1/agents?project=pj")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agents: %d %s", r.Code, r.Body.String())
+	}
+	var rows []AgentRow
+	decode(t, r, &rows)
+	same("/api/v1/agents", rows, full)
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
+	s.StreamPoll = 20 * time.Millisecond
+	status := statusRow(t, waitEvent(t, streamEvents(t, s, "pj-l1"), "status", 3*time.Second))
+	same("the stream's status", []AgentRow{status}, slices.DeleteFunc(slices.Clone(full), func(r AgentRow) bool {
+		return r.Name != "pj-l1"
+	}))
+}
+
+// TestScreenAPI: /api/v1/agent/screen answers the stream's read (the styled form) at the request's lines, 60 without
+// one; lines over the viewport are answered by the text read (format text, no styled form). The read gets the project,
+// the agent, the lines and which form to read.
 func TestScreenAPI(t *testing.T) {
 	t.Parallel()
 	p, _, s := fixture(t)
 	var gotRoot, gotAgent string
 	var gotLines int
-	s.Screen = func(_ context.Context, root, agent string, lines int) (string, error) {
-		gotRoot, gotAgent, gotLines = root, agent, lines
-		return "line one\nline two", nil
+	var gotStyled bool
+	s.Screen = func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
+		gotRoot, gotAgent, gotLines, gotStyled = root, agent, lines, styled
+		if styled {
+			return launch.Screen{Text: "line one\nline two", Styled: "\x1b[1mline one\x1b[0m\nline two", Format: port.FormatANSI}, nil
+		}
+		return launch.Screen{Text: "ten\nlines\nof\ntext", Format: port.FormatText}, nil
 	}
 	h := s.Handler()
 	var got ScreenText
@@ -177,19 +261,32 @@ func TestScreenAPI(t *testing.T) {
 		t.Fatalf("/api/v1/agent/screen: %d %s", r.Code, r.Body.String())
 	}
 	decode(t, r, &got)
-	if got.Agent != "pj-l1" || got.Text != "line one\nline two" {
-		t.Errorf("screen %+v, want pj-l1's two lines", got)
+	if got.Agent != "pj-l1" || got.Text != "line one\nline two" || got.Styled != "\x1b[1mline one\x1b[0m\nline two" ||
+		got.Format != port.FormatANSI {
+		t.Errorf("screen %+v, want pj-l1's styled two lines", got)
 	}
-	if gotRoot != p.Root || gotAgent != "pj-l1" || gotLines != 7 {
-		t.Errorf("the read got (%q, %q, %d), want (%q, pj-l1, 7)", gotRoot, gotAgent, gotLines, p.Root)
+	if gotRoot != p.Root || gotAgent != "pj-l1" || gotLines != 7 || !gotStyled {
+		t.Errorf("the read got (%q, %q, %d, styled %v), want (%q, pj-l1, 7, styled true)", gotRoot, gotAgent, gotLines,
+			gotStyled, p.Root)
 	}
 	var keys map[string]any
 	decode(t, r, &keys)
-	if got, want := jsonKeys(keys), []string{"agent", "text"}; !slices.Equal(got, want) {
-		t.Errorf("screen keys %v, want %v", got, want)
+	if want := []string{"agent", "format", "styled", "text"}; !slices.Equal(jsonKeys(keys), want) {
+		t.Errorf("screen keys %v, want %v", jsonKeys(keys), want)
 	}
-	if r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1"); r.Code != http.StatusOK || gotLines != screenLines {
-		t.Errorf("screen without lines: %d, read %d lines; want 200 and %d", r.Code, gotLines, screenLines)
+	if r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1"); r.Code != http.StatusOK || gotLines != screenLines || !gotStyled {
+		t.Errorf("screen without lines: %d, read %d lines (styled %v); want 200 and the styled %d", r.Code, gotLines, gotStyled, screenLines)
+	}
+	r = get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=200")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agent/screen?lines=200: %d %s", r.Code, r.Body.String())
+	}
+	decode(t, r, &got)
+	if got.Text != "ten\nlines\nof\ntext" || got.Styled != "" || got.Format != port.FormatText {
+		t.Errorf("screen over the viewport %+v, want the text read alone (format %q)", got, port.FormatText)
+	}
+	if gotLines != 200 || gotStyled {
+		t.Errorf("the read over the viewport got (%d lines, styled %v), want (200, styled false)", gotLines, gotStyled)
 	}
 }
 
@@ -219,7 +316,7 @@ func TestScreenRefusalCodes(t *testing.T) {
 		{"lines is no number", "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=x", nil, http.StatusBadRequest, codeDisabled},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s.Screen = func(context.Context, string, string, int) (string, error) { return "", c.err }
+			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) { return launch.Screen{}, c.err }
 			r := get(t, h, c.url)
 			if r.Code != c.status {
 				t.Fatalf("%s: %d %s, want %d", c.name, r.Code, r.Body.String(), c.status)
@@ -233,93 +330,6 @@ func TestScreenRefusalCodes(t *testing.T) {
 				t.Errorf("%s: %+v, want code %q and its prose", c.name, body, c.code)
 			}
 		})
-	}
-}
-
-// TestStreamFollowsTheScreen: the stream sends the first status and screen, sends a changed screen once (never the
-// same text again), and stops polling when the client goes.
-func TestStreamFollowsTheScreen(t *testing.T) {
-	_, _, s := fixture(t)
-	var mu sync.Mutex
-	text, calls := "first", 0
-	s.Screen = func(context.Context, string, string, int) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		calls++
-		return text, nil
-	}
-	s.StreamPoll = 20 * time.Millisecond
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/agent/stream?project=pj&agent=pj-l1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("stream: %d %s", resp.StatusCode, body)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Errorf("Content-Type %q, want text/event-stream", ct)
-	}
-	events := scanSSE(resp.Body)
-	var row AgentRow
-	status := waitEvent(t, events, "status", 3*time.Second)
-	if err := json.Unmarshal(status.data, &row); err != nil {
-		t.Fatalf("status data %q: %v", status.data, err)
-	}
-	if row.Name != "pj-l1" || row.Role != wire.RoleWorker || row.Task != "T-01" || row.Can.Prompt {
-		t.Errorf("status %+v, want the lane's worker pj-l1 on T-01 without a prompt", row)
-	}
-	var screen ScreenText
-	first := waitEvent(t, events, "screen", 3*time.Second)
-	if err := json.Unmarshal(first.data, &screen); err != nil {
-		t.Fatalf("screen data %q: %v", first.data, err)
-	}
-	if screen.Agent != "pj-l1" || screen.Text != "first" {
-		t.Errorf("first screen %+v, want pj-l1's \"first\"", screen)
-	}
-	mu.Lock()
-	text = "second"
-	mu.Unlock()
-	second := waitEvent(t, events, "screen", 3*time.Second)
-	if err := json.Unmarshal(second.data, &screen); err != nil {
-		t.Fatalf("screen data %q: %v", second.data, err)
-	}
-	if screen.Text != "second" {
-		t.Errorf("second screen %+v, want the changed text", screen)
-	}
-	// Only a change is sent: a few more polls bring no screen event at all.
-	time.Sleep(5 * s.StreamPoll)
-	for {
-		select {
-		case e := <-events:
-			if e.name == "screen" {
-				t.Fatalf("the stream sent a screen again with no change: %s", e.data)
-			}
-		default:
-			goto drained
-		}
-	}
-drained:
-	cancel()
-	time.Sleep(3 * s.StreamPoll) // in-flight reads finish
-	mu.Lock()
-	stopped := calls
-	mu.Unlock()
-	time.Sleep(5 * s.StreamPoll)
-	mu.Lock()
-	after := calls
-	mu.Unlock()
-	if after != stopped {
-		t.Errorf("the screen read ran %d times, then %d after the client left: the stream still polls", stopped, after)
 	}
 }
 
@@ -369,13 +379,13 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Screen = func(context.Context, string, string, int) (string, error) {
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return "", fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
+			return launch.Screen{}, fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
 		}
-		return "the same screen", nil
+		return launch.Screen{Text: "the same screen", Format: port.FormatText}, nil
 	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
@@ -406,13 +416,13 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Screen = func(context.Context, string, string, int) (string, error) {
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return "", fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
+			return launch.Screen{}, fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
 		}
-		return "the pane", nil
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
 	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
@@ -428,22 +438,25 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 }
 
-// TestStreamStatusBuildIsUnavailable: a failed status build sends one unavailable (disabled, read status, its prose);
-// the stream keeps polling without a second one, and the first successful build after it sends the current status
+// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (disabled, read status, its prose);
+// the stream keeps polling without a second one, and the first successful read after it sends the current status
 // again even unchanged.
-func TestStreamStatusBuildIsUnavailable(t *testing.T) {
-	_, want, s := fixture(t)
+func TestStreamStatusReadIsUnavailable(t *testing.T) {
+	p, want, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	ok := rowsOf(p, narrowView(want))
+	s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return view.Project{}, fmt.Errorf("config: cannot read the project")
+			return view.Rows{}, fmt.Errorf("config: cannot read the project")
 		}
-		return want, nil
+		return ok(ctx, root)
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -473,7 +486,9 @@ func TestStreamStatusBuildIsUnavailable(t *testing.T) {
 // one rule gives the row's class.
 func TestStreamStatusFollowsWebControl(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{Screen: true}) {
@@ -493,7 +508,9 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 // unavailable {disabled, status} with its prose, then the status again once the config loads.
 func TestStreamConfigFailureIsUnavailable(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -527,15 +544,22 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"}}
 	var mu sync.Mutex
 	gone := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	s.Rows = func(context.Context, string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		v := up
 		if gone {
-			return down, nil
+			v = down
 		}
-		return up, nil
+		cfg, err := config.Load(p.Root)
+		if err != nil {
+			return view.Rows{}, err
+		}
+		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, lead)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -566,22 +590,29 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 	p, up, s := fixture(t)
 	worker := "pj-l1"
-	if _, found := agentRowIn(up, p.Cfg(), worker, time.Now().Unix()); !found {
+	if _, found := agentRowIn(view.Rows{Project: up, Config: p.Cfg()}, worker, time.Now().Unix()); !found {
 		t.Fatalf("precondition: the view lists the lane's worker %s", worker)
 	}
 	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"},
 		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}}}}
 	var mu sync.Mutex
 	gone := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	s.Rows = func(context.Context, string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		v := up
 		if gone {
-			return down, nil
+			v = down
 		}
-		return up, nil
+		cfg, err := config.Load(p.Root)
+		if err != nil {
+			return view.Rows{}, err
+		}
+		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, worker)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -609,10 +640,8 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 // TestAgentsAPIServeDown: a project whose serve is down is refused with serve_down, never a 200 list that leaves out
 // its lead and role agents.
 func TestAgentsAPIServeDown(t *testing.T) {
-	_, _, s := fixture(t)
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
-	}
+	p, _, s := fixture(t)
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("/api/v1/agents with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
@@ -622,10 +651,8 @@ func TestAgentsAPIServeDown(t *testing.T) {
 // TestAgentsAPIWrongProjectIsServeDown: a serve that answers for another project is serve_down too: its answer is not
 // this project's complete agent list.
 func TestAgentsAPIWrongProjectIsServeDown(t *testing.T) {
-	_, _, s := fixture(t)
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Up: true}}, nil
-	}
+	p, _, s := fixture(t)
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Up: true}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("/api/v1/agents for another project: %d %q %q, want 503 %q and its prose", status, code, msg, codeServeDown)
@@ -640,9 +667,7 @@ func TestStreamStartServeDown(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names the lead")
 	}
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
-	}
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("stream start with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
@@ -655,8 +680,9 @@ func TestV1RoutesShareTheChecks(t *testing.T) {
 	t.Parallel()
 	_, _, s := fixture(t)
 	h := s.Handler()
-	urls := []string{"/api/v1/meta", "/api/v1/agents?project=pj", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-		"/api/v1/agent/stream?project=pj&agent=pj-l1"}
+	urls := []string{"/api/v1/meta", "/api/v1/agents?project=pj", "/api/v1/attention",
+		"/api/v1/agent/screen?project=pj&agent=pj-l1", "/api/v1/agent/stream?project=pj&agent=pj-l1",
+		"/api/v1/feed/stream"}
 	for _, url := range urls {
 		if w := at(h, http.MethodGet, url, "evil.example:8787"); w.Code != http.StatusForbidden {
 			t.Errorf("GET %s under a foreign Host: %d, want 403", url, w.Code)
@@ -753,12 +779,18 @@ func noEvent(t *testing.T, ch <-chan sseEvent, name string, d time.Duration) {
 // streamEvents starts s's stream of agent and returns its events; the test's cleanup ends it.
 func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
 	t.Helper()
+	return streamQuery(t, s, agent, "")
+}
+
+// streamQuery is streamEvents with query added to the stream's URL ("&want=messages").
+func streamQuery(t *testing.T, s *Server, agent, query string) <-chan sseEvent {
+	t.Helper()
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent, nil)
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent+query, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

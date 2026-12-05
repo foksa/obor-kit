@@ -136,12 +136,22 @@ export interface AgentStatus {
   lane?: string;
   task?: string;
   status: string;
+  // Waits is why the agent waits on the owner without a dialog, when serve derives one from its folded state (an
+  // interrupted lane worker or role brief, the lead's owner-wait): the line to show and since when (epoch seconds).
+  waits?: WaitStatus;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
   transcript?: string;
   started?: number;
   hint?: string;
+}
+
+// WaitStatus is an agent's wait on the owner: why it waits (the line the page shows as is) and since when (epoch
+// seconds, the fact's time). A blocked pane's dialog is no wait of its own.
+export interface WaitStatus {
+  why: string;
+  since: number;
 }
 
 export interface MessageStatus {
@@ -310,15 +320,20 @@ export interface LaneDot {
   job?: Job;
 }
 
-// Waiting is an agent whose pane waits for the owner's input (serve's status blocked): its name, role (a lane's
-// worker: "worker", with its lane), since when (epoch seconds; absent: unknown) and its pane's note (what it waits
-// for, as the terminal says: hc's blocked kind and msg; absent: none).
+// Waiting is an agent whose pane waits for the owner's input (serve's status blocked, its blocked flag) or that serve's
+// status says waits on the owner: its name, role (a lane's worker: "worker", with its lane), since when (epoch seconds;
+// absent: unknown), its pane's note (what it waits for, as the terminal says: hc's blocked kind and msg; absent: none),
+// and, for a wait on the owner, why, since when and the line to show. An agent that is both is one entry.
 export interface Waiting {
   agent: string;
   role: string;
   lane?: string;
+  blocked?: boolean;
   since?: number;
   note?: string;
+  waits?: string;
+  waits_since?: number;
+  waits_why?: string;
 }
 
 export interface ProjectsEntry {
@@ -411,6 +426,19 @@ export interface AgentLine {
   line: string;
 }
 
+// Sent is one of the owner's sends to an agent, as its History lists them: the fact's time, the verb (prompt,
+// interrupt or resume), the text's length, where it was sent from, the call id, serve's reply and the text while its
+// prompts row lives.
+export interface Sent {
+  ts: string;
+  verb: string;
+  len?: number;
+  source?: string;
+  call?: string;
+  reply?: string;
+  text?: string;
+}
+
 export interface AgentDetail {
   agent: string;
   status?: string;
@@ -420,6 +448,7 @@ export interface AgentDetail {
   briefs: Prompt[];
   lines: AgentLine[];
   jobs: Prompt[];
+  sent: Sent[];
   background?: Background[];
 }
 
@@ -587,30 +616,104 @@ export interface Can {
   messages: boolean;
 }
 
-// AgentRow is one agent of /api/v1/agents and a stream's status event: its role class (lead, role, drive, worker), its
-// lane's task, its pane's status, note and since (epoch seconds), its verbs, and the longest prompt in bytes its
-// terminal types whole when it can be prompted (absent: no prompt, or none known).
+// AgentRow is one agent of /api/v1/agents and a stream's status event: its project's name when the list spans the
+// machine (absent: the request's project), its role class (lead, role, drive, worker), its lane's task, its pane's
+// status, note and since (epoch seconds), why it waits on the owner when serve knows (waits, waits_since, waits_why),
+// its verbs, the longest prompt in bytes its terminal types whole when it can be prompted (absent: no prompt, or none
+// known), and what its kind leaves in the input after an interrupt (after_interrupt: set on a row that can be
+// prompted; the slot offers "replace the input" only for "restores").
 export interface AgentRow {
+  project?: string;
   name: string;
   role: string;
   task?: string;
   status?: string;
   note?: string;
   since?: number;
+  waits?: string;
+  waits_since?: number;
+  waits_why?: string;
   can: Can;
   prompt_max?: number;
+  after_interrupt?: "empty" | "restores" | "unknown";
 }
 
-// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines.
+// Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's
+// needs-you fact; waiting: an agent blocked at a prompt or waiting on the owner), the agent (waiting only) and the task
+// (a needs-you fact's, or a waiting agent's lane's), why it needs the owner, since when (epoch seconds; absent:
+// unknown), and the console's route that shows it.
+export interface Attention {
+  project: string;
+  kind: "needs_you" | "waiting";
+  agent?: string;
+  task?: string;
+  why: string;
+  since?: number;
+  url: string;
+}
+
+// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines as text, and the
+// styled form they were read from (empty when the terminal gives none) with its format (ansi, vt or text), and the
+// TUI's input area on the text when its kind's rule tells it.
 export interface ScreenText {
   agent: string;
   text: string;
+  styled: string;
+  format: string;
+  chrome?: Chrome; // absent: no rule for the kind, a shell, or no frame found (a dialog): the screen is whole
 }
 
-// Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why. It makes
-// that read's shown value stale until its own event arrives.
+// Chrome is a screen's input area: its rows from..to of the text (0-based, to exclusive: from the area's top to the
+// screen's end, its status rows included) and the draft typed in its box and not sent ("" none).
+export interface Chrome {
+  from: number;
+  to: number;
+  draft: string;
+}
+
+// Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why;
+// the list feed's event also names the project whose read failed. It makes that read's shown value stale until its own
+// event arrives.
 export interface Unavailable {
   code: string;
   read: string;
+  project?: string; // the list feed's project whose read failed; the agent stream leaves it out
   error: string;
+}
+
+// MessageRow is one chat row of an agent's transcript: who (user, assistant, tool or result), its text, when (epoch
+// seconds; absent: none known), the byte offset of its line in the file, a tool call's and its result's id, a tool's
+// name, whether the tool failed and whether the text was cut.
+export interface MessageRow {
+  role: string;
+  text: string;
+  at?: number;
+  off: number;
+  id?: string;
+  name?: string;
+  error?: boolean;
+  cut?: boolean;
+}
+
+// MessagesPage is /api/v1/agent/messages' answer: the agent's session id (the token a stream's messages_session is
+// compared with), the rows of the whole lines between start and end (file offsets); the page before it is asked with
+// before=start, and start 0 is the file's first.
+export interface MessagesPage {
+  session: string;
+  messages: MessageRow[];
+  start: number;
+  end: number;
+}
+
+// MessageEvent is a stream's message event (want messages): the agent and its session id, the rows of the lines the
+// transcript gained and the offset after them; messages is an empty array on an event with no rows that is no reset, so
+// a stream without messages_from first sends its end and the client pages back from there; reset: the file shrank, the
+// session is another one or messages_from is past the file or not a line start, so the rows shown are stale and the
+// stream goes on from end.
+export interface MessageEvent {
+  agent: string;
+  session: string;
+  messages?: MessageRow[];
+  end: number;
+  reset?: boolean;
 }

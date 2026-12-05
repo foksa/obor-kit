@@ -24,6 +24,8 @@
   --ui-line-height: 1.45;
   --ui-font-sans: var(--sans);
   --ui-font-mono: var(--mono);
+  --ui-touch: 44px; /* the smallest touch target: a phone's buttons and the console's box */
+  --ui-touch-lg: 48px; /* a phone sheet's actions */
   --ui-icon-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6l4 4 4-4'/%3E%3C/svg%3E");
   --ui-icon-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
   --ui-icon-minus: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M3.5 8h9'/%3E%3C/svg%3E");
@@ -111,6 +113,45 @@
   --tint: 12%;
   --shadow: 0 12px 32px rgba(20, 24, 30, 0.14);
 }
+/* the terminal surface (the screen block): dark in both themes. The --term-* colours are sgr.ts's palette (the TUIs'
+   colours are drawn as sent on it); the page's own marks inside it (the dialog mark, the chips, text selection) take
+   the dark tokens */
+.term {
+  color-scheme: dark;
+  --term-bg: #121416;
+  --term-fg: #c9ced6;
+  --term-link: #6aa6f8;
+  --term-gutter: 12px; /* a row's side padding, inside its painted background */
+  --term-0: #1f2226;
+  --term-1: #f26d6d;
+  --term-2: #4cc38a;
+  --term-3: #f2b441;
+  --term-4: #6aa6f8;
+  --term-5: #b39dfa;
+  --term-6: #4fc1d0;
+  --term-7: #c9ced6;
+  --term-8: #6b727c;
+  --term-9: #ff8a8a;
+  --term-10: #6fdca6;
+  --term-11: #ffcf6b;
+  --term-12: #8fbcff;
+  --term-13: #cdb9ff;
+  --term-14: #7fd8e3;
+  --term-15: #e6e8eb;
+  --surface: #15171a;
+  --surface-2: #1a1d21;
+  --sunk: #121416;
+  --line: #262a30;
+  --line-strong: #2e333a;
+  --fg: #e6e8eb;
+  --fg-2: #c9ced6;
+  --muted: #8b929c;
+  --faint: #6b727c;
+  --accent: #f0895a;
+  --wait: #f2b441;
+  --tint: 14%;
+}
+.term ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }

@@ -1,0 +1,40 @@
+[Extensions]
+  obor.js
+
+
+ Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link probe, then the file
+ path .obor/config.json
+
+
+ The user is asking me to reply with only Markdown containing:
+ 1. The letters "SCL" followed by the result of 2+3 (which is 5)
+ 2. Then the link probe
+ 3. Then the file path .obor/config.json
+
+ So that would be:
+ SCL5 probe .obor/config.json
+
+ Let me format this as Markdown:
+
+ SCL5 probe .obor/config.json
+
+
+ Run the shell command sleep 20 and wait for it to finish. Then reply with only the letters SCW followed by the result
+ of 3+4.
+
+
+ The user wants me to run sleep 20 and wait for it to finish, then reply with "SCW" followed by 3+4 (which is 7).
+
+ Let me run the sleep command with a timeout that's longer than 20 seconds to ensure it completes.
+
+
+ $ sleep 20 (timeout 30s)
+
+ Elapsed 2.0s
+
+
+── ⠦ Working ──────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+/private/var/folders/w3/xdqfwbtx3l5c7h990s0pr3_m0000gn/T/obc-pi-1004074540/proj-wt/L-01 (task/T-1)
+↑4.6k ↓286 $0.006 1.2%/200k (auto)                                                (anthropic) claude-haiku-4-5 • medium

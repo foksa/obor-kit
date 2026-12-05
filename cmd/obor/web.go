@@ -121,20 +121,25 @@ func webTerminal(env project.Env, root string) (port.Terminal, error) {
 	return terminal(cfg, env)
 }
 
-// webScreen is obor web's screen read of an agent: the one screen read (`obor read`'s, launch.Screen), through the
-// project's terminal as its config names it now.
-func webScreen(env project.Env) func(ctx context.Context, root, agent string, lines int) (string, error) {
-	return func(ctx context.Context, root, agent string, lines int) (string, error) {
+// webScreen is obor web's screen read of an agent: the terminal's styled read (launch.Styled), or its text read
+// (launch.Screen, format text) when the request asks for more lines than the viewport, through the project's terminal as
+// its config names it now.
+func webScreen(env project.Env) func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
+	return func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
 		cfg, err := config.Load(root)
 		if err != nil {
-			return "", err
+			return launch.Screen{}, err
 		}
 		t, err := terminal(cfg, env)
 		if err != nil {
-			return "", err
+			return launch.Screen{}, err
 		}
 		l := &launch.Launcher{Cfg: cfg, H: t.Control, Out: io.Discard}
-		return l.Screen(ctx, agent, lines)
+		if !styled {
+			text, err := l.Screen(ctx, agent, lines)
+			return launch.Screen{Text: text, Format: port.FormatText}, err
+		}
+		return l.Styled(ctx, agent, lines)
 	}
 }
 

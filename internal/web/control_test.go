@@ -32,8 +32,19 @@ func TestPromptAndInterruptViaWeb(t *testing.T) {
 	calls := spy.all()
 	if len(calls) != 1 || calls[0].method != wire.MethodOwnerPrompt || calls[0].root != p.Root ||
 		calls[0].c.Agent != "" || calls[0].c.Role != "" || calls[0].c.To != "pj-lead" || calls[0].c.CallID != "c-1" ||
-		calls[0].c.Note != "look at it" || calls[0].c.Source != "web" {
-		t.Fatalf("serve was asked %+v, want one owner prompt of pj-lead, call c-1, from the web", calls)
+		calls[0].c.Note != "look at it" || calls[0].c.Source != "web" || calls[0].c.Clear {
+		t.Fatalf("serve was asked %+v, want one owner prompt of pj-lead, call c-1, from the web, no clear", calls)
+	}
+	// the body's clear is the request's: the page replaces the input line first.
+	w = post(h, "/api/v1/agent/prompt",
+		`{"project":"pj","agent":"pj-lead","text":"replace it","clear":true,"call_id":"c-3"}`, DefaultListen)
+	if w.Code != http.StatusOK {
+		t.Fatalf("prompt with clear: %d %s", w.Code, w.Body.String())
+	}
+	calls = spy.all()
+	if len(calls) != 2 || calls[1].method != wire.MethodOwnerPrompt || calls[1].c.Note != "replace it" ||
+		!calls[1].c.Clear {
+		t.Fatalf("serve was asked %+v, want the second owner prompt with clear", calls)
 	}
 
 	spy.reply = "INTERRUPTED pj-lead (pane w1:p1)"
@@ -42,9 +53,9 @@ func TestPromptAndInterruptViaWeb(t *testing.T) {
 		t.Fatalf("interrupt: %d %s", w.Code, w.Body.String())
 	}
 	calls = spy.all()
-	if len(calls) != 2 || calls[1].method != wire.MethodInterrupt || calls[1].root != p.Root ||
-		calls[1].c.Agent != "pj-lead" || calls[1].c.Role != "" || calls[1].c.CallID != "c-2" ||
-		calls[1].c.Source != "web" {
+	if len(calls) != 3 || calls[2].method != wire.MethodInterrupt || calls[2].root != p.Root ||
+		calls[2].c.Agent != "pj-lead" || calls[2].c.Role != "" || calls[2].c.CallID != "c-2" ||
+		calls[2].c.Source != "web" {
 		t.Fatalf("serve was asked %+v, want one interrupt of pj-lead, call c-2, from the web", calls)
 	}
 }

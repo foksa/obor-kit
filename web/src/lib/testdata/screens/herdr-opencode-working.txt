@@ -1,0 +1,39 @@
+
+     Switched variant to default
+
+  ┃
+  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link [probe](https://
+  ┃  example.com/sc-probe), then the file path .obor/config.json
+  ┃
+
+     SCL5 probe .obor/config.json
+
+     Build · DeepSeek V4.1 Flash 1017 · 1.8s · 12.4 tok/s
+
+  ┃
+  ┃  Run the shell command `sleep 20` and wait for it to finish. Then reply with only the letters SCW followed by the
+  ┃  result of 3+4.
+  ┃
+
+     + Thought · 371ms
+
+  ┃
+  ┃  ⠇ sleep 20
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝ esc interrupt                                                      ↓ 1 shell · 5.4K (1%)  ctrl+p commands

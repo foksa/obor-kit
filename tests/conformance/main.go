@@ -4,9 +4,11 @@
 // docs/research/agent-driver-deep-dive.md §6, the cases' design). It is a
 // program behind the conformance build tag, outside `go test ./...`: run it with
 // `make conformance [KIND=herdr|claude|codex|opencode|agy|pi|plugin|hc|rex] [TIER=static|live] [TURN=1]
-// [TERMINAL=hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
+// [TERMINAL=herdr|hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
 // live_hc.go and live_rex.go, live only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
-// instead of herdr). Each
+// instead of herdr; TERMINAL=herdr: each kind's worker started through obor's herdr adapter for the while-working row
+// WW-L1 alone (live_working.go), which the hc and Rex tiers run too; SCREEN=1 with a TERMINAL: the screen rows SC-L0
+// and SC-L1 in place of WW-L1, live_screen.go). Each
 // check prints one line, `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them
 // (CAP: docs/research/agent-cli-and-herdr-capabilities.md, the tools' facts).
 // The exit status is 1 when any check FAILs. A tool that is not installed, or a check that cannot run (no auth, no
@@ -16,8 +18,9 @@
 // hooks.go: one row per kind's hook transport, the shim's and OpenCode's against a stub guard and agy's through the
 // obor this tree builds; guard_transport.go: the shared row, every transport's answer to the calls the guard must
 // deny) and live (live.go: one throwaway herdr session per kind, the agents started interactively in its panes; model
-// calls only with TURN=1, one "Reply with exactly OK" per kind). Two kinds' live tiers always make the calls their rows
-// need: pi's extension's proof (a listed MCP tool, the guard's block, the Stop hook's block) is one tiny prompt on the
+// calls only with TURN=1, a "Reply with exactly OK" after each of the interrupt row's two turns per kind). Two kinds'
+// live tiers always make the calls their rows need: pi's extension's proof (a listed MCP tool, the guard's block, the
+// Stop hook's block) is one tiny prompt on the
 // cheapest Anthropic model, and its two resume rows (PI-L8, PI-L9) one each, so `TIER=live KIND=pi` always makes those
 // three calls (TURN=1 adds the inbox row's turn); claude's CC-L10 (a worker's start, one job_next turn and its tool
 // list) is one turn on the kind's starter model, so `TIER=live KIND=claude` makes that one call.
@@ -140,6 +143,8 @@ func main() {
 			liveOnHC(run, turn)
 		case "rex":
 			liveOnRex(run, turn)
+		case "herdr":
+			liveOnHerdr(run, turn)
 		default:
 			live(run, turn)
 		}

@@ -18,8 +18,8 @@ import (
 )
 
 // manifest is the stub kind's describe reply.
-const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","resume":true,"sessions":true,
-"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
+const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","resume":true,
+"sessions":true,"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
 "dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"]},
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
 "mcp_lane":{"how":"STUB_CONFIG (the start's config)","registered":true}}`
@@ -135,6 +135,14 @@ var calls = []call{
 			}
 			return d.Socket + " " + strings.Join(d.Lines, ","), ""
 		}},
+	{"chrome", `{"version":1,"ok":true,"chrome":{"from":1,"to":3,"draft":"hi"}}`,
+		func(k *plugin.Kind, log *bytes.Buffer) (string, string) {
+			c, ok := k.Chrome([]string{"a", "b", "c"})
+			if !ok {
+				return "", strings.TrimSpace(log.String())
+			}
+			return fmt.Sprintf("%d %d %s", c.From, c.To, c.Draft), ""
+		}},
 }
 
 // TestCalls: per call, a good reply's result, and a malformed reply, another version, an error field and a non-zero
@@ -146,6 +154,7 @@ func TestCalls(t *testing.T) {
 		"install":   "start STUB_CONFIG (the start's config) registered",
 		"turn":      "t1 limit 2026-11-08T18:00:00Z",
 		"deliver":   "/s a,b",
+		"chrome":    "1 3 hi",
 	}
 	for _, c := range calls {
 		for _, r := range []struct{ name, body, err string }{
@@ -317,6 +326,84 @@ func TestContext(t *testing.T) {
 	}
 }
 
+// Messages is turn {what: messages}: the request carries the chunk, the reply's rows come back with every field and ok
+// as known; ok false is not known. The manifest's messages is Caps.Messages (absent: false).
+func TestMessages(t *testing.T) {
+	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"messages":[`+
+		`{"role":"tool","text":"ls","at":"2026-12-05T10:00:00.5Z","off":7,"id":"t1","name":"Bash"},`+
+		`{"role":"result","text":"boom","at":"2026-12-05T10:00:01Z","off":42,"id":"t1","error":true}]}`))
+	if k.Caps().Messages {
+		t.Error("a manifest without messages: Caps.Messages true")
+	}
+	msgs, known := k.Messages([]byte("a\nb\n"))
+	want := []agents.Message{
+		{Role: "tool", Text: "ls", At: time.Date(2026, 12, 5, 10, 0, 0, 5e8, time.UTC), Off: 7, ID: "t1", Name: "Bash"},
+		{Role: "result", Text: "boom", At: time.Date(2026, 12, 5, 10, 0, 1, 0, time.UTC), Off: 42, ID: "t1", Error: true},
+	}
+	if !known || len(msgs) != len(want) {
+		t.Fatalf("Messages = %+v, %v; want %+v, known", msgs, known, want)
+	}
+	for i, m := range msgs {
+		if w := want[i]; m.Role != w.Role || m.Text != w.Text || !m.At.Equal(w.At) || m.Off != w.Off || m.ID != w.ID ||
+			m.Name != w.Name || m.Error != w.Error || m.Cut {
+			t.Errorf("row %d = %+v, want %+v", i, m, w)
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call  string `json:"call"`
+		What  string `json:"what"`
+		Chunk string `json:"chunk"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "turn" || req.What != "messages" || req.Chunk != "a\nb\n" {
+		t.Errorf("request %s (%v): want turn {what: messages, chunk \"a\\nb\\n\"}", b, err)
+	}
+	k, _ = kind(t, reply(`{"version":1,"ok":false,"messages":[]}`))
+	if msgs, known := k.Messages([]byte("{}\n")); known || len(msgs) != 0 {
+		t.Errorf("ok false: Messages = %+v, %v; want none, not known", msgs, known)
+	}
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","messages":true}`), "exit 1")
+	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().Messages {
+		t.Errorf("a manifest with messages: true: Caps.Messages false (%v)", err)
+	}
+}
+
+// Chrome is the chrome call: the request carries the rows, the reply's area comes back with ok; ok false is no area.
+// The manifest's chrome is Caps.Chrome (absent: false).
+func TestChrome(t *testing.T) {
+	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"chrome":{"from":2,"to":5,"draft":"run it\nthen stop"}}`))
+	if k.Caps().Chrome {
+		t.Error("a manifest without chrome: Caps.Chrome true")
+	}
+	c, ok := k.Chrome([]string{"a", "", "─", "❯ run it"})
+	if want := (agents.Chrome{From: 2, To: 5, Draft: "run it\nthen stop"}); !ok || c != want {
+		t.Errorf("Chrome = %+v, %v; want %+v, ok", c, ok, want)
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call string   `json:"call"`
+		Rows []string `json:"rows"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "chrome" ||
+		!slices.Equal(req.Rows, []string{"a", "", "─", "❯ run it"}) {
+		t.Errorf("request %s (%v): want chrome {rows: [a, \"\", ─, ❯ run it]}", b, err)
+	}
+	k, _ = kind(t, reply(`{"version":1,"ok":false,"chrome":{"from":1,"to":2}}`))
+	if c, ok := k.Chrome([]string{"a", "b"}); ok || c != (agents.Chrome{}) {
+		t.Errorf("ok false: Chrome = %+v, %v; want none", c, ok)
+	}
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","chrome":true}`), "exit 1")
+	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().Chrome {
+		t.Errorf("a manifest with chrome: true: Caps.Chrome false (%v)", err)
+	}
+}
+
 // The context read is bounded by its own timeout, shorter than turn's (it runs inside a lead's hook and under serve's
 // lock): a reply slower than it is no context, while a turn read of the same speed is answered.
 func TestContextTimeout(t *testing.T) {
@@ -482,7 +569,7 @@ func TestManifestFromCache(t *testing.T) {
 	k := plugin.New("stub", stubCmd, state)
 	caps := k.Caps()
 	if caps.Status != agents.StatusTranscript || !caps.Resume || !caps.Sessions || !caps.Transcript || caps.Hooks != agents.HooksNone ||
-		caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
+		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
 		t.Errorf("Caps = %+v", caps)
 	}
 	if !agents.TurnsRead(k) {
@@ -640,6 +727,8 @@ func TestManifestChecks(t *testing.T) {
 		{`{"version":2,"name":"stub","status":"terminal"}`, "reply version 2"},
 		{`{"version":1,"name":"stub","status":"busy"}`, `manifest status "busy"`},
 		{`{"version":1,"name":"stub","status":"hooks","caps":{"hooks":"sometimes"}}`, `caps.hooks "sometimes"`},
+		{`{"version":1,"name":"stub","status":"hooks","caps":{"after_interrupt":"sometimes"}}`,
+			`caps.after_interrupt "sometimes"`},
 		{`{"version":1,"name":"stub","status":"hooks","not_ready":{"pattern":"("}}`, "not_ready.pattern"},
 		{`{"version":1,"name":"stub","status":"hooks","not_ready":{}}`, "one of them"},
 	} {
@@ -657,6 +746,15 @@ func TestManifestChecks(t *testing.T) {
 		t.Errorf("Check of a good manifest: %v", err)
 	} else if !slices.Equal(k.Efforts(), []string{"low", "high"}) {
 		t.Errorf("Check's kind: efforts %q, want the manifest's (low, high)", k.Efforts())
+	}
+	// a manifest that names no fact leaves it unknown, not empty.
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal"}`), "exit 1")
+	k, err := agents.Plugins.Check("stub", stubCmd)
+	if err != nil || k == nil {
+		t.Fatalf("Check of a minimal manifest: %v", err)
+	}
+	if got := k.Caps().AfterInterrupt; got != agents.AfterInterruptUnknown {
+		t.Errorf("a manifest without after_interrupt: %q, want %q", got, agents.AfterInterruptUnknown)
 	}
 	if _, err := agents.Plugins.Check("stub", "/no/such/obor-kind"); err == nil {
 		t.Error("Check of a missing command: no error")

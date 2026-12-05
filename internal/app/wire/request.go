@@ -389,17 +389,19 @@ type OwnerTypedReq struct {
 
 func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 
-// OwnerPromptReq is the owner's own prompt to an agent (obor prompt <agent> "<text>", obor web): To the agent (the
-// lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb). The envelope
-// names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, a draft
-// in the input kept, and records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED
-// <agent> …. A refusal of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed. A web-sourced
-// prompt is refused (Disabled) while the project's web.control is off; a cli-sourced one is never gated.
+// OwnerPromptReq is the owner's own prompt to an agent (obor prompt <agent> "<text>" [--clear], obor web): To the agent
+// (the lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb), Clear to
+// replace the input line first (the kind's clear keys) instead of keeping its draft and typing after it. The envelope
+// names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, and
+// records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED <agent> …. A refusal
+// of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed. A web-sourced prompt is refused
+// (Disabled) while the project's web.control is off; a cli-sourced one is never gated.
 type OwnerPromptReq struct {
 	Envelope
 	To     string `json:"to"`
 	Text   string `json:"note"`
 	Source string `json:"source"`
+	Clear  bool   `json:"clear,omitempty"`
 }
 
 func (OwnerPromptReq) Method() string { return MethodOwnerPrompt }
@@ -513,9 +515,10 @@ func (MergePreviewReq) Method() string { return MethodMergePreview }
 // Agent (this request's one exception to the envelope's caller: it names the target, not the caller; the owner and the
 // web have no agent name), and Source where the caller ran it ("cli", "web"). Serve sends the agent's kind's interrupt
 // keys to the pane its identity table proves and nothing else: the agent keeps running, and what the input holds after
-// it is the kind's. The fact records the agent, Source, a lane worker's open task and the call's reply. Refused with a
-// code (integrator, no_agent, stopped, not_identified, disabled): the integrator, no call id or agent, no source, an
-// unknown or stopped agent, two panes claiming it, and a web-sourced interrupt while the project's web.control is off.
+// it is the kind's. The fact records the sender (the owner, or the lead by its role), the agent, Source, a lane worker's
+// open task and the call's reply. Refused with a code (integrator, no_agent, stopped, not_identified, disabled): the
+// integrator, no call id or agent, no source, an unknown or stopped agent, two panes claiming it, and a web-sourced
+// interrupt while the project's web.control is off.
 type InterruptReq struct {
 	Envelope
 	Source string `json:"source,omitempty"`

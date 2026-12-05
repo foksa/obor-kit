@@ -148,8 +148,8 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "inbox": true, "hook_answers": true, "resume": true, "model_arg": true,
-			"app": "antigravity"},
+		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "unknown", "inbox": true, "hook_answers": true,
+			"resume": true, "model_arg": true, "app": "antigravity"},
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME"},
@@ -687,7 +687,7 @@ func turn(in request) map[string]any {
 			reset = t.Format(time.RFC3339)
 		}
 		return map[string]any{"limited": true, "reset": reset}
-	case "last", "session":
+	case "last", "session", "messages":
 		return map[string]any{"ok": false}
 	}
 	return map[string]any{"error": fmt.Sprintf("turn: no what %q", in.What)}

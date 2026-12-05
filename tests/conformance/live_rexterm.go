@@ -139,6 +139,10 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		return
 	}
 	poll(10*time.Second, func() bool { p, err := cl.Pane(ctx, pane); return err == nil && p.Status == "" })
+	if screenProbe() {
+		scShell(control, "rex", pane, rexForms(rl, pane), func() string { return scRexExtra(rl) })
+		start.Args = scArgs(kind, start.Args)
+	}
 
 	where1 := at("internal/rex/control.go", "func (cl *Client) Start") + ", internal/app/shellpane (Start), " + rexPlan
 	t0 := time.Now()
@@ -167,6 +171,14 @@ func rexTermKind(bin, root, kind string, turn bool) {
 			at("internal/project/pane.go", "func PaneOf"))
 	} else {
 		rexTermIdentity(l, kind, pane)
+	}
+	switch {
+	case screenProbe():
+		scRow(control, kind, "rex", pane, rexForms(rl, pane), turn)
+	case turn:
+		wwRow(control, kind, "rex", pane, l.lane, wwRead(l, kind, func() string { s, _ := cl.Recent(ctx, pane, 300); return s }))
+	default:
+		report("SKIP", "WW-L1", kind+" on rex: needs TURN=1 (model calls)", wwPlan)
 	}
 	rexQuit(cl, k, pane)
 	rexTermContract(control, cl, kind, l.lane, pane, start, k)
