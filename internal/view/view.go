@@ -93,6 +93,7 @@ type Serve struct {
 	// wire.Status.Skew). The reader prints it.
 	Skew     string `json:"skew,omitempty"`
 	Project  bool   `json:"project"`             // serve has this project loaded
+	Starting bool   `json:"starting,omitempty"`  // it has read no terminal snapshot yet: its agents are not known
 	Merging  bool   `json:"merging"`             // its merge loop runs for it
 	LogError string `json:"log_error,omitempty"` // its event log's last append error
 	PID      int    `json:"pid,omitempty"`       // the serve that answered (its serve.flock's pid)
@@ -278,7 +279,7 @@ func serveOf(v *Project, ss wire.Status, err error, p *checks.LaneTable, bg map[
 	v.Serve.Up, v.Serve.Since, v.Serve.Terminal, v.Serve.TerminalNote, v.Serve.Skew = true, ss.Since, ss.Connected, ss.TerminalNote, ss.Skew
 	v.Serve.SinceTime, _ = time.Parse(time.RFC3339, ss.Since)
 	if x := ss.Project; x != nil && filepath.Clean(x.Root) == filepath.Clean(p.Root) {
-		ps, v.Serve.Project = *x, true
+		ps, v.Serve.Project, v.Serve.Starting = *x, true, x.Starting
 	}
 	for _, r := range ps.Running {
 		v.Running = append(v.Running, Running{Step: r.Step, Task: r.Task, Command: runningCommand(p, r),

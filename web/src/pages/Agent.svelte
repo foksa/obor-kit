@@ -11,7 +11,7 @@
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
   import {
-    chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, type Chat, type Session,
+    chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, statusStale, type Chat, type Session,
   } from "../client/session";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
@@ -54,7 +54,7 @@
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   void followAgent(api, project, id, stream.signal, (s) => {
     session = s;
-    page.observe(id, s.row, s.stale.status);
+    page.observe(id, s.row, statusStale(s));
   }, undefined, reader);
   onMount(() => {
     page.subscribe(id);

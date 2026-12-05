@@ -5,75 +5,168 @@
 import { ApiError, INDETERMINATE, type Client, type Reply, type StreamEvent } from "./api";
 import type { AgentRow, MessageEvent, MessageRow, MessagesPage, ScreenText, Unavailable } from "./types";
 
+// WARN_MS is how long a read may fail before its view says so: a serve restart or a short hiccup heals within it, and
+// until then each view keeps its last value with no warning.
+export const WARN_MS = 5000;
+
+// Failure is a read that does not answer now: the prose its warning shows, its refusal code ("": none) and since when
+// it fails (ms).
+export interface Failure {
+  why: string;
+  code: string;
+  since: number;
+}
+
+// failing is a read's failure after one more failed answer (code, why) at now: a read that already fails keeps the
+// time its failure began, whatever the newer answer says.
+export function failing(prev: Failure | null, code: string, why: string, now: number): Failure {
+  return { why, code, since: prev ? prev.since : now };
+}
+
+// warning is what failure f shows at now ("": nothing): its prose once it has lasted warnMs, or at once for a refusal
+// that does not heal by itself (disabled: web control off, a config that does not load).
+export function warning(f: Failure | null, now: number, warnMs = WARN_MS): string {
+  if (!f) return "";
+  return f.code === "disabled" || now - f.since >= warnMs ? f.why : "";
+}
+
 // Session is what the stream says of one agent: its row (null: none read yet), its last screen event (its text and
-// styled form; null: none read yet), why each shown value is stale ("": current), and the stream's refusal at its
-// start (null: none).
+// styled form; null: none read yet), the failure of each read and of the stream itself (null: it answers), and what
+// the views show of them (shown): why each value is stale ("": no warning) and the stream's refusal at its start
+// (null: none shown).
 export interface Session {
   row: AgentRow | null;
   screen: ScreenText | null;
+  failed: { status: Failure | null; screen: Failure | null; stream: Failure | null };
   stale: { status: string; screen: string };
   refused: { code: string; text: string } | null;
 }
 
-export const emptySession = (): Session => ({ row: null, screen: null, stale: { status: "", screen: "" }, refused: null });
+export const emptySession = (): Session => ({
+  row: null, screen: null, failed: { status: null, screen: null, stream: null }, stale: { status: "", screen: "" }, refused: null,
+});
 
-// applyEvent is s after one stream event: a status or a screen is current again; an unavailable makes the read it
-// names stale (the other keeps its state), as the route's contract says.
-export function applyEvent(s: Session, e: StreamEvent): Session {
+// applyEvent is s after one stream event at now: any event says the stream answers; a status or a screen is current
+// again; an unavailable makes the read it names fail (the other keeps its state), as the route's contract says. What
+// the views show follows from shown.
+export function applyEvent(s: Session, e: StreamEvent, now: number): Session {
+  const failed = { ...s.failed, stream: null };
   switch (e.event) {
     case "status":
-      return { ...s, row: e.data as AgentRow, stale: { ...s.stale, status: "" }, refused: null };
+      return { ...s, row: e.data as AgentRow, failed: { ...failed, status: null } };
     case "screen":
-      return { ...s, screen: e.data as ScreenText, stale: { ...s.stale, screen: "" }, refused: null };
+      return { ...s, screen: e.data as ScreenText, failed: { ...failed, screen: null } };
     case "unavailable": {
       const u = e.data as Unavailable;
       const why = u.error || u.code || "unavailable";
-      if (u.read === "status") return { ...s, stale: { ...s.stale, status: why } };
-      if (u.read === "screen") return { ...s, stale: { ...s.stale, screen: why } };
-      if (u.read === "messages") return s; // the chat reader's (chatEvent)
-      return { ...s, stale: { status: why, screen: why } };
+      if (u.read === "status") return { ...s, failed: { ...failed, status: failing(s.failed.status, u.code, why, now) } };
+      if (u.read === "screen") return { ...s, failed: { ...failed, screen: failing(s.failed.screen, u.code, why, now) } };
+      if (u.read === "messages") return { ...s, failed }; // the chat reader's (chatReader)
+      return { ...s, failed: {
+        ...failed, status: failing(s.failed.status, u.code, why, now), screen: failing(s.failed.screen, u.code, why, now),
+      } };
     }
   }
-  return s;
+  return { ...s, failed };
 }
 
-// lost is s with the stream gone (why): both shown values are stale until their events arrive again.
-export function lost(s: Session, why: string): Session {
-  return { ...s, stale: { status: why, screen: why } };
+// lost is s with the stream gone at now (why, and the refusal's code when it was refused at its start): both values
+// fail until the next stream's first event.
+export function lost(s: Session, why: string, code: string, now: number): Session {
+  return { ...s, failed: { ...s.failed, stream: failing(s.failed.stream, code, why, now) } };
+}
+
+// shown is s with what the views show at now: each value's warning is its own read's (warning), else the stream's,
+// and the stream's refusal shows with the stream's warning. A failure of the status read leaves the screen's warning
+// to the screen read.
+export function shown(s: Session, now: number, warnMs = WARN_MS): Session {
+  const stream = warning(s.failed.stream, now, warnMs);
+  const f = s.failed.stream;
+  return {
+    ...s,
+    stale: {
+      status: warning(s.failed.status, now, warnMs) || stream,
+      screen: warning(s.failed.screen, now, warnMs) || stream,
+    },
+    refused: stream && f?.code ? { code: f.code, text: refusalText(f.code, f.why) } : null,
+  };
+}
+
+// statusStale is why s's row is not current now, whether its warning shows yet or not ("": current): the status
+// read's failure, else the stream's. The writes' evidence reads it (observe), never the delayed warning.
+export function statusStale(s: Session): string {
+  return s.failed.status?.why || s.failed.stream?.why || "";
+}
+
+// nextWarning is how long from now until a failure of s that shows nothing yet would show (null: none waits).
+export function nextWarning(s: Session, now: number, warnMs = WARN_MS): number | null {
+  let next: number | null = null;
+  for (const f of [s.failed.status, s.failed.screen, s.failed.stream]) {
+    if (!f || warning(f, now, warnMs)) continue;
+    const wait = f.since + warnMs - now;
+    if (next === null || wait < next) next = wait;
+  }
+  return next;
 }
 
 const RETRY_MS = 3000; // a stream that ended or was refused is opened again after this
 
-// followAgent keeps an agent's stream open until signal aborts, handing each new Session to onChange; a stream that
-// ends, breaks or is refused marks both values stale (a refusal also as refused) and is opened again after retryMs.
-// With a chat reader the stream wants messages too, from the reader's end and session once it has them, and hands
-// the reader its events: its rows are stale while the stream is gone, current again with the next stream's first event.
+// followAgent keeps an agent's stream open until signal aborts, handing each new Session to onChange (shown, and again
+// when a failure has lasted warnMs); a stream that ends, breaks or is refused fails both values (a refusal also
+// shows as refused) and is opened again after retryMs. With a chat reader the stream wants messages too, from the
+// reader's end and session once it has them, and hands the reader its events: its rows are stale while the stream's
+// failure shows, current again with the next stream's first event.
 export async function followAgent(
   client: Client, project: string, agent: string, signal: AbortSignal, onChange: (s: Session) => void,
-  retryMs = RETRY_MS, chat?: ChatReader,
+  retryMs = RETRY_MS, chat?: ChatReader, warnMs = WARN_MS,
 ) {
   let s = emptySession();
+  let chatStale = "";
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const show = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    if (signal.aborted) return;
+    const now = Date.now();
+    s = shown(s, now, warnMs);
+    const why = warning(s.failed.stream, now, warnMs);
+    if (chat && why !== chatStale) {
+      chatStale = why;
+      chat.stale(why);
+    }
+    onChange(s);
+    const wait = nextWarning(s, now, warnMs);
+    if (wait !== null) timer = setTimeout(show, wait);
+  };
+  signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   while (!signal.aborted) {
     let first = true;
     const on = (e: StreamEvent) => {
-      if (chat && first) chat.stale("");
+      if (chat && first) {
+        chatStale = "";
+        chat.stale("");
+      }
       first = false;
-      if (chat?.event(e)) return;
-      s = applyEvent(s, e);
-      onChange(s);
+      if (chat?.event(e)) {
+        if (s.failed.stream) {
+          s = { ...s, failed: { ...s.failed, stream: null } };
+          show();
+        }
+        return;
+      }
+      s = applyEvent(s, e, Date.now());
+      show();
     };
     const from = chat ? resumeFrom(chat.chat) : {};
     try {
       await client.stream(project, agent, on, signal, chat ? ["status", "screen", "messages"] : undefined, from.from, from.session);
-      s = lost(s, "the stream ended");
+      s = lost(s, "the stream ended", "", Date.now());
     } catch (e) {
       if (signal.aborted) return;
       const err = e as ApiError;
-      s = lost(s, err.message);
-      if (err.code) s = { ...s, refused: { code: err.code, text: refusalText(err.code, err.message) } };
+      s = lost(s, err.message, err.code ?? "", Date.now());
     }
-    chat?.stale(s.stale.status);
-    onChange(s);
+    show();
     await new Promise<void>((r) => {
       const t = setTimeout(r, retryMs);
       signal.addEventListener("abort", () => { clearTimeout(t); r(); }, { once: true });

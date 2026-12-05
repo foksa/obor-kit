@@ -693,6 +693,89 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestStreamStartingServeIsNotNoAgent: a serve that answers before it has read its terminal lists no lead yet: the
+// stream sends one unavailable serve_down (the starting prose), never no_agent, and the lead's row again once serve
+// lists it; an answer of a serve that is not starting and does not list the lead still sends no_agent.
+func TestStreamStartingServeIsNotNoAgent(t *testing.T) {
+	cases := []struct {
+		name     string
+		starting bool
+		code     string
+		msg      string
+	}{
+		{"a starting serve lists no lead yet", true, codeServeDown, errServeStarting},
+		{"a serve that is up lists no lead", false, codeNoAgent, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, _, s := fixture(t)
+			lead := p.Cfg().AgentName("lead", "")
+			if lead == "" {
+				t.Fatal("precondition: the config names the lead")
+			}
+			up := view.Project{Serve: view.Serve{Up: true, Project: true},
+				Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle", Age: 5}}
+			after := view.Project{Serve: view.Serve{Up: true, Project: true, Starting: tc.starting}}
+			var mu sync.Mutex
+			switched := false
+			s.Rows = func(context.Context, string) (view.Rows, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				v := up
+				if switched {
+					v = after
+				}
+				cfg, err := config.Load(p.Root)
+				if err != nil {
+					return view.Rows{}, err
+				}
+				return view.Rows{Project: v, Config: cfg}, nil
+			}
+			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+				return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+			}
+			s.StreamPoll = 20 * time.Millisecond
+			events := streamEvents(t, s, lead)
+			if first := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); first.Name != lead {
+				t.Fatalf("first status %+v, want the lead's row", first)
+			}
+			mu.Lock()
+			switched = true
+			mu.Unlock()
+			code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second))
+			if code != tc.code || read != readStatus || (tc.msg != "" && msg != tc.msg) {
+				t.Errorf("unavailable %q %q %q, want code %q, read %q and prose %q", code, read, msg, tc.code, readStatus, tc.msg)
+			}
+			noEvent(t, events, "unavailable", 5*s.StreamPoll)
+			mu.Lock()
+			switched = false
+			mu.Unlock()
+			if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != lead {
+				t.Errorf("recovered status %+v, want the lead's row again", again)
+			}
+		})
+	}
+}
+
+// TestStreamStartStartingServe: a stream started while serve has not read its terminal is serve_down for an agent the
+// config names (the lead, not listed yet), and no_agent for one it does not.
+func TestStreamStartStartingServe(t *testing.T) {
+	p, _, s := fixture(t)
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names the lead")
+	}
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Up: true, Project: true, Starting: true}})
+	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
+	if status != http.StatusServiceUnavailable || code != codeServeDown || msg != errServeStarting {
+		t.Errorf("stream start of the lead, serve starting: %d %q %q, want 503 %q %q", status, code, msg, codeServeDown, errServeStarting)
+	}
+	status, code, _ = refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent=pj-nobody"))
+	if status != http.StatusNotFound || code != codeNoAgent {
+		t.Errorf("stream start of an unknown agent, serve starting: %d %q, want 404 %q", status, code, codeNoAgent)
+	}
+}
+
 // TestAgentsAPIServeDown: a project whose serve is down is refused with serve_down, never a 200 list that leaves out
 // its lead and role agents.
 func TestAgentsAPIServeDown(t *testing.T) {

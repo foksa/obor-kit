@@ -49,6 +49,33 @@ func TestStatusStartedIsTheLastStartTry(t *testing.T) {
 // TestStatusPendingAfterMergeFailure: a failed after_merge from the real loop, its intent held for obor resume, is a
 // pending step with the failure's reason — not a running one with a growing elapsed. (The reason's fold and the failure's
 // time are TestPendingStepsWaitForTheirEffect's.)
+// A serve that answers before it has read a terminal snapshot says it is starting, with no agents (it does not know
+// them yet); once its first stream connects it lists the panes' agents and is no longer starting.
+func TestStatusStartingUntilTheFirstSnapshot(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t)
+		release, reached := r.holdSubscribe()
+		defer release()
+		r.launch()
+		<-reached
+		<-r.app.Loaded()
+		st := r.app.Status()
+		if st.Project == nil || st.Connected {
+			t.Fatalf("precondition: the project loaded and no stream connected, got %+v", st)
+		}
+		if !st.Project.Starting || len(st.Project.Agents) != 0 {
+			t.Errorf("before the first snapshot: starting %v, agents %+v; want starting and none", st.Project.Starting, st.Project.Agents)
+		}
+		release()
+		r.waitFor("connected", func() bool { return r.app.Status().Connected })
+		st = r.app.Status()
+		if st.Project.Starting || len(st.Project.Agents) == 0 {
+			t.Errorf("after the first snapshot: starting %v, agents %+v; want not starting and the panes' agents", st.Project.Starting, st.Project.Agents)
+		}
+	})
+}
+
 func TestStatusPendingAfterMergeFailure(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
