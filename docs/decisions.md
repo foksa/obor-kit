@@ -9,6 +9,15 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (owner, against the recommendation): **no font scaling of the Screen, also not a bounded desktop step**
+  (advice `docs/research/narrow-screen-advice.md` option F, 10 px floor): the Screen stays at its size and the page's
+  reflow handles any gap.
+- 2026-12-05 (trial default: owner asked for a robust fix and the advisor's model was taken, `narrow-screen-advice.md`):
+  every Screen row is blank, rule, grid or text; text rows wrap whether or not they join (held rows too); a list marker
+  is a paragraph's prefix; the block has one horizontal scroller (only for a grid row wider than the panel); the
+  agent page keeps one scroll area per region (the Screen's viewport, the History pane), the rail and History's
+  prompts and drafts stop scrolling. Tasks T-1852, T-1853. Real reflow by pane size (hc, Rex) is parked with the push
+  decision after T-1839.
 - 2026-12-05 (owner): **"obor web carries no PTY stream" is a default from the advisor's recommendation, not an owner
   requirement**; it is reopened on probe T-1839's findings (push latency and cost per terminal, per-client size).
 - 2026-12-05 (owner, lead's call on the rest): **the Screen on a narrow panel reflows plain paragraph rows** (rejoined where
