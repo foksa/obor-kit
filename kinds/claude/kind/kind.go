@@ -49,6 +49,7 @@ type request struct {
 	What        string            `json:"what"`
 	Tail        string            `json:"tail"`
 	Chunk       string            `json:"chunk"`
+	Rows        []string          `json:"rows"`
 	Error       string            `json:"error"`
 	Details     string            `json:"details"`
 	At          string            `json:"at"`
@@ -94,6 +95,9 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 		reply = map[string]any{"how": how, "registered": registered, "static": static}
 	case "turn":
 		reply = turn(in)
+	case "chrome":
+		c, ok := Chrome(in.Rows)
+		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "deliver":
 		reply = deliver(in.Text, in.Record)
 	case "project-warnings":
@@ -115,7 +119,8 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // after the first poll submits it (never into the dialog). Headless: claude has no headless subcommand; its headless
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
-// obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows.
+// obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
+// the input area on a screen's rows (Chrome).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -134,6 +139,7 @@ func describe() map[string]any {
 		"mcp_lane":         map[string]any{"call": true},
 		"project_warnings": true,
 		"messages":         true,
+		"chrome":           true,
 		"project_config":   SettingsFile,
 		"mcp_project_file": MCPFile,
 		// --bare skips the plugin's hooks, and an inline --settings with disableAllHooks turns them off: both drop

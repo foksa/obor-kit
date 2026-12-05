@@ -67,6 +67,10 @@ type Kind interface {
 	// chunk is of this kind's format (a part of only bookkeeping lines is known with no rows). Callers use
 	// MessagesOf, which asks only a kind with Caps.Messages and cuts tool and result text.
 	Messages(chunk []byte) (msgs []Message, known bool)
+	// Chrome is the TUI's input area on a screen's rows (ScreenRows: row i is the page's row i), found from text and
+	// from the bottom up by the kind's own rule; ok false: no frame of this kind's on the rows (a dialog, a shell, a
+	// screen its rule does not know). Callers use ChromeOf, which asks only a kind with Caps.Chrome.
+	Chrome(rows []string) (c Chrome, ok bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
@@ -518,6 +522,7 @@ type Caps struct {
 	Status   Status
 	Sessions bool // Session reads the session a transcript begins with: launch reports a fresh start's
 	Messages bool // Messages reads chat rows from its transcript (MessagesOf asks no other kind)
+	Chrome   bool // Chrome finds its TUI's input area on a screen (ChromeOf asks no other kind)
 	// NamedSession: a fresh start names its session id (Start.Session: obor's choice, recorded before the start) and
 	// its transcript is the path the session itself reports: obor is the only source of its session ids, so herdr's
 	// agent_session is never adopted for a resume.
