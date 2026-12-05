@@ -219,13 +219,14 @@ export function callId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-// Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task, an answer's keys to the
+// Target is what a write goes to: a prompt (clear: its input line replaced first) or an interrupt to an agent, a resume
+// to a task, an answer's keys to the
 // dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed; its draft is
 // the free-text answer typed for that dialog), a start of a
 // stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
 // belong to their target, never to the row the stream shows now.
 export type Target =
-  | { kind: "prompt"; agent: string }
+  | { kind: "prompt"; agent: string; clear?: boolean }
   | { kind: "interrupt"; agent: string }
   | { kind: "answer"; agent: string; keys: string[] }
   | { kind: "start"; agent: string; fresh: boolean }
@@ -535,9 +536,10 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 function restoredTarget(v: unknown): Target | null {
   if (!isRecord(v)) return null;
-  if ((v.kind === "prompt" || v.kind === "interrupt") && typeof v.agent === "string" && v.agent) {
-    return { kind: v.kind, agent: v.agent };
+  if (v.kind === "prompt" && typeof v.agent === "string" && v.agent) {
+    return v.clear === true ? { kind: "prompt", agent: v.agent, clear: true } : { kind: "prompt", agent: v.agent };
   }
+  if (v.kind === "interrupt" && typeof v.agent === "string" && v.agent) return { kind: "interrupt", agent: v.agent };
   if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
     v.keys.every((k) => typeof k === "string")) {
     return { kind: "answer", agent: v.agent, keys: v.keys as string[] };
@@ -617,7 +619,7 @@ export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 export function writeTo(client: Client, project: string): Write {
   return (t, text, call_id) => {
     switch (t.kind) {
-      case "prompt": return client.prompt({ project, agent: t.agent, text, call_id });
+      case "prompt": return client.prompt({ project, agent: t.agent, text, call_id, ...(t.clear ? { clear: true } : {}) });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
       case "answer": return client.answer(project, t.agent, t.keys, text, call_id);
       case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });

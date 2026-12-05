@@ -170,6 +170,88 @@ describe("ControlSlot: the control per row", () => {
   });
 });
 
+describe("ControlSlot: the prompt box while it works and after an interrupt", () => {
+  const REPLACE = "Replace its input line";
+  // restoring is the lead, working, of a kind that restores the interrupted prompt into its input line
+  const restoring = (status = "working"): AgentRow =>
+    ({ ...lead({ prompt: true, interrupt: true }, status), after_interrupt: "restores", while_working: "steers" });
+  const option = (t: Element) => t.querySelector<HTMLElement>(".poption [data-slot='checkbox']");
+  const checked = (t: Element) => option(t)?.getAttribute("aria-checked");
+  const clearOf = (b: object) => (b as { clear?: unknown }).clear;
+  // interrupt is the header's Interrupt from this page, answered done
+  async function interrupt(props: { writes: Writes; write: Parameters<typeof submit>[2] }, id = "id-int") {
+    await submit(() => props.writes, (w) => (props.writes = w), props.write, { kind: "interrupt", agent: "pj-lead" }, "", id);
+    await flush();
+  }
+
+  test.each([
+    ["working, steers", "working", "steers", "Prompt pj-lead — it reads this after its current step"],
+    ["working, queued", "working", "queued", "Prompt pj-lead — it reads this after its turn"],
+    ["idle, steers", "idle", "steers", "Prompt pj-lead — typed into its pane as yours"],
+  ] as const)("the placeholder: %s", async (_, status, ww, want) => {
+    const { target } = await render({ ...lead({ prompt: true }, status), while_working: ww });
+    expect(area(target, "Prompt pj-lead").placeholder).toBe(want);
+  });
+
+  test.each([
+    ["a kind that restores, no interrupt from this page", "restores", false],
+    ["an interrupt from this page, a kind that leaves the input empty", "empty", true],
+  ] as const)("no replace option: %s", async (_, after, interrupted) => {
+    serve(ok("INTERRUPTED pj-lead"));
+    const { target, props } = await render({ ...restoring(), after_interrupt: after });
+    if (interrupted) {
+      await interrupt(props);
+      expect(props.writes.settled.map((s) => s.target.kind), "precondition: the interrupt is done").toEqual(["interrupt"]);
+    }
+    expect(area(target, "Prompt pj-lead"), "precondition: the prompt box").toBeDefined();
+    expect(option(target)).toBeNull();
+    expect(labels(target)).toEqual(["Prompt pj-lead"]);
+  });
+
+  test("after this page's interrupt to a kind that restores: the option, off; on, one send goes with clear, then it is off", async () => {
+    const sent = serve(ok("INTERRUPTED pj-lead"), ok("PROMPTED pj-lead"), ok("PROMPTED pj-lead"));
+    const { target, props } = await render(restoring());
+    expect(option(target), "precondition: no option before the interrupt").toBeNull();
+    await interrupt(props);
+    await status(props, restoring("idle"));
+    expect(labels(target)).toEqual(["Prompt pj-lead", REPLACE]);
+    expect(checked(target), "off by default").toBe("false");
+
+    await click(option(target)!, REPLACE);
+    expect(checked(target), "on").toBe("true");
+    await typeAndSend(target, "Prompt pj-lead", "Send", "do this instead");
+    expect(sent.slice(1).map((w) => [w.url, w.body.text, clearOf(w.body)])).toEqual([
+      ["/api/v1/agent/prompt", "do this instead", true],
+    ]);
+    expect(option(target), "the replaced input ends the offer").toBeNull();
+
+    await typeAndSend(target, "Prompt pj-lead", "Send", "and this");
+    expect(clearOf(sent[2].body), "the next send keeps the input line").toBeUndefined();
+  });
+
+  test("a clear send's partial reply: serve's line on the status line, the draft kept, the option shown and off", async () => {
+    const why = "prompt: pj-lead's input line was cleared (ctrl+u), then nothing was typed into its pane: term: agent blocked: permission";
+    const sent = serve(ok("INTERRUPTED pj-lead"), () => json(400, { error: why }), ok("PROMPTED pj-lead"));
+    const { target, props } = await render(restoring("idle"));
+    await interrupt(props);
+    await click(option(target)!, REPLACE);
+    await typeAndSend(target, "Prompt pj-lead", "Send", "do this instead");
+    expect(clearOf(sent[1].body), "precondition: sent with clear").toBe(true);
+
+    const out = target.querySelector(".out");
+    expect(out?.getAttribute("data-state")).toBe("refused");
+    expect(out?.getAttribute("role")).toBe("alert");
+    expect(outcomes(target)).toEqual([why]);
+    expect(area(target, "Prompt pj-lead").value, "the draft stays to send again").toBe("do this instead");
+    expect(checked(target), "the option is off").toBe("false");
+
+    await click(button(target, "Send"), "Send");
+    expect(sent.slice(2).map((w) => [w.body.text, clearOf(w.body)]), "the resend types into the cleared line").toEqual([
+      ["do this instead", undefined],
+    ]);
+  });
+});
+
 describe("ControlSlot: Start a stopped agent", () => {
   const stopped = (name: string, r: string, c: Parameters<typeof can>[0]): AgentRow =>
     ({ name, role: r, status: "stopped", can: can(c) });
