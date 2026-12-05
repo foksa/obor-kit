@@ -1,0 +1,1 @@
+{"type":"user","uuid":"u0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"user","content":[{"type":"text","text":"from a text block"}]},"origin":{"kind":"human"}}

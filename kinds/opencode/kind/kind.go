@@ -289,7 +289,7 @@ func turn(in request) map[string]any {
 		}
 		return map[string]any{"ok": true, "context": map[string]any{"tokens": c.Tokens,
 			"at": c.At.UTC().Format(time.RFC3339), "ttl": ""}}
-	case "last", "session":
+	case "last", "session", "messages":
 		return map[string]any{"ok": false}
 	}
 	return map[string]any{"error": fmt.Sprintf("turn: no what %q", in.What)}

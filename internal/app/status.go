@@ -20,6 +20,7 @@ func (a *App) Status() wire.Status {
 	defer a.mu.Unlock()
 	st := wire.Status{Since: a.since.UTC().Format(time.RFC3339), Connected: a.connected, TerminalNote: a.terminalNote()}
 	if p := a.p; p != nil {
+		w, waiting := p.ownerWaitAt(now) // the lead's row shows it (agentWait) and the status carries it
 		ps := wire.ProjectStatus{Name: p.name, Root: p.root, Merging: p.merging, Agents: []wire.AgentStatus{}, Tasks: []wire.TaskStatus{},
 			Facts: []event.Record{}}
 		if err := p.log.Err(); err != nil {
@@ -46,6 +47,9 @@ func (a *App) Status() wire.Status {
 			names[as.Name] = true
 			if l, ok := p.laneOf(o.pane.Cwd); ok {
 				as.Lane, as.Task = l.Name, l.Task
+			}
+			if why, since, ok := p.agentWait(as, w, waiting); ok {
+				as.Waits = &wire.WaitStatus{Why: why, Since: since.Unix()}
 			}
 			if agent, ok := p.reg.WhoIs(o.pane); ok {
 				if s, ok := p.session(agent); ok {
@@ -162,7 +166,6 @@ func (a *App) Status() wire.Status {
 			w := p.folded.watches[set]
 			ps.Watches = append(ps.Watches, wire.WatchStatus{Task: set, By: w.by, Note: w.note, Since: w.at.Unix()})
 		}
-		w, waiting := p.ownerWaitAt(now)
 		if waiting { // whatever the pipeline does: obor status and the page show it busy or idle
 			ps.OwnerWait = &wire.OwnerWaitStatus{Why: w.why, Since: w.at.Unix()}
 		}
@@ -359,4 +362,26 @@ func (p *proj) firstUnpaused(types []string, now time.Time) string {
 		}
 	}
 	return ""
+}
+
+// The lines an agent's row and the waiting list carry for an agent that waits on the owner (wire.WaitStatus.Why).
+const (
+	waitTaskInterrupted  = "interrupted by the owner: resume its task"
+	waitBriefInterrupted = "interrupted by the owner: prompt it to go on"
+)
+
+// agentWait is the wait on the owner serve knows of as now (under mu), if any: its lane task's interrupt, its open
+// brief's interrupted turn, or the owner-wait in force on the lead. It returns the line the page shows as is and since
+// when. A blocked pane's dialog is no wait of its own.
+func (p *proj) agentWait(as wire.AgentStatus, owner ownerWait, waiting bool) (why string, since time.Time, ok bool) {
+	if as.Task != "" && p.interrupted(as.Task) {
+		return waitTaskInterrupted, p.interruptAt(as.Task), true
+	}
+	if b := p.out.Brief(as.Name); b != nil && b.Interrupted() {
+		return waitBriefInterrupted, b.InterruptAt(), true
+	}
+	if waiting && as.Name == p.out.Lead() {
+		return owner.why, owner.at, true
+	}
+	return "", time.Time{}, false
 }

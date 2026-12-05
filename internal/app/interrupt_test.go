@@ -107,6 +107,27 @@ func TestInterruptEachTarget(t *testing.T) {
 	}
 }
 
+// The interrupt fact records its sender: the owner's is owner, the lead's is its role (the request's envelope names the
+// target, not the caller, so the request carries no lead name).
+func TestInterruptFactRecordsSender(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, role, want string }{
+		{"owner", "", "owner"},
+		{"lead", "lead", "lead"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := interruptHarness(t)
+			if _, err := interrupt(h, "pj-l-01", "cli", "c1", c.role); err != nil {
+				t.Fatalf("interrupt by %s: %v", c.name, err)
+			}
+			if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].From != c.want {
+				t.Errorf("interrupt facts %+v, want one from %q", facts, c.want)
+			}
+		})
+	}
+}
+
 // A stopped agent is refused with code stopped, a name no proof holds with no_agent, two panes claiming it with
 // not_identified, and a serve not connected to the terminal with not_identified too: nothing is sent and no fact is
 // recorded.

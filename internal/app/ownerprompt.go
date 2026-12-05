@@ -97,7 +97,7 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 			reply += "; " + wire.OwnerTypedEnded + why
 		}
 	}
-	d := event.OwnerPrompt{To: c.To, Pane: w.Pane.ID, Len: len(c.Text), Source: c.Source, Call: c.CallID, Reply: reply}
+	d := event.OwnerPrompt{From: "owner", To: c.To, Pane: w.Pane.ID, Len: len(c.Text), Source: c.Source, Call: c.CallID, Reply: reply}
 	seq, ok := a.recordSeq(p, event.Record{Task: event.PromptTask, Step: event.StepOwnerPrompt, Kind: event.KindFact}, d)
 	if !ok {
 		return "", fmt.Errorf("prompt: typed into %s's pane %s, but the event log of %s refused its record", c.To,

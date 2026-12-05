@@ -493,8 +493,8 @@ func (k *Kind) Install(kit string, env func(string) string) agents.Install {
 	return in
 }
 
-// turn runs turn with what (last, session, reset or context) and its fields, under turn's timeout (what context:
-// the context timeout); a failure goes to Log.
+// turn runs turn with what (last, session, reset, context or messages) and its fields, under turn's timeout (what
+// context: the context timeout); a failure goes to Log.
 func (k *Kind) turn(what string, req map[string]any, reply any) bool {
 	if _, err := k.manifest(); err != nil {
 		fmt.Fprintf(Log, "obor: %v\n", err)
@@ -568,6 +568,32 @@ func (k *Kind) Context(tail []byte) (agents.Context, bool) {
 	}
 	c := r.Context
 	return agents.Context{Tokens: c.Tokens, At: parseTime(c.At), TTL: c.TTL}, true
+}
+
+// Messages runs turn {what: messages, chunk}: the reply's rows as the kind gives them (agents.MessagesOf cuts them),
+// known its ok.
+func (k *Kind) Messages(chunk []byte) ([]agents.Message, bool) {
+	var r struct {
+		OK       bool `json:"ok"`
+		Messages []struct {
+			Role  string `json:"role"`
+			Text  string `json:"text"`
+			At    string `json:"at"`
+			Off   int    `json:"off"`
+			ID    string `json:"id"`
+			Name  string `json:"name"`
+			Error bool   `json:"error"`
+		} `json:"messages"`
+	}
+	if !k.turn("messages", map[string]any{"chunk": string(chunk)}, &r) || !r.OK {
+		return nil, false
+	}
+	msgs := make([]agents.Message, 0, len(r.Messages))
+	for _, m := range r.Messages {
+		msgs = append(msgs, agents.Message{Role: m.Role, Text: m.Text, At: parseTime(m.At), Off: m.Off, ID: m.ID,
+			Name: m.Name, Error: m.Error})
+	}
+	return msgs, true
 }
 
 // Reset runs turn {what: reset, error, details, at}.

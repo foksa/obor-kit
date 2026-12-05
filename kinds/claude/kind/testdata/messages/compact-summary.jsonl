@@ -1,0 +1,2 @@
+{"type":"system","subtype":"compact_boundary","uuid":"b0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z"}
+{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","isCompactSummary":true,"message":{"role":"user","content":"This session is being continued from a previous conversation."}}

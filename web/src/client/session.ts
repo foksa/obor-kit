@@ -134,12 +134,14 @@ export interface Draft {
   text: string;
 }
 
-// Writes is a page's drafts and the last send to each target, both keyed by targetKey, and the sends that settled
-// during this page's life ("Sent from this page", newest first).
+// Writes is a page's drafts and the last send to each target, both keyed by targetKey, the sends that were done
+// during this tab's life ("Sent from this page", newest first), and the target of the newest send from the console
+// (last, a targetKey; absent: none), which the status line shows.
 export interface Writes {
   drafts: Record<string, Draft>;
   sent: Record<string, Sent>;
   settled: Sent[];
+  last?: string;
 }
 
 export const emptyWrites = (): Writes => ({ drafts: {}, sent: {}, settled: [] });
@@ -188,15 +190,19 @@ export function begin(w: Writes, t: Target, text: string, id: string): Writes {
 }
 
 // finish is w with answer a to the send id to t, recorded at now. A send that is not t's last any more changes nothing;
-// done clears t's draft only while it still equals the text submitted, so edits made since stay. A re-ask's answer
-// that is still indeterminate keeps the first indeterminate time, so the bounded re-ask has one window.
+// done clears t's draft only while it still equals the text submitted, so edits made since stay, and joins the
+// settled list once, now: replacing, dismissing or settling the send later loses nothing. A re-ask's answer that is
+// still indeterminate keeps the first indeterminate time, so the bounded re-ask has one window.
 export function finish(w: Writes, t: Target, id: string, a: Answer, now = Date.now()): Writes {
   const k = targetKey(t);
   const s = w.sent[k];
   if (!s || s.callId !== id) return w;
   const at = a.state === "indeterminate" && s.state === "indeterminate" ? s.at || now : now;
-  const next = { ...w, sent: { ...w.sent, [k]: { ...s, ...a, at } } };
-  return a.state === "done" && draftOf(w, t) === s.text ? setDraft(next, t, "") : next;
+  const sent: Sent = { ...s, ...a, at };
+  let next: Writes = { ...w, sent: { ...w.sent, [k]: sent } };
+  if (a.state !== "done") return next;
+  if (!next.settled.some((o) => o.callId === id)) next = { ...next, settled: [sent, ...next.settled] };
+  return draftOf(w, t) === s.text ? setDraft(next, t, "") : next;
 }
 
 // dismiss is w without t's last send; a pending one stays.
@@ -209,7 +215,9 @@ export function dismiss(w: Writes, t: Target): Writes {
 }
 
 // The outcomes table (docs/ui/agent-control.md) as rules: one status line, newest wins; a message tied to the agent's
-// state clears itself when that state ends; only a send that may have landed waits for the owner.
+// state clears itself when that state ends; only a send that may have landed waits for the owner. The rules are pure:
+// a send, the evidence the store has read (Evidence) and a clock; the store runs them after every change and at the
+// next deadline (nextDeadline, nextAsk).
 export const DONE_MS = 10_000; // a done line goes after this even if no status event arrives
 export const BLOCKED_MS = 5_000; // a blocked refusal waits this long for the stream to report the dialog
 export const REASK_EVERY_MS = 5_000; // an indeterminate send asks serve again this often
@@ -221,9 +229,56 @@ export function asking(s: Sent, now = Date.now()): boolean {
   return s.state === "indeterminate" && now - s.at < REASK_FOR_MS;
 }
 
+// nextAsk is when an indeterminate send is asked again after time after (ms): the next REASK_EVERY_MS step from its
+// first indeterminate answer (s.at), at most REASK_FOR_MS after it; 0 when its window has no step left (or s is not
+// indeterminate).
+export function nextAsk(s: Sent, after: number): number {
+  if (s.state !== "indeterminate") return 0;
+  const t = s.at + (Math.floor(Math.max(0, after - s.at) / REASK_EVERY_MS) + 1) * REASK_EVERY_MS;
+  return t <= s.at + REASK_FOR_MS ? t : 0;
+}
+
+// Seen is one agent's newest status row as the store read it: the row, when that row was first read fresh (ms), and
+// why the status read is stale now ("": fresh).
+export interface Seen {
+  row: AgentRow;
+  at: number;
+  stale: string;
+}
+
+// Evidence is what the store has read of the project's agents: each agent's newest row, keyed by agent name, and when
+// the project's newest fresh status row came (ms; 0: none).
+export interface Evidence {
+  rows: Record<string, Seen>;
+  status: number;
+}
+
+export const noEvidence = (): Evidence => ({ rows: {}, status: 0 });
+
+// observe is ev after one read of agent's status (a stream event: the session's row and its status staleness) at now.
+// A fresh row becomes the agent's newest, read now, and the project's newest fresh status (the same row read again
+// keeps its time: a screen event adds nothing); a stale read keeps the row but marks it stale, so it settles nothing
+// until a fresh one comes.
+export function observe(ev: Evidence, agent: string, row: AgentRow | null, stale: string, now: number): Evidence {
+  const prev = ev.rows[agent];
+  if (stale === "") {
+    if (!row || (prev && prev.row === row && prev.stale === "")) return ev;
+    return { rows: { ...ev.rows, [agent]: { row, at: now, stale: "" } }, status: now };
+  }
+  if (!prev || prev.stale === stale) return ev;
+  return { ...ev, rows: { ...ev.rows, [agent]: { ...prev, stale } } };
+}
+
+// markStale is ev with agent's row marked stale (why), so it settles nothing until a fresh observation replaces it; a row
+// already stale keeps its own reason. The store marks the last row of an agent no page subscribes to any more.
+export function markStale(ev: Evidence, agent: string, why: string): Evidence {
+  const prev = ev.rows[agent];
+  if (!prev || prev.stale !== "") return ev;
+  return { ...ev, rows: { ...ev.rows, [agent]: { ...prev, stale: why } } };
+}
+
 // interruptSeen is whether a status began after the interrupt's answer: the next status, which ends "Turn ended".
-const interruptSeen = (s: Sent, row: AgentRow | null): boolean =>
-  !!row && row.since !== undefined && row.since * 1000 >= s.at;
+const interruptSeen = (s: Sent, row: AgentRow): boolean => row.since !== undefined && row.since * 1000 >= s.at;
 
 export const isBlockedRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "blocked";
 
@@ -231,59 +286,98 @@ export const isBlockedRefusal = (s: Sent): boolean => s.state === "refused" && s
 const ownRow = (s: Sent, row: AgentRow): boolean =>
   s.target.kind === "resume" ? row.task === s.target.task : row.name === s.target.agent;
 
-// afterBlocked is a blocked refusal after one settle (null: gone). Only fresh status evidence moves it: the status read
-// current (stale "") and a row of its own agent. A blocked row marks it blockedSeen (the Answer line takes over); a row
-// that is not blocked drops it once the dialog was seen and ended, or once BLOCKED_MS has passed since the refusal
-// without the stream reporting the dialog. With the status unavailable it stays as it is, whatever event came.
-export function afterBlocked(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): Sent | null {
-  if (stale !== "" || !row || !ownRow(s, row)) return s;
-  if (row.status === "blocked") return s.blockedSeen ? s : { ...s, blockedSeen: true };
+// ownSeen is the newest fresh row of s's own target (null: none): another agent's row, or a row whose status read is
+// stale now, is no evidence for s.
+function ownSeen(ev: Evidence, s: Sent): Seen | null {
+  let best: Seen | null = null;
+  for (const e of Object.values(ev.rows)) {
+    if (e.stale !== "" || !ownRow(s, e.row)) continue;
+    if (!best || e.at > best.at) best = e;
+  }
+  return best;
+}
+
+// afterBlocked is a blocked refusal after one settle (null: gone). Only its own agent's fresh row moves it, whenever
+// that row was read: a blocked row marks it blockedSeen (the Answer line takes over); a row that is not blocked drops
+// it once the dialog was seen and ended, or once BLOCKED_MS has passed since the refusal without the stream reporting
+// the dialog. With no fresh row of its own (none read, or the status read stale) it stays as it is.
+export function afterBlocked(s: Sent, ev: Evidence, now = Date.now()): Sent | null {
+  const seen = ownSeen(ev, s);
+  if (!seen) return s;
+  if (seen.row.status === "blocked") return s.blockedSeen ? s : { ...s, blockedSeen: true };
   return s.blockedSeen || now - s.at >= BLOCKED_MS ? null : s;
 }
 
-// gone is whether a send's outcome has gone away by now, by the outcomes table: a done send once the agent works or
-// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (a blocked one by afterBlocked, a
-// pane again, web control on, serve answering again); never a pending or indeterminate one, nor a refusal that only
-// Dismiss clears.
-export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): boolean {
+// gone is whether a send's outcome has gone away by now, by the outcomes table, on its own target's fresh row read
+// since its answer: a done send once the agent works or after DONE_MS (an interrupt's on the next status); a refusal
+// once its cause ended (a blocked one by afterBlocked, a pane again, web control on, and serve_down, project-wide, on
+// any fresh status of the project since); never a pending or indeterminate one, nor a refusal that only Dismiss clears.
+export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
+  const seen = ownSeen(ev, s);
+  const row = seen && seen.at >= s.at ? seen.row : null;
   if (s.state === "done") {
-    if (s.target.kind === "interrupt") return interruptSeen(s, row) || now - s.at >= DONE_MS;
+    if (s.target.kind === "interrupt") return (!!seen && interruptSeen(s, seen.row)) || now - s.at >= DONE_MS;
     return row?.status === "working" || now - s.at >= DONE_MS;
   }
   if (s.state !== "refused") return false;
   switch (s.code) {
-    case "blocked": return afterBlocked(s, row, stale, now) === null;
+    case "blocked": return afterBlocked(s, ev, now) === null;
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);
-    case "serve_down": return stale === "";
+    case "serve_down": return ev.status > 0 && ev.status >= s.at;
   }
   return false;
 }
 
-// settle is w without the sends whose outcomes have gone away, a blocked refusal marked as afterBlocked says; a done one
-// joins the settled-sends list ("Sent from this page"), newest first, once.
-export function settle(w: Writes, row: AgentRow | null, stale: string, now = Date.now()): Writes {
+// settle is w without the sends whose outcomes have gone away by now, a blocked refusal marked as afterBlocked says.
+export function settle(w: Writes, ev: Evidence, now = Date.now()): Writes {
   let next = w;
   for (const [k, s] of Object.entries(w.sent)) {
     if (isBlockedRefusal(s)) {
-      const after = afterBlocked(s, row, stale, now);
+      const after = afterBlocked(s, ev, now);
       if (after === s) continue;
       if (after) {
         next = { ...next, sent: { ...next.sent, [k]: after } };
         continue;
       }
-    } else if (!gone(s, row, stale, now)) continue;
+    } else if (!gone(s, ev, now)) continue;
     next = dismiss(next, s.target);
-    if (s.state === "done" && !next.settled.some((o) => o.callId === s.callId)) {
-      next = { ...next, settled: [s, ...next.settled] };
-    }
   }
   return next;
 }
 
-// tooLong is whether text is past a prompt's byte limit (0: no limit): the status line says so while typing and the
-// text is never sent.
+// nextDeadline is the next time after now (ms) a send's outcome may go by the clock alone (0: none): a done line's
+// DONE_MS, a blocked refusal's BLOCKED_MS while the dialog was not seen. The store settles again then, with the
+// evidence it holds.
+export function nextDeadline(w: Writes, now: number): number {
+  let due = 0;
+  for (const s of Object.values(w.sent)) {
+    let t = 0;
+    if (s.state === "done") t = s.at + DONE_MS;
+    else if (isBlockedRefusal(s) && !s.blockedSeen) t = s.at + BLOCKED_MS;
+    if (t > now && (!due || t < due)) due = t;
+  }
+  return due;
+}
+
+const open = (s: Sent) => s.state === "pending" || s.state === "indeterminate";
+
+// shownSend is the one send the status line shows on the console of the agent whose row is row: the newest (w.last)
+// unless another may still land, which then waits in its place. Every target's send shows (the slot labels another
+// target's), except a blocked refusal to this agent (or its task) while the row is blocked or the dialog was seen:
+// the agent's Answer line speaks for it.
+export function shownSend(w: Writes, row: AgentRow | null): Sent | null {
+  const answered = (s: Sent) => isBlockedRefusal(s) && !!row && ownRow(s, row) && (!!s.blockedSeen || row.status === "blocked");
+  const all = Object.values(w.sent).filter((s) => !answered(s));
+  const newest = w.last ? all.find((s) => targetKey(s.target) === w.last) ?? null : null;
+  const waiting = all.filter(open);
+  if (newest && (open(newest) || !waiting.length)) return newest;
+  return waiting[0] ?? newest;
+}
+
+// tooLong is whether text is past a prompt's byte limit (0: no limit): the prompt box says so while typing and never
+// sends it.
 export function tooLong(text: string, limit: number): boolean {
   return limit > 0 && new TextEncoder().encode(text).length > limit;
 }
@@ -293,9 +387,11 @@ export function tooLong(text: string, limit: number): boolean {
 export const answerNote = (keys: string[]): string => `Pressed ${keys.join(" ")} · waiting for the screen`;
 export const noteGone = (at: number, eventAt: number): boolean => eventAt > at;
 
-// restoreWrites is saved writes as a page can use them: its drafts and sends come back, and a send saved as pending
-// comes back indeterminate, because no request is behind it any more: it may have landed, so Ask again asks with its
-// call id (serve's first answer) and Discard drops it. A value that is not saved writes is an empty set.
+// restoreWrites is saved writes as a page can use them: its drafts, sends and newest target come back (a save without
+// one takes the target of its newest send by time), and a send saved as pending or indeterminate comes back
+// indeterminate with its re-ask window over, because no request is behind it any more: it may have landed, so it waits
+// for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. A value that is not
+// saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 
 function restoredTarget(v: unknown): Target | null {
@@ -321,7 +417,7 @@ function restoredSent(v: unknown): Sent | null {
     reply: typeof v.reply === "string" ? v.reply : "",
     code: typeof v.code === "string" ? v.code : "",
     why: typeof v.why === "string" ? v.why : "",
-    at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
+    at: state !== "pending" && state !== "indeterminate" && typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
     ...(v.blockedSeen === true ? { blockedSeen: true } : {}),
   };
 }
@@ -347,6 +443,11 @@ export function restoreWrites(data: unknown): Writes {
       const s = restoredSent(v);
       if (s?.state === "done") w.settled.push(s);
     }
+  }
+  if (typeof data.last === "string" && data.last) w.last = data.last;
+  else {
+    const newest = Object.values(w.sent).reduce<Sent | null>((n, s) => (!n || s.at > n.at ? s : n), null);
+    if (newest) w.last = targetKey(newest.target);
   }
   return w;
 }

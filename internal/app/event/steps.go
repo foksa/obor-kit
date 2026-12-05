@@ -174,9 +174,9 @@ const (
 	StepTurned  = "turned"  // fact: a briefed role agent's stop ended with its next turn (data: turnedData)
 )
 
-// StepInterrupted is the fact of the owner's or the web's interrupt of an agent's turn (task InterruptTask; data:
-// Interrupted). The agent keeps running and its job state is unchanged: a worker's task stays open as after any turn,
-// its worker waiting on the owner (data Task: no stall) until its next turn.
+// StepInterrupted is the fact of an interrupt of an agent's turn by the owner or the lead (task InterruptTask; data:
+// Interrupted, whose Source is where it was sent from). The agent keeps running and its job state is unchanged: a
+// worker's task stays open as after any turn, its worker waiting on the owner (data Task: no stall) until its next turn.
 const StepInterrupted = "interrupted"
 
 // StepN splits step.N into step and N (N 1 when it has none). view reads a step's base through it: one split.

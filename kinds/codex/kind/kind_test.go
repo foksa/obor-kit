@@ -157,7 +157,7 @@ func TestKind(t *testing.T) {
 	if rec := k.InboxRecord(func(string) string { return "x" }); rec != nil {
 		t.Errorf("InboxRecord = %s, want none", rec)
 	}
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, Resume: true, Transcript: true, Status: agents.StatusTranscript, Sessions: true}) {
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, Resume: true, Transcript: true, Status: agents.StatusTranscript, Sessions: true, Messages: true}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := agents.ProjectConfigOf(k); got != ".codex/config.toml" {

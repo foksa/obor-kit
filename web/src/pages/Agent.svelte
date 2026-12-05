@@ -36,21 +36,25 @@
 
   let session = $state<Session>(emptySession());
   const stream = new AbortController();
-  // The console's writes live in this project's store: drafts and sends outlast the page (a reload restores them from
-  // this tab's sessionStorage) and a switch of agent keeps both agents' drafts. The header (Interrupt) and the slot
-  // bind its writes and last; each stream event settles the outcomes whose state has ended.
+  // The console's writes live in this project's store for the tab's life: drafts, sends and their re-asks outlast
+  // the page (a reload restores the writes from this tab's sessionStorage) and a switch of agent keeps both agents'.
+  // The header (Interrupt) and the slot bind its writes; the page only feeds it each stream event's status read, and
+  // subscribes its agent's evidence while it lives: the last page of an agent makes that evidence stale.
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   const page = pageWrites(project);
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   void followAgent(api, project, id, stream.signal, (s) => {
     session = s;
-    page.settle(s.row, s.stale.status);
+    page.observe(id, s.row, s.stale.status);
   });
-  onMount(() => followViewport());
+  onMount(() => {
+    page.subscribe(id);
+    return followViewport();
+  });
   onDestroy(() => {
     live.stop();
     stream.abort();
-    page.stop();
+    page.unsubscribe(id);
   });
 
   const row = $derived(session.row);
@@ -63,7 +67,7 @@
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
   <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
-    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:last={page.last} />
+    view={view === "history" ? "history" : undefined} bind:writes={page.writes} />
 
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
@@ -176,7 +180,7 @@
     {/if}
   </div>
 
-  <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} bind:last={page.last} />
+  <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} />
 </Tabs>
 
 <style>

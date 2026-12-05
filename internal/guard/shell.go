@@ -718,9 +718,16 @@ loop:
 	}
 }
 
-// webWriteRoutes are the path prefixes of obor web's write routes: the agent-session writes under /api/v1/agent/
-// (prompt, interrupt, answer), /api/v1/task/resume, and the Setup writes /api/config and /api/pause.
-var webWriteRoutes = []string{"/api/v1/agent/", "/api/v1/task/resume", "/api/config", "/api/pause"}
+// webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
+// writes /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume, and the Setup writes /api/config and
+// /api/pause. A new write route is added here beside web.go's; a read route needs no entry.
+var webWriteRoutes = []string{
+	"/api/v1/agent/prompt",
+	"/api/v1/agent/interrupt",
+	"/api/v1/task/resume",
+	"/api/config",
+	"/api/pause",
+}
 
 // webWrite denies a shell command of any obor agent (the lead included) that names one of obor web's write routes at
 // its loopback address, in any spelling: a scheme or none, any port, 127.0.0.1, localhost or [::1]. obor web's writes
@@ -741,7 +748,7 @@ func (g *guard) webWrite(W []string) {
 }
 
 // webWriteURL reports w names obor web's loopback address followed by one of its write routes: a URL (with a scheme
-// or not) whose host is 127.0.0.1, localhost or [::1] on any port, and whose path starts with a web write route.
+// or not) whose host is 127.0.0.1, localhost or [::1] on any port, and whose path is a web write route.
 func webWriteURL(w string) bool {
 	l := strings.ToLower(w)
 	for _, host := range []string{"127.0.0.1", "localhost", "[::1]"} {
@@ -764,10 +771,7 @@ func webWriteURL(w string) bool {
 			rest = rest[j:]
 		}
 		for _, route := range webWriteRoutes {
-			if !strings.HasPrefix(rest, route) {
-				continue
-			}
-			if route == "/api/v1/agent/" || routeEnd(rest[len(route):]) {
+			if strings.HasPrefix(rest, route) && routeEnd(rest[len(route):]) {
 				return true
 			}
 		}

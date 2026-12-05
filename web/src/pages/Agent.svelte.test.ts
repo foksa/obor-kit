@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
-import { BLOCKED_MS } from "../client/session";
+import { BLOCKED_MS, REASK_EVERY_MS } from "../client/session";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import { writesKey } from "../lib/writes.svelte";
@@ -17,7 +17,9 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+  Object.defineProperty(window, "visualViewport", { value: undefined, configurable: true });
   location.hash = "";
 });
 
@@ -27,6 +29,28 @@ const detail = (over: Partial<AgentDetail> = {}): AgentDetail => ({
 });
 
 const sse = (events: { event: string; data: unknown }[]) => events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+
+// A visual viewport stand-in that counts the resize listeners a page adds and removes on it.
+class FakeViewport extends EventTarget {
+  height = 400;
+  offsetTop = 0;
+  adds = 0;
+  removes = 0;
+  override addEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions) {
+    if (type === "resize") this.adds++;
+    super.addEventListener(type, callback, options);
+  }
+  override removeEventListener(type: string, callback: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions) {
+    if (type === "resize") this.removes++;
+    super.removeEventListener(type, callback, options);
+  }
+}
+
+function countViewport() {
+  const vv = new FakeViewport();
+  Object.defineProperty(window, "visualViewport", { value: vv, configurable: true });
+  return vv;
+}
 
 // obor web answers GETs by route (the stream stays open after its events until the page goes; streamCode refuses it)
 // and the writes in order; push sends one more stream event.
@@ -267,5 +291,65 @@ describe("the agent console", () => {
     expect(outcomes(target), "the window and the dialog have ended").toEqual([]);
     const saved = JSON.parse(sessionStorage.getItem(writesKey("pj-lag")) || "{}");
     expect(saved.sent?.["prompt pj-lead"], "the store dropped it once the window passed").toBeUndefined();
+  });
+  test("an indeterminate send's re-ask outlasts its page: after a switch of agent the store asks again, its answer labelled on the other console", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const project = "pj-reask-switch";
+    const first = web(lead({ prompt: true }), { writes: [lost] });
+    const a = await render("pj-lead", undefined, project);
+    await typeAndSend(a.target, "Prompt pj-lead", "Send", "hi");
+    expect(a.target.querySelector(".slot [data-state='indeterminate']"), "precondition: indeterminate").not.toBeNull();
+    cleanup?.();
+    cleanup = undefined;
+    const other = web({ ...lead({ prompt: true }), name: "pj-l2" }, { writes: [ok("PROMPTED pj-lead")] });
+    const b = await render("pj-l2", undefined, project);
+    await vi.advanceTimersByTimeAsync(REASK_EVERY_MS);
+    await settled();
+    expect(other.sent.map((w) => [w.url, w.body.call_id]), "asked again with its own call id")
+      .toEqual([["/api/v1/agent/prompt", first.sent[0].body.call_id]]);
+    expect(outcomes(b.target)).toEqual(["Prompt pj-lead: PROMPTED pj-lead"]);
+  });
+
+  test("a refusal only Dismiss clears comes back with a reload: shown, and dismissable", async () => {
+    web(lead({ prompt: true }));
+    const project = "pj-reload-refusal";
+    const why = "A lane worker takes no typed prompt: use Resume on its task.";
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {},
+      sent: {
+        "prompt pj-lead": {
+          target: { kind: "prompt", agent: "pj-lead" }, text: "hi", callId: "c", state: "refused", reply: "", code: "worker", why, at: 5,
+        },
+      },
+      settled: [],
+      last: "prompt pj-lead",
+    }));
+    const { target } = await render("pj-lead", undefined, project);
+    expect(outcomes(target)).toEqual([why]);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("unmount removes the resize listener it registered on the visual viewport", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    expect(vv.adds, "registered on mount").toBe(1);
+    cleanup?.();
+    cleanup = undefined;
+    expect(vv.removes, "removed when the console goes").toBe(1);
+  });
+
+  test("after unmount a focus elsewhere leaves the viewport height unset", async () => {
+    const vv = countViewport();
+    web(lead({ prompt: true }));
+    await render("pj-lead");
+    cleanup?.();
+    cleanup = undefined;
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "cleared with the console").toBe("");
+    const box = document.body.appendChild(document.createElement("textarea"));
+    box.focus();
+    vv.dispatchEvent(new Event("resize"));
+    expect(document.documentElement.style.getPropertyValue("--vvh"), "another page's box is none of its business").toBe("");
   });
 });

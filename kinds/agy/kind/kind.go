@@ -687,7 +687,7 @@ func turn(in request) map[string]any {
 			reset = t.Format(time.RFC3339)
 		}
 		return map[string]any{"limited": true, "reset": reset}
-	case "last", "session":
+	case "last", "session", "messages":
 		return map[string]any{"ok": false}
 	}
 	return map[string]any{"error": fmt.Sprintf("turn: no what %q", in.What)}

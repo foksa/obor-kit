@@ -1,0 +1,8 @@
+{"type":"api-request","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","requestId":"r1"}
+{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"user","content":"list the files"},"origin":{"kind":"human"}}
+{"type":"assistant","uuid":"a2","sessionId":"s1","timestamp":"2026-12-05T10:00:02.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"c2ln"}]}}
+{"type":"assistant","uuid":"a3","sessionId":"s1","timestamp":"2026-12-05T10:00:03.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"Listing them."}]}}
+{"type":"assistant","uuid":"a4","sessionId":"s1","timestamp":"2026-12-05T10:00:04.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_9","name":"Bash","input":{"command":"ls"}}]
+not json
+{"type":"assistant","uuid":"a6","sessionId":"s1","timestamp":"2026-12-05T10:00:06.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"tool_use","id":"toolu_9","name":"Bash","input":{"command":"ls"}}]}}
+{"type":"user","uuid":"u7","sessionId":"s1","timestamp":"2026-12-05T10:00:07.250Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_9","content":"a.go\nb.go"}]}}

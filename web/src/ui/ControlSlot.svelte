@@ -1,7 +1,5 @@
 <script lang="ts" module>
-  import {
-    dismiss, isBlockedRefusal, sendWrite, targetKey, unresolved, type Sent, type Target, type Write, type Writes,
-  } from "../client/session";
+  import { dismiss, sendWrite, targetKey, unresolved, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
 
   // Control is what the slot holds for a row: the prompt box (lead, role, drive), the Resume button and box (a lane
@@ -27,44 +25,29 @@
   export const canInterruptNow = (row: AgentRow | null) =>
     !!row?.can.interrupt && (row.status === "working" || row.status === "blocked");
 
-  const open = (s: Sent) => s.state === "pending" || s.state === "indeterminate";
-
-  // statusShows is whether the status line may show s beside row: a blocked refusal only until the Answer line speaks
-  // for it (the row is blocked, or the store marked it blockedSeen); the store's settle decides when it goes.
-  const statusShows = (s: Sent, row: AgentRow | null): boolean =>
-    !isBlockedRefusal(s) || (!s.blockedSeen && row?.status !== "blocked");
-
-  // shownSend is the one send the status line shows beside row: the newest (last's) unless another may still land,
-  // which then waits for the owner in its place.
-  export function shownSend(w: Writes, last: Target | null, row: AgentRow | null): Sent | null {
-    const all = Object.values(w.sent).filter((s) => statusShows(s, row));
-    const newest = last ? all.find((s) => targetKey(s.target) === targetKey(last)) ?? null : null;
-    const waiting = all.filter(open);
-    if (newest && (open(newest) || !waiting.length)) return newest;
-    return waiting[0] ?? newest;
-  }
-
-  // submit is a new send (or a retry, with its own id) of text to t from the console: the settled outcomes of other
-  // targets go (the status line shows one), t becomes the newest, and sendWrite records it on the Writes.
+  // submit is a new send (or a retry, with its own id) of text to t from the console: the answered outcomes of other
+  // targets go (the status line shows one; a done one is in the settled list already), t becomes the newest (the
+  // Writes' last), and sendWrite records it on the Writes.
   export function submit(
-    get: () => Writes, set: (w: Writes) => void, setLast: (t: Target) => void, write: Write, t: Target, text: string,
-    id: string,
+    get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
   ): Promise<void> {
     let w = get();
     for (const s of Object.values(w.sent)) if (targetKey(s.target) !== targetKey(t) && !unresolved(w, s.target)) w = dismiss(w, s.target);
-    set(w);
-    setLast(t);
+    set({ ...w, last: targetKey(t) });
     return sendWrite(get, set, write, t, text, id);
   }
 </script>
 
 <script lang="ts">
-  // ControlSlot is the console's docked bottom: one status line (the newest outcome of the page's sends) over the one
-  // control the agent takes now (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
+  // ControlSlot is the console's docked bottom: one status line (the send shownSend picks from the project's writes,
+  // labelled with its target unless that target's control is on screen) over the one control the agent takes now
+  // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task; while a target's last send is unresolved its Send or Resume sends nothing:
   // ask again with its call id, or discard it to send anew.
   import { Button } from "@ui-sdk/svelte/button";
-  import { asking, callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
+  import {
+    asking, callId, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetLabel, type Sent,
+  } from "../client/session";
   import { tick } from "../lib/clock.svelte";
   import { href } from "../lib/route";
   import PromptBox from "./PromptBox.svelte";
@@ -75,17 +58,15 @@
     row: AgentRow | null;
     write: Write;
     writes?: Writes;
-    last?: Target | null;
     newId?: () => string;
   }
 
   let {
-    project, agent, row, write, writes = $bindable(emptyWrites()), last = $bindable(null), newId = callId,
+    project, agent, row, write, writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const get = () => writes;
   const set = (w: Writes) => (writes = w);
-  const setLast = (t: Target) => (last = t);
 
   const control = $derived(controlOf(row));
   const task = $derived(control === "resume" ? row?.task || "" : "");
@@ -99,10 +80,10 @@
 
   const held = (t: Target) => unresolved(writes, t);
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
-  const send = (t: Target, text: string) => submit(get, set, setLast, write, t, text, newId());
-  const retry = (s: Sent) => submit(get, set, setLast, write, s.target, s.text, s.callId);
+  const send = (t: Target, text: string) => submit(get, set, write, t, text, newId());
+  const retry = (s: Sent) => submit(get, set, write, s.target, s.text, s.callId);
 
-  const shown = $derived(shownSend(writes, last, row));
+  const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
   // the owner.
   const shownText = $derived.by(() => {
