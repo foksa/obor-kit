@@ -4,6 +4,14 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, on the designer's `docs/ui/agent-control.md`): **the agent page becomes the console the design
+  draws, and ships complete, not as a first step.** Answering a dialog: choices read from the screen as buttons plus a
+  keypad that always works. **Chat view (a message reader per kind) is in the first complete release and the phone's
+  default view**; Screen stays for dialogs, desktop and as fallback. Owner prompts keep length only in serve's facts
+  (the 3-day text retention stands). **A lane worker's dialog may be answered from the page** (a key into its pane,
+  never typed text), widening "a lane worker gets screen, interrupt and resume". Lead's reversible calls on the rest:
+  two-tap interrupt on a phone, the global top bar hidden on the agent page on a phone, hiding the TUI's chrome (N6)
+  after Chat.
 - 2026-12-05 (owner, on DD-v0.51.0 B1): **obor's writes trust the owner's OS user.** On loopback, obor web's write
   routes and serve's socket take a request from any process of that user, an agent's included. `web.control` switches
   the page's controls; it is no barrier to a local process. The guard's denials (`obor prompt`, `obor interrupt`) are
