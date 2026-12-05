@@ -440,7 +440,9 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `/api/help`: `help.Commands` and the kit's README sections, read at the request; `/api/docs` and `/api/doc`: the
   markdown files git's index tracks in the main checkout, `view.DocCache` per HEAD, index and each doc's file stat, a
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
-  holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`))
+  holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
+  `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the view's
+  lead, roles and lanes' agents; `launch.Screen`'s one screen read; SSE polled while a client stays)
   and the page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into
   `internal/web/dist` (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build).
   Localhost only; its own process, never inside serve. Its two verbs, `POST /api/config` (a list of changes and
