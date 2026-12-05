@@ -39,6 +39,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   closed; **v0.50.2 shipped**.
 - 12-05: Open rows of the v0.49.x advice deleted (done by T-1703..T-1713); T-1766 (one notify field), T-1767 (rows
   for OpenCode's new tools, OC-L7) merged, RV-316 closed approved.
+- 12-05 (owner): **obor web as a control surface** — rebuild on UI SDK (T-1768: packages, `ui-sdk` skill as the
+  first project skill on every kind, pilot `Segmented`), prompts to the lead, role and drive agents from the web on
+  every kind and terminal, abstracted so a future app can replace the TUI. Advisor briefed
+  (`docs/research/web-control-advice.md`); owner decides on it, then the task list.
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
 ## Owner decisions pending
