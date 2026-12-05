@@ -2,6 +2,7 @@ package herdr
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -11,12 +12,13 @@ import (
 var _ port.PaneOps = (*Socket)(nil)
 
 // Start is the agent start (port.PaneOps) on herdr: herdr's agent start of s.Kind in s.Pane under the name s.Label
-// (startAgent: a name herdr kept with no live agent behind it is cleared and the start retried once), returning once
-// the agent runs in the pane (started), never at a fixed wait (herdr's own answer waits up to 30 s for an agent ready
-// for input, which an agent busy on its first prompt never is); a start with a first prompt whose agent works on it is
-// a start, its launch pending or herdr's call given up on (attempt.counts, busyStart). herdr's agent name is neither
-// required nor renamed back (herdr drops it at times and obor addresses the pane by id). s.Env and s.Cwd are not
-// read: the pane's shell has them already (launch's env line). The error matches port.PaneBusy when herdr refused the
+// (startAgent: a name herdr kept with no live agent behind it is cleared and the start retried within s.Bound),
+// returning once the agent runs in the pane (started), never at a fixed wait (herdr's own answer waits up to 30 s
+// for an agent ready for input, which an agent busy on its first prompt never is); a start with a first prompt whose
+// agent works on it is a start, its launch pending or herdr's call given up on (attempt.counts, busyStart). herdr's
+// agent name is neither required nor renamed back (herdr drops it at times and obor addresses the pane by id).
+// s.Env and s.Cwd are not read: the pane's shell has them already (launch's env line). The error matches
+// port.PaneBusy when herdr refused the
 // start because the pane is no available shell (agent_pane_busy: the caller may wait for the shell and start again),
 // port.NotReady when herdr gave up on an agent at a startup dialog, port.TimedOut when no agent came up within
 // s.Bound or herdr gave up waiting, port.NameHeld when a live agent in another pane holds the name, and
@@ -55,6 +57,12 @@ type accepted struct{ err error }
 func (e *accepted) Error() string  { return e.err.Error() }
 func (e *accepted) Unwrap() error  { return e.err }
 func (e *accepted) Accepted() bool { return true }
+
+// nameTaken: err is herdr refusing a start's name (agent_name_taken).
+func nameTaken(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.nameTaken()
+}
 
 // notUp is a start whose agent did not come up within its bound (port.TimedOut).
 type notUp struct{ msg string }
@@ -97,8 +105,8 @@ func launching(a Pane, s port.AgentStart) bool {
 // s.Pane until a listing counts by the evidence rule (attempt.counts), and none within s.Bound is an error. The poll
 // runs alongside the call, from its start (herdr's answer may come after an agent busy on its first prompt is up);
 // until the answer, only herdr's reset record (launching) accepts the start, never a listing of an agent. started
-// owns that call: it runs under the bound, and before started returns it is cancelled and joined, its late answer
-// dropped.
+// owns that call: it runs under the bound, and before started returns it is cancelled and joined; its late answer is
+// dropped, but an answer the bound cuts that refuses the name as kept is the start's failure (it names the name).
 func started(ctx context.Context, h agentCalls, a port.AgentStart) attempt {
 	var t attempt
 	type answer struct {
@@ -112,11 +120,12 @@ func started(ctx context.Context, h agentCalls, a port.AgentStart) attempt {
 		res <- answer{p, err}
 	}()
 	answered := false
-	end := func() {
+	end := func() (answer, bool) {
 		cancel()
-		if !answered {
-			<-res
+		if answered {
+			return answer{}, false
 		}
+		return <-res, true
 	}
 	tick := time.NewTicker(startPoll(a))
 	defer tick.Stop()
@@ -144,7 +153,12 @@ func started(ctx context.Context, h agentCalls, a port.AgentStart) attempt {
 				return t
 			}
 		case <-bound.C:
-			end()
+			// A call the bound cuts while it retries a name herdr kept for its own pane ends with that answer: the
+			// failure names the kept name, not the missing agent.
+			if r, late := end(); late && nameTaken(r.err) {
+				t.a, t.err = r.a, r.err
+				return t
+			}
 			t.err = &notUp{fmt.Sprintf("terminal agent start %s: no %s agent came up in %s within %s", a.Label, a.Kind,
 				a.Pane, startBound(a))}
 			return t

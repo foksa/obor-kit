@@ -97,6 +97,21 @@ func (e *Error) Answered() bool { return e.Code != "" }
 // (agent_name_taken).
 func (e *Error) nameTaken() bool { return e.Code == "agent_name_taken" }
 
+// takenIn: herdr's name-taken answer lists pane among the candidates it names (agent.start's message:
+// "agent name <name> is already used; candidates: terminal_id=… pane_id=<pane> …").
+func (e *Error) takenIn(pane string) bool {
+	_, candidates, ok := strings.Cut(e.Msg, "candidates:")
+	if !ok {
+		return false
+	}
+	for _, field := range strings.Fields(candidates) {
+		if field == "pane_id="+pane {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Error) Error() string {
 	if e.Code != "" {
 		return fmt.Sprintf("herdr %s: %s: %s (%s)", e.Op, e.Kind, e.Msg, e.Code)
@@ -628,11 +643,13 @@ func (s *Socket) Named(ctx context.Context, name string) (port.Pane, error) {
 // shell. herdr answers at once, before the agent runs (launch_pending, live): the answer is no proof the agent
 // came up, the caller polls for it (started). herdr lags in noticing an exit and holds a name from a pane that
 // ran the agent before: a name it refuses as taken while no live agent elsewhere holds it is cleared, said on say, and
-// the start retried once (a clear that fails warns on say too). startAgent decides no identity: a live agent in another
-// pane holding the name (a start that lost a race) is a refusal, nothing cleared, the error port.NameHeld's with the
-// holder's pane. The holder lookup is Named: only its not-found means no holder, any other error ends the start with
-// it, nothing cleared and no retry. Sent once otherwise, never retried: a request that timed out may have been typed
-// (Reached).
+// the start retried (a clear that fails warns on say too). An answer whose candidates name the start's own pane
+// while no live agent holds the name (the pane's agent just exited, its name not reaped yet) is retried with a short
+// backoff, the start's bound ending the retries: the last answer is the start's failure. startAgent decides no
+// identity: a live agent in another pane holding the name (a start that lost a race) is a refusal, nothing cleared,
+// the error port.NameHeld's with the holder's pane. The holder lookup is Named: only its not-found means no holder,
+// any other error ends the start with it, nothing cleared and no retry. Sent once otherwise, never retried: a request
+// that timed out may have been typed (Reached).
 func (s *Socket) startAgent(ctx context.Context, name, kind, pane string, say func(format string, args ...any), args ...string) (Pane, error) {
 	a, err := s.start(ctx, name, kind, pane, args...)
 	var e *Error
@@ -648,6 +665,14 @@ func (s *Socket) startAgent(ctx context.Context, name, kind, pane string, say fu
 	case herr == nil && h.ID != pane: // a live agent in another pane holds it: the start stays refused
 		return a, &heldName{Err: e, Pane: h.ID}
 	}
+	// herdr checks the name before the pane: an answer that names this pane while no live agent holds the name is
+	// this pane's kept name, provided nothing live runs in the pane.
+	kept := h.ID == "" && e.takenIn(pane)
+	if kept {
+		if p, perr := s.read(ctx, pane); perr != nil || p.Agent != "" {
+			kept = false
+		}
+	}
 	// herdr kept the name of this pane's own agent, or one no agent holds: clear it and retry.
 	holder, at := h.ID, ""
 	if holder != "" {
@@ -657,8 +682,45 @@ func (s *Socket) startAgent(ctx context.Context, name, kind, pane string, say fu
 	if err := s.clearName(ctx, name, holder); err != nil {
 		sayf(say, "warning: herdr kept the name %s: %v", name, err)
 	}
-	return s.start(ctx, name, kind, pane, args...)
+	// After the clear the start is retried; while the name is this pane's kept one, again after a short backoff:
+	// herdr frees the name once it reaps the exit.
+	last, lastErr := a, err
+	for {
+		a, err = s.start(ctx, name, kind, pane, args...)
+		if err != nil && ctx.Err() != nil {
+			return last, lastErr // the bound cut this try: the kept name's answer stands
+		}
+		var e *Error
+		if !errors.As(err, &e) || !e.nameTaken() || !kept || !e.takenIn(pane) {
+			return a, err
+		}
+		if ctx.Err() != nil {
+			return a, err // herdr answered the kept name at the bound
+		}
+		h, herr := s.Named(ctx, name)
+		if ctx.Err() != nil {
+			return a, err
+		}
+		switch {
+		case herr != nil && !errors.Is(herr, ErrNotFound):
+			return a, herr
+		case herr == nil && h.ID != pane: // a live agent in another pane took it meanwhile
+			return a, &heldName{Err: e, Pane: h.ID}
+		case herr == nil: // a live agent in this pane holds it now: not the kept-name race
+			return a, err
+		}
+		last, lastErr = a, err
+		select {
+		case <-ctx.Done():
+			return last, lastErr
+		case <-time.After(takenNameRetry):
+		}
+	}
 }
+
+// takenNameRetry is how long a start waits before retrying a name herdr still holds for its own pane: herdr frees
+// the name once it reaps the exit; the retries stop at the start's bound.
+const takenNameRetry = 100 * time.Millisecond
 
 // clearName drops the name a start found taken: the holder's own, else the name itself when no agent holds it (or the
 // holder's could not be cleared). Its error is the last clear's.

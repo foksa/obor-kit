@@ -72,8 +72,8 @@ type PaneOps interface {
 	// when the pane is no available shell (the caller may wait for its shell and start again), NotReady when the agent
 	// waits at a startup dialog, TimedOut when no agent came up within s.Bound, NameHeld when a live agent in another
 	// pane holds the agent's name (a start that lost a race: a refusal for good), and Accepted when the terminal had
-	// accepted the start (its command ran: the agent may run, at a dialog say). What the terminal keeps of an earlier
-	// start of the name that a live agent does not hold is the adapter's to clear, said on s.Say.
+	// accepted the start (its command ran: the agent may run, at a dialog say). A name the terminal keeps of an
+	// earlier start of it that no live agent holds is the adapter's to clear and retry within s.Bound, said on s.Say.
 	Start(ctx context.Context, s AgentStart) (Pane, error)
 }
 
