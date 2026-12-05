@@ -5,7 +5,7 @@ import { termVars } from "../lib/sgr";
 import appCSS from "../app.css?raw";
 import screenSource from "./ScreenView.svelte?raw";
 import uiCSS from "@ui-sdk/core/web.css?raw";
-import ScreenView, { screenLine, type Mark, type Screen } from "./ScreenView.svelte";
+import ScreenView, { screenLine, type Screen } from "./ScreenView.svelte";
 
 // ScreenView on ui-sdk's scroll area, in jsdom: a screen's rows (sgr.ts) on the terminal surface in a named region that
 // follows its end, holds while the reader is scrolled up (counting the screens it does not show), and returns with the
@@ -71,7 +71,7 @@ const ansi = (styled: string): Screen => ({ text: styled.replace(/\x1b\[[0-9;]*m
 const lines = (n: number, tag = "l") => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
 
 async function render(init: {
-  screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean; show?: boolean; blocked?: boolean;
+  screen: Screen | null; stale?: string; wrap?: boolean; reflow?: boolean; show?: boolean; blocked?: boolean;
 }) {
   const props = $state({ label: "Screen of pj-lead", stale: "", copy: null as (() => string) | null, ...init });
   const target = document.body.appendChild(document.createElement("div"));
@@ -510,7 +510,7 @@ describe("ScreenView", () => {
 
   test("a dialog sample on a narrow block: the marked dialog's rows are drawn one each, with the mark; its text rows wrap", async () => {
     const screen: Screen = { text: sample("herdr-claude-dialog.txt"), styled: sample("herdr-claude-dialog.ansi"), format: "ansi" };
-    const r = await render({ screen, mark: { from: 27, to: 40 } });
+    const r = await render({ screen, blocked: true });
     await narrow(r, 50);
     expect(r.target.querySelector(".row.para"), "precondition: it reflows").not.toBeNull();
     const marked = [...r.target.querySelectorAll<HTMLElement>(".row[data-mark]")];
@@ -521,16 +521,33 @@ describe("ScreenView", () => {
     expect(marked.filter((e) => e.getAttribute("data-kind") === "rule"), "its rules stay rules").toHaveLength(1);
   });
 
-  test("mark rules the dialog's rows in the gutter and keeps every row's text as it was", async () => {
-    const { props, shown, rowEls } = await render({ screen: text("out\n? Pick\n1. Yes\n2. No\nafter"), mark: { from: 1, to: 4 } });
+  test("blocked, the mark rules the dialog's rows in the gutter and keeps every row's text as it was; unblocked, none", async () => {
+    const { props, shown, rowEls } = await render({ screen: text("out\n\n? Pick\n1. Yes\n2. No"), blocked: true });
     const marked = () => rowEls().map((r) => r.hasAttribute("data-mark"));
-    expect(marked()).toEqual([false, true, true, true, false]);
-    expect(shown()).toBe("out\n? Pick\n1. Yes\n2. No\nafter");
+    expect(marked()).toEqual([false, false, true, true, true]);
+    expect(shown()).toBe("out\n\n? Pick\n1. Yes\n2. No");
     const kept = rowEls();
-    props.mark = null;
+    props.blocked = false;
     flushSync();
     expect(marked()).toEqual([false, false, false, false, false]);
     expect(rowEls(), "the same rows, unmarked").toEqual(kept);
+  });
+
+  test("blocked and scrolled up, the held screen keeps its own dialog's rows marked; the newest takes its own once shown", async () => {
+    const held = text(lines(4) + "\n\n? Pick\n1. Yes\n2. No");
+    const newer = text(lines(2, "b") + "\n\n? Pick\n1. Yes\n2. No\n3. Maybe");
+    const { shown, rowEls, screen, up, chip, resized } = await render({ screen: held, blocked: true });
+    const marked = () => rowEls().map((r) => r.hasAttribute("data-mark"));
+    expect(marked(), "precondition: the dialog's rows").toEqual([false, false, false, false, false, true, true, true]);
+    await up(40);
+    await screen(newer);
+    expect(shown(), "precondition: held").toBe(held.text);
+    expect(marked(), "the held screen's own rows").toEqual([false, false, false, false, false, true, true, true]);
+    chip().click();
+    flushSync();
+    await resized();
+    expect(shown(), "precondition: the newest shows").toBe(newer.text);
+    expect(marked(), "the newest screen's own rows").toEqual([false, false, false, true, true, true, true]);
   });
 
   test("stale is a chip over the block saying the screen was not read, with why; a current screen has none", async () => {

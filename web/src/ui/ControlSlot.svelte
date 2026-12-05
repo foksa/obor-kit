@@ -3,6 +3,8 @@
     anyVerb, dismiss, sendWrite, targetKey, unresolved, type Answer, type Target, type Write, type Writes,
   } from "../client/session";
   import type { AgentRow } from "../client/types";
+  import type { Dialog } from "../lib/dialog";
+  import { takesText } from "./AnswerPanel.svelte";
 
   // Control is what the slot holds for a row, read from its verbs (can): a stopped agent's line (with Start when
   // can.start), at a dialog the Answer panel (can.answer; without it the line "answer it in the terminal", with the
@@ -20,6 +22,14 @@
     if (row.can.prompt) return "prompt";
     return row.role === "integrator" ? "integrator" : "";
   }
+
+  // answering is whether the slot holds the Answer panel for row: at a dialog, with can.answer.
+  const answering = (row: AgentRow | null) => controlOf(row) === "answer" && !!row?.can.answer;
+
+  // answerBoxOf is whether the Answer panel can show the agent's kept free-text answer in its box: the slot holds the
+  // panel and the panel takes text on dialog (takesText, from the row's dialog.digits and dialog.text).
+  export const answerBoxOf = (row: AgentRow | null, dialog: Dialog | null): boolean =>
+    answering(row) && takesText(dialog, !!row?.dialog?.digits, !!row?.dialog?.text);
 
   // offVerbs is what web control lets the page do to an agent of role class role: the words of the "off" line.
   const offVerbs = (role: string) =>
@@ -61,9 +71,8 @@
   // replaceOffered says so (the page's own record: the status read when the interrupt settled done, the status reads
   // since, row with stale as the page read it, and the prompts sent since; none of it survives a reload or a switch of
   // agent). The option sends the prompt with clear; serve's line for a cleared input with nothing typed shows as its
-  // refusal, the draft kept. The Answer panel reads
-  // its choices from rows (the screen's current rows) and presses each key as one send through the answer route, its
-  // keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
+  // refusal, the draft kept. The Answer panel shows dialog's choices (the page reads it once from rows, the screen's
+  // current rows) and presses each key as one send through the answer route, its keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
@@ -84,6 +93,7 @@
     agent: string;
     row: AgentRow | null;
     rows?: Row[];
+    dialog?: Dialog | null;
     stale?: string;
     write: Write;
     writes?: Writes;
@@ -91,7 +101,7 @@
   }
 
   let {
-    project, agent, row, rows = [], stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
+    project, agent, row, rows = [], dialog = null, stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const get = () => writes;
@@ -102,7 +112,7 @@
   const promptTo: Target = $derived({ kind: "prompt", agent });
   const resumeTo: Target = $derived({ kind: "resume", task });
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
-  const answering = $derived(control === "answer" && !!row?.can.answer);
+  const answeringNow = $derived(answering(row));
   const answerTo: Target = $derived({ kind: "answer", agent, keys: [] });
   const answerKey = $derived(targetKey(answerTo));
   const startTo: Target = $derived({ kind: "start", agent, fresh: false });
@@ -202,7 +212,7 @@
     if (!shown) return false;
     const k = targetKey(shown.target);
     const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
-      canInterruptNow(row) ? targetKey(interruptTo) : "", answering ? answerKey : "", starting ? targetKey(startTo) : ""];
+      canInterruptNow(row) ? targetKey(interruptTo) : "", answeringNow ? answerKey : "", starting ? targetKey(startTo) : ""];
     return !here.includes(k);
   });
 </script>
@@ -238,8 +248,8 @@
     {:else}
       <Button class="btn touch" onclick={() => (opened = task)}>Resume {task}…</Button>
     {/if}
-  {:else if answering && row}
-    <AnswerPanel note={row.note || ""} {rows} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
+  {:else if answeringNow && row}
+    <AnswerPanel note={row.note || ""} {rows} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} />
   {:else if control === "answer" && row}

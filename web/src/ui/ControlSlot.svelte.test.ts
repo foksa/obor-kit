@@ -5,10 +5,11 @@ import {
   BLOCKED_MS, emptyWrites, noEvidence, observe, restoreWrites, settle, writeTo, type Evidence, type Writes,
 } from "../client/session";
 import type { AgentRow } from "../client/types";
+import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
 import ControlSlot, { submit } from "./ControlSlot.svelte";
 import {
-  area, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
+  area, BLOCKED, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
   typeAndSend, worker, workerOn,
 } from "./testkit";
 
@@ -34,6 +35,7 @@ async function render(row: AgentRow | null, rows: Row[] = [], writes: Writes = e
     agent: row?.name || "pj-lead",
     row,
     rows,
+    dialog: dialogChoices(rows),
     stale: "",
     write: writeTo(createClient(), "pj"),
     writes,
@@ -521,11 +523,11 @@ describe("ControlSlot: the status line and the writes", () => {
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(sent.length, "the send went").toBe(1);
-    expect(outcomes(target), "the waiting refusal shows").toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target), "the waiting refusal shows").toEqual([BLOCKED]);
     expect(button(target, "Ask again"), "a refusal is not asked again").toBeUndefined();
     await status(props, lead({ prompt: true }, "blocked"));
     expect(outcomes(target), "the Answer line says it while blocked").toEqual([]);
-    expect(target.textContent).toContain("Waiting at a dialog: answer it in the terminal.");
+    expect(target.textContent).toContain(BLOCKED);
     await status(props, lead({ prompt: true }, "working"));
     expect(props.writes.sent["prompt pj-lead"], "the dialog ended: the store dropped it").toBeUndefined();
     expect(outcomes(target), "cleared").toEqual([]);
@@ -540,7 +542,7 @@ describe("ControlSlot: the status line and the writes", () => {
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     await status(props, lead({ prompt: true }, "working"));
     expect(props.writes.sent["prompt pj-lead"]?.blockedSeen, "not blocked seen").toBeUndefined();
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual([BLOCKED]);
     expect(target.querySelector("[data-code='blocked']")?.getAttribute("data-state")).toBe("refused");
     expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
   });
@@ -549,7 +551,7 @@ describe("ControlSlot: the status line and the writes", () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual([BLOCKED]);
     props.row = lead({ prompt: true }, "blocked");
     await flush();
     expect(props.writes.sent["prompt pj-lead"]?.blockedSeen, "the store has not settled yet").toBeUndefined();
@@ -567,7 +569,7 @@ describe("ControlSlot: the status line and the writes", () => {
     const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual([BLOCKED]);
     await status(props, lead({ prompt: true }, "blocked"));
     expect(control(target)).toBe("answer");
     await status(props, lead({ prompt: true }, "working"));
@@ -584,12 +586,12 @@ describe("ControlSlot: the status line and the writes", () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual([BLOCKED]);
     await status(props, lead({ prompt: true }, "working"));
-    expect(outcomes(target), "still waiting inside 5 s").toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target), "still waiting inside 5 s").toEqual([BLOCKED]);
     vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
     await status(props, lead({ prompt: true }, "working"), "obor serve is not running");
-    expect(outcomes(target), "status unavailable after 5 s: still waiting").toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target), "status unavailable after 5 s: still waiting").toEqual([BLOCKED]);
     await status(props, lead({ prompt: true }, "working"));
     expect(outcomes(target), "the next fresh status after 5 s clears it").toEqual([]);
     expect(button(target, "Send").disabled, "Send is live").toBe(false);
@@ -710,7 +712,7 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(control(target), "precondition: B's Answer line").toBe("answer");
     held.release(json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     await flush();
-    expect(outcomes(target)).toEqual(["Prompt pj-lead: Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual(["Prompt pj-lead: " + BLOCKED]);
   });
 
   test("a done send, then a send to another target: the first is in the settled list once", async () => {

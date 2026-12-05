@@ -1,6 +1,5 @@
-// A dialog's choices read from a screen's rows (plan W4; design docs/ui/agent-control.md "Answer panel"; probe
-// docs/research/console-probes-dialogs.md). A pure function of the rows sgr.ts gives, styled or text: it knows no kind,
-// no terminal and no status. The caller reads choices only while the agent is blocked: a numbered list in prose (pi's,
+// A dialog's choices read from a screen's rows (design docs/ui/agent-control.md "Answer panel"). A pure function of
+// the rows sgr.ts gives, styled or text: it knows no kind, no terminal and no status. The caller reads choices only while the agent is blocked: a numbered list in prose (pi's,
 // Codex's printed question) reads as choices too.
 
 import type { Range } from "./reflow";
@@ -16,17 +15,13 @@ export interface Choice {
   free: boolean;
 }
 
-/** How the selected choice was read: a glyph before its number, its style alone, or not at all. */
-export type SelectedBy = "glyph" | "style" | "none";
-
 /**
- * The dialog on a screen: its choices in order, the selected one's digit (null: none read) and how, and its row range
- * (from the last paragraph before the first choice to the screen's end).
+ * The dialog on a screen: its choices in order, the selected one's digit (null: none read; a glyph before its number,
+ * or its style alone), and its row range (from the last paragraph before the first choice to the screen's end).
  */
 export interface Dialog {
   choices: Choice[];
   selected: number | null;
-  by: SelectedBy;
   range: Range;
 }
 
@@ -102,18 +97,13 @@ export function dialogChoices(rows: Row[]): Dialog | null {
   }));
   const marked = run.filter((c) => c.parsed.mark);
   let selected: number | null = null;
-  let by: SelectedBy = "none";
   if (marked.length === 1) {
     selected = marked[0].parsed.digit;
-    by = "glyph";
   } else if (marked.length === 0) {
     const odd = oddStyle(run.map(({ row, parsed }) => styleOf(rows[row], parsed.at)));
-    if (odd !== null) {
-      selected = choices[odd].digit;
-      by = "style";
-    }
+    if (odd !== null) selected = choices[odd].digit;
   }
-  return { choices, selected, by, range: rangeOf(rows, texts, choices[0].row) };
+  return { choices, selected, range: rangeOf(rows, texts, choices[0].row) };
 }
 
 /** The style of a choice row's number and label: the foreground, background, inverse and bold of each of their

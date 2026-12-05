@@ -1,5 +1,6 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { dialogChoices } from "../lib/dialog";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
 import AnswerPanel, { NOT_SENT, UNSEEN_STYLED, UNSEEN_TEXT } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
@@ -39,7 +40,7 @@ function held() {
 async function render(over: { rows: Row[]; digits?: boolean; text?: boolean; note?: string; answer?: string }, answers: Promise<boolean>[] = []) {
   const presses: [string[], string?][] = [];
   const props = $state({
-    note: "question: Colour", digits: true, text: false, busy: false, answer: "", ...over,
+    note: "question: Colour", digits: true, text: false, busy: false, answer: "", dialog: dialogChoices(over.rows), ...over,
     press: (keys: string[], text?: string) => {
       presses.push(text === undefined ? [keys] : [keys, text]);
       return answers.shift() ?? Promise.resolve(true);
@@ -95,6 +96,7 @@ describe("AnswerPanel", () => {
     await click(key(target, "Down"), "Down");
     expect(pressedLine(target)).toBe("Pressed ↓ · waiting for the screen");
     props.rows = screen("hc-codex-dialog.txt"); // the next screen, even with the same text
+    props.dialog = dialogChoices(props.rows);
     await flush();
     expect(pressedLine(target)).toBe("");
   });

@@ -414,9 +414,10 @@ export const answerDraftOf = (w: Writes, agent: string): Draft | null =>
   w.drafts[targetKey({ kind: "answer", agent, keys: [] })] ?? null;
 
 // answerDraftLabel is what a kept answer the Answer panel does not show says of its delivery, from its target's last
-// send: "Answer may not have been sent" while that send may still land, otherwise the neutral "Answer not sent".
+// send: "Answer may not have been sent" while that send may still land, otherwise the neutral "Answer kept from a
+// dialog" (a refusal, a dismissed receipt or an edit since then says nothing about whether an earlier send landed).
 export const answerDraftLabel = (w: Writes, d: Draft): string =>
-  unresolved(w, d.target) ? "Answer may not have been sent" : "Answer not sent";
+  unresolved(w, d.target) ? "Answer may not have been sent" : "Answer kept from a dialog";
 
 export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
 
@@ -634,11 +635,6 @@ export function shownSend(w: Writes, row: AgentRow | null): Sent | null {
 export function tooLong(text: string, limit: number): boolean {
   return limit > 0 && new TextEncoder().encode(text).length > limit;
 }
-
-// An answer key's line (N1, docs/ui/agent-control.md): shown while the screen catches up, gone on the stream's next
-// status or screen. noteGone compares the note's time (ms) with that event's time.
-export const answerNote = (keys: string[]): string => `Pressed ${keys.join(" ")} · waiting for the screen`;
-export const noteGone = (at: number, eventAt: number): boolean => eventAt > at;
 
 // restoreWrites is saved writes as a page can use them: its drafts, sends and newest target come back (a save without
 // one takes the target of its newest send by time), and a send saved as pending or indeterminate comes back

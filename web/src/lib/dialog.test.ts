@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dialogChoices, styled, type SelectedBy } from "./dialog";
+import { dialogChoices, styled } from "./dialog";
 import { rows, type Row, type ScreenFormat } from "./sgr";
 
 // The rule over real screens: every dialog the probe saved (docs/research/console-probes-dialogs.md, the screen's last
@@ -20,7 +20,6 @@ interface Want {
   labels: string[];
   seconds: string[];
   selected: number | null;
-  by: SelectedBy;
   free: number | null;
   from: number;
 }
@@ -28,11 +27,11 @@ interface Want {
 const claudeQ = (from: number, word: string, cap = false): Want => ({
   labels: ["Red", "Green", "Blue", "Type something.", "Chat about this"],
   seconds: [...["red", "green", "blue"].map((c) => `${word} ${cap ? c[0].toUpperCase() + c.slice(1) : c}`), "", ""],
-  selected: 1, by: "glyph", free: 4, from,
+  selected: 1, free: 4, from,
 });
 const claudeP = (from: number, two: string, twoSecond: string): Want => ({
   labels: ["Yes", two, "Yes, and switch to auto mode · auto mode handles these prompts for you", "No"],
-  seconds: ["", twoSecond, "", ""], selected: 1, by: "glyph", free: null, from,
+  seconds: ["", twoSecond, "", ""], selected: 1, free: null, from,
 });
 const codexP = (from: number, cmd: string, wrapped: boolean): Want => ({
   labels: [
@@ -40,19 +39,19 @@ const codexP = (from: number, cmd: string, wrapped: boolean): Want => ({
     `Yes, and don't ask again for commands that start with \`${cmd}\`${wrapped ? "" : " (p)"}`,
     "No, and tell Codex what to do differently (esc)",
   ],
-  seconds: ["", wrapped ? "(p)" : "", ""], selected: 1, by: "glyph", free: null, from,
+  seconds: ["", wrapped ? "(p)" : "", ""], selected: 1, free: null, from,
 });
 const codexQ = (from: number): Want => ({
-  labels: ["Red", "Green", "Blue", "Other"], seconds: ["", "", "", ""], selected: 1, by: "glyph", free: 4, from,
+  labels: ["Red", "Green", "Blue", "Other"], seconds: ["", "", "", ""], selected: 1, free: 4, from,
 });
 // Codex's trust dialog is numbered, so the rule reads its choices; its digits do nothing (the probe), which the row's
 // dialog.digits says, not the screen.
 const codexT = (from: number): Want => ({
-  labels: ["Trust and continue", "Back to Agent Command Center"], seconds: ["", ""], selected: 1, by: "glyph", free: null, from,
+  labels: ["Trust and continue", "Back to Agent Command Center"], seconds: ["", ""], selected: 1, free: null, from,
 });
 const opencodeQ = (from: number, seconds: string[], selected: number | null): Want => ({
   labels: ["Red", "Green", "Blue", "Type your own answer"], seconds: [...seconds, ""],
-  selected, by: selected ? "style" : "none", free: 4, from,
+  selected, free: 4, from,
 });
 const choose = ["Choose red", "Choose green", "Choose blue"];
 
@@ -87,11 +86,11 @@ const dialogs: [string, Want | null][] = [
       "Yes, run command", "Yes, and always allow in this conversation for commands that start with 'touch'",
       "Yes, and always allow for commands that start with 'touch' (Persist to settings.json)", "No, cancel",
     ],
-    seconds: ["", "", "", ""], selected: 1, by: "glyph", free: null, from: 21,
+    seconds: ["", "", "", ""], selected: 1, free: null, from: 21,
   }],
   // agy's write-in takes no typed text until it is selected: no free-text choice
   ["dialogs/agy-herdr-question.txt", {
-    labels: ["Red", "Green", "Blue", "Write-in..."], seconds: ["", "", "", ""], selected: 1, by: "glyph", free: null, from: 21,
+    labels: ["Red", "Green", "Blue", "Write-in..."], seconds: ["", "", "", ""], selected: 1, free: null, from: 21,
   }],
   ["dialogs/agy-herdr-trust.txt", null],
   ["dialogs/agy-hc-trust.txt", null],
@@ -99,7 +98,7 @@ const dialogs: [string, Want | null][] = [
   // no dialog: pi's numbered list in prose reads as choices; the caller reads choices only while the agent is blocked
   ["dialogs/pi-hc-no-dialog-prose-list.txt", {
     labels: ["read - Read file contents", "bash - Execute bash commands", "edit - Edit files", "write - Write files"],
-    seconds: ["", "", "", ""], selected: null, by: "none", free: null, from: 4,
+    seconds: ["", "", "", ""], selected: null, free: null, from: 4,
   }],
   // the screen probe's dialogs: the first choice is selected on each, read from a glyph on every terminal (Claude,
   // Codex) or from the style of a styled read (OpenCode); OpenCode's text reads show none
@@ -142,7 +141,7 @@ describe("dialogChoices over real screens", () => {
     expect(d.choices.map((c) => c.digit)).toEqual(want.labels.map((_, i) => i + 1));
     expect(d.choices.map((c) => c.second)).toEqual(want.seconds);
     expect(d.choices.map((c) => /^\D*\d\. /.test(textOf(rs[c.row]).replace("┃", "")))).toEqual(want.labels.map(() => true));
-    expect([d.selected, d.by]).toEqual([want.selected, want.by]);
+    expect(d.selected).toBe(want.selected);
     expect(d.choices.filter((c) => c.free).map((c) => c.digit)).toEqual(want.free === null ? [] : [want.free]);
     expect(d.range).toEqual({ from: want.from, to: rs.length });
   });
@@ -176,15 +175,15 @@ describe("dialogChoices on hand-made rows", () => {
 
   it("two glyphs select none", () => {
     const d = dialogChoices([row(["❯ 1. A"]), row(["❯ 2. B"]), row(["  3. C"])]);
-    expect([d?.selected, d?.by]).toEqual([null, "none"]);
+    expect(d?.selected).toBeNull();
   });
 
   it("style selects only the one odd row among three or more", () => {
     const a = "#61afef", g = "#abb2bf";
     expect(dialogChoices([row(["1. A", g]), row(["2. B", a]), row(["3. C", g])])?.selected).toBe(2);
-    expect(dialogChoices([row(["1. A", a]), row(["2. B", g])])?.by).toBe("none");
-    expect(dialogChoices([row(["1. A", a]), row(["2. B", g]), row(["3. C", "#ffffff"])])?.by).toBe("none");
-    expect(dialogChoices([row(["1. A", g]), row(["2. B", g]), row(["3. C", g])])?.by).toBe("none");
+    expect(dialogChoices([row(["1. A", a]), row(["2. B", g])])?.selected).toBeNull();
+    expect(dialogChoices([row(["1. A", a]), row(["2. B", g]), row(["3. C", "#ffffff"])])?.selected).toBeNull();
+    expect(dialogChoices([row(["1. A", g]), row(["2. B", g]), row(["3. C", g])])?.selected).toBeNull();
   });
 
   it("no numbered row: no dialog", () => {

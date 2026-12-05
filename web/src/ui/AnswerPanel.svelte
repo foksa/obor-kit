@@ -1,4 +1,6 @@
 <script lang="ts" module>
+  import type { Dialog } from "../lib/dialog";
+
   // The keypad's keys, as the answer verb names them, with what the buttons and the pressed line show.
   export const KEYPAD = [
     { key: "up", label: "↑", name: "Up" },
@@ -26,28 +28,35 @@
     if (/^[1-9]$/.test(key)) return key;
     return DESKTOP[key] ?? "";
   }
+
+  // takesText is whether the panel can open its free-text box on dialog: the kind's dialog takes a digit and text, and
+  // a free-text choice is among its choices.
+  export const takesText = (dialog: Dialog | null, digits: boolean, text: boolean): boolean =>
+    digits && text && !!dialog?.choices.some((c) => c.free);
 </script>
 
 <script lang="ts">
   // AnswerPanel answers the dialog an agent waits at from the page: its head ("Waiting at a dialog" and the terminal's
-  // note), the numbered choices read from the screen's rows (dialog.ts) as 48 px buttons that press their digit, each
+  // note), the numbered choices of dialog (read once from the screen's rows, dialog.ts) as 48 px buttons that press their digit, each
   // with its second line, the selected one marked (or the line saying it can't be seen), and a keypad (↑ ↓ ← → Enter
   // Esc) that is always there. digits (the row's dialog.digits) says the kind's dialog takes a digit: without it the
   // panel is the keypad alone. text (dialog.text, the server's word) lets a free-text choice open a one-line box, sent
   // as the answer's text; the box stays open while it holds text. answer is bindable and never emptied here: its owner
   // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
   // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
-  // press says serve took it, the panel says what was pressed until the next screen. On desktop, with the focus
+  // press says serve took it, the panel says what was pressed until the next screen (rows, the screen's rows: a new
+  // read is a new screen). On desktop, with the focus
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
-  import { dialogChoices, styled, type Choice } from "../lib/dialog";
+  import { styled, type Choice } from "../lib/dialog";
   import type { Row } from "../lib/sgr";
   import TextField from "./TextField.svelte";
 
   interface Props {
     note?: string;
     rows: Row[];
+    dialog: Dialog | null;
     digits: boolean;
     text: boolean;
     // press sends keys (then text): true once serve took it
@@ -57,15 +66,14 @@
     keysIn?: () => Element | null | undefined;
   }
 
-  let { note = "", rows, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
+  let { note = "", rows, dialog, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
 
-  const dialog = $derived(dialogChoices(rows));
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
 
   // the free-text box: opened on its choice (by digit, 0: closed), and open while it holds text
   let typing = $state(0);
-  const boxOpen = $derived(text && choices.some((c) => c.free && (c.digit === typing || answer !== "")));
+  const boxOpen = $derived(takesText(dialog, digits, text) && (answer !== "" || choices.some((c) => c.free && c.digit === typing)));
 
   // a press is in flight from here (sending), or the last answer may still land (busy): nothing else goes
   let sending = $state(false);
