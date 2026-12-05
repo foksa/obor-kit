@@ -143,6 +143,12 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		scShell(control, "rex", pane, rexForms(rl, pane), func() string { return scRexExtra(rl) })
 		start.Args = scArgs(kind, start.Args)
 	}
+	if reflowProbe() {
+		rfDocs("rex", rfRexDocs(rl))
+		t := rfRex(rl, pane)
+		rfShell(control, t, pane, rfRexExtra(control, rl, t, pane))
+		rfPushShell(control, t, pane)
+	}
 
 	where1 := at("internal/rex/control.go", "func (cl *Client) Start") + ", internal/app/shellpane (Start), " + rexPlan
 	t0 := time.Now()
@@ -175,6 +181,9 @@ func rexTermKind(bin, root, kind string, turn bool) {
 	switch {
 	case screenProbe():
 		scRow(control, kind, "rex", pane, rexForms(rl, pane), turn)
+	case reflowProbe():
+		rfAgent(control, kind, "rex", pane, rfRex(rl, pane), turn)
+		rfPushAgent(control, kind, "rex", pane, rfRex(rl, pane), turn)
 	case turn:
 		wwRow(control, kind, "rex", pane, l.lane, wwRead(l, kind, func() string { s, _ := cl.Recent(ctx, pane, 300); return s }))
 	default:

@@ -213,7 +213,7 @@ func liveOnHerdr(kinds []string, turn bool) {
 		case kind == "herdr":
 			report("SKIP", "WW-L1", "herdr is a terminal, not an agent kind: TERMINAL=herdr runs claude, codex, opencode, agy and pi", wwPlan)
 			continue
-		case !turn && !screenProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex
+		case !turn && !screenProbe() && !reflowProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex
 			report("SKIP", "WW-L1", kind+" on herdr: needs TURN=1 (model calls)", wwPlan)
 			continue
 		}
@@ -276,6 +276,13 @@ func herdrTermKind(l *lab, kind string, turn bool) {
 		scShell(ctl, "herdr", pane, herdrForms(l, pane), func() string { return scHerdrExtra(l, pane) })
 		start.Args = scArgs(kind, start.Args)
 	}
+	if reflowProbe() {
+		rfDocs("herdr", rfHerdrDocs(l.herdr))
+		t := rfHerdr(l, pane)
+		rfShell(ctl, t, pane, rfHerdrExtra(ctl, l, t, pane))
+		rfHerdrControl(ctl, l, t, pane)
+		rfPushShell(ctl, t, pane)
+	}
 	p, _, err := startPastDialog(context.Background(), ctl, port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind,
 		Program: agents.Programs(k)[0], Argv: start.Args, Bound: 45 * time.Second})
 	if err != nil && agents.TrustDialog(l.visible(pane)) {
@@ -298,9 +305,13 @@ func herdrTermKind(l *lab, kind string, turn bool) {
 	if p.ID != "" {
 		pane = p.ID
 	}
-	if screenProbe() {
+	switch {
+	case screenProbe():
 		scRow(ctl, kind, "herdr", pane, herdrForms(l, pane), turn)
-	} else {
+	case reflowProbe():
+		rfAgent(ctl, kind, "herdr", pane, rfHerdr(l, pane), turn)
+		rfPushAgent(ctl, kind, "herdr", pane, rfHerdr(l, pane), turn)
+	default:
 		wwRow(ctl, kind, "herdr", pane, l.lane, wwRead(l, kind, func() string { return l.screen(pane) }))
 	}
 	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {

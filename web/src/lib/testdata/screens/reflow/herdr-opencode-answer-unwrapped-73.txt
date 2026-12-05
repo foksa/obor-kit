@@ -1,0 +1,38 @@
+
+     Switched variant to default
+
+  ┃
+  ┃  Reply with exactly three parts and nothing else, and run no tools.
+  ┃  Part 1: one paragraph of about 90 words, written as a single line
+  ┃  with no line breaks, about why terminals wrap long lines; its first
+  ┃  word is RFPARA and its last word is RFPEND. Part 2: a fenced code
+  ┃  block holding one shell command on a single line: echo RFCMD alpha
+  ┃  beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi
+  ┃  omicron pi rho sigma tau upsilon phi chi psi omega RFCEND. Part 3:
+  ┃  a Markdown table with the header row | RFTAB | Wraps | Reflows |
+  ┃  Notes | and three rows for herdr, hc and rex, each Notes cell a
+  ┃  sentence of about twelve words; the last row's Notes cell ends with
+  ┃  the word RFTEND.
+  ┃
+
+     ⠋ Thinking
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build auto · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝■■■ esc interrupt              shift+tab agents  ctrl+p commands

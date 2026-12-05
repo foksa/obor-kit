@@ -1,0 +1,56 @@
+
+     Switched variant to default
+
+  ┃
+  ┃  Reply with exactly three parts and nothing else, and run no tools.
+  ┃  Part 1: one paragraph of about 90 words, written as a single line
+  ┃  with no line breaks, about why terminals wrap long lines; its first
+  ┃  word is RFPARA and its last word is RFPEND. Part 2: a fenced code
+  ┃  block holding one shell command on a single line: echo RFCMD alpha
+  ┃  beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi
+  ┃  omicron pi rho sigma tau upsilon phi chi psi omega RFCEND. Part 3:
+  ┃  a Markdown table with the header row | RFTAB | Wraps | Reflows |
+  ┃  Notes | and three rows for herdr, hc and rex, each Notes cell a
+  ┃  sentence of about twelve words; the last row's Notes cell ends with
+  ┃  the word RFTEND.
+  ┃
+
+     + Thought · 11.0s
+
+     RFPARA Terminals wrap long lines because a fixed grid of character
+     cells cannot widen beyond the visible window, so when text exceeds
+     the available columns the display must either continue on the next
+     row or risk losing characters off the edge. Wrapping keeps every
+     glyph reachable without horizontal scrolling, respects the physical
+     width of the screen, and lets software predict where each line
+     ends. Different programs often count character width differently in
+     practice, especially with wide or combining characters, so
+     renderers and applications must agree on the same rules. RFPEND
+
+     echo RFCMD alpha beta gamma delta epsilon zeta eta theta iota kappa
+     lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega
+     RFCEND
+
+     ┌───────┬───────┬─────────┬───────────────────────────────────────┐
+     │ RFTAB │ Wraps │ Reflows │ Notes                                 │
+     ├───────┼───────┼─────────┼───────────────────────────────────────┤
+     │ herdr │ Yes   │ No      │ Wraps at the viewport edge while      │
+     │       │       │         │ preserving the original logical       │
+     │       │       │         │ content.                              │
+     ├───────┼───────┼─────────┼───────────────────────────────────────┤
+     │ hc    │ No    │ Yes     │ Reflows text to fit each width so     │
+     │       │       │         │ paragraphs stay visually continuous.  │
+     ├───────┼───────┼─────────┼───────────────────────────────────────┤
+     │ rex   │ Yes   │ No      │ Keeps each line intact and wraps only │
+     │       │       │         │ when rendering to a narrower viewport │
+     │       │       │         │ RFTEND.                               │
+     └───────┴───────┴─────────┴───────────────────────────────────────┘
+
+     Build · DeepSeek V4.1 Flash 1017 · 12.3s · 115.8 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build auto · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/obc-opencode-365…/proj-wt/L-01:task/T-1  6.9K (1%)  ctrl+p commands

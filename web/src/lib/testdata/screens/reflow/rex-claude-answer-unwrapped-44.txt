@@ -1,0 +1,50 @@
+  character columns, so any text longer than
+  that width must continue on the next row
+  to remain visible. The terminal tracks
+  where the cursor sits and moves it down
+  one row when a line fills up, which keeps
+  every character on screen without the user
+  resizing the window. This behavior is
+  independent of the program that produced
+  the text, so shell prompts, editors and
+  logs all share it. Wrapping also means
+  that resizing the window changes how
+  existing text is laid out, because the
+  terminal has to recompute breaks from the
+  stored characters. RFPEND
+
+  echo RFCMD alpha beta gamma delta epsilon
+  zeta eta theta iota kappa lambda mu nu xi
+  omicron pi rho sigma tau upsilon phi chi
+  psi omega RFCEND
+
+  RFTAB: herdr
+  Wraps: Yes
+  Reflows: Yes
+  Notes: This terminal multiplexer keeps
+    panes sized to the window and
+    recalculates line breaks when the
+    layout changes.
+  ────────────────────────────────────────
+  RFTAB: hc
+  Wraps: Yes
+  Reflows: No
+  Notes: This tool writes fixed-width
+    output, so long lines wrap at the
+    terminal edge without any rewrapping
+    of earlier text.
+  ────────────────────────────────────────
+  RFTAB: rex
+  Wraps: Yes
+  Reflows: Yes
+  Notes: This entry reflows on resize, and
+    the final wrapped line shows the
+    marker RFTEND
+
+✻ Worked for 2s · done 9:20 PM
+
+────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────
+  /private/tmp/obrt-1534776296/claude/pro…
+  ⏵⏵ auto mode on (shift+tab to cycle)

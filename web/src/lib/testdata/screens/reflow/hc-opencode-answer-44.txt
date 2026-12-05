@@ -1,0 +1,49 @@
+ • Exact OK reply request        +
+     advancing within the bounded
+     viewport, so log tails, progress
+     bars, and machine output remain
+     readable even when a single record is
+     far wider than the screen and no
+     newline was ever sent RFPEND
+
+     echo RFCMD alpha beta gamma delta
+     epsilon zeta eta theta iota kappa
+     lambda mu nu xi omicron pi rho sigma
+     tau upsilon phi chi psi omega RFCEND
+
+     ┌─────┬─────┬──────┬────────────────┐
+     │ RFT │ Wra │ Refl │ Notes          │
+     │ AB  │ ps  │ ows  │                │
+     ├─────┼─────┼──────┼────────────────┤
+     │ her │ Yes │ No   │ herdr wraps at │
+     │ dr  │     │      │ cell           │
+     │     │     │      │ boundaries     │
+     │     │     │      │ while          │
+     │     │     │      │ preserving the │
+     │     │     │      │ original byte  │
+     │     │     │      │ stream intact. │
+     ├─────┼─────┼──────┼────────────────┤
+     │ hc  │ No  │ Yes  │ hc reflows     │
+     │     │     │      │ text to the    │
+     │     │     │      │ window width,  │
+     │     │     │      │ rewriting      │
+     │     │     │      │ lines as it    │
+     │     │     │      │ resizes.       │
+     ├─────┼─────┼──────┼────────────────┤
+     │ rex │ Yes │ No   │ rex keeps hard │
+     │     │     │      │ newlines, so   │
+     │     │     │      │ only display   │
+     │     │     │      │ width changes  │
+     │     │     │      │ across resizes │
+     │     │     │      │ RFTEND         │
+     └─────┴─────┴──────┴────────────────┘
+
+     Build · DeepSeek V4.1 Flash 1017 · 8.
+     2s · 112.5 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 10…
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/ope…/proj-wt/L-01:task/T-1  6.4K (1%)

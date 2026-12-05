@@ -1,0 +1,31 @@
+true; echo "OC$((40+2))_3=$?"
+djordjeradakovic@Djordjes-Mac-mini L-01 % true; echo "OC$((40+2))_3=$?"
+OC42_3=0
+djordjeradakovic@Djordjes-Mac-mini L-01 % cd '/private/tmp/obc-claude-215
+3728611/proj-wt/L-01' && export DISABLE_AUTOUPDATER='1' OBOR_LANE='L-01'
+OBOR_PANE='w1:p1' OBOR_ROLE='worker' OPENCODE_DISABLE_AUTOUPDATE='1' XDG_
+CONFIG_HOME='/Users/djordjeradakovic/.config' XDG_STATE_HOME='/Users/djor
+djeradakovic/.local/state'; echo "OC$((40+2))_7=$?"
+OC42_7=0
+djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ1-$(stty size | tr '
+' x)"
+RFSZ1-40x119
+djordjeradakovic@Djordjes-Mac-mini L-01 % for i in $(seq 1 40); do printf
+ 'rfw%03d ' $i; done; echo RFW$((40+2))
+rfw001 rfw002 rfw003 rfw004 rfw005 rfw006 rfw007 rfw008 rfw009 rfw010 rfw
+011 rfw012 rfw013 rfw014 rfw015 rfw016 rfw017 rfw018 rfw019 rfw020 rfw021
+ rfw022 rfw023 rfw024 rfw025 rfw026 rfw027 rfw028 rfw029 rfw030 rfw031 rf
+w032 rfw033 rfw034 rfw035 rfw036 rfw037 rfw038 rfw039 rfw040 RFW42
+djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ2-$(stty size | tr '
+' x)"
+RFSZ2-50x44
+djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ3-$(stty size | tr '
+' x)"
+RFSZ3-50x44
+djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ4-$(stty size | tr '
+' x)"
+RFSZ4-50x44
+djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ5-$(stty size | tr '
+' x)"
+RFSZ5-29x73
+djordjeradakovic@Djordjes-Mac-mini L-01 %

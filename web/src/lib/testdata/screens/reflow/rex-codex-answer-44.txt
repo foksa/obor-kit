@@ -1,0 +1,50 @@
+› Reply with exactly three parts and nothi…
+  presentation across multiple screen rows
+  so characters remain readable without
+  requiring horizontal scrolling. This
+  wrapping usually does not insert newline
+  characters into the underlying output; it
+  changes only where text appears on screen.
+  Resizing the window can therefore alter
+  the displayed breaks, and copied text may
+  remain uninterrupted. Some applications
+  instead manage their own layout or allow
+  wrapping to be disabled. These behaviors
+  depend on terminal settings and
+  application choices. RFPEND
+
+  echo RFCMD alpha beta gamma delta epsilon
+  zeta eta theta iota kappa lambda mu nu xi
+  omicron pi rho sigma tau upsilon phi chi
+  psi omega RFCEND
+
+   RFTAB    herdr
+   Wraps    Yes
+   Reflows  Yes
+   Notes    This entry describes how herdr
+            handles wrapped output across
+            narrow terminal windows.
+  ──────────────────────────────────────────
+   RFTAB    hc
+   Wraps    Yes
+   Reflows  Yes
+   Notes    This entry explains how hc
+            adjusts displayed lines when the
+            terminal changes width.
+  ──────────────────────────────────────────
+   RFTAB    rex
+   Wraps    Yes
+   Reflows  Yes
+   Notes    Rex keeps long lines readable
+            while preserving their original
+            text content RFTEND
+
+  Worked for 12s • 21:22
+
+
+› Ask Codex to do anything
+
+  GPT-6-Luna high · /private/tmp/obrt-
+  2484440826/codex/proj-wt/L-01 · Reply with
+  exactly OK
+  ← for agents · ? for shortcuts

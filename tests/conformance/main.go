@@ -8,7 +8,8 @@
 // live_hc.go and live_rex.go, live only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
 // instead of herdr; TERMINAL=herdr: each kind's worker started through obor's herdr adapter for the while-working row
 // WW-L1 alone (live_working.go), which the hc and Rex tiers run too; SCREEN=1 with a TERMINAL: the screen rows SC-L0
-// and SC-L1 in place of WW-L1, live_screen.go). Each
+// and SC-L1 in place of WW-L1, live_screen.go; REFLOW=1 with a TERMINAL: the reflow rows RF-L0 to RF-L3 in place of
+// WW-L1, live_reflow.go). Each
 // check prints one line, `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them
 // (CAP: docs/research/agent-cli-and-herdr-capabilities.md, the tools' facts).
 // The exit status is 1 when any check FAILs. A tool that is not installed, or a check that cannot run (no auth, no

@@ -1,0 +1,40 @@
+❯ Reply with exactly three parts and nothing else, and run no tools. Part 1: one paragraph of about
+  90 words, written as a single line with no line breaks, about why terminals wrap long lines; its
+  first word is RFPARA and its last word is RFPEND. Part 2: a fenced code block holding one shell
+  command on a single line: echo RFCMD alpha beta gamma delta epsilon zeta eta theta iota kappa
+  lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega RFCEND. Part 3: a Markdown
+  table with the header row | RFTAB | Wraps | Reflows | Notes | and three rows for herdr, hc and
+  rex, each Notes cell a sentence of about twelve words; the last row's Notes cell ends with the
+  word RFTEND.
+
+⏺ RFPARA Terminals wrap long lines because a terminal emulator has a fixed number of character
+  columns, so any text longer than that width must continue on the next row to remain visible. The
+  terminal tracks where the cursor sits and moves it down one row when a line fills up, which keeps
+  every character on screen without the user resizing the window. This behavior is independent of
+  the program that produced the text, so shell prompts, editors and logs all share it. Wrapping also
+  means that resizing the window changes how existing text is laid out, because the terminal has to
+  recompute breaks from the stored characters. RFPEND
+
+  echo RFCMD alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho
+  sigma tau upsilon phi chi psi omega RFCEND
+
+  ┌───────┬───────┬─────────┬────────────────────────────────────────────────────────────────────┐
+  │ RFTAB │ Wraps │ Reflows │                               Notes                                │
+  ├───────┼───────┼─────────┼────────────────────────────────────────────────────────────────────┤
+  │ herdr │ Yes   │ Yes     │ This terminal multiplexer keeps panes sized to the window and      │
+  │       │       │         │ recalculates line breaks when the layout changes.                  │
+  ├───────┼───────┼─────────┼────────────────────────────────────────────────────────────────────┤
+  │ hc    │ Yes   │ No      │ This tool writes fixed-width output, so long lines wrap at the     │
+  │       │       │         │ terminal edge without any rewrapping of earlier text.              │
+  ├───────┼───────┼─────────┼────────────────────────────────────────────────────────────────────┤
+  │ rex   │ Yes   │ Yes     │ This entry reflows on resize, and the final wrapped line shows the │
+  │       │       │         │  marker RFTEND                                                     │
+  └───────┴───────┴─────────┴────────────────────────────────────────────────────────────────────┘
+
+✻ Worked for 2s · done 9:20 PM
+
+────────────────────────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────────────────────────
+  /private/tmp/obrt-1534776296/claude/proj-wt/L-01 | Haiku 5.5 | [Exact OK reply] | ctx: 9%
+  ⏵⏵ auto mode on (shift+tab to cycle)

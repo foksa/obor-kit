@@ -1,0 +1,39 @@
+ • Exact OK reply request        +
+  ┃  three rows for herdr, hc and rex, each Notes cell a sentence of about twelve words; the last
+  ┃  row's Notes cell ends with the word RFTEND.
+  ┃
+
+     + Thought · 7.1s
+
+     RFPARA Terminals wrap long lines because the fixed-width character grid gives each cell a
+     defined column and any output exceeding the visible width must continue on the next row since
+     the stream of characters carries no inherent line-break instruction and the emulator cannot
+     scroll sideways by default. Wrapping preserves every byte the program wrote while keeping the
+     cursor advancing within the bounded viewport, so log tails, progress bars, and machine output
+     remain readable even when a single record is far wider than the screen and no newline was
+     ever sent RFPEND
+
+     echo RFCMD alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron
+     pi rho sigma tau upsilon phi chi psi omega RFCEND
+
+     ┌───────┬───────┬─────────┬─────────────────────────────────────────────────────────────────┐
+     │ RFTAB │ Wraps │ Reflows │ Notes                                                           │
+     ├───────┼───────┼─────────┼─────────────────────────────────────────────────────────────────┤
+     │ herdr │ Yes   │ No      │ herdr wraps at cell boundaries while preserving the original    │
+     │       │       │         │ byte stream intact.                                             │
+     ├───────┼───────┼─────────┼─────────────────────────────────────────────────────────────────┤
+     │ hc    │ No    │ Yes     │ hc reflows text to the window width, rewriting lines as it      │
+     │       │       │         │ resizes.                                                        │
+     ├───────┼───────┼─────────┼─────────────────────────────────────────────────────────────────┤
+     │ rex   │ Yes   │ No      │ rex keeps hard newlines, so only display width changes across   │
+     │       │       │         │ resizes RFTEND                                                  │
+     └───────┴───────┴─────────┴─────────────────────────────────────────────────────────────────┘
+
+     Build · DeepSeek V4.1 Flash 1017 · 8.2s · 112.5 tok/s
+
+  ┃
+  ┃
+  ┃
+  ┃  Build auto · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /private/tmp/obt-3950779431/opencode/proj-wt/L-01:task/T-1            6.4K (1%)  ctrl+p commands

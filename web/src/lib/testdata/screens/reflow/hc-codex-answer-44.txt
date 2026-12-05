@@ -1,0 +1,50 @@
+› Reply with exactly three parts and nothi…
+  which can make commands and logs harder to
+  inspect. The terminal may calculate the
+  wrapping from the window width, font
+  metrics, and character positions. Resizing
+  the window can change where the line
+  breaks appear, even though the underlying
+  text remains one continuous line. Some
+  terminals also reflow existing output
+  after a resize, while others preserve
+  earlier breaks. Applications can influence
+  wrapping by controlling their own
+  rendering. RFPEND
+
+  echo RFCMD alpha beta gamma delta epsilon
+  zeta eta theta iota kappa lambda mu nu xi
+  omicron pi rho sigma tau upsilon phi chi
+  psi omega RFCEND
+
+   RFTAB    herdr
+   Wraps    Yes
+   Reflows  Yes
+   Notes    Long lines wrap at the visible
+            edge and adjust when the
+            terminal changes size.
+  ──────────────────────────────────────────
+   RFTAB    hc
+   Wraps    Yes
+   Reflows  No
+   Notes    Wrapped output preserves
+            existing breaks after resizing,
+            keeping earlier displayed rows
+            stable.
+  ──────────────────────────────────────────
+   RFTAB    rex
+   Wraps    Yes
+   Reflows  Yes
+   Notes    Resizing can rearrange prior
+            output, and this note ends with
+            RFTEND.
+
+  Worked for 6s • 21:14
+
+
+› Ask Codex to do anything
+
+  GPT-6-Luna high · /private/tmp/obt-
+  629036422/codex/proj-wt/L-01 · Reply with
+  exactly OK
+  ← for agents · ? for shortcuts
