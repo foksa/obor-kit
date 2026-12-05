@@ -8,11 +8,11 @@ import (
 )
 
 // gzipHandler compresses a response when the client accepts gzip: the page, its assets and the JSON of every route.
-// The agent stream is passed through (it flushes per event and is never buffered or compressed), and so is a range
-// read, which wants the stored bytes.
+// The agent stream and the list feed pass through (they flush per event and are never buffered or compressed), and so
+// does a range read, which wants the stored bytes.
 func gzipHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == streamPath || r.Header.Get("Range") != "" || !acceptsGzip(r) {
+		if r.URL.Path == streamPath || r.URL.Path == feedStreamPath || r.Header.Get("Range") != "" || !acceptsGzip(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

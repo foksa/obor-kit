@@ -12,18 +12,20 @@ import (
 	"obor/internal/view"
 )
 
-// AgentRow is one agent of /api/v1/agents: its name (with the request's project, its identity), the role class a
-// client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's status, note and since
-// (epoch seconds; 0: none: no pane, or a stopped agent), why it waits on the owner when serve knows, what the API can
-// do with it, and, when it can be prompted, the longest prompt in bytes the project's terminal types whole
-// (terminal.Descriptor.PromptMax; 0: none known, or no prompt). A client reads Can, never the agent's kind or terminal.
+// AgentRow is one agent of /api/v1/agents: its name (with its project's name when the list spans the machine, its
+// identity), the role class a client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's
+// status, note and since (epoch seconds; 0: none: no pane, or a stopped agent), why it waits on the owner when serve
+// knows, what the API can do with it, and, when it can be prompted, the longest prompt in bytes the project's terminal
+// types whole (terminal.Descriptor.PromptMax; 0: none known, or no prompt). A client reads Can, never the agent's kind
+// or terminal.
 type AgentRow struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	Task   string `json:"task,omitempty"`
-	Status string `json:"status,omitempty"`
-	Note   string `json:"note,omitempty"`
-	Since  int64  `json:"since,omitempty"`
+	Project string `json:"project,omitempty"`
+	Name    string `json:"name"`
+	Role    string `json:"role"`
+	Task    string `json:"task,omitempty"`
+	Status  string `json:"status,omitempty"`
+	Note    string `json:"note,omitempty"`
+	Since   int64  `json:"since,omitempty"`
 	// Waits is why it waits on the owner when serve's status says so, not at a dialog (waitOwner; "": it does not
 	// wait), since when (epoch seconds) and the line the page shows as is.
 	Waits      string `json:"waits,omitempty"`
