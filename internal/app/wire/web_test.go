@@ -6,9 +6,9 @@ import (
 	"obor/internal/config"
 )
 
-// TestWebControls: the owner's three web verbs by role class, with web.control off and on: off gives nothing; on gives
-// the lead, a role agent and a drive agent a prompt and an interrupt, a worker an interrupt and a resume (no prompt),
-// the integrator nothing.
+// TestWebControls: the owner's web verbs by role class, with web.control off and on: off gives nothing; on gives the
+// lead, a role agent and a drive agent a prompt and an interrupt, a worker an interrupt and a resume (no prompt), the
+// integrator only an answer, every class an answer, and only the lead and a role agent a start.
 func TestWebControls(t *testing.T) {
 	t.Parallel()
 	off, err := config.LoadWith(t.TempDir(), []byte(`{"version":2,"project":{"agent_prefix":"pj"}}`))
@@ -24,8 +24,8 @@ func TestWebControls(t *testing.T) {
 		class string
 		on    Controls
 	}{
-		{RoleLead, Controls{Prompt: true, Interrupt: true, Answer: true}},
-		{RoleRole, Controls{Prompt: true, Interrupt: true, Answer: true}},
+		{RoleLead, Controls{Prompt: true, Interrupt: true, Answer: true, Start: true}},
+		{RoleRole, Controls{Prompt: true, Interrupt: true, Answer: true, Start: true}},
 		{RoleIntegrator, Controls{Answer: true}},
 		{RoleDrive, Controls{Prompt: true, Interrupt: true, Answer: true}},
 		{RoleWorker, Controls{Interrupt: true, Resume: true, Answer: true}},

@@ -35,6 +35,10 @@ type Started struct {
 	// Idle (a NoAgent launch only): the agent's pane was there already, labelled, at its shell with no agent in it:
 	// nothing was done (a rerun). Line, Terminal, Kind and Session are empty for such a launch.
 	Idle bool
+	// Warning is the quarantine warning a lead's (or a drive's) start went on past: its kind may not start on this
+	// machine, and the owner answers the dialog at its screen ("": none). A caller whose launcher output goes nowhere
+	// (serve's) says it in its reply.
+	Warning string
 }
 
 // Launch is one agent (re)start: Agent in Pane ("": the pane labelled Agent), resuming the recorded session or Fresh;
@@ -88,6 +92,14 @@ type Running struct {
 }
 
 func (r *Running) Error() string { return r.Agent + " already running (pane " + r.Pane + ")" }
+
+// NoSession: err is a launch's refusal because its agent has no session to resume and the request carries no first
+// prompt and is not Fresh (the lead, a lane's agent, a role agent whose pane runs an agent): nothing stopped, typed or
+// placed (launch's Launch; an error in the chain with NoSession() true).
+func NoSession(err error) bool {
+	var e interface{ NoSession() bool }
+	return errors.As(err, &e) && e.NoSession()
+}
 
 // Prompter types text to the agent in a pane, as it is (a job's wake with its [obor job <id>] tag, or a line carrying
 // its own [obor …]): the agent layer's way to type. A terminal's Prompt carries obor's rule in front of it

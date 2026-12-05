@@ -46,6 +46,12 @@ type Loop struct {
 	// when a dispatch finds no pane in the lane, and starts the worker in it on the next pass. Nil: a Loop without one
 	// (tests): a lane with no pane is needs-you{no pane in lane}.
 	PlaceLane func(ctx context.Context, lane string) (string, error)
+	// PlaceAgent places a new pane for the lead or a role agent, agent, and returns its id, as obor setup role <role>
+	// --start places it (a lead tab or a roles tab, in the role's cwd); env is the start's env for its shell, and the
+	// start that asked (Launch.Place) types its line there. serve's start of a stopped agent with no pane calls it
+	// (agentStart). Nil: a Loop without one (tests): such an agent is refused as the launcher refuses it (no pane
+	// labelled it).
+	PlaceAgent func(ctx context.Context, agent string, env []string) (string, error)
 	// EnsureLane adds a configured lane's missing worktree and runs its setup, as `obor setup lane <LANE>` does
 	// (cmd/obor wires setup's one code path). Serve calls it off its pass, one attempt a lane at a time. Nil: serve
 	// adds none (tests).

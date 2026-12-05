@@ -5,7 +5,7 @@
   // Control is what the slot holds for a row: the prompt box (lead, role, drive), the Resume button and box (a lane
   // worker on a task; "free": a lane with none), the Answer panel (blocked at a dialog; without can.answer the line
   // "answer it in the terminal"), or a line: the
-  // integrator's, a stopped agent's, web control off ("off" for the role classes it switches, "readonly" for others);
+  // integrator's, a stopped agent's (with Start when the row may be started), web control off ("off" for the role classes it switches, "readonly" for others);
   // "" holds nothing (no row yet, or a row whose only verb is Interrupt, in the header).
   export type Control = "" | "prompt" | "resume" | "free" | "answer" | "integrator" | "stopped" | "off" | "readonly";
 
@@ -46,7 +46,9 @@
   // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
   // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The Answer panel reads
   // its choices from rows (the screen's current rows) and presses each key as one send through the answer route; its
-  // desktop keys press only with the focus in the console the slot docks in (its parent).
+  // desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
+  // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
+  // lead with none), Start fresh: a new session with its role's first prompt.
   import { Button } from "@ui-sdk/svelte/button";
   import {
     asking, callId, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetLabel, type Sent,
@@ -81,6 +83,13 @@
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
   const answering = $derived(control === "answer" && !!row?.can.answer);
   const answerKey = $derived(targetKey({ kind: "answer", agent, keys: [] }));
+  const startTo: Target = $derived({ kind: "start", agent, fresh: false });
+  const starting = $derived(control === "stopped" && !!row?.can.start);
+  // Start fresh shows once the last start was refused for no session, and stays while the last start was a fresh one
+  const freshOffered = $derived.by(() => {
+    const s = sentTo(writes, startTo);
+    return !!s && (s.code === "no_session" || (s.target.kind === "start" && s.target.fresh));
+  });
   let slotEl: HTMLElement | undefined = $state();
 
   // the Resume box opens on its button, and stays open while its task has a draft or a send that may still land
@@ -100,6 +109,7 @@
     if (!shown) return "";
     if (shown.state === "pending") return "sending…";
     if (shown.state === "done") return shown.reply || "sent";
+    if (shown.target.kind === "start" && shown.code === "stopped") return "The project is stopped: serve starts no agent in it (obor start wakes it).";
     if (shown.state === "indeterminate") {
       return asking(shown, Math.max(tick.now, Date.now() / 1000) * 1000)
         ? "No answer yet: it may have landed. Asking serve again…"
@@ -112,7 +122,7 @@
     if (!shown) return false;
     const k = targetKey(shown.target);
     const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
-      canInterruptNow(row) ? targetKey(interruptTo) : "", answering ? answerKey : ""];
+      canInterruptNow(row) ? targetKey(interruptTo) : "", answering ? answerKey : "", starting ? targetKey(startTo) : ""];
     return !here.includes(k);
   });
 </script>
@@ -154,6 +164,14 @@
     <p class="line card-line" data-tone="wait">Waiting at a dialog{row?.note ? ` (${row.note})` : ""}: answer it in the terminal.</p>
   {:else if control === "stopped"}
     <p class="line card-line">{agent} is not running. In a shell: <code>obor restart {agent}</code></p>
+    {#if starting}
+      <div class="starts">
+        <Button class="btn touch" disabled={held(startTo)} onclick={() => send(startTo, "")}>Start {agent}</Button>
+        {#if freshOffered}
+          <Button class="btn touch" disabled={held(startTo)} onclick={() => send({ ...startTo, fresh: true }, "")}>Start fresh</Button>
+        {/if}
+      </div>
+    {/if}
   {:else if control === "integrator"}
     <p class="line small muted">The integrator takes its work from serve: use obor resume in the terminal.</p>
   {:else if control === "off"}
@@ -182,6 +200,7 @@
   .card-line { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--sunk); font-size: 13px; }
   .card-line[data-tone="wait"] { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); color: var(--wait); }
   .slot :global(.btn.touch) { height: var(--ui-touch); align-self: flex-start; }
+  .starts { display: flex; flex-wrap: wrap; gap: 8px; }
   /* the box's label is its placeholder here; it stays its accessible name */
   .slot :global(.plabel) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;

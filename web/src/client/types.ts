@@ -613,6 +613,7 @@ export interface Can {
   interrupt: boolean;
   resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
   answer: boolean; // keys at a dialog (/api/v1/agent/answer; a worker's are keys only), while web.control is on
+  start: boolean; // the lead's or a role agent's start while stopped (/api/v1/agent/start), while web.control is on
   messages: boolean;
 }
 

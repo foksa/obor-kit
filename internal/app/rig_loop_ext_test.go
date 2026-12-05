@@ -116,6 +116,10 @@ type loopRig struct {
 	// places). placeErr is set before start.
 	places   []placedPane
 	placeErr error
+	// placeAgent is the Loop's PlaceAgent (nil: none; set before start: placeAgentPane); agentPlaces its calls, the
+	// agents it placed a pane for, in order.
+	placeAgent  func(ctx context.Context, agent string, env []string) (string, error)
+	agentPlaces []string
 	// onStart, onStop: an error a start or stop gives instead of acting (nil: none; under mu).
 	onStart, onStop func() error
 	loopErr         error // what the Loop adapters' constructor fails with (nil: none; under mu)
@@ -465,7 +469,7 @@ func (r *loopRig) launch() {
 				return nil, err
 			}
 			fx := &app.Loop{Cfg: cfg, Workflow: app.WorkflowOf(r.scratch), Agents: r.agents, Prompter: c, Kit: "../..", Nightly: night, Disk: r.disk,
-				Inbox: r.inbox, Restart: r.restart, Config: r.config, PlaceLane: r.placeLane}
+				Inbox: r.inbox, Restart: r.restart, Config: r.config, PlaceLane: r.placeLane, PlaceAgent: r.placeAgent}
 			if r.disp != nil {
 				r.disp.loop(fx)
 			}

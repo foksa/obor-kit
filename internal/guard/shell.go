@@ -719,12 +719,14 @@ loop:
 }
 
 // webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
-// writes /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/answer and /api/v1/task/resume, and the Setup
-// writes /api/config and /api/pause. A new write route is added here beside web.go's; a read route needs no entry.
+// writes /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/answer, /api/v1/agent/start and
+// /api/v1/task/resume, and the Setup writes /api/config and /api/pause. A new write route is added here beside web.go's;
+// a read route needs no entry.
 var webWriteRoutes = []string{
 	"/api/v1/agent/prompt",
 	"/api/v1/agent/interrupt",
 	"/api/v1/agent/answer",
+	"/api/v1/agent/start",
 	"/api/v1/task/resume",
 	"/api/config",
 	"/api/pause",

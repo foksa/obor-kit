@@ -182,6 +182,9 @@ export function createClient(opts: ClientOptions = {}) {
     // answer presses keys, in order, at the dialog agent waits at, then types text with Enter ("": none).
     answer: (p: string, agent: string, keys: string[], text: string, call_id: string) =>
       write("/api/v1/agent/answer", { project: p, agent, keys, text, call_id }),
+    // start starts a stopped lead or role agent: its recorded session resumed, or a new one with its role's first
+    // prompt (fresh).
+    start: (b: { project: string; agent: string; fresh?: boolean; call_id: string }) => write("/api/v1/agent/start", b),
   };
 }
 

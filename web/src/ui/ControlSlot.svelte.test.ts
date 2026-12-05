@@ -170,6 +170,35 @@ describe("ControlSlot: the control per row", () => {
   });
 });
 
+describe("ControlSlot: Start a stopped agent", () => {
+  const stopped = (name: string, r: string, c: Parameters<typeof can>[0]): AgentRow =>
+    ({ name, role: r, status: "stopped", can: can(c) });
+
+  test("a stopped role agent with can.start: Start beside its CLI twin sends the start route, no fresh; the reply shows", async () => {
+    const { target: before } = await render(stopped("pj-advisor", "role", { prompt: true }));
+    expect(button(before, "Start pj-advisor"), "no Start without can.start").toBeUndefined();
+    cleanup?.();
+    const sent = serve(ok("RESTARTED pj-advisor (pane w1:p2, session s-1)"));
+    const { target } = await render(stopped("pj-advisor", "role", { prompt: true, start: true }));
+    expect(target.textContent, "the CLI twin stays").toContain("pj-advisor is not running. In a shell: obor restart pj-advisor");
+    expect(button(target, "Start fresh"), "no Start fresh before a no_session refusal").toBeUndefined();
+    await click(button(target, "Start pj-advisor"), "Start pj-advisor");
+    expect(sent).toEqual([{ url: "/api/v1/agent/start", body: { project: "pj", agent: "pj-advisor", fresh: false, call_id: "id-1" } }]);
+    expect(outcomes(target)).toEqual(["RESTARTED pj-advisor (pane w1:p2, session s-1)"]);
+  });
+
+  test("the lead with no session: no_session's line and Start fresh, which sends fresh on a new call id", async () => {
+    const sent = serve(() => json(409, { error: "start: no session to resume for pj-lead", code: "no_session" }),
+      ok("RESTARTED pj-lead (pane w1:p3, session new)"));
+    const { target } = await render(stopped("pj-lead", "lead", { prompt: true, start: true }));
+    await click(button(target, "Start pj-lead"), "Start pj-lead");
+    expect(outcomes(target)).toEqual(["No session to resume: Start fresh begins a new one with its role's first prompt."]);
+    await click(button(target, "Start fresh"), "Start fresh");
+    expect(sent[1]).toEqual({ url: "/api/v1/agent/start", body: { project: "pj", agent: "pj-lead", fresh: true, call_id: "id-2" } });
+    expect(outcomes(target)).toEqual(["RESTARTED pj-lead (pane w1:p3, session new)"]);
+  });
+});
+
 describe("ControlSlot: the Answer panel's presses", () => {
   test("a digit press sends the answer route with that key and a call id; the reply shows unlabelled", async () => {
     const sent = serve(ok("ANSWERED pj-lead: 2"), ok("ANSWERED pj-lead: text"));

@@ -428,7 +428,7 @@ const (
 	PromptServeDown     = "serve_down"
 )
 
-// Disabled is serve's refusal of a prompt, interrupt, answer or resume whose source is the web while the project's
+// Disabled is serve's refusal of a prompt, interrupt, answer, start or resume whose source is the web while the project's
 // web.control is off: the owner's shell (source cli, or none) is never gated.
 const Disabled = "disabled"
 
@@ -541,6 +541,35 @@ type AnswerReq struct {
 }
 
 func (AnswerReq) Method() string { return MethodAnswer }
+
+// AgentStartReq is the owner's start of a stopped agent (obor web's Start): the envelope's Agent is the target, as
+// InterruptReq's is (the owner and the web have no agent name; a caller with a role is refused), Source where
+// (PromptCLI, PromptWeb), Fresh a new session with the role's first prompt instead of resuming the recorded one. Only
+// the lead or a role agent on no lane starts this way, never the integrator; serve places a pane for one that has none
+// (obor setup role's placement). The fact owner.start records the agent, the pane, Fresh, the source, the call and the
+// reply. Reply: the launcher's RESTARTED <agent> (pane …, session …), with the lead's quarantine warning or a trust
+// dialog's hold after it. A refusal carries its code (Refusal: Disabled, PromptIntegrator, StartLane,
+// PromptNotIdentified, PromptStopped (the project is stopped), StartRunning, StartNoSession, StartNoType,
+// StartFailed); nothing was started.
+type AgentStartReq struct {
+	Envelope
+	Source string `json:"source"`
+	Fresh  bool   `json:"fresh,omitempty"`
+}
+
+func (AgentStartReq) Method() string { return MethodAgentStart }
+
+// The codes of a start's refusal that are its own (AgentStartReq; the integrator's is PromptIntegrator: serve's job
+// agent takes its work from serve): a lane's agent (a worker's dispatch, a drive's obor drive), the agent running already, the lead with no
+// session to resume and no fresh start asked (Start fresh gives it its role's first prompt), a new pane for a role with
+// no type (roles.<role>), and a start the launcher failed (its line says why and how to run it again).
+const (
+	StartLane      = "lane"
+	StartRunning   = "running"
+	StartNoSession = "no_session"
+	StartNoType    = "no_type"
+	StartFailed    = "failed"
+)
 
 // The codes of an answer's refusal that are its own (AnswerReq): a key outside the answer's set (refused before any
 // read), an agent at no dialog at the read (a key would type into its input; there is no force), a text where the

@@ -26,7 +26,7 @@ export function stubBrowser(matches: (query: string) => boolean = () => false) {
 }
 
 export const can = (c: Partial<Can>): Can =>
-  ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, messages: false, ...c });
+  ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, start: false, messages: false, ...c });
 export const lead = (c: Partial<Can>, status = "idle"): AgentRow =>
   ({ name: "pj-lead", role: "lead", status, can: can(c), prompt_max: 100 });
 // worker is a lane worker's row on task (null: an idle lane, no task).
