@@ -72,7 +72,7 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
       const body = new ReadableStream<Uint8Array>({
         start(c) {
           ctl = c;
-          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }, { event: "screen", data: { agent: row.name, text: "$ screen" } }])));
+          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }, { event: "screen", data: { agent: row.name, text: "$ screen", styled: "", format: "text" } }])));
         },
       });
       init.signal?.addEventListener("abort", () => { try { ctl?.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
@@ -126,11 +126,12 @@ describe("the agent console", () => {
     expect(grid!.querySelector(".slot textarea"), "the box is in the docked slot").not.toBeNull();
   });
 
-  test("routes select the view: none is the screen, history its panel, chat the screen until the agent has messages", async () => {
+  test("routes select the view: none is the screen (its rows, how it is read in the rail), history its panel, chat the screen until the agent has messages", async () => {
     web(lead({ prompt: true }));
     const { target, props } = await render("pj-lead");
     expect(visible(panel(target, "screen"))).toBe(true);
-    expect(target.querySelector("pre.screen-text")?.textContent).toBe("$ screen");
+    expect(target.querySelector(".screen-rows")?.textContent).toBe("$ screen");
+    expect(target.querySelector(".rail .form")?.textContent, "a text read").toBe("Screen: text (hc gives no colours)");
     expect(visible(panel(target, "history"))).toBe(false);
     expect(target.querySelector(".rail"), "the rail beside the screen").not.toBeNull();
 

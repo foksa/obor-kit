@@ -1,33 +1,63 @@
 <script lang="ts" module>
-  // Mark is a range of the screen's lines, [from, to), 0-based: the lines a dialog's choices came from.
+  import { rows, type Row, type ScreenFormat } from "../lib/sgr";
+  import type { ScreenText } from "../client/types";
+
+  // Mark is a range of the screen's rows, [from, to), 0-based: the rows a dialog's choices came from.
   export type Mark = { from: number; to: number };
 
-  // parts splits text around mark: the lines before it, the marked lines and the lines after it (null: no mark, or one
-  // that holds no line of text).
-  export function parts(text: string, mark: Mark | null): [string, string, string] | null {
-    if (!mark) return null;
-    const lines = text.split("\n");
-    const from = Math.max(0, mark.from);
-    const to = Math.min(lines.length, mark.to);
-    if (from >= to) return null;
-    return [lines.slice(0, from).join("\n"), lines.slice(from, to).join("\n"), lines.slice(to).join("\n")];
+  // Screen is what the view draws: a screen event's text, and its styled form with that form's format (ansi, vt or
+  // text; a text read has no styled form).
+  export type Screen = Pick<ScreenText, "text" | "styled" | "format">;
+
+  // screenRows is the one drawing path: a styled read's rows from its styled form, any other's from its text.
+  export function screenRows(s: Screen): Row[] {
+    const format = s.format === "ansi" || s.format === "vt" ? (s.format as ScreenFormat) : "text";
+    return format !== "text" && s.styled ? rows(s.styled, format) : rows(s.text, "text");
   }
+
+  // screenLine is the agent's facts line on how its screen is read ("": no screen read yet).
+  export function screenLine(s: Screen | null): string {
+    if (!s) return "";
+    return (s.format === "ansi" || s.format === "vt") && s.styled ? "Screen: styled" : "Screen: text (hc gives no colours)";
+  }
+
+  const same = (a: Screen | null, b: Screen | null) =>
+    a === b || (!!a && !!b && a.text === b.text && a.styled === b.styled && a.format === b.format);
+
+  // keyed gives each row a key from its content (and its place among equal rows): a repaint keeps every unchanged
+  // row's element and replaces only the rows that changed.
+  function keyed(rs: Row[]): { key: string; row: Row }[] {
+    const seen = new Map<string, number>();
+    return rs.map((row) => {
+      const sig = JSON.stringify(row);
+      const n = seen.get(sig) ?? 0;
+      seen.set(sig, n + 1);
+      return { key: `${n}:${sig}`, row };
+    });
+  }
+
+  // ruleColour is a rule row's colour: its glyphs' foreground (undefined: the surface's).
+  const ruleColour = (r: Row) => r.runs.find((run) => run.fg && run.text.trim())?.fg;
+  const textOf = (r: Row) => r.runs.map((run) => run.text).join("");
 </script>
 
 <script lang="ts">
-  // ScreenView is a screen's text in a monospace block that fills its parent's height (ui-sdk's scroll area,
-  // stickToEnd). At the end it follows: a new screen replaces the text in place, and the same text changes nothing.
-  // Scrolled up, it holds: new screens are counted, not shown, and the "Live ↓" chip (the scroll area's end button)
-  // returns to the end and shows the newest; scrolling back to the end does too. Only the block's own viewport ever
-  // scrolls. wrap breaks long lines (default: on a narrow screen only); without it they scroll sideways inside the
-  // block. mark rules the lines a dialog's choices came from; stale marks the shown text as old, with why.
+  // ScreenView is a screen drawn as the terminal draws it: its rows of styled runs (sgr.ts) on the terminal surface,
+  // dark in both themes (.term), in a block that fills its parent's height (ui-sdk's scroll area, stickToEnd). A text
+  // read takes the same path as rows of plain runs. Rows are keyed by their content, so a new screen replaces only the
+  // rows that changed and the same screen changes nothing. At the end it follows; scrolled up, it holds: new screens
+  // are counted, not shown, and the "Live ↓" chip (the scroll area's end button) returns to the end and shows the
+  // newest; scrolling back to the end does too. Only the block's own viewport ever scrolls. A row's trailing
+  // background paints it to the block's edge; a row of line glyphs is a 1 px rule; wrap breaks long rows (default: on a
+  // narrow screen only), without it they scroll sideways inside the block. mark rules the rows a dialog's choices came
+  // from in the left gutter; stale marks the shown screen as old, with why.
   import { untrack } from "svelte";
   import {
     createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
   } from "@ui-sdk/svelte/scroll-area";
 
   interface Props {
-    text: string | null;
+    screen: Screen | null;
     label: string;
     stale?: string;
     empty?: string;
@@ -35,21 +65,21 @@
     mark?: Mark | null;
   }
 
-  let { text, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null }: Props = $props();
+  let { screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null }: Props = $props();
 
   const area = createScrollAreaController();
-  // shown is the text on screen; newest the last text given, and held how many screens came since shown was taken
-  // (the first text is shown as it is; take() follows the later ones)
-  let newest = untrack(() => text);
-  let shown = $state(newest);
+  // shown is the screen on view; newest the last screen given, and held how many screens came since shown was taken
+  // (the first screen is shown as it is; take() follows the later ones)
+  let newest = untrack(() => screen);
+  let shown = $state.raw(newest);
   let held = $state(0);
 
   const following = () => area.isSticking() || area.isAtEnd();
 
-  function take(t: string | null) {
-    if (t === newest) return;
-    newest = t;
-    if (shown !== null && t !== null && !following()) {
+  function take(s: Screen | null) {
+    if (same(s, newest)) return;
+    newest = s;
+    if (shown !== null && s !== null && !following()) {
       held++;
       return;
     }
@@ -57,13 +87,13 @@
   }
 
   function catchUp() {
-    shown = newest;
+    if (!same(shown, newest)) shown = newest;
     held = 0;
   }
 
   $effect(() => {
-    const t = text;
-    untrack(() => take(t));
+    const s = screen;
+    untrack(() => take(s));
   });
 
   // the reader is back at the end (scrolled there, or the chip took them): the newest screen shows
@@ -71,20 +101,28 @@
     if (held && following()) catchUp();
   }
 
-  const split = $derived(shown === null ? null : parts(shown, mark));
+  const drawn = $derived(shown === null ? null : keyed(screenRows(shown)));
+  const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 </script>
 
 <div class="screen" data-stale={stale ? "" : undefined} data-wrap={wrap === undefined ? undefined : String(wrap)}>
-  <ScrollArea stickToEnd controller={area} class="screen-area">
+  <ScrollArea stickToEnd controller={area} class="screen-area term">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region is reached by keyboard to scroll it) -->
     <ScrollAreaViewport class="screen-viewport" role="region" aria-label={label} tabindex={0} onscroll={scrolled}>
       <ScrollAreaContent>
-        {#if shown === null}
+        {#if drawn === null}
           <p class="screen-empty">{empty}</p>
-        {:else if split}
-          <pre class="screen-text">{#if split[0]}<span class="screen-part">{split[0]}</span>{/if}<span class="screen-part screen-mark">{split[1]}</span>{#if split[2]}<span class="screen-part">{split[2]}</span>{/if}</pre>
         {:else}
-          <pre class="screen-text">{shown}</pre>
+          <div class="screen-rows">
+            {#each drawn as { key, row }, i (key)}
+              <div class="row" data-painted={row.painted ? "" : undefined} data-rule={row.rule ? "" : undefined}
+                data-mark={marked(i) ? "" : undefined} style:background-color={row.painted}
+                style:--rule={row.rule ? ruleColour(row) : undefined}
+              >{#if row.rule}<span class="rule-text">{textOf(row)}</span>{:else}{#each row.runs as run, j (j)}<span
+                style:color={run.fg} style:background-color={run.bg} class:b={run.bold} class:i={run.italic}
+                class:u={run.underline}>{run.text}</span>{/each}{/if}</div>
+            {/each}
+          </div>
         {/if}
       </ScrollAreaContent>
     </ScrollAreaViewport>
@@ -94,29 +132,43 @@
 </div>
 
 <style>
-  /* the block takes its parent's height; the chips sit over it, so nothing around it moves when they come and go */
-  .screen { display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; }
-  .screen :global(.screen-area) {
-    position: relative; flex: 1 1 0; min-width: 0; min-height: 0; border: 1px solid var(--line); border-radius: 10px;
-    background: var(--sunk); overflow: clip;
+  /* the block takes its parent's height; the chips sit over it, so nothing around it moves when they come and go. Its
+     border is the page's --line; inside it the terminal surface (.term) holds the dark tokens in both themes */
+  .screen {
+    display: flex; flex-direction: column; height: 100%; min-width: 0; min-height: 0; border: 1px solid var(--line);
+    border-radius: 10px; overflow: clip;
   }
-  .screen[data-stale] :global(.screen-area) { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
+  .screen[data-stale] { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
+  .screen :global(.screen-area) {
+    position: relative; flex: 1 1 0; min-width: 0; min-height: 0; background: var(--term-bg); overflow: clip;
+  }
   .screen :global(.screen-viewport) { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
-  .screen-text {
-    margin: 0; padding: 10px 12px; font: 12px/1.5 var(--mono); color: var(--fg-2); white-space: pre; width: max-content;
+  /* 8 px of left gutter kept free for the dialog mark; rows reach the right edge so a painted row fills it */
+  .screen-rows {
+    padding: 10px 0 10px 8px; font: 12px/1.5 var(--mono); color: var(--term-fg); white-space: pre; width: max-content;
     min-width: 100%;
   }
-  .screen[data-wrap="true"] .screen-text { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
+  .row { position: relative; min-height: 1.5em; padding: 0 12px 0 4px; }
+  .screen[data-wrap="true"] .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
   @media (max-width: 700px) {
-    .screen-text { font-size: 11.5px; }
-    .screen:not([data-wrap="false"]) .screen-text { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
+    .screen-rows { font-size: 11.5px; }
+    .screen:not([data-wrap="false"]) .screen-rows { white-space: pre-wrap; overflow-wrap: anywhere; width: auto; }
   }
-  .screen-part { display: block; }
-  .screen-mark {
-    margin-inline-start: -8px; padding-inline-start: 6px; border-inline-start: 2px solid var(--wait);
-    background: color-mix(in srgb, var(--wait) var(--tint), transparent);
+  .b { font-weight: 600; }
+  .i { font-style: italic; }
+  .u { text-decoration: underline 1px; text-underline-offset: 2px; }
+  /* a row of line glyphs: one 1 px rule in their colour across the block, its text kept (copied, not seen) */
+  .row[data-rule] { height: 1.5em; overflow: hidden; white-space: pre; }
+  .rule-text { color: transparent; }
+  .row[data-rule]::after {
+    content: ""; position: absolute; left: 4px; right: 12px; top: 50%; height: 1px; background: var(--rule, var(--term-fg));
   }
-  .screen[data-stale] .screen-text { opacity: 0.6; }
+  /* the dialog mark: a 2 px rule in the gutter; the tint only where the row has no painted background */
+  .row[data-mark]::before {
+    content: ""; position: absolute; top: 0; bottom: 0; left: -6px; width: 2px; background: var(--wait);
+  }
+  .row[data-mark]:not([data-painted]) { background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
+  .screen[data-stale] .screen-rows { opacity: 0.6; }
   .screen-empty { margin: 0; padding: 10px 12px; color: var(--muted); font-size: 13px; }
   .screen :global(.screen-end) { position: absolute; right: 10px; bottom: 10px; display: none; }
   .screen :global(.screen-end[data-visible]) { display: inline-flex; }

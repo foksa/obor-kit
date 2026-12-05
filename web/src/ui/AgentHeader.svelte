@@ -2,10 +2,12 @@
   // AgentHeader is the console's head: back to the project, the agent's name with its status dot, one status line
   // (role class, task chip and lane for a lane agent, the status in words with its age, and the status read's
   // staleness), Interrupt while it can (canInterruptNow: two taps on a touch screen, one click elsewhere) and the ⋯
-  // menu (copy the screen, the other view). Interrupt's send goes on the page's Writes, beside the slot's.
+  // menu (how the screen is read, copy the screen's text, the other view). Interrupt's send goes on the page's Writes,
+  // beside the slot's.
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
-  import { Menu, MenuContent, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu";
+  import { Menu, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuTrigger } from "@ui-sdk/svelte/menu";
+  import { screenLine, type Screen } from "./ScreenView.svelte";
   import { callId, emptyWrites, unresolved, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
   import { agentStatusText, dur } from "../lib/format";
@@ -22,7 +24,7 @@
     write: Write;
     lane?: string;
     stale?: string;
-    screen?: string | null;
+    screen?: Screen | null;
     view?: AgentView;
     writes?: Writes;
     newId?: () => string;
@@ -60,7 +62,7 @@
   }
 
   function act(value: string) {
-    if (value === "copy") void navigator.clipboard?.writeText(screen ?? "");
+    if (value === "copy") void navigator.clipboard?.writeText(screen?.text ?? "");
   }
 </script>
 
@@ -86,7 +88,10 @@
     <Menu onAction={act} presentation="auto">
       <MenuTrigger class="btn ghost more" aria-label="More for {agent}">⋯</MenuTrigger>
       <MenuContent>
-        <MenuItem value="copy" disabled={screen === null}>Copy screen</MenuItem>
+        <MenuGroup>
+          {#if screen}<MenuGroupLabel class="form">{screenLine(screen)}</MenuGroupLabel>{/if}
+          <MenuItem value="copy" disabled={screen === null}>Copy screen</MenuItem>
+        </MenuGroup>
         <MenuItem>
           {#snippet render({ props })}
             {#if view === "history"}<a {...props} href={href.agent(project, agent)}>Screen</a>
@@ -108,6 +113,7 @@
   .words[data-status="blocked"] { color: var(--wait); }
   .stale { color: var(--wait); overflow: hidden; text-overflow: ellipsis; }
   .acts { display: flex; align-items: center; gap: 6px; flex: none; }
+  :global(.form[data-slot="menu-group-label"]) { color: var(--muted); font-size: 12px; font-weight: 400; }
   .acts :global(.btn.interrupt[data-armed]) { border-color: var(--bad); color: var(--bad); }
   .acts :global(.btn.more) { width: var(--ui-touch); height: var(--ui-touch); padding: 0; font-size: 18px; }
   @media (min-width: 701px) {

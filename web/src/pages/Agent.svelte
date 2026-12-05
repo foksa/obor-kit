@@ -13,7 +13,7 @@
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
-  import ScreenView from "../ui/ScreenView.svelte";
+  import ScreenView, { screenLine } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
@@ -83,7 +83,7 @@
 
   <div class="body" data-rail={tab === "screen" ? "" : undefined}>
     <TabsPanel value="screen" class="pane screen-pane">
-      <ScreenView text={session.screen} label="Screen of {id}" stale={session.stale.screen} />
+      <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} />
     </TabsPanel>
     <TabsPanel value="history" class="pane history-pane">
       {#if ended.length}
@@ -153,13 +153,16 @@
     {#if tab === "screen"}
       <aside class="rail" aria-label="About {id}">
         <Section title="Agent">
-          <dl class="facts card pad small">
-            <dt>role</dt><dd>{row?.role || "—"}</dd>
-            {#if row?.task || a?.task}<dt>task</dt><dd><a class="mono" href={href.task(project, row?.task || a?.task || "")}>{row?.task || a?.task}</a></dd>{/if}
-            {#if a?.lane}<dt>lane</dt><dd class="mono">{a.lane}</dd>{/if}
-            <dt>status</dt><dd>{row?.status || a?.status || "no pane"}{#if row?.since} · <Rel at={row.since} />{/if}</dd>
-            {#if row?.note}<dt>note</dt><dd>{row.note}</dd>{/if}
-          </dl>
+          <div class="card pad small">
+            <dl class="facts">
+              <dt>role</dt><dd>{row?.role || "—"}</dd>
+              {#if row?.task || a?.task}<dt>task</dt><dd><a class="mono" href={href.task(project, row?.task || a?.task || "")}>{row?.task || a?.task}</a></dd>{/if}
+              {#if a?.lane}<dt>lane</dt><dd class="mono">{a.lane}</dd>{/if}
+              <dt>status</dt><dd>{row?.status || a?.status || "no pane"}{#if row?.since} · <Rel at={row.since} />{/if}</dd>
+              {#if row?.note}<dt>note</dt><dd>{row.note}</dd>{/if}
+            </dl>
+            {#if session.screen}<p class="form muted">{screenLine(session.screen)}</p>{/if}
+          </div>
         </Section>
         {#if a?.lines.length}
           <Section title="Lines posted to it" count={a.lines.length}>
@@ -217,6 +220,7 @@
   .facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 12px; margin: 0; }
   .facts dt { color: var(--muted); }
   .facts dd { margin: 0; overflow-wrap: anywhere; }
+  .form { margin: 8px 0 0; }
   .rline { padding: 7px 12px; border-bottom: 1px solid var(--line-soft); overflow-wrap: anywhere; }
   .rline:last-child { border-bottom: 0; }
   .pad { padding: 12px 16px; }
