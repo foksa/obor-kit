@@ -50,6 +50,8 @@ type mpane struct {
 	// the pane's recent output only (Later), never Screen.
 	Stale bool
 	Later string // what the shell printed while Stale: Recent shows it after Screen
+	// Styled is what Styled answers in Format (Format "": Screen, in format text).
+	Styled, Format string
 	// OnQuit is what /exit (Claude) or /quit (Codex) does: "" the agent exits; "stay": nothing; "linger": it exits,
 	// but the terminal still lists it for now; "dialog": Claude's background-task dialog opens on the Screen, its
 	// "1. Exit and stop tasks" exits, esc closes it.
@@ -365,6 +367,22 @@ func (f *term) Recent(ctx context.Context, id string, lines int) (string, error)
 		return "", termError("recent", "not found", "pane "+id+" not found")
 	}
 	return p.Screen + p.Later, nil
+}
+
+func (f *term) Styled(ctx context.Context, id string, lines int) (string, string, error) {
+	err := f.call("Styled", "pane", id)
+	defer f.mu.Unlock()
+	if err != nil {
+		return "", "", err
+	}
+	p := f.pane(id)
+	switch {
+	case p == nil:
+		return "", "", termError("styled", "not found", "pane "+id+" not found")
+	case p.Format == "":
+		return p.Screen, port.FormatText, nil
+	}
+	return p.Styled, p.Format, nil
 }
 
 func (f *term) RenamePane(ctx context.Context, id, label string) error {

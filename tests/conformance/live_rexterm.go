@@ -140,7 +140,7 @@ func rexTermKind(bin, root, kind string, turn bool) {
 	}
 	poll(10*time.Second, func() bool { p, err := cl.Pane(ctx, pane); return err == nil && p.Status == "" })
 	if screenProbe() {
-		scShell(control, "rex", pane, rexForms(rl, pane), scRexExtra(rl))
+		scShell(control, "rex", pane, rexForms(rl, pane), func() string { return scRexExtra(rl) })
 		start.Args = scArgs(kind, start.Args)
 	}
 

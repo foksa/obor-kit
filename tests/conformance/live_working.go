@@ -213,7 +213,7 @@ func liveOnHerdr(kinds []string, turn bool) {
 		case kind == "herdr":
 			report("SKIP", "WW-L1", "herdr is a terminal, not an agent kind: TERMINAL=herdr runs claude, codex, opencode, agy and pi", wwPlan)
 			continue
-		case !turn:
+		case !turn && !screenProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex
 			report("SKIP", "WW-L1", kind+" on herdr: needs TURN=1 (model calls)", wwPlan)
 			continue
 		}
@@ -234,14 +234,15 @@ func liveOnHerdr(kinds []string, turn bool) {
 			}
 			continue
 		}
-		herdrTermKind(l, kind)
+		herdrTermKind(l, kind, turn)
 		l.close()
 	}
 }
 
 // herdrTermKind is one kind's start on herdr as the hc and Rex tiers start it (hcLaunch's worker launch, the env line,
-// startPastDialog through the adapter), WW-L1, then the quit.
-func herdrTermKind(l *lab, kind string) {
+// startPastDialog through the adapter), WW-L1 (SCREEN=1: the screen rows, the working and dialog ones with turn), then
+// the quit.
+func herdrTermKind(l *lab, kind string, turn bool) {
 	where := at("internal/herdr/start.go", "func (s *Socket) Start") + ", " + wwPlan
 	pane, err := l.workspace("conf-ww-"+kind, l.lane)
 	if err != nil {
@@ -272,7 +273,7 @@ func herdrTermKind(l *lab, kind string) {
 	}
 	ctl := port.Control(&herdr.Socket{Path: l.sock, Timeout: 25 * time.Second})
 	if screenProbe() {
-		scShell(ctl, "herdr", pane, herdrForms(l, pane), scHerdrExtra(l, pane))
+		scShell(ctl, "herdr", pane, herdrForms(l, pane), func() string { return scHerdrExtra(l, pane) })
 		start.Args = scArgs(kind, start.Args)
 	}
 	p, _, err := startPastDialog(context.Background(), ctl, port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind,
@@ -298,7 +299,7 @@ func herdrTermKind(l *lab, kind string) {
 		pane = p.ID
 	}
 	if screenProbe() {
-		scRow(ctl, kind, "herdr", pane, herdrForms(l, pane), true)
+		scRow(ctl, kind, "herdr", pane, herdrForms(l, pane), turn)
 	} else {
 		wwRow(ctl, kind, "herdr", pane, l.lane, wwRead(l, kind, func() string { return l.screen(pane) }))
 	}

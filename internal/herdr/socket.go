@@ -540,14 +540,34 @@ func (s *Socket) Recent(ctx context.Context, pane string, lines int) (string, er
 	return s.paneRead(ctx, pane, "recent_unwrapped", lines)
 }
 
+// Styled is pane.read of the visible screen with format ansi and strip_ansi false (both sent: herdr 0.9.5 answers
+// escapes only with both): the viewport as herdr wrapped it, its last lines, port.FormatANSI. herdr drops OSC 8 links (their text
+// stays). A failed read answers Screen's text of the same source, port.FormatText; a gone pane is NotFound.
+func (s *Socket) Styled(ctx context.Context, pane string, lines int) (string, string, error) {
+	styled, err := s.read1(ctx, map[string]any{"pane_id": pane, "source": "visible", "lines": lines,
+		"format": port.FormatANSI, "strip_ansi": false})
+	switch {
+	case err == nil:
+		return styled, port.FormatANSI, nil
+	case port.NotFound(err):
+		return "", "", err
+	}
+	text, err := s.Screen(ctx, pane, lines)
+	return text, port.FormatText, err
+}
+
 // paneRead is pane.read of source: the pane's last lines, without ANSI codes.
 func (s *Socket) paneRead(ctx context.Context, pane, source string, lines int) (string, error) {
+	return s.read1(ctx, map[string]any{"pane_id": pane, "source": source, "lines": lines, "strip_ansi": true})
+}
+
+// read1 is one pane.read of params p: the read's text.
+func (s *Socket) read1(ctx context.Context, p map[string]any) (string, error) {
 	var r struct {
 		Read *struct {
 			Text string `json:"text"`
 		} `json:"read"`
 	}
-	p := map[string]any{"pane_id": pane, "source": source, "lines": lines, "strip_ansi": true}
 	if err := s.call(ctx, 0, &r, "pane.read", p); err != nil {
 		return "", err
 	}

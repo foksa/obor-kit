@@ -2,8 +2,9 @@ package web
 
 // The agent-session API (v1): the reads obor web and a later app share. Identity is (project, agent); a row's state is
 // the project's rows read (view.LoadRows: serve's answer, the config and the store's lane rows; no git and no ps), and
-// its screen is obor's one screen read (launch.Screen, as `obor read` uses it). A refusal carries the closed code set
-// of the API (docs/research/web-control-advice.md §1) so a client decides without reading prose:
+// its screen is the text of the terminal's one styled read (launch.Styled: the screen as the terminal draws it). A
+// refusal carries the closed code set of the API (docs/research/web-control-advice.md §1) so a client decides without
+// reading prose:
 // blocked, no_agent, stopped, not_identified, disabled, serve_down, too_long and no_messages (the messages route's:
 // messages.go). These reads produce no_agent (the
 // agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot

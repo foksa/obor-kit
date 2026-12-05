@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -132,20 +133,55 @@ func (cl *Client) text(ctx context.Context, pane string, lines int, unwrap bool)
 	return cl.format(ctx, a.Session, pane, lines, unwrap)
 }
 
+// VTBudget is the most bytes of a vt read Styled answers: the read carries the whole scrollback, 1.5 to 10 times its
+// text (Rex refuses a reply over 1 MiB, too_large), so a long session's read over it answers the text read instead (a
+// log line says so).
+const VTBudget = 256 << 10
+
+// Styled is the format method's vt (escapes, OSC 8 links kept; trimmed, not unwrapped: the screen as the block draws
+// it), port.FormatVT, cut to its last lines with the SGR and link the cut left open carried into its first
+// (shellpane.CutVT). A read over VTBudget, or one that fails, answers Screen's text of the same block, port.FormatText;
+// a gone block is NotFound.
+func (cl *Client) Styled(ctx context.Context, pane string, lines int) (string, string, error) {
+	a, err := cl.find(ctx, pane)
+	if err != nil {
+		return "", "", err
+	}
+	vt, err := cl.content(ctx, a.Session, pane, formatArgs{Format: port.FormatVT, Trim: true})
+	switch {
+	case err == nil && len(vt) <= VTBudget:
+		return shellpane.CutVT(strings.TrimRight(vt, "\r\n"), lines), port.FormatVT, nil
+	case err == nil:
+		log.Printf("rex: %s: the vt read is %d bytes, over its budget of %d: the screen is read as text", pane, len(vt), VTBudget)
+	case port.NotFound(err):
+		return "", "", err
+	}
+	text, err := cl.format(ctx, a.Session, pane, lines, false)
+	return text, port.FormatText, err
+}
+
 // format is the format method of block in session: plain text, each line's trailing spaces and the blank lines at the
 // end trimmed, its last lines (lines ≤ 0: all).
 func (cl *Client) format(ctx context.Context, session, block string, lines int, unwrap bool) (string, error) {
+	text, err := cl.content(ctx, session, block, formatArgs{Format: port.FormatText, Trim: true, Unwrap: unwrap})
+	if err != nil {
+		return "", err
+	}
+	return shellpane.LastLines(strings.TrimRight(text, "\n"), lines), nil
+}
+
+// content is one call of the format method of block in session with args: the content it answers.
+func (cl *Client) content(ctx context.Context, session, block string, args formatArgs) (string, error) {
 	var r struct {
 		Content *string `json:"content"`
 	}
-	args := formatArgs{Format: "text", Trim: true, Unwrap: unwrap}
 	if err := cl.call(ctx, &r, Terminal+".format", blockParams(session, block, args)); err != nil {
 		return "", err
 	}
 	if r.Content == nil {
 		return "", &Error{Op: Terminal + ".format", Msg: "no content in the answer"}
 	}
-	return shellpane.LastLines(strings.TrimRight(*r.Content, "\n"), lines), nil
+	return *r.Content, nil
 }
 
 // formatArgs are the format method's own args obor sends (contract.go's Args).

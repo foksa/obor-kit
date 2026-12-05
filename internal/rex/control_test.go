@@ -1,8 +1,12 @@
 package rex
 
 import (
+	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"obor/internal/app/port"
@@ -109,5 +113,92 @@ func TestShell(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: shell %d, want %d", name, got, c.want)
 		}
+	}
+}
+
+// rexStub is a rex CLI on its own: target.resolve finds every block in session s1, the format method answers the vt
+// file for a vt read (exit 1 when vtFail) and the text file for any other; each call's params go to the log, a line
+// each.
+func rexStub(t *testing.T, vt, text string, vtFail bool) (*Client, func() []string) {
+	t.Helper()
+	dir := t.TempDir()
+	answer := func(name, content string) string {
+		b, err := json.Marshal(map[string]string{"content": content})
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	fail := ""
+	if vtFail {
+		fail = "echo 'vt refused' >&2; exit 1"
+	}
+	log := filepath.Join(dir, "calls")
+	script := `#!/bin/sh
+printf '%s %s\n' "$3" "$4" >> ` + shq(log) + `
+case "$3" in
+target.resolve) printf '%s\n' '{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;;
+com.superlogical.terminal.format)
+	case "$4" in
+	*'"format":"vt"'*) ` + fail + `
+		cat ` + shq(answer("vt.json", vt)) + ` ;;
+	*) cat ` + shq(answer("text.json", text)) + ` ;;
+	esac ;;
+*) printf 'unexpected method %s\n' "$3" >&2; exit 1 ;;
+esac
+`
+	bin := filepath.Join(dir, "rex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := func() []string {
+		b, _ := os.ReadFile(log)
+		return strings.Split(strings.TrimSpace(string(b)), "\n")
+	}
+	return &Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}, calls
+}
+
+func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
+
+// Styled is the format method's vt, trimmed and not unwrapped, cut to the last lines with the open colour carried in;
+// a vt read over VTBudget or one that fails answers the text read of the block, format text; a block id that is none
+// is not found, with no call.
+func TestStyled(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	const vtArgs = `"args":{"format":"vt","trim":true,"unwrap":false}`
+	const textArgs = `"args":{"format":"text","trim":true,"unwrap":false}`
+
+	cl, calls := rexStub(t, "\x1b[1mtop\r\nmid\r\nend\r\n", "top\nmid\nend", false)
+	s, format, err := cl.Styled(ctx, "block:b", 2)
+	if err != nil || s != "\x1b[1mmid\r\nend" || format != port.FormatVT {
+		t.Errorf("Styled = %q, %q, %v; want the vt's last 2 rows with the open bold carried in, vt", s, format, err)
+	}
+	if c := calls(); len(c) != 2 || !strings.HasPrefix(c[1], "com.superlogical.terminal.format ") || !strings.Contains(c[1], vtArgs) {
+		t.Errorf("calls %q, want target.resolve then one format call with %s", c, vtArgs)
+	}
+
+	cl, calls = rexStub(t, strings.Repeat("x", VTBudget+1), "top\nmid\nend", false)
+	if s, format, err := cl.Styled(ctx, "block:b", 2); err != nil || s != "mid\nend" || format != port.FormatText {
+		t.Errorf("Styled over the budget = %q, %q, %v; want the text read's last 2 lines, text", s, format, err)
+	}
+	if c := calls(); len(c) != 3 || !strings.Contains(c[1], vtArgs) || !strings.Contains(c[2], textArgs) {
+		t.Errorf("calls over the budget %q, want the vt read, then the text read with %s", c, textArgs)
+	}
+
+	cl, calls = rexStub(t, "", "top\nmid\nend", true)
+	if s, format, err := cl.Styled(ctx, "block:b", 2); err != nil || s != "mid\nend" || format != port.FormatText {
+		t.Errorf("Styled after a failed vt read = %q, %q, %v; want the text read, text", s, format, err)
+	}
+	if c := calls(); len(c) != 3 || !strings.Contains(c[2], textArgs) {
+		t.Errorf("calls after a failed vt read %q, want the text read last", c)
+	}
+
+	if _, _, err := cl.Styled(ctx, "w1:p1", 2); !port.NotFound(err) {
+		t.Errorf("Styled of no block id = %v, want not found", err)
 	}
 }

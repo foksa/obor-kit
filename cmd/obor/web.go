@@ -121,8 +121,8 @@ func webTerminal(env project.Env, root string) (port.Terminal, error) {
 	return terminal(cfg, env)
 }
 
-// webScreen is obor web's screen read of an agent: the one screen read (`obor read`'s, launch.Screen), through the
-// project's terminal as its config names it now.
+// webScreen is obor web's screen read of an agent: the text of the terminal's one styled read (launch.Styled: the
+// screen as the terminal draws it, its escapes removed), through the project's terminal as its config names it now.
 func webScreen(env project.Env) func(ctx context.Context, root, agent string, lines int) (string, error) {
 	return func(ctx context.Context, root, agent string, lines int) (string, error) {
 		cfg, err := config.Load(root)
@@ -134,7 +134,8 @@ func webScreen(env project.Env) func(ctx context.Context, root, agent string, li
 			return "", err
 		}
 		l := &launch.Launcher{Cfg: cfg, H: t.Control, Out: io.Discard}
-		return l.Screen(ctx, agent, lines)
+		s, err := l.Styled(ctx, agent, lines)
+		return s.Text, err
 	}
 }
 

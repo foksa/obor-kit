@@ -30,8 +30,9 @@ func (c *fakeOps) Panes(context.Context) ([]Pane, error)      { return c.panes, 
 func (c *fakeOps) ProcessInfo(context.Context, string) (ProcessInfo, error) {
 	return ProcessInfo{}, nil
 }
-func (c *fakeOps) Screen(context.Context, string, int) (string, error) { return "", nil }
-func (c *fakeOps) Recent(context.Context, string, int) (string, error) { return "", nil }
+func (c *fakeOps) Screen(context.Context, string, int) (string, error)         { return "", nil }
+func (c *fakeOps) Recent(context.Context, string, int) (string, error)         { return "", nil }
+func (c *fakeOps) Styled(context.Context, string, int) (string, string, error) { return "", "", nil }
 func (c *fakeOps) WaitStatus(context.Context, string, []string, time.Duration) error {
 	return nil
 }
