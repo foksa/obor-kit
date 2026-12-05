@@ -3,7 +3,7 @@
   // agent-session stream), what it is on now, its long-running processes, the jobs and briefs it was sent, the lines
   // posted to it and its recorded sessions.
   import { onDestroy } from "svelte";
-  import { emptySession, followAgent, send, type Session } from "../client/session";
+  import { emptySession, followAgent, writeTo, type Session } from "../client/session";
   import AgentSession from "../ui/AgentSession.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -34,10 +34,9 @@
     stream.abort();
   });
 
-  // Each send has a fresh call id; a retry of one whose answer never came keeps its id (client/session).
-  const prompt = (text: string) => send((call_id) => api.prompt({ project, agent: id, text, call_id }));
-  const interrupt = () => send((call_id) => api.interrupt({ project, agent: id, call_id }));
-  const resume = (task: string, text: string) => send((call_id) => api.resume({ project, task, text, call_id }));
+  // The session's writes go to the project's v1 routes; AgentSession keeps their drafts, call ids and outcomes.
+  // svelte-ignore state_referenced_locally (the page is keyed by its route)
+  const write = writeTo(api, project);
 </script>
 
 <div class="page">
@@ -52,7 +51,7 @@
   </div>
 
   <Section title="Session" sub="its pane's screen, live">
-    <AgentSession {project} agent={id} {session} {prompt} {interrupt} {resume} />
+    <AgentSession {project} agent={id} {session} {write} />
   </Section>
 
   {#if !a}

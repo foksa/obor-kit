@@ -1,24 +1,27 @@
 <script lang="ts">
   // PromptBox is a multi-line text sent with its button or Cmd/Ctrl+Enter (ui-sdk's textarea and button); Enter starts a
   // new line. An empty text, or one longer than limit bytes (0: no limit), is never sent; the count against the limit is
-  // shown. send gets the text and answers whether it went: true empties the box, false keeps the text to send again
-  // (text is bindable, so the caller can empty it once a retry went).
+  // shown. send gets the text; the box is read-only until it settles and never empties itself: text is bindable, and
+  // the caller, which owns the draft, empties it. pending (a send of the caller's to this box's target is not answered
+  // yet) keeps it read-only and sending nothing too.
   import { Button } from "@ui-sdk/svelte/button";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
 
   interface Props {
     label: string;
-    send: (text: string) => Promise<boolean>;
+    send: (text: string) => Promise<unknown>;
     limit?: number;
     placeholder?: string;
     action?: string;
     disabled?: boolean;
+    pending?: boolean;
     text?: string;
   }
 
   let {
-    label, send, limit = 0, placeholder = undefined, action = "Send", disabled = false, text = $bindable(""),
+    label, send, limit = 0, placeholder = undefined, action = "Send", disabled = false, pending = false,
+    text = $bindable(""),
   }: Props = $props();
 
   let sending = $state(false);
@@ -35,10 +38,10 @@
   }
 
   async function submit() {
-    if (empty || over || sending || disabled) return;
+    if (empty || over || sending || pending || disabled) return;
     sending = true;
     try {
-      if (await send(text)) text = "";
+      await send(text);
     } finally {
       sending = false;
     }
@@ -48,7 +51,7 @@
 <div class="pbox" data-over={over ? "" : undefined}>
   <Field class="pfield" {disabled}>
     <FieldLabel class="plabel">{label}</FieldLabel>
-    <Textarea class="ptext" bind:value={text} {placeholder} autoResize onkeydown={keydown} readOnly={sending} />
+    <Textarea class="ptext" bind:value={text} {placeholder} autoResize onkeydown={keydown} readOnly={sending || pending} />
   </Field>
   <div class="prow">
     <span class="pcount small" class:bad={over} aria-live="polite">
@@ -56,7 +59,7 @@
     </span>
     {#if why}<span class="pwhy small" role="alert">{why}</span>{/if}
     <span class="pkeys small muted">⌘/Ctrl+Enter</span>
-    <Button class="btn primary" disabled={empty || over || disabled} onclick={submit} pendingAnnouncement="Sending">{action}</Button>
+    <Button class="btn primary" disabled={empty || over || pending || disabled} onclick={submit} pendingAnnouncement="Sending">{action}</Button>
   </div>
 </div>
 

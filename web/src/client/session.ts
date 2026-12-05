@@ -1,7 +1,7 @@
 // An agent's session as a client follows it (/api/v1): the stream's status and screen, each marked stale while its read
-// is unavailable, the prose a refusal's code shows, and the writes with the client's call ids. No framework: a page
-// keeps the state it is handed.
-import { ApiError, type Client, type Reply, type StreamEvent } from "./api";
+// is unavailable, the prose a refusal's code shows, and the page's writes apart from the stream: drafts and sends keyed
+// by their target, with the client's call ids. No framework: a page keeps the state it is handed.
+import { ApiError, INDETERMINATE, type Client, type Reply, type StreamEvent } from "./api";
 import type { AgentRow, ScreenText, Unavailable } from "./types";
 
 // Session is what the stream says of one agent: its row (null: none read yet), its screen (null: none read yet), why
@@ -79,6 +79,7 @@ export function refusalText(code: string, error: string): string {
     case "integrator": return "The integrator takes no prompt or interrupt: obor resume its task in a shell.";
     case "too_long": return "Too long for the terminal to type in one prompt: shorten it, or put the rest in a file and name it.";
     case "serve_down": return "obor serve is not running for this project.";
+    case "indeterminate": return "No answer came: it may still land. Retry asks again with the same call, never twice.";
   }
   return error;
 }
@@ -88,26 +89,131 @@ export function callId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-// Outcome is a write's result as a control shows it: serve's reply, or the refusal's prose by code; a send whose
-// answer never came carries retry, which sends it again with the same call id.
-export type Outcome =
-  | { ok: true; reply: string }
-  | { ok: false; code: string; text: string; retry?: () => Promise<Outcome> };
+// Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task. A draft and a send belong
+// to their target, never to the row the stream shows now.
+export type Target =
+  | { kind: "prompt"; agent: string }
+  | { kind: "interrupt"; agent: string }
+  | { kind: "resume"; task: string };
 
-// sendOnce sends write with id and turns its answer into an Outcome.
-async function sendOnce(write: (id: string) => Promise<Reply>, id: string): Promise<Outcome> {
+export const targetKey = (t: Target): string => (t.kind === "resume" ? `resume ${t.task}` : `${t.kind} ${t.agent}`);
+
+// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Resume T-01".
+export function targetLabel(t: Target): string {
+  if (t.kind === "resume") return "Resume " + t.task;
+  return (t.kind === "prompt" ? "Prompt " : "Interrupt ") + t.agent;
+}
+
+// SendState is where a send stands: pending (no answer yet), done (serve's reply), refused (serve or obor web said no:
+// sending it again is a new send), indeterminate (no answer could be read, so it may have landed: Retry sends it again
+// with the same call id and gets serve's first answer).
+export type SendState = "pending" | "done" | "refused" | "indeterminate";
+
+// Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, and serve's reply
+// (done) or the code and the prose a person reads (refused, indeterminate).
+export interface Sent {
+  target: Target;
+  text: string;
+  callId: string;
+  state: SendState;
+  reply: string;
+  code: string;
+  why: string;
+}
+
+// Answer is what a send's answer sets on it.
+export type Answer = Pick<Sent, "state" | "reply" | "code" | "why">;
+
+// Draft is unsent text and its target.
+export interface Draft {
+  target: Target;
+  text: string;
+}
+
+// Writes is a page's drafts and the last send to each target, both keyed by targetKey.
+export interface Writes {
+  drafts: Record<string, Draft>;
+  sent: Record<string, Sent>;
+}
+
+export const emptyWrites = (): Writes => ({ drafts: {}, sent: {} });
+
+export const draftOf = (w: Writes, t: Target): string => w.drafts[targetKey(t)]?.text ?? "";
+
+// setDraft is w with t's draft text ("": none).
+export function setDraft(w: Writes, t: Target, text: string): Writes {
+  const drafts = { ...w.drafts };
+  if (text === "") delete drafts[targetKey(t)];
+  else drafts[targetKey(t)] = { target: t, text };
+  return { ...w, drafts };
+}
+
+// otherResumeDrafts is w's resume drafts for a task other than task (the lane's task now, "": none).
+export function otherResumeDrafts(w: Writes, task: string): Draft[] {
+  return Object.values(w.drafts).filter((d) => d.target.kind === "resume" && d.target.task !== task);
+}
+
+export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
+
+// begin is w with a pending send of text to t under call id id: it is t's last send now.
+export function begin(w: Writes, t: Target, text: string, id: string): Writes {
+  const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "" };
+  return { ...w, sent: { ...w.sent, [targetKey(t)]: s } };
+}
+
+// finish is w with answer a to the send id to t. A send that is not t's last any more changes nothing; done clears t's
+// draft only while it still equals the text submitted, so edits made since stay.
+export function finish(w: Writes, t: Target, id: string, a: Answer): Writes {
+  const k = targetKey(t);
+  const s = w.sent[k];
+  if (!s || s.callId !== id) return w;
+  const next = { ...w, sent: { ...w.sent, [k]: { ...s, ...a } } };
+  return a.state === "done" && draftOf(w, t) === s.text ? setDraft(next, t, "") : next;
+}
+
+// dismiss is w without t's last send; a pending one stays.
+export function dismiss(w: Writes, t: Target): Writes {
+  const k = targetKey(t);
+  if (!w.sent[k] || w.sent[k].state === "pending") return w;
+  const sent = { ...w.sent };
+  delete sent[k];
+  return { ...w, sent };
+}
+
+// answerOf is a write's answer as a send's state: serve's reply is done; the indeterminate code, an answer that never
+// came (network) or a failure that is no ApiError is indeterminate; any other refusal is refused, with its code's prose.
+export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   try {
-    const r = await write(id);
-    return { ok: true, reply: r?.reply || "" };
+    const r = await reply;
+    return { state: "done", reply: r.reply, code: "", why: "" };
   } catch (e) {
-    const err = e instanceof ApiError ? e : new ApiError((e as Error).message, 0, "", true);
-    const out: Outcome = { ok: false, code: err.code, text: refusalText(err.code, err.message) };
-    if (err.network) out.retry = () => sendOnce(write, id);
-    return out;
+    if (!(e instanceof ApiError)) return { state: "indeterminate", reply: "", code: "", why: (e as Error).message };
+    const state = e.network || e.code === INDETERMINATE ? "indeterminate" : "refused";
+    return { state, reply: "", code: e.code, why: refusalText(e.code, e.message) };
   }
 }
 
-// send is one write with a fresh call id (newId: callId).
-export function send(write: (id: string) => Promise<Reply>, newId: () => string = callId): Promise<Outcome> {
-  return sendOnce(write, newId());
+// Write sends text to t with call id: serve's reply, or the ApiError of a refusal or of an answer that never came.
+export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
+
+// writeTo is the Write of project's v1 write routes on client.
+export function writeTo(client: Client, project: string): Write {
+  return (t, text, call_id) => {
+    switch (t.kind) {
+      case "prompt": return client.prompt({ project, agent: t.agent, text, call_id });
+      case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
+      case "resume": return client.resume({ project, task: t.task, text, call_id });
+    }
+  };
+}
+
+// sendWrite is one send of text to t under call id on the Writes get reads and set keeps: it is recorded pending, and
+// its answer is recorded on the Writes as they are when it comes (a draft edited meanwhile stays as edited). A new
+// send takes a fresh id (callId); a retry of an indeterminate send takes its own.
+export async function sendWrite(
+  get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
+): Promise<void> {
+  set(begin(get(), t, text, id));
+  const a = await answerOf(write(t, text, id));
+  set(finish(get(), t, id, a));
 }
