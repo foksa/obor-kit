@@ -81,11 +81,31 @@ func TestAnswerViaWeb(t *testing.T) {
 	}
 }
 
-// controlRoutes is the four agent-session writes, each with a body serve is asked for.
+// The start reaches serve as the owner's web request: the target agent, the body's fresh, the client's call id and
+// source web, and answers serve's reply.
+func TestStartViaWeb(t *testing.T) {
+	p, _, s := fixture(t)
+	spy := &callSpy{reply: "RESTARTED pj-lead (pane w1:p3, session new)"}
+	s.Call = spy.call
+	w := post(s.Handler(), "/api/v1/agent/start", `{"project":"pj","agent":"pj-lead","fresh":true,"call_id":"c-5"}`,
+		DefaultListen)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reply":"RESTARTED pj-lead`) {
+		t.Fatalf("start: %d %s", w.Code, w.Body.String())
+	}
+	calls := spy.all()
+	if len(calls) != 1 || calls[0].method != wire.MethodAgentStart || calls[0].root != p.Root ||
+		calls[0].c.Agent != "pj-lead" || calls[0].c.Role != "" || calls[0].c.CallID != "c-5" || !calls[0].c.Fresh ||
+		calls[0].c.Source != wire.PromptWeb {
+		t.Fatalf("serve was asked %+v, want one fresh start of pj-lead, call c-5, from the web", calls)
+	}
+}
+
+// controlRoutes is the five agent-session writes, each with a body serve is asked for.
 var controlRoutes = []struct{ name, url, body string }{
 	{"prompt", "/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
 	{"interrupt", "/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
 	{"answer", "/api/v1/agent/answer", `{"project":"pj","agent":"pj-lead","keys":["1"],"call_id":"c"}`},
+	{"start", "/api/v1/agent/start", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
 	{"resume", "/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`},
 }
 
@@ -105,6 +125,8 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{codeTooLong, http.StatusRequestEntityTooLarge},
 		{codeServeDown, http.StatusServiceUnavailable},
 		{wire.AnswerNotBlocked, http.StatusConflict},
+		{wire.StartNoSession, http.StatusConflict},
+		{wire.StartFailed, http.StatusBadGateway},
 	} {
 		for _, route := range controlRoutes {
 			_, _, s := fixture(t)

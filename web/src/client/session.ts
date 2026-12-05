@@ -83,6 +83,11 @@ export function refusalText(code: string, error: string): string {
     case "serve_down": return "obor serve is not running for this project.";
     case "not_blocked": return "The agent is not at a dialog now: nothing was pressed.";
     case "no_text": return "This dialog takes no typed answer: tap a choice or a key.";
+    case "running": return "The agent runs already: nothing was started.";
+    case "no_session": return "No session to resume: Start fresh begins a new one with its role's first prompt.";
+    case "no_type": return "Its role has no model set (roles.<role> under Setup): no pane was placed. " + error;
+    case "lane": return "A lane's agent starts by its dispatch, not from here.";
+    case "failed": return "The start failed: " + error;
     case "indeterminate": return "No answer came: it may still land. Ask again sends the same call, never twice.";
   }
   return error;
@@ -94,20 +99,24 @@ export function callId(): string {
 }
 
 // Target is what a write goes to: a prompt or an interrupt to an agent, a resume to a task, an answer's keys to the
-// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed). A draft and a
-// send belong to their target, never to the row the stream shows now.
+// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed), a start of a
+// stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
+// belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string }
   | { kind: "interrupt"; agent: string }
   | { kind: "answer"; agent: string; keys: string[] }
+  | { kind: "start"; agent: string; fresh: boolean }
   | { kind: "resume"; task: string };
 
 export const targetKey = (t: Target): string => (t.kind === "resume" ? `resume ${t.task}` : `${t.kind} ${t.agent}`);
 
-// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Answer pj-lead", "Resume T-01".
+// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Answer pj-lead", "Start
+// pj-lead", "Resume T-01".
 export function targetLabel(t: Target): string {
   if (t.kind === "resume") return "Resume " + t.task;
   if (t.kind === "answer") return "Answer " + t.agent;
+  if (t.kind === "start") return "Start " + t.agent;
   return (t.kind === "prompt" ? "Prompt " : "Interrupt ") + t.agent;
 }
 
@@ -411,6 +420,7 @@ function restoredTarget(v: unknown): Target | null {
     v.keys.every((k) => typeof k === "string")) {
     return { kind: "answer", agent: v.agent, keys: v.keys as string[] };
   }
+  if (v.kind === "start" && typeof v.agent === "string" && v.agent) return { kind: "start", agent: v.agent, fresh: v.fresh === true };
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
   return null;
 }
@@ -488,6 +498,7 @@ export function writeTo(client: Client, project: string): Write {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
       case "answer": return client.answer(project, t.agent, t.keys, text, call_id);
+      case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });
       case "resume": return client.resume({ project, task: t.task, text, call_id });
     }
   };

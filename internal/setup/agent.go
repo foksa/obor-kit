@@ -298,11 +298,7 @@ type placed struct {
 func (s *Setup) start(ctx context.Context, a agent, w where) (placed, error) {
 	what := cmp.Or(a.lane, a.role.Name)
 	l := s.Launcher(s.cfg)
-	place := func(ctx context.Context, env []string) (string, error) {
-		p := s.placement(a, w, env)
-		p.Starts = !a.noStart // the start types the env line: the pane gets it once (no start: the terminal readies it)
-		return s.T.Place(ctx, p)
-	}
+	place := func(ctx context.Context, env []string) (string, error) { return s.place(ctx, a, w, env) }
 	st, err := l.Launch(ctx, port.Launch{Agent: a.name, Pane: w.pane, Fresh: true, Prompt: a.prompt, Type: a.typ,
 		Effort: a.effort, Again: a.again, NoStop: true, NoAgent: a.noStart, Place: &port.Placer{Place: place}})
 	var running *port.Running
@@ -327,6 +323,35 @@ func (s *Setup) start(ctx context.Context, a agent, w where) (placed, error) {
 	s.say("agent %s started (%s)", a.name, st.Kind)
 	s.say("OK %s: %s in pane %s", what, a.name, st.Pane)
 	return placed{pane: st.Pane}, nil
+}
+
+// place places a new pane for a's start where w says, env the start's env for its shell: the placer of every start
+// setup's launcher makes (Launch.Place). The start types the env line, so the pane gets it once; a pane with no start
+// is readied by the terminal (Placement.Starts).
+func (s *Setup) place(ctx context.Context, a agent, w where, env []string) (string, error) {
+	p := s.placement(a, w, env)
+	p.Starts = !a.noStart
+	return s.T.Place(ctx, p)
+}
+
+// PlaceAgent places a new pane for agent, the lead or a role agent on no lane, as obor setup role <role> --start places
+// it (a lead tab or a roles tab of the project, in the role's cwd), env the start's env for its shell: serve's start of
+// a stopped agent with no pane calls it (Launch.Place), and that start types its line in the pane. An agent of no role
+// of the config, a lane's agent or a role setup places none for (the worker, a drive) is refused.
+func (s *Setup) PlaceAgent(ctx context.Context, name string, env []string) (string, error) {
+	if err := s.load(); err != nil {
+		return "", err
+	}
+	info, ok := s.cfg.AgentLookup(name, "")
+	rc, known := s.cfg.Role(info.Role)
+	if !ok || info.Lane != "" || !known || rc.Role.Name == "worker" || rc.Role.Name == roles.Driver {
+		return "", project.Failf("%s is no role agent of %s: no pane placed", name, s.cfg.ProjectName())
+	}
+	// The layout is chosen against the panes as they are now: a long-lived terminal adapter keeps its last read.
+	if _, err := s.T.Panes(ctx); err != nil {
+		return "", project.Failf("terminal pane list failed (is the terminal running?)")
+	}
+	return s.place(ctx, agent{name: name, cwd: s.cfg.RoleDir(rc.Role), role: rc.Role}, where{}, env)
 }
 
 // --- placement -------------------------------------------------------------------------------------------

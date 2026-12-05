@@ -164,6 +164,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | file | concern | entry function |
 |---|---|---|
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
+| `agentstart.go` | the owner's start of a stopped lead or role agent (`obor web`'s Start): the launcher's one start under NoStop, in its pane or one `Loop.PlaceAgent` places, resumed or fresh; fact `owner.start`, and the refusal codes | `App.agentStartCall` |
 | `answer.go` | the owner's answer at an agent's dialog (`obor answer`, `obor web`): keys from a closed set, and a question's text, behind the port's one read of a blocked pane; the text rule, fact `owner.answer`, and the refusal codes | `App.answerCall` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
@@ -301,7 +302,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
   `Scratch*`) and the `Backup` client. The web rule (`web.go`): the role classes of a web agent row (`RoleLead`,
   `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name) and `WebControls`,
-  what the owner may do from obor web to a class (prompt, interrupt, resume, answer), the one predicate serve's
+  what the owner may do from obor web to a class (prompt, interrupt, resume, answer, start), the one predicate serve's
   refusals and the web's rows call. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
   one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`,
   `store`, `project`, `config` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it

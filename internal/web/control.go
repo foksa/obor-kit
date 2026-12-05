@@ -1,8 +1,8 @@
 package web
 
 // The agent-session writes (v1): the owner's prompt typed into an agent's pane, the interrupt that ends an agent's
-// turn, the owner's answer at the dialog an agent waits at (keys, and a question's text), and the owner's word to a lane
-// worker's task (obor resume's request: a worker takes no typed prompt). Each is a request to the project's serve,
+// turn, the owner's answer at the dialog an agent waits at (keys, and a question's text), the start of a stopped lead
+// or role agent, and the owner's word to a lane worker's task (obor resume's request: a worker takes no typed prompt). Each is a request to the project's serve,
 // which resolves the agent to a pane through its identity table (or the task to its action) and records the fact; obor
 // web writes nothing itself. The body names the project and the agent or task, and
 // its call_id is the client's, so a retry with the same id gets serve's first answer. A refusal is serve's code passed
@@ -49,6 +49,15 @@ type answerBody struct {
 	CallID  string   `json:"call_id"`
 }
 
+// startBody is POST /api/v1/agent/start's body: the project, the stopped agent to start, whether to start it fresh (a
+// new session with its role's first prompt; absent: its recorded session resumed) and the client's call id.
+type startBody struct {
+	Project string `json:"project"`
+	Agent   string `json:"agent"`
+	Fresh   bool   `json:"fresh,omitempty"`
+	CallID  string `json:"call_id"`
+}
+
 // resumeBody is POST /api/v1/task/resume's body: the project, the lane worker's task, the owner's word and the client's
 // call id.
 type resumeBody struct {
@@ -59,10 +68,16 @@ type resumeBody struct {
 }
 
 // refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped, not_identified,
-// and an answer's not_blocked and no_text (the agent's state, or its dialog's, refuses the request now) are 409,
-// no_agent (an unknown agent) is 404, worker, integrator and disabled are 403, too_long is 413, an answer's bad_key (a
-// key outside its set) is 400, and serve_down is 503.
+// an answer's not_blocked and no_text, and a start's running and no_session (the agent's state, or its dialog's,
+// refuses the request now) are 409, no_agent (an unknown agent) is 404, worker, integrator, a start's lane and
+// disabled are 403, too_long is 413, an answer's bad_key (a key outside its set) is 400, a start's no_type (the
+// config lacks the role's type) is 422, a start the launcher failed is 502, and serve_down is 503.
 var refusalStatus = map[string]int{
+	wire.StartRunning:     http.StatusConflict,
+	wire.StartNoSession:   http.StatusConflict,
+	wire.StartLane:        http.StatusForbidden,
+	wire.StartNoType:      http.StatusUnprocessableEntity,
+	wire.StartFailed:      http.StatusBadGateway,
 	codeBlocked:           http.StatusConflict,
 	wire.AnswerNotBlocked: http.StatusConflict,
 	wire.AnswerNoText:     http.StatusConflict,
@@ -145,6 +160,29 @@ func (s *Server) answerAPI(w http.ResponseWriter, r *http.Request) {
 		Keys:     b.Keys,
 		Text:     b.Text,
 		Source:   wire.PromptWeb,
+	})
+}
+
+// startAPI is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
+// serve, from the web, in its pane or one serve places (obor restart's twin). Serve decides it; a refusal is serve's,
+// its code unchanged.
+func (s *Server) startAPI(w http.ResponseWriter, r *http.Request) {
+	var b startBody
+	if !readBody(w, r, &b) {
+		return
+	}
+	p, ok := s.projectV1Name(w, b.Project)
+	if !ok {
+		return
+	}
+	if b.CallID == "" {
+		fail(w, http.StatusBadRequest, "a call_id is required")
+		return
+	}
+	s.control(w, r, p, &wire.AgentStartReq{
+		Envelope: wire.Envelope{Root: p.Root, Agent: b.Agent, CallID: b.CallID},
+		Source:   wire.PromptWeb,
+		Fresh:    b.Fresh,
 	})
 }
 

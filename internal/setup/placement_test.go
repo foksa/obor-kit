@@ -3,6 +3,7 @@ package setup
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,44 @@ func TestPlaceLanePlacesALanePane(t *testing.T) {
 	_, err = s.PlaceLane(context.Background(), "L-09")
 	if want := "unknown lane L-09 (lanes: 5; obor setup lane L-09 first)"; err == nil || err.Error() != want {
 		t.Errorf("PlaceLane of an unknown lane: %v, want %q", err, want)
+	}
+}
+
+// serve places a stopped lead's or role agent's missing pane at its start (PlaceAgent): obor setup role <role>
+// --start's placement, kind lead or role, in the role's cwd (the reviewer's role worktree), with the start's env, and Starts (that start types its
+// line); a lane's agent gets none.
+func TestPlaceAgentPlacesARolePane(t *testing.T) {
+	t.Parallel()
+	x := newFx(t, testkit.Set("agents.roles.reviewer", "opus"))
+	x.lane(t, "L-01")
+	env := []string{"OBOR_ROLE=lead"}
+	for _, c := range []struct {
+		agent string
+		kind  port.PaneKind
+	}{
+		{"pj-lead", port.KindLead},
+		{"pj-rev", port.KindRole},
+	} {
+		s, out := x.newSetup(t)
+		s.Dir = x.Root
+		spy := &placeSpy{TerminalSetup: s.T}
+		s.T = spy
+		pane, err := s.PlaceAgent(context.Background(), c.agent, env)
+		if err != nil || pane == "" || len(spy.got) != 1 {
+			t.Fatalf("PlaceAgent %s = %q, %v, placed %+v\n%s", c.agent, pane, err, spy.got, out)
+		}
+		info, _ := x.Cfg().AgentLookup(c.agent, "")
+		if p := spy.got[0]; p.Kind != c.kind || info.Cwd == "" || p.Cwd != info.Cwd || !slices.Equal(p.Env, env) || !p.Starts {
+			t.Errorf("PlaceAgent %s placed %+v; want kind %s in %q with the start's env and Starts", c.agent, p, c.kind, info.Cwd)
+		}
+	}
+	s, _ := x.newSetup(t)
+	s.Dir = x.Root
+	spy := &placeSpy{TerminalSetup: s.T}
+	s.T = spy
+	_, err := s.PlaceAgent(context.Background(), "pj-l-01", env)
+	if want := "pj-l-01 is no role agent of proj: no pane placed"; err == nil || err.Error() != want || len(spy.got) != 0 {
+		t.Errorf("PlaceAgent of a lane's agent: %v, placed %+v; want %q and none", err, spy.got, want)
 	}
 }
 

@@ -114,20 +114,28 @@ type Server struct {
 // errServeDown is a request the project's serve cannot take: it is not running (503).
 var errServeDown = errors.New("obor serve is not running")
 
-// callWait bounds a POST's request to serve: inside the socket's own 10 s per connection, or an owner prompt's own
-// deadline, above every terminal's send bound.
+// callWait bounds a POST's request to serve: 12 s; an owner prompt's own deadline, above every terminal's send bound;
+// a start's startWait.
 func callWait(c wire.Req) time.Duration {
-	if _, ok := c.(*wire.OwnerPromptReq); ok {
+	switch c.(type) {
+	case *wire.OwnerPromptReq:
 		return terminal.OwnerPromptDeadline()
+	case *wire.AgentStartReq:
+		return startWait
 	}
 	return 12 * time.Second
 }
+
+// startWait bounds a start's request to serve: past serve's own minute on a request's effect, so a start that places a
+// pane and waits for its shell and its agent answers in the one request (a call it ends is indeterminate: a retry with
+// the same call id gets serve's first answer).
+const startWait = 65 * time.Second
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
 // /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/screen,
 // /api/v1/agent/messages, /api/v1/agent/stream and /api/v1/feed/stream, the agent-session writes /api/v1/agent/prompt,
-// /api/v1/agent/interrupt, /api/v1/agent/answer and /api/v1/task/resume, and the page for every other path ("/" plus
+// /api/v1/agent/interrupt, /api/v1/agent/answer, /api/v1/agent/start and /api/v1/task/resume, and the page for every other path ("/" plus
 // the hash routes the page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -156,6 +164,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
 	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
 	mux.HandleFunc("/api/v1/agent/answer", s.answerAPI)
+	mux.HandleFunc("/api/v1/agent/start", s.startAPI)
 	mux.HandleFunc("/api/v1/task/resume", s.resumeAPI)
 	mux.HandleFunc("/", s.page)
 	return gzipHandler(s.methods(mux))
@@ -171,6 +180,7 @@ var writeRoutes = map[string]bool{
 	"/api/v1/agent/prompt":    true,
 	"/api/v1/agent/interrupt": true,
 	"/api/v1/agent/answer":    true,
+	"/api/v1/agent/start":     true,
 	"/api/v1/task/resume":     true,
 }
 

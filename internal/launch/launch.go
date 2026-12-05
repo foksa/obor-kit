@@ -573,9 +573,11 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 	if err != nil {
 		return port.Started{}, err
 	}
+	warning := ""
 	if why, lead := l.quarantined(t); why != "" {
 		if lead { // the owner is at the lead's (or its drive's) screen: the Gatekeeper dialog can be answered there
 			l.say("warning: " + why)
+			warning = why
 		} else {
 			return port.Started{}, port.Refused{Line: why}
 		}
@@ -686,7 +688,7 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 		session = t.session
 	}
 	started := port.Started{Line: fmt.Sprintf("RESTARTED %s (pane %s, session %s)", t.agent, t.pane, sid), Pane: t.pane,
-		Terminal: t.entry.Terminal, Kind: t.kind, Session: session}
+		Terminal: t.entry.Terminal, Kind: t.kind, Session: session, Warning: warning}
 	if trust != nil {
 		return started, trust
 	}
@@ -824,13 +826,20 @@ func (l *Launcher) sessionOf(ctx context.Context, t *target, req Request) (resum
 		l.say("no session recorded for %s: new session", t.agent)
 		return resumption{}, nil
 	case !carries(req):
-		return resumption{}, project.Failf("no session to resume for %s (pass --fresh to start a new one)", t.agent)
+		return resumption{}, noSession{project.Fail("no session to resume for " + t.agent + " (pass --fresh to start a new one)")}
 	default:
 		return resumption{}, nil
 	}
 	r.record = true
 	return r, nil
 }
+
+// noSession is a start's FAIL for an agent with no session to resume (port.NoSession): serve's start refuses then with
+// its own code, and the page offers a fresh start.
+type noSession struct{ project.Fail }
+
+func (noSession) NoSession() bool { return true }
+func (f noSession) Unwrap() error { return f.Fail }
 
 // runsAgent: the pane t starts in runs an agent now, by either field the target has for it: herdr names an agent on the
 // pane's entry, or (herdr naming none) the pane's shell does not hold the foreground. No pane yet (the caller places

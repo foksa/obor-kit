@@ -115,7 +115,7 @@ func TestAgentsAPI(t *testing.T) {
 			t.Errorf("%s can %+v while web.control is off, want only screen", w.name, got.Can)
 		}
 	}
-	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its six verbs.
+	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its seven verbs.
 	var maps []map[string]any
 	decode(t, r, &maps)
 	if got, want := jsonKeys(maps[3]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
@@ -125,7 +125,7 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker row can %T, want an object", maps[3]["can"])
 	}
-	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "resume", "screen"}; !slices.Equal(got, want) {
+	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "resume", "screen", "start"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
 	}
 	// web.control on: each row's can is the one rule's for its class.
@@ -146,10 +146,12 @@ func TestAgentsAPI(t *testing.T) {
 	// answer per class with web.control on: every class the web may prompt or interrupt, never the integrator.
 	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: false,
 		wire.RoleWorker: true, wire.RoleDrive: true}
+	// start per class with web.control on: the lead and a role agent, never the integrator or a lane's agent.
+	wantStart := map[string]bool{wire.RoleLead: true, wire.RoleRole: true}
 	for i, w := range want {
 		web := wire.WebControls(w.role, cfg)
 		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
-			Answer: wantAnswer[w.role]}
+			Answer: wantAnswer[w.role], Start: wantStart[w.role]}
 		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
 		}

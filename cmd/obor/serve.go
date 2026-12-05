@@ -212,6 +212,12 @@ func mergeLoop(env project.Env, term port.Terminal, end *serveEnd, kinds *kindCa
 			s := &setup.Setup{Kit: project.KitRoot(env), Dir: repo.Root, Env: env, T: term.Setup, Out: flushWriter{}}
 			return s.PlaceLane(ctx, lane)
 		}
+		// A stopped lead or role agent with no pane, started from obor web: serve places one, as obor setup role
+		// <role> --start does.
+		l.PlaceAgent = func(ctx context.Context, agent string, vars []string) (string, error) {
+			s := &setup.Setup{Kit: project.KitRoot(env), Dir: repo.Root, Env: env, T: term.Setup, Out: flushWriter{}}
+			return s.PlaceAgent(ctx, agent, vars)
+		}
 		// A configured lane's missing worktree: serve adds it, as obor setup lane <LANE> does.
 		l.EnsureLane = func(ctx context.Context, lane string) error {
 			s := &setup.Setup{Kit: project.KitRoot(env), Dir: repo.Root, Env: env, Out: flushWriter{}}

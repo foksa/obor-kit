@@ -102,7 +102,8 @@ func TestLaunchRefusesQuarantinedCodex(t *testing.T) {
 
 // the lead's start and the owner's drive agent's are not refused — the owner is at its screen, so the Gatekeeper
 // dialog can be answered: each warns with the same line and starts, in setup's form (NoStop: `obor setup role lead
-// --start` for obor lead, obor drive's start) and, for the lead, as a restart.
+// --start` for obor lead, obor drive's start) and, for the lead, as a restart. The start carries the warning too
+// (Started.Warning: serve's start says it in its reply, its launcher output going nowhere).
 func TestLaunchLeadWarnsQuarantinedCodex(t *testing.T) {
 	t.Parallel()
 	x := setup(t, testkit.Set("agents.roles", `{"integrator":"opus","lead":"luna","reviewer":"luna"}`))
@@ -122,6 +123,9 @@ func TestLaunchLeadWarnsQuarantinedCodex(t *testing.T) {
 		}
 		if !strings.Contains(out.String(), "warning: codex is quarantined:") || !strings.Contains(out.String(), fix) {
 			t.Errorf("%s's start, want the quarantine warning and %q:\n%s", c.what, fix, out.String())
+		}
+		if !strings.HasPrefix(started.Warning, "codex is quarantined:") || !strings.Contains(started.Warning, fix) {
+			t.Errorf("%s's start: Warning %q, want the quarantine warning naming %q", c.what, started.Warning, fix)
 		}
 	}
 

@@ -61,6 +61,19 @@ type OwnerAnswer struct {
 	Reply  string   `json:"reply"`
 }
 
+// OwnerStart is an owner's start of a stopped agent's fact data: its sender (from), the agent and the pane it started
+// in, whether the start was fresh, where it was sent from (cli, web), and the call that recorded it with its reply.
+// Only Call and Reply are folded.
+type OwnerStart struct {
+	From   string `json:"from,omitempty"`
+	Agent  string `json:"agent"`
+	Pane   string `json:"pane"`
+	Fresh  bool   `json:"fresh,omitempty"`
+	Source string `json:"source"`
+	Call   string `json:"call,omitempty"`
+	Reply  string `json:"reply"`
+}
+
 // ConfigSetChange is one change of a ConfigSet: the key and its value before and after (one line of JSON each, ""
 // unset).
 type ConfigSetChange struct {
