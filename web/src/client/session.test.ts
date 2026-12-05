@@ -3,8 +3,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient } from "./api";
 import {
-  answerNote, applyEvent, asking, begin, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent, gone,
-  noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent, type Session,
+  answerNote, applyEvent, asking, begin, BLOCKED_MS, dismiss, emptySession, emptyWrites, endedLabel, finish, followAgent,
+  gone, noteGone, refusalText, restoreWrites, sentTo, setDraft, settle, targetKey, tooLong, type Sent, type Session,
   type Target,
 } from "./session";
 import type { AgentRow } from "./types";
@@ -90,7 +90,7 @@ describe("refusalText", () => {
     expect(refusalText("too_long", "x")).toContain("shorten it");
     expect(refusalText("stopped", "x")).toBe("The agent is not running.");
     expect(refusalText("serve_down", "x")).toBe("obor serve is not running for this project.");
-    expect(refusalText("indeterminate", "x")).toContain("Retry asks again with the same call");
+    expect(refusalText("indeterminate", "x")).toContain("Ask again sends the same call");
     expect(refusalText("no_agent", "no lane worker holds T-02")).toBe("No such agent here: no lane worker holds T-02");
     expect(refusalText("", "resume: T-01 is working")).toBe("resume: T-01 is working");
     expect(refusalText("new_code", "its prose")).toBe("its prose");
@@ -153,10 +153,11 @@ describe("the writes", () => {
     expect(asking(s, 1000 + 30_000)).toBe(false);
   });
 
-  it("refused blocked: it goes when the status is not blocked", () => {
+  it("refused blocked: it goes when the status is not blocked and the 5 s window has passed", () => {
     const s = answer({ state: "refused", code: "blocked" });
     expect(gone(s, row({ status: "blocked" }), "", 1000)).toBe(false);
-    expect(gone(s, row({ status: "idle" }), "", 1000)).toBe(true);
+    expect(gone(s, row({ status: "idle" }), "", 1000 + BLOCKED_MS - 1)).toBe(false);
+    expect(gone(s, row({ status: "idle" }), "", 1000 + BLOCKED_MS)).toBe(true);
   });
 
   it("refused stopped or not_identified: it goes when a status with a pane comes back", () => {

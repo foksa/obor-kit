@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
-import { writeTo } from "../client/session";
+import { BLOCKED_MS, writeTo } from "../client/session";
 import type { AgentRow } from "../client/types";
 import ControlSlot from "./ControlSlot.svelte";
 import {
@@ -10,8 +10,8 @@ import {
 } from "./testkit";
 
 // ControlSlot in jsdom, its writes through the real client on a stubbed fetch: the one control each row gets (the
-// design's table), the status line's one outcome, drafts kept by their target, and Retry with the same call id only
-// for an indeterminate send.
+// design's table), the status line's one outcome, drafts kept by their target, and Ask again with the same call id
+// only for an indeterminate send.
 
 beforeAll(() => stubBrowser());
 
@@ -154,34 +154,47 @@ describe("ControlSlot: the status line and the writes", () => {
     const sent = serve(offline, ok("PROMPTED pj-lead"));
     const { target } = await render(lead({ prompt: true }));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(target.querySelector("[data-state='indeterminate']")?.textContent).toContain("could not reach obor web");
+    expect(target.querySelector("[data-state='indeterminate']")?.textContent).toContain("No answer yet: it may have landed. Asking serve again…");
     await type(target, "Prompt pj-lead", "hi, and more");
-    await click(button(target, "Retry"), "Retry");
+    await click(button(target, "Ask again"), "Ask again");
     expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
     expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
     expect(area(target, "Prompt pj-lead").value).toBe("hi, and more");
   });
 
-  test("an indeterminate answer offers Retry with the same call id, and its reply empties the unchanged box", async () => {
+  test("an indeterminate answer offers Ask again with the same call id, and its reply empties the unchanged box", async () => {
     const sent = serve(lost, ok("PROMPTED pj-lead"));
     const { target } = await render(lead({ prompt: true }));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     const out = target.querySelector("[data-state='indeterminate']");
     expect(out?.getAttribute("data-code")).toBe("indeterminate");
-    expect(out?.textContent).toContain("it may still land");
-    await click(button(target, "Retry"), "Retry");
+    expect(out?.textContent).toContain("it may have landed");
+    await click(button(target, "Ask again"), "Ask again");
     expect(sent.map((w) => w.body.call_id)).toEqual(["id-1", "id-1"]);
     expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
     expect(area(target, "Prompt pj-lead").value).toBe("");
   });
 
-  test("a blocked refusal shows until the Answer line takes over: no Retry, the text kept, Send live once the status is not blocked", async () => {
+  test("the re-ask line says it may have landed and asks serve again, with Ask again and Discard", async () => {
+    const sent = serve(lost, ok("PROMPTED pj-lead"));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-state='indeterminate']");
+    expect(out?.textContent).toContain("No answer yet: it may have landed. Asking serve again…");
+    expect(button(target, "Ask again")).toBeDefined();
+    expect(button(target, "Discard")).toBeDefined();
+    await click(button(target, "Discard"), "Discard");
+    expect(outcomes(target), "the line goes").toEqual([]);
+    expect(sent.map((w) => w.body.call_id), "Discard sends nothing").toEqual(["id-1"]);
+  });
+
+  test("a blocked refusal shows until the Answer line takes over: no Ask again, the text kept, Send live once the status is not blocked", async () => {
     const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(sent.length, "the send went").toBe(1);
-    expect(outcomes(target), "the waiting refusal shows").toEqual(["Waiting at a dialog: answer it in the terminal."]);
-    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+    expect(outcomes(target), "the waiting refusal shows").toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
+    expect(button(target, "Ask again"), "a refusal is not asked again").toBeUndefined();
     props.row = lead({ prompt: true }, "blocked");
     await flush();
     expect(outcomes(target), "the Answer line says it while blocked").toEqual([]);
@@ -198,7 +211,7 @@ describe("ControlSlot: the status line and the writes", () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
     expect(target.querySelector("[data-code='blocked']")?.getAttribute("data-state")).toBe("refused");
     expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
   });
@@ -207,7 +220,7 @@ describe("ControlSlot: the status line and the writes", () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
     props.row = lead({ prompt: true }, "blocked");
     await flush();
     expect(control(target)).toBe("answer");
@@ -219,7 +232,7 @@ describe("ControlSlot: the status line and the writes", () => {
     const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
     props.row = lead({ prompt: true }, "blocked");
     await flush();
     expect(control(target)).toBe("answer");
@@ -238,11 +251,11 @@ describe("ControlSlot: the status line and the writes", () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
     props.row = lead({ prompt: true }, "working");
     await flush();
-    expect(outcomes(target), "still waiting inside 5 s").toEqual(["Waiting at a dialog: answer it in the terminal."]);
-    vi.setSystemTime(new Date(Date.now() + 5000));
+    expect(outcomes(target), "still waiting inside 5 s").toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
+    vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
     props.row = lead({ prompt: true }, "working");
     await flush();
     expect(outcomes(target), "the next status after 5 s clears it").toEqual([]);
@@ -286,7 +299,7 @@ describe("ControlSlot: the status line and the writes", () => {
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     const out = target.querySelector("[data-state='indeterminate']");
     expect(out?.getAttribute("data-code")).toBe("indeterminate");
-    expect(button(target, "Retry")).toBeDefined();
+    expect(button(target, "Ask again")).toBeDefined();
     expect(target.querySelector("[data-state='done']"), "never a success").toBeNull();
     expect(area(target, "Prompt pj-lead").value).toBe("hi");
   });
@@ -299,19 +312,19 @@ describe("ControlSlot: the status line and the writes", () => {
     const out = target.querySelector(".out[role='alert']");
     expect(out?.getAttribute("data-state"), "indeterminate, not refused").toBe("indeterminate");
     expect(out?.getAttribute("data-code")).toBe("indeterminate");
-    await click(button(target, "Retry"), "Retry");
+    await click(button(target, "Ask again"), "Ask again");
     expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
     expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
   });
 
-  test("a 400 with a readable refusal code is refused: no Retry", async () => {
+  test("a 400 with a readable refusal code is refused: no Ask again", async () => {
     serve(() => json(400, { error: "pj-lead takes no prompt", code: "worker" }));
     const { target } = await render(lead({ prompt: true }));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     const out = target.querySelector("[data-code='worker']");
     expect(out?.getAttribute("data-state")).toBe("refused");
     expect(out?.textContent).toContain("A lane worker takes no typed prompt");
-    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+    expect(button(target, "Ask again"), "a refusal is not asked again").toBeUndefined();
   });
 
   test("an indeterminate prompt disables Send; Dismiss then Send sends a new call id", async () => {
@@ -324,7 +337,7 @@ describe("ControlSlot: the status line and the writes", () => {
     await click(button(target, "Send"), "Send");
     expect(sent.map((w) => w.body.call_id), "pressing Send sends nothing").toEqual(["id-1"]);
 
-    await click(button(target, "Dismiss"), "Dismiss");
+    await click(button(target, "Discard"), "Discard");
     expect(button(target, "Send").disabled, "Send is enabled again").toBe(false);
     await click(button(target, "Send"), "Send");
     expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-2", "hi"]]);
@@ -343,7 +356,7 @@ describe("ControlSlot: the status line and the writes", () => {
     const waits = outcomes(target);
     expect(waits.length, "one line").toBe(1);
     expect(waits[0], "T-01 may have landed: it waits, labelled").toContain("Resume T-01: ");
-    await click(button(target, "Dismiss"), "Dismiss");
+    await click(button(target, "Discard"), "Discard");
     expect(outcomes(target), "then the newest").toEqual(["RESUMED T-02"]);
 
     props.row = workerOn("T-03");

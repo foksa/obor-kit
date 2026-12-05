@@ -8,9 +8,9 @@
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
   import {
-    emptySession, emptyWrites, endedLabel, followAgent, otherResumeDrafts, setDraft, writeTo, type Session, type Target,
-    type Writes,
+    emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, type Session,
   } from "../client/session";
+  import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
   import ScreenView from "../ui/ScreenView.svelte";
@@ -36,32 +36,34 @@
 
   let session = $state<Session>(emptySession());
   const stream = new AbortController();
+  // The console's writes live in this project's store: drafts and sends outlast the page (a reload restores them from
+  // this tab's sessionStorage) and a switch of agent keeps both agents' drafts. The header (Interrupt) and the slot
+  // bind its writes and last; each stream event settles the outcomes whose state has ended.
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
-  void followAgent(api, project, id, stream.signal, (s) => (session = s));
+  const page = pageWrites(project);
+  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
+  void followAgent(api, project, id, stream.signal, (s) => {
+    session = s;
+    page.settle(s.row, s.stale.status);
+  });
   onMount(() => followViewport());
   onDestroy(() => {
     live.stop();
     stream.abort();
+    page.stop();
   });
-
-  // The console's writes go to the project's v1 routes; drafts and sends are the page's, shared by the header
-  // (Interrupt) and the slot, the newest send's target in last.
-  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
-  const write = writeTo(api, project);
-  let writes = $state<Writes>(emptyWrites());
-  let last = $state<Target | null>(null);
 
   const row = $derived(session.row);
   // Chat shows once the agent has messages to read; until then its route shows the screen
   const tab = $derived(view === "history" ? "history" : "screen");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
-  const ended = $derived(otherResumeDrafts(writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(writes, d)));
+  const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
 </script>
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
-  <AgentHeader {project} agent={id} {row} {write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
-    view={view === "history" ? "history" : undefined} bind:writes bind:last />
+  <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
+    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:last={page.last} />
 
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
@@ -85,9 +87,9 @@
           <div class="card">
             {#each ended as d (d.target.kind === "resume" ? d.target.task : "")}
               <div class="ended">
-                <p class="small muted">{endedLabel(writes, d)}.</p>
+                <p class="small muted">{endedLabel(page.writes, d)}.</p>
                 <pre class="etext">{d.text}</pre>
-                <Button class="btn sm" onclick={() => (writes = setDraft(writes, d.target, ""))}>Discard</Button>
+                <Button class="btn sm" onclick={() => (page.writes = setDraft(page.writes, d.target, ""))}>Discard</Button>
               </div>
             {/each}
           </div>
@@ -174,7 +176,7 @@
     {/if}
   </div>
 
-  <ControlSlot {project} agent={id} {row} {write} bind:writes bind:last />
+  <ControlSlot {project} agent={id} {row} write={page.write} bind:writes={page.writes} bind:last={page.last} />
 </Tabs>
 
 <style>
