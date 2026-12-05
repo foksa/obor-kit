@@ -22,7 +22,7 @@ func (a *App) Status() wire.Status {
 	if p := a.p; p != nil {
 		w, waiting := p.ownerWaitAt(now) // the lead's row shows it (agentWait) and the status carries it
 		ps := wire.ProjectStatus{Name: p.name, Root: p.root, Merging: p.merging, Agents: []wire.AgentStatus{}, Tasks: []wire.TaskStatus{},
-			Facts: []event.Record{}}
+			Facts: []event.Record{}, Starting: a.streams == 0}
 		if err := p.log.Err(); err != nil {
 			ps.LogError = err.Error()
 		} else if p.folded.lr.err != nil {

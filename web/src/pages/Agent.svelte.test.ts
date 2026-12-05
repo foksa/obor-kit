@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
-import { BLOCKED_MS, REASK_EVERY_MS } from "../client/session";
+import { BLOCKED_MS, REASK_EVERY_MS, WARN_MS } from "../client/session";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import agentSource from "./Agent.svelte?raw";
@@ -304,9 +304,13 @@ describe("the agent console", () => {
     expect(new Set([ids[0], ids[2], ids[3]]).size, "each new send is a new call").toBe(3);
   });
 
-  test("a stream refused before any status is a strip with its prose, and the slot holds no control", async () => {
+  test("a stream refused before any status is a strip with its prose once it has lasted the delay, and the slot holds no control", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     web(null, { streamCode: "serve_down" });
     const { target } = await render("pj-lead");
+    expect(target.querySelector(".strips [data-code]"), "no strip before the delay").toBeNull();
+    await vi.advanceTimersByTimeAsync(WARN_MS);
+    await settled();
     const strip = target.querySelector(".strips [data-code='serve_down']");
     expect(strip?.textContent).toBe("obor serve is not running for this project.");
     expect(target.querySelector(".slot")?.hasAttribute("data-control")).toBe(false);

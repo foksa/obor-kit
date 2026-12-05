@@ -35,8 +35,8 @@ export const worker = (c: Partial<Can>, task: string | null = "T-01"): AgentRow 
 export const workerOn = (task: string | null) => worker({ interrupt: true, resume: true }, task);
 
 export function sessionOf(row: AgentRow): Session {
-  let s = applyEvent(emptySession(), { event: "status", data: row });
-  s = applyEvent(s, { event: "screen", data: { agent: row.name, text: "$ ok" } });
+  let s = applyEvent(emptySession(), { event: "status", data: row }, 0);
+  s = applyEvent(s, { event: "screen", data: { agent: row.name, text: "$ ok" } }, 0);
   return s;
 }
 

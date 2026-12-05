@@ -25,6 +25,7 @@ export interface Serve {
   terminal_note?: string;
   skew?: string;
   project: boolean;
+  starting?: boolean; // serve has read no terminal snapshot yet: its agents are not known
   merging: boolean;
   log_error?: string;
   pid?: number;

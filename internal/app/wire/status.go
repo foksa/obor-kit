@@ -30,6 +30,9 @@ type ProjectStatus struct {
 	Tasks    []TaskStatus   `json:"tasks"`
 	Facts    []event.Record `json:"facts"`
 	LogError string         `json:"log_error,omitempty"`
+	// Starting: this serve has read no terminal snapshot yet, so Agents is empty because it does not know its agents
+	// yet, not because none runs. A reader treats the answer as a serve that is not up yet.
+	Starting bool `json:"starting,omitempty"`
 	// Lanes is the line on serve's lane table when it is older than the tick: its age, and its last scan's error
 	// ("": fresh).
 	Lanes  string       `json:"lanes,omitempty"`

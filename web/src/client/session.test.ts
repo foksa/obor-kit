@@ -5,8 +5,9 @@ import { ApiError, createClient, type StreamEvent } from "./api";
 import {
   answerNote, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
   emptySession, emptyWrites, endedLabel, finish, followAgent, gone, lost, nextAsk, nextDeadline, nextPage, noEvidence,
-  noteGone, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shownSend, targetKey,
-  tooLong, type Chat, type Evidence, type Sent, type Session, type Target, type Writes,
+  nextWarning, noteGone, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shown,
+  shownSend, statusStale, targetKey, tooLong, WARN_MS, type Chat, type Evidence, type Sent, type Session, type Target,
+  type Writes,
 } from "./session";
 import type { AgentRow, MessageEvent, MessageRow, MessagesPage } from "./types";
 
@@ -17,27 +18,78 @@ const lead: AgentRow = {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe("applyEvent", () => {
-  it("a status and a screen (the whole event) are current; an unavailable makes only the read it names stale, until its own event", () => {
-    let s = applyEvent(emptySession(), { event: "status", data: lead });
-    const make = { agent: "pj-lead", text: "$ make\nok", styled: "\x1b[1m$ make\x1b[0m\r\nok", format: "ansi" };
-    s = applyEvent(s, { event: "screen", data: make });
-    expect(s.row).toEqual(lead);
-    expect(s.screen).toEqual(make);
-    expect(s.stale).toEqual({ status: "", screen: "" });
-
-    s = applyEvent(s, { event: "unavailable", data: { code: "disabled", read: "screen", error: "herdr went away" } });
-    expect(s.stale).toEqual({ status: "", screen: "herdr went away" });
-    expect(s.screen, "the old screen stays shown, marked stale").toEqual(make);
-
-    s = applyEvent(s, { event: "unavailable", data: { code: "serve_down", read: "status", error: "obor serve is not running" } });
-    expect(s.stale).toEqual({ status: "obor serve is not running", screen: "herdr went away" });
-
-    s = applyEvent(s, { event: "status", data: lead });
-    expect(s.stale, "a status clears the status's mark only").toEqual({ status: "", screen: "herdr went away" });
-    s = applyEvent(s, { event: "screen", data: { agent: "pj-lead", text: "fresh", styled: "", format: "text" } });
-    expect(s.stale).toEqual({ status: "", screen: "" });
-    expect(s.screen).toEqual({ agent: "pj-lead", text: "fresh", styled: "", format: "text" });
+// The warning rule: a scripted sequence of stream events and stream losses, each at a time (ms), and what the views
+// show at that time (shown): the status's and the screen's warnings, the refusal, and when a waiting failure shows.
+describe("the warning rule", () => {
+  const make = { agent: "pj-lead", text: "$ make\nok", styled: "\x1b[1m$ make\x1b[0m\r\nok", format: "ansi" };
+  const status: StreamEvent = { event: "status", data: lead };
+  const screen: StreamEvent = { event: "screen", data: make };
+  const down: StreamEvent = { event: "unavailable", data: { code: "serve_down", read: "status", error: "obor serve is not running" } };
+  const restarting: StreamEvent = { event: "unavailable", data: { code: "serve_down", read: "status", error: "obor serve is restarting" } };
+  const noPane: StreamEvent = { event: "unavailable", data: { code: "not_identified", read: "screen", error: "no pane labelled pj-lead" } };
+  const off: StreamEvent = { event: "unavailable", data: { code: "disabled", read: "screen", error: "herdr went away" } };
+  type Step = {
+    at: number; ev?: StreamEvent; lost?: [string, string];
+    status?: string; screen?: string; refused?: string | null; next?: number | null;
+  };
+  const cases: [string, Step[]][] = [
+    ["a failure shorter than the delay shows nothing; healing clears it", [
+      { at: 1000, ev: down, status: "", screen: "", next: WARN_MS },
+      { at: 3000, ev: restarting, status: "", next: WARN_MS - 2000 },
+      { at: 1000 + WARN_MS - 1, status: "" },
+      { at: 5500, ev: status, status: "", next: null },
+      { at: 20000, status: "" },
+    ]],
+    ["a failure longer than the delay shows its warning, on its own read only, until its read heals", [
+      { at: 1000, ev: down, status: "" },
+      { at: 3000, ev: restarting, status: "" },
+      { at: 1000 + WARN_MS, status: "obor serve is restarting", screen: "", next: null },
+      { at: 7000, ev: screen, status: "obor serve is restarting", screen: "" },
+      { at: 8000, ev: status, status: "", screen: "" },
+    ]],
+    ["each view's warning follows its own read", [
+      { at: 1000, ev: noPane, status: "", screen: "" },
+      { at: 2000, ev: down, status: "", screen: "" },
+      { at: 2000 + WARN_MS, status: "obor serve is not running", screen: "no pane labelled pj-lead" },
+      { at: 8000, ev: status, status: "", screen: "no pane labelled pj-lead" },
+      { at: 9000, ev: screen, status: "", screen: "" },
+    ]],
+    ["a disabled refusal shows at once", [
+      { at: 1000, ev: off, status: "", screen: "herdr went away", next: null },
+      { at: 1500, ev: screen, screen: "" },
+    ]],
+    ["the stream ending and coming back within the delay shows nothing", [
+      { at: 1000, lost: ["the stream ended", ""], status: "", screen: "", refused: null, next: WARN_MS },
+      { at: 4000, lost: ["obor serve is not running", "serve_down"], status: "", screen: "", refused: null },
+      { at: 5500, ev: status, status: "", screen: "", refused: null, next: null },
+      { at: 20000, status: "", screen: "", refused: null },
+    ]],
+    ["a stream gone longer than the delay shows on both values with its refusal; its first event clears them", [
+      { at: 1000, lost: ["the stream ended", ""] },
+      { at: 4000, lost: ["obor serve is not running", "serve_down"], status: "" },
+      { at: 1000 + WARN_MS, status: "obor serve is not running", screen: "obor serve is not running",
+        refused: "obor serve is not running for this project." },
+      { at: 7000, ev: status, status: "", screen: "", refused: null },
+    ]],
+    ["a stream refused disabled at its start shows at once", [
+      { at: 1000, lost: ["config: cannot read the project", "disabled"], status: "config: cannot read the project",
+        refused: refusalText("disabled", "") },
+    ]],
+  ];
+  it.each(cases)("%s", (_, steps) => {
+    let s: Session = { ...emptySession(), row: lead, screen: make };
+    expect(shown(s, 0).stale, "precondition: nothing shown").toEqual({ status: "", screen: "" });
+    for (const step of steps) {
+      if (step.ev) s = applyEvent(s, step.ev, step.at);
+      if (step.lost) s = lost(s, step.lost[0], step.lost[1], step.at);
+      const v = shown(s, step.at);
+      if (step.status !== undefined) expect(v.stale.status, `at ${step.at}: status`).toBe(step.status);
+      if (step.screen !== undefined) expect(v.stale.screen, `at ${step.at}: screen`).toBe(step.screen);
+      if (step.refused !== undefined) expect(v.refused?.text ?? null, `at ${step.at}: refused`).toBe(step.refused);
+      if (step.next !== undefined) expect(nextWarning(s, step.at), `at ${step.at}: next`).toBe(step.next);
+      expect(v.row, "the last row stays").toEqual(lead);
+      expect(v.screen?.text, "the last screen text stays").toBe(make.text);
+    }
   });
 });
 
@@ -70,7 +122,7 @@ describe("followAgent", () => {
     const done = followAgent(createClient(), "my pj", "pj-lead", ctl.signal, (s) => {
       seen.push(s);
       if (seen.length === 4) ctl.abort();
-    }, 1);
+    }, 1, undefined, 0);
     await done;
     expect(urls[0]).toBe("/api/v1/agent/stream?project=my%20pj&agent=pj-lead");
     expect(seen[0].row).toEqual(lead);
@@ -81,6 +133,34 @@ describe("followAgent", () => {
     expect(seen[3].stale.screen).toBe("obor serve is not running");
     expect(seen[3].refused).toEqual({ code: "serve_down", text: "obor serve is not running for this project." });
     expect(urls.length).toBe(2);
+  });
+
+  it("a stream gone shows nothing until it has lasted the delay, then shows it with no new event", async () => {
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      n++;
+      if (n === 1) return sse(["status", lead]);
+      return new Promise<Response>((_, reject) => { // the second stream answers nothing until the page leaves
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")), { once: true });
+      });
+    }));
+    const seen: Session[] = [];
+    const ctl = new AbortController();
+    const started = Date.now();
+    let shownAt = 0;
+    const done = followAgent(createClient(), "pj", "pj-lead", ctl.signal, (s) => {
+      seen.push(s);
+      if (s.stale.status) {
+        shownAt = Date.now();
+        ctl.abort();
+      }
+    }, 1, undefined, 40);
+    await done;
+    expect(seen[0].row, "precondition: the first stream's status").toEqual(lead);
+    expect(seen[1].stale, "the stream ended: no warning yet").toEqual({ status: "", screen: "" });
+    expect(seen[2].stale, "after the delay, with no event").toEqual({ status: "the stream ended", screen: "the stream ended" });
+    expect(shownAt - started, "not before the delay").toBeGreaterThanOrEqual(40);
+    expect(n, "opened again after the retry").toBe(2);
   });
 });
 
@@ -191,7 +271,7 @@ describe("followAgent with a chat reader", () => {
         staleAtReopen = reader.chat.stale;
         ctl.abort();
       }
-    }, 1, reader);
+    }, 1, reader, 0);
     expect(urls[0]).toBe("/api/v1/agent/stream?project=pj&agent=pj-lead&want=status,screen,messages");
     expect(urls[1], "the reader pages back from the stream's end").toBe("/api/v1/agent/messages?project=pj&agent=pj-lead&before=120");
     expect(urls[2], "opened again from the reader's end and session")
@@ -374,9 +454,9 @@ describe("settle: a blocked refusal", () => {
     let ev = noEvidence();
     expect(sentTo(w, A)?.blockedSeen ?? false, "precondition").toBe(p.blockedSeen ?? false);
     for (const [e, dt, want] of steps) {
-      if (e === "lost") s = lost(s, "the stream ended");
-      else if ("event" in e) s = applyEvent(s, e);
-      const given: Given = e === "lost" || "event" in e ? { row: s.row, stale: s.stale.status } : e;
+      if (e === "lost") s = lost(s, "the stream ended", "", AT + dt);
+      else if ("event" in e) s = applyEvent(s, e, AT + dt);
+      const given: Given = e === "lost" || "event" in e ? { row: s.row, stale: statusStale(s) } : e;
       ev = observe(ev, "pj-lead", given.row, given.stale, AT + dt);
       w = settle(w, ev, AT + dt);
       const a = sentTo(w, A);

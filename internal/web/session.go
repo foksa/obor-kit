@@ -199,12 +199,13 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // gains, and a reset when the file shrinks, the session is another one, or messages_from is past the file or not at a
 // line start (messageFollow). A messages_session that is not the agent's current session is a reset too. The status
 // read runs whatever want names: its failures are the stream's. A read that fails, a serve that is down or answers for
-// another project, or a row that leaves the read, sends `unavailable` with
+// another project, a serve that has not read its terminal yet (serveStarting: serve_down, never no_agent for an agent
+// the config names), or a row that leaves the read, sends `unavailable` with
 // the cause's code and the read it names (status, screen or messages) once per failure spell. An unavailable invalidates that
 // read's value only; each value is current again when its own event arrives, and the first successful read after the
 // spell sends the current status and screen again, even unchanged. The status read reloads the project's config each
 // poll, so can follows a web.control change; a config that cannot be loaded is unavailable {disabled, status}. The
-// start refuses a down or foreign serve with serve_down, an agent the read does not list with no_agent, a want that
+// start refuses a down, foreign or starting serve with serve_down, an agent the read does not list with no_agent, a want that
 // names another read and a messages_from that is no offset with disabled.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
@@ -242,7 +243,12 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
 		return
 	}
-	if _, found := agentRowIn(read, agent, time.Now().Unix()); !found {
+	_, found := agentRowIn(read, agent, time.Now().Unix())
+	if serveStarting(read, agent, found) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, errServeStarting)
+		return
+	}
+	if !found {
 		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
 		return
 	}
@@ -268,9 +274,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	failingStatus, failingScreen, failingMessages := false, false, false
 	follow := messageFollow{from: from, hasFrom: hasFrom, client: clientSession, hasClient: clientSession != ""}
+	listed := view.Rows{} // the last status read that listed the agent: the screen's kind
 	// pollScreen is one screen read: the screen event when the read changed (the styled form, or the text where the
-	// terminal gives none) or its input area did (chromeOf, by the kind of the status read: read, empty when that read
-	// failed), or the read's unavailable once per failure spell; false when the client is gone.
+	// terminal gives none) or its input area did (chromeOf, by the kind of the last status read that listed the agent:
+	// read, so a failed status read leaves the screen as it was), or the read's unavailable once per failure spell;
+	// false when the client is gone.
 	pollScreen := func(read view.Rows) bool {
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		screen, err := s.screenRead(ctx, p.Root, agent, screenLines, true)
@@ -318,40 +326,42 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		failingMessages = false
 		return ev == nil || writeEvent(w, fl, "message", ev)
 	}
+	// failStatus is a failed status read: its unavailable once per failure spell; false when the client is gone.
+	failStatus := func(u Unavailable) bool {
+		if !failingStatus {
+			if !writeEvent(w, fl, "unavailable", u) {
+				return false
+			}
+			reset()
+		}
+		failingStatus = true
+		return true
+	}
 	for {
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		read, err := s.rowsRead(ctx, p.Root)
 		cancel()
 		row, found := AgentRow{}, false
-		listed := view.Rows{} // the status read when it lists the agent: the screen's kind
 		if err == nil {
 			row, found = agentRowIn(read, agent, time.Now().Unix())
 		}
 		switch {
 		case err != nil:
-			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Read: readStatus, Error: err.Error()}) {
-					return
-				}
-				reset()
+			if !failStatus(Unavailable{Code: codeDisabled, Read: readStatus, Error: err.Error()}) {
+				return
 			}
-			failingStatus = true
 		case serveDown(read.Project):
-			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(read.Project)}) {
-					return
-				}
-				reset()
+			if !failStatus(Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(read.Project)}) {
+				return
 			}
-			failingStatus = true
+		case serveStarting(read, agent, found):
+			if !failStatus(Unavailable{Code: codeServeDown, Read: readStatus, Error: errServeStarting}) {
+				return
+			}
 		case !found:
-			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeNoAgent, Read: readStatus, Error: "no such agent: " + agent}) {
-					return
-				}
-				reset()
+			if !failStatus(Unavailable{Code: codeNoAgent, Read: readStatus, Error: "no such agent: " + agent}) {
+				return
 			}
-			failingStatus = true
 		default:
 			failingStatus = false
 			listed = read
@@ -445,6 +455,26 @@ func screenCode(err error) string {
 // another project. The view then has no lead or role rows, so a read must refuse instead of calling its list complete.
 func serveDown(v view.Project) bool {
 	return !v.Serve.Up || !v.Serve.Project
+}
+
+// errServeStarting is the serve_down prose for a serve that answers before it has read its terminal (view.Serve.Starting).
+const errServeStarting = "obor serve is restarting: it has not read its terminal yet"
+
+// serveStarting is whether read is a serve that has not read its terminal yet (view.Serve.Starting) and agent is one
+// the read lists (found) or the config names: the answer cannot list the agent yet, so it is a serve that is not up
+// yet, never no_agent. An agent the config does not name is no_agent whether serve is starting or not.
+func serveStarting(read view.Rows, agent string, found bool) bool {
+	if !read.Project.Serve.Starting {
+		return false
+	}
+	if found {
+		return true
+	}
+	if read.Config == nil {
+		return false
+	}
+	_, known := read.Config.AgentLookup(agent, "")
+	return known
 }
 
 // serveDownMsg is a serve_down refusal's prose: serve's own error when it gave none, else that its answer is another
