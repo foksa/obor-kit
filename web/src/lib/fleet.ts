@@ -41,9 +41,8 @@ export function waitingText(w: Waiting, t: number): string {
 // one), serve's recorded wait on the owner (its why), or both, the dialog first.
 export function waitingTitle(w: Waiting): string {
   const who = w.role + (w.lane ? " on " + w.lane : "");
-  const dialog = !w.waits || w.note !== undefined
-    ? "its pane waits at a prompt" + (w.note ? ": " + w.note : "")
-    : "";
-  const why = w.waits ? w.waits_why || "waits on the owner" : "";
-  return who + ": " + [dialog, why].filter(Boolean).join(" · ");
+  const parts: string[] = [];
+  if (w.blocked) parts.push("its pane waits at a prompt" + (w.note ? ": " + w.note : ""));
+  if (w.waits) parts.push(w.waits_why || "waits on the owner");
+  return who + ": " + parts.join(" · ");
 }

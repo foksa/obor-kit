@@ -301,15 +301,17 @@ type LaneDot struct {
 }
 
 // Waiting is an agent waiting for the owner's input: its name, its role (a lane's worker: "worker", with its lane),
-// since when its wait began (epoch seconds; 0: unknown), its pane's note (wire.AgentStatus.Note: what it waits for, as
-// the terminal says; "": none), shown as text, and, when serve's status says it waits on the owner rather than at a
-// dialog, that wait (waitOwner), since when and why. An agent that is both blocked and waiting on the owner is one entry.
+// whether its pane is blocked at a prompt, since when its wait began (epoch seconds; 0: unknown), its pane's note
+// (wire.AgentStatus.Note: what it waits for, as the terminal says; "": none), shown as text, and, when serve's status
+// says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. An agent that is both
+// blocked and waiting on the owner is one entry.
 type Waiting struct {
-	Agent string `json:"agent"`
-	Role  string `json:"role"`
-	Lane  string `json:"lane,omitempty"`
-	Since int64  `json:"since,omitempty"`
-	Note  string `json:"note,omitempty"`
+	Agent   string `json:"agent"`
+	Role    string `json:"role"`
+	Lane    string `json:"lane,omitempty"`
+	Blocked bool   `json:"blocked,omitempty"`
+	Since   int64  `json:"since,omitempty"`
+	Note    string `json:"note,omitempty"`
 	// Waits, WaitsSince, WaitsWhy: why it waits on the owner ("owner"; "": not a wait of serve's), since when (epoch
 	// seconds) and the line the page shows as is.
 	Waits      string `json:"waits,omitempty"`
@@ -318,8 +320,9 @@ type Waiting struct {
 }
 
 // waitingOf is v's agents that wait on the owner at now (epoch seconds): the lead, the role agents, then each lane's
-// worker. An agent whose pane is blocked at a prompt is listed with its pane's since and note; one serve's status says
-// waits on the owner is listed with its wait's since and why; an agent that is both is listed once, both on the entry.
+// worker. An agent whose pane is blocked at a prompt is listed with its blocked flag, pane's since and note; one
+// serve's status says waits on the owner is listed with its wait's since and why; an agent that is both is listed once,
+// both on the entry.
 func waitingOf(v view.Project, now int64) []Waiting {
 	out := []Waiting{}
 	since := func(age int64) int64 { return now - age }
@@ -331,7 +334,7 @@ func waitingOf(v view.Project, now int64) []Waiting {
 		}
 		w := Waiting{Agent: agent, Role: role, Lane: lane}
 		if blocked {
-			w.Since, w.Note = since(age), note
+			w.Blocked, w.Since, w.Note = true, since(age), note
 		}
 		if waits != "" {
 			if !blocked {

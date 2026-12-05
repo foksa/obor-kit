@@ -57,7 +57,7 @@ describe("the agents waiting for you", () => {
     expect(waitingText({ agent: "pj-rev", role: "reviewer" }, 1300)).toBe("waiting for you: pj-rev");
   });
   it("title a blocked agent's wait as its prompt dialog, with the pane's note", () => {
-    expect(waitingTitle({ agent: "pj-l1", role: "worker", lane: "L-01", since: 1000, note: "question: may I edit?" }))
+    expect(waitingTitle({ agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, since: 1000, note: "question: may I edit?" }))
       .toBe("worker on L-01: its pane waits at a prompt: question: may I edit?");
   });
   it("title an agent that only waits on the owner with its why", () => {
@@ -65,8 +65,8 @@ describe("the agents waiting for you", () => {
       .toBe("reviewer: interrupted by the owner: resume its task");
   });
   it("title an agent that is both as the dialog, then the wait's why", () => {
-    expect(waitingTitle({ agent: "pj-lead", role: "lead", since: 1000, note: "permission: approve Bash", waits: "owner", waits_since: 100, waits_why: "the API key" }))
-      .toBe("lead: its pane waits at a prompt: permission: approve Bash · the API key");
+    expect(waitingTitle({ agent: "pj-lead", role: "lead", blocked: true, since: 1000, waits: "owner", waits_since: 100, waits_why: "the API key" }))
+      .toBe("lead: its pane waits at a prompt · the API key");
   });
   it("show the pane's note as one muted line, its full text in the title, markup as text", () => {
     const { body } = render(Note, { props: { text: "question: <b>Trust</b> this folder?" } });

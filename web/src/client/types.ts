@@ -320,14 +320,15 @@ export interface LaneDot {
   job?: Job;
 }
 
-// Waiting is an agent whose pane waits for the owner's input (serve's status blocked) or that serve's status says waits
-// on the owner: its name, role (a lane's worker: "worker", with its lane), since when (epoch seconds; absent: unknown),
-// its pane's note (what it waits for, as the terminal says: hc's blocked kind and msg; absent: none), and, for a wait on
-// the owner, why, since when and the line to show. An agent that is both is one entry.
+// Waiting is an agent whose pane waits for the owner's input (serve's status blocked, its blocked flag) or that serve's
+// status says waits on the owner: its name, role (a lane's worker: "worker", with its lane), since when (epoch seconds;
+// absent: unknown), its pane's note (what it waits for, as the terminal says: hc's blocked kind and msg; absent: none),
+// and, for a wait on the owner, why, since when and the line to show. An agent that is both is one entry.
 export interface Waiting {
   agent: string;
   role: string;
   lane?: string;
+  blocked?: boolean;
   since?: number;
   note?: string;
   waits?: string;
