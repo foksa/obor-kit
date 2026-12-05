@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A project's dashboard: what needs you (the needs-you records, then the agents waiting for the owner), the running
+  // A project's dashboard: the Lead button beside its name (the lead's console), what needs you (the needs-you records, then the agents waiting for the owner), the running
   // agents' strip, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
   // queue and the role agents beside the events.
   import { onDestroy } from "svelte";
@@ -106,6 +106,11 @@
   {:else}
     <div class="page-head">
       <h1>{project}</h1>
+      {#if v.lead?.agent}
+        <a class="btn sm lead-btn" href={href.agent(project, v.lead.agent)} title="{v.lead.agent}: {v.lead.status ? agentStatusText(v.lead.status, v.lead.age) : 'no pane'}">
+          <Dot state={v.lead.status || "idle"} />Lead
+        </a>
+      {/if}
       {#if v.serve.up}<Pill state="up" text="serve up {v.serve.since ? dur(now() - unixOf(v.serve.since)) : ''}" />
       {:else}<Pill state="down" text="serve down" title={v.serve.error} />{/if}
       {#each warn as w (w.text)}<Pill state={w.state} text={w.text} title={w.title} />{/each}
@@ -400,6 +405,7 @@
   .brief .btext summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .brief .btext p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
   .head-btn { margin-left: auto; }
+  .lead-btn { display: inline-flex; align-items: center; gap: 6px; }
   .down { margin: -12px 0 0; }
   .of { font-size: 16px; color: var(--muted); font-weight: 500; }
   .needs { overflow: hidden; }

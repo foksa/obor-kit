@@ -81,4 +81,15 @@ describe("the project page", () => {
     expect(needs!.compareDocumentPosition(strip!) & Node.DOCUMENT_POSITION_FOLLOWING, "under Needs you").toBeTruthy();
     expect([...strip!.querySelectorAll<HTMLElement>(".acard")].map((c) => c.dataset.agent)).toEqual(["pj-l1", "pj-lead"]);
   });
+
+  test("the Lead button beside the title: the lead's console, with its status dot", async () => {
+    web(view({ lead: { role: "lead", agent: "pj-lead", status: "working", age: 30 } }), [entry({})], []);
+    const t = await render();
+    const btn = t.querySelector<HTMLAnchorElement>(".page-head a.lead-btn");
+    expect(btn, "precondition: the button in the head").not.toBeNull();
+    expect(btn!.previousElementSibling?.tagName, "beside the title").toBe("H1");
+    expect(btn!.textContent?.trim()).toBe("Lead");
+    expect(btn!.getAttribute("href"), "the lead's console").toBe("#/a/pj/pj-lead");
+    expect(btn!.querySelector(".dot")?.getAttribute("title"), "its status dot").toBe("working");
+  });
 });
