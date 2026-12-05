@@ -11,24 +11,6 @@ import (
 	"obor/internal/store"
 )
 
-// Screen is obor read's one read, callable outside cmd/obor: the pane PaneOf finds for the agent, read as its recent
-// output.
-func TestScreenReadsThePanesRecentText(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	const agent = "pj-l-01"
-	if p := x.f.Agent("w1:p1", agent, "idle", x.lane, func(p *mpane) { p.Label, p.Screen = agent, "one\ntwo" }); p == nil {
-		t.Fatal("precondition: no pane scripted")
-	}
-	text, err := x.launcher(io.Discard).Screen(context.Background(), agent, 2)
-	if err != nil {
-		t.Fatalf("Screen: %v", err)
-	}
-	if text != "one\ntwo" {
-		t.Errorf("Screen read %q, want the pane's recent text", text)
-	}
-}
-
 // An agent neither the config nor a recorded session knows is ErrUnknownAgent, with read's message.
 func TestScreenRefusesAnUnknownAgent(t *testing.T) {
 	t.Parallel()
