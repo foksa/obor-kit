@@ -5,7 +5,10 @@
 // usage lines, testkit's isolation, cmd/obor's terminal rows) reads All. It imports no obor package.
 package terminal
 
-import "strings"
+import (
+	"strings"
+	"time"
+)
 
 // Descriptor is one terminal's data.
 type Descriptor struct {
@@ -27,6 +30,10 @@ type Descriptor struct {
 	// (the live conformance rows OP-L3 and hc-probes P2 measured it): serve refuses a longer owner prompt, never cuts
 	// one. 0: no limit known, none refused.
 	PromptMax int
+	// SendBound is how long one typed prompt may take through this terminal before its send is past its bound: hc holds
+	// a send up to its 60 s draft wait and bounds it at 70 s; herdr and Rex bound each request at 10 s (their clients'
+	// default). OwnerPromptDeadline and OwnerPromptTimeout derive from the longest SendBound.
+	SendBound time.Duration
 }
 
 // CLI is one command that drives a terminal. Outside the lead the guard allows only its reads (Read): every other
@@ -42,6 +49,15 @@ type CLI struct {
 	Object string   // what its writes make, end, type into or change: the denial names it
 }
 
+// The terminals' send bounds: how long one typed prompt may take through each, as its adapter bounds it. hc holds a
+// send up to its 60 s draft wait and bounds it at 70 s; herdr and Rex bound each request at 10 s (their clients'
+// default). The owner prompt's caller deadline and serve's operation bound derive from the longest.
+const (
+	HerdrSendBound = 10 * time.Second
+	HCSendBound    = 70 * time.Second
+	RexSendBound   = 10 * time.Second
+)
+
 // Herdr is herdr (internal/herdr), over its socket. Its CLI's reads: herdr --skill and --help.
 var Herdr = Descriptor{
 	Name:      "herdr",
@@ -52,6 +68,7 @@ var Herdr = Descriptor{
 	Manual:    "herdr --skill",
 	Group:     "workspace",
 	PromptMax: 16384,
+	SendBound: HerdrSendBound,
 	CLIs: []CLI{{
 		Program:   "herdr",
 		ValueOpts: []string{"--session", "--machine", "--remote", "--remote-keybindings"},
@@ -77,6 +94,7 @@ var HC = Descriptor{
 	Manual:    "hc --skill; window: herdr-app --skill",
 	Group:     "space",
 	PromptMax: 16000,
+	SendBound: HCSendBound,
 	CLIs: []CLI{{
 		Program: "hc",
 		Reads: map[string][]string{"ls": nil, "get": nil, "read": nil, "wait": nil, "schema": nil, "events": nil,
@@ -91,13 +109,14 @@ var HC = Descriptor{
 
 // Rex is Rex (internal/rex), through its CLI. Its CLI's reads: `rex --help`, Rex 0.1.0-preview.21.
 var Rex = Descriptor{
-	Name:     "rex",
-	PaneVar:  "REX_BLOCK",
-	Identity: []string{"REX_BLOCK", "REX_SESSION"}, // its block, the session the block belongs to
-	Inherits: true,
-	Env:      []string{"XDG_RUNTIME_DIR"}, // moves the CLI's server registry (docs/research/rex-probes.md R10)
-	Manual:   "rex skill show",
-	Group:    "session",
+	Name:      "rex",
+	PaneVar:   "REX_BLOCK",
+	Identity:  []string{"REX_BLOCK", "REX_SESSION"}, // its block, the session the block belongs to
+	Inherits:  true,
+	Env:       []string{"XDG_RUNTIME_DIR"}, // moves the CLI's server registry (docs/research/rex-probes.md R10)
+	Manual:    "rex skill show",
+	Group:     "session",
+	SendBound: RexSendBound,
 	CLIs: []CLI{{
 		Program: "rex",
 		ValueOpts: []string{"-S", "--server", "-C", "--client", "--color", "--timeout", "-s", "--session", "-b",
@@ -126,6 +145,31 @@ var All = []Descriptor{Herdr, HC, Rex}
 
 // Default is the terminal of a project with no project.terminal.
 var Default = Herdr
+
+// ownerPromptMargins are how far the caller's and serve's owner-prompt bounds sit above the longest terminal
+// SendBound: the caller's by ten seconds, serve's by five, so a send the terminal still holds is not cut before its
+// own bound, and a caller that gives up first is past serve's too.
+const (
+	ownerPromptCallerMargin = 10 * time.Second
+	ownerPromptServeMargin  = 5 * time.Second
+)
+
+// OwnerPromptDeadline is the deadline an owner prompt's caller gives it (obor prompt, the web): above
+// OwnerPromptTimeout and so above every terminal's SendBound.
+func OwnerPromptDeadline() time.Duration { return maxSendBound() + ownerPromptCallerMargin }
+
+// OwnerPromptTimeout is the operation bound serve gives an owner prompt: above every terminal's SendBound, so serve
+// does not cut a send the terminal still holds, and under OwnerPromptDeadline, so the caller reports the first timeout.
+func OwnerPromptTimeout() time.Duration { return maxSendBound() + ownerPromptServeMargin }
+
+// maxSendBound is the longest SendBound of All.
+func maxSendBound() time.Duration {
+	var out time.Duration
+	for _, d := range All {
+		out = max(out, d.SendBound)
+	}
+	return out
+}
 
 // Of is the terminal named name; ok is false for a name obor does not know.
 func Of(name string) (Descriptor, bool) {

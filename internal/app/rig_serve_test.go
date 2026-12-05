@@ -77,12 +77,18 @@ func ServeMem(t *testing.T, a *App) *MemServe {
 	return &MemServe{ln: ln}
 }
 
-// Call sends c and gives the app's reply, or its refusal as the error.
+// Call sends c and gives the app's reply, or its refusal as the error: its read waits 5 s.
 func (s *MemServe) Call(t *testing.T, c wire.Req) (string, error) {
+	return s.CallBound(t, 5*time.Second, c)
+}
+
+// CallBound is Call with its read bounded by d: a test of a send the terminal holds longer than Call's wait waits as
+// the caller would.
+func (s *MemServe) CallBound(t *testing.T, d time.Duration, c wire.Req) (string, error) {
 	t.Helper()
 	client := s.ln.send(t, c)
 	defer client.Close()
-	ans := read(t, client)
+	ans := readWait(t, client, d)
 	switch {
 	case ans.Error != "" && ans.Code != "": // as the client returns it: a refusal with its code
 		return "", &wire.Refusal{Code: ans.Code, Text: ans.Error}
@@ -92,10 +98,16 @@ func (s *MemServe) Call(t *testing.T, c wire.Req) (string, error) {
 	return ans.Reply, nil
 }
 
-// read is the answer on client.
+// read is the answer on client, its wait 5 s.
 func read(t *testing.T, client net.Conn) wire.Answer {
 	t.Helper()
-	_ = client.SetDeadline(time.Now().Add(5 * time.Second))
+	return readWait(t, client, 5*time.Second)
+}
+
+// readWait is the answer on client within d.
+func readWait(t *testing.T, client net.Conn, d time.Duration) wire.Answer {
+	t.Helper()
+	_ = client.SetDeadline(time.Now().Add(d))
 	b, err := bufio.NewReader(client).ReadBytes('\n')
 	if err != nil {
 		t.Fatalf("no answer: %v", err)
