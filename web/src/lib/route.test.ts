@@ -45,6 +45,15 @@ describe("routes", () => {
     // a section belongs to a doc: anywhere else it is not part of the route
     expect(parseRoute("#/t/pj/T-12#h-x")).toEqual({ kind: "t", project: "pj", id: "T-12", section: "" });
   });
+  it("parses an agent's console with its optional view, an unknown view as the screen, and links to each", () => {
+    expect(parseRoute("#/a/pj/pj-lead/history")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "history" });
+    expect(parseRoute("#/a/pj/pj-lead/chat")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "chat" });
+    expect(parseRoute("#/a/pj/pj-lead/x").view, "an unknown view is the screen").toBeUndefined();
+    expect(parseRoute("#/a/pj/pj-lead/x").id).toBe("pj-lead");
+    expect(href.agent("a b", "pj-lead", "history")).toBe("#/a/a%20b/pj-lead/history");
+    expect(href.agent("pj", "pj-lead")).toBe("#/a/pj/pj-lead");
+    expect(parseRoute(href.agent("a b", "x", "chat"))).toEqual({ kind: "a", project: "a b", id: "x", section: "", view: "chat" });
+  });
   it("links every kind the router handles, and back", () => {
     const links = [href.project("a b"), href.setup("pj"), href.task("pj", "T-1"), href.agent("pj", "x"), href.job("pj", "T-1/1/work")];
     expect(links.map((l) => parseRoute(l).kind)).toEqual(["p", "s", "t", "a", "j"]);
@@ -60,6 +69,13 @@ describe("the routed page's key (T-1306)", () => {
     expect(a).toBe(pageKey(parseRoute(href.docs("pj")), 3));
     expect(a).toBe(pageKey(parseRoute(href.docs("pj", "docs/a.md", "h-x")), 4)); // a section does not remount either
     expect(a).not.toBe(pageKey(parseRoute(href.docs("other", "docs/a.md")), 1));
+  });
+  it("keeps an agent's console mounted from view to view and on a navigation, remounting it for another agent", () => {
+    const a = pageKey(parseRoute(href.agent("pj", "x")), 1);
+    expect(a).toBe(pageKey(parseRoute(href.agent("pj", "x", "history")), 2));
+    expect(a).toBe(pageKey(parseRoute(href.agent("pj", "x", "chat")), 3));
+    expect(a).not.toBe(pageKey(parseRoute(href.agent("pj", "y")), 1));
+    expect(a).not.toBe(pageKey(parseRoute(href.agent("other", "x")), 1));
   });
   it("remounts any other page on another route or a navigation to it", () => {
     const t = parseRoute(href.task("pj", "T-1"));

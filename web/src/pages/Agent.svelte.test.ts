@@ -1,0 +1,194 @@
+import { mount, unmount } from "svelte";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import type { AgentDetail, AgentRow } from "../client/types";
+import type { AgentView } from "../lib/route";
+import Agent from "./Agent.svelte";
+import { button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, workerOn } from "../ui/testkit";
+
+// The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
+// order with only the view scrolling, the route's view selecting the panel without a remount, the header's Interrupt
+// and the slot sharing one status line, a refused stream as a strip, and a resume draft whose task ended in History.
+
+beforeAll(() => stubBrowser());
+
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  vi.unstubAllGlobals();
+  location.hash = "";
+});
+
+const detail = (over: Partial<AgentDetail> = {}): AgentDetail => ({
+  agent: "pj-lead", status: "idle", sessions: [], briefs: [], jobs: [],
+  lines: [{ seq: 1, ts: "2026-12-05T10:00:00Z", line: "a line for the lead" }] as AgentDetail["lines"], ...over,
+});
+
+const sse = (events: { event: string; data: unknown }[]) => events.map((e) => `event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`).join("");
+
+// obor web answers GETs by route (the stream stays open after its events until the page goes; streamCode refuses it)
+// and the writes in order; push sends one more stream event.
+function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
+  const sent: { url: string; body: Record<string, string> }[] = [];
+  const answers = [...(opts.writes || [])];
+  let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const enc = new TextEncoder();
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit = {}) => {
+    if (init.method === "POST") {
+      sent.push({ url, body: JSON.parse(String(init.body)) });
+      const a = answers.shift();
+      if (!a) throw new Error("no answer for " + url);
+      return a();
+    }
+    if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
+    if (url.startsWith("/api/v1/agent/stream")) {
+      if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          ctl = c;
+          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }, { event: "screen", data: { agent: row.name, text: "$ screen" } }])));
+        },
+      });
+      init.signal?.addEventListener("abort", () => { try { ctl?.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
+      return new Response(body, { status: 200 });
+    }
+    throw new Error("unexpected " + url);
+  }));
+  const push = async (event: string, data: unknown) => {
+    ctl?.enqueue(enc.encode(sse([{ event, data }])));
+    await settled();
+  };
+  return { sent, push };
+}
+
+// settled waits for the stream's and the detail's reads to reach the page.
+async function settled() {
+  for (let i = 0; i < 5; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await flush();
+  }
+}
+
+async function render(id: string, view?: AgentView) {
+  const props = $state<{ project: string; id: string; view?: AgentView }>({ project: "pj", id, view });
+  const target = document.body.appendChild(document.createElement("div"));
+  const c = mount(Agent, { target, props });
+  cleanup = () => {
+    unmount(c);
+    target.remove();
+  };
+  await settled();
+  return { target, props };
+}
+
+const panel = (t: Element, name: string) =>
+  [...t.querySelectorAll<HTMLElement>("[data-slot='tabs-panel']")].find((p) => p.classList.contains(name + "-pane"));
+const visible = (el: HTMLElement | undefined) => !!el && !el.hidden && el.childElementCount > 0;
+
+describe("the agent console", () => {
+  test("the page never scrolls: one grid of header, view switch, strips, the view and the docked slot, History inside the view", async () => {
+    web(lead({ prompt: true, interrupt: true }));
+    const { target } = await render("pj-lead", "history");
+    const grid = target.querySelector(".agent-console");
+    expect(grid, "the console grid is the page's root").toBe(target.firstElementChild);
+    const names = ["ahead", "switch", "strips", "body", "slot"];
+    const regions = [...grid!.children].map((c) => names.find((n) => c.classList.contains(n)) || c.tagName);
+    expect(regions).toEqual(names);
+    const history = panel(target, "history")!;
+    expect(history.closest(".body"), "History scrolls inside the view region").not.toBeNull();
+    expect(history.textContent).toContain("a line for the lead");
+    expect(grid!.querySelector(".slot textarea"), "the box is in the docked slot").not.toBeNull();
+  });
+
+  test("routes select the view: none is the screen, history its panel, chat the screen until the agent has messages", async () => {
+    web(lead({ prompt: true }));
+    const { target, props } = await render("pj-lead");
+    expect(visible(panel(target, "screen"))).toBe(true);
+    expect(target.querySelector("pre.screen-text")?.textContent).toBe("$ screen");
+    expect(visible(panel(target, "history"))).toBe(false);
+    expect(target.querySelector(".rail"), "the rail beside the screen").not.toBeNull();
+
+    props.view = "history";
+    await settled();
+    expect(visible(panel(target, "history"))).toBe(true);
+    expect(visible(panel(target, "screen"))).toBe(false);
+    expect(target.querySelector(".rail"), "History holds what the rail shows").toBeNull();
+
+    props.view = "chat";
+    await settled();
+    expect(visible(panel(target, "screen"))).toBe(true);
+    expect(button(target, "Chat"), "no Chat tab while the agent has no messages").toBeUndefined();
+  });
+
+  test("picking a tab puts its view in the route, and the console keeps its draft across views", async () => {
+    web(lead({ prompt: true }));
+    const { target, props } = await render("pj-lead");
+    const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
+    box.value = "kept";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: "kept", inputType: "insertText" }));
+    await flush();
+    const tab = [...target.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")].find((t) => t.textContent?.startsWith("History"));
+    await click(tab, "History");
+    expect(location.hash).toBe("#/a/pj/pj-lead/history");
+    props.view = "history";
+    await settled();
+    expect(target.querySelector<HTMLTextAreaElement>(".slot textarea")?.value, "same console, same draft").toBe("kept");
+  });
+
+  test("the header's Interrupt and the slot share the one status line; an indeterminate interrupt holds Interrupt until Retry or Dismiss", async () => {
+    const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), {
+      writes: [lost, ok("INTERRUPTED pj-lead"), lost, ok("PROMPTED pj-lead")],
+    });
+    const { target } = await render("pj-lead");
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(target.querySelector(".slot [data-state='indeterminate']"), "on the slot's status line").not.toBeNull();
+    expect(button(target, "Interrupt").disabled, "held while it may have landed").toBe(true);
+    await click(button(target, "Retry"), "Retry");
+    expect(outcomes(target)).toEqual(["INTERRUPTED pj-lead"]);
+    expect(button(target, "Interrupt").disabled).toBe(false);
+    await click(button(target, "Interrupt"), "Interrupt");
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(button(target, "Interrupt").disabled, "free once dismissed").toBe(false);
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target), "the newest wins").toEqual(["PROMPTED pj-lead"]);
+    const ids = sent.map((w) => w.body.call_id);
+    expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/interrupt", "/api/v1/agent/interrupt", "/api/v1/agent/interrupt", "/api/v1/agent/prompt"]);
+    expect(ids[1], "Retry sends the same call").toBe(ids[0]);
+    expect(new Set([ids[0], ids[2], ids[3]]).size, "each new send is a new call").toBe(3);
+  });
+
+  test("a stream refused before any status is a strip with its prose, and the slot holds no control", async () => {
+    web(null, { streamCode: "serve_down" });
+    const { target } = await render("pj-lead");
+    const strip = target.querySelector(".strips [data-code='serve_down']");
+    expect(strip?.textContent).toBe("obor serve is not running for this project.");
+    expect(target.querySelector(".slot")?.hasAttribute("data-control")).toBe(false);
+    expect(target.querySelector("textarea")).toBeNull();
+  });
+
+  test("a resume draft whose task ended moves to History, worded as not sent, with Discard", async () => {
+    const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
+    const { target, props } = await render("pj-l1");
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
+    box.value = "for T-01";
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: "for T-01", inputType: "insertText" }));
+    await flush();
+    await push("status", workerOn("T-02"));
+    expect(target.querySelector(".slot textarea"), "T-02's box is closed at rest").toBeNull();
+    expect(target.querySelector(".slot")?.textContent, "no stacked draft under the slot").not.toContain("for T-01");
+    props.view = "history";
+    await settled();
+    const ended = panel(target, "history")!.querySelector(".ended");
+    expect(ended?.querySelector("p")?.textContent).toBe("Draft for T-01, which ended: not sent.");
+    expect(ended?.querySelector(".etext")?.textContent).toBe("for T-01");
+    await click(button(ended!, "Discard"), "Discard");
+    expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
+  });
+
+  test("a worker's switch row links its task's spec", async () => {
+    web({ ...workerOn("T-09"), can: can({ resume: true, interrupt: true }) });
+    const { target } = await render("pj-l1");
+    expect(target.querySelector(".switch a.spec")?.getAttribute("href")).toBe("#/t/pj/T-09");
+  });
+});

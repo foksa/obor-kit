@@ -1,0 +1,103 @@
+// The console's component tests share this: jsdom's missing browser parts, a serve stub answering the v1 writes in
+// order on a stubbed fetch, rows by role, and the clicks and typing a person does.
+import { settle } from "@ui-sdk/core/testing";
+import { flushSync } from "svelte";
+import { expect, vi } from "vitest";
+import { applyEvent, emptySession, type Session } from "../client/session";
+import type { AgentRow, Can } from "../client/types";
+
+// stubBrowser fills in what jsdom lacks for ui-sdk's parts and svelte's MediaQuery; matches answers a media query
+// (none matches by default: a wide screen with a mouse).
+export function stubBrowser(matches: (query: string) => boolean = () => false) {
+  Element.prototype.getAnimations = () => [];
+  Element.prototype.scrollIntoView = function () {};
+  Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Element.prototype.scrollTo = function () {} as Element["scrollTo"];
+  window.scrollTo = (() => {}) as Window["scrollTo"];
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  window.matchMedia = (query: string) => ({
+    matches: matches(query), media: query, onchange: null,
+    addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
+  }) as MediaQueryList;
+}
+
+export const can = (c: Partial<Can>): Can =>
+  ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, messages: false, ...c });
+export const lead = (c: Partial<Can>, status = "idle"): AgentRow =>
+  ({ name: "pj-lead", role: "lead", status, can: can(c), prompt_max: 100 });
+// worker is a lane worker's row on task (null: an idle lane, no task).
+export const worker = (c: Partial<Can>, task: string | null = "T-01"): AgentRow =>
+  ({ name: "pj-l1", role: "worker", task: task ?? undefined, status: task ? "working" : "idle", can: can(c) });
+export const workerOn = (task: string | null) => worker({ interrupt: true, resume: true }, task);
+
+export function sessionOf(row: AgentRow): Session {
+  let s = applyEvent(emptySession(), { event: "status", data: row });
+  s = applyEvent(s, { event: "screen", data: { agent: row.name, text: "$ ok" } });
+  return s;
+}
+
+// Serve answers the writes in order: each answer is a Response, a promise of one, or a throw (no answer reached the
+// page). Every write's URL and body are kept.
+export type Answer = () => Response | Promise<Response>;
+export const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+export const ok = (reply: string): Answer => () => json(200, { reply });
+export const offline: Answer = () => { throw new TypeError("Failed to fetch"); };
+export const lost: Answer = () => json(504, { error: "pj: no answer in 30s", code: "indeterminate" });
+
+export function serve(...answers: Answer[]) {
+  const writes: { url: string; body: { call_id: string; text?: string; task?: string } }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    writes.push({ url, body: JSON.parse(String(init.body)) });
+    const a = answers.shift();
+    if (!a) throw new Error("no answer for " + url);
+    return a();
+  }));
+  return writes;
+}
+
+// later is an answer held until release.
+export function later() {
+  let release!: (r: Response) => void;
+  const held = new Promise<Response>((r) => (release = r));
+  return { answer: (() => held) as Answer, release };
+}
+
+export async function flush() {
+  flushSync();
+  await settle();
+}
+
+export const labels = (t: Element) => [...t.querySelectorAll("label")].map((l) => l.textContent?.trim());
+export const buttons = (t: Element, name: string) =>
+  [...t.querySelectorAll<HTMLButtonElement>("button")].filter((b) => b.textContent?.trim() === name);
+export const button = (t: Element, name: string) => buttons(t, name)[0];
+// outcomes is every outcome on screen: the status line holds at most one
+export const outcomes = (t: Element) => [...t.querySelectorAll(".out .otext")].map((o) => o.textContent);
+
+export function area(t: Element, label: string): HTMLTextAreaElement {
+  const lbl = [...t.querySelectorAll("label")].find((l) => l.textContent?.trim() === label);
+  expect(lbl, label).toBeDefined();
+  return document.getElementById(lbl!.htmlFor) as HTMLTextAreaElement;
+}
+
+export async function type(t: Element, label: string, text: string) {
+  const a = area(t, label);
+  a.value = text;
+  a.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+  await flush();
+}
+
+export async function click(b: HTMLElement | undefined, name: string) {
+  expect(b, name).toBeDefined();
+  b!.click();
+  await flush();
+}
+
+export async function typeAndSend(t: Element, label: string, action: string, text: string) {
+  await type(t, label, text);
+  await click(button(t, action), action);
+}

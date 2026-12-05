@@ -1,0 +1,298 @@
+import { mount, unmount } from "svelte";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import { createClient } from "../client/api";
+import { writeTo } from "../client/session";
+import type { AgentRow } from "../client/types";
+import ControlSlot from "./ControlSlot.svelte";
+import {
+  area, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
+  typeAndSend, worker, workerOn,
+} from "./testkit";
+
+// ControlSlot in jsdom, its writes through the real client on a stubbed fetch: the one control each row gets (the
+// design's table), the status line's one outcome, drafts kept by their target, and Retry with the same call id only
+// for an indeterminate send.
+
+beforeAll(() => stubBrowser());
+
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  vi.unstubAllGlobals();
+});
+
+async function render(row: AgentRow | null) {
+  let ids = 0;
+  const props = $state({
+    project: "pj",
+    agent: row?.name || "pj-lead",
+    row,
+    write: writeTo(createClient(), "pj"),
+    newId: () => `id-${++ids}`,
+  });
+  const target = document.body.appendChild(document.createElement("div"));
+  const c = mount(ControlSlot, { target, props });
+  cleanup = () => {
+    unmount(c);
+    target.remove();
+  };
+  await flush();
+  return { target, props };
+}
+
+const control = (t: Element) => t.querySelector(".slot")?.getAttribute("data-control") ?? null;
+const role = (r: string, status = "idle"): AgentRow => ({ name: "pj-" + r, role: r, status, can: can({ prompt: true, interrupt: true }) });
+
+describe("ControlSlot: the control per row", () => {
+  test.each([
+    ["the lead, idle", lead({ prompt: true, interrupt: true }), "prompt"],
+    ["the lead, working", lead({ prompt: true, interrupt: true }, "working"), "prompt"],
+    ["a role agent", role("role"), "prompt"],
+    ["a drive agent, working", role("drive", "working"), "prompt"],
+    ["any agent blocked at a dialog", lead({ prompt: true, interrupt: true }, "blocked"), "answer"],
+    ["a worker blocked at a dialog", { ...workerOn("T-01"), status: "blocked" }, "answer"],
+    ["a worker on a task", workerOn("T-01"), "resume"],
+    ["a worker on no task", workerOn(null), "free"],
+    ["the integrator", { name: "pj-integrator", role: "integrator", status: "working", can: can({}) }, "integrator"],
+    ["a stopped agent (no pane)", { ...lead({ prompt: true }), status: undefined }, "stopped"],
+    ["a stopped role agent", { ...role("role"), status: "stopped" }, "stopped"],
+    ["the lead, web control off", lead({}), "off"],
+    ["a worker, web control off", worker({}), "off"],
+    ["an agent no web rule switches", { name: "x", role: "other", status: "idle", can: can({}) }, "readonly"],
+  ] as [string, AgentRow, string][])("%s: %s", async (_, row, want) => {
+    const { target } = await render(row);
+    expect(control(target)).toBe(want);
+  });
+
+  test("no row yet holds nothing: no control, an empty status line", async () => {
+    const { target } = await render(null);
+    expect(control(target)).toBeNull();
+    expect(target.querySelector("textarea")).toBeNull();
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("the prompt box: its label, the row's limit and the placeholder saying where the prompt goes", async () => {
+    const { target } = await render(lead({ prompt: true, interrupt: true }));
+    expect(labels(target)).toEqual(["Prompt pj-lead"]);
+    expect(area(target, "Prompt pj-lead").placeholder).toBe("Prompt pj-lead — typed into its pane as yours");
+    expect(target.querySelector(".pcount")?.textContent?.trim()).toBe("0 / 100 bytes");
+  });
+
+  test("blocked: the Answer line with the dialog's note replaces the box, and the draft comes back after", async () => {
+    const { target, props } = await render(lead({ prompt: true, interrupt: true }));
+    await type(target, "Prompt pj-lead", "my draft");
+    props.row = { ...lead({ prompt: true, interrupt: true }, "blocked"), note: "question: Layout" };
+    await flush();
+    expect(target.querySelector("textarea"), "no box while blocked").toBeNull();
+    expect(target.textContent).toContain("Waiting at a dialog (question: Layout): answer it in the terminal.");
+    props.row = lead({ prompt: true, interrupt: true });
+    await flush();
+    expect(target.textContent, "the line clears itself").not.toContain("Waiting at a dialog");
+    expect(area(target, "Prompt pj-lead").value).toBe("my draft");
+  });
+
+  test("a worker: a Resume button opens the Resume box, never a prompt box, and resume sends the task and the text", async () => {
+    const sent = serve(ok("RESUMED T-01"));
+    const { target } = await render(worker({ prompt: true, interrupt: true, resume: true }));
+    expect(target.querySelector("textarea"), "closed at rest").toBeNull();
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    expect(labels(target)).toEqual(["Resume T-01"]);
+    expect(target.textContent).toContain("Resume T-01 — your word goes on the task (obor resume)");
+    expect(button(target, "Send")).toBeUndefined();
+    await typeAndSend(target, "Resume T-01", "Resume", "go on");
+    expect(sent).toEqual([{ url: "/api/v1/task/resume", body: { project: "pj", task: "T-01", text: "go on", call_id: "id-1" } }]);
+    expect(area(target, "Resume T-01").value, "the draft that went is emptied").toBe("");
+    expect(outcomes(target)).toEqual(["RESUMED T-01"]);
+  });
+
+  test("the lines: the integrator's, a stopped agent's with its CLI twin, web control off with Setup", async () => {
+    const { target, props } = await render({ name: "pj-integrator", role: "integrator", status: "idle", can: can({}) });
+    expect(target.textContent).toContain("The integrator takes its work from serve: use obor resume in the terminal.");
+    expect(target.textContent).not.toContain("Web control is off");
+    props.agent = "pj-advisor";
+    props.row = { name: "pj-advisor", role: "role", status: "stopped", can: can({ prompt: true }) };
+    await flush();
+    expect(target.textContent).toContain("pj-advisor is not running. In a shell: obor restart pj-advisor");
+    props.row = worker({});
+    await flush();
+    expect(target.textContent).toContain("Web control is off: reads only");
+    expect(target.textContent).toContain("to resume and interrupt");
+    expect(target.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
+  });
+});
+
+describe("ControlSlot: the status line and the writes", () => {
+  test("a disabled refusal shows its prose with a Setup link", async () => {
+    serve(() => json(403, { error: "web.control is off", code: "disabled" }));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const disabled = target.querySelector("[data-code='disabled']");
+    expect(disabled?.textContent).toContain("turn web.control on under Setup → Web");
+    expect(disabled?.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
+  });
+
+  test("a resume draft stays with its task: on T-02 the box is empty, and T-01's draft is never sent to T-02", async () => {
+    const sent = serve(ok("RESUMED T-02"));
+    const { target, props } = await render(workerOn("T-01"));
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    await type(target, "Resume T-01", "for T-01");
+    props.row = workerOn("T-02");
+    await flush();
+    await click(button(target, "Resume T-02…"), "Resume T-02…");
+    expect(area(target, "Resume T-02").value, "T-02 starts empty").toBe("");
+    await typeAndSend(target, "Resume T-02", "Resume", "for T-02");
+    expect(sent.map((w) => [w.body.task, w.body.text])).toEqual([["T-02", "for T-02"]]);
+    props.row = workerOn("T-01");
+    await flush();
+    expect(area(target, "Resume T-01").value, "T-01's draft is kept, its box open").toBe("for T-01");
+  });
+
+  test("a send that failed (network) and is retried keeps the owner's edits made since", async () => {
+    const sent = serve(offline, ok("PROMPTED pj-lead"));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(target.querySelector("[data-state='indeterminate']")?.textContent).toContain("could not reach obor web");
+    await type(target, "Prompt pj-lead", "hi, and more");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    expect(area(target, "Prompt pj-lead").value).toBe("hi, and more");
+  });
+
+  test("an indeterminate answer offers Retry with the same call id, and its reply empties the unchanged box", async () => {
+    const sent = serve(lost, ok("PROMPTED pj-lead"));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-state='indeterminate']");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    expect(out?.textContent).toContain("it may still land");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => w.body.call_id)).toEqual(["id-1", "id-1"]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+    expect(area(target, "Prompt pj-lead").value).toBe("");
+  });
+
+  test("a blocked refusal never shows on the status line: no Retry, the text kept, Send live once the status is not blocked", async () => {
+    const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
+    const { target, props } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(sent.length, "the send went").toBe(1);
+    expect(outcomes(target), "dropped: the Answer line says it while blocked").toEqual([]);
+    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+    props.row = lead({ prompt: true }, "blocked");
+    await flush();
+    expect(target.textContent).toContain("Waiting at a dialog: answer it in the terminal.");
+    props.row = lead({ prompt: true });
+    await flush();
+    expect(area(target, "Prompt pj-lead").value, "the refused text stays").toBe("hi");
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => w.body.call_id), "Send is live: a new call").toEqual(["id-1", "id-2"]);
+  });
+
+  test("a resume answered after its task ended shows its outcome, labelled, until dismissed", async () => {
+    const held = later();
+    serve(held.answer);
+    const { target, props } = await render(workerOn("T-01"));
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    await typeAndSend(target, "Resume T-01", "Resume", "go on");
+    props.row = workerOn(null);
+    await flush();
+    expect(outcomes(target)).toEqual(["Resume T-01: sending…"]);
+    held.release(json(200, { reply: "RESUMED T-01" }));
+    await flush();
+    expect(outcomes(target)).toEqual(["Resume T-01: RESUMED T-01"]);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target)).toEqual([]);
+  });
+
+  test("a send pending when web control turns off shows its outcome once answered", async () => {
+    const held = later();
+    serve(held.answer);
+    const { target, props } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    props.row = lead({});
+    await flush();
+    expect(target.querySelector("textarea"), "the control is gone").toBeNull();
+    expect(outcomes(target)).toEqual(["Prompt pj-lead: sending…"]);
+    held.release(json(200, { reply: "PROMPTED pj-lead" }));
+    await flush();
+    expect(outcomes(target)).toEqual(["Prompt pj-lead: PROMPTED pj-lead"]);
+  });
+
+  test("a 200 whose body cannot be read is indeterminate: Retry, and the draft kept", async () => {
+    const broken = () => new Response(new ReadableStream({ start(c) { c.error(new Error("connection reset")); } }), { status: 200 });
+    serve(broken);
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-state='indeterminate']");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    expect(button(target, "Retry")).toBeDefined();
+    expect(target.querySelector("[data-state='done']"), "never a success").toBeNull();
+    expect(area(target, "Prompt pj-lead").value).toBe("hi");
+  });
+
+  test("a 504 whose body cannot be read is indeterminate: Retry sends the same call id", async () => {
+    const broken = () => new Response(new ReadableStream({ start(c) { c.error(new Error("connection reset")); } }), { status: 504 });
+    const sent = serve(broken, ok("PROMPTED pj-lead"));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector(".out[role='alert']");
+    expect(out?.getAttribute("data-state"), "indeterminate, not refused").toBe("indeterminate");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+  });
+
+  test("a 400 with a readable refusal code is refused: no Retry", async () => {
+    serve(() => json(400, { error: "pj-lead takes no prompt", code: "worker" }));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-code='worker']");
+    expect(out?.getAttribute("data-state")).toBe("refused");
+    expect(out?.textContent).toContain("A lane worker takes no typed prompt");
+    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+  });
+
+  test("an indeterminate prompt disables Send; Dismiss then Send sends a new call id", async () => {
+    const sent = serve(lost, ok("PROMPTED pj-lead"));
+    const { target } = await render(lead({ prompt: true }));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(target.querySelector("[data-state='indeterminate']")).not.toBeNull();
+    expect(area(target, "Prompt pj-lead").value, "the draft stays to send anew").toBe("hi");
+    expect(button(target, "Send").disabled, "Send is disabled").toBe(true);
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => w.body.call_id), "pressing Send sends nothing").toEqual(["id-1"]);
+
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(button(target, "Send").disabled, "Send is enabled again").toBe(false);
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-2", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+  });
+
+  test("the status line shows one outcome: the newest, unless an older send may still land, which waits in its place", async () => {
+    serve(offline, ok("RESUMED T-02"), () => json(400, { error: "no", code: "worker" }));
+    const { target, props } = await render(workerOn("T-01"));
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    await typeAndSend(target, "Resume T-01", "Resume", "one");
+    props.row = workerOn("T-02");
+    await flush();
+    await click(button(target, "Resume T-02…"), "Resume T-02…");
+    await typeAndSend(target, "Resume T-02", "Resume", "two");
+    const waits = outcomes(target);
+    expect(waits.length, "one line").toBe(1);
+    expect(waits[0], "T-01 may have landed: it waits, labelled").toContain("Resume T-01: ");
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target), "then the newest").toEqual(["RESUMED T-02"]);
+
+    props.row = workerOn("T-03");
+    await flush();
+    await click(button(target, "Resume T-03…"), "Resume T-03…");
+    await typeAndSend(target, "Resume T-03", "Resume", "three");
+    expect(outcomes(target), "the newest replaces the settled one").toEqual(["A lane worker takes no typed prompt: use Resume on its task."]);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(outcomes(target), "the replaced outcome does not come back").toEqual([]);
+  });
+});

@@ -1,7 +1,9 @@
 <script lang="ts">
   // The shell: the sidebar (the fleet's projects; the shown project's pages), the top bar (where you are, a jump box,
-  // the live mark, the theme), and the routed page.
+  // the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
+  // around it; on a narrow screen the console's own header stands in for the top bar.
   import { onDestroy } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import { router, go } from "./lib/router.svelte";
   import { href, pageKey } from "./lib/route";
   import { mark } from "./lib/live.svelte";
@@ -21,6 +23,8 @@
   import NewBuild from "./ui/NewBuild.svelte";
 
   const route = $derived(router.route);
+  const narrow = new MediaQuery("max-width: 700px");
+  const onConsole = $derived(route.kind === "a");
 
   // The projects list feeds the sidebar on every page (the fleet page shows the same read).
   onDestroy(holdProjects());
@@ -80,7 +84,7 @@
 
 <svelte:window onkeydown={onKey} />
 
-<div class="shell">
+<div class="shell" data-console={onConsole ? "" : undefined}>
   <nav class="side" class:open={navOpen} aria-label="obor">
     <div class="brand">
       <a href={href.fleet()} class="logo">
@@ -133,6 +137,7 @@
   </nav>
 
   <div class="main">
+    {#if !(onConsole && narrow.current)}
     <header class="top">
       <nav class="crumbs" aria-label="Breadcrumb">
         <a href={href.fleet()} class:here={!crumbs.length}>Fleet</a>
@@ -154,6 +159,7 @@
         <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.5"></circle><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"></path></svg>
       </button>
     </header>
+    {/if}
 
     <main>
       {#key pageKey(route, router.n)}
@@ -163,7 +169,7 @@
         {:else if route.kind === "tasks"}<Tasks project={route.project} />
         {:else if route.kind === "docs"}<Docs project={route.project} path={route.id} section={route.section} />
         {:else if route.kind === "t"}<Task project={route.project} id={route.id} />
-        {:else if route.kind === "a"}<Agent project={route.project} id={route.id} />
+        {:else if route.kind === "a"}<Agent project={route.project} id={route.id} view={route.view} />
         {:else if route.kind === "j"}<Job project={route.project} id={route.id} />
         {:else if route.kind === "h"}<Help />
         {/if}
@@ -218,6 +224,13 @@
   .live.stale { color: var(--wait); }
   .live.stale .ld { background: var(--wait); }
   main { flex: 1; }
+  /* an agent's console: the shell is what the screen shows (the visual viewport's, while a box has focus) */
+  .shell[data-console] {
+    position: fixed; inset: var(--vvt, 0px) 0 auto 0; height: 100vh; height: var(--vvh, 100dvh); overflow: hidden;
+  }
+  .shell[data-console] .side { height: 100%; }
+  .shell[data-console] .main, .shell[data-console] main { min-height: 0; }
+  .shell[data-console] main { display: flex; flex-direction: column; }
 
   @media (max-width: 860px) {
     .shell { flex-direction: column; }
@@ -226,5 +239,6 @@
     .side:not(.open) .items { display: none; }
     .top { padding: 10px 16px; }
     .jump { width: 100%; }
+    .shell[data-console] .side { height: auto; max-height: 60%; overflow-y: auto; flex: none; }
   }
 </style>
