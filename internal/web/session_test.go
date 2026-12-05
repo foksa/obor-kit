@@ -160,10 +160,11 @@ func TestAgentsAPI(t *testing.T) {
 	}
 }
 
-// after_interrupt rides a row that can be prompted, from the kind serve's pane status names: restores for Claude, empty
-// for a kind that leaves nothing, unknown for no pane or a kind the config does not know; a worker, which takes no
-// typed prompt, carries none.
-func TestAgentRowAfterInterrupt(t *testing.T) {
+// after_interrupt and while_working ride a row that can be prompted, from the kind serve's pane status names: Claude
+// restores its input and steers a prompt typed while it works, a kind that leaves nothing is empty and steers too, a
+// kind that states no while_working is unknown there (agy), and no pane or a kind the config does not know is unknown
+// for both; a worker, which takes no typed prompt, carries neither.
+func TestAgentRowKindFacts(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config(testkit.Set("web.control", "on"))
@@ -172,30 +173,32 @@ func TestAgentRowAfterInterrupt(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names a lead")
 	}
-	for _, c := range []struct{ kind, want string }{
-		{"claude", "restores"},
-		{"codex", "empty"},
-		{"pi", "empty"},
-		{"nonesuch", "unknown"},
+	for _, c := range []struct{ kind, afterInterrupt, whileWorking string }{
+		{"claude", "restores", "steers"},
+		{"codex", "empty", "steers"},
+		{"pi", "empty", "steers"},
+		{"agy", "unknown", "unknown"},
+		{"nonesuch", "unknown", "unknown"},
 	} {
 		v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle"},
 			Agents: []wire.AgentStatus{{Name: lead, Agent: c.kind, Status: "idle"}}}
 		rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix())
-		if len(rows) != 1 || rows[0].AfterInterrupt != c.want {
-			t.Errorf("lead on kind %q: rows %+v, want after_interrupt %q", c.kind, rows, c.want)
+		if len(rows) != 1 || rows[0].AfterInterrupt != c.afterInterrupt || rows[0].WhileWorking != c.whileWorking {
+			t.Errorf("lead on kind %q: rows %+v, want after_interrupt %q and while_working %q",
+				c.kind, rows, c.afterInterrupt, c.whileWorking)
 		}
 	}
 	v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: "stopped"}}
 	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
-		rows[0].AfterInterrupt != "unknown" {
-		t.Errorf("lead with no pane: rows %+v, want after_interrupt unknown", rows)
+		rows[0].AfterInterrupt != "unknown" || rows[0].WhileWorking != "unknown" {
+		t.Errorf("lead with no pane: rows %+v, want after_interrupt and while_working unknown", rows)
 	}
 	worker := cfg.AgentName("worker", "L-01")
 	v = view.Project{Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}, AgentStatus: "working"}},
 		Agents: []wire.AgentStatus{{Name: worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working"}}}
 	if rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix()); len(rows) != 1 ||
-		rows[0].Can.Prompt || rows[0].AfterInterrupt != "" {
-		t.Errorf("worker row: %+v, want no after_interrupt (it takes no typed prompt)", rows)
+		rows[0].Can.Prompt || rows[0].AfterInterrupt != "" || rows[0].WhileWorking != "" {
+		t.Errorf("worker row: %+v, want no after_interrupt or while_working (it takes no typed prompt)", rows)
 	}
 }
 
