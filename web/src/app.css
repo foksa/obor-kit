@@ -120,6 +120,7 @@
   --term-bg: #121416;
   --term-fg: #c9ced6;
   --term-link: #6aa6f8;
+  --term-gutter: 12px; /* a row's side padding, inside its painted background */
   --term-0: #1f2226;
   --term-1: #f26d6d;
   --term-2: #4cc38a;
