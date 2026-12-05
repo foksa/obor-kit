@@ -42,7 +42,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - 12-05 (owner): **obor web as a control surface** — rebuild on UI SDK (T-1768: packages, `ui-sdk` skill as the
   first project skill on every kind, pilot `Segmented`), prompts to the lead, role and drive agents from the web on
   every kind and terminal, abstracted so a future app can replace the TUI. Advisor briefed
-  (`docs/research/web-control-advice.md`); owner decides on it, then the task list.
+  (`docs/research/web-control-advice.md`); owner decided all as recommended (decisions 12-05). Wave 1: T-1769 (C,
+  screen read), T-1770 (A, `obor prompt`), T-1771 (B, `obor interrupt`), T-1772 (D, v1 reads, after T-1769), T-1773
+  (G, frontend split, after T-1768); watch on A/B/D → E (v1 writes), F (`web.control`), then H (agent page). Later:
+  I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
 ## Owner decisions pending
