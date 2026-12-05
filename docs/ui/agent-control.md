@@ -113,6 +113,9 @@ component; the view is a part of the route, never a remount of the console's sta
 
 ### The console (boards 1, 2, 9)
 
+The page never scrolls: on the Screen tab the Screen's viewport is the one scroll area, on History the History pane
+(plus the sidebar's and the prompt box's own scroll when their content overflows).
+
 Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewport` when the keyboard opens):
 
 1. **Header** (phone 60 px, the global top bar hidden on this route under 700 px): back to the project, the agent's
@@ -129,8 +132,10 @@ Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewpor
    it waits for your word" (worker, N2).
 5. **Control slot**, docked at the bottom: the status line (fixed 18 px) and one control (below).
 
-Desktop (board 9): sidebar · console · a 320 px rail (Agent facts, Sent from this page, Lines posted to it, Long-running
-processes, a link to History). Under 1100 px the rail folds into History.
+Desktop (board 9): sidebar · console · a 320 px rail, a short form that never scrolls. It holds at most the Agent facts,
+the last 3 lines posted to it (each cut to 2 lines), the long-running processes as a count with the first 2, and the
+link to History at its foot, always in view; what does not fit is clipped, History holds it all. Under 1100 px the
+rail folds into History.
 
 ### The control slot: which control
 

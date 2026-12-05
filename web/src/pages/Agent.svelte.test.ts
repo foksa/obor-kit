@@ -4,6 +4,9 @@ import type { AgentDetail, AgentRow } from "../client/types";
 import { BLOCKED_MS, REASK_EVERY_MS } from "../client/session";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
+import agentSource from "./Agent.svelte?raw";
+import promptSource from "../ui/Prompt.svelte?raw";
+import foldedSource from "../ui/Folded.svelte?raw";
 import { writesKey } from "../lib/writes.svelte";
 import { button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
 
@@ -414,5 +417,133 @@ describe("the agent console", () => {
     box.focus();
     vv.dispatchEvent(new Event("resize"));
     expect(document.documentElement.style.getPropertyValue("--vvh"), "another page's box is none of its business").toBe("");
+  });
+});
+
+// jsdom loads no css: a component's own rules go in by hand (:global() unwrapped; an @media block dropped, or its
+// rules kept when media names its query).
+function ownCSS(source: string, media = ""): string {
+  const css = source.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "";
+  return css
+    .replace(/@media([^{]*)\{((?:[^{}]*\{[^}]*\})*[^}]*)\}/g, (_, q: string, body: string) => (q.trim() === media ? body : ""))
+    .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+}
+
+function withCSS(css: string) {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = css;
+  return () => sheet.remove();
+}
+
+// scrolls is whether an element is a scroll container a person can scroll (auto or scroll on either axis).
+const scrolls = (el: Element) => {
+  const s = getComputedStyle(el);
+  return [s.overflow, s.overflowX, s.overflowY].some((v) => v === "auto" || v === "scroll");
+};
+const scrollers = (root: Element) => [root, ...root.querySelectorAll("*")].filter(scrolls);
+
+const WIDE = "(min-width: 1100px)";
+const long = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
+
+describe("the console's scroll areas: one per region", () => {
+  test("the rail never scrolls: nothing in it is a scroll container, the History link sits at its foot outside the clipped part", async () => {
+    const lines = Array.from({ length: 6 }, (_, i) => ({ seq: 6 - i, ts: "2026-12-05T10:00:00Z", line: `line ${6 - i} ` + "word ".repeat(80) }));
+    const background = Array.from({ length: 5 }, (_, i) => ({ pid: 100 + i, command: `make watch-${i}`, background: true, age: 60 }));
+    web(lead({ prompt: true }), { detail: detail({ lines, background } as Partial<AgentDetail>) });
+    const { target } = await render("pj-lead");
+    const done = withCSS(ownCSS(agentSource, WIDE));
+    try {
+      const rail = target.querySelector(".rail")!;
+      expect(getComputedStyle(rail).display, "precondition: the wide rules apply").toBe("flex");
+      expect(scrolls(panel(target, "screen")!.closest(".body")!), "precondition: the body clips, it does not scroll").toBe(false);
+      expect(scrollers(rail), "no scroll area in the rail").toEqual([]);
+      const body = rail.querySelector(".rail-body")!;
+      expect(getComputedStyle(body).overflow, "what does not fit is clipped").toBe("clip");
+      const foot = rail.querySelector<HTMLAnchorElement>(":scope > .rail-foot");
+      expect(foot?.textContent, "the History link is the rail's last child, outside its clipped body").toContain("History");
+      expect(rail.lastElementChild).toBe(foot);
+      expect(getComputedStyle(foot!).flexShrink, "the link never shrinks out of view").toBe("0");
+    } finally {
+      done();
+    }
+  });
+
+  test("the rail holds at most the 3 newest lines, each cut to 2 lines, and the first 2 processes with their count", async () => {
+    const lines = Array.from({ length: 6 }, (_, i) => ({ seq: 6 - i, ts: "2026-12-05T10:00:00Z", line: `line ${6 - i} ` + "word ".repeat(80) }));
+    const background = Array.from({ length: 5 }, (_, i) => ({ pid: 100 + i, command: `make watch-${i}`, background: true, age: 60 }));
+    web(lead({ prompt: true }), { detail: detail({ lines, background } as Partial<AgentDetail>) });
+    const { target } = await render("pj-lead");
+    const rail = target.querySelector(".rail")!;
+    const rlines = [...rail.querySelectorAll<HTMLElement>(".rline")];
+    expect(rlines.map((l) => l.textContent?.match(/line \d/)?.[0])).toEqual(["line 6", "line 5", "line 4"]);
+    const lineSection = rail.querySelector("section[aria-label='Lines posted to it']");
+    expect(lineSection?.querySelector(".count")?.textContent, "the section counts every line").toBe("6");
+    const procs = rail.querySelector("section[aria-label='Long-running processes']")!;
+    expect([...procs.querySelectorAll(".bg")].map((b) => b.textContent), "the first 2 processes").toEqual([
+      "bg: make watch-0 · 1m", "bg: make watch-1 · 1m",
+    ]);
+    expect(procs.querySelector(".count")?.textContent, "their count").toBe("5");
+    expect(procs.querySelector(".more")?.textContent).toBe("and 3 more in History");
+    const done = withCSS(ownCSS(agentSource, WIDE));
+    try {
+      for (const l of rlines) {
+        const s = getComputedStyle(l);
+        // (jsdom drops -webkit-line-clamp; the standard line-clamp beside it holds the count)
+        expect([s.display, s.getPropertyValue("-webkit-box-orient"), s.getPropertyValue("line-clamp")], "cut to 2 lines")
+          .toEqual(["-webkit-box", "vertical", "2"]);
+        expect(s.overflow, "the rest hidden").toBe("hidden");
+      }
+    } finally {
+      done();
+    }
+  });
+
+  test("History is its tab's one scroller: a long prompt folds with Show all and its text does not scroll", async () => {
+    const job = { seq: 1, kind: "job", job: "T-01/1/work", task: "T-01", agent: "pj-lead", ts: "2026-12-05T10:00:00Z", text: long(80, "step") };
+    web(lead({ prompt: true }), { detail: detail({ jobs: [job] }) });
+    const { target } = await render("pj-lead", "history");
+    const done = withCSS(ownCSS(agentSource) + ownCSS(promptSource) + ownCSS(foldedSource));
+    try {
+      const history = panel(target, "history")!;
+      expect(getComputedStyle(history).overflowY, "precondition: the History pane scrolls").toBe("auto");
+      const pre = history.querySelector("pre.text")!;
+      expect(pre.textContent, "precondition: the job's text is open").toBe(job.text);
+      expect(scrollers(history), "the pane is the only scroll area").toEqual([history]);
+      expect(getComputedStyle(pre).maxHeight, "no height cap on the text").not.toBe("520px");
+      expect(pre.closest(".fold"), "the long text folds").not.toBeNull();
+      await click(button(history, "Show all"), "Show all");
+      expect(pre.closest(".fold"), "Show all unfolds it").toBeNull();
+      expect(button(history, "Show less")).toBeDefined();
+      expect(scrollers(history)).toEqual([history]);
+    } finally {
+      done();
+    }
+  });
+
+  test("a long unsent draft in History shows whole: no height cap, no scroll of its own", async () => {
+    const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
+    const { target, props } = await render("pj-l1");
+    await click(button(target, "Resume T-01…"), "Resume T-01…");
+    const text = long(60, "draft line");
+    const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
+    box.value = text;
+    box.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
+    await flush();
+    await push("status", workerOn("T-02"));
+    props.view = "history";
+    await settled();
+    const done = withCSS(ownCSS(agentSource));
+    try {
+      const history = panel(target, "history")!;
+      expect(getComputedStyle(history).overflowY, "precondition: the History pane scrolls").toBe("auto");
+      const draft = history.querySelector<HTMLElement>(".ended .etext")!;
+      expect(draft.textContent, "the whole draft").toBe(text);
+      expect(getComputedStyle(draft).whiteSpace, "precondition: the draft's rules apply").toBe("pre-wrap");
+      expect(getComputedStyle(draft).maxHeight, "no height cap").toBe("none");
+      expect(scrolls(draft), "no scroll of its own").toBe(false);
+      expect(scrollers(history), "the pane is the only scroll area").toEqual([history]);
+    } finally {
+      done();
+    }
   });
 });
