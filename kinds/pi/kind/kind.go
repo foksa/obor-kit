@@ -378,6 +378,8 @@ func turn(in request) map[string]any {
 		}
 		return map[string]any{"ok": true, "context": map[string]any{"tokens": c.Tokens,
 			"at": c.At.UTC().Format(time.RFC3339), "ttl": ""}}
+	case "messages":
+		return map[string]any{"ok": false}
 	case "reset":
 		at, _ := time.Parse(time.RFC3339, in.At)
 		reset, limited := Reset(in.Error, in.Details, at)
