@@ -106,6 +106,17 @@ func (r interruptRefusal) Error() string { return r.line }
 // Code is the refusal's code (integrator, no_agent, stopped, not_identified).
 func (r interruptRefusal) Code() string { return r.code }
 
+// As makes the refusal a wire.Refusal to a caller that reads its code: the socket puts a refused call's code in the
+// answer through errors.As, and the web's API decides its status on it.
+func (r interruptRefusal) As(target any) bool {
+	p, ok := target.(**wire.Refusal)
+	if !ok {
+		return false
+	}
+	*p = &wire.Refusal{Code: r.code, Text: r.line}
+	return true
+}
+
 // workerTaskOf is the open task whose lane's worker is agent (under mu): the lane's agent as read, else its derived
 // worker name in cfg; "" for any other agent (the lead, a role agent, a drive agent) or a worker with no open task.
 func (p *proj) workerTaskOf(cfg *config.Config, agent string) string {
