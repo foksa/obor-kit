@@ -153,10 +153,31 @@ export function otherResumeDrafts(w: Writes, task: string): Draft[] {
   return Object.values(w.drafts).filter((d) => d.target.kind === "resume" && d.target.task !== task);
 }
 
+// endedLabel is what a resume draft whose task ended says of its delivery, from its target's last send: none (or a
+// refusal) "not sent"; pending or indeterminate "may have been sent (Retry or Dismiss)"; done "" (not shown: the
+// send's own outcome says it went), unless the draft was edited since that send, whose edits were not sent.
+export function endedLabel(w: Writes, d: Draft): string {
+  const task = d.target.kind === "resume" ? d.target.task : "";
+  const s = sentTo(w, d.target);
+  if (s?.state === "done") return d.text === s.text ? "" : `Draft for ${task}, which ended: not sent`;
+  if (unresolved(w, d.target)) return `Draft for ${task}, which ended: may have been sent (Retry or Dismiss)`;
+  return `Draft for ${task}, which ended: not sent`;
+}
+
 export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
 
-// begin is w with a pending send of text to t under call id id: it is t's last send now.
+// unresolved is whether t's last send may still land (pending or indeterminate): until it is answered, retried to an
+// answer or dismissed, t takes no new send.
+export function unresolved(w: Writes, t: Target): boolean {
+  const s = sentTo(w, t);
+  return s?.state === "pending" || s?.state === "indeterminate";
+}
+
+// begin is w with a pending send of text to t under call id id: it is t's last send now. While t's last send is
+// unresolved under another call id it is w unchanged: a new send never overwrites a receipt that may have landed
+// (Retry reuses its id; Dismiss drops it first).
 export function begin(w: Writes, t: Target, text: string, id: string): Writes {
+  if (unresolved(w, t) && sentTo(w, t)!.callId !== id) return w;
   const s: Sent = { target: t, text, callId: id, state: "pending", reply: "", code: "", why: "" };
   return { ...w, sent: { ...w.sent, [targetKey(t)]: s } };
 }
@@ -209,11 +230,15 @@ export function writeTo(client: Client, project: string): Write {
 
 // sendWrite is one send of text to t under call id on the Writes get reads and set keeps: it is recorded pending, and
 // its answer is recorded on the Writes as they are when it comes (a draft edited meanwhile stays as edited). A new
-// send takes a fresh id (callId); a retry of an indeterminate send takes its own.
+// send takes a fresh id (callId); a retry of an indeterminate send takes its own. A new send to a target whose last
+// send is unresolved is not sent at all (begin keeps that receipt).
 export async function sendWrite(
   get: () => Writes, set: (w: Writes) => void, write: Write, t: Target, text: string, id: string,
 ): Promise<void> {
-  set(begin(get(), t, text, id));
+  const before = get();
+  const next = begin(before, t, text, id);
+  if (next === before) return;
+  set(next);
   const a = await answerOf(write(t, text, id));
   set(finish(get(), t, id, a));
 }

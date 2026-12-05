@@ -276,6 +276,91 @@ describe("AgentSession", () => {
     expect(area(target, "Prompt pj-lead").value).toBe("hi");
   });
 
+  test("a 504 whose body cannot be read is indeterminate: Retry sends the same call id", async () => {
+    const broken = () => new Response(new ReadableStream({ start(c) { c.error(new Error("connection reset")); } }), { status: 504 });
+    const sent = serve(broken, ok("PROMPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector(".out[role='alert']");
+    expect(out?.getAttribute("data-state"), "indeterminate, not refused").toBe("indeterminate");
+    expect(out?.getAttribute("data-code")).toBe("indeterminate");
+    await click(button(target, "Retry"), "Retry");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-1", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+  });
+
+  test("a 400 with a readable refusal code is refused: no Retry", async () => {
+    serve(() => json(400, { error: "pj-lead takes no prompt", code: "worker" }));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    const out = target.querySelector("[data-code='worker']");
+    expect(out?.getAttribute("data-state")).toBe("refused");
+    expect(out?.textContent).toContain("A lane worker takes no typed prompt");
+    expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
+  });
+
+  test("an indeterminate prompt disables Send with a line saying why; Dismiss then Send sends a new call id", async () => {
+    const sent = serve(() => json(504, { error: "pj: no answer in 30s", code: "indeterminate" }), ok("PROMPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ prompt: true })));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(target.querySelector("[data-state='indeterminate']")).not.toBeNull();
+    expect(area(target, "Prompt pj-lead").value, "the draft stays to send anew").toBe("hi");
+    expect(button(target, "Send").disabled, "Send is disabled").toBe(true);
+    expect(target.querySelector(".held")?.textContent).toBe("the last send may have landed: Retry, or Dismiss to send anew");
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => w.body.call_id), "pressing Send sends nothing").toEqual(["id-1"]);
+
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(target.querySelector(".held"), "the line goes with the receipt").toBeNull();
+    expect(button(target, "Send").disabled, "Send is enabled again").toBe(false);
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => [w.body.call_id, w.body.text])).toEqual([["id-1", "hi"], ["id-2", "hi"]]);
+    expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
+  });
+
+  test("an indeterminate interrupt disables Interrupt until Retry answers it, or until Dismiss", async () => {
+    const lost = () => json(504, { error: "pj: no answer in 30s", code: "indeterminate" });
+    const sent = serve(lost, ok("INTERRUPTED pj-lead"), lost, ok("INTERRUPTED pj-lead"));
+    const { target } = await render(sessionOf(lead({ interrupt: true })));
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(target.querySelector("[data-state='indeterminate']")).not.toBeNull();
+    expect(button(target, "Interrupt").disabled, "disabled while indeterminate").toBe(true);
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(sent.map((w) => w.body.call_id), "pressing Interrupt sends nothing").toEqual(["id-1"]);
+    await click(button(target, "Retry"), "Retry");
+    expect(outcomes(target)).toEqual(["INTERRUPTED pj-lead"]);
+    expect(button(target, "Interrupt").disabled, "enabled once Retry is answered").toBe(false);
+
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(button(target, "Interrupt").disabled, "disabled while indeterminate again").toBe(true);
+    await click(button(target, "Dismiss"), "Dismiss");
+    expect(button(target, "Interrupt").disabled, "enabled once dismissed").toBe(false);
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(sent.map((w) => w.body.call_id)).toEqual(["id-1", "id-1", "id-2", "id-3"]);
+  });
+
+  test("an indeterminate resume whose task changes is labelled as maybe sent, not as not sent", async () => {
+    serve(offline);
+    const { target, props } = await render(sessionOf(workerOn("T-01")));
+    await typeAndSend(target, "Resume T-01", "Resume", "go on");
+    expect(target.querySelector("[data-state='indeterminate']")).not.toBeNull();
+    props.session = sessionOf(workerOn("T-02"));
+    await flush();
+    const ended = target.querySelector(".ended p")?.textContent;
+    expect(ended).toBe("Draft for T-01, which ended: may have been sent (Retry or Dismiss).");
+    expect(outcomes(target)[0]).toContain("Resume T-01: ");
+    expect(button(target, "Retry"), "its Retry is still offered").toBeDefined();
+  });
+
+  test("a resume draft never sent whose task changes is labelled not sent", async () => {
+    const { target, props } = await render(sessionOf(workerOn("T-01")));
+    await type(target, "Resume T-01", "for T-01");
+    props.session = sessionOf(workerOn("T-02"));
+    await flush();
+    expect(outcomes(target), "no send to T-01").toEqual([]);
+    expect(target.querySelector(".ended p")?.textContent).toBe("Draft for T-01, which ended: not sent.");
+  });
+
   test("the integrator's page, web control on, says it takes its work from serve, not that control is off", async () => {
     const { target } = await render(sessionOf({ name: "pj-integrator", role: "integrator", status: "idle", can: can({}) }));
     expect(target.querySelector("textarea")).toBeNull();

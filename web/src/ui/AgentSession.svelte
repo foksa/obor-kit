@@ -5,11 +5,13 @@
   // Drafts and sends live in the page's Writes (client/session), keyed by their target, never by the row: a resume draft
   // stays with its task (shown as ended, with Discard, once the lane is on another), and each send's outcome shows under
   // its control, or in the list below once its control is gone, until dismissed. An indeterminate send offers Retry
-  // with its own call id; a refusal does not.
+  // with its own call id; a refusal does not. While a target's last send is unresolved (pending or indeterminate) its
+  // Send, Resume or Interrupt sends nothing: Retry it, or Dismiss it to send anew under a new call id. An ended resume
+  // draft says whether it may have been sent, from its target's last send.
   import { Button } from "@ui-sdk/svelte/button";
   import {
-    callId, dismiss, draftOf, emptyWrites, otherResumeDrafts, sendWrite, sentTo, setDraft, targetKey, targetLabel,
-    type Sent, type Session, type Target, type Write, type Writes,
+    callId, dismiss, draftOf, emptyWrites, endedLabel, otherResumeDrafts, sendWrite, sentTo, setDraft, targetKey,
+    targetLabel, unresolved, type Sent, type Session, type Target, type Write, type Writes,
   } from "../client/session";
   import { agentStatusText } from "../lib/format";
   import { href } from "../lib/route";
@@ -49,9 +51,9 @@
     canPrompt ? targetKey(promptTo) : "", canInterrupt ? targetKey(interruptTo) : "", resumeTask ? targetKey(resumeTo) : "",
   ].filter(Boolean)));
   const others = $derived(Object.values(writes.sent).filter((s) => !shown.has(targetKey(s.target))));
-  const ended = $derived(otherResumeDrafts(writes, worker ? row?.task || "" : ""));
+  const ended = $derived(otherResumeDrafts(writes, worker ? row?.task || "" : "").filter((d) => endedLabel(writes, d)));
 
-  const taskOf = (t: Target) => (t.kind === "resume" ? t.task : "");
+  const held = (t: Target) => unresolved(writes, t);
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
   const submit = (t: Target, text: string) => sendWrite(get, set, write, t, text, newId());
   const retry = (s: Sent) => sendWrite(get, set, write, s.target, s.text, s.callId);
@@ -74,6 +76,9 @@
         {#if s.state === "indeterminate"}<Button class="btn sm" onclick={() => retry(s)}>Retry</Button>{/if}
         <Button class="btn sm" onclick={() => set(dismiss(writes, s.target))}>Dismiss</Button>
       </p>
+      {#if s.state === "indeterminate" && !labelled}
+        <p class="small muted held" role="status">the last send may have landed: Retry, or Dismiss to send anew</p>
+      {/if}
     {/if}
   {/if}
 {/snippet}
@@ -97,14 +102,14 @@
     <div class="controls">
       {#if row}
         {#if canPrompt}
-          <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)}
+          <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
             bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
             placeholder="Typed into its pane as yours" send={(t) => submit(promptTo, t)} />
           {@render outcome(sentTo(writes, promptTo), false)}
         {/if}
         {#if resumeTask}
           {#key resumeTask}
-            <PromptBox label="Resume {resumeTask}" action="Resume" pending={pending(resumeTo)}
+            <PromptBox label="Resume {resumeTask}" action="Resume" pending={pending(resumeTo)} blocked={held(resumeTo)}
               bind:text={() => draftOf(writes, resumeTo), (v) => set(setDraft(writes, resumeTo, v))}
               placeholder="Your word on the task (obor resume)" send={(t) => submit(resumeTo, t)} />
           {/key}
@@ -112,7 +117,7 @@
         {/if}
         {#if canInterrupt}
           <div class="irow">
-            <Button class="btn" disabled={pending(interruptTo)} onclick={() => submit(interruptTo, "")}
+            <Button class="btn" disabled={held(interruptTo)} onclick={() => submit(interruptTo, "")}
               pendingAnnouncement="Interrupting">Interrupt</Button>
             <span class="small muted">ends its turn; the agent keeps running</span>
           </div>
@@ -131,7 +136,7 @@
       {#each others as s (targetKey(s.target))}{@render outcome(s, true)}{/each}
       {#each ended as d (targetKey(d.target))}
         <div class="ended">
-          <p class="small muted">Draft for {taskOf(d.target)}, which ended: not sent.</p>
+          <p class="small muted">{endedLabel(writes, d)}.</p>
           <pre class="etext">{d.text}</pre>
           <Button class="btn sm" onclick={() => set(setDraft(writes, d.target, ""))}>Discard</Button>
         </div>
@@ -153,7 +158,7 @@
   .out { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0; overflow-wrap: anywhere; }
   .out.ok { color: var(--muted); }
   .out.bad { color: var(--bad); }
-  .off { margin: 0; }
+  .off, .held { margin: 0; }
   .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
   .ended p { margin: 0; }
   .etext {

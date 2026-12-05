@@ -3,7 +3,8 @@
   // new line. An empty text, or one longer than limit bytes (0: no limit), is never sent; the count against the limit is
   // shown. send gets the text; the box is read-only until it settles and never empties itself: text is bindable, and
   // the caller, which owns the draft, empties it. pending (a send of the caller's to this box's target is not answered
-  // yet) keeps it read-only and sending nothing too.
+  // yet) keeps it read-only and sending nothing too; blocked (the caller holds new sends to this target, and says why
+  // beside it) sends nothing but leaves the text editable.
   import { Button } from "@ui-sdk/svelte/button";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
@@ -16,12 +17,13 @@
     action?: string;
     disabled?: boolean;
     pending?: boolean;
+    blocked?: boolean;
     text?: string;
   }
 
   let {
     label, send, limit = 0, placeholder = undefined, action = "Send", disabled = false, pending = false,
-    text = $bindable(""),
+    blocked = false, text = $bindable(""),
   }: Props = $props();
 
   let sending = $state(false);
@@ -38,7 +40,7 @@
   }
 
   async function submit() {
-    if (empty || over || sending || pending || disabled) return;
+    if (empty || over || sending || pending || blocked || disabled) return;
     sending = true;
     try {
       await send(text);
@@ -59,7 +61,7 @@
     </span>
     {#if why}<span class="pwhy small" role="alert">{why}</span>{/if}
     <span class="pkeys small muted">⌘/Ctrl+Enter</span>
-    <Button class="btn primary" disabled={empty || over || pending || disabled} onclick={submit} pendingAnnouncement="Sending">{action}</Button>
+    <Button class="btn primary" disabled={empty || over || pending || blocked || disabled} onclick={submit} pendingAnnouncement="Sending">{action}</Button>
   </div>
 </div>
 

@@ -28,8 +28,8 @@ export interface Reply {
   reply: string;
 }
 
-// INDETERMINATE is the code of a write whose answer could not be had: serve's deadline ended it unanswered (504), or a
-// success's body could not be read. It may have landed; a retry with the same call id gets serve's first answer.
+// INDETERMINATE is the code of a write whose answer could not be had: serve's deadline ended it unanswered (504), or
+// the answer's body (a success's or a failure's) could not be read. It may have landed; a retry with the same call id gets serve's first answer.
 export const INDETERMINATE = "indeterminate";
 
 // StreamEvent is one server-sent event of /api/v1/agent/stream: its name and its JSON data.
@@ -109,14 +109,21 @@ export function createClient(opts: ClientOptions = {}) {
   // post sends body to a write route; its error is serve's refusal (or why obor web refused it).
   const post = <T>(path: string, body: unknown) => send<T>(path, postInit(body));
 
-  // write sends body to a v1 write route: serve's reply, or its refusal; a success whose body is not a reply it can
-  // read is an indeterminate ApiError, never a silent success (the call may have landed with a reply worth reading).
+  // write sends body to a v1 write route: serve's reply, or its refusal. An answer whose body it cannot read is an
+  // indeterminate ApiError, whatever its status: a success with no readable reply is never a silent success (the call
+  // may have landed with a reply worth reading), and a failure with no readable {error, code} proves no refusal (a 504
+  // whose body was lost, or a proxy's page, may follow a call that landed). Only obor web's own JSON refuses.
   async function write(path: string, body: unknown): Promise<Reply> {
     const r = await open(path, postInit(body));
-    if (!r.ok) throw await refused(r);
-    let got: Partial<Reply> | null = null;
+    let got: { reply?: unknown; error?: unknown; code?: unknown } | null = null;
     try { got = await r.json(); } catch { got = null; }
-    if (typeof got?.reply === "string") return { reply: got.reply };
+    if (typeof got !== "object") got = null;
+    if (r.ok && typeof got?.reply === "string") return { reply: got.reply };
+    const error = typeof got?.error === "string" ? got.error : null;
+    const code = typeof got?.code === "string" ? got.code : null;
+    if (!r.ok && (error !== null || code !== null)) {
+      throw new ApiError(error || `${r.status} ${r.statusText}`, r.status, code || "");
+    }
     throw new ApiError(`obor web's answer (${r.status}) could not be read`, r.status, INDETERMINATE);
   }
 
