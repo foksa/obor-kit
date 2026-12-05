@@ -302,9 +302,9 @@ func TestStreamRefusesAnUnknownAgent(t *testing.T) {
 	}
 }
 
-// TestStreamScreenNoPaneIsUnavailable: a screen read of a closed pane sends one unavailable (not_identified, the
-// screen refusal's code) with its prose, the stream keeps polling without a second one, and the same text read again
-// is sent as a screen event: a failed read never leaves the last screen current.
+// TestStreamScreenNoPaneIsUnavailable: a screen read of a closed pane sends one unavailable (not_identified, read
+// screen, the screen refusal's code) with its prose, the stream keeps polling without a second one, and the same text
+// read again is sent as a screen event: a failed read never leaves the last screen current.
 func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
@@ -327,8 +327,9 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeNotIdentified || msg == "" {
-		t.Errorf("unavailable %q %q, want code %q and the pane's prose", code, msg, codeNotIdentified)
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeNotIdentified ||
+		read != readScreen || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the pane's prose", code, read, msg, codeNotIdentified, readScreen)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -340,7 +341,7 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 }
 
 // TestStreamScreenTerminalUnreachableIsUnavailable: a terminal that cannot read the pane sends one unavailable with
-// the screen read's code (disabled), not a stale screen, and not one per poll.
+// the screen read's code (disabled) and read (screen), not a stale screen, and not one per poll.
 func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
@@ -360,15 +361,16 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled || msg == "" {
-		t.Errorf("unavailable %q %q, want code %q and the terminal's prose", code, msg, codeDisabled)
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+		read != readScreen || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the terminal's prose", code, read, msg, codeDisabled, readScreen)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 }
 
-// TestStreamStatusBuildIsUnavailable: a failed status build sends one unavailable (disabled, its prose); the stream
-// keeps polling without a second one, and the first successful build after it sends the current status again even
-// unchanged.
+// TestStreamStatusBuildIsUnavailable: a failed status build sends one unavailable (disabled, read status, its prose);
+// the stream keeps polling without a second one, and the first successful build after it sends the current status
+// again even unchanged.
 func TestStreamStatusBuildIsUnavailable(t *testing.T) {
 	_, want, s := fixture(t)
 	var mu sync.Mutex
@@ -392,8 +394,9 @@ func TestStreamStatusBuildIsUnavailable(t *testing.T) {
 	mu.Lock()
 	fail = true
 	mu.Unlock()
-	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled || msg == "" {
-		t.Errorf("unavailable %q %q, want code %q and the build's prose", code, msg, codeDisabled)
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+		read != readStatus || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the build's prose", code, read, msg, codeDisabled, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -406,7 +409,8 @@ func TestStreamStatusBuildIsUnavailable(t *testing.T) {
 }
 
 // TestStreamRowLeftIsUnavailable: a row that leaves the view (serve down mid-stream, so a lead's row is gone) sends one
-// unavailable with serve_down, not a stale status; the first successful view after it sends the row again.
+// unavailable with serve_down and read status, not a stale status; the first successful view after it sends the row
+// again.
 func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	p, _, s := fixture(t)
 	cfg := p.Cfg()
@@ -438,8 +442,9 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	mu.Lock()
 	gone = true
 	mu.Unlock()
-	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown || msg == "" {
-		t.Errorf("unavailable %q %q, want code %q and serve's prose", code, msg, codeServeDown)
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown ||
+		read != readStatus || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, codeServeDown, readStatus)
 	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
@@ -448,6 +453,52 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
 		again.Role != first.Role || again.Status != first.Status {
 		t.Errorf("recovered status %+v, want the lead's row %+v sent again", again, first)
+	}
+}
+
+// TestStreamWorkerServeDownIsUnavailable: a worker's lane-derived row stays in a down view, so the stream checks serve
+// down before it accepts any row: it sends one unavailable (serve_down, read status) instead of a row with no status,
+// and the first successful view after it sends the row again.
+func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
+	p, up, s := fixture(t)
+	worker := "pj-l1"
+	if _, found := agentRowIn(up, p.Cfg(), worker, time.Now().Unix()); !found {
+		t.Fatalf("precondition: the view lists the lane's worker %s", worker)
+	}
+	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"},
+		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}}}}
+	var mu sync.Mutex
+	gone := false
+	s.Build = func(context.Context, string) (view.Project, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if gone {
+			return down, nil
+		}
+		return up, nil
+	}
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, worker)
+	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
+	if first.Name != worker || first.Role != roleWorker {
+		t.Fatalf("first status %+v, want L-01's worker", first)
+	}
+	waitEvent(t, events, "screen", 3*time.Second)
+	mu.Lock()
+	gone = true
+	mu.Unlock()
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown ||
+		read != readStatus || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and serve's prose", code, read, msg, codeServeDown, readStatus)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+	mu.Lock()
+	gone = false
+	mu.Unlock()
+	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
+		again.Role != first.Role || again.Status != first.Status {
+		t.Errorf("recovered status %+v, want the worker's row %+v sent again", again, first)
 	}
 }
 
@@ -619,17 +670,18 @@ func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
 	return scanSSE(resp.Body)
 }
 
-// unavailableEvent decodes an unavailable event's code and prose.
-func unavailableEvent(t *testing.T, e sseEvent) (string, string) {
+// unavailableEvent decodes an unavailable event's code, failed read and prose.
+func unavailableEvent(t *testing.T, e sseEvent) (string, string, string) {
 	t.Helper()
 	var u struct {
 		Code  string `json:"code"`
+		Read  string `json:"read"`
 		Error string `json:"error"`
 	}
 	if err := json.Unmarshal(e.data, &u); err != nil {
 		t.Fatalf("unavailable data %q: %v", e.data, err)
 	}
-	return u.Code, u.Error
+	return u.Code, u.Read, u.Error
 }
 
 // statusRow decodes a status event's row.
