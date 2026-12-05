@@ -671,8 +671,9 @@ export interface MessagesPage {
 }
 
 // MessageEvent is a stream's message event (want messages): the rows of the lines the transcript gained and the offset
-// after them; reset: the file shrank or the session has a new transcript, so the rows shown are stale and the stream
-// goes on from end.
+// after them; messages is an empty array on an event with no rows that is no reset, so a stream without messages_from
+// first sends its end and the client pages back from there; reset: the file shrank, the session has a new transcript or
+// messages_from is past the file or not a line start, so the rows shown are stale and the stream goes on from end.
 export interface MessageEvent {
   agent: string;
   messages?: MessageRow[];

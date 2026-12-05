@@ -397,31 +397,21 @@ func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
 	}
 }
 
-// waitReads waits until the rows read ran n times, or the test fails: the stream's poll before the nth is done.
-func waitReads(t *testing.T, reads *atomic.Int64, n int64) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for reads.Load() < n {
-		if time.Now().After(deadline) {
-			t.Fatalf("%d rows reads in 3s, want %d", reads.Load(), n)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-// TestStreamMessages: a stream with want=messages remembers the transcript's end, sends one message event with the
-// rows of the lines the file gains (each off its file offset, end the new end), nothing while it is unchanged, a reset
-// at the new end when the file shrinks and when the session's transcript is another file; it sends no status and
-// reads no screen. A want that names another read is refused.
+// TestStreamMessages: a stream with want=messages first sends one message event with no rows and the transcript's end,
+// then sends one message event with the rows of the lines the file gains (each off its file offset, end the new end),
+// nothing while it is unchanged, a reset at the new end when the file shrinks and when the session's transcript is
+// another file; it sends no status and reads no screen. A want that names another read is refused.
 func TestStreamMessages(t *testing.T) {
 	t.Parallel()
-	s, a, lead, setLead, reads, screens := messagesServer(t)
+	s, a, lead, setLead, _, screens := messagesServer(t)
 	status, code, _ := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages,chat"))
 	if status != http.StatusBadRequest || code != codeDisabled {
 		t.Errorf("want=messages,chat: %d %s, want 400 disabled", status, code)
 	}
 	ch := streamQuery(t, s, a.lead, "&want=messages")
-	waitReads(t, reads, 3) // the start's read, then the first poll's (which remembered the end) is done
+	if m := messageEvent(t, ch); m.Messages == nil || len(m.Messages) != 0 || m.End != fileSize(t, lead) || m.Reset {
+		t.Errorf("the first message event %+v, want an empty messages array at the file's end %d", m, fileSize(t, lead))
+	}
 	quiet(t, ch, 100*time.Millisecond)
 
 	was := fileSize(t, lead)
@@ -444,5 +434,63 @@ func TestStreamMessages(t *testing.T) {
 	}
 	if n := screens.Load(); n != 0 {
 		t.Errorf("%d screen reads, want none for want=messages", n)
+	}
+}
+
+// TestStreamMessagesFrom: a stream whose messages_from is the end of the client's page first sends the rows of the
+// lines the file gained since that page, once; a reconnect with the last end sends only the lines gained since, so
+// nothing is lost or repeated; an offset past the file or one that is no line start (another session's file) is a reset
+// at the file's end, and one that is no offset is refused.
+func TestStreamMessagesFrom(t *testing.T) {
+	t.Parallel()
+	s, a, lead, _, _, _ := messagesServer(t)
+	for _, from := range []string{"-1", "x"} {
+		status, code, _ := refusal(t, get(t, s.Handler(),
+			"/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages&messages_from="+from))
+		if status != http.StatusBadRequest || code != codeDisabled {
+			t.Errorf("messages_from=%s: %d %s, want 400 disabled", from, status, code)
+		}
+	}
+	r := get(t, s.Handler(), "/api/v1/agent/messages?project=pj&agent="+a.lead)
+	if r.Code != http.StatusOK {
+		t.Fatalf("messages: %d %s", r.Code, r.Body.String())
+	}
+	var page MessagesPage
+	decode(t, r, &page)
+	if len(page.Messages) != 3 || page.End != fileSize(t, lead) {
+		t.Fatalf("precondition: the page %d..%d has %d rows, want the file's three lines", page.Start, page.End,
+			len(page.Messages))
+	}
+
+	appendFile(t, lead, claudeLine("four"))
+	ch := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", page.End))
+	m := messageEvent(t, ch)
+	if len(m.Messages) != 1 || m.Messages[0].Text != "four" || m.Messages[0].Off != page.End ||
+		m.End != fileSize(t, lead) || m.Reset {
+		t.Errorf("after the page and a line %+v, want four at %d, end %d", m, page.End, fileSize(t, lead))
+	}
+	quiet(t, ch, 150*time.Millisecond)
+
+	appendFile(t, lead, claudeLine("five"))
+	again := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", m.End))
+	n := messageEvent(t, again)
+	if len(n.Messages) != 1 || n.Messages[0].Text != "five" || n.Messages[0].Off != m.End ||
+		n.End != fileSize(t, lead) || n.Reset {
+		t.Errorf("a reconnect at %d %+v, want five at %d alone, end %d", m.End, n, m.End, fileSize(t, lead))
+	}
+	quiet(t, again, 150*time.Millisecond)
+
+	size := fileSize(t, lead)
+	for _, c := range []struct {
+		name string
+		from int64
+	}{
+		{"past the file", size + 1},
+		{"inside a line", page.End + 1},
+	} {
+		past := streamQuery(t, s, a.lead, fmt.Sprintf("&want=messages&messages_from=%d", c.from))
+		if m := messageEvent(t, past); !m.Reset || len(m.Messages) != 0 || m.End != size {
+			t.Errorf("messages_from %d (%s): %+v, want a reset at the file's end %d", c.from, c.name, m, size)
+		}
 	}
 }

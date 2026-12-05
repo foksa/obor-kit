@@ -1,14 +1,16 @@
 package web
 
 // An agent's chat rows over v1: /api/v1/agent/messages pages its session's transcript backward by byte offset, a
-// stream with messages in its want sends the rows of each line the file gains, and an agent row's can.messages says
-// whether either works. The transcript is the file serve's status names for the agent (wire.AgentStatus.Transcript),
-// read by the kind serve's status names (wire.AgentStatus.Agent) through agents.MessagesOf; serve reads no transcript
-// for this. Offsets and pages are pure over the file's bytes (messagePage, messageGrowth over an io.ReaderAt).
+// stream with messages in its want sends the rows of each whole line the file gains from messages_from or from the end
+// its first event carries, and an agent row's can.messages says whether either works. The transcript is the file
+// serve's status names for the agent (wire.AgentStatus.Transcript), read by the kind serve's status names
+// (wire.AgentStatus.Agent) through agents.MessagesOf; serve reads no transcript for this. Offsets and pages are pure
+// over the file's bytes (messagePage, messageGrowth over an io.ReaderAt).
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -62,13 +64,36 @@ type MessagesPage struct {
 }
 
 // MessageEvent is a stream's message event: the rows of the whole lines the agent's transcript gained, and end, the
-// offset after them. Reset: the file shrank or the agent's session has a new transcript; the rows shown are stale, and
-// the stream goes on from end, the new file's end (a client reads the page before it from the route).
+// offset after them. Messages is an empty array, never absent, on an event with no rows that is no reset, so a client
+// learns where its next events follow. Reset: the file shrank, the agent's session has a new transcript, or the client's
+// messages_from is past the file or not at a line start; the rows shown are stale, and the stream goes on from end, the
+// new file's end (a client reads the page before it from the route).
 type MessageEvent struct {
 	Agent    string       `json:"agent"`
 	Messages []MessageRow `json:"messages,omitempty"`
 	End      int64        `json:"end"`
 	Reset    bool         `json:"reset,omitempty"`
+}
+
+// MarshalJSON writes e: messages is an empty array when e has no rows and is no reset, never absent, so the stream's
+// first event tells a client the offset its later events follow.
+func (e MessageEvent) MarshalJSON() ([]byte, error) {
+	if e.Reset {
+		return json.Marshal(struct {
+			Agent string `json:"agent"`
+			End   int64  `json:"end"`
+			Reset bool   `json:"reset"`
+		}{e.Agent, e.End, true})
+	}
+	rows := e.Messages
+	if rows == nil {
+		rows = []MessageRow{}
+	}
+	return json.Marshal(struct {
+		Agent    string       `json:"agent"`
+		Messages []MessageRow `json:"messages"`
+		End      int64        `json:"end"`
+	}{e.Agent, rows, e.End})
 }
 
 // errNoMessages is an agent whose chat rows cannot be read: no transcript, or a kind that is unknown or reads none.
@@ -405,16 +430,22 @@ func (s *Server) withMessages(read view.Rows, rows []AgentRow) []AgentRow {
 	return rows
 }
 
-// messageFollow is a stream's messages read: the transcript it follows and the offset after its last whole line read.
+// messageFollow is a stream's messages read: the transcript it follows, the offset after its last whole line read, and,
+// before the first poll, the client's page end (messages_from) to start from.
 type messageFollow struct {
 	path    string
 	end     int64
 	started bool
+	from    int64
+	hasFrom bool
 }
 
-// poll is the event the transcript's change since the last poll sends (nil: none): on the first poll it remembers the
-// file's end and sends nothing; a new path or a file shorter than end is a reset at the new end; new whole lines are a
-// message event with their rows. A file that does not exist yet is empty.
+// poll is the event the transcript's change since the last poll sends (nil: none). The first poll starts the follow:
+// with messages_from it sends the whole lines after that offset (none: no event); without it, it sends a message event
+// with no rows and the file's end, so the client knows where its later events follow. An offset past the file or not at
+// a line start (another session's file) is a reset at the file's end. After the first, a new path or a file shorter
+// than end is a reset at the new end; new whole lines are a message event with their rows. A file that does not exist
+// yet is empty.
 func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, error) {
 	file, size, err := openTranscript(path)
 	if err != nil {
@@ -423,19 +454,36 @@ func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, 
 	if file != nil {
 		defer file.Close()
 	}
-	if !f.started || path != f.path || size < f.end {
-		end := int64(0)
-		if file != nil {
-			if end, err = lineEndBefore(file, size); err != nil {
-				return nil, err
-			}
+	if !f.started {
+		end, err := messageEnd(file, size)
+		if err != nil {
+			return nil, err
 		}
-		reset := f.started
-		f.path, f.end, f.started = path, end, true
-		if reset {
+		f.path, f.started = path, true
+		if !f.hasFrom {
+			f.end = end
+			return &MessageEvent{Agent: agent, End: end}, nil
+		}
+		f.end = f.from
+		if f.from > size {
+			f.end = end
 			return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
 		}
-		return nil, nil
+		start, err := atLineStart(file, f.from)
+		if err != nil {
+			return nil, err
+		}
+		if !start {
+			f.end = end
+			return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
+		}
+	} else if path != f.path || size < f.end {
+		end, err := messageEnd(file, size)
+		if err != nil {
+			return nil, err
+		}
+		f.path, f.end = path, end
+		return &MessageEvent{Agent: agent, End: end, Reset: true}, nil
 	}
 	if file == nil || size == f.end {
 		return nil, nil
@@ -446,4 +494,28 @@ func (f *messageFollow) poll(agent, path string, k agents.Kind) (*MessageEvent, 
 	}
 	f.end = end
 	return &MessageEvent{Agent: agent, Messages: rows, End: end}, nil
+}
+
+// messageEnd is the offset after f's last whole line (size bytes): 0 for a transcript that does not exist, or has none.
+func messageEnd(f *os.File, size int64) (int64, error) {
+	if f == nil {
+		return 0, nil
+	}
+	return lineEndBefore(f, size)
+}
+
+// atLineStart is whether off is a line's first byte of f: 0 is, otherwise the byte before it is a newline. A transcript
+// that does not exist yet has no line but its offset 0.
+func atLineStart(f *os.File, off int64) (bool, error) {
+	if off == 0 {
+		return true, nil
+	}
+	if f == nil {
+		return false, nil
+	}
+	var b [1]byte
+	if _, err := f.ReadAt(b[:], off-1); err != nil {
+		return false, err
+	}
+	return b[0] == '\n', nil
 }
