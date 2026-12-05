@@ -165,7 +165,8 @@
   // and the marked dialog stay rows. The input area is hidden behind a foot bar (quoting a draft typed in the terminal)
   // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog); while held, a screen
   // whose drawn rows are unchanged (a status row ticking under the bar) is not counted, and a screen that changes only
-  // its input area is shown at once. `cells`, the block's width in cells, is bound out: copyText draws from it.
+  // its input area is shown at once. `copy` is bound out: the screen on view as it is drawn, as text (the ⋯ menu's Copy
+  // screen).
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
@@ -184,12 +185,12 @@
     reflow?: boolean;
     show?: boolean;
     blocked?: boolean;
-    cells?: number;
+    copy?: (() => string) | null;
   }
 
   let {
     screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null, reflow = true,
-    show = $bindable(false), blocked = false, cells = $bindable(0),
+    show = $bindable(false), blocked = false, copy = $bindable(null),
   }: Props = $props();
 
   const area = createScrollAreaController();
@@ -248,8 +249,8 @@
   const drawn = $derived(shownRows === null ? null : keyed(shownRows).slice(0, cut ?? undefined));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 
-  // cells (bound out, for Copy screen) is how many of the screen font's cells a line of the block holds (0: not
-  // measured, as before a layout)
+  // cells is how many of the screen font's cells a line of the block holds (0: not measured, as before a layout)
+  let cells = $state(0);
   let box: HTMLElement | undefined = $state();
   let probe: HTMLElement | undefined = $state();
   function measure() {
@@ -277,6 +278,13 @@
     if (to === null) return gs;
     return gs.map((g) => ({ ...g, items: g.items.filter((it) => it.i < to) })).filter((g) => g.items.length > 0);
   }
+
+  // copy (bound out, null once the view is gone) is the shown screen as this view draws it, as text: the held one while
+  // scrolled up, with its input area hidden or shown, reflowed at the block's width, the dialog's rows kept as rows
+  $effect(() => {
+    copy = () => (shown === null ? "" : copyText(shown, { show, blocked, reflow, cells, mark }));
+    return () => (copy = null);
+  });
 
   // the design's phone breakpoint (App.svelte's narrow)
   const phone = new MediaQuery("max-width: 700px");

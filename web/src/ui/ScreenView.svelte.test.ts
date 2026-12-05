@@ -68,7 +68,7 @@ const lines = (n: number, tag = "l") => Array.from({ length: n }, (_, i) => `${t
 async function render(init: {
   screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean; show?: boolean; blocked?: boolean;
 }) {
-  const props = $state({ label: "Screen of pj-lead", stale: "", ...init });
+  const props = $state({ label: "Screen of pj-lead", stale: "", copy: null as (() => string) | null, ...init });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(ScreenView, { target, props });
   cleanup = () => {
@@ -297,6 +297,50 @@ describe("ScreenView", () => {
     expect(shown()).toBe(lines(10, "b"));
   });
 
+  // copied is what Copy screen gets: the text the view's bound-out copy gives.
+  const copied = (props: { copy: (() => string) | null }) => {
+    expect(props.copy, "the view binds out its copy").toBeTypeOf("function");
+    return props.copy!();
+  };
+
+  test("at the end, copy gives the newest screen: it is the shown one", async () => {
+    const { shown, screen, props } = await render({ screen: text(lines(10)) });
+    await screen(text(lines(12, "b")));
+    expect(shown(), "precondition: following, the newest is shown").toBe(lines(12, "b"));
+    expect(copied(props)).toBe(lines(12, "b"));
+  });
+
+  test("scrolled up, copy gives the held screen as drawn, its input area hidden, and no line of the newer screen", async () => {
+    const held: Screen = { text: `${lines(10)}\n❯ draft`, styled: "", format: "text", chrome: { from: 10, to: 11, draft: "draft" } };
+    const { shown, screen, up, props, chip, resized } = await render({ screen: held });
+    await up(40);
+    await screen(text(lines(12, "b")));
+    expect(shown(), "precondition: held").toBe(lines(10));
+    expect(chip().textContent?.trim(), "precondition: the newer screen is counted").toBe("Live ↓ · 1 update");
+    expect(copied(props)).toBe(lines(10));
+    props.show = true;
+    flushSync();
+    expect(copied(props), "the held screen's input area, once shown").toBe(held.text);
+    chip().click();
+    flushSync();
+    await resized();
+    expect(shown(), "precondition: back at the end").toBe(lines(12, "b"));
+    expect(copied(props)).toBe(lines(12, "b"));
+  });
+
+  test("copy leaves out the hidden input area: every row once shown or at a dialog", async () => {
+    const s: Screen = { text: "out\nmore\n───\n❯ draft\n───\nstatus", styled: "", format: "text", chrome: { from: 2, to: 6, draft: "draft" } };
+    const { props } = await render({ screen: s });
+    expect(copied(props)).toBe("out\nmore");
+    props.show = true;
+    flushSync();
+    expect(copied(props)).toBe(s.text);
+    props.show = false;
+    props.blocked = true;
+    flushSync();
+    expect(copied(props)).toBe(s.text);
+  });
+
   test("only the screen's own viewport scrolls: nothing scrolls the page or brings an element into view", async () => {
     const { viewport, screen, up, chip, resized } = await render({ screen: text(lines(3)) });
     await screen(text(lines(10)));
@@ -374,6 +418,38 @@ describe("ScreenView", () => {
     r.props.reflow = true;
     flushSync();
     expect(r.target.querySelector(".row.para"), "on again: paragraphs").not.toBeNull();
+  });
+
+  test("copy with reflow on and a narrow block gives a paragraph as one line: the broken URL whole, its gutter once", async () => {
+    const s = opencode();
+    expect(s.text, "precondition: the sample breaks the URL over two rows").toContain("[probe](https://\n  ┃  example.com/sc-probe)");
+    const r = await render({ screen: s });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para"), "precondition: it reflows").not.toBeNull();
+    const got = copied(r.props).split("\n");
+    expect(got).toContain(
+      "  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link " +
+        "[probe](https://example.com/sc-probe), then the file path .obor/config.json",
+    );
+    expect(got.join("\n")).not.toContain("https://\n");
+    expect(got.join("\n"), "the hidden input area is left out").not.toContain("OpenCode Go");
+    const rows = s.text.split("\n");
+    expect(rows[6].trim(), "precondition: row 6 is a gutter-only row").toBe("┃");
+    expect(got[4], "rows 4-5 are line 4").toContain("[probe](https://example.com/sc-probe)");
+    expect(got[4].split("┃"), "its gutter once").toHaveLength(2);
+    expect(got[5], "a row that stays a row is its row: the gutter-only row after the prompt").toBe(rows[6]);
+  });
+
+  test.each([
+    ["reflow off on a narrow block", false, 50],
+    ["reflow on, a block as wide as the screen", true, 300],
+    ["reflow on, the block not measured", true, 0],
+  ])("copy gives the rows: %s", async (_, reflow, cells) => {
+    const s = opencode();
+    const r = await render({ screen: s, reflow });
+    if (cells) await narrow(r, cells);
+    expect(r.target.querySelector(".row.para"), "precondition: drawn by row").toBeNull();
+    expect(copied(r.props)).toBe(s.text.split("\n").slice(0, 33).join("\n"));
   });
 
   test("a dialog sample on a narrow block: the marked dialog's rows are rows, each with the mark", async () => {

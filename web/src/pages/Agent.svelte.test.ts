@@ -168,6 +168,47 @@ describe("the agent console", () => {
     expect(rows(), "the switch hides it again").toEqual(["out"]);
   });
 
+  test("Copy screen copies the screen on view: scrolled up, the held one, not a newer screen; at the end the newest; off on History", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const { push } = web(lead({ prompt: true }));
+    const { target, props } = await render("pj-lead");
+    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent).join("\n");
+    const copy = async () => {
+      await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+      const item = [...document.querySelectorAll<HTMLElement>("[data-slot='menu-item']")].find((e) => e.textContent?.trim() === "Copy screen");
+      expect(item, "precondition: the menu is open").toBeDefined();
+      if (item?.getAttribute("aria-disabled") === "true") {
+        await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+        return null;
+      }
+      await click(item, "Copy screen");
+      return writeText.mock.lastCall?.[0] as string;
+    };
+    const old = "out 1\nout 2\nout 3";
+    await push("screen", { agent: "pj-lead", text: old, styled: "", format: "text" });
+    expect(await copy(), "at the end: the newest").toBe(old);
+    // the reader, at the end, scrolls up (jsdom has no layout: the viewport's heights are set by hand)
+    const viewport = target.querySelector<HTMLElement>(".screen-viewport")!;
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 600 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 50 });
+    viewport.scrollTop = 550;
+    viewport.dispatchEvent(new Event("scroll"));
+    await settled();
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+    viewport.scrollTop = 0;
+    viewport.dispatchEvent(new Event("scroll"));
+    await settled();
+    await push("screen", { agent: "pj-lead", text: "newer 1\nnewer 2", styled: "", format: "text" });
+    expect(rows(), "precondition: held").toBe(old);
+    const got = await copy();
+    expect(got).toBe(old);
+    expect(got).not.toContain("newer");
+    props.view = "history";
+    await settled();
+    expect(await copy(), "History: no screen on view to copy").toBeNull();
+  });
+
   test("picking a tab puts its view in the route, and the console keeps its draft across views", async () => {
     web(lead({ prompt: true }));
     const { target, props } = await render("pj-lead");
