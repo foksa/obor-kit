@@ -7,7 +7,6 @@ import (
 	"context"
 
 	"obor/internal/agents"
-	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/terminal"
@@ -42,15 +41,17 @@ type AgentRow struct {
 	// WhileWorking is what the agent's kind does with a prompt typed while it works: steers, queued, or unknown
 	// (agents.WhileWorking). Set on a row that can be prompted: the page tells the owner what a typed prompt will do.
 	WhileWorking string `json:"while_working,omitempty"`
-	// Dialog is the dialog the agent waits at, set only while its status is blocked (dialogOf).
+	// Dialog is the dialog the agent waits at, set only while its status is blocked (dialogOf). A list row (the agents
+	// route, the feed, attention) reads no terminal: its type is the note's alone, none at herdr's blocked status. A
+	// stream's status row whose note names none takes it from that poll's screen read (streamAPI).
 	Dialog *RowDialog `json:"dialog,omitempty"`
 }
 
 // RowDialog is a blocked agent's dialog by serve's answer rule (wire.DialogAnswer): its type as the terminal's note
-// names it, else as its kind's rule finds it on the pane's screen (herdr's blocked status names none: permission,
-// question or trust; "" when neither names one), and what the owner's answer may send at that type: a digit alone
-// chooses and confirms (digits), text with Enter reaches a free-text choice (text: the kind's fact, never for a lane
-// worker, which takes keys only). With no type both are false: the page shows the keypad.
+// names it, else, on a stream's status row, as its kind's rule finds it on the poll's screen read (herdr's blocked
+// status names none: permission, question or trust; "" when neither names one), and what the owner's answer may send
+// at that type: a digit alone chooses and confirms (digits), text with Enter reaches a free-text choice (text: the
+// kind's fact, never for a lane worker, which takes keys only). With no type both are false: the page shows the keypad.
 type RowDialog struct {
 	Type   string `json:"type"`
 	Digits bool   `json:"digits"`
@@ -201,26 +202,6 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 	}
 	dialog, facts := wire.DialogAnswer(class, k, note, screen)
 	return &RowDialog{Type: dialog, Digits: facts.Digits, Text: facts.Text}
-}
-
-// withDialogs gives each blocked row whose note names no dialog type (herdr's blocked status) the type its kind's rule
-// finds on its pane's screen, one text read of its last port.AnswerScreen lines through Server.Screen, the lines serve's
-// answer reads (dialogOf; a kind with no such rule reads none), with what the owner's answer may send there: the row
-// then offers what serve's answer takes. A read that fails leaves the row with no type (the keypad).
-func (s *Server) withDialogs(ctx context.Context, root string, read view.Rows, rows []AgentRow) []AgentRow {
-	for i, row := range rows {
-		if row.Dialog == nil || row.Dialog.Type != "" {
-			continue
-		}
-		screen := func() (string, error) {
-			sctx, cancel := context.WithTimeout(ctx, askTimeout)
-			defer cancel()
-			sc, err := s.screenRead(sctx, root, row.Name, port.AnswerScreen, false)
-			return sc.Text, err
-		}
-		rows[i].Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, screen)
-	}
-	return rows
 }
 
 // laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.

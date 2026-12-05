@@ -687,3 +687,86 @@ func TestScreenChrome(t *testing.T) {
 		t.Errorf("the screen route for the lead: %d, chrome %+v; want %+v", r.Code, route.Chrome, want)
 	}
 }
+
+// TestStreamMessagesRecoveryClears: a transcript read that fails sends one unavailable (unreadable, read messages); the
+// first read that succeeds again with nothing gained sends a message event with no rows at the file's current end, in
+// the same session and no reset, so the client knows its messages are current again; then nothing while it is
+// unchanged.
+func TestStreamMessagesRecoveryClears(t *testing.T) {
+	t.Parallel()
+	s, a, lead, _, _, _ := messagesServer(t)
+	ch := streamQuery(t, s, a.lead, "&want=messages")
+	if m := messageEvent(t, ch); m.End != fileSize(t, lead) || m.Reset {
+		t.Fatalf("precondition: the first message event %+v starts at the file's end %d", m, fileSize(t, lead))
+	}
+	if err := os.Chmod(lead, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(lead, 0o644) })
+	if f, err := os.Open(lead); err == nil {
+		f.Close()
+		t.Fatal("precondition: a file of mode 0 cannot be opened (the test runs as a user that is not root)")
+	}
+	e := nextEvent(t, ch, 3*time.Second)
+	if code, read, _ := unavailableEvent(t, e); e.name != "unavailable" || code != codeUnreadable || read != readMessages {
+		t.Fatalf("event %s %s while the transcript cannot be read, want unavailable unreadable for messages", e.name, e.data)
+	}
+	quiet(t, ch, 100*time.Millisecond)
+	if err := os.Chmod(lead, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if m := messageEvent(t, ch); m.Messages == nil || len(m.Messages) != 0 || m.End != fileSize(t, lead) ||
+		m.Session != "session-lead" || m.Reset {
+		t.Errorf("the message event after the recovery %+v, want no rows at the file's end %d in session-lead", m,
+			fileSize(t, lead))
+	}
+	quiet(t, ch, 100*time.Millisecond)
+}
+
+// TestStreamChromeOnlyOnAChangedText: the stream finds the screen's input area again only when the text changed: polls
+// over the same text call the chrome rule once, while the screen event still carries the rule's area, and a new text
+// calls it again.
+func TestStreamChromeOnlyOnAChangedText(t *testing.T) {
+	t.Parallel()
+	s, a, _, _, _, screens := messagesServer(t)
+	var mu sync.Mutex
+	text := "first"
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		screens.Add(1)
+		mu.Lock()
+		defer mu.Unlock()
+		return launch.Screen{Text: text, Format: port.FormatText}, nil
+	}
+	var calls atomic.Int64
+	area := agents.Chrome{From: 1, To: 2}
+	s.chrome = func(view.Rows, string, string) *agents.Chrome {
+		calls.Add(1)
+		c := area
+		return &c
+	}
+	ch := streamQuery(t, s, a.lead, "&want=screen")
+	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "first" || got.Chrome == nil ||
+		*got.Chrome != area {
+		t.Fatalf("first screen %+v, want the text with the rule's area", got)
+	}
+	start := screens.Load()
+	deadline := time.Now().Add(3 * time.Second)
+	for screens.Load() < start+3 && time.Now().Before(deadline) {
+		time.Sleep(s.StreamPoll)
+	}
+	if n := screens.Load(); n < start+3 {
+		t.Fatalf("precondition: the stream read the same screen again: %d reads", n)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d chrome rule calls over %d reads of one text, want 1", n, screens.Load())
+	}
+	mu.Lock()
+	text = "second"
+	mu.Unlock()
+	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "second" || got.Chrome == nil {
+		t.Errorf("screen after a text change %+v, want the new text with the rule's area", got)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("%d chrome rule calls after a text change, want 2", n)
+	}
+}
