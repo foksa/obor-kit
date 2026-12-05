@@ -63,6 +63,8 @@
   // the screen's input box shown (its foot bar's Show and the ⋯ menu's switch) for this page's life; nothing is hidden
   // at a dialog
   let showChrome = $state(false);
+  // the screen block's width in cells (ScreenView's measure): Copy screen copies the screen as it is drawn
+  let cells = $state(0);
   const blocked = $derived(row?.status === "blocked");
   // Chat shows once the agent has messages to read; until then its route shows the screen
   const tab = $derived(view === "history" ? "history" : "screen");
@@ -73,7 +75,7 @@
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
   <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
-    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} {blocked} />
+    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} {blocked} {cells} />
 
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
@@ -90,7 +92,7 @@
   <div class="body" data-rail={tab === "screen" ? "" : undefined}>
     <TabsPanel value="screen" class="pane screen-pane">
       <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow}
-        bind:show={showChrome} {blocked} />
+        bind:show={showChrome} {blocked} bind:cells />
     </TabsPanel>
     <TabsPanel value="history" class="pane history-pane">
       {#if ended.length}
