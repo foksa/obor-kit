@@ -21,33 +21,23 @@
 
 <SegmentedControl class={compact ? "ui-seg compact" : "ui-seg"} aria-label={label} {value} {disabled}
   onValueChange={change}>
-  <SegmentedControlIndicator class="ui-seg-ind" />
+  <SegmentedControlIndicator />
   {#each opts as [v, text] (v)}
-    <SegmentedControlItem class="ui-seg-item" value={v}>{text}</SegmentedControlItem>
+    <SegmentedControlItem value={v}>{text}</SegmentedControlItem>
   {/each}
 </SegmentedControl>
 
 <style>
-  :global(.ui-seg) {
-    position: relative; isolation: isolate; display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px;
-    border-radius: 8px; background: var(--sunk); border: 1px solid var(--line);
+  :global(.ui-seg) { flex-wrap: wrap; padding: 3px; background: var(--sunk); }
+  :global(.ui-seg [data-slot="segmented-control-indicator"]) {
+    border: 0; border-radius: 6px; background: var(--ui-muted); transition-property: top, left, width, height;
+    transition-duration: 150ms;
   }
-  :global(.ui-seg-ind) {
-    position: absolute; z-index: -1; border-radius: 6px; background: var(--surface-3);
-    top: var(--segmented-control-indicator-top); left: var(--segmented-control-indicator-left);
-    width: var(--segmented-control-indicator-width); height: var(--segmented-control-indicator-height);
-    transition-property: top, left, width, height; transition-duration: 150ms;
-  }
-  :global(.ui-seg-ind:not([data-visible])) { display: none; }
-  :global(.ui-seg-ind[data-activation-direction="none"]) { transition: none; }
-  @media (prefers-reduced-motion: reduce) { :global(.ui-seg-ind) { transition: none; } }
-  :global(.ui-seg-item) {
-    height: 26px; padding: 0 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted);
-    font-size: 12px; font-weight: 500; cursor: pointer;
-  }
-  :global(.ui-seg-item:hover:not([data-disabled])) { color: var(--fg); }
-  :global(.ui-seg-item[data-checked]) { color: var(--fg); }
+  :global(.ui-seg [data-slot="segmented-control-indicator"]:not([data-visible])) { display: none; }
+  :global(.ui-seg [data-slot="segmented-control-indicator"][data-activation-direction="none"]) { transition: none; }
+  @media (prefers-reduced-motion: reduce) { :global(.ui-seg [data-slot="segmented-control-indicator"]) { transition: none; } }
+  :global(.ui-seg [data-slot="segmented-control-item"]) { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; font-size: 12px; }
+  :global(.ui-seg[data-disabled] [data-slot="segmented-control-item"]) { opacity: 1; } /* the group's 0.5 dims it once */
   :global(.ui-seg.compact) { flex-wrap: nowrap; gap: 0; }
-  :global(.ui-seg.compact .ui-seg-item) { padding: 0 7px; flex: 1 1 auto; }
-  :global(.ui-seg-item[data-disabled]) { cursor: default; opacity: 0.6; }
+  :global(.ui-seg.compact [data-slot="segmented-control-item"]) { padding: 0 7px; flex: 1 1 auto; }
 </style>

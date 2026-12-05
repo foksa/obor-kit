@@ -47,6 +47,8 @@ no per-file list is enforced: the integrator checks placement against `docs/modu
 - obor web's page (`web/`) is built on UI SDK (`@ui-sdk/core`, `@ui-sdk/svelte`); follow the `ui-sdk` skill
   (`.agents/skills/ui-sdk/`). Its `node_modules/@ui-sdk/...` doc paths are under `web/` (after `make web`); after a
   bump of the two pins (one exact version), `make web-skill` copies the matching skill.
+- Style ui-sdk parts over `web.css` from `data-slot` and state attributes; a new colour, size or font is a token in
+  `app.css`'s `--ui-*` map, never a raw colour in a component.
 
 ## Helpers
 - One owner per helper: grep `internal/` for a twin before writing one. No line-count targets: simpler, not shorter.
