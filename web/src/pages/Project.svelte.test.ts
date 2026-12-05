@@ -1,0 +1,84 @@
+import { mount, unmount } from "svelte";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
+import type { AgentRow, ProjectView, ProjectsEntry } from "../client/types";
+import Project from "./Project.svelte";
+import { can, flush, json, stubBrowser } from "../ui/testkit";
+
+// The project page in jsdom on a stubbed obor web: the projects list's waiting agents are rows of "Needs you" beside
+// its records, counted with them, and /api/v1/agents' running agents are the Agents strip under it.
+
+beforeAll(() => stubBrowser());
+
+let cleanup: (() => void) | undefined;
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  vi.unstubAllGlobals();
+});
+
+const view = (over: Partial<ProjectView> = {}): ProjectView => ({
+  serve: { up: true, terminal: true, project: true, merging: true }, running: [], pending: [], lanes: [], tasks: {},
+  agents: [], roles: [], needs_you: [], full_check: null, paused: null, messages: [],
+  queue: { scratch: null, merge: [], waiting: [], review: [], outbox: [], pause: null, nightly: null }, events: [], ...over,
+});
+
+const entry = (over: Partial<ProjectsEntry>): ProjectsEntry => ({
+  name: "pj", root: "/w/pj", up: true, busy: 0, working: 0, free: 2, needs_you: 0, queue: 0, running: [], roles: [],
+  waiting: [], background: 0, lanes: [], events: [], ...over,
+});
+
+// web answers the page's reads by route; the long poll stays open until the page goes.
+function web(v: ProjectView, list: ProjectsEntry[], agents: AgentRow[]) {
+  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
+    if (url.startsWith("/api/cursor?")) return Promise.resolve(json(200, { seq: 1 }));
+    if (url.startsWith("/api/events?")) {
+      return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+    }
+    if (url.startsWith("/api/view?")) return Promise.resolve(json(200, v));
+    if (url === "/api/projects") return Promise.resolve(json(200, list));
+    if (url === "/api/v1/agents?project=pj") return Promise.resolve(json(200, agents));
+    return Promise.reject(new Error("unexpected " + url));
+  }));
+}
+
+async function render() {
+  const target = document.body.appendChild(document.createElement("div"));
+  const c = mount(Project, { target, props: { project: "pj" } });
+  cleanup = () => {
+    unmount(c);
+    target.remove();
+  };
+  for (let i = 0; i < 10 && !target.querySelector(".acard, .wrow"); i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await flush();
+  }
+  for (let i = 0; i < 3; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await flush();
+  }
+  return target;
+}
+
+const section = (t: Element, name: string) => t.querySelector<HTMLElement>(`section[aria-label='${name}']`);
+
+describe("the project page", () => {
+  test("Needs you: a record and a waiting agent's row, counted together; the Agents strip under it, waiting first", async () => {
+    web(
+      view({ needs_you: [{ task: "T-09", reason: "red gate", since: 1000 }] as ProjectView["needs_you"] }),
+      [entry({ name: "other", waiting: [{ agent: "other-lead", role: "lead", blocked: true }] }),
+        entry({ waiting: [{ agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, note: "question: Layout" }] })],
+      [{ name: "pj-lead", role: "lead", status: "idle", can: can({}) },
+        { name: "pj-l1", role: "worker", task: "T-01", status: "blocked", can: can({}) }],
+    );
+    const t = await render();
+    const needs = section(t, "Needs you");
+    expect(needs, "precondition: the section").not.toBeNull();
+    expect(needs!.querySelector(".count")?.textContent, "one record + one waiting agent").toBe("2");
+    expect([...needs!.querySelectorAll(".wrow")].map((r) => (r as HTMLElement).dataset.agent), "this project's only").toEqual(["pj-l1"]);
+    expect(needs!.querySelector(".wrow a.btn")?.textContent).toBe("Answer");
+    const strip = section(t, "Agents");
+    expect(strip, "the strip").not.toBeNull();
+    expect(needs!.compareDocumentPosition(strip!) & Node.DOCUMENT_POSITION_FOLLOWING, "under Needs you").toBeTruthy();
+    expect([...strip!.querySelectorAll<HTMLElement>(".acard")].map((c) => c.dataset.agent)).toEqual(["pj-l1", "pj-lead"]);
+  });
+});

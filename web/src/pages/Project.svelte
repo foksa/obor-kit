@@ -1,5 +1,6 @@
 <script lang="ts">
-  // A project's dashboard: what needs you, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
+  // A project's dashboard: what needs you (the needs-you records, then the agents waiting for the owner), the running
+  // agents' strip, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
   // queue and the role agents beside the events.
   import { onDestroy } from "svelte";
   import { Live } from "../lib/live.svelte";
@@ -12,7 +13,8 @@
   import { briefActive, briefCards, briefFirstLine, briefFull, briefStage, briefTone } from "../lib/brief";
   import { stageOf, taskOf } from "../lib/stages";
   import { WAITS_NEVER, laneSteps, pipelineOf, queuedForLane, waitChips } from "../lib/pipeline";
-  import type { Lane, ProjectView, Role, WaitItem } from "../client/types";
+  import { projects, holdProjects } from "../lib/projects.svelte";
+  import type { AgentRow, Lane, ProjectView, Role, WaitItem } from "../client/types";
   import Pill from "../ui/Pill.svelte";
   import Note from "../ui/Note.svelte";
   import Dot from "../ui/Dot.svelte";
@@ -26,14 +28,27 @@
   import EventList from "../ui/EventList.svelte";
   import Segmented from "../ui/Segmented.svelte";
   import Background from "../ui/Background.svelte";
+  import WaitRow from "../ui/WaitRow.svelte";
+  import AgentStrip from "../ui/AgentStrip.svelte";
 
   let { project }: { project: string } = $props();
   // svelte-ignore state_referenced_locally (the page is keyed by its route: a new project or id is a new page)
   const live = new Live<ProjectView>((s) => api.view(project, s), project);
   live.start();
   onDestroy(() => live.stop());
+  // The agents waiting for the owner are the projects list's (the shell's read, shared); the strip's agents are
+  // /api/v1/agents', read again with the page.
+  onDestroy(holdProjects());
+  // svelte-ignore state_referenced_locally (keyed by its route, as above)
+  const agentsLive = new Live<AgentRow[]>((s) => api.agents(project, s));
+  agentsLive.start();
+  onDestroy(() => agentsLive.stop());
+  const waitingAgents = $derived((projects.data || []).find((p) => p.name === project)?.waiting || []);
+  const toRoleAgents = () => document.getElementById("role-agents")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const v = $derived(live.data);
+  // Needs you counts its records and the agents waiting for the owner.
+  const needCount = $derived((v?.needs_you.length || 0) + waitingAgents.length);
   // The owner-wait is in force whatever the pipeline does; the idle banner words it too while the project is idle.
   const ownerWait = $derived(ownerWaitBanner(v?.idle, v?.owner_wait));
   const lanes = $derived(v?.lanes || []);
@@ -127,8 +142,8 @@
       </div>
     {/if}
 
-    {#if v.needs_you.length}
-      <Section title="Needs you" count={v.needs_you.length}>
+    {#if needCount}
+      <Section title="Needs you" count={needCount}>
         <div class="card needs">
           {#each v.needs_you as n (n.task + n.reason)}
             <div class="need">
@@ -146,15 +161,22 @@
               {/if}
             </div>
           {/each}
+          {#each waitingAgents as w (w.agent)}<WaitRow {project} {w} />{/each}
         </div>
       </Section>
     {:else}
       <div class="banner ok">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="var(--ok)" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><path d="M5 8.2l2 2 4-4.4"></path></svg>
         <strong>Nothing needs you</strong>
-        <span class="muted small">Questions, red gates, sendbacks and failed starts show here first, with the command that answers them.</span>
+        <span class="muted small">Questions, red gates, sendbacks, failed starts and agents waiting for you show here first, with the command or console that answers them.</span>
       </div>
     {/if}
+
+    <Section title="Agents">
+      {#snippet actions()}<button class="btn ghost sm" onclick={toRoleAgents}>all agents →</button>{/snippet}
+      {#if agentsLive.data}<AgentStrip {project} rows={agentsLive.data} />
+      {:else}<p class={agentsLive.error ? "failed small" : "loading small"}>{agentsLive.error || "loading…"}</p>{/if}
+    </Section>
 
     {#if v.review_open}
       {@const r = v.review_open}
@@ -336,7 +358,7 @@
           </Section>
         {/if}
 
-        <Section title="Role agents" count={roles.length}>
+        <Section title="Role agents" id="role-agents" count={roles.length}>
           <div class="card table-wrap">
             <table>
               <thead><tr><th>Role</th><th>Agent</th><th>Status</th><th>Doing</th><th class="r">For</th></tr></thead>
