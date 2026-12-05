@@ -6,7 +6,9 @@ package web
 // blocked, no_agent, stopped, not_identified, disabled, serve_down and too_long. These reads produce no_agent (the
 // agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot
 // run: no screen reader, a terminal that is unreachable, or a request it cannot take); the writes' routes add blocked,
-// stopped, serve_down and too_long. No pane, tab, kind or terminal is an input.
+// stopped, serve_down and too_long. The list and a stream's start refuse serve_down while the project's serve is down
+// or answers for another project, and a live stream says unavailable {code, error} when a read fails, then sends the
+// current status and screen again once it can read them. No pane, tab, kind or terminal is an input.
 
 import (
 	"context"
@@ -86,6 +88,14 @@ type ScreenText struct {
 	Text  string `json:"text"`
 }
 
+// Unavailable is a stream's unavailable event: the state could not be read now, with its cause's code from the closed
+// set and the prose that says why. The stream sends it once per failure spell, and sends the current status and screen
+// again when the read recovers.
+type Unavailable struct {
+	Code  string `json:"code"`
+	Error string `json:"error"`
+}
+
 // metaAPI is /api/v1/meta: the API's version, this obor build and the page's build, so a client picks the contract it
 // speaks before it asks for state.
 func (s *Server) metaAPI(w http.ResponseWriter, r *http.Request) {
@@ -105,6 +115,10 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 	v, err := s.build(ctx, p.Root)
 	if err != nil {
 		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		return
+	}
+	if serveDown(v) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
 		return
 	}
 	cfg, err := config.Load(p.Root)
@@ -153,8 +167,10 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 
 // streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>: a server-sent stream of the agent's state. It polls
 // the view and the screen about once a second while the client stays, sends `status` with an AgentRow (the first, and
-// each change), and `screen` with a ScreenText (the first, and only when the text changed). An unknown agent is
-// refused before the stream starts.
+// each change), and `screen` with a ScreenText (the first, and only when the text changed). A read that fails, or a row
+// that leaves the view, sends `unavailable` with the cause's code once per failure spell; the first successful read
+// after it sends the current status and screen again, even unchanged. The start refuses a down or foreign serve with
+// serve_down and an agent the view does not list with no_agent.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -177,6 +193,10 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
 		return
 	}
+	if serveDown(v) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
+		return
+	}
 	if _, found := agentRowIn(v, cfg, agent, time.Now().Unix()); !found {
 		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
 		return
@@ -196,28 +216,68 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	fl.Flush()
 	lastStatus, lastScreen := "", ""
 	sentStatus, sentScreen := false, false
+	reset := func() {
+		lastStatus, sentStatus = "", false
+		lastScreen, sentScreen = "", false
+	}
+	failingStatus, failingScreen := false, false
 	for {
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		v, err := s.build(ctx, p.Root)
 		cancel()
+		row, found := AgentRow{}, false
 		if err == nil {
-			if row, found := agentRowIn(v, cfg, agent, time.Now().Unix()); found {
-				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
-					if !writeEvent(w, fl, "status", row) {
-						return
-					}
-					lastStatus, sentStatus = string(b), true
+			row, found = agentRowIn(v, cfg, agent, time.Now().Unix())
+		}
+		switch {
+		case err != nil:
+			if !failingStatus {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Error: err.Error()}) {
+					return
 				}
+				reset()
+			}
+			failingStatus = true
+		case !found:
+			code, msg := codeNoAgent, "no such agent: "+agent
+			if serveDown(v) {
+				code, msg = codeServeDown, serveDownMsg(v)
+			}
+			if !failingStatus {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: code, Error: msg}) {
+					return
+				}
+				reset()
+			}
+			failingStatus = true
+		default:
+			failingStatus = false
+			if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
+				if !writeEvent(w, fl, "status", row) {
+					return
+				}
+				lastStatus, sentStatus = string(b), true
 			}
 		}
 		ctx, cancel = context.WithTimeout(r.Context(), askTimeout)
 		text, err := s.screenRead(ctx, p.Root, agent, screenLines)
 		cancel()
-		if err == nil && (text != lastScreen || !sentScreen) {
-			if !writeEvent(w, fl, "screen", ScreenText{Agent: agent, Text: text}) {
-				return
+		if err != nil {
+			if !failingScreen {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Error: err.Error()}) {
+					return
+				}
+				reset()
 			}
-			lastScreen, sentScreen = text, true
+			failingScreen = true
+		} else {
+			failingScreen = false
+			if text != lastScreen || !sentScreen {
+				if !writeEvent(w, fl, "screen", ScreenText{Agent: agent, Text: text}) {
+					return
+				}
+				lastScreen, sentScreen = text, true
+			}
 		}
 		select {
 		case <-r.Context().Done():
@@ -255,14 +315,42 @@ func refuseV1(w http.ResponseWriter, status int, refusal, msg string) {
 // refuseScreen maps the screen read's typed refusals to their v1 codes: launch.ErrUnknownAgent is no_agent, its
 // ErrNoPane not_identified, and anything else (the terminal, a config that does not load) disabled.
 func refuseScreen(w http.ResponseWriter, err error) {
+	status, code := http.StatusServiceUnavailable, screenCode(err)
+	if code != codeDisabled {
+		status = http.StatusNotFound
+	}
+	refuseV1(w, status, code, err.Error())
+}
+
+// screenCode is the v1 code of a screen read's refusal: launch.ErrUnknownAgent is no_agent, its ErrNoPane
+// not_identified, and anything else (the terminal, a config that does not load) disabled.
+func screenCode(err error) string {
 	switch {
 	case errors.Is(err, launch.ErrUnknownAgent):
-		refuseV1(w, http.StatusNotFound, codeNoAgent, err.Error())
+		return codeNoAgent
 	case errors.Is(err, launch.ErrNoPane):
-		refuseV1(w, http.StatusNotFound, codeNotIdentified, err.Error())
+		return codeNotIdentified
 	default:
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
+		return codeDisabled
 	}
+}
+
+// serveDown is whether the view is not this project's state: the project's serve did not answer, or it answered for
+// another project. The view then has no lead or role rows, so a read must refuse instead of calling its list complete.
+func serveDown(v view.Project) bool {
+	return !v.Serve.Up || !v.Serve.Project
+}
+
+// serveDownMsg is a serve_down refusal's prose: serve's own error when it gave none, else that its answer is another
+// project's.
+func serveDownMsg(v view.Project) string {
+	if !v.Serve.Up {
+		if v.Serve.Error != "" {
+			return v.Serve.Error
+		}
+		return errServeDown.Error()
+	}
+	return "obor serve answers for another project"
 }
 
 // screenRead is the one screen read: Server.Screen when a caller supplies it (cmd/obor wires obor's own), a terminal

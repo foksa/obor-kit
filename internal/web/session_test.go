@@ -65,7 +65,7 @@ func TestAgentsAPI(t *testing.T) {
 	if lead == "" || worker == "" || drive == "" || reviewer == "" {
 		t.Fatalf("precondition: the config names the four agents: %q %q %q %q", lead, worker, drive, reviewer)
 	}
-	v := view.Project{Serve: view.Serve{Up: true},
+	v := view.Project{Serve: view.Serve{Up: true, Project: true},
 		Lead:  &view.Role{Role: "lead", Agent: lead, Status: "idle", Age: 120},
 		Roles: []view.Role{{Role: "reviewer", Agent: reviewer, Status: "blocked", Note: "permission: approve Bash", Age: 60}},
 		Lanes: []view.Lane{
@@ -302,6 +302,198 @@ func TestStreamRefusesAnUnknownAgent(t *testing.T) {
 	}
 }
 
+// TestStreamScreenNoPaneIsUnavailable: a screen read of a closed pane sends one unavailable (not_identified, the
+// screen refusal's code) with its prose, the stream keeps polling without a second one, and the same text read again
+// is sent as a screen event: a failed read never leaves the last screen current.
+func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
+	_, _, s := fixture(t)
+	var mu sync.Mutex
+	fail := false
+	s.Screen = func(context.Context, string, string, int) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			return "", fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
+		}
+		return "the same screen", nil
+	}
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	waitEvent(t, events, "status", 3*time.Second)
+	first := waitEvent(t, events, "screen", 3*time.Second)
+	if got := screenText(t, first); got.Text != "the same screen" {
+		t.Fatalf("first screen %+v, want the pane's text", got)
+	}
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeNotIdentified || msg == "" {
+		t.Errorf("unavailable %q %q, want code %q and the pane's prose", code, msg, codeNotIdentified)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "the same screen" {
+		t.Errorf("recovered screen %+v, want the same text sent again", got)
+	}
+}
+
+// TestStreamScreenTerminalUnreachableIsUnavailable: a terminal that cannot read the pane sends one unavailable with
+// the screen read's code (disabled), not a stale screen, and not one per poll.
+func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
+	_, _, s := fixture(t)
+	var mu sync.Mutex
+	fail := false
+	s.Screen = func(context.Context, string, string, int) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			return "", fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
+		}
+		return "the pane", nil
+	}
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	waitEvent(t, events, "status", 3*time.Second)
+	waitEvent(t, events, "screen", 3*time.Second)
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled || msg == "" {
+		t.Errorf("unavailable %q %q, want code %q and the terminal's prose", code, msg, codeDisabled)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+}
+
+// TestStreamStatusBuildIsUnavailable: a failed status build sends one unavailable (disabled, its prose); the stream
+// keeps polling without a second one, and the first successful build after it sends the current status again even
+// unchanged.
+func TestStreamStatusBuildIsUnavailable(t *testing.T) {
+	_, want, s := fixture(t)
+	var mu sync.Mutex
+	fail := false
+	s.Build = func(context.Context, string) (view.Project, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if fail {
+			return view.Project{}, fmt.Errorf("config: cannot read the project")
+		}
+		return want, nil
+	}
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
+	if first.Name != "pj-l1" {
+		t.Fatalf("first status %+v, want the lane's worker", first)
+	}
+	waitEvent(t, events, "screen", 3*time.Second)
+	mu.Lock()
+	fail = true
+	mu.Unlock()
+	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled || msg == "" {
+		t.Errorf("unavailable %q %q, want code %q and the build's prose", code, msg, codeDisabled)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+	mu.Lock()
+	fail = false
+	mu.Unlock()
+	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
+		again.Role != first.Role || again.Status != first.Status {
+		t.Errorf("recovered status %+v, want the row %+v sent again", again, first)
+	}
+}
+
+// TestStreamRowLeftIsUnavailable: a row that leaves the view (serve down mid-stream, so a lead's row is gone) sends one
+// unavailable with serve_down, not a stale status; the first successful view after it sends the row again.
+func TestStreamRowLeftIsUnavailable(t *testing.T) {
+	p, _, s := fixture(t)
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names the lead")
+	}
+	up := view.Project{Serve: view.Serve{Up: true, Project: true},
+		Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle", Age: 5}}
+	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"}}
+	var mu sync.Mutex
+	gone := false
+	s.Build = func(context.Context, string) (view.Project, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if gone {
+			return down, nil
+		}
+		return up, nil
+	}
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, lead)
+	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
+	if first.Name != lead || first.Role != roleLead {
+		t.Fatalf("first status %+v, want the lead's row", first)
+	}
+	waitEvent(t, events, "screen", 3*time.Second)
+	mu.Lock()
+	gone = true
+	mu.Unlock()
+	if code, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeServeDown || msg == "" {
+		t.Errorf("unavailable %q %q, want code %q and serve's prose", code, msg, codeServeDown)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+	mu.Lock()
+	gone = false
+	mu.Unlock()
+	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
+		again.Role != first.Role || again.Status != first.Status {
+		t.Errorf("recovered status %+v, want the lead's row %+v sent again", again, first)
+	}
+}
+
+// TestAgentsAPIServeDown: a project whose serve is down is refused with serve_down, never a 200 list that leaves out
+// its lead and role agents.
+func TestAgentsAPIServeDown(t *testing.T) {
+	_, _, s := fixture(t)
+	s.Build = func(context.Context, string) (view.Project, error) {
+		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
+	}
+	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
+	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
+		t.Errorf("/api/v1/agents with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
+	}
+}
+
+// TestAgentsAPIWrongProjectIsServeDown: a serve that answers for another project is serve_down too: its answer is not
+// this project's complete agent list.
+func TestAgentsAPIWrongProjectIsServeDown(t *testing.T) {
+	_, _, s := fixture(t)
+	s.Build = func(context.Context, string) (view.Project, error) {
+		return view.Project{Serve: view.Serve{Up: true}}, nil
+	}
+	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
+	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
+		t.Errorf("/api/v1/agents for another project: %d %q %q, want 503 %q and its prose", status, code, msg, codeServeDown)
+	}
+}
+
+// TestStreamStartServeDown: a stream started for the lead of a down serve is serve_down, not no_agent: the lead exists,
+// only its state cannot be read.
+func TestStreamStartServeDown(t *testing.T) {
+	p, _, s := fixture(t)
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names the lead")
+	}
+	s.Build = func(context.Context, string) (view.Project, error) {
+		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
+	}
+	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
+	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
+		t.Errorf("stream start with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
+	}
+}
+
 // TestV1RoutesShareTheChecks: the v1 reads go through methods like every route: a foreign Host is 403, a POST is 405,
 // and HEAD is answered without a stream body.
 func TestV1RoutesShareTheChecks(t *testing.T) {
@@ -382,4 +574,91 @@ func waitEvent(t *testing.T, ch <-chan sseEvent, name string, timeout time.Durat
 			t.Fatalf("no %s event in %v", name, timeout)
 		}
 	}
+}
+
+// noEvent fails when the stream sends name within d, draining the events it does send meanwhile.
+func noEvent(t *testing.T, ch <-chan sseEvent, name string, d time.Duration) {
+	t.Helper()
+	deadline := time.After(d)
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				return
+			}
+			if e.name == name {
+				t.Fatalf("the stream sent %s again: %s", name, e.data)
+			}
+		case <-deadline:
+			return
+		}
+	}
+}
+
+// streamEvents starts s's stream of agent and returns its events; the test's cleanup ends it.
+func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
+	t.Helper()
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("stream: %d %s", resp.StatusCode, body)
+	}
+	return scanSSE(resp.Body)
+}
+
+// unavailableEvent decodes an unavailable event's code and prose.
+func unavailableEvent(t *testing.T, e sseEvent) (string, string) {
+	t.Helper()
+	var u struct {
+		Code  string `json:"code"`
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(e.data, &u); err != nil {
+		t.Fatalf("unavailable data %q: %v", e.data, err)
+	}
+	return u.Code, u.Error
+}
+
+// statusRow decodes a status event's row.
+func statusRow(t *testing.T, e sseEvent) AgentRow {
+	t.Helper()
+	var row AgentRow
+	if err := json.Unmarshal(e.data, &row); err != nil {
+		t.Fatalf("status data %q: %v", e.data, err)
+	}
+	return row
+}
+
+// screenText decodes a screen event's text.
+func screenText(t *testing.T, e sseEvent) ScreenText {
+	t.Helper()
+	var s ScreenText
+	if err := json.Unmarshal(e.data, &s); err != nil {
+		t.Fatalf("screen data %q: %v", e.data, err)
+	}
+	return s
+}
+
+// refusal is a v1 answer's refusal: its status, code and prose.
+func refusal(t *testing.T, r *httptest.ResponseRecorder) (int, string, string) {
+	t.Helper()
+	var body struct {
+		Error string `json:"error"`
+		Code  string `json:"code"`
+	}
+	decode(t, r, &body)
+	return r.Code, body.Code, body.Error
 }
