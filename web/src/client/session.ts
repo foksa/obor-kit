@@ -71,7 +71,7 @@ export async function followAgent(
 // own prose.
 export function refusalText(code: string, error: string): string {
   switch (code) {
-    case "blocked": return "Waiting at a dialog: answer it in the Answer panel.";
+    case "blocked": return "Waiting at a dialog: answer it in the terminal.";
     case "disabled": return "Web control is off for this project: turn web.control on under Setup → Web.";
     case "stopped": return "The agent is not running.";
     case "no_agent": return "No such agent here: " + error;
@@ -112,6 +112,7 @@ export type SendState = "pending" | "done" | "refused" | "indeterminate";
 
 // Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, when its state began
 // (ms; 0 while pending), and serve's reply (done) or the code and the prose a person reads (refused, indeterminate).
+// blockedSeen marks a blocked refusal whose agent a fresh status has shown blocked: the Answer line speaks for it.
 export interface Sent {
   target: Target;
   text: string;
@@ -121,6 +122,7 @@ export interface Sent {
   code: string;
   why: string;
   at: number;
+  blockedSeen?: boolean;
 }
 
 // Answer is what a send's answer sets on it.
@@ -223,10 +225,26 @@ export function asking(s: Sent, now = Date.now()): boolean {
 const interruptSeen = (s: Sent, row: AgentRow | null): boolean =>
   !!row && row.since !== undefined && row.since * 1000 >= s.at;
 
+export const isBlockedRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "blocked";
+
+// ownRow is whether row is the agent s went to: a prompt's or an interrupt's agent, a resume's task.
+const ownRow = (s: Sent, row: AgentRow): boolean =>
+  s.target.kind === "resume" ? row.task === s.target.task : row.name === s.target.agent;
+
+// afterBlocked is a blocked refusal after one settle (null: gone). Only fresh status evidence moves it: the status read
+// current (stale "") and a row of its own agent. A blocked row marks it blockedSeen (the Answer line takes over); a row
+// that is not blocked drops it once the dialog was seen and ended, or once BLOCKED_MS has passed since the refusal
+// without the stream reporting the dialog. With the status unavailable it stays as it is, whatever event came.
+export function afterBlocked(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): Sent | null {
+  if (stale !== "" || !row || !ownRow(s, row)) return s;
+  if (row.status === "blocked") return s.blockedSeen ? s : { ...s, blockedSeen: true };
+  return s.blockedSeen || now - s.at >= BLOCKED_MS ? null : s;
+}
+
 // gone is whether a send's outcome has gone away by now, by the outcomes table: a done send once the agent works or
-// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (a blocked one once the status is
-// not blocked and BLOCKED_MS has passed, a pane again, web control on, serve answering again); never a pending or
-// indeterminate one, nor a refusal that only Dismiss clears.
+// after DONE_MS (an interrupt's on the next status); a refusal once its cause ended (a blocked one by afterBlocked, a
+// pane again, web control on, serve answering again); never a pending or indeterminate one, nor a refusal that only
+// Dismiss clears.
 export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.now()): boolean {
   if (s.state === "done") {
     if (s.target.kind === "interrupt") return interruptSeen(s, row) || now - s.at >= DONE_MS;
@@ -234,7 +252,7 @@ export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.no
   }
   if (s.state !== "refused") return false;
   switch (s.code) {
-    case "blocked": return row?.status !== "blocked" && now - s.at >= BLOCKED_MS;
+    case "blocked": return afterBlocked(s, row, stale, now) === null;
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);
@@ -243,12 +261,19 @@ export function gone(s: Sent, row: AgentRow | null, stale: string, now = Date.no
   return false;
 }
 
-// settle is w without the sends whose outcomes have gone away; a done one joins the settled-sends list ("Sent from
-// this page"), newest first, once.
+// settle is w without the sends whose outcomes have gone away, a blocked refusal marked as afterBlocked says; a done one
+// joins the settled-sends list ("Sent from this page"), newest first, once.
 export function settle(w: Writes, row: AgentRow | null, stale: string, now = Date.now()): Writes {
   let next = w;
-  for (const s of Object.values(w.sent)) {
-    if (!gone(s, row, stale, now)) continue;
+  for (const [k, s] of Object.entries(w.sent)) {
+    if (isBlockedRefusal(s)) {
+      const after = afterBlocked(s, row, stale, now);
+      if (after === s) continue;
+      if (after) {
+        next = { ...next, sent: { ...next.sent, [k]: after } };
+        continue;
+      }
+    } else if (!gone(s, row, stale, now)) continue;
     next = dismiss(next, s.target);
     if (s.state === "done" && !next.settled.some((o) => o.callId === s.callId)) {
       next = { ...next, settled: [s, ...next.settled] };
@@ -297,6 +322,7 @@ function restoredSent(v: unknown): Sent | null {
     code: typeof v.code === "string" ? v.code : "",
     why: typeof v.why === "string" ? v.why : "",
     at: typeof v.at === "number" && Number.isFinite(v.at) ? v.at : 0,
+    ...(v.blockedSeen === true ? { blockedSeen: true } : {}),
   };
 }
 
