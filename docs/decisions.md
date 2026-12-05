@@ -4,6 +4,12 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, on DD-v0.51.0 B1): **obor's writes trust the owner's OS user.** On loopback, obor web's write
+  routes and serve's socket take a request from any process of that user, an agent's included. `web.control` switches
+  the page's controls; it is no barrier to a local process. The guard's denials (`obor prompt`, `obor interrupt`) are
+  best effort, as the terminal CLI rules are. After v0.51.0 a guard row denies an agent's shell command aimed at obor
+  web's write routes; a credential an agent does not hold comes with pairing (task I), which decides whether loopback
+  writes need it.
 - 2026-12-05 (owner): **obor web styles the UI SDK way**: `@ui-sdk/core/web.css` themed by a `--ui-*` → obor token map
   in `web/src/app.css`; components keep only obor-specific tweaks against `data-slot` and state attributes (T-1782).
   UI SDK's bundle cost (Select ~150 KB raw, popup machinery shared by later popups) is accepted for its structure and

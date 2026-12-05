@@ -54,7 +54,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   T-1793 (owner's trial: no jumping, prompt box pinned, Lead/Agents nav; C4, C1 hint, RV-323 label), T-1794 (B2
   frame headers, C6 gzip), T-1795 (C3, C2 small), T-1796 (F1 live row) and the texts (A1 SSH tunnel only, guide
   D lines, E1, E2). **After the tag:** C5 (stream narrow read via `view.LoadAgent`), C1 full fix (sized by T-1796),
-  C2 waiting row, B1 guard row (owner decision pending). Owner tries the page on a dev web at 127.0.0.1:8788 (the lead's
+  C2 waiting row, B1 guard row (owner 12-05: accept and document; guard row after the tag). Owner tries the page on a dev web at 127.0.0.1:8788 (the lead's
   background run; obor-kit's serve already runs `dist/obor`) before any release. Later:
   I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
