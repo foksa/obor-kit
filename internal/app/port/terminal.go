@@ -132,9 +132,18 @@ type Answerer interface {
 	// Answer is one read of pane, then keys (AnswerKey names) in order, then text typed with Enter ("": none). Refused
 	// before any key: a pane that runs no agent (NotFound), an agent that is not blocked at that read (NotBlocked: a
 	// key into an idle pane types into its input or submits a draft), or check's refusal of the pane as read (nil: no
-	// check). sent: the keys went out (a text alone: it did); an error with sent true is the text's, after the keys.
-	Answer(ctx context.Context, pane string, keys []string, text string, check func(Pane) error) (sent bool, err error)
+	// check). check gets the pane and screen, one read of the pane's screen (its last AnswerScreen lines) for a check
+	// that needs it (the dialog's type when the pane's note names none), made only when called, before any key. sent:
+	// the keys went out (a text alone: it did); an error with sent true is the text's, after the keys.
+	Answer(ctx context.Context, pane string, keys []string, text string, check AnswerCheck) (sent bool, err error)
 }
+
+// AnswerCheck is an answer's check of the pane as its read found it (Answerer): screen reads the pane's screen once,
+// when the check calls it. An error refuses the answer before any key.
+type AnswerCheck func(p Pane, screen func() (string, error)) error
+
+// AnswerScreen is how many screen lines an answer's check reads: a dialog sits at the screen's bottom.
+const AnswerScreen = 40
 
 // controlled is c as PaneControl: the guarded pane operations and the name registry, the adapter's own or the label
 // scan.
@@ -192,9 +201,9 @@ func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, t
 }
 
 // Answer is the answer's rule, the reverse of Prompt's: one read of the pane, which must run an agent blocked at a
-// dialog and pass check; then c's own SendKeys of keys and Write of text with Enter (Answerer). The one read covers
-// every key of the call.
-func (g guarded) Answer(ctx context.Context, pane string, keys []string, text string, check func(Pane) error) (bool, error) {
+// dialog and pass check (with a read of its screen, when check asks for it); then c's own SendKeys of keys and Write of
+// text with Enter (Answerer). The one read covers every key of the call.
+func (g guarded) Answer(ctx context.Context, pane string, keys []string, text string, check AnswerCheck) (bool, error) {
 	p, err := g.Pane(ctx, pane)
 	switch {
 	case err != nil:
@@ -205,7 +214,8 @@ func (g guarded) Answer(ctx context.Context, pane string, keys []string, text st
 		return false, &notBlocked{pane: pane, status: p.Status}
 	}
 	if check != nil {
-		if err := check(p); err != nil {
+		screen := func() (string, error) { return g.PaneOps.Screen(ctx, pane, AnswerScreen) }
+		if err := check(p, screen); err != nil {
 			return false, err
 		}
 	}

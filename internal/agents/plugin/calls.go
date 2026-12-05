@@ -26,7 +26,7 @@ var Timeouts = map[string]time.Duration{
 	"describe": 10 * time.Second, "install": 30 * time.Second,
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
-	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "chrome": 2 * time.Second,
+	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "chrome": 2 * time.Second, "dialog": 2 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -619,6 +619,27 @@ func (k *Kind) Chrome(rows []string) (agents.Chrome, bool) {
 		return agents.Chrome{}, false
 	}
 	return agents.Chrome{From: r.Chrome.From, To: r.Chrome.To, Draft: r.Chrome.Draft}, true
+}
+
+// Dialog runs dialog {rows}: the reply's type as the kind gives it (agents.DialogOnScreen keeps only a dialog type),
+// ok its ok. A failed call is no type, its error to Log.
+func (k *Kind) Dialog(rows []string) (string, bool) {
+	var r struct {
+		OK     bool   `json:"ok"`
+		Dialog string `json:"dialog"`
+	}
+	if _, err := k.manifest(); err != nil {
+		fmt.Fprintf(Log, "obor: %v\n", err)
+		return "", false
+	}
+	if err := k.run("dialog", map[string]any{"rows": rows}, &r); err != nil {
+		fmt.Fprintf(Log, "obor: %v\n", err)
+		return "", false
+	}
+	if !r.OK {
+		return "", false
+	}
+	return r.Dialog, true
 }
 
 // Reset runs turn {what: reset, error, details, at}.

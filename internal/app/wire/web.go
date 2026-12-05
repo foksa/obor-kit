@@ -3,7 +3,10 @@ package wire
 // The web's rule of what the owner may do to an agent: one predicate for serve's refusals and obor web's rows, so a
 // new restriction is written once. The rule is by role class, not by the agent's role name or kind.
 
-import "obor/internal/config"
+import (
+	"obor/internal/agents"
+	"obor/internal/config"
+)
 
 // The role classes of a web agent row: what a client acts on. A role agent is "role", except the integrator, which is
 // serve's job agent and its own class.
@@ -59,4 +62,21 @@ func RoleClass(role string) string {
 		return RoleDrive
 	}
 	return RoleRole
+}
+
+// DialogAnswer is the one rule of the dialog a blocked agent of role class and kind k waits at, serve's answer and obor
+// web's row alike: its type (agents.DialogType: the one the terminal's note names, else the one k's rule finds on the
+// pane's screen, read once through screen), and what the owner's answer may send there: k's facts for that type
+// (agents.Caps.Dialog), never a text to a lane worker (RoleWorker), which takes keys only. k nil (a kind the config does
+// not know): the note's type and neither fact. No type: neither fact (fail closed: the keypad only).
+func DialogAnswer(class string, k agents.Kind, note string, screen func() (string, error)) (string, agents.DialogFacts) {
+	dialog := agents.DialogType(k, note, screen)
+	if k == nil {
+		return dialog, agents.DialogFacts{}
+	}
+	facts := k.Caps().Dialog.Of(dialog)
+	if class == RoleWorker {
+		facts.Text = false
+	}
+	return dialog, facts
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 
 	"obor/internal/agents"
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/terminal"
@@ -45,10 +46,11 @@ type AgentRow struct {
 	Dialog *RowDialog `json:"dialog,omitempty"`
 }
 
-// RowDialog is a blocked agent's dialog: its type as the terminal's note names it (agents.DialogOf: permission,
-// question or trust; "" when the terminal names none, as herdr's blocked status), and what the agent's kind's dialog of
-// that type takes (agents.Caps.Dialog): a digit alone chooses and confirms (digits), text with Enter reaches a
-// free-text choice (text). With no type both are false: the page shows the keypad.
+// RowDialog is a blocked agent's dialog by serve's answer rule (wire.DialogAnswer): its type as the terminal's note
+// names it, else as its kind's rule finds it on the pane's screen (herdr's blocked status names none: permission,
+// question or trust; "" when neither names one), and what the owner's answer may send at that type: a digit alone
+// chooses and confirms (digits), text with Enter reaches a free-text choice (text: the kind's fact, never for a lane
+// worker, which takes keys only). With no type both are false: the page shows the keypad.
 type RowDialog struct {
 	Type   string `json:"type"`
 	Digits bool   `json:"digits"`
@@ -62,9 +64,9 @@ const waitOwner = "owner"
 // the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
 // with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
 // resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
-// a resume box, never a typed side prompt); answer (/api/v1/agent/answer) is true where that rule lets the web prompt
-// or interrupt the class: the lead, a role agent, a drive agent and a lane's worker (keys only: serve refuses a
-// worker's text), never the integrator, and none while web.control is off; start (/api/v1/agent/start) is that rule's
+// a resume box, never a typed side prompt); answer (/api/v1/agent/answer) is that rule's own: every class, the
+// integrator included (a lane's worker keys only: serve refuses a worker's text, and its row's dialog offers none),
+// and none while web.control is off; start (/api/v1/agent/start) is that rule's
 // too: the lead and a role agent, while web.control is on (the page offers it while the agent is stopped); messages is
 // the transcript's
 // (Server.withMessages: the agent's kind reads chat rows, serve's status names its transcript and the file's last page
@@ -108,7 +110,7 @@ func agentRows(read view.Rows, now int64) []AgentRow {
 	}
 	for i := range out { // serve's wait on the owner, copied: the web decides none
 		out[i].Waits, out[i].WaitsSince, out[i].WaitsWhy = agentWait(v, out[i].Name)
-		out[i].Dialog = dialogOf(read, out[i].Name, out[i].Status, out[i].Note)
+		out[i].Dialog = dialogOf(read, out[i].Name, out[i].Role, out[i].Status, out[i].Note, nil)
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
 		for i := range out {
@@ -176,28 +178,49 @@ func agentRow(name, role, task, status, note string, age, now int64, cfg *config
 	return row
 }
 
-// canOf is the verbs of a role class with cfg's web.control: screen for every agent, prompt, interrupt, resume and
-// start from the one web rule (wire.WebControls), answer where that rule gives a prompt or an interrupt, and messages
-// is set from the transcript after (Server.withMessages).
+// canOf is the verbs of a role class with cfg's web.control: screen for every agent, prompt, interrupt, resume,
+// answer and start from the one web rule (wire.WebControls), and messages is set from the transcript after
+// (Server.withMessages).
 func canOf(role string, cfg *config.Config) Can {
 	web := wire.WebControls(role, cfg)
-	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
-		Answer: web.Prompt || web.Interrupt, Start: web.Start}
+	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume, Answer: web.Answer,
+		Start: web.Start}
 }
 
-// dialogOf is a blocked row's dialog (nil for any other status): its type from the note (agents.DialogOf), and what
-// the kind serve's pane status names for agent takes at that type (agents.Caps.Dialog); a kind serve names none of,
-// or the config does not know, takes neither.
-func dialogOf(read view.Rows, agent, status, note string) *RowDialog {
+// dialogOf is a blocked row's dialog (nil for any other status), by serve's answer rule (wire.DialogAnswer) for the
+// row's role class and the kind serve's pane status names for agent: its type from the note, else from the kind's rule
+// on the screen screen reads (nil: none is read: no type), and what the owner's answer may send there (a lane worker
+// never a text); a kind serve names none of, or the config does not know, takes neither.
+func dialogOf(read view.Rows, agent, class, status, note string, screen func() (string, error)) *RowDialog {
 	if status != "blocked" {
 		return nil
 	}
-	d := &RowDialog{Type: agents.DialogOf(note)}
-	if k, ok := kindOf(read, agent); ok {
-		facts := k.Caps().Dialog.Of(d.Type)
-		d.Digits, d.Text = facts.Digits, facts.Text
+	var k agents.Kind
+	if found, ok := kindOf(read, agent); ok {
+		k = found
 	}
-	return d
+	dialog, facts := wire.DialogAnswer(class, k, note, screen)
+	return &RowDialog{Type: dialog, Digits: facts.Digits, Text: facts.Text}
+}
+
+// withDialogs gives each blocked row whose note names no dialog type (herdr's blocked status) the type its kind's rule
+// finds on its pane's screen, one text read of its last port.AnswerScreen lines through Server.Screen, the lines serve's
+// answer reads (dialogOf; a kind with no such rule reads none), with what the owner's answer may send there: the row
+// then offers what serve's answer takes. A read that fails leaves the row with no type (the keypad).
+func (s *Server) withDialogs(ctx context.Context, root string, read view.Rows, rows []AgentRow) []AgentRow {
+	for i, row := range rows {
+		if row.Dialog == nil || row.Dialog.Type != "" {
+			continue
+		}
+		screen := func() (string, error) {
+			sctx, cancel := context.WithTimeout(ctx, askTimeout)
+			defer cancel()
+			sc, err := s.screenRead(sctx, root, row.Name, port.AnswerScreen, false)
+			return sc.Text, err
+		}
+		rows[i].Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, screen)
+	}
+	return rows
 }
 
 // laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.

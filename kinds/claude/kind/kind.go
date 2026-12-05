@@ -98,6 +98,9 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 	case "chrome":
 		c, ok := Chrome(in.Rows)
 		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
+	case "dialog":
+		dialog, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": dialog}
 	case "deliver":
 		reply = deliver(in.Text, in.Record)
 	case "project-warnings":
@@ -122,7 +125,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
 // the input area on a screen's rows (Chrome). Dialog: a digit answers its permission and question dialogs, and text
 // with Enter its question's "Type something."; its trust dialog is unnumbered
-// (docs/research/console-probes-dialogs.md).
+// (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -145,6 +148,7 @@ func describe() map[string]any {
 		"project_warnings": true,
 		"messages":         true,
 		"chrome":           true,
+		"dialog_call":      true,
 		"project_config":   SettingsFile,
 		"mcp_project_file": MCPFile,
 		// --bare skips the plugin's hooks, and an inline --settings with disableAllHooks turns them off: both drop

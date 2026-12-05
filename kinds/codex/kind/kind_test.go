@@ -159,7 +159,7 @@ func TestKind(t *testing.T) {
 	}
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, AfterInterrupt: agents.AfterInterruptEmpty,
 		WhileWorking: agents.WhileWorkingSteers, Resume: true,
-		Transcript: true, Status: agents.StatusTranscript, Sessions: true, Messages: true, Chrome: true,
+		Transcript: true, Status: agents.StatusTranscript, Sessions: true, Messages: true, Chrome: true, DialogCall: true,
 		Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true}, Question: agents.DialogFacts{Digits: true, Text: true}}}) {
 		t.Errorf("Caps = %+v", c)
 	}

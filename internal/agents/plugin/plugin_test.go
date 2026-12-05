@@ -143,6 +143,14 @@ var calls = []call{
 			}
 			return fmt.Sprintf("%d %d %s", c.From, c.To, c.Draft), ""
 		}},
+	{"dialog", `{"version":1,"ok":true,"dialog":"question"}`,
+		func(k *plugin.Kind, log *bytes.Buffer) (string, string) {
+			dialog, ok := k.Dialog([]string{"a", "b"})
+			if !ok {
+				return "", strings.TrimSpace(log.String())
+			}
+			return dialog, ""
+		}},
 }
 
 // TestCalls: per call, a good reply's result, and a malformed reply, another version, an error field and a non-zero
@@ -155,6 +163,7 @@ func TestCalls(t *testing.T) {
 		"turn":      "t1 limit 2026-11-08T18:00:00Z",
 		"deliver":   "/s a,b",
 		"chrome":    "1 3 hi",
+		"dialog":    "question",
 	}
 	for _, c := range calls {
 		for _, r := range []struct{ name, body, err string }{
@@ -401,6 +410,38 @@ func TestChrome(t *testing.T) {
 	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","chrome":true}`), "exit 1")
 	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().Chrome {
 		t.Errorf("a manifest with chrome: true: Caps.Chrome false (%v)", err)
+	}
+}
+
+// Dialog is the dialog call: the request carries the rows, the reply's type comes back with ok; ok false is no type.
+// The manifest's dialog_call is Caps.DialogCall (absent: false).
+func TestDialog(t *testing.T) {
+	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"dialog":"permission"}`))
+	if k.Caps().DialogCall {
+		t.Error("a manifest without dialog_call: Caps.DialogCall true")
+	}
+	if dialog, ok := k.Dialog([]string{"Do you want to proceed?", "Esc to cancel"}); !ok || dialog != "permission" {
+		t.Errorf("Dialog = %q, %v; want permission, ok", dialog, ok)
+	}
+	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var req struct {
+		Call string   `json:"call"`
+		Rows []string `json:"rows"`
+	}
+	if err := json.Unmarshal(b, &req); err != nil || req.Call != "dialog" ||
+		!slices.Equal(req.Rows, []string{"Do you want to proceed?", "Esc to cancel"}) {
+		t.Errorf("request %s (%v): want dialog {rows: [Do you want to proceed?, Esc to cancel]}", b, err)
+	}
+	k, _ = kind(t, reply(`{"version":1,"ok":false,"dialog":"question"}`))
+	if dialog, ok := k.Dialog([]string{"a"}); ok || dialog != "" {
+		t.Errorf("ok false: Dialog = %q, %v; want none", dialog, ok)
+	}
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","dialog_call":true}`), "exit 1")
+	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().DialogCall {
+		t.Errorf("a manifest with dialog_call: true: Caps.DialogCall false (%v)", err)
 	}
 }
 

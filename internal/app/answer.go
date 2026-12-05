@@ -20,11 +20,12 @@ import (
 // answerCall answers the socket's answer request (wire.AnswerReq): the owner's c.Keys, then c.Text with Enter, into
 // the pane serve's identity table proves for c.Agent, through the loop's Prompter as an Answerer (port.Control): one
 // read of the pane, refused unless its agent is blocked at that read, then every key of the call. A text goes only
-// into a dialog whose type, as the read's note names it, takes one by the kind's facts (agents.Caps.Dialog): never a
-// permission or trust dialog, where Enter approves, and never to a lane worker, which takes keys only. The fact
-// owner.answer records the agent, its pane, the keys, the text's length (never the text), the source, the call and the
-// reply. A repeated call id gets the stored reply, and one repeated while its first request still runs waits for that
-// request's reply or refusal (joinCall): the keys go out once.
+// into a dialog whose type, as the read's note names it or else its kind's rule finds on the pane's screen (one screen
+// read after the pane's, before any key: herdr's blocked status names none), takes one by the kind's facts
+// (agents.Caps.Dialog; wire.DialogAnswer): never a permission or trust dialog, where Enter approves, and never to a lane
+// worker, which takes keys only. The fact owner.answer records the agent, its pane, the keys, the text's length (never
+// the text), the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
+// first request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
 // Refused, nothing sent: a caller with a role, a source other than cli or web, no call id or agent, no key and no
 // text, a key outside port.AnswerKey's set (bad_key, before any read); then a web-sourced answer while web.control is
@@ -92,9 +93,11 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if !ok {
 		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that answers a dialog: nothing is sent")
 	}
-	var check func(port.Pane) error
+	var check port.AnswerCheck
 	if c.Text != "" {
-		check = func(pane port.Pane) error { return textAnswerable(fx.Cfg, c.Agent, pane) }
+		check = func(pane port.Pane, screen func() (string, error)) error {
+			return textAnswerable(fx.Cfg, c.Agent, class, pane, screen)
+		}
 	}
 	sent, err := r.Answer(ctx, w.Pane.ID, c.Keys, c.Text, check)
 	if err != nil && !sent {
@@ -128,16 +131,22 @@ func answerKeys(keys []string, text string) error {
 	return nil
 }
 
-// textAnswerable is the text rule on pane as the answer's read found it: the dialog type its note names
-// (agents.DialogOf) must take a text by its kind's facts; refused (no_text) otherwise, naming why.
-func textAnswerable(cfg *config.Config, agent string, pane port.Pane) error {
-	dialog := agents.DialogOf(pane.Note)
-	if dialog == "" {
-		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's terminal names no dialog type (note %q): a text "+
-			"goes only into a question with a free-text choice; nothing is sent", agent, pane.Note))
+// textAnswerable is the text rule on pane as the answer's read found it, wire.DialogAnswer's (the row's rule too): the
+// dialog's type, the one its note names or else the one its kind's rule finds on its screen (read once, after the
+// pane's read and before any key), must take a text by its kind's facts and the agent's role class; refused (no_text)
+// otherwise, naming why.
+func textAnswerable(cfg *config.Config, agent, class string, pane port.Pane, screen func() (string, error)) error {
+	var k agents.Kind
+	if found, ok := cfg.Kinds().Lookup(pane.Agent); ok {
+		k = found
 	}
-	k, ok := cfg.Kinds().Lookup(pane.Agent)
-	if !ok || !k.Caps().Dialog.Of(dialog).Text {
+	dialog, facts := wire.DialogAnswer(class, k, pane.Note, screen)
+	if dialog == "" {
+		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's terminal names no dialog type (note %q) and its "+
+			"screen shows none its kind (%s) knows: a text goes only into a question with a free-text choice; nothing "+
+			"is sent", agent, pane.Note, Dash(pane.Agent)))
+	}
+	if !facts.Text {
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's %s dialog (%s) takes no text: keys answer it; "+
 			"nothing is sent", agent, dialog, Dash(pane.Agent)))
 	}

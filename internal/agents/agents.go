@@ -71,6 +71,10 @@ type Kind interface {
 	// from the bottom up by the kind's own rule; ok false: no frame of this kind's on the rows (a dialog, a shell, a
 	// screen its rule does not know). Callers use ChromeOf, which asks only a kind with Caps.Chrome.
 	Chrome(rows []string) (c Chrome, ok bool)
+	// Dialog is the type of the dialog at the bottom of a screen's rows (ScreenRows), from the kind's own frame text:
+	// DialogPermission, DialogQuestion or DialogTrust; ok false: none of the kind's dialogs is there (an input box, a
+	// shell, a screen its rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
+	Dialog(rows []string) (dialog string, ok bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
@@ -529,7 +533,8 @@ const (
 // WhileWorkings are the values of Caps.WhileWorking, as a manifest writes them.
 var WhileWorkings = []WhileWorking{WhileWorkingSteers, WhileWorkingQueued, WhileWorkingUnknown}
 
-// The dialog types a terminal reports an agent blocked at (its note's first word, DialogOf): a permission to run a
+// The dialog types a terminal reports an agent blocked at (its note's first word, DialogOf, or the kind's rule on its
+// screen, DialogOnScreen): a permission to run a
 // tool, a question to the user, and the trust of a folder at the start.
 const (
 	DialogPermission = "permission"
@@ -567,8 +572,8 @@ func (d Dialogs) Of(dialog string) DialogFacts {
 
 // DialogOf is the dialog type a blocked pane's note names (port.Pane.Note): its first word before a colon, when that
 // is one of the dialog types (hc's and Rex's "question: answer: Which colour …", "permission: approve Bash: ls"); ""
-// for a note that names none, and for no note (herdr reports blocked with none). A trust dialog may report itself as
-// a permission ("permission: trust this folder").
+// for a note that names none, and for no note (herdr reports blocked with none: DialogType then reads the screen). A
+// trust dialog may report itself as a permission ("permission: trust this folder").
 func DialogOf(note string) string {
 	word, _, _ := strings.Cut(note, ":")
 	switch word = strings.ToLower(strings.TrimSpace(word)); word {
@@ -576,6 +581,42 @@ func DialogOf(note string) string {
 		return word
 	}
 	return ""
+}
+
+// DialogOnScreen is the type of the dialog k's rule finds at the bottom of the screen text (Kind.Dialog): "" when k is
+// nil or has no Caps.DialogCall (such a kind is never asked), its rule finds none, or it answers a word that is none of
+// the dialog types.
+func DialogOnScreen(k Kind, text string) string {
+	if k == nil || !k.Caps().DialogCall {
+		return ""
+	}
+	dialog, ok := k.Dialog(ScreenRows(text))
+	if !ok {
+		return ""
+	}
+	switch dialog {
+	case DialogPermission, DialogQuestion, DialogTrust:
+		return dialog
+	}
+	return ""
+}
+
+// DialogType is the type of the dialog a blocked agent of kind k waits at: the one its terminal's note names
+// (DialogOf) wins; a note that names none (herdr's blocked status) reads the pane's screen once through screen and
+// takes the type k's rule finds there (DialogOnScreen). "" when neither names one, screen is nil or its read fails:
+// fail closed, no type.
+func DialogType(k Kind, note string, screen func() (string, error)) string {
+	if dialog := DialogOf(note); dialog != "" {
+		return dialog
+	}
+	if screen == nil || k == nil || !k.Caps().DialogCall {
+		return ""
+	}
+	text, err := screen()
+	if err != nil {
+		return ""
+	}
+	return DialogOnScreen(k, text)
 }
 
 // Caps are a kind's capabilities.
@@ -607,6 +648,8 @@ type Caps struct {
 	Sessions bool // Session reads the session a transcript begins with: launch reports a fresh start's
 	Messages bool // Messages reads chat rows from its transcript (MessagesOf asks no other kind)
 	Chrome   bool // Chrome finds its TUI's input area on a screen (ChromeOf asks no other kind)
+	// DialogCall: Dialog reads the type of the dialog on a screen (DialogOnScreen asks no other kind)
+	DialogCall bool
 	// NamedSession: a fresh start names its session id (Start.Session: obor's choice, recorded before the start) and
 	// its transcript is the path the session itself reports: obor is the only source of its session ids, so herdr's
 	// agent_session is never adopted for a resume.

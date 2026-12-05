@@ -141,7 +141,7 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
 		return
 	}
-	rows := s.withMessages(read, agentRows(read, time.Now().Unix()))
+	rows := s.withDialogs(r.Context(), p.Root, read, s.withMessages(read, agentRows(read, time.Now().Unix())))
 	if rows == nil {
 		rows = []AgentRow{}
 	}
@@ -356,7 +356,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			failingStatus = false
 			listed = read
 			if want.status {
-				row = s.withMessages(read, []AgentRow{row})[0]
+				row = s.withDialogs(r.Context(), p.Root, read, s.withMessages(read, []AgentRow{row}))[0]
 				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
 					if !writeEvent(w, fl, "status", row) {
 						return

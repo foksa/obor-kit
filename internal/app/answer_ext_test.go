@@ -2,6 +2,8 @@ package app_test
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -178,6 +180,79 @@ func TestAnswerFromTheWebWhileControlIsOn(t *testing.T) {
 		}
 		if f := r.ownerAnswers(); len(f) != 1 || f[0].Source != wire.PromptWeb {
 			t.Errorf("owner.answer facts %+v, want one with source web", f)
+		}
+	})
+}
+
+// dialogSample is the console probes' dialog screen name (web/src/lib/testdata/dialogs).
+func dialogSample(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// screenReads is how many screen reads the terminal got for pane.
+func (r *loopRig) screenReads(pane string) int {
+	n := 0
+	for _, c := range r.tt.Calls(testkit.OpScreen) {
+		if c.Pane == pane {
+			n++
+		}
+	}
+	return n
+}
+
+// On herdr, whose blocked status carries no note, a text's rule reads the pane's screen once, after the pane's read and
+// before any key, and takes the dialog's type from the kind's rule: at Claude's question the text is answered; at its
+// permission dialog the text is refused no_text with nothing sent, and a digit is answered with no screen read. A note
+// that names a type wins over the screen, which is then not read.
+func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		blockedAt(r, "claude", "")
+		r.setScreen("w1:p6", dialogSample(t, "claude-herdr-question.txt"))
+		if n := r.screenReads("w1:p6"); n != 0 {
+			t.Fatalf("precondition: %d screen reads of w1:p6 before the answer", n)
+		}
+		const want = "ANSWERED pj-rev (a text of 6 bytes, enter)"
+		if reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple"); err != nil || reply != want {
+			t.Fatalf("text at the question: %q, %v; want %q", reply, err, want)
+		}
+		if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "write Purple +enter" {
+			t.Errorf("sent into w1:p6: %q; want the text with Enter", s)
+		}
+		if n := r.screenReads("w1:p6"); n != 1 {
+			t.Errorf("screen reads of w1:p6 for the question's text: %d, want 1", n)
+		}
+
+		r.setScreen("w1:p6", dialogSample(t, "claude-herdr-permission.txt"))
+		_, err := r.dialogAnswer("a2", "pj-rev", wire.PromptCLI, nil, "No, do not")
+		why := "answer: pj-rev's permission dialog (claude) takes no text: keys answer it; nothing is sent"
+		if err == nil || refusalCode(err) != wire.AnswerNoText || err.Error() != why {
+			t.Fatalf("text at the permission: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerNoText, why)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 1 {
+			t.Errorf("the refused text sent into w1:p6: %q", s[1:])
+		}
+		if reply, err := r.dialogAnswer("a3", "pj-rev", wire.PromptCLI, []string{"1"}, ""); err != nil ||
+			reply != "ANSWERED pj-rev (1)" {
+			t.Fatalf("digit at the permission: %q, %v", reply, err)
+		}
+		if n := r.screenReads("w1:p6"); n != 2 {
+			t.Errorf("screen reads of w1:p6 after the permission's text and digit: %d, want 2 (the digit reads none)", n)
+		}
+
+		blockedAt(r, "claude", "question: answer: Which colour do you prefer?")
+		if reply, err := r.dialogAnswer("a4", "pj-rev", wire.PromptCLI, nil, "Teal"); err != nil ||
+			reply != "ANSWERED pj-rev (a text of 4 bytes, enter)" {
+			t.Fatalf("text with a question note over a permission screen: %q, %v", reply, err)
+		}
+		if n := r.screenReads("w1:p6"); n != 2 {
+			t.Errorf("screen reads of w1:p6 with a note that names a type: %d, want still 2", n)
 		}
 	})
 }
