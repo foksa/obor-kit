@@ -4,6 +4,10 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner): **No typing in place on the web screen** (a web terminal streaming keys, as T3 Code's integrated
+  terminal over a server-owned PTY): the page's prompt box stays the one input, and obor web keeps no PTY stream.
+  The rendered screen may hide the TUI's own input area instead (part of N6), where probe T-1812 shows each kind's
+  input rows can be told on screen; colours and links are decided on the same probe.
 - 2026-12-05 (owner, on the designer's `docs/ui/agent-control.md`): **the agent page becomes the console the design
   draws, and ships complete, not as a first step.** Answering a dialog: choices read from the screen as buttons plus a
   keypad that always works. **Chat view (a message reader per kind) is in the first complete release and the phone's
