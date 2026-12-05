@@ -1,8 +1,9 @@
 package web
 
 // The agent-session API (v1): the reads obor web and a later app share. Identity is (project, agent); a row's state is
-// the project's view, its screen is obor's one screen read (launch.Screen, as `obor read` uses it). A refusal carries
-// the closed code set of the API (docs/research/web-control-advice.md §1) so a client decides without reading prose:
+// the project's rows read (view.LoadRows: serve's answer, the config and the store's lane rows; no git and no ps), and
+// its screen is obor's one screen read (launch.Screen, as `obor read` uses it). A refusal carries the closed code set
+// of the API (docs/research/web-control-advice.md §1) so a client decides without reading prose:
 // blocked, no_agent, stopped, not_identified, disabled, serve_down and too_long. These reads produce no_agent (the
 // agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot
 // run: no screen reader, a terminal that is unreachable, or a request it cannot take); the writes' routes add blocked,
@@ -22,11 +23,8 @@ import (
 	"strconv"
 	"time"
 
-	"obor/internal/app/wire"
-	"obor/internal/config"
 	"obor/internal/launch"
 	"obor/internal/project"
-	"obor/internal/terminal"
 	"obor/internal/version"
 	"obor/internal/view"
 )
@@ -53,36 +51,6 @@ type Meta struct {
 	API   int    `json:"api"`
 	Obor  string `json:"obor"`
 	Build string `json:"build"`
-}
-
-// AgentRow is one agent of /api/v1/agents: its name (with the request's project, its identity), the role class a
-// client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's status, note and since
-// (epoch seconds; 0: none: no pane, or a stopped agent), what the API can do with it, and, when it can be prompted,
-// the longest prompt in bytes the project's terminal types whole (terminal.Descriptor.PromptMax; 0: none known, or
-// no prompt). A client reads Can, never the agent's kind or terminal.
-type AgentRow struct {
-	Name      string `json:"name"`
-	Role      string `json:"role"`
-	Task      string `json:"task,omitempty"`
-	Status    string `json:"status,omitempty"`
-	Note      string `json:"note,omitempty"`
-	Since     int64  `json:"since,omitempty"`
-	Can       Can    `json:"can"`
-	PromptMax int    `json:"prompt_max,omitempty"`
-}
-
-// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and messages. Prompt, interrupt and resume are
-// the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
-// with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
-// resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
-// a resume box, never a typed side prompt); answer and messages are false until their routes exist.
-type Can struct {
-	Screen    bool `json:"screen"`
-	Prompt    bool `json:"prompt"`
-	Interrupt bool `json:"interrupt"`
-	Resume    bool `json:"resume"`
-	Answer    bool `json:"answer"`
-	Messages  bool `json:"messages"`
 }
 
 // ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the agent's name and its pane's last lines.
@@ -123,21 +91,16 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 	defer cancel()
-	v, err := s.build(ctx, p.Root)
+	read, err := s.rowsRead(ctx, p.Root)
 	if err != nil {
 		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
 		return
 	}
-	if serveDown(v) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
+	if serveDown(read.Project) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
 		return
 	}
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
-		return
-	}
-	rows := agentRows(v, cfg, time.Now().Unix())
+	rows := agentRows(read, time.Now().Unix())
 	if rows == nil {
 		rows = []AgentRow{}
 	}
@@ -177,14 +140,14 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>: a server-sent stream of the agent's state. It polls
-// the view and the screen about once a second while the client stays, sends `status` with an AgentRow (the first, and
-// each change), and `screen` with a ScreenText (the first, and only when the text changed). A read that fails, a serve
-// that is down or answers for another project, or a row that leaves the view, sends `unavailable` with the cause's code
-// and the read it names (status or screen) once per failure spell. An unavailable invalidates that read's value only;
-// each value is current again when its own event arrives, and the first successful read after the spell sends the
-// current status and screen again, even unchanged. The status read reloads the project's config each poll, so can
-// follows a web.control change; a config that cannot be loaded is unavailable {disabled, status}. The start refuses a
-// down or foreign serve with serve_down and an agent the view does not list with no_agent.
+// the agent rows read and the screen about once a second while the client stays, sends `status` with an AgentRow (the
+// first, and each change), and `screen` with a ScreenText (the first, and only when the text changed). A read that
+// fails, a serve that is down or answers for another project, or a row that leaves the read, sends `unavailable` with
+// the cause's code and the read it names (status or screen) once per failure spell. An unavailable invalidates that
+// read's value only; each value is current again when its own event arrives, and the first successful read after the
+// spell sends the current status and screen again, even unchanged. The status read reloads the project's config each
+// poll, so can follows a web.control change; a config that cannot be loaded is unavailable {disabled, status}. The
+// start refuses a down or foreign serve with serve_down and an agent the read does not list with no_agent.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -195,23 +158,18 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusBadRequest, codeNoAgent, "missing agent")
 		return
 	}
-	cfg, err := config.Load(p.Root)
-	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-	v, err := s.build(ctx, p.Root)
+	read, err := s.rowsRead(ctx, p.Root)
 	cancel()
 	if err != nil {
 		refuseV1(w, http.StatusServiceUnavailable, codeDisabled, err.Error())
 		return
 	}
-	if serveDown(v) {
-		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(v))
+	if serveDown(read.Project) {
+		refuseV1(w, http.StatusServiceUnavailable, codeServeDown, serveDownMsg(read.Project))
 		return
 	}
-	if _, found := agentRowIn(v, cfg, agent, time.Now().Unix()); !found {
+	if _, found := agentRowIn(read, agent, time.Now().Unix()); !found {
 		refuseV1(w, http.StatusNotFound, codeNoAgent, "no such agent: "+agent)
 		return
 	}
@@ -236,19 +194,12 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	failingStatus, failingScreen := false, false
 	for {
-		cfg, cerr := config.Load(p.Root)
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-		var v view.Project
-		var err error
-		if cerr == nil {
-			v, err = s.build(ctx, p.Root)
-		} else {
-			err = cerr
-		}
+		read, err := s.rowsRead(ctx, p.Root)
 		cancel()
 		row, found := AgentRow{}, false
 		if err == nil {
-			row, found = agentRowIn(v, cfg, agent, time.Now().Unix())
+			row, found = agentRowIn(read, agent, time.Now().Unix())
 		}
 		switch {
 		case err != nil:
@@ -259,9 +210,9 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 				reset()
 			}
 			failingStatus = true
-		case serveDown(v):
+		case serveDown(read.Project):
 			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(v)}) {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(read.Project)}) {
 					return
 				}
 				reset()
@@ -395,84 +346,4 @@ func writeEvent(w http.ResponseWriter, fl http.Flusher, event string, v any) boo
 	}
 	fl.Flush()
 	return true
-}
-
-// agentRows is v's agents as /api/v1/agents lists them: the lead, then the role agents (the integrator "integrator",
-// every other one "role"), then each lane's agent (role "worker", or "drive" when cfg names it the lane's drive
-// agent). The order is the view's.
-func agentRows(v view.Project, cfg *config.Config, now int64) []AgentRow {
-	out := []AgentRow{}
-	if v.Lead != nil {
-		l := v.Lead
-		out = append(out, agentRow(l.Agent, wire.RoleLead, "", l.Status, l.Note, l.Age, now, cfg))
-	}
-	for _, r := range v.Roles {
-		out = append(out, agentRow(r.Agent, wire.RoleClass(r.Role), "", r.Status, r.Note, r.Age, now, cfg))
-	}
-	for _, l := range v.Lanes {
-		if l.Agent == "" {
-			continue
-		}
-		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, cfg))
-	}
-	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
-		for i := range out {
-			if out[i].Can.Prompt {
-				out[i].PromptMax = t.PromptMax
-			}
-		}
-	}
-	return out
-}
-
-// agentRowIn is agent's row of v: ok false when the view lists no such agent.
-func agentRowIn(v view.Project, cfg *config.Config, agent string, now int64) (AgentRow, bool) {
-	for _, row := range agentRows(v, cfg, now) {
-		if row.Name == agent {
-			return row, true
-		}
-	}
-	return AgentRow{}, false
-}
-
-// agentRow is one row: Since is the status's age back from now for a live pane (a stopped agent's stop time is
-// unknown, so it has none), and Can is by role class and web.control.
-func agentRow(name, role, task, status, note string, age, now int64, cfg *config.Config) AgentRow {
-	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role, cfg)}
-	if status != "" && status != view.RoleStopped {
-		row.Since = now - age
-	}
-	return row
-}
-
-// canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt and resume
-// from the one web rule (wire.WebControls); no answer or messages yet.
-func canOf(role string, cfg *config.Config) Can {
-	web := wire.WebControls(role, cfg)
-	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}
-}
-
-// laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.
-func laneRole(cfg *config.Config, l view.Lane) string {
-	if cfg != nil {
-		if info, ok := cfg.AgentLookup(l.Agent, ""); ok {
-			return wire.RoleClass(info.Role)
-		}
-	}
-	return wire.RoleWorker
-}
-
-// laneAge is the lane agent's pane status age as serve saw it (0: no entry in the view).
-func laneAge(v view.Project, l view.Lane) int64 {
-	for _, a := range v.Agents {
-		if a.Name == l.Agent && a.Lane == l.Name {
-			return a.Age
-		}
-	}
-	for _, a := range v.Agents {
-		if a.Name == l.Agent {
-			return a.Age
-		}
-	}
-	return 0
 }

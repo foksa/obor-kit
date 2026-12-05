@@ -1,0 +1,132 @@
+package web
+
+// The agent rows: what /api/v1/agents lists and a stream's status event carries, built from the narrow rows read
+// (view.LoadRows: serve's answer, the config and the store's lane rows; no git and no ps).
+
+import (
+	"context"
+
+	"obor/internal/app/wire"
+	"obor/internal/config"
+	"obor/internal/terminal"
+	"obor/internal/view"
+)
+
+// AgentRow is one agent of /api/v1/agents: its name (with the request's project, its identity), the role class a
+// client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's status, note and since
+// (epoch seconds; 0: none: no pane, or a stopped agent), what the API can do with it, and, when it can be prompted,
+// the longest prompt in bytes the project's terminal types whole (terminal.Descriptor.PromptMax; 0: none known, or
+// no prompt). A client reads Can, never the agent's kind or terminal.
+type AgentRow struct {
+	Name      string `json:"name"`
+	Role      string `json:"role"`
+	Task      string `json:"task,omitempty"`
+	Status    string `json:"status,omitempty"`
+	Note      string `json:"note,omitempty"`
+	Since     int64  `json:"since,omitempty"`
+	Can       Can    `json:"can"`
+	PromptMax int    `json:"prompt_max,omitempty"`
+}
+
+// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and messages. Prompt, interrupt and resume are
+// the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
+// with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
+// resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
+// a resume box, never a typed side prompt); answer and messages are false until their routes exist.
+type Can struct {
+	Screen    bool `json:"screen"`
+	Prompt    bool `json:"prompt"`
+	Interrupt bool `json:"interrupt"`
+	Resume    bool `json:"resume"`
+	Answer    bool `json:"answer"`
+	Messages  bool `json:"messages"`
+}
+
+// rowsRead is the agent rows' narrow read: Server.Rows when a caller supplies it, view.LoadRows otherwise.
+func (s *Server) rowsRead(ctx context.Context, root string) (view.Rows, error) {
+	if s.Rows != nil {
+		return s.Rows(ctx, root)
+	}
+	return view.LoadRows(ctx, root)
+}
+
+// agentRows is the read's agents as /api/v1/agents lists them: the lead, then the role agents (the integrator
+// "integrator", every other one "role"), then each lane's agent (role "worker", or "drive" when cfg names it the
+// lane's drive agent). The order is the read's.
+func agentRows(read view.Rows, now int64) []AgentRow {
+	v, cfg := read.Project, read.Config
+	out := []AgentRow{}
+	if v.Lead != nil {
+		l := v.Lead
+		out = append(out, agentRow(l.Agent, wire.RoleLead, "", l.Status, l.Note, l.Age, now, cfg))
+	}
+	for _, r := range v.Roles {
+		out = append(out, agentRow(r.Agent, wire.RoleClass(r.Role), "", r.Status, r.Note, r.Age, now, cfg))
+	}
+	for _, l := range v.Lanes {
+		if l.Agent == "" {
+			continue
+		}
+		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, cfg))
+	}
+	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
+		for i := range out {
+			if out[i].Can.Prompt {
+				out[i].PromptMax = t.PromptMax
+			}
+		}
+	}
+	return out
+}
+
+// agentRowIn is agent's row of read: ok false when the read lists no such agent.
+func agentRowIn(read view.Rows, agent string, now int64) (AgentRow, bool) {
+	for _, row := range agentRows(read, now) {
+		if row.Name == agent {
+			return row, true
+		}
+	}
+	return AgentRow{}, false
+}
+
+// agentRow is one row: Since is the status's age back from now for a live pane (a stopped agent's stop time is
+// unknown, so it has none), and Can is by role class and web.control.
+func agentRow(name, role, task, status, note string, age, now int64, cfg *config.Config) AgentRow {
+	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role, cfg)}
+	if status != "" && status != view.RoleStopped {
+		row.Since = now - age
+	}
+	return row
+}
+
+// canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt and resume
+// from the one web rule (wire.WebControls); no answer or messages yet.
+func canOf(role string, cfg *config.Config) Can {
+	web := wire.WebControls(role, cfg)
+	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}
+}
+
+// laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.
+func laneRole(cfg *config.Config, l view.Lane) string {
+	if cfg != nil {
+		if info, ok := cfg.AgentLookup(l.Agent, ""); ok {
+			return wire.RoleClass(info.Role)
+		}
+	}
+	return wire.RoleWorker
+}
+
+// laneAge is the lane agent's pane status age as serve saw it (0: no entry in the read).
+func laneAge(v view.Project, l view.Lane) int64 {
+	for _, a := range v.Agents {
+		if a.Name == l.Agent && a.Lane == l.Name {
+			return a.Age
+		}
+	}
+	for _, a := range v.Agents {
+		if a.Name == l.Agent {
+			return a.Age
+		}
+	}
+	return 0
+}

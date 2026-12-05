@@ -18,6 +18,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
@@ -80,7 +81,7 @@ func TestAgentsAPI(t *testing.T) {
 		Agents: []wire.AgentStatus{{Name: worker, Lane: "L-01", Task: "T-01", Status: "working", Age: 30},
 			{Name: drive, Lane: "L-02", Task: "T-02", Status: "idle", Age: 10}}}
 	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-		Build: func(context.Context, string) (view.Project, error) { return v, nil }}
+		Rows: rowsOf(p, narrowView(v))}
 	before := time.Now().Unix()
 	r := get(t, s.Handler(), "/api/v1/agents?project=pj")
 	after := time.Now().Unix()
@@ -157,6 +158,43 @@ func TestAgentsAPI(t *testing.T) {
 			t.Errorf("%s prompt_max %d with web.control on, want %d", w.name, rows[i].PromptMax, wantMax)
 		}
 	}
+}
+
+// TestAgentRowsAreTheViews: the agents route and a stream's first status give the fixture's rows as the overview built
+// them: the same agents in the same order with the same role, task, status, note, can and prompt limit (since is the
+// moment of the read).
+func TestAgentRowsAreTheViews(t *testing.T) {
+	p, want, s := fixture(t)
+	full := agentRows(view.Rows{Project: want, Config: p.Cfg()}, time.Now().Unix())
+	same := func(name string, got, want []AgentRow) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("%s: %d rows, want the view's %d: %+v", name, len(got), len(want), got)
+		}
+		for i := range want {
+			g, w := got[i], want[i]
+			if g.Name != w.Name || g.Role != w.Role || g.Task != w.Task || g.Status != w.Status || g.Note != w.Note ||
+				g.Can != w.Can || g.PromptMax != w.PromptMax {
+				t.Errorf("%s: row %d %+v, want the view's %+v", name, i, g, w)
+			}
+			if d := g.Since - w.Since; d < -2 || d > 2 {
+				t.Errorf("%s: %s since %d, want the view's %d", name, g.Name, g.Since, w.Since)
+			}
+		}
+	}
+	r := get(t, s.Handler(), "/api/v1/agents?project=pj")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agents: %d %s", r.Code, r.Body.String())
+	}
+	var rows []AgentRow
+	decode(t, r, &rows)
+	same("/api/v1/agents", rows, full)
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	status := statusRow(t, waitEvent(t, streamEvents(t, s, "pj-l1"), "status", 3*time.Second))
+	same("the stream's status", []AgentRow{status}, slices.DeleteFunc(slices.Clone(full), func(r AgentRow) bool {
+		return r.Name != "pj-l1"
+	}))
 }
 
 // TestScreenAPI: /api/v1/agent/screen answers with the agent's name and its pane lines through the injected read; lines
@@ -428,20 +466,21 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 }
 
-// TestStreamStatusBuildIsUnavailable: a failed status build sends one unavailable (disabled, read status, its prose);
-// the stream keeps polling without a second one, and the first successful build after it sends the current status
+// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (disabled, read status, its prose);
+// the stream keeps polling without a second one, and the first successful read after it sends the current status
 // again even unchanged.
-func TestStreamStatusBuildIsUnavailable(t *testing.T) {
-	_, want, s := fixture(t)
+func TestStreamStatusReadIsUnavailable(t *testing.T) {
+	p, want, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	ok := rowsOf(p, narrowView(want))
+	s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return view.Project{}, fmt.Errorf("config: cannot read the project")
+			return view.Rows{}, fmt.Errorf("config: cannot read the project")
 		}
-		return want, nil
+		return ok(ctx, root)
 	}
 	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
 	s.StreamPoll = 20 * time.Millisecond
@@ -527,13 +566,18 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"}}
 	var mu sync.Mutex
 	gone := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	s.Rows = func(context.Context, string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		v := up
 		if gone {
-			return down, nil
+			v = down
 		}
-		return up, nil
+		cfg, err := config.Load(p.Root)
+		if err != nil {
+			return view.Rows{}, err
+		}
+		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
 	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
 	s.StreamPoll = 20 * time.Millisecond
@@ -566,20 +610,25 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 	p, up, s := fixture(t)
 	worker := "pj-l1"
-	if _, found := agentRowIn(up, p.Cfg(), worker, time.Now().Unix()); !found {
+	if _, found := agentRowIn(view.Rows{Project: up, Config: p.Cfg()}, worker, time.Now().Unix()); !found {
 		t.Fatalf("precondition: the view lists the lane's worker %s", worker)
 	}
 	down := view.Project{Serve: view.Serve{Error: "obor serve is not running"},
 		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}}}}
 	var mu sync.Mutex
 	gone := false
-	s.Build = func(context.Context, string) (view.Project, error) {
+	s.Rows = func(context.Context, string) (view.Rows, error) {
 		mu.Lock()
 		defer mu.Unlock()
+		v := up
 		if gone {
-			return down, nil
+			v = down
 		}
-		return up, nil
+		cfg, err := config.Load(p.Root)
+		if err != nil {
+			return view.Rows{}, err
+		}
+		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
 	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
 	s.StreamPoll = 20 * time.Millisecond
@@ -609,10 +658,8 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 // TestAgentsAPIServeDown: a project whose serve is down is refused with serve_down, never a 200 list that leaves out
 // its lead and role agents.
 func TestAgentsAPIServeDown(t *testing.T) {
-	_, _, s := fixture(t)
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
-	}
+	p, _, s := fixture(t)
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("/api/v1/agents with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)
@@ -622,10 +669,8 @@ func TestAgentsAPIServeDown(t *testing.T) {
 // TestAgentsAPIWrongProjectIsServeDown: a serve that answers for another project is serve_down too: its answer is not
 // this project's complete agent list.
 func TestAgentsAPIWrongProjectIsServeDown(t *testing.T) {
-	_, _, s := fixture(t)
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Up: true}}, nil
-	}
+	p, _, s := fixture(t)
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Up: true}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agents?project=pj"))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("/api/v1/agents for another project: %d %q %q, want 503 %q and its prose", status, code, msg, codeServeDown)
@@ -640,9 +685,7 @@ func TestStreamStartServeDown(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names the lead")
 	}
-	s.Build = func(context.Context, string) (view.Project, error) {
-		return view.Project{Serve: view.Serve{Error: "obor serve is not running"}}, nil
-	}
+	s.Rows = rowsOf(p, view.Project{Serve: view.Serve{Error: "obor serve is not running"}})
 	status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+lead))
 	if status != http.StatusServiceUnavailable || code != codeServeDown || msg == "" {
 		t.Errorf("stream start with serve down: %d %q %q, want 503 %q and serve's prose", status, code, msg, codeServeDown)

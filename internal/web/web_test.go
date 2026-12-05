@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"obor/internal/app/event"
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/project"
@@ -85,6 +86,7 @@ func fixture(t *testing.T) (*testkit.Project, view.Project, *Server) {
 	s := &Server{
 		Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
 		Build:    func(context.Context, string) (view.Project, error) { return want, nil },
+		Rows:     rowsOf(p, narrowView(want)),
 		Task: func(context.Context, string) (view.Detail, error) {
 			return view.Detail{Root: p.Root, Project: want}, nil
 		},
@@ -95,6 +97,29 @@ func fixture(t *testing.T) (*testkit.Project, view.Project, *Server) {
 		Events: 20,
 	}
 	return p, want, s
+}
+
+// rowsOf is a test server's agent rows read: the row fields of v and the project's config as it is on disk now (the
+// stream reloads it each poll, so a web.control change reaches an open stream).
+func rowsOf(p *testkit.Project, v view.Project) func(context.Context, string) (view.Rows, error) {
+	return func(context.Context, string) (view.Rows, error) {
+		cfg, err := config.Load(p.Root)
+		if err != nil {
+			return view.Rows{}, err
+		}
+		return view.Rows{Project: v, Config: cfg}, nil
+	}
+}
+
+// narrowView is v as the agent rows read fills it: serve's answer, the lead and role agents, serve's agents and each
+// lane's agent with its task and pane status. A lane's git state and the overview's fields are left empty.
+func narrowView(v view.Project) view.Project {
+	lanes := make([]view.Lane, 0, len(v.Lanes))
+	for _, l := range v.Lanes {
+		lanes = append(lanes, view.Lane{Lane: port.Lane{Name: l.Name, Task: l.Task, Agent: l.Agent},
+			AgentStatus: l.AgentStatus, AgentNote: l.AgentNote})
+	}
+	return view.Project{Serve: v.Serve, Lead: v.Lead, Roles: v.Roles, Agents: v.Agents, Lanes: lanes}
 }
 
 // fact is a needs-you record of task, as serve's status lists it.
