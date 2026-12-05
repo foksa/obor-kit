@@ -5,7 +5,7 @@ import Fleet from "./Fleet.svelte";
 import { flush, json, stubBrowser } from "../ui/testkit";
 
 // The fleet page in jsdom on a stubbed /api/projects: a project card's waiting chip links to the agent's console and
-// is labelled Answer.
+// is labelled by its wait: Answer at a dialog, Resume for an interrupted worker, Reply for the lead's owner wait.
 
 beforeAll(() => stubBrowser());
 
@@ -40,12 +40,16 @@ async function render(list: ProjectsEntry[]) {
 }
 
 describe("the fleet page", () => {
-  test("a waiting chip: labelled Answer, opening the agent's console, its wait in words", async () => {
-    const t = await render([entry({ waiting: [{ agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, note: "question: Layout" }] })]);
+  test("waiting chips open the agent's console and say the wait's action: a dialog Answer, an interrupted worker Resume, the lead's owner wait Reply", async () => {
+    const t = await render([entry({ waiting: [
+      { agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, note: "question: Layout" },
+      { agent: "pj-l2", role: "worker", lane: "L-02", waits: "owner", waits_why: "you interrupted it" },
+      { agent: "pj-lead", role: "lead", waits: "owner", waits_why: "pick a layout" },
+    ] })]);
     const chips = [...t.querySelectorAll<HTMLAnchorElement>("[aria-label='Waiting for you'] a.wait")];
-    expect(chips.length, "precondition: one chip").toBe(1);
-    expect(chips[0].querySelector(".act")?.textContent).toBe("Answer");
-    expect(chips[0].getAttribute("href")).toBe("#/a/pj/pj-l1");
+    expect(chips.length, "precondition: three chips").toBe(3);
+    expect(chips.map((c) => c.getAttribute("href"))).toEqual(["#/a/pj/pj-l1", "#/a/pj/pj-l2", "#/a/pj/pj-lead"]);
+    expect(chips.map((c) => c.querySelector(".act")?.textContent)).toEqual(["Answer", "Resume", "Reply"]);
     expect(chips[0].textContent).toContain("waiting for you: pj-l1");
   });
 });

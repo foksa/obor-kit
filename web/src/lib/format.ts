@@ -1,5 +1,7 @@
 // Wording: durations and times as a person says them, log lines without obor's prefixes, a state's tone.
 
+import type { Waiting } from "../client/types";
+
 export const now = () => Date.now() / 1000;
 
 // unixOf is an RFC 3339 time as epoch seconds (0: none or unreadable).
@@ -70,6 +72,15 @@ export const WAITING = "waiting for you";
 export function agentStatusText(status: string | undefined, age?: number): string {
   if (status !== "blocked") return status || "";
   return age ? WAITING + " " + dur(age) : WAITING;
+}
+
+// waitAction is the word on a waiting agent's link (Fleet's chip, a project's wait row), the action its console offers:
+// Answer at a dialog (blocked wins when the entry also waits on the owner), Resume for a lane worker that waits on the
+// owner's word (interrupted), Reply for any other wait on the owner (the lead's `obor idle --owner`: its console has a
+// prompt box).
+export function waitAction(w: Waiting): "Answer" | "Resume" | "Reply" {
+  if (w.blocked || !w.waits) return "Answer";
+  return w.role === "worker" ? "Resume" : "Reply";
 }
 
 // splitTasks is a watch's task field ("T-1, T-2" or "T-1 T-2") as its task ids.

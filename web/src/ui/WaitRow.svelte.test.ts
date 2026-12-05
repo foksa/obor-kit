@@ -5,7 +5,7 @@ import WaitRow from "./WaitRow.svelte";
 import { flush } from "./testkit";
 
 // WaitRow in jsdom: a waiting agent's row in "Needs you" (agent, role, lane, since, note) and its one action, a link
-// to the agent's console: Answer, or Resume for an interrupted worker.
+// to the agent's console: Answer at a dialog, Resume for an interrupted worker, Reply for the lead's owner wait.
 
 let cleanup: (() => void) | undefined;
 afterEach(() => {
@@ -48,11 +48,15 @@ describe("WaitRow", () => {
     expect(t.querySelector("time")?.textContent, "since its wait").toBe("30s");
   });
 
-  test("a lead waiting on the owner, and a worker both interrupted and at a dialog: Answer", async () => {
-    let t = await render({ agent: "pj-lead", role: "lead", waits: "owner", waits_since: now() - 30 });
-    expect(action(t)?.textContent, "a lead").toBe("Answer");
-    cleanup?.();
-    t = await render({ agent: "pj-l2", role: "worker", lane: "L-02", blocked: true, waits: "owner", since: now() - 30 });
-    expect(action(t)?.textContent, "the dialog first").toBe("Answer");
+  test("a lead waiting on the owner (no dialog): Reply opening its console, serve's why as the note", async () => {
+    const t = await render({ agent: "pj-lead", role: "lead", waits: "owner", waits_since: now() - 30, waits_why: "pick a layout" });
+    expect(action(t)?.textContent).toBe("Reply");
+    expect(action(t)?.getAttribute("href")).toBe("#/a/pj/pj-lead");
+    expect(t.querySelector(".note")?.textContent, "serve's why").toBe("pick a layout");
+  });
+
+  test("a worker both interrupted and at a dialog: Answer, the dialog first", async () => {
+    const t = await render({ agent: "pj-l2", role: "worker", lane: "L-02", blocked: true, waits: "owner", since: now() - 30 });
+    expect(action(t)?.textContent).toBe("Answer");
   });
 });

@@ -1,24 +1,17 @@
-<script lang="ts" module>
-  import type { Waiting } from "../client/types";
-
-  // actOf is what a waiting agent's row offers: Resume for a lane worker that waits on the owner's word (interrupted,
-  // not at a dialog), Answer for the rest (its console brings the Answer panel up while the agent is blocked).
-  export const actOf = (w: Waiting): "Answer" | "Resume" =>
-    w.role === "worker" && !w.blocked && !!w.waits ? "Resume" : "Answer";
-</script>
-
 <script lang="ts">
   // WaitRow is one agent waiting for the owner in a project's "Needs you": the agent, its role and lane, since when,
-  // its note (the pane's, or serve's why), and the one action, a link to its console.
+  // its note (the pane's, or serve's why), and the one action (waitAction: Answer, Resume or Reply), a link to its
+  // console.
+  import type { Waiting } from "../client/types";
   import { href } from "../lib/route";
-  import { roleName } from "../lib/format";
+  import { roleName, waitAction } from "../lib/format";
   import Dot from "./Dot.svelte";
   import AgentLink from "./AgentLink.svelte";
   import Note from "./Note.svelte";
   import Rel from "./Rel.svelte";
 
   let { project, w }: { project: string; w: Waiting } = $props();
-  const act = $derived(actOf(w));
+  const act = $derived(waitAction(w));
   const since = $derived(w.since || w.waits_since);
   const note = $derived(w.note || w.waits_why || "");
 </script>
