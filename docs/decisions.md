@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (owner, tried two Rex windows: shrinking one resized the other's content): **no real reflow by resizing
+  the pane** on any terminal (no sized client, no "fit the pane to this panel" action): a resize disturbs every other
+  view of the pane. The page's own reflow is the only narrow view; push vs poll stays open on its own.
 - 2026-12-05 (owner, against the recommendation): **no font scaling of the Screen, also not a bounded desktop step**
   (advice `docs/research/narrow-screen-advice.md` option F, 10 px floor): the Screen stays at its size and the page's
   reflow handles any gap.
