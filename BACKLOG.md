@@ -46,7 +46,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   screen read), T-1770 (A, `obor prompt`), T-1771 (B, `obor interrupt`), T-1772 (D, v1 reads, after T-1769), T-1773
   (G, frontend split, after T-1768); watch on A/B/D → E (v1 writes), F (`web.control`), then H (agent page). Later:
   T-1772 merged, RV-317 closed (T-1774/T-1775); T-1768 merged: `ui-sdk` skill seen by claude/codex/opencode/pi
-  workers (live rows CC-L11, CX-L5, OC-L9, PI-L16); T-1773 merged; T-1776 (UI SDK form components, Setup). Later:
+  workers (live rows CC-L11, CX-L5, OC-L9, PI-L16, agy AG-L18); T-1773, T-1776/T-1781 (UI SDK form components),
+  T-1782 (web.css + token map), T-1770 (`obor prompt`), T-1771/T-1779/T-1780 (`obor interrupt`) merged; RV-318..RV-320
+  closed. In flight: T-1783 (E, v1 writes), T-1784 (F, `web.control`), T-1785 (H, agent page, after E/F); RV-321. Later:
   I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
@@ -83,6 +85,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   until its next prompt. Fold into phase 6's context % (status-line JSON).
 - (T-563) OpenCode usage % is not read (its session store is not parsed; resets come from the plugin's `rate_limit` error, the done reminder from the token mtime, T-1499). Parsing it would also give OpenCode role agents the done reminder (T-1348/T-1353 need a last-activity time; RV-215 verify #1, accepted).
 ## Concerns
+- (RV-321 design, 12-05) Owner-prompt live rows run on herdr only, and OP-L3 gates on 2 KB while 8/16 KB are informational though `PromptMax` admits 16 KB: make the admitted limit follow a gated measurement per terminal and kind.
 - (RV-319 design, 12-05) The interrupt wait's evidence enum routes unconditional fold-time deletes through a predicate that always accepts them (`internal/app/interrupt.go` ~158-180): narrow it to the cases that differ, with the next task there.
 - (RV-317 design, 12-05) Each v1 stream subscriber rebuilds the whole project view per poll (lane git reads, a process scan; `internal/web/session.go` ~200): fine for one phone; a narrower shared read before several session clients (the app). T-1774 measures one poll.
 - RV-303 (12-03): the test-cut review audited the deleted tests the reports cited, not every deletion; a lost

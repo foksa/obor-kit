@@ -147,6 +147,11 @@ func TestInterruptRefused(t *testing.T) {
 			if got := refusalCode(err); got != c.code {
 				t.Errorf("interrupt %s: code %q (err %v), want %q", c.agent, got, err, c.code)
 			}
+			var r *wire.Refusal
+			if !errors.As(err, &r) || r.Code != c.code {
+				t.Errorf("interrupt %s: %v is not a wire.Refusal with code %q: the socket carries no code", c.agent, err,
+					c.code)
+			}
 			if events := fa.Events(); len(events) != 0 {
 				t.Errorf("the launcher got %v, want nothing", events)
 			}
