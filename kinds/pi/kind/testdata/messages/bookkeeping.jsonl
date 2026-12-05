@@ -1,0 +1,11 @@
+{"type":"session","version":3,"id":"s1","timestamp":"2026-12-05T10:00:00.250Z","cwd":"/w"}
+{"type":"model_change","id":"m1","parentId":null,"timestamp":"2026-12-05T10:00:01.250Z","provider":"anthropic","modelId":"claude-sonnet-5-5"}
+{"type":"thinking_level_change","id":"m2","parentId":"m1","timestamp":"2026-12-05T10:00:02.250Z","thinkingLevel":"high"}
+{"type":"session_info","id":"m3","parentId":"m2","timestamp":"2026-12-05T10:00:03.250Z","name":"Refactor auth"}
+{"type":"message","id":"m4","parentId":"m3","timestamp":"2026-12-05T10:00:04.250Z","message":{"role":"system","content":"","sections":{"preamble":"You are an expert coding assistant."},"timestamp":1795940404000}}
+{"type":"usage","id":"m5","parentId":"m4","timestamp":"2026-12-05T10:00:05.250Z","kind":"cache_warm","usage":{"input":0,"output":0,"totalTokens":50000}}
+{"type":"custom","id":"m6","parentId":"m5","timestamp":"2026-12-05T10:00:06.250Z","customType":"my-extension","data":{"count":42}}
+{"type":"label","id":"m7","parentId":"m6","timestamp":"2026-12-05T10:00:07.250Z","targetId":"m4","label":"checkpoint-1"}
+{"type":"context_edit","id":"m8","parentId":"m7","timestamp":"2026-12-05T10:00:08.250Z","targetId":"m4","replacement":null}
+{"type":"compaction","id":"m9","parentId":"m8","timestamp":"2026-12-05T10:00:09.250Z","summary":"User discussed X.","firstKeptEntryId":"m4","tokensBefore":50000}
+{"type":"branch_summary","id":"m10","parentId":"m4","timestamp":"2026-12-05T10:00:10.250Z","fromId":"m9","summary":"Branch explored approach A."}
