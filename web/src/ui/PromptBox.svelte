@@ -12,8 +12,11 @@
   // is a touch-sized icon, still named by action. send gets the text; the box is read-only until it settles and never
   // empties itself: text is bindable, and the caller, which owns the draft, empties it. pending (a send of the
   // caller's to this box's target is not answered yet) keeps it read-only and sending nothing too; blocked (the caller
-  // holds new sends to this target, and says why on its status line) sends nothing but leaves the text editable.
+  // holds new sends to this target, and says why on its status line) sends nothing but leaves the text editable. A
+  // non-empty option is a checkbox of that name beside the button (on: bindable; the caller reads it on send and turns
+  // it off).
   import { Button } from "@ui-sdk/svelte/button";
+  import { Checkbox, CheckboxIndicator } from "@ui-sdk/svelte/checkbox";
   import { Field, FieldLabel } from "@ui-sdk/svelte/field";
   import { Textarea } from "@ui-sdk/svelte/textarea";
   import { tooLong } from "../client/session";
@@ -28,11 +31,13 @@
     pending?: boolean;
     blocked?: boolean;
     text?: string;
+    option?: string;
+    on?: boolean;
   }
 
   let {
     label, send, limit = 0, placeholder = undefined, action = "Send", disabled = false, pending = false,
-    blocked = false, text = $bindable(""),
+    blocked = false, text = $bindable(""), option = "", on = $bindable(false),
   }: Props = $props();
 
   let sending = $state(false);
@@ -68,6 +73,14 @@
       style="max-height: calc({LINES}lh + 18px); overflow-y: auto" />
   </Field>
   <span class="pcount small" class:bad={over} aria-live="polite">{#if near}{over ? "too long: " : ""}{bytes} / {limit} bytes{/if}</span>
+  {#if option}
+    <label class="poption small" data-slot="label">
+      <Checkbox bind:checked={() => on, (v) => (on = v === true)} disabled={sending || pending || disabled}>
+        <CheckboxIndicator />
+      </Checkbox>
+      {option}
+    </label>
+  {/if}
   <Button class="btn primary psend" aria-label={action} title="{action} (⌘/Ctrl+Enter)"
     disabled={empty || over || pending || blocked || disabled} onclick={submit} pendingAnnouncement="Sending">
     <span class="pword">{action}</span>
@@ -92,8 +105,12 @@
   .pcount:empty { padding: 0; }
   .pcount.bad { color: var(--bad); }
   .pbox :global(.psend) { flex: none; height: var(--ui-touch); }
+  .poption { flex: none; align-self: center; color: var(--muted); white-space: nowrap; cursor: pointer; }
   .picon { display: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   @media (max-width: 700px) {
+    /* the option takes its own line over the box, so the box keeps the width */
+    .pbox:has(.poption) { flex-wrap: wrap; }
+    .poption { order: -1; flex-basis: 100%; justify-content: flex-end; }
     .pbox :global(.psend) { width: var(--ui-touch); padding: 0; justify-content: center; }
     .pword { display: none; }
     .picon { display: block; }

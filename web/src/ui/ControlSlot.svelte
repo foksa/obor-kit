@@ -22,6 +22,26 @@
     return row.can.prompt ? "prompt" : "";
   }
 
+  // placeholderOf is the prompt box's placeholder: while the agent works, what it does with a prompt typed now (its
+  // row's while_working: steers reads it after its current step, queued after its turn); idle or unknown, where it goes.
+  export function placeholderOf(row: AgentRow, agent: string): string {
+    if (row.status === "working" && row.while_working === "steers") return `Prompt ${agent} — it reads this after its current step`;
+    if (row.status === "working" && row.while_working === "queued") return `Prompt ${agent} — it reads this after its turn`;
+    return `Prompt ${agent} — typed into its pane as yours`;
+  }
+
+  // replaceOffered is whether the prompt box offers "Replace its input line": the agent's kind restores the interrupted
+  // prompt into its input line, and this page's newest done send of the two that matter is an interrupt to it, not a
+  // prompt that replaced its input line (settled: newest first).
+  export function replaceOffered(row: AgentRow, w: Writes, agent: string): boolean {
+    if (row.after_interrupt !== "restores") return false;
+    for (const s of w.settled) {
+      if (s.target.kind === "interrupt" && s.target.agent === agent) return true;
+      if (s.target.kind === "prompt" && s.target.agent === agent && s.target.clear) return false;
+    }
+    return false;
+  }
+
   // canInterruptNow is whether the header offers Interrupt: the row allows it and the agent works or waits.
   export const canInterruptNow = (row: AgentRow | null) =>
     !!row?.can.interrupt && (row.status === "working" || row.status === "blocked");
@@ -44,7 +64,11 @@
   // labelled with its target unless that target's control is on screen) over the one control the agent takes now
   // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
-  // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The Answer panel reads
+  // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The prompt box's
+  // placeholder says what the agent does with a prompt typed now (placeholderOf); after an interrupt from this page to a
+  // kind that restores the interrupted prompt into its input line, it offers "Replace its input line" for one send
+  // (replaceOffered: the prompt goes with clear; serve's line for a cleared input with nothing typed shows as its
+  // refusal, the draft kept). The Answer panel reads
   // its choices from rows (the screen's current rows) and presses each key as one send through the answer route, its
   // keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
@@ -101,6 +125,19 @@
   const held = (t: Target) => unresolved(writes, t);
   const pending = (t: Target) => sentTo(writes, t)?.state === "pending";
   const send = (t: Target, text: string) => submit(get, set, write, t, text, newId());
+  // "Replace its input line" goes with one send (clear), then turns off
+  let replace = $state(false);
+  const offered = $derived(!!row && replaceOffered(row, writes, agent));
+  // it never carries over to another agent or to a later offer
+  $effect.pre(() => {
+    void [agent, offered];
+    return () => (replace = false);
+  });
+  function sendPrompt(text: string) {
+    const clear = offered && replace;
+    replace = false;
+    return send(clear ? { kind: "prompt", agent, clear } : promptTo, text);
+  }
   const retry = (s: Sent) => submit(get, set, write, s.target, s.text, s.callId);
   const press = async (keys: string[], text?: string) =>
     (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
@@ -147,7 +184,8 @@
   {#if control === "prompt" && row}
     <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
       bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
-      placeholder="Prompt {agent} — typed into its pane as yours" send={(t) => send(promptTo, t)} />
+      placeholder={placeholderOf(row, agent)} option={offered ? "Replace its input line" : ""} bind:on={replace}
+      send={sendPrompt} />
   {:else if control === "resume"}
     {#if resumeOpen}
       {#key task}
