@@ -2,7 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { createClient } from "../client/api";
 import {
-  BLOCKED_MS, emptyWrites, noEvidence, observe, settle, writeTo, type Evidence, type Writes,
+  BLOCKED_MS, emptyWrites, noEvidence, observe, restoreWrites, settle, writeTo, type Evidence, type Writes,
 } from "../client/session";
 import type { AgentRow } from "../client/types";
 import { rows as sgrRows, type Row } from "../lib/sgr";
@@ -27,15 +27,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(row: AgentRow | null, rows: Row[] = []) {
+async function render(row: AgentRow | null, rows: Row[] = [], session = "", writes: Writes = emptyWrites()) {
   let ids = 0;
   const props = $state({
     project: "pj",
     agent: row?.name || "pj-lead",
     row,
     rows,
+    session,
     write: writeTo(createClient(), "pj"),
-    writes: emptyWrites() as Writes,
+    writes,
     newId: () => `id-${++ids}`,
   });
   const target = document.body.appendChild(document.createElement("div"));
@@ -178,10 +179,16 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
   const option = (t: Element) => t.querySelector<HTMLElement>(".poption [data-slot='checkbox']");
   const checked = (t: Element) => option(t)?.getAttribute("aria-checked");
   const clearOf = (b: object) => (b as { clear?: unknown }).clear;
-  // interrupt is the header's Interrupt from this page, answered done
-  async function interrupt(props: { writes: Writes; write: Parameters<typeof submit>[2] }, id = "id-int") {
-    await submit(() => props.writes, (w) => (props.writes = w), props.write, { kind: "interrupt", agent: "pj-lead" }, "", id);
+  // interrupt is the header's Interrupt from this page, answered done, with the session the page knows
+  async function interrupt(props: { writes: Writes; write: Parameters<typeof submit>[2]; session: string }, id = "id-int") {
+    await submit(() => props.writes, (w) => (props.writes = w), props.write, { kind: "interrupt", agent: "pj-lead" }, "", id, props.session);
     await flush();
+  }
+  // reload is the page read again: the writes as saved (JSON) and restored, the slot mounted anew with session
+  async function reload(props: { row: AgentRow | null; writes: Writes }, session: string) {
+    const saved = JSON.parse(JSON.stringify(props.writes));
+    cleanup?.();
+    return render(props.row, [], session, restoreWrites(saved));
   }
 
   test.each([
@@ -227,6 +234,58 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
 
     await typeAndSend(target, "Prompt pj-lead", "Send", "and this");
     expect(clearOf(sent[2].body), "the next send keeps the input line").toBeUndefined();
+  });
+
+  test("an interrupt with nothing after: offered, and still after a reload in the same session", async () => {
+    serve(ok("INTERRUPTED pj-lead"));
+    const { target, props } = await render(restoring(), [], "s-1");
+    expect(option(target), "precondition: no option before the interrupt").toBeNull();
+    await interrupt(props);
+    await status(props, restoring("idle"));
+    expect(props.writes.settled[0]?.session, "the interrupt records its session").toBe("s-1");
+    expect(labels(target), "offered").toEqual(["Prompt pj-lead", REPLACE]);
+
+    const again = await reload(props, "s-1");
+    expect(again.props.writes.settled[0]?.session, "the session survives the reload").toBe("s-1");
+    expect(labels(again.target), "offered after the reload").toEqual(["Prompt pj-lead", REPLACE]);
+  });
+
+  test("an interrupt, then a normal prompt that is done: no offer, nor after a reload", async () => {
+    const sent = serve(ok("INTERRUPTED pj-lead"), ok("PROMPTED pj-lead"));
+    const { target, props } = await render(restoring(), [], "s-1");
+    await interrupt(props);
+    await status(props, restoring("idle"));
+    expect(labels(target), "precondition: offered").toEqual(["Prompt pj-lead", REPLACE]);
+    expect(checked(target), "precondition: off").toBe("false");
+
+    await typeAndSend(target, "Prompt pj-lead", "Send", "go on");
+    expect(sent.slice(1).map((w) => [w.url, w.body.text, clearOf(w.body)]), "a prompt without clear").toEqual([
+      ["/api/v1/agent/prompt", "go on", undefined],
+    ]);
+    expect(props.writes.settled.map((s) => s.target.kind), "precondition: the prompt is done").toEqual(["prompt", "interrupt"]);
+    expect(option(target), "the typed prompt consumed the restored input").toBeNull();
+
+    const again = await reload(props, "s-1");
+    expect(area(again.target, "Prompt pj-lead"), "precondition: the prompt box").toBeDefined();
+    expect(option(again.target), "no offer after the reload").toBeNull();
+  });
+
+  test("an interrupt, then the agent runs another session (a restart): no offer, nor after a reload", async () => {
+    serve(ok("INTERRUPTED pj-lead"));
+    const { target, props } = await render(restoring(), [], "s-1");
+    await interrupt(props);
+    await status(props, restoring("idle"));
+    expect(labels(target), "precondition: offered in the interrupted session").toEqual(["Prompt pj-lead", REPLACE]);
+
+    props.session = "s-2";
+    await flush();
+    expect(area(target, "Prompt pj-lead"), "precondition: the prompt box").toBeDefined();
+    expect(option(target), "the new session ends the offer").toBeNull();
+
+    const again = await reload(props, "s-2");
+    expect(again.props.writes.settled.map((s) => s.target.kind), "precondition: the interrupt is restored").toEqual(["interrupt"]);
+    expect(area(again.target, "Prompt pj-lead"), "precondition: the prompt box after the reload").toBeDefined();
+    expect(option(again.target), "no offer after the reload").toBeNull();
   });
 
   test("a clear send's partial reply: serve's line on the status line, the draft kept, the option shown and off", async () => {

@@ -114,7 +114,7 @@
 </script>
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
-  <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
+  <AgentHeader {project} agent={id} {row} session={chat.session} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
     view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} copy={copyScreen} />
 
   <div class="switch">
@@ -227,7 +227,7 @@
     </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} rows={dialogRows} write={page.write} bind:writes={page.writes} />
+  <ControlSlot {project} agent={id} {row} session={chat.session} rows={dialogRows} write={page.write} bind:writes={page.writes} />
 </Tabs>
 
 <style>
