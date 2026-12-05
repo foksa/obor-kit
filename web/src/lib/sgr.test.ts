@@ -46,7 +46,7 @@ const oneFrameApart = (a: string, b: string) => {
 describe("rows over the probe's samples", () => {
   const styled = names.filter((n) => !n.endsWith(".txt"));
   it("finds every sample", () => {
-    expect(styled).toHaveLength(28);
+    expect(styled).toHaveLength(30);
     expect(names.filter((n) => n.startsWith("hc-"))).toHaveLength(12);
   });
 
@@ -128,7 +128,7 @@ describe("rows over the probe's samples", () => {
 
   it("herdr's reads carry no OSC 8 link; a URL Claude printed is linked from the text", () => {
     const herdr = styled.filter((n) => n.startsWith("herdr-"));
-    expect(herdr).toHaveLength(16);
+    expect(herdr).toHaveLength(18);
     for (const n of herdr) expect(terminalLinks(n), n).toEqual([]);
     const row = rowWith(read("herdr-claude-idle.ansi"), /^ {2}probe \(https:/);
     expect(row.runs.map((r) => r.text)).toEqual(["  probe (", "https://example.com/sc-probe", ")"]);

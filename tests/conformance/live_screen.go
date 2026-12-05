@@ -643,10 +643,12 @@ func scChrome(kind, term, who, state string, forms []scForm, found bool, draft s
 
 // scDrafts are the keys that type a newline into a kind's input box without sending it and that clear the box:
 // Claude's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only arms the quit on an empty one);
-// Codex's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only quits on an empty one).
+// Codex's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only quits on an empty one); pi's
+// Ctrl+J (its newLine binding) and Ctrl+C (it clears the editor, and a second press within half a second exits).
 var scDrafts = map[string]struct{ newline, clear string }{
 	"claude": {"ctrl+j", "ctrl+c"},
 	"codex":  {"ctrl+j", "ctrl+c"},
+	"pi":     {"ctrl+j", "ctrl+c"},
 }
 
 // scDraftRows are Q9's typed and unsent draft: its first row alone, then all three.
