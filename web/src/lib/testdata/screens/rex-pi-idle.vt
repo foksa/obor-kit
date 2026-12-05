@@ -1,0 +1,24 @@
+
+                                                                                
+ Reply with only this, as Markdown: the letters SCL followed by the result of   
+ 2+3, then the link [0m[4m]8;;https://example.com/sc-probe\probe[0m]8;;\, then the file path .obor/config.json                 
+                                                                                
+
+ [0m[2m[3mThe user wants me to reply with:[0m                                               
+ [0m[38;5;5m1. [0m[2m[3mThe letters SCL[0m                                                             
+ [0m[38;5;5m2. [0m[2m[3mFollowed by the result of 2+3 (which is 5)[0m                                  
+ [0m[38;5;5m3. [0m[2m[3mThen the link [0m[2m[3m[4m]8;;https://example.com/sc-probe\probe[0m]8;;\                                                         
+ [0m[38;5;5m4. [0m[2m[3mThen the file path .obor/config.json[0m                                        
+                                                                                
+ [0m[2m[3mAs Markdown, all in one block.[0m                                                 
+                                                                                
+ [0m[2m[3mSo it should be:[0m                                                               
+ [0m[2m[3mSCL5[0m[2m[3m[4m]8;;https://example.com/sc-probe\probe[0m[2m[3m]8;;\.obor/config.json[0m                                                     
+
+ SCL5[0m[4m[38;5;4m]8;;https://example.com/sc-probe\probe[0m]8;;\.obor/config.json                                                     
+
+[0m[38;5;6m────────────────────────────────────────────────────────────────────────────────[0m
+[0m[7m [0m                                                                               
+[0m[38;5;6m────────────────────────────────────────────────────────────────────────────────[0m
+[0m[2m/private/tmp/obrt-1701614921/pi/proj-wt/L-01 (task/T-1)[0m
+[0m[2m↑4.5k ↓177 $0.005 1.2%/200k (auto)         (anthropic) claude-haiku-4-5 • medium[0m[21;1H

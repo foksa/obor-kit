@@ -1,0 +1,24 @@
+ ▐▛███▛█   Claude Code v2.1.337
+▝▜██████▀  Haiku 5.5 with high effort · Claude Max
+ ▝▝   ▝▝   /private/tmp/obrt-357972863/claude/proj-wt/L-01
+
+
+❯ Reply with exactly OK
+
+⏺ OK
+
+✻ Brewed for 1s · done 5:19 PM
+
+❯ Reply with only this, as Markdown: the letters SCL followed by the result of
+  2+3, then the link [probe](https://example.com/sc-probe), then the file path
+  .obor/config.json
+
+⏺ SCL5 probe .obor/config.json
+
+✻ Baked for 0s · done 5:19 PM
+                                                              ● high · /effort
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  /private/tmp/obrt-357972863/claude/proj-wt/L-01 | Haiku 5.5 | [Reply with e…
+  ⏵⏵ auto mode on (shift+tab to cycle)

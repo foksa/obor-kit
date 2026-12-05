@@ -1,0 +1,24 @@
+
+
+› Reply with exactly OK
+
+
+• OK
+
+  Worked for 1s • 17:33
+
+
+› Reply with only this, as Markdown: the letters SCL followed by the result of
+  2+3, then the link probe, then the file path .obor/config.json
+
+
+• SCL5 probe .obor/config.json
+
+  Worked for 1s • 17:33
+
+
+› Ask Codex to do anything
+
+  GPT-6-Luna high · /private/tmp/obrt-823258969/codex/proj-wt/L-01 · Reply with
+  exactly OK
+  ← for agents · ? for shortcuts

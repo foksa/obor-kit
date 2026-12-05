@@ -1,0 +1,24 @@
+❯ Reply with only this, as Markdown: the letters SCL followed by the result of
+  2+3, then the link [probe](https://example.com/sc-probe), then the file path
+  .obor/config.json
+
+⏺ SCL5 probe .obor/config.json
+
+✻ Baked for 0s · done 5:19 PM
+
+❯ Run this shell command and wait for it to finish: sleep 20 . Then reply with
+  only the letters SCW followed by the result of 3+4.
+
+  Waiting 20 seconds · 4s
+  ⎿  $ sleep 20 (4s)
+     (ctrl+b to run in background)
+
+✻ Schlepping… (6s · ↓ 80 tokens)
+  ⎿  Tip: Use Plan Mode to prepare for a complex request before making changes.
+     Press shift+tab twice to enable.
+
+────────────────────────────────────────────────────────────────────────────────
+❯ 
+────────────────────────────────────────────────────────────────────────────────
+  /private/tmp/obrt-357972863/claude/proj-wt/L-01 | Haiku 5.5 | [Reply with e…
+  ⏵⏵ auto mode on (shift+tab to cycle) · esc to interrupt

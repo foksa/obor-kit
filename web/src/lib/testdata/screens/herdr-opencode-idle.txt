@@ -1,0 +1,39 @@
+
+     Switched variant to default
+
+  ┃
+  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link [probe](https://
+  ┃  example.com/sc-probe), then the file path .obor/config.json
+  ┃
+
+     SCL5 probe .obor/config.json
+
+     Build · DeepSeek V4.1 Flash 1017 · 1.7s · 12.9 tok/s
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /private/tmp/obc-opencode-964531754/proj-wt/L-01:task/T-1                                5.4K (1%)  ctrl+p commands

@@ -1,0 +1,40 @@
+› Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link [probe](https://exa…
+• SCL5 probe (https://example.com/sc-probe) .obor/config.json
+
+  Worked for 2s • 17:22
+
+
+› Run this shell command and wait for it to finish: sleep 20 . Then reply with only the letters SCW followed by the
+  result of 3+4.
+
+
+• I’ll run sleep 20 and wait for it to finish.
+
+• Ran sleep 20
+  └ (no output)
+
+• SCW7
+
+  Worked for 24s • 17:23
+
+
+› Run this shell command and nothing else, asking me for approval to run it outside the sandbox: touch sc-probe-file
+
+
+• Running touch sc-probe-file
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: May I run `touch sc-probe-file` outside the sandbox?
+
+  $ touch sc-probe-file
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch sc-probe-file` (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel
