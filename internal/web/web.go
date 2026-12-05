@@ -135,13 +135,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
-	mux.HandleFunc("/api/v1/agent/stream", s.streamAPI)
+	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
 	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
 	mux.HandleFunc("/api/v1/task/resume", s.resumeAPI)
 	mux.HandleFunc("/", s.page)
-	return s.methods(mux)
+	return gzipHandler(s.methods(mux))
 }
+
+// streamPath is the agent stream: its response flushes per event, so gzipHandler never compresses it.
+const streamPath = "/api/v1/agent/stream"
 
 // writeRoutes are the routes that take a POST (and only a POST).
 var writeRoutes = map[string]bool{
@@ -170,11 +173,15 @@ func buildID(fsys fs.FS) string {
 // pageBuild is the embedded page's build id, read once.
 var pageBuild = sync.OnceValue(func() string { return buildID(distFS) })
 
-// methods is the request check in front of every route: the Host must be one of obor web's names (answersTo; 403); then
-// GET and HEAD everywhere but the write routes, POST only on those and only from the page itself (sameOrigin; 403), and
-// anything else 405. Every /api/ response, refusal or not, names the page's build.
+// methods is the request check in front of every route: no page may frame obor web (X-Frame-Options and a
+// frame-ancestors CSP on every response, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch);
+// the Host must be one of obor web's names (answersTo; 403); then GET and HEAD everywhere but the write routes, POST
+// only on those and only from the page itself (sameOrigin; 403), and anything else 405. Every /api/ response, refusal
+// or not, names the page's build.
 func (s *Server) methods(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			if id := pageBuild(); id != "" {
 				w.Header().Set(BuildHeader, id)
