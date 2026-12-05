@@ -98,17 +98,20 @@ type Caps struct {
 	// AfterInterrupt is what the kind leaves in its input line after an interrupt: empty | restores | unknown
 	// (absent: unknown).
 	AfterInterrupt string `json:"after_interrupt,omitempty"`
-	Inbox          bool   `json:"inbox,omitempty"`
-	HookAnswers    bool   `json:"hook_answers,omitempty"`
-	TypedPrompts   bool   `json:"typed_prompts,omitempty"`
-	Resume         bool   `json:"resume,omitempty"`
-	Skills         bool   `json:"skills,omitempty"`
-	Sessions       bool   `json:"sessions,omitempty"`
-	NamedSession   bool   `json:"named_session,omitempty"`
-	ProjectPlugin  bool   `json:"project_plugin,omitempty"`
-	ModelArg       bool   `json:"model_arg,omitempty"`
-	VersionVar     string `json:"version_var,omitempty"`
-	App            string `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
+	// WhileWorking is what the kind does with a prompt typed while its agent works: steers | queued | unknown (absent:
+	// unknown).
+	WhileWorking  string `json:"while_working,omitempty"`
+	Inbox         bool   `json:"inbox,omitempty"`
+	HookAnswers   bool   `json:"hook_answers,omitempty"`
+	TypedPrompts  bool   `json:"typed_prompts,omitempty"`
+	Resume        bool   `json:"resume,omitempty"`
+	Skills        bool   `json:"skills,omitempty"`
+	Sessions      bool   `json:"sessions,omitempty"`
+	NamedSession  bool   `json:"named_session,omitempty"`
+	ProjectPlugin bool   `json:"project_plugin,omitempty"`
+	ModelArg      bool   `json:"model_arg,omitempty"`
+	VersionVar    string `json:"version_var,omitempty"`
+	App           string `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
 }
 
 // Stop is agents.Stop; Dialog.Key a regular expression.
@@ -198,6 +201,10 @@ func parse(name string, b []byte) (*manifest, error) {
 	if m.Caps.AfterInterrupt != "" &&
 		!slices.ContainsFunc(agents.AfterInterrupts, func(v agents.AfterInterrupt) bool { return string(v) == m.Caps.AfterInterrupt }) {
 		return nil, fmt.Errorf("manifest caps.after_interrupt %q is none of empty, restores, unknown", m.Caps.AfterInterrupt)
+	}
+	if m.Caps.WhileWorking != "" &&
+		!slices.ContainsFunc(agents.WhileWorkings, func(v agents.WhileWorking) bool { return string(v) == m.Caps.WhileWorking }) {
+		return nil, fmt.Errorf("manifest caps.while_working %q is none of steers, queued, unknown", m.Caps.WhileWorking)
 	}
 	var err error
 	if nr := m.NotReady; nr != nil {
@@ -483,11 +490,15 @@ func (k *Kind) Caps() agents.Caps {
 	if after == "" {
 		after = agents.AfterInterruptUnknown
 	}
-	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, Inbox: c.Inbox, HookAnswers: c.HookAnswers,
-		TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills, Transcript: m.Transcript != "",
-		Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages, Chrome: m.Chrome,
-		NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg, VersionVar: c.VersionVar,
-		App: c.App}
+	working := agents.WhileWorking(c.WhileWorking)
+	if working == "" {
+		working = agents.WhileWorkingUnknown
+	}
+	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Inbox: c.Inbox,
+		HookAnswers: c.HookAnswers, TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills,
+		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages,
+		Chrome: m.Chrome, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg,
+		VersionVar: c.VersionVar, App: c.App}
 }
 
 func (k *Kind) Efforts() []string {

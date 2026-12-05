@@ -157,7 +157,8 @@ func TestKind(t *testing.T) {
 	if rec := k.InboxRecord(func(string) string { return "x" }); rec != nil {
 		t.Errorf("InboxRecord = %s, want none", rec)
 	}
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, AfterInterrupt: agents.AfterInterruptEmpty, Resume: true,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNone, AfterInterrupt: agents.AfterInterruptEmpty,
+		WhileWorking: agents.WhileWorkingSteers, Resume: true,
 		Transcript: true, Status: agents.StatusTranscript, Sessions: true, Messages: true, Chrome: true}) {
 		t.Errorf("Caps = %+v", c)
 	}

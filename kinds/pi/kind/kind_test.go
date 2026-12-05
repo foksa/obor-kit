@@ -63,7 +63,8 @@ func stubEfforts() func() agents.EffortList {
 // under HOME, and obor's MCP server registered per start by the extension.
 func TestManifest(t *testing.T) {
 	k := pi(t, t.TempDir())
-	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty, Inbox: true,
+	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty,
+		WhileWorking: agents.WhileWorkingSteers, Inbox: true,
 		HookAnswers: true, TypedPrompts: true, Resume: true, NamedSession: true, Transcript: true, Messages: true,
 		Chrome: true, ModelArg: true, Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)

@@ -516,13 +516,29 @@ const (
 // AfterInterrupts are the values of Caps.AfterInterrupt, as a manifest writes them.
 var AfterInterrupts = []AfterInterrupt{AfterInterruptEmpty, AfterInterruptRestores, AfterInterruptUnknown}
 
+// WhileWorking is what a kind does with a prompt typed while its agent works (Caps.WhileWorking): it steers, it
+// queues the prompt until the turn ends, or unknown (not probed).
+type WhileWorking string
+
+const (
+	WhileWorkingSteers  WhileWorking = "steers"
+	WhileWorkingQueued  WhileWorking = "queued"
+	WhileWorkingUnknown WhileWorking = "unknown"
+)
+
+// WhileWorkings are the values of Caps.WhileWorking, as a manifest writes them.
+var WhileWorkings = []WhileWorking{WhileWorkingSteers, WhileWorkingQueued, WhileWorkingUnknown}
+
 // Caps are a kind's capabilities.
 type Caps struct {
 	Hooks HookTransport
 	// AfterInterrupt is what the kind leaves in its input line when a turn is interrupted: empty (nothing), restores
 	// (the interrupted prompt comes back; an owner prompt then replaces it only with clear) or unknown (not probed).
 	AfterInterrupt AfterInterrupt
-	Inbox          bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
+	// WhileWorking is what the kind does with a prompt typed while its agent works: steers (the agent takes it in
+	// the running turn), queues it until the turn ends, or unknown (not probed).
+	WhileWorking WhileWorking
+	Inbox        bool // Deliver posts over the session's inbox socket, or the kind sends the text itself (Delivery.Sent)
 	// HookAnswers: its hook transport acts on the hooks' answers (user-prompt-submit's context, stop's block), so a
 	// lead with no live inbox takes its lines through them (LeadLines)
 	HookAnswers bool
