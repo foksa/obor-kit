@@ -643,10 +643,12 @@ func scChrome(kind, term, who, state string, forms []scForm, found bool, draft s
 
 // scDrafts are the keys that type a newline into a kind's input box without sending it and that clear the box:
 // Claude's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only arms the quit on an empty one);
-// Codex's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only quits on an empty one).
+// Codex's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only quits on an empty one);
+// OpenCode's Ctrl+J and Ctrl+C (its own input.newline and prompt.clear).
 var scDrafts = map[string]struct{ newline, clear string }{
-	"claude": {"ctrl+j", "ctrl+c"},
-	"codex":  {"ctrl+j", "ctrl+c"},
+	"claude":   {"ctrl+j", "ctrl+c"},
+	"codex":    {"ctrl+j", "ctrl+c"},
+	"opencode": {"ctrl+j", "ctrl+c"},
 }
 
 // scDraftRows are Q9's typed and unsent draft: its first row alone, then all three.
@@ -689,10 +691,12 @@ func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm, idle
 			report("WARN", "SC-L1", who+": the newline key failed: "+err.Error(), scPlan)
 			return
 		}
+		time.Sleep(500 * time.Millisecond) // the TUI applies the key before the next row is typed
 		if err := ctl.Write(ctx, pane, r, false); err != nil {
 			report("WARN", "SC-L1", who+": a draft row could not be typed: "+err.Error(), scPlan)
 			return
 		}
+		time.Sleep(300 * time.Millisecond) // and the row before the next key
 	}
 	if !shows(scDraftRows[2]) {
 		report("WARN", "SC-L1", who+": the three-row draft did not show in 10 s; screen: "+tail(scPlainRead(forms[0]), 8), scPlan)

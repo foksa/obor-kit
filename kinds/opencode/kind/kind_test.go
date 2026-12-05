@@ -127,7 +127,7 @@ func TestKind(t *testing.T) {
 		}
 	}
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty, Inbox: true,
-		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Messages: true, ModelArg: true,
+		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Messages: true, Chrome: true, ModelArg: true,
 		VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal}) {
 		t.Errorf("Caps = %+v", c)
 	}
