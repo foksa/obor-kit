@@ -265,6 +265,73 @@ func TestFeedAgentsAcrossProjects(t *testing.T) {
 	}
 }
 
+// TestFeedCanMessages: the machine-wide list and the feed's first agents event say can.messages for a readable Claude
+// transcript, as the project route does, and false for a row without one, a kind that reads no chat rows and a file of
+// another format.
+func TestFeedCanMessages(t *testing.T) {
+	t.Parallel()
+	s, a, _, _, _, _ := messagesServer(t)
+	r := get(t, s.Handler(), "/api/v1/agents")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agents: %d %s", r.Code, r.Body.String())
+	}
+	var rows []AgentRow
+	decode(t, r, &rows)
+	want := map[string]bool{a.lead: true, a.reviewer: false, a.integrator: false, a.worker: false}
+	if len(rows) != len(want) {
+		t.Fatalf("the machine-wide list %+v, want the four agents", rows)
+	}
+	for _, row := range rows {
+		if row.Can.Messages != want[row.Name] {
+			t.Errorf("%s can.messages %v, want %v", row.Name, row.Can.Messages, want[row.Name])
+		}
+	}
+
+	s.FeedPoll = 20 * time.Millisecond
+	first := feedBurst(t, feedStream(t, s), 3*time.Second, 5*s.FeedPoll)
+	if got, names := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, names) {
+		t.Fatalf("the first events %v, want %v", got, names)
+	}
+	fed := feedRows(t, first[0])
+	if len(fed) != len(want) {
+		t.Fatalf("the first agents event %+v, want the four agents", fed)
+	}
+	for _, row := range fed {
+		if row.Can.Messages != want[row.Name] {
+			t.Errorf("the feed's %s can.messages %v, want %v", row.Name, row.Can.Messages, want[row.Name])
+		}
+	}
+}
+
+// TestFeedStreamsMessagesTurn: when the lead's transcript becomes readable the feed sends an agents event with
+// can.messages true, and none while it stays true.
+func TestFeedStreamsMessagesTurn(t *testing.T) {
+	t.Parallel()
+	s, a, lead, _, _, _ := messagesServer(t)
+	s.FeedPoll = 20 * time.Millisecond
+	writeFile(t, lead, `{"kind":"another tool's line"}`+"\n")
+	events := feedStream(t, s)
+	first := feedBurst(t, events, 3*time.Second, 5*s.FeedPoll)
+	if got, want := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, want) {
+		t.Fatalf("the first events %v, want %v", got, want)
+	}
+	if row := feedRow(t, feedRows(t, first[0]), a.lead); row.Can.Messages {
+		t.Fatalf("the lead's row %+v, want can.messages false while its file has none of Claude's lines", row)
+	}
+
+	appendFile(t, lead, claudeLine("one"))
+	next := feedBurst(t, events, 3*time.Second, 5*s.FeedPoll)
+	if got, want := namesOf(next), []string{"agents"}; !slices.Equal(got, want) {
+		t.Fatalf("when a Claude line appears the events %v, want %v", got, want)
+	}
+	if row := feedRow(t, feedRows(t, next[0]), a.lead); !row.Can.Messages {
+		t.Errorf("the lead's row %+v, want can.messages true", row)
+	}
+	if again := feedBurst(t, events, 10*s.FeedPoll, 5*s.FeedPoll); len(again) != 0 {
+		t.Errorf("the stream sent %v with can.messages unchanged", namesOf(again))
+	}
+}
+
 // TestFeedAttention: /api/v1/attention lists serve's needs-you facts and the agents waiting for the owner, newest
 // first, each with the console route that shows it: a waiting agent's console, a task's page, or the project page for
 // the project's own needs-you. A project whose serve is down has no items.
@@ -395,6 +462,9 @@ func TestFeedStreamServeDownIsUnavailable(t *testing.T) {
 		!strings.Contains(msg, "px") {
 		t.Errorf("unavailable %q %q %q, want code %q, read %q and px's serve prose", code, read, msg, codeServeDown, readAgents)
 	}
+	if u := feedUnavailable(t, next[0]); u.Project != "px" {
+		t.Errorf("unavailable project %q, want %q", u.Project, "px")
+	}
 	rows := feedRows(t, next[1])
 	if i := slices.IndexFunc(rows, func(r AgentRow) bool { return r.Project == "px" }); i < 0 || len(rows) != 3 {
 		t.Fatalf("the rows while px is down %+v, want px's lane agent without the lead and reviewer", rows)
@@ -502,4 +572,24 @@ func feedItems(t *testing.T, e sseEvent) []Attention {
 		t.Fatalf("attention data %q: %v", e.data, err)
 	}
 	return items
+}
+
+// feedRow is name's row of an agents event's rows, or the test fails.
+func feedRow(t *testing.T, rows []AgentRow, name string) AgentRow {
+	t.Helper()
+	i := slices.IndexFunc(rows, func(r AgentRow) bool { return r.Name == name })
+	if i < 0 {
+		t.Fatalf("no row for %s in %+v", name, rows)
+	}
+	return rows[i]
+}
+
+// feedUnavailable decodes an unavailable event, the feed's with its project.
+func feedUnavailable(t *testing.T, e sseEvent) Unavailable {
+	t.Helper()
+	var u Unavailable
+	if err := json.Unmarshal(e.data, &u); err != nil {
+		t.Fatalf("unavailable data %q: %v", e.data, err)
+	}
+	return u
 }

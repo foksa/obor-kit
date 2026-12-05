@@ -659,11 +659,13 @@ export interface ScreenText {
   format: string;
 }
 
-// Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why.
-// It makes that read's shown value stale until its own event arrives.
+// Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why;
+// the list feed's event also names the project whose read failed. It makes that read's shown value stale until its own
+// event arrives.
 export interface Unavailable {
   code: string;
   read: string;
+  project?: string; // the list feed's project whose read failed; the agent stream leaves it out
   error: string;
 }
 
