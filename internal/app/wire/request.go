@@ -516,9 +516,10 @@ func (MergePreviewReq) Method() string { return MethodMergePreview }
 // web have no agent name), and Source where the caller ran it ("cli", "web"). Serve sends the agent's kind's interrupt
 // keys to the pane its identity table proves and nothing else: the agent keeps running, and what the input holds after
 // it is the kind's. The fact records the sender (the owner, or the lead by its role), the agent, Source, a lane worker's
-// open task and the call's reply. Refused with a code (integrator, no_agent, stopped, not_identified, disabled): the
-// integrator, no call id or agent, no source, an unknown or stopped agent, two panes claiming it, and a web-sourced
-// interrupt while the project's web.control is off.
+// open task and the call's reply. Refused with a code (integrator, no_agent, stopped, not_identified, serve_down,
+// disabled): the integrator, no call id or agent, an unknown or stopped agent, two panes claiming it, serve cut off
+// from its terminal, and a web-sourced interrupt while the project's web.control is off; a source other than cli or
+// web is refused with no code.
 type InterruptReq struct {
 	Envelope
 	Source string `json:"source,omitempty"`
@@ -548,9 +549,9 @@ func (AnswerReq) Method() string { return MethodAnswer }
 // the lead or a role agent on no lane starts this way, never the integrator; serve places a pane for one that has none
 // (obor setup role's placement). The fact owner.start records the agent, the pane, Fresh, the source, the call and the
 // reply. Reply: the launcher's RESTARTED <agent> (pane …, session …), with the lead's quarantine warning or a trust
-// dialog's hold after it. A refusal carries its code (Refusal: Disabled, PromptIntegrator, StartLane,
-// PromptNotIdentified, PromptStopped (the project is stopped), StartRunning, StartNoSession, StartNoType,
-// StartFailed); nothing was started.
+// dialog's hold after it. A refusal carries its code (Refusal: Disabled, PromptIntegrator, StartLane, PromptNoAgent,
+// PromptNotIdentified, PromptServeDown, PromptStopped (the project is stopped), StartRunning, StartNoSession,
+// StartNoType, StartFailed); nothing was started.
 type AgentStartReq struct {
 	Envelope
 	Source string `json:"source"`

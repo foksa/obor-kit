@@ -37,11 +37,11 @@ func interrupt(h *harness, agent, source, callID, role string) (string, error) {
 		Role: role, CallID: callID}, Source: source})
 }
 
-// refusalCode is err's refusal code ("" when it carries none).
+// refusalCode is err's refusal code (wire.Refusal), "" when it carries none.
 func refusalCode(err error) string {
-	var r interface{ Code() string }
+	var r *wire.Refusal
 	if errors.As(err, &r) {
-		return r.Code()
+		return r.Code
 	}
 	return ""
 }
@@ -128,9 +128,8 @@ func TestInterruptFactRecordsSender(t *testing.T) {
 	}
 }
 
-// A stopped agent is refused with code stopped, a name no proof holds with no_agent, two panes claiming it with
-// not_identified, and a serve not connected to the terminal with not_identified too: nothing is sent and no fact is
-// recorded.
+// whereRefusal's refusal reaches the interrupt (an agent at its shell is stopped; its rows are TestWhereRefusal's), and
+// a stopped project is refused with code stopped: nothing is sent and no fact is recorded.
 func TestInterruptRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -141,14 +140,7 @@ func TestInterruptRefused(t *testing.T) {
 	}{
 		{"stopped agent", func(h *harness) {
 			h.status("w1:p1", func(p *port.Pane) { p.Agent = "" })
-		}, "pj-l-01", "stopped"},
-		{"unknown agent", func(h *harness) {}, "pj-nobody", "no_agent"},
-		{"two panes claim it", func(h *harness) { h.add(h.twin()) }, "pj-l-01", "not_identified"},
-		{"not connected", func(h *harness) {
-			h.a.mu.Lock()
-			h.a.connected = false
-			h.a.mu.Unlock()
-		}, "pj-l-01", "not_identified"},
+		}, "pj-l-01", wire.PromptStopped},
 		{"stopped project", func(h *harness) {
 			if err := os.MkdirAll(filepath.Dir(project.StoppedFile(h.root)), 0o755); err != nil {
 				t.Fatal(err)
@@ -156,7 +148,7 @@ func TestInterruptRefused(t *testing.T) {
 			if err := os.WriteFile(project.StoppedFile(h.root), []byte("why: test\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-		}, "pj-l-01", "stopped"},
+		}, "pj-l-01", wire.PromptStopped},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -168,11 +160,6 @@ func TestInterruptRefused(t *testing.T) {
 			}
 			if got := refusalCode(err); got != c.code {
 				t.Errorf("interrupt %s: code %q (err %v), want %q", c.agent, got, err, c.code)
-			}
-			var r *wire.Refusal
-			if !errors.As(err, &r) || r.Code != c.code {
-				t.Errorf("interrupt %s: %v is not a wire.Refusal with code %q: the socket carries no code", c.agent, err,
-					c.code)
 			}
 			if events := fa.Events(); len(events) != 0 {
 				t.Errorf("the launcher got %v, want nothing", events)
@@ -222,8 +209,8 @@ func TestInterruptRefusesAnAgentAndNeedsItsSource(t *testing.T) {
 	}
 }
 
-// The integrator is serve's job agent, not an interrupt target: refused with code integrator before any key, the
-// prose pointing at obor resume, though a pane proves it; no fact.
+// admit's refusal reaches the interrupt: the integrator, serve's job agent, is refused with code integrator before any
+// key though a pane proves it (admit's rows and text are TestAdmit's); no fact.
 func TestInterruptRefusesTheIntegrator(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t)
@@ -239,12 +226,8 @@ func TestInterruptRefusesTheIntegrator(t *testing.T) {
 			h.proj().integrator, h.where("pj-int"))
 	}
 	_, err := interrupt(h, "pj-int", "cli", "c1", "")
-	if got := refusalCode(err); got != "integrator" {
-		t.Fatalf("interrupt of the integrator: code %q (err %v), want integrator", got, err)
-	}
-	const want = "interrupt: pj-int is the integrator, serve's job agent (obor resume <T-xx> re-prompts a merge-loop task's job)"
-	if err.Error() != want {
-		t.Errorf("the refusal = %q, want %q", err, want)
+	if got := refusalCode(err); got != wire.PromptIntegrator {
+		t.Fatalf("interrupt of the integrator: code %q (err %v), want %q", got, err, wire.PromptIntegrator)
 	}
 	if events := fa.Events(); len(events) != 0 {
 		t.Errorf("the launcher got %v, want nothing", events)
@@ -254,51 +237,22 @@ func TestInterruptRefusesTheIntegrator(t *testing.T) {
 	}
 }
 
-// web.control gates the web's interrupt: off refuses it with code disabled, naming the key, before any key is sent or
-// fact recorded; the owner's shell (source cli) is never gated; on sends the kind's keys as usual.
-func TestInterruptWebControl(t *testing.T) {
+// With web.control on, the web's interrupt sends the kind's keys as the owner's, its fact recorded with source web.
+func TestInterruptFromTheWebWhileControlIsOn(t *testing.T) {
 	t.Parallel()
-	const off = `interrupt: obor web may not interrupt while web.control is off (set web.control: "on" in .obor/config.json)`
-	t.Run("off", func(t *testing.T) {
-		t.Parallel()
-		h, fa := interruptHarness(t) // the fixture names no web.control: off
-		_, err := interrupt(h, "pj-l-01", "web", "c1", "")
-		if err == nil || refusalCode(err) != wire.Disabled || err.Error() != off {
-			t.Fatalf("web interrupt while off: %v (code %q); want %q with %q", err, refusalCode(err), wire.Disabled, off)
-		}
-		if events := fa.Events(); len(events) != 0 {
-			t.Errorf("the launcher got %v, want nothing", events)
-		}
-		if facts := interruptFacts(t, h); len(facts) != 0 {
-			t.Errorf("%d interrupt facts, want none", len(facts))
-		}
-	})
-	t.Run("cli while off", func(t *testing.T) {
-		t.Parallel()
-		h, fa := interruptHarness(t)
-		if _, err := interrupt(h, "pj-l-01", "cli", "c1", ""); err != nil {
-			t.Fatalf("cli interrupt while off: %v", err)
-		}
-		if events := fa.Events(); len(events) != 1 {
-			t.Errorf("the launcher got %v, want one cli interrupt", events)
-		}
-	})
-	t.Run("on", func(t *testing.T) {
-		t.Parallel()
-		h, fa := interruptHarness(t)
-		h.write(filepath.Join(h.root, ".obor", "config.json"),
-			`{"version":2,"project":{"name":"pj"},"web":{"control":"on"}}`)
-		reply, err := interrupt(h, "pj-l-01", "web", "c1", "")
-		if err != nil || reply != "INTERRUPTED pj-l-01 (pane w1:p1)" {
-			t.Fatalf("web interrupt while on: %q, %v", reply, err)
-		}
-		if events := fa.Events(); len(events) != 1 {
-			t.Errorf("the launcher got %v, want one web interrupt", events)
-		}
-		if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].Source != wire.PromptWeb {
-			t.Errorf("interrupt facts %+v, want one with source web", facts)
-		}
-	})
+	h, fa := interruptHarness(t)
+	h.write(filepath.Join(h.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},`+
+		`"lanes":{"count":1},"agents":{"roles":{"integrator":"","lead":"","advisor":""}},"web":{"control":"on"}}`)
+	reply, err := interrupt(h, "pj-l-01", "web", "c1", "")
+	if err != nil || reply != "INTERRUPTED pj-l-01 (pane w1:p1)" {
+		t.Fatalf("web interrupt while on: %q, %v", reply, err)
+	}
+	if events := fa.Events(); len(events) != 1 {
+		t.Errorf("the launcher got %v, want one web interrupt", events)
+	}
+	if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].Source != wire.PromptWeb {
+		t.Errorf("interrupt facts %+v, want one with source web", facts)
+	}
 }
 
 // interruptedWorker is the identified worker of T-1 on L-01 (newIdentHarness), its agent of kind, connected, its

@@ -168,8 +168,9 @@ func TestAgentStartLeadNoSessionThenFresh(t *testing.T) {
 }
 
 // The starts an owner may not make are refused with their code before any launch, nothing placed or recorded: the
-// integrator, a lane's worker, an agent that runs already, a stopped project, a web start while web.control is off,
-// and a new pane for a role with no type (no_type, refused at the placement: no pane placed).
+// rule's refusals, one row each (admit's: a lane's worker; whereRefusal's: an agent that runs already; their rows are
+// TestAdmit's and TestWhereRefusal's), a stopped project, and a new pane for a role with no type (no_type, refused at
+// the placement: no pane placed).
 func TestAgentStartRefusals(t *testing.T) {
 	t.Parallel()
 	stop := func(r *loopRig) {
@@ -187,12 +188,9 @@ func TestAgentStartRefusals(t *testing.T) {
 		edits             []func(map[string]any)
 		launches          int
 	}{
-		{name: "integrator", agent: "pj-int", code: wire.PromptIntegrator},
 		{name: "lane", agent: "pj-l-01", code: wire.StartLane},
 		{name: "running", agent: "pj-rev", code: wire.StartRunning, pre: running},
 		{name: "stopped project", agent: "pj-rev", code: wire.PromptStopped},
-		{name: "web control off", agent: "pj-rev", code: wire.Disabled,
-			edits: []func(map[string]any){testkit.Set("web.control", "off")}},
 		{name: "no type", agent: "pj-rev", code: wire.StartNoType, launches: 1,
 			edits: []func(map[string]any){testkit.Set("agents.roles.reviewer", "")}},
 	} {

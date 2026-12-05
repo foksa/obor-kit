@@ -203,7 +203,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `nightly.go` | the nightly run | `App.nightly` |
 | `nightlygreen.go` | the lead's line for a GREEN full check's new or changed non-gating failure | `nightlyGreenRule` |
 | `openwork.go` | whether a role agent has work open, the restore's question before it restarts the agent's pane | `App.OpenWork` |
-| `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
+| `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its own refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
+| `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
 | `panes.go` | herdr events to projects | `App.connect` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
 | `preview.go` | `obor merge preview`: whether a lane's work merges cleanly now | `App.mergePreview` |
@@ -300,10 +301,10 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `app/wire` (core, a leaf above `app/event`): the app socket's client half, what a caller can ask serve: every
   `Method*`, `Call`, `Request`/`Answer`, `Ask`, `Verdict` (with its retries and `OBOR_CALL_DEADLINE`), `SocketPath`,
   `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
-  `Scratch*`) and the `Backup` client. The web rule (`web.go`): the role classes of a web agent row (`RoleLead`,
-  `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name) and `WebControls`,
-  what the owner may do from obor web to a class (prompt, interrupt, resume, answer, start), the one predicate serve's
-  refusals and the web's rows call. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
+  `Scratch*`) and the `Backup` client. The owner's rule (`web.go`): the role classes of an agent row (`RoleLead`,
+  `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name), `Controls`, the
+  role table of what the owner may do to a class from any source (`Can`: prompt, interrupt, resume, answer, start),
+  and `WebControls`, that table behind the web's switch (web.control): serve's refusals and the web's rows call them. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
   one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`,
   `store`, `project`, `config` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it
   instead of `app`. `Listen` and the handlers stay in `app`.
