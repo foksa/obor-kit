@@ -8,7 +8,7 @@
   import { projects, holdProjects } from "../lib/projects.svelte";
   import Stale from "../ui/Stale.svelte";
   import { href } from "../lib/route";
-  import { dur, human, now, tone, unixOf } from "../lib/format";
+  import { dur, human, now, tone, unixOf, waitAction } from "../lib/format";
   import { fleetRoles, waitingText, waitingTitle } from "../lib/fleet";
   import { ownerWaitText } from "../lib/idle";
   import { tick } from "../lib/clock.svelte";
@@ -141,7 +141,7 @@
             {#if p.waiting?.length}
               <div class="waiting" aria-label="Waiting for you">
                 {#each p.waiting as w (w.agent)}
-                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /><span class="act">Answer</span></a>
+                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /><span class="act">{waitAction(w)}</span></a>
                 {/each}
               </div>
             {/if}

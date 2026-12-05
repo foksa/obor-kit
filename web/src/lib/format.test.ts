@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EVENT_FILTERS, EVENT_KINDS, agentStatusText, dur, eventKind, human, lineTo, parts, relText, splitTasks, tone } from "./format";
+import { EVENT_FILTERS, EVENT_KINDS, agentStatusText, dur, eventKind, human, lineTo, parts, relText, splitTasks, tone, waitAction } from "./format";
 
 describe("wording", () => {
   it("says durations as a person does", () => {
@@ -60,5 +60,16 @@ describe("wording", () => {
     expect(agentStatusText("working", 90)).toBe("working");
     expect(agentStatusText("done")).toBe("done");
     expect(agentStatusText(undefined)).toBe("");
+  });
+  it.each([
+    ["a worker at a dialog", { agent: "pj-l1", role: "worker", lane: "L-01", blocked: true }, "Answer"],
+    ["the lead at a dialog", { agent: "pj-lead", role: "lead", blocked: true }, "Answer"],
+    ["an interrupted worker", { agent: "pj-l2", role: "worker", lane: "L-02", waits: "owner" }, "Resume"],
+    ["the lead's owner wait", { agent: "pj-lead", role: "lead", waits: "owner" }, "Reply"],
+    ["a role agent's owner wait", { agent: "pj-rev", role: "reviewer", waits: "owner" }, "Reply"],
+    ["a worker both at a dialog and interrupted: the dialog wins", { agent: "pj-l2", role: "worker", blocked: true, waits: "owner" }, "Answer"],
+    ["the lead both at a dialog and waiting on the owner: the dialog wins", { agent: "pj-lead", role: "lead", blocked: true, waits: "owner" }, "Answer"],
+  ] as const)("words a waiting link by its wait: %s → %s", (_, w, want) => {
+    expect(waitAction(w)).toBe(want);
   });
 });
