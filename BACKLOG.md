@@ -49,11 +49,6 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
-- (RV-335 design, lead 12-05) **herdr names no dialog type** (blocked with no note), so serve's answer refuses text and
-  the row's `dialog` is `{type: "", digits: false, text: false}` on herdr, the owner's main terminal: the Answer panel
-  shows the keypad only, no digit buttons or free-text box. Fix: a kind rule that tells the dialog type from the screen
-  (like `Chrome`, table-tested on `web/src/lib/testdata/dialogs/`), used by serve's answer and the row when the note
-  names none. After T-1856/T-1857 (rows.go one at a time); before trial 2.
 - (lead 12-05) After T-1839 merges: bring the owner the push vs poll choice (the reopened "no PTY stream" trial
   default) on its findings' push section. Real reflow by resizing the pane is out (owner 12-05).
 - (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
