@@ -4,6 +4,8 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner): **"obor web carries no PTY stream" is a default from the advisor's recommendation, not an owner
+  requirement**; it is reopened on probe T-1839's findings (push latency and cost per terminal, per-client size).
 - 2026-12-05 (owner, lead's call on the rest): **the Screen on a narrow panel reflows plain paragraph rows** (rejoined where
   the TUI broke them at the pane's width, rewrapped at the panel's); boxes, tables, rules, painted rows and indented
   structure stay rows. Fit-to-width scaling is out (owner: text far too small on a phone); herdr offers no pane resize.
