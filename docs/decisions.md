@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (trial default: owner took the recommendation): **the second pre-release deep dive runs on `sol`
+  (Codex)**, since agy no longer offers gemini. Owner 12-05: the console's deep dives focus on architecture (organisation,
+  code in the right place, what can be simplified), brief `.obor/drafts/DD-console.md`.
 - 2026-12-05 (owner, against the design's sidebar Agents group): **the sidebar holds only a Lead link under the
   project**; other agents are reached from the project page's list, the switcher and the jump box (it "pollutes the
   UI"). The lead is easy to reach: the sidebar's Lead item and the project page's Lead button. T-1867.

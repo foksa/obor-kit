@@ -16,7 +16,7 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
   and the lead updates them at merge. A `deny` a hook transport writes that is not "the guard said so" or "the guard did
   not answer" is a review finding by default (rules live in the guard).
 - Before each release, two deep dives on the same brief (owner 11-22, until the new kinds settle): the deep dive on
-  `opus:high` first; move its file out of the project; set `agents.roles.deep_dive` to `gemini` (agy) and brief it fresh;
+  `opus:high` first; move its file out of the project; set `agents.roles.deep_dive` to `sol` (Codex) and brief it fresh;
   set the role back; then the advisor verifies both against the code and says what to fix before the tag. The brief
   asks for a probe wherever one is cheap.
 - A new agent kind is released only after a feature-by-feature comparison with the existing kinds (manifest, calls,
