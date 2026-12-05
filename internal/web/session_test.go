@@ -143,9 +143,15 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok || term.PromptMax <= 0 {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
-	// answer per class with web.control on: every class the web may prompt or interrupt, never the integrator.
-	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: false,
+	// answer per class with web.control on: the one rule's own Answer, every class (the integrator too, which takes no
+	// prompt or interrupt).
+	wantAnswer := map[string]bool{wire.RoleLead: true, wire.RoleRole: true, wire.RoleIntegrator: true,
 		wire.RoleWorker: true, wire.RoleDrive: true}
+	for class, want := range wantAnswer {
+		if got := wire.WebControls(class, cfg).Answer; got != want {
+			t.Fatalf("precondition: WebControls(%s).Answer = %v, want %v", class, got, want)
+		}
+	}
 	// start per class with web.control on: the lead and a role agent, never the integrator or a lane's agent.
 	wantStart := map[string]bool{wire.RoleLead: true, wire.RoleRole: true}
 	for i, w := range want {
@@ -208,10 +214,56 @@ func TestAgentRowKindFacts(t *testing.T) {
 	}
 }
 
-// TestAgentRowDialog: a blocked row carries its dialog: a question note on a Claude row is a question that takes a
-// digit and a text, a blocked row with no note (herdr) has no type and takes neither (the page shows the keypad); a row
-// that is not blocked has no dialog in its JSON.
+// TestAgentRowDialog: a blocked row carries its dialog by serve's answer rule: a question note on the lead's Claude row
+// is a question that takes a digit and a text, on a lane worker's a question that takes a digit and no text (serve
+// refuses a worker's text); a blocked row with no note (herdr) and no screen read has no type and takes neither (the
+// page shows the keypad); a row that is not blocked has no dialog in its JSON.
 func TestAgentRowDialog(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg := p.Cfg()
+	lead, worker := cfg.AgentName("lead", ""), cfg.AgentName("worker", "L-01")
+	if lead == "" || worker == "" {
+		t.Fatal("precondition: the config names a lead and L-01's worker")
+	}
+	k, ok := cfg.Kind("claude")
+	if q := k.Caps().Dialog.Question; !ok || !q.Digits || !q.Text {
+		t.Fatalf("precondition: Claude's question dialog takes a digit and a text: %+v (kind known %v)", q, ok)
+	}
+	const question = "question: answer: Which colour?"
+	for _, c := range []struct {
+		name, note string
+		v          func(status, note string) view.Project
+		want       RowDialog
+	}{
+		{"the lead, question note", question, leadAt(lead), RowDialog{Type: "question", Digits: true, Text: true}},
+		{"a worker, question note", question, workerAt(worker), RowDialog{Type: "question", Digits: true}},
+		{"the lead, no note", "", leadAt(lead), RowDialog{}},
+	} {
+		rows := agentRows(view.Rows{Project: c.v("blocked", c.note), Config: cfg}, time.Now().Unix())
+		if len(rows) != 1 || rows[0].Dialog == nil || *rows[0].Dialog != c.want {
+			t.Errorf("blocked, %s: rows %+v, want one with dialog %+v", c.name, rows, c.want)
+		}
+	}
+	rows := agentRows(view.Rows{Project: leadAt(lead)("working", question), Config: cfg}, time.Now().Unix())
+	if len(rows) != 1 {
+		t.Fatalf("rows %+v, want the lead's", rows)
+	}
+	b, err := json.Marshal(rows[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rows[0].Dialog != nil || strings.Contains(string(b), `"dialog"`) {
+		t.Errorf("working row: dialog %+v, JSON %s, want none", rows[0].Dialog, b)
+	}
+}
+
+// TestAgentRowDialogFromTheScreen: the lead's Claude row blocked with no note (herdr) takes its dialog's type from
+// Claude's rule on its pane's screen, one text read of the agent's last lines (Server.withDialogs): at a question a
+// question that takes a digit and a text, at a permission dialog a permission that takes a digit and no text. A row
+// whose note names a type reads no screen.
+func TestAgentRowDialogFromTheScreen(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
 	p.Config()
@@ -220,38 +272,54 @@ func TestAgentRowDialog(t *testing.T) {
 	if lead == "" {
 		t.Fatal("precondition: the config names a lead")
 	}
-	k, ok := cfg.Kind("claude")
-	if q := k.Caps().Dialog.Question; !ok || !q.Digits || !q.Text {
-		t.Fatalf("precondition: Claude's question dialog takes a digit and a text: %+v (kind known %v)", q, ok)
-	}
-	rowOf := func(status, note string) AgentRow {
-		t.Helper()
-		v := view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: status, Note: note},
-			Agents: []wire.AgentStatus{{Name: lead, Agent: "claude", Status: status, Note: note}}}
-		rows := agentRows(view.Rows{Project: v, Config: cfg}, time.Now().Unix())
-		if len(rows) != 1 {
-			t.Fatalf("rows %+v, want the lead's", rows)
-		}
-		return rows[0]
-	}
 	for _, c := range []struct {
-		name, note string
-		want       RowDialog
+		file string
+		want RowDialog
 	}{
-		{"question note", "question: answer: Which colour?", RowDialog{Type: "question", Digits: true, Text: true}},
-		{"no note", "", RowDialog{}},
+		{"claude-herdr-question.txt", RowDialog{Type: "question", Digits: true, Text: true}},
+		{"claude-herdr-permission.txt", RowDialog{Type: "permission", Digits: true}},
 	} {
-		if got := rowOf("blocked", c.note).Dialog; got == nil || *got != c.want {
-			t.Errorf("blocked, %s: dialog %+v, want %+v", c.name, got, c.want)
+		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", c.file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var reads []string
+		s := &Server{Screen: func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
+			reads = append(reads, fmt.Sprintf("%s %s %d %v", root, agent, lines, styled))
+			return launch.Screen{Text: string(b), Format: port.FormatText}, nil
+		}}
+		read := view.Rows{Project: leadAt(lead)("blocked", ""), Config: cfg}
+		rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix()))
+		if len(rows) != 1 || rows[0].Dialog == nil || *rows[0].Dialog != c.want {
+			t.Errorf("%s: rows %+v, want one with dialog %+v", c.file, rows, c.want)
+		}
+		if want := fmt.Sprintf("/pj %s %d false", lead, port.AnswerScreen); len(reads) != 1 || reads[0] != want {
+			t.Errorf("%s: screen reads %q, want one %q", c.file, reads, want)
+		}
+		read = view.Rows{Project: leadAt(lead)("blocked", "question: answer: Which colour?"), Config: cfg}
+		reads = nil
+		if rows := s.withDialogs(context.Background(), "/pj", read, agentRows(read, time.Now().Unix())); len(rows) != 1 ||
+			rows[0].Dialog == nil || rows[0].Dialog.Type != "question" || len(reads) != 0 {
+			t.Errorf("%s with a question note: rows %+v, screen reads %q; want the note's question and no read",
+				c.file, rows, reads)
 		}
 	}
-	row := rowOf("working", "question: answer: Which colour?")
-	b, err := json.Marshal(row)
-	if err != nil {
-		t.Fatal(err)
+}
+
+// leadAt is a view whose lead runs Claude at status with note.
+func leadAt(lead string) func(status, note string) view.Project {
+	return func(status, note string) view.Project {
+		return view.Project{Lead: &view.Role{Role: "lead", Agent: lead, Status: status, Note: note},
+			Agents: []wire.AgentStatus{{Name: lead, Agent: "claude", Status: status, Note: note}}}
 	}
-	if row.Dialog != nil || strings.Contains(string(b), `"dialog"`) {
-		t.Errorf("working row: dialog %+v, JSON %s, want none", row.Dialog, b)
+}
+
+// workerAt is a view whose L-01 worker runs Claude for T-01 at status with note.
+func workerAt(worker string) func(status, note string) view.Project {
+	return func(status, note string) view.Project {
+		return view.Project{Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker},
+			AgentStatus: status, AgentNote: note}},
+			Agents: []wire.AgentStatus{{Name: worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: status, Note: note}}}
 	}
 }
 

@@ -133,6 +133,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "chrome":
 		c, ok := Chrome(in.Rows)
 		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
+	case "dialog":
+		dialog, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": dialog}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).
@@ -162,7 +165,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
 // sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome). Dialog: a digit and text
 // with Enter answer its question; its permission dialog is one row (left, right, Enter) that takes neither, and it has
-// no trust dialog (docs/research/console-probes-dialogs.md).
+// no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
+// (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -186,6 +190,7 @@ func describe() map[string]any {
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
 		"chrome":           true,
+		"dialog_call":      true,
 	}
 }
 

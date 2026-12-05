@@ -830,8 +830,9 @@ func TestKind(t *testing.T) {
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNative, AfterInterrupt: agents.AfterInterruptRestores,
 		WhileWorking: agents.WhileWorkingSteers,
 		NamedSession: true, ProjectPlugin: true, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
-		Skills: true, Transcript: true, Status: agents.StatusTerminal, Messages: true, Chrome: true, App: "claude-code",
-		Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true}, Question: agents.DialogFacts{Digits: true, Text: true}}}) {
+		Skills: true, Transcript: true, Status: agents.StatusTerminal, Messages: true, Chrome: true, DialogCall: true,
+		App: "claude-code", Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
+			Question: agents.DialogFacts{Digits: true, Text: true}}}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if k.Vars() != nil || agents.ProjectConfigOf(k) != ".claude/settings.json" || agents.MCPProjectFileOf(k) != ".mcp.json" ||

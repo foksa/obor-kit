@@ -1,6 +1,9 @@
 package agents
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Chrome is a TUI's input area on a screen (Kind.Chrome): its rows From..To (0-based, To exclusive: from the area's
 // top to the screen's end, its status rows included) and Draft, the text typed in the box and not sent, the frame and
@@ -19,6 +22,19 @@ func ScreenRows(text string) []string {
 		rows[i] = strings.ReplaceAll(r, "\r", "")
 	}
 	return rows
+}
+
+// BottomRows are the last n rows of rows that are not blank, each trimmed of space at both ends, the screen's bottom
+// row last: the rows a kind's Dialog rule reads (a dialog's hint row at the bottom, its title and choices above).
+func BottomRows(rows []string, n int) []string {
+	var out []string
+	for i := len(rows) - 1; i >= 0 && len(out) < n; i-- {
+		if r := strings.TrimSpace(rows[i]); r != "" {
+			out = append(out, r)
+		}
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // ChromeOf is k's input area on the screen text: the one call every caller uses. ok false when k has no Caps.Chrome

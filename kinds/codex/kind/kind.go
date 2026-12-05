@@ -107,6 +107,9 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 	case "chrome":
 		c, ok := Chrome(in.Rows)
 		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
+	case "dialog":
+		dialog, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": dialog}
 	case "efforts":
 		reply = efforts(in, cat)
 	case "project-warnings":
@@ -127,7 +130,8 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 // as launch args on every start, nothing installed. Model: -m <id>. Efforts: per model, from `codex debug models`
 // (efforts). Install files: the package's binaries install-check reads. Dialog: a digit answers its permission and
 // question dialogs, and text with Enter its question's "Other" once the question is opened (shift+left); its trust
-// dialog takes neither (docs/research/console-probes-dialogs.md).
+// dialog takes neither (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's
+// rows (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -137,6 +141,7 @@ func describe() map[string]any {
 				"question": map[string]any{"digits": true, "text": true}}},
 		"messages":     true,
 		"chrome":       true,
+		"dialog_call":  true,
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME", "CODEX_HOME"},

@@ -3,6 +3,7 @@ package wire
 import (
 	"testing"
 
+	"obor/internal/agents"
 	"obor/internal/config"
 )
 
@@ -52,6 +53,48 @@ func TestRoleClass(t *testing.T) {
 	} {
 		if got := RoleClass(c.role); got != c.want {
 			t.Errorf("RoleClass(%q) = %q, want %q", c.role, got, c.want)
+		}
+	}
+}
+
+// screenKind is a kind with Claude's dialog facts whose screen rule finds dialog.
+type screenKind struct {
+	agents.Kind
+	dialog string
+}
+
+func (k screenKind) Caps() agents.Caps {
+	return agents.Caps{DialogCall: true, Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
+		Question: agents.DialogFacts{Digits: true, Text: true}}}
+}
+func (k screenKind) Dialog([]string) (string, bool) { return k.dialog, k.dialog != "" }
+
+// TestDialogAnswer: the dialog's type is the note's, else the kind's rule on the screen; what the answer may send is
+// the kind's facts for it, with no text for a lane worker; a screen the rule does not know, or a kind the config does
+// not know, takes neither.
+func TestDialogAnswer(t *testing.T) {
+	t.Parallel()
+	screen := func() (string, error) { return "the screen", nil }
+	for _, c := range []struct {
+		name, class, note string
+		k                 agents.Kind
+		dialog            string
+		facts             agents.DialogFacts
+	}{
+		{"a question note, the lead", RoleLead, "question: answer: Colour?", screenKind{dialog: agents.DialogPermission},
+			agents.DialogQuestion, agents.DialogFacts{Digits: true, Text: true}},
+		{"a question on the screen, the lead", RoleLead, "", screenKind{dialog: agents.DialogQuestion},
+			agents.DialogQuestion, agents.DialogFacts{Digits: true, Text: true}},
+		{"a question on the screen, a worker", RoleWorker, "", screenKind{dialog: agents.DialogQuestion},
+			agents.DialogQuestion, agents.DialogFacts{Digits: true}},
+		{"a permission on the screen", RoleLead, "", screenKind{dialog: agents.DialogPermission},
+			agents.DialogPermission, agents.DialogFacts{Digits: true}},
+		{"a screen the rule does not know", RoleLead, "", screenKind{}, "", agents.DialogFacts{}},
+		{"no kind", RoleLead, "question: answer: Colour?", nil, agents.DialogQuestion, agents.DialogFacts{}},
+	} {
+		dialog, facts := DialogAnswer(c.class, c.k, c.note, screen)
+		if dialog != c.dialog || facts != c.facts {
+			t.Errorf("%s: DialogAnswer = %q, %+v; want %q, %+v", c.name, dialog, facts, c.dialog, c.facts)
 		}
 	}
 }

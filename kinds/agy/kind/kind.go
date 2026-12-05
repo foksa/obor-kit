@@ -76,6 +76,7 @@ type request struct {
 	At        string            `json:"at"`
 	Text      string            `json:"text"`   // deliver: the text to send ("": the record's check)
 	Record    string            `json:"record"` // deliver: the session's inbox record (InboxRecord's variables)
+	Rows      []string          `json:"rows"`   // dialog: a screen's rows
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -119,6 +120,9 @@ func handle(call string, req []byte, models func() ([]byte, error), store bool, 
 		reply = turn(in)
 	case "deliver":
 		reply = deliver(in)
+	case "dialog":
+		dialog, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": dialog}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -144,7 +148,8 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
 // setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
 // denials. Dialog: a digit answers its permission and question dialogs; text with Enter picks the selected choice, not
-// its write-in, and its trust dialog is unnumbered (docs/research/console-probes-dialogs.md).
+// its write-in, and its trust dialog is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type
+// of the dialog on a screen's rows (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -169,6 +174,7 @@ func describe() map[string]any {
 			"how": MCPFile + " (the project's committed workspace config: obor mcp on the agent's PATH)"},
 		"project_config": ProjectConfig,
 		"job_note":       JobNote,
+		"dialog_call":    true,
 	}
 }
 

@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -12,11 +13,12 @@ import (
 var ctx = context.Background()
 
 // fakeOps is an in-memory PaneOps for the port's tests: the pane each read reports (or the error it fails with), the
-// terminal's panes, each call in order (sent: "read", "keys k1,k2", "prompt text", "write text +enter"), each text its
-// Prompt typed and each start asked of it; keysErr, promptErr and writeErr fail SendKeys, Prompt (before a byte) and
-// Write.
+// terminal's panes, the pane's screen, each call in order (sent: "read", "screen 40", "keys k1,k2", "prompt text",
+// "write text +enter"), each text its Prompt typed and each start asked of it; keysErr, promptErr and writeErr fail
+// SendKeys, Prompt (before a byte) and Write.
 type fakeOps struct {
 	pane               Pane
+	screen             string
 	readErr            error
 	keysErr, promptErr error
 	writeErr           error
@@ -43,7 +45,10 @@ func (c *fakeOps) Panes(context.Context) ([]Pane, error) { return c.panes, nil }
 func (c *fakeOps) ProcessInfo(context.Context, string) (ProcessInfo, error) {
 	return ProcessInfo{}, nil
 }
-func (c *fakeOps) Screen(context.Context, string, int) (string, error)         { return "", nil }
+func (c *fakeOps) Screen(_ context.Context, _ string, lines int) (string, error) {
+	c.sent = append(c.sent, fmt.Sprintf("screen %d", lines))
+	return c.screen, nil
+}
 func (c *fakeOps) Recent(context.Context, string, int) (string, error)         { return "", nil }
 func (c *fakeOps) Styled(context.Context, string, int) (string, string, error) { return "", "", nil }
 func (c *fakeOps) WaitStatus(context.Context, string, []string, time.Duration) error {
@@ -197,7 +202,9 @@ func TestAnswerKey(t *testing.T) {
 // Answer through Control is the reverse of the prompt's rule, one read before the first key: a pane with no agent
 // (NotFound), an agent at no dialog (NotBlocked, its status named), an unreadable pane, and the check's refusal send
 // nothing (sent false); an agent blocked at that read gets every key in order and then the text with Enter, with no
-// read between them. Keys that fail send no text (sent false); a text that fails after the keys is sent true.
+// read between them. A check that reads the screen gets the pane's last AnswerScreen lines, read after the pane and
+// before the first key; one that does not reads none. Keys that fail send no text (sent false); a text that fails after
+// the keys is sent true.
 func TestControlAnswer(t *testing.T) {
 	t.Parallel()
 	readErr := errors.New("hc terminal.get: no core answered")
@@ -208,7 +215,7 @@ func TestControlAnswer(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		c     *fakeOps
-		check func(Pane) error
+		check AnswerCheck
 		sent  bool
 		is    func(err error) bool // nil: no error
 		why   string               // the refusal's message, when it is the port's own
@@ -223,14 +230,21 @@ func TestControlAnswer(t *testing.T) {
 			"t1 is at no dialog (no status): a key would type into its input", []string{"read"}},
 		{"pane read fails", &fakeOps{readErr: readErr}, nil, false, func(err error) bool { return errors.Is(err, readErr) },
 			"", []string{"read"}},
-		{"check refuses", &fakeOps{pane: blocked}, func(Pane) error { return checkErr }, false,
+		{"check refuses", &fakeOps{pane: blocked}, func(Pane, func() (string, error)) error { return checkErr }, false,
 			func(err error) bool { return errors.Is(err, checkErr) }, "", []string{"read"}},
-		{"blocked", &fakeOps{pane: blocked}, func(p Pane) error {
+		{"blocked", &fakeOps{pane: blocked}, func(p Pane, _ func() (string, error)) error {
 			if p.Note != blocked.Note {
 				return errors.New("check got another pane")
 			}
 			return nil
 		}, true, nil, "", []string{"read", "keys down,4", "write Purple +enter"}},
+		{"check reads the screen", &fakeOps{pane: blocked, screen: "4. Type something."},
+			func(_ Pane, screen func() (string, error)) error {
+				if text, err := screen(); err != nil || text != "4. Type something." {
+					return fmt.Errorf("check read screen %q, %v", text, err)
+				}
+				return nil
+			}, true, nil, "", []string{"read", "screen 40", "keys down,4", "write Purple +enter"}},
 		{"keys fail", &fakeOps{pane: blocked, keysErr: keysErr}, nil, false,
 			func(err error) bool { return errors.Is(err, keysErr) }, "", []string{"read", "keys down,4"}},
 		{"text fails", &fakeOps{pane: blocked, writeErr: writeErr}, nil, true,
