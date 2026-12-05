@@ -3,9 +3,9 @@
 // (view.LoadTask, LoadAgent, LoadSetup, the v1 agent rows' view.LoadRows) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
-// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream) are the
-// contract a later app shares with the page. Its own
-// process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
+// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream;
+// messages.go: an agent's chat rows) are the contract a later app shares with the page. Its own process, never inside
+// serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
 // Five verbs: the owner's setup edits from the Setup page, POST /api/config (a list of config changes, one commit) and
@@ -99,6 +99,8 @@ type Server struct {
 	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
+
+	known messagesKnown // can.messages' file reads, per transcript and size
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -115,7 +117,8 @@ func callWait(c wire.Req) time.Duration {
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
-// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen and /api/v1/agent/stream,
+// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen, /api/v1/agent/messages
+// and /api/v1/agent/stream,
 // the agent-session writes /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume, and the page for
 // every other path ("/" plus the hash routes the page itself reads).
 func (s *Server) Handler() http.Handler {
@@ -138,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
+	mux.HandleFunc("/api/v1/agent/messages", s.messagesAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
 	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)

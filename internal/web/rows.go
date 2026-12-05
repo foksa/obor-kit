@@ -40,7 +40,9 @@ const waitOwner = "owner"
 // the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
 // with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
 // resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
-// a resume box, never a typed side prompt); answer and messages are false until their routes exist.
+// a resume box, never a typed side prompt); messages is the transcript's (Server.withMessages: the agent's kind reads
+// chat rows, serve's status names its transcript and the file's last page is of the kind's format); answer is false
+// until its route exists.
 type Can struct {
 	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
@@ -111,7 +113,8 @@ func agentRow(name, role, task, status, note string, age, now int64, cfg *config
 }
 
 // canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt and resume
-// from the one web rule (wire.WebControls); no answer or messages yet.
+// from the one web rule (wire.WebControls); no answer yet, and messages is set from the transcript after
+// (Server.withMessages).
 func canOf(role string, cfg *config.Config) Can {
 	web := wire.WebControls(role, cfg)
 	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}

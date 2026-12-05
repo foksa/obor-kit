@@ -1,0 +1,448 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"obor/internal/agents"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
+	"obor/internal/config"
+	"obor/internal/project"
+	"obor/internal/testkit"
+	"obor/internal/view"
+)
+
+// claudeKind is the kit's Claude kind as a project's config builds it: the kind whose rows these tests read.
+func claudeKind(t *testing.T) agents.Kind {
+	t.Helper()
+	p := testkit.NewPlain(t)
+	p.Config()
+	k, ok := p.Cfg().Kind("claude")
+	if !ok || !k.Caps().Messages {
+		t.Fatalf("precondition: the config's claude kind reads chat rows: %v", ok)
+	}
+	return k
+}
+
+// claudeLine is one synthetic Claude transcript line: a user prompt of text, newline-terminated.
+func claudeLine(text string) string {
+	b, _ := json.Marshal(map[string]any{"type": "user", "sessionId": "sid-1", "timestamp": "2026-12-05T10:00:00Z",
+		"message": map[string]any{"content": text}})
+	return string(b) + "\n"
+}
+
+// textAt is the prompt text of the Claude line that starts at off in data ("": no line starts there).
+func textAt(t *testing.T, data []byte, off int64) string {
+	t.Helper()
+	if off < 0 || off >= int64(len(data)) || off > 0 && data[off-1] != '\n' {
+		return ""
+	}
+	line := data[off:]
+	if i := strings.IndexByte(string(line), '\n'); i >= 0 {
+		line = line[:i]
+	}
+	var l struct {
+		Message struct {
+			Content string `json:"content"`
+		} `json:"message"`
+	}
+	if err := json.Unmarshal(line, &l); err != nil {
+		t.Fatalf("line at %d: %v", off, err)
+	}
+	return l.Message.Content
+}
+
+// pageOfFile is messagePage over the file at path, as the route reads it.
+func pageOfFile(t *testing.T, path string, before int64, k agents.Kind) (MessagesPage, bool) {
+	t.Helper()
+	f, size, err := openTranscript(path)
+	if err != nil || f == nil {
+		t.Fatalf("open %s: %v", path, err)
+	}
+	defer f.Close()
+	page, known, err := messagePage(f, size, before, k)
+	if err != nil {
+		t.Fatalf("page of %s before %d: %v", path, before, err)
+	}
+	return page, known
+}
+
+// TestMessagePagesWalkTheFile: the last page ends at the file's last whole line (a line still being written is not
+// read), its partial first line dropped so it starts at a line; each next page by start ends where the one after it
+// starts; the walk ends at offset 0 with the first line; every row's off is its line's file offset; and the pages
+// together are every line once, in order.
+func TestMessagePagesWalkTheFile(t *testing.T) {
+	t.Parallel()
+	k := claudeKind(t)
+	var b strings.Builder
+	var want []string
+	for i := range 400 { // ~440 KiB: two pages
+		text := fmt.Sprintf("msg-%04d %s", i, strings.Repeat("x", 1000))
+		want = append(want, text)
+		b.WriteString(claudeLine(text))
+	}
+	whole := int64(b.Len())
+	b.WriteString(`{"type":"user","sessionId":"sid-1","message":{"content":"still be`) // a partial last line
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data := []byte(b.String())
+
+	last, known := pageOfFile(t, path, int64(len(data)), k)
+	if !known || len(last.Messages) == 0 {
+		t.Fatalf("last page known %v with %d rows, want Claude's rows", known, len(last.Messages))
+	}
+	if last.End != whole {
+		t.Errorf("last page end %d, want the last whole line's end %d (not the partial line's %d)", last.End, whole, len(data))
+	}
+	if lo := whole - messagePageMax; textAt(t, data, lo) != "" {
+		t.Fatalf("precondition: the window's first byte %d is inside a line", lo)
+	}
+	if last.Start <= whole-messagePageMax || data[last.Start-1] != '\n' {
+		t.Errorf("last page start %d, want the line start after the window's partial first line (%d bytes before its end %d)",
+			last.Start, messagePageMax, whole)
+	}
+	if last.Messages[0].Off != last.Start || last.Messages[0].At == 0 {
+		t.Errorf("last page's first row %+v, want the line at start %d with its time", last.Messages[0], last.Start)
+	}
+
+	var got []string
+	page, pages := last, 0
+	for {
+		pages++
+		for _, m := range page.Messages {
+			if at := textAt(t, data, m.Off); at != m.Text {
+				t.Fatalf("row %q off %d: the line there is %q", m.Text[:8], m.Off, at)
+			}
+		}
+		texts := make([]string, 0, len(page.Messages))
+		for _, m := range page.Messages {
+			texts = append(texts, m.Text)
+		}
+		got = append(texts, got...)
+		if page.Start == 0 {
+			break
+		}
+		next, _ := pageOfFile(t, path, page.Start, k)
+		if next.End != page.Start || next.Start >= page.Start {
+			t.Fatalf("page before %d is %d..%d, want one that ends at %d and starts below it", page.Start, next.Start, next.End, page.Start)
+		}
+		page = next
+	}
+	if pages < 2 {
+		t.Errorf("%d pages, want the walk to take more than one", pages)
+	}
+	if page.Messages[0].Off != 0 || page.Messages[0].Text != want[0] {
+		t.Errorf("the walk's last page begins with %+v, want the first line at offset 0", page.Messages[0])
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the pages hold %d rows, want every line once in order (%d)", len(got), len(want))
+	}
+}
+
+// TestMessagePageStepsOverALongLine: a line longer than messageLineMax (a 2 MiB screenshot) is a page of no rows that
+// starts at the line's first byte, so the walk goes on past it; a line longer than a page but under the cap is read
+// whole.
+func TestMessagePageStepsOverALongLine(t *testing.T) {
+	t.Parallel()
+	k := claudeKind(t)
+	mid := strings.Repeat("m", 600<<10)
+	huge := strings.Repeat("h", 2<<20)
+	lines := []string{claudeLine("first"), claudeLine(mid), claudeLine(huge), claudeLine("last")}
+	data := []byte(strings.Join(lines, ""))
+	path := filepath.Join(t.TempDir(), "transcript.jsonl")
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	offs := []int64{0}
+	for _, l := range lines {
+		offs = append(offs, offs[len(offs)-1]+int64(len(l)))
+	}
+
+	p, _ := pageOfFile(t, path, int64(len(data)), k)
+	if len(p.Messages) != 1 || p.Messages[0].Text != "last" || p.Start != offs[3] {
+		t.Fatalf("last page %d..%d %d rows, want the last line alone from %d", p.Start, p.End, len(p.Messages), offs[3])
+	}
+	p, _ = pageOfFile(t, path, p.Start, k)
+	if len(p.Messages) != 0 || p.Start != offs[2] || p.End != offs[3] {
+		t.Fatalf("page before the last line %d..%d with %d rows, want the 2 MiB line stepped over: %d..%d, no rows",
+			p.Start, p.End, len(p.Messages), offs[2], offs[3])
+	}
+	p, _ = pageOfFile(t, path, p.Start, k)
+	if len(p.Messages) != 1 || p.Messages[0].Text != mid || p.Start != offs[1] {
+		t.Fatalf("page before the long line %d..%d %d rows, want the 600 KiB line whole from %d", p.Start, p.End,
+			len(p.Messages), offs[1])
+	}
+	p, _ = pageOfFile(t, path, p.Start, k)
+	if len(p.Messages) != 1 || p.Messages[0].Text != "first" || p.Start != 0 {
+		t.Fatalf("first page %d..%d %d rows, want the first line at 0", p.Start, p.End, len(p.Messages))
+	}
+}
+
+// msgAgents is the four agents the flow tests read: the lead's claude session with a Claude transcript, the reviewer's
+// claude session with none recorded, the integrator's opencode session (a kind that reads no chat rows) over a Claude
+// transcript, and the worker's claude session over a file of another format.
+type msgAgents struct{ lead, reviewer, integrator, worker string }
+
+// messagesServer is the session rig of the flow tests: a project whose serve status lists the four agents, its rows
+// read counted (reads) and the transcript path of the lead set by setLead; the screen read counted (screens).
+func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead func(string), reads, screens *atomic.Int64) {
+	t.Helper()
+	p := testkit.NewPlain(t)
+	p.PlainLane("L-01", "task/T-01")
+	p.Config()
+	cfg := p.Cfg()
+	a = msgAgents{cfg.AgentName("lead", ""), cfg.AgentName("reviewer", ""), cfg.AgentName("integrator", ""),
+		cfg.AgentName("worker", "L-01")}
+	if k, ok := cfg.Kind("opencode"); !ok || k.Caps().Messages {
+		t.Fatalf("precondition: the config's opencode kind reads no chat rows: %v", ok)
+	}
+	dir := t.TempDir()
+	lead = filepath.Join(dir, "lead.jsonl")
+	writeFile(t, lead, claudeLine("one")+claudeLine("two")+claudeLine("three"))
+	other := filepath.Join(dir, "integrator.jsonl")
+	writeFile(t, other, claudeLine("one"))
+	foreign := filepath.Join(dir, "worker.jsonl")
+	writeFile(t, foreign, `{"kind":"another tool's line"}`+"\n")
+	var mu sync.Mutex
+	leadPath := lead
+	setLead = func(path string) { mu.Lock(); leadPath = path; mu.Unlock() }
+	reads, screens = new(atomic.Int64), new(atomic.Int64)
+	s = &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		StreamPoll: 20 * time.Millisecond,
+		Screen: func(context.Context, string, string, int) (string, error) {
+			screens.Add(1)
+			return "the pane", nil
+		},
+		Rows: func(context.Context, string) (view.Rows, error) {
+			reads.Add(1)
+			cfg, err := config.Load(p.Root)
+			if err != nil {
+				return view.Rows{}, err
+			}
+			mu.Lock()
+			path := leadPath
+			mu.Unlock()
+			v := view.Project{Serve: view.Serve{Up: true, Project: true},
+				Lead:  &view.Role{Role: "lead", Agent: a.lead, Status: "idle"},
+				Roles: []view.Role{{Role: "reviewer", Agent: a.reviewer, Status: "idle"}, {Role: "integrator", Agent: a.integrator, Status: "idle"}},
+				Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: a.worker}, AgentStatus: "working"}},
+				Agents: []wire.AgentStatus{
+					{Name: a.lead, Agent: "claude", Status: "idle", Transcript: path},
+					{Name: a.reviewer, Agent: "claude", Status: "idle"},
+					{Name: a.integrator, Agent: "opencode", Status: "idle", Transcript: other},
+					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working", Transcript: foreign}}}
+			return view.Rows{Project: v, Config: cfg}, nil
+		}}
+	return s, a, lead, setLead, reads, screens
+}
+
+// writeFile writes text to path, or fails the test.
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// appendFile appends text to path, or fails the test.
+func appendFile(t *testing.T, path, text string) {
+	t.Helper()
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if _, err := f.WriteString(text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// fileSize is path's size, or the test fails.
+func fileSize(t *testing.T, path string) int64 {
+	t.Helper()
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fi.Size()
+}
+
+// TestMessagesCan: can.messages is true for an agent whose kind reads chat rows and whose recorded transcript's last
+// page is of its format, and false with no transcript, a kind without the capability or a file of another format;
+// the stream's status row carries it too.
+func TestMessagesCan(t *testing.T) {
+	t.Parallel()
+	s, a, _, _, _, _ := messagesServer(t)
+	r := get(t, s.Handler(), "/api/v1/agents?project=pj")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agents: %d %s", r.Code, r.Body.String())
+	}
+	var rows []AgentRow
+	decode(t, r, &rows)
+	want := map[string]bool{a.lead: true, a.reviewer: false, a.integrator: false, a.worker: false}
+	if len(rows) != len(want) {
+		t.Fatalf("rows %+v, want the four agents", rows)
+	}
+	for _, row := range rows {
+		if row.Can.Messages != want[row.Name] {
+			t.Errorf("%s can.messages %v, want %v", row.Name, row.Can.Messages, want[row.Name])
+		}
+	}
+	if row := statusRow(t, waitEvent(t, streamEvents(t, s, a.lead), "status", 3*time.Second)); !row.Can.Messages {
+		t.Errorf("the stream's status row of %s %+v, want can.messages", a.lead, row.Can)
+	}
+}
+
+// TestMessagesAPI: the route answers the page of the lead's transcript that ends at before (the file's end without
+// it), its last rows with limit and the page before by start; an agent with no transcript is 404 no_messages, an
+// unknown one 404 no_agent, and a before that is no offset 400 disabled.
+func TestMessagesAPI(t *testing.T) {
+	t.Parallel()
+	s, a, lead, _, _, _ := messagesServer(t)
+	h := s.Handler()
+	page := func(query string) MessagesPage {
+		t.Helper()
+		r := get(t, h, "/api/v1/agent/messages?project=pj&agent="+a.lead+query)
+		if r.Code != http.StatusOK {
+			t.Fatalf("messages%s: %d %s", query, r.Code, r.Body.String())
+		}
+		var p MessagesPage
+		decode(t, r, &p)
+		return p
+	}
+	texts := func(p MessagesPage) []string {
+		var out []string
+		for _, m := range p.Messages {
+			out = append(out, m.Text)
+		}
+		return out
+	}
+	size := fileSize(t, lead)
+	all := page("")
+	if got := texts(all); !slices.Equal(got, []string{"one", "two", "three"}) || all.Start != 0 || all.End != size {
+		t.Errorf("the whole page %v %d..%d, want one two three over 0..%d", got, all.Start, all.End, size)
+	}
+	last := page("&limit=1")
+	if got := texts(last); !slices.Equal(got, []string{"three"}) || last.Start != all.Messages[2].Off || last.End != size {
+		t.Errorf("limit 1 %v %d..%d, want three from its line %d", got, last.Start, last.End, all.Messages[2].Off)
+	}
+	before := page(fmt.Sprintf("&before=%d", last.Start))
+	if got := texts(before); !slices.Equal(got, []string{"one", "two"}) || before.End != last.Start {
+		t.Errorf("the page before %d: %v ending %d, want one two", last.Start, got, before.End)
+	}
+	for _, c := range []struct {
+		query, code string
+		status      int
+	}{
+		{"&agent=" + a.reviewer, codeNoMessages, http.StatusNotFound},
+		{"&agent=nobody", codeNoAgent, http.StatusNotFound},
+		{"&agent=" + a.lead + "&before=-1", codeDisabled, http.StatusBadRequest},
+	} {
+		status, code, msg := refusal(t, get(t, h, "/api/v1/agent/messages?project=pj"+c.query))
+		if status != c.status || code != c.code || msg == "" {
+			t.Errorf("%s: %d %s %q, want %d %s with its prose", c.query, status, code, msg, c.status, c.code)
+		}
+	}
+}
+
+// nextEvent is the stream's next event, or the test fails after d.
+func nextEvent(t *testing.T, ch <-chan sseEvent, d time.Duration) sseEvent {
+	t.Helper()
+	select {
+	case e, ok := <-ch:
+		if !ok {
+			t.Fatal("the stream ended")
+		}
+		return e
+	case <-time.After(d):
+		t.Fatalf("no event in %v", d)
+	}
+	return sseEvent{}
+}
+
+// messageEvent is the stream's next event as a message event: the test fails on any other event.
+func messageEvent(t *testing.T, ch <-chan sseEvent) MessageEvent {
+	t.Helper()
+	e := nextEvent(t, ch, 3*time.Second)
+	if e.name != "message" {
+		t.Fatalf("event %s %s, want a message event alone", e.name, e.data)
+	}
+	var m MessageEvent
+	if err := json.Unmarshal(e.data, &m); err != nil {
+		t.Fatalf("message data %q: %v", e.data, err)
+	}
+	return m
+}
+
+// quiet fails when the stream sends any event within d.
+func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
+	t.Helper()
+	select {
+	case e := <-ch:
+		t.Fatalf("event %s %s, want none", e.name, e.data)
+	case <-time.After(d):
+	}
+}
+
+// waitReads waits until the rows read ran n times, or the test fails: the stream's poll before the nth is done.
+func waitReads(t *testing.T, reads *atomic.Int64, n int64) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for reads.Load() < n {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d rows reads in 3s, want %d", reads.Load(), n)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// TestStreamMessages: a stream with want=messages remembers the transcript's end, sends one message event with the
+// rows of the lines the file gains (each off its file offset, end the new end), nothing while it is unchanged, a reset
+// at the new end when the file shrinks and when the session's transcript is another file; it sends no status and
+// reads no screen. A want that names another read is refused.
+func TestStreamMessages(t *testing.T) {
+	t.Parallel()
+	s, a, lead, setLead, reads, screens := messagesServer(t)
+	status, code, _ := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+a.lead+"&want=messages,chat"))
+	if status != http.StatusBadRequest || code != codeDisabled {
+		t.Errorf("want=messages,chat: %d %s, want 400 disabled", status, code)
+	}
+	ch := streamQuery(t, s, a.lead, "&want=messages")
+	waitReads(t, reads, 3) // the start's read, then the first poll's (which remembered the end) is done
+	quiet(t, ch, 100*time.Millisecond)
+
+	was := fileSize(t, lead)
+	appendFile(t, lead, claudeLine("four"))
+	m := messageEvent(t, ch)
+	if len(m.Messages) != 1 || m.Messages[0].Text != "four" || m.Messages[0].Off != was || m.End != fileSize(t, lead) || m.Reset {
+		t.Errorf("message after a line %+v, want four at %d, end %d", m, was, fileSize(t, lead))
+	}
+	quiet(t, ch, 150*time.Millisecond)
+
+	writeFile(t, lead, claudeLine("anew"))
+	if m := messageEvent(t, ch); !m.Reset || len(m.Messages) != 0 || m.End != fileSize(t, lead) {
+		t.Errorf("message after a shrink %+v, want a reset at %d", m, fileSize(t, lead))
+	}
+	next := filepath.Join(t.TempDir(), "next.jsonl")
+	writeFile(t, next, claudeLine("a")+claudeLine("b"))
+	setLead(next)
+	if m := messageEvent(t, ch); !m.Reset || m.End != fileSize(t, next) {
+		t.Errorf("message after a new transcript %+v, want a reset at its end %d", m, fileSize(t, next))
+	}
+	if n := screens.Load(); n != 0 {
+		t.Errorf("%d screen reads, want none for want=messages", n)
+	}
+}
