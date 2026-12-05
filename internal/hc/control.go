@@ -9,12 +9,14 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
 	"obor/internal/project"
+	"obor/internal/terminal"
 )
 
 // SendBound is how long a terminal.send may take: hc pastes the text only after a person's unsent draft is sent or
 // cleared, up to its draft_wait of 60 s (hc's config, the person's: obor leaves it as it is), else after a quiet
-// pause (a send to an idle agent answered in under 1.6 s, one that starts no turn in about 5 s).
-const SendBound = 70 * time.Second
+// pause (a send to an idle agent answered in under 1.6 s, one that starts no turn in about 5 s). It is the hc
+// descriptor's own bound, which serve's and the caller's owner-prompt deadlines outlast.
+const SendBound = terminal.HCSendBound
 
 // Prompt types text to the agent in pane (port.Prompter): terminal.send without force, which hc refuses with kind
 // blocked when the agent reported a dialog in the meantime (port.Blocked). clear: ctrl+u clears the input first (a send

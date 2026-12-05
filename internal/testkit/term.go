@@ -90,6 +90,8 @@ type Term struct {
 	stream *termStream                 // the live stream (nil: none)
 	calls  []Call
 	before func(Call) error
+	// promptDelay is how long a Prompt's send takes before it answers (0: at once); SetPromptDelay.
+	promptDelay time.Duration
 }
 
 // NewTerm is an empty terminal.
@@ -209,6 +211,14 @@ func (t *Term) Before(fn func(Call) error) {
 	t.before = fn
 }
 
+// SetPromptDelay makes each Prompt's send take d before it answers (0: at once). One still running when its context
+// ends answers the context's error with began true: the text may have reached the agent.
+func (t *Term) SetPromptDelay(d time.Duration) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.promptDelay = d
+}
+
 // Calls is the calls of op so far, in order ("": every call).
 func (t *Term) Calls(op string) []Call {
 	t.mu.Lock()
@@ -316,10 +326,21 @@ func (t *Term) SendKeys(_ context.Context, pane string, keys ...string) error {
 }
 
 // Prompt logs text typed to the agent in pane (clear: its input line cleared first); began is false only when the
-// call failed.
-func (t *Term) Prompt(_ context.Context, pane, text string, clear bool) (bool, error) {
+// call failed. Its send takes the test's SetPromptDelay; a send its context ends answers the context's error with began
+// true (the text may have been typed).
+func (t *Term) Prompt(ctx context.Context, pane, text string, clear bool) (bool, error) {
 	if err := t.call(Call{Op: OpPrompt, Pane: pane, Text: text, Submit: clear}); err != nil {
 		return false, err
+	}
+	t.mu.Lock()
+	d := t.promptDelay
+	t.mu.Unlock()
+	if d > 0 {
+		select {
+		case <-time.After(d):
+		case <-ctx.Done():
+			return true, ctx.Err()
+		}
 	}
 	return true, nil
 }
