@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 const detail = (over: Partial<AgentDetail> = {}): AgentDetail => ({
-  agent: "pj-lead", status: "idle", sessions: [], briefs: [], jobs: [],
+  agent: "pj-lead", status: "idle", sessions: [], briefs: [], jobs: [], sent: [],
   lines: [{ seq: 1, ts: "2026-12-05T10:00:00Z", line: "a line for the lead" }] as AgentDetail["lines"], ...over,
 });
 

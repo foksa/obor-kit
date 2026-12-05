@@ -218,6 +218,17 @@ func MessagesTo(db *sql.DB, agent string, limit int) ([]Record, error) {
 		KindFact, StepMessage, agent, limit)
 }
 
+// SendsTo is the newest limit of the owner's sends to agent, newest first (an agent's page): its owner prompts (data
+// To), its turn's interrupts (data Agent) and the resumes served to it (answered facts, data To). The sends to the
+// other agents are not its own.
+func SendsTo(db *sql.DB, agent string, limit int) ([]Record, error) {
+	return queryRecords(db, recordQuery+` WHERE kind = ? AND (
+		(step = ? AND json_extract(data, '$.to') = ?) OR
+		(step = ? AND json_extract(data, '$.agent') = ?) OR
+		(step = ? AND json_extract(data, '$.to') = ?))
+		ORDER BY seq DESC LIMIT ?`, KindFact, StepOwnerPrompt, agent, StepInterrupted, agent, StepAnswered, agent, limit)
+}
+
 // Since is the records newer than seq, at most limit, oldest first (the event cursor's long poll).
 func Since(db *sql.DB, seq int64, limit int) ([]Record, error) {
 	return queryRecords(db, recordQuery+" WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit)
