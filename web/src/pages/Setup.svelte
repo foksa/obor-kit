@@ -355,7 +355,7 @@
             <span class="wname"><strong>Control</strong><code class="small">web.control</code></span>
             <Segmented label="Web control" options={["off", "on"]} value={(val("web.control") as string) || "off"} disabled={busy}
               onchange={(v) => set("web.control", v)} />
-            <span class="muted small">off: reads the screen and status · on: prompts and interrupts too</span>
+            <span class="muted small">off: reads the screen and status · on: prompts, interrupts and a worker's resume too</span>
           </div>
         </Section>
       </div>

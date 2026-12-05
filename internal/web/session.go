@@ -78,13 +78,15 @@ type AgentRow struct {
 	PromptMax int    `json:"prompt_max,omitempty"`
 }
 
-// Can is an AgentRow's verbs: screen, prompt, interrupt, answer and messages. Prompt and interrupt are false while the
-// project's web.control is off; prompt is false for a lane's worker too (the decision: a worker gets a resume box,
-// never a typed side prompt); answer and messages are false until their routes exist.
+// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and messages. Prompt, interrupt and resume are
+// false while the project's web.control is off; prompt is false for a lane's worker too, and resume (its task's,
+// /api/v1/task/resume) true for a lane's worker only (the decision: a worker gets a resume box, never a typed side
+// prompt); answer and messages are false until their routes exist.
 type Can struct {
 	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
 	Interrupt bool `json:"interrupt"`
+	Resume    bool `json:"resume"`
 	Answer    bool `json:"answer"`
 	Messages  bool `json:"messages"`
 }
@@ -441,14 +443,14 @@ func agentRow(name, role, task, status, note string, age, now int64, webOn bool)
 	return row
 }
 
-// canOf is the verbs of a role class with web.control webOn: screen for every agent; a typed prompt and interrupt
-// only while web.control is on, and a prompt for all but a lane's worker (the owner's decision); no answer or messages
-// yet.
+// canOf is the verbs of a role class with web.control webOn: screen for every agent; a typed prompt, interrupt and
+// resume only while web.control is on, a prompt for all but a lane's worker and a resume for a lane's worker only (the
+// owner's decision); no answer or messages yet.
 func canOf(role string, webOn bool) Can {
 	if !webOn {
 		return Can{Screen: true}
 	}
-	return Can{Screen: true, Prompt: role != roleWorker, Interrupt: true}
+	return Can{Screen: true, Prompt: role != roleWorker, Interrupt: true, Resume: role == roleWorker}
 }
 
 // laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.

@@ -136,8 +136,8 @@ func TestControlWritesArePostOnlyFromThePage(t *testing.T) {
 	}
 }
 
-// The resume of a lane worker's task reaches serve as the owner's resume from the web (no agent, no role), with the
-// client's call id, the task and the owner's word, and answers serve's reply.
+// The resume of a lane worker's task reaches serve as the owner's resume from the web (no agent, no role, source web),
+// with the client's call id, the task and the owner's word, and answers serve's reply.
 func TestResumeWorkerTaskViaWeb(t *testing.T) {
 	p, v, s := fixture(t)
 	if len(v.Lanes) != 1 || v.Lanes[0].Task != "T-01" || v.Lanes[0].Agent != "pj-l1" {
@@ -153,8 +153,8 @@ func TestResumeWorkerTaskViaWeb(t *testing.T) {
 	calls := spy.all()
 	if len(calls) != 1 || calls[0].method != wire.MethodResume || calls[0].root != p.Root ||
 		calls[0].c.Agent != "" || calls[0].c.Role != "" || calls[0].c.Task != "T-01" || calls[0].c.Note != "go on" ||
-		calls[0].c.CallID != "c-3" {
-		t.Fatalf("serve was asked %+v, want one owner's resume of T-01, call c-3, the word go on", calls)
+		calls[0].c.CallID != "c-3" || calls[0].c.Source != "web" {
+		t.Fatalf("serve was asked %+v, want one owner's resume of T-01 from the web, call c-3, the word go on", calls)
 	}
 }
 

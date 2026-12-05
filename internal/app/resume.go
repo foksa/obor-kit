@@ -78,6 +78,9 @@ func (a *App) resume(c wire.ResumeReq) (string, error) {
 	if c.CallID == "" || c.Task == "" {
 		return "", errors.New("resume: a call id and a task are required")
 	}
+	if err := a.resumeSource(c); err != nil {
+		return "", err
+	}
 	a.mu.Lock()
 	p := a.projAt(c.Root)
 	if c.Task == event.NightlyTask {
@@ -102,11 +105,46 @@ func (a *App) resume(c wire.ResumeReq) (string, error) {
 	d := mt.needs.fact.Fact()
 	if !a.record(p, event.Record{Task: c.Task, Attempt: mt.attempt, Step: event.StepUnblocked, Kind: event.KindFact},
 		event.FactData{Lane: mt.lane, Machine: Machine, Agent: c.Agent, Reason: act, Merge: true, Cause: d.Cause, Call: c.CallID,
-			Note: c.Text}) {
+			Note: c.Text, Source: c.Source}) {
 		return "", fmt.Errorf("resume: the event log of %s refused it", p.name)
 	}
 	a.wake()
 	return resumeReply(c.Task, act, d.Cause), nil
+}
+
+// resumeSource admits c's source: none or cli (a shell's), or web; a web-sourced resume only while the project's
+// web.control is on (Disabled otherwise), except a repeated call id, whose stored reply resumeDecide answers. The owner's
+// shell is never gated. The config is the call's Loop's (as an owner prompt's), read before resume takes a.mu.
+func (a *App) resumeSource(c wire.ResumeReq) error {
+	switch c.Source {
+	case "", wire.PromptCLI:
+		return nil
+	case wire.PromptWeb:
+	default:
+		return fmt.Errorf("resume: source %q is neither %s nor %s", c.Source, wire.PromptCLI, wire.PromptWeb)
+	}
+	a.mu.Lock()
+	p := a.projAt(c.Root)
+	stored := false
+	if p != nil {
+		for _, m := range []string{wire.MethodResume, wire.MethodSendback} {
+			_, ok := p.folded.calls[verdictStep(m, c.CallID)]
+			stored = stored || ok
+		}
+	}
+	a.mu.Unlock()
+	if p == nil || stored {
+		return nil
+	}
+	fx, err := a.loopOf(p)
+	if err != nil {
+		return fmt.Errorf("resume: %v", err)
+	}
+	if !fx.Cfg.WebControlOn() {
+		return refusal(wire.Disabled, "resume: obor web may not resume a task while web.control is off (set "+
+			`web.control: "on" in .obor/config.json)`)
+	}
+	return nil
 }
 
 // resumeNightly answers obor resume nightly "<why>": the why ends the nightly's full-check RED needs-you in force (fact
@@ -144,7 +182,8 @@ func (a *App) resumeNightly(p *proj, c wire.ResumeReq) (string, error) {
 	case !strings.HasPrefix(held, redPrefix):
 		return "", fmt.Errorf("resume nightly: the nightly needs-you in force is %s, not a full-check RED one", held)
 	}
-	d := event.FactData{Machine: Machine, Agent: c.Agent, Reason: held, Note: strings.TrimSpace(c.Text), Call: c.CallID}
+	d := event.FactData{Machine: Machine, Agent: c.Agent, Reason: held, Note: strings.TrimSpace(c.Text), Call: c.CallID,
+		Source: c.Source}
 	if !a.recordLocked(p, event.Record{Task: event.NightlyTask, Step: event.StepResumed, Kind: event.KindFact}, d) {
 		return "", fmt.Errorf("resume: the event log of %s refused it", p.name)
 	}
@@ -363,7 +402,7 @@ func (a *App) resumeLine(p *proj, c wire.ResumeReq, mt mtask, act string) (strin
 		return "", fmt.Errorf("resume: %s has no worker to send the line to", c.Task)
 	}
 	m := event.Message{To: to, From: cmp.Or(c.Agent, "owner"), Line: "[obor answer] " + c.Text, Call: c.CallID,
-		Task: c.Task, Driver: act == actDrive, Reply: answerReply(c.Task, to)}
+		Task: c.Task, Driver: act == actDrive, Source: c.Source, Reply: answerReply(c.Task, to)}
 	if act == actLine || act == actIdle {
 		m.Reply = resumeReply(c.Task, wire.ResumeReprompt, reasonStalled)
 		switch {
@@ -400,7 +439,7 @@ func (a *App) leadSendback(p *proj, c wire.ResumeReq, mt mtask) (string, error) 
 		reply = fmt.Sprintf("SENDBACK %s (job %s)", c.Task, job)
 	}
 	in := event.Intent{Key: event.Key{Task: c.Task, Attempt: mt.attempt, Step: verdictStep(method, c.CallID)},
-		Class: event.ClassFact, Data: event.Verdict{Job: job, Caller: c.Agent, Note: c.Text}}
+		Class: event.ClassFact, Data: event.Verdict{Job: job, Caller: c.Agent, Note: c.Text, Source: c.Source}}
 	a.mu.Lock()
 	r, err := a.verdictRecord(p, in, event.VerdictResult{Job: job, Reply: reply, Note: c.Text, Lead: true})
 	if err != nil {

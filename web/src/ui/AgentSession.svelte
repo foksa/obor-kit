@@ -1,7 +1,7 @@
 <script lang="ts">
   // AgentSession is an agent's live session: its status and note, its screen following the end, and the controls its
   // row's verbs allow: a prompt box (can.prompt), an Interrupt button (can.interrupt), and for a lane worker a Resume box
-  // on its task instead of a prompt. Each control shows its outcome inline: serve's reply, a refusal's prose by its
+  // on its task (can.resume) instead of a prompt. Each control shows its outcome inline: serve's reply, a refusal's prose by its
   // code, or a send whose answer never came with Retry (the same call id). The page does the sending: prompt, interrupt
   // and resume answer an Outcome.
   import { Button } from "@ui-sdk/svelte/button";
@@ -30,7 +30,7 @@
 
   const row = $derived(session.row);
   const worker = $derived(row?.role === "worker");
-  const resumeTask = $derived(worker ? row?.task || "" : "");
+  const resumeTask = $derived(worker && row?.can.resume ? row.task || "" : "");
   const status = $derived(row?.status || "");
 
   async function run(kind: Kind, write: () => Promise<Outcome>): Promise<boolean> {
@@ -97,7 +97,7 @@
         </div>
         {@render outcome("interrupt")}
       {:else}
-        <p class="small muted off">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to prompt and interrupt.</p>
+        <p class="small muted off">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to {worker ? "resume and interrupt" : "prompt and interrupt"}.</p>
       {/if}
     </div>
   {/if}

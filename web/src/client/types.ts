@@ -582,6 +582,7 @@ export interface Can {
   screen: boolean;
   prompt: boolean;
   interrupt: boolean;
+  resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
   answer: boolean;
   messages: boolean;
 }

@@ -122,11 +122,12 @@ func (c *Config) editNightlyAt(doc []byte, val json.RawMessage) (Change, error) 
 	return c.change("nightly.at", doc, []string{"nightly", "at"}, v, unsetOr(c.Data.Nightly.At), newLine)
 }
 
-// editWebControl sets web.control: "off" (the default: obor web reads only) or "on" (it prompts and interrupts too).
+// editWebControl sets web.control: "off" (the default: obor web reads only) or "on" (it prompts, interrupts and resumes
+// too).
 func (c *Config) editWebControl(doc []byte, val json.RawMessage) (Change, error) {
 	var v string
 	if err := json.Unmarshal(val, &v); err != nil || (v != WebControlOff && v != WebControlOn) {
-		return Change{}, fmt.Errorf("web.control takes %q or %q (obor web's prompt and interrupt switch)", WebControlOff,
+		return Change{}, fmt.Errorf("web.control takes %q or %q (obor web's prompt, interrupt and resume switch)", WebControlOff,
 			WebControlOn)
 	}
 	return c.change("web.control", doc, []string{"web", "control"}, v, Compact(c.WebControl()), Compact(v))

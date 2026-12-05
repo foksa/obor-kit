@@ -106,9 +106,10 @@ func (s *Server) interruptAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // resumeAPI is POST /api/v1/task/resume: the owner's word to a lane worker's task, obor resume's request from the web
-// (the owner's: no agent, no role); serve picks the action from the task's state. Only a task a lane worker holds now
-// is taken (no_agent otherwise: a lead, role or drive agent takes a typed prompt, and the rest is obor resume's in a
-// shell), so the view is read first: serve down is serve_down.
+// (the owner's: no agent, no role; source web, which serve refuses with disabled while web.control is off); serve picks
+// the action from the task's state. Only a task a lane worker holds now is taken (no_agent otherwise: a lead, role or
+// drive agent takes a typed prompt, and the rest is obor resume's in a shell), so the view is read first: serve down is
+// serve_down.
 func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 	var b resumeBody
 	if !readBody(w, r, &b) {
@@ -147,6 +148,7 @@ func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 		Envelope: wire.Envelope{Root: p.Root, CallID: b.CallID},
 		Task:     b.Task,
 		Text:     b.Text,
+		Source:   wire.PromptWeb,
 	})
 }
 

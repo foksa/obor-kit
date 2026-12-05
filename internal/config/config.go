@@ -55,9 +55,9 @@ type Data struct {
 
 // Web is `web`: obor web's control switch.
 type Web struct {
-	// Control is whether obor web may prompt and interrupt agents: "off" (the default: the page reads the screen and
-	// status only) or "on" (it prompts and interrupts too). Serve refuses a web-sourced prompt or interrupt while off;
-	// the owner's shell (source cli) is never gated.
+	// Control is whether obor web may prompt and interrupt agents and resume a lane worker's task: "off" (the default:
+	// the page reads the screen and status only) or "on" (it prompts, interrupts and resumes too). Serve refuses a
+	// web-sourced prompt, interrupt or resume while off; the owner's shell (source cli) is never gated.
 	Control string `json:"control,omitempty"`
 }
 
@@ -269,7 +269,7 @@ func (c *Config) WebControl() string {
 	return WebControlOff
 }
 
-// WebControlOn is whether obor web may prompt and interrupt agents (web.control is "on").
+// WebControlOn is whether obor web may prompt and interrupt agents and resume a worker's task (web.control is "on").
 func (c *Config) WebControlOn() bool { return c.WebControl() == WebControlOn }
 
 // Command is a command: commands.<name>, or one of the seven obor runs by a fixed name in its group (FixedCommands).

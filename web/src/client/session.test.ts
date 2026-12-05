@@ -7,7 +7,7 @@ import type { AgentRow } from "./types";
 
 const lead: AgentRow = {
   name: "pj-lead", role: "lead", status: "working",
-  can: { screen: true, prompt: true, interrupt: true, answer: false, messages: false }, prompt_max: 16384,
+  can: { screen: true, prompt: true, interrupt: true, resume: false, answer: false, messages: false }, prompt_max: 16384,
 };
 
 afterEach(() => vi.unstubAllGlobals());

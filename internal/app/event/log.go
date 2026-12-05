@@ -82,6 +82,9 @@ type FactData struct {
 	Rev int `json:"rev,omitempty"`
 	// Note is an unblocked's decision: the text of obor resume T-xx [regate|reprompt] "<decision>".
 	Note string `json:"note,omitempty"`
+	// Source is where the obor resume an unblocked or resumed fact records was sent from (web: obor web; cli or "": a
+	// shell).
+	Source string `json:"source,omitempty"`
 	// Turn is the turn a worker's stop read from its transcript ended: a later turn ends the stop.
 	Turn string `json:"turn,omitempty"`
 	// Limit: a worker's stop is a usage or rate limit, so serve wakes the worker once it resets; Reset is when

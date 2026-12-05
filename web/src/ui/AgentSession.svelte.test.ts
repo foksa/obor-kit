@@ -27,7 +27,8 @@ afterEach(() => {
   cleanup = undefined;
 });
 
-const can = (c: Partial<Can>): Can => ({ screen: true, prompt: false, interrupt: false, answer: false, messages: false, ...c });
+const can = (c: Partial<Can>): Can =>
+  ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, messages: false, ...c });
 const lead = (c: Partial<Can>): AgentRow => ({ name: "pj-lead", role: "lead", status: "idle", can: can(c), prompt_max: 100 });
 const worker = (c: Partial<Can>): AgentRow => ({ name: "pj-l1", role: "worker", task: "T-01", status: "working", can: can(c) });
 
@@ -106,12 +107,20 @@ describe("AgentSession", () => {
   });
 
   test("a worker shows Resume on its task, not Prompt, and resume sends the task and the text", async () => {
-    const { target, calls } = await render(sessionOf(worker({ prompt: true, interrupt: true })));
+    const { target, calls } = await render(sessionOf(worker({ prompt: true, interrupt: true, resume: true })));
     expect(labels(target)).toEqual(["Resume T-01"]);
     expect(button(target, "Send")).toBeUndefined();
     expect(button(target, "Interrupt")).toBeDefined();
     await typeAndSend(target, "Resume T-01", "Resume", "go on");
     expect(calls).toEqual(["resume T-01 go on"]);
+  });
+
+  test("can.resume false hides a worker's Resume box (web.control off): reads only, and says so", async () => {
+    const { target } = await render(sessionOf(worker({})));
+    expect(target.querySelector("textarea")).toBeNull();
+    expect(labels(target)).toEqual([]);
+    expect(button(target, "Interrupt")).toBeUndefined();
+    expect(target.textContent).toContain("to resume and interrupt");
   });
 
   test("a refusal's prose shows inline by its code: blocked and disabled (with a Setup link)", async () => {
