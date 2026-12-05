@@ -1,0 +1,2 @@
+{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"user","content":"whole line","timestamp":1795940400000}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"assistant","content":[{"type":"text","text":"a line still being writ
