@@ -1,8 +1,9 @@
 <script lang="ts">
   // SentRow is one of the owner's sends as History lists it: its time, its verb (and where it was sent from), its
-  // outcome, then its text, a long one folded with "Show all" and never scrolling inside, or only its length when the
-  // text is not kept. An answer is worded with its keys as the keypad shows them ("answered: ↓ Enter", its text's
-  // length below, the text never kept), a start as "started" or "started fresh".
+  // outcome, then its text, a long one folded with "Show all" and never scrolling inside, or only its length in bytes
+  // (as serve stores it: a fact keeps no text, so no character count) when the text is not kept. An answer is worded
+  // with its keys as the keypad shows them ("answered: ↓ Enter", below it only the free text typed with them, or that
+  // text's length), a start as "started" or "started fresh"; this page's sends and serve's are worded alike.
   import Rel from "./Rel.svelte";
   import Folded from "./Folded.svelte";
   import { KEYPAD } from "../lib/console";
@@ -24,7 +25,7 @@
   <span class="muted small mono"><Rel {at} /></span>
   <div class="sbody">
     <span><strong class="verb">{word}</strong>{#if source}{" "}<span class="muted small source">from {source}</span>{/if}{#if outcome}{" "}<span class="muted small">·</span>{" "}<span class="muted small outcome">{outcome}</span>{/if}</span>
-    {#if text}<Folded {long}><pre class="stext">{text}</pre></Folded>{:else if len}<span class="muted small len">{len} characters</span>{/if}
+    {#if text}<Folded {long}><pre class="stext">{text}</pre></Folded>{:else if len}<span class="muted small len">{len} {len === 1 ? "byte" : "bytes"}</span>{/if}
   </div>
 </div>
 

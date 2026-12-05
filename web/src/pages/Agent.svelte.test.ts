@@ -470,7 +470,8 @@ describe("the agent console", () => {
     expect(rows[0].querySelector(".verb")?.textContent).toBe("interrupt");
     expect(rows[0].querySelector(".outcome")?.textContent).toBe("INTERRUPTED pj-lead");
     expect(rows[0].querySelector("time"), "its time").not.toBeNull();
-    expect(rows[1].querySelector(".stext")?.textContent, "an answer's keys stand for its text").toBe("1");
+    expect(rows[1].querySelector(".verb")?.textContent, "an answer's keys in its verb line").toBe("answered: 1");
+    expect(rows[1].querySelector(".stext"), "never its keys as text").toBeNull();
     expect(rows[2].querySelector(".stext")?.textContent).toBe("first prompt");
     expect(section("Sent from this page")!.textContent).not.toContain("to another agent");
     expect(calls("Sent by the owner"), "the detail's sends less the one listed above").toEqual(["cli-1", "web-9"]);
@@ -478,10 +479,43 @@ describe("the agent console", () => {
     expect(cli.querySelector(".verb")?.textContent).toBe("prompt");
     expect(cli.querySelector(".source")?.textContent, "its source").toBe("from cli");
     expect(cli.textContent, "spaced as a person reads it").toContain("prompt from cli · PROMPTED pj-lead");
-    expect(cli.querySelector(".len")?.textContent, "a send without its text shows its length").toBe("12 characters");
+    expect(cli.querySelector(".len")?.textContent, "a send without its text shows its length").toBe("12 bytes");
     expect(cli.querySelector(".outcome")?.textContent).toBe("PROMPTED pj-lead");
     expect(cli.querySelector("time")).not.toBeNull();
     expect(history.querySelectorAll('[data-call="c-dup"]').length, "a send in both shows once").toBe(1);
+  });
+
+  test("History words this page's starts and answers as serve's: started fresh, the keys in the verb line, only typed text below, each once", async () => {
+    const project = "pj-sent-words";
+    const done = (target: unknown, text: string, callId: string, at: number, reply: string) =>
+      ({ target, text, callId, state: "done", reply, code: "", why: "", at });
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {}, sent: {},
+      settled: [
+        done({ kind: "start", agent: "pj-lead", fresh: true }, "", "c-fresh", 5_000, "STARTED pj-lead"),
+        done({ kind: "start", agent: "pj-lead", fresh: false }, "", "c-plain", 4_000, "STARTED pj-lead"),
+        done({ kind: "answer", agent: "pj-lead", keys: ["down", "enter"] }, "", "c-keys", 3_000, "ANSWERED pj-lead"),
+        done({ kind: "answer", agent: "pj-lead", keys: ["4"] }, "teal, not blue", "c-text", 2_000, "ANSWERED pj-lead"),
+      ],
+    }));
+    web(lead({ prompt: true }), { detail: detail({ sent: [
+      { ts: "2026-12-05T10:03:00Z", verb: "start", source: "web", call: "c-fresh", reply: "STARTED pj-lead", fresh: true },
+      { ts: "2026-12-05T10:02:00Z", verb: "answer", len: 0, source: "web", call: "c-keys", reply: "ANSWERED pj-lead", keys: ["down", "enter"] },
+      { ts: "2026-12-05T10:01:00Z", verb: "answer", len: 14, source: "web", call: "c-text", reply: "ANSWERED pj-lead", keys: ["4"] },
+    ] }) });
+    const { target } = await render("pj-lead", "history", project);
+    const history = panel(target, "history")!;
+    const mine = history.querySelector<HTMLElement>('section[aria-label="Sent from this page"]');
+    expect(mine, "precondition: the page's sends are listed").not.toBeNull();
+    const row = (call: string) => mine!.querySelector<HTMLElement>(`.sent[data-call="${call}"]`)!;
+    expect(row("c-fresh").querySelector(".verb")?.textContent, "a fresh start").toBe("started fresh");
+    expect(row("c-plain").querySelector(".verb")?.textContent, "a plain start").toBe("started");
+    expect(row("c-keys").querySelector(".verb")?.textContent, "a key-only answer").toBe("answered: ↓ Enter");
+    expect(row("c-keys").querySelector(".stext"), "a key-only answer has no text area").toBeNull();
+    expect(row("c-text").querySelector(".verb")?.textContent, "a free-text answer's keys").toBe("answered: 4");
+    expect(row("c-text").querySelector(".stext")?.textContent, "only the typed text below").toBe("teal, not blue");
+    expect(history.querySelector('section[aria-label="Sent by the owner"]'), "serve's matching facts are not listed again").toBeNull();
+    for (const call of ["c-fresh", "c-keys", "c-text"]) expect(history.querySelectorAll(`[data-call="${call}"]`).length, call).toBe(1);
   });
 
   test("History hides the sent sections while there are no sends", async () => {
