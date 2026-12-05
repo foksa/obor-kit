@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (lead, reversible, on the advisor's verdict `docs/research/console-deep-dive-verdict.md` D-1, owner away):
+  **the page answers a blocked integrator** (the Answer panel, text where its dialog takes one), as serve and the API
+  already allow: a stalled integrator stalls the merge loop. Owner to keep or drop at trial 2.
+- 2026-12-06 (lead, verdict D-2): for a stopped agent, `obor restart` is the CLI twin of the page's Start (it also
+  stops a running agent, which the page's Start never does).
 - 2026-12-05 (trial default: owner took the recommendation): **the second pre-release deep dive runs on `sol`
   (Codex)**, since agy no longer offers gemini. Owner 12-05: the console's deep dives focus on architecture (organisation,
   code in the right place, what can be simplified), brief `.obor/drafts/DD-console.md`.
