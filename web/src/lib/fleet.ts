@@ -36,3 +36,14 @@ export function fleetRoles(ps: ProjectsEntry[]): FleetRole[] {
 export function waitingText(w: Waiting, t: number): string {
   return WAITING + ": " + w.agent + (w.since ? " " + relText(w.since, "for", t) : "");
 }
+
+// waitingTitle is a waiting agent's link title: its role and lane, then the pane's dialog (with its note, when it has
+// one), serve's recorded wait on the owner (its why), or both, the dialog first.
+export function waitingTitle(w: Waiting): string {
+  const who = w.role + (w.lane ? " on " + w.lane : "");
+  const dialog = !w.waits || w.note !== undefined
+    ? "its pane waits at a prompt" + (w.note ? ": " + w.note : "")
+    : "";
+  const why = w.waits ? w.waits_why || "waits on the owner" : "";
+  return who + ": " + [dialog, why].filter(Boolean).join(" · ");
+}
