@@ -36,6 +36,9 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: "assets",
     chunkSizeWarningLimit: 1024,
+    // one script, loaded by index.html (internal/web's TestPageIsEmbedded): ui-sdk's lazy parts (a select's sheet)
+    // go into it instead of a chunk of their own
+    rolldownOptions: { output: { codeSplitting: false } },
   },
   server: {
     host: DEV_HOST,
