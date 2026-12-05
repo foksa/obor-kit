@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient, type StreamEvent } from "./api";
 import {
-  answerNote, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
+  answerDraftLabel, answerDraftOf, answerNote, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
   emptySession, emptyWrites, endedLabel, finish, followAgent, gone, lost, nextAsk, nextDeadline, nextPage, noEvidence,
   nextWarning, noteGone, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shown,
   shownSend, statusStale, targetKey, tooLong, WARN_MS, type Chat, type Evidence, type Sent, type Session, type Target,
@@ -684,3 +684,19 @@ describe("endedLabel", () => {
   });
 });
 
+
+describe("answerDraftLabel", () => {
+  const answer: Target = { kind: "answer", agent: "pj-lead", keys: [] };
+
+  it("a kept answer reads not sent, or may not have been sent while its last send may still land", () => {
+    const w = setDraft(emptyWrites(), answer, "teal");
+    const d = answerDraftOf(w, "pj-lead")!;
+    expect(d?.text, "precondition: the agent's kept answer").toBe("teal");
+    expect(answerDraftOf(w, "pj-l1"), "another agent's: none").toBeNull();
+    expect(answerDraftLabel(w, d)).toBe("Answer not sent");
+    const refused = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "refused", code: "not_blocked", reply: "", why: "no" }, 1);
+    expect(answerDraftLabel(refused, d)).toBe("Answer not sent");
+    const lost = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "indeterminate", code: "indeterminate", reply: "", why: "?" }, 1);
+    expect(answerDraftLabel(lost, d)).toBe("Answer may not have been sent");
+  });
+});

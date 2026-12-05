@@ -3,7 +3,8 @@
   // the docked control slot; the page never scrolls, only the screen, Chat and History scroll inside. The view comes
   // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
-  // sends to it (this page's, and every source's), and resume drafts whose task ended) and switching it never remounts the console. With no view in the route a phone shows Chat
+  // sends to it (this page's, and every source's), and its drafts not sent: resume drafts whose task ended and a kept
+  // free-text answer the Answer panel does not show, each with Copy and Discard) and switching it never remounts the console. With no view in the route a phone shows Chat
   // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
   // width on every screen size.
   import { onDestroy, onMount } from "svelte";
@@ -11,12 +12,14 @@
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
   import {
-    chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, statusStale, type Chat, type Session,
+    answerDraftLabel, answerDraftOf, chatReader, emptySession, endedLabel, followAgent, otherResumeDrafts, setDraft, statusStale,
+    targetKey, type Chat, type Session,
   } from "../client/session";
+  import { dialogChoices } from "../lib/dialog";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ChatView from "../ui/ChatView.svelte";
-  import ControlSlot from "../ui/ControlSlot.svelte";
+  import ControlSlot, { controlOf } from "../ui/ControlSlot.svelte";
   import ScreenView, { reflowSaved, screenRows } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -98,6 +101,16 @@
   const ours = $derived(new Set(mine.map((s) => s.callId)));
   const owners = $derived((a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)));
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
+  // the Answer panel shows the kept answer only in its free-text box: the agent blocked with can.answer, its dialog
+  // taking digits and text, a free-text choice among the screen's rows
+  const answerBox = $derived(controlOf(row) === "answer" && !!row?.can.answer && !!row.dialog?.digits && !!row.dialog?.text
+    && !!dialogChoices(dialogRows)?.choices.some((c) => c.free));
+  const answerDraft = $derived(answerBox ? null : answerDraftOf(page.writes, id));
+  // "Drafts not sent": the resume drafts whose task ended, then the kept answer the panel does not show
+  const unsent = $derived([
+    ...ended.map((d) => ({ d, label: endedLabel(page.writes, d) })),
+    ...(answerDraft ? [{ d: answerDraft, label: answerDraftLabel(page.writes, answerDraft) }] : []),
+  ]);
 </script>
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
@@ -128,13 +141,14 @@
       </TabsPanel>
     {/if}
     <TabsPanel value="history" class="pane history-pane">
-      {#if ended.length}
-        <Section title="Drafts not sent" count={ended.length}>
+      {#if unsent.length}
+        <Section title="Drafts not sent" count={unsent.length}>
           <div class="card">
-            {#each ended as d (d.target.kind === "resume" ? d.target.task : "")}
+            {#each unsent as { d, label } (targetKey(d.target))}
               <div class="ended">
-                <p class="small muted">{endedLabel(page.writes, d)}.</p>
+                <p class="small muted">{label}.</p>
                 <pre class="etext">{d.text}</pre>
+                <Button class="btn sm" onclick={() => void navigator.clipboard?.writeText(d.text)}>Copy</Button>
                 <Button class="btn sm" onclick={() => (page.writes = setDraft(page.writes, d.target, ""))}>Discard</Button>
               </div>
             {/each}

@@ -96,6 +96,11 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
   return { sent, push, pages };
 }
 
+// claudeDialog is Claude's question dialog as a text screen: digits and a free-text choice ("Type something.").
+const claudeDialog = Object.values(
+  import.meta.glob("../lib/testdata/screens/herdr-claude-dialog.txt", { query: "?raw", import: "default", eager: true }),
+)[0] as string;
+
 // messages is the stream's first message event: the transcript's end, from which the page reads back.
 const firstMessage = { agent: "pj-lead", session: "s1", messages: [], end: 100 };
 
@@ -335,6 +340,62 @@ describe("the agent console", () => {
     expect(ended?.querySelector(".etext")?.textContent).toBe("for T-01");
     await click(button(ended!, "Discard"), "Discard");
     expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
+  });
+
+  test("a free-text answer refused not_blocked as the dialog ends shows in History with Copy and Discard; Discard drops it from the store", async () => {
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const project = "pj-answer";
+    const blockedLead = { ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), dialog: { type: "question" as const, digits: true, text: true } };
+    const { push } = web(blockedLead, {
+      writes: [() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" })],
+    });
+    const { target, props } = await render("pj-lead", undefined, project);
+    await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
+    const free = [...target.querySelectorAll<HTMLButtonElement>("button.choice")].find((b) => b.textContent?.includes("Type something."));
+    await click(free, "Type something.");
+    const input = target.querySelector<HTMLInputElement>("form.free input")!;
+    expect(input, "precondition: the free-text box opened").not.toBeNull();
+    input.value = "teal";
+    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await flush();
+    await click(button(target, "Send"), "Send");
+    expect(target.querySelector(".out")?.getAttribute("data-code"), "precondition: refused not_blocked").toBe("not_blocked");
+    const history = () => panel(target, "history")!;
+    props.view = "history";
+    await settled();
+    expect(target.querySelector<HTMLInputElement>("form.free input")?.value, "precondition: still in the panel's box").toBe("teal");
+    expect(history().querySelector(".ended"), "the panel shows it in its box: not in History").toBeNull();
+    await push("status", lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    expect(target.querySelector(".answer"), "precondition: the Answer panel is gone").toBeNull();
+    const row = history().querySelector(".ended");
+    expect(row?.querySelector("p")?.textContent).toBe("Answer not sent.");
+    expect(row?.querySelector(".etext")?.textContent).toBe("teal");
+    await click(button(row!, "Copy"), "Copy");
+    expect(writeText).toHaveBeenCalledWith("teal");
+    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts["answer pj-lead"]?.text, "precondition: kept in the store").toBe("teal");
+    await click(button(row!, "Discard"), "Discard");
+    expect(history().querySelector(".ended")).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts["answer pj-lead"], "gone from the store").toBeUndefined();
+  });
+
+  test.each([
+    ["the agent stopped", "pj-stopped", { ...lead({}), status: "stopped" }],
+    ["web control off", "pj-off", lead({})],
+  ])("with %s a kept answer draft shows in History with Copy and Discard", async (_, project, row) => {
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [] }, text: "teal" } }, sent: {}, settled: [],
+    }));
+    web(row);
+    const { target } = await render("pj-lead", "history", project);
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "precondition: no Answer panel").toBe(row.status === "stopped" ? "stopped" : "off");
+    const ended = panel(target, "history")!.querySelector(".ended");
+    expect(ended?.querySelector("p")?.textContent).toBe("Answer not sent.");
+    expect(ended?.querySelector(".etext")?.textContent).toBe("teal");
+    expect(button(ended!, "Copy"), "Copy").toBeDefined();
+    await click(button(ended!, "Discard"), "Discard");
+    expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
+    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts).toEqual({});
   });
 
   test("History lists this page's settled sends to this agent only, newest first, then the owner's sends, a send in both once", async () => {
