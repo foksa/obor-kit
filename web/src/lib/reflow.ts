@@ -1,8 +1,9 @@
-// Reflow on a narrow panel (decision 2026-12-05; design docs/ui/agent-control.md "Reflow on a narrow panel"): the rows
-// a TUI broke at its pane's width joined into paragraphs again, so a panel narrower than the screen wraps them at its
-// own width. A pure function of the screen's rows (sgr.ts) and the rows that are held as rows (the input area and the
-// dialog): it knows no terminal and no kind. Boxes, tables, rules, painted rows, list items and indented structure
-// stay rows; when a test cannot tell, the row stays a row.
+// Reflow on a narrow panel (decision 2026-12-05; design docs/ui/agent-control.md "Reflow on a narrow panel"): each row
+// of the screen is one of four kinds, told from the row alone (blank, rule, grid, text), and a panel narrower than the
+// screen wraps every text row at its own width under its text column, while a grid row keeps its columns. On top of
+// that, the text rows a TUI broke at its pane's width are joined into paragraphs again. A pure function of the
+// screen's rows (sgr.ts) and the rows that are held (the input area and the dialog: they wrap but never join): it
+// knows no terminal and no kind of agent. When a join test cannot tell, the rows stay apart.
 
 import { relink, type Run, type Row } from "./sgr";
 
@@ -27,8 +28,15 @@ export interface Paragraph {
   painted?: string;
 }
 
-/** What a screen is drawn as when it reflows: a paragraph, or row `at` drawn as the TUI drew it. */
-export type Block = { paragraph: Paragraph } | { at: number };
+/**
+ * A row's kind: blank (only spaces or a gutter glyph; adds no width), rule (line glyphs only; a 1 px line at the
+ * panel's width), grid (box drawing, block glyphs, an aligned gap, paint: keeps its columns) or text (wraps at the
+ * panel's width under its text column).
+ */
+export type Kind = "blank" | "rule" | "grid" | "text";
+
+/** What a screen is drawn as when it reflows: a paragraph of text rows, or row `at` of another kind as the TUI drew it. */
+export type Block = { paragraph: Paragraph } | { at: number; kind: Exclude<Kind, "text"> };
 
 /** The right margin the TUIs keep, in cells (Codex's, the widest in the samples). */
 const MARGIN = 4;
@@ -38,7 +46,7 @@ const GUTTERS = "┃│▌";
 const BOX = /[│┌┐└┘├┤╭╮╰╯]/;
 const BLOCKS = /[▀-▟]/;
 const ALIGNED = /[^ \u00a0][ \u00a0]{3,}[^ \u00a0]/;
-const ITEM = /^(?:[0-9]+[.)]|[A-Za-z][.)]|[-*+])(?:[ \u00a0]|$)|^[☐☑☒✓✗]/;
+const MARKER = /^(?:[0-9]+[.)]|[A-Za-z][.)]|[-*+])(?=[ \u00a0]|$)|^[☐☑☒✓✗]/;
 const UNFINISHED_URL = /https?:\/\/(?:\S*[/.\-?=&#])?$/i;
 
 /** The cells a character takes on a terminal: 2 for a wide (East Asian wide or fullwidth, emoji) one, else 1. */
@@ -74,15 +82,17 @@ interface Line {
   chars: Char[];
   /** the cell after the row's last character */
   end: number;
-  /** index in chars where the text starts (after indent, gutter and mark) */
+  /** index in chars where the text starts (after indent, gutter, mark and list marker) */
   at: number;
   /** the text column in cells */
   column: number;
   gutter?: Char;
+  /** the row's text starts with a mark or a list marker: its paragraph starts here */
   mark: boolean;
   text: string;
-  prose: boolean;
-  item: boolean;
+  kind: Kind;
+  /** a text row that may join: not cut with … and short of the screen's last column */
+  joinable: boolean;
 }
 
 /** The screen's width W in cells: its widest row up to its last non-space cell, painted trailing cells counted. */
@@ -99,9 +109,9 @@ function cellsOf(r: Row): number {
 }
 
 /**
- * The screen as paragraphs and rows: each run of rows that join is one paragraph, a prose row that joins nothing is a
- * paragraph of one row (its hanging indent), and every other row stays a row: list items too. Rows in `held` (the
- * input area, the dialog) stay rows and never join.
+ * The screen as paragraphs and rows: every text row is in a paragraph (each run of text rows that join is one, a text
+ * row that joins nothing is a paragraph of one row with its hanging indent), and every row of another kind is a row.
+ * Rows in `held` (the input area, the dialog) never join: each text row there is a paragraph of its own.
  */
 export function reflow(rows: Row[], held: Range[] = []): Block[] {
   const w = screenWidth(rows);
@@ -109,17 +119,24 @@ export function reflow(rows: Row[], held: Range[] = []): Block[] {
   const isHeld = (i: number) => held.some((h) => i >= h.from && i < h.to);
   const blocks: Block[] = [];
   for (let i = 0; i < rows.length; ) {
-    if (isHeld(i) || !lines[i].prose || lines[i].item) {
-      blocks.push({ at: i });
+    const kind = lines[i].kind;
+    if (kind !== "text") {
+      blocks.push({ at: i, kind });
       i++;
       continue;
     }
     let j = i;
-    while (j + 1 < rows.length && !isHeld(j + 1) && joins(lines[j], lines[j + 1], w)) j++;
+    if (!isHeld(i)) while (j + 1 < rows.length && !isHeld(j + 1) && joins(lines[j], lines[j + 1], w)) j++;
     blocks.push({ paragraph: paragraph(rows, lines, i, j + 1) });
     i = j + 1;
   }
   return blocks;
+}
+
+/** Each row's kind, told from the row alone. */
+export function kinds(rows: Row[]): Kind[] {
+  const w = screenWidth(rows);
+  return rows.map((r) => line(r, w).kind);
 }
 
 function line(r: Row, w: number): Line {
@@ -144,24 +161,28 @@ function line(r: Row, w: number): Line {
   const afterGutter = at;
   let mark = false;
   const c = chars[at]?.ch;
-  if (c && isSymbol(c) && !ITEM.test(c) && at + 1 < chars.length && SPACE.test(chars[at + 1].ch)) {
+  if (c && isSymbol(c) && !MARKER.test(c) && at + 1 < chars.length && SPACE.test(chars[at + 1].ch)) {
     mark = true;
     at++;
+    skipSpaces();
+  }
+  // a list marker is a prefix like a mark: the text column is after it and its spaces
+  const marker = MARKER.exec(chars.slice(at).map((x) => x.ch).join(""));
+  if (marker) {
+    mark = true;
+    at += [...marker[0]].length;
     skipSpaces();
   }
   const text = chars.slice(at).map((x) => x.ch).join("");
   const body = chars.slice(afterGutter).map((x) => x.ch).join("");
   const column = at < chars.length ? chars[at].col : col;
-  const prose =
-    text !== "" &&
-    !r.rule &&
-    !BOX.test(body) &&
-    !BLOCKS.test(body) &&
-    !ALIGNED.test(text) &&
-    !text.endsWith("…") &&
-    !painted(chars, at) &&
-    col < w;
-  return { chars, end: col, at, column, gutter, mark, text, prose, item: ITEM.test(text) };
+  const kind: Kind =
+    body === "" ? "blank"
+    : r.rule ? "rule"
+    : BOX.test(body) || BLOCKS.test(body) || ALIGNED.test(text) || painted(chars, at) ? "grid"
+    : "text";
+  const joinable = kind === "text" && text !== "" && !text.endsWith("…") && col < w;
+  return { chars, end: col, at, column, gutter, mark, text, kind, joinable };
 }
 
 /** A non-ASCII symbol: a mark when one starts a row's text followed by spaces (Claude's ❯ ⏺ ⎿, Codex's › •). */
@@ -175,10 +196,10 @@ function painted(chars: Char[], at: number): boolean {
   return bgs.size > 1;
 }
 
-/** Whether row b continues row a's paragraph (the design's tests 1-5; test 6, the held rows, is the caller's). Row a
- *  is prose and no list item. */
+/** Whether row b continues row a's paragraph (the design's tests 1-5; test 6, the held rows, is the caller's). A may
+ *  carry a mark or a list marker, B never. */
 function joins(a: Line, b: Line, w: number): boolean {
-  if (!b.prose || b.item || b.mark) return false;
+  if (!a.joinable || !b.joinable || b.mark) return false;
   if (b.column !== a.column || !sameGutter(a.gutter, b.gutter)) return false;
   const word = b.chars.slice(b.at).findIndex((c) => SPACE.test(c.ch));
   const first = b.chars.slice(b.at, word < 0 ? undefined : b.at + word);

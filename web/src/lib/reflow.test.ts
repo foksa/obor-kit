@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cellWidth, reflow, screenWidth, type Block, type Paragraph, type Range } from "./reflow";
+import { cellWidth, kinds, reflow, screenWidth, type Block, type Kind, type Paragraph, type Range } from "./reflow";
 import { rows, type Row, type ScreenFormat } from "./sgr";
 
 // The rule over the probe's saved reads (docs/research/console-probes-screen.md): herdr's .ansi, Rex's .vt and hc's
@@ -36,6 +36,7 @@ const chrome: Record<string, [number, number]> = {
   "hc-opencode-working": [113, 119], "rex-opencode-idle": [17, 24], "rex-opencode-working": [17, 24],
   "herdr-pi-idle": [35, 41], "herdr-pi-working": [35, 41], "herdr-pi-draft-1": [35, 41], "herdr-pi-draft-3": [33, 41],
   "hc-pi-idle": [115, 120], "hc-pi-working": [115, 120], "rex-pi-idle": [19, 24], "rex-pi-working": [19, 24],
+  "herdr-claude-answer-list": [30, 35],
 };
 // dialog: the first marked row (0-based); the mark runs to the screen's end
 const dialog: Record<string, number> = {
@@ -60,12 +61,15 @@ const joins = (bs: Block[]): string[] =>
 // paragraphAt is the paragraph that holds row n (1-based); undefined: the row is drawn as a row
 const paragraphAt = (bs: Block[], n: number) => paragraphs(bs).find((p) => n - 1 >= p.from && n - 1 < p.to);
 const isRow = (bs: Block[], n: number) => bs.some((b) => "at" in b && b.at === n - 1);
+// alone is whether row n (1-based) joins nothing: a row of another kind, or a text row that is a paragraph of its own
+const alone = (bs: Block[], n: number) => isRow(bs, n) || bs.some((b) => "paragraph" in b && b.paragraph.from === n - 1 && b.paragraph.to === n);
 const runsText = (p: Paragraph) => p.runs.map((r) => r.text).join("");
 
 // Every sample's joins (the design's list, docs/ui/agent-control.md "Change list by file"); every sample not listed
 // has none. The draft samples hold the idle samples' wrapped prompt above their box, and herdr-pi-working's prompt
 // sits at rows 5-6 and 22-23 of the sample.
 const expected: Record<string, string[]> = {
+  "herdr-claude-answer-list": ["10-11", "11-12", "15-16", "17-18", "19-20", "26-27"],
   "herdr-claude-dialog": ["3-4", "14-15", "23-24"],
   "herdr-claude-idle": ["7-8"],
   "herdr-claude-working": ["7-8", "18-19"],
@@ -100,7 +104,7 @@ const expected: Record<string, string[]> = {
 
 describe("reflow over the probe's samples", () => {
   it("finds every screen and the inputs it is tested with", () => {
-    expect(screens).toHaveLength(45);
+    expect(screens).toHaveLength(46);
     for (const base of [...Object.keys(chrome), ...Object.keys(dialog), ...Object.keys(expected)]) {
       expect(screens.map(baseOf), base).toContain(base);
     }
@@ -183,25 +187,30 @@ describe("the hard cases", () => {
     expect(joins(reflow(herdr)), "herdr's B is cut, input area or not").not.toContain("38-39");
   });
 
-  it("herdr-codex-dialog 1: an earlier prompt cut at the top ends in …: a row", () => {
+  it("herdr-codex-dialog 1: an earlier prompt cut at the top ends in …: it joins nothing but wraps (a text row)", () => {
     const { rs, bs } = blocksOf("herdr-codex-dialog.ansi");
     expect(textOf(rs[0])).toMatch(/\[probe\]\(https:\/\/exa…$/);
-    expect(isRow(bs, 1)).toBe(true);
+    expect(paragraphAt(bs, 1)).toMatchObject({ from: 0, to: 1 });
   });
 
-  it("herdr-claude-dialog 23-40, rex-codex-dialog 19-22: the prompt above the dialog joins; the dialog stays rows", () => {
+  it("herdr-claude-dialog 23-40, rex-codex-dialog 19-22: the prompt above the dialog joins; the dialog's rows never join, its text rows wrap", () => {
     const claude = blocksOf("herdr-claude-dialog.ansi").bs;
     expect(joins(claude)).toContain("23-24");
-    for (let n = 25; n <= 40; n++) expect(isRow(claude, n), `herdr-claude-dialog row ${n}`).toBe(true);
+    for (let n = 25; n <= 40; n++) expect(alone(claude, n), `herdr-claude-dialog row ${n}`).toBe(true);
+    expect(paragraphAt(claude, 30), "the ❯ 1. Red row wraps: a paragraph of its own").toMatchObject({ from: 29, to: 30, column: 5 });
     const { rs, bs } = blocksOf("rex-codex-dialog.vt");
     expect(textOf(rs[19])).toMatch(/^ {2}2\. Yes, and don't ask/);
-    for (let n = 19; n <= 22; n++) expect(isRow(bs, n), `rex-codex-dialog row ${n}`).toBe(true);
+    for (let n = 19; n <= 22; n++) expect(alone(bs, n), `rex-codex-dialog row ${n}`).toBe(true);
   });
 
-  it("herdr-pi-working: its thinking's list items stay rows; its prompt (no band, indent 1) joins", () => {
+  it("herdr-pi-working: its thinking's list items are paragraphs, the marker their prefix; its prompt (no band, indent 1) joins", () => {
     const { rs, bs } = blocksOf("herdr-pi-working.ansi");
     expect(textOf(rs[9])).toMatch(/^ 1\. The letters/);
-    for (const n of [10, 11, 12]) expect(isRow(bs, n), `row ${n}`).toBe(true);
+    for (const n of [10, 11, 12]) {
+      const p = paragraphAt(bs, n);
+      expect(p, `row ${n}`).toMatchObject({ from: n - 1, to: n, column: 4 });
+      expect(textOf({ runs: p!.prefix }), `row ${n}`).toBe(` ${n - 9}. `);
+    }
     for (const a of [5, 22]) {
       expect(paragraphAt(bs, a), `prompt row ${a}`).toMatchObject({ from: a - 1, to: a + 1, column: 1 });
       expect(paragraphAt(bs, a)!.painted).toBeUndefined();
@@ -215,12 +224,12 @@ describe("the hard cases", () => {
     expect(joins(reflow(rs)).filter((j) => ["35-36", "36-37"].includes(j))).toEqual([]);
   });
 
-  it("herdr-shell 4-7, rex-shell 2-10: a row that fills the last column never joins: the shell stays rows", () => {
+  it("herdr-shell 4-7, rex-shell 2-10: a row that fills the last column never joins: each wraps on its own", () => {
     for (const [name, filled] of [["herdr-shell.ansi", [4, 5, 6]], ["rex-shell.vt", [2, 4, 5, 7, 8, 9]]] as const) {
       const { rs, bs } = blocksOf(name);
       for (const n of filled) {
         expect([...textOf(rs[n - 1])].length, `${name} row ${n}: precondition, it fills the screen`).toBe(screenWidth(rs));
-        expect(isRow(bs, n), `${name} row ${n}`).toBe(true);
+        expect(paragraphAt(bs, n), `${name} row ${n}`).toMatchObject({ from: n - 1, to: n });
       }
       expect(joins(bs), name).toEqual([]);
     }
@@ -238,11 +247,11 @@ describe("the hard cases", () => {
     const { rs, bs } = blocksOf("hc-shell.txt");
     expect(screenWidth(rs)).toBe(278);
     expect([...textOf(rs[1])].length).toBe(278);
-    expect(isRow(bs, 2)).toBe(true);
+    expect(alone(bs, 2)).toBe(true);
     expect(joins(bs)).toEqual([]);
   });
 
-  it("hc-claude-working 13, 19: nothing wrapped, so each prose row is a paragraph of one row with its hanging indent", () => {
+  it("hc-claude-working 13, 19: nothing wrapped, so each text row is a paragraph of one row with its hanging indent", () => {
     const { bs } = blocksOf("hc-claude-working.txt");
     expect(joins(bs)).toEqual([]);
     for (const n of [13, 19]) {
@@ -263,6 +272,36 @@ describe("the hard cases", () => {
       });
     }
     expect(checked, "precondition: logo rows").toBeGreaterThan(3);
+  });
+
+  it("each row's kind on the samples: blank, rule, grid (logo, box drawing, an aligned gap, a selection bar), text", () => {
+    const cases: [string, Record<number, Kind>][] = [
+      ["herdr-claude-working.ansi", { 1: "blank", 2: "grid", 3: "grid", 4: "grid", 7: "text", 8: "text", 22: "text", 36: "rule", 37: "text", 39: "text" }],
+      ["herdr-opencode-working.ansi", { 5: "text", 13: "blank", 38: "grid", 39: "grid" }],
+      ["herdr-codex-dialog.ansi", { 1: "text", 14: "grid", 36: "grid", 37: "text" }],
+    ];
+    const codex = read("herdr-codex-dialog.ansi");
+    expect(codex[35].runs.some((r) => r.inverse || r.bg), "precondition: Codex's selected choice is painted").toBe(true);
+    for (const [name, want] of cases) {
+      const ks = kinds(read(name));
+      for (const [n, k] of Object.entries(want)) expect(ks[+n - 1], `${name} row ${n}`).toBe(k);
+    }
+  });
+
+  it("herdr-claude-answer-list (the owner's case, 119 columns): each list item wraps under its text and joins its continuation", () => {
+    const { rs, bs } = blocksOf("herdr-claude-answer-list.ansi");
+    expect(screenWidth(rs)).toBe(119);
+    for (const [a, words] of [[15, "Links: on desktop"], [17, "Reflow: on a narrow"], [19, "Hidden input box: the agent's"]] as const) {
+      expect(textOf(rs[a - 1]), `precondition: row ${a} is an item`).toMatch(/^ {2}- /);
+      const p = paragraphAt(bs, a)!;
+      expect(p, `row ${a}`).toMatchObject({ from: a - 1, to: a + 1, column: 4 });
+      expect(textOf({ runs: p.prefix })).toBe("  - ");
+      expect(runsText(p).startsWith(words), `row ${a}`).toBe(true);
+      expect(p.runs[0].bold, `row ${a}: its bold label kept`).toBe(true);
+    }
+    expect(runsText(paragraphAt(bs, 15)!)).toBe("Links: on desktop a link opens a new tab; on a phone it opens a sheet with the URL, Open and Copy, and Cancel closes it.");
+    for (const n of [23, 24]) expect(paragraphAt(bs, n), `row ${n}: a one-row item`).toMatchObject({ from: n - 1, to: n, column: 4 });
+    expect(paragraphAt(bs, 14), "the line before the items stays apart").toMatchObject({ from: 13, to: 14 });
   });
 
   it("OpenCode on herdr and Rex: W counts the painted ground (119, 80), the text ends short of it, and the prompt joins", () => {
@@ -323,18 +362,32 @@ describe("reflow", () => {
     expect(p.runs.find((r) => r.text === " " && !r.link), "the space between them").toBeTruthy();
   });
 
-  it("a row with a mark never continues a paragraph, a list item never joins, held rows stay rows", () => {
+  it("a mark or a list marker never continues a paragraph; held rows never join but wrap", () => {
     expect(joins(reflow(text("one two three four five six seven eight", "• nine ten", ruler)))).toEqual([]);
-    expect(joins(reflow(text("1. one two three four five six seven", "nine ten", ruler)))).toEqual([]);
+    expect(joins(reflow(text("one two three four five six seven eight", "- nine ten", ruler)))).toEqual([]);
     const rs = text("one two three four five six seven eight", "nine ten", ruler);
     expect(joins(reflow(rs)), "precondition: they join").toEqual(["1-2"]);
     const bs = reflow(rs, [{ from: 1, to: 2 }]);
     expect(joins(bs)).toEqual([]);
-    expect(isRow(bs, 2)).toBe(true);
+    expect(paragraphAt(bs, 2), "the held row: a paragraph of its own").toMatchObject({ from: 1, to: 2 });
   });
 
-  it("tables, boxes, rules and blank rows stay rows", () => {
-    const bs = reflow(text("a   b", "│ box │", "────", "", "  ┃", ruler));
-    for (const n of [1, 2, 3, 4, 5]) expect(isRow(bs, n), `row ${n}`).toBe(true);
+  it("a list item is a paragraph: its marker the prefix, its text column after it, its continuation at that column joined", () => {
+    const bs = reflow(text("1. one two three four five six seven", "   eight nine", ruler));
+    expect(joins(bs)).toEqual(["1-2"]);
+    const p = paragraphAt(bs, 1)!;
+    expect(p).toMatchObject({ from: 0, to: 2, column: 3 });
+    expect(textOf({ runs: p.prefix })).toBe("1. ");
+    expect(runsText(p)).toBe("one two three four five six seven eight nine");
+    expect(joins(reflow(text("1. one two three four five six seven", "eight nine", ruler))), "B at the marker's column").toEqual([]);
+  });
+
+  it("tables, boxes, rules and blank rows are rows of their kind; a text row is a paragraph", () => {
+    const rs = text("a   b", "│ box │", "────", "", "  ┃", "a row cut…", ruler);
+    const want: Kind[] = ["grid", "grid", "rule", "blank", "blank", "text"];
+    expect(kinds(rs).slice(0, 6)).toEqual(want);
+    const bs = reflow(rs);
+    expect(bs.slice(0, 5).map((b) => "at" in b && b.kind)).toEqual(want.slice(0, 5));
+    expect(paragraphAt(bs, 6)).toMatchObject({ from: 5, to: 6 });
   });
 });
