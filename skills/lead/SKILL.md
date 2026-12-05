@@ -177,7 +177,11 @@ never kept for a later, unrelated question, the next brief starts it clean). Res
 binaries; a findings doc) goes to the researcher: `obor brief <researcher> "…"`, it writes only `docs/research/` in the
 main checkout and you commit it; stop it when done. A result that should be reviewed and merged goes to a worker lane
 as a task whose deliverable is `docs/research/<topic>.md`; a subagent only for a quick lookup inside your own turn. Owner away: decide
-reversible calls. Decisions → `docs/decisions.md`; concerns and open items → `BACKLOG.md`. A new role: write
+reversible calls. Decisions → `docs/decisions.md`; concerns and open items → `BACKLOG.md`. An option the owner
+picks because you recommended it is a **trial default**; only what the owner states, or chooses against the default,
+is an **owner** decision. Never call a trial default "your decision": a request that runs into one names it and asks
+keep or drop. A question says which options are easy to change after seeing them; a trial ends with the trial
+defaults its feature rests on, each to keep or drop. A new role: write
 `docs/agents/<name>.md` (what it does, what it writes) and `agents.roles.<name>` in config, commit, `obor setup role <name>`,
 then `obor brief`. The second finding in
 one function or invariant (two strikes) ends probe-sized fixes: spec a whole-function rewrite with a case → test
