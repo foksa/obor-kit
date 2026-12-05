@@ -205,6 +205,7 @@ func piLive(l *lab, turn bool) {
 	}
 	piResume(l, k, real, pane, sessions, quit)
 	piLeadAndReview(l, k, real)
+	piSkill(l, k, real, pane, turn)
 	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dirs the starts named.
 	if changed := piTreeChanges(before, piTree(piHome)); len(changed) > 0 {
 		more := ""
@@ -216,6 +217,59 @@ func piLive(l *lab, turn bool) {
 			strings.Join(changed, ", ")+more, where)
 	} else {
 		report("PASS", "PI-L6", "no file under "+piHome+" changed; the session files are under the starts' --session-dir dirs", where)
+	}
+}
+
+// piSkill is PI-L16 (TURN=1): a worker pi started as obor launches it (launchOf with the lab's pi-live model, --offline, its
+// sessions under a --session-dir of the row's own) sees the project's ui-sdk skill in the lab's lane
+// (live_skill.go): pi reads .agents/skills from the cwd up to the repository root.
+func piSkill(l *lab, k agents.Kind, kit, pane string, turn bool) {
+	where := at("kinds/pi/kind/kind.go", "func start(") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
+	if !turn {
+		report("SKIP", "PI-L16", "needs TURN=1 (a model call)", where)
+		return
+	}
+	if err := l.installSkill(); err != nil {
+		report("FAIL", "PI-L16", err.Error(), where)
+		return
+	}
+	start, err := l.launchOf("pi", "pi-live", kit, nil, nil)
+	if err != nil {
+		report("FAIL", "PI-L16", "the launch of pi-live cannot be built: "+err.Error(), where)
+		return
+	}
+	sessions := filepath.Join(l.root, "pi-skill-sessions")
+	if err := os.MkdirAll(sessions, 0o755); err != nil {
+		report("FAIL", "PI-L16", err.Error(), where)
+		return
+	}
+	paneEnv := map[string]string{"OBOR_ROLE": "worker", "OBOR_LANE": "L-01", agents.PaneVar: pane}
+	for name, v := range start.env {
+		paneEnv[name] = v
+	}
+	l.stopAgent(pane)
+	if st, err := l.shell(pane, "cd "+shq(l.lane)+" && "+exports(paneEnv), 10*time.Second); err != nil || st != 0 {
+		report("FAIL", "PI-L16", fmt.Sprintf("the env line failed (status %d, %v)", st, err), at("internal/launch/launch.go", "func envLine"))
+		return
+	}
+	// --offline as the tier's other starts: without it pi refreshes ~/.pi/agent/models-store.json (PI-L6's check)
+	argv := append(start.argv, "--offline", "--session-dir", sessions)
+	t0 := time.Now()
+	s := l.start("conf-pi-skill", "pi", pane, argv, 30*time.Second)
+	reportStart("pi skill", s, l.readyAfter(s, t0, "idle"))
+	if l.atShell(pane) {
+		report("FAIL", "PI-L16", "pi did not start: "+answer(s)+"; "+tail(l.screen(pane), 6), where)
+		return
+	}
+	fact, ok := l.skillTurn(pane, func() string { return piSessions(sessions) })
+	poll(120*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
+	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	if ok {
+		report("PASS", "PI-L16", fact, where)
+	} else {
+		report("FAIL", "PI-L16", fact, where)
 	}
 }
 

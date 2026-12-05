@@ -43,6 +43,11 @@ none of this replaces the task, and "nothing to flag" needs no line.
 (this repo's own process; your spec comes in your first prompt (`obor spec show T-xx`) — edit only in your lane;
 no per-file list is enforced: the integrator checks placement against `docs/module-map.md` at accept).
 
+## Web
+- obor web's page (`web/`) is built on UI SDK (`@ui-sdk/core`, `@ui-sdk/svelte`); follow the `ui-sdk` skill
+  (`.agents/skills/ui-sdk/`). Its `node_modules/@ui-sdk/...` doc paths are under `web/` (after `make web`); after a
+  bump of the two pins (one exact version), `make web-skill` copies the matching skill.
+
 ## Helpers
 - One owner per helper: grep `internal/` for a twin before writing one. No line-count targets: simpler, not shorter.
 - A name obor can derive is never stored; state is keyed by slot or task (an agent's name

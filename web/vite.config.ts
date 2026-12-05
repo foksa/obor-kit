@@ -61,8 +61,15 @@ export default defineConfig({
       },
     },
   },
+  // src/lib's tests run on node; a component's (src/ui) in jsdom with svelte's browser build (mount needs it).
   test: {
-    include: ["src/**/*.test.ts"],
-    environment: "node",
+    projects: [
+      { extends: true, test: { name: "lib", include: ["src/lib/**/*.test.ts"], environment: "node" } },
+      {
+        extends: true,
+        resolve: { conditions: ["browser"] },
+        test: { name: "ui", include: ["src/ui/**/*.test.ts"], environment: "jsdom" },
+      },
+    ],
   },
 });
