@@ -2,6 +2,7 @@ package app_test
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -41,6 +42,15 @@ func (r *loopRig) typedInto(pane string) []testkit.Call {
 		}
 	}
 	return out
+}
+
+// refusalCode is err's refusal code (wire.Refusal), "" when it carries none.
+func refusalCode(err error) string {
+	var r *wire.Refusal
+	if errors.As(err, &r) {
+		return r.Code
+	}
+	return ""
 }
 
 // ownerPrompts is the log's owner.prompt facts' data.
@@ -134,9 +144,9 @@ func TestOwnerPromptRefusals(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				r := promptRig(t, c.pre)
 				_, err := r.ownerPrompt("o1", c.agent, c.text)
-				if err == nil || wire.RefusalCode(err) != c.code || err.Error() != c.why {
+				if err == nil || refusalCode(err) != c.code || err.Error() != c.why {
 					t.Fatalf("owner prompt to %s: %v (code %q); want refused %q with %q", c.agent, err,
-						wire.RefusalCode(err), c.code, c.why)
+						refusalCode(err), c.code, c.why)
 				}
 				if p := r.prompted(); len(p) != 0 {
 					t.Errorf("a refused owner prompt typed %+v", p)
@@ -154,7 +164,7 @@ func TestOwnerPromptRefusals(t *testing.T) {
 			_, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "o1", Agent: "pj-lead",
 				Role: "lead"}, To: "pj-rev", Text: "hi", Source: wire.PromptCLI})
 			const why = "prompt: an owner prompt is the owner's own (obor prompt, obor web), not pj-lead's (role lead)"
-			if err == nil || err.Error() != why || wire.RefusalCode(err) != "" {
+			if err == nil || err.Error() != why || refusalCode(err) != "" {
 				t.Fatalf("the lead's owner prompt: %v; want refused %q (no code)", err, why)
 			}
 			if p := r.prompted(); len(p) != 0 {

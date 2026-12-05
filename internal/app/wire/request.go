@@ -2,7 +2,6 @@ package wire
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
@@ -423,22 +422,11 @@ const (
 	PromptServeDown     = "serve_down"
 )
 
-// Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose.
+// Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose. A call no
+// serve took (Absent) carries no Refusal: its code is PromptServeDown.
 type Refusal struct{ Code, Text string }
 
 func (r *Refusal) Error() string { return r.Text }
-
-// RefusalCode is err's code: a Refusal's, PromptServeDown for a call no serve took (Absent), "" for any other error.
-func RefusalCode(err error) string {
-	var r *Refusal
-	switch {
-	case errors.As(err, &r):
-		return r.Code
-	case Absent(err):
-		return PromptServeDown
-	}
-	return ""
-}
 
 // InboxReq is an agent session's inbox registration: its SessionStart, UserPromptSubmit and Stop hooks send it before
 // anything else they ask serve, every kind's the same (inbox.go). The envelope's agent runs session Session ("": the

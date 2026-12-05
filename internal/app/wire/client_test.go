@@ -3,6 +3,7 @@ package wire
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"os"
@@ -309,9 +310,16 @@ func TestDialErr(t *testing.T) {
 }
 
 // A refusal whose answer carries a code comes back as a *Refusal with that code and the answer's prose; one without a
-// code is a plain error with no code; a call no serve took is serve_down.
+// code is a plain error with no code; a call no serve took is Absent, no Refusal (a client's serve_down).
 func TestRefusalCode(t *testing.T) {
 	t.Parallel()
+	codeOf := func(err error) string {
+		var r *Refusal
+		if errors.As(err, &r) {
+			return r.Code
+		}
+		return ""
+	}
 	dir, err := os.MkdirTemp("", "wire") // a short dir: a unix socket path is limited
 	if err != nil {
 		t.Fatal(err)
@@ -339,11 +347,11 @@ func TestRefusalCode(t *testing.T) {
 	}()
 	req := &OwnerPromptReq{Envelope: Envelope{Root: "/p", CallID: "c1"}, To: "pj-rev", Text: "hi", Source: PromptCLI}
 	_, err = Verdict(context.Background(), sock, req)
-	if code := RefusalCode(err); code != PromptBlocked || err.Error() != "prompt: pj-rev is blocked" {
+	if code := codeOf(err); code != PromptBlocked || err.Error() != "prompt: pj-rev is blocked" {
 		t.Errorf("coded refusal: %v (code %q); want %q with its prose", err, code, PromptBlocked)
 	}
 	_, err = Verdict(context.Background(), sock, req)
-	if code := RefusalCode(err); err == nil || code != "" || err.Error() != "prompt: a text is required" {
+	if code := codeOf(err); err == nil || code != "" || err.Error() != "prompt: a text is required" {
 		t.Errorf("uncoded refusal: %v (code %q); want its prose and no code", err, code)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -351,7 +359,7 @@ func TestRefusalCode(t *testing.T) {
 	_, err = Verdict(context.WithValue(ctx, WaitsKey{}, Waits{Verdict: 100 * time.Millisecond, RetryWait: 10 * time.Millisecond,
 		Margin: 50 * time.Millisecond}),
 		dir+"/none.sock", req)
-	if code := RefusalCode(err); code != PromptServeDown {
-		t.Errorf("no serve: %v (code %q); want %q", err, code, PromptServeDown)
+	if err == nil || !Absent(err) || codeOf(err) != "" {
+		t.Errorf("no serve: %v (code %q); want Absent, no refusal (a client's %s)", err, codeOf(err), PromptServeDown)
 	}
 }
