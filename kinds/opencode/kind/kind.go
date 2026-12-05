@@ -160,13 +160,16 @@ func Handle(call string, req []byte) ([]byte, error) {
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
-// sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome).
+// sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome). Dialog: a digit and text
+// with Enter answer its question; its permission dialog is one row (left, right, Enter) that takes neither, and it has
+// no trust dialog (docs/research/console-probes-dialogs.md).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "empty", "while_working": "steers", "inbox": true, "hook_answers": true,
-			"typed_prompts": true, "resume": true, "model_arg": true, "version_var": "OPENCODE_VERSION"},
+			"typed_prompts": true, "resume": true, "model_arg": true, "version_var": "OPENCODE_VERSION",
+			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true}}},
 		"efforts_call": true,
 		"messages":     true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},

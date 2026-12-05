@@ -100,18 +100,38 @@ type Caps struct {
 	AfterInterrupt string `json:"after_interrupt,omitempty"`
 	// WhileWorking is what the kind does with a prompt typed while its agent works: steers | queued | unknown (absent:
 	// unknown).
-	WhileWorking  string `json:"while_working,omitempty"`
-	Inbox         bool   `json:"inbox,omitempty"`
-	HookAnswers   bool   `json:"hook_answers,omitempty"`
-	TypedPrompts  bool   `json:"typed_prompts,omitempty"`
-	Resume        bool   `json:"resume,omitempty"`
-	Skills        bool   `json:"skills,omitempty"`
-	Sessions      bool   `json:"sessions,omitempty"`
-	NamedSession  bool   `json:"named_session,omitempty"`
-	ProjectPlugin bool   `json:"project_plugin,omitempty"`
-	ModelArg      bool   `json:"model_arg,omitempty"`
-	VersionVar    string `json:"version_var,omitempty"`
-	App           string `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
+	WhileWorking string `json:"while_working,omitempty"`
+	// Dialog is what the kind's dialogs take per type (absent: neither digits nor text anywhere).
+	Dialog        Dialogs `json:"dialog,omitzero"`
+	Inbox         bool    `json:"inbox,omitempty"`
+	HookAnswers   bool    `json:"hook_answers,omitempty"`
+	TypedPrompts  bool    `json:"typed_prompts,omitempty"`
+	Resume        bool    `json:"resume,omitempty"`
+	Skills        bool    `json:"skills,omitempty"`
+	Sessions      bool    `json:"sessions,omitempty"`
+	NamedSession  bool    `json:"named_session,omitempty"`
+	ProjectPlugin bool    `json:"project_plugin,omitempty"`
+	ModelArg      bool    `json:"model_arg,omitempty"`
+	VersionVar    string  `json:"version_var,omitempty"`
+	App           string  `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
+}
+
+// Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text}.
+type Dialogs struct {
+	Permission DialogFacts `json:"permission,omitzero"`
+	Question   DialogFacts `json:"question,omitzero"`
+	Trust      DialogFacts `json:"trust,omitzero"`
+}
+
+// DialogFacts are agents.DialogFacts.
+type DialogFacts struct {
+	Digits bool `json:"digits,omitempty"`
+	Text   bool `json:"text,omitempty"`
+}
+
+func (d Dialogs) facts() agents.Dialogs {
+	of := func(f DialogFacts) agents.DialogFacts { return agents.DialogFacts{Digits: f.Digits, Text: f.Text} }
+	return agents.Dialogs{Permission: of(d.Permission), Question: of(d.Question), Trust: of(d.Trust)}
 }
 
 // Stop is agents.Stop; Dialog.Key a regular expression.
@@ -494,7 +514,7 @@ func (k *Kind) Caps() agents.Caps {
 	if working == "" {
 		working = agents.WhileWorkingUnknown
 	}
-	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Inbox: c.Inbox,
+	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Dialog: c.Dialog.facts(), Inbox: c.Inbox,
 		HookAnswers: c.HookAnswers, TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills,
 		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages,
 		Chrome: m.Chrome, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin, ModelArg: c.ModelArg,

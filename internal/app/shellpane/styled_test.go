@@ -58,8 +58,10 @@ func TestStripEverySampleIsItsText(t *testing.T) {
 		}
 		styled = append(styled, m...)
 	}
-	if len(styled) != 33 { // SC-L1's 24, Q9's Claude, Codex, OpenCode and pi drafts, and OpenCode's home screen
-		t.Fatalf("found %d styled samples in %s, want the probe's 33", len(styled), screens)
+	// At least the probe's 33 (SC-L1's 24, Q9's Claude, Codex, OpenCode and pi drafts, and OpenCode's home screen): a
+	// sample added later, with its .txt, is checked as they are.
+	if len(styled) < 33 {
+		t.Fatalf("found %d styled samples in %s, want at least the probe's 33", len(styled), screens)
 	}
 	for _, path := range styled {
 		name := filepath.Base(path)

@@ -24,11 +24,11 @@ func TestWebControls(t *testing.T) {
 		class string
 		on    Controls
 	}{
-		{RoleLead, Controls{Prompt: true, Interrupt: true}},
-		{RoleRole, Controls{Prompt: true, Interrupt: true}},
-		{RoleIntegrator, Controls{}},
-		{RoleDrive, Controls{Prompt: true, Interrupt: true}},
-		{RoleWorker, Controls{Interrupt: true, Resume: true}},
+		{RoleLead, Controls{Prompt: true, Interrupt: true, Answer: true}},
+		{RoleRole, Controls{Prompt: true, Interrupt: true, Answer: true}},
+		{RoleIntegrator, Controls{Answer: true}},
+		{RoleDrive, Controls{Prompt: true, Interrupt: true, Answer: true}},
+		{RoleWorker, Controls{Interrupt: true, Resume: true, Answer: true}},
 		{"", Controls{}},
 	} {
 		if got := WebControls(c.class, off); got != (Controls{}) {

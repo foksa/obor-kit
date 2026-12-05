@@ -82,6 +82,9 @@ func live(kinds []string, turn bool) {
 			continue
 		}
 		liveKinds[kind](l, turn)
+		if answerKinds[kind] {
+			answerRows(l, kind, turn)
+		}
 		l.close()
 	}
 }

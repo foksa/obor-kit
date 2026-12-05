@@ -420,8 +420,8 @@ var nonKernelSteps = map[string]bool{
 	event.StepReviewStarted: true, event.StepReviewClosed: true, event.StepReviewClosing: true,
 	// The project's lines and idle acknowledgement
 	event.StepMessage: true, event.StepBriefed: true, event.StepWorked: true, event.StepIdleAck: true,
-	// The owner's own prompt typed into an agent's pane
-	event.StepOwnerPrompt: true,
+	// The owner's own prompt typed into an agent's pane, and the owner's answer at its dialog
+	event.StepOwnerPrompt: true, event.StepOwnerAnswer: true,
 	// A watchdog's facts
 	event.StepStalled: true, event.StepNeedsYou: true, event.StepResumed: true,
 	// An agent's stop, and its next turn

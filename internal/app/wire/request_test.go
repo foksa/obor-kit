@@ -129,6 +129,9 @@ var goldenRequests = []requestLine{
 	// interrupt is a method this release's serve answers: as where's, its row is the union's line with its own field.
 	{&InterruptReq{Envelope: env, Source: "cli"},
 		`{"method":"interrupt","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","source":"cli"}}`, []droppedKey{dropTask}},
+	// answer is a method this release's serve answers: as where's, its row is the union's line with its own fields.
+	{&AnswerReq{Envelope: env, Keys: []string{"down", "4"}, Text: "Purple", Source: PromptWeb},
+		`{"method":"answer","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","keys":["down","4"],"text":"Purple","source":"web"}}`, []droppedKey{dropTask}},
 }
 
 // callerRequests is the same oracle for the requests a real caller builds with the fields it sets: the MCP

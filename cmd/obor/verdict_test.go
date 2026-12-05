@@ -13,8 +13,8 @@ import (
 // obor resume <T-xx> ["<text>"] [--regate|--sendback], and obor resume nightly "<why>": one request to obor serve
 // carrying the task (nightly is no task id: serve decides), the text and the flag as the caller (caller: the lead from
 // the main checkout, the owner with no role, a worker from its lane's cwd whatever OBOR_ROLE says), serve's reply
-// printed; a usage error or a bad task id sends nothing; serve's refusal is FAIL, exit 1. obor answer and obor sendback
-// are no subcommands. --reprompt is a text: with another, two texts.
+// printed; a usage error or a bad task id sends nothing; serve's refusal is FAIL, exit 1. obor sendback is no
+// subcommand. --reprompt is a text: with another, two texts.
 func TestResumeRequest(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -31,10 +31,8 @@ func TestResumeRequest(t *testing.T) {
 	if rc, stdout, _ := run(t, p.Root, env("lead"), "resume", "X-1", "yes"); rc != 1 || !strings.Contains(stdout, "X-1 is no task id") {
 		t.Errorf("a bad task id: exit %d, %q", rc, stdout)
 	}
-	for _, verb := range []string{"answer", "sendback"} { // no subcommands: main does not dispatch them
-		if slices.Contains(dispatched(t), verb) {
-			t.Errorf("obor %s is dispatched; want gone", verb)
-		}
+	if slices.Contains(dispatched(t), "sendback") { // no subcommand: main does not dispatch it
+		t.Error("obor sendback is dispatched; want gone")
 	}
 	if _, n := serve.requests(); n != 0 {
 		t.Fatalf("a refused command sent %d requests", n)
