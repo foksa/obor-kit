@@ -10,8 +10,9 @@ import (
 // Launcher starts and stops agents (launch), Prompter types job wakes and lines into their agents, PaneControl is what
 // launch itself needs of the terminal (the herdr socket client implements it).
 
-// Launcher starts and stops obor agents in their panes, the one way an agent is started (serve's starts, obor restart,
-// obor setup's --start, obor lead, obor drive); the kill sequence is the implementation's (launch.Launcher).
+// Launcher starts, stops and interrupts obor agents in their panes, the one way an agent is started (serve's starts,
+// obor restart, obor setup's --start, obor lead, obor drive); the kill sequence is the implementation's
+// (launch.Launcher).
 type Launcher interface {
 	// Launch starts req.Agent (a lane's agent or a role) in its pane (req.Place: one it places when it has none), its
 	// kind and args from its lane type or role, after stopping what runs there (req.NoStop: refused instead). Returns
@@ -21,6 +22,9 @@ type Launcher interface {
 	// Stop quits agent in pane ("": the pane labelled agent) and leaves the pane at its shell; force also stops a
 	// working one (up to StopIdle to go idle after Escape). Returns the STOPPED line.
 	Stop(ctx context.Context, agent, pane string, force bool) (string, error)
+	// Interrupt sends agent's kind's interrupt keys to the agent of that kind running in pane (the identity table's
+	// pane), nothing else: no wait, no quit, and the input stays as the kind leaves it. Returns the INTERRUPTED line.
+	Interrupt(ctx context.Context, agent, pane, kind string) (string, error)
 }
 
 // Started is an agent start's outcome: its one-line result, the pane it ran the agent in and that pane's terminal id,

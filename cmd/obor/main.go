@@ -92,6 +92,8 @@ func main() {
 		exit(restart(args))
 	case "read":
 		exit(readCmd(args))
+	case "interrupt":
+		exit(interruptCmd(args))
 	case "lead":
 		exit(lead(args))
 	case "send":
@@ -227,6 +229,7 @@ var commands = map[string][]string{
 	"kind":      nil,
 	"restart":   nil,
 	"read":      nil,
+	"interrupt": nil,
 	"lead":      nil,
 	"send":      nil,
 	"projects":  nil,

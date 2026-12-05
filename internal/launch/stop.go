@@ -20,7 +20,7 @@ const StopBound = port.StopBound
 // Stop quits agent in its pane (Locate's: the pane it runs in, else its home; pane the caller's target) and leaves the
 // pane labelled, at its shell:
 // idle/done → the kind's quit (agents.Kind.Stop), the exit dialog closed, wait for the shell; a kind with no quit is
-// terminated. Working/blocked → the kind's interrupt (interrupt: one Escape unless the kind names its keys), wait
+// terminated. Working/blocked → the kind's interrupt (sendInterrupt: one Escape unless the kind names its keys), wait
 // (≤ Idle, port.StopIdle) for it to go idle, then the same exit (no "left running"); still working after it, or an agent whose quit opens its kind's dialog (background tasks) → FAIL
 // unless force; force → exits anyway after the wait (the kind's Stop.Dialog option when the dialog asks); an agent that
 // ignores the exit is terminated (terminate). The whole stop keeps to StopBound, whatever OBOR_RESTART_WAIT says
@@ -110,7 +110,7 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 		if !force && !escape {
 			return project.Failf("%s is %s (%s)", t.agent, status, hint)
 		}
-		l.interrupt(ctx, t.pane, recipe)
+		l.sendInterrupt(ctx, t.pane, recipe)
 		idle := min(l.idle(), left())
 		if !l.awaitIdle(ctx, t.pane, idle) {
 			if !force {
@@ -232,17 +232,38 @@ func (l *Launcher) recipeOf(kind string) agents.Stop {
 	return agents.Stop{}
 }
 
-// interrupt interrupts the working agent in pane: the kind's Stop.Interrupt keys, each on its own send (OpenCode's
-// TUI interrupts on a second Escape within its window, and two in one write may read as one Alt+Escape), or one Escape
-// for a kind that names none.
-func (l *Launcher) interrupt(ctx context.Context, pane string, recipe agents.Stop) {
+// Interrupt ends agent's turn without quitting it: the kind's interrupt keys to the agent of kind running in pane (the
+// identity table's; the callers resolve it, so nothing is located or started here). It is stop's first half
+// (sendInterrupt): no wait, no quit, and what the input holds after it is the kind's (Claude puts the interrupted prompt
+// back; nothing clears it).
+func (l *Launcher) Interrupt(ctx context.Context, agent, pane, kind string) (string, error) {
+	if !config.AgentNameRE.MatchString(agent) {
+		return "", project.Failf("%s", config.BadAgentName(l.Cfg, agent))
+	}
+	if pane == "" || kind == "" {
+		return "", project.Failf("no agent runs in pane %s to interrupt", pane)
+	}
+	if err := l.sendInterrupt(ctx, pane, l.recipeOf(kind)); err != nil {
+		return "", project.Failf("cannot interrupt %s in pane %s: %v", agent, pane, err)
+	}
+	return fmt.Sprintf("INTERRUPTED %s (pane %s)", agent, pane), nil
+}
+
+// sendInterrupt sends the working agent in pane its kind's interrupt keys: the kind's Stop.Interrupt keys, each on its
+// own send (OpenCode's TUI interrupts on a second Escape within its window, and two in one write may read as one
+// Alt+Escape), or one Escape for a kind that names none. The first send's error, if any: Stop ignores it (it goes on to
+// quit), Interrupt returns it.
+func (l *Launcher) sendInterrupt(ctx context.Context, pane string, recipe agents.Stop) error {
 	keys := recipe.Interrupt
 	if len(keys) == 0 {
 		keys = []string{port.KeyEsc}
 	}
 	for _, k := range keys {
-		_ = l.H.SendKeys(ctx, pane, k)
+		if err := l.H.SendKeys(ctx, pane, k); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // leads: leader (herdr's canonical executable) is the program an agent of kind leads its process group as: the

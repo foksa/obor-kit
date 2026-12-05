@@ -97,6 +97,12 @@ func codexLive(l *lab, turn bool) {
 	default:
 		report("SKIP", "CX-L3", "needs TURN=1 (a model call)", whereT)
 	}
+	// CX-L5: a working agent interrupted through obor's own interrupt stays running and takes the next prompt.
+	if ok {
+		interruptLiveRow(l, pane, "codex", "CX-L5", turn)
+	} else {
+		report("SKIP", "CX-L5", "codex did not start", whereT)
+	}
 	if ok {
 		quit(true)
 	}

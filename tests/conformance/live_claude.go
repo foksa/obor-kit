@@ -113,6 +113,8 @@ func claudeLive(l *lab, turn bool) {
 		report("SKIP", "CC-L6", "needs TURN=1 (a model call)", "internal/guard/stop.go")
 	}
 	turn1Seq := ccL8(l, pane, startSeq, turn)
+	// CC-L11: a working agent interrupted through obor's own interrupt stays running and takes the next prompt.
+	interruptLiveRow(l, pane, "claude", "CC-L11", turn)
 	// CC-L2's existence check runs after the turn: Claude creates the transcript at the first prompt (CAP §2.4).
 	ccL2(out, sid, hooks, turn, "internal/guard/session.go, "+at(claudeStart, "func start(")+", F4.3, F4.4")
 

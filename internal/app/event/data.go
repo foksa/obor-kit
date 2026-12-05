@@ -79,6 +79,17 @@ type Of struct {
 	Seq  int64  `json:"seq"`
 }
 
+// Interrupted is an interrupt fact's data: the agent whose turn ended, where the caller ran it (Source: "cli" or
+// "web"), the pane serve sent the keys to, and the call that recorded it with its reply. Only Call and Reply are
+// folded.
+type Interrupted struct {
+	Agent  string `json:"agent"`
+	Source string `json:"source,omitempty"`
+	Pane   string `json:"pane,omitempty"`
+	Call   string `json:"call,omitempty"`
+	Reply  string `json:"reply"`
+}
+
 // MergedData is a merged fact's data.
 type MergedData struct {
 	Head    string `json:"head,omitempty"`

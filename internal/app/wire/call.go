@@ -57,6 +57,7 @@ const (
 	MethodLeadLines   = "lead_lines"   // LeadLinesReq
 	MethodOwnerTyped  = "owner_typed"  // OwnerTypedReq
 	MethodInbox       = "inbox"        // InboxReq
+	MethodInterrupt   = "interrupt"    // InterruptReq
 )
 
 // OwnerTypedEnded is the prefix of owner_typed's reply when the call ended the wait on owner (OwnerTypedReq): the why

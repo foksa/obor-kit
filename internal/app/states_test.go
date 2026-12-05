@@ -424,6 +424,8 @@ var nonKernelSteps = map[string]bool{
 	event.StepStalled: true, event.StepNeedsYou: true, event.StepResumed: true,
 	// An agent's stop, and its next turn
 	event.StepStopped: true, event.StepTurned: true,
+	// The owner's or the web's interrupt of an agent's turn
+	event.StepInterrupted: true,
 	// The project's own steps: the nightly check, and the running line's restart item
 	event.StepNightly: true, event.StepServeRestart: true,
 }

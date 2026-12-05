@@ -194,6 +194,8 @@ func piLive(l *lab, turn bool) {
 
 	piInbox(l, pane, sessions, sid, turn)
 	poll(120*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
+	// PI-L16: a working agent interrupted through obor's own interrupt stays running and takes the next prompt.
+	interruptLiveRow(l, pane, "pi", "PI-L16", turn)
 	st := k.Stop()
 	quit := true
 	if code, err := l.quit(pane, st); err != nil || code != 0 {

@@ -44,6 +44,9 @@ const (
 	// LaneTaskPrefix is the prefix of a configured lane's missing-worktree needs-you key: LaneTaskPrefix+lane. It is
 	// the project's, not a task's: serve could not add the lane's worktree or run its setup.
 	LaneTaskPrefix = "lane:"
+	// InterruptTask is the task key of a project's interrupt facts: the owner's or the web's end of an agent's turn
+	// (data: Interrupted).
+	InterruptTask = "interrupt"
 )
 
 // StepAnswered is the fact of an answer (task MsgTask; data: Message, Task the task whose question it ends).
@@ -164,6 +167,10 @@ const (
 	StepStopped = "stopped" // fact: an agent's turn ended on an API error (data: stoppedData)
 	StepTurned  = "turned"  // fact: a briefed role agent's stop ended with its next turn (data: turnedData)
 )
+
+// StepInterrupted is the fact of the owner's or the web's interrupt of an agent's turn (task InterruptTask; data:
+// Interrupted). The agent keeps running and its job state is unchanged: a worker's task stays open as after any turn.
+const StepInterrupted = "interrupted"
 
 // StepN splits step.N into step and N (N 1 when it has none). view reads a step's base through it: one split.
 func StepN(step string) (string, int) {
