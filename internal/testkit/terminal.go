@@ -141,10 +141,12 @@ var Contract = []Row{
 		return nil
 	}},
 	{Name: "keys", Run: func(ctx context.Context, t Terminal, pane string) error {
-		if err := t.Control.SendKeys(ctx, pane, port.KeyCtrlU); err != nil {
+		// The names that answer a dialog, then ctrl+u to clear what the arrows and the space left in the input.
+		keys := []string{port.KeyUp, port.KeyDown, port.KeyLeft, port.KeyRight, port.KeyShiftLeft, port.KeyTab, port.KeySpace, port.KeyCtrlU}
+		if err := t.Control.SendKeys(ctx, pane, keys...); err != nil {
 			return fmt.Errorf("keys to the pane: %w", err)
 		}
-		if err := t.Control.SendKeys(ctx, missing, port.KeyCtrlU); !port.NotFound(err) {
+		if err := t.Control.SendKeys(ctx, missing, keys...); !port.NotFound(err) {
 			return fmt.Errorf("keys to a missing pane: %v; want a not-found error", err)
 		}
 		return nil

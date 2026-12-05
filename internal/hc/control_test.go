@@ -123,6 +123,24 @@ func TestSendKeysNames(t *testing.T) {
 	}
 }
 
+// The dialog keys reach terminal.keys as they are, and so does a name hc does not know: hc refuses it.
+func TestSendKeysDialogKeys(t *testing.T) {
+	core := shellCore()
+	keys := []string{port.KeyUp, port.KeyDown, port.KeyLeft, port.KeyRight, port.KeyShiftLeft, port.KeyTab, port.KeySpace}
+	if err := core.Client().SendKeys(ctx, "t1", keys...); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.Keys("t1"); !slices.Equal(got, keys) {
+		t.Errorf("keys %q, want %q", got, keys)
+	}
+	if err := core.Client().SendKeys(ctx, "t1", "nosuchkey"); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.Keys("t1"); !slices.Equal(got, append(slices.Clone(keys), "nosuchkey")) {
+		t.Errorf("keys after an unknown key %q, want the dialog keys and nosuchkey", got)
+	}
+}
+
 // hc's WaitStatus is shellpane's wait (the rule's rows are there) on hc's own stream: one row that it ends when the
 // agent's report says the turn ended.
 func TestWaitStatusTurnEnds(t *testing.T) {
