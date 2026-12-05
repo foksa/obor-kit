@@ -49,7 +49,7 @@
   });
   onMount(() => {
     page.subscribe(id);
-    followViewport();
+    return followViewport();
   });
   onDestroy(() => {
     live.stop();
