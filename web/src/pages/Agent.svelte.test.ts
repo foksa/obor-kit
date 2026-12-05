@@ -233,7 +233,7 @@ describe("the agent console", () => {
     });
     const { target } = await render("pj-lead", undefined, "pj-blocked");
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
-    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the Answer panel."]);
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
     await push("status", lead({ prompt: true }, "blocked"));
     expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
     expect(outcomes(target), "the refusal leaves the status line").toEqual([]);
@@ -246,7 +246,7 @@ describe("the agent console", () => {
   test("a blocked refusal stays through the status lag and goes once the window and the dialog end", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
-    const blocked = ["Waiting at a dialog: answer it in the Answer panel."];
+    const blocked = ["Waiting at a dialog: answer it in the terminal."];
     const { push } = web(lead({ prompt: true }, "working"), {
       writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
     });
