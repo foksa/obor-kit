@@ -114,6 +114,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L5", "session.execution.* reaching the plugin and OBOR_OPENCODE_MODEL's switch need TURN=1", at(opencodeGo, "const ModelVar"))
 		report("SKIP", "OC-L6", "needs TURN=1 (a model call that uses the tool)", at("internal/mcp/mcp.go", "func Serve")+", T-898")
 		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) interrupt("))
+		promptSkip(true, "needs TURN=1 (model calls)")
 		hL14(l, "opencode", pane, nil, turn)
 		return
 	}
@@ -127,6 +128,7 @@ func opencodeLive(l *lab, turn bool) {
 		hL14(l, "opencode", pane, prompted.Args, turn)
 	}
 	ocL8(l, pane, xdg)
+	ocOwnerPrompt(l, pane, xdg)
 }
 
 // ocL3: the start's generated config's mcp.servers.obor is the one obor server that runs (its `obor mcp`, no label).

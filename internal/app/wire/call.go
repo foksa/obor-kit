@@ -56,6 +56,7 @@ const (
 	MethodWhere       = "where"        // WhereReq
 	MethodLeadLines   = "lead_lines"   // LeadLinesReq
 	MethodOwnerTyped  = "owner_typed"  // OwnerTypedReq
+	MethodOwnerPrompt = "owner_prompt" // OwnerPromptReq
 	MethodInbox       = "inbox"        // InboxReq
 )
 
@@ -201,9 +202,12 @@ type Request struct {
 }
 
 type Answer struct {
-	Status *Status     `json:"status,omitempty"`
-	Reply  string      `json:"reply,omitempty"`
-	Error  string      `json:"error,omitempty"`
+	Status *Status `json:"status,omitempty"`
+	Reply  string  `json:"reply,omitempty"`
+	Error  string  `json:"error,omitempty"`
+	// Code is a refusal's code when its method has a closed set of them (OwnerPromptReq's): the client returns the
+	// error as a *Refusal carrying it.
+	Code   string      `json:"code,omitempty"`
 	Record *FeedRecord `json:"record,omitempty"` // one record of the events feed (MethodEvents)
 }
 

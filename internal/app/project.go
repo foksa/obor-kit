@@ -122,6 +122,7 @@ func (p *proj) foldRecord(r event.Record) {
 		p.foldReview(r, d) // before idle: a review request in flight ends the idle epoch
 	}
 	p.foldIdle(r)
+	p.foldOwnerPrompt(r)
 	p.foldVersion(r)
 	p.foldWake(r)
 	if p.folded.lr.live {

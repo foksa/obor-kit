@@ -133,6 +133,11 @@ type liveStart struct {
 // Each kind's real-server case starts from this, so it runs the shipped launch instead of a copy of its arguments that
 // could drift from it; model is a model of the lab config's agents.models (liveModel).
 func (l *lab) launchOf(kind, model, kit string, writeState func(string, []byte) (string, error), env func(string) string) (liveStart, error) {
+	return l.launchAs("worker", l.lane, kind, model, kit, writeState, env)
+}
+
+// launchAs is launchOf for role, its start dir dir (a lead's: the main checkout).
+func (l *lab) launchAs(role, dir, kind, model, kit string, writeState func(string, []byte) (string, error), env func(string) string) (liveStart, error) {
 	cfg, err := config.Load(l.main)
 	if err != nil {
 		return liveStart{}, err
@@ -151,16 +156,16 @@ func (l *lab) launchOf(kind, model, kit string, writeState func(string, []byte) 
 	if env == nil {
 		env = os.Getenv
 	}
-	withKit, err := m.Launch("worker", agents.Start{Agent: "live", Kit: kit, WriteState: writeState})
+	withKit, err := m.Launch(role, agents.Start{Agent: "live", Kit: kit, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}
-	noKit, err := m.Launch("worker", agents.Start{Agent: "live", Dir: l.lane, Root: l.main, Env: env,
+	noKit, err := m.Launch(role, agents.Start{Agent: "live", Dir: dir, Root: l.main, Env: env,
 		WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err
 	}
-	whole, err := m.Launch("worker", agents.Start{Agent: "live", Kit: kit, Dir: l.lane, Root: l.main,
+	whole, err := m.Launch(role, agents.Start{Agent: "live", Kit: kit, Dir: dir, Root: l.main,
 		Env: env, WriteState: writeState})
 	if err != nil {
 		return liveStart{}, err

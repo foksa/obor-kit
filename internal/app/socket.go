@@ -81,6 +81,10 @@ func (a *App) Listen(ln net.Listener) {
 				var err error
 				if ans.Reply, err = do(req.Method, req.Call); err != nil {
 					ans.Error = err.Error()
+					var r *wire.Refusal
+					if errors.As(err, &r) {
+						ans.Code = r.Code
+					}
 				}
 			}
 			if ans.Error != "" && env != nil {
@@ -134,6 +138,7 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodTurn:         handle(a.turnCall),
 		wire.MethodLeadLines:    handle(a.leadLinesCall),
 		wire.MethodOwnerTyped:   handle(a.ownerTypedCall),
+		wire.MethodOwnerPrompt:  handle(timed(a, a.ownerPromptCall)),
 		wire.MethodInbox:        handle(a.inboxCall),
 		wire.MethodSession:      handle(a.sessionCall),
 		wire.MethodStarted:      handle(a.startedCall),

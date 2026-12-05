@@ -120,6 +120,9 @@ var goldenRequests = []requestLine{
 	{&InboxReq{Envelope: env, Session: "s1", Record: project.Inbox{Socket: "/s.sock", Token: "t1", Record: `{"a":1}`, Sends: true},
 		Began: true},
 		`{"method":"inbox","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","session":"s1","record":{"socket":"/s.sock","token":"t1","record":"{\"a\":1}","sends":true},"began":true}}`, []droppedKey{dropTask}},
+	// owner_prompt is a method this release's serve answers: as where's, its row is the union's line with its own fields.
+	{&OwnerPromptReq{Envelope: env, To: "pj-lead", Text: "look at it", Source: PromptWeb},
+		`{"method":"owner_prompt","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","to":"pj-lead","note":"look at it","source":"web"}}`, []droppedKey{dropTask}},
 	// merge_preview is a method this release's serve answers: as where's, its row is the union's line with its own field.
 	{&MergePreviewReq{Envelope: env, Lane: "L-01"},
 		`{"method":"merge_preview","call":{"root":"/p","agent":"ag","role":"ro","version":"v1","call_id":"c1","task":"","lane":"L-01"}}`, []droppedKey{dropTask}},
@@ -262,7 +265,7 @@ func TestRequestLinesDropOnlyUnreadKeys(t *testing.T) {
 		MethodConfig,
 		MethodBackup, MethodSend, MethodBrief, MethodStopped, MethodTurn, MethodRestartJob, MethodExit, MethodDrive,
 		MethodLand, MethodTellLead, MethodIdle, MethodReviewClose, MethodEvents, MethodJobNext, MethodTaskDone, MethodMergePreview,
-		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox} {
+		MethodWhere, MethodPrune, MethodLeadLines, MethodInbox, MethodOwnerPrompt} {
 		if !methods[m] {
 			t.Errorf("no golden row for %s", m)
 		}

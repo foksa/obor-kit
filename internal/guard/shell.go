@@ -629,6 +629,8 @@ loop:
 		s.git(W, k, s.cwd, env)
 	case "gh":
 		g.gh(W, k)
+	case "obor":
+		g.oborCLI(W[k+1:])
 	case "pkill", "killall":
 		deny(name + " kills by pattern and can hit other lanes' processes — stop only processes you started, by PID (kill <pid>)")
 	case "cd":
@@ -654,6 +656,8 @@ loop:
 		}
 		if cflag && i < n {
 			s.nested(W[i], s.cwd, W)
+		} else if !cflag && i < n && base(W[i]) == "obor" { // bash bin/obor <verb>: the shim run as a script
+			g.oborCLI(W[i+1:])
 		}
 	case "eval":
 		if s.depth < maxDepth {
@@ -1498,4 +1502,17 @@ func oneOf(w string, set ...string) bool {
 		}
 	}
 	return false
+}
+
+// oborCLI: obor prompt types the owner's own prompt into an agent's pane as that agent's user turn, so it is the
+// owner's alone (their shell, obor web): denied in every obor agent's session, the lead's too, as an agent's word to
+// another agent goes through obor's lines (obor brief, obor resume, obor tell-lead). The owner's role-less session
+// runs it. Every other obor verb is serve's or its own command's to admit.
+func (g *guard) oborCLI(args []string) {
+	if g.role == "none" || len(args) == 0 || args[0] != "prompt" {
+		return
+	}
+	deny("obor prompt types the owner's own prompt into an agent's pane: it is the owner's (their shell, obor web), " +
+		"never an agent's (" + g.role + "); reach an agent with obor's lines: obor brief <role agent> \"<text>\", " +
+		"obor resume <T-xx> \"<text>\", obor tell-lead \"<text>\"")
 }

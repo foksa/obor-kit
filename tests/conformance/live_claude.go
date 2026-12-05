@@ -151,6 +151,7 @@ func claudeLive(l *lab, turn bool) {
 	ccL7(l, pane, turn)
 	ccL9(l, pane, turn)
 	ccL10(l, pane)
+	ccOwnerPrompt(l, turn)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
 }
 

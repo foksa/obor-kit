@@ -34,6 +34,17 @@ type ConfigSet struct {
 	Reply   string            `json:"reply"`
 }
 
+// OwnerPrompt is an owner prompt's fact data: the agent it was typed to and its pane, the text as the owner wrote it,
+// where it was written (cli, web), and the call that recorded it with its reply. Only Call and Reply are folded.
+type OwnerPrompt struct {
+	To     string `json:"to"`
+	Pane   string `json:"pane"`
+	Text   string `json:"text"`
+	Source string `json:"source"`
+	Call   string `json:"call,omitempty"`
+	Reply  string `json:"reply"`
+}
+
 // ConfigSetChange is one change of a ConfigSet: the key and its value before and after (one line of JSON each, ""
 // unset).
 type ConfigSetChange struct {
