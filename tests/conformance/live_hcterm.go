@@ -173,6 +173,11 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 	} else {
 		hcTermIdentity(l, kind, pane)
 	}
+	if turn {
+		wwRow(port.Control(cl), kind, "hc", pane, l.lane, wwRead(l, kind, func() string { return hl.screen(pane) }))
+	} else {
+		report("SKIP", "WW-L1", kind+" on hc: needs TURN=1 (model calls)", wwPlan)
+	}
 	hcQuit(cl, hl, k, pane)
 }
 

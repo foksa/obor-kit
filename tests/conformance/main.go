@@ -4,9 +4,10 @@
 // docs/research/agent-driver-deep-dive.md §6, the cases' design). It is a
 // program behind the conformance build tag, outside `go test ./...`: run it with
 // `make conformance [KIND=herdr|claude|codex|opencode|agy|pi|plugin|hc|rex] [TIER=static|live] [TURN=1]
-// [TERMINAL=hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
+// [TERMINAL=herdr|hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
 // live_hc.go and live_rex.go, live only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
-// instead of herdr). Each
+// instead of herdr; TERMINAL=herdr: each kind's worker started through obor's herdr adapter for the while-working row
+// WW-L1 alone (live_working.go), which the hc and Rex tiers run too). Each
 // check prints one line, `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them
 // (CAP: docs/research/agent-cli-and-herdr-capabilities.md, the tools' facts).
 // The exit status is 1 when any check FAILs. A tool that is not installed, or a check that cannot run (no auth, no
@@ -129,6 +130,8 @@ func main() {
 			liveOnHC(run, turn)
 		case "rex":
 			liveOnRex(run, turn)
+		case "herdr":
+			liveOnHerdr(run, turn)
 		default:
 			live(run, turn)
 		}
