@@ -167,6 +167,17 @@ describe("ChatView", () => {
     expect(more).toHaveBeenCalledTimes(1);
   });
 
+  test("a session that starts with an empty transcript shows no loading: no messages yet, then the start marker over the rows that come", async () => {
+    const empty = applyMessage(emptyChat(), { agent: "pj-lead", session: "s1", messages: [], end: 0 });
+    const { target, items, append, more } = await render({ chat: empty });
+    expect(target.querySelector(".empty")?.textContent, "the empty history is complete").toBe("No messages yet.");
+    await append([msg(0, "user", "hello"), msg(30, "assistant", "hi")], 60);
+    expect(items().map((i) => i.dataset.role), "the rows arrived").toEqual(["user", "assistant"]);
+    expect(target.querySelector(".empty"), "no loading… or empty line once rows arrive").toBeNull();
+    expect(target.querySelector(".top")?.textContent?.trim(), "the start marker over the rows").toBe("Start of the session");
+    expect(more, "nothing to page back from offset 0").not.toHaveBeenCalled();
+  });
+
   test("while blocked a line says it waits at a dialog and takes the owner to the Screen; Chat answers nothing itself", async () => {
     const { target, props, answer } = await render({ chat: chatOf([msg(0, "assistant", "may I run it?")]) });
     const line = () => [...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Waiting at a dialog — answer it");

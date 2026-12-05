@@ -125,6 +125,16 @@ describe("the chat reader's rule", () => {
       [tail, { texts: ["A", "B"], next: 100 }],
       [{ page: { session: "s1", messages: [row(0, "Z", "user")], start: 0, end: 100 } }, { texts: ["Z", "A", "B"], next: null }],
     ]],
+    ["a first event at end 0 is already paged: the rows that come append, nothing to page back", [
+      [{ ev: { agent: "a", session: "s1", messages: [], end: 0 } }, { texts: [], next: null, paged: true, from: { from: 0, session: "s1" } }],
+      [{ ev: { agent: "a", session: "s1", messages: [row(0, "hi", "user")], end: 30 } }, { texts: ["hi"], next: null, paged: true, from: { from: 30, session: "s1" } }],
+    ]],
+    ["a reset to an empty transcript is already paged: the rows that come append, nothing to page back", [
+      [first, { texts: [], next: 300 }],
+      [tail, { texts: ["A", "B"], next: 100, paged: true }],
+      [{ ev: { agent: "a", session: "s1", messages: [], end: 0, reset: true } }, { texts: [], next: null, paged: true, from: { from: 0, session: "s1" } }],
+      [{ ev: { agent: "a", session: "s1", messages: [row(0, "again", "user")], end: 40 } }, { texts: ["again"], next: null, paged: true }],
+    ]],
     ["a page that does not end where the rows start is dropped", [
       [first, { texts: [], next: 300 }],
       [{ page: { session: "s1", messages: [row(0, "X")], start: 0, end: 250 } }, { texts: [], next: 300, paged: false }],
