@@ -71,7 +71,7 @@ func (s *Server) feedRead(ctx context.Context, now int64) feed {
 			f.down = append(f.down, feedDown{project: p.Name, code: codeDisabled, why: err.Error()})
 			continue
 		}
-		rows := agentRows(read, now)
+		rows := s.withMessages(read, agentRows(read, now))
 		for i := range rows {
 			rows[i].Project = p.Name
 		}
@@ -150,10 +150,10 @@ func (s *Server) attentionAPI(w http.ResponseWriter, r *http.Request) {
 // feedStreamAPI is /api/v1/feed/stream: the list feed as server-sent events. It polls every project's narrow read about
 // every two seconds, sends `agents` with every project's rows and `attention` with the items, each the first time and
 // then only when its JSON changes. A project whose serve is down contributes its rows without status and no items, and
-// the stream sends `unavailable` with serve_down once per failure spell, its prose naming the project; a project whose
-// read fails is left out and sends unavailable with disabled once. Each poll reads the clock and the change key leaves
-// out the since values that come from a pane's age, so a live age and the two clocks' rounding never resend an
-// unchanged list.
+// the stream sends `unavailable` with serve_down once per failure spell, naming its project; a project whose
+// read fails is left out and sends unavailable with disabled once, also naming its project. Each poll reads the clock
+// and the change key leaves out the since values that come from a pane's age, so a live age and the two clocks'
+// rounding never resend an unchanged list.
 func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -178,7 +178,7 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 			down[d.project] = true
 			if !failing[d.project] {
 				if !writeEvent(w, fl, "unavailable", Unavailable{Code: d.code, Read: readAgents,
-					Error: d.project + ": " + d.why}) {
+					Project: d.project, Error: d.project + ": " + d.why}) {
 					return
 				}
 			}

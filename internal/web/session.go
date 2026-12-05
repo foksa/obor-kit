@@ -70,13 +70,15 @@ const (
 )
 
 // Unavailable is a stream's unavailable event: the read that could not run now, with its cause's code from the closed
-// set and the prose that says why. An unavailable invalidates that read's value only; each value is current again
-// when its own event (status or screen) arrives. The stream sends it once per failure spell, and sends the current
-// status and screen again when the read recovers.
+// set and the prose that says why. Project is the feed's project whose read failed; the agent stream leaves it out.
+// An unavailable invalidates that read's value only; each value is current again when its own event (status or screen)
+// arrives. The stream sends it once per failure spell, and sends the current status and screen again when the read
+// recovers.
 type Unavailable struct {
-	Code  string `json:"code"`
-	Read  string `json:"read"`
-	Error string `json:"error"`
+	Code    string `json:"code"`
+	Read    string `json:"read"`
+	Project string `json:"project,omitempty"`
+	Error   string `json:"error"`
 }
 
 // metaAPI is /api/v1/meta: the API's version, this obor build and the page's build, so a client picks the contract it
