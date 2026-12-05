@@ -85,3 +85,89 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 		t.Errorf("waiting %+v, want an empty list", e.Waiting)
 	}
 }
+
+// TestRowsListTheOwnerWait: an agent row copies serve's wait on the owner (why, since, why line) and the waiting list
+// lists an agent that waits without a dialog once, an agent that is both blocked and waiting once with both on its
+// entry, and a blocked one once; /api/projects' waiting list counts each agent once.
+func TestRowsListTheOwnerWait(t *testing.T) {
+	t.Parallel()
+	worker := &wire.WaitStatus{Why: "interrupted by the owner: resume its task", Since: 900}
+	v := view.Project{Serve: view.Serve{Up: true},
+		Lead:  &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Age: 21, Note: "permission: approve Bash"},
+		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "working", Age: 10}},
+		Lanes: []view.Lane{
+			{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "blocked",
+				AgentNote: "question: may I edit?"},
+			{Lane: port.Lane{Name: "L-02", Task: "T-02", Agent: "pj-l2"}, AgentStatus: "working"},
+		},
+		Agents: []wire.AgentStatus{
+			{Name: "pj-lead", Status: "blocked", Age: 21, Waits: &wire.WaitStatus{Why: "the API key", Since: 100}},
+			{Name: "pj-rev", Status: "working", Age: 10, Waits: worker},
+			{Name: "pj-l1", Lane: "L-01", Status: "blocked", Age: 300},
+			{Name: "pj-l2", Lane: "L-02", Status: "working", Age: 42, Waits: worker},
+		}}
+	rows := agentRows(view.Rows{Project: v}, time.Now().Unix())
+	find := func(name string) AgentRow {
+		t.Helper()
+		for _, r := range rows {
+			if r.Name == name {
+				return r
+			}
+		}
+		t.Fatalf("no row for %s: %+v", name, rows)
+		return AgentRow{}
+	}
+	for _, c := range []struct {
+		name       string
+		since      int64
+		why        string
+		wantNoWait bool
+	}{
+		{"pj-lead", 100, "the API key", false}, {"pj-rev", 900, worker.Why, false},
+		{"pj-l1", 0, "", true}, {"pj-l2", 900, worker.Why, false},
+	} {
+		r := find(c.name)
+		if c.wantNoWait {
+			if r.Waits != "" || r.WaitsSince != 0 || r.WaitsWhy != "" {
+				t.Errorf("%s's row %+v, want no wait: its dialog is the wait", c.name, r)
+			}
+			continue
+		}
+		if r.Waits != waitOwner || r.WaitsSince != c.since || r.WaitsWhy != c.why {
+			t.Errorf("%s's row %+v, want a wait on the owner since %d: %q", c.name, r, c.since, c.why)
+		}
+	}
+	before := time.Now().Unix()
+	e := overviewOf(t, v)
+	after := time.Now().Unix()
+	if len(e.Waiting) != 4 {
+		t.Fatalf("waiting %+v, want the four agents, each once", e.Waiting)
+	}
+	byAgent := map[string]Waiting{}
+	for _, w := range e.Waiting {
+		if _, dup := byAgent[w.Agent]; dup {
+			t.Errorf("%s is listed twice: %+v", w.Agent, e.Waiting)
+		}
+		byAgent[w.Agent] = w
+	}
+	lead := byAgent["pj-lead"]
+	if lead.Role != "lead" || lead.Waits != waitOwner || lead.WaitsSince != 100 || lead.WaitsWhy != "the API key" ||
+		lead.Note == "" || lead.Since < before-21 || lead.Since > after-21 {
+		t.Errorf("the lead's entry %+v, want its dialog and the owner-wait since 100", lead)
+	}
+	rev := byAgent["pj-rev"]
+	if rev.Role != "reviewer" || rev.Waits != waitOwner || rev.WaitsSince != 900 || rev.WaitsWhy != worker.Why ||
+		rev.Since != 900 {
+		t.Errorf("the reviewer's entry %+v, want the wait since 900 alone", rev)
+	}
+	blocked := byAgent["pj-l1"]
+	if blocked.Role != "worker" || blocked.Lane != "L-01" || blocked.Waits != "" || blocked.Note == "" ||
+		blocked.Since < before-300 || blocked.Since > after-300 {
+		t.Errorf("the blocked worker's entry %+v, want its dialog alone", blocked)
+	}
+	waiting := byAgent["pj-l2"]
+	if waiting.Role != "worker" || waiting.Lane != "L-02" || waiting.Waits != waitOwner || waiting.WaitsSince != 900 ||
+		waiting.Since != 900 {
+		t.Errorf("the waiting worker's entry %+v, want the wait since 900 alone", waiting)
+	}
+}

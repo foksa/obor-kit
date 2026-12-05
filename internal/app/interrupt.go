@@ -286,15 +286,22 @@ func (p *proj) foldInterrupt(r event.Record) {
 		p.folded.calls[verdictStep(wire.MethodInterrupt, d.Call)] = d.Reply
 	}
 	if d.Brief != 0 {
-		p.out.Interrupt(d.Agent, d.Brief, d.Turn)
+		p.out.Interrupt(d.Agent, d.Brief, d.Turn, event.RecordTime(r))
 	}
 	if d.Task == "" || p.closed(d.Task) {
 		return
 	}
-	p.folded.interrupted[d.Task] = d.Turn
+	p.folded.interrupted[d.Task] = interruptWait{turn: d.Turn, at: event.RecordTime(r)}
 	if w := p.tasks[d.Task]; w != nil {
 		w.quietSince, w.seenWrite, w.idleSeen = time.Time{}, time.Time{}, false
 	}
+}
+
+// interruptWait is a task's interrupt wait as folded: the interrupted turn's id ("" when its kind's evidence gives
+// none) and the interrupt fact's time (the wait's since).
+type interruptWait struct {
+	turn string
+	at   time.Time
 }
 
 // interrupted: task's worker waits on the owner after an interrupt (foldInterrupt).
@@ -305,4 +312,7 @@ func (p *proj) interrupted(task string) bool {
 
 // interruptTurn is the id of the turn task's worker had interrupted, the wait in force ("": none, or its kind's
 // evidence gives none).
-func (p *proj) interruptTurn(task string) string { return p.folded.interrupted[task] }
+func (p *proj) interruptTurn(task string) string { return p.folded.interrupted[task].turn }
+
+// interruptAt is when task's worker was interrupted, the wait in force (zero: none).
+func (p *proj) interruptAt(task string) time.Time { return p.folded.interrupted[task].at }

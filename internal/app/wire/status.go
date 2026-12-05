@@ -335,7 +335,15 @@ type TaskStatus struct {
 	Started int64 `json:"started,omitempty"`
 }
 
-// AgentStatus is one observed agent: its address, lane and task (when its cwd is a lane) and status for Age seconds.
+// WaitStatus is an agent's wait on the owner: why it waits (the line the page shows as is) and since when (Unix
+// seconds, the fact's time). A blocked pane's dialog is no wait of its own.
+type WaitStatus struct {
+	Why   string `json:"why"`
+	Since int64  `json:"since"`
+}
+
+// AgentStatus is one observed agent: its address, lane and task (when its cwd is a lane), status for Age seconds and,
+// when serve's folded state knows one, its wait on the owner.
 type AgentStatus struct {
 	Machine string `json:"machine"`
 	Group   string `json:"workspace"` // the terminal's group of its pane, by name (herdr: the workspace's label)
@@ -345,6 +353,10 @@ type AgentStatus struct {
 	Lane    string `json:"lane,omitempty"`
 	Task    string `json:"task,omitempty"`
 	Status  string `json:"status"`
+	// Waits is why the agent waits on the owner without a dialog, when serve derives one from its folded state (an
+	// interrupted lane worker or role brief, the lead's owner-wait). nil: it does not wait. A blocked agent's dialog is
+	// its Status, not a wait.
+	Waits *WaitStatus `json:"waits,omitempty"`
 	// Note is the terminal's own line on that status (port.Pane.Note: hc's blocked kind and msg, an error's msg), ""
 	// when none: obor status and the web show it, nothing decides on it.
 	Note string `json:"note,omitempty"`

@@ -14,19 +14,27 @@ import (
 
 // AgentRow is one agent of /api/v1/agents: its name (with the request's project, its identity), the role class a
 // client acts on (lead, role, drive or worker), its lane's task when it has one, its pane's status, note and since
-// (epoch seconds; 0: none: no pane, or a stopped agent), what the API can do with it, and, when it can be prompted,
-// the longest prompt in bytes the project's terminal types whole (terminal.Descriptor.PromptMax; 0: none known, or
-// no prompt). A client reads Can, never the agent's kind or terminal.
+// (epoch seconds; 0: none: no pane, or a stopped agent), why it waits on the owner when serve knows, what the API can
+// do with it, and, when it can be prompted, the longest prompt in bytes the project's terminal types whole
+// (terminal.Descriptor.PromptMax; 0: none known, or no prompt). A client reads Can, never the agent's kind or terminal.
 type AgentRow struct {
-	Name      string `json:"name"`
-	Role      string `json:"role"`
-	Task      string `json:"task,omitempty"`
-	Status    string `json:"status,omitempty"`
-	Note      string `json:"note,omitempty"`
-	Since     int64  `json:"since,omitempty"`
-	Can       Can    `json:"can"`
-	PromptMax int    `json:"prompt_max,omitempty"`
+	Name   string `json:"name"`
+	Role   string `json:"role"`
+	Task   string `json:"task,omitempty"`
+	Status string `json:"status,omitempty"`
+	Note   string `json:"note,omitempty"`
+	Since  int64  `json:"since,omitempty"`
+	// Waits is why it waits on the owner when serve's status says so, not at a dialog (waitOwner; "": it does not
+	// wait), since when (epoch seconds) and the line the page shows as is.
+	Waits      string `json:"waits,omitempty"`
+	WaitsSince int64  `json:"waits_since,omitempty"`
+	WaitsWhy   string `json:"waits_why,omitempty"`
+	Can        Can    `json:"can"`
+	PromptMax  int    `json:"prompt_max,omitempty"`
 }
+
+// waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
+const waitOwner = "owner"
 
 // Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and messages. Prompt, interrupt and resume are
 // the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
@@ -68,6 +76,9 @@ func agentRows(read view.Rows, now int64) []AgentRow {
 			continue
 		}
 		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, cfg))
+	}
+	for i := range out { // serve's wait on the owner, copied: the web decides none
+		out[i].Waits, out[i].WaitsSince, out[i].WaitsWhy = agentWait(v, out[i].Name)
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
 		for i := range out {
@@ -129,4 +140,14 @@ func laneAge(v view.Project, l view.Lane) int64 {
 		}
 	}
 	return 0
+}
+
+// agentWait is agent's wait on the owner as serve shipped it ("" when none): the row's field, and its since and why.
+func agentWait(v view.Project, agent string) (string, int64, string) {
+	for _, a := range v.Agents {
+		if a.Name == agent && a.Waits != nil {
+			return waitOwner, a.Waits.Since, a.Waits.Why
+		}
+	}
+	return "", 0, ""
 }
