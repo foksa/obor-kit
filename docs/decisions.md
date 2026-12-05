@@ -4,6 +4,11 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, on probe T-1812 `docs/research/console-probes-screen.md`, as recommended): **The console's Screen is
+  styled and hides the TUI's own input box, in this release.** A styled snapshot on the stream's existing poll, sent
+  only when changed (herdr `pane.read` ansi, Rex `format` vt); hc stays text; printed URLs are linkified on every
+  terminal, OSC 8 links shown where kept (Rex). Each kind's input area is told from text and hidden, the page's box
+  being the input. No PTY stream. Designer first (`docs/ui/agent-control.md`), then tasks.
 - 2026-12-05 (owner): **No typing in place on the web screen** (a web terminal streaming keys, as T3 Code's integrated
   terminal over a server-owned PTY): the page's prompt box stays the one input, and obor web keeps no PTY stream.
   The rendered screen may hide the TUI's own input area instead (part of N6), where probe T-1812 shows each kind's
