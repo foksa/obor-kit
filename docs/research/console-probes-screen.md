@@ -50,8 +50,8 @@ The TUI's input area (the page may hide it, its own box being the input; details
 | pi | 3 rows: a `─` rule (cyan, `38;5;6`), the input row, a `─` rule; 2 status rows below | text: the last two full-width `─` rules; working writes `── ⠦ Working ──` into the top rule | on the input row, column 1 (drawn inverse, `7`) | no dialog |
 
 Every input area is told from text, so hc's text read suffices for this. Only Rex's `vt` gives a cursor row; it always
-falls on the input row, never at the top or bottom of the area. A typed draft was not probed: a longer input grows the
-box upward on every kind (not measured).
+falls on the input row, never at the top or bottom of the area. A typed draft grows the box upward: on Claude and
+Codex it rose one row per draft row (below).
 
 **Recommendation.** Read a styled snapshot where the terminal offers one, on the stream's existing one-second poll
 (`internal/web/session.go`: 60 lines a second, sent only when changed), and send it only when it changed, as the text
@@ -267,6 +267,10 @@ the bottom). The samples are `<terminal>-<kind>-<idle|working|dialog>.*`.
   indented two spaces, and the box grows upwards: the bottom rule and the two status rows stay put, the top rule
   rises one row per draft row (the empty box's top at row 35 of 41, a three-row draft's at 33). A box of several
   rows adds `ctrl+g to edit in Vim`, right-aligned on the row above the top rule. Ctrl+C clears the box.
+- **Codex with a draft** (Q9, herdr, no model call; `herdr-codex-draft-1.*`, `-3.*`): the text typed and not sent sits
+  on the `› ` row after the marker, in place of the placeholder; each further row (Ctrl+J) is a row indented two
+  spaces, and the box grows upwards: the blank row and the status rows stay put, the `›` row rises one row per draft
+  row (the empty box's top at row 36 of 41, a three-row draft's at 34). Ctrl+C clears the box.
 
 So the page can find the input area from text on every kind, and from the bottom up: the last frame (Claude's and
 pi's rule pair, OpenCode's `╹▀` edge, Codex's `› ` row) and the status rows below it. When the frame is not found (a
@@ -312,5 +316,5 @@ Facts are on the rows' lines. Sizes are bytes of the decoded content, gzip at th
   long session was not measured.
 - Claude's permission dialog (not reached under `--permission-mode auto`), OpenCode's permission dialog (OpenCode 2.2
   ran `touch ../file` unasked without `--auto`), agy.
-- The input area with a queued prompt, and a draft on Codex, OpenCode and pi, or on hc and Rex: only Claude's draft on
-  herdr was read (Q9).
+- The input area with a queued prompt, and a draft on OpenCode and pi, or on hc and Rex: only Claude's and Codex's
+  drafts on herdr were read (Q9).
