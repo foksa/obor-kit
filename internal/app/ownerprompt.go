@@ -24,7 +24,8 @@ import (
 // front of it) with its input line kept: a draft there stays and the text lands after it. The fact owner.prompt
 // records who wrote it, where, to whom, the text's length and the stored reply; the text is a prompts row (kind owner),
 // pruned with the rest after three days; to the lead, the owner-wait in force ends too (endOwnerWait: serve knows the
-// owner wrote it, on every kind). A call id is required and a repeated one gets the stored reply.
+// owner wrote it, on every kind). A call id is required; a repeated one gets the stored reply, and one repeated while
+// its first request still runs waits for that request's reply or refusal (joinCall): the text is typed once.
 //
 // Refused, nothing typed: a caller that is an agent, a source other than cli or web, no agent or no text; then, with
 // their wire codes, a web-sourced prompt while the project's web.control is off (disabled), an agent that is no lead,
@@ -36,12 +37,18 @@ func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (strin
 	if c.CallID == "" {
 		return "", errors.New("prompt: a call id is required")
 	}
-	p, reply, stored := a.callProj(wire.MethodOwnerPrompt, c.Envelope)
-	switch {
-	case p == nil:
+	a.mu.Lock()
+	p := a.projAt(c.Root)
+	a.mu.Unlock()
+	if p == nil {
 		return "", fmt.Errorf("prompt: no served project at %s", c.Root)
-	case stored:
-		return reply, nil
+	}
+	return a.joinCall(ctx, p, wire.MethodOwnerPrompt, c.CallID, func() (string, error) { return a.ownerPrompt(ctx, p, c) })
+}
+
+// ownerPrompt is ownerPromptCall's call in p once it holds the call id's claim.
+func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (string, error) {
+	switch {
 	case c.Agent != "" || c.Role != "":
 		return "", fmt.Errorf("prompt: an owner prompt is the owner's own (obor prompt, obor web), not %s's (role %s)",
 			Dash(c.Agent), Dash(c.Role))
@@ -81,7 +88,7 @@ func (a *App) ownerPromptCall(ctx context.Context, c wire.OwnerPromptReq) (strin
 	if err != nil && !began {
 		return "", promptRefused(c.To, err)
 	}
-	reply = "PROMPTED " + c.To + " (typed into pane " + w.Pane.ID + ")"
+	reply := "PROMPTED " + c.To + " (typed into pane " + w.Pane.ID + ")"
 	if err != nil { // a byte went out: the text may have reached the agent, so it is recorded as typed
 		reply = "PROMPTED " + c.To + " (typed into pane " + w.Pane.ID + "; the terminal then answered: " + err.Error() + ")"
 	}

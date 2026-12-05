@@ -20,7 +20,8 @@ import (
 // table (the same table the launcher's stop reads), sends the keys through the launcher and records fact interrupted
 // with the agent, the caller's source, the pane and the reply. The agent keeps running: its job state is unchanged, and
 // a worker's turn ending interrupted is an ordinary turn end to serve (the worker's own Stop hook reports it; no stop
-// fact and no failed step), never a crash.
+// fact and no failed step), never a crash. A repeated call id gets the stored reply, and one repeated while its first
+// request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
 // A lane worker's fact carries its open task: the worker waits on the owner (foldInterrupt), and the watchdog treats
 // it as quiet on a question (sample: no stalled, no needs-you) until the wait ends (interruptEnds: its next turn, obor
@@ -38,13 +39,17 @@ func (a *App) interruptCall(ctx context.Context, c wire.InterruptReq) (string, e
 	if c.Source == "" {
 		return "", errors.New("interrupt: a source is required (cli, web)")
 	}
-	p, reply, stored := a.callProj(wire.MethodInterrupt, c.Envelope)
-	switch {
-	case p == nil:
+	a.mu.Lock()
+	p := a.projAt(c.Root)
+	a.mu.Unlock()
+	if p == nil {
 		return "", fmt.Errorf("interrupt: no served project at %s", c.Root)
-	case stored:
-		return reply, nil
 	}
+	return a.joinCall(ctx, p, wire.MethodInterrupt, c.CallID, func() (string, error) { return a.interrupt(ctx, p, c) })
+}
+
+// interrupt is interruptCall's call in p once it holds the call id's claim.
+func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (string, error) {
 	if c.Role != "" && c.Role != "lead" {
 		// leadOrOwner names the envelope's agent as the caller, and this request's agent is the target: its refusal
 		// would name the wrong agent.
