@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -88,6 +89,41 @@ func ReadPrompts(db *sql.DB, q PromptQuery, limit int) ([]PromptRow, error) {
 			return nil, fmt.Errorf("prompts: %w", err)
 		}
 		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("prompts: %w", err)
+	}
+	return out, nil
+}
+
+// PromptTexts is the text of the kind prompts recorded for seqs, by seq: the text of exactly the sends a page selected,
+// however many newer prompts the table holds. A seq with no row of that kind (pruned, or another kind's) is absent.
+func PromptTexts(db *sql.DB, kind string, seqs []int64) (map[int64]string, error) {
+	if kind == "" {
+		return nil, errors.New("prompts: a text read names a kind")
+	}
+	out := map[int64]string{}
+	if len(seqs) == 0 {
+		return out, nil
+	}
+	args := make([]any, 0, len(seqs)+1)
+	args = append(args, kind)
+	for _, s := range seqs {
+		args = append(args, s)
+	}
+	rows, err := db.Query("SELECT seq, text FROM prompts WHERE kind = ? AND seq IN (?"+
+		strings.Repeat(", ?", len(seqs)-1)+")", args...)
+	if err != nil {
+		return nil, fmt.Errorf("prompts: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var seq int64
+		var text string
+		if err := rows.Scan(&seq, &text); err != nil {
+			return nil, fmt.Errorf("prompts: %w", err)
+		}
+		out[seq] = text
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("prompts: %w", err)

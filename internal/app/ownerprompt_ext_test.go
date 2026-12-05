@@ -129,7 +129,7 @@ func TestOwnerPromptTypedToEachTarget(t *testing.T) {
 					t.Errorf("typed into %s: %+v; want the text once, untagged, its input not cleared", c.pane, typed)
 				}
 				facts := r.ownerPrompts()
-				wantFact := event.OwnerPrompt{To: c.agent, Pane: c.pane, Len: len(text), Source: wire.PromptCLI, Call: "o1",
+				wantFact := event.OwnerPrompt{From: "owner", To: c.agent, Pane: c.pane, Len: len(text), Source: wire.PromptCLI, Call: "o1",
 					Reply: want}
 				if len(facts) != 1 || facts[0] != wantFact {
 					t.Errorf("owner.prompt facts %+v; want one %+v", facts, wantFact)
@@ -310,7 +310,7 @@ func TestOwnerPromptCLITextIsAPromptsRow(t *testing.T) {
 		}
 		var d event.OwnerPrompt
 		_ = json.Unmarshal(facts[0].Data, &d)
-		wantFact := event.OwnerPrompt{To: "pj-rev", Pane: "w1:p6", Len: len(text), Source: wire.PromptCLI, Call: "o1",
+		wantFact := event.OwnerPrompt{From: "owner", To: "pj-rev", Pane: "w1:p6", Len: len(text), Source: wire.PromptCLI, Call: "o1",
 			Reply: want}
 		if d != wantFact {
 			t.Errorf("owner.prompt fact %+v; want %+v", d, wantFact)

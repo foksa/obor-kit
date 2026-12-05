@@ -268,12 +268,19 @@ func (d Detail) Agent(agent string) (AgentDetail, bool) {
 				a.Jobs = append(a.Jobs, promptOf(r))
 			case store.PromptBrief:
 				a.Briefs = append(a.Briefs, promptOf(r))
-			case store.PromptOwner:
-				sentText[r.Seq] = r.Text
 			}
 		}
 	}
 	if recs, err := event.SendsTo(db, agent, detailSends); err == nil {
+		var seqs []int64
+		for _, r := range recs {
+			if r.Step == event.StepOwnerPrompt {
+				seqs = append(seqs, r.Seq)
+			}
+		}
+		// The sends' prompt rows are read by the send facts' seqs: newer jobs and briefs do not push an owner prompt
+		// still inside its keep out of the text read. A failed read keeps the sends, with their lengths and no text.
+		sentText, _ = store.PromptTexts(db, store.PromptOwner, seqs)
 		for _, r := range recs {
 			if s, ok := sentOf(r, sentText[r.Seq]); ok {
 				a.Sent, found = append(a.Sent, s), true
