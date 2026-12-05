@@ -14,7 +14,6 @@ import (
 	"obor/internal/help"
 	"obor/internal/launch"
 	"obor/internal/project"
-	"obor/internal/store"
 )
 
 // readCmd is `obor read <agent> [--lines N]`: the last N lines (default 60) of the agent's pane as the project's
@@ -79,7 +78,8 @@ func readArgs(args []string) (agent string, lines int, ok bool) {
 // readOn is readCmd after its arguments: the agent's pane's recent text, printed; a FAIL line and 1 when the agent
 // is unknown, no pane is labelled with it, or the terminal is unreachable.
 func readOn(ctx context.Context, w io.Writer, cfg *config.Config, h port.PaneControl, agent string, lines int) int {
-	text, err := paneText(ctx, cfg, h, agent, lines)
+	l := &launch.Launcher{Cfg: cfg, H: h, Out: io.Discard}
+	text, err := l.Screen(ctx, agent, lines)
 	if err != nil {
 		fmt.Fprintln(w, "FAIL "+err.Error())
 		return 1
@@ -89,38 +89,4 @@ func readOn(ctx context.Context, w io.Writer, cfg *config.Config, h port.PaneCon
 		fmt.Fprintln(w)
 	}
 	return 0
-}
-
-// paneText is the agent's pane's last lines (the terminal's Recent: its recent output, long lines unwrapped): the
-// pane PaneOf finds for the agent. An agent neither the config nor a recorded session knows is unknown; one with no
-// pane labelled with its name has none; a terminal that cannot list its panes is unreachable.
-func paneText(ctx context.Context, cfg *config.Config, h port.PaneControl, agent string, lines int) (string, error) {
-	l := &launch.Launcher{Cfg: cfg, H: h, Out: io.Discard}
-	pane, err := l.PaneOf(ctx, agent, "")
-	switch {
-	case errors.Is(err, launch.ErrNoPane):
-		if !knownAgent(cfg, agent) {
-			return "", fmt.Errorf("unknown agent %s (no lane, role or recorded session)", agent)
-		}
-		return "", fmt.Errorf("no pane labelled %s", agent)
-	case err != nil:
-		return "", fmt.Errorf("terminal unreachable: %v", err)
-	}
-	text, err := h.Recent(ctx, pane, lines)
-	switch {
-	case port.NotFound(err): // the pane went between the lookup and the read
-		return "", fmt.Errorf("no pane labelled %s", agent)
-	case err != nil:
-		return "", fmt.Errorf("terminal unreachable: %v", err)
-	}
-	return text, nil
-}
-
-// knownAgent: the config names agent (a lane's worker or drive, or a role agent), or a session of it is recorded.
-func knownAgent(cfg *config.Config, agent string) bool {
-	if _, ok := cfg.AgentLookup(agent, ""); ok {
-		return true
-	}
-	_, ok := store.CurrentAt(cfg.Root, agent)
-	return ok
 }
