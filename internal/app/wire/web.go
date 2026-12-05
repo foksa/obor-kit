@@ -1,0 +1,55 @@
+package wire
+
+// The web's rule of what the owner may do to an agent: one predicate for serve's refusals and obor web's rows, so a
+// new restriction is written once. The rule is by role class, not by the agent's role name or kind.
+
+import "obor/internal/config"
+
+// The role classes of a web agent row: what a client acts on. A role agent is "role", except the integrator, which is
+// serve's job agent and its own class.
+const (
+	RoleLead       = "lead"
+	RoleRole       = "role"
+	RoleIntegrator = "integrator"
+	RoleDrive      = "drive"
+	RoleWorker     = "worker"
+)
+
+// Controls is what the owner may do from obor web to an agent of a role class: type a prompt into it, interrupt its
+// turn, or resume its task.
+type Controls struct {
+	Prompt    bool
+	Interrupt bool
+	Resume    bool
+}
+
+// WebControls is the one rule of what obor web may do to an agent of role class while the project's web.control is as
+// cfg reads it: nothing while it is off; the lead, a role agent and a drive agent take a prompt and an interrupt; a
+// lane's worker takes an interrupt and a resume, never a typed prompt; the integrator, serve's job agent, takes none
+// (obor resume re-prompts its job). A class outside these five gets nothing.
+func WebControls(class string, cfg *config.Config) Controls {
+	if cfg == nil || !cfg.WebControlOn() {
+		return Controls{}
+	}
+	switch class {
+	case RoleWorker:
+		return Controls{Interrupt: true, Resume: true}
+	case RoleIntegrator:
+		return Controls{}
+	case RoleLead, RoleRole, RoleDrive:
+		return Controls{Prompt: true, Interrupt: true}
+	}
+	return Controls{}
+}
+
+// RoleClass is the web role class of a config role name: the lead, a lane worker, the drive agent, the integrator or
+// another role agent ("role").
+func RoleClass(role string) string {
+	switch role {
+	case RoleLead, RoleWorker, RoleIntegrator, RoleDrive:
+		return role
+	case "driver":
+		return RoleDrive
+	}
+	return RoleRole
+}

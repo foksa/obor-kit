@@ -155,7 +155,7 @@ func (s *Server) resumeAPI(w http.ResponseWriter, r *http.Request) {
 // workerTask is whether one of rows is a lane worker holding task.
 func workerTask(rows []AgentRow, task string) bool {
 	for _, row := range rows {
-		if row.Role == roleWorker && row.Task == task {
+		if row.Role == wire.RoleWorker && row.Task == task {
 			return true
 		}
 	}
