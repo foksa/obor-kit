@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/config"
 	"obor/internal/help"
+	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/web"
 )
@@ -57,8 +59,8 @@ func webCmd(args []string) int {
 		errf("obor web: %v%s", err, heldBy(project.OSEnv, addr))
 		return 1
 	}
-	srv := &http.Server{Handler: (&web.Server{Events: statusEvents, Process: webProcess(project.OSEnv)}).Handler(),
-		ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: (&web.Server{Events: statusEvents, Process: webProcess(project.OSEnv),
+		Screen: webScreen(project.OSEnv)}).Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintf(out, "obor web: http://%s/ (localhost; Ctrl-C ends it)\n", ln.Addr())
 	out.Flush() // said before the first request, not when the process ends
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -117,6 +119,23 @@ func webTerminal(env project.Env, root string) (port.Terminal, error) {
 		return port.Terminal{}, err
 	}
 	return terminal(cfg, env)
+}
+
+// webScreen is obor web's screen read of an agent: the one screen read (`obor read`'s, launch.Screen), through the
+// project's terminal as its config names it now.
+func webScreen(env project.Env) func(ctx context.Context, root, agent string, lines int) (string, error) {
+	return func(ctx context.Context, root, agent string, lines int) (string, error) {
+		cfg, err := config.Load(root)
+		if err != nil {
+			return "", err
+		}
+		t, err := terminal(cfg, env)
+		if err != nil {
+			return "", err
+		}
+		l := &launch.Launcher{Cfg: cfg, H: t.Control, Out: io.Discard}
+		return l.Screen(ctx, agent, lines)
+	}
 }
 
 // webFollowEvery is how often obor web asks whether a new obor binary is there; a test shortens it.

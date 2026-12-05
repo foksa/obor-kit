@@ -3,7 +3,8 @@
 // (view.LoadTask, LoadAgent, LoadSetup) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
-// web/'s sources). Its own
+// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream) are the
+// contract a later app shares with the page. Its own
 // process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
@@ -88,6 +89,11 @@ type Server struct {
 	// Docs is each project's doc list, cached per HEAD, git index and each doc's file stat (zero value: real git), for
 	// /api/docs, /api/doc and /api/docsearch.
 	Docs view.DocCache
+	// Screen is one agent's screen read by its pane lines, with launch.Screen's typed refusals (default: none; cmd/obor
+	// wires obor's one screen read through the project's terminal): /api/v1/agent/screen and the stream's screen.
+	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
+	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
+	StreamPoll time.Duration
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -97,8 +103,9 @@ var errServeDown = errors.New("obor serve is not running")
 const callWait = 12 * time.Second
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
-// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the two POST routes /api/config and /api/pause, and
-// the page for every other path ("/" plus the hash routes the page itself reads).
+// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the two POST routes /api/config and
+// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen and /api/v1/agent/stream,
+// and the page for every other path ("/" plus the hash routes the page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
@@ -116,6 +123,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/docsearch", s.docsearchAPI)
 	mux.HandleFunc("/api/config", s.configAPI)
 	mux.HandleFunc("/api/pause", s.pauseAPI)
+	mux.HandleFunc("/api/v1/meta", s.metaAPI)
+	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
+	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
+	mux.HandleFunc("/api/v1/agent/stream", s.streamAPI)
 	mux.HandleFunc("/", s.page)
 	return s.methods(mux)
 }
