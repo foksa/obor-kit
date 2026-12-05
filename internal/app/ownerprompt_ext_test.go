@@ -36,6 +36,26 @@ func (r *loopRig) ownerPrompt(callID, agent, text string) (string, error) {
 		Source: wire.PromptCLI})
 }
 
+// webPrompt is obor web's owner_prompt request (source web): text to agent.
+func (r *loopRig) webPrompt(callID, agent, text string) (string, error) {
+	return r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: callID}, To: agent, Text: text,
+		Source: wire.PromptWeb})
+}
+
+// promptRigWithControl is promptRig with web.control set to control ("" leaves it unset: off).
+func promptRigWithControl(t *testing.T, control string) *loopRig {
+	t.Helper()
+	edits := []func(map[string]any){testkit.Set("agents.roles.reviewer", "")}
+	if control != "" {
+		edits = append(edits, testkit.Set("web.control", control))
+	}
+	r := newLoopRig(t, noCheck(), withConfig(edits...))
+	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
+	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
+	r.start()
+	return r
+}
+
 // typedInto is every prompt the terminal got for pane: its text and whether it cleared the input first.
 func (r *loopRig) typedInto(pane string) []testkit.Call {
 	var out []testkit.Call
@@ -186,6 +206,60 @@ func TestOwnerPromptRefusals(t *testing.T) {
 	})
 }
 
+// web.control gates obor web's owner prompt: off refuses it with code disabled, naming the key, before anything is
+// typed or recorded; on types it as the owner's own, recorded with source web; the owner's shell (source cli) is never
+// gated.
+func TestOwnerPromptWebControl(t *testing.T) {
+	t.Parallel()
+	const off = `prompt: obor web may not prompt while web.control is off (set web.control: "on" in .obor/config.json)`
+	t.Run("off", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRig(t, nil) // the fixture names no web.control: off
+			_, err := r.webPrompt("o1", "pj-rev", "hi")
+			if err == nil || refusalCode(err) != wire.Disabled || err.Error() != off {
+				t.Fatalf("web prompt while off: %v (code %q); want %q with %q", err, refusalCode(err), wire.Disabled, off)
+			}
+			if p := r.prompted(); len(p) != 0 {
+				t.Errorf("a refused web prompt typed %+v", p)
+			}
+			if f := r.ownerPrompts(); len(f) != 0 {
+				t.Errorf("a refused web prompt recorded %+v", f)
+			}
+		})
+	})
+	t.Run("cli while off", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRig(t, nil)
+			if reply, err := r.ownerPrompt("o1", "pj-rev", "hi"); err != nil || reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+				t.Fatalf("cli prompt while off: %q, %v", reply, err)
+			}
+			if typed := r.typedInto("w1:p6"); len(typed) != 1 || typed[0].Text != "hi" {
+				t.Errorf("typed into pj-rev: %+v, want the cli prompt once", typed)
+			}
+			if f := r.ownerPrompts(); len(f) != 1 || f[0].Source != wire.PromptCLI {
+				t.Errorf("owner.prompt facts %+v, want one with source cli", f)
+			}
+		})
+	})
+	t.Run("on", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRigWithControl(t, "on")
+			if reply, err := r.webPrompt("o1", "pj-rev", "hi"); err != nil || reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+				t.Fatalf("web prompt while on: %q, %v", reply, err)
+			}
+			if typed := r.typedInto("w1:p6"); len(typed) != 1 || typed[0].Text != "hi" {
+				t.Errorf("typed into pj-rev: %+v, want the web prompt once", typed)
+			}
+			if f := r.ownerPrompts(); len(f) != 1 || f[0].Source != wire.PromptWeb {
+				t.Errorf("owner.prompt facts %+v, want one with source web", f)
+			}
+		})
+	})
+}
+
 // The owner's prompt to the lead ends the owner-wait in force and says so in its reply; one to a role agent leaves it.
 func TestOwnerPromptEndsTheOwnerWaitForTheLeadOnly(t *testing.T) {
 	t.Parallel()
@@ -250,11 +324,12 @@ func TestOwnerPromptCLITextIsAPromptsRow(t *testing.T) {
 	})
 }
 
-// An owner prompt from the web takes the same path: its fact carries no text and the prompts table keeps it.
+// An owner prompt from the web (web.control on) takes the same path: its fact carries no text and the prompts table
+// keeps it.
 func TestOwnerPromptWebTextIsAPromptsRow(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		r := promptRig(t, nil)
+		r := promptRigWithControl(t, "on")
 		const text = "please look at the failing test"
 		const want = "PROMPTED pj-rev (typed into pane w1:p6)"
 		reply, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "w1"}, To: "pj-rev",

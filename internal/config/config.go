@@ -32,7 +32,7 @@ var AgentNameRE = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
 // ErrNoConfig: the project has no .obor/config.json (exit 3; hooks no-op).
 var ErrNoConfig = errors.New("no config")
 
-// Data is the config file's shape, version 2 (docs/research/config-shape.md §2): ten top-level keys, nine groups by
+// Data is the config file's shape, version 2 (docs/research/config-shape.md §2): eleven top-level keys, ten groups by
 // what they are about and the version. Its field comments are the reference for each key. A key it does not name is
 // dropped with a warning, or failed by obor config validate.
 type Data struct {
@@ -50,7 +50,22 @@ type Data struct {
 	Commands Ordered[Command] `json:"commands"`
 	Checks   Checks           `json:"checks,omitzero"`
 	Reviews  Reviews          `json:"reviews,omitzero"`
+	Web      Web              `json:"web,omitzero"`
 }
+
+// Web is `web`: obor web's control switch.
+type Web struct {
+	// Control is whether obor web may prompt and interrupt agents: "off" (the default: the page reads the screen and
+	// status only) or "on" (it prompts and interrupts too). Serve refuses a web-sourced prompt or interrupt while off;
+	// the owner's shell (source cli) is never gated.
+	Control string `json:"control,omitempty"`
+}
+
+// The values of web.control.
+const (
+	WebControlOff = "off"
+	WebControlOn  = "on"
+)
 
 // ShapeVersion is the config shape this obor reads: Data's. obor config validate fails a file that says another one.
 const ShapeVersion = 2
@@ -246,6 +261,17 @@ func (c *Config) TerminalKind() string {
 	return terminal.Default.Name
 }
 
+// WebControl is web.control: "off" (the default) or "on". A value validate refuses reads as off.
+func (c *Config) WebControl() string {
+	if c != nil && c.Data.Web.Control == WebControlOn {
+		return WebControlOn
+	}
+	return WebControlOff
+}
+
+// WebControlOn is whether obor web may prompt and interrupt agents (web.control is "on").
+func (c *Config) WebControlOn() bool { return c.WebControl() == WebControlOn }
+
 // Command is a command: commands.<name>, or one of the seven obor runs by a fixed name in its group (FixedCommands).
 // A string is {cmd}, null or absent is unset. Name is the name it is run by. When (merge.after's when_changed) and
 // Join (merge.retest's join) mean something only there.
@@ -416,6 +442,7 @@ func Defaults() Data {
 		Agents:  Agents{DocsDir: "docs/agents"},
 		Rules:   Rules{ProtectedFiles: []string{}},
 		Merge:   Merge{TargetBranch: DefaultMainBranch},
+		Web:     Web{Control: WebControlOff},
 	}
 }
 

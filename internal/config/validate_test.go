@@ -85,6 +85,19 @@ func newProject(t *testing.T) *testkit.Project {
 	return p
 }
 
+// web.control is off when the config names none, and "on" reads back as on.
+func TestWebControlDefaultOff(t *testing.T) {
+	p := newProject(t)
+	p.Config()
+	if got := p.Cfg().WebControl(); got != config.WebControlOff || p.Cfg().WebControlOn() {
+		t.Errorf("web.control with no key = %q (on %v), want %q", got, p.Cfg().WebControlOn(), config.WebControlOff)
+	}
+	p.Config(set("web.control", "on"))
+	if got := p.Cfg().WebControl(); got != config.WebControlOn || !p.Cfg().WebControlOn() {
+		t.Errorf(`web.control = "on" reads %q (on %v), want %q`, got, p.Cfg().WebControlOn(), config.WebControlOn)
+	}
+}
+
 func TestValidate(t *testing.T) {
 	for _, c := range []struct {
 		name  string
@@ -256,6 +269,10 @@ func TestValidate(t *testing.T) {
 			want: []string{"FAIL .version: must be 2, got 3", `FAIL .project.agent_prefix: must match ^[a-z][a-z0-9-]{0,7}$, got "X"`,
 				"FAIL .agents.models.extra.kind: required (agy, claude, codex, opencode, pi)"}},
 		{name: "slots.cpus fine", edits: []edit{set("checks.cpus_per_check", 4)}},
+		{name: "web.control off", edits: []edit{set("web.control", "off")}},
+		{name: "web.control on", edits: []edit{set("web.control", "on")}},
+		{name: "web.control another value", edits: []edit{set("web.control", "prompt")},
+			want: []string{`FAIL .web.control: must be "off" or "on", got "prompt"`}},
 		// merge.receipt_max_age is retired: an unknown key, as are the promotion's three keys.
 		{name: "merge.receipt_max_age is unknown", edits: []edit{set("merge.receipt_max_age", 60)},
 			want: []string{unknownFail("merge.receipt_max_age")}},

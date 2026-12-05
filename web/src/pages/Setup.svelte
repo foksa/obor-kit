@@ -349,6 +349,15 @@
             </table>
           </div>
         </Section>
+
+        <Section title="Web" sub="obor web's access to the agents' panes">
+          <div class="card webrow" class:changed={isStaged("web.control")}>
+            <span class="wname"><strong>Control</strong><code class="small">web.control</code></span>
+            <Segmented label="Web control" options={["off", "on"]} value={(val("web.control") as string) || "off"} disabled={busy}
+              onchange={(v) => set("web.control", v)} />
+            <span class="muted small">off: reads the screen and status · on: prompts and interrupts too</span>
+          </div>
+        </Section>
       </div>
     </div>
 
@@ -458,6 +467,9 @@
   td { padding: 8px 12px; border-top: 1px solid var(--line-soft); vertical-align: middle; }
   th:first-child, td:first-child { padding-left: 16px; }
   .rname { display: flex; align-items: center; gap: 8px; }
+  .webrow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
+  .webrow.changed { box-shadow: inset 3px 0 0 var(--accent); }
+  .wname { display: flex; align-items: baseline; gap: 6px; }
 
   .heat { padding: 16px 18px; overflow-x: auto; }
   .hgrid { display: grid; gap: 6px; align-items: center; min-width: 480px; }
