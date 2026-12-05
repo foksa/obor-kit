@@ -4,9 +4,9 @@
 // into opencode's prompt and events.
 //
 //	tool hook execute.before          → pre-tool-use (a deny throws with obor's line, which aborts the tool); opencode's
-//	                                     own tools are classified one by one, a namespaced tool passes when its
-//	                                     namespace is an MCP server the runtime reports connected, and a tool neither
-//	                                     knows goes as unguarded, which the guard decides
+//	                                     own tools are classified one by one (the browser family by its prefix), a
+//	                                     namespaced tool passes when its namespace is an MCP server the runtime reports
+//	                                     connected, and a tool neither knows goes as unguarded, which the guard decides
 //	a session's first event           → session-start (its context lines, appended to the system prompt by the
 //	                                     session hook context)
 //	session hook prompt               → user-prompt-submit (its context appended to the prompt's text) and the start's
@@ -127,14 +127,34 @@ const PASS = new Set(["execute", "read", "glob", "grep", "list", "skill", "quest
 
 // OPENCODE_PASS are opencode's own tools (its ids opencode_*, a prefix opencode owns) that only read or rename the
 // session itself (a title is the session's own metadata). Its other own tools are classified too: the worktree ones are
-// git writes (OPENCODE_MAP) and a session move is denied (OPENCODE_DENY), and a name none has is unguarded, as any
-// other tool obor has no row for is (an opencode upgrade adds its tools here: docs/research/opencode-tool-names.md).
+// git writes (OPENCODE_MAP), a session move is denied (OPENCODE_DENY), and the browser family is denied by its prefix
+// (BROWSER_WHY), and a name none has is unguarded, as any other tool obor has no row for is (an opencode upgrade adds
+// its tools here: docs/research/opencode-tool-names.md).
 const OPENCODE_PASS = new Set(["opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_session_rename"]);
 
 // OPENCODE_DENY are opencode's own tools obor denies through the guard's unguarded event, with their own why: a session
 // move changes the directory the session's tools run in, and the plugin's guard cwd is the start's (the transport does
 // not follow a move), so an obor agent stays where obor started it.
 const OPENCODE_DENY = new Map([["opencode_session_move", "moves the session out of its directory; an obor agent stays where obor started it"]]);
+
+// BROWSER_WHY is the one row for opencode's browser family (ids browser_*): every browser tool acts in the Chromium
+// browser or Review pane of the user's OpenCode desktop app — it opens and reads pages, clicks and fills forms, uploads
+// files, copies captures and profiles to the server, shows files — outside the worktree, beyond what the guard can
+// check. The family is one prefix row (browser_), so a browser tool added by an opencode upgrade gets the same
+// deliberate deny. Source, opencode v2.2.0: the BrowserTools.register tool definitions and the builtin browser skill in
+// ~/.opencode/bin/opencode.
+const BROWSER_WHY = "acts in the desktop app's in-app browser and Review pane, outside the worktree and beyond what the guard can check";
+
+// browserTool reports whether tool is one of the browser family's ids.
+function browserTool(tool) {
+  return String(tool ?? "").startsWith("browser_");
+}
+
+// denyWhy is the row's own why for a tool obor denies (OPENCODE_DENY's exact row, or the browser family's prefix row):
+// "" for a tool with no deny row.
+function denyWhy(tool) {
+  return OPENCODE_DENY.get(tool) ?? (browserTool(tool) ? BROWSER_WHY : "");
+}
 
 // The kit a session runs: ~/.obor/kit (process env's HOME) when the link resolves to this file's kit (the installed
 // kit), so a session follows the next install's tree; else this file's real path, two levels up (a dev checkout).
@@ -244,19 +264,20 @@ const OPENCODE_MAP = new Map([
   ["opencode_worktree_remove", (args, ev) => [ev("Bash", { command: `git worktree ${args.force ? "remove --force" : "remove"} ${shellQuote(args.path ?? args.directory ?? "")}` })]],
 ]);
 
-// hasRow reports whether obor's table has a row for one of opencode's own tools: a PASS row, a DENY row, or one
-// OPENCODE_MAP maps. A name with none goes to the guard as unguarded, naming it; the live tier's OC-L7 asks, so a row
-// that deliberately denies is classified, not a drift WARN.
+// hasRow reports whether obor's table has a row for one of opencode's own tools: a PASS row, a DENY row (the browser
+// family's prefix row included), or one OPENCODE_MAP maps. A name with none goes to the guard as unguarded, naming it;
+// the live tier's OC-L7 asks, so a row that deliberately denies is classified, not a drift WARN.
 export function hasRow(tool) {
-  return OPENCODE_PASS.has(tool) || OPENCODE_DENY.has(tool) || OPENCODE_MAP.has(tool);
+  return OPENCODE_PASS.has(tool) || denyWhy(tool) !== "" || OPENCODE_MAP.has(tool);
 }
 
 // opencodeEvents is one of opencode's own tools as the events obor checks: none for a tool that only reads or renames
 // the session; OPENCODE_MAP's event for a worktree tool; the guard's unguarded event with the row's own why for a tool
-// obor denies (OPENCODE_DENY); and the unguarded event naming a tool the table lacks.
+// obor denies (OPENCODE_DENY, or the browser family's prefix row); and the unguarded event naming a tool the table
+// lacks.
 function opencodeEvents(tool, args, cwd, sessionID) {
   if (OPENCODE_PASS.has(tool)) return [];
-  const deny = OPENCODE_DENY.get(tool);
+  const deny = denyWhy(tool);
   if (deny) return [unguarded(tool, cwd, sessionID, deny)];
   const map = OPENCODE_MAP.get(tool);
   return map ? map(args, (name, input) => preToolUse(name, input, cwd, sessionID)) : [unguarded(tool, cwd, sessionID)];
@@ -264,15 +285,14 @@ function opencodeEvents(tool, args, cwd, sessionID) {
 
 // toolEvents is one opencode tool call as the events obor checks: [] for a tool that needs no event (PASS, opencode's
 // own read tools and its session rename), toClaudeEvents' mapping for a tool it maps, opencodeEvents for opencode's own
-// tools, and [] for a
-// namespaced tool the isMCPServer lookup counts as an MCP server's (obor's own, or one the runtime reports connected,
-// connectedServers). The hook gives an inner call of execute an id and never its namespace, and a prefix says nothing
-// (obor_foo_bar is obor's foo_bar or a server obor_foo's bar), so the lookup is exact. Any other name goes to the
-// guard as unguarded, so an opencode update that adds a tool shows as a named deny for obor's agents, never a silent
-// bypass.
+// tools (the opencode_* ids and the browser family), and [] for a namespaced tool the isMCPServer lookup counts as an
+// MCP server's (obor's own, or one the runtime reports connected, connectedServers). The hook gives an inner call of
+// execute an id and never its namespace, and a prefix says nothing (obor_foo_bar is obor's foo_bar or a server
+// obor_foo's bar), so the lookup is exact. Any other name goes to the guard as unguarded, so an opencode update that
+// adds a tool shows as a named deny for obor's agents, never a silent bypass.
 export async function toolEvents(tool, args, cwd, sessionID, isMCPServer = () => false) {
   if (PASS.has(tool)) return [];
-  if (String(tool ?? "").startsWith("opencode_")) return opencodeEvents(tool, args ?? {}, cwd, sessionID);
+  if (String(tool ?? "").startsWith("opencode_") || browserTool(tool)) return opencodeEvents(tool, args ?? {}, cwd, sessionID);
   const evs = toClaudeEvents(tool, args, cwd, sessionID);
   if (evs.length > 0 || (await isMCPServer(tool))) return evs;
   return [unguarded(tool, cwd, sessionID)];

@@ -63,6 +63,9 @@ const unguarded = (tool, cwd, why = `obor has no rule for OpenCode tool ${tool}:
 // moveDenied is opencode_session_move's own why (OPENCODE_DENY): the session's directory is the cwd its tools run in,
 // and the plugin's guard cwd is the start's, so obor denies a move for its agents.
 const moveDenied = "moves the session out of its directory; an obor agent stays where obor started it";
+// browserDenied is the browser family's one why (BROWSER_WHY): every browser_* tool acts in the desktop app's browser
+// or Review pane, outside the worktree, which the guard cannot check.
+const browserDenied = "acts in the desktop app's in-app browser and Review pane, outside the worktree and beyond what the guard can check";
 
 test("toolEvents: execute, opencode's read tools, the tools with no guard rule and an MCP server's tool need no event", async () => {
   for (const tool of ["execute", "read", "glob", "grep", "list", "skill", "question", "webfetch", "websearch", "subagent", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "opencode_session_rename", "obor_job_next", "probe-b_echo"]) {
@@ -77,11 +80,20 @@ test("toolEvents: opencode's session move is a denied row carrying its own why, 
   }
 });
 
+test("toolEvents: opencode's browser family is one denied row, its why naming the desktop browser", async () => {
+  // browser_* is one prefix row (BROWSER_WHY): every browser tool acts in the user's desktop app, outside the
+  // worktree. A read tool of the family is denied too: it reads the browser, not the session.
+  for (const tool of ["browser_tabs_list", "browser_snapshot", "browser_click", "browser_files_get", "browser_screenshot", "browser_lighthouse"]) {
+    assert.deepEqual(await toolEvents(tool, { tabID: "tab_x", ref: "e1" }, cwd, "s1", isMCPServer), [unguarded(tool, cwd, browserDenied)], tool);
+  }
+});
+
 test("hasRow: every own tool obor decides is a row; a name the table lacks is not", () => {
-  for (const tool of ["opencode_session_rename", "opencode_session_move", "opencode_worktree_create", "opencode_worktree_remove", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource"]) {
+  for (const tool of ["opencode_session_rename", "opencode_session_move", "opencode_worktree_create", "opencode_worktree_remove", "opencode_worktree_list", "opencode_models", "opencode_list_mcp_resources", "opencode_read_mcp_resource", "browser_tabs_list", "browser_click"]) {
     assert.equal(hasRow(tool), true, tool);
   }
   assert.equal(hasRow("opencode_session_delete"), false);
+  assert.equal(hasRow("browser"), false, "the prefix row covers browser_<tool>, not a bare namespace");
 });
 
 test("toolEvents: opencode's own worktree tools are the git writes they run", async () => {
@@ -416,6 +428,14 @@ test("guard: opencode's session move reaches the guard as a denied tool, its why
   const c = calls();
   assert.equal(c.length, 1, c.join("\n"));
   assert.deepEqual(event(c[0]), unguarded("opencode_session_move", dir, moveDenied));
+});
+
+test("guard: opencode's browser tools reach the guard as denied tools, their why naming the desktop browser", async (t) => {
+  const { hooked, calls, event, dir } = await stubPlugin(t);
+  await hooked["tool:execute.before"]({ tool: "browser_click", sessionID: "s1", input: { tabID: "tab_x", ref: "e1" } });
+  const c = calls();
+  assert.equal(c.length, 1, c.join("\n"));
+  assert.deepEqual(event(c[0]), unguarded("browser_click", dir, browserDenied));
 });
 
 test("guard: a tool obor knows nothing about goes to the guard as unguarded, its why naming it", async (t) => {
