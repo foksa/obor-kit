@@ -4,6 +4,17 @@ Owner decisions on record, newest sections first. Folded from STATUS.md on 2026-
 at the top of "Decisions on record". Phase plans: `docs/plan/`.
 
 ## Decisions on record
+- 2026-12-05 (owner, on `docs/research/web-control-advice.md`, all as recommended): **obor web becomes a control
+  surface over one agent-session API in serve** (`/api/v1`, JSON + SSE; state from `internal/view`, the screen from
+  `PaneOps.Recent`, every write a serve request with a CLI twin). **The owner's own prompt from the web is typed into
+  the agent's pane, untagged** (an exception to "nothing types into the pane the owner writes in", which stays for
+  obor's lines): a draft in the input stays, a blocked agent refuses it, serve ends the lead's owner-wait itself.
+  Direct prompts go to the lead, role and drive agents; **a lane worker gets screen, interrupt and a resume box**
+  (`ResumeReq`), never a typed side prompt. **obor web keeps a loopback-only bind**: the phone reaches it through the
+  owner's Tailscale Serve or SSH tunnel; control is behind a config switch, off by default; device pairing only after
+  the owner has used it. **The app is a separate product** (like herdr's app, for obor): a second client of the same
+  API with its own UI; the TUIs stay the multiplexers agents run in, and the app controls them. So the API must
+  cover what the web page does (not only sessions), and obor web carries no PTY stream.
 - 2026-12-03 (owner, on `docs/research/hardcoded-settings.md` and the advisor's `docs/research/role-settings-and-efforts.md`): **A setting an agent CLI's release or the owner may change lives in config, never in code.** The permission, approval and sandbox flags move to `agents.kinds.<kind>.args` (T-1739; agy's `agentMode` T-1742: agy is not in use here but behaves as every kind). **A custom role takes its CLI's own flags, `agents.roles.<name>.args.<kind>`**, keyed by kind; the role-class rules (trim, no subagents, lane MCP) stay in code. **The Claude kind acts on `no_subagents`** (Claude workers, drive and integrator lose the subagent tools). **Efforts are read from each CLI** (help line or `codex debug models`, cached per binary), refused outside a list obor read, warned and passed when none could be read; no list in code.
 - 2026-11-30 (owner, on `docs/research/internal-app-split.md`): **no feature-package split of `internal/app`** (no seam cuts a dependency: 73 of 75 files are one component, `App.mu` in 57 files). Instead: a test that holds "only a fold writes folded state", the activity reader moved out of the core into an adapter, and new features with records of their own start as a leaf (state, fold, queries). Revisit on the advice's section 6 triggers (suite back near 20 s, a second lock, the fold test failing in reviews, a feature leaving with its state).
 - 2026-11-30 (owner): **Settings live at project level, never per lane; what an agent can do itself needs no knob.** Removed: per-lane keep-agent mode (`lanes.list`/`keep_agent`, unused by all eight projects; every lane starts a fresh agent per task), the `.obor/<kind>/*_override` files (projects use the CLI's own project config: `.codex/config.toml`, `opencode.json`, `.pi/settings.json`, `.claude/settings.json`), `agents.kinds.<kind>.job_note` (kit text, now the kind's) and kit kinds' `plugin` lines. Kept: obor's own policy for non-lead agents (trimmed user plugins and skills, project-only MCP servers for lane workers; pi the exception of 11-28), custom roles' write dirs, lane-wide `lanes.*` commands.

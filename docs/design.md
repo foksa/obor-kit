@@ -896,7 +896,8 @@ wait back when the owner did not type it; a plain `obor idle "<why>"`, or 12 h a
   each needs-you fact in force, once, queues the line `[obor] needs-you <task> (<lane>): <cause, one line> → <the
   commands that answer it>` to the lead (row 47).
 - **Lines to the lead are posted, never typed** (owner 2026-10-28: nothing types into the pane the owner writes
-  in, and an idle lead must still be woken). Claude Code binds an inbox socket per session
+  in, and an idle lead must still be woken; the one exception is the owner's own prompt sent from obor web or
+  `obor prompt`, typed untagged as the owner's turn, decisions 2026-12-05). Claude Code binds an inbox socket per session
   (`CLAUDE_CODE_MESSAGING_SOCKET`, with `CLAUDE_CODE_MESSAGING_TOKEN`; needs Claude Code ≥ 2.1.224); every agent's
   SessionStart hook records it as `<root>/.obor/state/inbox/<slot>` in its project's main checkout (0600; a session
   without one removes it): keyed by the project and the slot (`lead`, `reviewer`, `L-03`, the
