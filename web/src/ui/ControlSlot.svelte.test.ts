@@ -77,6 +77,8 @@ async function keydown(el: Element, k: string) {
 
 const control = (t: Element) => t.querySelector(".slot")?.getAttribute("data-control") ?? null;
 const role = (r: string, status = "idle"): AgentRow => ({ name: "pj-" + r, role: r, status, can: can({ prompt: true, interrupt: true }) });
+const integrator = (c: Parameters<typeof can>[0], status = "idle"): AgentRow =>
+  ({ name: "pj-integrator", role: "integrator", status, can: can(c) });
 
 describe("ControlSlot: the control per row", () => {
   test.each([
@@ -88,12 +90,14 @@ describe("ControlSlot: the control per row", () => {
     ["a worker blocked at a dialog", { ...workerOn("T-01"), status: "blocked" }, "answer"],
     ["a worker on a task", workerOn("T-01"), "resume"],
     ["a worker on no task", workerOn(null), "free"],
-    ["the integrator", { name: "pj-integrator", role: "integrator", status: "working", can: can({}) }, "integrator"],
+    ["the integrator", integrator({ answer: true }, "working"), "integrator"],
     ["a stopped agent (no pane)", { ...lead({ prompt: true }), status: undefined }, "stopped"],
     ["a stopped role agent", { ...role("role"), status: "stopped" }, "stopped"],
+    ["a stopped agent, web control off", { ...lead({}), status: "stopped" }, "stopped"],
     ["the lead, web control off", lead({}), "off"],
     ["a worker, web control off", worker({}), "off"],
-    ["an agent no web rule switches", { name: "x", role: "other", status: "idle", can: can({}) }, "readonly"],
+    ["the integrator, web control off", integrator({}), "off"],
+    ["blocked, web control off", lead({}, "blocked"), "answer"],
   ] as [string, AgentRow, string][])("%s: %s", async (_, row, want) => {
     const { target } = await render(row);
     expect(control(target)).toBe(want);
@@ -120,6 +124,33 @@ describe("ControlSlot: the control per row", () => {
     expect(target.querySelector(".answer"), "no Answer panel").toBeNull();
     expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toBe(
       "Waiting at a dialog (question: Layout): answer it in the terminal.");
+    expect(target.querySelector(".card-line a"), "web control on: no Setup link").toBeNull();
+  });
+
+  test("blocked with web control off: the line saying to answer in the terminal, with the Setup link, not the off line", async () => {
+    const { target } = await render({ ...worker({}), status: "blocked", note: "question: Layout" }, dialogRows());
+    expect(control(target)).toBe("answer");
+    expect(target.querySelector(".answer"), "no Answer panel").toBeNull();
+    const line = target.querySelector(".card-line[data-tone='wait']");
+    expect(line?.textContent).toBe("Waiting at a dialog (question: Layout): answer it in the terminal. " +
+      "Web control is off: turn web.control on under Setup → Web to answer it here.");
+    expect(line?.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
+    expect(target.textContent, "not the off line").not.toContain("reads only");
+  });
+
+  // each role class's verbs while web control is on (wire.WebControls), blocked at the dialog
+  test.each([
+    ["the lead", lead({ prompt: true, interrupt: true, answer: true, start: true }, "blocked")],
+    ["a role agent", { ...role("role", "blocked"), can: can({ prompt: true, interrupt: true, answer: true, start: true }) }],
+    ["a drive agent", { ...role("drive", "blocked"), can: can({ prompt: true, interrupt: true, answer: true }) }],
+    ["a lane worker", { ...worker({ interrupt: true, resume: true, answer: true }), status: "blocked" }],
+    ["the integrator", integrator({ answer: true }, "blocked")],
+  ] as [string, AgentRow][])("%s at a dialog with can.answer gets the Answer panel", async (_, row) => {
+    const { target } = await render({ ...row, note: "question: Colour", dialog: { type: "question", digits: true, text: false } }, dialogRows());
+    expect(control(target)).toBe("answer");
+    expect(target.querySelector(".card-line"), "no terminal line").toBeNull();
+    expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
+    expect(choiceLabels(target), "the screen's choices").toContain("Red");
   });
 
   test("blocked with can.answer: the Answer panel with the row's note, digits and text replaces the box, and the draft comes back after", async () => {
@@ -157,9 +188,13 @@ describe("ControlSlot: the control per row", () => {
   });
 
   test("the lines: the integrator's, a stopped agent's with its CLI twin, web control off with Setup", async () => {
-    const { target, props } = await render({ name: "pj-integrator", role: "integrator", status: "idle", can: can({}) });
+    const { target, props } = await render(integrator({ answer: true }));
     expect(target.textContent).toContain("The integrator takes its work from serve: use obor resume in the terminal.");
     expect(target.textContent).not.toContain("Web control is off");
+    props.row = integrator({});
+    await flush();
+    expect(target.textContent).toContain("Web control is off: reads only");
+    expect(target.textContent).toContain("to answer its dialogs");
     props.agent = "pj-advisor";
     props.row = { name: "pj-advisor", role: "role", status: "stopped", can: can({ prompt: true }) };
     await flush();

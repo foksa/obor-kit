@@ -1,26 +1,29 @@
 <script lang="ts" module>
-  import { dismiss, sendWrite, targetKey, unresolved, type Answer, type Target, type Write, type Writes } from "../client/session";
+  import {
+    anyVerb, dismiss, sendWrite, targetKey, unresolved, type Answer, type Target, type Write, type Writes,
+  } from "../client/session";
   import type { AgentRow } from "../client/types";
 
-  // Control is what the slot holds for a row: the prompt box (lead, role, drive), the Resume button and box (a lane
-  // worker on a task; "free": a lane with none), the Answer panel (blocked at a dialog; without can.answer the line
-  // "answer it in the terminal"), or a line: the
-  // integrator's, a stopped agent's (with Start when the row may be started), web control off ("off" for the role classes it switches, "readonly" for others);
-  // "" holds nothing (no row yet, or a row whose only verb is Interrupt, in the header).
-  export type Control = "" | "prompt" | "resume" | "free" | "answer" | "integrator" | "stopped" | "off" | "readonly";
-
-  // The role classes whose controls only web.control turns off; the integrator takes none.
-  const SWITCHED = ["lead", "role", "drive", "worker"];
+  // Control is what the slot holds for a row, read from its verbs (can): a stopped agent's line (with Start when
+  // can.start), at a dialog the Answer panel (can.answer; without it the line "answer it in the terminal", with the
+  // Setup link while web control is off), web control off ("off": every verb false), else the agent's own control: the
+  // Resume button and box (can.resume, a lane worker on a task; "free": a lane with none), the prompt box (can.prompt),
+  // or the integrator's line; "" holds nothing (no row yet, or a row whose only verb is Interrupt, in the header).
+  export type Control = "" | "prompt" | "resume" | "free" | "answer" | "integrator" | "stopped" | "off";
 
   export function controlOf(row: AgentRow | null): Control {
     if (!row) return "";
-    if (row.role === "integrator") return "integrator";
     if (!row.status || row.status === "stopped") return "stopped";
-    if (!(row.can.prompt || row.can.interrupt || row.can.resume)) return SWITCHED.includes(row.role) ? "off" : "readonly";
     if (row.status === "blocked") return "answer";
-    if (row.role === "worker") return row.task && row.can.resume ? "resume" : "free";
-    return row.can.prompt ? "prompt" : "";
+    if (!anyVerb(row.can)) return "off";
+    if (row.can.resume) return row.task ? "resume" : "free";
+    if (row.can.prompt) return "prompt";
+    return row.role === "integrator" ? "integrator" : "";
   }
+
+  // offVerbs is what web control lets the page do to an agent of role class role: the words of the "off" line.
+  const offVerbs = (role: string) =>
+    role === "worker" ? "resume and interrupt" : role === "integrator" ? "answer its dialogs" : "prompt and interrupt";
 
   // placeholderOf is the prompt box's placeholder: while the agent works, what it does with a prompt typed now (its
   // row's while_working: steers reads it after its current step, queued after its turn); idle or unknown, where it goes.
@@ -239,8 +242,10 @@
     <AnswerPanel note={row.note || ""} {rows} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} />
-  {:else if control === "answer"}
-    <p class="line card-line" data-tone="wait">Waiting at a dialog{row?.note ? ` (${row.note})` : ""}: answer it in the terminal.</p>
+  {:else if control === "answer" && row}
+    <p class="line card-line" data-tone="wait">
+      Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it here.{/if}
+    </p>
   {:else if control === "stopped"}
     <p class="line card-line">{agent} is not running. In a shell: <code>obor restart {agent}</code></p>
     {#if starting}
@@ -254,9 +259,7 @@
   {:else if control === "integrator"}
     <p class="line small muted">The integrator takes its work from serve: use obor resume in the terminal.</p>
   {:else if control === "off"}
-    <p class="line small muted">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to {row?.role === "worker" ? "resume and interrupt" : "prompt and interrupt"}.</p>
-  {:else if control === "readonly"}
-    <p class="line small muted">No web control for this agent: reads only.</p>
+    <p class="line small muted">Web control is off: reads only. Turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to {offVerbs(row?.role || "")}.</p>
   {:else if control === "free"}
     <p class="line small muted">No task on this lane: nothing to resume.</p>
   {/if}

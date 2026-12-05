@@ -68,7 +68,7 @@ describe("the warning rule", () => {
       { at: 1000, lost: ["the stream ended", ""] },
       { at: 4000, lost: ["obor serve is not running", "serve_down"], status: "" },
       { at: 1000 + WARN_MS, status: "obor serve is not running", screen: "obor serve is not running",
-        refused: "obor serve is not running for this project." },
+        refused: "obor serve is not running" },
       { at: 7000, ev: status, status: "", screen: "", refused: null },
     ]],
     ["a stream refused disabled at its start shows at once", [
@@ -131,7 +131,7 @@ describe("followAgent", () => {
     expect(seen[2].stale, "the stream ended").toEqual({ status: "the stream ended", screen: "the stream ended" });
     expect(seen[2].screen?.text, "the last screen stays shown").toBe("a\nb");
     expect(seen[3].stale.screen).toBe("obor serve is not running");
-    expect(seen[3].refused).toEqual({ code: "serve_down", text: "obor serve is not running for this project." });
+    expect(seen[3].refused).toEqual({ code: "serve_down", text: "obor serve is not running" });
     expect(urls.length).toBe(2);
   });
 
@@ -291,7 +291,12 @@ describe("refusalText", () => {
     expect(refusalText("worker", "x")).toBe("A lane worker takes no typed prompt: use Resume on its task.");
     expect(refusalText("too_long", "x")).toContain("shorten it");
     expect(refusalText("stopped", "x")).toBe("The agent is not running.");
-    expect(refusalText("serve_down", "x")).toBe("obor serve is not running for this project.");
+    expect(refusalText("serve_down", "obor serve is not connected to its terminal"), "serve_down: serve's own prose")
+      .toBe("obor serve is not connected to its terminal");
+    expect(refusalText("serve_down", ""), "serve_down with no prose").toBe("obor serve is not running for this project.");
+    expect(refusalText("no_project", "no such project: pj")).toBe("No such project here: no such project: pj");
+    expect(refusalText("bad_request", "lines is no positive number: x")).toBe("obor web cannot take this request: lines is no positive number: x");
+    expect(refusalText("unreadable", "herdr went away")).toBe("obor cannot read this now: herdr went away");
     expect(refusalText("indeterminate", "x")).toContain("Ask again sends the same call");
     expect(refusalText("no_agent", "no lane worker holds T-02")).toBe("No such agent here: no lane worker holds T-02");
     expect(refusalText("", "resume: T-01 is working")).toBe("resume: T-01 is working");
@@ -368,11 +373,12 @@ describe("the writes", () => {
     }
   });
 
-  it("refused disabled: it goes when the row's can turns on", () => {
+  it("refused disabled: it goes when the row's can turns on, any verb (the integrator's answer alone too)", () => {
     const s = answer({ state: "refused", code: "disabled" });
     const off = row({ can: { ...lead.can, prompt: false, interrupt: false, resume: false } });
     expect(gone(s, ev(off), 1000)).toBe(false);
     expect(gone(s, ev(row()), 1000)).toBe(true);
+    expect(gone(s, ev(row({ can: { ...off.can, answer: true } })), 1000), "answer alone").toBe(true);
   });
 
   it("refused serve_down: it goes when serve answers again", () => {
