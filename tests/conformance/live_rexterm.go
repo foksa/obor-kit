@@ -168,6 +168,11 @@ func rexTermKind(bin, root, kind string, turn bool) {
 	} else {
 		rexTermIdentity(l, kind, pane)
 	}
+	if turn {
+		wwRow(control, kind, "rex", pane, l.lane, wwRead(l, kind, func() string { s, _ := cl.Recent(ctx, pane, 300); return s }))
+	} else {
+		report("SKIP", "WW-L1", kind+" on rex: needs TURN=1 (model calls)", wwPlan)
+	}
 	rexQuit(cl, k, pane)
 	rexTermContract(control, cl, kind, l.lane, pane, start, k)
 }
