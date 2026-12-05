@@ -116,6 +116,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) sendInterrupt("))
 		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
 		report("SKIP", "OC-L10", "needs TURN=1 (two model calls)", at("internal/launch/stop.go", "func (l *Launcher) Interrupt("))
+		report("SKIP", "MSG-L1", "opencode: needs TURN=1 (a model call)", msgWhere("opencode"))
 		promptSkip(true, "needs TURN=1 (model calls)")
 		hL14(l, "opencode", pane, nil, turn)
 		return
@@ -124,6 +125,7 @@ func opencodeLive(l *lab, turn bool) {
 	ocTurn(l, pane, argv, xdg, st)
 	ocL6(l, pane, xdg, st)
 	ocL9(l, pane, xdg, st)
+	msgOpencode(l, pane, xdg, st)
 	ocInterrupt(l, pane, xdg)
 	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit.
 	if prompted, err := agents.StartOf(k, agents.Start{Args: []string{"--standalone"}, Prompt: hL14Prompt}); err != nil {
