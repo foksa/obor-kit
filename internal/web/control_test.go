@@ -7,6 +7,7 @@ package web
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -48,7 +49,14 @@ func TestPromptAndInterruptViaWeb(t *testing.T) {
 	}
 }
 
-// Each of serve's refusal codes keeps its code and gets the code's status, on both writes.
+// controlRoutes is the three agent-session writes, each with a body serve is asked for.
+var controlRoutes = []struct{ name, url, body string }{
+	{"prompt", "/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
+	{"interrupt", "/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
+	{"resume", "/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`},
+}
+
+// Each of serve's refusal codes keeps its code and gets the code's status, on every write.
 func TestControlRefusalsKeepServeCode(t *testing.T) {
 	for _, c := range []struct {
 		code   string
@@ -64,11 +72,7 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{codeTooLong, http.StatusRequestEntityTooLarge},
 		{codeServeDown, http.StatusServiceUnavailable},
 	} {
-		for _, route := range []struct{ name, url, body string }{
-			{"prompt", "/api/v1/agent/prompt",
-				`{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
-			{"interrupt", "/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
-		} {
+		for _, route := range controlRoutes {
 			_, _, s := fixture(t)
 			s.Call = func(context.Context, string, wire.Req) (string, error) {
 				return "", &wire.Refusal{Code: c.code, Text: "refused: " + c.code}
@@ -83,12 +87,9 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 	}
 }
 
-// Serve not there is 503 with serve_down, on both writes, even though the transport's error carries no code.
+// Serve not there is 503 with serve_down, on every write, even though the transport's error carries no code.
 func TestControlServeDownIs503(t *testing.T) {
-	for _, route := range []struct{ url, body string }{
-		{"/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
-		{"/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
-	} {
+	for _, route := range controlRoutes {
 		_, _, s := fixture(t)
 		s.Call = func(context.Context, string, wire.Req) (string, error) {
 			return "", errors.Join(errServeDown, errors.New("dial unix x: connect: connection refused"))
@@ -97,6 +98,28 @@ func TestControlServeDownIs503(t *testing.T) {
 		status, code, _ := refusal(t, w)
 		if status != http.StatusServiceUnavailable || code != codeServeDown {
 			t.Errorf("%s with serve down: %d %q, want 503 %q", route.url, status, code, codeServeDown)
+		}
+	}
+}
+
+// A call its deadline ended before serve answered (wire's GaveUp, or a deadline the transport wraps) is 504 with code
+// indeterminate and serve's prose, on every write: no refusal code and no serve_down, since serve may still complete
+// it.
+func TestControlServeDeadlineIsIndeterminate(t *testing.T) {
+	const gave = "obor serve did not answer resume in 12s: it may still be working on it"
+	for _, route := range controlRoutes {
+		for _, e := range []error{
+			&wire.GaveUp{Text: gave},
+			fmt.Errorf("read unix x: %w", context.DeadlineExceeded),
+		} {
+			_, _, s := fixture(t)
+			s.Call = func(context.Context, string, wire.Req) (string, error) { return "", e }
+			w := post(s.Handler(), route.url, route.body, DefaultListen)
+			status, code, msg := refusal(t, w)
+			if status != http.StatusGatewayTimeout || code != wire.Indeterminate || msg != "pj: "+e.Error() {
+				t.Errorf("%s, serve deadline %v: %d %q %q, want 504 %q with serve's prose", route.name, e, status, code,
+					msg, wire.Indeterminate)
+			}
 		}
 	}
 }
@@ -158,29 +181,28 @@ func TestResumeWorkerTaskViaWeb(t *testing.T) {
 	}
 }
 
-// A task no lane worker holds (a waiting task, the nightly) is no_agent and asks serve nothing; serve down is
-// serve_down.
-func TestResumeRefusesANonWorkerTask(t *testing.T) {
+// The resume route decides nothing from the view: a task no lane worker holds in it (a waiting task, the nightly), with
+// the view's serve down too, is asked of serve, and serve's reply (a retry's stored one) is the answer.
+func TestResumeForwardsWhatTheViewDoesNotHold(t *testing.T) {
 	_, v, s := fixture(t)
-	spy := &callSpy{reply: "ok"}
-	s.Call = spy.call
-	for _, task := range []string{"T-02", "nightly"} {
-		w := post(s.Handler(), "/api/v1/task/resume",
-			`{"project":"pj","task":"`+task+`","text":"go on","call_id":"c"}`, DefaultListen)
-		status, code, msg := refusal(t, w)
-		if status != http.StatusNotFound || code != codeNoAgent || !strings.Contains(msg, "no lane worker holds "+task) {
-			t.Errorf("resume of %s: %d %q %q, want 404 %q naming the task", task, status, code, msg, codeNoAgent)
-		}
+	if len(v.Lanes) != 1 || v.Lanes[0].Task != "T-01" {
+		t.Fatalf("precondition: the view's only lane worker holds T-01: %+v", v.Lanes)
 	}
 	down := v
 	down.Serve = view.Serve{Up: false, Error: "obor serve is not running"}
 	s.Build = func(context.Context, string) (view.Project, error) { return down, nil }
-	w := post(s.Handler(), "/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`,
-		DefaultListen)
-	if status, code, _ := refusal(t, w); status != http.StatusServiceUnavailable || code != codeServeDown {
-		t.Errorf("resume with serve down: %d %q, want 503 %q", status, code, codeServeDown)
+	spy := &callSpy{reply: "RESUMED T-02: line (-)"}
+	s.Call = spy.call
+	for _, task := range []string{"T-02", "nightly"} {
+		w := post(s.Handler(), "/api/v1/task/resume",
+			`{"project":"pj","task":"`+task+`","text":"go on","call_id":"c-`+task+`"}`, DefaultListen)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reply":"RESUMED T-02: line (-)"`) {
+			t.Errorf("resume of %s: %d %s, want 200 with serve's reply", task, w.Code, w.Body.String())
+		}
 	}
-	if calls := spy.all(); len(calls) != 0 {
-		t.Errorf("a refused resume asked serve: %+v", calls)
+	calls := spy.all()
+	if len(calls) != 2 || calls[0].c.Task != "T-02" || calls[0].c.CallID != "c-T-02" || calls[1].c.Task != "nightly" ||
+		calls[1].c.CallID != "c-nightly" {
+		t.Errorf("serve was asked %+v, want the resume of T-02 and of nightly, each with its call id", calls)
 	}
 }

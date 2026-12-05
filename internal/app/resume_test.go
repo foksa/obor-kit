@@ -1078,6 +1078,72 @@ func TestResumeWebControl(t *testing.T) {
 	})
 }
 
+// A web resume's call id is looked up before the worker rule: a retry of a completed call answers its first reply after
+// T-1 ended, or after its lane went on to T-2, and records nothing; a new web resume of a task no lane worker holds
+// (ended, the nightly, unknown) is refused with code no_agent, naming the task, and records nothing.
+func TestResumeWebStoredCallBeforeWorkerRule(t *testing.T) {
+	t.Parallel()
+	const first = "RESUMED T-1: reprompt (stalled)"
+	call := func(h *harness, id, task string) (string, error) {
+		return h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, CallID: id}, Task: task,
+			Text: "keep the guard", Source: wire.PromptWeb})
+	}
+	seed := func(t *testing.T) *harness {
+		h, _, _ := answerSeed(t, reasonStalled, "", "", true)
+		setWebControl(t, h, "on")
+		if reply, err := call(h, "w1", "T-1"); err != nil || reply != first {
+			t.Fatalf("precondition: the first web resume of T-1: %q, %v; want %q", reply, err, first)
+		}
+		addRecord(t, h, "T-1", event.StepDropped, event.KindFact, event.FactData{Lane: "L-01", Reason: "why", Merge: true})
+		if mt := h.proj().folded.loop["T-1"]; mt == nil || mt.state != stDropped {
+			t.Fatalf("precondition: T-1 %+v; want it dropped", mt)
+		}
+		return h
+	}
+	retried := func(t *testing.T, h *harness) {
+		t.Helper()
+		n := len(readLog(t, h.root))
+		if reply, err := call(h, "w1", "T-1"); err != nil || reply != first {
+			t.Errorf("the retry of w1: %q, %v; want the first reply %q", reply, err, first)
+		}
+		if got := len(readLog(t, h.root)); got != n {
+			t.Errorf("the retry recorded %d records, want none", got-n)
+		}
+	}
+	t.Run("task since ended", func(t *testing.T) {
+		t.Parallel()
+		retried(t, seed(t))
+	})
+	t.Run("lane on another task", func(t *testing.T) {
+		t.Parallel()
+		h := seed(t)
+		addRecord(t, h, "T-2", event.StepDispatched, event.KindFact, event.Dispatch{Lane: "L-01", Dir: h.lane("L-01"),
+			Agent: "pj-l-01", Branch: "task/T-2", Target: "b"})
+		addRecord(t, h, "T-2", event.StepPrepare, event.KindResult, event.PrepareOut{Base: "b"})
+		if task := h.proj().laneTask("L-01"); task != "T-2" {
+			t.Fatalf("precondition: L-01's row holds %q, want T-2", task)
+		}
+		retried(t, h)
+	})
+	t.Run("a new resume of a task no worker holds", func(t *testing.T) {
+		t.Parallel()
+		h := seed(t)
+		for _, task := range []string{"T-1", event.NightlyTask, "T-9"} {
+			n := len(readLog(t, h.root))
+			_, err := call(h, "w-"+task, task)
+			want := "resume: no lane worker holds " + task + ": obor web resumes a worker's task (obor resume " + task +
+				" in a shell for the rest)"
+			var r *wire.Refusal
+			if !errors.As(err, &r) || r.Code != wire.PromptNoAgent || err.Error() != want {
+				t.Errorf("a new web resume of %s: %v; want code %q, %q", task, err, wire.PromptNoAgent, want)
+			}
+			if got := len(readLog(t, h.root)); got != n {
+				t.Errorf("the refused resume of %s recorded %d records, want none", task, got-n)
+			}
+		}
+	})
+}
+
 // A resume's facts record where the owner sent it: the unblocked fact of --regate, the answered line, and the lead's
 // sendback's verdict intent.
 func TestResumeRecordsItsSource(t *testing.T) {
