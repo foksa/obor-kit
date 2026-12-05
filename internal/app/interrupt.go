@@ -59,13 +59,20 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 	if err != nil {
 		return "", err
 	}
-	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
-		return "", interruptRefusal{wire.Disabled, "interrupt: obor web may not interrupt while web.control is off " +
-			`(set web.control: "on" in .obor/config.json)`}
+	if c.Source == wire.PromptWeb {
+		if !fx.Cfg.WebControlOn() {
+			return "", interruptRefusal{wire.Disabled, "interrupt: obor web may not interrupt while web.control is off " +
+				`(set web.control: "on" in .obor/config.json)`}
+		}
+		a.mu.Lock()
+		class, known := p.webClass(fx.Cfg, c.Agent)
+		a.mu.Unlock()
+		if known && !wire.WebControls(class, fx.Cfg).Interrupt {
+			return "", integratorInterruptRefusal(c.Agent)
+		}
 	}
 	if c.Agent == p.integrator {
-		return "", interruptRefusal{"integrator", fmt.Sprintf("interrupt: %s is the integrator, serve's job agent "+
-			"(obor resume <T-xx> re-prompts a merge-loop task's job)", c.Agent)}
+		return "", integratorInterruptRefusal(c.Agent)
 	}
 	if project.Stopped(p.root) {
 		return "", interruptRefusal{"stopped", fmt.Sprintf("interrupt: %s is stopped (obor start wakes it)", p.name)}
@@ -103,6 +110,29 @@ func (a *App) interrupt(ctx context.Context, p *proj, c wire.InterruptReq) (stri
 		return "", fmt.Errorf("interrupt: the event log of %s refused it", p.name)
 	}
 	return line, nil
+}
+
+// integratorInterruptRefusal is an interrupt of the integrator's refusal: serve's job agent takes an obor resume of
+// the task its job works on.
+func integratorInterruptRefusal(agent string) error {
+	return interruptRefusal{"integrator", fmt.Sprintf("interrupt: %s is the integrator, serve's job agent "+
+		"(obor resume <T-xx> re-prompts a merge-loop task's job)", agent)}
+}
+
+// webClass is agent's role class for the web's rule (under mu), and whether p knows the agent: the integrator, the
+// lead, or the class of its config role.
+func (p *proj) webClass(cfg *config.Config, agent string) (string, bool) {
+	if agent == p.integrator {
+		return wire.RoleIntegrator, true
+	}
+	if lead := p.out.Lead(); lead != "" && agent == lead {
+		return wire.RoleLead, true
+	}
+	info, ok := cfg.AgentLookup(agent, "")
+	if !ok {
+		return "", false
+	}
+	return wire.RoleClass(info.Role), true
 }
 
 // interruptRefusal is an interrupt's refusal with the closed code a client decides on (the web's API, task E): its

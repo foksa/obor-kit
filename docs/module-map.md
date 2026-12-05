@@ -167,6 +167,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
+| `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
 | `configset.go` | the owner's setup edit from obor web, through the `ConfigFile` port | `App.configCall` |
 | `cutwait.go` | a wait that is cut (uncounted waits, `cutWaits`, `cutEnd`) | `App.uncounted` |
@@ -292,10 +293,13 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `app/wire` (core, a leaf above `app/event`): the app socket's client half, what a caller can ask serve: every
   `Method*`, `Call`, `Request`/`Answer`, `Ask`, `Verdict` (with its retries and `OBOR_CALL_DEADLINE`), `SocketPath`,
   `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
-  `Scratch*`) and the `Backup` client. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
-  one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`, `store`,
-  `project` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it instead of `app`. `Listen`
-  and the handlers stay in `app`.
+  `Scratch*`) and the `Backup` client. The web rule (`web.go`): the role classes of a web agent row (`RoleLead`,
+  `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name) and `WebControls`,
+  what the owner may do from obor web to a class (prompt, interrupt, resume), the one predicate serve's refusals and
+  the web's rows call. The event feed (`feed.go`): `FeedRecord` (a record and its task's spec `Ref`), `FeedSince` (the
+  one read of it: serve's and `obor events`' while serve is down) and the `Feed` client. It imports `app/event`,
+  `store`, `project`, `config` and `terminal`, never `app`; `mcp`, `launch`, `checks`, `view` and `web` import it
+  instead of `app`. `Listen` and the handlers stay in `app`.
 - `app/describe` (core, a leaf below `app`): a record as the readers word it, decoded with the types serve writes it
   with: `Describe` (`Described`, the event list's line and the facts the pages read), the event kinds
   (`Kind*`: the web's icons and filters), `NeedsText` (a needs-you fact's text) and `Age` (an age as obor status

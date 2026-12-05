@@ -8,6 +8,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -49,9 +51,9 @@ func TestMetaAPI(t *testing.T) {
 	}
 }
 
-// TestAgentsAPI: /api/v1/agents lists the lead, the role agents and each lane's agent, each with its role class,
-// task, status, note, since and capabilities; with web.control off only screen is open, with it on every agent may
-// interrupt, all but a lane's worker may be prompted and only a lane's worker resumed; the shape is the AgentRow's JSON.
+// TestAgentsAPI: /api/v1/agents lists the lead, the role agents (the integrator its own class) and each lane's agent,
+// each with its role class, task, status, note, since and the one web rule's capabilities (wire.WebControls); the
+// shape is the AgentRow's JSON, and the prompt's limit rides only a row that can be prompted.
 func TestAgentsAPI(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -63,12 +65,14 @@ func TestAgentsAPI(t *testing.T) {
 	worker := cfg.AgentName("worker", "L-01")
 	drive := roles.DriveAgent(cfg.AgentName("worker", "L-02"))
 	reviewer := cfg.AgentName("reviewer", "")
-	if lead == "" || worker == "" || drive == "" || reviewer == "" {
-		t.Fatalf("precondition: the config names the four agents: %q %q %q %q", lead, worker, drive, reviewer)
+	integrator := cfg.AgentName("integrator", "")
+	if lead == "" || worker == "" || drive == "" || reviewer == "" || integrator == "" {
+		t.Fatalf("precondition: the config names the five agents: %q %q %q %q %q", lead, worker, drive, reviewer, integrator)
 	}
 	v := view.Project{Serve: view.Serve{Up: true, Project: true},
-		Lead:  &view.Role{Role: "lead", Agent: lead, Status: "idle", Age: 120},
-		Roles: []view.Role{{Role: "reviewer", Agent: reviewer, Status: "blocked", Note: "permission: approve Bash", Age: 60}},
+		Lead: &view.Role{Role: "lead", Agent: lead, Status: "idle", Age: 120},
+		Roles: []view.Role{{Role: "reviewer", Agent: reviewer, Status: "blocked", Note: "permission: approve Bash", Age: 60},
+			{Role: "integrator", Agent: integrator, Status: "working", Age: 5}},
 		Lanes: []view.Lane{
 			{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: worker}, AgentStatus: "working", Column: "working"},
 			{Lane: port.Lane{Name: "L-02", Task: "T-02", Agent: drive}, AgentStatus: "idle", Column: "working"},
@@ -85,18 +89,18 @@ func TestAgentsAPI(t *testing.T) {
 	}
 	var rows []AgentRow
 	decode(t, r, &rows)
-	if len(rows) != 4 {
-		t.Fatalf("rows %+v, want the lead, the reviewer, the worker and the drive agent", rows)
+	if len(rows) != 5 {
+		t.Fatalf("rows %+v, want the lead, the reviewer, the integrator, the worker and the drive agent", rows)
 	}
 	want := []struct {
 		name, role, task, status, note string
 		age                            int64
-		prompt                         bool
 	}{
-		{lead, roleLead, "", "idle", "", 120, true},
-		{reviewer, roleRole, "", "blocked", "permission: approve Bash", 60, true},
-		{worker, roleWorker, "T-01", "working", "", 30, false},
-		{drive, roleDrive, "T-02", "idle", "", 10, true},
+		{lead, wire.RoleLead, "", "idle", "", 120},
+		{reviewer, wire.RoleRole, "", "blocked", "permission: approve Bash", 60},
+		{integrator, wire.RoleIntegrator, "", "working", "", 5},
+		{worker, wire.RoleWorker, "T-01", "working", "", 30},
+		{drive, wire.RoleDrive, "T-02", "idle", "", 10},
 	}
 	for i, w := range want {
 		got := rows[i]
@@ -106,25 +110,26 @@ func TestAgentsAPI(t *testing.T) {
 		if got.Since < before-w.age || got.Since > after-w.age {
 			t.Errorf("%s since %d, want now less its age %ds (%d..%d)", w.name, got.Since, w.age, before-w.age, after-w.age)
 		}
-		if want := (Can{Screen: true}); got.Can != want {
-			t.Errorf("%s can %+v while web.control is off, want %+v", w.name, got.Can, want)
+		if got.Can != (Can{Screen: true}) {
+			t.Errorf("%s can %+v while web.control is off, want only screen", w.name, got.Can)
 		}
 	}
 	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its six verbs.
 	var maps []map[string]any
 	decode(t, r, &maps)
-	if got, want := jsonKeys(maps[2]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
+	if got, want := jsonKeys(maps[3]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
 		t.Errorf("worker row keys %v, want %v", got, want)
 	}
-	can, ok := maps[2]["can"].(map[string]any)
+	can, ok := maps[3]["can"].(map[string]any)
 	if !ok {
-		t.Fatalf("worker row can %T, want an object", maps[2]["can"])
+		t.Fatalf("worker row can %T, want an object", maps[3]["can"])
 	}
 	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "resume", "screen"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
 	}
-	// web.control on: every agent may interrupt, all but a lane's worker may be prompted, only the worker resumed.
+	// web.control on: each row's can is the one rule's for its class.
 	p.Config(testkit.Set("web.control", "on"))
+	cfg = p.Cfg()
 	r = get(t, s.Handler(), "/api/v1/agents?project=pj")
 	if r.Code != http.StatusOK {
 		t.Fatalf("/api/v1/agents with web.control on: %d %s", r.Code, r.Body.String())
@@ -138,12 +143,14 @@ func TestAgentsAPI(t *testing.T) {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
 	for i, w := range want {
-		if got, wantCan := rows[i].Can, (Can{Screen: true, Prompt: w.prompt, Interrupt: true, Resume: w.role == roleWorker}); got != wantCan {
+		web := wire.WebControls(w.role, cfg)
+		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}
+		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
 		}
-		// the prompt's limit rides a row that can be prompted only: the terminal's, never a worker's.
+		// the prompt's limit rides a row that can be prompted only: the terminal's, never a worker's or the integrator's.
 		wantMax := 0
-		if w.prompt {
+		if wantCan.Prompt {
 			wantMax = term.PromptMax
 		}
 		if rows[i].PromptMax != wantMax {
@@ -268,7 +275,7 @@ func TestStreamFollowsTheScreen(t *testing.T) {
 	if err := json.Unmarshal(status.data, &row); err != nil {
 		t.Fatalf("status data %q: %v", status.data, err)
 	}
-	if row.Name != "pj-l1" || row.Role != roleWorker || row.Task != "T-01" || row.Can.Prompt {
+	if row.Name != "pj-l1" || row.Role != wire.RoleWorker || row.Task != "T-01" || row.Can.Prompt {
 		t.Errorf("status %+v, want the lane's worker pj-l1 on T-01 without a prompt", row)
 	}
 	var screen ScreenText
@@ -433,6 +440,50 @@ func TestStreamStatusBuildIsUnavailable(t *testing.T) {
 	}
 }
 
+// TestStreamStatusFollowsWebControl: the status read reloads the config each poll, so a web.control change reaches the
+// open stream: the next status carries the new can, off → on and on → off, the prompt, interrupt and resume flags the
+// one rule gives the row's class.
+func TestStreamStatusFollowsWebControl(t *testing.T) {
+	p, _, s := fixture(t)
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{Screen: true}) {
+		t.Fatalf("first status can %+v while web.control is off, want only screen", got.Can)
+	}
+	p.Config(testkit.Set("web.control", "on"))
+	if got := waitStatusCan(t, events, Can{Screen: true, Interrupt: true, Resume: true}, 3*time.Second); got.Name != "pj-l1" {
+		t.Errorf("the status after web.control on is %+v, want the lane's worker", got)
+	}
+	p.Config(testkit.Set("web.control", "off"))
+	if got := waitStatusCan(t, events, Can{Screen: true}, 3*time.Second); got.Name != "pj-l1" {
+		t.Errorf("the status after web.control off is %+v, want the lane's worker", got)
+	}
+}
+
+// TestStreamConfigFailureIsUnavailable: a config that cannot be loaded breaks the status read: the stream sends one
+// unavailable {disabled, status} with its prose, then the status again once the config loads.
+func TestStreamConfigFailureIsUnavailable(t *testing.T) {
+	p, _, s := fixture(t)
+	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	statusRow(t, waitEvent(t, events, "status", 3*time.Second))
+	waitEvent(t, events, "screen", 3*time.Second)
+	if err := os.WriteFile(filepath.Join(p.Root, ".obor", "config.json"), []byte("{"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeDisabled ||
+		read != readStatus || msg == "" {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the config's prose", code, read, msg, codeDisabled, readStatus)
+	}
+	noEvent(t, events, "unavailable", 5*s.StreamPoll)
+	p.Config()
+	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Name != "pj-l1" {
+		t.Errorf("the recovered status is %+v, want the lane's worker", got)
+	}
+}
+
 // TestStreamRowLeftIsUnavailable: a row that leaves the view (serve down mid-stream, so a lead's row is gone) sends one
 // unavailable with serve_down and read status, not a stale status; the first successful view after it sends the row
 // again.
@@ -460,7 +511,7 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, lead)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
-	if first.Name != lead || first.Role != roleLead {
+	if first.Name != lead || first.Role != wire.RoleLead {
 		t.Fatalf("first status %+v, want the lead's row", first)
 	}
 	waitEvent(t, events, "screen", 3*time.Second)
@@ -506,7 +557,7 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, worker)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
-	if first.Name != worker || first.Role != roleWorker {
+	if first.Name != worker || first.Role != wire.RoleWorker {
 		t.Fatalf("first status %+v, want L-01's worker", first)
 	}
 	waitEvent(t, events, "screen", 3*time.Second)
@@ -717,6 +768,28 @@ func statusRow(t *testing.T, e sseEvent) AgentRow {
 		t.Fatalf("status data %q: %v", e.data, err)
 	}
 	return row
+}
+
+// waitStatusCan is the next status event whose can is want, or the test fails after timeout: the events between may
+// carry the row before a mid-stream change.
+func waitStatusCan(t *testing.T, ch <-chan sseEvent, want Can, timeout time.Duration) AgentRow {
+	t.Helper()
+	deadline := time.After(timeout)
+	for {
+		select {
+		case e, ok := <-ch:
+			if !ok {
+				t.Fatalf("the stream ended before a status with can %+v", want)
+			}
+			if e.name == "status" {
+				if row := statusRow(t, e); row.Can == want {
+					return row
+				}
+			}
+		case <-deadline:
+			t.Fatalf("no status with can %+v in %v", want, timeout)
+		}
+	}
 }
 
 // screenText decodes a screen event's text.

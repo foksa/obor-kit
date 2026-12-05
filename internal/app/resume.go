@@ -140,7 +140,7 @@ func (a *App) resumeSource(c wire.ResumeReq) error {
 	if err != nil {
 		return fmt.Errorf("resume: %v", err)
 	}
-	if !fx.Cfg.WebControlOn() {
+	if !wire.WebControls(wire.RoleWorker, fx.Cfg).Resume {
 		return refusal(wire.Disabled, "resume: obor web may not resume a task while web.control is off (set "+
 			`web.control: "on" in .obor/config.json)`)
 	}

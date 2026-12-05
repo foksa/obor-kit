@@ -63,13 +63,9 @@ func (a *App) ownerPrompt(ctx context.Context, p *proj, c wire.OwnerPromptReq) (
 	if err != nil {
 		return "", fmt.Errorf("prompt: %v", err)
 	}
-	if c.Source == wire.PromptWeb && !fx.Cfg.WebControlOn() {
-		return "", refusal(wire.Disabled, "prompt: obor web may not prompt while web.control is off (set web.control: "+
-			`"on" in .obor/config.json)`)
-	}
 	a.mu.Lock()
 	lead := p.out.Lead()
-	again, refused := p.promptTarget(fx.Cfg, c.To)
+	again, refused := p.promptTarget(fx.Cfg, c.To, c.Source == wire.PromptWeb)
 	w := a.whereIs(p, c.To)
 	a.mu.Unlock()
 	if refused != nil {
@@ -123,32 +119,40 @@ func (p *proj) foldOwnerPrompt(r event.Record) {
 	}
 }
 
-// promptTarget is whether the owner may prompt agent in p (under mu): the lead, a role agent or the drive agent of an
-// open drive, with the command that starts it again for a refusal that it is not running; else the refusal: a lane
-// worker or the integrator, serve's job agents (a task's obor resume is the owner's word to them, recorded on the
-// task), a drive agent with no open drive, a name that is no agent of p's config.
-func (p *proj) promptTarget(cfg *config.Config, agent string) (again string, refused error) {
+// promptTarget is whether the owner may prompt agent in p (under mu, web: the call's source is web): the lead, a role
+// agent or the drive agent of an open drive, with the command that starts it again for a refusal that it is not
+// running; else the refusal: a lane worker or the integrator, serve's job agents (a task's obor resume is the owner's
+// word to them, recorded on the task), a drive agent with no open drive, a name that is no agent of p's config. A web
+// prompt follows the web rule's class for a prompt: off is disabled, and a lane worker and the integrator are refused
+// by their own codes.
+func (p *proj) promptTarget(cfg *config.Config, agent string, web bool) (again string, refused error) {
+	if web && !cfg.WebControlOn() {
+		return "", webPromptOff()
+	}
 	if lead := p.out.Lead(); lead != "" && agent == lead {
 		return "obor lead", nil
 	}
 	info, ok := cfg.AgentLookup(agent, "")
-	switch {
-	case !ok:
+	if !ok {
 		return "", refusal(wire.PromptNoAgent, fmt.Sprintf("prompt: %s is no agent of %s (the lead, a role agent or a "+
 			"drive agent)", agent, p.name))
-	case info.Role == "worker":
-		if task := p.laneHolds(info.Lane); task != "" {
-			return "", refusal(wire.PromptWorker, fmt.Sprintf("prompt: %s is lane %s's worker on %s: an owner prompt "+
-				"goes to the lead, a role agent or a drive agent; obor resume %s \"<text>\" sends your word to it", agent,
-				info.Lane, task, task))
+	}
+	class := wire.RoleClass(info.Role)
+	if web && !wire.WebControls(class, cfg).Prompt {
+		switch class {
+		case wire.RoleWorker:
+			return "", workerPromptRefusal(p, info, agent)
+		case wire.RoleIntegrator:
+			return "", integratorPromptRefusal(agent)
 		}
-		return "", refusal(wire.PromptWorker, fmt.Sprintf("prompt: %s is lane %s's worker, with no task: an owner "+
-			"prompt goes to the lead, a role agent or a drive agent", agent, info.Lane))
-	case info.Role == "integrator":
-		return "", refusal(wire.PromptIntegrator, fmt.Sprintf("prompt: %s is the integrator, serve's job agent: an owner "+
-			"prompt goes to the lead, a role agent or a drive agent; obor resume <T-xx> \"<text>\" sends your word to the "+
-			"task it works on", agent))
-	case info.Role == roles.Driver:
+		return "", webPromptOff()
+	}
+	switch info.Role {
+	case "worker":
+		return "", workerPromptRefusal(p, info, agent)
+	case "integrator":
+		return "", integratorPromptRefusal(agent)
+	case roles.Driver:
 		for _, t := range p.loopTasks() {
 			if m := p.folded.loop[t]; m.drive && m.lane == info.Lane && !states[m.state].ended {
 				return "obor drive " + t, nil
@@ -158,6 +162,30 @@ func (p *proj) promptTarget(cfg *config.Config, agent string) (again string, ref
 			"<name> starts one", agent, info.Lane))
 	}
 	return "obor restart " + agent, nil
+}
+
+// workerPromptRefusal is a prompt to a lane worker's owner-word refusal: obor resume carries it.
+func workerPromptRefusal(p *proj, info config.AgentInfo, agent string) error {
+	if task := p.laneHolds(info.Lane); task != "" {
+		return refusal(wire.PromptWorker, fmt.Sprintf("prompt: %s is lane %s's worker on %s: an owner prompt "+
+			"goes to the lead, a role agent or a drive agent; obor resume %s \"<text>\" sends your word to it", agent,
+			info.Lane, task, task))
+	}
+	return refusal(wire.PromptWorker, fmt.Sprintf("prompt: %s is lane %s's worker, with no task: an owner "+
+		"prompt goes to the lead, a role agent or a drive agent", agent, info.Lane))
+}
+
+// integratorPromptRefusal is a prompt to the integrator's refusal: obor resume re-prompts its job.
+func integratorPromptRefusal(agent string) error {
+	return refusal(wire.PromptIntegrator, fmt.Sprintf("prompt: %s is the integrator, serve's job agent: an owner "+
+		"prompt goes to the lead, a role agent or a drive agent; obor resume <T-xx> \"<text>\" sends your word to the "+
+		"task it works on", agent))
+}
+
+// webPromptOff is a web prompt's refusal while web.control is off.
+func webPromptOff() error {
+	return refusal(wire.Disabled, "prompt: obor web may not prompt while web.control is off (set web.control: "+
+		`"on" in .obor/config.json)`)
 }
 
 // promptable refuses agent, resolved now as w, unless one pane runs it at no dialog: serve cut off from its terminal

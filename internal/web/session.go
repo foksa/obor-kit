@@ -21,10 +21,10 @@ import (
 	"strconv"
 	"time"
 
+	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/launch"
 	"obor/internal/project"
-	"obor/internal/roles"
 	"obor/internal/terminal"
 	"obor/internal/version"
 	"obor/internal/view"
@@ -41,14 +41,6 @@ const (
 	codeDisabled      = "disabled"
 	codeServeDown     = "serve_down"
 	codeTooLong       = "too_long"
-)
-
-// The role classes a row carries: what a client acts on, instead of the agent's kind or terminal.
-const (
-	roleLead   = "lead"
-	roleRole   = "role"
-	roleDrive  = "drive"
-	roleWorker = "worker"
 )
 
 // screenLines is the stream's screen read and the screen route's default: what `obor read` shows without --lines.
@@ -79,9 +71,10 @@ type AgentRow struct {
 }
 
 // Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and messages. Prompt, interrupt and resume are
-// false while the project's web.control is off; prompt is false for a lane's worker too, and resume (its task's,
-// /api/v1/task/resume) true for a lane's worker only (the decision: a worker gets a resume box, never a typed side
-// prompt); answer and messages are false until their routes exist.
+// the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
+// with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
+// resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
+// a resume box, never a typed side prompt); answer and messages are false until their routes exist.
 type Can struct {
 	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
@@ -188,8 +181,9 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // that is down or answers for another project, or a row that leaves the view, sends `unavailable` with the cause's code
 // and the read it names (status or screen) once per failure spell. An unavailable invalidates that read's value only;
 // each value is current again when its own event arrives, and the first successful read after the spell sends the
-// current status and screen again, even unchanged. The start refuses a down or foreign serve with serve_down and an
-// agent the view does not list with no_agent.
+// current status and screen again, even unchanged. The status read reloads the project's config each poll, so can
+// follows a web.control change; a config that cannot be loaded is unavailable {disabled, status}. The start refuses a
+// down or foreign serve with serve_down and an agent the view does not list with no_agent.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -241,8 +235,15 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	failingStatus, failingScreen := false, false
 	for {
+		cfg, cerr := config.Load(p.Root)
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
-		v, err := s.build(ctx, p.Root)
+		var v view.Project
+		var err error
+		if cerr == nil {
+			v, err = s.build(ctx, p.Root)
+		} else {
+			err = cerr
+		}
 		cancel()
 		row, found := AgentRow{}, false
 		if err == nil {
@@ -395,23 +396,23 @@ func writeEvent(w http.ResponseWriter, fl http.Flusher, event string, v any) boo
 	return true
 }
 
-// agentRows is v's agents as /api/v1/agents lists them: the lead, then the role agents (role "role"), then each
-// lane's agent (role "worker", or "drive" when cfg names it the lane's drive agent). The order is the view's.
+// agentRows is v's agents as /api/v1/agents lists them: the lead, then the role agents (the integrator "integrator",
+// every other one "role"), then each lane's agent (role "worker", or "drive" when cfg names it the lane's drive
+// agent). The order is the view's.
 func agentRows(v view.Project, cfg *config.Config, now int64) []AgentRow {
-	webOn := cfg.WebControlOn()
 	out := []AgentRow{}
 	if v.Lead != nil {
 		l := v.Lead
-		out = append(out, agentRow(l.Agent, roleLead, "", l.Status, l.Note, l.Age, now, webOn))
+		out = append(out, agentRow(l.Agent, wire.RoleLead, "", l.Status, l.Note, l.Age, now, cfg))
 	}
 	for _, r := range v.Roles {
-		out = append(out, agentRow(r.Agent, roleRole, "", r.Status, r.Note, r.Age, now, webOn))
+		out = append(out, agentRow(r.Agent, wire.RoleClass(r.Role), "", r.Status, r.Note, r.Age, now, cfg))
 	}
 	for _, l := range v.Lanes {
 		if l.Agent == "" {
 			continue
 		}
-		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, webOn))
+		out = append(out, agentRow(l.Agent, laneRole(cfg, l), l.Task, l.AgentStatus, l.AgentNote, laneAge(v, l), now, cfg))
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
 		for i := range out {
@@ -435,32 +436,29 @@ func agentRowIn(v view.Project, cfg *config.Config, agent string, now int64) (Ag
 
 // agentRow is one row: Since is the status's age back from now for a live pane (a stopped agent's stop time is
 // unknown, so it has none), and Can is by role class and web.control.
-func agentRow(name, role, task, status, note string, age, now int64, webOn bool) AgentRow {
-	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role, webOn)}
+func agentRow(name, role, task, status, note string, age, now int64, cfg *config.Config) AgentRow {
+	row := AgentRow{Name: name, Role: role, Task: task, Status: status, Note: note, Can: canOf(role, cfg)}
 	if status != "" && status != view.RoleStopped {
 		row.Since = now - age
 	}
 	return row
 }
 
-// canOf is the verbs of a role class with web.control webOn: screen for every agent; a typed prompt, interrupt and
-// resume only while web.control is on, a prompt for all but a lane's worker and a resume for a lane's worker only (the
-// owner's decision); no answer or messages yet.
-func canOf(role string, webOn bool) Can {
-	if !webOn {
-		return Can{Screen: true}
-	}
-	return Can{Screen: true, Prompt: role != roleWorker, Interrupt: true, Resume: role == roleWorker}
+// canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt and resume
+// from the one web rule (wire.WebControls); no answer or messages yet.
+func canOf(role string, cfg *config.Config) Can {
+	web := wire.WebControls(role, cfg)
+	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume}
 }
 
 // laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.
 func laneRole(cfg *config.Config, l view.Lane) string {
 	if cfg != nil {
-		if info, ok := cfg.AgentLookup(l.Agent, ""); ok && info.Role == roles.Driver {
-			return roleDrive
+		if info, ok := cfg.AgentLookup(l.Agent, ""); ok {
+			return wire.RoleClass(info.Role)
 		}
 	}
-	return roleWorker
+	return wire.RoleWorker
 }
 
 // laneAge is the lane agent's pane status age as serve saw it (0: no entry in the view).
