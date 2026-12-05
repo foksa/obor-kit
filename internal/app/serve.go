@@ -52,7 +52,7 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 			opt.Notify = n.Notify
 		}
 	}
-	a := &App{opt: opt, panes: panes, notifier: opt.Notify, lanes: lanes, activity: activityOf(opt.Activity),
+	a := &App{opt: opt, panes: panes, lanes: lanes, activity: activityOf(opt.Activity),
 		obs: map[string]*seen{}, blocked: map[string]int64{}, toasts: map[[2]string]bool{},
 		kick: make(chan struct{}, 1), rescan: make(chan struct{}, 1),
 		scanned: make(chan struct{}, 1), loaded: make(chan struct{})}

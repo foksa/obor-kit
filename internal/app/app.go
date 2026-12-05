@@ -98,7 +98,6 @@ type Options struct {
 type App struct {
 	opt      Options
 	panes    port.Panes
-	notifier func(ctx context.Context, title, body string) error
 	lanes    port.Lanes
 	activity AgentActivity // what the agents themselves record of their work (activity.go, Options.Activity)
 

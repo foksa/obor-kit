@@ -26,10 +26,10 @@ func (a *App) notify(ctx context.Context, p *proj, title, body string) error {
 	var ns *port.NotShown
 	result := "shown"
 	switch {
-	case a.notifier == nil:
+	case a.opt.Notify == nil:
 		result = "not shown: no notification path"
 	default:
-		err = a.notifier(ctx, title, body)
+		err = a.opt.Notify(ctx, title, body)
 		switch {
 		case errors.As(err, &ns):
 			result = "not shown: " + ns.Reason
