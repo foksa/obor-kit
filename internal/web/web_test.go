@@ -1,10 +1,14 @@
 package web
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -773,5 +777,106 @@ func TestBackgroundOnOverviewAndAgentPage(t *testing.T) {
 	}
 	if !strings.Contains(bundle(t), ".background") {
 		t.Error("the page does not read the agents' background processes")
+	}
+}
+
+// TestNoPageCanFrameTheWeb: every response, the page, an asset, an API route, a v1 route, the stream and a refusal,
+// tells a browser not to frame it, so a crafted page cannot frame Send, Interrupt, Resume or Setup's switch.
+func TestNoPageCanFrameTheWeb(t *testing.T) {
+	_, _, s := fixture(t)
+	h := s.Handler()
+	entries, err := fs.ReadDir(distFS, "assets")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("dist/assets: %v", err)
+	}
+	routes := []struct{ method, url string }{
+		{http.MethodGet, "/"},
+		{http.MethodGet, "/assets/" + entries[0].Name()},
+		{http.MethodGet, "/api/projects"},
+		{http.MethodGet, "/api/v1/meta"},
+		{http.MethodHead, "/api/v1/agent/stream?project=pj&agent=pj-l1"},
+		{http.MethodGet, "/api/nothing"},
+	}
+	for _, c := range routes {
+		w := at(h, c.method, c.url, DefaultListen)
+		if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
+			t.Errorf("%s %s: X-Frame-Options %q, want DENY", c.method, c.url, got)
+		}
+		if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+			t.Errorf("%s %s: Content-Security-Policy %q, want frame-ancestors 'none'", c.method, c.url, got)
+		}
+	}
+	// a refusal is a response too
+	w := at(h, http.MethodGet, "/api/projects", "evil.example:8787")
+	if w.Code != http.StatusForbidden || w.Header().Get("X-Frame-Options") != "DENY" {
+		t.Errorf("a foreign Host: %d, X-Frame-Options %q; want 403 with DENY", w.Code, w.Header().Get("X-Frame-Options"))
+	}
+}
+
+// gzipGet runs one GET as the page sends it, accepting gzip.
+func gzipGet(t *testing.T, h http.Handler, url string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodGet, url, nil)
+	r.Host = DefaultListen
+	r.Header.Set("Accept-Encoding", "gzip")
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+// TestGzipWhenAccepted: an asset and the JSON are compressed when the client accepts gzip and decode to the plain
+// bytes, and come plain without it; a compressed answer varies by Accept-Encoding.
+func TestGzipWhenAccepted(t *testing.T) {
+	_, _, s := fixture(t)
+	h := s.Handler()
+	entries, err := fs.ReadDir(distFS, "assets")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("dist/assets: %v", err)
+	}
+	asset := "assets/" + entries[0].Name()
+	want, err := fs.ReadFile(distFS, asset)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain := get(t, h, "/"+asset)
+	if enc := plain.Header().Get("Content-Encoding"); enc != "" {
+		t.Errorf("an asset without Accept-Encoding: Content-Encoding %q, want none", enc)
+	}
+	if !bytes.Equal(plain.Body.Bytes(), want) {
+		t.Errorf("an asset without Accept-Encoding is not the stored file")
+	}
+	zipped := gzipGet(t, h, "/"+asset)
+	if enc := zipped.Header().Get("Content-Encoding"); enc != "gzip" {
+		t.Fatalf("an asset accepting gzip: Content-Encoding %q, want gzip", enc)
+	}
+	if !slices.Contains(zipped.Header().Values("Vary"), "Accept-Encoding") {
+		t.Errorf("an asset accepting gzip: Vary %v, want Accept-Encoding", zipped.Header().Values("Vary"))
+	}
+	zr, err := gzip.NewReader(zipped.Body)
+	if err != nil {
+		t.Fatalf("an asset accepting gzip: %v", err)
+	}
+	got, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("an asset accepting gzip: %v", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("an asset accepting gzip decodes to %d bytes, want the stored %d", len(got), len(want))
+	}
+	// the JSON of an API route is compressed the same way
+	zj := gzipGet(t, h, "/api/v1/meta")
+	if enc := zj.Header().Get("Content-Encoding"); enc != "gzip" {
+		t.Fatalf("/api/v1/meta accepting gzip: Content-Encoding %q, want gzip", enc)
+	}
+	jr, err := gzip.NewReader(zj.Body)
+	if err != nil {
+		t.Fatalf("/api/v1/meta accepting gzip: %v", err)
+	}
+	var m Meta
+	if err := json.NewDecoder(jr).Decode(&m); err != nil {
+		t.Fatalf("/api/v1/meta accepting gzip: %v", err)
+	}
+	if m.API != 1 || m.Build != buildID(distFS) {
+		t.Errorf("/api/v1/meta accepting gzip %+v, want api 1 and the page's build", m)
 	}
 }

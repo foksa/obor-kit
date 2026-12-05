@@ -323,6 +323,34 @@ drained:
 	}
 }
 
+// TestStreamIsNeverCompressed: the stream keeps its body plain even when the client accepts gzip, and an event still
+// arrives while the connection stays open: it is neither buffered nor compressed.
+func TestStreamIsNeverCompressed(t *testing.T) {
+	_, _, s := fixture(t)
+	s.StreamPoll = 20 * time.Millisecond
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
+	req, err := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/agent/stream?project=pj&agent=pj-l1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("stream: %d %s", resp.StatusCode, body)
+	}
+	if enc := resp.Header.Get("Content-Encoding"); enc != "" {
+		t.Errorf("the stream with Accept-Encoding gzip: Content-Encoding %q, want none", enc)
+	}
+	waitEvent(t, scanSSE(resp.Body), "status", 3*time.Second)
+}
+
 // TestStreamRefusesAnUnknownAgent: the stream names the agent's identity before it starts one, so an agent the view
 // does not list is a 404 {error, code: no_agent}, not an endless empty stream.
 func TestStreamRefusesAnUnknownAgent(t *testing.T) {
