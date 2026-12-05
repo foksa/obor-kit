@@ -120,7 +120,7 @@ func (p *proj) workerTaskOf(cfg *config.Config, agent string) string {
 // foldInterrupt folds an interrupt fact: its call's stored reply, so a retried call id answers the original line
 // without sending the keys again, and a lane worker's task as interrupted (unless the task is closed), its stall timer
 // starting afresh (a reset event: the time before the interrupt counts for nothing). The task's submission ends it;
-// a resumed fact, an answer and the task's end or drop end it with its watchdog facts (resume, clear).
+// a resumed fact, an answer and the task's end or drop end it beside its watchdog facts (resume, answered, foldRecord).
 func (p *proj) foldInterrupt(r event.Record) {
 	if r.Kind == event.KindFact && r.Step == event.StepSubmitted {
 		delete(p.folded.interrupted, r.Task)

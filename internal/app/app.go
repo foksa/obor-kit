@@ -261,7 +261,7 @@ type proj struct {
 }
 
 // folded is a project's state that a replay of its event log alone rebuilds: foldRecord's folds write it, live
-// code reads it. Two exceptions, both named where they live: a lanes read ends the watchdog facts (active, woke, interrupted) of a
+// code reads it. Two exceptions, both named where they live: a lanes read ends the watchdog facts (active, woke) of a
 // task no lane holds (setLanes: nothing recorded), and lr carries a live claim (its write state). The identity table (identity.Registry), the lines (outbox) and the nightly check (nightlyState) hold folded parts of
 // their own beside their live state.
 type folded struct {

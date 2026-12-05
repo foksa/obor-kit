@@ -108,6 +108,7 @@ func (p *proj) foldRecord(r event.Record) {
 	p.foldLoop(r)
 	if !was && p.closed(r.Task) || r.Kind == event.KindFact && r.Step == event.StepDropped {
 		p.clear(r.Task) // merged, dropped or rejected: its watchdog facts end, an asks too (state model rows 12/16a)
+		delete(p.folded.interrupted, r.Task)
 	}
 	p.foldLanes(r)
 	p.foldStart(r)
@@ -176,11 +177,10 @@ func (p *proj) closed(task string) bool {
 	return mt != nil && states[mt.state].ended
 }
 
-// clear drops task's watchdog facts in force and its worker's interrupt.
+// clear drops task's watchdog facts in force.
 func (p *proj) clear(task string) {
 	delete(p.folded.active, task)
 	delete(p.folded.woke, task)
-	delete(p.folded.interrupted, task)
 }
 
 // asks: task has a worker's question in force (needs-you{asks: …}).
