@@ -411,6 +411,19 @@ export interface AgentLine {
   line: string;
 }
 
+// Sent is one of the owner's sends to an agent, as its History lists them: the fact's time, the verb (prompt,
+// interrupt or resume), the text's length, where it was sent from, the call id, serve's reply and the text while its
+// prompts row lives.
+export interface Sent {
+  ts: string;
+  verb: string;
+  len?: number;
+  source?: string;
+  call?: string;
+  reply?: string;
+  text?: string;
+}
+
 export interface AgentDetail {
   agent: string;
   status?: string;
@@ -420,6 +433,7 @@ export interface AgentDetail {
   briefs: Prompt[];
   lines: AgentLine[];
   jobs: Prompt[];
+  sent: Sent[];
   background?: Background[];
 }
 

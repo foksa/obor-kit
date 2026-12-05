@@ -67,6 +67,7 @@ var goStructs = map[string]reflect.Type{
 	"TaskFixes":        reflect.TypeOf(view.TaskFixes{}),
 	"AgentSession":     reflect.TypeOf(view.AgentSession{}),
 	"AgentLine":        reflect.TypeOf(view.AgentLine{}),
+	"Sent":             reflect.TypeOf(view.Sent{}),
 	"AgentDetail":      reflect.TypeOf(view.AgentDetail{}),
 	"SetupLevel":       reflect.TypeOf(view.SetupLevel{}),
 	"SetupType":        reflect.TypeOf(view.SetupType{}),
