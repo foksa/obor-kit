@@ -16,8 +16,9 @@
 // hooks.go: one row per kind's hook transport, the shim's and OpenCode's against a stub guard and agy's through the
 // obor this tree builds; guard_transport.go: the shared row, every transport's answer to the calls the guard must
 // deny) and live (live.go: one throwaway herdr session per kind, the agents started interactively in its panes; model
-// calls only with TURN=1, one "Reply with exactly OK" per kind). Two kinds' live tiers always make the calls their rows
-// need: pi's extension's proof (a listed MCP tool, the guard's block, the Stop hook's block) is one tiny prompt on the
+// calls only with TURN=1, a "Reply with exactly OK" after each of the interrupt row's two turns per kind). Two kinds'
+// live tiers always make the calls their rows need: pi's extension's proof (a listed MCP tool, the guard's block, the
+// Stop hook's block) is one tiny prompt on the
 // cheapest Anthropic model, and its two resume rows (PI-L8, PI-L9) one each, so `TIER=live KIND=pi` always makes those
 // three calls (TURN=1 adds the inbox row's turn); claude's CC-L10 (a worker's start, one job_next turn and its tool
 // list) is one turn on the kind's starter model, so `TIER=live KIND=claude` makes that one call.
