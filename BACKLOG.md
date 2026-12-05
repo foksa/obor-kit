@@ -46,7 +46,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   screen read), T-1770 (A, `obor prompt`), T-1771 (B, `obor interrupt`), T-1772 (D, v1 reads, after T-1769), T-1773
   (G, frontend split, after T-1768); watch on A/B/D → E (v1 writes), F (`web.control`), then H (agent page). Later:
   T-1772 merged, RV-317 closed (T-1774/T-1775); T-1768 merged: `ui-sdk` skill seen by claude/codex/opencode/pi
-  workers (live rows CC-L11, CX-L5, OC-L9, PI-L16); T-1773 merged; T-1776 (UI SDK form components, Setup). Later:
+  workers (live rows CC-L11, CX-L5, OC-L9, PI-L16, agy AG-L18); T-1773, T-1776/T-1781 (UI SDK form components),
+  T-1782 (web.css + token map), T-1770 (`obor prompt`), T-1771/T-1779/T-1780 (`obor interrupt`) merged; RV-318..RV-320
+  closed. In flight: T-1783 (E, v1 writes), T-1784 (F, `web.control`), T-1785 (H, agent page, after E/F); RV-321. Later:
   I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
