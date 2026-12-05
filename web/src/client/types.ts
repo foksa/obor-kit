@@ -612,7 +612,7 @@ export interface Can {
   prompt: boolean;
   interrupt: boolean;
   resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
-  answer: boolean;
+  answer: boolean; // keys at a dialog (/api/v1/agent/answer; a worker's are keys only), while web.control is on
   messages: boolean;
 }
 
@@ -622,7 +622,8 @@ export interface Can {
 // its verbs, the longest prompt in bytes its terminal types whole when it can be prompted (absent: no prompt, or none
 // known), and what its kind leaves in the input after an interrupt (after_interrupt) and what it does with a prompt
 // typed while it works (while_working: set on a row that can be prompted; the slot offers "replace the input" only for
-// "restores" and tells what a typed prompt will do from "steers", "queued" and "unknown").
+// "restores" and tells what a typed prompt will do from "steers", "queued" and "unknown"), and the dialog it waits at
+// (set only while its status is blocked).
 export interface AgentRow {
   project?: string;
   name: string;
@@ -638,6 +639,16 @@ export interface AgentRow {
   prompt_max?: number;
   after_interrupt?: "empty" | "restores" | "unknown";
   while_working?: "steers" | "queued" | "unknown";
+  dialog?: RowDialog;
+}
+
+// RowDialog is a blocked agent's dialog: its type as the terminal's note names it ("" when the terminal names none),
+// and what its kind's dialog of that type takes: a digit alone chooses and confirms (digits), text with Enter reaches a
+// free-text choice (text). With no type both are false: the page shows the keypad.
+export interface RowDialog {
+  type: "permission" | "question" | "trust" | "";
+  digits: boolean;
+  text: boolean;
 }
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's

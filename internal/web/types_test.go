@@ -89,6 +89,7 @@ var goStructs = map[string]reflect.Type{
 	"DocHits":          reflect.TypeOf(view.DocHits{}),
 	"Can":              reflect.TypeOf(Can{}),
 	"AgentRow":         reflect.TypeOf(AgentRow{}),
+	"RowDialog":        reflect.TypeOf(RowDialog{}),
 	"Attention":        reflect.TypeOf(Attention{}),
 	"ScreenText":       reflect.TypeOf(ScreenText{}),
 	"Chrome":           reflect.TypeOf(agents.Chrome{}),

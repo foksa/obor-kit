@@ -3,7 +3,7 @@ package guard
 import "testing"
 
 // obor web's writes trust the OS user, so a guard row denies an agent's shell command aimed at its write routes: the
-// agent-session writes under /api/v1/agent/, /api/v1/task/resume, and the Setup writes /api/config and /api/pause, at
+// agent-session writes under /api/v1/agent/ (prompt, interrupt, answer), /api/v1/task/resume, and the Setup writes /api/config and /api/pause, at
 // any loopback spelling and any port. The deny text points at obor's lines (obor brief, obor resume, the lead).
 const webWriteWhy = "obor web's write routes are the owner's"
 
@@ -34,6 +34,14 @@ func TestWebWriteAgentRoutesDenied(t *testing.T) {
 		cases = append(cases, webWriteCases(f.P, f.L, url)...)
 	}
 	check(t, f.Project, cases)
+}
+
+// TestWebWriteAgentAnswerDenied: /api/v1/agent/answer is denied, its query string included.
+func TestWebWriteAgentAnswerDenied(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	check(t, f.Project, webWriteCases(f.P, f.L,
+		"http://127.0.0.1:8787/api/v1/agent/answer?project=pj"))
 }
 
 // TestWebWriteTaskResumeDenied: /api/v1/task/resume is denied, its query string included.
