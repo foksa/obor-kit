@@ -92,16 +92,17 @@ type request struct {
 	TrimUser bool              `json:"trim_user"`
 	// StrictMCP is a lane's agent (agents.Start.StrictMCP: a worker, the owner's drive agent): its generated config
 	// disables the user's own MCP servers.
-	StrictMCP bool   `json:"strict_mcp"`
-	Dir       string `json:"dir"`
-	What      string `json:"what"`
-	Tail      string `json:"tail"`
-	Error     string `json:"error"`
-	Details   string `json:"details"`
-	At        string `json:"at"`
-	Text      string `json:"text"`
-	Record    string `json:"record"`
-	Chunk     string `json:"chunk"`
+	StrictMCP bool     `json:"strict_mcp"`
+	Dir       string   `json:"dir"`
+	What      string   `json:"what"`
+	Tail      string   `json:"tail"`
+	Error     string   `json:"error"`
+	Details   string   `json:"details"`
+	At        string   `json:"at"`
+	Text      string   `json:"text"`
+	Record    string   `json:"record"`
+	Chunk     string   `json:"chunk"`
+	Rows      []string `json:"rows"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -129,6 +130,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
 	case "turn":
 		reply = turn(in)
+	case "chrome":
+		c, ok := Chrome(in.Rows)
+		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).
@@ -156,7 +160,7 @@ func Handle(call string, req []byte) ([]byte, error) {
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
-// sandbox, enforces the role text's denials.
+// sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -178,6 +182,7 @@ func describe() map[string]any {
 		"project_warnings": true,
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
+		"chrome":           true,
 	}
 }
 

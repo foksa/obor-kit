@@ -1,9 +1,9 @@
   ┃
-  ┃  Run this shell command and wait for it to finish: sleep 20 . Then reply with only the letters SCW followed by
-  ┃  the result of 3+4.
+  ┃  Run the shell command `sleep 20` and wait for it to finish. Then reply with only the letters SCW followed by the
+  ┃  result of 3+4.
   ┃
 
-     + Thought · 2.5s
+     + Thought · 371ms
 
   ┃
   ┃  $ sleep 20
@@ -13,7 +13,7 @@
 
      SCW7
 
-     Build · DeepSeek V4.1 Flash 1017 · 25.0s · 50.4 tok/s
+     Build · DeepSeek V4.1 Flash 1017 · 22.4s · 34.3 tok/s
 
   ┃
   ┃  Use your question tool to ask me one question: which colour I want, with the options Red, Green and Blue. Do

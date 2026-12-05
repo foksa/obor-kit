@@ -50,8 +50,9 @@ The TUI's input area (the page may hide it, its own box being the input; details
 | pi | 3 rows: a `─` rule (cyan, `38;5;6`), the input row, a `─` rule; 2 status rows below | text: the last two full-width `─` rules; working writes `── ⠦ Working ──` into the top rule | on the input row, column 1 (drawn inverse, `7`) | no dialog |
 
 Every input area is told from text, so hc's text read suffices for this. Only Rex's `vt` gives a cursor row; it always
-falls on the input row, never at the top or bottom of the area. A typed draft was not probed: a longer input grows the
-box upward on every kind (not measured).
+falls on the input row, never at the top or bottom of the area. A typed draft was probed on herdr for Claude and
+OpenCode only: their boxes grow upwards with the draft (their Q9 samples); Codex's, pi's and the hc and Rex reads'
+drafts were not read.
 
 **Recommendation.** Read a styled snapshot where the terminal offers one, on the stream's existing one-second poll
 (`internal/web/session.go`: 60 lines a second, sent only when changed), and send it only when it changed, as the text
@@ -237,7 +238,8 @@ What the Answer panel (W4) can learn from each form:
 Owner 12-05: no typing in place; the page's box is the input, so the page may hide the TUI's own input box from the
 rendered screen. The question: can its rows be told on screen, from the top and the bottom, idle, working and at a
 dialog. The `scInput` lines of SC-L1 give the last rows of each state's styled read (the `-n` rows below count from
-the bottom). The samples are `<terminal>-<kind>-<idle|working|dialog>.*`.
+the bottom). The samples are `<terminal>-<kind>-<idle|working|dialog>.*`; Q9 adds the draft samples
+(`<terminal>-<kind>-draft-<n>.*`) and OpenCode's home screen (`herdr-opencode-home.*`).
 
 - **Claude** (identical on the three terminals): `-5` a full-width `─` rule (`38;2;136;136;136`), `-4` `❯ ` (the input
   row), `-3` a `─` rule, `-2` the status line (cwd, model, session title), `-1` the mode line (`⏵⏵ auto mode on`;
@@ -267,6 +269,14 @@ the bottom). The samples are `<terminal>-<kind>-<idle|working|dialog>.*`.
   indented two spaces, and the box grows upwards: the bottom rule and the two status rows stay put, the top rule
   rises one row per draft row (the empty box's top at row 35 of 41, a three-row draft's at 33). A box of several
   rows adds `ctrl+g to edit in Vim`, right-aligned on the row above the top rule. Ctrl+C clears the box.
+- **OpenCode with a draft** (Q9, herdr, no model call; `herdr-opencode-draft-1.*`, `-3.*`): the text typed and not sent
+  sits in the box's first row after `┃` and two spaces; a blank row pads the box above and below it, and the agent and
+  model row (`┃  Build · …`) stays the last `┃` row, the `╹▀▀▀` edge and the status row below it. Each further row
+  (Ctrl+J) is a row of its own, and the box grows upwards: the edge and the status row stay put, the top rises two rows
+  for a three-row draft (the empty box's top at row 33 of 40, a three-row draft's at 31); a one-row draft leaves the
+  box's height as it is. The home screen's empty box shows `Ask anything… "<hint>"`, its placeholder, in the middle
+  row (`herdr-opencode-home.*`). Ctrl+C clears the box. The transcript draws the user's messages with `┃` rows too, so
+  the box is the last `┃` run that ends at an edge.
 
 So the page can find the input area from text on every kind, and from the bottom up: the last frame (Claude's and
 pi's rule pair, OpenCode's `╹▀` edge, Codex's `› ` row) and the status rows below it. When the frame is not found (a
@@ -312,5 +322,5 @@ Facts are on the rows' lines. Sizes are bytes of the decoded content, gzip at th
   long session was not measured.
 - Claude's permission dialog (not reached under `--permission-mode auto`), OpenCode's permission dialog (OpenCode 2.2
   ran `touch ../file` unasked without `--auto`), agy.
-- The input area with a queued prompt, and a draft on Codex, OpenCode and pi, or on hc and Rex: only Claude's draft on
-  herdr was read (Q9).
+- The input area with a queued prompt, and a draft on Codex and pi, or on hc and Rex: Claude's and OpenCode's drafts on
+  herdr were read (Q9).
