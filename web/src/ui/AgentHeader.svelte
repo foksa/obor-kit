@@ -2,14 +2,16 @@
   // AgentHeader is the console's head: back to the project, the agent's name with its status dot, one status line
   // (role class, task chip and lane for a lane agent, the status in words with its age, and the status read's
   // staleness), Interrupt while it can (canInterruptNow: two taps on a touch screen, one click elsewhere) and the ⋯
-  // menu (how the screen is read, copy the screen's text, the "Reflow paragraphs" switch, the other view). Interrupt's
-  // send goes on the page's Writes, beside the slot's. The switch binds `reflow` and keeps the choice in this browser.
+  // menu (how the screen is read, copy the screen's shown rows as text, the "Reflow paragraphs" switch, the "Show its
+  // input box" switch while the screen has one, the other view). Interrupt's send goes on the page's Writes, beside the
+  // slot's. The reflow switch binds `reflow` and keeps the choice in this browser; the input box switch binds `show`
+  // (ScreenView's, for this page's life). Copy leaves out the hidden input area, as ScreenView draws it (`blocked`).
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import {
     Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuTrigger,
   } from "@ui-sdk/svelte/menu";
-  import { saveReflow, screenLine, type Screen } from "./ScreenView.svelte";
+  import { saveReflow, screenLine, shownText, type Screen } from "./ScreenView.svelte";
   import { callId, emptyWrites, unresolved, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
   import { agentStatusText, dur } from "../lib/format";
@@ -31,11 +33,14 @@
     writes?: Writes;
     newId?: () => string;
     reflow?: boolean;
+    show?: boolean;
+    blocked?: boolean;
   }
 
   let {
     project, agent, row, write, lane = "", stale = "", screen = null, view = undefined,
     writes = $bindable(emptyWrites()), newId = callId, reflow = $bindable(true),
+    show = $bindable(false), blocked = false,
   }: Props = $props();
 
   const ARM_MS = 3000; // a first tap on a touch screen arms Interrupt this long
@@ -65,7 +70,7 @@
   }
 
   function act(value: string) {
-    if (value === "copy") void navigator.clipboard?.writeText(screen?.text ?? "");
+    if (value === "copy") void navigator.clipboard?.writeText(screen ? shownText(screen, show, blocked) : "");
   }
 </script>
 
@@ -100,6 +105,14 @@
             </MenuItemIndicator>
             Reflow paragraphs
           </MenuCheckboxItem>
+          {#if screen?.chrome}
+            <MenuCheckboxItem value="show" bind:checked={show}>
+              <MenuItemIndicator keepMounted>
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>
+              </MenuItemIndicator>
+              Show its input box
+            </MenuCheckboxItem>
+          {/if}
         </MenuGroup>
         <MenuItem>
           {#snippet render({ props })}

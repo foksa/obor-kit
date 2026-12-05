@@ -147,6 +147,27 @@ describe("the agent console", () => {
     expect(button(target, "Chat"), "no Chat tab while the agent has no messages").toBeUndefined();
   });
 
+  test("the screen's Show and the ⋯ menu's Show its input box are one switch; at a dialog every row shows", async () => {
+    const { push } = web(lead({ prompt: true }));
+    const { target } = await render("pj-lead");
+    await push("screen", { agent: "pj-lead", text: "out\n───\n❯ hi\n───\nstatus", styled: "", format: "text", chrome: { from: 1, to: 5, draft: "hi" } });
+    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent);
+    expect(rows(), "the input area hidden").toEqual(["out"]);
+    expect(target.querySelector(".foot .foot-text")?.textContent).toBe("its input box: “hi” ·");
+    await push("status", lead({ prompt: true }, "blocked"));
+    expect(rows(), "blocked: every row").toEqual(["out", "───", "❯ hi", "───", "status"]);
+    expect(target.querySelector(".foot")).toBeNull();
+    await push("status", lead({ prompt: true }));
+    expect(rows(), "precondition: hidden again").toEqual(["out"]);
+    await click(button(target.querySelector<HTMLElement>(".foot")!, "Show"), "Show");
+    expect(rows()).toEqual(["out", "───", "❯ hi", "───", "status"]);
+    await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+    const item = [...document.querySelectorAll<HTMLElement>("[data-slot='menu-checkbox-item']")].find((e) => e.textContent?.includes("Show its input box"));
+    expect(item?.getAttribute("aria-checked"), "the menu's switch says so").toBe("true");
+    await click(item, "Show its input box");
+    expect(rows(), "the switch hides it again").toEqual(["out"]);
+  });
+
   test("picking a tab puts its view in the route, and the console keeps its draft across views", async () => {
     web(lead({ prompt: true }));
     const { target, props } = await render("pj-lead");

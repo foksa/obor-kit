@@ -19,7 +19,10 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function render(row: AgentRow | null, extra: { lane?: string; stale?: string; screen?: Screen; reflow?: boolean } = {}) {
+async function render(
+  row: AgentRow | null,
+  extra: { lane?: string; stale?: string; screen?: Screen; reflow?: boolean; show?: boolean; blocked?: boolean } = {},
+) {
   let ids = 0;
   const props = $state({
     project: "pj", agent: row?.name || "pj-lead", row, write: writeTo(createClient(), "pj"), newId: () => `id-${++ids}`,
@@ -79,6 +82,49 @@ describe("AgentHeader", () => {
     const label = document.querySelector("[data-slot='menu-group-label']");
     expect(label?.textContent).toBe("Screen: styled");
     expect(label?.parentElement?.textContent).toContain("Copy screen");
+  });
+
+  test("Copy screen writes the shown rows: those above the hidden input area, every row once shown or at a dialog", async () => {
+    stubBrowser();
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const screen: Screen = { text: "out\nmore\n───\n❯ draft\n───\nstatus", styled: "", format: "text", chrome: { from: 2, to: 6, draft: "draft" } };
+    const { target, props } = await render(lead({}), { screen });
+    const copy = async () => {
+      await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+      await click([...document.querySelectorAll<HTMLElement>("[data-slot='menu-item']")].find((e) => e.textContent?.trim() === "Copy screen"), "Copy screen");
+    };
+    await copy();
+    expect(writeText).toHaveBeenLastCalledWith("out\nmore");
+    props.show = true;
+    await flush();
+    await copy();
+    expect(writeText).toHaveBeenLastCalledWith(screen.text);
+    props.show = false;
+    props.blocked = true;
+    await flush();
+    await copy();
+    expect(writeText).toHaveBeenLastCalledWith(screen.text);
+    expect(writeText).toHaveBeenCalledTimes(3);
+  });
+
+  test("the ⋯ menu's Show its input box switch is there while the screen has one, and binds show", async () => {
+    stubBrowser();
+    const switchItem = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-slot='menu-checkbox-item']")].find((e) => e.textContent?.includes("Show its input box"));
+    const { target, props } = await render(lead({}), { screen: { text: "a\nb", styled: "", format: "text" }, show: false });
+    const trigger = () => target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined;
+    await click(trigger(), "the ⋯ trigger");
+    expect(document.querySelector("[data-slot='menu-checkbox-item']"), "precondition: the menu is open").not.toBeNull();
+    expect(switchItem(), "no input box: no switch").toBeUndefined();
+    await click(trigger(), "the ⋯ trigger");
+    expect(document.querySelector("[data-slot='menu-checkbox-item']"), "precondition: the menu is closed").toBeNull();
+    props.screen = { text: "a\nb", styled: "", format: "text", chrome: { from: 1, to: 2, draft: "" } };
+    await flush();
+    await click(trigger(), "the ⋯ trigger");
+    expect(switchItem()?.getAttribute("aria-checked")).toBe("false");
+    await click(switchItem(), "Show its input box");
+    expect(props.show).toBe(true);
   });
 
   test("the ⋯ menu's Reflow paragraphs switch, on by default, turns reflow off and this browser keeps the choice", async () => {

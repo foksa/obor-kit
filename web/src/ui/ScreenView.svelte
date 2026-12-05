@@ -32,8 +32,23 @@
     return (s.format === "ansi" || s.format === "vt") && s.styled ? "Screen: styled" : "Screen: text (hc gives no colours)";
   }
 
+  // hiddenFrom is the first row the view hides: the input area's top while the screen has one, it is not shown and the
+  // agent is not at a dialog (null: nothing is hidden).
+  export function hiddenFrom(s: Screen | null, show: boolean, blocked: boolean): number | null {
+    return s?.chrome && !show && !blocked ? s.chrome.from : null;
+  }
+
+  // shownText is the screen's text as the view draws it: every row, or the rows above its hidden input area.
+  export function shownText(s: Screen, show: boolean, blocked: boolean): string {
+    const from = hiddenFrom(s, show, blocked);
+    return from === null ? s.text : s.text.split("\n").slice(0, from).join("\n");
+  }
+
+  const sameChrome = (a: Screen["chrome"], b: Screen["chrome"]) =>
+    a === b || (!!a && !!b && a.from === b.from && a.to === b.to && a.draft === b.draft);
   const same = (a: Screen | null, b: Screen | null) =>
-    a === b || (!!a && !!b && a.text === b.text && a.styled === b.styled && a.format === b.format);
+    a === b ||
+    (!!a && !!b && a.text === b.text && a.styled === b.styled && a.format === b.format && sameChrome(a.chrome, b.chrome));
 
   // keyed gives each row a key from its content (and its place among equal rows): a repaint keeps every unchanged
   // row's element and replaces only the rows that changed.
@@ -112,9 +127,12 @@
   // fewer cells than the screen's widest row, with reflow on, the rows the TUI broke at its width are drawn as
   // paragraphs (reflow.ts) with a hanging indent at their text column, wrapping at the block's width; every other row
   // is drawn as before, and with wrap off each run of such rows scrolls sideways on its own. The input area (chrome)
-  // and the marked dialog stay rows.
+  // and the marked dialog stay rows. The input area is hidden behind a foot bar (quoting a draft typed in the terminal)
+  // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog); while held, a screen
+  // whose drawn rows are unchanged (a status row ticking under the bar) is not counted.
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
+  import { Button } from "@ui-sdk/svelte/button";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
   import {
     createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
@@ -128,10 +146,13 @@
     wrap?: boolean;
     mark?: Mark | null;
     reflow?: boolean;
+    show?: boolean;
+    blocked?: boolean;
   }
 
   let {
     screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null, reflow = true,
+    show = $bindable(false), blocked = false,
   }: Props = $props();
 
   const area = createScrollAreaController();
@@ -143,11 +164,19 @@
 
   const following = () => area.isSticking() || area.isAtEnd();
 
+  // drawnOf is what a screen would draw now, to compare: its rows above the hidden input area
+  function drawnOf(s: Screen): string {
+    const rs = screenRows(s);
+    const from = hiddenFrom(s, show, blocked);
+    return JSON.stringify(from === null ? rs : rs.slice(0, from));
+  }
+
   function take(s: Screen | null) {
     if (same(s, newest)) return;
+    const prev = newest;
     newest = s;
     if (shown !== null && s !== null && !following()) {
-      held++;
+      if (prev === null || drawnOf(prev) !== drawnOf(s)) held++;
       return;
     }
     catchUp();
@@ -168,8 +197,10 @@
     if (held && following()) catchUp();
   }
 
+  // cut is the first hidden row (null: every row is drawn); the rows from it on give way to the foot bar
+  const cut = $derived(hiddenFrom(shown, show, blocked));
   const shownRows = $derived(shown === null ? null : screenRows(shown));
-  const drawn = $derived(shownRows === null ? null : keyed(shownRows));
+  const drawn = $derived(shownRows === null ? null : keyed(shownRows).slice(0, cut ?? undefined));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 
   // cells is how many of the screen font's cells a line of the block holds (0: not measured, as before a layout)
@@ -191,11 +222,16 @@
     return () => seen.disconnect();
   });
   // kept is the rows that stay rows: the input area and the marked dialog; reflowed the screen as paragraphs and
-  // strips of rows, while reflow is on and the block holds fewer cells than the screen's widest row (null: by row)
+  // strips of rows, while reflow is on and the block holds fewer cells than the screen's widest row (null: by row). The
+  // whole screen is reflowed (its width is the TUI's, the input area's rules included) and the hidden rows dropped after.
   const kept = $derived<Range[]>([shown?.chrome, mark].filter((r): r is Range => !!r));
   const reflowed = $derived(
-    reflow && shownRows !== null && cells > 0 && cells < screenWidth(shownRows) ? grouped(shownRows, kept) : null,
+    reflow && shownRows !== null && cells > 0 && cells < screenWidth(shownRows) ? above(grouped(shownRows, kept), cut) : null,
   );
+  function above(gs: Group[], to: number | null): Group[] {
+    if (to === null) return gs;
+    return gs.map((g) => ({ ...g, items: g.items.filter((it) => it.i < to) })).filter((g) => g.items.length > 0);
+  }
 
   // the design's phone breakpoint (App.svelte's narrow)
   const phone = new MediaQuery("max-width: 700px");
@@ -248,6 +284,13 @@
     <ScrollAreaScrollToEnd class="btn sm screen-end">Live ↓{held ? ` · ${held} ${held === 1 ? "update" : "updates"}` : ""}</ScrollAreaScrollToEnd>
     {#if stale}<p class="screen-stale" role="status"><span class="ld"></span><span>screen not read: {stale}</span></p>{/if}
   </ScrollArea>
+  {#if cut !== null && shown?.chrome}
+    <div class="foot term" data-draft={shown.chrome.draft ? "" : undefined}>
+      {#if shown.chrome.draft}<p class="foot-text">its input box: “<span class="draft">{shown.chrome.draft}</span>” ·</p>
+      {:else}<p class="foot-text">its input box and status rows · hidden</p>{/if}
+      <Button class="btn sm ghost foot-show" onclick={() => (show = true)}>Show</Button>
+    </div>
+  {/if}
 </div>
 <LinkSheet link={tapped?.link ?? null} onclose={() => (tapped = null)} />
 
@@ -321,4 +364,14 @@
     border: 1px solid color-mix(in srgb, var(--wait) 45%, var(--line)); overflow-wrap: anywhere;
   }
   .ld { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); flex: none; }
+  /* the hidden input area's place: a 28 px bar at the block's foot under a dashed hairline, on the terminal surface;
+     a draft is quoted on one line, cut with an ellipsis inside its quotes */
+  .foot {
+    display: flex; align-items: center; gap: 8px; flex: none; height: 28px; padding: 0 4px 0 var(--term-gutter);
+    background: var(--term-bg); border-top: 1px dashed var(--line-strong); font-size: 12px;
+  }
+  .foot-text { display: flex; min-width: 0; margin: 0; white-space: nowrap; color: var(--faint); }
+  .foot[data-draft] .foot-text { color: var(--fg-2); }
+  .draft { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .foot :global(.foot-show) { flex: none; }
 </style>

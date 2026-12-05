@@ -60,6 +60,10 @@
   const row = $derived(session.row);
   // the ⋯ menu's "Reflow paragraphs": on unless this browser kept it off
   let reflow = $state(reflowSaved());
+  // the screen's input box shown (its foot bar's Show and the ⋯ menu's switch) for this page's life; nothing is hidden
+  // at a dialog
+  let showChrome = $state(false);
+  const blocked = $derived(row?.status === "blocked");
   // Chat shows once the agent has messages to read; until then its route shows the screen
   const tab = $derived(view === "history" ? "history" : "screen");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
@@ -69,7 +73,7 @@
 
 <Tabs class="agent-console" value={tab} onValueChange={pick}>
   <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
-    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow />
+    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} {blocked} />
 
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
@@ -85,7 +89,8 @@
 
   <div class="body" data-rail={tab === "screen" ? "" : undefined}>
     <TabsPanel value="screen" class="pane screen-pane">
-      <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow} />
+      <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow}
+        bind:show={showChrome} {blocked} />
     </TabsPanel>
     <TabsPanel value="history" class="pane history-pane">
       {#if ended.length}
