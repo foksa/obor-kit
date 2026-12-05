@@ -7,8 +7,10 @@ package web
 // agent is unknown), not_identified (the project or the agent's pane is not identified) and disabled (the read cannot
 // run: no screen reader, a terminal that is unreachable, or a request it cannot take); the writes' routes add blocked,
 // stopped, serve_down and too_long. The list and a stream's start refuse serve_down while the project's serve is down
-// or answers for another project, and a live stream says unavailable {code, error} when a read fails, then sends the
-// current status and screen again once it can read them. No pane, tab, kind or terminal is an input.
+// or answers for another project, and a live stream says unavailable {code, read, error} when a read fails. That event
+// invalidates the value of the read it names only (status or screen); each value is current again when its own event
+// arrives, and the stream sends the current status and screen again once it can read them. No pane, tab, kind or
+// terminal is an input.
 
 import (
 	"context"
@@ -88,11 +90,19 @@ type ScreenText struct {
 	Text  string `json:"text"`
 }
 
-// Unavailable is a stream's unavailable event: the state could not be read now, with its cause's code from the closed
-// set and the prose that says why. The stream sends it once per failure spell, and sends the current status and screen
-// again when the read recovers.
+// The stream's reads: an unavailable event names the read that failed.
+const (
+	readStatus = "status"
+	readScreen = "screen"
+)
+
+// Unavailable is a stream's unavailable event: the read that could not run now, with its cause's code from the closed
+// set and the prose that says why. An unavailable invalidates that read's value only; each value is current again
+// when its own event (status or screen) arrives. The stream sends it once per failure spell, and sends the current
+// status and screen again when the read recovers.
 type Unavailable struct {
 	Code  string `json:"code"`
+	Read  string `json:"read"`
 	Error string `json:"error"`
 }
 
@@ -167,10 +177,12 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 
 // streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>: a server-sent stream of the agent's state. It polls
 // the view and the screen about once a second while the client stays, sends `status` with an AgentRow (the first, and
-// each change), and `screen` with a ScreenText (the first, and only when the text changed). A read that fails, or a row
-// that leaves the view, sends `unavailable` with the cause's code once per failure spell; the first successful read
-// after it sends the current status and screen again, even unchanged. The start refuses a down or foreign serve with
-// serve_down and an agent the view does not list with no_agent.
+// each change), and `screen` with a ScreenText (the first, and only when the text changed). A read that fails, a serve
+// that is down or answers for another project, or a row that leaves the view, sends `unavailable` with the cause's code
+// and the read it names (status or screen) once per failure spell. An unavailable invalidates that read's value only;
+// each value is current again when its own event arrives, and the first successful read after the spell sends the
+// current status and screen again, even unchanged. The start refuses a down or foreign serve with serve_down and an
+// agent the view does not list with no_agent.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
 	if !ok {
@@ -232,19 +244,23 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case err != nil:
 			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Error: err.Error()}) {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeDisabled, Read: readStatus, Error: err.Error()}) {
+					return
+				}
+				reset()
+			}
+			failingStatus = true
+		case serveDown(v):
+			if !failingStatus {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeServeDown, Read: readStatus, Error: serveDownMsg(v)}) {
 					return
 				}
 				reset()
 			}
 			failingStatus = true
 		case !found:
-			code, msg := codeNoAgent, "no such agent: "+agent
-			if serveDown(v) {
-				code, msg = codeServeDown, serveDownMsg(v)
-			}
 			if !failingStatus {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: code, Error: msg}) {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: codeNoAgent, Read: readStatus, Error: "no such agent: " + agent}) {
 					return
 				}
 				reset()
@@ -264,7 +280,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		cancel()
 		if err != nil {
 			if !failingScreen {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Error: err.Error()}) {
+				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Read: readScreen, Error: err.Error()}) {
 					return
 				}
 				reset()
