@@ -1,7 +1,8 @@
 <script lang="ts">
   // The fleet, obor web's home: what runs now across every project (the busy lanes with their tasks, the agents at
   // work — the lead and the role agents —, the steps running), the counts across them, a card per project (its open
-  // review and the role agents at work on a brief, the agents waiting for the owner's input), and their events
+  // review and the role agents at work on a brief, the agents waiting for the owner's input, each chip labelled Answer
+  // and opening its console), and their events
   // together.
   import { onDestroy } from "svelte";
   import { projects, holdProjects } from "../lib/projects.svelte";
@@ -140,7 +141,7 @@
             {#if p.waiting?.length}
               <div class="waiting" aria-label="Waiting for you">
                 {#each p.waiting as w (w.agent)}
-                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /></a>
+                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /><span class="act">Answer</span></a>
                 {/each}
               </div>
             {/if}
@@ -227,6 +228,7 @@
   .err { margin: 0; color: var(--bad); }
   .waiting { display: flex; flex-wrap: wrap; gap: 6px; margin-top: -4px; }
   .wait { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+  .wait .act { flex: none; font-size: 12px; font-weight: 600; color: var(--accent); }
   .owner { margin: 0; color: var(--wait); font-weight: 500; }
   .strip { display: flex; gap: 4px; }
   .lane-dot {
