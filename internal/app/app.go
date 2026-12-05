@@ -242,6 +242,9 @@ type proj struct {
 	cuts map[event.Key]*cutWait
 	// laneAdds: serve's add of each configured lane's missing worktree, by lane (laneadd.go). Under mu.
 	laneAdds map[string]*laneAdd
+	// calling: the owner prompts and interrupts in flight, by <method>.<call id>: a request with a key in flight
+	// waits for its answer (joinCall, callclaim.go). Under mu.
+	calling map[string]*callClaim
 	// reg, out, night: the identity table (package identity), the lines to the project's agents (package outbox;
 	// delivered by deliver.go) and the nightly full check (nightly.go): each folds its records itself
 	// and keeps live state beside them.
