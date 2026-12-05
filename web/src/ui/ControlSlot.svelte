@@ -27,19 +27,35 @@
   export const canInterruptNow = (row: AgentRow | null) =>
     !!row?.can.interrupt && (row.status === "working" || row.status === "blocked");
 
-  // A blocked refusal never shows on the status line: while blocked the slot's Answer line says it, and once the
-  // status is no longer blocked its cause has ended.
-  const shows = (s: Sent) => !(s.state === "refused" && s.code === "blocked");
   const open = (s: Sent) => s.state === "pending" || s.state === "indeterminate";
+  const blocked = (s: Sent) => s.state === "refused" && s.code === "blocked";
+  // by default a blocked refusal is the Answer line's to say, so the status line hides it
+  const answerOnly = (s: Sent) => !blocked(s);
 
   // shownSend is the one send the status line shows: the newest (last's) unless another may still land, which then
-  // waits for the owner in its place.
-  export function shownSend(w: Writes, last: Target | null): Sent | null {
-    const all = Object.values(w.sent).filter(shows);
+  // waits for the owner in its place. keep narrows what may show (the slot's waiting blocked refusal).
+  export function shownSend(w: Writes, last: Target | null, keep: (s: Sent) => boolean = answerOnly): Sent | null {
+    const all = Object.values(w.sent).filter(keep);
     const newest = last ? all.find((s) => targetKey(s.target) === targetKey(last)) ?? null : null;
     const waiting = all.filter(open);
     if (newest && (open(newest) || !waiting.length)) return newest;
     return waiting[0] ?? newest;
+  }
+
+  // BLOCKED_MS is how long a blocked refusal waits, with no blocked row in sight, for the stream to report the dialog.
+  const BLOCKED_MS = 5000;
+
+  // Wait follows one blocked refusal off the status line: the send it belongs to, when the refusal arrived, whether a
+  // blocked row has been seen, and whether it is cleared. It shows until the Answer line takes over (a blocked row),
+  // and clears when that blocked state ends; with no blocked row ever, the first non-blocked status after BLOCKED_MS
+  // clears it.
+  interface Wait { callId: string; at: number; blocked: boolean; cleared: boolean }
+
+  function advanceWait(w: Wait | undefined, s: Sent, status: string, now: number): Wait {
+    if (!w || w.callId !== s.callId) return { callId: s.callId, at: now, blocked: status === "blocked", cleared: false };
+    if (status === "blocked") return w.blocked ? w : { ...w, blocked: true };
+    if (w.cleared || (now - w.at < BLOCKED_MS && !w.blocked)) return w;
+    return { ...w, cleared: true };
   }
 
   // submit is a new send (or a retry, with its own id) of text to t from the console: the settled outcomes of other
@@ -61,6 +77,7 @@
   // control the agent takes now (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
   // resume draft stays with its task; while a target's last send is unresolved its Send or Resume sends nothing:
   // Retry it (same call id), or Dismiss it to send anew.
+  import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import { callId, draftOf, emptyWrites, sentTo, setDraft, targetLabel } from "../client/session";
   import { href } from "../lib/route";
@@ -99,7 +116,35 @@
   const send = (t: Target, text: string) => submit(get, set, setLast, write, t, text, newId());
   const retry = (s: Sent) => submit(get, set, setLast, write, s.target, s.text, s.callId);
 
-  const shown = $derived(shownSend(writes, last));
+  // a blocked refusal shows on the status line until a row reports blocked (the Answer line takes over); every new
+  // row is a status, so the 5 s clear happens at a status. The plain seen copy keeps the effect's write from feeding
+  // it back.
+  let waits = $state<Record<string, Wait>>({});
+  let seen: Record<string, Wait> = {};
+  let prevRow: AgentRow | null | undefined;
+  $effect(() => {
+    const sent = writes.sent;
+    const current = row;
+    untrack(() => {
+      const now = Date.now();
+      const status = current?.status ?? "";
+      const fresh = current !== prevRow;
+      const next: Record<string, Wait> = {};
+      for (const [k, s] of Object.entries(sent)) {
+        if (!blocked(s)) continue;
+        const w = seen[k];
+        next[k] = w && w.callId === s.callId && !fresh && status !== "blocked" ? w : advanceWait(w, s, status, now);
+      }
+      prevRow = current;
+      seen = next;
+      waits = next;
+    });
+  });
+
+  // a blocked refusal shows while its row is not blocked and its wait has not cleared
+  const keep = (s: Sent) =>
+    !blocked(s) || (row?.status !== "blocked" && !waits[targetKey(s.target)]?.cleared);
+  const shown = $derived(shownSend(writes, last, keep));
   // the outcome names its target unless that target's control is on screen now
   const labelled = $derived.by(() => {
     if (!shown) return false;

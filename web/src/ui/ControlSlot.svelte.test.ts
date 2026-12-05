@@ -19,6 +19,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -174,21 +175,78 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(area(target, "Prompt pj-lead").value).toBe("");
   });
 
-  test("a blocked refusal never shows on the status line: no Retry, the text kept, Send live once the status is not blocked", async () => {
+  test("a blocked refusal shows until the Answer line takes over: no Retry, the text kept, Send live once the status is not blocked", async () => {
     const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
-    const { target, props } = await render(lead({ prompt: true }));
+    const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(sent.length, "the send went").toBe(1);
-    expect(outcomes(target), "dropped: the Answer line says it while blocked").toEqual([]);
+    expect(outcomes(target), "the waiting refusal shows").toEqual(["Waiting at a dialog: answer it in the terminal."]);
     expect(button(target, "Retry"), "a refusal is not retried").toBeUndefined();
     props.row = lead({ prompt: true }, "blocked");
     await flush();
+    expect(outcomes(target), "the Answer line says it while blocked").toEqual([]);
     expect(target.textContent).toContain("Waiting at a dialog: answer it in the terminal.");
-    props.row = lead({ prompt: true });
+    props.row = lead({ prompt: true }, "working");
     await flush();
+    expect(outcomes(target), "the blocked state ended: cleared").toEqual([]);
     expect(area(target, "Prompt pj-lead").value, "the refused text stays").toBe("hi");
     await click(button(target, "Send"), "Send");
     expect(sent.map((w) => w.body.call_id), "Send is live: a new call").toEqual(["id-1", "id-2"]);
+  });
+
+  test("a blocked refusal shows on the status line while the row still works, its draft kept", async () => {
+    serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
+    const { target } = await render(lead({ prompt: true }, "working"));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    expect(target.querySelector("[data-code='blocked']")?.getAttribute("data-state")).toBe("refused");
+    expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
+  });
+
+  test("the row's blocked status gives the Answer line the refusal's place", async () => {
+    serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
+    const { target, props } = await render(lead({ prompt: true }, "working"));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    props.row = lead({ prompt: true }, "blocked");
+    await flush();
+    expect(control(target)).toBe("answer");
+    expect(outcomes(target), "the refusal leaves the status line").toEqual([]);
+    expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toContain("Waiting at a dialog");
+  });
+
+  test("the blocked state ending clears the refusal and makes Send live, the draft kept", async () => {
+    const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
+    const { target, props } = await render(lead({ prompt: true }, "working"));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    props.row = lead({ prompt: true }, "blocked");
+    await flush();
+    expect(control(target)).toBe("answer");
+    props.row = lead({ prompt: true }, "working");
+    await flush();
+    expect(outcomes(target), "cleared").toEqual([]);
+    expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
+    expect(button(target, "Send").disabled, "Send is live").toBe(false);
+    await click(button(target, "Send"), "Send");
+    expect(sent.map((w) => w.body.call_id), "a new send goes").toEqual(["id-1", "id-2"]);
+  });
+
+  test("with no blocked row, the refusal clears at the first non-blocked status after 5 s", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-05T10:00:00Z"));
+    serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
+    const { target, props } = await render(lead({ prompt: true }, "working"));
+    await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
+    expect(outcomes(target)).toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    props.row = lead({ prompt: true }, "working");
+    await flush();
+    expect(outcomes(target), "still waiting inside 5 s").toEqual(["Waiting at a dialog: answer it in the terminal."]);
+    vi.setSystemTime(new Date(Date.now() + 5000));
+    props.row = lead({ prompt: true }, "working");
+    await flush();
+    expect(outcomes(target), "the next status after 5 s clears it").toEqual([]);
+    expect(button(target, "Send").disabled, "Send is live").toBe(false);
   });
 
   test("a resume answered after its task ended shows its outcome, labelled, until dismissed", async () => {
