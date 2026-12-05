@@ -5,14 +5,14 @@
   // menu (how the screen is read, copy the screen's shown rows as text, the "Reflow paragraphs" switch, the "Show its
   // input box" switch while the screen has one, the other view). Interrupt's send goes on the page's Writes, beside the
   // slot's. The reflow switch binds `reflow` and keeps the choice in this browser; the input box switch binds `show`
-  // (ScreenView's, for this page's life). Copy copies the screen as ScreenView draws it (copyText): the hidden input
-  // area left out (`blocked`), and reflowed on a block `cells` wide (ScreenView's, bound out) a paragraph as one line.
+  // (ScreenView's, for this page's life). Copy screen writes what `copy` gives (ScreenView's, bound out: the screen on
+  // view as it is drawn, the held one while scrolled up) and is off while no screen view is there to copy.
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import {
     Menu, MenuCheckboxItem, MenuContent, MenuGroup, MenuGroupLabel, MenuItem, MenuItemIndicator, MenuTrigger,
   } from "@ui-sdk/svelte/menu";
-  import { copyText, saveReflow, screenLine, type Screen } from "./ScreenView.svelte";
+  import { saveReflow, screenLine, type Screen } from "./ScreenView.svelte";
   import { callId, emptyWrites, unresolved, type Target, type Write, type Writes } from "../client/session";
   import type { AgentRow } from "../client/types";
   import { agentStatusText, dur } from "../lib/format";
@@ -35,14 +35,13 @@
     newId?: () => string;
     reflow?: boolean;
     show?: boolean;
-    blocked?: boolean;
-    cells?: number;
+    copy?: (() => string) | null;
   }
 
   let {
     project, agent, row, write, lane = "", stale = "", screen = null, view = undefined,
     writes = $bindable(emptyWrites()), newId = callId, reflow = $bindable(true),
-    show = $bindable(false), blocked = false, cells = 0,
+    show = $bindable(false), copy = null,
   }: Props = $props();
 
   const ARM_MS = 3000; // a first tap on a touch screen arms Interrupt this long
@@ -72,7 +71,7 @@
   }
 
   function act(value: string) {
-    if (value === "copy") void navigator.clipboard?.writeText(screen ? copyText(screen, { show, blocked, reflow, cells }) : "");
+    if (value === "copy" && copy) void navigator.clipboard?.writeText(copy());
   }
 </script>
 
@@ -100,7 +99,7 @@
       <MenuContent>
         <MenuGroup>
           {#if screen}<MenuGroupLabel class="form">{screenLine(screen)}</MenuGroupLabel>{/if}
-          <MenuItem value="copy" disabled={screen === null}>Copy screen</MenuItem>
+          <MenuItem value="copy" disabled={screen === null || !copy}>Copy screen</MenuItem>
           <MenuCheckboxItem value="reflow" bind:checked={reflow} onCheckedChange={saveReflow}>
             <MenuItemIndicator keepMounted>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>
