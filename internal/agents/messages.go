@@ -1,6 +1,8 @@
 package agents
 
 import (
+	"regexp"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -32,7 +34,8 @@ type Message struct {
 }
 
 // MessagesOf is k's chat rows of chunk (whole lines), every tool and result Text cut to MessageCut whatever the kind
-// returned: the one call every caller uses. known false: no line of chunk is of k's format, or k has no Caps.Messages
+// returned: the one call every caller uses. A tool's Text is first made one line (oneLine), so a multiline command or
+// newline-joined paths stay a summary. known false: no line of chunk is of k's format, or k has no Caps.Messages
 // (such a kind is never asked).
 func MessagesOf(k Kind, chunk []byte) (msgs []Message, known bool) {
 	if !k.Caps().Messages {
@@ -40,11 +43,22 @@ func MessagesOf(k Kind, chunk []byte) (msgs []Message, known bool) {
 	}
 	msgs, known = k.Messages(chunk)
 	for i := range msgs {
-		if r := msgs[i].Role; r == RoleTool || r == RoleResult {
+		switch msgs[i].Role {
+		case RoleTool:
+			msgs[i].Text, msgs[i].Cut = cutText(oneLine(msgs[i].Text), MessageCut)
+		case RoleResult:
 			msgs[i].Text, msgs[i].Cut = cutText(msgs[i].Text, MessageCut)
 		}
 	}
 	return msgs, known
+}
+
+// lineBreaks is a run of line breaks (CRLF, CR or LF) in a tool row's text.
+var lineBreaks = regexp.MustCompile(`[\r\n]+`)
+
+// oneLine is s as one line: each run of line breaks becomes " ⏎ ", and leading and trailing space is trimmed.
+func oneLine(s string) string {
+	return strings.TrimSpace(lineBreaks.ReplaceAllString(s, " ⏎ "))
 }
 
 // cutText is s cut to at most max bytes at a UTF-8 boundary, and whether it was cut.
