@@ -151,6 +151,7 @@ func claudeLive(l *lab, turn bool) {
 	ccL7(l, pane, turn)
 	ccL9(l, pane, turn)
 	ccL10(l, pane)
+	ccL11(l, pane, turn)
 	out.note("claude: ~/.claude.json keeps a trust entry for " + link + " (" + l.lane + "); Claude's trust dialog writes it (known leftover, deep dive §6)")
 }
 
@@ -758,6 +759,65 @@ func ccL10(l *lab, pane string) {
 		report("PASS", "CC-L10", fact, where)
 	} else {
 		report("FAIL", "CC-L10", fact, where)
+	}
+}
+
+// ccL11 (TURN=1): a worker's start as obor launches one (config.Model.Launch with the real kit, as CC-L10) sees the
+// project's ui-sdk skill in the lab's lane (live_skill.go): Claude reads .claude/skills, the symlink to
+// .agents/skills, under the worker's --setting-sources project,local.
+func ccL11(l *lab, pane string, turn bool) {
+	where := at(claudeStart, "func start(") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
+	if !turn {
+		report("SKIP", "CC-L11", "needs TURN=1 (a model call)", where)
+		return
+	}
+	if err := l.installSkill(); err != nil {
+		report("FAIL", "CC-L11", err.Error(), where)
+		return
+	}
+	real, err := l.realKit()
+	if err != nil {
+		report("FAIL", "CC-L11", "the repository's own obor is not built: "+err.Error(), where)
+		return
+	}
+	if err := l.startStubServe(); err != nil {
+		report("FAIL", "CC-L11", err.Error(), where)
+		return
+	}
+	model, ok := liveModel("claude")
+	if !ok {
+		report("FAIL", "CC-L11", "obor init's starter list has no claude model", where)
+		return
+	}
+	m, ok := l.config().Model(model)
+	if !ok {
+		report("FAIL", "CC-L11", "the lab project's config has no model "+model, where)
+		return
+	}
+	k := kindOf("claude")
+	sid := uuid()
+	launch, err := m.Launch("worker", agents.Start{Agent: "live", Kit: real, Dir: l.lane, Root: l.main, Env: l.envOf,
+		Session: sid, WriteState: project.StateWriter(l.main)})
+	if err != nil {
+		report("FAIL", "CC-L11", "the worker launch of "+model+": "+err.Error(), where)
+		return
+	}
+	t0 := time.Now()
+	s := l.start("conf-claude-skill", "claude", pane, launch.Args, 30*time.Second)
+	if l.readyAfter(s, t0, "idle") == 0 {
+		report("FAIL", "CC-L11", "claude did not come up for the worker launch: "+answer(s)+"; "+tail(l.visible(pane), 6), where)
+		l.stopAgent(pane)
+		return
+	}
+	path := k.Transcript(l.envOf, sid)
+	fact, ok := l.skillTurn(pane, func() string { return transcripts(path) })
+	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	if ok {
+		report("PASS", "CC-L11", fact, where)
+	} else {
+		report("FAIL", "CC-L11", fact, where)
 	}
 }
 

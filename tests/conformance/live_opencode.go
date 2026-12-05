@@ -114,12 +114,14 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L5", "session.execution.* reaching the plugin and OBOR_OPENCODE_MODEL's switch need TURN=1", at(opencodeGo, "const ModelVar"))
 		report("SKIP", "OC-L6", "needs TURN=1 (a model call that uses the tool)", at("internal/mcp/mcp.go", "func Serve")+", T-898")
 		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) interrupt("))
+		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
 		hL14(l, "opencode", pane, nil, turn)
 		return
 	}
 	l.opencodeAuth(xdg)
 	ocTurn(l, pane, argv, xdg, st)
 	ocL6(l, pane, xdg, st)
+	ocL9(l, pane, xdg, st)
 	// H-L14: a start with a first prompt that keeps opencode working, then the same right after its exit.
 	if prompted, err := agents.StartOf(k, agents.Start{Args: []string{"--standalone"}, Prompt: hL14Prompt}); err != nil {
 		report("FAIL", "H-L14", "opencode: the first-prompt start: "+err.Error(), at(opencodeGo, "func start("))
@@ -453,6 +455,48 @@ func ocL6(l *lab, pane string, xdg map[string]string, st agents.Stop) {
 		report("PASS", "OC-L6", fact, where)
 	} else {
 		report("FAIL", "OC-L6", fact, where)
+	}
+}
+
+// ocL9 (TURN=1): the lane worker opencode started as obor launches it (ocWorker, as OC-L6) sees the project's ui-sdk
+// skill in the lab's lane (live_skill.go). obor's start sets OPENCODE_DISABLE_CLAUDE_CODE_SKILLS, which hides
+// .claude/skills, so the skill reaches it only through .agents/skills.
+func ocL9(l *lab, pane string, xdg map[string]string, st agents.Stop) {
+	where := at(opencodeGo, "const SkillsVar") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
+	if err := l.installSkill(); err != nil {
+		report("FAIL", "OC-L9", err.Error(), where)
+		return
+	}
+	argv, why, whereWhy := l.ocWorker(pane, xdg)
+	if why != "" {
+		report("FAIL", "OC-L9", why, cmp.Or(whereWhy, where))
+		return
+	}
+	t0 := time.Now()
+	s := l.start("conf-opencode-skill", "opencode", pane, argv, 30*time.Second)
+	reportStart("opencode skill", s, l.readyAfter(s, t0, "idle"))
+	if l.atShell(pane) {
+		report("FAIL", "OC-L9", "opencode did not start: "+tail(l.screen(pane), 6), where)
+		return
+	}
+	dir := filepath.Join(xdg["XDG_DATA_HOME"], "opencode")
+	var readErr error
+	fact, ok := l.skillTurn(pane, func() string {
+		var s string
+		s, readErr = opencodeParts(dir)
+		return s
+	})
+	poll(60*time.Second, func() bool { a, err := l.agent(pane); return err == nil && a.Status == "idle" })
+	if code, err := l.quit(pane, st); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	if !ok && readErr != nil {
+		fact += "; the store could not be read: " + readErr.Error()
+	}
+	if ok {
+		report("PASS", "OC-L9", fact, where)
+	} else {
+		report("FAIL", "OC-L9", fact, where)
 	}
 }
 

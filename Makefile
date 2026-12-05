@@ -47,7 +47,7 @@ GOARCH_LIST := arm64 amd64
 # (plugin.Local), not shipped as their own binaries.
 RELEASE_BINARIES := obor
 
-.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release ship publish clean web web-dev web-test
+.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release ship publish clean web web-dev web-test web-skill
 
 # build writes OUT (obor; the kit's kinds are linked into it).
 build:
@@ -358,3 +358,10 @@ web-dev:
 # web-test is the page's own tests (Vitest) and type check.
 web-test:
 	cd web && npm run check && npm test
+
+# web-skill copies the ui-sdk skill of the installed @ui-sdk/core (web/node_modules, after make web) into
+# .agents/skills/ui-sdk: run it after a version bump of the @ui-sdk pins and commit the skill with them.
+web-skill:
+	test -d web/node_modules/@ui-sdk/core/skills/ui-sdk
+	rm -rf .agents/skills/ui-sdk
+	cp -R web/node_modules/@ui-sdk/core/skills/ui-sdk .agents/skills/ui-sdk

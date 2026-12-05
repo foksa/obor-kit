@@ -120,6 +120,9 @@ func codexLive(l *lab, turn bool) {
 	// 4: the repository's own server: CX-L3 reads the first turn's rollout.
 	cxL4(l, pane, codexHome, turn)
 
+	// 4b: the project's skill on the shipped worker start (CX-L5).
+	cxL5(l, pane, codexHome, turn)
+
 	// 5: H-L14: a start with a first prompt that keeps codex working, then the same right after its exit.
 	l.stopAgent(pane)
 	hL14(l, "codex", pane, codexArgv(k, agents.Start{Kit: l.kit, Args: []string{"--strict-config"}, Prompt: hL14Prompt}),
@@ -187,6 +190,57 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 		report("PASS", "CX-L4", fact, where)
 	} else {
 		report("FAIL", "CX-L4", fact, where)
+	}
+}
+
+// cxL5 (TURN=1): codex started as obor launches a worker (launchOf, as CX-L4) sees the project's ui-sdk skill in the
+// lab's lane (live_skill.go): Codex reads .agents/skills from the cwd up to the repository root, and obor's start
+// turns off only its bundled skills (skills.bundled.enabled=false). Only the rollouts this start writes count: the
+// scratch CODEX_HOME holds the earlier starts' too.
+func cxL5(l *lab, pane, codexHome string, turn bool) {
+	where := at("internal/agents/agents.go", "skills.bundled.enabled") + ", " + at("skills/lead/agent-setup.md", "| a skill |") + ", T-1768"
+	if !turn {
+		report("SKIP", "CX-L5", "needs TURN=1 (a model call)", where)
+		return
+	}
+	if err := l.installSkill(); err != nil {
+		report("FAIL", "CX-L5", err.Error(), where)
+		return
+	}
+	k := kindOf("codex")
+	model, ok := liveModel("codex")
+	if !ok {
+		report("FAIL", "CX-L5", "obor init's starter list has no codex model", where)
+		return
+	}
+	start, err := l.launchOf("codex", model, l.kit, nil, func(k string) string {
+		if k == "CODEX_HOME" {
+			return codexHome
+		}
+		return os.Getenv(k)
+	})
+	if err != nil {
+		report("FAIL", "CX-L5", "the launch of "+model+" cannot be built: "+err.Error(), where)
+		return
+	}
+	glob := filepath.Join(codexHome, "sessions", "*", "*", "*", "rollout-*.jsonl")
+	before := filesOf(glob)
+	l.fresh()
+	t0 := time.Now()
+	s := l.start("conf-codex-skill", "codex", pane, start.argv, 30*time.Second)
+	reportStart("codex skill", s, l.readyAfter(s, t0, "idle", "blocked"))
+	if l.atShell(pane) {
+		report("FAIL", "CX-L5", "codex did not start: "+answer(s)+"; "+tail(l.screen(pane), 4), where)
+		return
+	}
+	fact, ok := l.skillTurn(pane, func() string { return newFiles(glob, before) })
+	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
+		l.stopAgent(pane)
+	}
+	if ok {
+		report("PASS", "CX-L5", fact, where)
+	} else {
+		report("FAIL", "CX-L5", fact, where)
 	}
 }
 

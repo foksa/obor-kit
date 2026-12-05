@@ -1,3 +1,4 @@
+@import "@ui-sdk/core/layer.css";
 /* obor web's tokens and base styles. Dark by default with the system's light mode, or the toggle's choice
    (data-theme on <html>, kept in localStorage "obor-theme"). Components use the tokens, never raw colors. */
 :root {
