@@ -448,8 +448,11 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   dialog's type is the pane's note's alone.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the
   project's `web.control` (`wire.WebControls`, the rule serve admits the write by); screen and messages are the reads'
-  (messages: the kind reads chat rows and the transcript is of its format). A client decides what to offer from `can`,
-  never from a row's role or status.
+  (messages: the kind reads chat rows and the transcript is of its format). `can` is permission (the role and the
+  config), not the agent's state: a client never offers what `can` denies, and offers a write only when the row's
+  state also takes it — answer while `blocked`, start while `stopped`, interrupt while working or waiting, resume for
+  a lane worker with a current `task`, prompt while not blocked or stopped (`web/src/lib/console.ts` `controlOf`,
+  `canInterruptNow`); serve refuses a write whose state does not fit. A client never decides from a row's role.
 - **Streams** (server-sent events). `/api/v1/agent/stream?project=&agent=&want=&messages_from=&messages_session=`
   polls about once a second; `want` is a comma list of `status`, `screen`, `messages` (absent: status and screen).
   Events: `status` (an `AgentRow`, the first and each change), `screen` (the screen route's answer, the first and each
