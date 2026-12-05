@@ -3,7 +3,7 @@
 // by their target, with the client's call ids, the rule that settles them, and their storage. No framework: a page keeps
 // the state it is handed.
 import { ApiError, INDETERMINATE, type Client, type Reply, type StreamEvent } from "./api";
-import type { AgentRow, MessageEvent, MessageRow, MessagesPage, ScreenText, Unavailable } from "./types";
+import type { AgentRow, Can, MessageEvent, MessageRow, MessagesPage, ScreenText, Unavailable } from "./types";
 
 // WARN_MS is how long a read may fail before its view says so: a serve restart or a short hiccup heals within it, and
 // until then each view keeps its last value with no warning.
@@ -282,8 +282,9 @@ export function chatReader(
   };
 }
 
-// refusalText is what a v1 refusal shows a person, by its code; a code it does not know (or none) shows the server's
-// own prose.
+// refusalText is what a v1 refusal shows a person, by its code; serve_down shows the server's own prose (serve not
+// running, or cut off from its terminal), and so does a code it does not know (or none). internal/web's types_test.go
+// holds every code the server sends to a case here.
 export function refusalText(code: string, error: string): string {
   switch (code) {
     case "blocked": return "Waiting at a dialog: answer it in the terminal.";
@@ -294,8 +295,13 @@ export function refusalText(code: string, error: string): string {
     case "worker": return "A lane worker takes no typed prompt: use Resume on its task.";
     case "integrator": return "The integrator takes no prompt or interrupt: obor resume its task in a shell.";
     case "too_long": return "Too long for the terminal to type in one prompt: shorten it, or put the rest in a file and name it.";
-    case "serve_down": return "obor serve is not running for this project.";
+    case "serve_down": return error || "obor serve is not running for this project.";
+    case "no_project": return "No such project here: " + error;
+    case "bad_request": return "obor web cannot take this request: " + error;
+    case "unreadable": return "obor cannot read this now: " + error;
+    case "no_messages": return "No chat to read for this agent: " + error;
     case "not_blocked": return "The agent is not at a dialog now: nothing was pressed.";
+    case "bad_key": return "That key is not one this dialog takes: nothing was pressed.";
     case "no_text": return "This dialog takes no typed answer: tap a choice or a key.";
     case "running": return "The agent runs already: nothing was started.";
     case "no_session": return "No session to resume: Start fresh begins a new one with its role's first prompt.";
@@ -549,6 +555,10 @@ export function afterBlocked(s: Sent, ev: Evidence, now = Date.now()): Sent | nu
   return s.blockedSeen || now - s.at >= BLOCKED_MS ? null : s;
 }
 
+// anyVerb is whether c holds a write verb (prompt, interrupt, resume, answer or start): none is web control off, the
+// one rule giving every role class a verb while it is on.
+export const anyVerb = (c: Can): boolean => c.prompt || c.interrupt || c.resume || c.answer || c.start;
+
 // gone is whether a send's outcome has gone away by now, by the outcomes table, on its own target's fresh row read
 // since its answer: a done send once the agent works or after DONE_MS (an interrupt's on the next status); a refusal
 // once its cause ended (a blocked one by afterBlocked, an answer's not_blocked once the row is not blocked, a pane again,
@@ -567,7 +577,7 @@ export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
     case "not_blocked": return !!row && row.status !== "blocked";
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
-    case "disabled": return !!(row?.can.prompt || row?.can.interrupt || row?.can.resume);
+    case "disabled": return !!row && anyVerb(row.can);
     case "serve_down": return ev.status > 0 && ev.status >= s.at;
   }
   return false;
