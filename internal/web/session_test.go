@@ -189,7 +189,9 @@ func TestAgentRowsAreTheViews(t *testing.T) {
 	var rows []AgentRow
 	decode(t, r, &rows)
 	same("/api/v1/agents", rows, full)
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	status := statusRow(t, waitEvent(t, streamEvents(t, s, "pj-l1"), "status", 3*time.Second))
 	same("the stream's status", []AgentRow{status}, slices.DeleteFunc(slices.Clone(full), func(r AgentRow) bool {
@@ -197,16 +199,21 @@ func TestAgentRowsAreTheViews(t *testing.T) {
 	}))
 }
 
-// TestScreenAPI: /api/v1/agent/screen answers with the agent's name and its pane lines through the injected read; lines
-// is the request's, 60 without one.
+// TestScreenAPI: /api/v1/agent/screen answers the stream's read (the styled form) at the request's lines, 60 without
+// one; lines over the viewport are answered by the text read (format text, no styled form). The read gets the project,
+// the agent, the lines and which form to read.
 func TestScreenAPI(t *testing.T) {
 	t.Parallel()
 	p, _, s := fixture(t)
 	var gotRoot, gotAgent string
 	var gotLines int
-	s.Screen = func(_ context.Context, root, agent string, lines int) (string, error) {
-		gotRoot, gotAgent, gotLines = root, agent, lines
-		return "line one\nline two", nil
+	var gotStyled bool
+	s.Screen = func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
+		gotRoot, gotAgent, gotLines, gotStyled = root, agent, lines, styled
+		if styled {
+			return launch.Screen{Text: "line one\nline two", Styled: "\x1b[1mline one\x1b[0m\nline two", Format: port.FormatANSI}, nil
+		}
+		return launch.Screen{Text: "ten\nlines\nof\ntext", Format: port.FormatText}, nil
 	}
 	h := s.Handler()
 	var got ScreenText
@@ -215,19 +222,32 @@ func TestScreenAPI(t *testing.T) {
 		t.Fatalf("/api/v1/agent/screen: %d %s", r.Code, r.Body.String())
 	}
 	decode(t, r, &got)
-	if got.Agent != "pj-l1" || got.Text != "line one\nline two" {
-		t.Errorf("screen %+v, want pj-l1's two lines", got)
+	if got.Agent != "pj-l1" || got.Text != "line one\nline two" || got.Styled != "\x1b[1mline one\x1b[0m\nline two" ||
+		got.Format != port.FormatANSI {
+		t.Errorf("screen %+v, want pj-l1's styled two lines", got)
 	}
-	if gotRoot != p.Root || gotAgent != "pj-l1" || gotLines != 7 {
-		t.Errorf("the read got (%q, %q, %d), want (%q, pj-l1, 7)", gotRoot, gotAgent, gotLines, p.Root)
+	if gotRoot != p.Root || gotAgent != "pj-l1" || gotLines != 7 || !gotStyled {
+		t.Errorf("the read got (%q, %q, %d, styled %v), want (%q, pj-l1, 7, styled true)", gotRoot, gotAgent, gotLines,
+			gotStyled, p.Root)
 	}
 	var keys map[string]any
 	decode(t, r, &keys)
-	if got, want := jsonKeys(keys), []string{"agent", "text"}; !slices.Equal(got, want) {
-		t.Errorf("screen keys %v, want %v", got, want)
+	if want := []string{"agent", "format", "styled", "text"}; !slices.Equal(jsonKeys(keys), want) {
+		t.Errorf("screen keys %v, want %v", jsonKeys(keys), want)
 	}
-	if r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1"); r.Code != http.StatusOK || gotLines != screenLines {
-		t.Errorf("screen without lines: %d, read %d lines; want 200 and %d", r.Code, gotLines, screenLines)
+	if r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1"); r.Code != http.StatusOK || gotLines != screenLines || !gotStyled {
+		t.Errorf("screen without lines: %d, read %d lines (styled %v); want 200 and the styled %d", r.Code, gotLines, gotStyled, screenLines)
+	}
+	r = get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=200")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/agent/screen?lines=200: %d %s", r.Code, r.Body.String())
+	}
+	decode(t, r, &got)
+	if got.Text != "ten\nlines\nof\ntext" || got.Styled != "" || got.Format != port.FormatText {
+		t.Errorf("screen over the viewport %+v, want the text read alone (format %q)", got, port.FormatText)
+	}
+	if gotLines != 200 || gotStyled {
+		t.Errorf("the read over the viewport got (%d lines, styled %v), want (200, styled false)", gotLines, gotStyled)
 	}
 }
 
@@ -257,7 +277,7 @@ func TestScreenRefusalCodes(t *testing.T) {
 		{"lines is no number", "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=x", nil, http.StatusBadRequest, codeDisabled},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			s.Screen = func(context.Context, string, string, int) (string, error) { return "", c.err }
+			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) { return launch.Screen{}, c.err }
 			r := get(t, h, c.url)
 			if r.Code != c.status {
 				t.Fatalf("%s: %d %s, want %d", c.name, r.Code, r.Body.String(), c.status)
@@ -271,93 +291,6 @@ func TestScreenRefusalCodes(t *testing.T) {
 				t.Errorf("%s: %+v, want code %q and its prose", c.name, body, c.code)
 			}
 		})
-	}
-}
-
-// TestStreamFollowsTheScreen: the stream sends the first status and screen, sends a changed screen once (never the
-// same text again), and stops polling when the client goes.
-func TestStreamFollowsTheScreen(t *testing.T) {
-	_, _, s := fixture(t)
-	var mu sync.Mutex
-	text, calls := "first", 0
-	s.Screen = func(context.Context, string, string, int) (string, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		calls++
-		return text, nil
-	}
-	s.StreamPoll = 20 * time.Millisecond
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/api/v1/agent/stream?project=pj&agent=pj-l1", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("stream: %d %s", resp.StatusCode, body)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/event-stream") {
-		t.Errorf("Content-Type %q, want text/event-stream", ct)
-	}
-	events := scanSSE(resp.Body)
-	var row AgentRow
-	status := waitEvent(t, events, "status", 3*time.Second)
-	if err := json.Unmarshal(status.data, &row); err != nil {
-		t.Fatalf("status data %q: %v", status.data, err)
-	}
-	if row.Name != "pj-l1" || row.Role != wire.RoleWorker || row.Task != "T-01" || row.Can.Prompt {
-		t.Errorf("status %+v, want the lane's worker pj-l1 on T-01 without a prompt", row)
-	}
-	var screen ScreenText
-	first := waitEvent(t, events, "screen", 3*time.Second)
-	if err := json.Unmarshal(first.data, &screen); err != nil {
-		t.Fatalf("screen data %q: %v", first.data, err)
-	}
-	if screen.Agent != "pj-l1" || screen.Text != "first" {
-		t.Errorf("first screen %+v, want pj-l1's \"first\"", screen)
-	}
-	mu.Lock()
-	text = "second"
-	mu.Unlock()
-	second := waitEvent(t, events, "screen", 3*time.Second)
-	if err := json.Unmarshal(second.data, &screen); err != nil {
-		t.Fatalf("screen data %q: %v", second.data, err)
-	}
-	if screen.Text != "second" {
-		t.Errorf("second screen %+v, want the changed text", screen)
-	}
-	// Only a change is sent: a few more polls bring no screen event at all.
-	time.Sleep(5 * s.StreamPoll)
-	for {
-		select {
-		case e := <-events:
-			if e.name == "screen" {
-				t.Fatalf("the stream sent a screen again with no change: %s", e.data)
-			}
-		default:
-			goto drained
-		}
-	}
-drained:
-	cancel()
-	time.Sleep(3 * s.StreamPoll) // in-flight reads finish
-	mu.Lock()
-	stopped := calls
-	mu.Unlock()
-	time.Sleep(5 * s.StreamPoll)
-	mu.Lock()
-	after := calls
-	mu.Unlock()
-	if after != stopped {
-		t.Errorf("the screen read ran %d times, then %d after the client left: the stream still polls", stopped, after)
 	}
 }
 
@@ -407,13 +340,13 @@ func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Screen = func(context.Context, string, string, int) (string, error) {
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return "", fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
+			return launch.Screen{}, fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
 		}
-		return "the same screen", nil
+		return launch.Screen{Text: "the same screen", Format: port.FormatText}, nil
 	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
@@ -444,13 +377,13 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	_, _, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
-	s.Screen = func(context.Context, string, string, int) (string, error) {
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		if fail {
-			return "", fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
+			return launch.Screen{}, fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
 		}
-		return "the pane", nil
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
 	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
@@ -482,7 +415,9 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 		}
 		return ok(ctx, root)
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -512,7 +447,9 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 // one rule gives the row's class.
 func TestStreamStatusFollowsWebControl(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{Screen: true}) {
@@ -532,7 +469,9 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 // unavailable {disabled, status} with its prose, then the status again once the config loads.
 func TestStreamConfigFailureIsUnavailable(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -579,7 +518,9 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 		}
 		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, lead)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
@@ -630,7 +571,9 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 		}
 		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int) (string, error) { return "the pane", nil }
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, worker)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))

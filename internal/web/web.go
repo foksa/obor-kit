@@ -43,6 +43,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/help"
+	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/terminal"
@@ -95,10 +96,10 @@ type Server struct {
 	// Docs is each project's doc list, cached per HEAD, git index and each doc's file stat (zero value: real git), for
 	// /api/docs, /api/doc and /api/docsearch.
 	Docs view.DocCache
-	// Screen is one agent's screen read by its pane lines, with launch's typed refusals (default: none; cmd/obor wires
-	// the text of the terminal's one styled read, launch.Styled, through the project's terminal): /api/v1/agent/screen
-	// and the stream's screen.
-	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
+	// Screen is one agent's screen read at lines: styled asks for the terminal's styled form (the stream's read), false
+	// for its plain text read (the screen route's, over the viewport), with launch's typed refusals (default: none;
+	// cmd/obor wires both reads through the project's terminal): /api/v1/agent/screen and the stream's screen.
+	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
 	// FeedPoll is how often /api/v1/feed/stream polls the list feed's reads (0: 2s).

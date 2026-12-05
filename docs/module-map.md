@@ -457,7 +457,8 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session reads
   `/api/v1/meta`, `/api/v1/agents`, `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes;
   `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
-  the store's lane rows, no git and no ps; the text of `launch.Styled`'s one styled read; SSE polled while a client
+  the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
+  lines over the viewport; SSE polled while a client
   stays) and the agent-session writes `/api/v1/agent/prompt`, `/api/v1/agent/interrupt` and `/api/v1/task/resume`
   (`control.go`: the owner's text typed into an agent's pane, an agent's turn ended, and the owner's word to a lane worker's task, with
   serve's refusal codes and their statuses, and `indeterminate` (504) for a call its deadline ended unanswered)

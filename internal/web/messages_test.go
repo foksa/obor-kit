@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,6 +20,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/testkit"
 	"obor/internal/view"
@@ -222,9 +225,9 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 	reads, screens = new(atomic.Int64), new(atomic.Int64)
 	s = &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
 		StreamPoll: 20 * time.Millisecond,
-		Screen: func(context.Context, string, string, int) (string, error) {
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
 			screens.Add(1)
-			return "the pane", nil
+			return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
 		},
 		Rows: func(context.Context, string) (view.Rows, error) {
 			reads.Add(1)
@@ -444,5 +447,98 @@ func TestStreamMessages(t *testing.T) {
 	}
 	if n := screens.Load(); n != 0 {
 		t.Errorf("%d screen reads, want none for want=messages", n)
+	}
+}
+
+// TestStreamFollowsTheStyledScreen: the stream sends the first status and screen with its text, styled form and format,
+// sends a screen when only the styled form changed (a selection's colour), never the same read again, and stops
+// polling when the client goes.
+func TestStreamFollowsTheStyledScreen(t *testing.T) {
+	s, a, _, _, _, _ := messagesServer(t)
+	var mu sync.Mutex
+	screen := launch.Screen{Text: "first", Styled: "\x1b[1mfirst\x1b[0m", Format: port.FormatANSI}
+	calls := 0
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		return screen, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+a.lead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("stream: %d %s", resp.StatusCode, body)
+	}
+	events := scanSSE(resp.Body)
+	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead || row.Role != wire.RoleLead {
+		t.Errorf("status %+v, want the lead's row", row)
+	}
+	first := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if first.Agent != a.lead || first.Text != "first" || first.Styled != "\x1b[1mfirst\x1b[0m" ||
+		first.Format != port.FormatANSI {
+		t.Errorf("first screen %+v, want the lead's first read with its text, styled form and format", first)
+	}
+	// Only the colour moves: the same text, another styled form, and the stream sends it.
+	mu.Lock()
+	screen.Styled = "\x1b[7mfirst\x1b[0m"
+	mu.Unlock()
+	second := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if second.Text != "first" || second.Styled != "\x1b[7mfirst\x1b[0m" {
+		t.Errorf("second screen %+v, want the colour-only change with the same text", second)
+	}
+	// Only a change is sent: a few more polls bring no screen event at all.
+	noEvent(t, events, "screen", 5*s.StreamPoll)
+	cancel()
+	time.Sleep(3 * s.StreamPoll) // in-flight reads finish
+	mu.Lock()
+	stopped := calls
+	mu.Unlock()
+	time.Sleep(5 * s.StreamPoll)
+	mu.Lock()
+	after := calls
+	mu.Unlock()
+	if after != stopped {
+		t.Errorf("the screen read ran %d times, then %d after the client left: the stream still polls", stopped, after)
+	}
+}
+
+// TestStreamScreenWithoutAStyledForm: the session rig's terminal has no styled read, so its screen is the text alone,
+// format text; a change of that text still sends the next screen.
+func TestStreamScreenWithoutAStyledForm(t *testing.T) {
+	s, a, _, _, _, _ := messagesServer(t)
+	var mu sync.Mutex
+	text := "first"
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		// The adapter answers its text in the styled slot too; web sends the text alone.
+		return launch.Screen{Text: text, Styled: text, Format: port.FormatText}, nil
+	}
+	events := streamEvents(t, s, a.lead)
+	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead {
+		t.Fatalf("status %+v, want the lead's row", row)
+	}
+	got := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if got.Text != "first" || got.Styled != "" || got.Format != port.FormatText {
+		t.Errorf("screen %+v, want the text alone in format %q", got, port.FormatText)
+	}
+	mu.Lock()
+	text = "second"
+	mu.Unlock()
+	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "second" || got.Format != port.FormatText {
+		t.Errorf("screen after a text change %+v, want the new text in format %q", got, port.FormatText)
 	}
 }
