@@ -1,7 +1,7 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, AgentRow, Cursor, DocHits, DocList, DocText, EventsPage, Help, Prompt, ProjectsEntry, ProjectView, ScreenText,
-  Setup, TaskDetail, TaskRow,
+  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, EventsPage, Help, Prompt, ProjectsEntry,
+  ProjectView, ScreenText, Setup, TaskDetail, TaskRow,
 } from "./types";
 
 export interface ClientOptions {
@@ -146,13 +146,18 @@ export function createClient(opts: ClientOptions = {}) {
     // config sends the owner's staged setup edits; pause pauses or clears the project (model "") or a model.
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
-    // The agent-session API (v1): the agents, a screen, the stream of one agent's status and screen, and the writes,
-    // each with the client's call id (a retry with the same id gets serve's first answer).
-    agents: (p: string, s?: AbortSignal) => get<AgentRow[]>(`/api/v1/agents?project=${enc(p)}`, s),
+    // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
+    // a screen, the two streams, and the writes, each with the client's call id (a retry with the same id gets serve's
+    // first answer).
+    agents: (p?: string, s?: AbortSignal) =>
+      get<AgentRow[]>(p ? `/api/v1/agents?project=${enc(p)}` : "/api/v1/agents", s),
+    attention: (s?: AbortSignal) => get<Attention[]>("/api/v1/attention", s),
     screen: (p: string, a: string, s?: AbortSignal) =>
       get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
     stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal) =>
       stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}`, on, s),
+    // feed is the list feed: every project's agents and attention, sent when they change (events agents and attention).
+    feed: (on: (e: StreamEvent) => void, s?: AbortSignal) => stream("/api/v1/feed/stream", on, s),
     prompt: (b: { project: string; agent: string; text: string; call_id: string }) => write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),

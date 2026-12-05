@@ -698,8 +698,9 @@ func TestV1RoutesShareTheChecks(t *testing.T) {
 	t.Parallel()
 	_, _, s := fixture(t)
 	h := s.Handler()
-	urls := []string{"/api/v1/meta", "/api/v1/agents?project=pj", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-		"/api/v1/agent/stream?project=pj&agent=pj-l1"}
+	urls := []string{"/api/v1/meta", "/api/v1/agents?project=pj", "/api/v1/attention",
+		"/api/v1/agent/screen?project=pj&agent=pj-l1", "/api/v1/agent/stream?project=pj&agent=pj-l1",
+		"/api/v1/feed/stream"}
 	for _, url := range urls {
 		if w := at(h, http.MethodGet, url, "evil.example:8787"); w.Code != http.StatusForbidden {
 			t.Errorf("GET %s under a foreign Host: %d, want 403", url, w.Code)

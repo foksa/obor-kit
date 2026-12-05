@@ -616,11 +616,13 @@ export interface Can {
   messages: boolean;
 }
 
-// AgentRow is one agent of /api/v1/agents and a stream's status event: its role class (lead, role, drive, worker), its
-// lane's task, its pane's status, note and since (epoch seconds), why it waits on the owner when serve knows (waits,
-// waits_since, waits_why), its verbs, and the longest prompt in bytes its terminal types whole when it can be prompted
-// (absent: no prompt, or none known).
+// AgentRow is one agent of /api/v1/agents and a stream's status event: its project's name when the list spans the
+// machine (absent: the request's project), its role class (lead, role, drive, worker), its lane's task, its pane's
+// status, note and since (epoch seconds), why it waits on the owner when serve knows (waits, waits_since, waits_why),
+// its verbs, and the longest prompt in bytes its terminal types whole when it can be prompted (absent: no prompt, or
+// none known).
 export interface AgentRow {
+  project?: string;
   name: string;
   role: string;
   task?: string;
@@ -632,6 +634,20 @@ export interface AgentRow {
   waits_why?: string;
   can: Can;
   prompt_max?: number;
+}
+
+// Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's
+// needs-you fact; waiting: an agent blocked at a prompt or waiting on the owner), the agent (waiting only) and the task
+// (a needs-you fact's, or a waiting agent's lane's), why it needs the owner, since when (epoch seconds; absent:
+// unknown), and the console's route that shows it.
+export interface Attention {
+  project: string;
+  kind: "needs_you" | "waiting";
+  agent?: string;
+  task?: string;
+  why: string;
+  since?: number;
+  url: string;
 }
 
 // ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines.

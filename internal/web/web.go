@@ -3,8 +3,8 @@
 // (view.LoadTask, LoadAgent, LoadSetup, the v1 agent rows' view.LoadRows) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
-// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, screen and an SSE stream) are the
-// contract a later app shares with the page. Its own
+// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention, screen and a stream;
+// feed.go: every project's feed) are the contract a later app shares with the page. Its own
 // process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
 //
@@ -68,7 +68,8 @@ type Server struct {
 	Projects func() []project.Project                            // the machine's projects (default: project.Projects)
 	Build    func(context.Context, string) (view.Project, error) // one project's view by root (default: view.Load)
 	// Rows is the agent rows' narrow read (default: view.LoadRows): serve's answer, the config and the store's lane
-	// rows, with no git and no ps. The v1 agents route and a stream's status read rows, never the overview.
+	// rows, with no git and no ps. The v1 agents route, the list feed and a stream's status read rows, never the
+	// overview.
 	Rows func(context.Context, string) (view.Rows, error)
 	// Process is the process info of the project at root's panes, the overview's background scan: its own terminal's
 	// (nil, or a nil answer: none read).
@@ -99,6 +100,8 @@ type Server struct {
 	Screen func(ctx context.Context, root, agent string, lines int) (string, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
+	// FeedPoll is how often /api/v1/feed/stream polls the list feed's reads (0: 2s).
+	FeedPoll time.Duration
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -115,9 +118,10 @@ func callWait(c wire.Req) time.Duration {
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the POST routes /api/config and
-// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/agent/screen and /api/v1/agent/stream,
-// the agent-session writes /api/v1/agent/prompt, /api/v1/agent/interrupt and /api/v1/task/resume, and the page for
-// every other path ("/" plus the hash routes the page itself reads).
+// /api/pause, the agent-session reads /api/v1/meta, /api/v1/agents, /api/v1/attention, /api/v1/agent/screen,
+// /api/v1/agent/stream and /api/v1/feed/stream, the agent-session writes /api/v1/agent/prompt,
+// /api/v1/agent/interrupt and /api/v1/task/resume, and the page for every other path ("/" plus the hash routes the
+// page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/projects", s.projectsAPI)
@@ -137,8 +141,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/pause", s.pauseAPI)
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
+	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
+	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
 	mux.HandleFunc("/api/v1/agent/prompt", s.promptAPI)
 	mux.HandleFunc("/api/v1/agent/interrupt", s.interruptAPI)
 	mux.HandleFunc("/api/v1/task/resume", s.resumeAPI)
