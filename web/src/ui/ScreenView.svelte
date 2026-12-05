@@ -1,10 +1,8 @@
 <script lang="ts" module>
   import { rows, type Row, type ScreenFormat } from "../lib/sgr";
   import { reflow as paragraphs, screenWidth, type Kind, type Paragraph, type Range } from "../lib/reflow";
+  import { dialogChoices } from "../lib/dialog";
   import type { ScreenText } from "../client/types";
-
-  // Mark is a range of the screen's rows, [from, to), 0-based: the rows a dialog's choices came from.
-  export type Mark = { from: number; to: number };
 
   // Screen is what the view draws: a screen event's text, and its styled form with that form's format (ansi, vt or
   // text; a text read has no styled form), and the TUI's input area when its kind's rule found it.
@@ -44,16 +42,20 @@
     return from === null ? s.text : s.text.split("\n").slice(0, from).join("\n");
   }
 
+  // markOf is the rows of a screen the dialog mark rules, [from, to) of rs, the screen's own rows: its dialog's range
+  // while the agent is blocked (null: not blocked, or no dialog read from rs). Each screen's mark is its own rows'.
+  const markOf = (rs: Row[], blocked: boolean): Range | null => (blocked ? dialogChoices(rs)?.range ?? null : null);
+
   // heldRows is the rows that never join when the screen reflows: its input area and the marked dialog.
-  const heldRows = (s: Screen | null, mark: Mark | null): Range[] => [s?.chrome, mark].filter((r): r is Range => !!r);
+  const heldRows = (s: Screen | null, mark: Range | null): Range[] => [s?.chrome, mark].filter((r): r is Range => !!r);
 
   // reflows is whether the rows are drawn reflowed: reflow on, and the block (cells wide; 0: not measured) narrower
   // than the screen's widest row.
   const reflows = (rs: Row[], on: boolean, cells: number) => on && cells > 0 && cells < screenWidth(rs);
 
-  // Drawn is how the view draws a screen: the input area shown or not, at a dialog, the reflow switch, the block's
-  // width in cells (0: not measured) and the marked dialog.
-  export type Drawn = { show: boolean; blocked: boolean; reflow: boolean; cells: number; mark?: Mark | null };
+  // Drawn is how the view draws a screen: the input area shown or not, at a dialog (its dialog marked), the reflow
+  // switch and the block's width in cells (0: not measured).
+  export type Drawn = { show: boolean; blocked: boolean; reflow: boolean; cells: number };
 
   // copyText is the screen as the view draws it, as text (the ⋯ menu's Copy screen): reflowed, a paragraph of rows that
   // joined is one line (its prefix once, its rows' text joined as drawn) and every other row is its row; otherwise the
@@ -64,7 +66,7 @@
     const to = hiddenFrom(s, d.show, d.blocked) ?? rs.length;
     const lines = s.text.split("\n");
     const out: string[] = [];
-    for (const b of paragraphs(rs, heldRows(s, d.mark ?? null))) {
+    for (const b of paragraphs(rs, heldRows(s, markOf(rs, d.blocked)))) {
       if (!("paragraph" in b)) {
         if (b.at >= to) break;
         out.push(lines[b.at] ?? textOf(rs[b.at]));
@@ -145,8 +147,9 @@
   // are counted, not shown, and the "Live ↓" chip (the scroll area's end button) returns to the end and shows the
   // newest; scrolling back to the end does too. Only the block's own viewport ever scrolls. A row's trailing
   // background paints it to the block's edge; a row of line glyphs is a 1 px rule; wrap breaks long rows (default: on a
-  // narrow screen only), without it they scroll sideways inside the block. mark rules the rows a dialog's choices came
-  // from in the left gutter; stale marks the shown screen as old, with why. A link run (sgr.ts: http and https only)
+  // narrow screen only), without it they scroll sideways inside the block. While `blocked`, the dialog mark rules the
+  // rows of the drawn screen its dialog came from (markOf of that screen's own rows: a held screen keeps its own) in
+  // the left gutter; stale marks the shown screen as old, with why. A link run (sgr.ts: http and https only)
   // is a link: on desktop a click opens a new tab, its URL the title; on a phone a tap opens LinkSheet and outlines the
   // run while it is open. Neither scrolls the block, so a tap while scrolled up keeps the hold. On a block that holds
   // fewer cells than the screen's widest row, with reflow on, each row is drawn by its kind (reflow.ts): text rows as
@@ -173,7 +176,6 @@
     stale?: string;
     empty?: string;
     wrap?: boolean;
-    mark?: Mark | null;
     reflow?: boolean;
     show?: boolean;
     blocked?: boolean;
@@ -181,7 +183,7 @@
   }
 
   let {
-    screen, label, stale = "", empty = "nothing read yet", wrap = undefined, mark = null, reflow = true,
+    screen, label, stale = "", empty = "nothing read yet", wrap = undefined, reflow = true,
     show = $bindable(false), blocked = false, copy = $bindable(null),
   }: Props = $props();
 
@@ -239,6 +241,8 @@
   const cut = $derived(hiddenFrom(shown, show, blocked));
   const shownRows = $derived(shown === null ? null : screenRows(shown));
   const drawn = $derived(shownRows === null ? null : keyed(shownRows).slice(0, cut ?? undefined));
+  // the dialog's rows of the shown screen (at a dialog nothing is hidden, so they are drawn rows)
+  const mark = $derived(shownRows === null ? null : markOf(shownRows, blocked));
   const marked = (i: number) => !!mark && i >= mark.from && i < mark.to;
 
   // view is the viewport's width in px without its scrollbar, cells how many of the screen font's cells a line of it
@@ -276,7 +280,7 @@
   // copy (bound out, null once the view is gone) is the shown screen as this view draws it, as text: the held one while
   // scrolled up, with its input area hidden or shown, reflowed at the viewport's width, the dialog's rows never joined
   $effect(() => {
-    copy = () => (shown === null ? "" : copyText(shown, { show, blocked, reflow, cells, mark }));
+    copy = () => (shown === null ? "" : copyText(shown, { show, blocked, reflow, cells }));
     return () => (copy = null);
   });
 

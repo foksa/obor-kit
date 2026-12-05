@@ -3,9 +3,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError, createClient, type StreamEvent } from "./api";
 import {
-  answerDraftLabel, answerDraftOf, answerNote, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
+  answerDraftLabel, answerDraftOf, applyEvent, applyMessage, applyPage, asking, begin, BLOCKED_MS, chatReader, dismiss, DONE_MS, emptyChat,
   emptySession, emptyWrites, endedLabel, finish, followAgent, gone, lost, nextAsk, nextDeadline, nextPage, noEvidence,
-  nextWarning, noteGone, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shown,
+  nextWarning, observe, pageFailed, refusalText, restoreWrites, resumeFrom, sentTo, setDraft, settle, shown,
   shownSend, statusStale, targetKey, tooLong, WARN_MS, type Chat, type Evidence, type Sent, type Session, type Target,
   type Writes,
 } from "./session";
@@ -410,12 +410,6 @@ describe("the writes", () => {
     expect(gone(s, ev(row({ status: "idle", since: 11 })), 10_000)).toBe(true);
     expect(gone(s, ev(row({ status: "idle", since: 9 })), 20_000)).toBe(true);
   });
-
-  it("an answer key: its line waits for the next status or screen", () => {
-    expect(answerNote(["1"])).toBe("Pressed 1 · waiting for the screen");
-    expect(noteGone(1000, 1000)).toBe(false);
-    expect(noteGone(1000, 1001)).toBe(true);
-  });
 });
 
 // A blocked refusal's one rule, as the store takes it: each step is a stream event folded into the session (or the
@@ -694,15 +688,25 @@ describe("endedLabel", () => {
 describe("answerDraftLabel", () => {
   const answer: Target = { kind: "answer", agent: "pj-lead", keys: [] };
 
-  it("a kept answer reads not sent, or may not have been sent while its last send may still land", () => {
+  it("a kept answer reads kept from a dialog, or may not have been sent while its last send may still land", () => {
     const w = setDraft(emptyWrites(), answer, "teal");
     const d = answerDraftOf(w, "pj-lead")!;
     expect(d?.text, "precondition: the agent's kept answer").toBe("teal");
     expect(answerDraftOf(w, "pj-l1"), "another agent's: none").toBeNull();
-    expect(answerDraftLabel(w, d)).toBe("Answer not sent");
+    expect(answerDraftLabel(w, d)).toBe("Answer kept from a dialog");
     const refused = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "refused", code: "not_blocked", reply: "", why: "no" }, 1);
-    expect(answerDraftLabel(refused, d)).toBe("Answer not sent");
+    expect(answerDraftLabel(refused, d)).toBe("Answer kept from a dialog");
     const lost = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "indeterminate", code: "indeterminate", reply: "", why: "?" }, 1);
     expect(answerDraftLabel(lost, d)).toBe("Answer may not have been sent");
+  });
+
+  it("a kept answer whose indeterminate receipt was discarded reads neutral, never not sent", () => {
+    const w = setDraft(emptyWrites(), answer, "teal");
+    const lost = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "indeterminate", code: "indeterminate", reply: "", why: "?" }, 1);
+    const d = answerDraftOf(lost, "pj-lead")!;
+    expect(answerDraftLabel(lost, d), "precondition: the receipt may still land").toBe("Answer may not have been sent");
+    const discarded = dismiss(lost, answer);
+    expect(sentTo(discarded, answer), "precondition: the receipt is gone").toBeNull();
+    expect(answerDraftLabel(discarded, d)).toBe("Answer kept from a dialog");
   });
 });

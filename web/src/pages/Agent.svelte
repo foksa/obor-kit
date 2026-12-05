@@ -3,7 +3,7 @@
   // the docked control slot; the page never scrolls, only the screen, Chat and History scroll inside. The view comes
   // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
-  // sends to it (this page's, and every source's), and its drafts not sent: resume drafts whose task ended and a kept
+  // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended and a kept
   // free-text answer the Answer panel does not show, each with Copy and Discard) and switching it never remounts the console. With no view in the route a phone shows Chat
   // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
   // width on every screen size.
@@ -19,7 +19,7 @@
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ChatView from "../ui/ChatView.svelte";
-  import ControlSlot, { controlOf } from "../ui/ControlSlot.svelte";
+  import ControlSlot, { answerBoxOf } from "../ui/ControlSlot.svelte";
   import ScreenView, { reflowSaved, screenRows } from "../ui/ScreenView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -78,8 +78,10 @@
   // the screen on view as ScreenView draws it, as text (null while the screen view is not there): Copy screen copies it
   let copyScreen: (() => string) | null = $state(null);
   const blocked = $derived(row?.status === "blocked");
-  // the screen's current rows, read only at a dialog: the Answer panel's choices come from them
+  // the screen's current rows, read only at a dialog, and the dialog read from them once: the Answer panel's choices
+  // and History's kept answer go by it
   const dialogRows = $derived(blocked && session.screen ? screenRows(session.screen) : []);
+  const dialog = $derived(dialogChoices(dialogRows));
   // Chat shows once the agent has messages to read (until then its route shows the screen), and is a phone's default
   // view then (the design's 700 px breakpoint); a pick of the default view leaves the view out of the route
   const phone = new MediaQuery("max-width: 700px");
@@ -101,12 +103,9 @@
   const ours = $derived(new Set(mine.map((s) => s.callId)));
   const owners = $derived((a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)));
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
-  // the Answer panel shows the kept answer only in its free-text box: the agent blocked with can.answer, its dialog
-  // taking digits and text, a free-text choice among the screen's rows
-  const answerBox = $derived(controlOf(row) === "answer" && !!row?.can.answer && !!row.dialog?.digits && !!row.dialog?.text
-    && !!dialogChoices(dialogRows)?.choices.some((c) => c.free));
-  const answerDraft = $derived(answerBox ? null : answerDraftOf(page.writes, id));
-  // "Drafts not sent": the resume drafts whose task ended, then the kept answer the panel does not show
+  // the Answer panel shows the kept answer only in its free-text box (answerBoxOf)
+  const answerDraft = $derived(answerBoxOf(row, dialog) ? null : answerDraftOf(page.writes, id));
+  // "Kept drafts": the resume drafts whose task ended, then the kept answer the panel does not show
   const unsent = $derived([
     ...ended.map((d) => ({ d, label: endedLabel(page.writes, d) })),
     ...(answerDraft ? [{ d: answerDraft, label: answerDraftLabel(page.writes, answerDraft) }] : []),
@@ -142,7 +141,7 @@
     {/if}
     <TabsPanel value="history" class="pane history-pane">
       {#if unsent.length}
-        <Section title="Drafts not sent" count={unsent.length}>
+        <Section title="Kept drafts" count={unsent.length}>
           <div class="card">
             {#each unsent as { d, label } (targetKey(d.target))}
               <div class="ended">
@@ -227,7 +226,7 @@
     </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} write={page.write} bind:writes={page.writes} />
+  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} {dialog} write={page.write} bind:writes={page.writes} />
 </Tabs>
 
 <style>

@@ -3,7 +3,7 @@
 import { settle } from "@ui-sdk/core/testing";
 import { flushSync } from "svelte";
 import { expect, vi } from "vitest";
-import { applyEvent, emptySession, type Session } from "../client/session";
+import { applyEvent, emptySession, refusalText, type Session } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
 
 // stubBrowser fills in what jsdom lacks for ui-sdk's parts and svelte's MediaQuery; matches answers a media query
@@ -47,6 +47,8 @@ export const json = (status: number, body: unknown) => new Response(JSON.stringi
 export const ok = (reply: string): Answer => () => json(200, { reply });
 export const offline: Answer = () => { throw new TypeError("Failed to fetch"); };
 export const lost: Answer = () => json(504, { error: "pj: no answer in 30s", code: "indeterminate" });
+// BLOCKED is the status line of a blocked refusal (its words are refusalText's, pinned by its own test).
+export const BLOCKED = refusalText("blocked", "");
 
 export function serve(...answers: Answer[]) {
   const writes: { url: string; body: { call_id: string; text?: string; task?: string } }[] = [];
