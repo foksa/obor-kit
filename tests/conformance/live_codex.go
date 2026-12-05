@@ -143,6 +143,7 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 	where := at("internal/mcp/mcp.go", "func Serve") + ", F1.1, CAP §3.2, T-898"
 	if !turn {
 		report("SKIP", "CX-L4", "needs TURN=1 (a model call that uses the tool)", where)
+		promptSkip(false, "needs TURN=1 (model calls)")
 		return
 	}
 	real, err := l.realKit()
@@ -187,6 +188,8 @@ func cxL4(l *lab, pane, codexHome string, turn bool) {
 		return
 	}
 	text, ok := waitTranscript(180*time.Second, func() string { return rollouts(codexHome) }, mcpJobHead, mcpMarker)
+	// The owner prompt rows on this start: codex runs no hook, so its worker has no wrong-tab guard to answer them.
+	promptRows(l, "codex", pane, nil)
 	st := k.Stop()
 	if code, err := l.quit(pane, st); err != nil || code != 0 {
 		l.stopAgent(pane)

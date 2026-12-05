@@ -206,7 +206,7 @@ func piLive(l *lab, turn bool) {
 		report("PASS", "PI-L5", recipeFact(st)+" exits with status 0", where)
 	}
 	piResume(l, k, real, pane, sessions, quit)
-	piLeadAndReview(l, k, real)
+	piLeadAndReview(l, k, real, turn)
 	piSkill(l, k, real, pane, turn)
 	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dirs the starts named.
 	if changed := piTreeChanges(before, piTree(piHome)); len(changed) > 0 {
@@ -479,8 +479,8 @@ func piEventFact(p payload) string {
 // past its tiny agents.handoff_tokens carries the handoff reminder; with its inbox socket removed, a line queued for
 // it arrives through the prompt hook's answers; /new runs session-start again in a new session. The reviewer runs in
 // its role worktree and writes once outside the reviews dir (denied) and once inside it (allowed).
-func piLeadAndReview(l *lab, k agents.Kind, kit string) {
-	piLead(l, k, kit, filepath.Join(l.root, "pi-lead-sessions"))
+func piLeadAndReview(l *lab, k agents.Kind, kit string, turn bool) {
+	piLead(l, k, kit, filepath.Join(l.root, "pi-lead-sessions"), turn)
 	piReviewer(l, k, kit, filepath.Join(l.root, "pi-review-sessions"))
 }
 
@@ -488,7 +488,13 @@ func piLeadAndReview(l *lab, k agents.Kind, kit string) {
 // prompt and session-start's role line name) holds one line, and the project's config names the lab's pi model as the
 // lead's and sets agents.handoff_tokens to 1, so the first turn's usage is past the threshold when the second prompt
 // comes.
-func piLead(l *lab, k agents.Kind, kit, sessions string) {
+func piLead(l *lab, k agents.Kind, kit, sessions string, turn bool) {
+	opDone := false // the owner prompt rows run at its end: an earlier return SKIPs them
+	defer func() {
+		if !opDone {
+			promptSkip(true, "the pi lead's rows stopped before them")
+		}
+	}()
 	where := at("pi/obor.js", `pi.on("before_agent_start"`) + ", " + at("internal/guard/session.go", "func roleText") +
 		", " + at("internal/guard/prompt.go", "func handoffReminder")
 	ids := []string{"PI-L10", "PI-L11", "PI-L12", "PI-L13"}
@@ -658,6 +664,24 @@ func piLead(l *lab, k agents.Kind, kit, sessions string) {
 				") was reported to obor serve", where)
 		}
 	}
+	// The owner prompt rows on this lead (TURN=1): its prompt hook is the kit's extension's.
+	opDone = true
+	switch {
+	case !turn:
+		promptSkip(true, "needs TURN=1 (model calls)")
+	case l.atShell(pane):
+		promptSkip(true, "the pi lead is not running")
+	default:
+		// The lab's stand-in skill asks for LEADOK only: these turns answer what the owner asks. pi's view stops
+		// following the latest message as the turns grow, so the answers are read from its session files.
+		if err := os.WriteFile(skill, []byte("Answer each user message as it asks.\n"), 0o644); err != nil {
+			promptSkip(true, "the stand-in skill could not be rewritten: "+err.Error())
+			break
+		}
+		read := func() string { return piSessions(sessions) }
+		promptRows(l, "pi", pane, read)
+		leadTyped(l, "pi", pane, read)
+	}
 	if !l.atShell(pane) {
 		if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
 			l.stopAgent(pane)
@@ -669,6 +693,14 @@ func piLead(l *lab, k agents.Kind, kit, sessions string) {
 // kind is pi (and the handoff reminder reads pi's transcript), and agents.handoff_tokens=1, so the first turn is past
 // the threshold.
 func piLeadSetup(root string) error {
+	return editAgents(root, func(agentsDoc, roleDoc map[string]any) {
+		agentsDoc["handoff_tokens"] = 1
+		roleDoc["lead"] = "pi-live" // the lab project's model of pi (live.go: makeProject)
+	})
+}
+
+// editAgents edits the lab project's config at root: edit gets its agents object and agents.roles (made when absent).
+func editAgents(root string, edit func(agentsDoc, roleDoc map[string]any)) error {
 	path := filepath.Join(root, ".obor", "config.json")
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -682,13 +714,12 @@ func piLeadSetup(root string) error {
 	if !ok {
 		return fmt.Errorf("%s: no agents object", path)
 	}
-	agentsDoc["handoff_tokens"] = 1
 	roleDoc, ok := agentsDoc["roles"].(map[string]any)
 	if !ok {
 		roleDoc = map[string]any{}
 		agentsDoc["roles"] = roleDoc
 	}
-	roleDoc["lead"] = "pi-live" // the lab project's model of pi (live.go: makeProject)
+	edit(agentsDoc, roleDoc)
 	out, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return err

@@ -116,6 +116,7 @@ func opencodeLive(l *lab, turn bool) {
 		report("SKIP", "OC-L8", "needs TURN=1 (a working agent: a turn)", at("internal/launch/stop.go", "func (l *Launcher) sendInterrupt("))
 		report("SKIP", "OC-L9", "needs TURN=1 (a model call)", at(opencodeGo, "const SkillsVar")+", T-1768")
 		report("SKIP", "OC-L10", "needs TURN=1 (two model calls)", at("internal/launch/stop.go", "func (l *Launcher) Interrupt("))
+		promptSkip(true, "needs TURN=1 (model calls)")
 		hL14(l, "opencode", pane, nil, turn)
 		return
 	}
@@ -131,6 +132,7 @@ func opencodeLive(l *lab, turn bool) {
 		hL14(l, "opencode", pane, prompted.Args, turn)
 	}
 	ocL8(l, pane, xdg)
+	ocOwnerPrompt(l, pane, xdg)
 }
 
 // ocL3: the start's generated config's mcp.servers.obor is the one obor server that runs (its `obor mcp`, no label).

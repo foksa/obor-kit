@@ -103,3 +103,27 @@ func TestTerminalCLIDeniedOutsideTheLead(t *testing.T) {
 		bash("worker", L, "rex api call session.create '{}'", "rex api call session.create is no read of rex"))
 	check(t, f.Project, cases)
 }
+
+// obor prompt types the owner's own prompt into an agent's pane: denied for every obor agent (a worker, a role agent,
+// the lead), whatever form runs the binary (by path, behind an assignment, the shim run by bash); the owner's
+// role-less session runs it, and an agent runs obor's other verbs.
+func TestOborPromptDeniedForAgents(t *testing.T) {
+	t.Parallel()
+	f := fixture(t)
+	P, L := f.P, f.L
+	const why = "obor prompt types the owner's own prompt into an agent's pane: it is the owner's (their shell, obor web), never an agent's"
+	forms := []string{"obor prompt pj-lead 'do it'", "/Users/x/.local/bin/obor prompt pj-rev hi",
+		"OBOR_NO_SELF_HOST=1 ./bin/obor prompt pj-lead hi", "bash bin/obor prompt pj-lead hi",
+		"cd /tmp && obor prompt pj-lead hi"}
+	var cases []tc
+	for _, cmd := range forms {
+		cases = append(cases, bash("worker", L, cmd, why), bash("reviewer", P, cmd, why), bash("lead", P, cmd, why),
+			bash("-", P, cmd, ""))
+	}
+	cases = append(cases,
+		bash("lead", P, "obor prompt pj-rev hi", "never an agent's (lead); reach an agent with obor's lines: obor brief "+
+			`<role agent> "<text>", obor resume <T-xx> "<text>", obor tell-lead "<text>"`),
+		bash("worker", L, "obor status", ""), bash("lead", P, `obor brief pj-rev "prompt it"`, ""),
+		bash("worker", L, "echo obor prompt pj-lead hi", ""))
+	check(t, f.Project, cases)
+}

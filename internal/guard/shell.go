@@ -656,6 +656,8 @@ loop:
 		}
 		if cflag && i < n {
 			s.nested(W[i], s.cwd, W)
+		} else if !cflag && i < n && base(W[i]) == "obor" { // bash bin/obor <verb>: the shim run as a script
+			g.oborCLI(W[i+1:])
 		}
 	case "eval":
 		if s.depth < maxDepth {
@@ -713,9 +715,12 @@ loop:
 	}
 }
 
-// oborCLI denies an obor command that drives another agent's pane to an obor agent, the lead included: obor interrupt
-// ends the turn of an agent in its pane, a way around the wrong-tab guard and the role's own turns. The owner (no role)
-// and obor web (a process, not a session) may run it; no agent may.
+// oborCLI denies to an obor agent, the lead included, the obor commands that drive another agent's pane; the owner
+// (no role) and obor web (a process, not a session) run them. obor interrupt ends the turn of an agent in its pane, a
+// way around the wrong-tab guard and the role's own turns. obor prompt types the owner's own prompt into an agent's
+// pane as that agent's user turn, so it is the owner's alone (their shell, obor web): an agent's word to another
+// agent goes through obor's lines (obor brief, obor resume, obor tell-lead). Every other obor verb is serve's or its
+// own command's to admit.
 func (g *guard) oborCLI(args []string) {
 	if g.role == "" || g.role == "none" {
 		return
@@ -724,9 +729,14 @@ func (g *guard) oborCLI(args []string) {
 		if strings.HasPrefix(a, "-") {
 			continue // a global flag; the subcommand is the first other word
 		}
-		if a == "interrupt" {
+		switch a {
+		case "interrupt":
 			deny("obor interrupt ends another agent's turn in its pane: only the owner runs it (obor interrupt, or obor web), " +
 				"not an obor agent (the lead included)")
+		case "prompt":
+			deny("obor prompt types the owner's own prompt into an agent's pane: it is the owner's (their shell, obor web), " +
+				"never an agent's (" + g.role + "); reach an agent with obor's lines: obor brief <role agent> \"<text>\", " +
+				"obor resume <T-xx> \"<text>\", obor tell-lead \"<text>\"")
 		}
 		return
 	}

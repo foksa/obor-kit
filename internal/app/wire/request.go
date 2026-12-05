@@ -386,6 +386,48 @@ type OwnerTypedReq struct {
 
 func (OwnerTypedReq) Method() string { return MethodOwnerTyped }
 
+// OwnerPromptReq is the owner's own prompt to an agent (obor prompt <agent> "<text>", obor web): To the agent (the
+// lead, a role agent or a drive agent), Text what the owner wrote, Source where (PromptCLI, PromptWeb). The envelope
+// names no agent or role: agents are refused. Serve types Text untagged into To's pane as it resolves it now, a draft
+// in the input kept, and records fact owner.prompt; to the lead it also ends the owner-wait in force. Reply: PROMPTED
+// <agent> …. A refusal of the closed set carries its code (Refusal: PromptBlocked …); nothing was typed.
+type OwnerPromptReq struct {
+	Envelope
+	To     string `json:"to"`
+	Text   string `json:"note"`
+	Source string `json:"source"`
+}
+
+func (OwnerPromptReq) Method() string { return MethodOwnerPrompt }
+
+// The sources of an owner prompt (OwnerPromptReq.Source).
+const (
+	PromptCLI = "cli"
+	PromptWeb = "web"
+)
+
+// The codes of an owner prompt's refusal (OwnerPromptReq), a closed set a client decides on without reading the prose:
+// the agent waits at a dialog, is no agent the owner prompts (none of that name, or not the lead, a role or a drive
+// agent), is not running, two panes claim it, is a lane worker or the integrator (serve's job agents: obor resume
+// reaches the task they work on), the text is longer than the terminal takes in one typed text, and serve is not
+// running or not connected to its terminal.
+const (
+	PromptBlocked       = "blocked"
+	PromptNoAgent       = "no_agent"
+	PromptStopped       = "stopped"
+	PromptNotIdentified = "not_identified"
+	PromptWorker        = "worker"
+	PromptIntegrator    = "integrator"
+	PromptTooLong       = "too_long"
+	PromptServeDown     = "serve_down"
+)
+
+// Refusal is serve's refusal with a code of its method's closed set (Answer.Code): its Error is the prose. A call no
+// serve took (Absent) carries no Refusal: its code is PromptServeDown.
+type Refusal struct{ Code, Text string }
+
+func (r *Refusal) Error() string { return r.Text }
+
 // InboxReq is an agent session's inbox registration: its SessionStart, UserPromptSubmit and Stop hooks send it before
 // anything else they ask serve, every kind's the same (inbox.go). The envelope's agent runs session Session ("": the
 // session serve holds as the agent's current) with inbox record Record (the kind's InboxRecord from the hook's

@@ -295,7 +295,10 @@ func askOnce(ctx context.Context, path string, req Request) (Answer, error) {
 	if err := json.Unmarshal(b, &ans); err != nil {
 		return Answer{}, err
 	}
-	if ans.Error != "" {
+	switch {
+	case ans.Error != "" && ans.Code != "":
+		return Answer{}, &Refusal{Code: ans.Code, Text: ans.Error}
+	case ans.Error != "":
 		return Answer{}, errors.New(ans.Error)
 	}
 	return ans, nil

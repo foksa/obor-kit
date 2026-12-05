@@ -464,29 +464,45 @@ func (a *App) ownerTypedCall(c wire.OwnerTypedReq) (string, error) {
 	case !a.merges(p):
 		return "", mergeOff(p)
 	}
-	cfg, _ := p.cfgNow()
-	now := a.opt.Now()
 	a.mu.Lock()
 	lead := p.out.Lead()
+	a.mu.Unlock()
+	if c.Role != "lead" || c.Agent == "" || c.Agent != lead {
+		return "", fmt.Errorf("%s: the lead's prompt hook reports the owner's prompt, not %s (role %s)",
+			wire.MethodOwnerTyped, Dash(c.Agent), Dash(c.Role))
+	}
+	cfg, _ := p.cfgNow()
+	why, ended, err := a.endOwnerWait(p, cfg, c.CallID)
+	switch {
+	case err != nil:
+		return "", fmt.Errorf("%s: %v", wire.MethodOwnerTyped, err)
+	case !ended:
+		return "NO WAIT", nil
+	}
+	return wire.OwnerTypedEnded + why, nil
+}
+
+// endOwnerWait ends the owner-wait in force in p, the owner's prompt to the lead being in: fact idle.ack{typed}, which
+// acknowledges the idle state in force under cfg, if any. Its why, false when none is in force (nothing recorded). call is the
+// owner_typed call it answers, stored with its reply ("": the owner's prompt serve typed itself, ownerPromptCall).
+func (a *App) endOwnerWait(p *proj, cfg *config.Config, call string) (string, bool, error) {
+	now := a.opt.Now()
+	a.mu.Lock()
 	n := p.idleNow(cfg)
 	w, waiting := p.ownerWaitAt(now)
 	a.mu.Unlock()
-	switch {
-	case c.Role != "lead" || c.Agent == "" || c.Agent != lead:
-		return "", fmt.Errorf("%s: the lead's prompt hook reports the owner's prompt, not %s (role %s)",
-			wire.MethodOwnerTyped, Dash(c.Agent), Dash(c.Role))
-	case !waiting:
-		return "NO WAIT", nil
+	if !waiting {
+		return "", false, nil
 	}
 	d := idleAck{Why: "the owner's prompt ended the wait on owner: " + w.why, By: "owner", Typed: true,
-		Call: c.CallID, Reply: wire.OwnerTypedEnded + w.why}
+		Call: call, Reply: wire.OwnerTypedEnded + w.why}
 	if n.ok {
 		d.Key = n.end
 	}
 	if !a.record(p, event.Record{Task: event.IdleTask, Step: event.StepIdleAck, Kind: event.KindFact}, d) {
-		return "", fmt.Errorf("%s: the event log of %s refused it", wire.MethodOwnerTyped, p.name)
+		return "", false, fmt.Errorf("the event log of %s refused it", p.name)
 	}
-	return d.Reply, nil
+	return w.why, true, nil
 }
 
 // idleText is the idle state n as obor idle shows it at now (under mu): NOT IDLE and why, the owner-wait in force,

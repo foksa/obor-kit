@@ -23,6 +23,10 @@ type Descriptor struct {
 	Manual   string   // the command printing its CLI's manual (obor whoami)
 	Group    string   // its word for a pane's group
 	CLIs     []CLI    // the commands that drive it: the guard's rules
+	// PromptMax is the longest text, in bytes, one typed prompt is known to reach an agent whole through this terminal
+	// (the live conformance rows OP-L3 and hc-probes P2 measured it): serve refuses a longer owner prompt, never cuts
+	// one. 0: no limit known, none refused.
+	PromptMax int
 }
 
 // CLI is one command that drives a terminal. Outside the lead the guard allows only its reads (Read): every other
@@ -40,13 +44,14 @@ type CLI struct {
 
 // Herdr is herdr (internal/herdr), over its socket. Its CLI's reads: herdr --skill and --help.
 var Herdr = Descriptor{
-	Name:     "herdr",
-	PaneVar:  "HERDR_PANE_ID",
-	Identity: []string{"HERDR_"}, // its pane, its socket with it
-	Env:      []string{"HERDR_SOCKET_PATH"},
-	Socket:   "HERDR_SOCKET_PATH",
-	Manual:   "herdr --skill",
-	Group:    "workspace",
+	Name:      "herdr",
+	PaneVar:   "HERDR_PANE_ID",
+	Identity:  []string{"HERDR_"}, // its pane, its socket with it
+	Env:       []string{"HERDR_SOCKET_PATH"},
+	Socket:    "HERDR_SOCKET_PATH",
+	Manual:    "herdr --skill",
+	Group:     "workspace",
+	PromptMax: 16384,
 	CLIs: []CLI{{
 		Program:   "herdr",
 		ValueOpts: []string{"--session", "--machine", "--remote", "--remote-keybindings"},
@@ -64,13 +69,14 @@ var Herdr = Descriptor{
 // HC is herdr-core (internal/hc): hc's core, laid out in the herdr-app window. Its CLIs' reads: `hc --help` and
 // `herdr-app --help`.
 var HC = Descriptor{
-	Name:     "hc",
-	PaneVar:  "HC_TERMINAL_ID",
-	Identity: []string{"HC_TERMINAL_"}, // the terminal a caller inside hc runs in, its socket with it
-	Env:      []string{"HC_SOCKET", "HC_SESSION", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"},
-	Socket:   "HC_SOCKET",
-	Manual:   "hc --skill; window: herdr-app --skill",
-	Group:    "space",
+	Name:      "hc",
+	PaneVar:   "HC_TERMINAL_ID",
+	Identity:  []string{"HC_TERMINAL_"}, // the terminal a caller inside hc runs in, its socket with it
+	Env:       []string{"HC_SOCKET", "HC_SESSION", "XDG_RUNTIME_DIR", "XDG_STATE_HOME", "XDG_CONFIG_HOME"},
+	Socket:    "HC_SOCKET",
+	Manual:    "hc --skill; window: herdr-app --skill",
+	Group:     "space",
+	PromptMax: 16000,
 	CLIs: []CLI{{
 		Program: "hc",
 		Reads: map[string][]string{"ls": nil, "get": nil, "read": nil, "wait": nil, "schema": nil, "events": nil,

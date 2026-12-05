@@ -112,6 +112,8 @@ func main() {
 		exit(landCmd(args))
 	case "tell-lead":
 		exit(tellLeadCmd(args))
+	case "prompt":
+		exit(promptCmd(args))
 	case "resume":
 		exit(resumeCmd(args))
 	case "spec":
@@ -239,6 +241,7 @@ var commands = map[string][]string{
 	"drive":     nil,
 	"land":      nil,
 	"tell-lead": nil,
+	"prompt":    nil,
 	"resume":    nil,
 	"spec":      {"set", "show", "list"},
 	"run":       nil,

@@ -1,0 +1,201 @@
+package app_test
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"obor/internal/app/event"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
+	"obor/internal/testkit"
+)
+
+// promptRig is the rig with the lead pj-lead (w1:p5) and the reviewer pj-rev (w1:p6, a role agent of the config)
+// idle in their panes; pre (nil: none) edits them before serve starts.
+func promptRig(t *testing.T, pre func(r *loopRig)) *loopRig {
+	t.Helper()
+	r := newLoopRig(t, noCheck(), withConfig(testkit.Set("agents.roles.reviewer", "")))
+	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
+	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
+	if pre != nil {
+		pre(r)
+	}
+	r.start()
+	return r
+}
+
+// ownerPrompt is obor prompt's request by the owner (no agent, no role) from the CLI: text to agent.
+func (r *loopRig) ownerPrompt(callID, agent, text string) (string, error) {
+	return r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: callID}, To: agent, Text: text,
+		Source: wire.PromptCLI})
+}
+
+// typedInto is every prompt the terminal got for pane: its text and whether it cleared the input first.
+func (r *loopRig) typedInto(pane string) []testkit.Call {
+	var out []testkit.Call
+	for _, c := range r.prompted() {
+		if c.Pane == pane {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// refusalCode is err's refusal code (wire.Refusal), "" when it carries none.
+func refusalCode(err error) string {
+	var r *wire.Refusal
+	if errors.As(err, &r) {
+		return r.Code
+	}
+	return ""
+}
+
+// ownerPrompts is the log's owner.prompt facts' data.
+func (r *loopRig) ownerPrompts() []event.OwnerPrompt {
+	var out []event.OwnerPrompt
+	for _, rec := range r.records() {
+		if rec.Task == event.PromptTask && rec.Step == event.StepOwnerPrompt && rec.Kind == event.KindFact {
+			var d event.OwnerPrompt
+			_ = json.Unmarshal(rec.Data, &d)
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// An owner prompt reaches the lead, a role agent and a drive agent: typed once into the agent's pane as the owner
+// wrote it (no tag), its input line kept (clear false), recorded as fact owner.prompt (to, pane, text, source, call);
+// a repeated call id gets the stored reply and types nothing.
+func TestOwnerPromptTypedToEachTarget(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, agent, pane string
+		rig               func(t *testing.T) *loopRig
+	}{
+		{"lead", "pj-lead", "w1:p5", func(t *testing.T) *loopRig { return promptRig(t, nil) }},
+		{"role agent", "pj-rev", "w1:p6", func(t *testing.T) *loopRig { return promptRig(t, nil) }},
+		{"drive agent", "pj-l-01-drive", "w1:p5", driving},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := c.rig(t)
+				const text = "look at the failing test\nthen tell me"
+				if n := len(r.typedInto(c.pane)); n != 0 {
+					t.Fatalf("precondition: %d prompts typed into %s before the owner's", n, c.pane)
+				}
+				want := "PROMPTED " + c.agent + " (typed into pane " + c.pane + ")"
+				reply, err := r.ownerPrompt("o1", c.agent, text)
+				if err != nil || reply != want {
+					t.Fatalf("owner prompt: %q, %v; want %q", reply, err, want)
+				}
+				typed := r.typedInto(c.pane)
+				if len(typed) != 1 || typed[0].Text != text || typed[0].Submit {
+					t.Errorf("typed into %s: %+v; want the text once, untagged, its input not cleared", c.pane, typed)
+				}
+				facts := r.ownerPrompts()
+				wantFact := event.OwnerPrompt{To: c.agent, Pane: c.pane, Text: text, Source: wire.PromptCLI, Call: "o1",
+					Reply: want}
+				if len(facts) != 1 || facts[0] != wantFact {
+					t.Errorf("owner.prompt facts %+v; want one %+v", facts, wantFact)
+				}
+				if again, err := r.ownerPrompt("o1", c.agent, text); err != nil || again != want {
+					t.Errorf("the repeated call: %q, %v; want the stored reply %q", again, err, want)
+				}
+				if n := len(r.typedInto(c.pane)); n != 1 {
+					t.Errorf("the repeated call typed again: %d prompts into %s", n, c.pane)
+				}
+			})
+		})
+	}
+}
+
+// Each refusal carries its code and types nothing: a lane worker and the integrator (obor resume named), a name that
+// is no agent, a role agent no pane runs, one at a dialog (its note named), and a text longer than herdr types in one
+// prompt (the rig's terminal is the default, herdr). A caller that is an agent is refused too.
+func TestOwnerPromptRefusals(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("x", 16385)
+	for _, c := range []struct {
+		name, agent, text string
+		pre               func(r *loopRig)
+		code, why         string
+	}{
+		{"lane worker", "pj-l-01", "hi", nil, wire.PromptWorker,
+			`prompt: pj-l-01 is lane L-01's worker on T-1: an owner prompt goes to the lead, a role agent or a drive agent; obor resume T-1 "<text>" sends your word to it`},
+		{"integrator", "pj-int", "hi", nil, wire.PromptIntegrator,
+			`prompt: pj-int is the integrator, serve's job agent: an owner prompt goes to the lead, a role agent or a drive agent; obor resume <T-xx> "<text>" sends your word to the task it works on`},
+		{"no such agent", "pj-nobody", "hi", nil, wire.PromptNoAgent,
+			"prompt: pj-nobody is no agent of proj (the lead, a role agent or a drive agent)"},
+		{"not running", "pj-rev", "hi", func(r *loopRig) { r.removePane("w1:p6") }, wire.PromptStopped,
+			"prompt: pj-rev is not running (no proof): obor restart pj-rev starts it"},
+		{"blocked", "pj-rev", "hi", func(r *loopRig) {
+			r.setPane("w1:p6", func(p *port.Pane) { p.Status, p.Note = "blocked", "permission: approve Bash: ls" })
+		}, wire.PromptBlocked,
+			"prompt: pj-rev is blocked (permission: approve Bash: ls): typing would answer its dialog (obor read pj-rev shows it)"},
+		{"too long", "pj-rev", long, nil, wire.PromptTooLong,
+			"prompt: 16385 bytes; herdr types at most 16384 in one prompt: shorten it, or put the rest in a file and name it"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := promptRig(t, c.pre)
+				_, err := r.ownerPrompt("o1", c.agent, c.text)
+				if err == nil || refusalCode(err) != c.code || err.Error() != c.why {
+					t.Fatalf("owner prompt to %s: %v (code %q); want refused %q with %q", c.agent, err,
+						refusalCode(err), c.code, c.why)
+				}
+				if p := r.prompted(); len(p) != 0 {
+					t.Errorf("a refused owner prompt typed %+v", p)
+				}
+				if f := r.ownerPrompts(); len(f) != 0 {
+					t.Errorf("a refused owner prompt recorded %+v", f)
+				}
+			})
+		})
+	}
+	t.Run("an agent's call", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRig(t, nil)
+			_, err := r.ask(&wire.OwnerPromptReq{Envelope: wire.Envelope{Root: r.p.Root, CallID: "o1", Agent: "pj-lead",
+				Role: "lead"}, To: "pj-rev", Text: "hi", Source: wire.PromptCLI})
+			const why = "prompt: an owner prompt is the owner's own (obor prompt, obor web), not pj-lead's (role lead)"
+			if err == nil || err.Error() != why || refusalCode(err) != "" {
+				t.Fatalf("the lead's owner prompt: %v; want refused %q (no code)", err, why)
+			}
+			if p := r.prompted(); len(p) != 0 {
+				t.Errorf("an agent's owner prompt typed %+v", p)
+			}
+		})
+	})
+}
+
+// The owner's prompt to the lead ends the owner-wait in force and says so in its reply; one to a role agent leaves it.
+func TestOwnerPromptEndsTheOwnerWaitForTheLeadOnly(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		r.ownerWait("w1", ownerWhy)
+		if r.app.Status().Project.OwnerWait == nil {
+			t.Fatal("precondition: no owner-wait in force")
+		}
+		if reply, err := r.ownerPrompt("o1", "pj-rev", "hi"); err != nil || reply != "PROMPTED pj-rev (typed into pane w1:p6)" {
+			t.Fatalf("owner prompt to the role agent: %q, %v", reply, err)
+		}
+		if r.app.Status().Project.OwnerWait == nil {
+			t.Error("the owner prompt to a role agent ended the owner-wait")
+		}
+		want := fmt.Sprintf("PROMPTED pj-lead (typed into pane w1:p5); %s%s", wire.OwnerTypedEnded, ownerWhy)
+		if reply, err := r.ownerPrompt("o2", "pj-lead", "hi"); err != nil || reply != want {
+			t.Fatalf("owner prompt to the lead: %q, %v; want %q", reply, err, want)
+		}
+		if w := r.app.Status().Project.OwnerWait; w != nil {
+			t.Errorf("the owner prompt to the lead left the owner-wait %+v", w)
+		}
+		r.replayedIdle()
+	})
+}

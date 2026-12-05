@@ -83,7 +83,10 @@ func (s *MemServe) Call(t *testing.T, c wire.Req) (string, error) {
 	client := s.ln.send(t, c)
 	defer client.Close()
 	ans := read(t, client)
-	if ans.Error != "" {
+	switch {
+	case ans.Error != "" && ans.Code != "": // as the client returns it: a refusal with its code
+		return "", &wire.Refusal{Code: ans.Code, Text: ans.Error}
+	case ans.Error != "":
 		return "", errors.New(ans.Error)
 	}
 	return ans.Reply, nil
