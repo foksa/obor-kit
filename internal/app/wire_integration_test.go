@@ -99,6 +99,7 @@ var shortWaits = wire.Waits{
 	Prune:       2 * time.Second,
 	Drive:       2 * time.Second,
 	OwnerPrompt: 2 * time.Second,
+	Start:       2 * time.Second,
 	RetryWait:   5 * time.Millisecond,
 	Margin:      15 * time.Millisecond,
 }

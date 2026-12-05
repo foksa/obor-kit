@@ -162,6 +162,12 @@ const (
 	driveDeadline       = 75 * time.Second // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
 )
 
+// StartDeadline is an agent start's caller deadline (agent_start: obor web's start, its one owner of the number): past
+// serve's own minute on a request's effect (app's requestTimeout), which outlasts the launcher's waits for a placed
+// shell and a busy start, so a start that places a pane and waits for its shell and its agent answers in the one
+// call; a call it ends is indeterminate, and a retry with the same call id gets serve's first answer.
+const StartDeadline = 65 * time.Second
+
 // ownerPromptDeadline is an owner prompt's caller deadline: terminal.OwnerPromptDeadline, above serve's own bound and
 // so above every terminal's send bound, so a send the terminal still holds reaches it first.
 var ownerPromptDeadline = terminal.OwnerPromptDeadline()
@@ -177,8 +183,8 @@ const (
 // shorter ones a test puts on a call's context under WaitsKey, so a serve restart it wants to survive costs it tens of
 // milliseconds instead of seconds.
 type Waits struct {
-	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive, OwnerPrompt time.Duration
-	RetryWait, Margin                                                       time.Duration
+	Verdict, Turn, StopFailure, LeadLines, Inbox, Prune, Drive, OwnerPrompt, Start time.Duration
+	RetryWait, Margin                                                              time.Duration
 }
 
 // WaitsKey is the context key of a call's waits: a test gives one call short ones with
@@ -195,6 +201,7 @@ var waits = Waits{
 	Prune:       pruneDeadline,
 	Drive:       driveDeadline,
 	OwnerPrompt: ownerPromptDeadline,
+	Start:       StartDeadline,
 	RetryWait:   askRetryWait,
 	Margin:      askMargin,
 }
@@ -216,6 +223,8 @@ func (w Waits) deadline(method string) time.Duration {
 		return w.Drive
 	case MethodOwnerPrompt:
 		return w.OwnerPrompt
+	case MethodAgentStart:
+		return w.Start
 	}
 	return w.Verdict
 }

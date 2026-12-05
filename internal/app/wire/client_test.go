@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -38,6 +39,7 @@ func TestCallDeadline(t *testing.T) {
 		{"", MethodPrune, 90 * time.Second},
 		{"", MethodDrive, 75 * time.Second},       // serve holds its reply for the new drive's lane
 		{"", MethodOwnerPrompt, 80 * time.Second}, // above serve's bound and every terminal's send bound
+		{"", MethodAgentStart, 65 * time.Second},  // above serve's minute on a start's effect (obor web's start too)
 		{"0.2", MethodAccept, 200 * time.Millisecond},
 		{"0.2", MethodTurn, 200 * time.Millisecond},
 		{"0.2", MethodStopped, 200 * time.Millisecond},
@@ -74,7 +76,8 @@ func TestWaitsOnContext(t *testing.T) {
 	short := Waits{
 		Verdict: 1 * time.Second, Turn: 60 * time.Millisecond, StopFailure: 40 * time.Millisecond,
 		LeadLines: 30 * time.Millisecond, Prune: 900 * time.Millisecond, Drive: 70 * time.Millisecond,
-		OwnerPrompt: 80 * time.Millisecond, RetryWait: 5 * time.Millisecond, Margin: 2 * time.Millisecond,
+		OwnerPrompt: 80 * time.Millisecond, Start: 90 * time.Millisecond, RetryWait: 5 * time.Millisecond,
+		Margin: 2 * time.Millisecond,
 	}
 	ctx := context.WithValue(context.Background(), WaitsKey{}, short)
 	for _, c := range []struct {
@@ -88,6 +91,7 @@ func TestWaitsOnContext(t *testing.T) {
 		{MethodPrune, 900 * time.Millisecond},
 		{MethodDrive, 70 * time.Millisecond},
 		{MethodOwnerPrompt, 80 * time.Millisecond},
+		{MethodAgentStart, 90 * time.Millisecond},
 	} {
 		if w, d := waitsFor(ctx, c.method); w != short || d != c.want {
 			t.Errorf("waitsFor(%s) under a test's waits = %+v, %v; want %+v's %v", c.method, w, d, short, c.want)
@@ -216,6 +220,45 @@ func TestOwnerPromptDeadline(t *testing.T) {
 			<-done // the caller closed the connection under the fake server's read
 		})
 	})
+}
+
+// A start's caller outlasts the verdict deadline (RV-337 #1): with the table shortened (a tenth of a second for the
+// verdict's 15 s, the start's own scaled alike), a start serve answers past the verdict deadline returns its reply, not
+// an indeterminate call, a normal start and a fresh one alike (the same request).
+func TestAgentStartDeadline(t *testing.T) {
+	short := Waits{Verdict: 150 * time.Millisecond, Start: 650 * time.Millisecond,
+		RetryWait: 5 * time.Millisecond, Margin: 2 * time.Millisecond}
+	const answerAfter = 300 * time.Millisecond
+	if answerAfter <= short.Verdict || answerAfter >= short.Start {
+		t.Fatalf("precondition: the answer %s after the call, want it past the verdict deadline %s and under the "+
+			"start's %s", answerAfter, short.Verdict, short.Start)
+	}
+	for _, fresh := range []bool{false, true} {
+		t.Run(fmt.Sprintf("fresh=%t", fresh), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				client, server := net.Pipe()
+				defer client.Close()
+				done := make(chan struct{})
+				go func() {
+					defer close(done)
+					defer server.Close()
+					if _, err := bufio.NewReader(server).ReadBytes('\n'); err != nil {
+						return
+					}
+					time.Sleep(answerAfter)
+					_, _ = server.Write([]byte(`{"reply":"RESTARTED pj-lead (pane w1:p1, session s1)"}` + "\n"))
+				}()
+				const want = "RESTARTED pj-lead (pane w1:p1, session s1)"
+				r := &AgentStartReq{Envelope: Envelope{Root: "/p", Agent: "pj-lead", CallID: "s1"}, Source: PromptWeb,
+					Fresh: fresh}
+				got, err := verdict(context.WithValue(context.Background(), WaitsKey{}, short), oneConn(client), r)
+				if err != nil || got != want {
+					t.Errorf("a start answered %s on: %q, %v; want %q", answerAfter, got, err, want)
+				}
+				<-done
+			})
+		})
+	}
 }
 
 // oneConn is a verdict's connection opener on c: an in-memory pipe a testing/synctest bubble can wait on.
