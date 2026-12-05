@@ -8,20 +8,20 @@
 
      SCL5 probe .obor/config.json
 
-     Build · DeepSeek V4.1 Flash 1017 · 1.7s · 12.9 tok/s
+     Build · DeepSeek V4.1 Flash 1017 · 1.8s · 12.4 tok/s
 
   ┃
-  ┃  Run this shell command and wait for it to finish: sleep 20 . Then reply with only the letters SCW followed by
-  ┃  the result of 3+4.
+  ┃  Run the shell command `sleep 20` and wait for it to finish. Then reply with only the letters SCW followed by the
+  ┃  result of 3+4.
   ┃
 
-     + Thought · 2.5s
+     + Thought · 371ms
 
   ┃
-  ┃  ⠏ sleep 20
+  ┃  ⠇ sleep 20
   ┃
 
-
+     Press ctrl+b to move running work to the background
 
 
 

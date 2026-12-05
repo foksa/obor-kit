@@ -620,8 +620,9 @@ export interface Can {
 // machine (absent: the request's project), its role class (lead, role, drive, worker), its lane's task, its pane's
 // status, note and since (epoch seconds), why it waits on the owner when serve knows (waits, waits_since, waits_why),
 // its verbs, the longest prompt in bytes its terminal types whole when it can be prompted (absent: no prompt, or none
-// known), and what its kind leaves in the input after an interrupt (after_interrupt: set on a row that can be
-// prompted; the slot offers "replace the input" only for "restores").
+// known), and what its kind leaves in the input after an interrupt (after_interrupt) and what it does with a prompt
+// typed while it works (while_working: set on a row that can be prompted; the slot offers "replace the input" only for
+// "restores" and tells what a typed prompt will do from "steers", "queued" and "unknown").
 export interface AgentRow {
   project?: string;
   name: string;
@@ -636,6 +637,7 @@ export interface AgentRow {
   can: Can;
   prompt_max?: number;
   after_interrupt?: "empty" | "restores" | "unknown";
+  while_working?: "steers" | "queued" | "unknown";
 }
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's

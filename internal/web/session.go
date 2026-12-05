@@ -62,25 +62,17 @@ type Meta struct {
 // text, the styled form the text was read from (empty when the terminal gives none) with its format: ansi, vt or
 // text, and the TUI's input area on the text (chromeOf; absent when it cannot be told).
 type ScreenText struct {
-	Agent  string  `json:"agent"`
-	Text   string  `json:"text"`
-	Styled string  `json:"styled"`
-	Format string  `json:"format"`
-	Chrome *Chrome `json:"chrome,omitempty"`
-}
-
-// Chrome is a screen's input area (agents.Chrome): its rows from..to of the text (0-based, to exclusive: from the
-// area's top to the screen's end, its status rows included) and the draft typed in its box and not sent ("" none).
-type Chrome struct {
-	From  int    `json:"from"`
-	To    int    `json:"to"`
-	Draft string `json:"draft"`
+	Agent  string         `json:"agent"`
+	Text   string         `json:"text"`
+	Styled string         `json:"styled"`
+	Format string         `json:"format"`
+	Chrome *agents.Chrome `json:"chrome,omitempty"`
 }
 
 // chromeOf is the input area on agent's screen text by the rule of the kind the status read lists the agent as
 // (agents.ChromeOf); nil when the read lists no such agent, its kind is unknown or has no rule, or the rule finds no
 // frame (a dialog, a shell): the screen is then sent whole, never refused.
-func chromeOf(read view.Rows, agent, text string) *Chrome {
+func chromeOf(read view.Rows, agent, text string) *agents.Chrome {
 	for _, a := range read.Project.Agents {
 		if a.Name != agent {
 			continue
@@ -93,7 +85,7 @@ func chromeOf(read view.Rows, agent, text string) *Chrome {
 		if !ok {
 			return nil
 		}
-		return &Chrome{From: c.From, To: c.To, Draft: c.Draft}
+		return &c
 	}
 	return nil
 }
@@ -187,7 +179,7 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 		refuseScreen(w, err)
 		return
 	}
-	var chrome *Chrome
+	var chrome *agents.Chrome
 	if read, err := s.rowsRead(ctx, p.Root); err == nil {
 		chrome = chromeOf(read, agent, screen.Text)
 	}

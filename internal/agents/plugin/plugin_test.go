@@ -18,7 +18,7 @@ import (
 )
 
 // manifest is the stub kind's describe reply.
-const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","resume":true,
+const manifest = `{"version":1,"name":"stub","status":"transcript","caps":{"hooks":"none","after_interrupt":"restores","while_working":"steers","resume":true,
 "sessions":true,"hook_answers":true,"app":"stub-code"},"efforts":["low","high"],"vars":["STUB_CONFIG"],"env":["HOME"],"stop":{"quit":"/quit","clear_input":["ctrl+u"],
 "dialog":{"option":"Quit anyway","key":"(\\d)\\. Quit anyway"}},"headless":{"subcommands":["exec"],"print_flag":true,"short_opts":["-np"],"flags":["--prompt"],"always":true,"except":["--help","--version"]},
 "transcript":"${HOME}/.stub/{sid}.jsonl","inbox_record":["STUB_INBOX"],"not_ready":{"call":true},
@@ -569,7 +569,8 @@ func TestManifestFromCache(t *testing.T) {
 	k := plugin.New("stub", stubCmd, state)
 	caps := k.Caps()
 	if caps.Status != agents.StatusTranscript || !caps.Resume || !caps.Sessions || !caps.Transcript || caps.Hooks != agents.HooksNone ||
-		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
+		caps.AfterInterrupt != agents.AfterInterruptRestores || caps.WhileWorking != agents.WhileWorkingSteers ||
+		caps.App != "stub-code" || !caps.HookAnswers || caps.Inbox {
 		t.Errorf("Caps = %+v", caps)
 	}
 	if !agents.TurnsRead(k) {
@@ -756,8 +757,36 @@ func TestManifestChecks(t *testing.T) {
 	if got := k.Caps().AfterInterrupt; got != agents.AfterInterruptUnknown {
 		t.Errorf("a manifest without after_interrupt: %q, want %q", got, agents.AfterInterruptUnknown)
 	}
+	if got := k.Caps().WhileWorking; got != agents.WhileWorkingUnknown {
+		t.Errorf("a manifest without while_working: %q, want %q", got, agents.WhileWorkingUnknown)
+	}
 	if _, err := agents.Plugins.Check("stub", "/no/such/obor-kind"); err == nil {
 		t.Error("Check of a missing command: no error")
+	}
+}
+
+// TestManifestWhileWorking: caps.while_working takes steers, queued or unknown, and refuses another value.
+func TestManifestWhileWorking(t *testing.T) {
+	for _, c := range []struct{ value, want, err string }{
+		{"steers", "steers", ""},
+		{"queued", "queued", ""},
+		{"unknown", "unknown", ""},
+		{"drops", "", `caps.while_working "drops" is none of steers, queued, unknown`},
+	} {
+		stub(t, reply(`{"version":1,"name":"stub","status":"terminal","caps":{"while_working":"`+c.value+`"}}`), "exit 1")
+		k, err := agents.Plugins.Check("stub", stubCmd)
+		if c.err != "" {
+			if err == nil || !strings.Contains(err.Error(), c.err) {
+				t.Errorf("while_working %q: %v, want %q", c.value, err, c.err)
+			}
+			continue
+		}
+		if err != nil || k == nil {
+			t.Fatalf("Check with while_working %q: %v", c.value, err)
+		}
+		if got := k.Caps().WhileWorking; string(got) != c.want {
+			t.Errorf("while_working %q: Caps %q, want %q", c.value, got, c.want)
+		}
 	}
 }
 

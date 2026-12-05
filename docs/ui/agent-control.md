@@ -113,6 +113,9 @@ component; the view is a part of the route, never a remount of the console's sta
 
 ### The console (boards 1, 2, 9)
 
+The page never scrolls: on the Screen tab the Screen's viewport is the one scroll area, on History the History pane
+(plus the sidebar's and the prompt box's own scroll when their content overflows).
+
 Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewport` when the keyboard opens):
 
 1. **Header** (phone 60 px, the global top bar hidden on this route under 700 px): back to the project, the agent's
@@ -129,8 +132,10 @@ Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewpor
    it waits for your word" (worker, N2).
 5. **Control slot**, docked at the bottom: the status line (fixed 18 px) and one control (below).
 
-Desktop (board 9): sidebar · console · a 320 px rail (Agent facts, Sent from this page, Lines posted to it, Long-running
-processes, a link to History). Under 1100 px the rail folds into History.
+Desktop (board 9): sidebar · console · a 320 px rail, a short form that never scrolls. It holds at most the Agent facts,
+the last 3 lines posted to it (each cut to 2 lines), the long-running processes as a count with the first 2, and the
+link to History at its foot, always in view; what does not fit is clipped, History holds it all. Under 1100 px the
+rail folds into History.
 
 ### The control slot: which control
 
@@ -185,7 +190,8 @@ takes no typed prompt.
   (rows keep their DOM while their content is the same).
 - **Scrolled up, it holds**: new screens are counted, not shown; a chip "Live ↓ · 4 updates" returns to the end. A
   screen that differs only in hidden rows is no update.
-- Phone: wrap on, 11.5 px; desktop: no wrap, 12 px, sideways scroll inside the block only.
+- Phone: wrap on, 11.5 px; desktop: no wrap, 12 px, sideways scroll inside the block only. On a block narrower than
+  the screen, paragraphs reflow ("Reflow on a narrow panel").
 - While blocked, the dialog's lines (from the last paragraph before the first numbered choice to the end) get an amber
   rule, so the owner reads what the buttons came from.
 - Stale: text at 60 %, a chip "screen not read for 12 s: <why>"; the status line keeps its own staleness.
@@ -247,8 +253,10 @@ in the terminal, and OpenCode's painted cells would stay dark bands on a light b
   right edge, on every wrapped line (Claude's prompt band, OpenCode's panel), so wrapping leaves no coloured scraps.
 - A row of only horizontal line glyphs (`─ ━ ═ ▀ ▄ ╌`) and spaces is drawn as a 1 px rule in its colour across the
   block: on a phone a 119-column rule is one line, not three.
-- Wrap is per row, `pre-wrap` with `overflow-wrap: anywhere`, as the text view does; no wrap scrolls sideways in the
-  block.
+- Wrap is per row, `pre-wrap` with `overflow-wrap: anywhere`, as the text view does. The block has one horizontal
+  scroll, its viewport: without wrap a row wider than the block scrolls sideways there, never in a scroller of its own.
+  A block narrower than the screen wraps by row kind (below, "Reflow on a narrow panel"): text rows wrap, grid rows
+  keep their columns.
 - **The dialog mark on styled rows**: the 2 px `--wait` rule in the block's left gutter (8 px kept free for it); the
   tint shows only on rows without a painted background. Row indices are the same as the text's, since hiding only
   ever removes rows at the bottom and never at a dialog.
@@ -312,6 +320,117 @@ linked, the input area hidden from text as on the other terminals. The screen it
 cannot be read (board 13). A link Claude or Codex prints as OSC 8 on hc is lost (the text has its label only); the page
 cannot show it.
 
+#### Reflow on a narrow panel
+
+A TUI wraps its prose at the pane's width (80 columns on Rex, 119 on herdr, 200 on hc in the samples). On a narrower
+panel each row is drawn by its kind: text rows wrap at the panel's width under their text column, grid rows (boxes,
+tables, painted rows) keep their columns. Whether a row wraps is told from the row alone; on top of that the page
+guesses which text rows the TUI broke from one paragraph and joins them again, so a missed join costs a short line,
+never a row off the edge. The screen is never scaled to fit. The rule is the page's own, in `web/src/lib/reflow.ts`,
+and needs no table per kind: it reads only the rows of runs `sgr.ts` gives, `chrome` and the dialog's rows.
+
+**When it reflows.** *W* is the screen's widest row in cells: up to its last non-space cell, painted trailing cells
+counted (a band or OpenCode's ground running to the edge counts its whole width); wide characters count 2. The block
+reflows when it holds fewer cells than *W* (its viewport's width without the scrollbar, less the gutters, over one
+cell's advance in the screen's font). At
+11.5 px a phone holds about 50, so every sample reflows there; at 12 px a desktop holds Rex's 80 columns and reflows
+herdr's 119 below about 870 px of block. The kinds and the joins depend on the screen alone; the panel's width only
+says whether they are drawn, so a rotate or resize lays out again without deciding again.
+
+- **Off**: "Reflow paragraphs" in the ⋯ menu, a switch beside "Wrap lines", on by default, remembered in this browser
+  (`localStorage` in try/catch; without it, on). Off, every row is drawn as the TUI drew it, under the wrap toggle,
+  with the same single scroller.
+- Nothing on the screen says it reflowed: the words are the TUI's, only the line breaks move.
+
+**Each row's kind**, told from the row alone:
+
+| Kind | Told by | Drawn |
+|---|---|---|
+| blank | only spaces or a gutter glyph | an empty line at the panel's width; adds no width |
+| rule | line glyphs only | a 1 px line at the panel's width; adds no width |
+| grid | box drawing (`│ ┌ ┐ └ ┘ ├ ┤ ╭ ╮ ╰ ╯`), block glyphs (U+2580-U+259F: logos, OpenCode's `╹▀▀▀` edge), three or more spaces between two words of its text (a table or aligned row), painted (below) | keeps its columns |
+| text | anything else | wraps at the panel's width under its text column (the hanging indent) |
+
+A text row wraps whether or not it joins: a row cut with `…`, a row that fills the last column (a shell's line), a row
+of the input area or the dialog.
+
+**Which rows join.** Row A joins the next row B (and B the row after, and so on, one paragraph) when all of these hold:
+
+1. **Both are joinable text rows**: text rows, not cut by the TUI (ends in `…`), and their text does not reach the
+   screen's last column (the TUIs keep 2-4 columns free at the right; a row that fills the last column was wrapped by
+   the terminal, mid-word: a shell's command line).
+2. **B starts nothing**: a **mark** is one non-ASCII symbol followed by spaces at the start of a row's text (Claude's
+   `❯ ⏺ ⎿ ✻ ✢`, Codex's `› •`); a **list marker** is `1.` `1)` `a.` `-` `*` `+` followed by a space, or a checkbox
+   `☐ ☑ ☒ ✓ ✗`, at the start of a row's text (after a mark, if any). Both are prefixes: A may carry one, and its
+   paragraph starts there; B never. A list item is a paragraph like any other: it wraps under its own text and joins
+   its continuation rows. (Codex's `└` is box drawing: its rows are grid rows.)
+3. **Same indent**: B's text starts at A's text column, the column after leading spaces (a no-break space counts as a
+   space), the gutter glyph (`┃ │ ▌`) and A's mark and list marker with their spaces. With a gutter, B has the same
+   glyph at the same column in the same style.
+4. **A reaches the edge**: B's first word would not have fitted after A: A's last text cell + 1 + the word's width is
+   more than *W* − 4 (4 the widest right margin in the samples, Codex's); and A's text passes three quarters of *W*,
+   so a short row followed by a long word (a shell's prompt after its output) is no wrap.
+5. **Same style at the join**: the same background on both sides of the join, and the same body style (the style that
+   holds most of each row's letters). A link, a code span or a bold word at either end does not count. On hc there are
+   no styles; the other tests decide.
+6. **Neither is in the input area** (`chrome`'s rows, hidden or shown) **or in the dialog** (the amber-marked rows, while
+   blocked or the Answer panel is up).
+
+**Painted** means the row's paint is the drawing: its background changes within its text (from the text column to its
+last text cell), or a run is inverse (`7`): a selection bar (Codex's selected choice), a segmented status bar, logo
+art. A row whose text sits on one background is plain text on it: the screen's ground, OpenCode's panel
+(`33;37;43`), Claude's prompt band (`55;55;55`), Codex's (`68;68;68`). It joins only a row on the same background (test
+5), and its paragraph carries the band to the block's edge on every line.
+
+**Never joined**: blank rows, rules, grid rows, rows cut with `…`, rows that fill the last column, a row with a mark or
+a list marker as B, the input area, the dialog. A text row that never joins still wraps, on its own.
+
+**How a paragraph rewraps.**
+
+- A paragraph is A's prefix (indent, gutter, mark, each in its own style) and one text: each row's runs from its text
+  column, joined by one plain space on A's background (never inside a link). No space is added after an unfinished URL (A's last word
+  starts `http://` or `https://` and ends in `/ . - ? = & #`), so a URL the TUI broke is whole again.
+- It is drawn with a hanging indent: the prefix, then lines that start at the text column (`padding-left` of the text
+  column in `ch`, a negative `text-indent` of the same). `white-space: pre-wrap`, breaking at spaces;
+  `overflow-wrap: break-word` only for a word longer than the line (a path).
+- Runs keep their styles across the join. An OSC 8 link with the same `id=` on both rows is one link (one URL in the
+  sheet and the title). Printed URLs are found on the joined text, so a broken URL links whole.
+- A text row that joins nothing gets the same hanging indent (a paragraph of one row): hc's 200-column prompt wraps
+  under its text, not under the `❯`.
+- **By row, still**: a paragraph knows its rows (from, to). The dialog mark, `chrome`'s hidden rows and its bar, the
+  update count and the keyed DOM work on rows as before, and no paragraph reaches into the input area or the dialog,
+  since their rows never join. A repaint that changes one row of a paragraph redraws that paragraph. The Answer panel
+  reads `sgr.ts`'s rows, not the drawing. "Copy screen" copies a paragraph as one line and every other row as its row.
+
+**One scroller.** The block's viewport is the only thing that scrolls sideways. While the block reflows, text, rule and
+blank rows are pinned to the viewport's width (`position: sticky; left: 0` at the measured width), so they neither move
+nor widen the scroll. Wrap off (the desktop's default): a grid row keeps its columns, and only a grid row wider than the
+panel (a table or box) makes the viewport scroll sideways. Wrap on (the phone's default): grid rows wrap too, their band
+to the edge, so a phone never scrolls sideways.
+
+**Cases the samples show, and the rule's answer:**
+
+| Sample, rows | What goes wrong | The rule |
+|---|---|---|
+| Claude, Codex, OpenCode prompts (herdr-claude-working 7-8, herdr-codex-working 6-7, herdr-opencode-working 5-6) | the only wrapped paragraphs of three kinds sit on a painted band; "painted rows stay rows" would leave them all as rows | one background under the text is a band, not paint: they join and keep the band |
+| herdr-codex-working 6-7: `…the link probe` · `(https://…` | the run at the join is a link on one side, plain on the other | test 5 compares the background and the body style, not the edge runs: joins |
+| herdr-opencode-working 5-6: `[probe](https://` · `example.com/sc-probe),` | OpenCode breaks a URL after `//`; a joining space splits it | unfinished URL: no space; the URL links whole |
+| herdr-opencode-working 13-22 | the prompt's `┃` is purple, a tool block's `┃` is ground-coloured, and gutter-only rows sit between | gutter glyph and style must match; a gutter-only row is blank and ends the paragraph |
+| herdr-claude-working 22-23: `⎿  $ sleep 20 (4s)` · `(ctrl+b to run in background)` | same text column | A ends at column 20: test 4 fails, no join |
+| rex-claude-working 17-18: `⎿ Tip: … making changes.` · `Press shift+tab twice to enable.` | the space after `⎿` is a no-break space, so a count of plain spaces puts the texts at 4 and 5 | a no-break space counts: joins (a wrapped tip) |
+| herdr-codex-working 38-39, rex-codex-working 22-23 (Codex's status row: `…the letters SCL` · `followed…`) | passes the width test | the input area never joins; `…` ends a row too |
+| herdr-codex-dialog 1: `… [probe](https://exa…` | an earlier prompt, cut at the top | ends in `…`: joins nothing, wraps on its own |
+| herdr-claude-dialog 23-40, rex-codex-dialog 19-22 (`2. Yes, and don't ask … sc-probe-file\`` · `(p)`) | dialog text and a wrapped choice | the prompt above the dialog joins; the dialog's rows never join, its text rows wrap on their own; the Answer panel reads choices by row |
+| herdr-claude-answer-list 15-20: `- Links: on desktop … and Cancel` · `closes it.` | Claude's list items on herdr's 119 columns, each wider than the panel, with a continuation row at the item's text column | each item is a paragraph, its marker the prefix: it wraps under its text and joins its continuation |
+| herdr-pi-working 9-11, 25-26: `1. The letters…` `2. Then…` | pi's thinking is a list | each list item is a paragraph with its marker as prefix, wrapping under its text; pi's prompt (no band, indent 1: rows 4-5, 20-21) joins |
+| herdr-claude-draft-3 35-37: `SCD draft one` · `SCD row two` | the owner's own line breaks in the box | the input area; short rows fail test 4 anyway |
+| herdr-shell 4-7, rex-shell 2-10 | the terminal wraps a command at the last column, mid-word (`…308211004` · `2/proj-wt…`); a space would split the path | a row that fills the last column never joins: each shell row wraps on its own |
+| rex-shell 11-12: `BOLD … SC42` · `djordjeradakovic@Djordjes-Mac-mini L-01 %` | output ends at column 43 and the prompt's first word is 34 wide, so it "would not have fitted" | A must pass three quarters of *W* (60 of 80): no join |
+| hc-shell 2 | hc's shell row is 278 columns and wraps nothing, so it is the widest row, followed by output | same rule: it fills the last column, no join |
+| hc-claude-working 13, 19 | hc's 200-column pane wrapped nothing | nothing joins; each prose row is a paragraph of one row with its hanging indent |
+| Claude's logo rows (every terminal: `▐▛███▛█` on a black background) | prose-looking text beside the logo | block glyphs and a background change: grid rows |
+| OpenCode on herdr and Rex | every cell painted with its ground (`40;44;52`), rows padded to the edge | *W* counts painted cells (119) while the text ends at 115-117: test 4's margin covers it; the ground is one background, not paint |
+
 ### Switching agents (board 5)
 
 The name in the header opens a sheet (phone, a Drawer) or a popover (desktop): a filter ("Filter agents, or any
@@ -360,6 +479,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | AgentPicker (new) | `web/src/ui/AgentPicker.svelte` | grouped agents, filter, other projects | `/api/v1/agents?project=` (polled while open; N3 for a stream), `/api/projects` (`waiting`, `needs_you`) |
 | ScreenView | `web/src/ui/ScreenView.svelte` | styled or text screen on the terminal surface, follow/hold, wrap, dialog mark, stale, links, the hidden input area and its bar | stream `screen` (`text`, `styled`, `chrome`), `unavailable`; `/api/v1/agent/screen?lines=200` for "more" |
 | sgr (new) | `web/src/lib/sgr.ts` | rows of styled runs from a styled screen; the 16-colour table, 256 values, contrast guard, printed-URL and OSC 8 links | `screen.styled` or `screen.text` (pure functions, table-tested on `web/src/lib/testdata/screens/`) |
+| reflow (new) | `web/src/lib/reflow.ts` | each row's kind (blank, rule, grid, text), the screen's paragraphs of text rows (rows joined, prefix, text column) and its other rows; *W* | `sgr.ts`'s rows, `chrome`, the dialog's rows (pure function, table-tested on the samples) |
 | LinkSheet (new) | `web/src/ui/LinkSheet.svelte` | the phone's link sheet: its text, the URL, Open, Copy, Cancel | the tapped run's link |
 | ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control | `AgentRow`, the page's Writes |
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
@@ -396,6 +516,20 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   inverse, contrast guard (3:1, text runs only), trailing-space and rule-row handling, printed-URL linkifying, OSC 8
   links (http/https only). Tests: every sample in `web/src/lib/testdata/screens/` parses with no escape left in the
   text, its text equals the matching `.txt` row for row (herdr, Rex), and Rex's links come out with their URIs.
+- `web/src/lib/reflow.ts` (new): the join tests, the paragraph's text (one space, none after an unfinished URL), *W*.
+  Tests: each sample's joins are exactly these (rows 1-based, A-B), and every other sample has none:
+  herdr-claude-dialog 3-4, 14-15, 23-24; herdr-claude-idle 7-8; herdr-claude-working 7-8, 18-19; herdr-codex-dialog
+  7-8; herdr-codex-idle 6-7; herdr-codex-working 6-7, 15-16; herdr-opencode-dialog 2-3, 19-20; herdr-opencode-idle
+  5-6; herdr-opencode-working 5-6, 14-15; herdr-pi-idle 12-13; herdr-pi-working 4-5, 20-21; rex-claude-dialog 7-8;
+  rex-claude-idle 12-14; rex-claude-working 1-3, 9-10, 17-18; rex-codex-dialog 3-4; rex-codex-idle 11-12;
+  rex-codex-working 2-3, 11-12; rex-opencode-dialog 3-4; rex-opencode-idle 7-9; rex-opencode-working 6-7; rex-pi-idle
+  3-4; rex-pi-working 2-3; hc-pi-idle and hc-pi-working 34-35. Codex's status rows (rex-codex-idle and -working
+  22-23) pass every test but `chrome`'s and never join; OpenCode's URL joins with no space; the shells join nothing;
+  herdr-claude-answer-list joins 10-12 and each list item with its continuation (15-16, 17-18, 19-20), and 26-27.
+- `web/src/ui/ScreenView.svelte` (also): measures cells per line from the viewport's width (ResizeObserver, one cell's
+  advance in the screen's font); when narrower than *W* and reflow is on, draws each row by `reflow.ts`'s kind:
+  paragraphs with their hanging indent and band, rules and blank rows pinned at the viewport's width, grid rows with
+  their columns; the viewport is the one scroller.
 - `web/src/ui/LinkSheet.svelte` (new): the phone's link sheet (Drawer).
 - `web/src/ui/PromptBox.svelte`: compact variant (one line at rest, max five, icon Send under 700 px), count only near
   the limit, the "why" text moves to the slot's status line. Keeps: bytes check, ⌘/Ctrl+Enter, bindable text, never
@@ -420,7 +554,8 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   `--faint`, `--line`, `--surface`, `--sunk`) and `--term-link`, so the marks, chips and links inside the screen look
   the same in both themes; `.term ::selection` from `--accent`.
 - `web/src/pages/Agent.svelte` (also): the ⋯ menu's "Show its input box" switch and the "Screen: styled" / "Screen:
-  text (hc gives no colours)" line; the same line in the rail's Agent facts.
+  text (hc gives no colours)" line; the same line in the rail's Agent facts; the ⋯ menu's "Reflow paragraphs" switch
+  (on by default, kept in `localStorage`, read and written in try/catch).
 
 ## New data and API (separate items, for the advisor)
 
@@ -460,7 +595,8 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 - **N8 Prompt while working.** Per kind, what a typed prompt does while the agent works (queued for after the turn,
   typed into the live input, refused), from probe P1, as a row field, so the box's placeholder can say it.
 - **N9 Start a stopped agent** from the page: a start/restart verb with the CLI twin `obor restart`.
-- **N10 Pane size** on `ScreenText` (`cols`, `rows`), so a client picks wrap or fit per screen. Optional.
+- **N10 Pane size** on `ScreenText` (`cols`, `rows`), so reflow knows the TUI's width instead of taking the widest row
+  as *W*. Optional.
 
 ## Open questions for the owner
 

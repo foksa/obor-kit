@@ -125,7 +125,7 @@ func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "native", "after_interrupt": "restores", "inbox": true, "hook_answers": true,
+		"caps": map[string]any{"hooks": "native", "after_interrupt": "restores", "while_working": "steers", "inbox": true, "hook_answers": true,
 			"typed_prompts": true, "resume": true, "skills": true, "named_session": true, "project_plugin": true,
 			"app": "claude-code"},
 		"efforts_call": true,

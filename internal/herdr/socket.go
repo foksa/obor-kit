@@ -475,7 +475,8 @@ func (s *Socket) paneAt(ctx context.Context, id string) (Pane, error) {
 
 // Prompt types text to the agent in pane (agent.prompt, no wait): a job's wake with its [obor job <id>] tag, or
 // serve's line as it is. herdr refuses a blocked agent before any input (agent_blocked) and a pane with no agent
-// (agent_not_found); a working one queues the text. The agent's own proof of delivery (a job's job_next) counts, not
+// (agent_not_found); a working one takes the text at once: what its agent does with it is its kind's fact
+// (agents.Caps.WhileWorking). The agent's own proof of delivery (a job's job_next) counts, not
 // herdr's answer. clear: the input line is cleared first (ctrl+u). No key follows the text: a bare Enter would act on
 // a selection dialog herdr reports as idle, and an undelivered wake is the app's delivery timers' to send again.
 // began is false only when nothing of the text was typed: the clear failed, or agent.prompt was refused by herdr or

@@ -80,6 +80,7 @@ type request struct {
 	Tail    string            `json:"tail"`
 	First   string            `json:"first"`
 	Chunk   string            `json:"chunk"`
+	Rows    []string          `json:"rows"`
 	Error   string            `json:"error"`
 	Details string            `json:"details"`
 	At      string            `json:"at"`
@@ -129,6 +130,9 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 		reply = map[string]any{"warnings": ProjectWarnings(in.Dir, os.ReadFile)}
 	case "turn":
 		reply = turn(in)
+	case "chrome":
+		c, ok := Chrome(in.Rows)
+		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the extension hands it to pi as a custom
 		// message and wakes the session (at once when idle, at its settle when busy).
@@ -157,12 +161,12 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 // shell lines are the chat rows (Messages). MCP: the extension registers
 // obor's server at each start (install's lane is per start); no file is written. Project warnings: a server of the
 // project's .pi/mcp.json that the project's committed MCP config does not declare, which a lane's guard denies
-// (project.go).
+// (project.go). Chrome: the input area on a screen's rows (Chrome).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
-		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "empty", "inbox": true, "hook_answers": true,
+		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "empty", "while_working": "steers", "inbox": true, "hook_answers": true,
 			"typed_prompts": true, "resume": true, "named_session": true, "model_arg": true},
 		"efforts_call": true,
 		"vars":         []string{ResumeVar},
@@ -175,6 +179,7 @@ func describe() map[string]any {
 			"except":      []string{"--help", "-h", "--version", "-v", "--list-models", "--export", "list"}},
 		"transcript":       TranscriptGlob,
 		"messages":         true,
+		"chrome":           true,
 		"inbox_record":     []string{InboxVar},
 		"project_warnings": true,
 		"project_config":   ProjectConfig,

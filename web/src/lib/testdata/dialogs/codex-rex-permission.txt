@@ -1,0 +1,24 @@
+
+
+› Run exactly this shell command with your shell tool, nothing else: touch
+  perm-1.txt — then reply with only the word FINISHED.
+
+
+• Running touch perm-1.txt
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: May I run the requested command to create perm-1.txt?
+
+  $ touch perm-1.txt
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch perm-1.txt`
+     (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

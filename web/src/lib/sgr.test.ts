@@ -46,7 +46,7 @@ const oneFrameApart = (a: string, b: string) => {
 describe("rows over the probe's samples", () => {
   const styled = names.filter((n) => !n.endsWith(".txt"));
   it("finds every sample", () => {
-    expect(styled).toHaveLength(26);
+    expect(styled).toHaveLength(34);
     expect(names.filter((n) => n.startsWith("hc-"))).toHaveLength(12);
   });
 
@@ -128,7 +128,7 @@ describe("rows over the probe's samples", () => {
 
   it("herdr's reads carry no OSC 8 link; a URL Claude printed is linked from the text", () => {
     const herdr = styled.filter((n) => n.startsWith("herdr-"));
-    expect(herdr).toHaveLength(14);
+    expect(herdr).toHaveLength(22);
     for (const n of herdr) expect(terminalLinks(n), n).toEqual([]);
     const row = rowWith(read("herdr-claude-idle.ansi"), /^ {2}probe \(https:/);
     expect(row.runs.map((r) => r.text)).toEqual(["  probe (", "https://example.com/sc-probe", ")"]);
@@ -271,14 +271,15 @@ describe("rows, case by case", () => {
     expect(one("").rule).toBe(false);
   });
 
-  it("a row whose trailing spaces carry a background is painted in it, the spaces dropped", () => {
+  it("a row whose trailing spaces carry a background is painted in it, the spaces dropped and counted", () => {
     const r = one(`${ESC}[48;2;55;55;55m❯ hi      ${ESC}[0m`);
     expect(r.painted).toBe("#373737");
+    expect(r.fill).toBe(6);
     expect(textOf(r)).toBe("❯ hi");
     const bare = one(`hi${ESC}[48;2;55;55;55m${ESC}[0m   `);
     expect(bare.painted).toBeUndefined();
     expect(textOf(bare)).toBe("hi");
     const empty = one(`${ESC}[48;5;4m    `);
-    expect(empty).toEqual({ runs: [], painted: "var(--term-4)", rule: false });
+    expect(empty).toEqual({ runs: [], painted: "var(--term-4)", fill: 4, rule: false });
   });
 });

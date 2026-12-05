@@ -12,10 +12,17 @@ import (
 // Keys are obor's names for the keys SendKeys takes: these and a digit ("1"); each terminal adapter maps them to its
 // terminal's own.
 const (
-	KeyEnter = "enter"
-	KeyEsc   = "esc"
-	KeyCtrlC = "ctrl+c"
-	KeyCtrlU = "ctrl+u"
+	KeyEnter     = "enter"
+	KeyEsc       = "esc"
+	KeyCtrlC     = "ctrl+c"
+	KeyCtrlU     = "ctrl+u"
+	KeyUp        = "up"
+	KeyDown      = "down"
+	KeyLeft      = "left"
+	KeyRight     = "right"
+	KeyShiftLeft = "shift+left"
+	KeyTab       = "tab"
+	KeySpace     = "space"
 )
 
 // The formats of a styled read (PaneOps.Styled): herdr's ansi (SGR escapes), Rex's vt (SGR escapes, OSC 8 links, runs
@@ -84,23 +91,33 @@ type PaneControl interface {
 	Namer
 }
 
-// Control is c as the port's PaneControl: obor's rule in front of Prompt (a pane that runs no agent is refused as
-// NotFound, a blocked one as Blocked with its Note in the message, before any key; else c's own Prompt types, as its
-// terminal does) and the name registry (c's own Named when it has one, else the live pane labelled name whose program
-// reports an agent). The rule is applied where the terminal is built, so every prompt of the core passes it on every
-// terminal kind.
+// Control is c as the port's PaneControl: obor's rule in front of Prompt and of ReplaceInput (a pane that runs no
+// agent is refused as NotFound, a blocked one as Blocked with its Note in the message, before any key; else c's own
+// keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
+// labelled name whose program reports an agent). The rule is applied where the terminal is built, so every prompt of
+// the core passes it on every terminal kind.
 func Control(c PaneOps) PaneControl {
 	g := guarded{c}
 	if n, ok := c.(Namer); ok {
-		return controlled{PaneOps: g, Namer: n}
+		return controlled{guarded: g, Namer: n}
 	}
-	return controlled{PaneOps: g, Namer: scan{c}}
+	return controlled{guarded: g, Namer: scan{c}}
+}
+
+// InputReplacer is a Prompter that also replaces the agent's input line (Control's PaneControl has it): an owner prompt
+// with clear sends its kind's clear keys and then its text through it, both behind the one read of the pane Prompt's
+// rule makes.
+type InputReplacer interface {
+	// ReplaceInput is the rule, then keys (Keys' names) to pane, then text typed as Prompt types it (no clear of its
+	// own). cleared: the keys went out; began: a byte of the text may have reached the pane. A refusal of the rule, or
+	// keys that failed, is cleared false: nothing was sent.
+	ReplaceInput(ctx context.Context, pane string, keys []string, text string) (cleared, began bool, err error)
 }
 
 // controlled is c as PaneControl: the guarded pane operations and the name registry, the adapter's own or the label
 // scan.
 type controlled struct {
-	PaneOps
+	guarded
 	Namer
 }
 
@@ -128,22 +145,43 @@ type noName struct{ name string }
 func (e *noName) Error() string  { return "no live agent is labelled " + e.name }
 func (e *noName) NotFound() bool { return true }
 
-// guarded is c's pane operations with the rule in front of Prompt.
+// guarded is c's pane operations with the rule in front of Prompt and ReplaceInput.
 type guarded struct{ PaneOps }
 
-// Prompt is the rule, then c's own Prompt: one read of the pane (its agent, its blocked status and Note) before any
-// key, so a dialog is never answered and a pane that runs no agent gets no text.
+// Prompt is the rule, then c's own Prompt.
 func (g guarded) Prompt(ctx context.Context, pane, text string, clear bool) (bool, error) {
+	if err := g.rule(ctx, pane); err != nil {
+		return false, err
+	}
+	return g.PaneOps.Prompt(ctx, pane, text, clear)
+}
+
+// ReplaceInput is the rule, then c's own SendKeys of keys and c's own Prompt of text (InputReplacer). The one read
+// covers both: an agent that opens a dialog between it and the keys gets them (the window every prompt's rule has).
+func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, text string) (cleared, began bool, err error) {
+	if err := g.rule(ctx, pane); err != nil {
+		return false, false, err
+	}
+	if err := g.PaneOps.SendKeys(ctx, pane, keys...); err != nil {
+		return false, false, err
+	}
+	began, err = g.PaneOps.Prompt(ctx, pane, text, false)
+	return true, began, err
+}
+
+// rule is obor's rule in front of any key to an agent: one read of the pane (its agent, its blocked status and Note),
+// so a dialog is never answered and a pane that runs no agent gets nothing.
+func (g guarded) rule(ctx context.Context, pane string) error {
 	p, err := g.Pane(ctx, pane)
 	switch {
 	case err != nil:
-		return false, err
+		return err
 	case p.Agent == "":
-		return false, &noAgent{pane}
+		return &noAgent{pane}
 	case p.Status == "blocked":
-		return false, &blockedPane{pane: pane, note: p.Note}
+		return &blockedPane{pane: pane, note: p.Note}
 	}
-	return g.PaneOps.Prompt(ctx, pane, text, clear)
+	return nil
 }
 
 // noAgent is the guard's refusal of a pane that runs no agent (NotFound): nothing was typed.

@@ -254,10 +254,25 @@ func messagesServer(t *testing.T) (s *Server, a msgAgents, lead string, setLead 
 	return s, a, lead, setLead, reads, screens
 }
 
-// writeFile writes text to path, or fails the test.
+// writeFile replaces path's text, or fails the test: a temp file beside it renamed over it, so a stream reading path
+// never sees the file between a write's truncate and its content (that moment's empty file would read as a shrink).
 func writeFile(t *testing.T, path, text string) {
 	t.Helper()
-	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".write-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmp.WriteString(text); err != nil {
+		tmp.Close()
+		os.Remove(tmp.Name())
+		t.Fatal(err)
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(tmp.Name())
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		os.Remove(tmp.Name())
 		t.Fatal(err)
 	}
 }
@@ -650,7 +665,7 @@ func TestScreenChrome(t *testing.T) {
 	if k, ok := cfg.Kind("agy"); !ok || k.Caps().Chrome {
 		t.Fatalf("precondition: the config's agy kind has no Chrome call: %v", ok)
 	}
-	want := Chrome{From: 35, To: 41}
+	want := agents.Chrome{From: 35, To: 41}
 	got := screenText(t, waitEvent(t, streamEvents(t, s, a.lead), "screen", 3*time.Second))
 	if got.Text != string(b) || got.Chrome == nil || *got.Chrome != want {
 		t.Errorf("the Claude lead's screen chrome %+v, want %+v", got.Chrome, want)

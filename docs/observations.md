@@ -5,6 +5,9 @@ each handoff merge, update or delete items (an item goes when its cause is fixed
 live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working rules in its memory.
 
 ## Where we go in circles
+- **An accepted recommendation became a constraint** (12-05: "no PTY stream in obor web", an advice option the owner took
+  to see it, was cited as "your decision" against later asks). Record such picks as trial defaults; name one when it
+  blocks a request.
 - **UI from a "first step" plan gets called half baked** (12-05: the agent page built from the advisor's phone step, pushed
   toward a release; the owner tried it on a dev web and stopped it). Owner-facing UI: designer → advisor → tasks, the
   owner tries a dev web before any release talk.

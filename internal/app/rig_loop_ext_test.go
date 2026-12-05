@@ -104,6 +104,9 @@ type loopRig struct {
 	starts  atomic.Int32
 	callIDs atomic.Int32 // the rig's own task_done and job_next call ids
 	early   bool         // submit before the first start: T-1's task_done is in the log the start replays
+	// guarded: the loop's Prompter is the port's Control on the terminal (serve's: the rule's pane read before any
+	// key), not the bare terminal; set before start
+	guarded bool
 
 	// agents is the loop's Agents: it records every start and stop, which act on the rig (startAgent, stopAgent).
 	agents *app.FakeAgents
@@ -427,7 +430,11 @@ func (r *loopRig) launch() {
 	default:
 		r.p.Dispatched("L-01") // serve holds T-1 open: its task_done submits it
 	}
-	at, c := r.adapter(), r.tt
+	at := r.adapter()
+	var c port.Prompter = r.tt
+	if r.guarded {
+		c = port.Control(r.tt.Control())
+	}
 	r.out = &syncBuf{}
 	tick := rigTick(r.t)
 	if r.tick != 0 {

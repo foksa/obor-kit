@@ -16,6 +16,8 @@ import ScreenView, { screenLine, type Mark, type Screen } from "./ScreenView.sve
 
 const observers = new Set<{ cb: ResizeObserverCallback; els: Element[] }>();
 const scrolls: Element[] = [];
+// phone makes the next render's screen a phone's (the design's 700 px breakpoint matches)
+let phone = false;
 
 beforeAll(() => {
   Element.prototype.getAnimations = () => [];
@@ -28,7 +30,7 @@ beforeAll(() => {
     this.dispatchEvent(new Event("scroll"));
   } as Element["scrollTo"];
   window.matchMedia = (query: string) => ({
-    matches: query.includes("reduce"), media: query, onchange: null,
+    matches: query.includes("reduce") || (phone && query.includes("max-width: 700px")), media: query, onchange: null,
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false,
   }) as MediaQueryList;
   globalThis.ResizeObserver = class {
@@ -45,6 +47,7 @@ afterEach(() => {
   cleanup?.();
   cleanup = undefined;
   scrolls.length = 0;
+  phone = false;
 });
 
 // The probe's saved reads (as sgr.test.ts): a terminal's styled form beside its text form.
@@ -58,12 +61,19 @@ const sample = (name: string): string => {
   return s;
 };
 
+// ownCSS is the component's own rules for jsdom, which loads no css (:global() unwrapped, @media blocks dropped)
+const ownCSS = (screenSource.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "")
+  .replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "")
+  .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+
 const text = (t: string): Screen => ({ text: t, styled: "", format: "text" });
 const ansi = (styled: string): Screen => ({ text: styled.replace(/\x1b\[[0-9;]*m/g, "").replaceAll("\r", ""), styled, format: "ansi" });
 const lines = (n: number, tag = "l") => Array.from({ length: n }, (_, i) => `${tag}${i}`).join("\n");
 
-async function render(init: { screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null }) {
-  const props = $state({ label: "Screen of pj-lead", stale: "", ...init });
+async function render(init: {
+  screen: Screen | null; stale?: string; wrap?: boolean; mark?: Mark | null; reflow?: boolean; show?: boolean; blocked?: boolean;
+}) {
+  const props = $state({ label: "Screen of pj-lead", stale: "", copy: null as (() => string) | null, ...init });
   const target = document.body.appendChild(document.createElement("div"));
   const c = mount(ScreenView, { target, props });
   cleanup = () => {
@@ -185,9 +195,7 @@ describe("ScreenView", () => {
     const term = appCSS.match(/\n\.term \{[^}]*\}/)?.[0] ?? "";
     const gutter = term.match(/--term-gutter: ([^;]+);/)?.[1];
     expect(gutter, "precondition: app.css's .term has the gutter token").toMatch(/^[1-9]\d*px$/);
-    const own = (screenSource.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "")
-      .replace(/@media[^{]*\{(?:[^{}]*\{[^}]*\})*[^}]*\}/g, "")
-      .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+    const own = ownCSS;
     const sdk = document.head.appendChild(document.createElement("style"));
     // (jsdom drops a border shorthand that holds a var(): the root's border colour goes in as currentcolor)
     sdk.textContent = tokens + term + uiRule("scroll-area").replace("var(--ui-border)", "currentcolor") + uiRule("scroll-area-content");
@@ -292,6 +300,50 @@ describe("ScreenView", () => {
     expect(shown()).toBe(lines(10, "b"));
   });
 
+  // copied is what Copy screen gets: the text the view's bound-out copy gives.
+  const copied = (props: { copy: (() => string) | null }) => {
+    expect(props.copy, "the view binds out its copy").toBeTypeOf("function");
+    return props.copy!();
+  };
+
+  test("at the end, copy gives the newest screen: it is the shown one", async () => {
+    const { shown, screen, props } = await render({ screen: text(lines(10)) });
+    await screen(text(lines(12, "b")));
+    expect(shown(), "precondition: following, the newest is shown").toBe(lines(12, "b"));
+    expect(copied(props)).toBe(lines(12, "b"));
+  });
+
+  test("scrolled up, copy gives the held screen as drawn, its input area hidden, and no line of the newer screen", async () => {
+    const held: Screen = { text: `${lines(10)}\n❯ draft`, styled: "", format: "text", chrome: { from: 10, to: 11, draft: "draft" } };
+    const { shown, screen, up, props, chip, resized } = await render({ screen: held });
+    await up(40);
+    await screen(text(lines(12, "b")));
+    expect(shown(), "precondition: held").toBe(lines(10));
+    expect(chip().textContent?.trim(), "precondition: the newer screen is counted").toBe("Live ↓ · 1 update");
+    expect(copied(props)).toBe(lines(10));
+    props.show = true;
+    flushSync();
+    expect(copied(props), "the held screen's input area, once shown").toBe(held.text);
+    chip().click();
+    flushSync();
+    await resized();
+    expect(shown(), "precondition: back at the end").toBe(lines(12, "b"));
+    expect(copied(props)).toBe(lines(12, "b"));
+  });
+
+  test("copy leaves out the hidden input area: every row once shown or at a dialog", async () => {
+    const s: Screen = { text: "out\nmore\n───\n❯ draft\n───\nstatus", styled: "", format: "text", chrome: { from: 2, to: 6, draft: "draft" } };
+    const { props } = await render({ screen: s });
+    expect(copied(props)).toBe("out\nmore");
+    props.show = true;
+    flushSync();
+    expect(copied(props)).toBe(s.text);
+    props.show = false;
+    props.blocked = true;
+    flushSync();
+    expect(copied(props)).toBe(s.text);
+  });
+
   test("only the screen's own viewport scrolls: nothing scrolls the page or brings an element into view", async () => {
     const { viewport, screen, up, chip, resized } = await render({ screen: text(lines(3)) });
     await screen(text(lines(10)));
@@ -315,6 +367,158 @@ describe("ScreenView", () => {
     a.props.wrap = undefined;
     flushSync();
     expect(block().hasAttribute("data-wrap")).toBe(false);
+  });
+
+  // narrow gives the viewport a width of `cells` cells of 7 px (jsdom has no layout: the viewport's width without its
+  // scrollbar and the measured cell are set by hand, then the resize the viewport's observer hears)
+  async function narrow(r: Awaited<ReturnType<typeof render>>, cells: number) {
+    const probe = r.target.querySelector<HTMLElement>(".cell-probe");
+    expect(probe, "the cell probe").not.toBeNull();
+    Object.defineProperty(r.viewport, "clientWidth", { configurable: true, get: () => cells * 7 });
+    probe!.getBoundingClientRect = () => ({ width: 70 }) as DOMRect;
+    await r.resized();
+  }
+  const opencode = (): Screen => ({
+    text: sample("herdr-opencode-working.txt"), styled: sample("herdr-opencode-working.ansi"), format: "ansi",
+    chrome: { from: 33, to: 40, draft: "" },
+  });
+
+  test("on a block narrower than the screen, a broken paragraph is drawn joined, its styles and links kept across the join", async () => {
+    const r = await render({ screen: opencode(), show: true });
+    expect(r.target.querySelector(".row.para"), "precondition: as wide as the screen, rows").toBeNull();
+    await narrow(r, 50);
+    const block = r.target.querySelector(".screen")!;
+    expect(block.hasAttribute("data-reflow")).toBe(true);
+    const paras = [...r.target.querySelectorAll<HTMLElement>(".row.para")];
+    const prompt = paras.find((p) => p.textContent?.includes("Reply with only this"))!;
+    expect(prompt.textContent).toBe(
+      "  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link " +
+        "[probe](https://example.com/sc-probe), then the file path .obor/config.json",
+    );
+    expect(prompt.style.getPropertyValue("--col"), "its hanging indent: the text column").toBe("5ch");
+    expect(prompt.style.backgroundColor, "the band to the edge").toBe("rgb(40, 44, 52)");
+    const links = [...prompt.querySelectorAll<HTMLAnchorElement>("a")];
+    expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([["https://example.com/sc-probe", "https://example.com/sc-probe"]]);
+    const spanWith = (t: string) => [...prompt.querySelectorAll<HTMLElement>("span")].find((s) => s.textContent?.includes(t))!;
+    for (const t of ["Reply with only", "then the file path"]) {
+      expect(spanWith(t).style.color, t).toBe("rgb(171, 178, 191)");
+      expect(spanWith(t).style.backgroundColor, t).toBe("rgb(33, 37, 43)");
+    }
+    expect(spanWith("┃").style.color, "the gutter keeps its colour").toBe("rgb(198, 120, 221)");
+    // a row that is not text is drawn as the TUI drew it: the input area's box edge (shown), a grid row
+    const edge = [...r.target.querySelectorAll<HTMLElement>(".row[data-kind='grid']")].find((e) => e.textContent?.includes("╹▀▀▀"));
+    expect(edge, "the box edge, a grid row").toBeDefined();
+  });
+
+  // the owner's case: a Claude answer with list items on herdr's 119-column pane, its rules and status rows the input area
+  const answer = (): Screen => ({
+    text: sample("herdr-claude-answer-list.txt"), styled: sample("herdr-claude-answer-list.ansi"), format: "ansi",
+    chrome: { from: 30, to: 35, draft: "" },
+  });
+
+  test("reflowed with wrap off: one scroller, and no row wider than the viewport unless it is a grid row", async () => {
+    const r = await render({ screen: answer(), show: true, wrap: false });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".screen")!.hasAttribute("data-reflow"), "precondition: it reflows").toBe(true);
+    const sheet = document.head.appendChild(document.createElement("style"));
+    try {
+      sheet.textContent = ownCSS;
+      const scrolling = [...r.target.querySelectorAll<HTMLElement>(".screen *")].filter((el) => {
+        const c = getComputedStyle(el);
+        return [c.overflow, c.overflowX].some((o) => o === "auto" || o === "scroll");
+      });
+      expect(scrolling, "the viewport alone scrolls").toEqual([r.viewport]);
+      const rows = r.rowEls();
+      const kinds = new Set(rows.map((e) => e.getAttribute("data-kind")));
+      expect([...kinds].sort(), "precondition: every kind on the screen").toEqual(["blank", "grid", "rule", "text"]);
+      for (const e of rows) {
+        const c = getComputedStyle(e);
+        const pinned = [c.position, c.left, c.width, c.boxSizing];
+        if (e.getAttribute("data-kind") === "grid") expect(c.position, `grid row ${e.textContent}`).not.toBe("sticky");
+        else expect(pinned, `${e.getAttribute("data-kind")} row ${e.textContent}`).toEqual(["sticky", "0px", "350px", "border-box"]);
+      }
+      const rule = rows.find((e) => e.getAttribute("data-kind") === "rule")!;
+      expect(rule.textContent!.length, "precondition: the rule's glyphs are wider than the viewport").toBeGreaterThan(50);
+      expect([getComputedStyle(rule).overflow, getComputedStyle(rule).width], "a rule row adds no width").toEqual(["hidden", "350px"]);
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  test("a list item on a narrow block wraps under its own text and joins its continuation (the owner's 119-column case)", async () => {
+    const r = await render({ screen: answer(), wrap: false });
+    await narrow(r, 50);
+    const item = [...r.target.querySelectorAll<HTMLElement>(".row.para")].find((e) => e.textContent?.includes("Links:"));
+    expect(item?.textContent).toBe(
+      "  - Links: on desktop a link opens a new tab; on a phone it opens a sheet with the URL, Open and Copy, and Cancel closes it.",
+    );
+    expect(item!.style.getPropertyValue("--col"), "its hanging indent: after the marker").toBe("4ch");
+    const sheet = document.head.appendChild(document.createElement("style"));
+    try {
+      sheet.textContent = ownCSS;
+      const c = getComputedStyle(item!);
+      expect([c.whiteSpace, c.width], "it wraps at the viewport's width").toEqual(["pre-wrap", "350px"]);
+      expect(parseFloat(c.textIndent), "under its text: the first line hangs out by the text column").toBeLessThan(0);
+    } finally {
+      sheet.remove();
+    }
+  });
+
+  test("with reflow off, a narrow block draws the screen's rows as the TUI drew them", async () => {
+    const r = await render({ screen: opencode(), reflow: false, show: true });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para")).toBeNull();
+    expect(r.target.querySelector(".screen")!.hasAttribute("data-reflow")).toBe(false);
+    const want = sample("herdr-opencode-working.txt").replace(/\n+$/, "").split("\n");
+    expect(r.rowEls().map((e) => e.textContent).slice(0, want.length)).toEqual(want);
+    r.props.reflow = true;
+    flushSync();
+    expect(r.target.querySelector(".row.para"), "on again: paragraphs").not.toBeNull();
+  });
+
+  test("copy with reflow on and a narrow block gives a paragraph as one line: the broken URL whole, its gutter once", async () => {
+    const s = opencode();
+    expect(s.text, "precondition: the sample breaks the URL over two rows").toContain("[probe](https://\n  ┃  example.com/sc-probe)");
+    const r = await render({ screen: s });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para"), "precondition: it reflows").not.toBeNull();
+    const got = copied(r.props).split("\n");
+    expect(got).toContain(
+      "  ┃  Reply with only this, as Markdown: the letters SCL followed by the result of 2+3, then the link " +
+        "[probe](https://example.com/sc-probe), then the file path .obor/config.json",
+    );
+    expect(got.join("\n")).not.toContain("https://\n");
+    expect(got.join("\n"), "the hidden input area is left out").not.toContain("OpenCode Go");
+    const rows = s.text.split("\n");
+    expect(rows[6].trim(), "precondition: row 6 is a gutter-only row").toBe("┃");
+    expect(got[4], "rows 4-5 are line 4").toContain("[probe](https://example.com/sc-probe)");
+    expect(got[4].split("┃"), "its gutter once").toHaveLength(2);
+    expect(got[5], "a row that stays a row is its row: the gutter-only row after the prompt").toBe(rows[6]);
+  });
+
+  test.each([
+    ["reflow off on a narrow block", false, 50],
+    ["reflow on, a block as wide as the screen", true, 300],
+    ["reflow on, the block not measured", true, 0],
+  ])("copy gives the rows: %s", async (_, reflow, cells) => {
+    const s = opencode();
+    const r = await render({ screen: s, reflow });
+    if (cells) await narrow(r, cells);
+    expect(r.target.querySelector(".row.para"), "precondition: drawn by row").toBeNull();
+    expect(copied(r.props)).toBe(s.text.split("\n").slice(0, 33).join("\n"));
+  });
+
+  test("a dialog sample on a narrow block: the marked dialog's rows are drawn one each, with the mark; its text rows wrap", async () => {
+    const screen: Screen = { text: sample("herdr-claude-dialog.txt"), styled: sample("herdr-claude-dialog.ansi"), format: "ansi" };
+    const r = await render({ screen, mark: { from: 27, to: 40 } });
+    await narrow(r, 50);
+    expect(r.target.querySelector(".row.para"), "precondition: it reflows").not.toBeNull();
+    const marked = [...r.target.querySelectorAll<HTMLElement>(".row[data-mark]")];
+    expect(marked.map((e) => e.textContent)).toEqual(sample("herdr-claude-dialog.txt").split("\n").slice(27, 40));
+    const red = marked.find((e) => e.textContent?.startsWith("❯ 1. Red"));
+    expect(red?.classList.contains("para"), "the ❯ 1. Red row wraps on its own").toBe(true);
+    expect(red!.style.getPropertyValue("--col")).toBe("5ch");
+    expect(marked.filter((e) => e.getAttribute("data-kind") === "rule"), "its rules stay rules").toHaveLength(1);
   });
 
   test("mark rules the dialog's rows in the gutter and keeps every row's text as it was", async () => {
@@ -345,6 +549,231 @@ describe("ScreenView", () => {
     const { target, shown } = await render({ screen: null });
     expect(shown()).toBeNull();
     expect(target.textContent).toContain("nothing read yet");
+  });
+
+  describe("links", () => {
+    const vt = (styled: string): Screen => ({ text: "", styled, format: "vt" });
+    const osc8 = (params: string, uri: string, body: string) => `\x1b]8;${params};${uri}\x1b\\${body}\x1b]8;;\x1b\\`;
+    const sheet = () => document.querySelector<HTMLElement>("[data-slot='drawer-content']");
+    const sheetButton = (name: string) =>
+      [...(sheet()?.querySelectorAll<HTMLElement>("button, a") ?? [])].find((b) => b.textContent?.trim() === name);
+    async function press(el: HTMLElement | undefined, name: string) {
+      expect(el, name).toBeDefined();
+      el!.click();
+      flushSync();
+      await settle();
+    }
+    // prevented records whether the page kept each click from following its link, then keeps jsdom from navigating
+    const prevented: boolean[] = [];
+    const record = (e: Event) => {
+      prevented.push(e.defaultPrevented);
+      e.preventDefault();
+    };
+    beforeAll(() => window.addEventListener("click", record));
+    afterEach(() => {
+      prevented.length = 0;
+    });
+
+    test("on desktop a link run is a link to its URL in a new tab with the URL as its title; a click opens no sheet; file:// stays text", async () => {
+      const { target, shown } = await render({
+        screen: vt(`see https://example.com/a.\r\n${osc8("", "file:///Users/me/notes.md", "notes.md")} here`),
+      });
+      expect(shown(), "precondition: both rows drawn").toBe("see https://example.com/a.\nnotes.md here");
+      const links = [...target.querySelectorAll<HTMLAnchorElement>(".row a")];
+      expect(links).toHaveLength(1);
+      const [a] = links;
+      expect(a.textContent).toBe("https://example.com/a");
+      expect(a.getAttribute("href")).toBe("https://example.com/a");
+      expect(a.getAttribute("title")).toBe("https://example.com/a");
+      expect(a.getAttribute("target")).toBe("_blank");
+      expect(a.getAttribute("rel")).toBe("noopener noreferrer");
+      a.click();
+      flushSync();
+      await settle();
+      expect(prevented, "the click follows the link").toEqual([false]);
+      expect(sheet()).toBeNull();
+      expect(target.querySelector(".row:nth-child(2)")?.textContent, "the file link's text is plain text").toBe("notes.md here");
+    });
+
+    test("on a phone a tap opens the sheet with the full URL and outlines the run; Copy writes the URL; Cancel closes it", async () => {
+      phone = true;
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
+      const { target } = await render({ screen: text("open https://example.com/sc-probe?x=1 now") });
+      const a = target.querySelector<HTMLAnchorElement>(".row a");
+      expect(a?.textContent, "precondition: the printed URL is a link").toBe("https://example.com/sc-probe?x=1");
+      await press(a!, "the link");
+      expect(prevented, "the tap does not follow the link").toEqual([true]);
+      expect(sheet(), "the sheet").not.toBeNull();
+      expect(sheet()!.querySelector("[data-slot='drawer-title']")?.textContent).toBe("Open this link?");
+      expect(sheet()!.querySelector("[data-url]")?.textContent).toBe("https://example.com/sc-probe?x=1");
+      expect(sheet()!.querySelector("[data-url] .host")?.textContent).toBe("example.com");
+      expect(sheet()!.querySelector(".said-kind")?.textContent).toBe("a printed URL");
+      expect(a!.hasAttribute("data-tapped"), "the tapped run is outlined").toBe(true);
+      const open = sheetButton("Open in a new tab") as HTMLAnchorElement | undefined;
+      expect(open?.getAttribute("href")).toBe("https://example.com/sc-probe?x=1");
+      expect(open?.getAttribute("target")).toBe("_blank");
+      expect(open?.getAttribute("rel")).toBe("noopener noreferrer");
+      await press(sheetButton("Copy link"), "Copy link");
+      expect(writeText).toHaveBeenCalledWith("https://example.com/sc-probe?x=1");
+      expect(sheetButton("Copied"), "Copy says it copied").toBeDefined();
+      await press(sheetButton("Cancel"), "Cancel");
+      expect(sheet()).toBeNull();
+      expect(a!.hasAttribute("data-tapped")).toBe(false);
+    });
+
+    test("an OSC 8 link whose text differs from its URL shows both in the sheet, the link's whole text, as a terminal link", async () => {
+      phone = true;
+      const { target } = await render({
+        screen: vt(`read ${osc8("id=d", "https://example.com/docs", "the \x1b[1mdocs\x1b[22m")} first`),
+      });
+      const links = [...target.querySelectorAll<HTMLAnchorElement>(".row a")];
+      expect(links.map((l) => l.textContent), "precondition: the link is two runs").toEqual(["the ", "docs"]);
+      await press(links[1], "the link's bold run");
+      expect(sheet()!.querySelector(".said-text")?.textContent).toBe("the docs");
+      expect(sheet()!.querySelector(".said-kind")?.textContent).toBe("a terminal link");
+      expect(sheet()!.querySelector("[data-url]")?.textContent).toBe("https://example.com/docs");
+    });
+
+    test("a tap while scrolled up keeps the hold: the view stays put and new screens are counted, with the sheet open and after it closes", async () => {
+      phone = true;
+      const rowsWith = (tag: string) => lines(10, tag).replace(`${tag}2`, `${tag}2 https://example.com/x`);
+      const { viewport, shown, screen, up, chip, target } = await render({ screen: text(rowsWith("l")) });
+      await up(40);
+      await press(target.querySelector<HTMLElement>(".row a")!, "the link");
+      expect(sheet(), "precondition: the sheet is open").not.toBeNull();
+      await screen(text(rowsWith("b")));
+      expect(shown()).toBe(rowsWith("l"));
+      expect(viewport.scrollTop).toBe(40);
+      expect(chip().textContent?.trim()).toBe("Live ↓ · 1 update");
+      await press(sheetButton("Cancel"), "Cancel");
+      expect(sheet(), "precondition: the sheet is closed").toBeNull();
+      await screen(text(rowsWith("c")));
+      expect(shown()).toBe(rowsWith("l"));
+      expect(viewport.scrollTop).toBe(40);
+      expect(chip().textContent?.trim()).toBe("Live ↓ · 2 updates");
+    });
+  });
+
+  describe("the input area", () => {
+    // herdr's Claude with a draft in its box: its rule, the ❯ row, the closing rule and two status rows are rows 35-39
+    const draft = (over: Partial<Screen> = {}): Screen => ({
+      text: sample("herdr-claude-draft-1.txt"), styled: sample("herdr-claude-draft-1.ansi"), format: "ansi",
+      chrome: { from: 35, to: 40, draft: "SCD draft one" }, ...over,
+    });
+    const textRows = (s: Screen) => s.text.replace(/\n+$/, "").split("\n").map((r) => r.replace(/ +$/, ""));
+    const drawnRows = (r: Awaited<ReturnType<typeof render>>) => {
+      const got = r.rowEls().map((e) => e.textContent);
+      while (got.length && got[got.length - 1] === "") got.pop();
+      return got;
+    };
+    const bar = (t: Element) => t.querySelector<HTMLElement>(".screen > .foot");
+    const show = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>(".foot button")].find((b) => b.textContent?.trim() === "Show");
+
+    test("a sample with chrome draws its rows above the input area and, in its place, the foot bar with Show", async () => {
+      const r = await render({ screen: draft({ chrome: { from: 35, to: 40, draft: "" } }) });
+      expect(textRows(draft())[36], "precondition: row 36 is the box's ❯ row").toMatch(/^❯.SCD draft one$/);
+      expect(drawnRows(r)).toEqual(textRows(draft()).slice(0, 35));
+      expect(r.target.textContent, "no input box row drawn").not.toContain("SCD draft one");
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box and status rows · hidden");
+      expect(bar(r.target)?.hasAttribute("data-draft")).toBe(false);
+      expect(show(r.target), "Show").toBeDefined();
+    });
+
+    test("with a draft the bar quotes it on one line, a long one cut with an ellipsis", async () => {
+      const long = "Run the tests and then commit the result to the branch, then post a line to the lead about it";
+      const r = await render({ screen: draft() });
+      expect(bar(r.target)?.hasAttribute("data-draft")).toBe(true);
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box: “SCD draft one” ·");
+      await r.screen(draft({ text: sample("herdr-claude-draft-1.txt").replace("SCD draft one", long), chrome: { from: 35, to: 40, draft: long } }));
+      const quoted = bar(r.target)?.querySelector<HTMLElement>(".draft");
+      expect(quoted?.textContent).toBe(long);
+      // jsdom loads no css: the component's own rules go in by hand (:global() unwrapped, @media blocks dropped)
+      const own = ownCSS;
+      const sheet = document.head.appendChild(document.createElement("style"));
+      try {
+        expect(getComputedStyle(quoted!).textOverflow, "precondition: no rule yet").not.toBe("ellipsis");
+        sheet.textContent = own;
+        const q = getComputedStyle(quoted!);
+        expect([q.textOverflow, q.overflow, q.whiteSpace]).toEqual(["ellipsis", "hidden", "nowrap"]);
+        expect(getComputedStyle(bar(r.target)!).height, "the 28 px bar").toBe("28px");
+        expect(getComputedStyle(bar(r.target)!.querySelector(".foot-text")!).whiteSpace, "one line").toBe("nowrap");
+      } finally {
+        sheet.remove();
+      }
+    });
+
+    test("Show draws the input area's rows and the bar goes; show bound true", async () => {
+      const r = await render({ screen: draft(), show: false });
+      expect(drawnRows(r), "precondition: hidden").toHaveLength(35);
+      show(r.target)!.click();
+      flushSync();
+      await settle();
+      expect(r.props.show).toBe(true);
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+    });
+
+    test("blocked draws every row, whatever chrome says, with no bar", async () => {
+      const r = await render({ screen: draft(), blocked: true });
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+      r.props.blocked = false;
+      flushSync();
+      expect(drawnRows(r), "the dialog ended: hidden again").toHaveLength(35);
+      expect(bar(r.target)).not.toBeNull();
+    });
+
+    test("no chrome: every row, no bar", async () => {
+      const r = await render({ screen: draft({ chrome: undefined }) });
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+    });
+
+    test("held, a change only in the hidden rows adds no update; a change in the drawn rows adds one", async () => {
+      const at = (status: string, out = "") => {
+        const t = sample("herdr-claude-draft-1.txt").replace("auto mode on", status).replace("● high", out || "● high");
+        return draft({ text: t, styled: "", format: "text" });
+      };
+      const r = await render({ screen: at("auto mode on") });
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      await r.screen(at("auto mode off"));
+      await r.screen(at("auto mode tick"));
+      expect(r.target.textContent, "precondition: the status row is hidden").not.toContain("auto mode");
+      expect(r.chip().textContent?.trim()).toBe("Live ↓");
+      await r.screen(at("auto mode tick", "● low"));
+      expect(r.chip().textContent?.trim()).toBe("Live ↓ · 1 update");
+      expect(drawnRows(r)[34], "still held").toContain("● high");
+    });
+
+    test("held, the same text again with chrome: its input rows wrap each on its own, the bar comes, no update counted", async () => {
+      const r = await render({ screen: draft({ chrome: undefined }), show: true });
+      await narrow(r, 50);
+      const paraWith = (t: string) => [...r.target.querySelectorAll<HTMLElement>(".row.para")].find((p) => p.textContent?.includes(t));
+      const rowsOf = (s: Screen) => s.text.split("\n").map((t) => t.replace(/ +$/, ""));
+      expect(paraWith("SCD draft one"), "precondition: no chrome, the ❯ row is drawn as a paragraph").toBeDefined();
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      await r.screen(draft());
+      expect(paraWith("SCD draft one")?.textContent, "the ❯ row: a paragraph of its own row").toBe(rowsOf(draft())[36]);
+      expect(paraWith("auto mode on")?.textContent, "the status row: a paragraph of its own row").toBe(rowsOf(draft())[39]);
+      expect(r.chip().textContent?.trim(), "no update counted").toBe("Live ↓");
+      r.props.show = false;
+      flushSync();
+      expect(bar(r.target), "hidden again: the bar, from the new chrome").not.toBeNull();
+    });
+
+    test("held, chrome removed with the text unchanged: every row is drawn, no bar, no update counted", async () => {
+      const r = await render({ screen: draft() });
+      await r.up(40);
+      expect(r.chip().hasAttribute("data-visible"), "precondition: held").toBe(true);
+      expect(drawnRows(r), "precondition: the input area hidden").toHaveLength(35);
+      await r.screen(draft({ chrome: undefined }));
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+      expect(r.chip().textContent?.trim(), "no update counted").toBe("Live ↓");
+    });
   });
 
   test.each([

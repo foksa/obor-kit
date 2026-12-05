@@ -1,8 +1,8 @@
 true; echo "OC$((40+2))_3=$?"
 djordjeradakovic@Djordjes-Mac-mini L-01 % true; echo "OC$((40+2))_3=$?"
 OC42_3=0
-djordjeradakovic@Djordjes-Mac-mini L-01 % cd '/private/var/folders/w3/xdqfwbtx3l5c7h990s0pr3_m0000gn/T/obc-pi-308211004
-2/proj-wt/L-01' && export DISABLE_AUTOUPDATER='1' OBOR_LANE='L-01' OBOR_PANE='w1:p1' OBOR_PI_RESUME='' OBOR_ROLE='worke
+djordjeradakovic@Djordjes-Mac-mini L-01 % cd '/private/var/folders/w3/xdqfwbtx3l5c7h990s0pr3_m0000gn/T/obc-pi-100407454
+0/proj-wt/L-01' && export DISABLE_AUTOUPDATER='1' OBOR_LANE='L-01' OBOR_PANE='w1:p1' OBOR_PI_RESUME='' OBOR_ROLE='worke
 r' OPENCODE_DISABLE_AUTOUPDATE='1' XDG_CONFIG_HOME='/Users/djordjeradakovic/.config' XDG_STATE_HOME='/Users/djordjerada
 kovic/.local/state'; echo "OC$((40+2))_7=$?"
 OC42_7=0

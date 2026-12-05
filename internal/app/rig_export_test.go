@@ -177,6 +177,17 @@ func WhereOf(a *App, root, agent string) string {
 	return "unavailable " + w.Why
 }
 
+// ObservedStatus is the status of agent's pane as whereIs in a's project at root has it (the observed row; "": none).
+func ObservedStatus(a *App, root, agent string) string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	p := a.projAt(root)
+	if p == nil {
+		return ""
+	}
+	return a.whereIs(p, agent).Pane.Status
+}
+
 // WatchedPane is the pane the watchdog last saw task's agent in ("": none yet, or not watched).
 func WatchedPane(a *App, root, task string) string {
 	a.mu.Lock()

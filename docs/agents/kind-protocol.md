@@ -229,7 +229,7 @@ What the CLI has no switch for stays visible.
   "version": 1,
   "name": "mykind",
   "status": "terminal",
-  "caps": {"hooks": "none", "after_interrupt": "unknown", "inbox": false, "hook_answers": false, "typed_prompts": false,
+  "caps": {"hooks": "none", "after_interrupt": "unknown", "while_working": "unknown", "inbox": false, "hook_answers": false, "typed_prompts": false,
            "resume": true, "skills": false, "sessions": false, "named_session": false, "project_plugin": false,
            "model_arg": false, "version_var": "", "app": ""},
   "efforts": ["low", "high"],
@@ -264,7 +264,7 @@ What the CLI has no switch for stays visible.
 |---|---|
 | `version`, `name` | 1, and the config's `<name>`: anything else is refused |
 | `status` | where the agents' status and turns come from (`Caps.Status`): `terminal` (the terminal's agent detection: herdr's own, else the `app` an agent reports in OSC 7501), `hooks` (the kind's hooks report turns), `transcript` (`turn` reads them from the session's transcript) |
-| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `after_interrupt` is what the kind leaves in its input line after an interrupt: `empty`, `restores` (the interrupted prompt comes back) or `unknown` (absent: `unknown`; the fact a client uses to offer "replace the input" only where it is needed); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
+| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `after_interrupt` is what the kind leaves in its input line after an interrupt: `empty`, `restores` (the interrupted prompt comes back) or `unknown` (absent: `unknown`; the fact a client uses to offer "replace the input" only where it is needed); `while_working` is what the kind does with a prompt typed while its agent works: `steers` (the agent takes it in the running turn), `queued` (it waits until the turn ends) or `unknown` (absent: `unknown`; the fact a client uses to tell the owner what a typed prompt will do); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
 "Lines to the lead"); `typed_prompts` (absent: false) says its `user-prompt-submit` carries a person's typed text only for a prompt a person typed (obor's own lines come tagged `[obor] ` or `[obor `), so the lead's hook reports the owner's typed prompt to serve (an owner-wait's end; design "Lines to the lead"); `app` is the name its agents report in a terminal's status (hc's OSC 7501 `status.app`; `""`: the kind's name). `Caps.Transcript` is `transcript` being set |
 | `efforts` | the values a model ref's `:<effort>` may take (`Efforts`; none: no effort) |
 | `efforts_call` | the kind answers `efforts` (the list its CLI states per start), which obor checks in place of `efforts`; absent: `efforts` is the list |
@@ -281,7 +281,7 @@ What the CLI has no switch for stays visible.
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
 | `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (the kit's Claude kind says true) |
-| `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude kind says true) |
+| `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and pi kinds say true) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |

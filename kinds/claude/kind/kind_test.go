@@ -828,6 +828,7 @@ func TestKind(t *testing.T) {
 		t.Errorf("Session = %+v, true; want none read (the SessionStart hook reports it)", got)
 	}
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNative, AfterInterrupt: agents.AfterInterruptRestores,
+		WhileWorking: agents.WhileWorkingSteers,
 		NamedSession: true, ProjectPlugin: true, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
 		Skills: true, Transcript: true, Status: agents.StatusTerminal, Messages: true, Chrome: true, App: "claude-code"}) {
 		t.Errorf("Caps = %+v", c)
