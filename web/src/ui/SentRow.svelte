@@ -1,12 +1,21 @@
 <script lang="ts">
   // SentRow is one of the owner's sends as History lists it: its time, its verb (and where it was sent from), its
   // outcome, then its text, a long one folded with "Show all" and never scrolling inside, or only its length when the
-  // text is not kept.
+  // text is not kept. An answer is worded with its keys as the keypad shows them ("answered: ↓ Enter", its text's
+  // length below, the text never kept), a start as "started" or "started fresh".
   import Rel from "./Rel.svelte";
   import Folded from "./Folded.svelte";
-  let { verb, text = "", len = 0, outcome = "", at, source = "", call = "" }: {
+  import { KEYPAD } from "./AnswerPanel.svelte";
+  let { verb, text = "", len = 0, outcome = "", at, source = "", call = "", keys = [], fresh = false }: {
     verb: string; text?: string; len?: number; outcome?: string; at: number; source?: string; call?: string;
+    keys?: string[]; fresh?: boolean;
   } = $props();
+  const label = (k: string) => KEYPAD.find((p) => p.key === k)?.label ?? k;
+  const word = $derived(
+    verb === "answer" ? (keys.length ? `answered: ${keys.map(label).join(" ")}` : "answered")
+    : verb === "start" ? (fresh ? "started fresh" : "started")
+    : verb,
+  );
   // longer than Folded's 420 px fold: over 22 rows of 12px/1.45 text, or a long run that wraps into them (as Prompt)
   const long = $derived(text.split("\n").length > 22 || text.length > 2400);
 </script>
@@ -14,7 +23,7 @@
 <div class="sent" data-call={call || undefined}>
   <span class="muted small mono"><Rel {at} /></span>
   <div class="sbody">
-    <span><strong class="verb">{verb}</strong>{#if source}{" "}<span class="muted small source">from {source}</span>{/if}{#if outcome}{" "}<span class="muted small">·</span>{" "}<span class="muted small outcome">{outcome}</span>{/if}</span>
+    <span><strong class="verb">{word}</strong>{#if source}{" "}<span class="muted small source">from {source}</span>{/if}{#if outcome}{" "}<span class="muted small">·</span>{" "}<span class="muted small outcome">{outcome}</span>{/if}</span>
     {#if text}<Folded {long}><pre class="stext">{text}</pre></Folded>{:else if len}<span class="muted small len">{len} characters</span>{/if}
   </div>
 </div>

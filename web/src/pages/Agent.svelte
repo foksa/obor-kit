@@ -197,7 +197,8 @@
           <Section title="Sent by the owner" count={owners.length}>
             <div class="card">
               {#each owners as s}
-                <SentRow verb={s.verb} text={s.text} len={s.len} outcome={s.reply} at={unixOf(s.ts)} source={s.source} call={s.call} />
+                <SentRow verb={s.verb} text={s.text} len={s.len} outcome={s.reply} at={unixOf(s.ts)} source={s.source} call={s.call}
+                  keys={s.keys} fresh={s.fresh} />
               {/each}
             </div>
           </Section>
