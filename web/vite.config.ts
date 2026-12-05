@@ -73,7 +73,10 @@ export default defineConfig({
       {
         extends: true,
         resolve: { conditions: ["browser"] },
-        test: { name: "ui", include: ["src/ui/**/*.test.ts", "src/pages/**/*.test.ts", "src/*.test.ts"], environment: "jsdom" },
+        test: {
+          name: "ui", include: ["src/ui/**/*.test.ts", "src/pages/**/*.test.ts", "src/*.test.ts"], environment: "jsdom",
+          css: { include: [/app\.css/] }, // a test reads app.css's tokens (?raw); other css stays empty
+        },
       },
     ],
   },

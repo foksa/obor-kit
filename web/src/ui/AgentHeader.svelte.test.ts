@@ -5,6 +5,7 @@ import { writeTo } from "../client/session";
 import type { AgentRow } from "../client/types";
 import { tick } from "../lib/clock.svelte";
 import AgentHeader from "./AgentHeader.svelte";
+import type { Screen } from "./ScreenView.svelte";
 import { button, can, click, flush, lead, ok, serve, stubBrowser, workerOn } from "./testkit";
 
 // AgentHeader in jsdom: the status line in words (role, task chip, lane, status with its age, staleness), Interrupt
@@ -18,7 +19,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function render(row: AgentRow | null, extra: { lane?: string; stale?: string } = {}) {
+async function render(row: AgentRow | null, extra: { lane?: string; stale?: string; screen?: Screen } = {}) {
   let ids = 0;
   const props = $state({
     project: "pj", agent: row?.name || "pj-lead", row, write: writeTo(createClient(), "pj"), newId: () => `id-${++ids}`,
@@ -69,6 +70,15 @@ describe("AgentHeader", () => {
     stubBrowser();
     const { target } = await render(row);
     expect(!!button(target, "Interrupt")).toBe(shown);
+  });
+
+  test("the ⋯ menu says how the screen is read, above Copy screen", async () => {
+    stubBrowser();
+    const { target } = await render(lead({}), { screen: { text: "a", styled: "\x1b[1ma", format: "vt" } });
+    await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+    const label = document.querySelector("[data-slot='menu-group-label']");
+    expect(label?.textContent).toBe("Screen: styled");
+    expect(label?.parentElement?.textContent).toContain("Copy screen");
   });
 
   test("with a mouse one click interrupts", async () => {

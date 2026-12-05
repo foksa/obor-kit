@@ -5,11 +5,12 @@
 import { ApiError, INDETERMINATE, type Client, type Reply, type StreamEvent } from "./api";
 import type { AgentRow, ScreenText, Unavailable } from "./types";
 
-// Session is what the stream says of one agent: its row (null: none read yet), its screen (null: none read yet), why
-// each shown value is stale ("": current), and the stream's refusal at its start (null: none).
+// Session is what the stream says of one agent: its row (null: none read yet), its last screen event (its text and
+// styled form; null: none read yet), why each shown value is stale ("": current), and the stream's refusal at its
+// start (null: none).
 export interface Session {
   row: AgentRow | null;
-  screen: string | null;
+  screen: ScreenText | null;
   stale: { status: string; screen: string };
   refused: { code: string; text: string } | null;
 }
@@ -23,7 +24,7 @@ export function applyEvent(s: Session, e: StreamEvent): Session {
     case "status":
       return { ...s, row: e.data as AgentRow, stale: { ...s.stale, status: "" }, refused: null };
     case "screen":
-      return { ...s, screen: (e.data as ScreenText).text, stale: { ...s.stale, screen: "" }, refused: null };
+      return { ...s, screen: e.data as ScreenText, stale: { ...s.stale, screen: "" }, refused: null };
     case "unavailable": {
       const u = e.data as Unavailable;
       const why = u.error || u.code || "unavailable";

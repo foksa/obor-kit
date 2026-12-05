@@ -17,25 +17,26 @@ const lead: AgentRow = {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("applyEvent", () => {
-  it("a status and a screen are current; an unavailable makes only the read it names stale, until its own event", () => {
+  it("a status and a screen (the whole event) are current; an unavailable makes only the read it names stale, until its own event", () => {
     let s = applyEvent(emptySession(), { event: "status", data: lead });
-    s = applyEvent(s, { event: "screen", data: { agent: "pj-lead", text: "$ make\nok" } });
+    const make = { agent: "pj-lead", text: "$ make\nok", styled: "\x1b[1m$ make\x1b[0m\r\nok", format: "ansi" };
+    s = applyEvent(s, { event: "screen", data: make });
     expect(s.row).toEqual(lead);
-    expect(s.screen).toBe("$ make\nok");
+    expect(s.screen).toEqual(make);
     expect(s.stale).toEqual({ status: "", screen: "" });
 
     s = applyEvent(s, { event: "unavailable", data: { code: "disabled", read: "screen", error: "herdr went away" } });
     expect(s.stale).toEqual({ status: "", screen: "herdr went away" });
-    expect(s.screen, "the old screen stays shown, marked stale").toBe("$ make\nok");
+    expect(s.screen, "the old screen stays shown, marked stale").toEqual(make);
 
     s = applyEvent(s, { event: "unavailable", data: { code: "serve_down", read: "status", error: "obor serve is not running" } });
     expect(s.stale).toEqual({ status: "obor serve is not running", screen: "herdr went away" });
 
     s = applyEvent(s, { event: "status", data: lead });
     expect(s.stale, "a status clears the status's mark only").toEqual({ status: "", screen: "herdr went away" });
-    s = applyEvent(s, { event: "screen", data: { agent: "pj-lead", text: "fresh" } });
+    s = applyEvent(s, { event: "screen", data: { agent: "pj-lead", text: "fresh", styled: "", format: "text" } });
     expect(s.stale).toEqual({ status: "", screen: "" });
-    expect(s.screen).toBe("fresh");
+    expect(s.screen).toEqual({ agent: "pj-lead", text: "fresh", styled: "", format: "text" });
   });
 });
 
@@ -72,10 +73,10 @@ describe("followAgent", () => {
     await done;
     expect(urls[0]).toBe("/api/v1/agent/stream?project=my%20pj&agent=pj-lead");
     expect(seen[0].row).toEqual(lead);
-    expect(seen[1].screen).toBe("a\nb");
+    expect(seen[1].screen?.text).toBe("a\nb");
     expect(seen[1].stale).toEqual({ status: "", screen: "" });
     expect(seen[2].stale, "the stream ended").toEqual({ status: "the stream ended", screen: "the stream ended" });
-    expect(seen[2].screen, "the last screen stays shown").toBe("a\nb");
+    expect(seen[2].screen?.text, "the last screen stays shown").toBe("a\nb");
     expect(seen[3].stale.screen).toBe("obor serve is not running");
     expect(seen[3].refused).toEqual({ code: "serve_down", text: "obor serve is not running for this project." });
     expect(urls.length).toBe(2);
