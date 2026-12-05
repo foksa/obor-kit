@@ -269,6 +269,14 @@ export function observe(ev: Evidence, agent: string, row: AgentRow | null, stale
   return { ...ev, rows: { ...ev.rows, [agent]: { ...prev, stale } } };
 }
 
+// markStale is ev with agent's row marked stale (why), so it settles nothing until a fresh observation replaces it; a row
+// already stale keeps its own reason. The store marks the last row of an agent no page subscribes to any more.
+export function markStale(ev: Evidence, agent: string, why: string): Evidence {
+  const prev = ev.rows[agent];
+  if (!prev || prev.stale !== "") return ev;
+  return { ...ev, rows: { ...ev.rows, [agent]: { ...prev, stale: why } } };
+}
+
 // interruptSeen is whether a status began after the interrupt's answer: the next status, which ends "Turn ended".
 const interruptSeen = (s: Sent, row: AgentRow): boolean => row.since !== undefined && row.since * 1000 >= s.at;
 

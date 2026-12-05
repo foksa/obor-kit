@@ -1,7 +1,8 @@
 // The writes above the page: one set per project for the tab's life (a switch of agent keeps both agents' drafts and
 // the re-asks), the sessionStorage mirror (a restored unresolved send waits for the owner, the newest target comes
 // back), a tab without storage, and the store's own scheduler on fake timers: the bounded re-ask from the first
-// indeterminate answer, and the done line and the blocked refusal going at their deadlines with no further event.
+// indeterminate answer, and the done line and the blocked refusal going at their deadlines with no further event. An
+// agent's evidence is fresh only while a page subscribes to it: the last unsubscribe keeps its late blocked refusal.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../client/api";
 import {
@@ -200,6 +201,7 @@ describe("PageWrites: the deadlines", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);
     const page = new PageWrites("pj-quiet", vi.fn(async () => ({ reply: "PROMPTED pj-lead" })));
+    page.subscribe("pj-lead");
     page.observe("pj-lead", rowOf("idle"), "");
     await send(page, lead, "hi", "call-1");
     expect(sentTo(page.writes, lead)?.state, "precondition: done").toBe("done");
@@ -215,6 +217,7 @@ describe("PageWrites: the deadlines", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);
     const page = new PageWrites("pj-steady", vi.fn(() => Promise.reject(new ApiError("pj-lead is blocked", 409, "blocked"))));
+    page.subscribe("pj-lead");
     page.observe("pj-lead", rowOf("working"), "");
     await send(page, lead, "hi", "call-1");
     expect(sentTo(page.writes, lead)?.code, "precondition: refused blocked").toBe("blocked");
@@ -228,6 +231,7 @@ describe("PageWrites: the deadlines", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1000);
     const page = new PageWrites("pj-stale", vi.fn(() => Promise.reject(new ApiError("pj-lead is blocked", 409, "blocked"))));
+    page.subscribe("pj-lead");
     const working = rowOf("working");
     page.observe("pj-lead", working, "");
     await send(page, lead, "hi", "call-1");
@@ -236,5 +240,62 @@ describe("PageWrites: the deadlines", () => {
     expect(sentTo(page.writes, lead), "a cached row settles nothing").not.toBeNull();
     page.observe("pj-lead", rowOf("working"), "");
     expect(sentTo(page.writes, lead), "a fresh read drops it").toBeNull();
+  });
+});
+
+describe("PageWrites: a subscription", () => {
+  it("a blocked refusal arriving after its agent's page is gone keeps at BLOCKED_MS: nobody reads its last working row", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const page = new PageWrites("pj-gone", vi.fn(() => Promise.reject(new ApiError("pj-lead is blocked", 409, "blocked"))));
+    page.subscribe("pj-lead");
+    page.observe("pj-lead", rowOf("working"), "");
+    page.unsubscribe("pj-lead"); // the page is destroyed: its stream aborted, its evidence no page's
+    await send(page, lead, "hi", "call-1"); // the refusal arrives after the page is gone
+    expect(sentTo(page.writes, lead)?.code, "precondition: refused blocked").toBe("blocked");
+    await vi.advanceTimersByTimeAsync(BLOCKED_MS * 2);
+    expect(sentTo(page.writes, lead), "a row no page observes settles nothing").not.toBeNull();
+  });
+
+  it("a fresh working row from a new subscription settles the kept refusal by the rule", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const page = new PageWrites("pj-back", vi.fn(() => Promise.reject(new ApiError("pj-lead is blocked", 409, "blocked"))));
+    page.subscribe("pj-lead");
+    page.observe("pj-lead", rowOf("working"), "");
+    page.unsubscribe("pj-lead");
+    await send(page, lead, "hi", "call-1");
+    await vi.advanceTimersByTimeAsync(BLOCKED_MS * 2);
+    expect(sentTo(page.writes, lead), "precondition: kept while unobserved").not.toBeNull();
+    page.subscribe("pj-lead");
+    page.observe("pj-lead", rowOf("working"), "");
+    expect(sentTo(page.writes, lead), "a fresh read drops it at the window").toBeNull();
+  });
+
+  it("a remount before the old page's unsubscribe keeps the agent fresh: the later unsubscribe is the one that stales", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const page = new PageWrites("pj-remount", vi.fn(() => Promise.reject(new ApiError("pj-lead is blocked", 409, "blocked"))));
+    page.subscribe("pj-lead"); // the page that is being replaced
+    page.observe("pj-lead", rowOf("working"), "");
+    await send(page, lead, "hi", "call-1");
+    page.subscribe("pj-lead"); // the new page is mounted before the old one's destroy
+    page.unsubscribe("pj-lead"); // the old page's destroy leaves one subscriber
+    await vi.advanceTimersByTimeAsync(BLOCKED_MS);
+    expect(sentTo(page.writes, lead), "still observed: the rule drops it at the window").toBeNull();
+  });
+
+  it("a done line goes at DONE_MS with no page subscribed: the clock needs no agent state", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1000);
+    const page = new PageWrites("pj-done-gone", vi.fn(async () => ({ reply: "PROMPTED pj-lead" })));
+    page.subscribe("pj-lead");
+    page.observe("pj-lead", rowOf("idle"), "");
+    await send(page, lead, "hi", "call-1");
+    page.unsubscribe("pj-lead");
+    await vi.advanceTimersByTimeAsync(DONE_MS - 1);
+    expect(sentTo(page.writes, lead), "kept until its deadline").not.toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(sentTo(page.writes, lead), "gone at DONE_MS").toBeNull();
   });
 });

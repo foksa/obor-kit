@@ -38,7 +38,8 @@
   const stream = new AbortController();
   // The console's writes live in this project's store for the tab's life: drafts, sends and their re-asks outlast
   // the page (a reload restores the writes from this tab's sessionStorage) and a switch of agent keeps both agents'.
-  // The header (Interrupt) and the slot bind its writes; the page only feeds it each stream event's status read.
+  // The header (Interrupt) and the slot bind its writes; the page only feeds it each stream event's status read, and
+  // subscribes its agent's evidence while it lives: the last page of an agent makes that evidence stale.
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   const page = pageWrites(project);
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
@@ -46,10 +47,14 @@
     session = s;
     page.observe(id, s.row, s.stale.status);
   });
-  onMount(() => followViewport());
+  onMount(() => {
+    page.subscribe(id);
+    followViewport();
+  });
   onDestroy(() => {
     live.stop();
     stream.abort();
+    page.unsubscribe(id);
   });
 
   const row = $derived(session.row);
