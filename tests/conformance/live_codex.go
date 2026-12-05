@@ -128,6 +128,8 @@ func codexLive(l *lab, turn bool) {
 
 	// 4b: the project's skill on the shipped worker start (CX-L5).
 	cxL5(l, pane, codexHome, turn)
+	// 4c: the Chat view's rows of a turn on the same start (MSG-L1).
+	msgCodex(l, pane, codexHome, turn)
 
 	// 5: H-L14: a start with a first prompt that keeps codex working, then the same right after its exit.
 	l.stopAgent(pane)
