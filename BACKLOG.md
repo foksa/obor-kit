@@ -30,8 +30,16 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   kinds, the compiled-kind Split path deleted (T-1734/T-1735, decision 11-22 D5), one kit-kind Main runner (T-1736);
   RV-302..RV-305 closed. Net since v0.49.2: prod Go +103 (the kind moves cost what the Split path saved), test Go
   −5.8k. Not done on purpose: a second coverage pass over tests (lost-assertion rate too high for the lines).
-- **Next:** a release when the owner wants one (the kind move is structural: two deep dives first); the after-tag
-  items (Open, "v0.49.0 advice", "v0.49.1 advice"); Rex field issues as they come.
+- 12-03 later: settings into config (owner decision 12-03: a setting a CLI release or the owner may change lives in
+  config): policy flags, efforts call and cache, config-move wave T-1737..T-1752; RV-306..RV-310 closed; v0.50.0 deep
+  dives and advice (`docs/research/v0.50.0-*`); **v0.50.0 shipped**.
+- 12-04: efforts cache and web Setup fixes T-1753/T-1756/T-1758, live Claude worker conformance T-1757, OpenCode stop
+  T-1759; RV-311/RV-312; **v0.50.1 shipped**. Terminal-layer deep dive (`docs/research/`, 12-04) → T-1760..T-1765 (a
+  failed start never silent, one descriptor per terminal, Start required, herdr leftovers renamed); RV-313..RV-315
+  closed; **v0.50.2 shipped**.
+- 12-05: Open rows of the v0.49.x advice deleted (done by T-1703..T-1713). In flight: T-1766 (one notify field, the
+  RV-315 note), T-1767 (rows for OpenCode's new tools, OC-L7; `Review: on merge`).
+- **Next:** review after T-1766/T-1767 if due; Rex field issues as they come; owner notifications stay parked (Ideas).
 
 ## Owner decisions pending
 ## Later candidates
@@ -50,10 +58,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Open
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) OC-L2 passes (the `[obor] read …` start prompt runs a turn); pi 18/18. Two leftovers: H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0); OC-L7 warns on 45 new OpenCode tools (`browser_*` and others) with no row in the transport's table: denied for obor's agents today (the safe side); classify them in `opencode/obor.js` with the next OpenCode task.
-- (v0.49.2 advice, after the tag, in this order) tag `StartPrompt`'s plain form `[obor] read <file> and follow it` (`internal/roles/roles.go:234`, pins in roles/launch/lead tests; needs `make conformance TIER=live TURN=1` for opencode and pi); the installer's version refusal names the cached binary and says to remove it (`install.sh:79`); sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back. On each Claude version line: grep the binary for `hook_event_name:"UserPromptSubmit",prompt:`; once `source` is sent, delete the guessed origin fields and the envelope cases it covers.
-- (v0.49.1 advice, after the tag, in this order) the fallback's candidate choice: another release's guard and hooks, an unusable candidate hiding a usable one (sol F1+F2, ~23 lines `bin/obor`); the inbox ownership rule: a late hook of another session of the same agent takes the inbox (sol H1, ~20-40 lines `internal/app/inbox.go`); the installer compares `obor version` to the tag before the swap (sol I2, ~5 lines `install.sh`).
-- (v0.49.0 advice, after the tag) `obor status` and the web page show an owner-wait while busy too (sol I3, 25-50 lines: wire, status.go, CLI status text, web + dist); the validate messages (F5 wording, U3's file names: a Claude MCP server goes to `.mcp.json`, U4's `local.json` plugin line) and two launch comments, one small task; 103-byte socket limit refuses a Linux path of exactly 104 (C2, ~10 lines, `internal/project/socket.go`); RV-276 A F5 + RV-283 cheap fixes (~10 lines, `internal/app/verbs.go`, `cmd/obor/spec.go`).
-- (owner 11-27; owner 11-30 build it, 12 h bound) `obor idle --owner`: T-1683 (prep `docs/research/idle-owner-prep.md`); owner's phone check after it merges.
+- (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
 - (lead 12-01, nit for the next review's note) T-1701 prefixes another project's line twice: `[obor] [obor axis-alies] …`; a line starting with `[obor ` already counts as serve's (`personTyped`), so the prefix could be skipped for it.
 - (owner 12-01) **gemini stays disabled**: agy 1.5.20 dropped `gemini-4-neon` (config `agents.models.gemini`, used only by `gemini_advisor`); its list is `gemini-4-hydrogen-{low,medium,high,xhigh}`. Do not brief `gemini_advisor` or change the id until the owner re-enables agy.
@@ -68,7 +73,6 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   until its next prompt. Fold into phase 6's context % (status-line JSON).
 - (T-563) OpenCode usage % is not read (its session store is not parsed; resets come from the plugin's `rate_limit` error, the done reminder from the token mtime, T-1499). Parsing it would also give OpenCode role agents the done reminder (T-1348/T-1353 need a last-activity time; RV-215 verify #1, accepted).
 ## Concerns
-- (RV-315 design note, 12-04) App keeps the notify function twice (`opt.Notify` and `notifier`, `internal/app/serve.go:55`): one field, with the next task in internal/app.
 - RV-303 (12-03): the test-cut review audited the deleted tests the reports cited, not every deletion; a lost
   assertion may remain in T-1720..T-1728. Restore one if a regression slips past where a deleted test would have caught it.
 - (11-25, RV-264 design) Rex's stream protocol has sequence numbers but the `rex events` CLI drops them (`internal/rex/contract.go:71-79`): obor relies on Rex's delivery and disconnect guarantee and cannot detect a gap. On each Rex upgrade re-run the burst probe (`make conformance TIER=live KIND=rex`); move to a transport that keeps `seq` if Rex documents one, or if a gap is ever seen.
