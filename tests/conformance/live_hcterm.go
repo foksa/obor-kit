@@ -140,6 +140,10 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		return
 	}
 	poll(10*time.Second, func() bool { return hl.get(pane).Foreground != nil && hl.get(pane).Foreground.PID == hl.get(pane).PID })
+	if screenProbe() {
+		scShell(port.Control(cl), "hc", pane, hcForms(hl, pane), scHCExtra(hl, pane))
+		start.Args = scArgs(kind, start.Args)
+	}
 
 	where1 := at("internal/hc/start.go", "func (cl *Client) Start") + ", " + hcTermPlan
 	t0 := time.Now()
@@ -173,9 +177,12 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 	} else {
 		hcTermIdentity(l, kind, pane)
 	}
-	if turn {
+	switch {
+	case screenProbe():
+		scRow(port.Control(cl), kind, "hc", pane, hcForms(hl, pane), turn)
+	case turn:
 		wwRow(port.Control(cl), kind, "hc", pane, l.lane, wwRead(l, kind, func() string { return hl.screen(pane) }))
-	} else {
+	default:
 		report("SKIP", "WW-L1", kind+" on hc: needs TURN=1 (model calls)", wwPlan)
 	}
 	hcQuit(cl, hl, k, pane)

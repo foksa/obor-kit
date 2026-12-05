@@ -271,6 +271,10 @@ func herdrTermKind(l *lab, kind string) {
 		return
 	}
 	ctl := port.Control(&herdr.Socket{Path: l.sock, Timeout: 25 * time.Second})
+	if screenProbe() {
+		scShell(ctl, "herdr", pane, herdrForms(l, pane), scHerdrExtra(l, pane))
+		start.Args = scArgs(kind, start.Args)
+	}
 	p, _, err := startPastDialog(context.Background(), ctl, port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind,
 		Program: agents.Programs(k)[0], Argv: start.Args, Bound: 45 * time.Second})
 	if err != nil && agents.TrustDialog(l.visible(pane)) {
@@ -293,7 +297,11 @@ func herdrTermKind(l *lab, kind string) {
 	if p.ID != "" {
 		pane = p.ID
 	}
-	wwRow(ctl, kind, "herdr", pane, l.lane, wwRead(l, kind, func() string { return l.screen(pane) }))
+	if screenProbe() {
+		scRow(ctl, kind, "herdr", pane, herdrForms(l, pane), true)
+	} else {
+		wwRow(ctl, kind, "herdr", pane, l.lane, wwRead(l, kind, func() string { return l.screen(pane) }))
+	}
 	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
 		l.stopAgent(pane)
 	}

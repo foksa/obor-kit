@@ -1,0 +1,23 @@
+ ⠦ Exact OK reply                +
+
+     Build · DeepSeek V4.1 Flash 1017 · 2.2s · 34.2 tok/s
+
+  ┃
+  ┃  Run this shell command and wait for it to finish: sleep 20 . Then reply
+  ┃  with only the letters SCW followed by the result of 3+4.
+  ┃
+
+     + Thought · 467ms
+
+  ┃
+  ┃  ⠴ sleep 20
+  ┃
+
+     Press ctrl+b to move running work to the background
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1017 OpenCode Go
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ⬝⬝⬝⬝⬝⬝⬝⬝ esc interrupt               ↓ 1 shell · 5.5K (1%)  ctrl+p commands

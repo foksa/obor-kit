@@ -1,0 +1,24 @@
+
+
+› Run this shell command and nothing else, asking me for approval to run it
+  outside the sandbox: touch sc-probe-file
+
+
+• Running touch sc-probe-file
+
+
+  Would you like to run the following command?
+
+  Environment: local
+
+  Reason: Do you approve running `touch sc-probe-file` outside the sandbox?
+
+  $ touch sc-probe-file
+
+
+› 1. Yes, proceed (y)
+  2. Yes, and don't ask again for commands that start with `touch sc-probe-file`
+     (p)
+  3. No, and tell Codex what to do differently (esc)
+
+  Press enter to confirm or esc to cancel

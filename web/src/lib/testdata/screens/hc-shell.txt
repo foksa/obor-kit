@@ -1,0 +1,4 @@
+djordjeradakovic@Djordjes-Mac-mini L-01 % cd '/tmp/obt-1112080099/codex/proj-wt/L-01' && export OBOR_LANE='L-01' OBOR_PANE='t1' OBOR_ROLE='worker'
+djordjeradakovic@Djordjes-Mac-mini L-01 % printf '\033[1mBOLD\033[0m \033[3mITAL\033[0m \033[4mUNDER\033[0m \033[7mINV\033[0m \033[31mC16\033[0m \033[38;5;208mC256\033[0m \033[38;2;10;200;120mTRUE\033[0m \033]8;;https://example.com/sc\033\\LINK\033]8;;\033\\ SC%s\n' "$((40+2))"
+BOLD ITAL UNDER INV C16 C256 TRUE LINK SC42
+djordjeradakovic@Djordjes-Mac-mini L-01 %

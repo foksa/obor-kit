@@ -1,0 +1,24 @@
+
+
+⏺ SCW7
+
+✻ Brewed for 22s · done 5:20 PM
+
+❯ Use your AskUserQuestion tool to ask me one question: which colour I want,
+  with the options Red, Green and Blue. Do nothing else.
+────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour do you want?
+
+❯ 1. Red
+     Select red
+  2. Green
+     Select green
+  3. Blue
+     Select blue
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel
