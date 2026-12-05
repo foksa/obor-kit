@@ -650,10 +650,13 @@ export interface Attention {
   url: string;
 }
 
-// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines.
+// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines as text, and the
+// styled form they were read from (empty when the terminal gives none) with its format (ansi, vt or text).
 export interface ScreenText {
   agent: string;
   text: string;
+  styled: string;
+  format: string;
 }
 
 // Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why.
