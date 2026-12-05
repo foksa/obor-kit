@@ -50,12 +50,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   T-1782 (web.css + token map), T-1770 (`obor prompt`), T-1771/T-1779/T-1780 (`obor interrupt`) merged; RV-318..RV-320
   closed. T-1783 (E), T-1784 (F), T-1785 (H, agent page), RV-321..RV-323 fixes T-1786..T-1792 merged; RV-323
   closed with one accept: the next agent-page task also takes the neutral resume-draft label (RV-323 verify 2 #1,
-  `docs/accepted.md`). DD-v0.51.0 (opus) + advice (`docs/research/v0.51.0-deep-dive-advice.md`): before the tag
-  T-1793 (owner's trial: no jumping, prompt box pinned, Lead/Agents nav; C4, C1 hint, RV-323 label), T-1794 (B2
-  frame headers, C6 gzip), T-1795 (C3, C2 small), T-1796 (F1 live row) and the texts (A1 SSH tunnel only, guide
-  D lines, E1, E2). **After the tag:** C5 (stream narrow read via `view.LoadAgent`), C1 full fix (sized by T-1796),
-  C2 waiting row, B1 guard row (owner 12-05: accept and document; guard row after the tag). Owner tries the page on a dev web at 127.0.0.1:8788 (the lead's
-  background run; obor-kit's serve already runs `dist/obor`) before any release. Later:
+  `docs/accepted.md`). DD-v0.51.0 (opus) + advice (`docs/research/v0.51.0-deep-dive-advice.md`). **Owner 12-05,
+  after trying it: the agent page is half baked (jumping, no way in, cannot answer a dialog): no release of it; the
+  designer designs the agent control experience (`docs/ui/agent-control.md`), then the advisor turns it into the
+  functionality to implement, then tasks.** T-1793 dropped. Kept, not page work: T-1794 (frame headers, gzip), T-1795
+  (interrupt is not a finish; silent worker), T-1796 (what each kind leaves in its input). Dev web for trying:
+  127.0.0.1:8788 (lead's background run; obor-kit's serve runs `dist/obor`). Later:
   I (remote pairing, after the owner used tunnel access), J (answer dialogs, probe P3), K (messages/chat, probe P4).
 - **Next:** Rex field issues as they come; owner notifications stay parked (Ideas).
 
