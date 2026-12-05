@@ -463,8 +463,9 @@ func (MergePreviewReq) Method() string { return MethodMergePreview }
 // Agent (this request's one exception to the envelope's caller: it names the target, not the caller; the owner and the
 // web have no agent name), and Source where the caller ran it ("cli", "web"). Serve sends the agent's kind's interrupt
 // keys to the pane its identity table proves and nothing else: the agent keeps running, and what the input holds after
-// it is the kind's. The fact records the agent, Source and the call's reply. Refused with a code (no_agent, stopped,
-// not_identified): no call id or agent, no source, an unknown or stopped agent, two panes claiming it.
+// it is the kind's. The fact records the agent, Source, a lane worker's open task and the call's reply. Refused with a
+// code (integrator, no_agent, stopped, not_identified): the integrator, no call id or agent, no source, an unknown or
+// stopped agent, two panes claiming it.
 type InterruptReq struct {
 	Envelope
 	Source string `json:"source,omitempty"`

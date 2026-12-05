@@ -427,10 +427,12 @@ func driveAnswerable(mt mtask) string {
 		"driving again)", mt.task, mt.shown())
 }
 
-// answered ends task's question (an answer's fold): all its watchdog facts end, the question with them, and the stall
-// timer starts afresh (a reset event: the time the worker waited on its question is no stall).
+// answered ends task's question (an answer's fold): all its watchdog facts end, the question with them, and its
+// worker's interrupt; the stall timer starts afresh (a reset event: the time the worker waited on its question is no
+// stall).
 func (p *proj) answered(task string) {
 	p.clear(task)
+	delete(p.folded.interrupted, task)
 	if w := p.tasks[task]; w != nil {
 		w.quietSince, w.seenWrite = time.Time{}, time.Time{}
 	}

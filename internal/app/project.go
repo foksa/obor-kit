@@ -108,6 +108,7 @@ func (p *proj) foldRecord(r event.Record) {
 	p.foldLoop(r)
 	if !was && p.closed(r.Task) || r.Kind == event.KindFact && r.Step == event.StepDropped {
 		p.clear(r.Task) // merged, dropped or rejected: its watchdog facts end, an asks too (state model rows 12/16a)
+		delete(p.folded.interrupted, r.Task)
 	}
 	p.foldLanes(r)
 	p.foldStart(r)
@@ -155,6 +156,7 @@ func (p *proj) fold(r event.Record) {
 // (asks: obor resume, the task's submission or a drop ends it, state model row 12).
 func (p *proj) resume(task string) {
 	delete(p.folded.woke, task)
+	delete(p.folded.interrupted, task)
 	var kept []event.Record
 	for _, f := range p.folded.active[task] {
 		if isAsk(f) {

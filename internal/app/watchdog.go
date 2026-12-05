@@ -236,11 +236,12 @@ const reasonStalled = "stalled"
 // Reset events take no sample and drop the baseline and seenWrite (plan, setLanes, load): the status became working
 // or blocked, the agent or its pane changed, the task changed, a replay.
 //
-//	active                                       → quietSince = 0; stalled or escalated in force: fact resumed (asks
-//	                                             stays: obor resume ends it)
+//	active                                       → quietSince = 0; stalled, escalated or interrupted in force: fact
+//	                                             resumed (asks stays: obor resume ends it)
 //	unknown, or a reset event                    → quietSince = 0 (unknown keeps seenWrite)
 //	quiet, no baseline                           → quietSince = now (no fact)
-//	quiet, asks in force                         → nothing (the worker waits on its question, row 16a)
+//	quiet, asks or interrupted in force          → nothing (the worker waits on its question, row 16a, or on the
+//	                                             owner after an interrupt)
 //	quiet, not stalled, now − quietSince ≥ Idle  → fact stalled, quietSince = now
 //	quiet, stalled, not escalated, ≥ Idle        → fact needs-you{stalled}
 //	otherwise                                    → nothing
@@ -250,12 +251,17 @@ const reasonStalled = "stalled"
 func (a *App) sample(p *proj, task string, w *watch, now time.Time, e *evidence, v *verdict) {
 	stalled := p.has(task, event.StepStalled, "idle")
 	escalated := p.has(task, event.StepNeedsYou, reasonStalled)
-	asked := p.asks(task) || p.stops(task) // a stopped worker waits on its API error, not stalled
+	interrupted := p.interrupted(task)
+	// a stopped worker waits on its API error, an interrupted one on the owner: neither is stalled
+	asked := p.asks(task) || p.stops(task) || interrupted
 	active, due := w.sample(now, e, a.opt.Idle)
 	switch {
 	case active:
-		if (stalled || escalated) && !p.stops(task) { // a stop ends only with the next turn's hook (turnCall)
+		if (stalled || escalated || interrupted) && !p.stops(task) { // a stop ends only with the next turn's hook (turnCall)
 			v.step = event.StepResumed
+			if !stalled && !escalated {
+				v.cause = causeInterrupted
+			}
 		}
 	case !due, asked: // a worker waiting on its question is not stalled: the owner is told already
 	case !stalled:

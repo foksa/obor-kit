@@ -66,14 +66,14 @@ func interruptFacts(t *testing.T, h *harness) []event.Interrupted {
 }
 
 // Each target type (the lead, a role agent, a drive agent, a lane worker) is identified by its pane, gets its kind's
-// interrupt keys through the launcher, and the fact names it, the source and the pane.
+// interrupt keys through the launcher, and the fact names it, the source and the pane; a worker's, its open task.
 func TestInterruptEachTarget(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct{ name, agent, pane, kind string }{
-		{"lead", "pj-lead", "w1:p5", "codex"},
-		{"role agent", "pj-advisor", "w1:p6", "opencode"},
-		{"drive agent", "pj-l-01-drive", "w1:p7", "pi"},
-		{"worker", "pj-l-01", "w1:p1", "claude"},
+	for _, c := range []struct{ name, agent, pane, kind, task string }{
+		{"lead", "pj-lead", "w1:p5", "codex", ""},
+		{"role agent", "pj-advisor", "w1:p6", "opencode", ""},
+		{"drive agent", "pj-l-01-drive", "w1:p7", "pi", ""},
+		{"worker", "pj-l-01", "w1:p1", "claude", "T-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -98,8 +98,9 @@ func TestInterruptEachTarget(t *testing.T) {
 				t.Fatalf("%d interrupt facts, want 1", len(facts))
 			}
 			if facts[0].Agent != c.agent || facts[0].Source != "cli" || facts[0].Pane != c.pane || facts[0].Call != "c1" ||
-				facts[0].Reply != want {
-				t.Errorf("the fact is %+v, want %s from cli in %s, call c1, reply %q", facts[0], c.agent, c.pane, want)
+				facts[0].Reply != want || facts[0].Task != c.task {
+				t.Errorf("the fact is %+v, want %s from cli in %s, call c1, reply %q, task %q", facts[0], c.agent, c.pane,
+					want, c.task)
 			}
 		})
 	}
@@ -191,5 +192,141 @@ func TestInterruptRefusesAnAgentAndNeedsItsSource(t *testing.T) {
 	}
 	if events := fa.Events(); len(events) != 0 {
 		t.Errorf("the launcher got %v, want nothing", events)
+	}
+}
+
+// The integrator is serve's job agent, not an interrupt target: refused with code integrator before any key, the
+// prose pointing at obor resume, though a pane proves it; no fact.
+func TestInterruptRefusesTheIntegrator(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t)
+	h.write(filepath.Join(h.root, ".obor", "config.json"),
+		`{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"agents":{"roles":{"integrator":""}}}`)
+	h.snap.Panes = append(h.snap.Panes,
+		port.Pane{ID: "w1:int", Group: "pj", Cwd: h.root, Agent: "claude", Label: "pj-int", Status: "working"})
+	fa := &FakeAgents{}
+	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{Agents: fa}), nil }
+	h.connect()
+	if h.proj().integrator != "pj-int" || h.where("pj-int") != "identified w1:int label" {
+		t.Fatalf("precondition: the integrator %q, whereIs(pj-int) = %q; want pj-int identified in w1:int",
+			h.proj().integrator, h.where("pj-int"))
+	}
+	_, err := interrupt(h, "pj-int", "cli", "c1", "")
+	if got := refusalCode(err); got != "integrator" {
+		t.Fatalf("interrupt of the integrator: code %q (err %v), want integrator", got, err)
+	}
+	const want = "interrupt: pj-int is the integrator, serve's job agent (obor resume <T-xx> re-prompts a merge-loop task's job)"
+	if err.Error() != want {
+		t.Errorf("the refusal = %q, want %q", err, want)
+	}
+	if events := fa.Events(); len(events) != 0 {
+		t.Errorf("the launcher got %v, want nothing", events)
+	}
+	if facts := interruptFacts(t, h); len(facts) != 0 {
+		t.Errorf("%d interrupt facts, want none", len(facts))
+	}
+}
+
+// interruptedWorker is the identified worker of T-1 on L-01 (newIdentHarness), connected, interrupted by the owner
+// through a FakeAgents: its fact carries T-1 and T-1 is interrupted. The log's last seq is returned.
+func interruptedWorker(t *testing.T) (*harness, int64) {
+	t.Helper()
+	h, _ := newIdentHarness(t)
+	h.a.opt.Loop = func(root string) (*Loop, error) { return withCfg(root, &Loop{Agents: &FakeAgents{}}), nil }
+	h.connect()
+	if h.proj().interrupted("T-1") {
+		t.Fatal("precondition: T-1 is interrupted before any interrupt")
+	}
+	if _, err := interrupt(h, "pj-l-01", "cli", "c1", ""); err != nil {
+		t.Fatal(err)
+	}
+	if facts := interruptFacts(t, h); len(facts) != 1 || facts[0].Task != "T-1" {
+		t.Fatalf("precondition: the interrupt facts %+v, want one carrying T-1", facts)
+	}
+	if !h.proj().interrupted("T-1") {
+		t.Fatal("precondition: T-1 is not interrupted after its worker's interrupt")
+	}
+	return h, h.lastSeq()
+}
+
+// An interrupted worker waits on the owner: quiet past Idle twice (a baseline, then two spells that would stall and
+// escalate an uninterrupted worker) records no stalled and no needs-you. Its next active sample ends the state (fact
+// resumed, cause interrupted), and a later quiet spell stalls as usual.
+func TestInterruptedWorkerIsNoStall(t *testing.T) {
+	t.Parallel()
+	h, seq := interruptedWorker(t)
+	h.tick(11 * minute) // the baseline: the interrupt reset the stall timer
+	h.tick(11 * minute)
+	h.tick(11 * minute)
+	eq(t, h.facts(seq), nil, "facts of a quiet interrupted worker")
+	if !h.proj().interrupted("T-1") {
+		t.Fatal("the quiet worker's interrupt ended")
+	}
+	h.panes.busy = true // it took a turn
+	h.tick(minute)
+	h.panes.busy = false
+	eq(t, h.facts(seq), []string{"T-1 resumed"}, "facts of the active sample")
+	if recs := h.records(); recs[len(recs)-1].Fact().Cause != causeInterrupted {
+		t.Errorf("the resumed fact %+v, want cause %s", recs[len(recs)-1].Fact(), causeInterrupted)
+	}
+	if h.proj().interrupted("T-1") {
+		t.Fatal("the active sample did not end the interrupt")
+	}
+	seq = h.lastSeq()
+	h.tick(11 * minute) // the baseline
+	h.tick(11 * minute)
+	h.tick(11 * minute)
+	eq(t, h.facts(seq), []string{"T-1 stalled{idle}", "T-1 needs-you{stalled}"}, "facts of the later quiet spell")
+}
+
+// The interrupt ends with obor resume's line (fact answered of T-1) and with the task's drop: T-1 is no longer
+// interrupted, so a quiet spell after it stalls.
+func TestInterruptEndsWithResumeOrDrop(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		end  func(h *harness)
+	}{
+		{"obor resume", func(h *harness) {
+			h.fact(event.MsgTask, event.StepAnswered, event.Message{To: "pj-l-01", From: "owner",
+				Line: "[obor answer] go on", Call: "r1", Task: "T-1", Reply: "RESUMED T-1: reprompt (worker idle)"})
+		}},
+		{"drop", func(h *harness) { h.fact("T-1", event.StepDropped, event.FactData{Lane: "L-01"}) }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h, _ := interruptedWorker(t)
+			c.end(h)
+			if h.proj().interrupted("T-1") {
+				t.Errorf("T-1 is interrupted after the %s", c.name)
+			}
+		})
+	}
+}
+
+// A replay of the log restores the interrupt: the reloaded project has T-1 interrupted and records no stall while
+// its worker stays quiet; a replay past the resumed fact of an active sample does not.
+func TestInterruptReplayRestoresIt(t *testing.T) {
+	t.Parallel()
+	h, seq := interruptedWorker(t)
+	p := h.proj()
+	p.log.Close()
+	h.a.closeLog()
+	p = reloadProj(t, h)
+	t.Cleanup(func() { h.proj().log.Close(); h.a.closeLog() })
+	if !p.interrupted("T-1") {
+		t.Fatal("the replay lost T-1's interrupt")
+	}
+	h.tick(11 * minute)
+	h.tick(11 * minute)
+	h.tick(11 * minute)
+	eq(t, h.facts(seq), nil, "facts of the quiet worker after the replay")
+	h.panes.busy = true
+	h.tick(minute)
+	eq(t, h.facts(seq), []string{"T-1 resumed"}, "facts of the active sample after the replay")
+	p.log.Close()
+	h.a.closeLog()
+	if p = reloadProj(t, h); p.interrupted("T-1") {
+		t.Error("a replay past the resumed fact restored the interrupt")
 	}
 }

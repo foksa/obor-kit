@@ -65,6 +65,8 @@ import (
 
 const (
 	causeStopped = "stopped" // a watchdog needs-you's cause: the worker's turn ended on an API error
+	// causeInterrupted is a resumed fact's cause: the interrupted worker's next active sample (interrupt.go)
+	causeInterrupted = "interrupted"
 )
 
 // stoppedCall answers the socket's stopped request (the StopFailure hook of agent c.Agent). A call id is required and

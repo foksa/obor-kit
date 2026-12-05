@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"obor/internal/app/wire"
 )
 
 // asked is the fetch rig with T-1's worker working on attempt 1, its session's inbox recorded (a Claude worker's
@@ -247,5 +249,45 @@ func TestResumeLineToAnIdleWorker(t *testing.T) {
 		if r.taskState() != "working" || r.hasPrefix("2 ") {
 			t.Errorf("want T-1 working on attempt 1: %s, %q", r.taskState(), r.steps())
 		}
+	})
+}
+
+// The owner interrupts a working lane worker through serve's socket; it waits idle while the watchdog ticks past its
+// Idle, and is neither stalled nor needs-you; obor resume "<text>" reaches it as a line, its job still open in the
+// same attempt. The line ends the wait: a quiet spell after it stalls.
+func TestInterruptThenResumeFlow(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := fetchRig(t)
+		r.inbox.record("pj-l-01")
+		r.start()
+		r.mustDispatch("d1")
+		r.waitStep("1 result work")
+		r.workerNext("n1")
+		r.waitFor("working", func() bool { return r.taskState() == "working" })
+		r.workerIs("working")
+		reply, err := r.ask(&wire.InterruptReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-l-01", CallID: "x1"},
+			Source: "cli"})
+		if err != nil || reply != "INTERRUPTED pj-l-01 (pane w1:p1)" {
+			t.Fatalf("interrupt: %q, %v", reply, err)
+		}
+		r.workerIs("idle")
+		r.later(2 * time.Hour) // each longer than the stall timer's Idle
+		r.later(2 * time.Hour)
+		r.later(2 * time.Hour)
+		if r.hasPrefix("0 fact stalled") || r.hasPrefix("0 fact needs-you") || r.facts() != 0 {
+			t.Fatalf("the interrupted worker was stalled or needs-you: %d in force, %q", r.facts(), r.steps())
+		}
+		const want = "RESUMED T-1: reprompt (worker idle)"
+		if reply, err := r.answer("", "i1", "carry on"); err != nil || reply != want {
+			t.Fatalf("resume of the interrupted worker: %q, %v; want %q", reply, err, want)
+		}
+		r.waitFor("the line posted to pj-l-01", func() bool { return r.inbox.count("pj-l-01", "[obor answer] carry on") == 1 })
+		if r.taskState() != "working" || r.hasPrefix("2 ") || r.has("1 fact submitted") {
+			t.Errorf("want T-1's job open, working on attempt 1: %s, %q", r.taskState(), r.steps())
+		}
+		r.later(2 * time.Hour)
+		r.later(2 * time.Hour)
+		r.waitStep("0 fact stalled{idle}")
 	})
 }
