@@ -34,12 +34,13 @@ export interface Run {
 
 /**
  * One screen row. Its trailing spaces are dropped; `painted` is the background they carried (the row is painted to the
- * block's edge in it), `rule` says the row holds only horizontal line glyphs and spaces (drawn as a rule in the
- * glyphs' colour, its runs' `fg`).
+ * block's edge in it) and `fill` how many cells they were, `rule` says the row holds only horizontal line glyphs and
+ * spaces (drawn as a rule in the glyphs' colour, its runs' `fg`).
  */
 export interface Row {
   runs: Run[];
   painted?: string;
+  fill?: number;
   rule: boolean;
 }
 
@@ -282,6 +283,7 @@ function finish(cells: Cell[], trailing: RegExp): Row {
   let runs: Run[] = cells.flatMap(resolve);
   let painted: string | undefined;
   let trimmed = false;
+  let fill = 0;
   while (runs.length) {
     const last = runs[runs.length - 1];
     let end = last.text.length;
@@ -289,6 +291,7 @@ function finish(cells: Cell[], trailing: RegExp): Row {
     if (end === last.text.length) break;
     if (!trimmed) painted = last.bg;
     trimmed = true;
+    fill += last.text.length - end;
     if (end === 0) runs.pop();
     else {
       runs[runs.length - 1] = { ...last, text: last.text.slice(0, end) };
@@ -297,7 +300,7 @@ function finish(cells: Cell[], trailing: RegExp): Row {
   }
   runs = merge(linkify(runs));
   const text = runs.map((r) => r.text).join("");
-  return painted ? { runs, painted, rule: isRule(text) } : { runs, rule: isRule(text) };
+  return painted ? { runs, painted, fill, rule: isRule(text) } : { runs, rule: isRule(text) };
 }
 
 const RULE_GLYPHS = "─━═▀▄╌";
@@ -335,6 +338,17 @@ function resolve(cell: Cell): Run[] {
     .split(/([─-▟]+)/u)
     .filter(Boolean)
     .map((part) => base(part, /^[─-▟]/u.test(part) ? fg : lifted));
+}
+
+/** Runs put together from rows (a reflowed paragraph) with their printed URLs found again on the whole text, so a URL
+ *  the TUI broke across rows links whole; OSC 8 links stay as sent. */
+export function relink(runs: Run[]): Run[] {
+  const bare = runs.map((r) => {
+    if (!r.link || r.link.terminal) return r;
+    const { link: _, ...rest } = r;
+    return rest;
+  });
+  return merge(linkify(merge(bare)));
 }
 
 /** Printed http(s) URLs in a row's text linked, outside OSC 8 links. A URL runs to whitespace, less trailing

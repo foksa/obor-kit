@@ -271,14 +271,15 @@ describe("rows, case by case", () => {
     expect(one("").rule).toBe(false);
   });
 
-  it("a row whose trailing spaces carry a background is painted in it, the spaces dropped", () => {
+  it("a row whose trailing spaces carry a background is painted in it, the spaces dropped and counted", () => {
     const r = one(`${ESC}[48;2;55;55;55m❯ hi      ${ESC}[0m`);
     expect(r.painted).toBe("#373737");
+    expect(r.fill).toBe(6);
     expect(textOf(r)).toBe("❯ hi");
     const bare = one(`hi${ESC}[48;2;55;55;55m${ESC}[0m   `);
     expect(bare.painted).toBeUndefined();
     expect(textOf(bare)).toBe("hi");
     const empty = one(`${ESC}[48;5;4m    `);
-    expect(empty).toEqual({ runs: [], painted: "var(--term-4)", rule: false });
+    expect(empty).toEqual({ runs: [], painted: "var(--term-4)", fill: 4, rule: false });
   });
 });
