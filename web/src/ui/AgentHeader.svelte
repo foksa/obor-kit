@@ -59,7 +59,7 @@
     return status === "working" && age > 0 ? `working ${dur(age)}` : status;
   });
 
-  const waiting = $derived(waitingOthers(feed.rows, project, agent));
+  const waiting = $derived(waitingOthers(feed.items, project, agent));
   const switchLabel = $derived(
     `Switch agent: ${agent}` + (waiting ? `, ${waiting} other${waiting === 1 ? "" : "s"} waiting` : ""),
   );

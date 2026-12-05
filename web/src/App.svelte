@@ -21,7 +21,9 @@
   import Tasks from "./pages/Tasks.svelte";
   import Docs from "./pages/Docs.svelte";
   import Help from "./pages/Help.svelte";
-  import AgentPicker, { agentsOf, dotState, findAgent, groupOf, sortAgents, waitWord } from "./ui/AgentPicker.svelte";
+  import AgentPicker, {
+    agentsOf, dotState, findAgent, groupOf, sortAgents, waitingOf, waitWord,
+  } from "./ui/AgentPicker.svelte";
   import Dot from "./ui/Dot.svelte";
   import NewBuild from "./ui/NewBuild.svelte";
 
@@ -37,6 +39,7 @@
   $effect(() => {
     if (shown) return holdFeed();
   });
+  const agentsWaiting = $derived(waitingOf(feed.items));
 
   // waiting is what waits for the owner in every project: needs-you records plus agents waiting for the owner's input.
   const waitsOf = (p: ProjectsEntry) => p.needs_you + (p.waiting || []).length;
@@ -145,24 +148,24 @@
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 1.8h5.2L12.5 5v9.2H4z"></path><path d="M9 1.8V5.2h3.5M6.2 8.2h4M6.2 11h4"></path></svg>
             Docs
           </a>
-          {@const all = sortAgents(agentsOf(feed.rows, p.name))}
+          {@const all = sortAgents(agentsOf(feed.rows, p.name), agentsWaiting)}
           {@const lead = all.find((r) => r.role === "lead")}
           {@const mine = all.filter((r) => r !== lead)}
-          {@const running = mine.filter((r) => groupOf(r) !== "stopped")}
+          {@const running = mine.filter((r) => groupOf(r, agentsWaiting) !== "stopped")}
           {#if all.length}
             <h3 class="lbl sublbl">Agents</h3>
             {#if lead}
-              {@const word = waitWord(lead)}
+              {@const word = waitWord(lead, agentsWaiting)}
               <a class="item sub" class:on={route.kind === "a" && route.id === lead.name} href={href.agent(p.name, lead.name)} title={lead.name}>
-                <Dot state={dotState(lead)} />
+                <Dot state={dotState(lead, agentsWaiting)} />
                 <span class="ell nm">Lead</span>
                 {#if word}<span class="word">{word}</span>{/if}
               </a>
             {/if}
             {#each running as r (r.name)}
-              {@const word = waitWord(r)}
+              {@const word = waitWord(r, agentsWaiting)}
               <a class="item sub" class:on={route.kind === "a" && route.id === r.name} href={href.agent(p.name, r.name)}>
-                <Dot state={dotState(r)} />
+                <Dot state={dotState(r, agentsWaiting)} />
                 <span class="ell mono nm">{r.name}</span>
                 {#if word}<span class="word">{word}</span>{/if}
               </a>

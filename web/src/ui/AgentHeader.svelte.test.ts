@@ -19,6 +19,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   feed.rows = null;
+  feed.items = [];
 });
 
 async function render(
@@ -188,6 +189,9 @@ describe("AgentHeader", () => {
       { ...lead({}), project: "qx", name: "qx-lead", waits: "owner" },
       { ...lead({}, "working"), project: "qx", name: "qx-l1" },
     ];
+    const waits = (project: string, agent: string) =>
+      ({ project, kind: "waiting" as const, agent, why: "waiting for you", url: `#/a/${project}/${agent}` });
+    feed.items = [waits("pj", "pj-lead"), waits("pj", "pj-l1"), waits("qx", "qx-lead")];
     props.row = lead({}, "blocked");
     await flush();
     expect(target.querySelector("h1 .waiting")?.textContent).toBe("2");

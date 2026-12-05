@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
-import type { AgentRow, ProjectsEntry } from "./client/types";
+import type { AgentRow, Attention, ProjectsEntry } from "./client/types";
 import { feed } from "./lib/feed.svelte";
 import { can, click, flush, stubBrowser } from "./ui/testkit";
 
@@ -15,6 +15,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   location.hash = "";
   feed.rows = null;
+  feed.items = [];
 });
 
 async function at(hash: string, narrow: boolean) {
@@ -72,6 +73,9 @@ const ROWS: AgentRow[] = [
   row("pj", "pj-l4", "stopped"),
   row("qx", "qx-lead", "blocked", { role: "lead" }),
 ];
+// ITEMS is serve's attention for ROWS: the agents it says wait.
+const ITEMS: Attention[] = [["pj", "pj-l2"], ["pj", "pj-adv"], ["qx", "qx-lead"]].map(([project, agent]) =>
+  ({ project, kind: "waiting", agent, why: "waiting for you", url: `#/a/${project}/${agent}` }));
 
 function sse(events: [string, unknown][], signal?: AbortSignal | null): Response {
   const enc = new TextEncoder();
@@ -88,7 +92,7 @@ async function shell(hash: string, projects: ProjectsEntry[], rows = ROWS) {
   stubBrowser();
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit) => {
     if (url === "/api/projects") return Promise.resolve(new Response(JSON.stringify(projects), { status: 200 }));
-    if (url === "/api/v1/feed/stream") return Promise.resolve(sse([["agents", rows]], init.signal));
+    if (url === "/api/v1/feed/stream") return Promise.resolve(sse([["agents", rows], ["attention", ITEMS]], init.signal));
     return new Promise(() => {});
   }));
   location.hash = hash;
@@ -105,6 +109,7 @@ async function shell(hash: string, projects: ProjectsEntry[], rows = ROWS) {
     await flush();
   }
   expect(feed.rows, "the feed's agents arrived").toEqual(rows);
+  expect(feed.items, "the feed's attention arrived").toEqual(ITEMS);
   expect(listed(), "the projects list arrived").toBe(true);
   return t;
 }
