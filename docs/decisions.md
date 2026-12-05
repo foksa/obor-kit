@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-05 (trial default: owner took the recommendation, on probe T-1839 `docs/research/console-probes-reflow.md`
+  "Push instead of poll"): **the Screen keeps the 1 s poll on every terminal; no push stream.** Only herdr has a
+  documented push (`terminal session observe`, ~5 ms, silent at rest) and it would need a terminal emulator in obor
+  over its ANSI increments; hc's is undocumented, Rex's untried. Revisit for the app's notifications.
 - 2026-12-05 (owner, tried two Rex windows: shrinking one resized the other's content): **no real reflow by resizing
   the pane** on any terminal (no sized client, no "fit the pane to this panel" action): a resize disturbs every other
   view of the pane. The page's own reflow is the only narrow view; push vs poll stays open on its own.
