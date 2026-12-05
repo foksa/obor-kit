@@ -14,7 +14,7 @@ its latency, its bytes, and what obor would decode. No product code changed.
 - Repeatable part: RF-L0 to RF-L4 in `tests/conformance/live_reflow.go`. Run them with
   `REFLOW=1 make conformance TIER=live TURN=1 KIND=<kind> TERMINAL=herdr|hc|rex` (`REFLOW_DUMP=<dir>` also saves each
   terminal's whole API description). Without `TURN=1` only the shell rows (RF-L0 to RF-L2, RF-L4's shell row) run.
-- Samples: `web/src/lib/testdata/screens/<terminal>-shell-wrap-<cols>.txt` (the shell line at each size) and
+- Samples: `web/src/lib/testdata/screens/reflow/<terminal>-shell-wrap-<cols>.txt` (the shell line at each size) and
   `<terminal>-<kind>-<answer|answer-restored>[-unwrapped]-<cols>.txt` (the agent's answer at the desktop's width, at the
   phone's, and at the desktop's again once the phone has gone). Each holds the text read as the API returned it.
 
@@ -61,7 +61,7 @@ puts resizing out on every terminal. The resize findings below stay as facts.
     exactly. A guessed join of a paragraph has the kind's continuation indent to go on (Claude and Codex 2, OpenCode 5
     inside its `┃` border, pi 1) and rows ending at a word short of the TUI's width. Code lines and tables are broken
     the same way and are best left unjoined (rows kept, scrolled sideways, or shown small). The samples are under
-    `web/src/lib/testdata/screens/` for the design's tests.
+    `web/src/lib/testdata/screens/reflow/` for the design's tests.
   - Rex's text read at a 44-column size held only the screen's 49 rows: the TUIs keep their transcript themselves, and
     a terminal's scrollback holds none of it.
 - **Push instead of poll: herdr first, if the "no PTY stream" default is reopened.** Only herdr's stream is documented

@@ -10,8 +10,8 @@
 // long-lived owner (a Lua script), each beside a client standing in for the owner's desktop view. RF-L3 is the agent,
 // with that desktop client attached: a turn that answers a long paragraph, a long shell command line and a table, read
 // with and without unwrap (does the TUI hard-break its text, does the read join it), then with a phone-sized client by
-// the terminal's path (does the TUI redraw at that width), then with that client gone. Samples go under scScreens as
-// <terminal>-<kind>-<state>-<cols>.txt. With REFLOW=1 a tier runs these rows in place of WW-L1.
+// the terminal's path (does the TUI redraw at that width), then with that client gone. Samples go under rfScreens
+// (scScreens/reflow) as <terminal>-<kind>-<state>-<cols>.txt. With REFLOW=1 a tier runs these rows in place of WW-L1.
 package main
 
 import (
@@ -645,17 +645,21 @@ func rfJoins(rows []string, cols int, want string) string {
 		strings.TrimRight(padded, " ") == want)
 }
 
+// rfScreens is where the reflow samples go: a folder of their own under scScreens, out of the page tests' glob of
+// scScreens (each sample there is a fixture with listed expectations).
+var rfScreens = filepath.Join(scScreens, "reflow")
+
 // rfSaved is the samples saved in this run.
 var rfSaved = map[string]bool{}
 
-// rfSave writes s as <name>.txt under scScreens, once per name in a run; the saved path or why not.
+// rfSave writes s as <name>.txt under rfScreens, once per name in a run; the saved path or why not.
 func rfSave(name, s string) string {
-	saved := filepath.Join(scScreens, name+".txt")
+	saved := filepath.Join(rfScreens, name+".txt")
 	if rfSaved[name] { // a later read at the same reported width (herdr's pty can differ from its rect) keeps the first
 		return saved + " (kept: saved earlier in this run)"
 	}
 	rfSaved[name] = true
-	if err := os.MkdirAll(scScreens, 0o755); err != nil {
+	if err := os.MkdirAll(rfScreens, 0o755); err != nil {
 		return "not saved: " + err.Error()
 	}
 	if err := os.WriteFile(saved, []byte(s), 0o644); err != nil {
