@@ -27,6 +27,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (owner 12-07) Answer by hook works for Claude (T-1918) but is not used: the terminal always shows the question.
+  Candidates if that changes: OpenCode's own form reply endpoint (`POST /api/session/:id/form/:formID/reply`, a probe
+  whether the plugin can reach it: the TUI form would stay and the web answer with no keys); a Codex question reader
+  (its actions); a wider form `start` on Claude after a single choice answered in the terminal (a live probe of a digit
+  on an answered single choice per kind).
 - (owner 12-06, deferred from v0.51.0) **Question answers by hook**: Claude `PreToolUse` `updatedInput` with answers
   (no terminal dialog while the web waits), OpenCode `ctx.tool.transform`; Codex `request_user_input` via hooks (hook
   trust); tab jumps in the Answer panel. `docs/research/question-hooks.md`. Build when the key-answered form falls short.
