@@ -196,6 +196,9 @@ export function refusalText(code: string, error: string): string {
     case "not_blocked": return "The agent is not at a dialog now: nothing was pressed.";
     case "bad_key": return "That key is not one this dialog takes: nothing was pressed.";
     case "no_text": return "This dialog takes no typed answer: tap a choice or a key.";
+    case "gone": return "The question closed before the first key: nothing was sent.";
+    case "busy": return "Another answer is going into its pane: nothing was sent from here.";
+    case "mismatch": return "The screen doesn't show the question it asked: nothing was sent.";
     case "running": return "The agent runs already: nothing was started.";
     case "no_session": return "No session to resume: Start fresh begins a new one with its role's first prompt.";
     case "no_type": return "Its role has no model set (roles.<role> under Setup): no pane was placed. " + error;

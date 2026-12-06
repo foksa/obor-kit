@@ -46,10 +46,19 @@
   // On desktop, with the focus
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too, but the free-text choice's digit, which opens its box. Buttons draw in the page's tokens, never the terminal's colours.
+  // The choices stack in one column on every width.
+  // The panel has two faces: while the row carries the question the agent asked (question) and its form (form, the
+  // slot's state for that question id) has not given way to the keys, the form face (QuestionForm), whose choices,
+  // Keys and Submit go to onform and ask; formState is the state of its send. Otherwise the keys face above, headed
+  // "Waiting at a question" with Form at the right while the question's form can come back (the owner chose Keys),
+  // and the reason line when it cannot (the screen disagreed, or not all answers went in); with no question, "Waiting
+  // at a dialog" and the terminal's note. While the form shows, no key goes to the dialog from here.
   import { Button } from "@ui-sdk/svelte/button";
   import { KEYPAD, freeChoiceOf } from "../lib/console";
   import { styled, type Choice, type Dialog } from "../lib/dialog";
+  import { faceOf, formOffered, newForm, reasonOf, type Choice as Picked, type Form, type RowQuestion } from "../lib/question";
   import type { Row } from "../lib/sgr";
+  import QuestionForm from "./QuestionForm.svelte";
   import TextField from "./TextField.svelte";
 
   interface Props {
@@ -66,10 +75,21 @@
     busy?: boolean;
     answer?: string;
     keysIn?: () => Element | null | undefined;
+    question?: RowQuestion | null;
+    form?: Form | null;
+    formState?: "open" | "sending" | "unsure" | "sent";
+    onform?: (f: Form) => void;
+    ask?: (choices: Picked[]) => void;
   }
 
-  let { note = "", rows, screens, dialog, digits, text, free = 0, typed = false, press, busy = false, answer = $bindable(""), keysIn }: Props =
-    $props();
+  let {
+    note = "", rows, screens, dialog, digits, text, free = 0, typed = false, press, busy = false, answer = $bindable(""), keysIn,
+    question = null, form = null, formState = "open", onform = () => {}, ask = () => {},
+  }: Props = $props();
+
+  const face = $derived(faceOf(question, form));
+  const shownForm = $derived(question ? form ?? newForm(question) : null);
+  const reason = $derived(question ? reasonOf(form) : "");
 
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
@@ -132,6 +152,7 @@
 
   // A key typed outside a box presses that key; Enter on a button or link is that control's own click.
   function keydown(e: KeyboardEvent) {
+    if (face === "form") return;
     if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
@@ -152,8 +173,22 @@
 
 <svelte:window onkeydown={keydown} />
 
+{#if face === "form" && question && shownForm}
+  <QuestionForm {question} choices={shownForm.choices} state={formState} held={held}
+    onchoices={(choices) => onform({ ...shownForm, choices })} onkeys={() => onform({ ...shownForm, keys: true })}
+    onsubmit={() => ask(shownForm.choices)} />
+{:else}
 <section class="answer" aria-label="Answer the dialog">
-  <p class="head"><strong>Waiting at a dialog</strong>{#if note}<span class="note">{note}</span>{/if}</p>
+  {#if question}
+    <p class="head"><strong>Waiting at a question</strong>
+      {#if formOffered(question, form) && shownForm}
+        <Button class="btn quiet toform" onclick={() => onform({ ...shownForm, keys: false })}>Form</Button>
+      {/if}
+    </p>
+    {#if reason}<p class="reason">{reason}</p>{/if}
+  {:else}
+    <p class="head"><strong>Waiting at a dialog</strong>{#if note}<span class="note">{note}</span>{/if}</p>
+  {/if}
 
   {#if choices.length}
     <div class="choices">
@@ -189,11 +224,14 @@
 
   <p class="pressed" role="status">{saying}</p>
 </section>
+{/if}
 
 <style>
   .answer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; color: var(--wait); font-size: 13px; }
   .note { color: var(--fg-2); overflow-wrap: anywhere; }
+  .answer :global(.btn.toform) { margin-left: auto; height: 32px; border-color: transparent; background: transparent; }
+  .reason { margin: 0; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
   .choices { display: flex; flex-direction: column; gap: 6px; }
   .answer :global(.btn.choice) {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ui-touch-lg); height: auto;
@@ -218,9 +256,4 @@
   .keypad { display: flex; flex-wrap: wrap; gap: 6px; }
   .answer :global(.btn.key) { min-width: var(--ui-touch); height: var(--ui-touch); justify-content: center; }
   .pressed { height: 18px; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
-  /* desktop: choices and keypad in one row */
-  @media (min-width: 700px) {
-    .choices { flex-direction: row; flex-wrap: wrap; }
-    .answer :global(.btn.choice) { width: auto; flex: 1 1 200px; }
-  }
 </style>

@@ -8,6 +8,8 @@ import type { AgentRow } from "../client/types";
 import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
 import { submit } from "../lib/console";
+import { MISMATCH, PARTIAL, SENDING, SENT } from "../lib/question";
+import { refusalText } from "../client/session";
 import ControlSlot from "./ControlSlot.svelte";
 import {
   area, BLOCKED, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
@@ -16,7 +18,8 @@ import {
 
 // ControlSlot in jsdom, its writes through the real client on a stubbed fetch: the one control each row gets (the
 // design's table), the status line's one outcome, drafts kept by their target, and Ask again with the same call id
-// only for an indeterminate send; at a dialog the Answer panel on the screen's rows, its presses through the answer route.
+// only for an indeterminate send; at a dialog the Answer panel on the screen's rows, its presses through the answer route;
+// at a question the agent asked, the form held per question id, its Submit through the answer route, and each reply.
 
 beforeAll(() => stubBrowser());
 
@@ -753,5 +756,122 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(props.writes.sent["prompt pj-lead"], "its line went").toBeUndefined();
     expect(props.writes.last).toBe("resume T-01");
     expect(props.writes.settled.map((s) => s.callId)).toEqual(["id-9", "id-1"]);
+  });
+});
+
+// asking is the lead at a question it asked (id): Colour, a single choice with an own answer, and Size, a multi-select
+// with none.
+const asking = (id: string): AgentRow => ({
+  ...blockedLead(),
+  question: {
+    id,
+    questions: [
+      { header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] },
+      { header: "Size", question: "Which size?", multi: true, own: false, options: [{ label: "S", description: "" }, { label: "L", description: "" }] },
+    ],
+  },
+} as AgentRow);
+const fieldsets = (t: Element) => [...t.querySelectorAll("fieldset")];
+const radioIn = (t: Element, q: number, i: number) => fieldsets(t)[q]?.querySelectorAll<HTMLElement>('[data-slot="radio"]')[i];
+const boxIn = (t: Element, q: number, i: number) => fieldsets(t)[q]?.querySelectorAll<HTMLElement>('[data-slot="checkbox"]')[i];
+const checked = (el: HTMLElement | undefined) => !!el?.hasAttribute("data-checked");
+async function fill(t: Element) {
+  await click(radioIn(t, 0, 1), "Green");
+  await click(boxIn(t, 1, 1), "L");
+}
+const TIME = /\d\d:\d\d$/;
+
+describe("ControlSlot: the question form", () => {
+  test("its state is held per question id: the same id back finds its choices and face, a new id starts anew", async () => {
+    const { target, props } = await render(asking("g1-a"), dialogRows());
+    expect(target.querySelector(".qform"), "a question: the form").not.toBeNull();
+    await click(radioIn(target, 0, 1), "Green");
+    expect(checked(radioIn(target, 0, 1))).toBe(true);
+
+    await status(props, blockedLead()); // a poll whose screen did not agree: no question, still blocked
+    expect(target.querySelector(".qform"), "no question: the keys face").toBeNull();
+    expect(choiceLabels(target).length).toBeGreaterThan(0);
+    expect(outcomes(target), "still blocked: nothing said").toEqual([]);
+    await status(props, asking("g1-a"));
+    expect(checked(radioIn(target, 0, 1)), "the same id back: the choice as it was").toBe(true);
+
+    await status(props, asking("g1-b"));
+    expect(target.querySelector(".qform"), "another id: a form").not.toBeNull();
+    expect(checked(radioIn(target, 0, 1)), "a new form, nothing chosen").toBe(false);
+    expect(outcomes(target)[0], "the first question closed with nothing sent").toMatch(/^Closed in the terminal · /);
+    await click(button(target, "Keys"), "Keys");
+    expect(target.querySelector(".qform"), "Keys: the keys face").toBeNull();
+
+    await status(props, asking("g1-a"));
+    expect(checked(radioIn(target, 0, 1)), "back to the first: its form and choice").toBe(true);
+    await status(props, asking("g1-b"));
+    expect(target.querySelector(".qform"), "the second kept its face").toBeNull();
+    expect(button(target, "Form"), "with Form to go back").toBeDefined();
+  });
+
+  test("Submit sends the question's id and answers through the answer route; sending, then done: sent, Answered, and the prompt box once it works", async () => {
+    const reply = later();
+    const sent = serve(reply.answer);
+    const { target, props } = await render(asking("done-1"), dialogRows());
+    await fill(target);
+    await click(button(target, "Submit"), "Submit");
+    expect(sent).toEqual([{ url: "/api/v1/agent/answer", body: {
+      project: "pj", agent: "pj-lead", call_id: "id-1", question: "done-1",
+      answers: [{ options: [1], text: "" }, { options: [1], text: "" }],
+    } }]);
+    expect(target.querySelector(".qform [role=status]")?.textContent).toBe(SENDING);
+    expect(fieldsets(target).every((f) => (f as HTMLFieldSetElement).disabled), "the choices stay, disabled").toBe(true);
+    expect(checked(radioIn(target, 0, 1))).toBe(true);
+
+    reply.release(json(200, { state: "done" }));
+    await flush();
+    expect(target.querySelector(".qform [role=status]")?.textContent, "it stays as sent while blocked").toBe(SENT);
+    expect(outcomes(target)[0]).toMatch(/^Answered 2 questions · /);
+    expect(outcomes(target)[0]).toMatch(TIME);
+
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    expect(target.querySelector("textarea"), "the prompt box is back").not.toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Answered 2 questions · /);
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "idle"));
+    expect(outcomes(target), "the next status clears it").toEqual([]);
+  });
+
+  test.each([
+    ["partial: the keys face with its reason, serve's why on the line", () => json(200, { state: "partial", why: "the dialog changed after 2 keys" }),
+      PARTIAL, "the dialog changed after 2 keys"],
+    ["mismatch: the keys face with its reason", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" }),
+      MISMATCH, refusalText("mismatch", "")],
+    ["gone: closed in the terminal, no reason", () => json(409, { error: "answer: no such question", code: "gone" }), "", "closed"],
+    ["busy reads as gone", () => json(409, { error: "answer: another answer runs", code: "busy" }), "", "closed"],
+  ] as [string, () => Response, string, string][])("%s; the form does not come back for that question", async (name, answer, reason, line) => {
+    serve(answer);
+    const id = "reply-" + name.split(":")[0];
+    const { target, props } = await render(asking(id), dialogRows());
+    await fill(target);
+    await click(button(target, "Submit"), "Submit");
+    expect(target.querySelector(".qform"), "the keys face").toBeNull();
+    expect(target.querySelector(".answer .head strong")?.textContent).toBe("Waiting at a question");
+    expect(target.querySelector(".reason")?.textContent ?? "").toBe(reason);
+    expect(button(target, "Form"), "no way back to the form").toBeUndefined();
+    if (line === "closed") expect(outcomes(target)[0]).toMatch(/^Closed in the terminal · \d\d:\d\d$/);
+    else expect(outcomes(target)).toEqual([line]);
+    await status(props, blockedLead());
+    await status(props, asking(id));
+    expect(target.querySelector(".qform"), "the same id back: still the keys").toBeNull();
+  });
+
+  test("the terminal answered it first: the question leaves with nothing sent, the prompt box is back and the line says so until the next status", async () => {
+    const { target, props } = await render(asking("closed-1"), dialogRows());
+    await click(radioIn(target, 0, 0), "Red");
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    expect(target.querySelector("textarea")).not.toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Closed in the terminal · \d\d:\d\d$/);
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "idle"));
+    expect(outcomes(target)).toEqual([]);
+
+    await status(props, asking("closed-2"));
+    await click(button(target, "Keys"), "Keys");
+    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    expect(outcomes(target), "answered by keys: the form's line says nothing").toEqual([]);
   });
 });
