@@ -621,25 +621,28 @@ func (k *Kind) Chrome(rows []string) (agents.Chrome, bool) {
 	return agents.Chrome{From: r.Chrome.From, To: r.Chrome.To, Draft: r.Chrome.Draft}, true
 }
 
-// Dialog runs dialog {rows}: the reply's type as the kind gives it (agents.DialogOnScreen keeps only a dialog type),
-// ok its ok. A failed call is no type, its error to Log.
-func (k *Kind) Dialog(rows []string) (string, bool) {
+// Dialog runs dialog {rows}: the reply's type, free-text choice and typed as the kind gives them
+// (agents.DialogOnScreen keeps only a dialog type, and a free-text choice only on a question), ok its ok. A failed call
+// is no type, its error to Log.
+func (k *Kind) Dialog(rows []string) (agents.ScreenDialog, bool) {
 	var r struct {
 		OK     bool   `json:"ok"`
 		Dialog string `json:"dialog"`
+		Free   int    `json:"free"`
+		Typed  bool   `json:"typed"`
 	}
 	if _, err := k.manifest(); err != nil {
 		fmt.Fprintf(Log, "obor: %v\n", err)
-		return "", false
+		return agents.ScreenDialog{}, false
 	}
 	if err := k.run("dialog", map[string]any{"rows": rows}, &r); err != nil {
 		fmt.Fprintf(Log, "obor: %v\n", err)
-		return "", false
+		return agents.ScreenDialog{}, false
 	}
 	if !r.OK {
-		return "", false
+		return agents.ScreenDialog{}, false
 	}
-	return r.Dialog, true
+	return agents.ScreenDialog{Type: r.Dialog, Free: r.Free, Typed: r.Typed}, true
 }
 
 // Reset runs turn {what: reset, error, details, at}.

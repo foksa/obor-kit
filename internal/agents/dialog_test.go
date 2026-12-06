@@ -8,77 +8,119 @@ import (
 	"obor/internal/agents"
 )
 
-// dialogKind is a kind whose Dialog answers dialog, ok as given, noting the rows it was asked with.
+// dialogKind is a kind whose Dialog answers d, ok as given, noting the rows it was asked with.
 type dialogKind struct {
 	agents.Kind
-	call   bool
-	dialog string
-	ok     bool
-	asked  []string
+	call  bool
+	d     agents.ScreenDialog
+	ok    bool
+	asked []string
 }
 
 func (k *dialogKind) Caps() agents.Caps { return agents.Caps{DialogCall: k.call} }
-func (k *dialogKind) Dialog(rows []string) (string, bool) {
+func (k *dialogKind) Dialog(rows []string) (agents.ScreenDialog, bool) {
 	k.asked = rows
-	return k.dialog, k.ok
+	return k.d, k.ok
 }
 
-// DialogOnScreen asks the kind with the screen's rows as the page counts them and keeps a dialog type; a kind without
-// Caps.DialogCall is never asked, and a kind that finds none or answers another word gives none.
+// DialogOnScreen asks the kind with the screen's rows as the page counts them and keeps a dialog type, and a free-text
+// choice only on a question as a digit 1-9; a kind without Caps.DialogCall is never asked, and a kind that finds none or
+// answers another word gives none.
 func TestDialogOnScreen(t *testing.T) {
 	const text = "Do you want to proceed?\r\n❯ 1. Yes\nEsc to cancel\n"
 	rows := []string{"Do you want to proceed?", "❯ 1. Yes", "Esc to cancel", ""}
+	q := func(free int, typed bool) agents.ScreenDialog {
+		return agents.ScreenDialog{Type: agents.DialogQuestion, Free: free, Typed: typed}
+	}
 	for _, c := range []struct {
-		name, dialog string
-		call, ok     bool
-		want         string
+		name     string
+		d        agents.ScreenDialog
+		call, ok bool
+		want     agents.ScreenDialog
 	}{
-		{"a permission", agents.DialogPermission, true, true, agents.DialogPermission},
-		{"a kind without the call", agents.DialogPermission, false, true, ""},
-		{"no dialog found", "", true, false, ""},
-		{"another word", "menu", true, true, ""},
+		{"a permission", agents.ScreenDialog{Type: agents.DialogPermission}, true, true, agents.ScreenDialog{Type: agents.DialogPermission}},
+		{"a question's typed free choice", q(3, true), true, true, q(3, true)},
+		{"a question without one", q(0, false), true, true, q(0, false)},
+		{"a free choice past 9", q(12, true), true, true, q(0, false)},
+		{"a permission's free choice", agents.ScreenDialog{Type: agents.DialogPermission, Free: 2, Typed: true}, true, true,
+			agents.ScreenDialog{Type: agents.DialogPermission}},
+		{"a kind without the call", agents.ScreenDialog{Type: agents.DialogPermission}, false, true, agents.ScreenDialog{}},
+		{"no dialog found", agents.ScreenDialog{}, true, false, agents.ScreenDialog{}},
+		{"another word", agents.ScreenDialog{Type: "menu", Free: 1}, true, true, agents.ScreenDialog{}},
 	} {
-		k := &dialogKind{call: c.call, dialog: c.dialog, ok: c.ok}
+		k := &dialogKind{call: c.call, d: c.d, ok: c.ok}
 		if got := agents.DialogOnScreen(k, text); got != c.want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", c.name, got, c.want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", c.name, got, c.want)
 		}
 		if asked := c.call && !slices.Equal(k.asked, rows); asked || !c.call && k.asked != nil {
 			t.Errorf("%s: asked with %q, want %q (nil without the call)", c.name, k.asked, rows)
 		}
 	}
-	if got := agents.DialogOnScreen(nil, text); got != "" {
-		t.Errorf("no kind: DialogOnScreen = %q, want none", got)
+	if got := agents.DialogOnScreen(nil, text); got != (agents.ScreenDialog{}) {
+		t.Errorf("no kind: DialogOnScreen = %+v, want none", got)
 	}
 }
 
-// DialogType: a note that names a type wins and reads no screen; a note that names none reads the screen once and takes
-// the kind's type there; a failed read, no reader, no kind or a kind without the call is no type (a kind without the
+// DialogAt: a note that names a type wins, and the screen is read once also under it for the free-text choice (kept
+// only on a question); a note that names none reads the screen once and takes the kind's dialog there; a failed read,
+// no reader, no kind or a kind without the call is the note's type alone with no free-text choice (a kind without the
 // call reads no screen).
-func TestDialogType(t *testing.T) {
-	question := &dialogKind{call: true, dialog: agents.DialogQuestion, ok: true}
+func TestDialogAt(t *testing.T) {
+	typed := agents.ScreenDialog{Type: agents.DialogQuestion, Free: 3, Typed: true}
+	question := &dialogKind{call: true, d: typed, ok: true}
+	review := &dialogKind{call: true, d: agents.ScreenDialog{Type: agents.DialogQuestion}, ok: true}
 	for _, c := range []struct {
 		name, note string
 		k          agents.Kind
 		screenErr  error
 		noReader   bool
-		want       string
+		want       agents.ScreenDialog
 		reads      int
 	}{
-		{"a note's type", "permission: approve Bash: ls", question, nil, false, agents.DialogPermission, 0},
-		{"no note: the screen's", "", question, nil, false, agents.DialogQuestion, 1},
-		{"a note that names none: the screen's", "Input needs response", question, nil, false, agents.DialogQuestion, 1},
-		{"a failed read", "", question, errors.New("gone"), false, "", 1},
-		{"no reader", "", question, nil, true, "", 0},
-		{"no kind", "", nil, nil, false, "", 0},
-		{"a kind without the call", "", &dialogKind{dialog: agents.DialogQuestion, ok: true}, nil, false, "", 0},
+		{"a question note: the screen's free choice", "question: answer: Which colour?", question, nil, false, typed, 1},
+		{"a question note, a screen without a free choice", "question: Input needs response", review, nil, false,
+			agents.ScreenDialog{Type: agents.DialogQuestion}, 1},
+		{"a permission note: no free choice", "permission: approve Bash: ls", question, nil, false,
+			agents.ScreenDialog{Type: agents.DialogPermission}, 1},
+		{"no note: the screen's", "", question, nil, false, typed, 1},
+		{"a note that names none: the screen's", "Input needs response", question, nil, false, typed, 1},
+		{"a failed read", "", question, errors.New("gone"), false, agents.ScreenDialog{}, 1},
+		{"a question note, a failed read", "question: x", question, errors.New("gone"), false,
+			agents.ScreenDialog{Type: agents.DialogQuestion}, 1},
+		{"no reader", "question: x", question, nil, true, agents.ScreenDialog{Type: agents.DialogQuestion}, 0},
+		{"no kind", "", nil, nil, false, agents.ScreenDialog{}, 0},
+		{"a kind without the call", "", &dialogKind{d: typed, ok: true}, nil, false, agents.ScreenDialog{}, 0},
 	} {
 		reads := 0
 		screen := func() (string, error) { reads++; return "the screen", c.screenErr }
 		if c.noReader {
 			screen = nil
 		}
-		if got := agents.DialogType(c.k, c.note, screen); got != c.want || reads != c.reads {
-			t.Errorf("%s: DialogType = %q with %d screen reads, want %q with %d", c.name, got, reads, c.want, c.reads)
+		if got := agents.DialogAt(c.k, c.note, screen); got != c.want || reads != c.reads {
+			t.Errorf("%s: DialogAt = %+v with %d screen reads, want %+v with %d", c.name, got, reads, c.want, c.reads)
+		}
+	}
+}
+
+// FreeChoice finds a question's free-text choice by its label, Claude's, OpenCode's and Codex's, with any selection
+// mark; another label, a row that is no numbered choice, or a number past 9 is none.
+func TestFreeChoice(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		rows []string
+		want int
+	}{
+		{"Claude's", []string{"❯ 1. Red", "2. Green", "  3. Type something."}, 3},
+		{"OpenCode's", []string{"1. Red", "4. Type your own answer"}, 4},
+		{"Codex's, selected", []string{"1. Red", "› 4. Other"}, 4},
+		{"agy's write-in", []string{"> 1. Red", "4. Write-in..."}, 0},
+		{"a typed text", []string{"1. Red", "❯ 3. Keep them for now"}, 0},
+		{"a label in prose", []string{"Other", "Type something."}, 0},
+		{"a number past 9", []string{"12. Other"}, 0},
+	} {
+		if got := agents.FreeChoice(c.rows); got != c.want {
+			t.Errorf("%s: FreeChoice = %d, want %d", c.name, got, c.want)
 		}
 	}
 }

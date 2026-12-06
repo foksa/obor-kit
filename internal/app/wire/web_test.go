@@ -61,44 +61,52 @@ func TestRoleClass(t *testing.T) {
 	}
 }
 
-// screenKind is a kind with Claude's dialog facts whose screen rule finds dialog.
+// screenKind is a kind with Claude's dialog facts whose screen rule finds d.
 type screenKind struct {
 	agents.Kind
-	dialog string
+	d agents.ScreenDialog
 }
 
 func (k screenKind) Caps() agents.Caps {
 	return agents.Caps{DialogCall: true, Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
 		Question: agents.DialogFacts{Digits: true, Text: true}}}
 }
-func (k screenKind) Dialog([]string) (string, bool) { return k.dialog, k.dialog != "" }
+func (k screenKind) Dialog([]string) (agents.ScreenDialog, bool) { return k.d, k.d.Type != "" }
 
-// TestDialogAnswer: the dialog's type is the note's, else the kind's rule on the screen; what the answer may send is
-// the kind's facts for it, with no text for a lane worker; a screen the rule does not know, or a kind the config does
-// not know, takes neither.
+// TestDialogAnswer: the dialog's type is the note's, else the kind's rule on the screen, and its free-text choice is
+// the screen's under either; what the answer may send is the kind's facts for the type, a text only where the screen
+// shows a free-text choice and never for a lane worker; a screen the rule does not know, or a kind the config does not
+// know, takes neither.
 func TestDialogAnswer(t *testing.T) {
 	t.Parallel()
 	screen := func() (string, error) { return "the screen", nil }
+	free := agents.ScreenDialog{Type: agents.DialogQuestion, Free: 4}
+	review := agents.ScreenDialog{Type: agents.DialogQuestion}
+	perm := agents.ScreenDialog{Type: agents.DialogPermission}
 	for _, c := range []struct {
 		name, class, note string
 		k                 agents.Kind
-		dialog            string
+		d                 agents.ScreenDialog
 		facts             agents.DialogFacts
 	}{
-		{"a question note, the lead", RoleLead, "question: answer: Colour?", screenKind{dialog: agents.DialogPermission},
-			agents.DialogQuestion, agents.DialogFacts{Digits: true, Text: true}},
-		{"a question on the screen, the lead", RoleLead, "", screenKind{dialog: agents.DialogQuestion},
-			agents.DialogQuestion, agents.DialogFacts{Digits: true, Text: true}},
-		{"a question on the screen, a worker", RoleWorker, "", screenKind{dialog: agents.DialogQuestion},
-			agents.DialogQuestion, agents.DialogFacts{Digits: true}},
-		{"a permission on the screen", RoleLead, "", screenKind{dialog: agents.DialogPermission},
-			agents.DialogPermission, agents.DialogFacts{Digits: true}},
-		{"a screen the rule does not know", RoleLead, "", screenKind{}, "", agents.DialogFacts{}},
-		{"no kind", RoleLead, "question: answer: Colour?", nil, agents.DialogQuestion, agents.DialogFacts{}},
+		{"a question note, a free choice on the screen", RoleLead, "question: answer: Colour?", screenKind{d: free},
+			free, agents.DialogFacts{Digits: true, Text: true}},
+		{"a question note, a screen without a free choice", RoleLead, "question: answer: Colour?", screenKind{d: review},
+			review, agents.DialogFacts{Digits: true}},
+		{"a question note, a permission on the screen", RoleLead, "question: answer: Colour?", screenKind{d: perm},
+			review, agents.DialogFacts{Digits: true}},
+		{"a question on the screen, the lead", RoleLead, "", screenKind{d: free}, free,
+			agents.DialogFacts{Digits: true, Text: true}},
+		{"the review tab on the screen, the lead", RoleLead, "", screenKind{d: review}, review,
+			agents.DialogFacts{Digits: true}},
+		{"a question on the screen, a worker", RoleWorker, "", screenKind{d: free}, free, agents.DialogFacts{Digits: true}},
+		{"a permission on the screen", RoleLead, "", screenKind{d: perm}, perm, agents.DialogFacts{Digits: true}},
+		{"a screen the rule does not know", RoleLead, "", screenKind{}, agents.ScreenDialog{}, agents.DialogFacts{}},
+		{"no kind", RoleLead, "question: answer: Colour?", nil, review, agents.DialogFacts{}},
 	} {
-		dialog, facts := DialogAnswer(c.class, c.k, c.note, screen)
-		if dialog != c.dialog || facts != c.facts {
-			t.Errorf("%s: DialogAnswer = %q, %+v; want %q, %+v", c.name, dialog, facts, c.dialog, c.facts)
+		d, facts := DialogAnswer(c.class, c.k, c.note, screen)
+		if d != c.d || facts != c.facts {
+			t.Errorf("%s: DialogAnswer = %+v, %+v; want %+v, %+v", c.name, d, facts, c.d, c.facts)
 		}
 	}
 }

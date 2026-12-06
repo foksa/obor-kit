@@ -134,8 +134,8 @@ func Handle(call string, req []byte) ([]byte, error) {
 		c, ok := Chrome(in.Rows)
 		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "dialog":
-		dialog, ok := Dialog(in.Rows)
-		reply = map[string]any{"ok": ok, "dialog": dialog}
+		d, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).

@@ -387,7 +387,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			listed = read
 			if want.status {
 				row = s.withMessages(read, []AgentRow{row})[0]
-				if row.Dialog != nil && row.Dialog.Type == "" {
+				if row.Dialog != nil { // the screen names the free-text choice, and the type when the note names none
 					row.Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, func() (string, error) {
 						sc, err := readScreen()
 						return answerRows(sc.Text), err

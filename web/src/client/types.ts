@@ -646,11 +646,16 @@ export interface AgentRow {
   dialog?: RowDialog;
 }
 
-// RowDialog is a blocked agent's dialog: its type as the terminal's note names it ("" when the terminal names none),
-// and what its kind's dialog of that type takes: a digit alone chooses and confirms (digits), text with Enter reaches a
-// free-text choice (text). With no type both are false: the page shows the keypad.
+// RowDialog is a blocked agent's dialog: its type as the terminal's note names it, else as the kind's rule finds it on
+// the stream poll's screen ("" when neither names one); the digit of the free-text choice serve read on that screen
+// (free; 0 or absent: none, and on a list row, which reads no screen) and whether that choice holds text typed in the
+// terminal (typed); and what the owner's answer may send: a digit alone chooses and confirms (digits), text with Enter
+// reaches the free-text choice (text: only where the screen shows one). With no type both are false: the page shows
+// the keypad.
 export interface RowDialog {
   type: "permission" | "question" | "trust" | "";
+  free?: number;
+  typed?: boolean;
   digits: boolean;
   text: boolean;
 }

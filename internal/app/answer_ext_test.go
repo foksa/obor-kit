@@ -67,6 +67,7 @@ func TestAnswerSendsKeysAtADialog(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		r := promptRig(t, nil)
 		blockedAt(r, "claude", "question: answer: Which colour do you prefer? (Red · Green · Blue)")
+		r.setScreen("w1:p6", dialogSample(t, "claude-hc-question.txt"))
 		if s := r.sentInto("w1:p6"); len(s) != 0 {
 			t.Fatalf("precondition: sent into w1:p6 before the answer: %q", s)
 		}
@@ -254,7 +255,8 @@ func (r *loopRig) screenReads(pane string) int {
 // On herdr, whose blocked status carries no note, a text's rule reads the pane's screen once, after the pane's read and
 // before any key, and takes the dialog's type from the kind's rule: at Claude's question the text is answered; at its
 // permission dialog the text is refused no_text with nothing sent, and a digit is answered with no screen read. A note
-// that names a type wins over the screen, which is then not read.
+// that names a type wins over the screen's type; the screen, read then too, still names the free-text choice: a
+// question note over a permission screen shows none, and its text is refused.
 func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -293,12 +295,99 @@ func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 		}
 
 		blockedAt(r, "claude", "question: answer: Which colour do you prefer?")
-		if reply, err := r.dialogAnswer("a4", "pj-rev", wire.PromptCLI, nil, "Teal"); err != nil ||
-			reply != "ANSWERED pj-rev (a text of 4 bytes, enter)" {
-			t.Fatalf("text with a question note over a permission screen: %q, %v", reply, err)
+		_, err = r.dialogAnswer("a4", "pj-rev", wire.PromptCLI, nil, "Teal")
+		if err == nil || refusalCode(err) != wire.AnswerNoText {
+			t.Fatalf("text with a question note over a permission screen: %v (code %q); want %q", err, refusalCode(err),
+				wire.AnswerNoText)
 		}
-		if n := r.screenReads("w1:p6"); n != 2 {
-			t.Errorf("screen reads of w1:p6 with a note that names a type: %d, want still 2", n)
+		if n := r.screenReads("w1:p6"); n != 3 {
+			t.Errorf("screen reads of w1:p6 with a note that names a type: %d, want 3 (one more)", n)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 2 {
+			t.Errorf("the refused text sent into w1:p6: %q", s[2:])
+		}
+	})
+}
+
+// questionSample is the text of Claude's tabbed question screen name (web/src/lib/testdata/questions).
+func questionSample(t *testing.T, name string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "questions", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// A text needs a free-text choice on the screen, read once before any key under any note: Claude's question with its
+// free choice empty, and with typed text in it, takes the text; its review tab (`1. Submit answers`, `2. Cancel`: Enter
+// there submits the answers) is a question with none, refused no_text with nothing sent, on herdr (no note) and under a
+// hc or Rex note that names the question alike, while a digit still answers it.
+func TestAnswerTextNeedsAFreeChoice(t *testing.T) {
+	t.Parallel()
+	const refused = "answer: pj-rev's question (claude) shows no free-text choice on its screen: keys answer it; nothing " +
+		"is sent"
+	for _, c := range []struct {
+		name, note, screen string
+		admitted           bool
+	}{
+		{"the free choice empty", "", "claude-question-tabs.txt", true},
+		{"the free choice typed", "", "claude-question-typing.txt", true},
+		{"the review tab", "", "claude-question-last.txt", false},
+		{"the review tab under a question note", "question: answer: Review your answers", "claude-question-last.txt", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := promptRig(t, nil)
+				blockedAt(r, "claude", c.note)
+				r.setScreen("w1:p6", questionSample(t, c.screen))
+				reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple")
+				if n := r.screenReads("w1:p6"); n != 1 {
+					t.Errorf("screen reads of w1:p6 for the text: %d, want 1", n)
+				}
+				if c.admitted {
+					if err != nil || reply != "ANSWERED pj-rev (a text of 6 bytes, enter)" {
+						t.Fatalf("text: %q, %v; want answered", reply, err)
+					}
+					if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "write Purple +enter" {
+						t.Errorf("sent into w1:p6: %q; want the text with Enter", s)
+					}
+					return
+				}
+				if err == nil || refusalCode(err) != wire.AnswerNoText || err.Error() != refused {
+					t.Fatalf("text: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerNoText, refused)
+				}
+				if s := r.sentInto("w1:p6"); len(s) != 0 {
+					t.Errorf("the refused text sent into w1:p6: %q", s)
+				}
+				if f := r.ownerAnswers(); len(f) != 0 {
+					t.Errorf("a refused answer recorded %+v", f)
+				}
+				if reply, err := r.dialogAnswer("a2", "pj-rev", wire.PromptCLI, []string{"1"}, ""); err != nil ||
+					reply != "ANSWERED pj-rev (1)" {
+					t.Errorf("a digit at the review tab: %q, %v; want answered", reply, err)
+				}
+			})
+		})
+	}
+}
+
+// obor web's answer meets the same text rule as obor answer's: a text at Claude's review tab is refused no_text, the
+// same code and words, nothing sent.
+func TestAnswerTextRefusalFromTheWeb(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRigWithControl(t, "on")
+		blockedAt(r, "claude", "")
+		r.setScreen("w1:p6", questionSample(t, "claude-question-last.txt"))
+		_, err := r.dialogAnswer("a1", "pj-rev", wire.PromptWeb, nil, "Purple")
+		if err == nil || refusalCode(err) != wire.AnswerNoText || !strings.Contains(err.Error(), "shows no free-text choice") {
+			t.Fatalf("web text at the review tab: %v (code %q); want %q, no free-text choice", err, refusalCode(err),
+				wire.AnswerNoText)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 0 {
+			t.Errorf("the refused text sent into w1:p6: %q", s)
 		}
 	})
 }

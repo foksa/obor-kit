@@ -71,18 +71,19 @@ func RoleClass(role string) string {
 }
 
 // DialogAnswer is the one rule of the dialog a blocked agent of role class and kind k waits at, serve's answer and obor
-// web's row alike: its type (agents.DialogType: the one the terminal's note names, else the one k's rule finds on the
-// pane's screen, read once through screen), and what the owner's answer may send there: k's facts for that type
-// (agents.Caps.Dialog), never a text to a lane worker (RoleWorker), which takes keys only. k nil (a kind the config does
-// not know): the note's type and neither fact. No type: neither fact (fail closed: the keypad only).
-func DialogAnswer(class string, k agents.Kind, note string, screen func() (string, error)) (string, agents.DialogFacts) {
-	dialog := agents.DialogType(k, note, screen)
+// web's row alike: the dialog (agents.DialogAt: its type as the terminal's note names it, else as k's rule finds it on
+// the pane's screen, and the free-text choice that screen shows, read once through screen), and what the owner's
+// answer may send there: k's facts for that type (agents.Caps.Dialog), a text only where the screen shows a free-text
+// choice and never to a lane worker (RoleWorker), which takes keys only. k nil (a kind the config does not know): the
+// note's type and neither fact. No type: neither fact (fail closed: the keypad only).
+func DialogAnswer(class string, k agents.Kind, note string, screen func() (string, error)) (agents.ScreenDialog, agents.DialogFacts) {
+	d := agents.DialogAt(k, note, screen)
 	if k == nil {
-		return dialog, agents.DialogFacts{}
+		return d, agents.DialogFacts{}
 	}
-	facts := k.Caps().Dialog.Of(dialog)
-	if class == RoleWorker {
+	facts := k.Caps().Dialog.Of(d.Type)
+	if class == RoleWorker || d.Free == 0 {
 		facts.Text = false
 	}
-	return dialog, facts
+	return d, facts
 }

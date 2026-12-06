@@ -208,9 +208,9 @@ func TestAgentRowKindFacts(t *testing.T) {
 	}
 }
 
-// TestAgentRowDialog: a blocked row carries its dialog by serve's answer rule: a question note on the lead's Claude row
-// is a question that takes a digit and a text, on a lane worker's a question that takes a digit and no text (serve
-// refuses a worker's text); a blocked row with no note (herdr) and no screen read has no type and takes neither (the
+// TestAgentRowDialog: a blocked row carries its dialog by serve's answer rule: a question note on a list row (which reads
+// no screen, so it shows no free-text choice) is a question that takes a digit and no text, the lead's and a lane
+// worker's alike; a blocked row with no note (herdr) and no screen read has no type and takes neither (the
 // page shows the keypad); a row that is not blocked has no dialog in its JSON.
 func TestAgentRowDialog(t *testing.T) {
 	t.Parallel()
@@ -231,7 +231,7 @@ func TestAgentRowDialog(t *testing.T) {
 		v          func(status, note string) view.Project
 		want       RowDialog
 	}{
-		{"the lead, question note", question, leadAt(lead), RowDialog{Type: "question", Digits: true, Text: true}},
+		{"the lead, question note", question, leadAt(lead), RowDialog{Type: "question", Digits: true}},
 		{"a worker, question note", question, workerAt(worker), RowDialog{Type: "question", Digits: true}},
 		{"the lead, no note", "", leadAt(lead), RowDialog{}},
 	} {
@@ -265,7 +265,7 @@ func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDi
 		}
 		frames[typ] = string(b)
 	}
-	return frames, map[string]RowDialog{"question": {Type: "question", Digits: true, Text: true},
+	return frames, map[string]RowDialog{"question": {Type: "question", Free: 4, Digits: true, Text: true},
 		"permission": {Type: "permission", Digits: true}}
 }
 
@@ -367,6 +367,42 @@ func TestStreamScreenAtOnceAfterAnAnswer(t *testing.T) {
 	noEvent(t, ch, "screen", 100*time.Millisecond)
 }
 
+// TestStreamFreeChoiceUnderANote: a stream of the lead's Claude row blocked under a note that names the question (hc,
+// Rex) still reads the poll's screen for the free-text choice: Claude's question with typed text in its free choice 3
+// is free 3, typed, and takes a text; its review tab shows none and takes digits only.
+func TestStreamFreeChoiceUnderANote(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	for file, want := range map[string]RowDialog{
+		"claude-question-typing.txt": {Type: "question", Free: 3, Typed: true, Digits: true, Text: true},
+		"claude-question-last.txt":   {Type: "question", Digits: true},
+	} {
+		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "questions", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		v := leadAt(lead)("blocked", "question: answer: Apart from (3)…")
+		v.Serve = view.Serve{Up: true, Project: true}
+		s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+			StreamPoll: 20 * time.Millisecond, Rows: rowsOf(p, v),
+			Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+				return launch.Screen{Text: string(b), Format: port.FormatText}, nil
+			}}
+		st := nextEvent(t, streamEvents(t, s, lead), 3*time.Second)
+		if st.name != "status" {
+			t.Fatalf("%s: first event %s, want status", file, st.name)
+		}
+		if row := statusRow(t, st); row.Dialog == nil || *row.Dialog != want {
+			t.Errorf("%s: status dialog %+v, want %+v", file, row.Dialog, want)
+		}
+	}
+}
+
 // TestListRowsReadNoTerminal: the agents route (one project's and the machine's), the attention route and the feed's
 // agents event read no terminal: the lead's Claude row blocked with no note (herdr), at a screen Claude's rule reads as
 // a question, lists a dialog with no type (the keypad).
@@ -380,7 +416,7 @@ func TestListRowsReadNoTerminal(t *testing.T) {
 		t.Fatal("precondition: the config names a lead")
 	}
 	frames, _ := dialogFrames(t)
-	if k, ok := cfg.Kind("claude"); !ok || agents.DialogOnScreen(k, frames["question"]) != "question" {
+	if k, ok := cfg.Kind("claude"); !ok || agents.DialogOnScreen(k, frames["question"]).Type != "question" {
 		t.Fatalf("precondition: Claude's rule reads the screen as a question (kind known %v)", ok)
 	}
 	v := leadAt(lead)("blocked", "")

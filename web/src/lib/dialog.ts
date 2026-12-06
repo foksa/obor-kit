@@ -6,13 +6,12 @@ import type { Range } from "./reflow";
 import type { Row } from "./sgr";
 
 /** A numbered choice: the digit that picks it, its label, its second line (the indented rows under it, joined),
- *  its row, and whether it is the dialog's free-text choice. */
+ *  and its row. Which one is the free-text choice is serve's word (the row's dialog.free, console.ts freeChoiceOf). */
 export interface Choice {
   digit: number;
   label: string;
   second: string;
   row: number;
-  free: boolean;
 }
 
 /**
@@ -28,8 +27,6 @@ export interface Dialog {
 /** A choice row once OpenCode's ┃ gutter is blanked: indent, an optional selection mark (Claude's ❯, Codex's ›, agy's
  *  >; OpenCode marks none), `N.` with N 1-9, a label. */
 const CHOICE = /^( *)(?:([❯›>]) +)?([1-9])\. +(\S.*)$/;
-/** The labels of a free-text choice: Claude's, OpenCode's, Codex's. */
-const FREE = /^(Type something\.?|Type your own answer|Other)$/;
 
 const textOf = (row: Row) => row.runs.map((r) => r.text).join("");
 
@@ -93,7 +90,7 @@ export function dialogChoices(rows: Row[]): Dialog | null {
   if (!run.length) return null;
 
   const choices: Choice[] = run.map(({ row, parsed, seconds }) => ({
-    digit: parsed.digit, label: parsed.label, second: seconds.join(" "), row, free: FREE.test(parsed.label),
+    digit: parsed.digit, label: parsed.label, second: seconds.join(" "), row,
   }));
   const marked = run.filter((c) => c.parsed.mark);
   let selected: number | null = null;

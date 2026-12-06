@@ -395,7 +395,7 @@ describe("the agent console", () => {
     const writeText = vi.fn(async (_: string) => {});
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
     const project = "pj-answer";
-    const blockedLead = { ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), dialog: { type: "question" as const, digits: true, text: true } };
+    const blockedLead = { ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), dialog: { type: "question" as const, free: 4, digits: true, text: true } };
     const { push } = web(blockedLead, {
       writes: [() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" })],
     });
@@ -433,7 +433,7 @@ describe("the agent console", () => {
     sessionStorage.setItem(writesKey(project), JSON.stringify({
       drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [] }, text: "teal" } }, sent: {}, settled: [],
     }));
-    const { push } = web({ ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "question", digits: true, text: true } });
+    const { push } = web({ ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "question", free: 4, digits: true, text: true } });
     const { target, props } = await render("pj-lead", undefined, project);
     const screenRows = () => [...panel(target, "screen")!.querySelectorAll<HTMLElement>(".screen-rows > .row")];
     const marked = () => screenRows().filter((r) => r.hasAttribute("data-mark")).map((r) => r.textContent);

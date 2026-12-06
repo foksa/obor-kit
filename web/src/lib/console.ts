@@ -2,7 +2,7 @@
 // placeholder, the "off" line's verbs), when the header offers Interrupt, the Answer panel's text box and keypad, and a
 // send from the console onto the page's writes.
 import type { AgentRow } from "../client/types";
-import type { Dialog } from "./dialog";
+import type { Choice, Dialog } from "./dialog";
 import {
   anyVerb, dismiss, sendWrite, targetKey, unresolved, type Answer, type Target, type Write, type Writes,
 } from "./writes";
@@ -28,15 +28,16 @@ export function controlOf(row: AgentRow | null): Control {
 // answering is whether the slot holds the Answer panel for row: at a dialog, with can.answer.
 export const answering = (row: AgentRow | null) => controlOf(row) === "answer" && !!row?.can.answer;
 
-// takesText is whether the Answer panel can open its free-text box on dialog: the kind's dialog takes a digit and
-// text, and a free-text choice is among its choices.
-export const takesText = (dialog: Dialog | null, digits: boolean, text: boolean): boolean =>
-  digits && text && !!dialog?.choices.some((c) => c.free);
+// freeChoiceOf is the choice of dialog the Answer panel opens its free-text box on: the one whose digit is free (the
+// row's dialog.free: serve's read of the screen), while the kind's dialog takes a digit and text; null when it takes
+// neither, serve read no free-text choice, or the frame shows no choice with that digit (an older frame).
+export const freeChoiceOf = (dialog: Dialog | null, digits: boolean, text: boolean, free: number): Choice | null =>
+  (digits && text && free > 0 && dialog?.choices.find((c) => c.digit === free)) || null;
 
 // answerBoxOf is whether the Answer panel can show the agent's kept free-text answer in its box: the slot holds the
-// panel and the panel takes text on dialog (takesText, from the row's dialog.digits and dialog.text).
+// panel and the panel has a free-text choice on dialog (freeChoiceOf, from the row's dialog.digits, text and free).
 export const answerBoxOf = (row: AgentRow | null, dialog: Dialog | null): boolean =>
-  answering(row) && takesText(dialog, !!row?.dialog?.digits, !!row?.dialog?.text);
+  answering(row) && !!freeChoiceOf(dialog, !!row?.dialog?.digits, !!row?.dialog?.text, row?.dialog?.free ?? 0);
 
 // The Answer panel's keypad keys, as the answer verb names them, with what the buttons and the pressed line show.
 export const KEYPAD = [

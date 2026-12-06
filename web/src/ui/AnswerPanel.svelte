@@ -14,6 +14,9 @@
   export const WAITING = " · waiting for the screen";
   export const UNCHANGED = " · sent; the screen has not changed";
 
+  /** The line in the free-text box when the terminal's free-text choice already holds text: it stays, a send adds to it. */
+  export const inTerminal = (text: string) => `In the terminal: ${text} — a text you send is added after it.`;
+
   // A desktop key's name for the answer verb: 1-9, the arrows, Enter and Esc ("" for any other key).
   const DESKTOP: Record<string, string> = {
     ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Escape: "esc",
@@ -29,8 +32,11 @@
   // note), the numbered choices of dialog (read once from the screen's rows, dialog.ts) as 48 px buttons that press their digit, each
   // with its second line, the selected one marked (or the line saying it can't be seen), and a keypad (↑ ↓ ← → Enter
   // Esc) that is always there. digits (the row's dialog.digits) says the kind's dialog takes a digit: without it the
-  // panel is the keypad alone. text (dialog.text, the server's word) lets a free-text choice open a one-line box, sent
-  // as the answer's text; the box stays open while it holds text. answer is bindable and never emptied here: its owner
+  // panel is the keypad alone. text and free (dialog.text and dialog.free, the server's word: free is the digit of the
+  // free-text choice it read on the screen) let that choice, its button or its digit key, open a one-line box, sent as
+  // the answer's text; a frame with no choice of that digit has no box. The box stays open while it holds text. typed
+  // (dialog.typed) says the terminal's free-text choice already holds text: the box says so, and that a sent text is
+  // added after it; nothing here clears it. answer is bindable and never emptied here: its owner
   // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
   // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
   // press says serve took it, the panel says what was pressed until the first screen event after the press started
@@ -39,9 +45,9 @@
   // SCREEN_WAIT_MS from the reply it says the press was sent and the screen has not changed, until the next screen event.
   // On desktop, with the focus
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
-  // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
+  // and Esc press too, but the free-text choice's digit, which opens its box. Buttons draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
-  import { KEYPAD, takesText } from "../lib/console";
+  import { KEYPAD, freeChoiceOf } from "../lib/console";
   import { styled, type Choice, type Dialog } from "../lib/dialog";
   import type { Row } from "../lib/sgr";
   import TextField from "./TextField.svelte";
@@ -53,6 +59,8 @@
     dialog: Dialog | null;
     digits: boolean;
     text: boolean;
+    free?: number;
+    typed?: boolean;
     // press sends keys (then text): true once serve took it
     press: (keys: string[], text?: string) => Promise<boolean>;
     busy?: boolean;
@@ -60,14 +68,16 @@
     keysIn?: () => Element | null | undefined;
   }
 
-  let { note = "", rows, screens, dialog, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
+  let { note = "", rows, screens, dialog, digits, text, free = 0, typed = false, press, busy = false, answer = $bindable(""), keysIn }: Props =
+    $props();
 
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
 
   // the free-text box: opened on its choice (by digit, 0: closed), and open while it holds text
+  const freeChoice = $derived(freeChoiceOf(dialog, digits, text, free));
   let typing = $state(0);
-  const boxOpen = $derived(takesText(dialog, digits, text) && (answer !== "" || choices.some((c) => c.free && c.digit === typing)));
+  const boxOpen = $derived(!!freeChoice && (answer !== "" || freeChoice.digit === typing));
 
   // a press is in flight from here (sending), or the last answer may still land (busy): nothing else goes
   let sending = $state(false);
@@ -104,7 +114,7 @@
 
   const labelOf = (key: string) => KEYPAD.find((k) => k.key === key)?.label ?? key;
   const pressKey = (key: string) => send([key], `Pressed ${labelOf(key)}`);
-  const opens = (c: Choice) => text && c.free;
+  const opens = (c: Choice) => freeChoice?.digit === c.digit;
 
   function choose(c: Choice) {
     if (opens(c)) {
@@ -132,6 +142,10 @@
     if (key === "enter" && target?.closest("button, a")) return;
     if (/^[1-9]$/.test(key) && !choices.some((c) => String(c.digit) === key)) return;
     e.preventDefault();
+    if (freeChoice && key === String(freeChoice.digit)) {
+      typing = freeChoice.digit; // the free-text choice's digit opens its box: it sends nothing
+      return;
+    }
     void pressKey(key);
   }
 </script>
@@ -161,6 +175,7 @@
         <TextField bind:value={answer} label="Your answer" placeholder="Your answer" class="freebox" />
         <Button class="btn primary" type="submit" disabled={held || !answer.trim()}>Send</Button>
       </form>
+      {#if typed && freeChoice}<p class="typed">{inTerminal(freeChoice.label)}</p>{/if}
     {/if}
     {#if unseen}<p class="unseen">{unseen}</p>{/if}
     <p class="hint">The choices are read from the screen: a tap presses that key, nothing else.</p>
@@ -197,6 +212,7 @@
   .free { display: flex; gap: 6px; align-items: center; }
   .free :global(.freebox) { flex: 1; width: auto; max-width: none; height: var(--ui-touch); }
   .free :global(.btn) { height: var(--ui-touch); }
+  .typed { margin: 0; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
   .unseen { margin: 0; color: var(--fg-2); font-size: 12px; }
   .hint { margin: 0; color: var(--faint); font-size: 12px; }
   .keypad { display: flex; flex-wrap: wrap; gap: 6px; }

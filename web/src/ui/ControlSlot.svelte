@@ -193,7 +193,8 @@
       <Button class="btn touch" onclick={() => (opened = task)}>Resume {task}…</Button>
     {/if}
   {:else if answeringNow && row}
-    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
+    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
+      free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} />
   {:else if control === "answer" && row}

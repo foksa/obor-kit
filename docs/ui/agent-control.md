@@ -155,7 +155,10 @@ keeps its text.
 **Answer panel** (boards 3, 12, 13): its head says "Waiting at a dialog" and the terminal's note ("question: Layout",
 "permission: approve Bash: ls"). Choices: the numbered lines of the screen's tail (`1. Console (Recommended)`), each a
 48 px button that presses that digit; the indented rows under a choice (Claude's `Choose red.`, OpenCode's) are its
-button's second line, in `--muted`. A "Type something" choice opens a one-line box (needs text into a dialog, N1).
+button's second line, in `--muted`. The free-text choice (the row's `dialog.free`, serve's read of the screen: Claude's
+"Type something", also while it holds typed text) opens a one-line box (needs text into a dialog, N1), by its button or
+its digit key; when the terminal's choice already holds text the box says "In the terminal: <text>" and that a sent
+text is added after it.
 Keypad: ↑ ↓ Enter Esc. A line says the choices are read from the screen and a tap presses that key, nothing else.
 Desktop: the same as one row; with focus in the console (not in a box) the keys 1-9, arrows, Enter and Esc go to the
 dialog. Until the answer verb exists, the panel is the one line "Answer it in the terminal", with the note: it still

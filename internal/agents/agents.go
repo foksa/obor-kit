@@ -71,10 +71,11 @@ type Kind interface {
 	// from the bottom up by the kind's own rule; ok false: no frame of this kind's on the rows (a dialog, a shell, a
 	// screen its rule does not know). Callers use ChromeOf, which asks only a kind with Caps.Chrome.
 	Chrome(rows []string) (c Chrome, ok bool)
-	// Dialog is the type of the dialog at the bottom of a screen's rows (ScreenRows), from the kind's own frame text:
-	// DialogPermission, DialogQuestion or DialogTrust; ok false: none of the kind's dialogs is there (an input box, a
-	// shell, a screen its rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
-	Dialog(rows []string) (dialog string, ok bool)
+	// Dialog is the dialog at the bottom of a screen's rows (ScreenRows), from the kind's own frame text: its type
+	// (DialogPermission, DialogQuestion or DialogTrust) and, on a question, its free-text choice's digit and whether it
+	// holds typed text (ScreenDialog); ok false: none of the kind's dialogs is there (an input box, a shell, a screen its
+	// rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
+	Dialog(rows []string) (d ScreenDialog, ok bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
