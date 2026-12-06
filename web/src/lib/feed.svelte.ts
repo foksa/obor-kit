@@ -50,7 +50,7 @@ let ctl: AbortController | null = null;
 
 async function run(signal: AbortSignal) {
   while (!signal.aborted) {
-    // A hidden page lets the stream go: it waits here, its rows and its open state as they were, until the page is
+    // A hidden page lets the stream go: it waits here, its rows as they were and its open state closed, until the page is
     // visible again; the stream then sends every value anew.
     const hold = await api.held(signal);
     if (signal.aborted) return;
@@ -64,7 +64,12 @@ async function run(signal: AbortSignal) {
       if (signal.aborted) return;
       if (!hold.aborted) feed.error = (e as Error).message;
     }
-    if (hold.aborted) continue;
+    if (hold.aborted) {
+      // The rows stay as they were, but the feed answers no more: not live until the stream sends again.
+      feed.error = "the page is hidden: the feed is let go";
+      setOpen(false);
+      continue;
+    }
     setOpen(false);
     await new Promise<void>((r) => {
       const t = setTimeout(r, RETRY_MS);

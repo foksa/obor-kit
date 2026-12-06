@@ -110,6 +110,9 @@ export function nextWarning(s: Session, now: number, warnMs = WARN_MS): number |
   return next;
 }
 
+// HELD is why a stream let go with its hidden page reads stale.
+const HELD = "the page is hidden: its stream is let go";
+
 const RETRY_MS = 3000; // a stream that ended or was refused is opened again after this
 
 // followAgent keeps an agent's stream open until signal aborts, handing each new Session to onChange (shown, and again
@@ -175,7 +178,13 @@ export async function followAgent(
         s = lost(s, err.message, err.code ?? "", Date.now());
       }
     }
-    if (hold.aborted) continue;
+    if (hold.aborted) {
+      // The hold's end leaves the last values on screen with no warning, but the status is old from now: the writes'
+      // evidence reads it stale (statusStale) until the next stream's first event.
+      s = lost(s, HELD, "", Date.now());
+      onChange(s);
+      continue;
+    }
     show();
     await new Promise<void>((r) => {
       const t = setTimeout(r, retryMs);
