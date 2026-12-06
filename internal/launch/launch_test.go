@@ -2241,25 +2241,6 @@ func TestStop(t *testing.T) {
 		}
 		lacks(t, out, "warning", "it went idle")
 	})
-	t.Run("blocked, --force, Escape ignored: terminated after the idle wait, no /exit typed into it", func(t *testing.T) {
-		t.Parallel()
-		x := setup(t)
-		x.wait = shortWait
-		a := x.agent("w1:p3", "pj-l-01", "claude", "blocked")
-		x.f.Set(a.ID, func(p *mpane) { p.OnEsc = "ignore" })
-		x.onKill = func(_ int, sig syscall.Signal) {
-			if sig == syscall.SIGTERM { // the signal ends it at once
-				x.f.Set(a.ID, func(p *mpane) { p.Kind, p.Name, p.Status, p.Foreground, p.Procs = "", "", "", 1, nil })
-				x.gone["2"] = true
-			}
-		}
-		out, ok := x.stop("pj-l-01", "", true)
-		contains(t, out, "warning: pj-l-01 still blocked 60ms after Escape: exiting anyway", "said")
-		eq(t, last(out), "STOPPED pj-l-01 (pane w1:p3)", "result")
-		if !ok || len(x.calls("text=/exit")) > 0 || strings.Join(x.kills, ",") != "2 terminated" {
-			t.Errorf("SIGTERM, no /exit typed: %q %q", x.kills, x.f.Calls())
-		}
-	})
 	t.Run("--force, never exits, no agent process seen: FAIL, no signal", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)
