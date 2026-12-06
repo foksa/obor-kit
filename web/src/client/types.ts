@@ -143,6 +143,9 @@ export interface AgentStatus {
   // Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
   // holds it in memory), only while status is blocked.
   question?: Question;
+  // QuestionShown: with question, a screen read of serve's showed one of its question steps (not the dialog's last
+  // step) while the pane is blocked this time (the row takes the question at the last step on that alone).
+  question_shown?: boolean;
   // Asked is how the agent's last posted question ended, for 30 s after serve cleared it.
   asked?: QuestionEnd;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only

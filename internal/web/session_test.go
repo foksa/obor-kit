@@ -397,8 +397,11 @@ func TestStreamQuestionFromThePollsScreen(t *testing.T) {
 // TestQuestionOfPerCapture: the row of the lead's blocked Claude pane carries the question serve holds while the
 // screen (Claude's probe captures) shows one of its questions or its last step, with start only at the dialog's start:
 // the first question untouched; a tick, an own text typed, a question answered in the terminal (its tab's `☒`, the next
-// question shown) and the Review step carry it held (start false). Another dialog on the screen (a permission), a
-// stale record (the screen shows another question), no record, and a pane not blocked carry none.
+// question shown) and the Review step carry it held (start false). The Review step carries it only when its lines name
+// the record's question texts (Claude's) or serve proved one of its question steps on the screen in this blocked spell
+// (OpenCode's Submit page lists no texts). Another dialog on the screen (a permission), a stale record (the screen shows
+// another question), Claude's Review of another record's texts, OpenCode's Submit page with no proof, no record, and a
+// pane not blocked carry none.
 func TestQuestionOfPerCapture(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -425,24 +428,39 @@ func TestQuestionOfPerCapture(t *testing.T) {
 	both := &wire.Question{ID: "toolu_keys", Questions: []wire.QuestionItem{colour, fruits}}
 	one := &wire.Question{ID: "toolu_one", Questions: []wire.QuestionItem{colour}}
 	multi := &wire.Question{ID: "toolu_multi", Questions: []wire.QuestionItem{fruits}}
+	tea := wire.QuestionItem{Header: "Tea", Question: "Which tea do you drink?",
+		Options: []wire.QuestionOption{{Label: "Green"}, {Label: "Black"}}}
+	herbs := wire.QuestionItem{Header: "Herbs", Question: "Which herbs do you grow?", Multi: true,
+		Options: []wire.QuestionOption{{Label: "Mint"}, {Label: "Sage"}}}
+	other := &wire.Question{ID: "toolu_other", Questions: []wire.QuestionItem{tea, herbs}}
 	for _, c := range []struct {
 		name, status, screen string
 		held                 *wire.Question
+		kind                 string // the pane's kind ("": claude)
+		proven               bool   // serve's QuestionShown
 		want, start          bool
 	}{
-		{"at its start", "blocked", capture("claude-keys-0-open.txt"), both, true, true},
-		{"a tick", "blocked", capture("claude-multione-1-1.txt"), multi, true, false},
-		{"an own text typed", "blocked", capture("claude-digitone-1-text.txt"), one, true, false},
-		{"a question answered (☒), the next shown", "blocked", capture("claude-keys-1-2.txt"), both, true, false},
-		{"its last step", "blocked", capture("claude-keys-6-enter.txt"), both, true, false},
+		{"at its start", "blocked", capture("claude-keys-0-open.txt"), both, "", false, true, true},
+		{"a tick", "blocked", capture("claude-multione-1-1.txt"), multi, "", false, true, false},
+		{"an own text typed", "blocked", capture("claude-digitone-1-text.txt"), one, "", false, true, false},
+		{"a question answered (☒), the next shown", "blocked", capture("claude-keys-1-2.txt"), both, "", false, true, false},
+		{"its last step", "blocked", capture("claude-keys-6-enter.txt"), both, "", false, true, false},
+		{"another record's last step", "blocked", capture("claude-keys-6-enter.txt"), other, "", false, false, false},
+		{"OpenCode's last step, proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", true, true,
+			false},
+		{"OpenCode's last step, not proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", false,
+			false, false},
 		{"another dialog", "blocked", frame(filepath.Join("web", "src", "lib", "testdata", "dialogs"),
-			"claude-herdr-permission.txt"), both, false, false},
-		{"a stale record", "blocked", capture("claude-keys-0-open.txt"), multi, false, false},
-		{"no record", "blocked", capture("claude-keys-0-open.txt"), nil, false, false},
-		{"not blocked", "working", capture("claude-keys-0-open.txt"), both, false, false},
+			"claude-herdr-permission.txt"), both, "", false, false, false},
+		{"a stale record", "blocked", capture("claude-keys-0-open.txt"), multi, "", false, false, false},
+		{"no record", "blocked", capture("claude-keys-0-open.txt"), nil, "", false, false, false},
+		{"not blocked", "working", capture("claude-keys-0-open.txt"), both, "", false, false, false},
 	} {
 		v := leadAt(lead)(c.status, "")
-		v.Agents[0].Question = c.held
+		v.Agents[0].Question, v.Agents[0].QuestionShown = c.held, c.proven
+		if c.kind != "" {
+			v.Agents[0].Agent = c.kind
+		}
 		screen := func() (string, error) { return c.screen, nil }
 		got := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, screen)
 		switch {

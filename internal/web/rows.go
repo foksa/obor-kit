@@ -243,15 +243,18 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
 // entry's, wire.AgentStatus.Question, set only while the pane is blocked), when the kind serve names for agent can walk
 // it (agents.QuestionWalkable: a case its facts do not cover is not offered) and reads the screen screen reads (read
-// only then, nil: none is read) as one of its questions or its last step (agents.QuestionShown): a read that shows
-// another dialog, or none, carries no question (a stale record stays off the page). Start is that same read showing
+// only then, nil: none is read) as one of its questions (agents.QuestionShown), or as its last step when that step's
+// review lines name its question texts (agents.ReviewNames) or serve proved one of its question steps on the screen
+// while the pane is blocked this time (wire.AgentStatus.QuestionShown): a read that shows another dialog, none, or a
+// last step nothing ties to it carries no question (a stale record stays off the page). Start is that same read showing
 // its first question untouched (agents.QuestionAgrees); each question's own answer by the row's role class, the kind's
 // question facts and the project's terminal (RowQuestionItem.Own).
 func questionOf(read view.Rows, agent, class string, screen func() (string, error)) *RowQuestion {
 	var held *wire.Question
+	proven := false
 	for _, a := range read.Project.Agents {
 		if a.Name == agent && a.Status == "blocked" && a.Question != nil {
-			held = a.Question
+			held, proven = a.Question, a.QuestionShown
 		}
 	}
 	k, ok := kindOf(read, agent)
@@ -263,7 +266,9 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 		return nil
 	}
 	seen, ok := agents.QuestionOnScreen(k, text)
-	if !ok || agents.QuestionShown(seen, held.Asked()) < 0 {
+	asked := held.Asked()
+	at := agents.QuestionShown(seen, asked)
+	if !ok || at < 0 || at == len(asked) && !proven && !agents.ReviewNames(seen, asked) {
 		return nil
 	}
 	enterOnly := false

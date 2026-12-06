@@ -224,7 +224,7 @@ func (a *App) loadProject() {
 		a.logf("project %s: %v", a.opt.Root, err)
 		return
 	}
-	held := a.loadQuestions(p.root) // a question still up across a restart: the first sweep drops a stale one
+	held := a.loadQuestions(p.root) // the first sweep drops a stale one, the screen check a restored one it does not see
 	a.mu.Lock()
 	a.p = p
 	for agent, h := range held {

@@ -222,6 +222,29 @@ func TestQuestionShown(t *testing.T) {
 	}
 }
 
+// ReviewNames: Claude's review tab lists the asked texts in order (yes); the same tab against other texts, fewer or
+// more asked questions, a question step, and OpenCode's Submit page, which lists none, are no.
+func TestReviewNames(t *testing.T) {
+	claudeReview := capturedRead(t, "claude", "claude-keys-6-enter.txt")
+	other := []agents.AskedQuestion{{Question: "Which tea do you drink?"}, colourFruits[1]}
+	for _, c := range []struct {
+		name  string
+		seen  agents.ScreenQuestion
+		asked []agents.AskedQuestion
+		want  bool
+	}{
+		{"Claude's review of its own texts", claudeReview, colourFruits, true},
+		{"Claude's review of other texts", claudeReview, other, false},
+		{"Claude's review of the first question alone", claudeReview, colourFruits[:1], false},
+		{"Claude's question step", capturedRead(t, "claude", "claude-keys-1-2.txt"), colourFruits, false},
+		{"OpenCode's Submit page", capturedRead(t, "opencode", "opencode-keys-7-tab.txt"), colourFruits, false},
+	} {
+		if got := agents.ReviewNames(c.seen, c.asked); got != c.want {
+			t.Errorf("%s: ReviewNames = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
 // QuestionWalkable by facts: the three kinds' walk their two questions; a kind with no digits walks none, and one with
 // no way out of a multi-select walks a single choice only.
 func TestQuestionWalkable(t *testing.T) {
