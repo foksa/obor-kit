@@ -66,8 +66,8 @@ type mpane struct {
 	OnRun string
 	// OnStart is what a start does: "" the agent starts, named and idle; "never": no agent comes up (TimedOut, the
 	// start accepted); "notready": the agent runs at a startup dialog, blocked (NotReady, accepted); any other word: the
-	// agent starts in that status and the terminal gives up on it (TimedOut, accepted), except an agent working on a
-	// first prompt, which is a start.
+	// agent starts in that status and the terminal gives up on it (TimedOut, accepted), except an agent working, or
+	// blocked at a dialog, on a first prompt, which is a start.
 	OnStart string
 	// StartBusy is how many starts yet are refused PaneBusy (each spends one).
 	StartBusy int
@@ -526,7 +526,7 @@ func (f *term) Start(ctx context.Context, s port.AgentStart) (port.Pane, error) 
 		return p.port(), nil
 	}
 	p.Kind, p.Name, p.Status, p.Foreground = s.Kind, "", p.OnStart, 0
-	if s.Prompt != "" && p.Status == "working" {
+	if s.Prompt != "" && (p.Status == "working" || p.Status == "blocked") {
 		return p.port(), nil
 	}
 	return port.Pane{}, accepted("timeout", "agent "+s.Label+" not ready for input")

@@ -14,7 +14,7 @@ import (
 // hc's Start is shellpane's start (the rule's rows are there) over the terminal record: one row that it reads hc's
 // facts and acts on them. Up: the quoted command line typed at the shell after the obor.agent and obor.kind labels,
 // the pane as hc then shows it; a terminal whose foreground is not up is PaneBusy, nothing typed; a program that
-// reports blocked is NotReady and Accepted.
+// reports blocked is NotReady and Accepted, unless the start carried a first prompt (a dialog the prompt opened: up).
 func TestStart(t *testing.T) {
 	core := shellCore()
 	p, err := core.Client().Start(ctx, port.AgentStart{Pane: "t1", Label: "pj-w1", Kind: "claude", Program: "claude",
@@ -43,6 +43,14 @@ func TestStart(t *testing.T) {
 	core.Program("claude", &hc.Status{State: "blocked", Kind: "permission", Msg: "trust this folder"})
 	if _, err := core.Client().Start(ctx, port.AgentStart{Pane: "t1", Kind: "claude", Program: "claude"}); !port.NotReady(err) || !port.Accepted(err) {
 		t.Errorf("Start at a blocked report = %v; want NotReady and Accepted", err)
+	}
+
+	core = shellCore()
+	core.Program("claude", &hc.Status{State: "blocked", Kind: "question", Msg: "answer: Which?"})
+	p, err = core.Client().Start(ctx, port.AgentStart{Pane: "t1", Label: "pj-w1", Kind: "claude", Program: "claude",
+		Prompt: "ask me"})
+	if err != nil || p.ID != "t1" || p.Agent != "claude" || p.Status != "blocked" {
+		t.Errorf("first-prompt Start at a blocked report = %+v, %v; want t1 running claude, blocked", p, err)
 	}
 }
 

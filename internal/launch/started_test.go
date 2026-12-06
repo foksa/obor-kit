@@ -152,7 +152,7 @@ func TestStartReportsTheConfirmedStart(t *testing.T) {
 		t.Parallel()
 		x := setup(t)
 		x.shell("w1:p3", "pj-l-01", "")
-		x.f.Set("w1:p3", func(p *mpane) { p.OnStart = "blocked" })
+		x.f.Set("w1:p3", func(p *mpane) { p.OnStart = "never" })
 		out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "go"})
 		if ok {
 			t.Fatalf("precondition: the start failed:\n%s", out)
