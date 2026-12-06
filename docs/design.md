@@ -436,7 +436,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
 `docs/ui/agent-control.md`.
 - **Reads** (GET; `project` and `agent` are query values). `/api/v1/agents?project=` is the project's agent rows: the
   lead, the role agents and each lane's agent (`AgentRow`: name, role class, task, status, note, since, `waits` on the
-  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked: its type, `digits`, `text`, `free` the free-text choice's digit on the screen (absent: none) and `typed` the text that choice already holds); without
+  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked: its type, `digits`, `text`, `free` the free-text choice's digit on the screen (absent: none) and `typed` when that choice already holds text typed in the terminal); without
   `project` it is every registered project's rows, each naming its project (a project whose serve is down gives its
   rows without status; one whose read fails is left out). `/api/v1/attention` is every project's needs-you facts in
   force and agents waiting on the owner, newest first; a waiting item carries `blocked` when its agent is at a
