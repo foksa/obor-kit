@@ -276,35 +276,51 @@ func (a *App) skewNote(seen map[string]bool) string {
 
 // started ends agent's skew entry: a start (fresh or resumed) runs a new process for it, so the release its earlier
 // calls carried is not the one serving its calls now, and the line naming it asks for a restart that happened. A start
-// that names no agent ends nothing. Under mu.
-func (a *App) started(agent string) {
+// that names no agent ends nothing. It also ends the proof of agent's queued fresh briefs (proj.startBegan): the process
+// that runs now is not the one their last start left, unless this is that start's own report (own: serve's delivery
+// launches it, proj.launching; a start reported through the socket is never its own). Under no lock.
+func (a *App) started(p *proj, agent string, own bool) {
 	if agent == "" {
 		return
 	}
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	delete(a.behind, agent)
-	a.mu.Unlock()
+	if own && p.launching[agent] {
+		return
+	}
+	for _, q := range p.out.Queued() {
+		if q.Msg().To == agent {
+			delete(p.startBegan, q.Seq())
+		}
+	}
 }
 
 // startedCall answers the socket's started request: a launcher's start of the envelope's agent is confirmed — the process
 // that runs now is that start's, whatever session it reports (a fresh Codex start with no prompt has none yet) — so
 // serve ends the agent's skew entry. It records no session: a session is the session request's.
-func (a *App) startedCall(c wire.StartedReq) (string, error) {
+func (a *App) startedCall(c wire.StartedReq) (string, error) { return a.confirmStart(c, false) }
+
+// Started is the started request in process, for the launchers serve itself runs (Launcher.Started): agent's start in
+// the served project at root is confirmed. A delivery's own start of a fresh brief reports here too (proj.launching).
+func (a *App) Started(root, agent string) error {
+	_, err := a.confirmStart(*wire.StartedRequest(root, agent), true)
+	return err
+}
+
+// confirmStart is startedCall and Started: own is whether serve's own launcher reports the start.
+func (a *App) confirmStart(c wire.StartedReq, own bool) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodStarted + ": the agent is required")
 	}
-	if a.projAt(c.Root) == nil {
+	a.mu.Lock()
+	p := a.projAt(c.Root)
+	a.mu.Unlock()
+	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodStarted, c.Root)
 	}
-	a.started(c.Agent)
+	a.started(p, c.Agent, own)
 	return "STARTED " + c.Agent, nil
-}
-
-// Started is the started request in process, for the launchers serve itself runs (Launcher.Started): agent's start in
-// the served project at root is confirmed.
-func (a *App) Started(root, agent string) error {
-	_, err := a.startedCall(*wire.StartedRequest(root, agent))
-	return err
 }
 
 // exitCall answers the socket's exit request (obor stop): for the project this serve serves, from the lead or

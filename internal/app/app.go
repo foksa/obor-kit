@@ -246,6 +246,9 @@ type proj struct {
 	// startBegan: the lines whose fresh start began in this process, by seq (deliverLine; not recorded: a replay has
 	// none). Under mu.
 	startBegan map[int64]bool
+	// launching: the agents whose brief start serve's delivery has in flight (deliverLine): that start's own report of
+	// itself (App.Started) keeps startBegan; any other start of the agent clears it (App.started). Under mu.
+	launching map[string]bool
 	// cuts: the steps that wait after an attempt that was not counted, by their intent's key (cutwait.go). Under mu.
 	cuts map[event.Key]*cutWait
 	// laneAdds: serve's add of each configured lane's missing worktree, by lane (laneadd.go). Under mu.

@@ -535,6 +535,116 @@ func TestFreshBriefThirdStartThatRanIsDelivered(t *testing.T) {
 	same(t, queued, 0, "lines still queued")
 }
 
+// independentRestart leaves agent running in its pane (identified, with a status), as an independent `obor restart`
+// does, and has that restart's launcher report its start through the socket (App.startedCall).
+func independentRestart(t *testing.T, a *App, p *proj, agent string) {
+	t.Helper()
+	a.connect(context.Background(), port.Snapshot{Panes: []port.Pane{
+		{ID: "w:lead", Group: "proj", Cwd: p.root, Agent: "claude", Label: p.out.Lead(), Status: "idle"},
+		{ID: "w:role", Group: "proj", Cwd: p.root, Agent: "claude", Label: agent, Status: "idle"},
+	}}, false)
+	if _, err := a.startedCall(wire.StartedReq{Envelope: wire.Envelope{Root: p.root, Agent: agent}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// An independent restart of the agent after three failed starts of its fresh brief (it does not carry the brief) is no
+// start of the brief's: the agent running in the pane no longer settles the line, which stays queued, held, with its
+// needs-you, and nothing more is started.
+func TestFreshBriefHeldStaysHeldAfterAnIndependentRestart(t *testing.T) {
+	t.Parallel()
+	a, p, s, fx, now := freshHeld(t)
+	a.msgNeedsYou(p, *now)
+	if got := freshNeeds(a, p); !strings.Contains(got, "3 starts failed") {
+		t.Fatalf("precondition: the held line's needs-you; got %q", got)
+	}
+	independentRestart(t, a, p, "pj-researcher")
+
+	a.deliver(context.Background(), p, fx)
+	a.msgNeedsYou(p, *now)
+	same(t, len(s.Launches()), freshStartTries, "starts after the pass that found the restarted agent")
+	same(t, len(s.Events()), freshStartTries, "stops and starts after the pass that found the restarted agent")
+	if got := freshNeeds(a, p); !strings.Contains(got, "3 starts failed") {
+		t.Errorf("needs-you %q, want it kept", got)
+	}
+	a.mu.Lock()
+	queued := len(p.out.Queued())
+	a.mu.Unlock()
+	same(t, queued, 1, "lines still queued")
+}
+
+// An independent restart after one failed start leaves the line as if no start had run: the next pass stops the
+// restarted agent and starts it fresh on the brief, and that start settles the line.
+func TestFreshBriefRetriesAfterAnIndependentRestart(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
+	a, p := freshApp(t, &now, "pj-researcher", "", "")
+	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
+		Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	s := &FakeAgents{}
+	s.OnLaunch = freshStartFails(a, p, nil)
+	fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
+	a.deliver(context.Background(), p, fx)
+	same(t, len(s.Launches()), 1, "precondition: starts after the first pass")
+	independentRestart(t, a, p, "pj-researcher")
+	s.OnLaunch = nil
+
+	now = now.Add(time.Second)
+	a.deliver(context.Background(), p, fx)
+	a.msgNeedsYou(p, now)
+	if !slices.Equal(s.Events(), []string{"start pj-researcher w:role", "stop pj-researcher w:role force=false", "start pj-researcher w:role"}) {
+		t.Fatalf("events %q, want the restarted agent stopped and started again", s.Events())
+	}
+	if l := s.Launches(); len(l) != 2 || l[1].Prompt != "[obor pj-lead] dig" || !l[1].Fresh {
+		t.Fatalf("launches %+v, want the second a fresh start on the brief", l)
+	}
+	same(t, freshNeeds(a, p), "", "needs-you")
+	a.mu.Lock()
+	queued := len(p.out.Queued())
+	a.mu.Unlock()
+	same(t, queued, 0, "lines still queued")
+}
+
+// The delivery's own start reports itself to serve (App.Started, in process) before it is judged failed: that report is
+// no independent restart, so the agent identified in the pane afterwards still counts the line delivered.
+func TestFreshBriefOwnStartedReportKeepsItsProof(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
+	a, p := freshApp(t, &now, "pj-researcher", "claude", "working")
+	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
+		Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
+		t.Fatal(err)
+	}
+	seq := briefSeq(t, p, "pj-researcher")
+	s := &FakeAgents{}
+	s.OnLaunch = func(_ context.Context, l port.Launch) (port.Started, error) {
+		if err := a.Started(p.root, l.Agent); err != nil {
+			return port.Started{}, err
+		}
+		return port.Started{}, errors.New("start 1: " + l.Agent + " not seen running")
+	}
+	fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
+	a.deliver(context.Background(), p, fx)
+	a.mu.Lock()
+	began := p.startBegan[seq]
+	a.mu.Unlock()
+	if !began {
+		t.Fatal("precondition: the failed start's mark survives its own report")
+	}
+
+	now = now.Add(time.Second)
+	a.deliver(context.Background(), p, fx)
+	same(t, len(s.Launches()), 1, "starts after the second pass")
+	key := event.Key{Task: event.MsgTask, Step: outbox.StepDeliver + fmt.Sprint(seq)}
+	same(t, resultOf(p, key), `"`+sentStart+`"`, "the line's delivery")
+	a.mu.Lock()
+	queued := len(p.out.Queued())
+	a.mu.Unlock()
+	same(t, queued, 0, "lines still queued")
+}
+
 // A new brief after the hold supersedes the held line: only the new line is started, and nothing is left queued.
 func TestFreshBriefAfterTheHoldReleasesIt(t *testing.T) {
 	t.Parallel()
