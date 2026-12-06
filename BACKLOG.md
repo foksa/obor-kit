@@ -44,6 +44,12 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (T-1903, 12-06) The question form rests on three TUI screen readers; every probe round found a reader gap. The live
+  question probes (`make conformance TIER=live KIND=question`) run only when named: re-run them on each Claude Code,
+  OpenCode or agy version bump (a gap makes the walk go `partial`, not wrong). On herdr agy's open dialog sometimes
+  reads `working`: the row then has no `question` and the keys face answers (accepted for now, lead 12-06).
+- (T-1904, 12-06) `docs/ui/agent-control.md` still describes the dropped S1 case and lacks the advice's G1-G5
+  sentences: designer pass with the next console design change.
 - (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
@@ -70,6 +76,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   change can land in one path only. Whole reader first, short one only as the truncated-frame fallback, shared parsing
   in one helper — after T-1903 (it adds the per-kind key rule in the same files), or when the next CLI format change
   comes.
+- (RV-344 design, 12-06) The live question rule harness sends keys through its own loop (`tests/conformance/
+  live_question.go` ~494-499), bypassing the production answer guard, so a green probe does not prove the walk serve
+  runs; one production-boundary conformance path for the walk would. Also open: agy reading `working` for the whole
+  time its dialog is up (T-1909 only waits out a brief one).
 - (RV-331 design, 12-05) The Go screen stripper (`internal/shellpane/styled.go`) and the TS parser (`web/src/lib/sgr.ts`) read the same escape subset separately: both test against `web/src/lib/testdata/screens/`; a task changing either parser adds the new sequence's sample to that shared set so text and drawn rows stay equal.
 - (RV-325 design, 12-05) The console decides Interrupt and the dialog control from streamed status strings while serve decides the write: ship the action and dialog predicates from serve on the row (with N1's `dialog` and S2's `waits`) and keep refusal evidence until the stream catches up. Put it in S2's and S4/S5's specs.
 - (RV-322 design, 12-05) The web capability rule (`WebControls`) is not yet the only check: `promptTarget` decides the lead before it, and prompt/interrupt check the switch separately. Route them through it when that policy next changes.
