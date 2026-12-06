@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (owner): **the console's scope is capped for v0.51.0**: speed (T-1896), lead first (T-1897), the
+  question form from hook data answered by keys only (Claude, OpenCode, agy), one trial, release. Findings after
+  T-1896 are batched into one fix wave. Deferred to BACKLOG: answer by hook, Codex hooks, tab jumps, further panel polish.
 - 2026-12-06 (owner): **the web's question UI is built from the agent's own structured question** (hook or plugin
   data: questions, options, multi-select, free text), not from parsing the screen; research `docs/research/question-hooks.md`,
   then designer, advisor, tasks. T-1898 (tabs from the screen) dropped. pi has no built-in question tool: nothing to
