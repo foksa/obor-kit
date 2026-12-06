@@ -96,9 +96,15 @@ type PaneControl interface {
 // keys and Prompt type, as its terminal does) and the name registry (c's own Named when it has one, else the live pane
 // labelled name whose program reports an agent). The rule is applied where the terminal is built, so every prompt of
 // the core passes it on every terminal kind; Answer (Answerer) is its reverse there, for the owner's answer at a
-// dialog.
-func Control(c PaneOps) PaneControl {
-	g := guarded{c}
+// dialog. Its pane reads are c's own, the terminal's word on the status (ControlAt corrects it by the screen).
+func Control(c PaneOps) PaneControl { return ControlAt(c, nil) }
+
+// ControlAt is Control whose every pane read (Pane, and the one read in front of Prompt, ReplaceInput and Answer) is
+// the pane as its screen shows it (AtDialog by seen): an agent its terminal reads idle or done at its kind's dialog
+// reads blocked, so a prompt is refused and an answer's keys go out. cmd/obor builds each terminal kind through it with
+// the project's kinds' rule; seen nil is Control.
+func ControlAt(c PaneOps, seen DialogSeen) PaneControl {
+	g := guarded{PaneOps: c, seen: seen}
 	if n, ok := c.(Namer); ok {
 		return controlled{guarded: g, Namer: n}
 	}
@@ -185,8 +191,39 @@ type noName struct{ name string }
 func (e *noName) Error() string  { return "no live agent is labelled " + e.name }
 func (e *noName) NotFound() bool { return true }
 
-// guarded is c's pane operations with the rule in front of Prompt and ReplaceInput.
-type guarded struct{ PaneOps }
+// guarded is c's pane operations with the rule in front of Prompt and ReplaceInput, its pane reads corrected by the
+// screen through seen (nil: the terminal's word).
+type guarded struct {
+	PaneOps
+	seen DialogSeen
+}
+
+// Pane is c's own read of pane as its screen shows it (look).
+func (g guarded) Pane(ctx context.Context, pane string) (Pane, error) {
+	p, _, err := g.look(ctx, pane)
+	return p, err
+}
+
+// look is one read of pane: c's own Pane, corrected by the screen (AtDialog), and screen, the read of its last
+// AnswerScreen lines that the correction made (made on first call only, then its text again): a check after it sees
+// the frame the status was read from.
+func (g guarded) look(ctx context.Context, pane string) (Pane, func() (string, error), error) {
+	var text string
+	var err error
+	read := false
+	screen := func() (string, error) {
+		if !read {
+			text, err = g.PaneOps.Screen(ctx, pane, AnswerScreen)
+			read = true
+		}
+		return text, err
+	}
+	p, perr := g.PaneOps.Pane(ctx, pane)
+	if perr != nil {
+		return p, screen, perr
+	}
+	return AtDialog(p, g.seen, screen), screen, nil
+}
 
 // Prompt is the rule, then c's own Prompt.
 func (g guarded) Prompt(ctx context.Context, pane, text string, clear bool) (bool, error) {
@@ -210,10 +247,11 @@ func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, t
 }
 
 // Answer is the answer's rule, the reverse of Prompt's: one read of the pane, which must run an agent blocked at a
-// dialog and pass check (with a read of its screen, when check asks for it); then c's own SendKeys of send's keys and
-// Write of its text, with Enter unless Bare (Answerer). The one read covers every key of the call.
+// dialog and pass check (with a read of its screen, when check asks for it: the read the status was corrected by,
+// when it was); then c's own SendKeys of send's keys and Write of its text, with Enter unless Bare (Answerer). The one
+// read covers every key of the call.
 func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check AnswerCheck) (bool, error) {
-	p, err := g.Pane(ctx, pane)
+	p, screen, err := g.look(ctx, pane)
 	switch {
 	case err != nil:
 		return false, err
@@ -223,7 +261,6 @@ func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check
 		return false, &notBlocked{pane: pane, status: p.Status}
 	}
 	if check != nil {
-		screen := func() (string, error) { return g.PaneOps.Screen(ctx, pane, AnswerScreen) }
 		if err := check(p, screen); err != nil {
 			return false, err
 		}
@@ -241,10 +278,10 @@ func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check
 	return true, nil
 }
 
-// rule is obor's rule in front of any key to an agent: one read of the pane (its agent, its blocked status and Note),
-// so a dialog is never answered and a pane that runs no agent gets nothing.
+// rule is obor's rule in front of any key to an agent: one read of the pane (its agent, its blocked status, the
+// screen's correction of it, and Note), so a dialog is never answered and a pane that runs no agent gets nothing.
 func (g guarded) rule(ctx context.Context, pane string) error {
-	p, err := g.Pane(ctx, pane)
+	p, _, err := g.look(ctx, pane)
 	switch {
 	case err != nil:
 		return err

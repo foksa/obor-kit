@@ -387,10 +387,7 @@ func TestStoppedCodexResumeIntoDialog(t *testing.T) {
 		if r.inForce() != 1 || r.has("0 fact resumed") {
 			t.Fatalf("precondition: the stop in force before the next turn: %q", r.steps())
 		}
-		if reads := r.calls(opScreen); reads != 0 {
-			t.Fatalf("precondition: screen reads %d with no dialog: want none", reads)
-		}
-		reads := r.calls(opScreen)
+		reads := r.screenReads("w1:p1") // serve's own reads of the idle worker's screen (its dialog rule) before
 		r.stop()
 		r.append(cdxStarted2)
 		r.setPane("w1:p1", func(p *port.Pane) { p.Status = "blocked" })
@@ -407,7 +404,7 @@ func TestStoppedCodexResumeIntoDialog(t *testing.T) {
 		if !r.has("0 fact resumed") || r.inForce() != 0 {
 			t.Errorf("after the next turn: %q, %d stops in force; want the resumed fact and none", r.steps(), r.inForce())
 		}
-		if n := r.calls(opScreen) - reads; n != 1 {
+		if n := r.screenReads("w1:p1") - reads; n != 1 {
 			t.Errorf("screen reads %d for the dialog, want 1: the resume and its needs-you are one check", n)
 		}
 	})

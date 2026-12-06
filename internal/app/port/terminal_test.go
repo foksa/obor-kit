@@ -292,6 +292,45 @@ func TestControlAnswer(t *testing.T) {
 	}
 }
 
+// ControlAt reads every pane as its screen shows it: an agent its terminal reads done at its kind's dialog is blocked to
+// Pane, refused a prompt (Blocked, nothing typed) and given an answer's keys, the check getting the screen the status
+// was read from (one screen read before the key); working at the same dialog stays at no dialog (NotBlocked, no screen
+// read); idle with no dialog takes the prompt.
+func TestControlAt(t *testing.T) {
+	t.Parallel()
+	const frame = "❯ 4. [✔] Kiwi"
+	seen := func(kind, screen string) bool { return kind == "claude" && screen == frame }
+	done := Pane{ID: "t1", Agent: "claude", Status: "done"}
+	if p, err := ControlAt(&fakeOps{pane: done, screen: frame}, seen).Pane(ctx, "t1"); err != nil || p.Status != "blocked" {
+		t.Errorf("Pane at the dialog = %+v, %v; want blocked", p, err)
+	}
+	prompted := &fakeOps{pane: done, screen: frame}
+	if began, err := ControlAt(prompted, seen).Prompt(ctx, "t1", "wake", false); began || !Blocked(err) || len(prompted.typed) != 0 {
+		t.Errorf("Prompt at the dialog = began %v, %v, typed %q; want Blocked, nothing typed", began, err, prompted.typed)
+	}
+	answered := &fakeOps{pane: done, screen: frame}
+	check := func(_ Pane, screen func() (string, error)) error {
+		if text, err := screen(); err != nil || text != frame {
+			return fmt.Errorf("check read %q, %v", text, err)
+		}
+		return nil
+	}
+	sent, err := ControlAt(answered, seen).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, check)
+	if !sent || err != nil || strings.Join(answered.sent, " | ") != "read | screen 40 | keys down" {
+		t.Errorf("Answer at the dialog = sent %v, %v, calls %q; want read, one screen read, keys down", sent, err, answered.sent)
+	}
+	working := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "working"}, screen: frame}
+	if sent, err := ControlAt(working, seen).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown}}, nil); sent ||
+		!NotBlocked(err) || strings.Join(working.sent, " | ") != "read" {
+		t.Errorf("Answer working at the dialog = sent %v, %v, calls %q; want NotBlocked after the read alone", sent, err,
+			working.sent)
+	}
+	idle := &fakeOps{pane: Pane{ID: "t1", Agent: "claude", Status: "idle"}, screen: "❯ "}
+	if began, err := ControlAt(idle, seen).Prompt(ctx, "t1", "wake", false); !began || err != nil {
+		t.Errorf("Prompt idle with no dialog = began %v, %v; want it typed", began, err)
+	}
+}
+
 // A terminal's own agent start survives the guard: Start is part of PaneOps.
 func TestControlKeepsStart(t *testing.T) {
 	t.Parallel()

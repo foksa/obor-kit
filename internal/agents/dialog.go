@@ -120,6 +120,14 @@ func DialogOnScreen(k Kind, text string) ScreenDialog {
 	return ScreenDialog{}
 }
 
+// DialogShown: the screen text shows a dialog of the kind named kind among kinds (DialogOnScreen: the kind's own rule
+// at the screen's bottom, any dialog type); false for a kind kinds does not hold or one without Caps.DialogCall. It is
+// the rule the port's screen correction of a terminal's idle or done reads (port.AtDialog).
+func DialogShown(kinds Kinds, kind, text string) bool {
+	k, ok := kinds.Lookup(kind)
+	return ok && DialogOnScreen(k, text).Type != ""
+}
+
 // DialogAt is the dialog a blocked agent of kind k waits at: its type is the one its terminal's note names (DialogOf),
 // else the one k's rule finds on the pane's screen (DialogOnScreen); its free-text choice is always the screen's (the
 // note names a type, never a choice), kept only on a question. The screen is read once through screen, also under a note that names the type

@@ -77,8 +77,9 @@ type Options struct {
 	// at each use, so a kind added by a config edit counts from the next pass, as in the terminal adapter that reads
 	// the same value (nil: the kinds of the config at the project's load, never refreshed).
 	Kinds func() agents.Kinds
-	// Screen is a pane's visible text, its last lines, as the terminal shows it: what a blocked pane asks a person
-	// (nil: a blocked needs-you carries no question).
+	// Screen is a pane's visible text, its last lines, as the terminal shows it: what a blocked pane asks a person, and
+	// whether an agent its terminal reads idle or done is at its kind's dialog (panes.go atDialog) (nil: a blocked
+	// needs-you carries no question, and every status is the terminal's).
 	Screen func(ctx context.Context, pane string, lines int) (string, error)
 	// Restore restarts the project's labelled panes that run no agent, after the terminal connection came back
 	// (restore.go; nil: never).
@@ -363,4 +364,7 @@ type quietTimer struct {
 type seen struct {
 	pane  port.Pane
 	since time.Time // its status and agent since
+	// word is the terminal's own status when serve reads the pane blocked by its screen alone (atDialog: idle or done
+	// at its kind's dialog), "" when the status is the terminal's: recheckDialogs reads such a pane's screen again.
+	word string
 }
