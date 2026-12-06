@@ -2,6 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
 import type { AgentRow, Attention, ProjectsEntry } from "./client/types";
+import { HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
 import { can, flush, stubBrowser } from "./ui/testkit";
 
@@ -200,7 +201,8 @@ async function counted(hash: string) {
       return Promise.resolve(new Response(JSON.stringify({ error: "not here" }), { status: 404 }));
     }
     init.signal?.addEventListener("abort", () => (r.open = false));
-    if (url === "/api/v1/feed/stream" || url.startsWith("/api/v1/agent/stream?")) return Promise.resolve(sse([], init.signal));
+    if (url === "/api/v1/feed/stream") return Promise.resolve(sse([["agents", []]], init.signal));
+    if (url.startsWith("/api/v1/agent/stream?")) return Promise.resolve(sse([], init.signal));
     return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
   }));
   location.hash = hash;
@@ -229,6 +231,69 @@ describe("the page's long requests", () => {
     const proj = await counted("#/p/pj");
     expect(proj.reqs.some((r) => r.url.startsWith("/api/view?")), "precondition: the project page read its view").toBe(true);
     expect(proj.open()).toEqual(["/api/v1/feed/stream"]);
+  });
+
+  // The tab's visibility, and the grace's clock (only timers are faked: the page's own waits stay real).
+  function tab(state: "hidden" | "visible") {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => state });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }
+
+  test("a page hidden past the grace lets both streams go; visible again, both reopen and send their first events", async () => {
+    const { reqs, open } = await counted("#/a/pj/pj-lead");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect(open(), "precondition: the two streams are open").toHaveLength(2);
+      expect(feed.rows, "precondition: the feed's first event came").toEqual([]);
+      const before = reqs.length;
+      tab("hidden");
+      await vi.advanceTimersByTimeAsync(HIDDEN_GRACE_MS - 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open(), "inside the grace nothing has ended").toHaveLength(2);
+      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open(), "past the grace both streams are down").toEqual([]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reqs.length, "a hidden page opens no new request").toBe(before);
+
+      feed.rows = null;
+      tab("visible");
+      vi.useRealTimers();
+      for (let i = 0; i < 5; i++) {
+        await new Promise((r) => setTimeout(r, 0));
+        await flush();
+      }
+      expect(open(), "both streams are open again").toEqual(["/api/v1/agent/stream", "/api/v1/feed/stream"]);
+      expect(reqs.length, "one request each").toBe(before + 2);
+      expect(feed.rows, "the reopened feed sent its first event").toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      tab("visible");
+    }
+  });
+
+  test("a page hidden and visible again within the grace ends nothing", async () => {
+    const { reqs, open } = await counted("#/a/pj/pj-lead");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      expect(open(), "precondition: the two streams are open").toHaveLength(2);
+      const before = reqs.length;
+      tab("hidden");
+      await vi.advanceTimersByTimeAsync(HIDDEN_GRACE_MS - 1);
+      tab("visible");
+      await vi.advanceTimersByTimeAsync(HIDDEN_GRACE_MS * 2);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open(), "both streams stayed open").toHaveLength(2);
+      expect(reqs.length, "nothing was reopened").toBe(before);
+      tab("hidden");
+      await vi.advanceTimersByTimeAsync(HIDDEN_GRACE_MS - 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(open(), "the grace starts over at each hide").toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+      tab("visible");
+    }
   });
 
   test("pagehide aborts every request the page opened, its streams with them", async () => {

@@ -141,6 +141,9 @@ export async function followAgent(
   };
   signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   while (!signal.aborted) {
+    // A hidden page lets the stream go: it waits here, the session as it was, until the page is visible again.
+    const hold = await client.held(signal);
+    if (signal.aborted) return;
     let first = true;
     const on = (e: StreamEvent) => {
       if (chat && first) {
@@ -160,13 +163,19 @@ export async function followAgent(
     };
     const from = chat ? resumeFrom(chat.chat) : {};
     try {
-      await client.stream(project, agent, on, signal, chat ? ["status", "screen", "messages"] : undefined, from.from, from.session);
-      s = lost(s, "the stream ended", "", Date.now());
+      await client.stream(
+        project, agent, on, AbortSignal.any([signal, hold]), chat ? ["status", "screen", "messages"] : undefined, from.from,
+        from.session,
+      );
+      if (!hold.aborted) s = lost(s, "the stream ended", "", Date.now());
     } catch (e) {
       if (signal.aborted) return;
-      const err = e as ApiError;
-      s = lost(s, err.message, err.code ?? "", Date.now());
+      if (!hold.aborted) {
+        const err = e as ApiError;
+        s = lost(s, err.message, err.code ?? "", Date.now());
+      }
     }
+    if (hold.aborted) continue;
     show();
     await new Promise<void>((r) => {
       const t = setTimeout(r, retryMs);
