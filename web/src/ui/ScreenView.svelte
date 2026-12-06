@@ -18,7 +18,9 @@
   // rows are pinned to the viewport, so the viewport is the one scroller and scrolls sideways only for a grid row wider
   // than it (wrap off). The input area's (chrome) and the marked dialog's rows never join. The input area is hidden
   // behind a foot bar (quoting a draft typed in the terminal)
-  // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog); while held, a screen
+  // until `show` (the bar's Show, bound to the ⋯ menu's switch) or while `blocked` (at a dialog, shown by the rule). Shown
+  // by choice, the same bar stays under the screen ("its input box · shown") with Hide, which sets `show` off; while
+  // `blocked` there is no bar. While held, a screen
   // whose drawn rows are unchanged (a status row ticking under the bar) is not counted, and a screen that changes only
   // its input area is shown at once. `copy` is bound out: the screen on view as it is drawn, as text (the ⋯ menu's Copy
   // screen).
@@ -219,11 +221,12 @@
       >Live ↓{held ? ` · ${held} ${held === 1 ? "update" : "updates"}` : ""}</Button>
     {#if stale}<p class="screen-stale" role="status"><span class="ld"></span><span>screen not read: {stale}</span></p>{/if}
   </ScrollArea>
-  {#if cut !== null && shown?.chrome}
-    <div class="foot term" data-draft={shown.chrome.draft ? "" : undefined}>
-      {#if shown.chrome.draft}<p class="foot-text">its input box: “<span class="draft">{shown.chrome.draft}</span>” ·</p>
+  {#if shown?.chrome && !blocked}
+    <div class="foot term" data-draft={cut !== null && shown.chrome.draft ? "" : undefined} data-shown={cut === null ? "" : undefined}>
+      {#if cut === null}<p class="foot-text">its input box · shown</p>
+      {:else if shown.chrome.draft}<p class="foot-text">its input box: “<span class="draft">{shown.chrome.draft}</span>” ·</p>
       {:else}<p class="foot-text">its input box and status rows · hidden</p>{/if}
-      <Button class="btn sm ghost foot-show" onclick={() => (show = true)}>Show</Button>
+      <Button class="btn sm ghost foot-show" onclick={() => (show = cut === null ? false : true)}>{cut === null ? "Hide" : "Show"}</Button>
     </div>
   {/if}
 </div>
@@ -299,7 +302,7 @@
     border: 1px solid color-mix(in srgb, var(--wait) 45%, var(--line)); overflow-wrap: anywhere;
   }
   .ld { width: 7px; height: 7px; border-radius: 50%; background: var(--wait); flex: none; }
-  /* the hidden input area's place: a 28 px bar at the block's foot under a dashed hairline, on the terminal surface;
+  /* the input area's bar, hidden or shown: a 28 px bar at the block's foot under a dashed hairline, on the terminal surface;
      a draft is quoted on one line, cut with an ellipsis inside its quotes */
   .foot {
     display: flex; align-items: center; gap: 8px; flex: none; height: 28px; padding: 0 4px 0 var(--term-gutter);

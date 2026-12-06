@@ -328,23 +328,24 @@ describe("ScreenView", () => {
     }
 
     test("screens that grow, shrink by several rows, reflow a paragraph and show or hide the foot bar: at the end, each shown", async () => {
-      let bar = false;
+      let bar = true; // the foot bar is under the screen shown or hidden, while it has an input area
       const r = await browser({ screen: opencode(), show: true }, () => (bar ? 22 : 50));
       expect(r.viewport.scrollTop, "precondition: following").toBeGreaterThan(0);
+      await r.relayout();
       r.at("the first screen");
       await narrow(r, 50);
       await r.relayout();
       expect(r.target.querySelector(".row.para"), "precondition: a paragraph reflowed").not.toBeNull();
       r.at("reflowed");
-      bar = true;
       r.props.show = false;
       await r.relayout();
-      expect(r.target.querySelector(".foot"), "precondition: the foot bar").not.toBeNull();
-      r.at("the foot bar shown");
-      bar = false;
+      expect(r.target.querySelector(".foot-text")?.textContent, "precondition: the foot bar hides").toContain("hidden");
+      r.at("the foot bar hiding");
       r.props.show = true;
       await r.relayout();
-      r.at("the foot bar gone");
+      expect(r.target.querySelector(".foot-text")?.textContent, "precondition: the foot bar shows").toBe("its input box · shown");
+      r.at("the foot bar shown");
+      bar = false;
       for (const [n, tag] of [[60, "g"], [45, "s"], [46, "t"], [12, "u"]] as const) {
         r.props.screen = text(lines(n, tag));
         await r.relayout();
@@ -835,20 +836,50 @@ describe("ScreenView", () => {
       }
     });
 
-    test("Show draws the input area's rows and the bar goes; show bound true", async () => {
-      const r = await render({ screen: draft(), show: false });
-      expect(drawnRows(r), "precondition: hidden").toHaveLength(35);
-      show(r.target)!.click();
+    const hide = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>(".foot button")].find((b) => b.textContent?.trim() === "Hide");
+    const click = async (b: HTMLElement | undefined) => {
+      expect(b, "the bar's button").toBeDefined();
+      b!.click();
       flushSync();
       await settle();
+    };
+
+    test("Show draws the input area's rows and the bar reads shown with Hide; Hide hides them and the bar is Show again", async () => {
+      const r = await render({ screen: draft(), show: false });
+      expect(drawnRows(r), "precondition: hidden").toHaveLength(35);
+      expect(hide(r.target), "precondition: no Hide while hidden").toBeUndefined();
+      await click(show(r.target));
       expect(r.props.show).toBe(true);
       expect(drawnRows(r)).toEqual(textRows(draft()));
-      expect(bar(r.target)).toBeNull();
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box · shown");
+      expect(show(r.target), "no Show while shown").toBeUndefined();
+      await click(hide(r.target));
+      expect(r.props.show).toBe(false);
+      expect(drawnRows(r)).toHaveLength(35);
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box: “SCD draft one” ·");
+      expect(show(r.target), "Show again").toBeDefined();
     });
 
-    test("blocked draws every row, whatever chrome says, with no bar", async () => {
-      const r = await render({ screen: draft(), blocked: true });
+    test("shown by the ⋯ menu's switch (show set from outside), the bar reads shown and Hide hides the area", async () => {
+      const r = await render({ screen: draft(), show: false });
+      expect(bar(r.target)?.hasAttribute("data-shown"), "precondition: hidden").toBe(false);
+      r.props.show = true;
+      flushSync();
+      await settle();
       expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)?.querySelector(".foot-text")?.textContent).toBe("its input box · shown");
+      await click(hide(r.target));
+      expect(r.props.show).toBe(false);
+      expect(drawnRows(r)).toHaveLength(35);
+      expect(bar(r.target)?.hasAttribute("data-shown")).toBe(false);
+    });
+
+    test("blocked draws every row, whatever chrome says, with no bar, shown by the owner's choice or not", async () => {
+      const r = await render({ screen: draft(), blocked: true, show: true });
+      expect(drawnRows(r)).toEqual(textRows(draft()));
+      expect(bar(r.target)).toBeNull();
+      r.props.show = false;
+      flushSync();
       expect(bar(r.target)).toBeNull();
       r.props.blocked = false;
       flushSync();
