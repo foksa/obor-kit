@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (owner): **"Needs you" is only for what blocks on the owner**: needs-you facts and agents at a dialog
+  (a question). An agent's recorded wait (`obor idle --owner`) reads "waiting for you", a softer state outside every
+  Needs you count. T-1888.
 - 2026-12-06 (lead, reversible, on the advisor's verdict `docs/research/console-deep-dive-verdict.md` D-1, owner away):
   **the page answers a blocked integrator** (the Answer panel, text where its dialog takes one), as serve and the API
   already allow: a stalled integrator stalls the merge loop. Owner to keep or drop at trial 2.
