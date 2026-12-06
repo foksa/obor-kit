@@ -29,6 +29,10 @@ const StepDeliver = "deliver."
 // ViaInbox is fact failed's Via for a line whose refused delivery was an inbox post: the next attempt types it.
 const ViaInbox = "inbox"
 
+// ViaStart is fact failed's Via for a line whose refused delivery was a start of its agent on the line (a brief's
+// first prompt).
+const ViaStart = "start"
+
 // RetiredResult is the result that closes a settled line's open delivery unsent (Closed).
 const RetiredResult = "retired: its question was settled while its delivery was open"
 
@@ -123,6 +127,7 @@ type Line struct {
 	post        int64
 	refused     string
 	refusedPost bool
+	startFails  []string
 
 	Held    string
 	Sending bool
@@ -157,6 +162,9 @@ func (q *Line) Refused() string { return q.refused }
 
 // RefusedPost: that refusal was an inbox post's.
 func (q *Line) RefusedPost() bool { return q.refusedPost }
+
+// StartFails is the reason of each start of the line's agent that failed (fact failed with ViaStart), oldest first.
+func (q *Line) StartFails() []string { return q.startFails }
 
 // Why is why q waits, as obor status and its needs-you say it: the last pass's hold, else its last refusal.
 func (q *Line) Why() string {
@@ -490,6 +498,9 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 		seq, _ := strconv.ParseInt(strings.TrimPrefix(d.Step, StepDeliver), 10, 64)
 		if q := o.msgs[seq]; q != nil {
 			q.refused, q.refusedPost = strings.TrimPrefix(d.Reason, d.Step+": "), d.Via == ViaInbox
+			if d.Via == ViaStart {
+				q.startFails = append(q.startFails, q.refused)
+			}
 			o.Move(q, Refused)
 		}
 	case strings.HasPrefix(r.Step, StepDeliver): // a post's result settles exactly the lines its intent names

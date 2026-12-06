@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"obor/internal/app/describe"
@@ -30,6 +31,12 @@ func (a *App) msgNeedsYou(p *proj, now time.Time) {
 	a.mu.Lock()
 	reason := ""
 	for _, q := range p.out.Queued() {
+		if fails := q.StartFails(); q.Msg().Fresh && len(fails) >= freshStartTries { // serve starts it no more
+			reason = fmt.Sprintf("fresh brief to %s from %s not started: %d starts failed (%s); serve starts nothing more "+
+				"for it (obor brief %s --fresh briefs it anew)", q.Msg().To, q.Msg().From, len(fails),
+				strings.Join(fails, "; "), q.Msg().To)
+			break
+		}
 		if q.Msg().Fresh && q.Refused() != "" { // a fresh brief's stop or start failed: at once, naming the agent
 			reason = fmt.Sprintf("fresh brief to %s from %s not started: %s (the next delivery tries again; obor brief %s "+
 				"--fresh briefs it anew)", q.Msg().To, q.Msg().From, q.Refused(), q.Msg().To)
