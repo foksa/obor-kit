@@ -10,17 +10,17 @@ import (
 // title and choices above it, each choice with its description row.
 const dialogRows = 14
 
-// Dialog is the type of the OpenCode dialog at the bottom of a screen's rows, read inside its `┃` gutter (rows with the
+// Dialog is the OpenCode dialog at the bottom of a screen's rows, read inside its `┃` gutter (rows with the
 // gutter alone are blank), from its last row (one of the last two that are not blank: on hc the gutter's last row
 // carries the project's path at its right) and one row above it, as OpenCode 2.2.0 draws them
 // (docs/research/console-probes-dialogs.md, web/src/lib/testdata/dialogs/opencode-*):
 //   - permission (opencode-herdr-permission.txt): the one row `Allow once   Always allow   Reject …` and its title
 //     `△ Permission required`;
 //   - question (opencode-herdr-question.txt): the hint `↑↓ select  enter submit  esc dismiss` and the free-text choice
-//     `4. Type your own answer`.
+//     `4. Type your own answer`, whose digit it gives (agents.FreeChoice).
 //
 // OpenCode has no trust dialog. ok false for any other bottom: the input box and its status row, the home screen.
-func Dialog(rows []string) (string, bool) {
+func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	inner := make([]string, len(rows))
 	for i, r := range rows {
 		inner[i] = strings.TrimPrefix(strings.TrimSpace(r), "┃")
@@ -31,13 +31,13 @@ func Dialog(rows []string) (string, bool) {
 		switch {
 		case strings.HasPrefix(last, "Allow once") && strings.Contains(last, "Reject") &&
 			hasRow(above, "△ Permission required"):
-			return agents.DialogPermission, true
+			return agents.ScreenDialog{Type: agents.DialogPermission}, true
 		case strings.HasPrefix(last, "↑↓ select") && strings.Contains(last, "enter submit") &&
 			hasSuffixRow(above, ". Type your own answer"):
-			return agents.DialogQuestion, true
+			return agents.ScreenDialog{Type: agents.DialogQuestion, Free: agents.FreeChoice(above)}, true
 		}
 	}
-	return "", false
+	return agents.ScreenDialog{}, false
 }
 
 // hasRow: some row of rows is row.

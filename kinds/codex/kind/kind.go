@@ -108,8 +108,8 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 		c, ok := Chrome(in.Rows)
 		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "dialog":
-		dialog, ok := Dialog(in.Rows)
-		reply = map[string]any{"ok": ok, "dialog": dialog}
+		d, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
 	case "efforts":
 		reply = efforts(in, cat)
 	case "project-warnings":

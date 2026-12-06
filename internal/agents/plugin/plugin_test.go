@@ -143,13 +143,13 @@ var calls = []call{
 			}
 			return fmt.Sprintf("%d %d %s", c.From, c.To, c.Draft), ""
 		}},
-	{"dialog", `{"version":1,"ok":true,"dialog":"question"}`,
+	{"dialog", `{"version":1,"ok":true,"dialog":"question","free":3,"typed":true}`,
 		func(k *plugin.Kind, log *bytes.Buffer) (string, string) {
-			dialog, ok := k.Dialog([]string{"a", "b"})
+			d, ok := k.Dialog([]string{"a", "b"})
 			if !ok {
 				return "", strings.TrimSpace(log.String())
 			}
-			return dialog, ""
+			return fmt.Sprintf("%s %d %v", d.Type, d.Free, d.Typed), ""
 		}},
 }
 
@@ -163,7 +163,7 @@ func TestCalls(t *testing.T) {
 		"turn":      "t1 limit 2026-11-08T18:00:00Z",
 		"deliver":   "/s a,b",
 		"chrome":    "1 3 hi",
-		"dialog":    "question",
+		"dialog":    "question 3 true",
 	}
 	for _, c := range calls {
 		for _, r := range []struct{ name, body, err string }{
@@ -420,8 +420,8 @@ func TestDialog(t *testing.T) {
 	if k.Caps().DialogCall {
 		t.Error("a manifest without dialog_call: Caps.DialogCall true")
 	}
-	if dialog, ok := k.Dialog([]string{"Do you want to proceed?", "Esc to cancel"}); !ok || dialog != "permission" {
-		t.Errorf("Dialog = %q, %v; want permission, ok", dialog, ok)
+	if d, ok := k.Dialog([]string{"Do you want to proceed?", "Esc to cancel"}); !ok || d != (agents.ScreenDialog{Type: "permission"}) {
+		t.Errorf("Dialog = %+v, %v; want permission, ok", d, ok)
 	}
 	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
 	if err != nil {
@@ -435,9 +435,9 @@ func TestDialog(t *testing.T) {
 		!slices.Equal(req.Rows, []string{"Do you want to proceed?", "Esc to cancel"}) {
 		t.Errorf("request %s (%v): want dialog {rows: [Do you want to proceed?, Esc to cancel]}", b, err)
 	}
-	k, _ = kind(t, reply(`{"version":1,"ok":false,"dialog":"question"}`))
-	if dialog, ok := k.Dialog([]string{"a"}); ok || dialog != "" {
-		t.Errorf("ok false: Dialog = %q, %v; want none", dialog, ok)
+	k, _ = kind(t, reply(`{"version":1,"ok":false,"dialog":"question","free":3}`))
+	if d, ok := k.Dialog([]string{"a"}); ok || d != (agents.ScreenDialog{}) {
+		t.Errorf("ok false: Dialog = %+v, %v; want none", d, ok)
 	}
 	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","dialog_call":true}`), "exit 1")
 	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().DialogCall {

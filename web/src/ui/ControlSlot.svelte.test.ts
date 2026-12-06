@@ -67,8 +67,8 @@ const dialogSample = Object.values(
   import.meta.glob("../lib/testdata/screens/herdr-claude-dialog.txt", { query: "?raw", import: "default", eager: true }),
 )[0] as string;
 const dialogRows = () => sgrRows(dialogSample, "text");
-// blockedLead is the lead at Claude's question dialog with can.answer (dialog: digits and text).
-const blockedLead = (dialog = { type: "question" as const, digits: true, text: true }): AgentRow =>
+// blockedLead is the lead at Claude's question dialog with can.answer (dialog: digits and text, the free-text choice 4).
+const blockedLead = (dialog: AgentRow["dialog"] = { type: "question", free: 4, digits: true, text: true }): AgentRow =>
   ({ ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), note: "question: Colour", dialog });
 const choiceLabels = (t: Element) => [...t.querySelectorAll("button.choice .label")].map((l) => l.textContent);
 const choice = (t: Element, label: string) =>
@@ -156,7 +156,7 @@ describe("ControlSlot: the control per row", () => {
     expect(choiceLabels(target), "the screen's choices").toContain("Red");
   });
 
-  test("blocked with can.answer: the Answer panel with the row's note, digits and text replaces the box, and the draft comes back after", async () => {
+  test("blocked with can.answer: the Answer panel with the row's note, digits, text and free replaces the box, and the draft comes back after", async () => {
     const { target, props } = await render(lead({ prompt: true, interrupt: true, answer: true }), dialogRows());
     await type(target, "Prompt pj-lead", "my draft");
     props.row = blockedLead();
@@ -166,6 +166,10 @@ describe("ControlSlot: the control per row", () => {
     expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
     expect(choiceLabels(target), "digits: the screen's choices").toEqual(["Red", "Green", "Blue", "Type something.", "Chat about this"]);
     expect(choice(target, "Type something.")?.getAttribute("aria-expanded"), "text: the free choice opens a box").toBe("false");
+    props.row = blockedLead({ type: "question", digits: true, text: true });
+    await flush();
+    expect(choice(target, "Type something.")?.hasAttribute("aria-expanded"), "no free choice in the row: none opens a box")
+      .toBe(false);
     props.row = blockedLead({ type: "question", digits: false, text: false });
     await flush();
     expect(choiceLabels(target), "no digits: the keypad alone").toEqual([]);
@@ -452,7 +456,7 @@ describe("ControlSlot: the Answer panel's presses", () => {
   test("a row whose dialog takes no text (a lane worker's): no text box, the free-text choice presses its digit", async () => {
     const sent = serve(ok("ANSWERED pj-l1: 4"));
     const row: AgentRow = { ...worker({ interrupt: true, resume: true, answer: true }), status: "blocked",
-      dialog: { type: "question", digits: true, text: false } };
+      dialog: { type: "question", free: 4, digits: true, text: false } };
     const { target } = await render(row, dialogRows());
     expect(choice(target, "Type something."), "precondition: the free-text choice is on screen").toBeDefined();
     await click(choice(target, "Type something."), "Type something.");

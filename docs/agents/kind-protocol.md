@@ -118,7 +118,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: messages` + `chunk`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; messages: `ok` (a line of the chunk is of the kind's format), `messages: [{role, text, at, off, id, name, error}]`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Messages`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, the agent console's Chat view (`what: messages`, only when the manifest says `messages: true`), a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
 | `chrome` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a frame of the kind's found), `chrome: {from, to, draft}` | `Chrome` (`agents.ChromeOf`) | obor web, on each screen it sends of an agent the status read lists as the kind, when the manifest says `chrome: true` |
-| `dialog` | `rows` (as `chrome`'s) | `ok` (a dialog of the kind's found), `dialog` (`permission`, `question` or `trust`) | `Dialog` (`agents.DialogOnScreen`) | serve's answer with a text and obor web's agent rows, for an agent blocked at a dialog its terminal's note names no type of (herdr's blocked status), when the manifest says `dialog_call: true` |
+| `dialog` | `rows` (as `chrome`'s) | `ok` (a dialog of the kind's found), `dialog` (`permission`, `question` or `trust`), `free` (a question's free-text choice's digit, 1-9; 0 or absent: none), `typed` (that choice holds text typed in the terminal) | `Dialog` (`agents.DialogOnScreen`) | serve's answer with a text and obor web's stream status rows, for an agent blocked at a dialog, under any note (the note may name the type, never the free-text choice), when the manifest says `dialog_call: true` |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
 | `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 | `efforts` | `model` (the model id, "" none), `args` (the model's args) | `efforts` (the list the CLI states for that start; none: it states none here, any effort passes), `source` (where the kind read it: `claude 2.1.335 --help`), `warning` (a cached list in place of one it could not read, or none read: obor logs it as a WARN) | `agents.EffortLister` (in place of the manifest's `efforts`) | when the manifest says `efforts_call: true`: `obor spec set`, dispatch, a move, the drive, `obor config` edits and validate, a launch, and the Setup page's list; hooks never run it. An effort outside the list is refused naming the list and its source; no list passes it (with the warning a WARN naming why); a failed call is no list, its error the WARN. A kind keys what it reads on its CLI's binary (`agents.EffortsCache`: the binary's resolved path, size and mtime; per obor process for a list that changes without a binary change) |
@@ -166,12 +166,16 @@ screen the rule does not know answers `ok: false`, and the screen is sent whole.
 
 `dialog` names the type of the dialog at the screen's bottom, from the kind's own frame text (its hint row and a row of
 the dialog above it: Claude's `Do you want to proceed?`, its question's `Type something.`): `permission`, `question` or
-`trust`, the types of `caps.dialog`. obor asks it only for an agent blocked at a dialog whose terminal's note names no
-type (herdr reports every dialog blocked with no note): serve's answer reads the pane's screen once, after its read of
-the pane and before any key, and types a text only where that type's `caps.dialog` says `text`; obor web's agent row
-gets the same type and what the answer may send there (`agents.DialogType`, `wire.DialogAnswer`). A note that names a
-type wins and reads no screen. A screen the rule does not recognise answers `ok: false`: no type, so no text and no
-digits (fail closed); a reply naming another word is no type too. A kind whose manifest does not say
+`trust`, the types of `caps.dialog`; on a question, `free` is the digit of its free-text choice as the screen shows it
+(Claude's by its place above the rule over `Chat about this`, also while it holds typed text, then `typed`; the other
+kinds' by its label, `agents.FreeChoice`: `Type your own answer`, `Other`), 0 for a question without one (Claude's
+review tab, `1. Submit answers` / `2. Cancel`, where Enter submits). obor asks it for an agent blocked at a dialog:
+serve's answer reads the pane's screen once, after its read of the pane and before any key, and types a text only where
+that type's `caps.dialog` says `text` and the screen shows a free-text choice; obor web's stream status row gets the
+same dialog and what the answer may send there (`agents.DialogAt`, `wire.DialogAnswer`). A note that names a type wins
+for the type; the screen still names the free-text choice (none without a screen read). A screen the rule does not
+recognise answers `ok: false`: no type, so no text and no digits (fail closed); a reply naming another word is no type
+too, and a `free` on any dialog but a question, or past 9, is none. A kind whose manifest does not say
 `dialog_call: true` is never asked; a failed call is no type, logged.
 
 ### start: the closures as data

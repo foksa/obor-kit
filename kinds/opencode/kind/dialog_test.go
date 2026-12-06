@@ -13,7 +13,8 @@ import (
 var dialogs = filepath.Join("..", "..", "..", "web", "src", "lib", "testdata", "dialogs")
 
 // Dialog is OpenCode's rule through the protocol as obor calls it (agents.DialogOnScreen): each of OpenCode's dialog
-// samples on each terminal gives its type (it has no trust dialog), every other dialog sample (another kind's, pi's
+// samples on each terminal gives its type (it has no trust dialog; its question with its free-text choice `4. Type your
+// own answer`), every other dialog sample (another kind's, pi's
 // prose list) none; of the screen samples, OpenCode's dialog (a question) gives question, idle, working and its home
 // screen none.
 func TestDialog(t *testing.T) {
@@ -21,13 +22,17 @@ func TestDialog(t *testing.T) {
 	if !k.Caps().DialogCall {
 		t.Fatal("precondition: the manifest says dialog_call")
 	}
-	own := map[string]string{
-		"opencode-herdr-permission.txt": agents.DialogPermission,
-		"opencode-hc-permission.txt":    agents.DialogPermission,
-		"opencode-rex-permission.txt":   agents.DialogPermission,
-		"opencode-herdr-question.txt":   agents.DialogQuestion,
-		"opencode-hc-question.txt":      agents.DialogQuestion,
-		"opencode-rex-question.txt":     agents.DialogQuestion,
+	perm := agents.ScreenDialog{Type: agents.DialogPermission}
+	q := func(free int) agents.ScreenDialog {
+		return agents.ScreenDialog{Type: agents.DialogQuestion, Free: free}
+	}
+	own := map[string]agents.ScreenDialog{
+		"opencode-herdr-permission.txt": perm,
+		"opencode-hc-permission.txt":    perm,
+		"opencode-rex-permission.txt":   perm,
+		"opencode-herdr-question.txt":   q(4),
+		"opencode-hc-question.txt":      q(4),
+		"opencode-rex-question.txt":     q(4),
 	}
 	files, err := filepath.Glob(filepath.Join(dialogs, "*.txt"))
 	if err != nil || len(files) != 30 {
@@ -40,18 +45,18 @@ func TestDialog(t *testing.T) {
 			t.Fatal(err)
 		}
 		if got, want := agents.DialogOnScreen(k, string(b)), own[name]; got != want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 	}
-	for name, want := range map[string]string{
-		"herdr-opencode-dialog.txt": agents.DialogQuestion, "hc-opencode-dialog.txt": agents.DialogQuestion,
-		"rex-opencode-dialog.txt": agents.DialogQuestion,
-		"herdr-opencode-idle.txt": "", "hc-opencode-idle.txt": "", "rex-opencode-idle.txt": "",
-		"herdr-opencode-working.txt": "", "hc-opencode-working.txt": "", "rex-opencode-working.txt": "",
-		"herdr-opencode-home.txt": "",
+	for name, want := range map[string]agents.ScreenDialog{
+		"herdr-opencode-dialog.txt": q(4), "hc-opencode-dialog.txt": q(4),
+		"rex-opencode-dialog.txt": q(4),
+		"herdr-opencode-idle.txt": agents.ScreenDialog{}, "hc-opencode-idle.txt": agents.ScreenDialog{}, "rex-opencode-idle.txt": agents.ScreenDialog{},
+		"herdr-opencode-working.txt": agents.ScreenDialog{}, "hc-opencode-working.txt": agents.ScreenDialog{}, "rex-opencode-working.txt": agents.ScreenDialog{},
+		"herdr-opencode-home.txt": agents.ScreenDialog{},
 	} {
 		if got := agents.DialogOnScreen(k, sample(t, name)); got != want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 	}
 }

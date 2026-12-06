@@ -1,6 +1,9 @@
 package agents
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // The dialog types a terminal reports an agent blocked at (its note's first word, DialogOf, or the kind's rule on its
 // screen, DialogOnScreen): a permission to run a
@@ -41,7 +44,7 @@ func (d Dialogs) Of(dialog string) DialogFacts {
 
 // DialogOf is the dialog type a blocked pane's note names (port.Pane.Note): its first word before a colon, when that
 // is one of the dialog types (hc's and Rex's "question: answer: Which colour …", "permission: approve Bash: ls"); ""
-// for a note that names none, and for no note (herdr reports blocked with none: DialogType then reads the screen). A
+// for a note that names none, and for no note (herdr reports blocked with none: DialogAt then takes the screen's). A
 // trust dialog may report itself as a permission ("permission: trust this folder").
 func DialogOf(note string) string {
 	word, _, _ := strings.Cut(note, ":")
@@ -52,38 +55,81 @@ func DialogOf(note string) string {
 	return ""
 }
 
-// DialogOnScreen is the type of the dialog k's rule finds at the bottom of the screen text (Kind.Dialog): "" when k is
-// nil or has no Caps.DialogCall (such a kind is never asked), its rule finds none, or it answers a word that is none of
-// the dialog types.
-func DialogOnScreen(k Kind, text string) string {
-	if k == nil || !k.Caps().DialogCall {
-		return ""
-	}
-	dialog, ok := k.Dialog(ScreenRows(text))
-	if !ok {
-		return ""
-	}
-	switch dialog {
-	case DialogPermission, DialogQuestion, DialogTrust:
-		return dialog
-	}
-	return ""
+// ScreenDialog is a dialog as a kind's rule reads it at the bottom of a screen (Kind.Dialog): its type, the digit that
+// picks its free-text choice (Free; 0: the screen shows none, as on every permission and trust dialog and a question
+// without one), and whether that choice holds text typed in the terminal (Typed: its row shows that text in place of
+// its label).
+type ScreenDialog struct {
+	Type  string
+	Free  int
+	Typed bool
 }
 
-// DialogType is the type of the dialog a blocked agent of kind k waits at: the one its terminal's note names
-// (DialogOf) wins; a note that names none (herdr's blocked status) reads the pane's screen once through screen and
-// takes the type k's rule finds there (DialogOnScreen). "" when neither names one, screen is nil or its read fails:
-// fail closed, no type.
-func DialogType(k Kind, note string, screen func() (string, error)) string {
-	if dialog := DialogOf(note); dialog != "" {
-		return dialog
+// freeLabels are the labels of a question's free-text choice: Claude's, OpenCode's, Codex's.
+var freeLabels = []string{"Type something.", "Type something", "Type your own answer", "Other"}
+
+// FreeChoice is the digit of the free-text choice among a question's rows by its label (freeLabels): the last numbered
+// choice row (`4. Other`, `› 4. Other`, `❯ 4. Type something.`, `4. Type your own answer`: a digit 1-9, its selection
+// mark aside) whose label is one of them; 0 for none. rows are a kind's dialog rows, a gutter already stripped.
+func FreeChoice(rows []string) int {
+	for i := len(rows) - 1; i >= 0; i-- {
+		r := strings.TrimSpace(rows[i])
+		for _, mark := range []string{"❯", "›", ">"} {
+			r = strings.TrimSpace(strings.TrimPrefix(r, mark))
+		}
+		if len(r) < 3 || r[0] < '1' || r[0] > '9' || r[1:3] != ". " {
+			continue
+		}
+		if slices.Contains(freeLabels, strings.TrimSpace(r[3:])) {
+			return int(r[0] - '0')
+		}
 	}
+	return 0
+}
+
+// DialogOnScreen is the dialog k's rule finds at the bottom of the screen text (Kind.Dialog): no type when k is nil or
+// has no Caps.DialogCall (such a kind is never asked), its rule finds none, or it answers a word that is none of the
+// dialog types. Its free-text choice is kept only on a question, as a digit 1-9 (Typed only with it): fail closed.
+func DialogOnScreen(k Kind, text string) ScreenDialog {
+	if k == nil || !k.Caps().DialogCall {
+		return ScreenDialog{}
+	}
+	d, ok := k.Dialog(ScreenRows(text))
+	if !ok {
+		return ScreenDialog{}
+	}
+	switch d.Type {
+	case DialogPermission, DialogTrust:
+		return ScreenDialog{Type: d.Type}
+	case DialogQuestion:
+		if d.Free < 1 || d.Free > 9 {
+			return ScreenDialog{Type: d.Type}
+		}
+		return d
+	}
+	return ScreenDialog{}
+}
+
+// DialogAt is the dialog a blocked agent of kind k waits at: its type is the one its terminal's note names (DialogOf),
+// else the one k's rule finds on the pane's screen (DialogOnScreen); its free-text choice is always the screen's (the
+// note names a type, never a choice), kept only on a question. The screen is read once through screen, also under a note that names the type
+// (hc, Rex). No screen read (screen nil, k nil or without Caps.DialogCall, or a failed read): the note's type alone, no
+// free-text choice; neither: no type (fail closed).
+func DialogAt(k Kind, note string, screen func() (string, error)) ScreenDialog {
+	d := ScreenDialog{Type: DialogOf(note)}
 	if screen == nil || k == nil || !k.Caps().DialogCall {
-		return ""
+		return d
 	}
 	text, err := screen()
 	if err != nil {
-		return ""
+		return d
 	}
-	return DialogOnScreen(k, text)
+	seen := DialogOnScreen(k, text)
+	if d.Type == "" {
+		return seen
+	}
+	if d.Type == DialogQuestion {
+		d.Free, d.Typed = seen.Free, seen.Typed
+	}
+	return d
 }

@@ -14,23 +14,27 @@ import (
 var dialogs = filepath.Join("..", "..", "..", "web", "src", "lib", "testdata", "dialogs")
 
 // Dialog is Claude's rule through the protocol as obor calls it (agents.DialogOnScreen): each of Claude's dialog
-// samples on each terminal gives its type, every other dialog sample (another kind's, pi's prose list) none; of the
+// samples on each terminal gives its type (its question with its free-text choice `4. Type something.`, empty), every other dialog sample (another kind's, pi's prose list) none; of the
 // screen samples, Claude's dialog (a question) gives question, idle and working none.
 func TestDialog(t *testing.T) {
 	k := claude(t)
 	if !k.Caps().DialogCall {
 		t.Fatal("precondition: the manifest says dialog_call")
 	}
-	own := map[string]string{
-		"claude-herdr-permission.txt": agents.DialogPermission,
-		"claude-hc-permission.txt":    agents.DialogPermission,
-		"claude-rex-permission.txt":   agents.DialogPermission,
-		"claude-herdr-question.txt":   agents.DialogQuestion,
-		"claude-hc-question.txt":      agents.DialogQuestion,
-		"claude-rex-question.txt":     agents.DialogQuestion,
-		"claude-herdr-trust.txt":      agents.DialogTrust,
-		"claude-hc-trust.txt":         agents.DialogTrust,
-		"claude-rex-trust.txt":        agents.DialogTrust,
+	perm, trust := agents.ScreenDialog{Type: agents.DialogPermission}, agents.ScreenDialog{Type: agents.DialogTrust}
+	q := func(free int) agents.ScreenDialog {
+		return agents.ScreenDialog{Type: agents.DialogQuestion, Free: free}
+	}
+	own := map[string]agents.ScreenDialog{
+		"claude-herdr-permission.txt": perm,
+		"claude-hc-permission.txt":    perm,
+		"claude-rex-permission.txt":   perm,
+		"claude-herdr-question.txt":   q(4),
+		"claude-hc-question.txt":      q(4),
+		"claude-rex-question.txt":     q(4),
+		"claude-herdr-trust.txt":      trust,
+		"claude-hc-trust.txt":         trust,
+		"claude-rex-trust.txt":        trust,
 	}
 	files, err := filepath.Glob(filepath.Join(dialogs, "*.txt"))
 	if err != nil || len(files) != 30 {
@@ -39,17 +43,17 @@ func TestDialog(t *testing.T) {
 	for _, path := range files {
 		name := filepath.Base(path)
 		if got, want := agents.DialogOnScreen(k, read(t, path)), own[name]; got != want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 	}
-	for name, want := range map[string]string{
-		"herdr-claude-dialog.txt": agents.DialogQuestion, "hc-claude-dialog.txt": agents.DialogQuestion,
-		"rex-claude-dialog.txt": agents.DialogQuestion,
-		"herdr-claude-idle.txt": "", "hc-claude-idle.txt": "", "rex-claude-idle.txt": "",
-		"herdr-claude-working.txt": "", "hc-claude-working.txt": "", "rex-claude-working.txt": "",
+	for name, want := range map[string]agents.ScreenDialog{
+		"herdr-claude-dialog.txt": q(4), "hc-claude-dialog.txt": q(4),
+		"rex-claude-dialog.txt": q(4),
+		"herdr-claude-idle.txt": agents.ScreenDialog{}, "hc-claude-idle.txt": agents.ScreenDialog{}, "rex-claude-idle.txt": agents.ScreenDialog{},
+		"herdr-claude-working.txt": agents.ScreenDialog{}, "hc-claude-working.txt": agents.ScreenDialog{}, "rex-claude-working.txt": agents.ScreenDialog{},
 	} {
 		if got := agents.DialogOnScreen(k, sample(t, name)); got != want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 	}
 }
@@ -60,8 +64,8 @@ func TestDialogEdges(t *testing.T) {
 	k := claude(t)
 	question := []string{"☐ Colour", "Which colour?", "❯ 1. Red", "  2. Type something.", "",
 		"Enter to select · ↑/↓ to navigate · Esc to cancel", ""}
-	if got := agents.DialogOnScreen(k, strings.Join(question, "\n")); got != agents.DialogQuestion {
-		t.Fatalf("precondition: the built question = %q", got)
+	if got := agents.DialogOnScreen(k, strings.Join(question, "\n")); got != (agents.ScreenDialog{Type: agents.DialogQuestion, Free: 2}) {
+		t.Fatalf("precondition: the built question = %+v", got)
 	}
 	for _, c := range []struct {
 		name string
@@ -71,8 +75,8 @@ func TestDialogEdges(t *testing.T) {
 		{"the hint above the box", append(question[:6:6], "─────", "❯ ", "─────")},
 		{"a permission title, a trust hint", []string{"Do you want to proceed?", "❯ 1. Yes", "Enter to confirm · Esc to cancel"}},
 	} {
-		if got := agents.DialogOnScreen(k, strings.Join(c.rows, "\n")); got != "" {
-			t.Errorf("%s: DialogOnScreen = %q, want none", c.name, got)
+		if got := agents.DialogOnScreen(k, strings.Join(c.rows, "\n")); got != (agents.ScreenDialog{}) {
+			t.Errorf("%s: DialogOnScreen = %+v, want none", c.name, got)
 		}
 	}
 }
@@ -87,39 +91,48 @@ func read(t *testing.T, path string) string {
 	return string(b)
 }
 
-// Dialog on today's question screens (kinds/claude/kind/testdata/screens), the session's named rule after the hint:
-// the tabbed question with its free choice empty, the same with typed text in the free choice (found by its place, not
-// its words), and the review tab with no hint are each a question; the same screen with the hint of a permission is a
-// permission, and a trust dialog and a permission with the named rule after their hint keep their type.
+// Dialog on today's question screens (web/src/lib/testdata/questions), the session's named rule after the hint:
+// the tabbed question with its free choice 3 empty, the same with typed text in the free choice 3 (found by its place,
+// not its words: typed), and the review tab with no hint (a question with no free-text choice: Enter there submits the
+// answers) are each a question; the same screen with the hint of a permission is a permission, and a trust dialog and a
+// permission with the named rule after their hint keep their type.
 func TestDialogTabbedQuestion(t *testing.T) {
 	k := claude(t)
-	for _, name := range []string{"claude-question-tabs.txt", "claude-question-typing.txt", "claude-question-last.txt"} {
-		text := read(t, filepath.Join(screenSamples, name))
-		if got := agents.DialogOnScreen(k, text); got != agents.DialogQuestion {
-			t.Errorf("%s: DialogOnScreen = %q, want question", name, got)
+	question := func(free int, typed bool) agents.ScreenDialog {
+		return agents.ScreenDialog{Type: agents.DialogQuestion, Free: free, Typed: typed}
+	}
+	for name, want := range map[string]agents.ScreenDialog{
+		"claude-question-tabs.txt":   question(3, false),
+		"claude-question-typing.txt": question(3, true),
+		"claude-question-last.txt":   question(0, false),
+	} {
+		text := read(t, filepath.Join(questions, name))
+		if got := agents.DialogOnScreen(k, text); got != want {
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 		// the same screen without its named rule: the bottom the old Claude draws
 		rows := strings.Split(strings.TrimRight(text, "\n"), "\n")
-		if got := agents.DialogOnScreen(k, strings.Join(rows[:len(rows)-1], "\n")); got != agents.DialogQuestion {
-			t.Errorf("%s without its named rule: DialogOnScreen = %q, want question", name, got)
+		if got := agents.DialogOnScreen(k, strings.Join(rows[:len(rows)-1], "\n")); got != want {
+			t.Errorf("%s without its named rule: DialogOnScreen = %+v, want %+v", name, got, want)
 		}
 	}
 	named := "─────────────────── obor-kit ob-lead ─"
 	for name, c := range map[string]struct {
 		rows []string
-		want string
+		want agents.ScreenDialog
 	}{
 		"a permission": {[]string{"Do you want to proceed?", "❯ 1. Yes", "  2. No", "",
-			"Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt", named}, agents.DialogPermission},
+			"Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt", named},
+			agents.ScreenDialog{Type: agents.DialogPermission}},
 		"a trust dialog": {[]string{"❯ No, exit", "  Yes, I trust this folder", "", "Enter to confirm · Esc to cancel", named},
-			agents.DialogTrust},
-		"a numbered list under no hint":  {[]string{"  1. Submit answers", "  2. Chat", named}, ""},
-		"the review's choices, not last": {[]string{"❯ 1. Submit answers", "  2. Cancel", "  3. More"}, ""},
+			agents.ScreenDialog{Type: agents.DialogTrust}},
+		"a numbered list under no hint":  {[]string{"  1. Submit answers", "  2. Chat", named}, agents.ScreenDialog{}},
+		"the review's choices, not last": {[]string{"❯ 1. Submit answers", "  2. Cancel", "  3. More"}, agents.ScreenDialog{}},
 		"a hint but no free choice": {[]string{"❯ 1. Red", "  2. Green", "",
-			"Enter to select · Tab/Arrow keys to navigate · Esc to cancel", named}, ""},
+			"Enter to select · Tab/Arrow keys to navigate · Esc to cancel", named}, agents.ScreenDialog{}},
 	} {
 		if got := agents.DialogOnScreen(k, strings.Join(c.rows, "\n")); got != c.want {
-			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, c.want)
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, c.want)
 		}
 	}
 }

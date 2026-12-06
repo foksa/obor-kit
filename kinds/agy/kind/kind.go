@@ -121,8 +121,8 @@ func handle(call string, req []byte, models func() ([]byte, error), store bool, 
 	case "deliver":
 		reply = deliver(in)
 	case "dialog":
-		dialog, ok := Dialog(in.Rows)
-		reply = map[string]any{"ok": ok, "dialog": dialog}
+		d, ok := Dialog(in.Rows)
+		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}

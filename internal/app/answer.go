@@ -22,8 +22,9 @@ import (
 // read of the pane, refused unless its agent is blocked at that read, then every key of the call. A text goes only
 // into a dialog whose type, as the read's note names it or else its kind's rule finds on the pane's screen (one screen
 // read after the pane's, before any key: herdr's blocked status names none), takes one by the kind's facts
-// (agents.Caps.Dialog; wire.DialogAnswer): never a permission or trust dialog, where Enter approves, and never to a lane
-// worker, which takes keys only. The fact owner.answer records the agent, its pane, the keys, the text's length (never
+// (agents.Caps.Dialog; wire.DialogAnswer) and whose screen shows a free-text choice: never a permission or trust
+// dialog, where Enter approves, never a question's tab without one (Claude's review tab, where Enter submits), and
+// never to a lane worker, which takes keys only. The fact owner.answer records the agent, its pane, the keys, the text's length (never
 // the text), the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
 // first request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
@@ -111,23 +112,26 @@ func answerKeys(keys []string, text string) error {
 }
 
 // textAnswerable is the text rule on pane as the answer's read found it, wire.DialogAnswer's (the row's rule too): the
-// dialog's type, the one its note names or else the one its kind's rule finds on its screen (read once, after the
-// pane's read and before any key), must take a text by its kind's facts and the agent's role class; refused (no_text)
-// otherwise, naming why.
+// dialog's type, the one its note names or else the one its kind's rule finds on its screen, must take a text by its
+// kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
+// under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why.
 func textAnswerable(cfg *config.Config, agent, class string, pane port.Pane, screen func() (string, error)) error {
 	var k agents.Kind
 	if found, ok := cfg.Kinds().Lookup(pane.Agent); ok {
 		k = found
 	}
-	dialog, facts := wire.DialogAnswer(class, k, pane.Note, screen)
-	if dialog == "" {
+	d, facts := wire.DialogAnswer(class, k, pane.Note, screen)
+	switch {
+	case d.Type == "":
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's terminal names no dialog type (note %q) and its "+
 			"screen shows none its kind (%s) knows: a text goes only into a question with a free-text choice; nothing "+
 			"is sent", agent, pane.Note, Dash(pane.Agent)))
-	}
-	if !facts.Text {
+	case !facts.Text && d.Type == agents.DialogQuestion && d.Free == 0:
+		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's question (%s) shows no free-text choice on its "+
+			"screen: keys answer it; nothing is sent", agent, Dash(pane.Agent)))
+	case !facts.Text:
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's %s dialog (%s) takes no text: keys answer it; "+
-			"nothing is sent", agent, dialog, Dash(pane.Agent)))
+			"nothing is sent", agent, d.Type, Dash(pane.Agent)))
 	}
 	return nil
 }

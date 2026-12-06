@@ -105,8 +105,12 @@ func sample(t *testing.T, name string) string {
 	return string(b)
 }
 
-// screenSamples are today's Claude Code screens (the session's name drawn in a rule), from this package's directory.
-var screenSamples = filepath.Join("testdata", "screens")
+// screenSamples are today's Claude Code screens (the session's name drawn in a rule), from this package's directory;
+// questions are its tabbed question's, shared with the page's tests (web/src/lib/testdata/questions).
+var (
+	screenSamples = filepath.Join("testdata", "screens")
+	questions     = filepath.Join("..", "..", "..", "web", "src", "lib", "testdata", "questions")
+)
 
 // Chrome on today's box: the named rule above the `❯` row and a plain rule below it (the status rows after) is the
 // box, from the named rule to the end, no draft; a question dialog with the named rule at the screen's bottom (its tab
@@ -126,7 +130,7 @@ func TestChromeNamedRule(t *testing.T) {
 		t.Errorf("claude-box-working: ChromeOf = %+v, %v; want %+v", got, ok, want)
 	}
 	for _, name := range []string{"claude-question-tabs.txt", "claude-question-typing.txt", "claude-question-last.txt"} {
-		b, err := os.ReadFile(filepath.Join(screenSamples, name))
+		b, err := os.ReadFile(filepath.Join(questions, name))
 		if err != nil {
 			t.Fatal(err)
 		}

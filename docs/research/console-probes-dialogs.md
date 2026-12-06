@@ -203,8 +203,10 @@ herdr's `blocked` never carries a note, so on herdr the panel's head has only "W
   | agy | true | true | false |
 
   Digit buttons fit the numbered dialogs and nothing else; the keypad covers the rest.
-- **`dialog.text`:** true only for a question with a free-text choice: Claude, OpenCode, and Codex once opened. False
-  for agy (its write-in needs selecting first) and for every permission and trust dialog. **Never type text into a
+- **`dialog.text`:** true only for a question whose screen shows a free-text choice (`dialog.free`, its digit, read by
+  serve from the screen, under any note): Claude, OpenCode, and Codex once opened. False for agy (its write-in needs
+  selecting first), for Claude's review tab (`1. Submit answers` / `2. Cancel`: Enter submits), and for every
+  permission and trust dialog. **Never type text into a
   permission dialog.** Enter confirms the selected choice, which is an approval, and Codex's letters are shortcuts. The
   answer verb's `text` must be refused unless the dialog is a question; the plan's rule that a lane worker takes keys
   only is right for this reason too.

@@ -2,11 +2,12 @@ import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { dialogChoices } from "../lib/dialog";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
-import AnswerPanel, { NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING } from "./AnswerPanel.svelte";
+import AnswerPanel, { NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING, inTerminal } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
 
 // AnswerPanel in jsdom on the screen probe's dialog samples: choice buttons press their digit, the keypad its keys,
-// digits off leaves the keypad alone, the free-text box comes only with text, the two "can't be seen" lines, the
+// digits off leaves the keypad alone, the free-text box comes only with text on the choice the row names free (serve's
+// read: Claude's typed free row too, never its review tab), the two "can't be seen" lines, the
 // pressed line (once serve took the press) until the next screen event, or the line that the screen has not changed,
 // presses one at a time, and the desktop keys.
 
@@ -16,6 +17,15 @@ const samples = import.meta.glob("../lib/testdata/screens/*-dialog.{ansi,txt}", 
   string,
   string
 >;
+// Claude's tabbed question (the Go rule's samples too): the free-text choice 3 empty, typed, and the review tab.
+const claudeTabs = import.meta.glob("../lib/testdata/questions/claude-question-*.txt", {
+  query: "?raw", import: "default", eager: true,
+}) as Record<string, string>;
+const claudeTab = (name: string): Row[] => {
+  const s = claudeTabs[`../lib/testdata/questions/${name}`];
+  if (s === undefined) throw new Error(`no sample ${name}`);
+  return rows(s, "text");
+};
 const screen = (name: string): Row[] => {
   const s = samples[`../lib/testdata/screens/${name}`];
   if (s === undefined) throw new Error(`no sample ${name}`);
@@ -39,10 +49,13 @@ function held() {
 
 // render mounts the panel; each press records its keys (and text) and takes the next of answers (none left: serve
 // took it at once).
-async function render(over: { rows: Row[]; digits?: boolean; text?: boolean; note?: string; answer?: string }, answers: Promise<boolean>[] = []) {
+async function render(
+  over: { rows: Row[]; digits?: boolean; text?: boolean; free?: number; typed?: boolean; note?: string; answer?: string },
+  answers: Promise<boolean>[] = [],
+) {
   const presses: [string[], string?][] = [];
   const props = $state({
-    note: "question: Colour", digits: true, text: false, busy: false, answer: "", screens: 1, dialog: dialogChoices(over.rows), ...over,
+    note: "question: Colour", digits: true, text: false, free: 0, typed: false, busy: false, answer: "", screens: 1, dialog: dialogChoices(over.rows), ...over,
     press: (keys: string[], text?: string) => {
       presses.push(text === undefined ? [keys] : [keys, text]);
       return answers.shift() ?? Promise.resolve(true);
@@ -184,7 +197,7 @@ describe("AnswerPanel", () => {
   });
 
   test("with text, a free-text choice opens a box sent as the answer's text; other choices still press digits", async () => {
-    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true });
+    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true, free: 4 });
     expect(target.querySelector("form.free")).toBeNull();
     await click(choice(target, "Type your own answer"), "Type your own answer");
     expect(presses).toEqual([]);
@@ -203,6 +216,55 @@ describe("AnswerPanel", () => {
     expect(target.querySelector("form.free"), "emptied after the send serve took: the box closes").toBeNull();
     await click(choice(target, "Blue"), "Blue");
     expect(presses).toEqual([[[], "Purple"], [["3"]]]);
+  });
+
+  test("the free-text choice is the row's: with free 0 a label like `Type something.` presses its digit; a free digit the frame lacks opens nothing", async () => {
+    const { target, props, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true });
+    expect(choice(target, "Type something.").hasAttribute("aria-expanded"), "free 0: no choice opens a box").toBe(false);
+    await click(choice(target, "Type something."), "Type something.");
+    expect(presses).toEqual([[["4"]]]);
+    expect(target.querySelector("form.free")).toBeNull();
+    props.free = 7; // an older frame: no choice 7 on it
+    props.answer = "kept";
+    await flush();
+    expect(choiceButtons(target).some((b) => b.hasAttribute("aria-expanded")), "no choice opens a box").toBe(false);
+    expect(target.querySelector("form.free"), "even a held text opens no box").toBeNull();
+  });
+
+  test("Claude's empty free choice: free 3 opens its box", async () => {
+    const { target, presses } = await render({ rows: claudeTab("claude-question-tabs.txt"), text: true, free: 3 });
+    expect(choice(target, "Type something.").getAttribute("aria-expanded")).toBe("false");
+    await click(choice(target, "Type something."), "Type something.");
+    expect(presses).toEqual([]);
+    expect(target.querySelector("form.free"), "the box opens").not.toBeNull();
+    expect(target.querySelector(".typed"), "nothing typed in the terminal: no line").toBeNull();
+  });
+
+  test("Claude's typed free row: its button and its desktop digit open the box, which says what the terminal holds; 3 is never sent", async () => {
+    const { target, presses } = await render({ rows: claudeTab("claude-question-typing.txt"), text: true, free: 3, typed: true });
+    const typedRow = choice(target, "Keep them for now, not");
+    expect(typedRow.getAttribute("aria-expanded"), "precondition: closed, and it opens a box").toBe("false");
+    await keydown(document.body, "3");
+    expect(presses, "the digit sends nothing").toEqual([]);
+    expect(target.querySelector("form.free"), "the digit opened the box").not.toBeNull();
+    expect(typedRow.getAttribute("aria-expanded")).toBe("true");
+    expect(line(target, "typed")).toBe(inTerminal("Keep them for now, not"));
+    expect(inTerminal("Keep them for now, not")).toBe("In the terminal: Keep them for now, not — a text you send is added after it.");
+    await click(typedRow, "Keep them for now, not");
+    expect(target.querySelector("form.free"), "its button closes it").toBeNull();
+    await click(typedRow, "Keep them for now, not");
+    expect(target.querySelector("form.free"), "and opens it").not.toBeNull();
+    expect(presses).toEqual([]);
+  });
+
+  test("Claude's review tab: free 0, digit buttons only, no box", async () => {
+    const { target, presses } = await render({ rows: claudeTab("claude-question-last.txt"), text: true });
+    expect(choiceButtons(target).map((b) => b.querySelector(".label")?.textContent)).toEqual(["Submit answers", "Cancel"]);
+    expect(choiceButtons(target).some((b) => b.hasAttribute("aria-expanded")), "no choice opens a box").toBe(false);
+    await click(choice(target, "Cancel"), "Cancel");
+    await keydown(document.body, "1");
+    expect(presses).toEqual([[["2"]], [["1"]]]);
+    expect(target.querySelector("form.free")).toBeNull();
   });
 
   test("the keypad: a press is said only once serve took it; a second press while it has no answer is not sent", async () => {
@@ -242,7 +304,7 @@ describe("AnswerPanel", () => {
 
   test("numbered choices: held while a press has no answer (the free-text choice still opens its box); a refused press says nothing", async () => {
     const first = held();
-    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true }, [first.answer]);
+    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true, free: 4 }, [first.answer]);
     await click(choice(target, "Green"), "Green");
     expect(choice(target, "Red").disabled, "the choices are held").toBe(true);
     await click(choice(target, "Red"), "Red");
@@ -259,7 +321,7 @@ describe("AnswerPanel", () => {
 
   test("free-text Send: held while its send has no answer, and while busy says the last answer may still land", async () => {
     const first = held();
-    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true, answer: "Purple" },
+    const { target, props, presses } = await render({ rows: screen("herdr-opencode-dialog.ansi"), text: true, free: 4, answer: "Purple" },
       [first.answer]);
     const send = () => target.querySelector<HTMLButtonElement>("form.free button[type=submit]")!;
     expect(target.querySelector("form.free"), "a held text opens the box").not.toBeNull();
@@ -306,7 +368,7 @@ describe("AnswerPanel", () => {
   });
 
   test("desktop keys outside a box press: 1-9 for a choice on screen, the arrows, Enter and Esc", async () => {
-    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true });
+    const { target, presses } = await render({ rows: screen("herdr-claude-dialog.txt"), text: true, free: 4 });
     await keydown(document.body, "2");
     await keydown(document.body, "ArrowDown");
     await keydown(document.body, "ArrowUp");
