@@ -466,7 +466,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   store-only read of every project about every 300 ms; beside it, about every 2 s, every project's narrow read sends
   `agents` (every project's rows), `attention` (the items) and `unavailable` (`{code, read: "agents", project,
   error}`) per project, each on change. The two reads never wait on each other: a slow project's status delays no
-  cursor. A page holds at most two long requests (the feed, and an agent page's stream) and ends them on `pagehide`. An `unavailable` is sent once
+  cursor. A page holds at most two long requests (the feed, and an agent page's stream) and ends them on `pagehide`, and when it has been hidden for 5 s (they reopen when it is visible again; a write is never ended by it): a browser keeps six HTTP/1.1 connections per host, so open tabs must not hold them all. An `unavailable` is sent once
   per failure spell and invalidates only the read it names; each value is current again at its own next event: the
   first good read after a spell sends status and screen again, even unchanged, and a messages read that recovers with
   nothing new sends a `message` with no rows at the current end. A stream's start refuses as a read does (an HTTP
