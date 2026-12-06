@@ -21,7 +21,9 @@ const StopBound = port.StopBound
 // pane labelled, at its shell:
 // idle/done → the kind's quit (agents.Kind.Stop), the exit dialog closed, wait for the shell; a kind with no quit is
 // terminated. Working/blocked → the kind's interrupt (sendInterrupt: one Escape unless the kind names its keys), wait
-// (≤ Idle, port.StopIdle) for it to go idle, then the same exit (no "left running"); still working after it, or an agent whose quit opens its kind's dialog (background tasks) → FAIL
+// (≤ Idle, port.StopIdle) for it to go idle, then the same exit (no "left running"). A pane the terminal reads idle or
+// done whose screen shows the kind's dialog is blocked (asShown), and a dialog still on the screen after that wait gets
+// the interrupt once more: the quit is never typed into it. Still working after it, or an agent whose quit opens its kind's dialog (background tasks) → FAIL
 // unless force; force → exits anyway after the wait (the kind's Stop.Dialog option when the dialog asks); an agent that
 // ignores the exit is terminated (terminate). The whole stop keeps to StopBound, whatever OBOR_RESTART_WAIT says
 // A stopped agent's probe dir is emptied (project.ClearProbeDir; a failure is said, never the stop's).
@@ -106,13 +108,22 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 	left := func() time.Duration { return max(time.Until(deadline)-kill, 0) }
 	recipe := l.recipeOf(running)
 	restored := false // AfterEscape ran: the interrupted prompt is already cleared
-	if status := t.entry.Status; t.entry.Busy() {
+	if entry := l.asShown(ctx, t); entry.Busy() {
+		status := entry.Status
 		if !force && !escape {
 			return project.Failf("%s is %s (%s)", t.agent, status, hint)
 		}
 		l.sendInterrupt(ctx, t.pane, recipe)
 		idle := min(l.idle(), left())
-		if !l.awaitIdle(ctx, t.pane, idle) {
+		ok := l.awaitIdle(ctx, t.pane, idle)
+		if ok && l.blocked(ctx, t.pane) {
+			// The terminal's word is idle or done, the screen still shows the dialog (a multi-tab dialog, or the free
+			// row's text, takes a second Escape).
+			l.sendInterrupt(ctx, t.pane, recipe)
+			idle = min(l.idle(), left())
+			ok = l.awaitIdle(ctx, t.pane, idle) && !l.blocked(ctx, t.pane)
+		}
+		if !ok {
 			if !force {
 				return needsForce("%s still %s %s after Escape (--force stops it)", t.agent, status, idle)
 			}
@@ -286,6 +297,27 @@ func (l *Launcher) programs(kind string) string {
 // agent that left and any other error are done, as a poll's error would be.
 func (l *Launcher) awaitIdle(ctx context.Context, pane string, d time.Duration) bool {
 	return !port.TimedOut(l.H.WaitStatus(ctx, pane, []string{"idle", "done"}, d))
+}
+
+// asShown is t's pane as the stop reads its status: one read through the launcher's terminal control, which gives an
+// agent its terminal reads idle or done at its kind's dialog as blocked (port.ControlAt, built once in cmd/obor's
+// terminal rows, so restart, drop and serve's stops all read it). A pane the list already shows busy, a read that
+// failed and a read of another agent keep the list's entry.
+func (l *Launcher) asShown(ctx context.Context, t *target) port.Pane {
+	if t.entry.Busy() {
+		return t.entry
+	}
+	if p, err := l.H.Pane(ctx, t.pane); err == nil && p.Agent == t.entry.Agent {
+		return p
+	}
+	return t.entry
+}
+
+// blocked: the agent in pane reads blocked now, as the terminal's control reads it (asShown): after an interrupt the
+// terminal's idle or done with the dialog still on the screen.
+func (l *Launcher) blocked(ctx context.Context, pane string) bool {
+	p, err := l.H.Pane(ctx, pane)
+	return err == nil && p.Agent != "" && p.Status == "blocked"
 }
 
 // finish ends the exited agent's leftovers, if they keep the foreground.
