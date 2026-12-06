@@ -169,6 +169,7 @@ AFFECTED_READS := \
 	-reads 'opencode/**=cmd/obor' \
 	-reads 'pi/**=cmd/obor'
 
+# check-affected always runs TestImportBoundaries over ./internal/checks when its list lacks it (an empty list and the full suite included): an import break must fail the task that made it.
 check-affected:
 	@$(GO_CACHE); \
 	GO="$(GO)" $(GO) run ./tests/budget -missing || exit 1; \
@@ -180,6 +181,10 @@ check-affected:
 	    *) pkgs=$$(printf '%s' "$$a" | tr '\n' ' '); echo "affected: $$(printf '%s\n' "$$a" | grep -c .) package(s): $$pkgs" ;; \
 	  esac; \
 	else echo "affected: full suite (tools/affected failed)"; fi; \
+	case " $$pkgs " in *'/internal/checks '*) ;; \
+	  *) echo "boundary: TestImportBoundaries (./internal/checks)"; \
+	     $(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} -run '^TestImportBoundaries$$' ./internal/checks || exit 1 ;; \
+	esac; \
 	if [ -z "$$pkgs" ]; then echo "go test: 0 pass, 0 fail (no affected Go packages, go test skipped)"; else \
 	  rc=0; out=$$($(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} $$pkgs 2>&1) || rc=$$?; printf '%s\n' "$$out" >&2; \
 	  n=$$(printf '%s\n' "$$out" | grep -c '^ok' || true); f=$$(printf '%s\n' "$$out" | grep -c '^FAIL[[:space:]]' || true); \

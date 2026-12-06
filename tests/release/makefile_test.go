@@ -499,6 +499,9 @@ func TestIntegrationTagRunsInChecksNotInPlainGoTest(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "scratch", "integration_test.go"),
 		"//go:build integration\n\npackage scratch\n\nimport \"testing\"\n\n"+
 			"func TestIntegration(t *testing.T) { t.Fatal(\"the integration tag's test ran\") }\n")
+	// check-affected always tests internal/checks' TestImportBoundaries when its list lacks it: the fixture has the
+	// package (with no test file, so the focused run is green) as the kit does.
+	writeFile(t, filepath.Join(dir, "internal", "checks", "checks.go"), "package checks\n")
 	writeExec(t, filepath.Join(dir, "bin", "go"), `#!/bin/bash
 echo "$*" >> "`+filepath.Join(dir, "go.log")+`"
 case "$1" in
@@ -568,6 +571,9 @@ func TestMakeCheckAffectedCatchesVetError(t *testing.T) {
 	writeFile(t, filepath.Join(dir, "tests", "budget", "main.go"), string(treeFile(t, filepath.Join("tests", "budget", "main.go"))))
 	writeFile(t, filepath.Join(dir, "tools", "affected", "main.go"),
 		"package main\n\nimport \"fmt\"\n\nfunc main() { fmt.Println(\"obor/bad\") }\n") // the affected-list stub
+	// check-affected also tests internal/checks' TestImportBoundaries; the fixture has the package (with no test
+	// file, so the focused run is green) as the kit does.
+	writeFile(t, filepath.Join(dir, "internal", "checks", "checks.go"), "package checks\n")
 	writeFile(t, filepath.Join(dir, "bad", "bad.go"),
 		"package bad\n\nimport \"fmt\"\n\nfunc Wrong() { fmt.Printf(\"%d\\n\", \"not a number\") }\n")
 	cmd := exec.Command("make", "-s", "-C", dir, "check-affected", "GO="+goBin)
