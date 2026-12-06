@@ -397,7 +397,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`, the
   integrator's jobs and verdicts. The lead gets no tools: its chat work goes through the CLI, one request path.
 - `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`)), Stop (the worker's
-  task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, the question hook's parse (`ParseQuestion`: one shape, the caps), whoami.
+  task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, the question hook's parse (`Question`: one shape, the caps), whoami.
 - `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, herdr/opencode plugin, MCP report; it
   starts agents through the launcher's one start (`port.Launcher.Launch`, given setup's placement and refusing rather
   than stopping a running agent; a pane with no `--start` is the same launch with its `NoAgent` option: label the pane and

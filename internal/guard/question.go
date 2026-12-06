@@ -3,8 +3,8 @@ package guard
 // The question hook (`obor hook question`): the agent's CLI is about to show its own structured question in a
 // dialog. One shape at the door, Claude Code's PreToolUse event on AskUserQuestion (tool_use_id, tool_input.questions[]
 // with header, question, options[{label, description}] and multiSelect); OpenCode's plugin and agy's transport
-// rewrite theirs to it. cmd/obor posts what ParseQuestion reads to the project's serve (wire.QuestionReq) and prints
-// nothing: the hook never blocks or fails the agent's call.
+// rewrite theirs to it. cmd/obor posts what Question reads to the project's serve (wire.QuestionReq) and prints nothing:
+// the hook never blocks or fails the agent's call.
 
 import (
 	"encoding/json"
@@ -49,16 +49,10 @@ type questionEvent struct {
 	} `json:"tool_input"`
 }
 
-// ParseQuestion is the structured question on the hook's event input (the neutral shape above), with the session it
-// runs in; an error says why it is not posted: an unreadable event, a subagent's call, no call id, no question, a cap
-// passed, a question or an option with no text, or two questions equal in text and options (the screen could not
-// tell which of the two it shows).
-func ParseQuestion(input []byte) (wire.Question, string, error) {
-	q, ev, err := parseQuestion(input)
-	return q, ev.SessionID, err
-}
-
-// parseQuestion is ParseQuestion with the event it read.
+// parseQuestion is the structured question on the hook's event input (the neutral shape above), with the event it
+// read (its session id, its cwd); an error says why it is not posted: an unreadable event, a subagent's call, no call
+// id, no question, a cap passed, a question or an option with no text, or two questions equal in text and options (the
+// screen could not tell which of the two it shows).
 func parseQuestion(input []byte) (wire.Question, questionEvent, error) {
 	var ev questionEvent
 	if err := json.Unmarshal(input, &ev); err != nil {
@@ -121,7 +115,7 @@ type QuestionPost struct {
 }
 
 // Question is the question hook's post for the event input. ok false: outside an obor project, a config that does not
-// load, no agent name, or a question ParseQuestion does not post.
+// load, no agent name, or a question parseQuestion does not post.
 func Question(input []byte, env project.Env) (QuestionPost, bool) {
 	q, ev, err := parseQuestion(input)
 	if err != nil {

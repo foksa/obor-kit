@@ -107,13 +107,13 @@ func TestParseQuestionOnTheCaptures(t *testing.T) {
 		{"opencode", "ses_db50efd02ffeIP8X7gWVB7Hu2s", throughOpenCode(t, capture(t, "opencode-keys-execute-before.jsonl")),
 			wire.Question{ID: "call_c6733c86096d4e618f9abff3", Questions: full}},
 	} {
-		q, session, err := ParseQuestion(c.event)
+		q, ev, err := parseQuestion(c.event)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
-		if session != c.session || !reflect.DeepEqual(q, c.want) {
-			t.Errorf("%s: session %q, question %+v; want %q, %+v", c.name, session, q, c.session, c.want)
+		if ev.SessionID != c.session || !reflect.DeepEqual(q, c.want) {
+			t.Errorf("%s: session %q, question %+v; want %q, %+v", c.name, ev.SessionID, q, c.session, c.want)
 		}
 	}
 }
@@ -177,7 +177,7 @@ func TestParseQuestionCaps(t *testing.T) {
 		{"a subagent's call", event(func(m map[string]any) { m["agent_id"] = "a1" }, questions(1)...), "a subagent's question"},
 		{"an unreadable event", []byte("{"), "unreadable event: unexpected end of JSON input"},
 	} {
-		_, _, err := ParseQuestion(c.event)
+		_, _, err := parseQuestion(c.event)
 		switch {
 		case c.why == "" && err != nil:
 			t.Errorf("%s: %v; want it posted", c.name, err)
