@@ -1,0 +1,272 @@
+# Question hooks: the agent's own structured question, per kind (owner 12-06)
+
+Question: can the Answer panel (`web/src/ui/AnswerPanel.svelte`) build its question UI from the agent's own structured
+question instead of parsing the screen (`web/src/lib/dialog.ts`)? Per kind: which hook or plugin event sees the question
+tool and with what payload, whether the hook can answer it, the keys that answer it when only keys can, and what obor
+receives today.
+
+- Date: 2026-12-06, macOS. Installed: Claude Code 2.1.337, codex-cli 0.172.0, OpenCode 2.2.0, pi 1.7.0, agy 1.5.25.
+- Method: each CLI's docs and source (cited), obor's own code, and the earlier probes (`docs/research/console-probes-dialogs.md`,
+  `docs/research/agy-probes.md`). **No live probe ran for this doc.** This role's guard denies the terminal-driving commands
+  (herdr, hc, rex) and headless agent runs, and writes only under `docs/research/`; a conformance probe needs code in
+  `tests/conformance/`. The live checks that would settle the open points are listed at the end.
+- Source versions read: Codex `rust-v0.172.0` (the installed tag), OpenCode `v2.2.0` (the installed tag), both from
+  GitHub; pi 1.7.0's installed package (`~/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent`);
+  Claude Code's public docs (`code.claude.com/docs/en/hooks.md`, `agent-sdk/user-input.md`, fetched today). Claude Code
+  and agy are closed source: their facts are from docs and probes.
+
+## Answer
+
+| Kind | Structured question before the dialog? | Hook/plugin can answer it? | Key fallback |
+|---|---|---|---|
+| **claude** | **Yes.** `PreToolUse` on `AskUserQuestion`: `questions[]` with `question`, `header`, `options[{label, description}]`, `multiSelect`. Fires before the dialog; carries `tool_use_id`. | **Yes**, documented: `permissionDecision: "allow"` + `updatedInput` = the original `questions` + `answers` (question text → label; free text as the value; multi-select labels joined by `", "` or an array). The hook then runs the tool with no prompt. Hook timeout defaults to 600 s. The terminal dialog's behaviour while the hook waits, and after it answers, is **not probed**. | Digits and arrows, tab row, a Review tab (below). |
+| **codex** | **Yes, by hook.** `PreToolUse` with tool name `request_user_input` (a plain function tool; matcher on its name): `{questions:[{id, header, question, options:[{label, description}]}]}`. No `multiSelect`: single choice plus an always-added free-form "Other". Only in Plan mode (blocking) or, behind an under-development flag, Default mode (non-blocking). Needs a Codex hook: obor's Codex kind has `hooks: none` today. | **No.** A `PreToolUse` hook can only continue, rewrite the arguments or block with a reason the model reads; the answer comes from the TUI through the session's `request_user_input` call, which no hook reaches. | Digits, Enter, `tab`, typed text. |
+| **opencode** | **Yes, already in obor's plugin.** `ctx.tool.hook("execute.before")` sees `{tool:"question", input:{questions:[{question, header, options:[{label, description}], multiple?}]}, sessionID, id}`; the server also publishes a `form.created` event (`Form.Info`, `metadata.kind:"question"`, fields `q0…`). | **Yes, by the plugin, unprobed:** `ctx.tool.transform` offers `editor.update("question", …)` and `editor.add`, so the plugin can replace the tool's `execute` and return `{answers:[[…],…]}` itself. The server's own `POST /api/session/:sessionID/form/:formID/reply` `{answer:{q0:"Green"}}` exists, but the plugin's context has no form client. | Digits, arrows, tab, Enter, typed text. |
+| **pi** | **No built-in question tool.** pi 1.7.0 ships none; `ctx.ui.select/input/confirm/custom` are for extensions, and `ui_prompt_start` gives only `kind` and `title`. A question exists only if an extension registers a tool (pi's own `questionnaire.ts` example does). | **Only for a tool obor's extension registers itself**: the extension owns the dialog and can dismiss or resolve it (`ExtensionUIDialogOptions.signal`). Nothing for a user's question extension. | None: pi draws no dialog obor can describe. |
+| **agy** | **Yes.** `PreToolUse` on `ask_question` (seen, agy 1.5.17): `{"questions":[{"question","options":["(Recommended) yes","no"],"is_multi_select":false}]}`. Options are plain strings (no descriptions, no header). Fires before the dialog. The transport already receives it (`*` matcher). | **No answer.** agy's hook answers are `allow`, `deny` (+ `reason` the model reads), `ask`, `{}` (a deny). `allow` still shows the dialog in default mode. | Digits, arrows, Enter; "Write-in…" needs selecting first. |
+
+Verdict for the panel: three kinds (Claude, OpenCode, agy) deliver the structured question before the dialog, and
+Codex can once it gets a hook. Only **Claude** has a documented answer-by-hook, and only **OpenCode** an answer path
+through the plugin (to be probed). For every kind the answer by keys must stay: it is the only path that works whichever
+way the question was shown, and for Codex and agy it is the only path at all.
+
+A fallback that needs no probe and exists in Claude, Codex and agy: a `deny` carrying the user's answer as its reason
+(`"The user answered: Green"`). The model reads the reason as the tool's error; the dialog never shows. It works but it
+records a tool failure, not an answer, so a model may retry or comment on it. Treat it as a last resort, not a design.
+
+## What obor receives today, and the smallest addition per kind
+
+How hooks reach obor: each CLI's hook runs `obor hook <name>` (`cmd/obor/main.go:287-318`, `hookRun`), which dials the
+project's serve over the wire (`registerInbox`, `guard.*`); a hook can post a fact and wait for serve's reply.
+
+| Kind | Today | Smallest addition |
+|---|---|---|
+| **claude** | `hooks/hooks.json:7-10`: `PreToolUse` matcher `Bash\|Edit\|Write\|NotebookEdit` → `obor hook pre-tool-use` → `guard.Run`, which treats every tool other than `Bash`, `mcp`, `unguarded` as an edit (`internal/guard/guard.go:102-111`). `AskUserQuestion` never reaches obor. The dialog is read only from the screen (`kinds/claude/kind/dialog.go`). | A second `PreToolUse` group, matcher `AskUserQuestion`, running a new hook name (not `pre-tool-use`: the guard would run its edit rule on it) that posts `{agent, session_id, tool_use_id, questions}` to serve. For an answer from the web the same hook waits for serve's reply (up to a bound under its `timeout`, set explicitly in `hooks.json`) and prints the `allow` + `updatedInput` JSON; on no answer it exits 0 with no output and the dialog shows as today. Add `PostToolUse` on `AskUserQuestion` (`tool_response`) to know when it was answered, whoever answered. |
+| **codex** | `kinds/codex/kind/kind.go:139`: `"hooks": "none"`; nothing from Codex's hooks. The rollout (`~/.codex/sessions/…jsonl`, read by `kinds/codex/kind/messages.go`) would hold the `function_call` `request_user_input` with its arguments, but no rollout I found has one, so that is unverified. | Either a Codex hook file (`.codex/hooks.json`, per-project: loaded only for a trusted project, the hook definition's hash reviewed and trusted, `--dangerously-bypass-hook-trust` skips it; docs: `developers.openai.com/codex/hooks`) with a `PreToolUse` matcher `request_user_input` that only posts the payload (answers nothing), or reading the call from the rollout. Both are large for a one-way feed: the hook adds Codex's hook-trust machinery to every Codex agent. |
+| **opencode** | `opencode/obor.js:149`: `question` is in `PASS`, so `toolEvents` makes no event for it; `opencode/obor.js:883` hook `execute.before` already receives the call (tool name, `input`, `sessionID`, `id`) and drops it. | In that hook, when `call.tool === "question"`, post `{session_id, call id, questions}` to serve (a new `obor hook question`). To answer from the web, `ctx.tool.transform(e => e.update("question", t => { …replace t.execute… }))`. |
+| **pi** | `pi/obor.js` registers `pi.on(...)` handlers for tool, session and prompt events (`pi/obor.js:682-832`); no question. | Nothing unless obor decides to give pi a question tool: `registerTool` an `ask_question` in `pi/obor.js` whose `execute` posts to serve and shows `ctx.ui.select` with `signal`, resolving on whichever answers first. That is a feature (a new tool the model must be told about), not a hook. |
+| **agy** | `kinds/agy/kind/hook.go:95`: `"ask_question": passTool` (the transport answers `ask`, runs no obor hook); `HooksFile` matcher `*` (`hook.go:58-69`) so the event already reaches the transport. | In the transport, map `ask_question` to the same new `obor hook question` (post only: `{"decision":"ask"}` is the answer, so the dialog shows). agy's hook timeout is 30 s (`HookTimeoutSeconds`), so it cannot wait for a person; no answer by hook. |
+
+## 1. Claude Code
+
+**Event.** `PreToolUse` matches `AskUserQuestion` by name (hooks reference, "PreToolUse": "Matches on tool names … `AskUserQuestion`, and
+`ExitPlanMode`"; `#### PreToolUse input`: `tool_name`, `tool_input`, `tool_use_id`, plus the common fields `session_id`,
+`transcript_path`, `cwd`, `permission_mode`, `hook_event_name`).
+
+**Payload** (`#### PreToolUse` → `##### AskUserQuestion`; `agent-sdk/user-input.md` "Question format"):
+
+```json
+{"questions":[{"question":"Which framework?","header":"Framework",
+  "options":[{"label":"React","description":"Component library"},{"label":"Vue","description":"Progressive framework"}],
+  "multiSelect":false}]}
+```
+
+- 1 to 4 questions, 2 to 4 options each; `header` at most 12 characters; `multiSelect` optional.
+- `options[].preview` exists only when the session sets `toolConfig.askUserQuestion.previewFormat` (SDK option): absent in
+  a TUI session.
+- `answers` is not set by Claude. Not available in subagents (`user-input.md`, "Limitations").
+- There is no free-text field in the payload: the dialog adds "Type something." and "Chat about this" itself
+  (`kinds/claude/kind/dialog.go`, `console-probes-dialogs.md` Q2).
+
+**Answer by hook** (documented): "Tools that require user interaction" in the hooks reference: return
+`permissionDecision: "allow"` with `updatedInput` holding the original `questions` and an `answers` object; "Returning
+`"allow"` alone is not sufficient". Answer shapes (`user-input.md`, "Response format"):
+
+- key: the question's `question` text; value: the option's `label`;
+- multi-select: an array of labels, or the labels joined with `", "`;
+- free text: the user's text as the value (not the word "Other");
+- `response`: a general reply that is no answer to any question; Claude then reads "The user responded: …".
+
+The hook may take as long as its `timeout` (default 600 s for `command` hooks, hooks reference, "Hook handler fields"):
+set it in `hooks.json`, as obor's other hooks set 10 to 15 s. The same page's "Defer a tool call for later" is `-p`
+only (not for the TUI).
+
+**What happens to the terminal dialog**: the docs say the tool "runs without prompting". A running PreToolUse hook
+holds the tool before the dialog exists, so while it waits **no dialog is up** and the screen shows a working turn; a
+hook that returns no opinion (exit 0, empty) lets the dialog come up as today. Neither has been seen live. Two things the
+panel must not assume until probed: that the pane's status reads `blocked` during the wait (it likely reads `working`),
+and that the screen shows nothing while the hook waits.
+
+**Keys** (probed: `console-probes-dialogs.md` Q2; hint rows and tabs `kinds/claude/kind/dialog.go`):
+
+| Form | Keys |
+|---|---|
+| Single question, single choice | the choice's digit answers at once (the probe: `2` → Green). Down + Enter also works. |
+| Free text | type the text, Enter (the "Type something." row takes typed text; its digit is `free`, which `serve` reads from the screen). |
+| Dismiss | Esc: no answer, the turn ends. |
+| Several questions | a tab row `←  ☐ Defaults  ☐ Release  ✔ Submit  →`; the bundle's state names (`next-question`, `prev-question`, `shouldAdvance`, `isMultiSelect`, `hideSubmitTab`, `Review your answers`, `Submit answers`) show an answer advances to the next tab, and the last tab is a review with `1. Submit answers` / `2. Cancel` (`kinds/claude/kind/dialog.go` reviewTab). Left/right (the hint says "Tab/Arrow keys to navigate") moves between tabs. |
+| Multi-select | the dialog prints "(Select all that apply)" (bundle string); how a choice is toggled (digit, space or Enter) and how it advances is **not probed**. |
+| Free text across tabs | typing edits the "Type something." row in place; a question with typed text shows `ctrl+g to edit in Vim` in the hint. |
+
+A form answer for Claude is therefore: per question, its choice digit (single), or its text + Enter; then, at the review
+tab, `1`. That is derivable from the structured question (the option's index + 1); the dialog's own order is the payload's
+order plus "Type something." and "Chat about this" (`free` finds it by place).
+
+## 2. Codex
+
+**Tool.** `request_user_input` (`codex-rs/core/src/tools/handlers/request_user_input_spec.rs:9`), registered as a plain
+function tool whose handler is `RequestUserInputHandler` (`handlers/request_user_input.rs:24-43`). Schema
+(`request_user_input_spec.rs:16-89`): `questions[]` of `{id (snake_case), header (≤12 chars), question, options[{label,
+description}]}`, "Prefer 1 and do not exceed 3", options "2-3 mutually exclusive choices… the client will add a free-form
+'Other' option". `normalize_request_user_input_tool_args` (`:105-121`) refuses a question with no options and sets
+`is_other = true`. No `multiSelect`; `isSecret` exists in the protocol struct (`codex-rs/protocol/src/request_user_input.rs:15-29`).
+
+**Availability.** `request_user_input_unavailable_message` (`request_user_input_spec.rs:91-103`): only in the collaboration modes
+the handler is built with (Plan mode; Default mode only with the `default_mode_request_user_input` feature, "under
+development", default off: `codex-rs/features/src/lib.rs:444`, `:2193-2197`). The event's `isBlocking` is `mode == Plan`
+(`handlers/request_user_input.rs:81-85`). Inference, not run: the "held behind ⇧←" Codex question of the probe
+(`console-probes-dialogs.md`) is a non-blocking Default-mode question; Plan mode blocks.
+
+**Hook.** `PreToolUse` runs for it: the trait's default `pre_tool_use_payload` returns the tool name and the JSON arguments
+for any function tool (`codex-rs/core/src/tools/registry.rs:177-186`), and `apply_pre_tool_use` (`registry.rs:1174-1215`)
+is called by the dispatcher for every tool (`registry.rs:901`). Docs: "Other local function tools: Yes … Match the function
+tool name, such as `update_plan`" (`developers.openai.com/codex/hooks`, "Tool coverage"). Payload: the common fields
+(`session_id`, `transcript_path`, `cwd`, `turn_id`, `permission_mode`, `model`) plus `tool_name: "request_user_input"`,
+`tool_input: {questions:[…]}`.
+
+**Answer by hook: no.** The outcomes of `run_pre_tool_use_hooks` are `Blocked(reason)` (an error returned to the model,
+`registry.rs:1197-1198`) or `Continue{updated_input}`, which rebuilds the call's arguments
+(`registry.rs:1199-1213`, `with_updated_function_input` `:213-`): the handler then still calls
+`session.request_user_input(…)` and waits for the TUI's answer (`handlers/request_user_input.rs:87-94`). No input field
+carries an answer. Result text to the model is `{"answers":{"<question id>":{"answers":["<label>", "user_note: <text>"]}}}`
+(`protocol/src/request_user_input.rs:44-52`, `mod.rs:848-889`).
+
+**Other structured routes.** The app-server protocol has `item/tool/requestUserInput`
+(`app-server-protocol/schema/typescript/v2/ToolRequestUserInput*.ts`): the TUI is an app-server client, and a client
+that answers is the real answer-by-protocol path, but obor drives the TUI in a terminal, not a client. Not explored.
+
+**Keys** (`codex-rs/tui/src/bottom_pane/request_user_input/mod.rs`, tag `rust-v0.172.0`; the probe's screens agree for the
+single question):
+
+| Form | Keys |
+|---|---|
+| Open a held (Default-mode) question | `shift+left` (probe: "⇧← to answer"); `⇧→` returns to the prompt. |
+| Single choice | the choice's digit 1-9 selects, commits and advances/submits (`:354-364`, `:1366-1373`). Up/Down (or `k`/`j`) move, Space or Enter commits. |
+| Free text ("Other", digit = options + 1, label in the source "None of the above", drawn "Other" in the probe's 0.172.0 screen) | Enter on the Other row, or `tab` on any selected row, moves to the notes box; type, Enter commits (`:1348-1359`). A digit on the Other row commits "Other" with no note and advances (`:1367-1373`): use Enter, not the digit. Answer: `[label, "user_note: text"]`. |
+| Several questions | Left/Right (or `h`/`l`) move between questions (`:1272-1310`); Enter/digit on the last submits, or opens "Submit with unanswered questions?" (`Go back`) when some are unanswered (`:848-860`, `:65-69`). |
+| Dismiss | Esc closes notes first, then the interrupt key interrupts the turn (`:1215-1226`). |
+| Multi-select | none: Codex has no multi-select. |
+
+## 3. OpenCode
+
+**Tool.** `question` (`packages/core/src/tool/plugin/question.ts`, v2.2.0, `:10`). Input (`:23-25`; item `Question.Prompt`,
+`packages/schema/src/question.ts`): `questions[]` of `{question, header (≤30), options[{label, description}], multiple?}`.
+"A 'Type your own answer' option is added automatically" (`:19`). Output `{answers: string[][]}`; the model reads
+`User has answered your questions: "<q>"="<a, b>" …` (`:38-46`); a dismissal is `CancelledError` ("The user dismissed
+this question", `:32-36`, `:97`).
+
+**Form and events.** `execute` calls `Form.ask` with `title: "Questions"`, `metadata.kind: "question"` and one field per
+question: key `q<i>`, type `string` (single) or `multiselect`, `options[{value=label, label, description}]`, `custom: true`
+(`:62-86`, `:119-132`). `Form.create` publishes `form.created` (`packages/core/src/form.ts:145`; events
+`form.created`/`form.replied`/`form.cancelled`, `packages/schema/src/form.ts:173-177`). Answer shape:
+`Form.Answer = Record<key, string | number | boolean | string[]>` (`schema/src/form.ts:149-160`), so `{q0:"Green"}`,
+`{q1:["A","B"]}`. A free-text answer is the typed string in the same slot.
+
+**Plugin hooks that see it** (opencode 2.2.0 `Context`, `packages/plugin/src/promise/plugin.ts:26-58`):
+
+- `ctx.tool.hook("execute.before", …)` with `{tool, sessionID, agent, messageID, id, input}` (`packages/plugin/src/promise/tool.ts`,
+  `ToolHooks`); it may throw to reject the call (the model reads the message). **Obor's plugin already runs this hook**
+  (`opencode/obor.js:883`) and drops `question` (`PASS`, `:149`).
+- `ctx.event.subscribe({types})` (`obor.js:938`) with `"form.created"` in the types; the event's data holds the whole
+  `Form.Info` with `id`. `EVENT_TYPES` (`obor.js:539-551`) has no form type today.
+- No form domain in `Context`: the plugin cannot call `Form.reply`.
+
+**Answer by plugin (unprobed).** `ctx.tool.transform(editor => editor.update("question", t => …))` ("Updates an existing tool;
+missing IDs are ignored", `packages/plugin/src/promise/tool.ts`, `ToolEditor`) lets the plugin wrap or replace `execute`
+(`Info.execute(input, context) => Promise<Result>`). A replacement that asks serve and returns `{output:{answers},
+content}` answers the model with no form and no terminal dialog; a wrapper that races the original against serve keeps the
+terminal dialog and needs a way to cancel the form (none in the context). Alternatively the server's HTTP API
+(`packages/protocol/src/groups/session.ts:768`, `POST /api/session/:sessionID/form/:formID/reply`, payload `{answer}`; the
+list/get/cancel routes sit beside it) answers any form, but the lane runs `opencode --auto --standalone` (own server) and
+no address reaches the plugin in what I read. Unprobed.
+
+**Keys** (probed for the single question: `2` answers; Esc dismisses; text + Enter answers `console-probes-dialogs.md`;
+the form's source: `packages/tui/src/mini/footer.form.tsx:243-300`; **this file is the "mini" footer, not shown to be the
+main TUI**, so multi-select behaviour is from it and unprobed):
+
+| Form | Keys |
+|---|---|
+| Single question, single choice | the digit 1-9 picks and submits (`choose`, `:283-286`; `formSingle` submits at once). Up/Down/`j`/`k` move; Enter chooses. |
+| Free text ("Type your own answer", digit = options + 1) | the digit (or Enter on it) opens the edit box; type, Enter commits (`commitInput`, `:164-173`); submits at once for one question. |
+| Multi-select | digits or Enter toggle (`choose` returns without submitting when `multiple()`); `tab`/Right moves to the next question, then a confirm page; **Enter on the confirm page submits** (`:271-274`). |
+| Several questions | `tab`/`l`/Right next, `shift+tab`/`h`/Left previous; the last step is a confirm page `enter submit   esc dismiss`. |
+| Dismiss | Esc cancels the form (`:247-251`). |
+
+## 4. pi
+
+- pi 1.7.0 has **no question tool.** `grep` of the package's docs and examples finds `question.ts` and `questionnaire.ts`
+  only as extension examples (`examples/extensions/README.md:36-37`); `docs/extensions.md:3291-3292`.
+- `ui_prompt_start` / `ui_prompt_end` (`docs/extensions.md:698-714`) are notifications when an extension opens
+  `select/confirm/input/editor/custom`: `event.kind` (`select|confirm|input|editor|custom`) and `event.title`; no options.
+  `select()`'s dialog options accept an `AbortSignal` ("programmatically dismiss the dialog",
+  `dist/core/extensions/types.d.ts:40-50`), `blockedKind` (`permission|question|auth`), and `timeout`. pi reports
+  `select`/`input` to the terminal as program status "question" and `confirm` as "permission"
+  (`docs/extensions.md`, "Program Status Kind"), which is the `blocked` obor reads (OSC 7501).
+- A tool's input is visible to `pi.on("tool_call", …)` (`docs/extensions.md:973-1010`, can block or mutate `input`), so an
+  extension that registers its own question tool is seen there with its own payload. That tool's shape is the extension's.
+- The probe found no pi dialog and no question tool (`console-probes-dialogs.md`, "pi has no dialogs").
+- Keys for a user's extension dialog: `ctx.ui.select` is a list (up/down, Enter); `questionnaire.ts` is a tab bar. obor
+  cannot know either.
+
+Recommendation: pi is `structured no, answer-by-hook no, no key fallback`; the panel offers the keypad only.
+
+## 5. agy
+
+- `ask_question` PreToolUse payload (`docs/research/agy-probes.md:843`, agy 1.5.17): `{"questions":[{"question":"Do you
+  want to continue?","options":["(Recommended) yes","no"],"is_multi_select":false}]}`; "the hook ran before the dialog".
+  Options are strings only: no descriptions, no header, no free-text field. The dialog adds a "Write-in..." row
+  (`console-probes-dialogs.md`, agy question).
+- The hook's answers: `{"decision":"allow"|"deny"|"ask", "reason"}`; `{}`, `""`, a non-zero exit or a 30 s timeout deny
+  (`agy-probes.md:173-178`). `allow` shows agy's own permission prompt in default mode. Nothing carries an answer.
+  `PreInvocation` can `injectSteps` a system message, which is not an answer to a pending tool call.
+- Keys (probed, herdr only: `console-probes-dialogs.md`): the digit answers at once; down + Enter and Esc ("Skip");
+  typed text + Enter does **not** reach "Write-in…" (Enter picks the selected choice), so a write-in needs the Write-in
+  row selected first (its digit, then typing was not probed). Multi-select (`is_multi_select: true`) keys: not probed.
+
+## Design implications for the Answer panel
+
+1. A **pending-question record** in serve, keyed by agent + the CLI's call id (`tool_use_id`, OpenCode's `id`, agy has
+   none, Codex has `call_id`/`turn_id`), holds the structured question. The panel builds its form from it when present
+   and otherwise falls back to `dialog.ts`'s screen read. The screen rule stays: it is the only source for Codex (until it
+   has a hook), pi and trust/permission dialogs.
+2. **Answering by keys is derivable from the structured question** for every kind: the option's index + 1 is its digit
+   in Claude, Codex, OpenCode and agy (Claude and agy add their extra rows after the options; Codex and OpenCode add
+   theirs after the options too), so serve can turn `{question → label}` into the digit(s) above. The one thing the
+   order does not give is the free-text row's digit: `options + 1` for Codex and OpenCode, and Claude's "Type something."
+   sits at `options + 1` as well (`dialog.go` finds it by place), agy's "Write-in…" at the same index but needs a
+   select first. The panel's existing `free`/`digit` model already holds this.
+3. A hook that **blocks to wait for the web** replaces the terminal dialog for the wait, so it is only safe with a bound
+   and an exit to the dialog: Claude's 600 s default and the "no output = dialog as today" exit make that possible; agy's
+   30 s and Codex's no-answer make a waiting hook unusable there.
+4. The status a terminal shows while a PreToolUse hook waits is probably `working`, not `blocked`; serve would carry the
+   pending question itself (a needs-you item) instead of reading `blocked` off the pane.
+5. Multi-select is Claude, OpenCode and agy only; Codex has none. Option descriptions: Claude, Codex and OpenCode carry
+   them; agy does not.
+
+## Not verified (and what it takes)
+
+All need a live scratch session; this role cannot run one (`tests/conformance` code is outside its write list, herdr/hc/rex
+commands and headless runs are denied). A task for the lead: a `make conformance TIER=live KIND=question` probe per kind
+in a throwaway session, reusing `tests/conformance/live_dialogs.go`'s harness (`dlgRun`).
+
+1. **Claude**: that an `AskUserQuestion` PreToolUse hook's `allow` + `updatedInput` answers the TUI dialog with no dialog
+   ever drawn; the pane status while the hook waits; whether `PermissionRequest` fires for it; multi-select, tab and Review
+   keys (one run with a 2-question, one multi-select call).
+2. **Codex**: that a `.codex/hooks.json` `PreToolUse` matcher `request_user_input` fires in 0.172.0 with the payload above;
+   what Plan vs Default mode shows; the real label of the free row ("Other" vs "None of the above"); whether the rollout
+   records the call before the dialog.
+3. **OpenCode**: that `execute.before` receives `question` with its `input`; that `form.created` reaches `ctx.event.subscribe`;
+   that `ctx.tool.transform` + `editor.update("question", …)` can replace `execute` and the TUI shows no form; whether the
+   plugin can reach the server's URL for `form.reply`; the main TUI's multi-select keys.
+4. **agy**: multi-select and write-in keys; whether `ask_question` is offered in `--mode accept-edits` and auto mode.
+5. **pi**: nothing to probe unless obor decides to register a question tool.
+
+## Concerns
+
+- **The question's two sources can disagree.** A hook-fed structured question and the screen-parsed dialog describe the
+  same event; serve needs one rule for which wins (the screen is truth for what is on screen, the hook for what the agent
+  asked), or the panel shows a form whose digits do not match the dialog. Recommendation: use the hook's question for the
+  form's text and options, the screen only to confirm a dialog is up and to find the free row's digit.
+- **Codex's hook needs Codex's hook trust.** A per-project `.codex/hooks.json` is skipped until its hash is reviewed
+  and trusted in the TUI; for a read-only feed that is a poor trade. Reading the rollout, or leaving Codex on the screen
+  rule, avoids it.
