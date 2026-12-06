@@ -197,7 +197,9 @@ func (wk walk) next(cur agents.ScreenQuestion, i int) (agents.KeyAction, bool) {
 // the last read (agents.NextKey), sent through the Answerer, whose check is the same rule on its own read (so the
 // pane's blocked status and the frame are proved again at the key); then the screen read every walkPoll until the
 // action took (agents.KeyTook: the same action is never sent twice on one read, a stale read only waits), the pane
-// leaves blocked or shows another dialog, or walkWait passes. sent: the actions that went out; why: the walk stopped
+// leaves blocked or shows another dialog, or walkWait passes. An action after the first that Answer refuses because the
+// pane is not blocked, with the dialog still on screen, waits for the pane to read blocked again (blockedAgain) and
+// goes out then, its frame checked as always; a pane that stays not blocked ends the walk. sent: the actions that went out; why: the walk stopped
 // before the dialog ended after an action that could end it (one on the last question, or the last step's Enter): no
 // progress, a dialog that closed early or went back, a state the rule names nothing for, walkActions actions, the
 // bound ("": done). err: the first action was refused (nothing sent): its refusal (gone, mismatch, the terminal's).
@@ -230,7 +232,15 @@ func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, w
 		if act.Key != "" {
 			send.Keys = []string{act.Key}
 		}
-		if went, err := wk.r.Answer(ctx, wk.pane, send, check); !went {
+		went, err := wk.r.Answer(ctx, wk.pane, send, check)
+		if !went && sent > 0 && port.NotBlocked(err) {
+			if wk.blockedAgain(ctx) {
+				went, err = wk.r.Answer(ctx, wk.pane, send, check)
+			} else {
+				err = fmt.Errorf("the agent stopped reading as blocked for %s while its dialog is still up", walkWait)
+			}
+		}
+		if !went {
 			if sent == 0 {
 				return 0, "", firstRefused(err)
 			}
@@ -290,6 +300,29 @@ func (wk walk) took(ctx context.Context, prev agents.ScreenQuestion, i int, act 
 			return agents.ScreenQuestion{}, false, fmt.Errorf("the screen showed no progress in %s", walkWait)
 		}
 	}
+}
+
+// blockedAgain waits for the pane to read blocked again after an action after the first was refused for it (herdr can
+// read agy's open dialog as working for a moment): the pane read every walkPoll for up to walkWait, within the walk's
+// bound. False: it did not (still another status, no agent, a read that failed, or the bound ended). The action goes
+// out only through Answer, which reads the status and the frame again at its key.
+func (wk walk) blockedAgain(ctx context.Context) bool {
+	start := time.Now()
+	for time.Since(start) < walkWait {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(walkPoll):
+		}
+		p, err := wk.rd.Pane(ctx, wk.pane)
+		if err != nil || p.Agent == "" {
+			return false
+		}
+		if p.Status == "blocked" {
+			return true
+		}
+	}
+	return false
 }
 
 // firstRefused is the refusal of a walk's first action, nothing sent: the pane no longer blocked is gone, the screen
