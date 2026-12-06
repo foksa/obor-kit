@@ -439,7 +439,8 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked); without
   `project` it is every registered project's rows, each naming its project (a project whose serve is down gives its
   rows without status; one whose read fails is left out). `/api/v1/attention` is every project's needs-you facts in
-  force and agents waiting on the owner, newest first. `/api/v1/agent/screen?…&lines=` is the pane's last lines (60
+  force and agents waiting on the owner, newest first; a waiting item carries `blocked` when its agent is at a
+  dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count). `/api/v1/agent/screen?…&lines=` is the pane's last lines (60
   by default) as text, the styled form it was read from with its format (`ansi`, `vt`, `text`) and the TUI's input area
   (`chrome`, by the kind's rule; absent when it cannot be told); lines over the viewport are the plain text read.
   `/api/v1/agent/messages?…&before=&limit=` is the page of the agent's transcript that ends at `before` (absent: the
