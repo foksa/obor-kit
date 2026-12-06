@@ -1,7 +1,8 @@
-// The Answer panel's question form as rules: the question a blocked row carries (serve holds it, the screen shows its
-// first question untouched), the owner's choices per question, when the form is complete, the answer verb's body, the
-// panel's state per question id (which face, what serve's reply left), and the panel's lines. Pure: the slot holds the
-// state and the form draws it.
+// The Answer panel's question form as rules: the question a blocked row carries (serve holds it and the screen shows
+// one of its questions; start: the dialog is at its start) and how a question ended (asked), the owner's choices per
+// question, when the form is complete, the answer verb's body, the panel's state per question id (which face, what
+// serve's reply left), the Answered card's rows, and the panel's lines. Pure: the slot holds the state and the form
+// draws it.
 import type { AgentRow } from "../client/types";
 
 // QuestionOption is one option the agent offers: its label and its description ("" for agy).
@@ -21,9 +22,12 @@ export interface Question {
   own: boolean;
 }
 
-// RowQuestion is a blocked row's question: the tool call's id and its questions in the agent's order.
+// RowQuestion is a blocked row's question: the tool call's id, whether the dialog is at its start (start: its first
+// question showing, nothing ticked, no own text, not a review step; the form's walk starts only there), and its
+// questions in the agent's order.
 export interface RowQuestion {
   id: string;
+  start: boolean;
   questions: Question[];
 }
 
@@ -52,7 +56,8 @@ function questionItem(v: unknown): Question | null {
 }
 
 // questionOf is the question row carries while it is blocked (null: none, so the panel shows its keys face). A
-// question that does not read as the contract's shape, or is past serve's caps, is none too.
+// question that does not read as the contract's shape, or is past serve's caps, is none too; a start that is not true
+// is false.
 export function questionOf(row: AgentRow | null): RowQuestion | null {
   if (row?.status !== "blocked") return null;
   const v = (row as { question?: unknown }).question;
@@ -64,7 +69,21 @@ export function questionOf(row: AgentRow | null): RowQuestion | null {
     if (!item) return null;
     questions.push(item);
   }
-  return { id: v.id, questions };
+  return { id: v.id, start: v.start === true, questions };
+}
+
+// Asked is how a posted question ended, as a row carries it for a while after: its id and whether serve sent an answer
+// into the pane just before (web) or not (terminal).
+export interface Asked {
+  id: string;
+  how: "web" | "terminal";
+}
+
+// askedOf is row's word on how a question ended (null: none, or not that shape), whatever its status.
+export function askedOf(row: AgentRow | null): Asked | null {
+  const v = (row as { asked?: unknown } | null)?.asked;
+  if (!isRecord(v) || typeof v.id !== "string" || v.id === "" || (v.how !== "web" && v.how !== "terminal")) return null;
+  return { id: v.id, how: v.how };
 }
 
 // Choice is one question's answer as the form holds it: the chosen options' indices (0-based, ascending), the own
@@ -141,40 +160,82 @@ export function bodyOf(q: RowQuestion, choices: Choice[]): QuestionAnswers {
   };
 }
 
-// Fallen is why a question shows the keys face with no way back to its form: the screen did not show the question
-// (mismatch), not all answers went in (partial), or the question closed before the first key or another send ran
-// (closed: serve's gone or busy).
+// AnsweredRow is one question of the Answered card: its name (its header, else its text) and its answer as sent (the
+// chosen labels in order, then an own answer marked as the owner's).
+export interface AnsweredRow {
+  name: string;
+  answer: string;
+}
+
+export const OWN_MARK = " (your own)";
+
+// answeredRows is the Answered card's rows for choices as bodyOf sends them.
+export function answeredRows(q: RowQuestion, choices: Choice[]): AnsweredRow[] {
+  const body = bodyOf(q, choices);
+  return q.questions.map((item, i) => {
+    const a = body.answers[i];
+    const parts = a.options.map((o) => item.options[o]?.label ?? "");
+    if (a.text) parts.push(a.text + OWN_MARK);
+    return { name: item.header || item.question, answer: parts.join(", ") };
+  });
+}
+
+// Fallen is what a reply left on a question's form: the dialog changed before the first key (mismatch: nothing went
+// in, so the form comes back at the start), not all answers went in (partial: keys went in from here, so the keys face
+// finishes it, no form again), or the question closed before the first key or another send ran (closed: serve's gone
+// or busy).
 export type Fallen = "" | "mismatch" | "partial" | "closed";
 
-// Form is the panel's state for one question id, held for the page's life: the choices, whether the owner chose the
-// keys face (keys), what a reply left (fallen), and whether serve answered the form done (sent).
+// Form is the panel's state for one question id, held for the page's life: the choices, whether the face stays on the
+// keys (keys: the owner chose Keys, or pressed a key from this page), whether a key went to the dialog from this page
+// (pressed), what a reply left (fallen), and whether serve answered the form done (sent) and when (at, ms).
 export interface Form {
   choices: Choice[];
   keys: boolean;
+  pressed: boolean;
   fallen: Fallen;
   sent: boolean;
+  at: number;
 }
 
-export const newForm = (q: RowQuestion): Form => ({ choices: noChoices(q), keys: false, fallen: "", sent: false });
+export const newForm = (q: RowQuestion): Form =>
+  ({ choices: noChoices(q), keys: false, pressed: false, fallen: "", sent: false, at: 0 });
 
-// faceOf is the face the panel shows: the form while the row carries a question and its form has not given way to the
-// keys (chosen, or fallen); else the keys.
-export const faceOf = (q: RowQuestion | null, f: Form | null): "form" | "keys" =>
-  q && !f?.keys && !f?.fallen ? "form" : "keys";
+// faceOf is the face the panel shows: the form while its send runs or went in (sending; sent), and while the dialog is
+// at its start unless the owner turned to the keys (chose Keys, or pressed a key here) or a reply left the keys face
+// for good (partial, closed); else the keys. No question: the keys.
+export function faceOf(q: RowQuestion | null, f: Form | null, sending = false): "form" | "keys" {
+  if (!q) return "keys";
+  if (f?.sent || sending) return "form";
+  if (f?.keys || f?.fallen === "partial" || f?.fallen === "closed") return "keys";
+  return q.start ? "form" : "keys";
+}
 
-// formOffered is whether the keys face offers Form: the row carries a question whose form has not fallen.
-export const formOffered = (q: RowQuestion | null, f: Form | null): boolean => !!q && !f?.fallen;
+// formOffered is whether the keys face shows Form: the row carries a question whose form has not gone in, not fallen
+// for good (partial, closed); formLive is whether it takes a tap: the dialog is at its start (else Form is held).
+export const formOffered = (q: RowQuestion | null, f: Form | null): boolean =>
+  !!q && !f?.sent && (!f?.fallen || f.fallen === "mismatch");
+export const formLive = (q: RowQuestion | null, f: Form | null): boolean => formOffered(q, f) && !!q?.start;
 
-// Reply is the part of a settled send afterReply reads: its state and refusal code (a done send's partial is its code).
+// toForm is f after a tap on the keys face's Form: the face turns back to the form (a mismatch's reason goes with it).
+export const toForm = (f: Form): Form => ({ ...f, keys: false, fallen: f.fallen === "mismatch" ? "" : f.fallen });
+
+// pressedOn is f after a key went to the dialog from this page: the face stays on the keys.
+export const pressedOn = (f: Form): Form => ({ ...f, keys: true, pressed: true });
+
+// Reply is the part of a settled send afterReply reads: its state, refusal code (a done send's partial is its code)
+// and when it settled (ms).
 export interface Reply {
   state: string;
   code: string;
+  at: number;
 }
 
-// afterReply is f after serve's reply to its send: done marks it sent; partial and mismatch leave the keys face with
-// their reason; gone and busy close it (its choices dropped). Any other answer leaves f as it is.
+// afterReply is f after serve's reply to its send: done marks it sent; partial leaves the keys face for good with its
+// reason; mismatch gives the keys face its reason while the dialog is past its start (the form comes back at the start);
+// gone and busy close it (its choices dropped). Any other answer leaves f as it is.
 export function afterReply(f: Form, r: Reply): Form {
-  if (r.state === "done") return r.code === "partial" ? { ...f, fallen: "partial" } : { ...f, sent: true };
+  if (r.state === "done") return r.code === "partial" ? { ...f, fallen: "partial" } : { ...f, sent: true, at: r.at };
   if (r.state !== "refused") return f;
   if (r.code === "mismatch") return { ...f, fallen: "mismatch" };
   if (r.code === "gone" || r.code === "busy") {
@@ -183,17 +244,45 @@ export function afterReply(f: Form, r: Reply): Form {
   return f;
 }
 
-// The keys face's reason line for a fallen form ("" for closed: the question is not there to answer).
-export const MISMATCH = "The screen doesn't show the question it asked: answer by keys.";
+// The keys face's reason line: a reply's (partial; mismatch while the dialog is past its start), else the held form's
+// while the dialog is past its start.
+export const MISMATCH = "The dialog changed before the first key: answer by keys.";
 export const PARTIAL = "Not all answers went in: check the screen and finish by keys.";
-export const reasonOf = (f: Form | null): string => (f?.fallen === "mismatch" ? MISMATCH : f?.fallen === "partial" ? PARTIAL : "");
+export const HELD = "You started this in its terminal. Finish here by keys or there; the form comes back if the dialog goes back to its start.";
+export function reasonOf(q: RowQuestion | null, f: Form | null): string {
+  if (!q) return "";
+  if (f?.fallen === "partial") return PARTIAL;
+  if (f?.fallen === "mismatch" && !q.start) return MISMATCH;
+  return formOffered(q, f) && !q.start ? HELD : "";
+}
 
-// The form's foot while its send has no answer (pending), may have landed (unsure), or went in (sent).
-export const SENDING = "Sending your answers: keys going into its pane";
+// formHead is the form's head: who asks, and how many questions when more than one.
+export const formHead = (agent: string, n: number): string => (n > 1 ? `${agent} asks you · ${n} questions` : `${agent} asks you`);
+
+// The form's line under its head, and its foot while its send has no answer (pending) or may have landed (unsure).
+export const FORM_LINE = "Submit types your answers into its dialog.";
+export const SENDING = "Typing your answers into its dialog…";
 export const UNSURE = "No answer yet: it may have landed.";
-export const SENT = "Sent: waiting for the dialog to close";
 
-const hhmm = (at: number): string => {
+// The Answered card's last line.
+export const carriesOn = (agent: string): string => `${agent} has your answers and carries on.`;
+
+// ANSWERED_MS is how long the Answered card stays at least once serve answered the form done; KEPT_MS how long a
+// question that leaves with no word on how it ended (a torn poll, a restart) stays on the panel.
+export const ANSWERED_MS = 2000;
+export const KEPT_MS = 3000;
+
+// keptFor is how long (ms) a question that just left the row stays on the panel, its form f (null: none) at now (ms):
+// while its form's send has no answer (sending: the dialog closes on the walk's last key, before serve's reply),
+// until that answer (Infinity); with a word on how it ended (word), only what is left of the Answered card's
+// ANSWERED_MS once its form went in; with none, KEPT_MS (it may come back with its id: a torn poll).
+export function keptFor(f: Form | null, word: boolean, sending: boolean, now: number): number {
+  if (sending) return Infinity;
+  if (!word) return KEPT_MS;
+  return f?.sent ? Math.max(0, f.at + ANSWERED_MS - now) : 0;
+}
+
+export const hhmm = (at: number): string => {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 };
@@ -202,15 +291,24 @@ const hhmm = (at: number): string => {
 export const answeredLine = (n: number, at: number): string =>
   n > 1 ? `Answered ${n} questions · ${hhmm(at)}` : `Answered · ${hhmm(at)}`;
 
-// closedLine is the status line when the question went away with nothing sent from here.
+// The status lines when a question ended with nothing sent from here: closed in the terminal (asked: terminal),
+// answered from another page (asked: web), or closed with no word on how (at: ms).
 export const closedLine = (at: number): string => `Closed in the terminal · ${hhmm(at)}`;
+export const otherPageLine = (at: number): string => `Answered from another page · ${hhmm(at)}`;
+export const endedLine = (at: number): string => `Closed · ${hhmm(at)}`;
 
-// leftLine is the status line when question id's row leaves blocked or carries another question (at: ms; "": none):
-// answered once its form went in; closed when it fell closed, or when its form showed with no send from here that may
-// still land (pending: one may); nothing after the owner turned to the keys or a reason line.
-export function leftLine(f: Form | null, n: number, pending: boolean, at: number): string {
+// leftLine is the status line when question id leaves the panel (at: ms; "": none): answered once its form went in;
+// nothing while a send from here may still land (pending); else by how it ended (asked for that id; null: no word):
+// closed in the terminal; answered from another page unless a key went from here (then nothing); with no word, closed.
+export function leftLine(f: Form | null, n: number, pending: boolean, asked: Asked | null, at: number): string {
   if (f?.sent) return answeredLine(n, at);
-  if (f?.fallen === "closed") return closedLine(at);
-  if (f?.keys || f?.fallen || pending) return "";
-  return closedLine(at);
+  if (pending) return "";
+  if (asked?.how === "terminal") return closedLine(at);
+  if (asked?.how === "web") return f?.pressed ? "" : otherPageLine(at);
+  return endedLine(at);
 }
+
+// refusedLine is the status line for a form's send refused gone or busy (the question ended before it): as the row
+// says the question ended (asked for its id: another page answered it), else closed in the terminal (at: ms).
+export const refusedLine = (asked: Asked | null, at: number): string =>
+  asked?.how === "web" ? otherPageLine(at) : closedLine(at);

@@ -23,17 +23,23 @@
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
-  // At a question the agent asked (the row's question), the panel shows its form: its state is forms' entry for that
-  // question id, its Submit one send of the answers through the same answer target (so keys and the form go one at a
-  // time), and serve's reply to it is recorded on that entry whenever it comes. When the question leaves (the row is
-  // not blocked, or carries another question) the status line says it was answered from here, or that the terminal
-  // closed it while its form showed and nothing was sent (leftLine), until the next status.
+  // At a question the agent asked (the row's question), the panel shows its form by the face rule (faceOf): its state
+  // is forms' entry for that question id, its Submit one send of the answers through the same answer target (so keys
+  // and the form go one at a time), serve's reply to it is recorded on that entry whenever it comes, and a key pressed
+  // from the panel while the row carries the question keeps that question on the keys face. A question that leaves the
+  // row stays on the panel a while (keptFor: with no word on how it ended, it may come back with its id; once its form
+  // went in, the Answered card's dwell). When it leaves the panel (the row is not blocked, or carries another question)
+  // the status line says how it ended (leftLine: answered from here, closed in the terminal, answered from another
+  // page, closed), until the next status.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AgentRow } from "../client/types";
   import { tick } from "../lib/clock.svelte";
   import { answering, canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
-  import { afterReply, answeredLine, bodyOf, closedLine, leftLine, newForm, questionOf, type Choice } from "../lib/question";
+  import {
+    afterReply, answeredLine, askedOf, bodyOf, keptFor, leftLine, newForm, pressedOn, questionOf, refusedLine,
+    type Choice, type RowQuestion,
+  } from "../lib/question";
   import type { Dialog } from "../lib/dialog";
   import {
     anyVerb, asking, callId, dismiss, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetKey, targetLabel,
@@ -148,11 +154,28 @@
     if (s.target.kind === "prompt" && s.target.agent === agent) prompts++;
     return submit(get, set, write, s.target, s.text, s.callId);
   }
-  const press = async (keys: string[], text?: string) =>
-    (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
+  const press = async (keys: string[], text?: string) => {
+    if (question) setForm(pressedOn(form ?? newForm(question)));
+    return (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
+  };
 
-  // the question form: the row's question, its state here, the state of its send, and its Submit
-  const question = $derived(answeringNow ? questionOf(row) : null);
+  // the question form: the row's question, or the one kept a while after it left the row (kept), its state here, the
+  // state of its send, and its Submit
+  const rowQuestion = $derived(answeringNow ? questionOf(row) : null);
+  let kept = $state.raw<RowQuestion | null>(null);
+  let seen: { agent: string; q: RowQuestion } | null = null; // the last question the row carried, while it carries it or is kept
+  let keptBy = ""; // what set the kept question's stay: its send running, a word on how it ended, its form gone in
+  let keptTimer: ReturnType<typeof setTimeout> | undefined;
+  const keep = (q: RowQuestion | null, ms: number) => {
+    clearTimeout(keptTimer);
+    kept = q && ms > 0 ? q : null;
+    if (kept && ms !== Infinity) keptTimer = setTimeout(() => {
+      kept = null;
+      seen = null;
+    }, ms);
+  };
+  const question = $derived(rowQuestion ?? kept);
+  const panelShown = $derived(!!row && (answeringNow || !!kept));
   const form = $derived(question ? forms[formKey(project, agent, question.id)] ?? null : null);
   const asked = $derived.by(() => {
     const s = sentTo(writes, answerTo);
@@ -181,11 +204,44 @@
       const f = forms[k];
       if (!f) return;
       const next = afterReply(f, s);
-      if (next.sent !== f.sent || next.fallen !== f.fallen) forms[k] = next;
+      if (next.sent !== f.sent || next.fallen !== f.fallen || next.keys !== f.keys) forms[k] = next;
     });
   });
-  // left is the status line for a question that left, and the row it was said at: shown until the next status
-  let left = $state.raw<{ text: string; row: AgentRow | null } | null>(null);
+  // a question that left the row stays a while (after the reply above is on its form: the stay reads it)
+  $effect.pre(() => {
+    const q = rowQuestion;
+    const r = row;
+    const a = agent;
+    // the last question's send and its form: a reply to it may set the stay anew
+    const s = sentTo(writes, answerTo);
+    const f = seen ? forms[formKey(project, a, seen.q.id)] ?? null : null;
+    const sent = !!f?.sent;
+    untrack(() => {
+      if (seen && seen.agent !== a) {
+        seen = null;
+        keep(null, 0);
+      }
+      if (q) {
+        seen = { agent: a, q };
+        keep(null, 0);
+        return;
+      }
+      if (!seen) return;
+      const prev = seen.q;
+      const sending = s?.target.kind === "answer" && s.target.question?.id === prev.id &&
+        (s.state === "pending" || s.state === "indeterminate");
+      const word = askedOf(r)?.id === prev.id;
+      const by = `${sending} ${word} ${sent}`;
+      if (kept === prev && keptBy === by) return; // kept already, for the same reason
+      keptBy = by;
+      keep(prev, keptFor(f, word, sending, Date.now()));
+      if (!kept) seen = null;
+    });
+  });
+  $effect(() => () => clearTimeout(keptTimer));
+  // left is the status line for a question that left, and the agent and status it was said at: shown until the status
+  // changes (a repeat of the same status, its since a second off, keeps it)
+  let left = $state.raw<{ text: string; agent: string; status: string } | null>(null);
   let lastQ: { agent: string; id: string; n: number } | null = null;
   $effect.pre(() => {
     const r = row;
@@ -193,18 +249,20 @@
     const a = agent;
     untrack(() => {
       if (lastQ && lastQ.agent !== a) lastQ = null;
-      if (lastQ && (r?.status !== "blocked" || (q && q.id !== lastQ.id))) {
+      // the question left the panel: the row is not blocked, or carries another question
+      if (lastQ && q?.id !== lastQ.id && (r?.status !== "blocked" || q)) {
         const k = formKey(project, a, lastQ.id);
         const s = sentTo(writes, { kind: "answer", agent: a, keys: [] });
         const pending = !!s && unresolved(writes, s.target) && s.target.kind === "answer" && s.target.question?.id === lastQ.id;
-        const text = leftLine(forms[k] ?? null, lastQ.n, pending, Date.now());
-        left = text ? { text, row: r } : null;
+        const word = askedOf(r);
+        const text = leftLine(forms[k] ?? null, lastQ.n, pending, word?.id === lastQ.id ? word : null, Date.now());
+        left = text ? { text, agent: a, status: r?.status ?? "" } : null;
         lastQ = null;
       }
       if (q) lastQ = { agent: a, id: q.id, n: q.questions.length };
     });
   });
-  const leftShown = $derived(left && left.row === row ? left.text : "");
+  const leftShown = $derived(left && left.agent === agent && left.status === (row?.status ?? "") ? left.text : "");
 
   const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
@@ -216,7 +274,10 @@
     if (q && shown.state === "done") {
       return shown.code === "partial" ? shown.reply || "Not all answers went in." : answeredLine(q.answers.length, shown.at);
     }
-    if (q && shown.state === "refused" && (shown.code === "gone" || shown.code === "busy")) return closedLine(shown.at);
+    if (q && shown.state === "refused" && (shown.code === "gone" || shown.code === "busy")) {
+      const word = askedOf(row);
+      return refusedLine(word?.id === q.id ? word : null, shown.at);
+    }
     if (shown.state === "done") return shown.reply || "sent";
     if (shown.target.kind === "start" && shown.code === "stopped") return "The project is stopped: serve starts no agent in it (obor start wakes it).";
     if (shown.state === "indeterminate") {
@@ -231,7 +292,7 @@
     if (!shown) return false;
     const k = targetKey(shown.target);
     const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
-      canInterruptNow(row) ? targetKey(interruptTo) : "", answeringNow ? answerKey : "", starting ? targetKey(startTo) : ""];
+      canInterruptNow(row) ? targetKey(interruptTo) : "", panelShown ? answerKey : "", starting ? targetKey(startTo) : ""];
     return !here.includes(k);
   });
 </script>
@@ -252,7 +313,12 @@
     <p class="out" role="status"></p>
   {/if}
 
-  {#if control === "prompt" && row}
+  {#if panelShown && row}
+    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
+      free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
+      busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
+      keysIn={() => slotEl?.parentElement} {question} {form} {formState} {agent} onform={setForm} {ask} />
+  {:else if control === "prompt" && row}
     <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
       bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
       placeholder={placeholderOf(row, agent)} option={offered ? "Replace its input line" : ""} bind:on={replace}
@@ -269,11 +335,6 @@
     {:else}
       <Button class="btn touch" onclick={() => (opened = task)}>Resume {task}…</Button>
     {/if}
-  {:else if answeringNow && row}
-    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
-      free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
-      busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
-      keysIn={() => slotEl?.parentElement} {question} {form} {formState} onform={setForm} {ask} />
   {:else if control === "answer" && row}
     <p class="line card-line" data-tone="wait">
       Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it here.{/if}

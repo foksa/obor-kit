@@ -1,7 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { dialogChoices } from "../lib/dialog";
-import { PARTIAL, newForm, type Form, type RowQuestion } from "../lib/question";
+import { HELD, PARTIAL, newForm, type Form, type RowQuestion } from "../lib/question";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
 import AnswerPanel, { NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING, inTerminal } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
@@ -10,8 +10,9 @@ import { click, flush, stubBrowser } from "./testkit";
 // digits off leaves the keypad alone, the free-text box comes only with text on the choice the row names free (serve's
 // read: Claude's typed free row too, never its review tab), the two "can't be seen" lines, the
 // pressed line (once serve took the press) until the next screen event, or the line that the screen has not changed,
-// presses one at a time, and the desktop keys. The face: the form while the row carries a question whose form is open,
-// else the keys (with Form while the form can come back, or the reason it cannot).
+// presses one at a time, and the desktop keys. The face: the form while the row carries a question at its start whose
+// form is open, else the keys (with Form while the form can come back, held with its line past the start, or the
+// reason it cannot).
 
 beforeAll(() => stubBrowser());
 
@@ -60,7 +61,7 @@ async function render(
 ) {
   const presses: [string[], string?][] = [];
   const props = $state({
-    note: "question: Colour", digits: true, text: false, free: 0, typed: false, busy: false, answer: "", screens: 1, dialog: dialogChoices(over.rows), ...over,
+    agent: "ob-lead", note: "question: Colour", digits: true, text: false, free: 0, typed: false, busy: false, answer: "", screens: 1, dialog: dialogChoices(over.rows), ...over,
     press: (keys: string[], text?: string) => {
       presses.push(text === undefined ? [keys] : [keys, text]);
       return answers.shift() ?? Promise.resolve(true);
@@ -405,19 +406,20 @@ describe("AnswerPanel", () => {
 describe("AnswerPanel: the face", () => {
   const colour: RowQuestion = {
     id: "face-1",
+    start: true,
     questions: [{ header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] }],
   };
   const head = (t: Element) => t.querySelector(".head strong, .qform .head")?.textContent;
   const formButton = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Form");
 
-  test("a question with an open form shows the form and no key goes to the dialog; Keys, Form and a fallen form's reason pick the keys face", async () => {
+  test("a question at its start with an open form shows the form and no key goes to the dialog; Keys, Form, a fallen form's reason and a dialog past its start (Form held, its line) pick the keys face", async () => {
     const asked: Form[] = [];
     const { target, props, presses } = await render({
       rows: screen("herdr-claude-dialog.txt"), question: colour, onform: (f) => asked.push(f),
     });
     expect(target.querySelector(".qform"), "the form").not.toBeNull();
     expect(target.querySelector(".keypad"), "no keypad under it").toBeNull();
-    expect(head(target)).toBe("Waiting at a question");
+    expect(head(target)).toBe("ob-lead asks you");
     await keydown(document.body, "2");
     await keydown(document.body, "ArrowDown");
     expect(presses, "no key goes to the dialog while the form shows").toEqual([]);
@@ -434,6 +436,18 @@ describe("AnswerPanel: the face", () => {
     expect(presses, "the keys face presses again").toEqual([[["2"]]]);
     await click(formButton(target), "Form");
     expect(asked.at(-1)?.keys, "Form goes back").toBe(false);
+
+    props.form = newForm(colour);
+    props.question = { ...colour, start: false };
+    await flush();
+    expect(target.querySelector(".qform"), "past its start: the keys face").toBeNull();
+    expect(formButton(target)?.disabled, "Form held").toBe(true);
+    expect(target.querySelector(".reason")?.textContent).toBe(HELD);
+    await keydown(document.body, "1");
+    expect(presses.at(-1), "the keys face presses").toEqual([["1"]]);
+    props.question = colour;
+    await flush();
+    expect(target.querySelector(".qform"), "back at its start: the form").not.toBeNull();
 
     props.form = { ...newForm(colour), fallen: "partial" };
     await flush();

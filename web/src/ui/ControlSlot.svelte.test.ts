@@ -8,7 +8,7 @@ import type { AgentRow } from "../client/types";
 import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
 import { submit } from "../lib/console";
-import { MISMATCH, PARTIAL, SENDING, SENT } from "../lib/question";
+import { ANSWERED_MS, HELD, KEPT_MS, MISMATCH, PARTIAL, SENDING } from "../lib/question";
 import { refusalText } from "../client/session";
 import ControlSlot from "./ControlSlot.svelte";
 import {
@@ -759,60 +759,111 @@ describe("ControlSlot: the status line and the writes", () => {
   });
 });
 
-// asking is the lead at a question it asked (id): Colour, a single choice with an own answer, and Size, a multi-select
-// with none.
-const asking = (id: string): AgentRow => ({
+// asking is the lead at a question it asked (id), its dialog at its start or past it: Colour, a single choice with an
+// own answer, and Size, a multi-select with none.
+const asking = (id: string, start = true): AgentRow => ({
   ...blockedLead(),
   question: {
     id,
+    start,
     questions: [
       { header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] },
       { header: "Size", question: "Which size?", multi: true, own: false, options: [{ label: "S", description: "" }, { label: "L", description: "" }] },
     ],
   },
 } as AgentRow);
+// ended is the lead working after question id ended, with the word how (none: no word).
+const ended = (id: string, how?: "web" | "terminal"): AgentRow =>
+  ({ ...lead({ prompt: true, interrupt: true, answer: true }, "working"), ...(how ? { asked: { id, how, at: 1 } } : {}) });
 const fieldsets = (t: Element) => [...t.querySelectorAll("fieldset")];
 const radioIn = (t: Element, q: number, i: number) => fieldsets(t)[q]?.querySelectorAll<HTMLElement>('[data-slot="radio"]')[i];
 const boxIn = (t: Element, q: number, i: number) => fieldsets(t)[q]?.querySelectorAll<HTMLElement>('[data-slot="checkbox"]')[i];
 const checked = (el: HTMLElement | undefined) => !!el?.hasAttribute("data-checked");
+const formOn = (t: Element) => !!t.querySelector(".qform");
 async function fill(t: Element) {
   await click(radioIn(t, 0, 1), "Green");
   await click(boxIn(t, 1, 1), "L");
 }
 const TIME = /\d\d:\d\d$/;
+// wait advances the faked clock and timers by ms and lets the slot draw
+async function wait(ms: number) {
+  vi.advanceTimersByTime(ms);
+  await flush();
+}
 
 describe("ControlSlot: the question form", () => {
-  test("its state is held per question id: the same id back finds its choices and face, a new id starts anew", async () => {
+  test("its state is held per question id: past its start the keys face with Form held, back at its start the form as it was; a new id starts anew, Keys keeps one on the keys face", async () => {
     const { target, props } = await render(asking("g1-a"), dialogRows());
-    expect(target.querySelector(".qform"), "a question: the form").not.toBeNull();
+    expect(formOn(target), "at its start: the form").toBe(true);
     await click(radioIn(target, 0, 1), "Green");
     expect(checked(radioIn(target, 0, 1))).toBe(true);
 
-    await status(props, blockedLead()); // a poll whose screen did not agree: no question, still blocked
-    expect(target.querySelector(".qform"), "no question: the keys face").toBeNull();
+    await status(props, asking("g1-a", false));
+    expect(formOn(target), "past its start: the keys face").toBe(false);
     expect(choiceLabels(target).length).toBeGreaterThan(0);
+    expect(button(target, "Form")?.disabled, "Form held").toBe(true);
+    expect(target.querySelector(".reason")?.textContent).toBe(HELD);
     expect(outcomes(target), "still blocked: nothing said").toEqual([]);
     await status(props, asking("g1-a"));
-    expect(checked(radioIn(target, 0, 1)), "the same id back: the choice as it was").toBe(true);
+    expect(formOn(target), "back at its start: the form by itself").toBe(true);
+    expect(checked(radioIn(target, 0, 1)), "the choice as it was").toBe(true);
 
     await status(props, asking("g1-b"));
-    expect(target.querySelector(".qform"), "another id: a form").not.toBeNull();
+    expect(formOn(target), "another id: a form").toBe(true);
     expect(checked(radioIn(target, 0, 1)), "a new form, nothing chosen").toBe(false);
-    expect(outcomes(target)[0], "the first question closed with nothing sent").toMatch(/^Closed in the terminal · /);
+    expect(outcomes(target)[0], "the first question closed with no word").toMatch(/^Closed · \d\d:\d\d$/);
     await click(button(target, "Keys"), "Keys");
-    expect(target.querySelector(".qform"), "Keys: the keys face").toBeNull();
+    expect(formOn(target), "Keys: the keys face").toBe(false);
+    expect(button(target, "Form")?.disabled, "Form live at its start").toBe(false);
+    await status(props, asking("g1-b", false));
+    await status(props, asking("g1-b"));
+    expect(formOn(target), "the owner chose Keys: back at its start it stays on the keys").toBe(false);
 
     await status(props, asking("g1-a"));
     expect(checked(radioIn(target, 0, 1)), "back to the first: its form and choice").toBe(true);
     await status(props, asking("g1-b"));
-    expect(target.querySelector(".qform"), "the second kept its face").toBeNull();
-    expect(button(target, "Form"), "with Form to go back").toBeDefined();
+    expect(formOn(target), "the second kept its face").toBe(false);
+    await click(button(target, "Form"), "Form");
+    expect(formOn(target), "Form: the form").toBe(true);
   });
 
-  test("Submit sends the question's id and answers through the answer route; sending, then done: sent, Answered, and the prompt box once it works", async () => {
+  test("a key pressed from the keys face past its start keeps the question there when its dialog is back at its start", async () => {
+    serve(ok("ANSWERED pj-lead (1)"));
+    const { target, props } = await render(asking("press-1", false), dialogRows());
+    expect(formOn(target), "precondition: the keys face").toBe(false);
+    await click(target.querySelector<HTMLButtonElement>("button.choice") ?? undefined, "choice 1");
+    await status(props, asking("press-1"));
+    expect(formOn(target), "a key from here: the keys face stays").toBe(false);
+    expect(button(target, "Form")?.disabled, "with Form live").toBe(false);
+  });
+
+  test("a question that leaves with no word stays 3 s: back with its id, its form and choices never left; gone for good, the line says it closed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { target, props } = await render(asking("blink-1"), dialogRows());
+    await click(radioIn(target, 0, 1), "Green");
+    await status(props, blockedLead()); // a poll with no question, still blocked
+    expect(formOn(target), "kept: the form").toBe(true);
+    await wait(KEPT_MS - 500);
+    await status(props, asking("blink-1"));
+    expect(formOn(target)).toBe(true);
+    expect(checked(radioIn(target, 0, 1)), "its choice as it was").toBe(true);
+
+    await status(props, ended("blink-1")); // working, no word
+    expect(formOn(target), "kept while not blocked").toBe(true);
+    expect(outcomes(target), "nothing said yet").toEqual([]);
+    await wait(KEPT_MS);
+    expect(formOn(target), "gone after 3 s").toBe(false);
+    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Closed · \d\d:\d\d$/);
+  });
+
+  test("Submit sends the question's id and answers through the answer route; sending, then done: the Answered card, kept 2 s after the question leaves, then the prompt box with its draft", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
     const reply = later();
     const sent = serve(reply.answer);
-    const { target, props } = await render(asking("done-1"), dialogRows());
+    const { target, props } = await render(lead({ prompt: true, interrupt: true, answer: true }, "working"), dialogRows());
+    await type(target, "Prompt pj-lead", "my draft");
+    await status(props, asking("done-1"));
     await fill(target);
     await click(button(target, "Submit"), "Submit");
     expect(sent).toEqual([{ url: "/api/v1/agent/answer", body: {
@@ -821,57 +872,101 @@ describe("ControlSlot: the question form", () => {
     } }]);
     expect(target.querySelector(".qform [role=status]")?.textContent).toBe(SENDING);
     expect(fieldsets(target).every((f) => (f as HTMLFieldSetElement).disabled), "the choices stay, disabled").toBe(true);
+    await status(props, asking("done-1", false)); // the walk moves the dialog past its start
+    expect(formOn(target), "while it sends: the form").toBe(true);
     expect(checked(radioIn(target, 0, 1))).toBe(true);
 
     reply.release(json(200, { state: "done" }));
     await flush();
-    expect(target.querySelector(".qform [role=status]")?.textContent, "it stays as sent while blocked").toBe(SENT);
+    expect(target.querySelector(".answered"), "the Answered card").not.toBeNull();
     expect(outcomes(target)[0]).toMatch(/^Answered 2 questions · /);
     expect(outcomes(target)[0]).toMatch(TIME);
 
-    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
-    expect(target.querySelector("textarea"), "the prompt box is back").not.toBeNull();
+    await status(props, ended("done-1", "web"));
+    expect(target.querySelector(".answered"), "kept after the question left").not.toBeNull();
+    await wait(ANSWERED_MS);
+    expect(target.querySelector(".answered")).toBeNull();
+    expect(area(target, "Prompt pj-lead").value, "the prompt box with its draft").toBe("my draft");
     expect(outcomes(target)[0]).toMatch(/^Answered 2 questions · /);
     await status(props, lead({ prompt: true, interrupt: true, answer: true }, "idle"));
     expect(outcomes(target), "the next status clears it").toEqual([]);
   });
 
+  test("the dialog closes before serve's reply: the form stays sending until it, then the Answered card for 2 s", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const reply = later();
+    serve(reply.answer);
+    const { target, props } = await render(asking("race-1"), dialogRows());
+    await fill(target);
+    await click(button(target, "Submit"), "Submit");
+    await status(props, ended("race-1", "web"));
+    await wait(KEPT_MS + 1000);
+    expect(target.querySelector(".qform [role=status]")?.textContent, "still sending, past every stay").toBe(SENDING);
+    reply.release(json(200, { state: "done" }));
+    await flush();
+    expect(target.querySelector(".answered"), "the Answered card").not.toBeNull();
+    await wait(ANSWERED_MS);
+    expect(target.querySelector(".answered")).toBeNull();
+    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Answered 2 questions · /);
+  });
+
   test.each([
-    ["partial: the keys face with its reason, serve's why on the line", () => json(200, { state: "partial", why: "the dialog changed after 2 keys" }),
-      PARTIAL, "the dialog changed after 2 keys"],
-    ["mismatch: the keys face with its reason", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" }),
-      MISMATCH, refusalText("mismatch", "")],
-    ["gone: closed in the terminal, no reason", () => json(409, { error: "answer: no such question", code: "gone" }), "", "closed"],
-    ["busy reads as gone", () => json(409, { error: "answer: another answer runs", code: "busy" }), "", "closed"],
-  ] as [string, () => Response, string, string][])("%s; the form does not come back for that question", async (name, answer, reason, line) => {
+    ["partial: the keys face with its reason, serve's why on the line, no Form; no form again", () => json(200, { state: "partial", why: "the dialog changed after 2 keys" }),
+      PARTIAL, "the dialog changed after 2 keys", false, false],
+    ["mismatch: the keys face with its reason, Form held; the form back at its start", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" }),
+      MISMATCH, refusalText("mismatch", ""), true, true],
+    ["gone: closed in the terminal, no reason, no Form", () => json(409, { error: "answer: no such question", code: "gone" }), "", "closed", false, false],
+    ["busy reads as gone", () => json(409, { error: "answer: another answer runs", code: "busy" }), "", "closed", false, false],
+  ] as [string, () => Response, string, string, boolean, boolean][])("%s", async (name, answer, reason, line, offered, back) => {
     serve(answer);
     const id = "reply-" + name.split(":")[0];
     const { target, props } = await render(asking(id), dialogRows());
     await fill(target);
     await click(button(target, "Submit"), "Submit");
-    expect(target.querySelector(".qform"), "the keys face").toBeNull();
+    await status(props, asking(id, false)); // the dialog past its start, as the reply found or left it
+    expect(formOn(target), "the keys face").toBe(false);
     expect(target.querySelector(".answer .head strong")?.textContent).toBe("Waiting at a question");
     expect(target.querySelector(".reason")?.textContent ?? "").toBe(reason);
-    expect(button(target, "Form"), "no way back to the form").toBeUndefined();
+    expect(!!button(target, "Form"), "Form").toBe(offered);
+    if (offered) expect(button(target, "Form")?.disabled, "held").toBe(true);
     if (line === "closed") expect(outcomes(target)[0]).toMatch(/^Closed in the terminal · \d\d:\d\d$/);
     else expect(outcomes(target)).toEqual([line]);
-    await status(props, blockedLead());
     await status(props, asking(id));
-    expect(target.querySelector(".qform"), "the same id back: still the keys").toBeNull();
+    expect(formOn(target), "back at its start").toBe(back);
   });
 
-  test("the terminal answered it first: the question leaves with nothing sent, the prompt box is back and the line says so until the next status", async () => {
+  test("how it ended: closed in the terminal goes at once with its line, kept until the status changes; answered from another page says so unless a key went from here", async () => {
     const { target, props } = await render(asking("closed-1"), dialogRows());
     await click(radioIn(target, 0, 0), "Red");
-    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    await status(props, ended("closed-1", "terminal"));
+    expect(formOn(target), "the panel goes at once").toBe(false);
     expect(target.querySelector("textarea")).not.toBeNull();
     expect(outcomes(target)[0]).toMatch(/^Closed in the terminal · \d\d:\d\d$/);
+    await status(props, { ...ended("closed-1", "terminal"), since: 99 });
+    expect(outcomes(target)[0], "the same status again keeps the line").toMatch(/^Closed in the terminal · /);
     await status(props, lead({ prompt: true, interrupt: true, answer: true }, "idle"));
-    expect(outcomes(target)).toEqual([]);
+    expect(outcomes(target), "the next status clears it").toEqual([]);
 
-    await status(props, asking("closed-2"));
-    await click(button(target, "Keys"), "Keys");
-    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
-    expect(outcomes(target), "answered by keys: the form's line says nothing").toEqual([]);
+    await status(props, asking("other-1"));
+    await status(props, ended("other-1", "web"));
+    expect(formOn(target)).toBe(false);
+    expect(outcomes(target)[0]).toMatch(/^Answered from another page · \d\d:\d\d$/);
+
+    serve(ok("ANSWERED pj-lead (1)"));
+    await status(props, asking("keys-1", false));
+    await click(target.querySelector<HTMLButtonElement>("button.choice") ?? undefined, "choice 1");
+    await status(props, ended("keys-1", "web"));
+    expect(outcomes(target).filter((o) => o?.startsWith("Answered from")), "a key from here: not another page").toEqual([]);
+  });
+
+  test("a Submit refused gone, the row saying another page answered it: the line says so", async () => {
+    serve(() => json(409, { error: "answer: no such question", code: "gone" }));
+    const { target, props } = await render(asking("raced-1"), dialogRows());
+    await fill(target);
+    await click(button(target, "Submit"), "Submit");
+    expect(outcomes(target)[0], "no word yet: closed in the terminal").toMatch(/^Closed in the terminal · /);
+    await status(props, { ...blockedLead(), asked: { id: "raced-1", how: "web", at: 1 } } as AgentRow);
+    expect(outcomes(target)[0]).toMatch(/^Answered from another page · \d\d:\d\d$/);
   });
 });
