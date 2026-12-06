@@ -140,6 +140,9 @@ export interface AgentStatus {
   // Waits is why the agent waits on the owner without a dialog, when serve derives one from its folded state (an
   // interrupted lane worker or role brief, the lead's owner-wait): the line to show and since when (epoch seconds).
   waits?: WaitStatus;
+  // Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
+  // holds it in memory), only while status is blocked.
+  question?: Question;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
@@ -153,6 +156,26 @@ export interface AgentStatus {
 export interface WaitStatus {
   why: string;
   since: number;
+}
+
+// Question is an agent's structured question: id the CLI's call id, its questions in the dialog's order.
+export interface Question {
+  id: string;
+  questions: QuestionItem[];
+}
+
+// QuestionItem is one question: its header ("" for agy), its text, its options and whether several may be chosen.
+export interface QuestionItem {
+  header?: string;
+  question: string;
+  options: QuestionOption[];
+  multi?: boolean;
+}
+
+// QuestionOption is one option: its label and description ("" for agy).
+export interface QuestionOption {
+  label: string;
+  description?: string;
 }
 
 export interface MessageStatus {

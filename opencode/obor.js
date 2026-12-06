@@ -7,6 +7,9 @@
 //	                                     own tools are classified one by one (the browser family by its prefix), a
 //	                                     namespaced tool passes when its namespace is an MCP server the runtime reports
 //	                                     connected, and a tool neither knows goes as unguarded, which the guard decides
+//	  … a question call                → question first, for the agent's own (root) session (its question as Claude's
+//	                                     AskUserQuestion, multiple → multiSelect), inside a try: never a throw, the
+//	                                     question always shows; question is in PASS, so no guard event follows
 //	a session's first event           → session-start (its context lines, appended to the system prompt by the
 //	                                     session hook context)
 //	session hook prompt               → user-prompt-submit (its context appended to the prompt's text) and the start's
@@ -139,13 +142,16 @@ import { fileURLToPath } from "node:url";
 // start — the bound Claude Code's own Stop hooks give the same commands. Each hook prints its answer before it waits
 // on serve, so a cut keeps the stdout already received.
 const HOOK_TIMEOUT_MS = 15000;
+// QUESTION_TIMEOUT_MS bounds `obor hook question`: the question waits for it, and its one post to serve takes 1 s at
+// most, so a run past this is cut and the question shows all the same.
+const QUESTION_TIMEOUT_MS = 2000;
 // AGENT_KIND is this kind's name in every event's agent_kind (kinds/opencode/kind.Name).
 const AGENT_KIND = "opencode";
 // PASS are opencode's tools obor knows and needs no event for: they run as they are. execute is Code Mode, the one
 // tool the model calls to reach an MCP tool: its inner calls reach the hook by id and are judged there. read, glob,
-// grep and list only read; question, skill, webfetch and websearch only ask or read; a subagent's calls reach the hook
-// under the child's own session (the plugin tells a child by parentID), so subagent is no session confusion as agy's
-// invoke_subagent is.
+// grep and list only read; question, skill, webfetch and websearch only ask or read (a question call posts its question
+// to obor first: postQuestion, in the tool hook); a subagent's calls reach the hook under the child's own session (the
+// plugin tells a child by parentID), so subagent is no session confusion as agy's invoke_subagent is.
 const PASS = new Set(["execute", "read", "glob", "grep", "list", "skill", "question", "webfetch", "websearch", "subagent"]);
 
 // OPENCODE_PASS are opencode's own tools (its ids opencode_*, a prefix opencode owns) that only read or rename the
@@ -319,6 +325,24 @@ export async function toolEvents(tool, args, cwd, sessionID, isMCPServer = () =>
   const evs = toClaudeEvents(tool, args, cwd, sessionID);
   if (evs.length > 0 || (await isMCPServer(tool))) return evs;
   return [unguarded(tool, cwd, sessionID)];
+}
+
+// questionEvent is a question call (execute.before's {tool: "question", id, sessionID, input: {questions}}) as the
+// `obor hook question` call: Claude Code's PreToolUse event on AskUserQuestion, the hook's one shape (tool_use_id the
+// call's id; each question's header, text and options, multiple → multiSelect). transcriptOf(id) is the session's
+// token file (tokensPath).
+export function questionEvent(call, cwd, transcriptOf) {
+  const id = call?.sessionID ?? "";
+  const questions = (Array.isArray(call?.input?.questions) ? call.input.questions : []).map((q) => ({
+    header: q?.header ?? "",
+    question: q?.question ?? "",
+    options: (Array.isArray(q?.options) ? q.options : []).map((o) => ({ label: o?.label ?? "", description: o?.description ?? "" })),
+    multiSelect: q?.multiple === true,
+  }));
+  return {
+    name: "question",
+    event: { hook_event_name: "PreToolUse", session_id: id, transcript_path: transcriptOf(id), cwd, agent_kind: AGENT_KIND, tool_name: "AskUserQuestion", tool_use_id: call?.id ?? "", tool_input: { questions } },
+  };
 }
 
 // tokensPath is a session's token file, in the state dir the kind's manifest names (kinds/opencode/kind.TranscriptGlob):
@@ -731,9 +755,9 @@ function hookEnv(more = {}, env = process.env) {
   return { ...env, OBOR_NO_SELF_HOST: "1", ...more };
 }
 
-// runHook runs `bin/obor hook <name>` with the event on stdin (more: variables added to its env): {code, signal, stdout,
-// stderr} (code is null when a signal ended the process), or {failed: why}.
-function runHook(kit, name, event, cwd, more) {
+// runHook runs `bin/obor hook <name>` with the event on stdin (more: variables added to its env), cut after ms:
+// {code, signal, stdout, stderr} (code is null when a signal ended the process), or {failed: why}.
+function runHook(kit, name, event, cwd, more, ms = HOOK_TIMEOUT_MS) {
   const bin = path.join(kit, "bin", "obor");
   if (!fs.existsSync(bin)) return Promise.resolve({ failed: `no ${bin}; the installed kit is ${KIT_LINK}` });
   return new Promise((resolve) => {
@@ -750,8 +774,8 @@ function runHook(kit, name, event, cwd, more) {
       try {
         process.kill(-child.pid, "SIGKILL");
       } catch {}
-      finish({ failed: `obor hook ${name} timed out after ${HOOK_TIMEOUT_MS / 1000} s`, stdout, stderr });
-    }, HOOK_TIMEOUT_MS);
+      finish({ failed: `obor hook ${name} timed out after ${ms / 1000} s`, stdout, stderr });
+    }, ms);
     child.stdout.on("data", (b) => (stdout += b));
     child.stderr.on("data", (b) => (stderr += b));
     child.on("error", (e) => finish({ failed: String(e) }));
@@ -847,6 +871,17 @@ async function setup(ctx) {
     return verdicts.get(id).then((root) => root && sessions.isMine(id));
   };
 
+  // postQuestion runs `obor hook question` for a question call of the agent's own (root) session, its question
+  // rewritten to the hook's one shape (questionEvent), and ignores the result. Everything is inside the try: a throw
+  // in execute.before rejects the tool call, and the question must always show.
+  const postQuestion = async (call) => {
+    try {
+      if (!(await adopt(call.sessionID))) return;
+      const q = questionEvent(call, cwd, (id) => tokensPath(id, env));
+      await runHook(kit, q.name, q.event, cwd, {}, QUESTION_TIMEOUT_MS);
+    } catch {}
+  };
+
   // names is ctx.tool.list()'s id → namespace (exact: a prefix says nothing) and servers is ctx.mcp.list()'s connected
   // names (connectedServers), the runtime's one word on which namespaces are MCP servers. Both are read once, on the
   // first name the mapping does not know, because the hook names an inner call of execute by id alone. obor's own
@@ -879,8 +914,10 @@ async function setup(ctx) {
     return servers.has(ns);
   };
 
-  // guard throws obor's line when obor denies one of the call's events: only exit 0 allows.
+  // guard throws obor's line when obor denies one of the call's events: only exit 0 allows. A question call first posts
+  // its question (postQuestion), which never throws: question is in PASS, so no guard event follows.
   await ctx.tool.hook("execute.before", async (call) => {
+    if (call?.tool === "question") await postQuestion(call);
     for (const ev of await toolEvents(call.tool, call.input, cwd, call.sessionID, isMCPServer)) {
       const r = await runHook(kit, "pre-tool-use", ev, cwd);
       // A guard's stderr is a diagnostic on its allow and on a cut; on a denial it is the thrown line, below.

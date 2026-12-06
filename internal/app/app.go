@@ -125,6 +125,9 @@ type App struct {
 	// start. Both are the process's, like obs.
 	blocked map[string]int64
 	toasts  map[[2]string]bool
+	// questions: by agent, the structured question its question hook posted (question.go): live state like obs, never
+	// the event log.
+	questions map[string]*heldQuestion
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).
