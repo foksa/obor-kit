@@ -206,7 +206,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `openwork.go` | whether a role agent has work open, the restore's question before it restarts the agent's pane | `App.OpenWork` |
 | `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its own refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
 | `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
-| `panes.go` | herdr events to projects | `App.connect` |
+| `panes.go` | herdr events to projects, each pane's status as serve reads it (an idle or done agent at its kind's dialog on its screen is blocked, read again every 2 s while it lasts) | `App.connect` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
 | `preview.go` | `obor merge preview`: whether a lane's work merges cleanly now | `App.mergePreview` |
 | `project.go` | load, log, fold | `App.load` |
@@ -253,9 +253,11 @@ on a file missing from this table or a listed file that is gone); the entry is t
   `TerminalSetup` (setup's terminal: `Agents`, `Place` a `Placement`, `Integrate`, `RenameProject`); and the
   effects (`Launcher`, the one way an agent is started, `Prompter`, `PaneOps`, `PaneControl`,
   `Scratch`, `LaneSetup`, `Review` and their inputs and outcomes, and `Workflow`, the git workflow behind one
-  interface: those three and the dispatch's `Target`), with the one rule of the port's own: `Control` in front of
-  every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through it; `Blocked` reads its refusal),
-  and its reverse, `Answerer`'s one read of a blocked pane before an answer's keys (`AnswerKey`, `NotBlocked`).
+  interface: those three and the dispatch's `Target`), with the rules of the port's own: `Control` in front of
+  every terminal's `Prompt` and its name registry (`cmd/obor` builds each kind through `ControlAt`; `Blocked` reads its
+  refusal), its reverse, `Answerer`'s one read of a blocked pane before an answer's keys (`AnswerKey`, `NotBlocked`),
+  and `AtDialog`, a pane's status as its screen shows it (an idle or done agent at its kind's dialog, `DialogSeen`, is
+  blocked), which `ControlAt`'s reads and serve's observation apply.
   Adapters import it instead of `app`.
 - `app/layout` (core, a leaf below `app`): the one placement decision of every terminal adapter, pure: `Place` (an
   `Ask`: the new pane's kind, `Group`/`In`, the group's `Tab`s with their `Pane`s' kinds → an `Answer`: which tab, a new

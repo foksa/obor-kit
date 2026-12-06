@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"obor/internal/activity"
+	"obor/internal/agents"
 	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
@@ -436,8 +437,11 @@ func (r *loopRig) launch() {
 	}
 	at := r.adapter()
 	var c port.Prompter = r.tt
-	if r.guarded {
-		c = port.Control(r.tt.Control())
+	if r.guarded { // cmd/obor's build: the port's Control with the project's kinds' dialog rule
+		c = port.ControlAt(r.tt.Control(), func(kind, screen string) bool {
+			cfg, err := r.cfg.load(r.p.Root)
+			return err == nil && agents.DialogShown(cfg.Kinds(), kind, screen)
+		})
 	}
 	r.out = &syncBuf{}
 	tick := rigTick(r.t)

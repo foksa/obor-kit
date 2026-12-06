@@ -108,6 +108,25 @@ func TestAnswerQuestionDone(t *testing.T) {
 	})
 }
 
+// A terminal that reads Claude done from the own text on (herdr once Kiwi is typed into the Fruits tab) while the
+// dialog is still up does not stop the walk: each read of the pane takes the dialog on its screen as blocked, so Down,
+// Enter and the review's Enter go out and the walk is done in its seven actions.
+func TestAnswerQuestionDoneWhileTerminalReadsDone(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		fs := claudeWalk(t)
+		fs[4].Status = "done" // claude-keys-4-text.txt, the frame after the own text's write
+		r := questionRig(t, "claude", colourFruits("toolu_q"), fs...)
+		const want = "ANSWERED pj-rev (question toolu_q: 7 actions)"
+		if reply, err := r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi); err != nil || reply != want {
+			t.Fatalf("answer: %q, %v; want %q", reply, err, want)
+		}
+		if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 2 | keys 1 | keys 3 | write Kiwi | keys down | keys enter | keys enter" {
+			t.Errorf("sent into w1:p6: %q; want the walk's seven actions in order", s)
+		}
+	})
+}
+
 // The fact of a question's answer carries the own text's length, never the text: agy's write-in answered with Purple
 // (its digit, the text, then Enter) leaves no Purple anywhere in the log.
 func TestAnswerQuestionFactHasNoText(t *testing.T) {

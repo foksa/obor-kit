@@ -3,6 +3,7 @@ package app
 
 import (
 	"context"
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"path/filepath"
 	"slices"
@@ -18,6 +19,7 @@ import (
 // whose status and agent are unchanged keeps its timer. restoring: a restore follows this snapshot (restoreWhy): it is
 // pending from the lock that applies the snapshot on, so no pass sees the panes at their shells before (restore.go).
 func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
+	shown, words := a.atDialogs(ctx, snap.Panes) // read before the lock: a screen read per idle or done agent
 	now := a.opt.Now()
 	a.mu.Lock()
 	if restoring {
@@ -33,9 +35,9 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 		a.logf("terminal: a new session (no pane id known): watching it afresh")
 	}
 	in := map[string]bool{}
-	for _, p := range snap.Panes {
+	for i, p := range shown {
 		in[p.ID] = true
-		a.observe(p, now)
+		a.observe(p, words[i], now)
 	}
 	for id := range a.obs {
 		if !in[id] {
@@ -92,13 +94,14 @@ func (a *App) projectPanes() int {
 	return n
 }
 
-// observe stores pane as herdr reports it now; its timer restarts when its status or agent changed.
-func (a *App) observe(pane port.Pane, now time.Time) {
+// observe stores pane as serve reads it now (word: the terminal's own status when the screen corrected it, atDialog;
+// "": none); its timer restarts when its status or agent changed.
+func (a *App) observe(pane port.Pane, word string, now time.Time) {
 	since := now
 	if o := a.obs[pane.ID]; o != nil && o.pane.Agent == pane.Agent && o.pane.Status == pane.Status {
 		since = o.since
 	}
-	a.obs[pane.ID] = &seen{pane: pane, since: since}
+	a.obs[pane.ID] = &seen{pane: pane, since: since, word: word}
 }
 
 // rereadPanes reads herdr's panes again, as a list: a pane's cwd changes with no event (a cd in its shell, obor setup
@@ -120,6 +123,7 @@ func (a *App) rereadPanes(ctx context.Context) ([]port.Pane, error) {
 // after it: observedRuns, restore.go): the decision for the project
 // follows the refresher's scan (lanescan.go), never a git read on the stream's path.
 func (a *App) event(ctx context.Context, ev port.Event) {
+	ev, word := a.dialogEvent(ctx, ev) // before the lock: its screen read
 	a.mu.Lock()
 	var p *proj // the project, when the pane was or is in it
 	add := func(pane port.Pane) {
@@ -147,7 +151,7 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 		if pane.Run == "" && old != nil {
 			pane.Run = old.pane.Run
 		}
-		a.observe(pane, a.opt.Now())
+		a.observe(pane, word, a.opt.Now())
 		add(pane)
 	case port.EventClosed, port.EventExited:
 		delete(a.obs, ev.Pane)
@@ -164,6 +168,91 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 	a.markLanes(p)
 	a.mu.Unlock()
 	a.logWorked(p) // a brief's work this event showed is in the log at once
+}
+
+// dialogRecheck is how often serve reads again the screen of a pane it reads blocked by its screen alone
+// (recheckDialogs): the terminal sends no event when that dialog goes and its own word stays.
+const dialogRecheck = 2 * time.Second
+
+// atDialog is pane as serve reads it (port.AtDialog, outside the lock): an agent of the served project its terminal
+// reads idle or done whose screen (its last port.AnswerScreen lines, Options.Screen) shows its kind's dialog is blocked,
+// with word the terminal's own status; any other pane is the terminal's, word "" (no project loaded, no Screen, a pane
+// of another group, any other status, a read that failed, no dialog).
+func (a *App) atDialog(ctx context.Context, pane port.Pane) (port.Pane, string) {
+	a.mu.Lock()
+	p := a.p
+	a.mu.Unlock()
+	if p == nil || a.opt.Screen == nil || pane.Group == "" || pane.Group != p.name {
+		return pane, ""
+	}
+	seen := func(kind, text string) bool { return agents.DialogShown(p.kinds(), kind, text) }
+	shown := port.AtDialog(pane, seen, func() (string, error) { return a.opt.Screen(ctx, pane.ID, port.AnswerScreen) })
+	if shown.Status == pane.Status {
+		return pane, ""
+	}
+	return shown, pane.Status
+}
+
+// atDialogs is atDialog of each of panes, a copy (the snapshot's own panes untouched), with each pane's word.
+func (a *App) atDialogs(ctx context.Context, panes []port.Pane) ([]port.Pane, []string) {
+	shown, words := make([]port.Pane, len(panes)), make([]string, len(panes))
+	for i, pane := range panes {
+		shown[i], words[i] = a.atDialog(ctx, pane)
+	}
+	return shown, words
+}
+
+// dialogEvent is ev with its pane's status as serve reads it (atDialog) and the terminal's word when the screen
+// corrected it: a created or status event's pane, the whole one it carries or, without it, the known pane with the
+// event's status and agent. Any other event, or a pane not known, is ev as it came, word "".
+func (a *App) dialogEvent(ctx context.Context, ev port.Event) (port.Event, string) {
+	if ev.Kind != port.EventCreated && ev.Kind != port.EventStatus {
+		return ev, ""
+	}
+	pane := ev.New
+	if pane.ID == "" {
+		a.mu.Lock()
+		old := a.obs[ev.Pane]
+		if old != nil {
+			pane = old.pane
+		}
+		a.mu.Unlock()
+		if old == nil {
+			return ev, ""
+		}
+		pane.Status, pane.Agent = ev.Status, ev.Agent
+	}
+	shown, word := a.atDialog(ctx, pane)
+	if word == "" {
+		return ev, ""
+	}
+	ev.Status = shown.Status
+	if ev.New.ID != "" {
+		ev.New.Status = shown.Status
+	}
+	return ev, word
+}
+
+// recheckDialogs reads again the screen of each pane serve reads blocked by its screen alone (seen.word): one whose
+// dialog is gone reads the terminal's word again through the event path (event, as if the terminal had sent its
+// status), so its question, its needs-you and its row follow; one still at its dialog is left as it is.
+func (a *App) recheckDialogs(ctx context.Context) {
+	a.mu.Lock()
+	var held []port.Pane // each such pane at the terminal's word
+	for _, o := range a.obs {
+		if o.word != "" {
+			pane := o.pane
+			pane.Status = o.word
+			held = append(held, pane)
+		}
+	}
+	a.mu.Unlock()
+	for _, pane := range held {
+		if _, word := a.atDialog(ctx, pane); word != "" {
+			continue
+		}
+		a.event(ctx, port.Event{Kind: port.EventStatus, Pane: pane.ID, Status: pane.Status, Agent: pane.Agent})
+	}
 }
 
 // projectOf is the served project whose group (the terminal's, by name: herdr's workspace label) holds pane (nil:

@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"testing/synctest"
 
 	"obor/internal/app/wire"
 	"obor/internal/store"
@@ -172,4 +173,46 @@ func TestQuestionOfAnotherSessionNotHeld(t *testing.T) {
 			t.Errorf("the agent's own session's question: %q, %v; want held", reply, err)
 		}
 	})
+}
+
+// A terminal that reads an agent idle or done while its screen still shows its kind's question dialog (herdr, once
+// text is typed into the free row) leaves serve reading it blocked: the entry stays blocked and carries the held
+// question. Once the dialog is gone with no event from the terminal, serve's recheck reads the terminal's word again
+// and the question is cleared. Claude's capture with Kiwi typed in the Fruits tab reads done; OpenCode's own text in
+// its Fruits tab and agy's write-in box read idle.
+func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		kind, status        string
+		q                   *wire.Question
+		open, typed, closed string
+	}{
+		{"claude", "done", colourFruits("toolu_q"), "claude-keys-0-open.txt", "claude-keys-4-text.txt",
+			"claude-keys-7-enter2.txt"},
+		{"opencode", "idle", colourFruits("call_q"), "opencode-keys-0-open.txt", "opencode-keys-5-text.txt",
+			"opencode-keys-8-enter2.txt"},
+		{"agy", "idle", agyColour(), "agy-writein-0-open.txt", "agy-writein-2-text.txt", "agy-writein-3-enter.txt"},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, c.q, probeFrame(t, c.open, ""))
+				if got := r.revQuestion(); got == nil || got.ID != c.q.ID {
+					t.Fatalf("precondition: blocked, the entry carries %+v; want question %s", got, c.q.ID)
+				}
+				r.tt.SetFrames("w1:p6", probeFrame(t, c.typed, ""))
+				r.statusEvent("w1:p6", c.status, c.kind)
+				synctest.Wait() // serve has taken the event
+				if a, _ := r.revEntry(); a.Status != "blocked" || a.Question == nil || a.Question.ID != c.q.ID {
+					t.Errorf("%s at the typed dialog: the entry reads %q with question %+v; want blocked with %s", c.status,
+						a.Status, a.Question, c.q.ID)
+				}
+				r.tt.SetFrames("w1:p6", probeFrame(t, c.closed, "")) // the dialog gone, no event
+				r.waitFor("pj-rev "+c.status, func() bool { a, ok := r.revEntry(); return ok && a.Status == c.status })
+				if got := r.revQuestion(); got != nil {
+					t.Errorf("the dialog gone: the entry carries %+v; want none", got)
+				}
+			})
+		})
+	}
 }

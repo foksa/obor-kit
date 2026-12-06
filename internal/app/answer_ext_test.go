@@ -263,9 +263,7 @@ func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 		r := promptRig(t, nil)
 		blockedAt(r, "claude", "")
 		r.setScreen("w1:p6", dialogSample(t, "claude-herdr-question.txt"))
-		if n := r.screenReads("w1:p6"); n != 0 {
-			t.Fatalf("precondition: %d screen reads of w1:p6 before the answer", n)
-		}
+		base := r.screenReads("w1:p6") // serve's own reads of the pane while it read idle (its dialog rule)
 		const want = "ANSWERED pj-rev (a text of 6 bytes, enter)"
 		if reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple"); err != nil || reply != want {
 			t.Fatalf("text at the question: %q, %v; want %q", reply, err, want)
@@ -273,7 +271,7 @@ func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 		if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "write Purple +enter" {
 			t.Errorf("sent into w1:p6: %q; want the text with Enter", s)
 		}
-		if n := r.screenReads("w1:p6"); n != 1 {
+		if n := r.screenReads("w1:p6") - base; n != 1 {
 			t.Errorf("screen reads of w1:p6 for the question's text: %d, want 1", n)
 		}
 
@@ -290,7 +288,7 @@ func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 			reply != "ANSWERED pj-rev (1)" {
 			t.Fatalf("digit at the permission: %q, %v", reply, err)
 		}
-		if n := r.screenReads("w1:p6"); n != 2 {
+		if n := r.screenReads("w1:p6") - base; n != 2 {
 			t.Errorf("screen reads of w1:p6 after the permission's text and digit: %d, want 2 (the digit reads none)", n)
 		}
 
@@ -300,7 +298,7 @@ func TestAnswerTypeFromTheScreenWhenTheNoteNamesNone(t *testing.T) {
 			t.Fatalf("text with a question note over a permission screen: %v (code %q); want %q", err, refusalCode(err),
 				wire.AnswerNoText)
 		}
-		if n := r.screenReads("w1:p6"); n != 3 {
+		if n := r.screenReads("w1:p6") - base; n != 3 {
 			t.Errorf("screen reads of w1:p6 with a note that names a type: %d, want 3 (one more)", n)
 		}
 		if s := r.sentInto("w1:p6"); len(s) != 2 {
@@ -342,8 +340,9 @@ func TestAnswerTextNeedsAFreeChoice(t *testing.T) {
 				r := promptRig(t, nil)
 				blockedAt(r, "claude", c.note)
 				r.setScreen("w1:p6", questionSample(t, c.screen))
+				base := r.screenReads("w1:p6") // serve's own reads of the pane while it read idle
 				reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple")
-				if n := r.screenReads("w1:p6"); n != 1 {
+				if n := r.screenReads("w1:p6") - base; n != 1 {
 					t.Errorf("screen reads of w1:p6 for the text: %d, want 1", n)
 				}
 				if c.admitted {

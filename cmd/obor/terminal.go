@@ -29,7 +29,8 @@ import (
 // caller's serve needs to reach it, Group what it calls a pane's group) and how this binary builds it: Build, its
 // adapter for env and a function of the project's agent kinds (config.Config.Kinds), which the adapter calls at each
 // use; and Serve, what serve asks of the adapter before its first subscribe (nil: nothing). The adapter's Control is
-// built by port.Control, so every prompt on every kind passes obor's blocked-pane rule and answers Named.
+// built by port.ControlAt with the kinds' dialog rule (dialogSeen), so every prompt on every kind passes obor's
+// blocked-pane rule, an agent its terminal reads idle or done at its dialog reads blocked, and Named answers.
 type terminalKind struct {
 	terminals.Descriptor
 	Build func(env project.Env, kinds func() agents.Kinds) port.Terminal
@@ -39,10 +40,10 @@ type terminalKind struct {
 // terminalRows are each terminal's build, by its name (terminals.All), and serve's hook where it has one.
 var terminalRows = []terminalKind{{
 	Descriptor: terminals.Herdr,
-	Build: func(env project.Env, _ func() agents.Kinds) port.Terminal {
+	Build: func(env project.Env, kinds func() agents.Kinds) port.Terminal {
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
-		return port.Terminal{Panes: p, Control: port.Control(s), Setup: &herdr.Setup{Socket: s, Env: env},
+		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
 			Note: port.NoteOf(p), Notify: port.Toast(terminals.Herdr.Name, p)}
 	},
 }, {
@@ -51,7 +52,7 @@ var terminalRows = []terminalKind{{
 		cl := hc.New(env)
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.Control(cl), Setup: cl, Check: cl.Check,
+		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
 			Note: port.NoteOf(p), Notify: port.Toast(terminals.HC.Name, p)}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
@@ -67,10 +68,16 @@ var terminalRows = []terminalKind{{
 	Build: func(_ project.Env, kinds func() agents.Kinds) port.Terminal {
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
-		return port.Terminal{Panes: p, Control: port.Control(cl), Setup: cl, Check: cl.Check,
+		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
 			Note: p.Note, Notify: port.Toast(terminals.Rex.Name, p)}
 	},
 }}
+
+// dialogSeen is the dialog rule of kinds (read at each use) as the port's screen correction reads it (port.AtDialog):
+// the named kind's own rule on the screen (agents.DialogShown).
+func dialogSeen(kinds func() agents.Kinds) port.DialogSeen {
+	return func(kind, screen string) bool { return agents.DialogShown(kinds(), kind, screen) }
+}
 
 // kindOf is the row of cfg's terminal kind (nil cfg: the default's); ok is false for a kind obor does not know.
 func kindOf(cfg *config.Config) (terminalKind, bool) {
