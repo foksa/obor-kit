@@ -47,16 +47,19 @@
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too, but the free-text choice's digit, which opens its box. Buttons draw in the page's tokens, never the terminal's colours.
   // The choices stack in one column on every width.
-  // The panel has two faces: while the row carries the question the agent asked (question) and its form (form, the
-  // slot's state for that question id) has not given way to the keys, the form face (QuestionForm), whose choices,
-  // Keys and Submit go to onform and ask; formState is the state of its send. Otherwise the keys face above, headed
-  // "Waiting at a question" with Form at the right while the question's form can come back (the owner chose Keys),
-  // and the reason line when it cannot (the screen disagreed, or not all answers went in); with no question, "Waiting
-  // at a dialog" and the terminal's note. While the form shows, no key goes to the dialog from here.
+  // The panel has two faces (faceOf): the form face (QuestionForm) while the row carries the question the agent asked
+  // (question) with its dialog at its start and its form (form, the slot's state for that question id) has not given
+  // way to the keys, and while its send runs or went in (formState); its choices, Keys and Submit go to onform and ask.
+  // Otherwise the keys face above, headed "Waiting at a question" with Form at the right while the question's form
+  // can come back: live while the dialog is at its start, held while it is past it; the reason line says why the keys
+  // face shows (a reply's reason, or the held form's line); with no question, "Waiting at a dialog" and the terminal's
+  // note. While the form shows, no key goes to the dialog from here.
   import { Button } from "@ui-sdk/svelte/button";
   import { KEYPAD, freeChoiceOf } from "../lib/console";
   import { styled, type Choice, type Dialog } from "../lib/dialog";
-  import { faceOf, formOffered, newForm, reasonOf, type Choice as Picked, type Form, type RowQuestion } from "../lib/question";
+  import {
+    faceOf, formLive, formOffered, newForm, reasonOf, toForm, type Choice as Picked, type Form, type RowQuestion,
+  } from "../lib/question";
   import type { Row } from "../lib/sgr";
   import QuestionForm from "./QuestionForm.svelte";
   import TextField from "./TextField.svelte";
@@ -78,18 +81,19 @@
     question?: RowQuestion | null;
     form?: Form | null;
     formState?: "open" | "sending" | "unsure" | "sent";
+    agent: string;
     onform?: (f: Form) => void;
     ask?: (choices: Picked[]) => void;
   }
 
   let {
     note = "", rows, screens, dialog, digits, text, free = 0, typed = false, press, busy = false, answer = $bindable(""), keysIn,
-    question = null, form = null, formState = "open", onform = () => {}, ask = () => {},
+    question = null, form = null, formState = "open", agent, onform = () => {}, ask = () => {},
   }: Props = $props();
 
-  const face = $derived(faceOf(question, form));
+  const face = $derived(faceOf(question, form, formState === "sending" || formState === "unsure"));
   const shownForm = $derived(question ? form ?? newForm(question) : null);
-  const reason = $derived(question ? reasonOf(form) : "");
+  const reason = $derived(reasonOf(question, form));
 
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
@@ -174,7 +178,7 @@
 <svelte:window onkeydown={keydown} />
 
 {#if face === "form" && question && shownForm}
-  <QuestionForm {question} choices={shownForm.choices} state={formState} held={held}
+  <QuestionForm {question} choices={shownForm.choices} {agent} state={formState} at={shownForm.at} held={held}
     onchoices={(choices) => onform({ ...shownForm, choices })} onkeys={() => onform({ ...shownForm, keys: true })}
     onsubmit={() => ask(shownForm.choices)} />
 {:else}
@@ -182,7 +186,7 @@
   {#if question}
     <p class="head"><strong>Waiting at a question</strong>
       {#if formOffered(question, form) && shownForm}
-        <Button class="btn quiet toform" onclick={() => onform({ ...shownForm, keys: false })}>Form</Button>
+        <Button class="btn quiet toform" disabled={!formLive(question, form)} onclick={() => onform(toForm(shownForm))}>Form</Button>
       {/if}
     </p>
     {#if reason}<p class="reason">{reason}</p>{/if}

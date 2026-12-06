@@ -1,13 +1,13 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test } from "vitest";
-import { SENDING, noChoices, type Choice, type Question, type RowQuestion } from "../lib/question";
+import { FORM_LINE, SENDING, noChoices, type Choice, type Question, type RowQuestion } from "../lib/question";
 import QuestionForm from "./QuestionForm.svelte";
 import { click, flush, stubBrowser } from "./testkit";
 
 // QuestionForm in jsdom: one question, several (headers over the legends), a multi-select's checkboxes, no own-answer
-// row where the question takes none, Enter in the own answer's field never submits (⌘/Ctrl+Enter does), and Submit
-// held until every question has an answer, while another answer to the agent may still land, and while its send has
-// no answer.
+// row where the question takes none, Enter in the own answer's field never submits (⌘/Ctrl+Enter does), Submit held
+// until every question has an answer, while the dialog is past its start, while another answer to the agent may still
+// land, and while its send has no answer; once it went in, the Answered card.
 
 beforeAll(() => stubBrowser());
 
@@ -26,11 +26,13 @@ const kinds: Question = {
   options: [{ label: "Claude", description: "" }, { label: "OpenCode", description: "" }, { label: "agy", description: "" }],
 };
 
-// render mounts the form; a change of choices is kept as the slot keeps it, and each Submit and Keys counted.
-async function render(question: RowQuestion, state: "open" | "sending" | "unsure" | "sent" = "open") {
+// render mounts the form on question (at its start unless it says otherwise); a change of choices is kept as the slot
+// keeps it, and each Submit and Keys counted.
+async function render(q: Omit<RowQuestion, "start"> & { start?: boolean }, state: "open" | "sending" | "unsure" | "sent" = "open") {
+  const question: RowQuestion = { start: true, ...q };
   const calls = { submit: 0, keys: 0 };
   const props = $state({
-    question, state, held: false, choices: noChoices(question) as Choice[],
+    question, state, held: false, choices: noChoices(question) as Choice[], agent: "ob-lead", at: new Date(2026, 11, 7, 14, 43).getTime(),
     onchoices: (c: Choice[]) => (props.choices = c),
     onkeys: () => calls.keys++,
     onsubmit: () => calls.submit++,
@@ -175,6 +177,42 @@ describe("QuestionForm", () => {
     key(sections(sending.target)[0], { key: "Enter", ctrlKey: true });
     await flush();
     expect(sending.calls.submit).toBe(0);
+  });
+
+  test("the head says who asks and how many; the line under it says Submit types the answers into its dialog", async () => {
+    const { target } = await render({ id: "q-line", questions: [release, kinds] });
+    expect(target.querySelector(".qform .head")?.textContent).toBe("ob-lead asks you · 2 questions");
+    expect(target.querySelector(".formline")?.textContent).toBe(FORM_LINE);
+  });
+
+  test("past its start: a complete form's Submit is held, the button and ⌘/Ctrl+Enter send nothing; back at its start it sends", async () => {
+    const { target, props, calls } = await render({ id: "q-past", questions: [release], start: false });
+    const [f] = sections(target);
+    await click(radio(f, 0), "v0.51.0");
+    expect(waiting(target), "precondition: every question answered").toBe("");
+    expect(submitButton(target)?.disabled).toBe(true);
+    submitButton(target)!.click();
+    key(f, { key: "Enter", ctrlKey: true });
+    await flush();
+    expect(calls.submit).toBe(0);
+    props.question = { ...props.question, start: true };
+    await flush();
+    expect(submitButton(target)?.disabled).toBe(false);
+    submitButton(target)!.click();
+    await flush();
+    expect(calls.submit).toBe(1);
+  });
+
+  test("went in: the Answered card in the form's box: when, each question's name and answer, an own one marked, and that the agent carries on", async () => {
+    const { target, props } = await render({ id: "q-sent", questions: [release, kinds] }, "sent");
+    props.choices = [{ options: [1], text: "", own: false }, { options: [0], text: "pi", own: true }];
+    await flush();
+    expect(sections(target), "no sections").toHaveLength(0);
+    expect(submitButton(target), "no Submit").toBeNull();
+    expect(target.querySelector(".answered .ahead")?.textContent).toBe("✓Answered · 14:43");
+    expect([...target.querySelectorAll(".arow")].map((r) => [r.querySelector("dt")?.textContent, r.querySelector("dd")?.textContent]))
+      .toEqual([["Release", "v0.52.0"], ["Kinds", "Claude, pi (your own)"]]);
+    expect(target.querySelector(".carry")?.textContent).toBe("ob-lead has your answers and carries on.");
   });
 
   test("Keys asks for the keys face", async () => {

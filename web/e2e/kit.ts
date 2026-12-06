@@ -16,14 +16,16 @@ export interface Scripted {
   agent: string;
 }
 
-// Write is one write as serve got it: its method (answer, owner_prompt, ...), the request, the step it was taken at
-// and when it arrived (unix ms).
+// Write is one write as serve got it: its method (answer, owner_prompt, ...), the request (an answer's keys, text,
+// question and answers, or action), the step it was taken at and when it arrived (unix ms).
 export interface Write {
   method: string;
   req: {
     agent?: string;
     keys?: string[];
     text?: string;
+    action?: string;
+    digit?: number;
     question?: string;
     answers?: { options: number[]; text: string }[];
     source?: string;

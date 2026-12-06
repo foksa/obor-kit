@@ -1,12 +1,12 @@
 // Flow 2, a form's send that did not finish: a partial walk (serve's reply: the first question went in, the
-// multi-select stopped it; the screen then shows the multi-select, not the first question untouched) turns the panel to
-// its keys face with the reason and serve's why; refusals say why nothing was sent: gone and busy close the form,
-// mismatch (the screen moved before the walk) says so on the line and turns to the keys face with its reason.
+// multi-select stopped it; the row then carries the question past its start) turns the panel to its keys face on the
+// dialog as it is, with the reason and serve's why; refusals say why nothing was sent: gone and busy close the form,
+// mismatch (the dialog moved before the walk) says so on the line and turns to the keys face with its reason.
 import { clock, expect, open, scripted, test, writesWhen, type Scripted } from "./kit";
 import type { Page } from "@playwright/test";
 
 const PARTIAL = "Not all answers went in: check the screen and finish by keys.";
-const MISMATCH = "The screen doesn't show the question it asked: answer by keys.";
+const MISMATCH = "The dialog changed before the first key: answer by keys.";
 
 // submitted opens s's console, answers both questions and submits them; it is the write serve got.
 async function submitted(page: Page, request: Parameters<typeof writesWhen>[0], s: Scripted) {
@@ -38,10 +38,7 @@ async function afterWalk(page: Page, agent: string) {
 // shown is whether locator is visible now (no wait: a line that shows for a moment and goes does not count).
 const shown = async (l: ReturnType<Page["getByText"]>) => await l.isVisible();
 
-test.fail("a partial reply turns to the keys face with the reason and serve's why", async ({ page, request }) => {
-  // Known bug (test.fail until it is fixed): the reason line shows only while the row carries the question, and the
-  // row drops it once the screen no longer shows the first question untouched, which is what a partial walk leaves:
-  // the panel says "Waiting at a dialog" with no reason.
+test("a partial reply turns to the keys face with the reason and serve's why", async ({ page, request }) => {
   const s = await scripted(request, "partial");
   const form = await submitted(page, request, s);
   await expect(form).toBeHidden();
@@ -68,14 +65,13 @@ test("busy: another answer walks the dialog; the line says it closed and the for
   await keysFace(page);
 });
 
-test.fail("mismatch: the screen moved before the walk; the line says nothing was sent and the keys face gives the reason", async ({ page, request }) => {
-  // Known bug (test.fail until it is fixed), as with partial: the screen that refused the walk no longer shows the
-  // first question untouched, so the row drops the question and the panel shows no reason.
+test("mismatch: the dialog moved before the walk; the line says nothing was sent and the keys face gives the reason", async ({ page, request }) => {
   const s = await scripted(request, "mismatch");
   const form = await submitted(page, request, s);
   await expect(form).toBeHidden();
-  await expect(page.getByRole("alert").filter({ hasText: "The screen doesn't show the question it asked: nothing was sent." })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "The dialog changed before the first key: nothing was sent." })).toBeVisible();
   const panel = await keysFace(page);
   await afterWalk(page, s.agent);
   expect(await shown(panel.getByText(MISMATCH)), "the reason line").toBe(true);
+  await expect(panel.getByRole("button", { name: "Form" }), "Form held: the form comes back at the start").toBeDisabled();
 });

@@ -1,11 +1,15 @@
 <script lang="ts">
-  // QuestionForm is the Answer panel's form face: the question an agent asked through its tool, one fieldset per
+  // QuestionForm is the Answer panel's form face: the question an agent asked through its tool, headed by who asks
+  // (agent) and how many questions, one fieldset per
   // question in the agent's order (its header over the legend when there are two or more), each option a whole-row
   // radio (single choice) or checkbox (multi-select) with its description under the label, and the own answer's row
   // last (only where the question takes one: typing selects it). A tap only selects; nothing goes until Submit, which
   // waits for every question (the line before it names the first one without an answer). Enter in the own answer's
-  // field never submits (there is no form element to submit); ⌘/Ctrl+Enter and the button do. While its send has no
-  // answer, may have landed, or went in (state), the sections stay as chosen, disabled, and the foot is one status line.
+  // field never submits (there is no form element to submit); ⌘/Ctrl+Enter and the button do, only while the dialog is
+  // at its start (question.start: serve's walk starts only there). The line under the head says Submit types the
+  // answers into the dialog. While its send has no answer or may have landed (state), the sections stay as chosen,
+  // disabled, and the foot is one status line; once it went in (sent), the Answered card takes the form's box: when
+  // (at, ms), each question's name and its answer, and that agent carries on.
   // Questions and labels are plain text and wrap. On a phone the sections scroll inside at most 70 % of the console's
   // height (all of it but the header and the slot's status line while the own answer's field has focus), on a desktop
   // 60 %, side by side in columns at least 260 px wide; the foot stays. held (another answer to the agent may still
@@ -15,29 +19,32 @@
   import { Input } from "@ui-sdk/svelte/input";
   import { Radio, RadioGroup, RadioIndicator } from "@ui-sdk/svelte/radio";
   import {
-    SENDING, SENT, UNSURE, firstUnanswered, pick, pickOwn, typeOwn, unansweredLine, type Choice, type Question,
-    type RowQuestion,
+    FORM_LINE, SENDING, UNSURE, answeredRows, carriesOn, firstUnanswered, formHead, hhmm, pick, pickOwn, typeOwn, unansweredLine,
+    type Choice, type Question, type RowQuestion,
   } from "../lib/question";
 
   interface Props {
     question: RowQuestion;
     choices: Choice[];
+    agent: string;
     // open: the owner chooses; sending: its send has no answer yet; unsure: it may have landed; sent: it went in
     state?: "open" | "sending" | "unsure" | "sent";
+    at?: number;
     held?: boolean;
     onchoices: (c: Choice[]) => void;
     onkeys: () => void;
     onsubmit: () => void;
   }
 
-  let { question, choices, state = "open", held = false, onchoices, onkeys, onsubmit }: Props = $props();
+  let { question, choices, agent, state = "open", at = 0, held = false, onchoices, onkeys, onsubmit }: Props = $props();
 
   const uid = $props.id();
   const several = $derived(question.questions.length > 1);
   const open = $derived(state === "open");
   const complete = $derived(firstUnanswered(question, choices) < 0);
   const waiting = $derived(unansweredLine(question, choices));
-  const foot = $derived(state === "sending" ? SENDING : state === "unsure" ? UNSURE : state === "sent" ? SENT : "");
+  const foot = $derived(state === "sending" ? SENDING : state === "unsure" ? UNSURE : "");
+  const answers = $derived(state === "sent" ? answeredRows(question, choices) : []);
 
   const choiceAt = (i: number): Choice => choices[i] ?? { options: [], text: "", own: false };
   function change(i: number, next: Choice) {
@@ -61,7 +68,7 @@
   };
 
   function submit() {
-    if (open && complete && !held) onsubmit();
+    if (open && question.start && complete && !held) onsubmit();
   }
 
   // Enter in a field never submits; ⌘/Ctrl+Enter anywhere in the form does.
@@ -78,8 +85,22 @@
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions (the keys belong to the fields and buttons inside) -->
 <section class="qform" aria-label="Answer the questions" onkeydown={keydown} data-state={state}>
+  {#if state === "sent"}
+  <div class="answered">
+    <p class="ahead"><span class="check" aria-hidden="true">✓</span>Answered · {hhmm(at)}</p>
+    <dl class="arows">
+      {#each answers as a, i (i)}
+        <div class="arow"><dt>{a.name}</dt><dd>{a.answer}</dd></div>
+      {/each}
+    </dl>
+    <p class="carry">{carriesOn(agent)}</p>
+  </div>
+  {:else}
   <div class="scroll">
-    <strong class="head">Waiting at a question</strong>
+    <div class="top">
+      <strong class="head">{formHead(agent, question.questions.length)}</strong>
+      <span class="formline">{FORM_LINE}</span>
+    </div>
     <div class="sections" class:dim={!open}>
       {#each question.questions as q, i (i)}
         {@const c = choiceAt(i)}
@@ -136,9 +157,10 @@
       <Button class="btn quiet keys" onclick={onkeys}>Keys</Button>
       <span class="gap"></span>
       {#if waiting}<span class="waiting">{waiting}</span>{/if}
-      <Button class="btn primary submit" disabled={!complete || held} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={submit}>Submit</Button>
+      <Button class="btn primary submit" disabled={!question.start || !complete || held} aria-keyshortcuts="Meta+Enter Control+Enter" onclick={submit}>Submit</Button>
     {/if}
   </div>
+  {/if}
 </section>
 
 <style>
@@ -147,7 +169,17 @@
     max-height: calc(var(--vvh, 100dvh) * 0.7);
   }
   .scroll { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .top { display: flex; flex-direction: column; gap: 2px; }
   .head { color: var(--wait); font-size: 13px; }
+  .formline { color: var(--muted); font-size: 12px; }
+  .answered { display: flex; flex-direction: column; gap: 8px; min-width: 0; overflow-y: auto; }
+  .ahead { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fg); font-size: 14px; font-weight: 600; }
+  .check { color: var(--ok); }
+  .arows { display: flex; flex-direction: column; gap: 4px; margin: 0; }
+  .arow { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 13px; }
+  .arow dt { color: var(--muted); }
+  .arow dd { margin: 0; color: var(--fg); overflow-wrap: anywhere; white-space: pre-wrap; }
+  .carry { margin: 0; color: var(--fg-2); font-size: 12px; }
   /* one column on a phone; on a desktop one per question, at least 260 px wide, wrapping when narrower */
   .sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 14px 20px; align-items: start; }
   .sections.dim { opacity: 0.6; }
