@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"obor/internal/agents"
@@ -166,5 +167,60 @@ func TestRestartAtADialog(t *testing.T) {
 	esc, exit := x.index("SendKeys keys=[esc] pane=w1:p3"), x.index("Write pane=w1:p3 submit=true text=/exit")
 	if !(ok && esc >= 0 && esc < exit) {
 		t.Errorf("--force: Escape, then /exit: %q", x.f.Calls())
+	}
+}
+
+// --force at a dialog that stays after both Escapes terminates the agent: the quit is never typed into the dialog.
+func TestForceStopTerminatesAtAStuckDialog(t *testing.T) {
+	t.Parallel()
+	x, frame := dialogFx(t, 99)
+	x.wait = shortWait
+	a := x.agent("w1:p3", "pj-l-01", "claude", "done")
+	x.f.Set(a.ID, func(p *mpane) { p.Screen = frame })
+	x.onKill = func(_ int, sig syscall.Signal) {
+		if sig == syscall.SIGTERM { // the signal ends it at once
+			x.f.Set(a.ID, func(p *mpane) { p.Kind, p.Name, p.Status, p.Foreground, p.Procs = "", "", "", 1, nil })
+			x.gone["2"] = true
+		}
+	}
+	out, ok := x.stop("pj-l-01", "", true)
+	if got := strings.Join(keysBeforeExit(x), " "); !strings.HasPrefix(got, "keys=[esc] keys=[esc]") {
+		t.Fatalf("precondition: two Escapes sent, got %q", got)
+	}
+	contains(t, out, "warning: pj-l-01 still blocked", "said")
+	eq(t, last(out), "STOPPED pj-l-01 (pane w1:p3)", "result")
+	if !ok || len(x.calls("text=/exit")) > 0 || strings.Join(x.kills, ",") != "2 terminated" {
+		t.Errorf("SIGTERM, no /exit typed into the dialog: %q %q", x.kills, x.f.Calls())
+	}
+}
+
+// A fresh brief's start interrupts an agent at a dialog its terminal reads done (Escape, then the quit), and starts it
+// on the brief; nothing is typed into the dialog. A working agent is still refused without force.
+func TestFreshBriefAtADialog(t *testing.T) {
+	t.Parallel()
+	x, frame := dialogFx(t, 1)
+	x.agent("w1:p3", "pj-l-01", "claude", "done")
+	x.f.Set("w1:p3", func(p *mpane) { p.Screen = frame })
+	out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "the brief"})
+	if !ok {
+		t.Fatalf("a fresh brief at a dialog was not started:\n%s", out)
+	}
+	esc, exit, start := x.index("SendKeys keys=[esc] pane=w1:p3"), x.index("Write pane=w1:p3 submit=true text=/exit"), x.index("Start")
+	if esc < 0 || exit < esc || start < exit {
+		t.Errorf("Escape, then /exit, then the start: %q", x.f.Calls())
+	}
+	contains(t, x.startCall(), "the brief", "started on the brief")
+	for _, c := range x.calls("Write pane=w1:p3") {
+		if !strings.Contains(c, "text=/exit") && !strings.Contains(c, "text=cd ") && !strings.Contains(c, "&&") {
+			t.Errorf("typed into the pane: %q", c)
+		}
+	}
+
+	w := setup(t)
+	w.agent("w1:p3", "pj-l-01", "claude", "working")
+	out, ok = w.restart(launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "the brief"})
+	eq(t, failLine(out), "FAIL pj-l-01 is working (--force to restart anyway)", "a working agent")
+	if ok || len(w.calls("SendKeys")) > 0 {
+		t.Errorf("a working agent is not interrupted: %q", w.f.Calls())
 	}
 }

@@ -65,7 +65,7 @@ func (l *Launcher) stopRun(ctx context.Context, agent, pane string, force bool) 
 		return l.schedule(t, Request{Force: force}, true)
 	}
 	running := t.entry.Agent != "" && !l.atShell(ctx, t.pane)
-	if err := l.stop(ctx, t, force, true, ""); err != nil {
+	if err := l.stop(ctx, t, force, interruptAlways, ""); err != nil {
 		return "", err
 	}
 	l.clearProbes(t.agent)
@@ -90,11 +90,27 @@ func (l *Launcher) clearProbes(agent string) {
 	fmt.Fprintf(w, "warning: cannot empty the probe dir of %s: %v\n", agent, err)
 }
 
+// interrupts is whether a stop may interrupt a busy agent without force: never (a restart), at a dialog (a fresh
+// brief's start: the agent reads blocked), always (Stop).
+type interrupts int
+
+const (
+	interruptNever interrupts = iota
+	interruptBlocked
+	interruptAlways
+)
+
+// allows: a busy agent of status may be interrupted without force.
+func (i interrupts) allows(status string) bool {
+	return i == interruptAlways || i == interruptBlocked && status == "blocked"
+}
+
 // stop quits the agent running in t's pane, if any. A working (or blocked) one: escape (Stop) interrupts it (the
 // kind's interrupt keys) and quits it once idle, still working after the wait → FAIL unless force; else (a restart)
-// FAIL unless force (hint: what that refusal says to do). force: the interrupt, and the exit after the wait even when
-// it is still working.
-func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint string) error {
+// FAIL unless force (hint: what that refusal says to do); escape says which busy agents a stop interrupts without
+// force. force: the interrupt, and the exit after the wait even when it is still working; an agent whose dialog is
+// still on the screen after the interrupts is terminated, never typed the quit.
+func (l *Launcher) stop(ctx context.Context, t *target, force bool, escape interrupts, hint string) error {
 	running := t.entry.Agent
 	if running == "" || l.atShell(ctx, t.pane) {
 		return nil
@@ -108,9 +124,10 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 	left := func() time.Duration { return max(time.Until(deadline)-kill, 0) }
 	recipe := l.recipeOf(running)
 	restored := false // AfterEscape ran: the interrupted prompt is already cleared
+	dialogUp := false // the dialog is still on the screen after the interrupts: the quit is never typed into it
 	if entry := l.asShown(ctx, t); entry.Busy() {
 		status := entry.Status
-		if !force && !escape {
+		if !force && !escape.allows(status) {
 			return project.Failf("%s is %s (%s)", t.agent, status, hint)
 		}
 		l.sendInterrupt(ctx, t.pane, recipe)
@@ -127,6 +144,7 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 			if !force {
 				return needsForce("%s still %s %s after Escape (--force stops it)", t.agent, status, idle)
 			}
+			dialogUp = l.blocked(ctx, t.pane)
 			l.say("warning: %s still %s %s after Escape: exiting anyway", t.agent, status, idle)
 			l.logEvidence(t, fmt.Sprintf("%s still %s %s after Escape", t.agent, status, idle), l.evidence(ctx, t))
 		}
@@ -145,9 +163,13 @@ func (l *Launcher) stop(ctx context.Context, t *target, force, escape bool, hint
 	// group process info lists; live 2026-10-17).
 	bgFail := needsForce("%s has background tasks (finish them, or --force to stop them)", t.agent)
 	quit := recipe.Quit
-	if quit == "" {
-		// No clean quit to wait for: the proven SIGTERM/SIGKILL path at once.
-		if err := l.terminate(ctx, t, before, running, "has no clean quit"); err != nil {
+	if quit == "" || dialogUp {
+		// No clean quit to wait for, or a dialog that would take it: the proven SIGTERM/SIGKILL path at once.
+		why := "has no clean quit"
+		if dialogUp {
+			why = "still shows its dialog after Escape"
+		}
+		if err := l.terminate(ctx, t, before, running, why); err != nil {
 			return err
 		}
 		return l.finish(ctx, t, before, running)

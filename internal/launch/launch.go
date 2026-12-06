@@ -642,7 +642,13 @@ func (l *Launcher) launch(ctx context.Context, req Request) (port.Started, error
 			return port.Started{}, err
 		}
 	default:
-		if err := l.stop(ctx, t, req.Force, false, "--force to restart anyway"); err != nil {
+		// A fresh brief's start interrupts an agent at a dialog (its owner asked for the brief); a plain restart
+		// leaves the dialog to its owner.
+		escape := interruptNever
+		if req.Fresh && req.Prompt != "" {
+			escape = interruptBlocked
+		}
+		if err := l.stop(ctx, t, req.Force, escape, "--force to restart anyway"); err != nil {
 			return port.Started{}, err
 		}
 	}
