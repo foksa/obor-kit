@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A project's dashboard: the Lead button beside its name (the lead's console), what needs you (the needs-you records, then the agents waiting for the owner), the running
+  // A project's dashboard: the Lead button beside its name (the lead's console), what needs you (the needs-you records, then the agents blocked at a dialog), what waits for you (the agents with a recorded wait on the owner), the running
   // agents' strip, the open review, the briefed role agents, the status row, the pipeline, the lanes, then the lead's watches, the
   // queue and the role agents beside the events.
   import { onDestroy } from "svelte";
@@ -44,11 +44,14 @@
   agentsLive.start();
   onDestroy(() => agentsLive.stop());
   const waitingAgents = $derived((projects.data || []).find((p) => p.name === project)?.waiting || []);
+  // An agent blocked at a dialog needs you (one that also has a recorded wait too); a recorded wait alone waits for you.
+  const blockedAgents = $derived(waitingAgents.filter((w) => w.blocked));
+  const ownerWaits = $derived(waitingAgents.filter((w) => !w.blocked));
   const toRoleAgents = () => document.getElementById("role-agents")?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const v = $derived(live.data);
-  // Needs you counts its records and the agents waiting for the owner.
-  const needCount = $derived((v?.needs_you.length || 0) + waitingAgents.length);
+  // Needs you counts its records and the agents blocked at a dialog.
+  const needCount = $derived((v?.needs_you.length || 0) + blockedAgents.length);
   // The owner-wait is in force whatever the pipeline does; the idle banner words it too while the project is idle.
   const ownerWait = $derived(ownerWaitBanner(v?.idle, v?.owner_wait));
   const lanes = $derived(v?.lanes || []);
@@ -166,15 +169,23 @@
               {/if}
             </div>
           {/each}
-          {#each waitingAgents as w (w.agent)}<WaitRow {project} {w} />{/each}
+          {#each blockedAgents as w (w.agent)}<WaitRow {project} {w} />{/each}
         </div>
       </Section>
     {:else}
       <div class="banner ok">
         <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="var(--ok)" stroke-width="1.8" aria-hidden="true"><circle cx="8" cy="8" r="6.5"></circle><path d="M5 8.2l2 2 4-4.4"></path></svg>
         <strong>Nothing needs you</strong>
-        <span class="muted small">Questions, red gates, sendbacks, failed starts and agents waiting for you show here first, with the command or console that answers them.</span>
+        <span class="muted small">Questions, dialogs, red gates, sendbacks and failed starts show here first, with the command or console that answers them.</span>
       </div>
+    {/if}
+
+    {#if ownerWaits.length}
+      <Section title="Waiting for you" count={ownerWaits.length}>
+        <div class="card needs">
+          {#each ownerWaits as w (w.agent)}<WaitRow {project} {w} />{/each}
+        </div>
+      </Section>
     {/if}
 
     <Section title="Agents">

@@ -63,15 +63,19 @@ export function tone(state: string | undefined | null): Tone {
 
 export const roleName = (r: string | undefined) => String(r || "").replace(/_/g, " ");
 
-// WAITING is how the page words an agent whose pane is blocked at a prompt (a question, a permission or trust dialog):
-// the owner's input is what it waits on.
+// NEEDS_YOU is how the page words an agent whose pane is blocked at a prompt (a question, a permission or trust
+// dialog): it cannot go on without the owner's input.
+export const NEEDS_YOU = "needs you";
+
+// WAITING is how the page words an agent with a recorded wait on the owner and no dialog (the lead's
+// `obor idle --owner`, an interrupted worker): it waits for the owner's word.
 export const WAITING = "waiting for you";
 
-// agentStatusText is an agent's status as its line shows it: blocked is "waiting for you" with its age (seconds, when
-// known), any other status as serve words it. Its tone stays the status's (tone: blocked is the needs-you colour).
+// agentStatusText is an agent's status as its line shows it: blocked is "needs you" with its age (seconds, when known),
+// any other status as serve words it. Its tone stays the status's (tone: blocked is the needs-you colour).
 export function agentStatusText(status: string | undefined, age?: number): string {
   if (status !== "blocked") return status || "";
-  return age ? WAITING + " " + dur(age) : WAITING;
+  return age ? NEEDS_YOU + " " + dur(age) : NEEDS_YOU;
 }
 
 // waitAction is the word on a waiting agent's link (Fleet's chip, a project's wait row), the action its console offers:

@@ -33,12 +33,14 @@ const (
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's
 // needs-you fact; waiting: an agent whose pane is blocked at a prompt or that serve says waits on the owner), the agent
-// (waiting only) and the task (a needs-you fact's, or a waiting agent's lane's), why it needs the owner, since when
-// (epoch seconds; 0: unknown), and the console's route that shows it.
+// (waiting only), whether that agent's pane is blocked at a prompt (waiting only: it needs the owner; false: a recorded
+// wait on the owner alone, which waits for the owner), the task (a needs-you fact's, or a waiting agent's lane's), why
+// it needs the owner, since when (epoch seconds; 0: unknown), and the console's route that shows it.
 type Attention struct {
 	Project string `json:"project"`
 	Kind    string `json:"kind"`
 	Agent   string `json:"agent,omitempty"`
+	Blocked bool   `json:"blocked,omitempty"`
 	Task    string `json:"task,omitempty"`
 	Why     string `json:"why"`
 	Since   int64  `json:"since,omitempty"`
@@ -96,19 +98,23 @@ func attentionOf(name string, rows []AgentRow, v view.Project, now int64) []Atte
 			Since: n.Since, URL: needsURL(name, n.Task)})
 	}
 	for _, w := range waitingOf(v, now) {
-		out = append(out, Attention{Project: name, Kind: attentionWaiting, Agent: w.Agent, Task: laneTaskOf(rows, w.Agent),
-			Why: waitingWhy(w), Since: w.Since, URL: agentURL(name, w.Agent)})
+		out = append(out, Attention{Project: name, Kind: attentionWaiting, Agent: w.Agent, Blocked: w.Blocked,
+			Task: laneTaskOf(rows, w.Agent), Why: waitingWhy(w), Since: w.Since, URL: agentURL(name, w.Agent)})
 	}
 	return out
 }
 
-// waitingWhy is a waiting agent's line: serve's recorded wait on the owner, else its pane's note, else the plain line.
+// waitingWhy is a waiting agent's line: serve's recorded wait on the owner, else its pane's note, else the plain line
+// ("needs you" at a dialog, "waiting for you" for a recorded wait).
 func waitingWhy(w Waiting) string {
 	if w.WaitsWhy != "" {
 		return w.WaitsWhy
 	}
 	if w.Note != "" {
 		return w.Note
+	}
+	if w.Blocked {
+		return "needs you"
 	}
 	return "waiting for you"
 }

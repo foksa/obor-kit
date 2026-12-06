@@ -1,18 +1,29 @@
-// fleet.ts: what the nav and the fleet page read of /api/projects: a project's state dot, the agents at work as the
-// fleet page lists them, and the agents waiting for the owner's input as a project's card words them.
-import { WAITING, relText, roleName } from "./format";
+// fleet.ts: what the nav and the fleet page read of /api/projects: a project's state dot and Needs you count, the agents
+// at work as the fleet page lists them, and the agents waiting on the owner as a project's card words them.
+import { NEEDS_YOU, WAITING, relText, roleName } from "./format";
 import type { ProjectsEntry, Role, Waiting } from "../client/types";
 
 // ProjectState is a project's dot in the nav: the worst of its facts first, then whether anything works in it.
-export type ProjectState = "fail" | "down" | "needs-you" | "working" | "free";
+export type ProjectState = "fail" | "down" | "needs-you" | "waiting" | "working" | "free";
+
+// blockedOf is a project's agents blocked at a dialog: they need the owner (one that also has a recorded wait is here).
+export const blockedOf = (p: ProjectsEntry): Waiting[] => (p.waiting || []).filter((w) => w.blocked);
+
+// ownerWaitsOf is a project's agents with a recorded wait on the owner and no dialog: they wait for the owner.
+export const ownerWaitsOf = (p: ProjectsEntry): Waiting[] => (p.waiting || []).filter((w) => !w.blocked);
+
+// needsYouOf is a project's Needs you count: serve's needs-you facts plus its agents blocked at a dialog.
+export const needsYouOf = (p: ProjectsEntry): number => p.needs_you + blockedOf(p).length;
 
 // projectState is a project's state dot: fail (its view could not be built), serve down, needs you (a needs-you record
-// or an agent waiting for the owner's input), working (a busy lane or an agent at work, the lead included: the
-// overview's working count) and free otherwise. The busy/total beside the name stays a lane count.
+// or an agent blocked at a dialog), waiting (an agent's recorded wait on the owner), working (a busy lane or an agent
+// at work, the lead included: the overview's working count) and free otherwise. The busy/total beside the name stays a
+// lane count.
 export function projectState(p: ProjectsEntry): ProjectState {
   if (p.error) return "fail";
   if (!p.up) return "down";
-  if (p.needs_you > 0 || (p.waiting || []).length > 0) return "needs-you";
+  if (needsYouOf(p) > 0) return "needs-you";
+  if (ownerWaitsOf(p).length > 0) return "waiting";
   if (p.busy > 0 || p.working > 0) return "working";
   return "free";
 }
@@ -31,11 +42,14 @@ export function fleetRoles(ps: ProjectsEntry[]): FleetRole[] {
   return ps.flatMap((p) => (p.roles || []).map((role) => ({ project: p.name, role, label: roleName(role.role) })));
 }
 
-// waitingText is a waiting agent's line on its project's card at t (epoch seconds): "waiting for you: <agent> <age>"
-// (no age when since is unknown).
+// waitingText is a waiting agent's line on its project's card at t (epoch seconds): "needs you: <agent> <age>" at a
+// dialog, "waiting for you: <agent> <age>" for a recorded wait (no age when since is unknown).
 export function waitingText(w: Waiting, t: number): string {
-  return WAITING + ": " + w.agent + (w.since ? " " + relText(w.since, "for", t) : "");
+  return (w.blocked ? NEEDS_YOU : WAITING) + ": " + w.agent + (w.since ? " " + relText(w.since, "for", t) : "");
 }
+
+// waitingState is a waiting agent's pill state: needs-you at a dialog, waiting for a recorded wait.
+export const waitingState = (w: Waiting): "needs-you" | "waiting" => (w.blocked ? "needs-you" : "waiting");
 
 // waitingTitle is a waiting agent's link title: its role and lane, then the pane's dialog (with its note, when it has
 // one), serve's recorded wait on the owner (its why), or both, the dialog first.

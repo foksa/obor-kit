@@ -365,6 +365,39 @@ func TestFeedAttention(t *testing.T) {
 	}
 }
 
+// TestFeedAttentionBlocked: a waiting item says `blocked: true` when the agent's pane is blocked at a dialog (it needs
+// the owner) and carries no `blocked` field for a recorded wait on the owner alone (it waits for the owner).
+func TestFeedAttentionBlocked(t *testing.T) {
+	f := newFeedFixture(t)
+	v := f.view(f.b.Root)
+	lead := *v.Lead
+	lead.Status, lead.Note = "blocked", "question: Layout"
+	v.Lead = &lead
+	f.set(f.b.Root, v)
+	r := get(t, f.s.Handler(), "/api/v1/attention")
+	if r.Code != http.StatusOK {
+		t.Fatalf("/api/v1/attention: %d %s", r.Code, r.Body.String())
+	}
+	var items []map[string]any
+	decode(t, r, &items)
+	byAgent := map[string]map[string]any{}
+	for _, it := range items {
+		if it["kind"] == attentionWaiting {
+			byAgent[it["agent"].(string)] = it
+		}
+	}
+	blocked, waits := byAgent[f.bLead], byAgent[f.bWorker]
+	if blocked == nil || waits == nil {
+		t.Fatalf("attention %v, want waiting items for the blocked lead and the worker's recorded wait", items)
+	}
+	if blocked["blocked"] != true || blocked["why"] != "question: Layout" {
+		t.Errorf("the blocked lead's item %v, want blocked: true with its pane's note", blocked)
+	}
+	if _, ok := waits["blocked"]; ok {
+		t.Errorf("the recorded wait's item %v, want no blocked field", waits)
+	}
+}
+
 // TestFeedStreamSendsOnChange: the feed stream sends `agents` and `attention` once, then only the changed one: a new
 // needs-you fact sends attention alone and a status change agents alone, with no overview built (no git, no process
 // scan) for any of it.
