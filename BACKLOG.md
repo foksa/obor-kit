@@ -65,6 +65,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - (RV-339 design, 12-06) History has two representations of a send (the tab's local receipt hides the matching
   server fact, `web/src/pages/Agent.svelte` ~99-107 and ~193): each new field is wired through both. Give them one row
   projection when the next History field is added.
+- (RV-343 design, 12-06) Each kind has two readers of question frames (T-1902's whole-question reader and the short
+  dialog reader kept for tall frames whose top is off screen); Claude derives the free choice in both. A CLI format
+  change can land in one path only. Whole reader first, short one only as the truncated-frame fallback, shared parsing
+  in one helper — after T-1903 (it adds the per-kind key rule in the same files), or when the next CLI format change
+  comes.
 - (RV-331 design, 12-05) The Go screen stripper (`internal/shellpane/styled.go`) and the TS parser (`web/src/lib/sgr.ts`) read the same escape subset separately: both test against `web/src/lib/testdata/screens/`; a task changing either parser adds the new sequence's sample to that shared set so text and drawn rows stay equal.
 - (RV-325 design, 12-05) The console decides Interrupt and the dialog control from streamed status strings while serve decides the write: ship the action and dialog predicates from serve on the row (with N1's `dialog` and S2's `waits`) and keep refusal evidence until the stream catches up. Put it in S2's and S4/S5's specs.
 - (RV-322 design, 12-05) The web capability rule (`WebControls`) is not yet the only check: `promptTarget` decides the lead before it, and prompt/interrupt check the switch separately. Route them through it when that policy next changes.
