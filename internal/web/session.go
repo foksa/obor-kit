@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"obor/internal/agents"
@@ -210,7 +211,8 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // type from that read's last port.AnswerScreen rows before the status is sent, so the row and the screen describe one
 // frame. It sends `status` with an AgentRow (the first, and each change) when want names it, `screen` with a ScreenText
 // (the first, and only when its read changed: the styled form, or the text where the terminal gives none, or its chrome
-// by the kind of that poll's status read, found again only when the text or that kind changed), and with messages
+// by the kind of that poll's status read, found again only when the text or that kind changed; an answer to the agent
+// that obor web took polls at once and sends the screen even unchanged: answerNudge), and with messages
 // `message` with a MessageEvent, each event carrying the agent's session id: messages_from, the end of the client's last
 // page, starts the first poll there and sends the whole lines after it, and without it the first event has no rows and
 // the transcript's end, so the client pages back from there; then each poll sends the rows of each whole line the file
@@ -292,7 +294,8 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 	// form, or the text where the terminal gives none) or its input area did (chromeOf, by the kind of the last status
 	// read that listed the agent: read, so a failed status read leaves the screen as it was), or the read's unavailable
 	// once per failure spell; false when the client is gone.
-	sendScreen := func(read view.Rows, screen launch.Screen, err error) bool {
+	// force sends the poll's screen even when it did not change: the poll right after an answer (answerNudge).
+	sendScreen := func(read view.Rows, screen launch.Screen, err error, force bool) bool {
 		if err != nil {
 			if !failingScreen {
 				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Read: readScreen, Error: err.Error()}) {
@@ -309,7 +312,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		b, err := json.Marshal(ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format,
 			Chrome: chrome})
-		if err == nil && (string(b) != lastScreen || !sentScreen) {
+		if err == nil && (string(b) != lastScreen || !sentScreen || force) {
 			if !writeEvent(w, fl, "screen", json.RawMessage(b)) {
 				return false
 			}
@@ -355,7 +358,10 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		failingStatus = true
 		return true
 	}
+	nudged := false // this poll follows an answer to the agent: its screen goes even unchanged
 	for {
+		// Taken before the poll's reads: an answer during them nudges the next poll at once.
+		answered := s.answered.after(p.Root, agent)
 		ctx, cancel := context.WithTimeout(r.Context(), askTimeout)
 		read, err := s.rowsRead(ctx, p.Root)
 		cancel()
@@ -399,15 +405,54 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if want.screen {
-			if sc, err := readScreen(); !sendScreen(listed, sc, err) {
+			if sc, err := readScreen(); !sendScreen(listed, sc, err, nudged) {
 				return
 			}
 		}
+		nudged = false
 		select {
 		case <-r.Context().Done():
 			return
+		case <-answered:
+			nudged = true
 		case <-time.After(s.streamPoll()):
 		}
+	}
+}
+
+// answerNudge is the agent streams' read at once after an answer obor web took (Server.control): a stream takes
+// after's channel before each poll, and nudge closes the channels of the answered agent's streams, so each polls
+// again at once and sends its screen even unchanged. The page's Answer panel ends its "waiting for the screen" on the
+// first screen event after the reply; the poll interval stays the stream's own.
+type answerNudge struct {
+	mu   sync.Mutex
+	wait map[string]chan struct{} // by project root and agent: closed at the next answer to that agent
+}
+
+// after is the channel the next answer to agent in the project at root closes.
+func (n *answerNudge) after(root, agent string) <-chan struct{} {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := root + "\x00" + agent
+	c, ok := n.wait[key]
+	if !ok {
+		if n.wait == nil {
+			n.wait = map[string]chan struct{}{}
+		}
+		c = make(chan struct{})
+		n.wait[key] = c
+	}
+	return c
+}
+
+// nudge wakes the streams waiting on an answer to agent in the project at root (after); none waits: nothing.
+func (n *answerNudge) nudge(root, agent string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	key := root + "\x00" + agent
+	if c, ok := n.wait[key]; ok {
+		close(c)
+		delete(n.wait, key)
 	}
 }
 

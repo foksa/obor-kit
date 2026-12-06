@@ -171,7 +171,10 @@ The selected choice, read from the screen's rows (text and style), in this order
 
 The selected button gets the `--accent` border, a filled number and the word "selected" (board 12). Buttons never take
 the terminal's colours: the screen above shows the terminal's own highlight inside the dialog mark. After ↑ or ↓ the
-next screen (within a second) moves the mark; the status line says "Pressed ↓ · waiting for the screen" until then.
+next screen (within a second) moves the mark: an answer obor web took makes the agent's stream read the screen at once
+and send it, even unchanged. The panel's line says "Pressed ↓ · waiting for the screen" from serve's reply to the first
+screen event after it, whatever that screen shows; with none in 3 s it says "Pressed ↓ · sent; the screen has not
+changed" until the next screen event.
 
 Where the selection cannot be read (OpenCode on hc, or any screen that came as text), no button is marked and the
 panel's line reads, in `--fg-2` rather than the quiet `--faint`: "This terminal's screen has no colours, so the
@@ -453,7 +456,7 @@ this page's life.
 | `too_long` | live in the status line while typing | the text is under the limit (never sent) |
 | refused `worker`, `integrator`, `no_agent` | the status line, with Dismiss | Dismiss (these come only from a race: the page shows the right control by role) |
 | interrupt | two taps on a phone ("Tap again to interrupt", 3 s), one click on desktop; "Turn ended · 14:45" | the next status |
-| an answer key | "Pressed 1 · waiting for the screen" | the next status or screen |
+| an answer key | "Pressed 1 · waiting for the screen"; after 3 s with no screen event "Pressed 1 · sent; the screen has not changed" | the first screen event after serve's reply |
 | stale status / screen | chips (header status line, screen) | that read's next event |
 
 Drafts are kept per target in every state; a resume draft whose task ended shows in History with "not sent" or "may
