@@ -17,6 +17,7 @@ import (
 	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/review"
+	"obor/internal/app/wire"
 	"os"
 	"sync"
 	"sync/atomic"
@@ -129,6 +130,10 @@ type App struct {
 	// questions: by agent, the structured question its question hook posted (question.go): live state like obs, never
 	// the event log.
 	questions map[string]*heldQuestion
+	// asked: by agent, how its last posted question ended (endQuestion), shown for wire.AskedFor. sent: by pane, when
+	// serve last sent an answer into it (markSent): an end within wire.AnsweredWithin after it is the web's.
+	asked map[string]wire.QuestionEnd
+	sent  map[string]time.Time
 	// walks: by agent, a question walk into its pane is running (answerquestion.go): a second is refused busy.
 	walks map[string]bool
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):

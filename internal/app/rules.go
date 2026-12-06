@@ -51,7 +51,8 @@ var rules = []rule{
 	{name: ruleTrust, when: trustRule}, // before needs: an answered dialog's needs-you is not lined again
 	{name: ruleNeeds, when: needsRule},
 	{name: ruleStopAlarm, when: stopAlarmRule},
-	{name: ruleBlocked, when: blockedRule}, // every other blocked agent: one toast per wait
+	{name: ruleBlocked, when: blockedRule},             // every other blocked agent: one toast per wait
+	{name: ruleQuestionShown, when: questionShownRule}, // a held question its blocked pane's screen does not show: one log line
 	{name: ruleWatch, when: watchRule},
 	{name: ruleReviewOnMerge, when: reviewOnMergeRule}, // before idle: the request it records is work in flight
 	{name: ruleVerify, when: verifyRule},               // before idle: the brief it records is work in flight

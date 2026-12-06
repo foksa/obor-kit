@@ -51,13 +51,13 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 	}
 	a.mu.Lock()
 	h, busy := a.questions[c.Agent], a.walks[c.Agent]
-	held := h != nil && h.q.ID == c.Question
+	held := h != nil && h.Q.ID == c.Question
 	if held && !busy {
 		a.walks[c.Agent] = true
 	}
 	var q wire.Question
 	if held {
-		q = h.q
+		q = h.Q
 	}
 	a.mu.Unlock()
 	switch {
@@ -113,7 +113,7 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 			"first question, untouched: nothing is sent (obor read %s shows it)", c.Agent, c.Question, c.Agent))
 	}
 	wk := walk{rd: rd, r: r, k: k, facts: facts, pane: w.Pane.ID, asked: q.Asked(), answers: c.Answers,
-		enter: enterOnly}
+		enter: enterOnly, mark: a.markSent}
 	sent, why, err := wk.run(ctx, seen)
 	if err != nil {
 		return "", err
@@ -179,7 +179,22 @@ type walk struct {
 	pane    string
 	asked   []agents.AskedQuestion
 	answers []agents.QuestionAnswer
-	enter   bool // the terminal types text only with Enter (terminal.Descriptor.EnterOnly)
+	enter   bool                // the terminal types text only with Enter (terminal.Descriptor.EnterOnly)
+	mark    func(string) func() // notes a send into the pane before it goes, undone when it went nowhere (App.markSent)
+}
+
+// send is one action through the Answerer behind check, its send noted first (mark; nil: not noted) and the note undone
+// when nothing went.
+func (wk walk) send(ctx context.Context, send port.AnswerSend, check port.AnswerCheck) (bool, error) {
+	undo := func() {}
+	if wk.mark != nil {
+		undo = wk.mark(wk.pane)
+	}
+	went, err := wk.r.Answer(ctx, wk.pane, send, check)
+	if !went {
+		undo()
+	}
+	return went, err
 }
 
 // next is the rule's action on read cur at question i (agents.NextKey), a text with Enter on a terminal that types
@@ -232,10 +247,10 @@ func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, w
 		if act.Key != "" {
 			send.Keys = []string{act.Key}
 		}
-		went, err := wk.r.Answer(ctx, wk.pane, send, check)
+		went, err := wk.send(ctx, send, check)
 		if !went && sent > 0 && port.NotBlocked(err) {
 			if wk.blockedAgain(ctx) {
-				went, err = wk.r.Answer(ctx, wk.pane, send, check)
+				went, err = wk.send(ctx, send, check)
 			} else {
 				err = fmt.Errorf("the agent stopped reading as blocked for %s while its dialog is still up", walkWait)
 			}

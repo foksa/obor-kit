@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"sort"
 	"strings"
@@ -16,6 +17,7 @@ const ruleBlocked = "blocked"
 // observation of its blocked status began (seen.since, UnixNano).
 type blockedWait struct {
 	agent, pane, note string
+	held              string // the first text of the question serve holds for the pane ("": none)
 	since             int64
 }
 
@@ -24,7 +26,8 @@ type blockedWait struct {
 // nothing while the status stays blocked, and a status that leaves blocked and comes back is a new wait with its own
 // toast. An agent whose lane holds an open task is skipped: the watchdog's needs-you{blocked} line toasts it already,
 // and so is a pane with a trust needs-you in force: the needs rule toasts that one.
-// The toast's body is the pane's note, else the first line of the question the screen shows (the watchdog's read).
+// The toast's body is the first text of the question serve holds for the pane (its hook posted it), else the pane's
+// note, else the first line of the question the screen shows (the watchdog's read).
 // The rule has no line, so another blocked agent waits a pass: each is its own key, and the next tick or a pane event
 // picks it up. The wait's moment and the toast's record are the process's live state (App.blocked, like the
 // observation in App.obs): a replay that keeps the observation keeps the wait, so an agent still blocked is no second
@@ -45,7 +48,8 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 		if a.blocked[agent] == since { // this wait's toast went
 			continue
 		}
-		waits = append(waits, blockedWait{agent: agent, pane: pane.ID, note: pane.Note, since: since})
+		waits = append(waits, blockedWait{agent: agent, pane: pane.ID, note: pane.Note, held: a.heldText(pane.ID),
+			since: since})
 	}
 	sort.Slice(waits, func(i, j int) bool {
 		if waits[i].agent != waits[j].agent {
@@ -58,7 +62,7 @@ func blockedRule(ctx context.Context, a *App, p *proj, _ *Loop, _ time.Time) (in
 		return 0, action{}, false
 	}
 	w := waits[0]
-	body := w.note
+	body := cmp.Or(w.held, w.note)
 	if body == "" {
 		body = firstLine(a.question(ctx, w.pane))
 	}

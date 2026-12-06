@@ -361,8 +361,11 @@ type AgentStatus struct {
 	// its Status, not a wait.
 	Waits *WaitStatus `json:"waits,omitempty"`
 	// Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
-	// holds it in memory: wire.QuestionReq), only while the pane's Status is blocked. nil: none held, or not blocked.
+	// holds it: wire.QuestionReq), only while the pane's Status is blocked. nil: none held, or not blocked.
 	Question *Question `json:"question,omitempty"`
+	// Asked is how the agent's last posted question ended, for AskedFor after serve cleared it. nil: none ended in
+	// that time.
+	Asked *QuestionEnd `json:"asked,omitempty"`
 	// Note is the terminal's own line on that status (port.Pane.Note: hc's blocked kind and msg, an error's msg), ""
 	// when none: obor status and the web show it, nothing decides on it.
 	Note string `json:"note,omitempty"`

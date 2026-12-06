@@ -231,10 +231,7 @@ func writeInboxFile(f string, in Inbox) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(f), 0o755); err != nil {
-		return err
-	}
-	return writeAtomic(f, append(b, '\n'), 0o600)
+	return WritePrivate(f, append(b, '\n'))
 }
 
 // PluginMarkerFile is <root>/.obor/state/lanes/<lane>.plugin: the opencode plugin's marker (compared with the

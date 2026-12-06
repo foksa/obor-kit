@@ -15,6 +15,7 @@ import (
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 )
 
 func factRec(task, step, reason string) event.Record {
@@ -91,6 +92,22 @@ var rows = []row{
 			}
 			if len(h.panes.screens) != 1 { // read once, for the fact it recorded
 				t.Errorf("screen reads = %v, want one", h.panes.screens)
+			}
+		}},
+	{name: "row 11: blocked with a question serve holds for the pane → needs-you{blocked} with its first text",
+		setup: func(h *harness) {
+			h.pane("w1:p1").Status = "blocked"
+			h.panes.screen = "←  ☐ Colour  ✔ Submit  →\n Which colour do you prefer?\n❯ 1. Red"
+			h.a.mu.Lock()
+			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Q: wire.Question{ID: "toolu_1",
+				Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+					Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}}}}}}
+			h.a.mu.Unlock()
+		},
+		event: connect, facts: []string{"T-1 needs-you{blocked}"},
+		check: func(t *testing.T, h *harness) {
+			if q := h.records()[0].Fact().Question; q != "Which colour do you prefer?" {
+				t.Errorf("the blocked needs-you's question = %q, want the held question's first text", q)
 			}
 		}},
 	{name: "row 11: a Screen error records needs-you{blocked} without its question",

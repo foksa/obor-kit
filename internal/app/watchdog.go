@@ -180,7 +180,8 @@ type verdict struct {
 // facts and ev, the evidence sampled by pane. Its lane's panes running no agent after one ran for the task: the pane
 // exited, or the agent did and its shell stays (after Gone: a restart takes a moment). Working: activity, the stall
 // ends (an interrupt wait by its own rule, interruptEnds). Blocked: the owner is needed at once, its text the question
-// a person answers in the pane. Ready: sample.
+// a person answers in the pane: the first text of the question serve holds for it, else the screen's lines. Ready:
+// sample.
 func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string]*evidence) verdict {
 	at, panes := a.agentOf(p, w.lane)
 	if at.State == Ambiguous { // two panes claim the lane's agent: the owner says which, after Gone
@@ -222,6 +223,9 @@ func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string
 			v.step, v.reason, v.note = event.StepNeedsYou, "blocked", o.Note
 			if e := ev[o.ID]; e != nil {
 				v.question = e.question
+			}
+			if held := a.heldText(o.ID); held != "" { // the question its hook posted: its own words, not the screen's
+				v.question = held
 			}
 		}
 	case Ready(o.Status):
