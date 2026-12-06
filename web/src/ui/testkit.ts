@@ -25,6 +25,27 @@ export function stubBrowser(matches: (query: string) => boolean = () => false) {
   }) as MediaQueryList;
 }
 
+// browserScroll makes a viewport's scroll position a browser's: scrollHeight and clientHeight are content() and
+// client(), scrollTop is clamped to [0, scrollHeight - clientHeight] and a change of it fires the scroll event, no
+// gesture with it. clamp is the browser laying out a change: the position clamped to the new sizes.
+export function browserScroll(vp: HTMLElement, content: () => number, client: () => number) {
+  let top = vp.scrollTop;
+  const max = () => Math.max(0, content() - client());
+  Object.defineProperty(vp, "scrollHeight", { configurable: true, get: content });
+  Object.defineProperty(vp, "clientHeight", { configurable: true, get: client });
+  Object.defineProperty(vp, "scrollTop", {
+    configurable: true,
+    get: () => top,
+    set: (v: number) => {
+      const n = Math.min(Math.max(0, v), max());
+      if (n === top) return;
+      top = n;
+      vp.dispatchEvent(new Event("scroll"));
+    },
+  });
+  return { clamp: () => (vp.scrollTop = top) };
+}
+
 export const can = (c: Partial<Can>): Can =>
   ({ screen: true, prompt: false, interrupt: false, resume: false, answer: false, start: false, messages: false, ...c });
 export const lead = (c: Partial<Can>, status = "idle"): AgentRow =>
