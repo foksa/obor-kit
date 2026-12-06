@@ -90,7 +90,7 @@ var Commands = []Command{
 		"one setup step on its own (a lane, a pane, the git hooks, the MCP server, …)", "setup"},
 	{"serve", "obor serve [install | uninstall | restart | dump]",
 		"the project's app: dispatch, gate, merges (install: its launchd agent)", "setup"},
-	{"hook", "obor hook noop|pre-tool-use|stop|stop-failure|session-start|user-prompt-submit",
+	{"hook", "obor hook noop|pre-tool-use|question|stop|stop-failure|session-start|user-prompt-submit",
 		"the agents' hooks (each kind with hooks runs them)", "internals"},
 	{"kind", "obor kind <kit kind> [args…]",
 		"run a kit kind's call in this obor (a kind's hooks run obor kind <kind> hook)", "internals"},

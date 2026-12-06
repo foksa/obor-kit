@@ -1,0 +1,42 @@
+package wire
+
+// MethodQuestion is the question request's method (QuestionReq): an agent's question hook posting the structured
+// question its CLI is about to show.
+const MethodQuestion = "question"
+
+// Question is the structured question an agent's CLI shows in a dialog, as its question hook posts it (obor hook
+// question; one shape for every kind: Claude's, which OpenCode's plugin and agy's transport rewrite theirs to): ID is
+// the CLI's call id (Claude's tool_use_id, OpenCode's and agy's call id), Questions in the dialog's order.
+type Question struct {
+	ID        string         `json:"id"`
+	Questions []QuestionItem `json:"questions"`
+}
+
+// QuestionItem is one question of a Question: its header (the tab's label: "" for agy), its text, its options in the
+// dialog's order and whether more than one may be chosen (Multi).
+type QuestionItem struct {
+	Header   string           `json:"header,omitempty"`
+	Question string           `json:"question"`
+	Options  []QuestionOption `json:"options"`
+	Multi    bool             `json:"multi,omitempty"`
+}
+
+// QuestionOption is one option of a QuestionItem: its label and description ("" for agy).
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// QuestionReq is an agent's question hook (obor hook question): the envelope's agent, in session Session (the CLI's
+// session id: serve holds the question only for the agent's current recorded session), is about to show Question.
+// Serve holds it in memory for the agent (never in the event log), keyed by its id, until the agent answers it, its
+// turn begins or ends, its session starts, its pane goes or a newer question replaces it; its status entry carries it
+// while its pane is blocked (AgentStatus.Question). Reply: HELD <agent> <id>; refused: no agent, no question, no served
+// project, a session that is not the agent's current one, an agent no pane proves.
+type QuestionReq struct {
+	Envelope
+	Session  string    `json:"session,omitempty"`
+	Question *Question `json:"question"`
+}
+
+func (QuestionReq) Method() string { return MethodQuestion }

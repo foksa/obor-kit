@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -161,7 +162,7 @@ func TestHas(t *testing.T) {
 	}{
 		{[]string{"hook", "pre-tool-use"}, 0}, {[]string{"hook", "noop"}, 0}, {[]string{"hook"}, 0},
 		{[]string{"hook", "stop"}, 0}, {[]string{"hook", "session-start"}, 0},
-		{[]string{"hook", "user-prompt-submit"}, 0}, {[]string{"hook", "stop-failure"}, 0},
+		{[]string{"hook", "user-prompt-submit"}, 0}, {[]string{"hook", "stop-failure"}, 0}, {[]string{"hook", "question"}, 0},
 		{[]string{"dispatch"}, 0}, {[]string{"drop"}, 0}, {[]string{"sendback"}, 1},
 		{[]string{"status"}, 0}, {[]string{"restart"}, 0}, {[]string{"version"}, 0}, {[]string{"config", "get"}, 0},
 		{[]string{"send"}, 0}, {[]string{"brief"}, 0}, {[]string{"tell"}, 1}, {[]string{"inbox"}, 1},
@@ -599,6 +600,36 @@ func TestStopFailureHook(t *testing.T) {
 		t.Errorf("serve refusing: exit %d, stdout %q; want 0, nothing", rc, stdout)
 	}
 	// Outside an obor project: TestStopFailureHookOutsideAProject (stopfailure_integration_test.go: project.Find asks git).
+}
+
+// obor hook question (Claude Code's PreToolUse on AskUserQuestion, before the dialog draws) posts the question to
+// serve in one question request: the session's agent and role, the session id, the call id and the questions. It
+// prints nothing and exits 0. (The parse and its caps: guard's TestParseQuestion*; what serve does with it: app's
+// TestQuestion*.)
+func TestQuestionHook(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t)
+	lane := p.LaneDir("L-01")
+	event, _ := json.Marshal(map[string]any{"hook_event_name": "PreToolUse", "cwd": lane, "session_id": "sid-1",
+		"tool_name": "AskUserQuestion", "tool_use_id": "toolu_1", "tool_input": map[string]any{"questions": []any{
+			map[string]any{"header": "Colour", "question": "Which colour?", "options": []any{map[string]any{"label": "Red"},
+				map[string]any{"label": "Blue", "description": "the sea"}}, "multiSelect": true}}}})
+	_, serve := startFakeServe(t, p.Root, wire.Status{}, "HELD pj-l-01 toolu_1", "")
+	env := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
+	if rc, stdout, _, _ := shimRun(t, lane, string(event), env, oborBin, "hook", "question"); rc != 0 || stdout != "" {
+		t.Errorf("exit %d, stdout %q; want 0, nothing", rc, stdout)
+	}
+	calls, _ := serve.requests()
+	if len(calls) != 1 || serve.sentMethods()[0] != wire.MethodQuestion {
+		t.Fatalf("serve got %v, want one question request", serve.sentMethods())
+	}
+	c := calls[0]
+	want := &wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Header: "Colour", Question: "Which colour?",
+		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Blue", Description: "the sea"}}, Multi: true}}}
+	if c.Agent != "pj-l-01" || c.Role != "worker" || c.Root != p.Root || c.SID != "sid-1" || c.CallID == "" ||
+		!reflect.DeepEqual(c.Question, want) {
+		t.Errorf("serve got %+v (question %+v); want pj-l-01's in session sid-1 with %+v", c, c.Question, want)
+	}
 }
 
 // a worker's UserPromptSubmit and Stop hooks each tell serve its next turn began or ended (one turn request

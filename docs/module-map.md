@@ -212,6 +212,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `prompt.go` | the send of a prompt to an agent and its delivery | `App.send` |
 | `prompts.go` | the `prompts` table's writes and prune | `App.prompt` |
 | `prune.go` | serve's side of the backup, and the nightly prune of ended tasks' records and old sessions, 30 days on (`mtask.ended` is the end both it and the logs' removal read) | `App.backup` |
+| `question.go` | the agent's structured question its question hook posts before the dialog draws: held in memory per agent (never the event log), cleared by its rule (blocked then not, turn, session start, pane gone, a newer one), on the status entry while blocked | `App.questionCall` |
 | `registry.go` | agent identity: a start's result folded into the `app/identity` table; `reconcile` collects the proofs the table accepts; `whereIs` and the table's `WhoIs` the only lookups, never herdr's name | `App.whereIs` |
 | `report.go` | a worker's report as its readers parse it: its sections, what a missing one refuses, an open question, a `Blocked:` report's ask | `reportRefusal` |
 | `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.dropOtherKind` |
@@ -300,7 +301,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   and crash read, the reviewer's stop, the on-merge request, dispatch's `Fixes:` check) stay in `app`'s review files.
 - `app/wire` (core, a leaf above `app/event`): the app socket's client half, what a caller can ask serve: every
   `Method*`, `Call`, `Request`/`Answer`, `Ask`, `Verdict` (with its retries and `OBOR_CALL_DEADLINE`), `SocketPath`,
-  `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus` …,
+  `NewCallID`, `JobReply`, `ResumeArgs` and `Resume*`, the status types (`Status`, `ProjectStatus`, `TaskStatus`, `Question` …,
   `Scratch*`) and the `Backup` client. The owner's rule (`web.go`): the role classes of an agent row (`RoleLead`,
   `RoleRole`, `RoleIntegrator`, `RoleDrive`, `RoleWorker`, and `RoleClass` of a config role name), `Controls`, the
   role table of what the owner may do to a class from any source (`Can`: prompt, interrupt, resume, answer, start),
@@ -396,7 +397,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 - `mcp`: stdio shim from an agent to the app's socket; typed tools per role: the worker's `job_next`/`task_done`, the
   integrator's jobs and verdicts. The lead gets no tools: its chat work goes through the CLI, one request path.
 - `guard`: the Claude Code hooks: PreToolUse (Bash parse, edit checks, the headless ban, every terminal CLI command but its reads outside the lead (`terminal.CLI.Reads`)), Stop (the worker's
-  task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, whoami.
+  task_done, and every agent's live background run), StopFailure, SessionStart, UserPromptSubmit, the question hook's parse (`Question`: one shape, the caps), whoami.
 - `setup`: make a project obor-ready (config, lanes, panes, roles, githooks, herdr/opencode plugin, MCP report; it
   starts agents through the launcher's one start (`port.Launcher.Launch`, given setup's placement and refusing rather
   than stopping a running agent; a pane with no `--start` is the same launch with its `NoAgent` option: label the pane and

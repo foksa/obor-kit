@@ -50,6 +50,8 @@ type sentCall struct {
 	Began   bool                `json:"began"`
 	Keys    []string            `json:"keys"`
 	Text    string              `json:"text"`
+	// The question hook's question.
+	Question *wire.Question `json:"question"`
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with

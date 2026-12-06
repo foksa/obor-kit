@@ -171,26 +171,36 @@ func TestHooksJSONWiring(t *testing.T) {
 	var h hooksFile
 	readJSON(t, filepath.Join(root, "hooks/hooks.json"), &h)
 	const prefix = `OBOR_NO_SELF_HOST=1 bash "${CLAUDE_PLUGIN_ROOT}/bin/obor" hook `
+	// Each event's entries in order (PreToolUse: the guard's group, then the question hook's own group, its own hook
+	// name: the guard would run its edit rule on a tool it does not know).
 	want := []struct {
 		event, hook, matcher string
 		timeout              int
 	}{
 		{"PreToolUse", "pre-tool-use", "Bash|Edit|Write|NotebookEdit", 10},
+		{"PreToolUse", "question", "AskUserQuestion", 5},
 		{"SessionStart", "session-start", "", 10},
 		{"Stop", "stop", "", 15},
 		{"StopFailure", "stop-failure", "", 15},
 		{"UserPromptSubmit", "user-prompt-submit", "", 10},
 	}
-	if len(h.Hooks) != len(want) {
+	rows := map[string]int{} // event → its rows in want
+	for _, w := range want {
+		rows[w.event]++
+	}
+	if len(h.Hooks) != len(rows) {
 		t.Errorf("hooks.json has %d events, want exactly the five: %v", len(h.Hooks), h.Hooks)
 	}
+	at := map[string]int{} // event → the entry the next row of it checks
 	for _, w := range want {
 		entries := h.Hooks[w.event]
-		if len(entries) != 1 || len(entries[0].Hooks) != 1 {
-			t.Errorf("%s: %d entries, want one entry with one hook", w.event, len(entries))
+		i := at[w.event]
+		at[w.event]++
+		if len(entries) != rows[w.event] || len(entries[i].Hooks) != 1 {
+			t.Errorf("%s: %d entries, want %d, each with one hook", w.event, len(entries), rows[w.event])
 			continue
 		}
-		e, hk := entries[0], entries[0].Hooks[0]
+		e, hk := entries[i], entries[i].Hooks[0]
 		if e.Matcher != w.matcher || hk.Type != "command" || hk.Timeout != w.timeout {
 			t.Errorf("%s: matcher %q type %q timeout %d; want %q command %d", w.event, e.Matcher, hk.Type, hk.Timeout,
 				w.matcher, w.timeout)
