@@ -259,3 +259,21 @@ dialog, as it showed when first up. A Codex trust line is cut at the screen's wi
 - The replies to Claude's and Codex's question on hc (the visible screen after the turn). A row that reads `Recent`
   would tell.
 - Codex's update dialog and agy's auth dialog (`rex-probes.md` R3): neither came up.
+
+## Claude Code with the session's name in a rule (owner trial 2, 12-06)
+
+Claude Code now draws the session's name in a rule (`──── … ──── obor-kit ob-lead ─`): the input box's top rule, and a
+line at the screen's bottom under a dialog's hint. Both Claude versions are in the field; the rules read both.
+
+- Input box (`kinds/claude/kind/chrome.go`): a full-width rule that ends in a label counts as a rule (`ruleRow`), so the
+  named rule above the `❯` row and a plain rule below it are the box. A question dialog ends in the named rule right
+  after its hint, which is no box.
+- Question (`kinds/claude/kind/dialog.go`): the named rule at the bottom is skipped before the hint is read. The hint
+  reads `Enter to select · Tab/Arrow keys to navigate · Esc to cancel` (`· ctrl+g to edit in Vim` while the free choice
+  holds text) as well as `↑/↓ to navigate`. A several-question dialog has a tab row (`←  ☐ Defaults  ☐ Release  ✔
+  Submit  →`); its `Type something.` choice sits above a rule and `Chat about this` below it. Typing edits that row in
+  place (`❯ 3. Keep them for now`), so the free choice is found by its place: a numbered choice, a rule, `N+1. Chat
+  about this`. The last tab (`Review your answers`, `❯ 1. Submit answers`, `2. Cancel`) has no hint; its last two rows
+  make it a question.
+- Test data: `kinds/claude/kind/testdata/screens/claude-{box-working,question-tabs,question-typing,question-last}.txt`
+  (the screen API on the lead's pane).

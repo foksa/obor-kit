@@ -86,3 +86,40 @@ func read(t *testing.T, path string) string {
 	}
 	return string(b)
 }
+
+// Dialog on today's question screens (kinds/claude/kind/testdata/screens), the session's named rule after the hint:
+// the tabbed question with its free choice empty, the same with typed text in the free choice (found by its place, not
+// its words), and the review tab with no hint are each a question; the same screen with the hint of a permission is a
+// permission, and a trust dialog and a permission with the named rule after their hint keep their type.
+func TestDialogTabbedQuestion(t *testing.T) {
+	k := claude(t)
+	for _, name := range []string{"claude-question-tabs.txt", "claude-question-typing.txt", "claude-question-last.txt"} {
+		text := read(t, filepath.Join(screenSamples, name))
+		if got := agents.DialogOnScreen(k, text); got != agents.DialogQuestion {
+			t.Errorf("%s: DialogOnScreen = %q, want question", name, got)
+		}
+		// the same screen without its named rule: the bottom the old Claude draws
+		rows := strings.Split(strings.TrimRight(text, "\n"), "\n")
+		if got := agents.DialogOnScreen(k, strings.Join(rows[:len(rows)-1], "\n")); got != agents.DialogQuestion {
+			t.Errorf("%s without its named rule: DialogOnScreen = %q, want question", name, got)
+		}
+	}
+	named := "─────────────────── obor-kit ob-lead ─"
+	for name, c := range map[string]struct {
+		rows []string
+		want string
+	}{
+		"a permission": {[]string{"Do you want to proceed?", "❯ 1. Yes", "  2. No", "",
+			"Esc to cancel · Tab to amend · ctrl+x r to report unwanted prompt", named}, agents.DialogPermission},
+		"a trust dialog": {[]string{"❯ No, exit", "  Yes, I trust this folder", "", "Enter to confirm · Esc to cancel", named},
+			agents.DialogTrust},
+		"a numbered list under no hint":  {[]string{"  1. Submit answers", "  2. Chat", named}, ""},
+		"the review's choices, not last": {[]string{"❯ 1. Submit answers", "  2. Cancel", "  3. More"}, ""},
+		"a hint but no free choice": {[]string{"❯ 1. Red", "  2. Green", "",
+			"Enter to select · Tab/Arrow keys to navigate · Esc to cancel", named}, ""},
+	} {
+		if got := agents.DialogOnScreen(k, strings.Join(c.rows, "\n")); got != c.want {
+			t.Errorf("%s: DialogOnScreen = %q, want %q", name, got, c.want)
+		}
+	}
+}

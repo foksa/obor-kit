@@ -1,0 +1,45 @@
+  My "waiting on you" is set again, so the monitor should now show the lead under "Waiting for you", not "Needs you".
+
+  If you want more activity to watch, or want to watch something else, such as a worker running a task, just say.
+
+✻ Crunched for 14s · done 9:28 AM
+
+❯ look ok
+
+⏺ Answered Claude's questions:
+  ⎿  · Trial 2: is the console ready to release (v0.51.0 release prep next), or do you want to keep trying it? → This dialog navigation is waay to slow, it stays on waiting for diloag for several
+     seconds (sometimes 20+) Also there is no way to enter text like this on web
+     · The console depends on 8 trial defaults: (1) the page answers a blocked integrator; (2) `obor restart` is the CLI version of Start; (3) the styled Screen hides the TUI's input box; (4) the
+     terminal stays dark in the light theme, with a link sheet on the phone; (5) every Screen row is blank, rule, grid or text, with one scroller; (6) a 1 s poll, no push; (7) your web prompt is
+     typed into the pane untagged; (8) two-tap Interrupt and a hidden top bar on the phone. Keep them all? Each is easy to change later. → TUI input box is not hidden
+
+  Searched for 2 patterns, listed 1 directory, ran 2 shell commands
+
+⏺ Three dialog problems on the web are confirmed: slow answers, no free-text box, and the TUI input box still showing. I'm checking the server's view of my own pane before writing the fix tasks.
+  · summary
+
+  Searched for 2 patterns, listed 1 directory, ran 4 shell commands
+
+⏺ The input box isn't being hidden because Claude Code now prints the session name in the box's top border, which obor's rule doesn't match. I'm recording my own pane through the dev web to
+  diagnose the slow answers and the missing text box while you answer one more question. · summary
+
+  Ran 2 shell commands
+
+⏺ Please answer this one from the web page (the lead's Screen at :8788). Move with the keypad arrows and type a note in the free-text option, so the recording captures both problems.
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Defaults  ☒ Release  ✔ Submit  →
+
+Review your answers
+
+ │ ● Apart from (3), which is being fixed (the input box isn't hidden), keep the other 7 trial defaults as owner decisions? (1) the page answers a blocked integrator, (2) `obor restart` is the
+ │   CLI version of Start, (4) the dark terminal and the link sheet, (5) the row model with one scroller, (6) the 1 s poll, (7) your web prompt typed into the pane, (8) two-tap Interrupt and a
+ │   hidden top bar on the phone.
+   → Keep them for now, not as my decisions but as current default... I don't want that "my decision", that later afects every task
+ │ ● After the three dialog fixes (input box hidden, faster answers, free text in dialogs), is the console ready for release prep?
+   → Trial 3 first
+
+❯ 1. Submit answers
+  2. Cancel
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── obor-kit ob-lead ─
