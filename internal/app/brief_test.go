@@ -413,35 +413,121 @@ func freshStartFails(a *App, p *proj, session *store.Session) func(context.Conte
 	}
 }
 
-// A fresh brief's start judged failed while the agent began its session and runs on the brief (a session fact after
-// the start began, the agent identified with a status): the next pass counts the line delivered (result sent, the
-// needs-you ended), and stops and starts nothing.
+// A fresh brief's start judged failed while its agent runs in its pane (identified, with a status) counts as run, for
+// every kind and with or without a session fact (claude reports one; codex and opencode report none on a failed start):
+// the next pass counts the line delivered (result sent, the needs-you ended), and stops and starts nothing.
 func TestFreshBriefRetryKeepsARunningAgent(t *testing.T) {
 	t.Parallel()
-	now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
-	a, p := freshApp(t, &now, "pj-researcher", "claude", "working")
+	for _, c := range []struct {
+		kind    string
+		session *store.Session
+	}{
+		{"claude", &store.Session{Agent: "pj-researcher", Kind: "claude", ID: "s-1", Pane: "w:role", Started: 1}},
+		{"codex", nil},
+		{"opencode", nil},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
+			a, p := freshApp(t, &now, "pj-researcher", c.kind, "working")
+			if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
+				Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
+				t.Fatal(err)
+			}
+			seq := briefSeq(t, p, "pj-researcher")
+			s := &FakeAgents{}
+			s.OnLaunch = freshStartFails(a, p, c.session)
+			fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
+			a.deliver(context.Background(), p, fx)
+			a.msgNeedsYou(p, now)
+			if !slices.Equal(s.Events(), []string{"stop pj-researcher w:role force=false", "start pj-researcher w:role"}) ||
+				!strings.Contains(freshNeeds(a, p), "start 1: pj-researcher not seen running") {
+				t.Fatalf("precondition: one stop and one failed start, its needs-you; events %q, needs-you %q", s.Events(), freshNeeds(a, p))
+			}
+
+			now = now.Add(time.Second)
+			a.deliver(context.Background(), p, fx)
+			a.msgNeedsYou(p, now)
+			same(t, len(s.Events()), 2, "stops and starts after the second pass")
+			key := event.Key{Task: event.MsgTask, Step: outbox.StepDeliver + fmt.Sprint(seq)}
+			same(t, resultOf(p, key), `"`+sentStart+`"`, "the line's delivery")
+			same(t, freshNeeds(a, p), "", "needs-you")
+			a.mu.Lock()
+			queued := len(p.out.Queued())
+			a.mu.Unlock()
+			same(t, queued, 0, "lines still queued")
+		})
+	}
+}
+
+// freshHeld is a fresh brief "dig" to pj-researcher (pane at its shell) whose three starts all failed: the line is held,
+// the needs-you in force. Its fx starts fail until s.OnLaunch is cleared.
+func freshHeld(t *testing.T) (a *App, p *proj, s *FakeAgents, fx *Loop, now *time.Time) {
+	t.Helper()
+	at := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
+	now = &at
+	a, p = freshApp(t, now, "pj-researcher", "", "")
 	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
 		Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	seq := briefSeq(t, p, "pj-researcher")
-	s := &FakeAgents{}
-	s.OnLaunch = freshStartFails(a, p, &store.Session{Agent: "pj-researcher", Kind: "claude", ID: "s-1", Pane: "w:role",
-		Started: now.Unix()})
-	fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
-	a.deliver(context.Background(), p, fx)
-	a.msgNeedsYou(p, now)
-	if !slices.Equal(s.Events(), []string{"stop pj-researcher w:role force=false", "start pj-researcher w:role"}) ||
-		!strings.Contains(freshNeeds(a, p), "start 1: pj-researcher not seen running") {
-		t.Fatalf("precondition: one stop and one failed start, its needs-you; events %q, needs-you %q", s.Events(), freshNeeds(a, p))
+	s = &FakeAgents{}
+	s.OnLaunch = freshStartFails(a, p, nil)
+	fx = withAppCfg(a, &Loop{Agents: s, Prompter: s})
+	for i := 0; i < freshStartTries; i++ {
+		a.deliver(context.Background(), p, fx)
+		*now = now.Add(time.Second)
 	}
+	return a, p, s, fx, now
+}
 
-	now = now.Add(time.Second)
+// A fresh brief's third failed start is its last when its pane is at its shell: the line stays queued, serve starts
+// nothing for it in the passes after, and its needs-you names the three failures and a new brief as the release.
+func TestFreshBriefStartsThreeTimes(t *testing.T) {
+	t.Parallel()
+	a, p, s, fx, now := freshHeld(t)
+	same(t, len(s.Launches()), freshStartTries, "starts after three passes")
+	for i := 0; i < 2; i++ {
+		a.deliver(context.Background(), p, fx)
+		*now = now.Add(time.Minute)
+	}
+	a.msgNeedsYou(p, *now)
+	same(t, len(s.Launches()), freshStartTries, "starts after two more passes")
+	same(t, len(s.Events()), freshStartTries, "starts after two more passes (no stop: its pane is at its shell)")
+	a.mu.Lock()
+	queued := len(p.out.Queued())
+	a.mu.Unlock()
+	same(t, queued, 1, "lines still queued")
+	got := freshNeeds(a, p)
+	for _, want := range []string{"3 starts failed", "start 1: ", "start 2: ", "start 3: ", "serve starts nothing more",
+		`obor brief pj-researcher --fresh "<text>"`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("needs-you %q, want it to contain %q", got, want)
+		}
+	}
+	if strings.Contains(got, "restart") {
+		t.Errorf("needs-you %q names a restart, which releases nothing", got)
+	}
+}
+
+// A third failed start after which the agent is identified in its pane (with a status) ran: the next pass counts the
+// line delivered, with no needs-you and no fourth start.
+func TestFreshBriefThirdStartThatRanIsDelivered(t *testing.T) {
+	t.Parallel()
+	a, p, s, fx, now := freshHeld(t)
+	a.msgNeedsYou(p, *now)
+	if got := freshNeeds(a, p); !strings.Contains(got, "3 starts failed") {
+		t.Fatalf("precondition: the held line's needs-you; got %q", got)
+	}
+	a.connect(context.Background(), port.Snapshot{Panes: []port.Pane{
+		{ID: "w:lead", Group: "proj", Cwd: p.root, Agent: "claude", Label: p.out.Lead(), Status: "idle"},
+		{ID: "w:role", Group: "proj", Cwd: p.root, Agent: "claude", Label: "pj-researcher", Status: "working"},
+	}}, false)
+
 	a.deliver(context.Background(), p, fx)
-	a.msgNeedsYou(p, now)
-	same(t, len(s.Events()), 2, "stops and starts after the second pass")
-	key := event.Key{Task: event.MsgTask, Step: outbox.StepDeliver + fmt.Sprint(seq)}
-	same(t, resultOf(p, key), `"`+sentStart+`"`, "the line's delivery")
+	a.msgNeedsYou(p, *now)
+	same(t, len(s.Launches()), freshStartTries, "starts after the pass that found it running")
+	same(t, len(s.Events()), freshStartTries, "stops and starts after the pass that found it running")
 	same(t, freshNeeds(a, p), "", "needs-you")
 	a.mu.Lock()
 	queued := len(p.out.Queued())
@@ -449,87 +535,27 @@ func TestFreshBriefRetryKeepsARunningAgent(t *testing.T) {
 	same(t, queued, 0, "lines still queued")
 }
 
-// A fresh brief's start that failed and left no session of the agent after it (its pane at its shell, or a session
-// recorded before the start began with the agent still running) is retried as before: the running one is stopped,
-// then it is started again.
-func TestFreshBriefRetryWithoutASessionStartsAgain(t *testing.T) {
+// A new brief after the hold supersedes the held line: only the new line is started, and nothing is left queued.
+func TestFreshBriefAfterTheHoldReleasesIt(t *testing.T) {
 	t.Parallel()
-	for _, c := range []struct {
-		name, kind, status string
-		session            *store.Session
-		want               []string
-	}{
-		{"shell", "", "", nil, []string{"start pj-researcher w:role", "start pj-researcher w:role"}},
-		{"stale session", "claude", "working", &store.Session{Agent: "pj-researcher", Kind: "claude", ID: "s-0",
-			Pane: "w:role", Started: time.Date(2026, 12, 6, 14, 0, 0, 0, time.UTC).Unix()}, []string{
-			"stop pj-researcher w:role force=false", "start pj-researcher w:role",
-			"stop pj-researcher w:role force=false", "start pj-researcher w:role"}},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
-			a, p := freshApp(t, &now, "pj-researcher", c.kind, c.status)
-			if c.session != nil {
-				if err := a.Report(p.root, *c.session); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
-				Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
-				t.Fatal(err)
-			}
-			s := &FakeAgents{}
-			s.OnLaunch = freshStartFails(a, p, nil)
-			fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
-			a.deliver(context.Background(), p, fx)
-			now = now.Add(time.Second)
-			a.deliver(context.Background(), p, fx)
-			if !slices.Equal(s.Events(), c.want) {
-				t.Errorf("events %q, want %q", s.Events(), c.want)
-			}
-			a.mu.Lock()
-			queued := len(p.out.Queued())
-			a.mu.Unlock()
-			same(t, queued, 1, "lines still queued")
-		})
-	}
-}
-
-// A fresh brief's third failed start is its last: the line stays queued, serve stops and starts nothing for it in the
-// passes after, and its needs-you names the three failures.
-func TestFreshBriefStartsThreeTimes(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 6, 14, 33, 0, 0, time.UTC)
-	a, p := freshApp(t, &now, "pj-researcher", "claude", "working")
-	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
-		Agent: "pj-lead"}, To: "pj-researcher", Text: "dig", Fresh: true}); err != nil {
+	a, p, s, fx, now := freshHeld(t)
+	*now = now.Add(time.Minute)
+	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b2", Role: "lead",
+		Agent: "pj-lead"}, To: "pj-researcher", Text: "dig again", Fresh: true}); err != nil {
 		t.Fatal(err)
 	}
-	s := &FakeAgents{}
-	s.OnLaunch = freshStartFails(a, p, nil)
-	fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
-	for i := 0; i < freshStartTries; i++ {
-		a.deliver(context.Background(), p, fx)
-		now = now.Add(time.Second)
+	s.OnLaunch = nil
+	a.deliver(context.Background(), p, fx)
+	a.msgNeedsYou(p, *now)
+	launches := s.Launches()
+	if len(launches) != freshStartTries+1 || launches[freshStartTries].Prompt != "[obor pj-lead] dig again" {
+		t.Fatalf("launches %+v, want a fourth start, on the new brief", launches)
 	}
-	same(t, len(s.Launches()), freshStartTries, "starts after three passes")
-	for i := 0; i < 2; i++ {
-		a.deliver(context.Background(), p, fx)
-		now = now.Add(time.Minute)
-	}
-	a.msgNeedsYou(p, now)
-	same(t, len(s.Launches()), freshStartTries, "starts after two more passes")
-	same(t, len(s.Events()), 2*freshStartTries, "stops and starts after two more passes")
+	same(t, freshNeeds(a, p), "", "needs-you")
 	a.mu.Lock()
 	queued := len(p.out.Queued())
 	a.mu.Unlock()
-	same(t, queued, 1, "lines still queued")
-	got := freshNeeds(a, p)
-	for _, want := range []string{"3 starts failed", "start 1: ", "start 2: ", "start 3: ", "serve starts nothing more"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("needs-you %q, want it to contain %q", got, want)
-		}
-	}
+	same(t, queued, 0, "lines still queued")
 }
 
 // A brief typed into a running agent (not fresh) is not bounded by the start count: its refused deliveries are tried

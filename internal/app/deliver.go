@@ -119,7 +119,7 @@ func (a *App) routeOf(p *proj, fx *Loop, q outbox.Line) (post, target, held stri
 		return p.out.LeadKind(), to, ""
 	case lead: // its record is its own latest SessionStart, fresher than herdr's view: no pane check
 		return w.Pane.Agent, to, ""
-	case q.IsBrief() && q.Msg().Fresh && len(q.StartFails()) >= freshStartTries:
+	case q.IsBrief() && q.Msg().Fresh && len(q.StartFails()) >= freshStartTries && !p.startRan(q, w): // a start that ran settles the line, whatever the count
 		return "", "", fmt.Sprintf("%d starts of %s on its fresh brief failed: serve starts nothing more for it", len(q.StartFails()), to)
 	case q.IsBrief() && q.Msg().Fresh && w.State == Identified:
 		return a.freshRoute(p, fx, q, w)
@@ -254,7 +254,10 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 	}()
 	ran := false
 	if post == freshStart && !closing { // the running agent stopped first (serve's role stop), then started
-		if ran = a.startRan(p, q); !ran { // unless the last start left it running on the brief: that start is the delivery
+		a.mu.Lock()
+		ran = p.startRan(q, a.whereIs(p, q.Msg().To))
+		a.mu.Unlock()
+		if !ran { // unless the last start left it running on the brief: that start is the delivery
 			if err := a.freshStop(ctx, p, fx, q, key); err != nil {
 				return false
 			}
@@ -274,7 +277,7 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 			if post == startRoute { // the stopped agent's fresh start in its pane carries the line
 				if q.Msg().Fresh {
 					a.mu.Lock()
-					p.startBegan[q.Seq()] = a.opt.Now()
+					p.startBegan[q.Seq()] = true
 					a.mu.Unlock()
 				}
 				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line})
@@ -313,22 +316,12 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 	return err == nil && !closing
 }
 
-// startRan: the last start of q's fresh brief (deliverLine; its start's begin kept in this process) left its agent
-// running with the brief, though that start was judged failed or cut: a session fact of the agent began at or after the
-// start's begin (its launch's, or its SessionStart hook's), reported from no other pane than the one it is identified
-// in, and that pane has a status. The line then counts as delivered, and nothing is stopped.
-func (a *App) startRan(p *proj, q outbox.Line) bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	began, ok := p.startBegan[q.Seq()]
-	if !ok {
-		return false
-	}
-	to := q.Msg().To
-	w := a.whereIs(p, to)
-	s, has := p.session(to)
-	return w.State == Identified && w.Pane.Status != "" && has && s.Started >= began.Unix() &&
-		(s.Pane == "" || s.Pane == w.Pane.ID)
+// startRan: the last start of q's fresh brief (deliverLine; begun in this process) left its agent running with the
+// brief, though that start was judged failed or cut: the agent is identified in its pane now (w, whereIs's proof) and
+// the pane has a status. The role stop ran before that start, so an agent there is the start's own, whatever its kind
+// reported of its session. The line then counts as delivered, and nothing is stopped.
+func (p *proj) startRan(q outbox.Line, w Where) bool {
+	return p.startBegan[q.Seq()] && w.State == Identified && w.Pane.Status != ""
 }
 
 // freshStop stops q's agent before its fresh brief's start (deliverLine; q claimed): serve's one stop decision

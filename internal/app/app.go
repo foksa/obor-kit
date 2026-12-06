@@ -243,9 +243,9 @@ type proj struct {
 	ended map[string]bool
 	// roleFail: when a fresh brief's stop of a role agent last failed, by agent (rolestop.go). Under mu.
 	roleFail map[string]time.Time
-	// startBegan: when the last start of a fresh brief's agent began, by the line's seq (deliverLine; not recorded:
-	// a replay has none). Under mu.
-	startBegan map[int64]time.Time
+	// startBegan: the lines whose fresh start began in this process, by seq (deliverLine; not recorded: a replay has
+	// none). Under mu.
+	startBegan map[int64]bool
 	// cuts: the steps that wait after an attempt that was not counted, by their intent's key (cutwait.go). Under mu.
 	cuts map[event.Key]*cutWait
 	// laneAdds: serve's add of each configured lane's missing worktree, by lane (laneadd.go). Under mu.

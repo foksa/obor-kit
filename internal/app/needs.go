@@ -33,7 +33,7 @@ func (a *App) msgNeedsYou(p *proj, now time.Time) {
 	for _, q := range p.out.Queued() {
 		if fails := q.StartFails(); q.Msg().Fresh && len(fails) >= freshStartTries { // serve starts it no more
 			reason = fmt.Sprintf("fresh brief to %s from %s not started: %d starts failed (%s); serve starts nothing more "+
-				"for it (obor brief %s --fresh briefs it anew)", q.Msg().To, q.Msg().From, len(fails),
+				"for it (release it with a new brief: obor brief %s --fresh \"<text>\")", q.Msg().To, q.Msg().From, len(fails),
 				strings.Join(fails, "; "), q.Msg().To)
 			break
 		}
