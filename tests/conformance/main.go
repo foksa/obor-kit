@@ -3,9 +3,10 @@
 // Command conformance checks the facts obor's drivers depend on in the tools they drive (deep dive §6:
 // docs/research/agent-driver-deep-dive.md §6, the cases' design). It is a
 // program behind the conformance build tag, outside `go test ./...`: run it with
-// `make conformance [KIND=herdr|claude|codex|opencode|agy|pi|plugin|hc|rex] [TIER=static|live] [TURN=1]
+// `make conformance [KIND=herdr|claude|codex|opencode|agy|pi|plugin|hc|rex|question] [TIER=static|live] [TURN=1]
 // [TERMINAL=herdr|hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
-// live_hc.go and live_rex.go, live only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
+// live_hc.go and live_rex.go, live only, run only when named; question: the question probes of live_question.go, live
+// only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
 // instead of herdr; TERMINAL=herdr: each kind's worker started through obor's herdr adapter for the while-working row
 // WW-L1 alone (live_working.go), which the hc and Rex tiers run too; SCREEN=1 with a TERMINAL: the screen rows SC-L0
 // and SC-L1 in place of WW-L1, live_screen.go; REFLOW=1 with a TERMINAL: the reflow rows RF-L0 to RF-L3 in place of
@@ -96,6 +97,18 @@ func main() {
 			probes(kind, turn)
 		} else {
 			report("SKIP", "DLG", "the console probes run in the live tier only (TIER=live)", "tests/conformance/live_dialogs.go")
+		}
+		fmt.Println(out.summary())
+		if out.failed() {
+			os.Exit(1)
+		}
+		return
+	}
+	if kind == "question" { // the question probes (live_question.go): live only, and only when named
+		if tier == "live" {
+			questionProbes()
+		} else {
+			report("SKIP", "QST", "the question probes run in the live tier only (TIER=live)", qstPlan)
 		}
 		fmt.Println(out.summary())
 		if out.failed() {

@@ -1,0 +1,30 @@
+
+     → Asked 2 questions
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Which fruits do you like?
+  ┃
+  ┃  1. [✓] Apple
+  ┃         Apple
+  ┃  2. [ ] Banana
+  ┃         Banana
+  ┃  3. [✓] Cherry
+  ┃         Cherry
+  ┃  4. [✓] Kiwi
+  ┃
+  ┃  ⇆ tab  enter done  esc close
+  ┃
