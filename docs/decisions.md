@@ -9,6 +9,12 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, answer-rebuild questions): **the terminal always shows the agent's question**: "I don't want to
+  have to move from terminal to web to answer". So no hook holds a question away from the terminal; every kind
+  (Claude included) answers on the keys path (the question shown in the terminal, the web's answer typed as keys).
+  Answer-by-hook (Claude `updatedInput`, T-1918) is not used in this wave. OpenCode on the keys path (trial default:
+  owner took the recommendation). "Chat about this" sits under More keys (trial default). The lift of the lane
+  worker's no-own-answer rule was tied to the hook path: moot while every kind is on keys.
 - 2026-12-06 (owner, trial 4): **v0.51.0 is held** until the question flow is rebuilt and tested; the console fixes
   it carries wait for it (the lead had recommended releasing with the form switched off).
 - 2026-12-06 (trial default: owner took the recommendation after trial 4, "stop fixing broken flow, let's implement
