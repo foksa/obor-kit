@@ -18,7 +18,7 @@ var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata
 // left them and the cursor where the keys moved it; a single question (step 1 of 1), then its write-in's box open empty
 // and holding `Purple`; the box after each answer none. From the later probes: a multi-select that is not the last
 // question (step 1 of 2), and a multi-select's write-in box (`enter Submit All · esc Back`) open empty and holding
-// `Kiwi`.
+// `Kiwi`; the colour again after Back, Red chosen earlier marked `✓` (ticked, its label without the mark).
 func TestQuestion(t *testing.T) {
 	k := agy(t, t.TempDir())
 	if !k.Caps().QuestionCall {
@@ -35,6 +35,8 @@ func TestQuestion(t *testing.T) {
 			Cursor: cursor, Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: apple},
 				{Digit: 2, Label: "Banana"}, {Digit: 3, Label: "Cherry", Ticked: cherry}, {Digit: 4, Label: "Write-in..."}}}
 	}
+	chosen := colour(2, 1, "", false) // Back on the colour after Red: `> 1. ✓ Red`
+	chosen.Rows[0].Ticked = true
 	fruitsWith := func(edit func(*agents.ScreenQuestion)) *agents.ScreenQuestion {
 		q := fruits(true, false, 4)
 		edit(q)
@@ -56,6 +58,7 @@ func TestQuestion(t *testing.T) {
 		}),
 		filepath.Join(captures, "agy-multiwritein-3-4.txt"):    fruitsWith(func(q *agents.ScreenQuestion) { q.Open = true }),
 		filepath.Join(captures, "agy-multiwritein-4-text.txt"): fruitsWith(func(q *agents.ScreenQuestion) { q.Open, q.Typed = true, "Kiwi" }),
+		filepath.Join(captures, "agy-left-2-left.txt"):         chosen,
 	} {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -65,7 +68,7 @@ func TestQuestion(t *testing.T) {
 		switch name := filepath.Base(path); {
 		case want == nil && ok:
 			t.Errorf("%s: QuestionOnScreen = %+v, want none", name, got)
-		case want != nil && (!ok || !reflect.DeepEqual(got, *want)):
+		case want != nil && (!ok || !reflect.DeepEqual(unplaced(got), *want)):
 			t.Errorf("%s: QuestionOnScreen = %+v (ok %v),\nwant %+v", name, got, ok, *want)
 		}
 	}
@@ -74,6 +77,17 @@ func TestQuestion(t *testing.T) {
 	if err1 != nil || err2 != nil || len(multi)+len(writein) != 9 {
 		t.Errorf("%d agy captures of the first walks in %s, want the 9 the table reads", len(multi)+len(writein), captures)
 	}
+}
+
+// unplaced is q without its rows' screen rows (QuestionRow.Row; agents' TestQuestionRowsPlaced checks them on every
+// capture).
+func unplaced(q agents.ScreenQuestion) agents.ScreenQuestion {
+	for _, rows := range [][]agents.QuestionRow{q.Rows, q.Exits} {
+		for i := range rows {
+			rows[i].Row = 0
+		}
+	}
+	return q
 }
 
 // Dialog on the question probe's frames the old rule did not know (the `→ Next` and `space Toggle` hints, the write-in's

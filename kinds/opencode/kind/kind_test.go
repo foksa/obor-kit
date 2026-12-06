@@ -131,7 +131,7 @@ func TestKind(t *testing.T) {
 		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Messages: true, Chrome: true, DialogCall: true, QuestionCall: true,
 		ModelArg: true, VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal,
 		Dialog: agents.Dialogs{Question: agents.DialogFacts{Digits: true, Text: true, FreeOpens: true,
-			MultiLeave: agents.MultiLeaveTab, LastStep: true}}}) {
+			MultiLeave: agents.MultiLeaveTab, LastStep: true, Next: "tab", Back: "left"}}}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if !slices.Equal(k.Vars(), []string{kind.ModelVar, kind.ConfigVar, kind.SkillsVar, kind.ResumeVar}) {

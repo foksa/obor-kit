@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Which fruits do you like?
+  ┃
+  ┃  1. [ ] Apple
+  ┃         Apple
+  ┃  2. [ ] Banana
+  ┃         Banana
+  ┃  3. [ ] Cherry
+  ┃         Cherry
+  ┃  4. [ ] Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter toggle  esc dismiss
+  ┃                                                                                                                                                             /…/tmp/obd-854178771/w/opencode-1:main

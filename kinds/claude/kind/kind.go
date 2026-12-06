@@ -128,7 +128,8 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
 // the input area on a screen's rows (Chrome). Dialog: a digit answers its permission and question dialogs, and text
 // with Enter its question's "Type something." (in a multi-select the own text goes in without Enter: multi_text_bare; a
-// multi-select is left by Down to its `Submit` row and Enter: multi_leave submit; its review tab is a last step: last_step);
+// multi-select is left by Down to its `Submit` row and Enter: multi_leave submit; its review tab is a last step: last_step; Right moves a single choice on and Left goes back a
+// step: next right, back left, live QST-claude-rightleft);
 // its trust dialog is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a
 // screen's rows (Dialog); question_call: a question dialog read whole (Question).
 func describe() map[string]any {
@@ -140,7 +141,7 @@ func describe() map[string]any {
 			"app": "claude-code",
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
 				"question": map[string]any{"digits": true, "text": true, "multi_text_bare": true,
-					"multi_leave": "submit", "last_step": true}}},
+					"multi_leave": "submit", "last_step": true, "next": "right", "back": "left"}}},
 		"efforts_call": true,
 		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},

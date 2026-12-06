@@ -36,14 +36,14 @@ type QuestionOption struct {
 }
 
 // Asked is q's questions as the agree rule compares them with a screen's read (agents.QuestionAgrees): each one's text,
-// its options' labels and Multi; nil for a nil q.
+// its options' labels and Multi, and its header (the keys face's step label); nil for a nil q.
 func (q *Question) Asked() []agents.AskedQuestion {
 	if q == nil {
 		return nil
 	}
 	out := make([]agents.AskedQuestion, 0, len(q.Questions))
 	for _, item := range q.Questions {
-		a := agents.AskedQuestion{Question: item.Question, Multi: item.Multi}
+		a := agents.AskedQuestion{Header: item.Header, Question: item.Question, Multi: item.Multi}
 		for _, o := range item.Options {
 			a.Labels = append(a.Labels, o.Label)
 		}

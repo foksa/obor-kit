@@ -522,3 +522,45 @@ hand the question back to the TUI's form.
 - OpenCode: a give-up path that keeps the TUI's form: a different call of the tool's own `execute` that keeps the
   location, or a decision taken before the call. A cancel or reply of a form from the plugin (the context has no form
   client).
+
+## Addendum 2026-12-07: the keys face's actions (R4's live rows)
+
+These are the `*` rows of `docs/research/answer-rebuild-advice.md` R4: the keys the keys face sends for its actions
+that no probe had checked before. They use the key walks' harness (`tests/conformance/question.go`, the action rows)
+with Claude 2.1.337, OpenCode 2.2.0 and agy 1.5.25, on herdr 0.9.5, hc 0.1.23 and Rex 1.0.1. Each walk is built so that
+a key that does nothing changes the answer the reply names. Each step that is an action is checked against the rule
+before it is sent (`agents.QuestionRead` offers the action on the screen's read, `agents.ActionKey` names the step's
+key); a disagreement fails the row. Captures: `<kind>-<probe>[-<terminal>]-<n>-<step>.txt`.
+
+| Row | Walk | Asks | herdr | hc | Rex |
+|---|---|---|---|---|---|
+| `QST-claude-upfree` | Down ×3 onto `Type something.`, Up, `2` | Up lifts the cursor off the free row, then the digit chooses | PASS | PASS | PASS |
+| `QST-claude-rightleft` | Right, `1`, Left, `2`, `3`, Tab, Enter | Right moves a single choice on unanswered; Left goes back and keeps the ticks | PASS | PASS | PASS |
+| `QST-opencode-tableft` | Tab, `1`, Left, `2`, `3`, Tab, Enter | Tab moves a single choice on; Left goes back and keeps the ticks | PASS | PASS | PASS |
+| `QST-agy-left` | `1`, Left, `2`, `1`, `3`, Enter | Left goes back to a question answered by its digit | PASS | PASS | PASS (third run) |
+
+- **Claude.** With the cursor on `Type something.` the hint reads `Enter to select · ↑/↓ to navigate · ctrl+g to edit
+  in Vim · Esc to cancel`; Up moves the cursor to row 3 and the hint loses `ctrl+g`; `2` then answers (GREEN). Right
+  from the colour shows the fruits with the colour unanswered (`☐ Colour`); Left returns to the colour, still `☐`, and
+  the fruits keep Apple's tick.
+- **OpenCode.** Tab from an unanswered single choice shows the fruits; Left returns to the colour; the ticks stay.
+- **agy.** Left from question 2 returns to question 1 with the earlier choice marked: **`> 1. ✓ Red`**. Its digit
+  chooses again and moves on (GREEN). The reader reads that mark as the row ticked, its label `Red`
+  (`agy-left-2-left`). So agy's question 1 after Back is not its start, as Claude's is not once answered.
+- **The harness on Rex.** agy draws its `esc to cancel` bar before its dialog, and the opener took the bar for the
+  dialog: the first key went out before agy drew it and was lost. The first Rex run passed by chance (Left on
+  question 1 did nothing; `2` then chose Green); the rule check failed the second run at that step. An action row now
+  waits until the kind's reader reads a question before its first step, and the third run passed with every step
+  checked. herdr was run again with the rule check (4 of 4); the hc rows and the first Rex rows of Claude and OpenCode
+  ran before the check, and their captures replay against the rule with no disagreement.
+
+What the rule takes from this (`internal/agents/questionactions.go`, the kinds' facts `next` and `back`):
+
+| Action | Claude | OpenCode | agy |
+|---|---|---|---|
+| `choose` | the digit; Up first with the cursor on the free row | the digit | the digit |
+| `next` | Right (`next: right`); a multi-select Down to `Submit`, Enter | Tab (`next: tab`), a multi-select too | Right (`next: right`); not on the last question |
+| `back` | Left (`back: left`) | Left | Left |
+
+`back` is offered past the first question and on the last step. Left from the last step (Claude's review, OpenCode's
+Submit page) was not probed; the tab rows' arrows say it is a step key there too.

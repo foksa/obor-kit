@@ -93,6 +93,12 @@ func TestNextKeyOnTheCaptures(t *testing.T) {
 			key("right")},
 		{"agy", "agy-multiwritein-3-4.txt", colourFruits, []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0}, Text: "Kiwi"}},
 			1, agents.KeyAction{Text: "Kiwi"}},
+		// the free row's case: Claude's cursor on its free row (a digit there is typed as text) takes Up first, in a
+		// single choice and before a multi-select's tick; then the digit (QST-claude-upfree)
+		{"claude", "claude-upfree-1-down3.txt", colourOnly, []agents.QuestionAnswer{{Options: []int{1}}}, 0, key("up")},
+		{"claude", "claude-upfree-2-up.txt", colourOnly, []agents.QuestionAnswer{{Options: []int{1}}}, 0, key("2")},
+		{"claude", "claude-ruletext-rex-6-down.txt", colourFruits, []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 1, 2}}},
+			1, key("up")},
 	} {
 		seen := capturedRead(t, c.kind, c.capture)
 		if got := agents.QuestionShown(seen, c.asked); got != c.i {
@@ -161,6 +167,21 @@ func TestNextKeyNone(t *testing.T) {
 	withText := []agents.QuestionAnswer{{Options: []int{0, 2}, Text: "Kiwi"}, {Options: []int{1}}}
 	if got, ok := agents.NextKey(agy, agyFirst, fruitsColour, withText, 0); ok {
 		t.Errorf("agy's own text in a multi-select before the last question: NextKey = %v, want none", got)
+	}
+}
+
+// The free row's case is only a kind whose free row takes typed text: agy's cursor on its write-in row (which opens a box
+// by its digit, FreeOpens) leaves the digit as it is.
+func TestNextKeyFreeRowOpens(t *testing.T) {
+	agy := questionFacts(t, "agy")
+	seen := capturedRead(t, "agy", "agy-multi-0-open.txt")
+	if !agy.FreeOpens || seen.Free != 4 {
+		t.Fatalf("precondition: agy opens its free row (%v), the read's free row 4 (%d)", agy.FreeOpens, seen.Free)
+	}
+	seen.Cursor = 4
+	if got, ok := agents.NextKey(agy, seen, colourFruits, []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0}}}, 0); !ok ||
+		got.Key != "2" {
+		t.Errorf("agy's cursor on its write-in row: NextKey = %v, %v; want 2", got, ok)
 	}
 }
 

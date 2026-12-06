@@ -1,0 +1,30 @@
+
+     + Thought · 2.2s
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which colour do you prefer?
+  ┃  Green
+  ┃
+  ┃  Which fruits do you like?
+  ┃  Apple, Cherry
+  ┃
+
+     Q1AGREEN-APPLE+CHERRY
+
+     Build · DeepSeek V4.1 Flash 1017 · 20.0s · 82.6 tok/s
+
+
+
+
+
+
+
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1017 OpenCode Go · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  /…/tmp/obc-dlg-1994923267/w/opencode-1:main  8.8K (1%)  ctrl+p commands

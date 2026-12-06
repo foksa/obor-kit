@@ -1,0 +1,24 @@
+ ▝▝   ▝▝   /private/tmp/obdr-3734170453/w/claude-1 · /rc
+
+
+❯ Use your AskUserQuestion tool to ask me exactly one question: "Which colour
+  do you prefer?" with the header "Colour" and exactly the three options Red,
+  Green and Blue (single choice). Do not answer it yourself. After my answer,
+  reply with only the letters Q1A followed by the colour I chose (or typed) in
+  capital letters, with no space.
+────────────────────────────────────────────────────────────────────────────────
+ ☐ Colour
+
+Which colour do you prefer?
+
+❯ 1. Red
+     Red
+  2. Green
+     Green
+  3. Blue
+     Blue
+  4. Type something.
+────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

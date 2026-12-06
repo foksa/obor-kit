@@ -606,7 +606,7 @@ func (q *qrun) hookWalk(r hookRow, n int) ([]string, hookSeen) {
 		if early != "" {
 			o.DialogAt = 0
 			facts := []string{"a dialog showed and the hook never started (" + q.shot(r.probe, "0-dialog", early) + ")"}
-			facts = append(facts, q.sendSteps(r.probe, r.steps, &o.Walk)...)
+			facts = append(facts, q.sendSteps(r.probe, r.steps, nil, &o.Walk)...)
 			q.turnEnd(60 * time.Second)
 			kept, valid := q.keep(r.probe)
 			o.Payload = len(valid) > 0
@@ -692,7 +692,7 @@ func (q *qrun) hookWalk(r hookRow, n int) ([]string, hookSeen) {
 		facts = append(facts, "no dialog showed: the steps sent blind")
 	}
 	if o.DialogAt >= 0 || (r.blind && o.End == "gaveup") {
-		facts = append(facts, q.sendSteps(r.probe, r.steps, &o.Walk)...)
+		facts = append(facts, q.sendSteps(r.probe, r.steps, nil, &o.Walk)...)
 	}
 	q.turnEnd(120 * time.Second)
 	answer, said := q.replied(n)
