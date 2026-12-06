@@ -1,0 +1,30 @@
+  options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters Q1A,
+  then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no
+  spaces.
+
+? Which colour do you prefer?
+> Green
+? Which fruits do you like?
+> Apple, Cherry
+
+  Q1AGREEN-APPLE+CHERRY
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool to ask me exactly one question: "Which colour do you prefer?" with the header "Colour"
+  and exactly the three options Red, Green and Blue (single choice). Do not answer it yourself. After my answer, reply
+  with only the letters Q2A followed by the colour I chose (or typed) in capital letters, with no space.
+
+? Which colour do you prefer?
+
+Question
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/1: Which colour do you prefer?
+
+> 1. Red
+  2. Green
+  3. Blue
+  4. Write-in...
+
+  ↑/↓ Navigate · enter Select · esc Skip
+esc to cancel                                                                    accept-edits · Gemini 4 Hydrogen · low

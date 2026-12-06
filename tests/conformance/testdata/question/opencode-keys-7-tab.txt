@@ -1,0 +1,30 @@
+
+     → Asked 2 questions
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: Green
+  ┃  Fruits: Apple, Cherry, Kiwi
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃

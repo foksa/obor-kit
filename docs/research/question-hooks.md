@@ -7,9 +7,10 @@ receives today.
 
 - Date: 2026-12-06, macOS. Installed: Claude Code 2.1.337, codex-cli 0.172.0, OpenCode 2.2.0, pi 1.7.0, agy 1.5.25.
 - Method: each CLI's docs and source (cited), obor's own code, and the earlier probes (`docs/research/console-probes-dialogs.md`,
-  `docs/research/agy-probes.md`). **No live probe ran for this doc.** This role's guard denies the terminal-driving commands
-  (herdr, hc, rex) and headless agent runs, and writes only under `docs/research/`; a conformance probe needs code in
-  `tests/conformance/`. The live checks that would settle the open points are listed at the end.
+  `docs/research/agy-probes.md`). Sections 1-5 are from docs and source only. The live probes of the payloads and keys
+  (Claude, agy, OpenCode) ran later the same day (`make conformance TIER=live KIND=question`,
+  `tests/conformance/live_question.go`); their results are in "Addendum 2026-12-06: live probes" below, and the Answer
+  table carries them. What is still open is listed at the end.
 - Source versions read: Codex `rust-v0.172.0` (the installed tag), OpenCode `v2.2.0` (the installed tag), both from
   GitHub; pi 1.7.0's installed package (`~/.pi/agent/install/releases/1.7.0/node_modules/@earendil-works/pi-coding-agent`);
   Claude Code's public docs (`code.claude.com/docs/en/hooks.md`, `agent-sdk/user-input.md`, fetched today). Claude Code
@@ -19,11 +20,11 @@ receives today.
 
 | Kind | Structured question before the dialog? | Hook/plugin can answer it? | Key fallback |
 |---|---|---|---|
-| **claude** | **Yes.** `PreToolUse` on `AskUserQuestion`: `questions[]` with `question`, `header`, `options[{label, description}]`, `multiSelect`. Fires before the dialog; carries `tool_use_id`. | **Yes**, documented: `permissionDecision: "allow"` + `updatedInput` = the original `questions` + `answers` (question text → label; free text as the value; multi-select labels joined by `", "` or an array). The hook then runs the tool with no prompt. Hook timeout defaults to 600 s. The terminal dialog's behaviour while the hook waits, and after it answers, is **not probed**. | Digits and arrows, tab row, a Review tab (below). |
+| **claude** | **Yes** (live). `PreToolUse` on `AskUserQuestion`: `questions[]` with `question`, `header`, `options[{label, description}]`, `multiSelect`. Fires before the dialog; carries `tool_use_id`. | **Yes**, documented: `permissionDecision: "allow"` + `updatedInput` = the original `questions` + `answers` (question text → label; free text as the value; multi-select labels joined by `", "` or an array). The hook then runs the tool with no prompt. Hook timeout defaults to 600 s. The terminal dialog's behaviour while the hook waits, and after it answers, is **not probed**. | Digits and arrows, tab row, a Review tab (live; multi-select: digits toggle, typed text fills "Type something", the unnumbered Submit row advances; addendum). |
 | **codex** | **Yes, by hook.** `PreToolUse` with tool name `request_user_input` (a plain function tool; matcher on its name): `{questions:[{id, header, question, options:[{label, description}]}]}`. No `multiSelect`: single choice plus an always-added free-form "Other". Only in Plan mode (blocking) or, behind an under-development flag, Default mode (non-blocking). Needs a Codex hook: obor's Codex kind has `hooks: none` today. | **No.** A `PreToolUse` hook can only continue, rewrite the arguments or block with a reason the model reads; the answer comes from the TUI through the session's `request_user_input` call, which no hook reaches. | Digits, Enter, `tab`, typed text. |
-| **opencode** | **Yes, already in obor's plugin.** `ctx.tool.hook("execute.before")` sees `{tool:"question", input:{questions:[{question, header, options:[{label, description}], multiple?}]}, sessionID, id}`; the server also publishes a `form.created` event (`Form.Info`, `metadata.kind:"question"`, fields `q0…`). | **Yes, by the plugin, unprobed:** `ctx.tool.transform` offers `editor.update("question", …)` and `editor.add`, so the plugin can replace the tool's `execute` and return `{answers:[[…],…]}` itself. The server's own `POST /api/session/:sessionID/form/:formID/reply` `{answer:{q0:"Green"}}` exists, but the plugin's context has no form client. | Digits, arrows, tab, Enter, typed text. |
+| **opencode** | **Yes, already in obor's plugin** (live, `--standalone`). `ctx.tool.hook("execute.before")` sees `{tool:"question", input:{questions:[{question, header, options:[{label, description}], multiple?}]}, sessionID, id}` (`multiple` present only when true); the server also publishes a `form.created` event (`Form.Info`, `metadata.kind:"question"`, fields `q0…`). | **Yes, by the plugin, unprobed:** `ctx.tool.transform` offers `editor.update("question", …)` and `editor.add`, so the plugin can replace the tool's `execute` and return `{answers:[[…],…]}` itself. The server's own `POST /api/session/:sessionID/form/:formID/reply` `{answer:{q0:"Green"}}` exists, but the plugin's context has no form client. | Digits, arrows, tab, Enter, typed text (live; multi-select: digits toggle, the typed-answer row's digit opens its box, `tab` to the Submit page, Enter; addendum). |
 | **pi** | **No built-in question tool.** pi 1.7.0 ships none; `ctx.ui.select/input/confirm/custom` are for extensions, and `ui_prompt_start` gives only `kind` and `title`. A question exists only if an extension registers a tool (pi's own `questionnaire.ts` example does). | **Only for a tool obor's extension registers itself**: the extension owns the dialog and can dismiss or resolve it (`ExtensionUIDialogOptions.signal`). Nothing for a user's question extension. | None: pi draws no dialog obor can describe. |
-| **agy** | **Yes.** `PreToolUse` on `ask_question` (seen, agy 1.5.17): `{"questions":[{"question","options":["(Recommended) yes","no"],"is_multi_select":false}]}`. Options are plain strings (no descriptions, no header). Fires before the dialog. The transport already receives it (`*` matcher). | **No answer.** agy's hook answers are `allow`, `deny` (+ `reason` the model reads), `ask`, `{}` (a deny). `allow` still shows the dialog in default mode. | Digits, arrows, Enter; "Write-in…" needs selecting first. |
+| **agy** | **Yes** (live, 1.5.25). `PreToolUse` on `ask_question`: `toolCall: {name: "ask_question", id: "call_…", args: {questions:[{question, options:["Red","Green","Blue"], is_multi_select}]}}`: the questions sit under `toolCall.args`, and the call has an id. Options are plain strings (no descriptions, no header). Fires before the dialog. The transport already receives it (`*` matcher). | **No answer.** agy's hook answers are `allow`, `deny` (+ `reason` the model reads), `ask`, `{}` (a deny). `allow` still shows the dialog in default mode. | Digits, arrows, Enter (live). "Write-in…"'s digit opens its answer box, then text + Enter. Multi-select: digits toggle, Enter submits all. |
 
 Verdict for the panel: three kinds (Claude, OpenCode, agy) deliver the structured question before the dialog, and
 Codex can once it gets a hook. Only **Claude** has a documented answer-by-hook, and only **OpenCode** an answer path
@@ -225,8 +226,8 @@ Recommendation: pi is `structured no, answer-by-hook no, no key fallback`; the p
 
 ## Design implications for the Answer panel
 
-1. A **pending-question record** in serve, keyed by agent + the CLI's call id (`tool_use_id`, OpenCode's `id`, agy has
-   none, Codex has `call_id`/`turn_id`), holds the structured question. The panel builds its form from it when present
+1. A **pending-question record** in serve, keyed by agent + the CLI's call id (`tool_use_id`, OpenCode's `id`, agy's
+   `toolCall.id`, Codex has `call_id`/`turn_id`), holds the structured question. The panel builds its form from it when present
    and otherwise falls back to `dialog.ts`'s screen read. The screen rule stays: it is the only source for Codex (until it
    has a hook), pi and trust/permission dialogs.
 2. **Answering by keys is derivable from the structured question** for every kind: the option's index + 1 is its digit
@@ -243,23 +244,76 @@ Recommendation: pi is `structured no, answer-by-hook no, no key fallback`; the p
 5. Multi-select is Claude, OpenCode and agy only; Codex has none. Option descriptions: Claude, Codex and OpenCode carry
    them; agy does not.
 
-## Not verified (and what it takes)
+## Addendum 2026-12-06: live probes
 
-All need a live scratch session; this role cannot run one (`tests/conformance` code is outside its write list, herdr/hc/rex
-commands and headless runs are denied). A task for the lead: a `make conformance TIER=live KIND=question` probe per kind
-in a throwaway session, reusing `tests/conformance/live_dialogs.go`'s harness (`dlgRun`).
+`make conformance TIER=live KIND=question [AGENTS=claude,agy,opencode]` (`tests/conformance/live_question.go`, rows
+`QST-<kind>-<probe>`, non-gating). Each kind ran on herdr 0.9.5 in the throwaway session `obor-conf-dlg`, in fresh
+scratch dirs outside any obor project, through obor's herdr adapter (`dlgRun`, `live_dialogs.go`). The hook or plugin
+was the probe's own (never obor's) and only recorded. The dialog was walked one key at a time, with a screen saved
+after each key. Captures (each payload, each screen, scrubbed) are in `tests/conformance/testdata/question/`, named
+`<kind>-<probe>-<what>`. Versions: Claude Code 2.1.337 (Haiku), agy 1.5.25 (Gemini 4 Hydrogen low, accept-edits),
+OpenCode 2.2.0 (`--standalone`, DeepSeek V4.1 Flash).
 
-1. **Claude**: that an `AskUserQuestion` PreToolUse hook's `allow` + `updatedInput` answers the TUI dialog with no dialog
-   ever drawn; the pane status while the hook waits; whether `PermissionRequest` fires for it; multi-select, tab and Review
-   keys (one run with a 2-question, one multi-select call).
-2. **Codex**: that a `.codex/hooks.json` `PreToolUse` matcher `request_user_input` fires in 0.172.0 with the payload above;
-   what Plan vs Default mode shows; the real label of the free row ("Other" vs "None of the above"); whether the rollout
-   records the call before the dialog.
-3. **OpenCode**: that `execute.before` receives `question` with its `input`; that `form.created` reaches `ctx.event.subscribe`;
-   that `ctx.tool.transform` + `editor.update("question", …)` can replace `execute` and the TUI shows no form; whether the
-   plugin can reach the server's URL for `form.reply`; the main TUI's multi-select keys.
-4. **agy**: multi-select and write-in keys; whether `ask_question` is offered in `--mode accept-edits` and auto mode.
-5. **pi**: nothing to probe unless obor decides to register a question tool.
+### Claude: verified
+
+A `PreToolUse` hook from `--settings`, matcher `AskUserQuestion`, that saves the payload and prints nothing (no opinion).
+One call with two questions: a single choice (Red, Green, Blue), then a multi-select (Apple, Banana, Cherry).
+
+| Point | Result | Capture |
+|---|---|---|
+| Payload | `tool_name: "AskUserQuestion"`, `tool_input.questions[{question, header, options[{label, description}], multiSelect}]` (`multiSelect: false` written out), `tool_use_id: "toolu_…"`, plus `session_id`, `transcript_path`, `cwd`, `permission_mode`, `prompt_id`, `effort`. Saved before the dialog was up. | `claude-keys-PreToolUse-0.json` |
+| No opinion | The dialog comes up as without the hook; herdr reads `blocked` (no note). | `claude-keys-0-open.txt` |
+| Tab row | `←  ☐ Colour  ☐ Fruits  ✔ Submit  →`; an answered question's box turns `☒`. Hint: "Enter to select · Tab/Arrow keys to navigate · Esc to cancel". | `claude-keys-0-open.txt`, `claude-keys-1-2.txt` |
+| Single choice among several | its digit answers it and moves to the next tab (2 → Green, then Fruits). | `claude-keys-1-2.txt` |
+| Multi-select rows | `1. [ ] Apple` … `3. [ ] Cherry`, `4. [ ] Type something`, an **unnumbered `Submit` row**, the rule, `5. Chat about this`. | `claude-keys-1-2.txt` |
+| Multi-select keys | **A digit toggles its row** (`[✔]`) and leaves the cursor where it is. | `claude-keys-2-1.txt`, `claude-keys-3-3.txt` |
+| Free text in a multi-select | typing moves the cursor to row 4, which ticks and shows the text (`❯ 4. [✔] Kiwi`); the hint adds "ctrl+g to edit in Vim". While that row holds the text, the arrows edit it: Right moves nothing out of the row. **Down** goes to the `Submit` row. | `claude-keys-4-text.txt`, `claude-keys-5-down.txt` |
+| Leaving the question | **Enter on `Submit`** moves to the next tab (here the Review tab). | `claude-keys-6-enter.txt` |
+| Review tab | "Review your answers": each question → its answer ("Apple, Cherry, Kiwi"), then `1. Submit answers` / `2. Cancel`. Enter on Submit answers submits; the transcript reads "Answered Claude's questions", the reply GREEN-APPLE+CHERRY+KIWI. | `claude-keys-6-enter.txt`, `claude-keys-7-enter2.txt` |
+
+An earlier walk of the same call (its screens not kept) showed two more things. **Enter on an option row toggles it**
+rather than advancing. **Right** moves to the next tab when the cursor is on an option row, not in the text row.
+
+So a form answer by keys is: per single question, its digit. Per multi-select question, each chosen digit, then
+typed text if any, then Down to `Submit` (from the text row) and Enter. Then Enter at the Review tab.
+
+### agy: verified
+
+A workspace `.agents/hooks.json` whose `PreToolUse` on `ask_question` saves the payload and answers `{"decision":"ask"}`.
+
+| Point | Result | Capture |
+|---|---|---|
+| Payload | `toolCall: {name: "ask_question", id: "call_<digits>", args: {questions: [{question, options: ["Red","Green","Blue"], is_multi_select}]}}`, beside `conversationId`, `rootConversationId`, `cwd`, `transcriptPath`, `modelName`, `stepIdx`, `lastUserInput`, `workspacePaths`, `artifactDirectoryPath`. The questions sit under `toolCall.args`, and **the call has an id** (`toolCall.id`). | `agy-multi-PreToolUse-0.json`, `agy-writein-PreToolUse-0.json` |
+| Two questions | one dialog, "Question 1/2" then "Question 2/2"; on the single question the hint is "↑/↓ Navigate · → Next · enter Select · esc Skip", and its digit answers it and moves on. | `agy-multi-0-open.txt`, `agy-multi-1-2.txt` |
+| Multi-select keys | rows `1. [ ] Apple` … `4. Write-in...`, hint "↑/↓ Navigate · ← Back · space Toggle · enter Submit All · esc Skip". **A digit toggles its row** (`[x]`) and moves the cursor there; **Enter submits all** (reply GREEN-APPLE+CHERRY). | `agy-multi-2-1.txt`, `agy-multi-3-3.txt`, `agy-multi-4-enter.txt` |
+| Write-in keys | the Write-in row's digit (options + 1, here 4) selects it and opens "Your answer:" ("enter Submit · esc Back"). Typed text goes there; Enter submits it (reply PURPLE). | `agy-writein-1-4.txt`, `agy-writein-2-text.txt`, `agy-writein-3-enter.txt` |
+
+### OpenCode: verified
+
+A scratch plugin package named by `OPENCODE_CONFIG` (`plugins: ["file://…"]`) whose `ctx.tool.hook("execute.before")`
+saves each call and changes nothing. One call with two questions, the second `multiple`.
+
+| Point | Result | Capture |
+|---|---|---|
+| `execute.before` | receives `{tool: "question", id: "call_…", sessionID, input: {questions: [{question, header, options[{label, description}], multiple?}]}}`; `multiple` is present on the multiple question only. Saved before the form was up. | `opencode-keys-execute-before.jsonl` |
+| Form | in the `┃` gutter: "→ Asked 2 questions", "Questions", the tab row `Colour  Fruits  Submit`; the single question's hint is "⇆ tab  ↑↓ select  enter confirm  esc dismiss"; herdr reads `blocked`. | `opencode-keys-0-open.txt` |
+| Single choice among several | its digit answers it and moves to the next question. | `opencode-keys-1-2.txt` |
+| Multi-select keys | rows `1. [ ] Apple` … `4. [ ] Type your own answer`, hint "⇆ tab  ↑↓ select  enter toggle  esc dismiss"; **a digit toggles its row** (`[✓]`). | `opencode-keys-2-1.txt`, `opencode-keys-3-3.txt` |
+| Free text | **the typed-answer row's digit** (options + 1, here 4) ticks it and opens its edit box (hint "⇆ tab  enter done  esc close"). Typed text replaces the row's label (`4. [✓] Kiwi`). **Enter** closes the box and keeps the text, and the hint returns to the toggle one. | `opencode-keys-4-4.txt`, `opencode-keys-5-text.txt`, `opencode-keys-6-enter.txt` |
+| Submit page | `tab` moves to it: "Colour: Green", "Fruits: Apple, Cherry, Kiwi", hint "⇆ tab  enter submit  esc dismiss"; **Enter submits** (reply GREEN-APPLE+CHERRY+KIWI). | `opencode-keys-7-tab.txt`, `opencode-keys-8-enter2.txt` |
+
+This matches the mini footer's source read in section 3 (`footer.form.tsx`): the main TUI's form behaves the same.
+
+### Still not verified
+
+Not in this probe (owner 12-06: payloads and keys only):
+
+- **Answer by hook or plugin:** Claude's `updatedInput`, OpenCode's `ctx.tool.transform`; the pane status while a hook
+  waits; whether `PermissionRequest` fires.
+- **Codex:** its hook, Plan vs Default mode, the free row's label, the rollout.
+- **agy:** `ask_question` under other permission modes (auto).
+- **OpenCode:** `form.created` through `ctx.event.subscribe`; reaching the server's URL for `form.reply`.
+- **pi:** nothing to probe unless obor decides to register a question tool.
 
 ## Concerns
 
