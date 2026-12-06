@@ -1,4 +1,4 @@
-# Answer rebuild: advice before tasks (advisor, 2026-12-06)
+# Answer rebuild: advice before tasks (advisor, 2026-12-06, revised 2026-12-07)
 
 Asked by the lead: check the rebuilt question answering before tasks, with full functionality: the Claude hook path
 end to end, OpenCode (plugin or key walk), the keys face for agy, Codex and permission dialogs, what is deleted, the
@@ -12,7 +12,265 @@ spinner message displayed while the hook runs"), a command hook's `timeout` defa
 and "Multi-select answers join labels with commas". Not done: no probe (read-only role), and the Design boards were not
 opened; the design is judged from its text.
 
-## Verdict
+## Revision 2026-12-07: the terminal always shows the question
+
+Asked by the lead after the owner's decision (`docs/decisions.md` 12-07): "I don't want to have to move from terminal
+to web to answer". No hook holds a question away from the terminal. Every kind, Claude included, answers on the keys
+path: the hook or plugin posts the question, the dialog shows in the terminal, and the web's answer is typed as keys by
+serve's walk. OpenCode on the keys path and "Chat about this" under More keys are agreed.
+
+**This section supersedes sections 1, 3.3, 4, 5 and 6 below and the first verdict.** Section 2 is decided as
+advised. The rest of section 3 stands with R4's changes. Tasks are written from this section. Read again for it:
+`internal/agents/{question,questionkeys}.go`, `internal/app/{question,answerquestion,answer,blocked}.go`,
+`internal/web/rows.go`, `kinds/claude/kind/question.go`. Not done: no probe.
+
+### The verdict now
+
+1. **One road for three kinds.** One record (the posted question), one row rule, one walk engine for the form and for
+   the keys face's actions, on Claude, OpenCode and agy alike. Claude's form by walk is already built and has live rows
+   (`QST-claude-rule`, `-ruletext`, `-ruledigit`): nothing of Claude's is deleted.
+2. **All of section 1's hold goes** (R1). Of task B two small pieces stay: how a question ended (`asked`) and the
+   toast's words (R2).
+3. **The form stays offered by one row rule** (R3): the row carries the question while the screen shows any of its
+   questions, with a `start` flag. The form is live at the start, held past it, and live again back at the start.
+   The limit: on Claude a single choice answered in the terminal keeps its `☒`, so that form does not come back. The
+   keys face finishes such a dialog.
+4. **One defect of the keys face is also the form's**: with Claude's highlight on the free row a digit is text. The
+   fix belongs in the one key rule, not in the page (R4).
+5. **The posted question should survive a serve restart** (R3). On the hold path the hook dialled again; here nothing
+   does, and obor-kit's serve restarts after merges.
+6. **Five tasks** (R7): the record and the row; the key rule; the engine and the verb; the page's form; the page's keys
+   face.
+
+### R1. What goes from section 1
+
+| Piece of section 1 | Now |
+|---|---|
+| The hold: `hold: true`, `HOLD`/`SHOWN`, the verdict line, `taken`, the re-dial after a restart (1.1) | gone. The hook stays as it is: one post of 1 s, then it exits and the dialog draws (`cmd/obor/main.go:363-375`, `hooks/hooks.json` 5 s) |
+| The answer JSON built in the hook (`allow` with `updatedInput`) | gone. The probe stays in `docs/research/question-hooks.md`; one BACKLOG line "answer by hook: works for Claude, not used (owner 12-07)" |
+| The bound: the config number, `question.until`, the ceiling in `hooks.json`, "The form waited until …" (1.4) | gone. The designer's open question 1 is moot |
+| The release: N14, Answer in terminal, `obor answer <agent> --terminal` (1.3) | gone: the dialog is in the terminal all along. Open question 2 is moot |
+| `statusMessage` on the hook | gone: the hook runs for under a second |
+| The effective status, the `held` refusal, the texts that name the form and the release, no dialog mark for `via: hook` (1.2) | gone: R2 |
+| The exception to "hooks are fast" (`AGENTS.md`) and to "`working` is never overridden" (`docs/design.md:449`) | not needed: both lines stay as written |
+| Equal question texts never held; a second question while one is held | gone with the `answers` map. `parseQuestion`'s check stays as it is |
+| No `PostToolUse` (1.6) | still none: it could only tell an answer from a dismissal in the terminal, and the page says "Closed in the terminal" for both |
+| N17 `asked`, the page's 3 s for a question that leaves with no word, two pages (1.5) | stay, smaller: R2 |
+
+### R2. What stays of task B
+
+The screen always shows the dialog, so the terminal's own status says `blocked`: herdr's read, hc's and Rex's note,
+and serve's correction of an `idle` pane with a dialog on its screen. Every consumer keeps reading `blocked` as today
+(`controlOf`, the header, Waiting, the badge, the toast, the prompt's refusal, a brief that waits). No effective
+status, no question under `working`. What stays:
+
+1. **`asked: {id, how, at}`** on the entry for 30 s after a posted question's record clears. `how` is `web` when serve
+   sent an answer into that pane (a walk, an action or keys) in the 10 s before the pane left `blocked`, else
+   `terminal`. The page says "Closed in the terminal" for `terminal`, "Answered from another page" for `web` when it
+   sent nothing itself, and keeps a question that leaves with no word for 3 s (a torn poll, a restart).
+2. **The toast's body and the lane worker's needs-you** take the posted question's first text while serve holds one
+   for the pane. Today herdr gives no note, so the body is the first of the screen's last lines
+   (`internal/app/blocked.go:61-64`), which on Claude can be the tab row.
+3. **Keys during a walk are refused `busy`** (from section 3.2); today only a second walk is.
+
+### R3. How the form stays offered
+
+Today the row carries the question only while the screen shows its first question untouched
+(`internal/web/rows.go:257`, `agents.QuestionAgrees`). A tick in the terminal drops it, and a `partial` or `mismatch`
+reply loses its reason line with it (the two `test.fail` cases of `web/e2e/partial.spec.ts`).
+
+**Serve's rule** (one function, `questionOf` in `internal/web/rows.go`):
+
+- The row carries `question` while serve holds the agent's record, its pane is `blocked`, the kind can walk it
+  (`QuestionWalkable`), and the screen read shows one of its questions or its last step (`agents.QuestionShown` ≥ 0,
+  `internal/agents/questionkeys.go:61`).
+- `start` is `QuestionAgrees` on that same read: a flag, no longer a condition of presence. Moving the highlight is
+  still a start.
+- A read that shows another dialog carries no question. This check stays as the guard against a stale record: a
+  permission dialog that follows the question before the sweep saw the pane leave `blocked`.
+- The walk's first read keeps `QuestionAgrees` (`internal/app/answerquestion.go:111`): a Submit that races a press in
+  the terminal is refused `mismatch`, nothing sent, and the row (question, `start: false`) now gives the keys face its
+  reason line.
+
+**The page's rule** is the designer's keys-path bullet under "When the form is offered", for all three kinds: the form
+while `start`, unless the owner chose Keys or pressed a key from this page for this question id; else the keys face,
+its Form button live while `start` and held with its line while not. The panel's state is kept per question id.
+Submit is enabled only while `start`.
+
+**What brings a dialog back to its start**, as the readers read it today:
+
+| In the terminal | Claude | OpenCode, agy |
+|---|---|---|
+| ↑ ↓ | still the start (R4 covers the free row) | still the start |
+| a tick, then the same tick off | held, then back | held, then back |
+| an own text typed, then erased | held, then back | held, then back once the box is closed and empty |
+| a single choice answered, then Back to question 1 | held for good: the tab keeps `☒` (`ScreenQuestion.Answered`) | back: these readers read no answered mark, and the walk presses question 1's digit again. Not probed live |
+| the last step (Review, the Submit page) | held | held |
+
+The Claude limit is a choice, not a need. The walk could answer over an answered question: a digit chooses again, and
+`multiKey` already corrects ticks. Only an own text in the terminal's row stops it. Widening `start` to "the first
+question shows and no own text is typed" is one condition in `agents`, after a live probe of a digit on an answered
+single choice per kind. I would not widen it in this wave: an owner who answered question 1 in the terminal has the
+keys face with every action (R4). One BACKLOG line.
+
+**The record across a serve restart.** The record is memory only (`internal/app/question.go:23-24`), and a question
+asked while serve is down is never posted (one dial). With a hold the hook dialled again; on the keys path a restart
+loses the form for a question that is still up, and obor-kit's serve restarts after merges. Recommendation: serve
+keeps its held questions in one state file (mode 0600, written at each hold and clear, read at start, the `seen` flag
+with it). The row's screen check keeps a stale one off the page. It is the first piece to cut if task 1 must shrink:
+without it the keys face still answers, with the screen's words and no descriptions.
+
+### R4. The actions for Claude, OpenCode and agy
+
+Section 3 stands: the row's `dialog.read.actions`, one pure rule in `internal/agents`, and `walk.run` with a goal.
+What changes:
+
+- **Claude's actions are on the main road.** Its dialog is on the keys face whenever the form is not live (the owner
+  chose Keys, the form is held, a `partial` reply), not only after a hand-over. Claude's live rows gate the wave as
+  OpenCode's and agy's do.
+- **The words come from the record for every kind** while the step is one of its questions (labels and
+  descriptions), else from serve's first read of the step. `form: false` and `via` are gone.
+- **N16's `chat` is not an action.** "Chat about this" is `exits: [{digit, label}]`, a plain digit under More keys
+  (owner 12-07).
+- **The free row's highlight is the key rule's case.** `singleKey` and `multiKey` name a digit whatever the cursor's
+  row (`internal/agents/questionkeys.go:131-160`). On a kind whose free row takes typed text (Claude, not
+  `FreeOpens`) with the cursor on that row, the digit lands as text: the form's walk then stops `partial`, and the
+  keys face types "4. 2" (the `freerow` test.fail). One fix in `NextKey`, read by the form and by `choose`: Up first.
+  If the live probe of Up fails, the fallback is that a cursor on the free row is no `start` on such a kind.
+- **A goal other than the form's answers starts from the read as it is**, with no `QuestionAgrees`, and ends on its
+  own condition: the step changed, the row's tick changed, the text shows and went, the dialog closed. It runs with a
+  record (the step by `QuestionShown`) or without one (an old session, a lost record: the step by the read's title).
+
+What serve sends, from the kinds' facts. `*`: not probed live, section 3.2's list; task 2 starts with these, and an
+action is offered only for a kind whose row passed:
+
+| Action | Claude | OpenCode | agy |
+|---|---|---|---|
+| `choose` | the digit; Up first with the cursor on the free row* | the digit | the digit |
+| `text` | the text as typed: with Enter on a single choice, bare on a multi-select (not on hc) | the free row's digit, the text, Enter | as OpenCode; on a multi-select only as the last question |
+| `next` | multi-select: Down to Submit, Enter. Single choice: Right* | Tab* on a single choice, Tab on a multi-select | Right |
+| `back` | Left* | Left* | Left* |
+| `submit` | from the last question: forward as `next`, then on Review Enter with the cursor on row 1 | forward to the Submit page, Enter | Enter, offered only on a last multi-select |
+
+`submit` keeps section 3.1's limit: it never walks past a question it cannot see answered (`partial`, "Question 2 is
+still open"). Codex and permission dialogs are as section 3.4 has them.
+
+### R5. What is deleted
+
+| Goes | Where | Replaced by |
+|---|---|---|
+| The row's agree gate as a condition of presence | `internal/web/rows.go:257-259`, `docs/design.md:464` | R3's rule with `start` |
+| A text typed with no key before it, for kinds with a reader | `internal/app/answer.go:87-93` (stays for Codex) | the `text` action |
+| The page: the free row as a button that opens a box and presses its digit; choices re-read from each frame; "Chat about this" as a choice; the form dropped on `partial` and `mismatch` | `web/src/lib/console.ts:34-40`, `web/src/ui/AnswerPanel.svelte`, `web/src/lib/question.ts` | the field, serve's read, More keys, the held form |
+| The three `test.fail` marks | `web/e2e/keys.spec.ts:108`, `web/e2e/partial.spec.ts:41,71` | passing tests (R6) |
+| In the design, never built: `via`, `until`, N14, the hook rows of the path table, boards A1, E1, E2, N16's `chat` | `docs/ui/agent-control.md` | the keys path's rows, for three kinds |
+
+**Not deleted, against section 4:** the record's sweep (`internal/app/question.go:52-73`), Claude's post-only hook,
+Claude's form by the walk, its rig tests and its `QST-claude-rule*` rows. Each task deletes the tests of what it
+replaces (`AGENTS.md:87-88`). The state file is a new writer; no writer goes.
+
+### R6. Browser tests
+
+The backend (`internal/web/e2e_test.go`) needs first, in task 4: `start` and `asked` per step, a scenario's kind
+(today `claude` is fixed, `e2e_test.go:196`), the `action` writes recorded, and frames of all three kinds from the
+captures (`tests/conformance/testdata/question/`, `web/src/lib/testdata/questions`).
+
+**Task 4 (the form)**
+
+| Scenario | Asserts |
+|---|---|
+| Claude form | at the start: the form over the dialog's frame, "Submit types your answers into its dialog."; Submit is one write `{question, answers}`; the Answered card lists the answers; then the prompt box with the draft typed before the question |
+| own answer | typing selects the row; Enter in the field sends nothing; no own row where `own` is false |
+| put aside and back | a frame with a tick (`start: false`): the keys face, Form held with its line; the tick off: the form returns with the choices made before, unless the owner chose Keys |
+| held for good | a Claude frame with `☒`: the keys face stays, Form held |
+| partial, mismatch (today's test.fail) | the keys face on the dialog as it is, with the reason and serve's sentence |
+| gone, busy | as today |
+| closed in the terminal | the question leaves with `asked.how: terminal`: the panel goes at once, the line, the draft back |
+| second page | two tabs; one submits; the other says "Answered from another page"; its own Submit gets `gone` or `busy` and the same line |
+| blink | the question leaves for one step with no `asked` and returns with its id: the form never leaves, its choices kept |
+| still | the form's boxes are equal across repaints of the dialog under it, no layout shift, desktop and phone |
+| agy form, OpenCode form | one pass each on their frames |
+
+**Task 5 (the keys face)**
+
+| Scenario | Asserts |
+|---|---|
+| several questions | a Claude dialog on the keys face: the step strip with the record's words; Next and Back are action writes, disabled at the ends; Submit answers is `{action: submit}`; the line after it |
+| free row | a tap focuses the field and sends nothing; Send is `{action: text}`; no write carries the free row's digit |
+| freerow (today's test.fail) | a choice tapped with the highlight on the free row is `{action: choose}` and ends at "→ Green", never "4. 2" |
+| jumps (today's three, kept) | plus a frame with no dialog for under 2 s and a tick that toggles: boxes equal, no shift |
+| More keys | closed by default; "Chat about this" only there; a dialog with nothing read opens the keypad |
+| actions offered | only the row's `actions` draw: agy's single choice has no Submit, OpenCode's and agy's frames each one pass |
+| permission, Codex | choices as buttons, a digit is one write, no action bar |
+
+### R7. The contract, the tasks, and what the result rests on
+
+```
+AgentRow (the stream's status row)
+  question { id, start,
+             questions: [{ header, question, options: [{ label, description }], multi, own }] }
+             while serve holds it, the pane is blocked and the screen shows one of its questions or its last step
+  asked    { id, how: "web" | "terminal", at }                    for 30 s after a posted question ends
+  dialog   { type, digits, text, free, typed,
+             read: { steps: [{ label, answered }], step, choices: [{ digit, label, ticked, free, row }],
+                     actions: [...], exits: [{ digit, label }] } }   read: where the kind has a reader
+
+POST /api/v1/agent/answer   { project, agent, call_id } and one of
+  { question, answers: [{ options, text }] }     done, partial, mismatch, gone, busy, no_text
+  { action: "choose", digit } | { action: "text", text } | { action: "back" | "next" | "submit" }
+                                                 done, partial, gone, busy, no_text
+  { keys }                                       as today; refused busy while a walk runs
+CLI: obor answer <agent> <key>… as today, and a twin for each action (docs/design.md:429-430)
+```
+
+The letters A-E of section 6 are superseded by these numbers:
+
+| Task | What | Main files | After |
+|---|---|---|---|
+| **1** | The record and the row: R3's rule with `start`, `asked`, the toast's and needs-you's words, the record across a restart, one log line when serve holds a question for a blocked pane and reads none of it. | `internal/web/{rows,session}.go` (`questionOf`), `internal/app/{question,panes,blocked,watchdog}.go`, `internal/app/wire/{question,status}.go`, `internal/project` (the file's path) | first |
+| **2** | The key rule, pure. Step 0, live: R4's `*` rows per kind. Then the reader's steps, labels and screen rows, the `actions` rule, `NextKey`'s free-row case. | `internal/agents/{question,questionkeys}.go` and a new actions file, `kinds/{claude,opencode,agy}/kind/question.go`, `internal/agents/plugin/calls.go`, the captures | first, beside 1 |
+| **3** | The engine and the verb: `walk.run` with a goal, the actions on the answer verb with their CLI twins, `busy` for keys, `dialog.read` on the row, the live rows. | `internal/app/{answer,answerquestion}.go`, `internal/app/wire`, `cmd/obor`, `internal/web/{rows,control}.go` (`dialogOf`), `internal/testkit/term.go`, `tests/conformance/live_question.go` | 1 and 2 |
+| **4** | The page's form on the keys path for three kinds, the e2e backend's growth, R6's first table. | `web/src/ui/{QuestionForm,ControlSlot}.svelte`, `web/src/lib/question.ts`, `web/src/client/{types,session}.ts`, `internal/web/e2e_test.go`, `web/e2e/` | starts at once from the contract; merges after 1 |
+| **5** | The page's keys face, R6's second table. | `web/src/ui/AnswerPanel.svelte`, `web/src/lib/{dialog,console}.ts`, `web/e2e/` | 3 and 4 |
+
+Go tests, beside the rules' tables. Task 1: the row per capture (at its start, a tick, an own text, `☒`, the last
+step, another dialog, no record, not blocked); `asked` for each end; a record read back after a restart, and a stale
+one kept off the row. Task 2: each capture names each action's next key; the free row's case. Task 3, in the rig: the
+walk per goal, with and without a record; `busy`; a press in the terminal between two keys ends `partial`. Live rows
+before `task_done`: task 1, a fresh Claude question shows on the row with `start` (the trial-4 case); task 3, the
+action rows for claude, opencode and agy on herdr, hc and Rex beside today's `QST-*-rule*` rows.
+
+**What the result rests on** (for the owner to confirm or drop at trial 5; it replaces section 6's table):
+
+| # | Default | Kind |
+|---|---|---|
+| 1 | The terminal always shows the question; every kind answers by keys | owner 12-07, binding |
+| 2 | OpenCode on the keys path; "Chat about this" only under More keys | trial defaults 12-07 |
+| 3 | A tap only selects; Submit always; Submit waits for every question | trial default 12-06 |
+| 4 | A press in the terminal puts the form aside; it returns at the dialog's start; the highlight does not count | the designer's rule, now for Claude and OpenCode too |
+| 5 | On Claude a single choice answered in the terminal does not bring the form back | new, this revision: the row of R3's table |
+| 6 | A lane worker's form has no own-answer row | owner rule, unchanged (the lift is moot, 12-07) |
+| 7 | The page answers a blocked integrator | lead 12-06, reversible |
+| 8 | Codex without an action bar; no form again after `partial` (the keys face finishes) | new, this advice |
+| 9 | Serve keeps posted questions in a state file across a restart | new, this revision |
+
+### R8. Concerns
+
+- **Why the keypad showed on a fresh question at trial 4 is not on record.** The gate explains a form lost after a
+  press, not one that never came. Other causes the code allows: a session started before the hook existed; a post lost
+  to a serve restart; a dialog taller than the 40 rows serve reads (`port.AnswerScreen`), so the reader finds no tab
+  row; a narrow pane the reader does not know. Task 1's log line and its live row name the cause the next time.
+- **Every kind's main road now reads the TUI.** With no hook path, a Claude Code release that redraws the dialog blinds
+  the form and the actions together. The fallback is More keys and the terminal; the `QST` live rows are the alarm and
+  should run on each CLI release.
+- **Wave size.** Tasks 1 and 4 alone fix the lost form and the two reason lines. If the wave must shrink, cut the
+  action bar for OpenCode and agy in task 5, then the state file, never the row rule.
+- **Texts that are the lead's or the designer's**: `docs/ui/agent-control.md` (the path table, "When the form is
+  offered", boards A1, E1 and E2, N12's `via` and `until`, N14, N16's `chat`, N17 required, open questions 1 and 2),
+  `docs/design.md` (the row's question rule and the answer verb), and BACKLOG lines for answer by hook, OpenCode's
+  form reply endpoint, a Codex reader and the wider `start`.
+
+## Verdict (2026-12-06; superseded by the revision above)
 
 1. **Claude's hook path is sound. Build it with five changes to the design.**
    - **Serve's status of the agent reads `blocked` while it holds the question** (note `question: <its text>`). One
@@ -34,7 +292,7 @@ opened; the design is judged from its text.
    page's form, E the page's keys face. A first; B and C after A; D starts at once from the contract; E after C and D
    (section 6).
 
-## 1. The Claude hook path
+## 1. The Claude hook path (superseded 12-07: R1, R2)
 
 ### 1.1 Hook and serve: the protocol
 
@@ -59,8 +317,9 @@ Why this shape:
 - **The record's life is the connection's.** No sweep, no "seen blocked" flag, no turn hook: the lead's turn never
   reaches serve today (`internal/guard/stopfailure.go:86`), so a rule built on turns would miss the lead.
 - **It has a precedent.** `events` already keeps its connection and writes its own lines
-  (`internal/app/socket.go:74-81`, `internal/app/feed.go:72`). `question` becomes the second such method. The handler returns on `a.life.Done()`, so
-  `shutdown`'s `a.reqs.Wait()` (`internal/app/serve.go:163-171`) never waits for a hook.
+  (`internal/app/socket.go:74-81`, `internal/app/feed.go:72`). `question` becomes the second such method. The
+  handler returns on `a.life.Done()`, so `shutdown`'s `a.reqs.Wait()` (`internal/app/serve.go:163-171`) never waits
+  for a hook.
 - **`bin/obor` execs the binary** (`bin/obor:74`), so Claude's signal reaches the Go process and the socket closes with
   it. The probe saw the signal ("the hook is signalled at 5 s", `hookesc`).
 - **The hook owns the deadline, serve owns the number.** The bound is one config number the hook reads (it loads the
@@ -181,7 +440,7 @@ design already says "Closed in the terminal". Its cost is a third hook on every 
 probe still open (the docs do not say it fires for `AskUserQuestion`). Whether Claude accepts the answer the hook
 prints is a release-time fact; the live conformance row checks it.
 
-## 2. OpenCode: the keys path
+## 2. OpenCode: the keys path (decided 12-07 as advised)
 
 | | Plugin answers (replaced `execute`) | Keys path (today's post, serve's walk) |
 |---|---|---|
@@ -201,7 +460,7 @@ the probe shows the answer works and the way back does not. What would change th
 plugin can reach its server's `POST /api/session/:id/form/:formID/reply`. The TUI's form would then stay and the web
 would answer it with no keys, better than both columns. One BACKLOG line.
 
-## 3. agy, Codex and permission dialogs: the keys face
+## 3. agy, Codex and permission dialogs: the keys face (stands, with R4; now Claude and OpenCode too)
 
 ### 3.1 The row says what the dialog takes now
 
@@ -244,7 +503,7 @@ from its bundle, agy's from its hint, OpenCode's from its source); Right against
 OpenCode's option rows with ticks; `submit` from a last single choice on Claude and OpenCode; Up off Claude's free row.
 An action is offered only for a kind whose live row passed.
 
-### 3.3 The keys-path form (agy, OpenCode)
+### 3.3 The keys-path form (superseded 12-07: R3)
 
 As designed, with the row's gate replaced: the row carries the question **while the screen shows any of its
 questions**, with `start` (today's `QuestionAgrees`, `internal/agents/question.go:82`, as a flag instead of a
@@ -263,7 +522,7 @@ This is the one cut against "full functionality": a several-question Codex dialo
 arrows under More keys. Codex asks only in Plan mode, obor's Codex agents do not run it, and no Codex walk was probed
 live. A Codex reader is a task of its own after a Plan-mode probe (BACKLOG).
 
-## 4. What is deleted, in the same wave
+## 4. What is deleted, in the same wave (superseded 12-07: R5)
 
 | Goes | Where | Replaced by |
 |---|---|---|
@@ -280,7 +539,7 @@ on the keys face, and its actions read the same facts (`MultiLeave`, `LastStep`,
 the form answered by keys. Each task deletes the tests of what it replaces (`AGENTS.md:87-88`). No writer of a file
 goes, so the nightly sweep's list is unchanged.
 
-## 5. Browser tests each task adds
+## 5. Browser tests each task adds (superseded 12-07: R6)
 
 The backend (`internal/web/e2e_test.go`) needs four things first, in task D: the question's `via`, `until`, `start`
 and `form` and the entry's `asked` per step; the new writes recorded (`release`, `action`); a scenario's kind (today
@@ -319,7 +578,7 @@ and `form` and the entry's `asked` per step; the new writes recorded (`release`,
 Tasks A, B and C are Go: their flows are rig tests, their rules are tables over the captures, and each ends with live
 conformance rows (section 6).
 
-## 6. Tasks, order, and what the result rests on
+## 6. Tasks, order, and what the result rests on (superseded 12-07: R7)
 
 The contract, so D and E can start:
 
@@ -371,7 +630,7 @@ claude, opencode and agy on herdr, hc and Rex.
 | 9 | No form after a hand-over; no PostToolUse; Codex without an action bar | new, this advice |
 | 10 | The question hook may wait for a person (the "hooks are fast" rule's exception) | new; `AGENTS.md` is the lead's |
 
-## Concerns
+## Concerns (2026-12-06; see R8)
 
 - **The fragile part moved; it did not go.** The hook path removes per-TUI knowledge from Claude's main road. The
   keys face's actions keep it for three kinds, now in one place (serve) with live rows as the alarm. If the wave must
