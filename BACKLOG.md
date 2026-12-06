@@ -78,7 +78,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   comes.
 - (RV-344 design, 12-06) The live question rule harness sends keys through its own loop (`tests/conformance/
   live_question.go` ~494-499), bypassing the production answer guard, so a green probe does not prove the walk serve
-  runs; one production-boundary conformance path for the walk would. Also open: agy reading `working` for the whole
+  runs; one production-boundary conformance path for the walk would (RV-346: the live dialog probes also build
+  `port.Control`, not production's `port.ControlAt` with the dialog correction). Also open: agy reading `working` for the whole
   time its dialog is up (T-1909 only waits out a brief one).
 - (RV-331 design, 12-05) The Go screen stripper (`internal/shellpane/styled.go`) and the TS parser (`web/src/lib/sgr.ts`) read the same escape subset separately: both test against `web/src/lib/testdata/screens/`; a task changing either parser adds the new sequence's sample to that shared set so text and drawn rows stay equal.
 - (RV-325 design, 12-05) The console decides Interrupt and the dialog control from streamed status strings while serve decides the write: ship the action and dialog predicates from serve on the row (with N1's `dialog` and S2's `waits`) and keep refusal evidence until the stream catches up. Put it in S2's and S4/S5's specs.
