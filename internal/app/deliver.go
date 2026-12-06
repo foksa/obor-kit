@@ -119,6 +119,8 @@ func (a *App) routeOf(p *proj, fx *Loop, q outbox.Line) (post, target, held stri
 		return p.out.LeadKind(), to, ""
 	case lead: // its record is its own latest SessionStart, fresher than herdr's view: no pane check
 		return w.Pane.Agent, to, ""
+	case q.IsBrief() && q.Msg().Fresh && len(q.StartFails()) >= freshStartTries:
+		return "", "", fmt.Sprintf("%d starts of %s on its fresh brief failed: serve starts nothing more for it", len(q.StartFails()), to)
 	case q.IsBrief() && q.Msg().Fresh && w.State == Identified:
 		return a.freshRoute(p, fx, q, w)
 	case q.IsBrief() && to != p.integrator && fx.Agents != nil && w.State == Unavailable:
@@ -166,6 +168,10 @@ func (a *App) freshRoute(p *proj, fx *Loop, q outbox.Line, w Where) (post, targe
 	}
 	return freshStart, w.Pane.ID, ""
 }
+
+// freshStartTries is how many failed starts a fresh brief's line takes: after them it stays queued with its needs-you
+// and serve starts nothing more for it (a newer brief ends it).
+const freshStartTries = 3
 
 // freshStart is route's post for a fresh brief whose role agent runs (freshRoute): stopped (stopRoleNow), then started
 // as a stopped one is (startRoute).
@@ -246,9 +252,12 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 		m.Sending = false
 		a.mu.Unlock()
 	}()
+	ran := false
 	if post == freshStart && !closing { // the running agent stopped first (serve's role stop), then started
-		if err := a.freshStop(ctx, p, fx, q, key); err != nil {
-			return false
+		if ran = a.startRan(p, q); !ran { // unless the last start left it running on the brief: that start is the delivery
+			if err := a.freshStop(ctx, p, fx, q, key); err != nil {
+				return false
+			}
 		}
 		post = startRoute
 	}
@@ -259,7 +268,15 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 			if closing {
 				return outbox.RetiredResult, nil
 			}
+			if ran { // the last start left the agent running on the brief
+				return sentStart, nil
+			}
 			if post == startRoute { // the stopped agent's fresh start in its pane carries the line
+				if q.Msg().Fresh {
+					a.mu.Lock()
+					p.startBegan[q.Seq()] = a.opt.Now()
+					a.mu.Unlock()
+				}
 				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line})
 				if trust, err = trustHeld(st, err); err != nil { // held: started, the line is taken once the dialog is answered
 					return nil, fmt.Errorf("%s not started on its brief: %w", q.Msg().To, err)
@@ -279,13 +296,39 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 			return false
 		}
 		via := "" // a refused post: the next attempt types it
-		if post != "" && post != startRoute {
+		switch {
+		case post == startRoute: // a failed start: counted (freshStartTries)
+			via = outbox.ViaStart
+		case post != "":
 			via = outbox.ViaInbox
 		}
 		a.record(p, event.Record{Task: event.MsgTask, Step: event.StepFailed, Kind: event.KindFact},
 			event.FactData{Machine: Machine, Reason: key.Step + ": " + err.Error(), Step: key.Step, Via: via})
 	}
+	if err == nil {
+		a.mu.Lock()
+		delete(p.startBegan, q.Seq())
+		a.mu.Unlock()
+	}
 	return err == nil && !closing
+}
+
+// startRan: the last start of q's fresh brief (deliverLine; its start's begin kept in this process) left its agent
+// running with the brief, though that start was judged failed or cut: a session fact of the agent began at or after the
+// start's begin (its launch's, or its SessionStart hook's), reported from no other pane than the one it is identified
+// in, and that pane has a status. The line then counts as delivered, and nothing is stopped.
+func (a *App) startRan(p *proj, q outbox.Line) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	began, ok := p.startBegan[q.Seq()]
+	if !ok {
+		return false
+	}
+	to := q.Msg().To
+	w := a.whereIs(p, to)
+	s, has := p.session(to)
+	return w.State == Identified && w.Pane.Status != "" && has && s.Started >= began.Unix() &&
+		(s.Pane == "" || s.Pane == w.Pane.ID)
 }
 
 // freshStop stops q's agent before its fresh brief's start (deliverLine; q claimed): serve's one stop decision
