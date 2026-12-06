@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
@@ -156,22 +157,100 @@ func TestAnswerQuestionEnterOnlyTerminal(t *testing.T) {
 	})
 }
 
+// agyColour is agy's one-question write-in call; agyWorkingRig is its pane at the captured frames, the digit's frame
+// read as working (herdr can read agy's open dialog so), then the text, then the closed dialog after the Enter.
+func agyColour() *wire.Question {
+	return &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
+}
+
+func agyWorkingRig(t *testing.T) *loopRig {
+	return questionRig(t, "agy", agyColour(), probeFrame(t, "agy-writein-0-open.txt", ""),
+		probeFrame(t, "agy-writein-1-4.txt", "working"), probeFrame(t, "agy-writein-2-text.txt", ""),
+		probeFrame(t, "agy-writein-3-enter.txt", "working"))
+}
+
 // A status that leaves blocked while the screen still shows the question (herdr can read agy's open dialog as working)
-// does not close the dialog: the walk is partial at the next action, which the pane's status refuses, never done.
-func TestAnswerQuestionStatusAloneDoesNotClose(t *testing.T) {
+// does not close the dialog: the walk waits for the pane to read blocked again before its next action, which then
+// goes out; here the pane is blocked again two polls after the first key, and the walk is done in its three actions.
+func TestAnswerQuestionStatusBrieflyNotBlockedWaits(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		colour := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
-			Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
-		r := questionRig(t, "agy", colour, probeFrame(t, "agy-writein-0-open.txt", ""),
-			probeFrame(t, "agy-writein-1-4.txt", "working"))
+		r := agyWorkingRig(t)
+		r.tt.Before(func(c testkit.Call) error {
+			if c.Op == testkit.OpKeys && c.Pane == "w1:p6" && len(r.tt.Calls(testkit.OpKeys)) == 1 {
+				time.AfterFunc(250*time.Millisecond, func() {
+					r.setPane("w1:p6", func(p *port.Pane) { p.Status = "blocked" })
+				})
+			}
+			return nil
+		})
+		reply, err := r.answerQuestion("q1", "pj-rev", "call_1", []agents.QuestionAnswer{{Text: "Purple"}})
+		if err != nil || reply != "ANSWERED pj-rev (question call_1: 3 actions)" {
+			t.Fatalf("answer: %q, %v; want done in 3 actions", reply, err)
+		}
+		if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 4 | write Purple | keys enter" {
+			t.Errorf("sent into w1:p6: %q; want the write-in's three actions in order", s)
+		}
+	})
+}
+
+// A pane that stays not blocked through the whole wait while the dialog is up ends the walk partial: the reply says
+// the agent stopped reading as blocked, and nothing goes out after the refused action.
+func TestAnswerQuestionStatusLastingNotBlockedIsPartial(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := agyWorkingRig(t)
+		start := time.Now()
 		reply, err := r.answerQuestion("q1", "pj-rev", "call_1", []agents.QuestionAnswer{{Text: "Purple"}})
 		if err != nil || !strings.HasPrefix(reply, "PARTIAL pj-rev (question call_1): not all answers went in: action 2 ") ||
-			!strings.Contains(reply, "was not sent") {
-			t.Fatalf("answer: %q, %v; want partial at action 2, not sent", reply, err)
+			!strings.Contains(reply, "was not sent: the agent stopped reading as blocked for 2s") {
+			t.Fatalf("answer: %q, %v; want partial at action 2, not sent, the agent stopped reading as blocked", reply, err)
 		}
 		if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 4" {
 			t.Errorf("sent into w1:p6: %q; want the write-in's digit alone", s)
+		}
+		if d := time.Since(start); d < 2*time.Second {
+			t.Errorf("the walk gave up after %s; want it to wait out 2s", d)
+		}
+	})
+}
+
+// A dialog that closed (no question on screen, the pane not blocked) is done as before, without the wait: the walk
+// takes its polls only.
+func TestAnswerQuestionClosedDialogDoesNotWait(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := questionRig(t, "agy", agyColour(), probeFrame(t, "agy-writein-0-open.txt", ""),
+			probeFrame(t, "agy-writein-1-4.txt", ""), probeFrame(t, "agy-writein-2-text.txt", ""),
+			probeFrame(t, "agy-writein-3-enter.txt", "working"))
+		start := time.Now()
+		reply, err := r.answerQuestion("q1", "pj-rev", "call_1", []agents.QuestionAnswer{{Text: "Purple"}})
+		if err != nil || reply != "ANSWERED pj-rev (question call_1: 3 actions)" {
+			t.Fatalf("answer: %q, %v; want done in 3 actions", reply, err)
+		}
+		if d := time.Since(start); d >= 2*time.Second {
+			t.Errorf("the walk took %s; want no wait for a closed dialog", d)
+		}
+	})
+}
+
+// The first action with the pane not blocked is gone, nothing sent and no wait, on agy as on Claude.
+func TestAnswerQuestionFirstActionNotBlockedIsGone(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := agyWorkingRig(t)
+		r.setPane("w1:p6", func(p *port.Pane) { p.Status = "working" })
+		start := time.Now()
+		_, err := r.answerQuestion("q1", "pj-rev", "call_1", []agents.QuestionAnswer{{Text: "Purple"}})
+		if refusalCode(err) != wire.AnswerGone {
+			t.Fatalf("answer: %v (code %q); want gone", err, refusalCode(err))
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 0 {
+			t.Errorf("a refused answer sent %q", s)
+		}
+		if d := time.Since(start); d >= time.Second {
+			t.Errorf("the refusal took %s; want no wait", d)
 		}
 	})
 }
