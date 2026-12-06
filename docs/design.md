@@ -750,7 +750,7 @@ A second layer that doesn't depend on agent hooks (also covers Codex/opencode la
   does not run execs `<kit>/bin/obor serve` after it has ended: same pid, same pane; Go's files are close-on-exec, so
   the flock goes with the exec, and the new serve takes it and removes a leftover socket. Web asks every 30 s: a web
   launchd runs exits 0 for launchd to start the new build, as serve does there; any other web execs `obor web --listen
-  <the address it bound>`, so its URL stays and the page's long poll reconnects. `scripts/ship` restarts nothing: its last line says they follow within a minute. A
+  <the address it bound>`, so its URL stays and the page's streams reconnect. `scripts/ship` restarts nothing: its last line says they follow within a minute. A
   candidate speaking another herdr protocol restarts into today's warning.
 
 ## Machine-wide check slots (v2.4, 2026-10-08 — axis-alies lead + user; protocol from axis-alies)

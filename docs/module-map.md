@@ -95,7 +95,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   (the text of every job, brief, start and owner prompt serve sent, by the seq of the fact it belongs to and
   its own id, one row per distinct text a job's fetch returned; serve writes it, readers use `store.ReadPrompts`, pruned
   to 3 days at the nightly backup; `store.OpenAt` is the read-only handle a reader that runs several queries holds, as
-  obor web's event poll does). The agents'
+  obor web's feed cursor read does). The agents'
   sessions are `events` facts on task key `session` (`sessions.go`: `store.Session`, readers
   `ReadSessionsAt` / `CurrentAt` / `TranscriptAt` for launch and the hooks).
 
