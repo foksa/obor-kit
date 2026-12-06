@@ -39,8 +39,6 @@ import (
 	"obor/internal/testkit"
 )
 
-const qstPlan = "docs/research/question-hooks.md"
-
 var (
 	// macTmpDashRE is macOS's per-user TMPDIR as a Claude project dir name spells it (slashes as dashes), in a
 	// payload's transcript_path.
@@ -211,15 +209,16 @@ func (q *qrun) open(prompt string) (seen, bool, error) {
 	return s, up, nil
 }
 
-// replied is the answer the turn's reply names (the text after Q<n>A), read off the screen for up to 30 s: "the reply
-// says X", or "no reply naming an answer". A hyphen after the mark (a model's Q1A-GREEN) is let through.
-func (q *qrun) replied(n int) string {
+// replied is the answer the turn's reply names (the text after Q<n>A) and the fact saying so, read off the screen for
+// up to 30 s: the answer token, or "" when no reply named one. A hyphen after the mark (a model's Q1A-GREEN) is let
+// through.
+func (q *qrun) replied(n int) (string, string) {
 	re := regexp.MustCompile(fmt.Sprintf(`Q%dA-?([A-Z]{3,}(?:-[A-Z+]+)?)`, n))
 	var m [][]string
 	if poll(30*time.Second, func() bool { m = re.FindAllStringSubmatch(q.screen(), -1); return m != nil }) {
-		return "the reply says " + m[len(m)-1][1]
+		return m[len(m)-1][1], "the reply says " + m[len(m)-1][1]
 	}
-	return "no reply naming an answer (screen ends " + tail(q.screen(), 3) + ")"
+	return "", "no reply naming an answer (screen ends " + tail(q.screen(), 3) + ")"
 }
 
 // next is the next prompt's number.
@@ -246,28 +245,40 @@ type step struct {
 // walk opens a dialog with prompt and sends steps one at a time, saving the screen when it opens and after each step
 // as <kind>-<probe>-<i>-<label>.txt; it stops when the dialog closed (no dialog line on screen and the pane not
 // blocked). The facts: the payloads the hook had saved when the dialog was up, then per step the dialog still up (its
-// first dialog line) or closed, then the reply, then the payloads kept.
-func (q *qrun) walk(probe, prompt string, n int, steps []step) []string {
+// first dialog line) or closed, then the reply, then the payloads kept. Beside the facts it returns what it observed
+// for the verdict: a refused prompt, whether a dialog came up, the payloads captured, each refused send, whether the
+// steps closed the dialog (rather than the Escape fallback), and the answer the reply named.
+func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSeen) {
+	var seen walkSeen
 	s, up, err := q.open(prompt)
 	if err != nil {
-		return []string{"the prompt was refused: " + err.Error()}
+		seen.Refused = err.Error()
+		return []string{"the prompt was refused: " + err.Error()}, seen
 	}
 	if !up {
 		q.turnEnd(60 * time.Second)
+		seen.Payloads = q.keep(probe)
 		return []string{"no dialog came up (" + tail(q.screen(), 4) + ", " + q.shot(probe, "0-none", q.screen()) + ")",
-			"payloads: " + orNone(strings.Join(q.keep(probe), ", "))}
+			"payloads: " + orNone(strings.Join(seen.Payloads, ", "))}, seen
 	}
+	seen.Dialog = true
 	facts := []string{fmt.Sprintf("dialog up, %s, first line %q (%s); payloads saved by then: %s", s, firstDialogLine(s.screen),
 		q.shot(probe, "0-open", s.screen), orNone(strings.Join(q.payloads(), ", ")))}
-	closed := false
+	refused := func(st step, what string, err error) {
+		fact := fmt.Sprintf("%s: %s refused: %v", st.label, what, err)
+		seen.SendErrs = append(seen.SendErrs, fact)
+		facts = append(facts, fact)
+	}
 	for i, st := range steps {
 		if st.keys != nil {
 			for _, k := range st.keys {
-				_ = q.pt.c.SendKeys(q.ctx(), q.pane, k)
+				if err := q.pt.c.SendKeys(q.ctx(), q.pane, k); err != nil {
+					refused(st, "SendKeys "+k, err)
+				}
 				time.Sleep(300 * time.Millisecond)
 			}
 		} else if err := q.pt.c.Write(q.ctx(), q.pane, st.text, false); err != nil {
-			facts = append(facts, st.label+": Write refused: "+err.Error())
+			refused(st, "Write", err)
 			break
 		}
 		time.Sleep(2 * time.Second)
@@ -275,17 +286,31 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) []string {
 		name := q.shot(probe, fmt.Sprintf("%d-%s", i+1, st.label), cur)
 		if !onDialog(cur) && q.now().Status != "blocked" {
 			facts = append(facts, fmt.Sprintf("%s: the dialog closed (status %s, %s)", st.label, orNone(q.now().Status), name))
-			closed = true
+			seen.Closed = true
 			break
 		}
 		facts = append(facts, fmt.Sprintf("%s: still up, first line %q (%s)", st.label, firstDialogLine(cur), name))
 	}
-	if !closed {
-		_ = q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc)
+	if !seen.Closed {
+		if err := q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc); err != nil {
+			refused(step{label: "Escape"}, "SendKeys", err)
+		}
 		facts = append(facts, "dismissed with Escape after the last step")
 	}
 	q.turnEnd(120 * time.Second)
-	return append(facts, q.replied(n), "payloads: "+orNone(strings.Join(q.keep(probe), ", ")))
+	answer, said := q.replied(n)
+	seen.Answer = answer
+	seen.Payloads = q.keep(probe)
+	return append(facts, said, "payloads: "+orNone(strings.Join(seen.Payloads, ", "))), seen
+}
+
+// reportWalk reports one question probe's walk: the check line is its facts, then the verdict's clause when there is one.
+func reportWalk(id, prefix string, facts []string, o walkSeen, want string) {
+	status, why := walkVerdict(o, want)
+	if why != "" {
+		facts = append(facts, why)
+	}
+	report(status, id, prefix+strings.Join(facts, "; "), qstPlan)
 }
 
 // recordHook is the probe's hook for Claude and agy (box/hook.sh): it saves the payload on stdin as
@@ -335,7 +360,7 @@ func (q *qrun) claude() {
 		return
 	}
 	n := q.next()
-	facts := q.walk("keys", twoQuestions("AskUserQuestion", "multiSelect: true", n), n, []step{
+	facts, seen := q.walk("keys", twoQuestions("AskUserQuestion", "multiSelect: true", n), n, []step{
 		{label: "2", keys: []string{"2"}},
 		{label: "1", keys: []string{"1"}},
 		{label: "3", keys: []string{"3"}},
@@ -344,7 +369,7 @@ func (q *qrun) claude() {
 		{label: "enter", keys: []string{port.KeyEnter}},
 		{label: "enter2", keys: []string{port.KeyEnter}},
 	})
-	report("PASS", "QST-claude-keys", "claude: "+strings.Join(facts, "; "), qstPlan)
+	reportWalk("QST-claude-keys", "claude: ", facts, seen, "")
 }
 
 // ---- agy ----
@@ -377,20 +402,20 @@ func (q *qrun) agy() {
 	}
 	who := "agy (" + m + ", accept-edits): "
 	n := q.next()
-	facts := q.walk("multi", twoQuestions("ask_question", "is_multi_select: true", n), n, []step{
+	facts, seen := q.walk("multi", twoQuestions("ask_question", "is_multi_select: true", n), n, []step{
 		{label: "2", keys: []string{"2"}},
 		{label: "1", keys: []string{"1"}},
 		{label: "3", keys: []string{"3"}},
 		{label: "enter", keys: []string{port.KeyEnter}},
 	})
-	report("PASS", "QST-agy-multi", who+strings.Join(facts, "; "), qstPlan)
+	reportWalk("QST-agy-multi", who, facts, seen, "")
 	n = q.next()
-	facts = q.walk("writein", oneQuestion("ask_question", n), n, []step{
+	facts, seen = q.walk("writein", oneQuestion("ask_question", n), n, []step{
 		{label: "4", keys: []string{"4"}},
 		{label: "text", text: "Purple"},
 		{label: "enter", keys: []string{port.KeyEnter}},
 	})
-	report("PASS", "QST-agy-writein", who+strings.Join(facts, "; "), qstPlan)
+	reportWalk("QST-agy-writein", who, facts, seen, "")
 }
 
 // ---- OpenCode ----
@@ -436,7 +461,7 @@ func (q *qrun) opencode() {
 		return
 	}
 	n := q.next()
-	facts := q.walk("keys", twoQuestions("question", "multiple: true", n), n, []step{
+	facts, seen := q.walk("keys", twoQuestions("question", "multiple: true", n), n, []step{
 		{label: "2", keys: []string{"2"}},
 		{label: "1", keys: []string{"1"}},
 		{label: "3", keys: []string{"3"}},
@@ -446,5 +471,5 @@ func (q *qrun) opencode() {
 		{label: "tab", keys: []string{"tab"}},
 		{label: "enter2", keys: []string{port.KeyEnter}},
 	})
-	report("PASS", "QST-opencode-keys", "opencode (--standalone): "+strings.Join(facts, "; "), qstPlan)
+	reportWalk("QST-opencode-keys", "opencode (--standalone): ", facts, seen, "")
 }
