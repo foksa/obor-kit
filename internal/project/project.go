@@ -221,6 +221,10 @@ func Group(cmd *exec.Cmd) (cleanup func()) {
 // StateDir is <root>/.obor/state (not created: readers never write).
 func StateDir(root string) string { return filepath.Join(root, ".obor", "state") }
 
+// QuestionsFile is <root>/.obor/state/questions.json: the questions serve holds for the agents' dialogs (written at
+// each hold, sighting and clear, mode 0600, read at serve's start), so a restarted serve keeps a question still up.
+func QuestionsFile(root string) string { return filepath.Join(StateDir(root), "questions.json") }
+
 // LaneAddMarker is <root>/.obor/state/lanes/<lane>.adding, beside the lane's .setup marker: serve's add of the lane
 // (worktree, lanes.links, lanes.setup: setup.EnsureLane) writes it before it starts and removes it only once the add
 // succeeded, as does `obor setup lane <LANE>` succeeding (the manual repair). While it is there the lane table calls the

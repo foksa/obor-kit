@@ -9,6 +9,7 @@ import (
 
 	"obor/internal/app/event"
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 )
 
 // TestBlockedRule is the blocked agent's rule table: every agent pane obor resolves that the terminal reports blocked
@@ -125,6 +126,22 @@ func TestBlockedRule(t *testing.T) {
 		want := "obor: pj: pj-rev waits on you: Allow the command?"
 		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
 			t.Errorf("toasts %q, want %q", h.panes.notes, want)
+		}
+	})
+	t.Run("a blocked role agent with a held question: one toast with its first text", func(t *testing.T) {
+		t.Parallel()
+		h := ruleHarness(t)
+		h.panes.screen = "←  ☐ Colour  ✔ Submit  →\nWhich colour do you prefer?\n❯ 1. Red"
+		role(h)
+		h.a.mu.Lock()
+		h.a.questions["pj-rev"] = &heldQuestion{Pane: "w1:p4", Seen: true, Q: wire.Question{ID: "toolu_1",
+			Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+				Options: []wire.QuestionOption{{Label: "Red"}}}}}}
+		h.a.mu.Unlock()
+		pass(h)
+		want := "obor: pj: pj-rev waits on you: Which colour do you prefer?"
+		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+			t.Errorf("toasts %q, want %q (not the screen's tab row)", h.panes.notes, want)
 		}
 	})
 	t.Run("a role agent blocked at its trust dialog: the trust needs-you's one toast", func(t *testing.T) {

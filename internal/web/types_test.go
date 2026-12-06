@@ -53,6 +53,7 @@ var goStructs = map[string]reflect.Type{
 	"Question":         reflect.TypeOf(wire.Question{}),
 	"QuestionItem":     reflect.TypeOf(wire.QuestionItem{}),
 	"QuestionOption":   reflect.TypeOf(wire.QuestionOption{}),
+	"QuestionEnd":      reflect.TypeOf(wire.QuestionEnd{}),
 	"MessageStatus":    reflect.TypeOf(wire.MessageStatus{}),
 	"WatchStatus":      reflect.TypeOf(wire.WatchStatus{}),
 	"Idle":             reflect.TypeOf(view.Idle{}),

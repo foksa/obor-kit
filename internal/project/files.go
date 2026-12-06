@@ -131,6 +131,14 @@ func NewestChange(dir string) int64 {
 // file or the new one, never a part.
 func WriteAtomic(path string, data []byte) error { return writeAtomic(path, data, 0o644) }
 
+// WritePrivate is WriteAtomic with mode 0600, its directory made first: a state file only its owner reads.
+func WritePrivate(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return writeAtomic(path, data, 0o600)
+}
+
 // writeAtomic is every atomic write's one path: data written to a temp file next to path with mode perm, then renamed
 // over path.
 func writeAtomic(path string, data []byte, perm os.FileMode) error {

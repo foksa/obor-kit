@@ -143,6 +143,8 @@ export interface AgentStatus {
   // Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
   // holds it in memory), only while status is blocked.
   question?: Question;
+  // Asked is how the agent's last posted question ended, for 30 s after serve cleared it.
+  asked?: QuestionEnd;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
@@ -176,6 +178,14 @@ export interface QuestionItem {
 export interface QuestionOption {
   label: string;
   description?: string;
+}
+
+// QuestionEnd is how an agent's posted question ended: its id, how (serve sent an answer into its pane in the 10 s
+// before it left blocked: web; anything else: terminal) and when serve cleared it (epoch seconds).
+export interface QuestionEnd {
+  id: string;
+  how: "web" | "terminal";
+  at: number;
 }
 
 export interface MessageStatus {
@@ -668,14 +678,19 @@ export interface AgentRow {
   after_interrupt?: "empty" | "restores" | "unknown";
   while_working?: "steers" | "queued" | "unknown";
   dialog?: RowDialog;
-  // question: the question the agent's CLI asks, on a stream's status row only, while that poll's screen shows its
-  // first question untouched (lib/question.ts validates and reads it).
+  // question: the question the agent's CLI asks, on a stream's status row only, while that poll's screen shows one of
+  // its questions or its last step (lib/question.ts validates and reads it).
   question?: RowQuestion;
+  // asked: how the agent's last posted question ended, for 30 s after serve cleared it (serve's, copied).
+  asked?: QuestionEnd;
 }
 
-// RowQuestion is a blocked agent's question for the form: the CLI's call id and its questions in the dialog's order.
+// RowQuestion is a blocked agent's question for the form: the CLI's call id, whether the screen shows the dialog at
+// its start (start: its first question untouched; the form answers only from there) and its questions in the dialog's
+// order.
 export interface RowQuestion {
   id: string;
+  start: boolean;
   questions: RowQuestionItem[];
 }
 

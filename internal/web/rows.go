@@ -47,15 +47,20 @@ type AgentRow struct {
 	// none, from that poll's screen read (streamAPI).
 	Dialog *RowDialog `json:"dialog,omitempty"`
 	// Question is the question the agent's CLI asks in its dialog, as its hook posted it and serve holds it (wire.Question),
-	// only on a stream's status row and only while that poll's one screen read shows its first question untouched
-	// (questionOf). A list row (no screen read) never carries it.
+	// only on a stream's status row and only while that poll's one screen read shows one of its questions or its last
+	// step (questionOf). A list row (no screen read) never carries it.
 	Question *RowQuestion `json:"question,omitempty"`
+	// Asked is how the agent's last posted question ended (web or terminal), for wire.AskedFor after serve cleared it:
+	// serve's status entry's, copied.
+	Asked *wire.QuestionEnd `json:"asked,omitempty"`
 }
 
-// RowQuestion is a blocked agent's question for the page's form: the CLI's call id and its questions in the dialog's
-// order.
+// RowQuestion is a blocked agent's question for the page's form: the CLI's call id, whether the screen shows the dialog
+// at its start (start: its first question untouched, agents.QuestionAgrees; the form answers only from there) and its
+// questions in the dialog's order.
 type RowQuestion struct {
 	ID        string            `json:"id"`
+	Start     bool              `json:"start"`
 	Questions []RowQuestionItem `json:"questions"`
 }
 
@@ -140,6 +145,7 @@ func agentRows(read view.Rows, now int64) []AgentRow {
 	}
 	for i := range out { // serve's wait on the owner, copied: the web decides none
 		out[i].Waits, out[i].WaitsSince, out[i].WaitsWhy = agentWait(v, out[i].Name)
+		out[i].Asked = agentAsked(v, out[i].Name)
 		out[i].Dialog = dialogOf(read, out[i].Name, out[i].Role, out[i].Status, out[i].Note, nil)
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
@@ -235,10 +241,12 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 }
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
-// entry's, wire.AgentStatus.Question), when the kind serve names for agent can walk it (agents.QuestionWalkable: a case
-// its facts do not cover is not offered) and reads the screen screen reads (read only then, nil: none is read) as that
-// question's first one, untouched (agents.QuestionAgrees); each question's own answer by the row's role class, the
-// kind's question facts and the project's terminal (RowQuestionItem.Own).
+// entry's, wire.AgentStatus.Question, set only while the pane is blocked), when the kind serve names for agent can walk
+// it (agents.QuestionWalkable: a case its facts do not cover is not offered) and reads the screen screen reads (read
+// only then, nil: none is read) as one of its questions or its last step (agents.QuestionShown): a read that shows
+// another dialog, or none, carries no question (a stale record stays off the page). Start is that same read showing
+// its first question untouched (agents.QuestionAgrees); each question's own answer by the row's role class, the kind's
+// question facts and the project's terminal (RowQuestionItem.Own).
 func questionOf(read view.Rows, agent, class string, screen func() (string, error)) *RowQuestion {
 	var held *wire.Question
 	for _, a := range read.Project.Agents {
@@ -254,7 +262,8 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 	if err != nil {
 		return nil
 	}
-	if seen, ok := agents.QuestionOnScreen(k, text); !ok || !agents.QuestionAgrees(seen, held.Asked()) {
+	seen, ok := agents.QuestionOnScreen(k, text)
+	if !ok || agents.QuestionShown(seen, held.Asked()) < 0 {
 		return nil
 	}
 	enterOnly := false
@@ -262,7 +271,8 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 		enterOnly = t.EnterOnly
 	}
 	facts := k.Caps().Dialog.Question
-	row := &RowQuestion{ID: held.ID, Questions: make([]RowQuestionItem, 0, len(held.Questions))}
+	row := &RowQuestion{ID: held.ID, Start: agents.QuestionAgrees(seen, held.Asked()),
+		Questions: make([]RowQuestionItem, 0, len(held.Questions))}
 	for i, q := range held.Questions {
 		row.Questions = append(row.Questions, RowQuestionItem{Header: q.Header, Question: q.Question,
 			Options: q.Options, Multi: q.Multi,
@@ -304,4 +314,14 @@ func agentWait(v view.Project, agent string) (string, int64, string) {
 		}
 	}
 	return "", 0, ""
+}
+
+// agentAsked is how agent's last posted question ended as serve shipped it (nil: none in wire.AskedFor).
+func agentAsked(v view.Project, agent string) *wire.QuestionEnd {
+	for _, a := range v.Agents {
+		if a.Name == agent && a.Asked != nil {
+			return a.Asked
+		}
+	}
+	return nil
 }

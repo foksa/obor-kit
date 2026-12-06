@@ -90,7 +90,11 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 			return textAnswerable(fx.Cfg, c.Agent, call.class, pane, screen)
 		}
 	}
+	undo := a.markSent(w.Pane.ID) // a question that ends now ended from the web
 	sent, err := r.Answer(ctx, w.Pane.ID, port.AnswerSend{Keys: c.Keys, Text: c.Text}, check)
+	if !sent {
+		undo()
+	}
 	if err != nil && !sent {
 		return "", answerRefused(c.Agent, err)
 	}

@@ -1,13 +1,19 @@
 package app_test
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/project"
 	"obor/internal/store"
+	"obor/internal/testkit"
 )
 
 // colours is a question pj-rev's CLI shows: one single choice, call id id.
@@ -85,8 +91,9 @@ func TestQuestionOnTheStatusOnlyWhileBlocked(t *testing.T) {
 	})
 }
 
-// Each clearing rule drops the held question: the pane seen blocked after it came and then not blocked, the agent's
-// turn (begun or ended), its session starting, its pane gone, and a newer question in its place.
+// Each clearing rule drops the held question, and the entry says it ended in the terminal (serve sent nothing into the
+// pane): the pane seen blocked after it came and then not blocked, the agent's turn (begun or ended), its session
+// starting, its pane gone, and a newer question in its place.
 func TestQuestionClearing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -127,11 +134,15 @@ func TestQuestionClearing(t *testing.T) {
 				if r.revQuestion() == nil {
 					t.Fatal("precondition: blocked, the entry carries the question")
 				}
+				if a, _ := r.revEntry(); a.Asked != nil {
+					t.Fatalf("precondition: held, the entry says it ended: %+v", a.Asked)
+				}
 				c.clear(r)
 				r.revIs("blocked") // blocked again (a later dialog): no question held for it
 				if got := r.revQuestion(); got != nil {
 					t.Errorf("after %s: the entry carries %+v; want none", c.name, got)
 				}
+				r.askedIs("toolu_1", wire.EndedTerminal)
 			})
 		})
 	}
@@ -147,8 +158,132 @@ func TestQuestionClearing(t *testing.T) {
 			if got := r.revQuestion(); !reflect.DeepEqual(got, newer) {
 				t.Errorf("the entry carries %+v; want the newer %+v", got, newer)
 			}
+			r.askedIs("toolu_1", wire.EndedTerminal)
 		})
 	})
+}
+
+// askedIs fails unless pj-rev's entry says its question id ended how.
+func (r *loopRig) askedIs(id, how string) {
+	r.t.Helper()
+	a, _ := r.revEntry()
+	if a.Asked == nil || a.Asked.ID != id || a.Asked.How != how || a.Asked.At != r.clock.Now().Unix() {
+		r.t.Errorf("the entry's asked %+v; want question %s ended %s now", a.Asked, id, how)
+	}
+}
+
+// A question that ends within wire.AnsweredWithin after serve sent an answer into its pane ended from the web: a walk
+// of the form, and keys. Keys sent longer before the pane left blocked do not count: it ended in the terminal. The
+// entry says so for wire.AskedFor, then no more.
+func TestQuestionAskedFromTheWeb(t *testing.T) {
+	t.Parallel()
+	t.Run("a walk", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := questionRig(t, "claude", colourFruits("toolu_q"), claudeWalk(t)...)
+			if _, err := r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi); err != nil {
+				t.Fatalf("answer: %v", err)
+			}
+			r.waitFor("pj-rev idle", func() bool { a, _ := r.revEntry(); return a.Status == "idle" })
+			r.askedIs("toolu_q", wire.EndedWeb)
+			r.clock.Add(wire.AskedFor + time.Second)
+			if a, _ := r.revEntry(); a.Asked != nil {
+				t.Errorf("after %s: the entry's asked %+v; want none", wire.AskedFor, a.Asked)
+			}
+		})
+	})
+	for _, c := range []struct {
+		name  string
+		after time.Duration // from the keys to the pane leaving blocked
+		how   string
+	}{
+		{"keys, the pane leaving blocked at once", 0, wire.EndedWeb},
+		{"keys, the pane leaving blocked later", wire.AnsweredWithin + time.Second, wire.EndedTerminal},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, "claude", colours("toolu_k"), probeFrame(t, "claude-keys-0-open.txt", ""),
+					probeFrame(t, "claude-keys-7-enter2.txt", "")) // the dialog gone after the keys, no event
+				if _, err := r.ask(&wire.AnswerReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-rev", CallID: "k1"},
+					Keys: []string{"esc"}, Source: wire.PromptWeb}); err != nil {
+					t.Fatalf("keys: %v", err)
+				}
+				if s := r.sentInto("w1:p6"); len(s) != 1 {
+					t.Fatalf("precondition: sent into w1:p6 %q; want the keys", s)
+				}
+				r.clock.Add(c.after)
+				r.revIs("idle")
+				r.askedIs("toolu_k", c.how)
+			})
+		})
+	}
+}
+
+// Serve keeps the questions it holds in its state file (mode 0600): a restarted serve holds the question again for the
+// pane still blocked at it. One the pane left while serve was down is dropped at the first sweep (it ended in the
+// terminal), and the file goes with the last question.
+func TestQuestionAcrossARestart(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := promptRig(t, nil)
+		q := colours("toolu_1")
+		r.mustHold(q)
+		r.revIs("blocked")
+		file := project.QuestionsFile(r.p.Root)
+		fi, err := os.Stat(file)
+		if err != nil || fi.Mode().Perm() != 0o600 {
+			t.Fatalf("the state file: %v, %v; want it, mode 0600", fi, err)
+		}
+		r.stop()
+		r.start()
+		r.waitFor("the question held again", func() bool { return reflect.DeepEqual(r.revQuestion(), q) })
+		r.stop()
+		r.setPane("w1:p6", func(p *port.Pane) { p.Status = "idle" }) // answered in the terminal while serve was down
+		r.start()
+		r.waitFor("pj-rev idle", func() bool { a, _ := r.revEntry(); return a.Status == "idle" })
+		r.askedIs("toolu_1", wire.EndedTerminal)
+		r.revIs("blocked")
+		if got := r.revQuestion(); got != nil {
+			t.Errorf("a stale question after the restart: the entry carries %+v; want none", got)
+		}
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Errorf("the state file with no question held: %v; want none", err)
+		}
+	})
+}
+
+// A question serve holds for a blocked pane whose screen shows none of it is one line in serve's log naming what the
+// kind's reader read (a permission dialog: no question dialog); a screen that shows it is no line.
+func TestQuestionNotOnScreenLogged(t *testing.T) {
+	t.Parallel()
+	const line = "question toolu_1 of pj-rev: pane w1:p6 is blocked, but its screen shows none of it: claude's reader " +
+		"finds no question dialog in its last"
+	permission, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs",
+		"claude-herdr-permission.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name  string
+		frame testkit.Frame
+		lines int
+	}{
+		{"a permission dialog", testkit.Frame{Screen: string(permission)}, 1},
+		{"the question's dialog", probeFrame(t, "claude-keys-0-open.txt", ""), 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, "claude", colourFruits("toolu_1"), c.frame)
+				r.passes()
+				r.passes()
+				if n := strings.Count(r.out.String(), line); n != c.lines {
+					t.Errorf("serve log has %d lines %q; want %d:\n%s", n, line, c.lines, r.out.String())
+				}
+			})
+		})
+	}
 }
 
 // A question posted from a session that is not the agent's current recorded one (a subagent's, a foreign session's)
