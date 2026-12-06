@@ -99,8 +99,10 @@ type Server struct {
 	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
-	// FeedPoll is how often /api/v1/feed/stream polls the list feed's reads (0: 2s).
+	// FeedPoll is how often /api/v1/feed/stream reads the agents and the attention items (0: 2s).
 	FeedPoll time.Duration
+	// CursorPoll is how often /api/v1/feed/stream reads each project's newest seq (0: 300ms).
+	CursorPoll time.Duration
 	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
 	clock func() time.Time
 	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.

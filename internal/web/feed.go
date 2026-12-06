@@ -174,15 +174,16 @@ func (s *Server) attentionAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.feedRead(r.Context(), s.feedTime().Unix()).items)
 }
 
-// feedStreamAPI is /api/v1/feed/stream: the list feed as server-sent events. It polls every project's narrow read about
-// every two seconds, sends `agents` with every project's rows and `attention` with the items, each the first time and
-// then only when its JSON changes. A project whose serve is down contributes its rows without status and no items, and
-// the stream sends `unavailable` with serve_down once per failure spell, naming its project; a project whose
-// read fails is left out and sends unavailable with unreadable once, also naming its project. Each poll reads the clock
-// and the change key leaves out the since values that come from a pane's age, so a live age and the two clocks'
-// rounding never resend an unchanged list. Before them each poll sends `cursor` per project (FeedCursor), the first time
-// and when its seq changes: a page reads itself again when its project's seq passes the one it read past, so the
-// page holds this one stream and no poll of its own per project.
+// feedStreamAPI is /api/v1/feed/stream: the list feed as server-sent events. It sends `cursor` per project (FeedCursor),
+// the first time and when its seq changes, from a read of every project's store alone about every 300 ms: a page reads
+// itself again when its project's seq passes the one it read past, so the page holds this one stream and no poll of its
+// own per project. Beside it, about every two seconds, every project's narrow read sends `agents` with every project's
+// rows and `attention` with the items, each the first time and then only when its JSON changes. A project whose serve is
+// down contributes its rows without status and no items, and the stream sends `unavailable` with serve_down once per
+// failure spell, naming its project; a project whose read fails is left out and sends unavailable with unreadable once,
+// also naming its project. Each read takes the clock and the change key leaves out the since values that come from a
+// pane's age, so a live age and the two clocks' rounding never resend an unchanged list. The two reads never wait on
+// each other: a slow project's status delays no cursor.
 func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -197,57 +198,110 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	fl.Flush()
-	lastAgents, lastAttention := "", ""
-	sentAgents, sentAttention := false, false
-	failing := map[string]bool{}
-	seqs := map[string]int64{} // project → the seq its last cursor event sent
-	for {
-		for _, c := range s.feedCursors() {
-			if last, sent := seqs[c.Project]; sent && last == c.Seq {
-				continue
-			}
-			if !writeEvent(w, fl, "cursor", c) {
-				return
-			}
-			seqs[c.Project] = c.Seq
-		}
-		f := s.feedRead(r.Context(), s.feedTime().Unix())
-		down := map[string]bool{}
-		for _, d := range f.down {
-			down[d.project] = true
-			if !failing[d.project] {
-				if !writeEvent(w, fl, "unavailable", Unavailable{Code: d.code, Read: readAgents,
-					Project: d.project, Error: d.project + ": " + d.why}) {
-					return
-				}
-			}
-			failing[d.project] = true
-		}
-		for name := range failing {
-			if !down[name] {
-				delete(failing, name)
-			}
-		}
-		agents := agentsKey(f.rows)
-		if agents != lastAgents || !sentAgents {
-			if !writeEvent(w, fl, "agents", f.rows) {
-				return
-			}
-			lastAgents, sentAgents = agents, true
-		}
-		attention := attentionKey(f.items)
-		if attention != lastAttention || !sentAttention {
-			if !writeEvent(w, fl, "attention", f.items) {
-				return
-			}
-			lastAttention, sentAttention = attention, true
-		}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	sent := feedSent{w: w, fl: fl, failing: map[string]bool{}, seqs: map[string]int64{}}
+	if !sent.cursors(s.feedCursors()) {
+		return
+	}
+	reads := s.feedReads(ctx)
+	tick := time.NewTicker(s.cursorPoll())
+	defer tick.Stop()
+	for { // the one writer of the response
 		select {
-		case <-r.Context().Done():
+		case <-ctx.Done():
 			return
-		case <-time.After(s.feedPoll()):
+		case <-tick.C:
+			if !sent.cursors(s.feedCursors()) {
+				return
+			}
+		case f := <-reads:
+			if !sent.feed(f) {
+				return
+			}
 		}
 	}
+}
+
+// feedReads is the feed's reads: one at once, the next feedPoll after the last one's result is taken; the channel
+// carries each result until ctx ends. A slow read holds only this goroutine.
+func (s *Server) feedReads(ctx context.Context) <-chan feed {
+	out := make(chan feed)
+	go func() {
+		for {
+			f := s.feedRead(ctx, s.feedTime().Unix())
+			select {
+			case out <- f:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(s.feedPoll()):
+			}
+		}
+	}()
+	return out
+}
+
+// feedSent is what one feed stream has sent, so an event goes out only when it changes.
+type feedSent struct {
+	w  http.ResponseWriter
+	fl http.Flusher
+
+	seqs                      map[string]int64 // project → the seq its last cursor event sent
+	failing                   map[string]bool  // project → its failure spell's unavailable is sent
+	agents, attention         string           // the change keys last sent
+	sentAgents, sentAttention bool
+}
+
+// cursors sends each project's cursor event whose seq is new or changed. False when the client is gone.
+func (e *feedSent) cursors(cs []FeedCursor) bool {
+	for _, c := range cs {
+		if last, ok := e.seqs[c.Project]; ok && last == c.Seq {
+			continue
+		}
+		if !writeEvent(e.w, e.fl, "cursor", c) {
+			return false
+		}
+		e.seqs[c.Project] = c.Seq
+	}
+	return true
+}
+
+// feed sends what one feed read changed: unavailable for each project newly down, then agents and attention when their
+// keys differ from the last sent. False when the client is gone.
+func (e *feedSent) feed(f feed) bool {
+	down := map[string]bool{}
+	for _, d := range f.down {
+		down[d.project] = true
+		if !e.failing[d.project] {
+			if !writeEvent(e.w, e.fl, "unavailable", Unavailable{Code: d.code, Read: readAgents,
+				Project: d.project, Error: d.project + ": " + d.why}) {
+				return false
+			}
+		}
+		e.failing[d.project] = true
+	}
+	for name := range e.failing {
+		if !down[name] {
+			delete(e.failing, name)
+		}
+	}
+	if agents := agentsKey(f.rows); agents != e.agents || !e.sentAgents {
+		if !writeEvent(e.w, e.fl, "agents", f.rows) {
+			return false
+		}
+		e.agents, e.sentAgents = agents, true
+	}
+	if attention := attentionKey(f.items); attention != e.attention || !e.sentAttention {
+		if !writeEvent(e.w, e.fl, "attention", f.items) {
+			return false
+		}
+		e.attention, e.sentAttention = attention, true
+	}
+	return true
 }
 
 // marshalString is v's JSON (a failed marshal: "", which never equals a sent value).
@@ -293,10 +347,18 @@ func (s *Server) feedTime() time.Time {
 	return time.Now()
 }
 
-// feedPoll is how often the feed stream polls its reads.
+// feedPoll is how often the feed stream reads the agents and the attention items.
 func (s *Server) feedPoll() time.Duration {
 	if s.FeedPoll > 0 {
 		return s.FeedPoll
 	}
 	return 2 * time.Second
+}
+
+// cursorPoll is how often the feed stream reads the projects' newest seqs.
+func (s *Server) cursorPoll() time.Duration {
+	if s.CursorPoll > 0 {
+		return s.CursorPoll
+	}
+	return 300 * time.Millisecond
 }
