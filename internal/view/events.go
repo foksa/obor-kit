@@ -47,34 +47,7 @@ func events(db *sql.DB, n int, s Serve) []Event {
 	return out[:min(n, len(out))]
 }
 
-// EventsPage is the API's event cursor: the worded records newer than the since it was asked for, oldest first,
-// and Seq, the newest record read — the next since (unchanged when nothing is newer).
-type EventsPage struct {
-	Seq    int64   `json:"seq"`
-	Events []Event `json:"events"`
-}
-
-// EventsSince is the log's records newer than since, at most limit, as EventsPage: the client's long poll, one page per
-// read (a record the event list does not word still advances Seq). No store: the page's cursor, no events.
-func EventsSince(db *sql.DB, since int64, limit int) (EventsPage, error) {
-	page := EventsPage{Seq: since, Events: []Event{}}
-	if db == nil || limit <= 0 {
-		return page, nil
-	}
-	recs, err := event.Since(db, since, limit)
-	if err != nil {
-		return page, err
-	}
-	for _, r := range recs {
-		page.Seq = r.Seq
-		if e, ok := eventOf(r); ok {
-			page.Events = append(page.Events, e)
-		}
-	}
-	return page, nil
-}
-
-// NewestSeq is the seq of db's newest record (0: none, or no store): the page's starting cursor, read without the view.
+// NewestSeq is the seq of db's newest record (0: none, or no store): a page's cursor, read without the view.
 func NewestSeq(db *sql.DB) (int64, error) {
 	if db == nil {
 		return 0, nil

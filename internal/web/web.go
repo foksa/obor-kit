@@ -56,13 +56,9 @@ import (
 // DefaultListen is the address obor web listens on without --listen: localhost, a fixed port (said at start).
 const DefaultListen = "127.0.0.1:8787"
 
-// The server's bounds: one status request's wait, the long poll's longest hold, how often it asks the store meanwhile,
-// and how many records one read of the event API returns.
+// The server's bounds: one status request's wait.
 const (
 	askTimeout  = 5 * time.Second
-	defaultWait = 20 * time.Second
-	defaultPoll = 300 * time.Millisecond
-	eventsLimit = 200
 	defaultView = 20 // worded events in a project's view (obor status --json carries 20 too)
 )
 
@@ -85,9 +81,7 @@ type Server struct {
 	Setup func(context.Context, string) (view.Setup, error)
 	// Git runs the git reads of the default setup read's lane table (nil: project.GitCtx): a test's lanes are files.
 	Git    func(ctx context.Context, dir string, args ...string) (string, error)
-	Events int           // worded events in a view (0: 20)
-	Wait   time.Duration // how long /api/events holds a poll (0: 20s)
-	Poll   time.Duration // how often it asks the store (0: 300ms)
+	Events int // worded events in a view (0: 20)
 	// Hosts are the extra names obor web answers to (a tunnel's or a proxy's name), lower case, no port. A loopback
 	// name on any port is always one of its names.
 	Hosts []string
@@ -132,7 +126,7 @@ func callWait(c wire.Req) time.Duration {
 }
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
-// /api/cursor, /api/events, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
+// /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
 // /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/messages, /api/v1/agent/stream and
 // /api/v1/feed/stream, the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
 // page itself reads).
@@ -146,7 +140,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/agent", s.agentAPI)
 	mux.HandleFunc("/api/job", s.jobAPI)
 	mux.HandleFunc("/api/cursor", s.cursorAPI)
-	mux.HandleFunc("/api/events", s.eventsAPI)
 	mux.HandleFunc("/api/help", s.helpAPI)
 	mux.HandleFunc("/api/docs", s.docsAPI)
 	mux.HandleFunc("/api/doc", s.docAPI)
@@ -828,7 +821,8 @@ func (s *Server) setupRead(ctx context.Context, root string) (view.Setup, error)
 	return view.LoadSetup(ctx, root, s.Git)
 }
 
-// Cursor is /api/cursor's answer: the seq of the project's newest record, the page's first /api/events since.
+// Cursor is /api/cursor's answer: the seq of the project's newest record, what a page's first read is current past
+// until the feed's cursor event for its project passes it.
 type Cursor struct {
 	Seq int64 `json:"seq"`
 }
@@ -840,11 +834,7 @@ func (s *Server) cursorAPI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	db, _ := store.OpenAt(p.Root)
-	if db != nil {
-		defer db.Close()
-	}
-	seq, err := view.NewestSeq(db)
+	seq, err := storeSeq(p.Root)
 	if err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -852,46 +842,13 @@ func (s *Server) cursorAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, Cursor{Seq: seq})
 }
 
-// eventsAPI is /api/events?project=<name>&since=<seq>: a long poll on the store's seq. It answers at once when a record
-// newer than since is there, and otherwise holds the request until one is (or its wait ends): the page keeps one poll
-// open and shows a new record as it lands.
-func (s *Server) eventsAPI(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.project(w, r)
-	if !ok {
-		return
+// storeSeq is the seq of the newest record in the store of the project at root (no store: 0), read without the view.
+func storeSeq(root string) (int64, error) {
+	db, _ := store.OpenAt(root)
+	if db != nil {
+		defer db.Close()
 	}
-	since := int64(0)
-	if q := r.URL.Query().Get("since"); q != "" {
-		n, err := strconv.ParseInt(q, 10, 64)
-		if err != nil || n < 0 {
-			fail(w, http.StatusBadRequest, "since is no seq: "+q)
-			return
-		}
-		since = n
-	}
-	db, _ := store.OpenAt(p.Root)
-	if db == nil {
-		writeJSON(w, http.StatusOK, view.EventsPage{Seq: since, Events: []view.Event{}})
-		return
-	}
-	defer db.Close()
-	deadline := time.Now().Add(s.wait())
-	for {
-		page, err := view.EventsSince(db, since, eventsLimit)
-		if err != nil {
-			fail(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if page.Seq > since || !time.Now().Before(deadline) {
-			writeJSON(w, http.StatusOK, page)
-			return
-		}
-		select {
-		case <-r.Context().Done():
-			return
-		case <-time.After(s.poll()):
-		}
-	}
+	return view.NewestSeq(db)
 }
 
 // dist is the built page (web/, `make web`): index.html, its hashed assets and source.sha256.
@@ -969,22 +926,6 @@ func (s *Server) build(ctx context.Context, root string) (view.Project, error) {
 		info = s.Process(root)
 	}
 	return view.Load(ctx, root, time.Now(), n, info)
-}
-
-// wait is how long /api/events holds a poll before it answers empty.
-func (s *Server) wait() time.Duration {
-	if s.Wait > 0 {
-		return s.Wait
-	}
-	return defaultWait
-}
-
-// poll is how often /api/events asks the store while it holds a poll.
-func (s *Server) poll() time.Duration {
-	if s.Poll > 0 {
-		return s.Poll
-	}
-	return defaultPoll
 }
 
 // ListenAddr is a --listen value as an address to serve on: "" is DefaultListen; a host that is not loopback — and no

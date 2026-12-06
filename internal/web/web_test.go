@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -344,11 +343,10 @@ func TestAgentPageOfRoles(t *testing.T) {
 	}
 }
 
-// TestCursorIsTheNewestSeq: /api/cursor answers with the seq of the store's newest record — the Seq a read of every
-// record since 0 ends on, worded or not — without building the view; a project with no store answers 0.
+// TestCursorIsTheNewestSeq: /api/cursor answers with the seq of the store's newest record, worded or not, without
+// building the view; a project with no store answers 0.
 func TestCursorIsTheNewestSeq(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Wait, s.Poll = 50*time.Millisecond, 10*time.Millisecond
 	s.Build = func(context.Context, string) (view.Project, error) {
 		t.Error("/api/cursor built the view")
 		return view.Project{}, errors.New("no view")
@@ -358,90 +356,21 @@ func TestCursorIsTheNewestSeq(t *testing.T) {
 		return []project.Project{{Name: "pj", Root: p.Root}, {Name: "bare", Root: bare.Root}}
 	}
 	h := s.Handler()
-	var all view.EventsPage
-	decode(t, get(t, h, "/api/events?project=pj&since=0"), &all)
-	if all.Seq < 3 {
-		t.Fatalf("precondition: %d records, want a store with a history", all.Seq)
+	newest := newestSeq(t, p.Root)
+	if newest < 3 {
+		t.Fatalf("precondition: %d records, want a store with a history", newest)
 	}
 	r := get(t, h, "/api/cursor?project=pj")
 	if r.Code != http.StatusOK {
 		t.Fatalf("cursor: %d %s", r.Code, r.Body.String())
 	}
-	if got := strings.TrimSpace(r.Body.String()); got != fmt.Sprintf(`{"seq":%d}`, all.Seq) {
-		t.Errorf("/api/cursor: %s, want the newest seq %d and nothing else", got, all.Seq)
+	if got := strings.TrimSpace(r.Body.String()); got != fmt.Sprintf(`{"seq":%d}`, newest) {
+		t.Errorf("/api/cursor: %s, want the newest seq %d and nothing else", got, newest)
 	}
 	var c Cursor
 	decode(t, get(t, h, "/api/cursor?project=bare"), &c)
 	if c.Seq != 0 {
 		t.Errorf("/api/cursor of a project with no store: seq %d, want 0", c.Seq)
-	}
-}
-
-// TestEventsSince: /api/events answers with the records newer than since only (the store's seq is the cursor), and
-// with its Seq as the next since.
-func TestEventsSince(t *testing.T) {
-	p, _, s := fixture(t)
-	s.Wait, s.Poll = 50*time.Millisecond, 10*time.Millisecond // a held poll ends quickly here; its wait is tested below
-	h := s.Handler()
-	newest := newestSeq(t, p.Root)
-	if newest < 3 {
-		t.Fatalf("precondition: %d records, want a store with a history", newest)
-	}
-	r := get(t, h, "/api/events?project=pj&since="+strconv.FormatInt(newest, 10))
-	if r.Code != http.StatusOK {
-		t.Fatalf("events: %d %s", r.Code, r.Body.String())
-	}
-	var page view.EventsPage
-	decode(t, r, &page)
-	if page.Seq != newest || len(page.Events) != 0 {
-		t.Errorf("since the newest record: seq %d, %d events; want %d and none", page.Seq, len(page.Events), newest)
-	}
-	r = get(t, h, "/api/events?project=pj&since=1")
-	if r.Code != http.StatusOK {
-		t.Fatalf("events: %d %s", r.Code, r.Body.String())
-	}
-	decode(t, r, &page)
-	if page.Seq != newest || len(page.Events) < 2 {
-		t.Fatalf("since 1: seq %d, %d events; want the history after the first record", page.Seq, len(page.Events))
-	}
-	for _, e := range page.Events {
-		if e.Seq <= 1 {
-			t.Errorf("event %+v: not newer than since 1", e)
-		}
-	}
-	if last := page.Events[len(page.Events)-1]; !strings.Contains(last.Line, "line to pj-l1") {
-		t.Errorf("last event %+v, want the newest line (oldest first)", last)
-	}
-
-	// A poll held at the newest seq answers as soon as a record lands (no reload).
-	s.Wait, s.Poll = 5*time.Second, 10*time.Millisecond
-	since := newestSeq(t, p.Root)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	done := make(chan view.EventsPage, 1)
-	go func() {
-		resp, err := http.Get(srv.URL + "/api/events?project=pj&since=" + strconv.FormatInt(since, 10))
-		if err != nil {
-			done <- view.EventsPage{}
-			return
-		}
-		defer resp.Body.Close()
-		var page view.EventsPage
-		_ = json.NewDecoder(resp.Body).Decode(&page)
-		done <- page
-	}()
-	time.Sleep(100 * time.Millisecond) // the poll is held: the record below is what ends it
-	addEvent(t, p.Root, "T-01", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix x"})
-	select {
-	case page := <-done:
-		if page.Seq <= since || len(page.Events) == 0 || page.Events[len(page.Events)-1].Seq != since+1 {
-			t.Errorf("poll: %+v, want the new record %d", page, since+1)
-		}
-		if !strings.Contains(page.Events[len(page.Events)-1].Line, "sendback T-01") {
-			t.Errorf("poll line %q, want the worded sendback", page.Events[len(page.Events)-1].Line)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("the poll did not answer a new record")
 	}
 }
 
@@ -527,7 +456,7 @@ func TestUnknownProjectAndTaskAre404(t *testing.T) {
 // a name in Hosts — on every route. Any other Host is 403 naming it, so a DNS rebinding page reads nothing, and its POST
 // is refused before the page checks. The page's own checks stay: a POST from another origin is 403.
 func TestEveryRouteRefusesAForeignHost(t *testing.T) {
-	p, _, s := fixture(t)
+	_, _, s := fixture(t)
 	kit := t.TempDir()
 	readme := "# obor\n\n## Install\n\nx\n\n## Set up a project\n\ny\n"
 	if err := os.WriteFile(filepath.Join(kit, "README.md"), []byte(readme), 0o644); err != nil {
@@ -535,12 +464,10 @@ func TestEveryRouteRefusesAForeignHost(t *testing.T) {
 	}
 	spy := &callSpy{reply: "OK"}
 	s.Call, s.Kit = spy.call, kit
-	s.Wait, s.Poll = 50*time.Millisecond, 10*time.Millisecond
-	since := strconv.FormatInt(newestSeq(t, p.Root), 10)
 	h := s.Handler()
 	gets := []string{"/api/projects", "/api/view?project=pj", "/api/setup?project=pj",
 		"/api/task?project=pj&task=T-01", "/api/agent?project=pj&agent=pj-l1", "/api/job?project=pj&job=T-01/1/work",
-		"/api/cursor?project=pj", "/api/events?project=pj&since=" + since, "/api/help", "/"}
+		"/api/cursor?project=pj", "/api/help", "/"}
 	posts := []struct{ url, body string }{
 		{"/api/config?project=pj", `{"changes":[{"key":"lanes.L-01","value":"opus"}],"base":"r1"}`},
 		{"/api/pause?project=pj", `{"clear":true}`},

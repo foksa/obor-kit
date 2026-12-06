@@ -156,7 +156,7 @@ func TestPageIsEmbedded(t *testing.T) {
 		t.Errorf("/assets/nope.js: %d, want 404", r.Code)
 	}
 	js := bundle(t)
-	for _, route := range []string{"/api/projects", "/api/view", "/api/setup", "/api/events", "/api/task", "/api/tasks",
+	for _, route := range []string{"/api/projects", "/api/view", "/api/setup", "/api/cursor", "/api/task", "/api/tasks",
 		"/api/agent", "/api/job", "/api/config", "/api/pause", "/api/docs", "/api/doc?"} {
 		if !strings.Contains(js, route) {
 			t.Errorf("the page never calls %s", route)

@@ -18,26 +18,6 @@
 6 T-1 bad=true "gate T-1 fail (RED T-1: e2e failed)"
 4 T-1 bad=false "submitted T-1"
 1 T-1 bad=false "dispatched T-1 (L-01)"
-# since 3
-seq 24
-4 T-1 bad=false "submitted T-1"
-6 T-1 bad=true "gate T-1 fail (RED T-1: e2e failed)"
-7 T-1 bad=false "sendback T-1: fix the e2e"
-8 T-1 bad=false "submitted T-1"
-9 T-1 bad=false "gate T-1 pass (check 25 pass, 0 fail)"
-11 T-1 bad=false "sendback T-1: a nit"
-12 T-1 bad=false "gate T-1 pass (check 26 pass)"
-13 T-1 bad=true "held T-1: decide the API"
-14 T-1 bad=false "accepted T-1"
-15 T-1 bad=false "merged T-1 abcdef0"
-16 T-2 bad=false "drive T-2 (L-02)"
-18 T-4 bad=false "merged T-4 (outside obor serve)"
-19 review bad=false "review requested (after T-1,T-4)"
-20 review bad=false "review requested"
-21 review bad=false "review started RV-9"
-22 review bad=false "review request ended"
-23 msg bad=false "line to pj-l-01: look at T-1"
-24 msg bad=false "line to pj-int: hello"
 # task T-1
 lane "L-01" agent "pj-l-01" report "Summary: fixed" gate "check 26 pass" pass true rev 3
 15 fact merged pass=false "merged T-1 abcdef0"

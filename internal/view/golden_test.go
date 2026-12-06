@@ -97,15 +97,6 @@ func TestWordedRecordsGolden(t *testing.T) {
 	for _, e := range evs {
 		fmt.Fprintf(&b, "%d %s bad=%v %q\n", e.Seq, e.Task, e.Bad, e.Line)
 	}
-	b.WriteString("# since 3\n")
-	page, err := EventsSince(db, 3, len(recs))
-	if err != nil {
-		t.Fatal(err)
-	}
-	fmt.Fprintf(&b, "seq %d\n", page.Seq)
-	for _, e := range page.Events {
-		fmt.Fprintf(&b, "%d %s bad=%v %q\n", e.Seq, e.Task, e.Bad, e.Line)
-	}
 	b.WriteString("# task T-1\n")
 	td, ok := Detail{Root: root}.Task("T-1")
 	if !ok {

@@ -147,6 +147,26 @@ func needsURL(project, task string) string {
 	return taskURL(project, task)
 }
 
+// FeedCursor is the feed's cursor event: a project and the seq of its store's newest record (no store: 0).
+type FeedCursor struct {
+	Project string `json:"project"`
+	Seq     int64  `json:"seq"`
+}
+
+// feedCursors is every registered project's newest seq, read from its store alone; a project whose store cannot be
+// read is left out until it can.
+func (s *Server) feedCursors() []FeedCursor {
+	out := []FeedCursor{}
+	for _, p := range s.projects() {
+		seq, err := storeSeq(p.Root)
+		if err != nil {
+			continue
+		}
+		out = append(out, FeedCursor{Project: p.Name, Seq: seq})
+	}
+	return out
+}
+
 // attentionAPI is /api/v1/attention: the machine's needs-you items and waiting agents, newest first. A project whose
 // serve is down has no items. Each project's read has its own askTimeout under the request's context: a slow project
 // never spends another's budget.
@@ -160,7 +180,9 @@ func (s *Server) attentionAPI(w http.ResponseWriter, r *http.Request) {
 // the stream sends `unavailable` with serve_down once per failure spell, naming its project; a project whose
 // read fails is left out and sends unavailable with unreadable once, also naming its project. Each poll reads the clock
 // and the change key leaves out the since values that come from a pane's age, so a live age and the two clocks'
-// rounding never resend an unchanged list.
+// rounding never resend an unchanged list. Before them each poll sends `cursor` per project (FeedCursor), the first time
+// and when its seq changes: a page reads itself again when its project's seq passes the one it read past, so the
+// page holds this one stream and no poll of its own per project.
 func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
@@ -178,7 +200,17 @@ func (s *Server) feedStreamAPI(w http.ResponseWriter, r *http.Request) {
 	lastAgents, lastAttention := "", ""
 	sentAgents, sentAttention := false, false
 	failing := map[string]bool{}
+	seqs := map[string]int64{} // project → the seq its last cursor event sent
 	for {
+		for _, c := range s.feedCursors() {
+			if last, sent := seqs[c.Project]; sent && last == c.Seq {
+				continue
+			}
+			if !writeEvent(w, fl, "cursor", c) {
+				return
+			}
+			seqs[c.Project] = c.Seq
+		}
 		f := s.feedRead(r.Context(), s.feedTime().Unix())
 		down := map[string]bool{}
 		for _, d := range f.down {

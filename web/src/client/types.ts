@@ -264,13 +264,14 @@ export interface Event {
   kind: string;
 }
 
-export interface EventsPage {
+// Cursor is /api/cursor's answer: the project's newest record's seq, what a page's first read is current past.
+export interface Cursor {
   seq: number;
-  events: Event[];
 }
 
-// Cursor is /api/cursor's answer: the project's newest record's seq, a page's first /api/events since.
-export interface Cursor {
+// FeedCursor is the list feed's cursor event: a project and its newest record's seq, sent first and on each change.
+export interface FeedCursor {
+  project: string;
   seq: number;
 }
 

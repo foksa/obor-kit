@@ -289,7 +289,7 @@ func TestFeedCanMessages(t *testing.T) {
 	}
 
 	s.FeedPoll = 20 * time.Millisecond
-	first := feedBurst(t, feedStream(t, s), 3*time.Second, 5*s.FeedPoll)
+	first := afterCursors(t, feedBurst(t, feedStream(t, s), 3*time.Second, 5*s.FeedPoll))
 	if got, names := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, names) {
 		t.Fatalf("the first events %v, want %v", got, names)
 	}
@@ -312,7 +312,7 @@ func TestFeedStreamsMessagesTurn(t *testing.T) {
 	s.FeedPoll = 20 * time.Millisecond
 	writeFile(t, lead, `{"kind":"another tool's line"}`+"\n")
 	events := feedStream(t, s)
-	first := feedBurst(t, events, 3*time.Second, 5*s.FeedPoll)
+	first := afterCursors(t, feedBurst(t, events, 3*time.Second, 5*s.FeedPoll))
 	if got, want := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, want) {
 		t.Fatalf("the first events %v, want %v", got, want)
 	}
@@ -411,7 +411,7 @@ func TestFeedStreamSendsOnChange(t *testing.T) {
 	f.s.FeedPoll = 20 * time.Millisecond
 	events := feedStream(t, f.s)
 
-	first := feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
+	first := afterCursors(t, feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll))
 	if got, want := namesOf(first), []string{"agents", "attention"}; !slices.Equal(got, want) {
 		t.Fatalf("the first events %v, want %v", got, want)
 	}
@@ -474,6 +474,75 @@ func TestFeedStreamSendsOnChange(t *testing.T) {
 	}
 }
 
+// TestFeedStreamSendsCursors: the stream starts with one cursor event per project, before its agents, carrying the
+// project's newest seq (no store: 0); a record landing in one project's store sends that project's cursor again and
+// nothing for the others, and no record sends no cursor.
+func TestFeedStreamSendsCursors(t *testing.T) {
+	f := newFeedFixture(t)
+	f.set(f.d.Root, view.Project{Serve: view.Serve{Up: true, Project: true}}) // pd is up: no unavailable among the events
+	addEvent(t, f.a.Root, "T-01", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix x"})
+	seq := newestSeq(t, f.a.Root)
+	if seq == 0 {
+		t.Fatal("precondition: pj's store has a record")
+	}
+	f.s.FeedPoll = 20 * time.Millisecond
+	events := feedStream(t, f.s)
+
+	first := feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
+	if got, want := namesOf(first), []string{"cursor", "cursor", "cursor", "agents", "attention"}; !slices.Equal(got, want) {
+		t.Fatalf("the first events %v, want %v", got, want)
+	}
+	want := []FeedCursor{{Project: "pj", Seq: seq}, {Project: "px", Seq: 0}, {Project: "pd", Seq: 0}}
+	if got := feedCursorsOf(t, first[:3]); !slices.Equal(got, want) {
+		t.Errorf("the first cursors %+v, want %+v", got, want)
+	}
+	if again := feedBurst(t, events, 10*f.s.FeedPoll, 5*f.s.FeedPoll); len(again) != 0 {
+		t.Errorf("the stream sent %v with no record", namesOf(again))
+	}
+
+	addEvent(t, f.b.Root, "T-09", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix y"})
+	next := feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
+	if got, want := feedCursorsOf(t, next), []FeedCursor{{Project: "px", Seq: newestSeq(t, f.b.Root)}}; !slices.Equal(got, want) {
+		t.Errorf("after a record in px the events %v (cursors %+v), want px's cursor alone %+v", namesOf(next), got, want)
+	}
+	addEvent(t, f.a.Root, "T-01", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix z"})
+	next = feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
+	if got, want := feedCursorsOf(t, next), []FeedCursor{{Project: "pj", Seq: seq + 1}}; !slices.Equal(got, want) {
+		t.Errorf("after a record in pj the events %v (cursors %+v), want pj's cursor alone %+v", namesOf(next), got, want)
+	}
+}
+
+// feedCursorsOf decodes events that are all cursor events, or the test fails.
+func feedCursorsOf(t *testing.T, events []sseEvent) []FeedCursor {
+	t.Helper()
+	out := []FeedCursor{}
+	for _, e := range events {
+		if e.name != "cursor" {
+			t.Fatalf("event %s %s among %v, want cursor events only", e.name, e.data, namesOf(events))
+		}
+		var c FeedCursor
+		if err := json.Unmarshal(e.data, &c); err != nil {
+			t.Fatalf("cursor data %q: %v", e.data, err)
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// afterCursors is a stream's first events past its leading cursor events (TestFeedStreamSendsCursors pins them): a
+// first burst with none fails.
+func afterCursors(t *testing.T, events []sseEvent) []sseEvent {
+	t.Helper()
+	i := 0
+	for i < len(events) && events[i].name == "cursor" {
+		i++
+	}
+	if i == 0 {
+		t.Fatalf("the first events %v, want the cursor events first", namesOf(events))
+	}
+	return events[i:]
+}
+
 // TestFeedReadFailureIsUnreadable: a project whose rows read fails is left out of the feed and listed down with
 // unreadable and the read's prose, never disabled; the other projects are read as before.
 func TestFeedReadFailureIsUnreadable(t *testing.T) {
@@ -509,7 +578,7 @@ func TestFeedStreamServeDownIsUnavailable(t *testing.T) {
 	f.set(f.d.Root, view.Project{Serve: view.Serve{Up: true, Project: true}}) // only px goes down here
 	f.s.FeedPoll = 20 * time.Millisecond
 	events := feedStream(t, f.s)
-	if first := feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll); !slices.Equal(namesOf(first), []string{"agents", "attention"}) {
+	if first := afterCursors(t, feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)); !slices.Equal(namesOf(first), []string{"agents", "attention"}) {
 		t.Fatalf("the first events %v, want agents and attention", namesOf(first))
 	}
 

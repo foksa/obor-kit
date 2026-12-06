@@ -28,11 +28,11 @@ const entry = (over: Partial<ProjectsEntry>): ProjectsEntry => ({
   waiting: [], background: 0, lanes: [], events: [], ...over,
 });
 
-// web answers the page's reads by route; the long poll stays open until the page goes.
+// web answers the page's reads by route; the list feed stays open, sending nothing, until the page goes.
 function web(v: ProjectView, list: ProjectsEntry[], agents: AgentRow[]) {
   vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
     if (url.startsWith("/api/cursor?")) return Promise.resolve(json(200, { seq: 1 }));
-    if (url.startsWith("/api/events?")) {
+    if (url === "/api/v1/feed/stream") {
       return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
     }
     if (url.startsWith("/api/view?")) return Promise.resolve(json(200, v));
