@@ -170,10 +170,9 @@ func (q *qrun) payloads() []string {
 	return names
 }
 
-// keep moves the hook's saved payloads to the captures as <kind>-<probe>-<file>, scrubbed, and empties cap/; the
-// names it kept.
-func (q *qrun) keep(probe string) []string {
-	var kept []string
+// keep moves the hook's saved files to the captures as <kind>-<probe>-<file>, scrubbed, and empties cap/; the names it
+// kept, and those of them that hold a valid question call (isQuestionPayload).
+func (q *qrun) keep(probe string) (kept, valid []string) {
 	for _, n := range q.payloads() {
 		src := filepath.Join(q.box, "cap", n)
 		b, err := os.ReadFile(src)
@@ -184,8 +183,11 @@ func (q *qrun) keep(probe string) []string {
 		_ = os.WriteFile(filepath.Join(q.caps, name), []byte(scrubCap(string(b))), 0o644)
 		_ = os.Remove(src)
 		kept = append(kept, name)
+		if isQuestionPayload(q.kind, b) {
+			valid = append(valid, name)
+		}
 	}
-	return kept
+	return kept, valid
 }
 
 // shot saves screen as <kind>-<probe>-<what>.txt in the captures; its name.
@@ -224,32 +226,17 @@ func (q *qrun) replied(n int) (string, string) {
 // next is the next prompt's number.
 func (q *qrun) next() int { q.seq++; return q.seq }
 
-// oneQuestion is the prompt for one single-choice question with the options Red, Green, Blue through the kind's tool.
-func oneQuestion(tool string, n int) string {
-	return fmt.Sprintf("Use your %s tool to ask me exactly one question: \"Which colour do you prefer?\" with the header \"Colour\" and exactly the three options Red, Green and Blue (single choice). Do not answer it yourself. After my answer, reply with only the letters Q%dA followed by the colour I chose (or typed) in capital letters, with no space.", tool, n)
-}
-
-// twoQuestions is the prompt for one call of the kind's tool with a single-choice and a multi-select question; multi
-// names the kind's multi-select field.
-func twoQuestions(tool, multi string, n int) string {
-	return fmt.Sprintf("Use your %s tool to ask me two questions in one single call: first \"Which colour do you prefer?\" (header \"Colour\", single choice, exactly the options Red, Green and Blue); second \"Which fruits do you like?\" (header \"Fruits\", a multiple-choice question that allows selecting more than one option, %s, exactly the options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters Q%dA, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no spaces.", tool, multi, n)
-}
-
-// step is one move in a key walk: keys sent, or text typed with no Enter.
-type step struct {
-	label string
-	keys  []string
-	text  string
-}
-
 // walk opens a dialog with prompt and sends steps one at a time, saving the screen when it opens and after each step
 // as <kind>-<probe>-<i>-<label>.txt; it stops when the dialog closed (no dialog line on screen and the pane not
 // blocked). The facts: the payloads the hook had saved when the dialog was up, then per step the dialog still up (its
 // first dialog line) or closed, then the reply, then the payloads kept. Beside the facts it returns what it observed
-// for the verdict: a refused prompt, whether a dialog came up, the payloads captured, each refused send, whether the
-// steps closed the dialog (rather than the Escape fallback), and the answer the reply named.
+// for the verdict: a refused prompt, whether a dialog came up, the valid question payloads captured, each refused send,
+// the planned steps and the one that closed the dialog (none: the Escape fallback did), and the answer the reply named.
 func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSeen) {
 	var seen walkSeen
+	for _, st := range steps {
+		seen.Steps = append(seen.Steps, st.label)
+	}
 	s, up, err := q.open(prompt)
 	if err != nil {
 		seen.Refused = err.Error()
@@ -257,9 +244,10 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 	}
 	if !up {
 		q.turnEnd(60 * time.Second)
-		seen.Payloads = q.keep(probe)
+		kept, valid := q.keep(probe)
+		seen.Payloads = valid
 		return []string{"no dialog came up (" + tail(q.screen(), 4) + ", " + q.shot(probe, "0-none", q.screen()) + ")",
-			"payloads: " + orNone(strings.Join(seen.Payloads, ", "))}, seen
+			"payloads: " + orNone(strings.Join(kept, ", "))}, seen
 	}
 	seen.Dialog = true
 	facts := []string{fmt.Sprintf("dialog up, %s, first line %q (%s); payloads saved by then: %s", s, firstDialogLine(s.screen),
@@ -286,12 +274,12 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 		name := q.shot(probe, fmt.Sprintf("%d-%s", i+1, st.label), cur)
 		if !onDialog(cur) && q.now().Status != "blocked" {
 			facts = append(facts, fmt.Sprintf("%s: the dialog closed (status %s, %s)", st.label, orNone(q.now().Status), name))
-			seen.Closed = true
+			seen.ClosedAt = i + 1
 			break
 		}
 		facts = append(facts, fmt.Sprintf("%s: still up, first line %q (%s)", st.label, firstDialogLine(cur), name))
 	}
-	if !seen.Closed {
+	if seen.ClosedAt == 0 {
 		if err := q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc); err != nil {
 			refused(step{label: "Escape"}, "SendKeys", err)
 		}
@@ -300,17 +288,26 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 	q.turnEnd(120 * time.Second)
 	answer, said := q.replied(n)
 	seen.Answer = answer
-	seen.Payloads = q.keep(probe)
-	return append(facts, said, "payloads: "+orNone(strings.Join(seen.Payloads, ", "))), seen
+	kept, valid := q.keep(probe)
+	seen.Payloads = valid
+	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
 }
 
-// reportWalk reports one question probe's walk: the check line is its facts, then the verdict's clause when there is one.
-func reportWalk(id, prefix string, facts []string, o walkSeen, want string) {
-	status, why := walkVerdict(o, want)
-	if why != "" {
-		facts = append(facts, why)
+// runRows walks each row of the table for q's kind through walk and reports its verdict against the row's expected
+// answer: the check line is the walk's facts, then the verdict's clause when there is one.
+func (q *qrun) runRows(prefix string) {
+	for _, r := range walkRows {
+		if r.kind != q.kind {
+			continue
+		}
+		n := q.next()
+		facts, seen := q.walk(r.probe, r.prompt(n), n, r.steps)
+		status, why := walkVerdict(seen, r.want)
+		if why != "" {
+			facts = append(facts, why)
+		}
+		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
 	}
-	report(status, id, prefix+strings.Join(facts, "; "), qstPlan)
 }
 
 // recordHook is the probe's hook for Claude and agy (box/hook.sh): it saves the payload on stdin as
@@ -359,17 +356,7 @@ func (q *qrun) claude() {
 		report("FAIL", "QST-claude", err.Error(), qstPlan)
 		return
 	}
-	n := q.next()
-	facts, seen := q.walk("keys", twoQuestions("AskUserQuestion", "multiSelect: true", n), n, []step{
-		{label: "2", keys: []string{"2"}},
-		{label: "1", keys: []string{"1"}},
-		{label: "3", keys: []string{"3"}},
-		{label: "text", text: "Kiwi"},
-		{label: "down", keys: []string{"down"}},
-		{label: "enter", keys: []string{port.KeyEnter}},
-		{label: "enter2", keys: []string{port.KeyEnter}},
-	})
-	reportWalk("QST-claude-keys", "claude: ", facts, seen, "")
+	q.runRows("claude: ")
 }
 
 // ---- agy ----
@@ -400,28 +387,13 @@ func (q *qrun) agy() {
 		report("FAIL", "QST-agy", err.Error(), qstPlan)
 		return
 	}
-	who := "agy (" + m + ", accept-edits): "
-	n := q.next()
-	facts, seen := q.walk("multi", twoQuestions("ask_question", "is_multi_select: true", n), n, []step{
-		{label: "2", keys: []string{"2"}},
-		{label: "1", keys: []string{"1"}},
-		{label: "3", keys: []string{"3"}},
-		{label: "enter", keys: []string{port.KeyEnter}},
-	})
-	reportWalk("QST-agy-multi", who, facts, seen, "")
-	n = q.next()
-	facts, seen = q.walk("writein", oneQuestion("ask_question", n), n, []step{
-		{label: "4", keys: []string{"4"}},
-		{label: "text", text: "Purple"},
-		{label: "enter", keys: []string{port.KeyEnter}},
-	})
-	reportWalk("QST-agy-writein", who, facts, seen, "")
+	q.runRows("agy (" + m + ", accept-edits): ")
 }
 
 // ---- OpenCode ----
 
 // ocProbePlugin is the probe's OpenCode plugin (box/plugin/index.js; %q: the box): it saves every execute.before call
-// as a line of cap/execute-before.jsonl and changes nothing.
+// as a line of cap/execute-before.jsonl and changes nothing; the verdict counts only the line that is a question call.
 const ocProbePlugin = `import fs from "node:fs";
 const box = %q;
 
@@ -460,16 +432,5 @@ func (q *qrun) opencode() {
 		report("FAIL", "QST-opencode", err.Error(), qstPlan)
 		return
 	}
-	n := q.next()
-	facts, seen := q.walk("keys", twoQuestions("question", "multiple: true", n), n, []step{
-		{label: "2", keys: []string{"2"}},
-		{label: "1", keys: []string{"1"}},
-		{label: "3", keys: []string{"3"}},
-		{label: "4", keys: []string{"4"}},
-		{label: "text", text: "Kiwi"},
-		{label: "enter", keys: []string{port.KeyEnter}},
-		{label: "tab", keys: []string{"tab"}},
-		{label: "enter2", keys: []string{port.KeyEnter}},
-	})
-	reportWalk("QST-opencode-keys", "opencode (--standalone): ", facts, seen, "")
+	q.runRows("opencode (--standalone): ")
 }
