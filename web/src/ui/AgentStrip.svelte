@@ -4,11 +4,12 @@
   // waits is whether an agent waits for the owner: at a dialog (blocked) or on the owner's word (serve's waits).
   const waits = (r: AgentRow) => r.status === "blocked" || !!r.waits;
   const rank = (r: AgentRow) => (waits(r) ? 0 : r.status === "working" ? 1 : 2);
+  const leadFirst = (a: AgentRow, b: AgentRow) => Number(b.role === "lead") - Number(a.role === "lead");
 
-  // stripOf is the running agents as the strip shows them: waiting first, then working, then idle (the rest), each
-  // group in serve's order; a stopped agent (or one with no pane) is not running.
+  // stripOf is the running agents as the strip shows them: the lead first, then waiting, working and idle (the rest)
+  // in rank order, each in serve's order; a stopped agent (or one with no pane) is not running.
   export const stripOf = (rows: AgentRow[]): AgentRow[] =>
-    rows.filter((r) => r.status && r.status !== "stopped").sort((a, b) => rank(a) - rank(b));
+    rows.filter((r) => r.status && r.status !== "stopped").sort((a, b) => leadFirst(a, b) || rank(a) - rank(b));
 </script>
 
 <script lang="ts">
