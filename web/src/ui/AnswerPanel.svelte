@@ -10,7 +10,7 @@
 
   /** How long after serve took a press the panel waits for a screen event before it says the screen has not changed. */
   export const SCREEN_WAIT_MS = 3000;
-  /** A press's line, after what was pressed: until the first screen event after serve's reply, then after SCREEN_WAIT_MS. */
+  /** A press's line, after what was pressed: until the first screen event after the press started, then after SCREEN_WAIT_MS from serve's reply. */
   export const WAITING = " · waiting for the screen";
   export const UNCHANGED = " · sent; the screen has not changed";
 
@@ -33,9 +33,10 @@
   // as the answer's text; the box stays open while it holds text. answer is bindable and never emptied here: its owner
   // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
   // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
-  // press says serve took it, the panel says what was pressed until the first screen event after that reply (screens,
-  // the page's count of its stream's screen events: one with the same text counts), whether or not the screen changed;
-  // with none in SCREEN_WAIT_MS it says the press was sent and the screen has not changed, until the next screen event.
+  // press says serve took it, the panel says what was pressed until the first screen event after the press started
+  // (screens, the page's count of its stream's screen events, taken before press: one with the same text counts, and
+  // one that came before the reply clears the line at the reply), whether or not the screen changed; with none in
+  // SCREEN_WAIT_MS from the reply it says the press was sent and the screen has not changed, until the next screen event.
   // On desktop, with the focus
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
@@ -90,13 +91,14 @@
       return false;
     }
     sending = true;
+    const from = screens; // counted at the press's start: a screen event may reach the page before the reply does
     let ok = false;
     try {
       ok = typed === undefined ? await press(keys) : await press(keys, typed);
     } finally {
       sending = false;
     }
-    said = ok ? { what: what + WAITING, on: screens, late: what + UNCHANGED } : null;
+    said = ok && screens === from ? { what: what + WAITING, on: screens, late: what + UNCHANGED } : null;
     return ok;
   }
 

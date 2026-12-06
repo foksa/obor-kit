@@ -102,38 +102,62 @@ describe("AnswerPanel", () => {
     expect(pressedLine(target)).toBe("");
   });
 
-  test("a press is said from serve's reply to the first screen event after it; none in SCREEN_WAIT_MS: sent, the screen has not changed", async () => {
+  // The screen-event timing of one press, on fake timers: micro lets the press's promise chain run, at moves the clock.
+  const micro = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    flushSync();
+  };
+  const at = (ms: number) => {
+    vi.advanceTimersByTime(ms);
+    flushSync();
+  };
+
+  test("a screen event that reaches the page before serve's reply clears the line at the reply: no waiting", async () => {
     const first = held();
     const { target, props } = await render({ rows: screen("hc-codex-dialog.txt") }, [first.answer]);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-    const micro = async () => {
-      for (let i = 0; i < 10; i++) await Promise.resolve();
-      flushSync();
-    };
-    const at = (ms: number) => {
-      vi.advanceTimersByTime(ms);
-      flushSync();
-    };
     key(target, "Down").click();
     await micro();
-    props.screens++; // a screen event while the press has no reply: not the one after it
+    props.screens++; // the forced screen, on the stream's own connection, ahead of the POST's reply
     flushSync();
     expect(pressedLine(target), "no reply yet: nothing said").toBe("");
+    first.settle(true);
+    await micro();
+    expect(pressedLine(target), "the screen came after the press started: nothing to wait for").toBe("");
+    at(SCREEN_WAIT_MS);
+    expect(pressedLine(target), "and no late line either").toBe("");
+  });
+
+  test("a screen event after serve's reply clears the line on it", async () => {
+    const first = held();
+    const { target, props } = await render({ rows: screen("hc-codex-dialog.txt") }, [first.answer]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    key(target, "Down").click();
+    await micro();
     first.settle(true);
     await micro();
     expect(pressedLine(target)).toBe("Pressed ↓" + WAITING);
     expect(WAITING).toBe(" · waiting for the screen");
     at(SCREEN_WAIT_MS - 1);
     expect(pressedLine(target), "just inside the wait").toBe("Pressed ↓" + WAITING);
-    props.screens++; // the first screen event after the reply, whatever its text
+    props.screens++; // the first screen event after the press, whatever its text
     flushSync();
     expect(pressedLine(target)).toBe("");
     at(SCREEN_WAIT_MS);
     expect(pressedLine(target), "the screen came: no late line").toBe("");
+  });
 
+  test("no screen event in SCREEN_WAIT_MS from the reply: sent, the screen has not changed, until the next screen event", async () => {
+    const first = held();
+    const { target, props } = await render({ rows: screen("hc-codex-dialog.txt") }, [first.answer]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     key(target, "Up").click();
     await micro();
-    expect(pressedLine(target), "the next press: serve took it at once").toBe("Pressed ↑" + WAITING);
+    at(SCREEN_WAIT_MS); // the wait counts from the reply, not the press
+    expect(pressedLine(target), "no reply yet: nothing said").toBe("");
+    first.settle(true);
+    await micro();
+    expect(pressedLine(target)).toBe("Pressed ↑" + WAITING);
     at(SCREEN_WAIT_MS - 1);
     expect(pressedLine(target)).toBe("Pressed ↑" + WAITING);
     at(1);
