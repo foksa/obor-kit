@@ -461,9 +461,12 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   transcript's end, the client pages back from there; then each whole line's rows; `reset` when the file shrinks, the
   session is another one, or `messages_from` is past the file or not at a line start) and `unavailable` (`{code, read,
   error}`, `read` one of status, screen, messages). A blocked row takes its free-text choice, and its type when the note names none, from
-  that poll's one screen read, so the row and the screen describe one frame. `/api/v1/feed/stream` polls every project
-  about every two seconds and sends `agents` (every project's rows), `attention` (the items), each the first time and
-  on change, and `unavailable` (`{code, read: "agents", project, error}`) per project. An `unavailable` is sent once
+  that poll's one screen read, so the row and the screen describe one frame. `/api/v1/feed/stream` sends a `cursor` event per
+  project (`{project, seq}`: its store's newest record's seq) the first time and whenever that seq changes, from a
+  store-only read of every project about every 300 ms; beside it, about every 2 s, every project's narrow read sends
+  `agents` (every project's rows), `attention` (the items) and `unavailable` (`{code, read: "agents", project,
+  error}`) per project, each on change. The two reads never wait on each other: a slow project's status delays no
+  cursor. A page holds at most two long requests (the feed, and an agent page's stream) and ends them on `pagehide`. An `unavailable` is sent once
   per failure spell and invalidates only the read it names; each value is current again at its own next event: the
   first good read after a spell sends status and screen again, even unchanged, and a messages read that recovers with
   nothing new sends a `message` with no rows at the current end. A stream's start refuses as a read does (an HTTP
