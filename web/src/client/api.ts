@@ -127,10 +127,12 @@ export function createClient(opts: ClientOptions = {}) {
     let got: { reply?: unknown; state?: unknown; why?: unknown; error?: unknown; code?: unknown } | null = null;
     try { got = await r.json(); } catch { got = null; }
     if (typeof got !== "object") got = null;
-    if (r.ok && typeof got?.reply === "string") return { reply: got.reply };
+    // a question answer's body is {state, why}, never a reply: its state comes before the reply test, so a partial's
+    // why is the reply the form shows rather than a success the page cannot tell from done.
     if (r.ok && (got?.state === "done" || got?.state === "partial")) {
       return { reply: typeof got.why === "string" ? got.why : "", state: got.state };
     }
+    if (r.ok && typeof got?.reply === "string") return { reply: got.reply };
     const error = typeof got?.error === "string" ? got.error : null;
     const code = typeof got?.code === "string" ? got.code : null;
     if (!r.ok && (error !== null || code !== null)) {

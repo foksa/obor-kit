@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -84,9 +86,26 @@ func TestAnswerViaWeb(t *testing.T) {
 	}
 }
 
+// questionReplyBodies reads the shared fixture of a question answer's two 200 bodies (testdata/question-reply.json):
+// the page's client test reads the same file, so the route and the page cannot pass on different shapes.
+func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("testdata", "question-reply.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx map[string]json.RawMessage
+	if err := json.Unmarshal(b, &fx); err != nil {
+		t.Fatalf("testdata/question-reply.json: %v", err)
+	}
+	if fx["done"] == nil || fx["partial"] == nil {
+		t.Fatalf("testdata/question-reply.json names no done or partial body: %v", fx)
+	}
+	return fx
+}
+
 // The form's answer reaches serve with the question's id and the answers (no keys), and its reply comes back as the
-// walk's state: done, or partial with serve's why as the reply (the page's contract); the route waits past the
-// walk's bound.
+// walk's state (the page's contract): done alone, or partial with serve's why; the route waits past the walk's bound.
 func TestAnswerQuestionViaWeb(t *testing.T) {
 	p, _, s := fixture(t)
 	if callWait(&wire.AnswerReq{}) <= wire.AnswerWalkBound {
@@ -94,10 +113,19 @@ func TestAnswerQuestionViaWeb(t *testing.T) {
 	}
 	body := `{"project":"pj","agent":"pj-lead","question":"toolu_q","answers":[{"options":[1],"text":""},` +
 		`{"options":[0,2],"text":"Kiwi"}],"call_id":"c-5"}`
-	for _, c := range []struct{ reply, want string }{
-		{wire.QuestionAnswered("pj-lead", "toolu_q", 7), `"state":"done"`},
-		{wire.QuestionPartial("pj-lead", "toolu_q", "not all answers went in"),
-			`"reply":"not all answers went in","state":"partial"`},
+	bodies := questionReplyBodies(t)
+	var partial struct {
+		Why string `json:"why"`
+	}
+	if err := json.Unmarshal(bodies["partial"], &partial); err != nil || partial.Why == "" {
+		t.Fatalf("the fixture's partial body names no why: %s", bodies["partial"])
+	}
+	for _, c := range []struct {
+		reply string
+		want  json.RawMessage
+	}{
+		{wire.QuestionAnswered("pj-lead", "toolu_q", 7), bodies["done"]},
+		{wire.QuestionPartial("pj-lead", "toolu_q", partial.Why), bodies["partial"]},
 	} {
 		spy := &callSpy{reply: c.reply}
 		var got struct {
@@ -110,7 +138,10 @@ func TestAnswerQuestionViaWeb(t *testing.T) {
 			return spy.call(ctx, root, r)
 		}
 		w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
-		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+		var gotBody, wantBody any
+		_ = json.Unmarshal(w.Body.Bytes(), &gotBody)
+		_ = json.Unmarshal(c.want, &wantBody)
+		if w.Code != http.StatusOK || !reflect.DeepEqual(gotBody, wantBody) {
 			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
 		}
 		calls := spy.all()

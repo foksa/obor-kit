@@ -178,14 +178,14 @@ func resumeReq(b *resumeBody) (wire.Req, error) {
 }
 
 // questionReply is the answer to a question's walk (POST /api/v1/agent/answer with a question): its state (done,
-// partial) and the reply, serve's line when done, its why when partial (the sentence the page shows).
+// partial), and why partial stopped (the sentence the page shows; done carries none).
 type questionReply struct {
-	Reply string `json:"reply"`
 	State string `json:"state"`
+	Why   string `json:"why,omitempty"`
 }
 
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
-// status (an answer to a question: 200 with its state, done or partial, the reply a partial's why: questionReply), 503
+// status (an answer to a question: 200 with its state, done or partial, a partial's why: questionReply), 503
 // serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
 // error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
@@ -202,10 +202,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	if err == nil {
 		if a, ok := c.(*wire.AnswerReq); ok && a.Question != "" {
 			state, why := wire.QuestionState(reply)
-			if state == wire.AnswerPartial {
-				reply = why
-			}
-			writeJSON(w, http.StatusOK, questionReply{Reply: reply, State: state})
+			writeJSON(w, http.StatusOK, questionReply{State: state, Why: why})
 		} else {
 			writeJSON(w, http.StatusOK, replyBody{Reply: reply})
 		}
