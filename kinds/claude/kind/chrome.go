@@ -11,9 +11,10 @@ import (
 // statusRows are the rows Claude draws below its input box: the status line and the mode line.
 const statusRows = 2
 
-// Chrome is Claude's input area on a screen's rows, found from the bottom up: the box's closing `─` rule with no more
-// than the status rows after it (trailing blank rows aside), the `❯` row and the rows of a draft that grew the box
-// above it, and a `─` rule of the same width directly above the `❯` row. Both rules are full width: as wide as every
+// Chrome is Claude's input area on a screen's rows, found from the bottom up: the box's closing rule (`─` alone, or
+// ending in the session's name, ruleRow) with no more than the status rows after it (trailing blank rows aside), the
+// `❯` row and the rows of a draft that grew the box above it, and a rule of the same width directly above the `❯` row
+// (Claude draws the session's name in it: `─── … ─── obor-kit ob-lead ─`). Both rules are full width: as wide as every
 // row of the area. From is the top rule, To the screen's end; Draft the box's rows after `❯ ` (a draft's further rows
 // after their indent), joined by newlines, with trailing space trimmed ("" an empty box). The draft's words decide
 // nothing: `❯ 1. Fix the bug` is a box. Claude's question dialog has rows below its closing rule where the box has its
@@ -26,7 +27,7 @@ func Chrome(rows []string) (agents.Chrome, bool) {
 	}
 	bottom := -1
 	for i := end - 1; i >= 0 && i >= end-1-statusRows; i-- {
-		if rule(rows[i]) {
+		if ruleRow(rows[i]) {
 			bottom = i
 			break
 		}
@@ -51,7 +52,7 @@ func Chrome(rows []string) (agents.Chrome, bool) {
 		}
 	}
 	top := prompt - 1
-	if prompt < 1 || !rule(rows[top]) || width(rows[top]) != width(rows[bottom]) {
+	if prompt < 1 || !ruleRow(rows[top]) || width(rows[top]) != width(rows[bottom]) {
 		return agents.Chrome{}, false
 	}
 	for _, r := range rows[top:end] {
@@ -69,6 +70,20 @@ func Chrome(rows []string) (agents.Chrome, bool) {
 		draft = append(draft, strings.TrimRightFunc(line, unicode.IsSpace))
 	}
 	return agents.Chrome{From: top, To: len(rows), Draft: strings.TrimRight(strings.Join(draft, "\n"), "\n")}, true
+}
+
+// ruleRow is a rule of either form: `─` alone, or a full-width rule that ends in a label (namedRule).
+func ruleRow(r string) bool { return rule(r) || namedRule(r) }
+
+// namedRule is a rule that ends in a label, the session's name Claude draws in the box's top border and again at the
+// screen's bottom: a run of `─`, then ` <label> ─` (trailing space aside).
+func namedRule(r string) bool {
+	r = strings.TrimSpace(r)
+	rest := strings.TrimLeft(r, "─")
+	if utf8.RuneCountInString(r)-utf8.RuneCountInString(rest) < 3 || !strings.HasPrefix(rest, " ") || !strings.HasSuffix(rest, " ─") {
+		return false
+	}
+	return strings.TrimSpace(strings.TrimSuffix(rest, "─")) != ""
 }
 
 // rule is a row of `─` alone from its first column (trailing space aside).

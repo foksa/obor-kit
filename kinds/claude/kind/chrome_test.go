@@ -104,3 +104,40 @@ func sample(t *testing.T, name string) string {
 	}
 	return string(b)
 }
+
+// screenSamples are today's Claude Code screens (the session's name drawn in a rule), from this package's directory.
+var screenSamples = filepath.Join("testdata", "screens")
+
+// Chrome on today's box: the named rule above the `❯` row and a plain rule below it (the status rows after) is the
+// box, from the named rule to the end, no draft; a question dialog with the named rule at the screen's bottom (its tab
+// row, its typing row, its review tab) is not the box.
+func TestChromeNamedRule(t *testing.T) {
+	k := claude(t)
+	b, err := os.ReadFile(filepath.Join(screenSamples, "claude-box-working.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := agents.ScreenRows(string(b))
+	if !namedRuleAt(rows, 40) || !strings.HasPrefix(rows[41], "❯") {
+		t.Fatalf("precondition: rows 40 and 41 are not the named rule and the prompt: %q, %q", rows[40], rows[41])
+	}
+	got, ok := agents.ChromeOf(k, string(b))
+	if want := (agents.Chrome{From: 40, To: len(rows), Draft: ""}); !ok || got != want {
+		t.Errorf("claude-box-working: ChromeOf = %+v, %v; want %+v", got, ok, want)
+	}
+	for _, name := range []string{"claude-question-tabs.txt", "claude-question-typing.txt", "claude-question-last.txt"} {
+		b, err := os.ReadFile(filepath.Join(screenSamples, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, ok := agents.ChromeOf(k, string(b)); ok {
+			t.Errorf("%s: ChromeOf = %+v, want none (a dialog is not the box)", name, got)
+		}
+	}
+}
+
+// namedRuleAt: rows[i] ends in a label, not a rule of `─` alone.
+func namedRuleAt(rows []string, i int) bool {
+	r := strings.TrimSpace(rows[i])
+	return strings.HasPrefix(r, "──") && strings.HasSuffix(r, " ─") && strings.Trim(r, "─") != ""
+}
