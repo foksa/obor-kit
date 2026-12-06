@@ -1,13 +1,14 @@
-import { mount, unmount } from "svelte";
-import { afterEach, beforeAll, describe, expect, test } from "vitest";
+import { flushSync, mount, unmount } from "svelte";
+import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { dialogChoices } from "../lib/dialog";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
-import AnswerPanel, { NOT_SENT, UNSEEN_STYLED, UNSEEN_TEXT } from "./AnswerPanel.svelte";
+import AnswerPanel, { NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
 
 // AnswerPanel in jsdom on the screen probe's dialog samples: choice buttons press their digit, the keypad its keys,
 // digits off leaves the keypad alone, the free-text box comes only with text, the two "can't be seen" lines, the
-// pressed line (once serve took the press) until the next screen, presses one at a time, and the desktop keys.
+// pressed line (once serve took the press) until the next screen event, or the line that the screen has not changed,
+// presses one at a time, and the desktop keys.
 
 beforeAll(() => stubBrowser());
 
@@ -26,6 +27,7 @@ let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.useRealTimers();
 });
 
 // held is a press answer the test settles: true once serve took it.
@@ -40,7 +42,7 @@ function held() {
 async function render(over: { rows: Row[]; digits?: boolean; text?: boolean; note?: string; answer?: string }, answers: Promise<boolean>[] = []) {
   const presses: [string[], string?][] = [];
   const props = $state({
-    note: "question: Colour", digits: true, text: false, busy: false, answer: "", dialog: dialogChoices(over.rows), ...over,
+    note: "question: Colour", digits: true, text: false, busy: false, answer: "", screens: 1, dialog: dialogChoices(over.rows), ...over,
     press: (keys: string[], text?: string) => {
       presses.push(text === undefined ? [keys] : [keys, text]);
       return answers.shift() ?? Promise.resolve(true);
@@ -87,7 +89,7 @@ describe("AnswerPanel", () => {
     expect(target.querySelector("form.free")).toBeNull();
   });
 
-  test("the keypad presses its keys, and says so until the next screen", async () => {
+  test("the keypad presses its keys, and says so until the next screen event", async () => {
     const { target, props, presses } = await render({ rows: screen("hc-codex-dialog.txt") });
     expect(pressedLine(target)).toBe("");
     for (const name of ["Up", "Down", "Left", "Right", "Enter", "Esc"]) await click(key(target, name), name);
@@ -95,10 +97,52 @@ describe("AnswerPanel", () => {
     expect(pressedLine(target)).toBe("Pressed Esc · waiting for the screen");
     await click(key(target, "Down"), "Down");
     expect(pressedLine(target)).toBe("Pressed ↓ · waiting for the screen");
-    props.rows = screen("hc-codex-dialog.txt"); // the next screen, even with the same text
-    props.dialog = dialogChoices(props.rows);
+    props.screens++; // the next screen event, even with the same text
     await flush();
     expect(pressedLine(target)).toBe("");
+  });
+
+  test("a press is said from serve's reply to the first screen event after it; none in SCREEN_WAIT_MS: sent, the screen has not changed", async () => {
+    const first = held();
+    const { target, props } = await render({ rows: screen("hc-codex-dialog.txt") }, [first.answer]);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const micro = async () => {
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+      flushSync();
+    };
+    const at = (ms: number) => {
+      vi.advanceTimersByTime(ms);
+      flushSync();
+    };
+    key(target, "Down").click();
+    await micro();
+    props.screens++; // a screen event while the press has no reply: not the one after it
+    flushSync();
+    expect(pressedLine(target), "no reply yet: nothing said").toBe("");
+    first.settle(true);
+    await micro();
+    expect(pressedLine(target)).toBe("Pressed ↓" + WAITING);
+    expect(WAITING).toBe(" · waiting for the screen");
+    at(SCREEN_WAIT_MS - 1);
+    expect(pressedLine(target), "just inside the wait").toBe("Pressed ↓" + WAITING);
+    props.screens++; // the first screen event after the reply, whatever its text
+    flushSync();
+    expect(pressedLine(target)).toBe("");
+    at(SCREEN_WAIT_MS);
+    expect(pressedLine(target), "the screen came: no late line").toBe("");
+
+    key(target, "Up").click();
+    await micro();
+    expect(pressedLine(target), "the next press: serve took it at once").toBe("Pressed ↑" + WAITING);
+    at(SCREEN_WAIT_MS - 1);
+    expect(pressedLine(target)).toBe("Pressed ↑" + WAITING);
+    at(1);
+    expect(pressedLine(target), "no screen event in SCREEN_WAIT_MS").toBe("Pressed ↑" + UNCHANGED);
+    expect(UNCHANGED).toBe(" · sent; the screen has not changed");
+    expect(SCREEN_WAIT_MS).toBe(3000);
+    props.screens++;
+    flushSync();
+    expect(pressedLine(target), "a screen event ends it too").toBe("");
   });
 
   test("digits off: the keypad alone", async () => {

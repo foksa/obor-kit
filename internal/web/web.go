@@ -112,7 +112,8 @@ type Server struct {
 	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
 	chrome func(read view.Rows, agent, text string) *agents.Chrome
 
-	known messagesKnown // can.messages' file reads, per transcript and size
+	known    messagesKnown // can.messages' file reads, per transcript and size
+	answered answerNudge   // the agent streams' read at once after an answer this server took (answerNudge)
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).

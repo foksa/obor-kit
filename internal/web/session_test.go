@@ -318,6 +318,55 @@ func TestStreamDialogFromThePollsScreen(t *testing.T) {
 	}
 }
 
+// TestStreamScreenAtOnceAfterAnAnswer: an answer serve took through obor web makes the answered agent's stream read
+// its screen at once and send it, unchanged as it is, long before the next poll; a refused answer, and an answer to
+// another agent, send nothing.
+func TestStreamScreenAtOnceAfterAnAnswer(t *testing.T) {
+	t.Parallel()
+	s, a, _, _, _, screens := messagesServer(t)
+	s.StreamPoll = time.Hour // only the first poll and the answers' reads: no poll brings a screen in this test
+	spy := &callSpy{reply: "ANSWERED " + a.lead + " (down)"}
+	s.Call = spy.call
+	answer := func(agent, call string, want int) {
+		t.Helper()
+		body := fmt.Sprintf(`{"project":"pj","agent":%q,"keys":["down"],"call_id":%q}`, agent, call)
+		if w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen); w.Code != want {
+			t.Fatalf("answer %s: %d %s, want %d", call, w.Code, w.Body.String(), want)
+		}
+	}
+	ch := streamEvents(t, s, a.lead)
+	first := screenText(t, waitEvent(t, ch, "screen", 3*time.Second))
+	noEvent(t, ch, "screen", 100*time.Millisecond)
+	before := screens.Load()
+
+	answer(a.reviewer, "c-other", http.StatusOK)
+	noEvent(t, ch, "screen", 100*time.Millisecond)
+	spy.mu.Lock()
+	spy.err = &wire.Refusal{Code: wire.AnswerNotBlocked, Text: "answer: at no dialog"}
+	spy.mu.Unlock()
+	answer(a.lead, "c-refused", http.StatusConflict)
+	noEvent(t, ch, "screen", 100*time.Millisecond)
+	if n := screens.Load(); n != before {
+		t.Fatalf("precondition: %d screen reads after an answer to another agent and a refused one, want none", n-before)
+	}
+
+	spy.mu.Lock()
+	spy.err = nil
+	spy.mu.Unlock()
+	at := time.Now()
+	answer(a.lead, "c-1", http.StatusOK)
+	got := screenText(t, waitEvent(t, ch, "screen", 2*time.Second))
+	took := time.Since(at)
+	t.Logf("answer reply → screen event: %v", took)
+	if got.Text != first.Text || got.Agent != a.lead {
+		t.Errorf("screen after the answer %+v, want the lead's screen as it was (%q): sent even unchanged", got, first.Text)
+	}
+	if n := screens.Load(); n != before+1 {
+		t.Errorf("%d screen reads for the answer, want one", n-before)
+	}
+	noEvent(t, ch, "screen", 100*time.Millisecond)
+}
+
 // TestListRowsReadNoTerminal: the agents route (one project's and the machine's), the attention route and the feed's
 // agents event read no terminal: the lead's Claude row blocked with no note (herdr), at a screen Claude's rule reads as
 // a question, lists a dialog with no type (the keypad).

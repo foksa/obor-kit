@@ -172,7 +172,8 @@ func resumeReq(b *resumeBody) (wire.Req, error) {
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
 // status, 503 serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
-// error.
+// error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
+// once and sends it (answerNudge), so the page sees a screen event after the reply.
 func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
 	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
@@ -183,6 +184,12 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	reply, err := call(ctx, p.Root, c)
 	if err == nil {
 		writeJSON(w, http.StatusOK, replyBody{Reply: reply})
+		if a, ok := c.(*wire.AnswerReq); ok {
+			if fl, ok := w.(http.Flusher); ok {
+				fl.Flush()
+			}
+			s.answered.nudge(p.Root, a.Agent)
+		}
 		return
 	}
 	var gave *wire.GaveUp

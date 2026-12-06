@@ -219,6 +219,46 @@ describe("the agent console", () => {
     expect(location.hash, "the Screen: a desktop's default view").toBe("#/a/pj/pj-lead");
   });
 
+  test("two presses in a row: the second goes once the first has its reply, with no screen event between", async () => {
+    const atDialog = { ...lead({ answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } };
+    const { sent } = web(atDialog, { writes: [ok("ANSWERED pj-lead (down)"), ok("ANSWERED pj-lead (down)")] });
+    const { target } = await render("pj-lead", undefined, "pj-twice");
+    const down = () => target.querySelector<HTMLButtonElement>(".answer .keypad button[aria-label='Down']")!;
+    expect(down()?.disabled, "precondition: the keypad is live").toBe(false);
+    await click(down(), "Down");
+    expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/answer"]);
+    expect(target.querySelector(".answer .pressed")?.textContent, "no screen event since the reply").toBe("Pressed ↓ · waiting for the screen");
+    expect(down().disabled, "the reply came: the keys are live").toBe(false);
+    await click(down(), "Down");
+    expect(sent.map((w) => w.body.keys)).toEqual([["down"], ["down"]]);
+  });
+
+  test("a press while the Screen is held (scrolled up): the Answer panel's line ends on the newest screen event", async () => {
+    const atDialog = { ...lead({ answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } };
+    const { push } = web(atDialog, { writes: [ok("ANSWERED pj-lead (down)")] });
+    const { target } = await render("pj-lead", undefined, "pj-held");
+    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent).join("\n");
+    const pressed = () => target.querySelector(".answer .pressed")?.textContent;
+    const old = "out 1\nout 2\n❯ 1. Red\n  2. Green";
+    await push("screen", { agent: "pj-lead", text: old, styled: "", format: "text" });
+    // the reader, at the end, scrolls up (jsdom has no layout: the viewport's heights are set by hand)
+    const viewport = target.querySelector<HTMLElement>(".screen-viewport")!;
+    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 600 });
+    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 50 });
+    viewport.scrollTop = 550;
+    viewport.dispatchEvent(new Event("scroll"));
+    await settled();
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
+    viewport.scrollTop = 0;
+    viewport.dispatchEvent(new Event("scroll"));
+    await settled();
+    await click(target.querySelector<HTMLButtonElement>(".answer .keypad button[aria-label='Down']")!, "Down");
+    expect(pressed()).toBe("Pressed ↓ · waiting for the screen");
+    await push("screen", { agent: "pj-lead", text: "out 1\nout 2\n  1. Red\n❯ 2. Green", styled: "", format: "text" });
+    expect(rows(), "precondition: the Screen is held on the old screen").toBe(old);
+    expect(pressed(), "the newest screen event ends the line").toBe("");
+  });
+
   test("the screen's Show and the ⋯ menu's Show its input box are one switch; at a dialog every row shows", async () => {
     const { push } = web(lead({ prompt: true }));
     const { target } = await render("pj-lead");

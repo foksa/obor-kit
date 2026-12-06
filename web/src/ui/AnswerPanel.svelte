@@ -8,6 +8,12 @@
   /** The line for a press made while the last one has no answer yet: it is not sent. */
   export const NOT_SENT = "Not sent: the last press has no answer yet.";
 
+  /** How long after serve took a press the panel waits for a screen event before it says the screen has not changed. */
+  export const SCREEN_WAIT_MS = 3000;
+  /** A press's line, after what was pressed: until the first screen event after serve's reply, then after SCREEN_WAIT_MS. */
+  export const WAITING = " · waiting for the screen";
+  export const UNCHANGED = " · sent; the screen has not changed";
+
   // A desktop key's name for the answer verb: 1-9, the arrows, Enter and Esc ("" for any other key).
   const DESKTOP: Record<string, string> = {
     ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Escape: "esc",
@@ -27,8 +33,10 @@
   // as the answer's text; the box stays open while it holds text. answer is bindable and never emptied here: its owner
   // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
   // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
-  // press says serve took it, the panel says what was pressed until the next screen (rows, the screen's rows: a new
-  // read is a new screen). On desktop, with the focus
+  // press says serve took it, the panel says what was pressed until the first screen event after that reply (screens,
+  // the page's count of its stream's screen events: one with the same text counts), whether or not the screen changed;
+  // with none in SCREEN_WAIT_MS it says the press was sent and the screen has not changed, until the next screen event.
+  // On desktop, with the focus
   // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
   // and Esc press too. Buttons draw in the page's tokens, never the terminal's colours.
   import { Button } from "@ui-sdk/svelte/button";
@@ -40,6 +48,7 @@
   interface Props {
     note?: string;
     rows: Row[];
+    screens: number;
     dialog: Dialog | null;
     digits: boolean;
     text: boolean;
@@ -50,7 +59,7 @@
     keysIn?: () => Element | null | undefined;
   }
 
-  let { note = "", rows, dialog, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
+  let { note = "", rows, screens, dialog, digits, text, press, busy = false, answer = $bindable(""), keysIn }: Props = $props();
 
   const choices = $derived(digits && dialog ? dialog.choices : []);
   const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
@@ -63,14 +72,21 @@
   let sending = $state(false);
   const held = $derived(busy || sending);
 
-  // said is the line under the keypad and the screen it was said on: shown until the next screen comes
-  let said = $state.raw<{ what: string; on: Row[] } | null>(null);
-  const saying = $derived(said && said.on === rows ? said.what : "");
+  // said is the line under the keypad and the screen event count it was said at: shown until the next screen event;
+  // late is its line once SCREEN_WAIT_MS passed with no screen event ("": it stays as it is)
+  let said = $state.raw<{ what: string; on: number; late: string } | null>(null);
+  const saying = $derived(said && said.on === screens ? said.what : "");
+  $effect(() => {
+    const s = said;
+    if (!s || !s.late || s.on !== screens) return;
+    const t = setTimeout(() => (said = { ...s, what: s.late, late: "" }), SCREEN_WAIT_MS);
+    return () => clearTimeout(t);
+  });
 
   // send is one press: nothing while held; "what" is said once serve took it.
   async function send(keys: string[], what: string, typed?: string): Promise<boolean> {
     if (held) {
-      said = { what: NOT_SENT, on: rows };
+      said = { what: NOT_SENT, on: screens, late: "" };
       return false;
     }
     sending = true;
@@ -80,7 +96,7 @@
     } finally {
       sending = false;
     }
-    said = ok ? { what: `${what} · waiting for the screen`, on: rows } : null;
+    said = ok ? { what: what + WAITING, on: screens, late: what + UNCHANGED } : null;
     return ok;
   }
 

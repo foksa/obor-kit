@@ -10,7 +10,7 @@
   // since, row with stale as the page read it, and the prompts sent since; none of it survives a reload or a switch of
   // agent). The option sends the prompt with clear; serve's line for a cleared input with nothing typed shows as its
   // refusal, the draft kept. The Answer panel shows dialog's choices (the page reads it once from rows, the screen's
-  // current rows) and presses each key as one send through the answer route, its keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
+  // current rows; screens counts the stream's screen events, which end the panel's line on a press) and presses each key as one send through the answer route, its keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
@@ -35,6 +35,7 @@
     agent: string;
     row: AgentRow | null;
     rows?: Row[];
+    screens?: number;
     dialog?: Dialog | null;
     stale?: string;
     write: Write;
@@ -43,7 +44,7 @@
   }
 
   let {
-    project, agent, row, rows = [], dialog = null, stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
+    project, agent, row, rows = [], screens = 0, dialog = null, stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
   }: Props = $props();
 
   const get = () => writes;
@@ -192,7 +193,7 @@
       <Button class="btn touch" onclick={() => (opened = task)}>Resume {task}…</Button>
     {/if}
   {:else if answeringNow && row}
-    <AnswerPanel note={row.note || ""} {rows} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
+    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} />
   {:else if control === "answer" && row}

@@ -6,8 +6,11 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"obor/internal/app"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -181,6 +184,48 @@ func TestAnswerFromTheWebWhileControlIsOn(t *testing.T) {
 		}
 		if f := r.ownerAnswers(); len(f) != 1 || f[0].Source != wire.PromptWeb {
 			t.Errorf("owner.answer facts %+v, want one with source web", f)
+		}
+	})
+}
+
+// An answer while serve's loop is busy in a slow pass (its disk read held) is not queued behind the pass: the keys go
+// and the reply comes while that pass still waits, with no wait of its own.
+func TestAnswerNotQueuedBehindASlowPass(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		var hold atomic.Bool
+		entered, release := make(chan struct{}, 1), make(chan struct{})
+		r := promptRig(t, func(r *loopRig) {
+			r.disk = &app.Disk{Volume: "/vol/proj", Free: func() (uint64, error) {
+				if hold.Load() {
+					select {
+					case entered <- struct{}{}:
+					default:
+					}
+					<-release
+				}
+				return 40 << 30, nil
+			}}
+		})
+		defer close(release)
+		blockedAt(r, "claude", "question: answer: Which colour do you prefer? (Red · Green · Blue)")
+		hold.Store(true)
+		r.clock.Add(app.DiskEvery) // the next pass reads the disk, and waits there
+		<-entered
+		passes := app.StreamPasses(r.app)
+		at := time.Now()
+		reply, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, []string{port.KeyDown}, "")
+		if took := time.Since(at); took > 300*time.Millisecond {
+			t.Errorf("the answer took %v of the bubble's clock, want no wait of its own (≤ 300 ms)", took)
+		}
+		if err != nil || reply != "ANSWERED pj-rev (down)" {
+			t.Fatalf("answer during a slow pass: %q, %v", reply, err)
+		}
+		if s := r.sentInto("w1:p6"); strings.Join(s, " | ") != "keys down" {
+			t.Errorf("sent into w1:p6: %q, want the key", s)
+		}
+		if n := app.StreamPasses(r.app); n != passes {
+			t.Errorf("%d passes ended during the answer, want the slow one still waiting", n-passes)
 		}
 	})
 }

@@ -31,23 +31,24 @@ export function warning(f: Failure | null, now: number, warnMs = WARN_MS): strin
 }
 
 // Session is what the stream says of one agent: its row (null: none read yet), its last screen event (its text and
-// styled form; null: none read yet), the failure of each read and of the stream itself (null: it answers), and what
-// the views show of them (shown): why each value is stale ("": no warning) and the stream's refusal at its start
-// (null: none shown).
+// styled form; null: none read yet) and how many screen events came (screens: a new one, even with the same text, is
+// a new screen), the failure of each read and of the stream itself (null: it answers), and what the views show of them
+// (shown): why each value is stale ("": no warning) and the stream's refusal at its start (null: none shown).
 export interface Session {
   row: AgentRow | null;
   screen: ScreenText | null;
+  screens: number;
   failed: { status: Failure | null; screen: Failure | null; stream: Failure | null };
   stale: { status: string; screen: string };
   refused: { code: string; text: string } | null;
 }
 
 export const emptySession = (): Session => ({
-  row: null, screen: null, failed: { status: null, screen: null, stream: null }, stale: { status: "", screen: "" }, refused: null,
+  row: null, screen: null, screens: 0, failed: { status: null, screen: null, stream: null }, stale: { status: "", screen: "" }, refused: null,
 });
 
 // applyEvent is s after one stream event at now: any event says the stream answers; a status or a screen is current
-// again; an unavailable makes the read it names fail (the other keeps its state), as the route's contract says. What
+// again (a screen counted); an unavailable makes the read it names fail (the other keeps its state), as the route's contract says. What
 // the views show follows from shown.
 export function applyEvent(s: Session, e: StreamEvent, now: number): Session {
   const failed = { ...s.failed, stream: null };
@@ -55,7 +56,7 @@ export function applyEvent(s: Session, e: StreamEvent, now: number): Session {
     case "status":
       return { ...s, row: e.data as AgentRow, failed: { ...failed, status: null } };
     case "screen":
-      return { ...s, screen: e.data as ScreenText, failed: { ...failed, screen: null } };
+      return { ...s, screen: e.data as ScreenText, screens: s.screens + 1, failed: { ...failed, screen: null } };
     case "unavailable": {
       const u = e.data as Unavailable;
       const why = u.error || u.code || "unavailable";

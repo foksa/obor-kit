@@ -230,7 +230,7 @@
     </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} {dialog} write={page.write} bind:writes={page.writes} />
+  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} screens={session.screens} {dialog} write={page.write} bind:writes={page.writes} />
 </Tabs>
 
 <style>
