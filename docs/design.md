@@ -446,7 +446,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   `/api/v1/agent/messages?…&before=&limit=` is the page of the agent's transcript that ends at `before` (absent: the
   end), its last `limit` rows, naming the session. A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone, and it has no free-text choice and no `question`.
+  dialog's type is the pane's note's alone, and it has no free-text choice and no `question`. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts, and by the port's guard at each pane read) is `blocked`; `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the
   project's `web.control` (`wire.WebControls`, the rule serve admits the write by); screen and messages are the reads'
   (messages: the kind reads chat rows and the transcript is of its format). `can` is permission (the role and the
