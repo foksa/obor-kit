@@ -173,7 +173,8 @@ func resumeReq(b *resumeBody) (wire.Req, error) {
 // status, 503 serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
 // error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
-// once and sends it (answerNudge), so the page sees a screen event after the reply.
+// once and sends it (answerNudge). The nudge and the reply reach the page on separate connections, so that screen may
+// arrive before or after the reply; the page's Answer panel counts screen events from the press.
 func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
 	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
