@@ -422,8 +422,9 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 
 // answerNudge is the agent streams' read at once after an answer obor web took (Server.control): a stream takes
 // after's channel before each poll, and nudge closes the channels of the answered agent's streams, so each polls
-// again at once and sends its screen even unchanged. The page's Answer panel ends its "waiting for the screen" on the
-// first screen event after the reply; the poll interval stays the stream's own.
+// again at once and sends its screen even unchanged. The forced screen may reach the page before or after serve's
+// reply; the page's Answer panel counts screen events from the press, so a press waits for this screen and not for one
+// after the reply; the poll interval stays the stream's own.
 type answerNudge struct {
 	mu   sync.Mutex
 	wait map[string]chan struct{} // by project root and agent: closed at the next answer to that agent
