@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (trial default: owner took the designer's recommendations, `docs/ui/agent-control.md` question form):
+  a tap only selects, Submit always sends (also for one single-choice question); Submit waits until every question
+  has an answer.
 - 2026-12-06 (owner): **the console's scope is capped for v0.51.0**: speed (T-1896), lead first (T-1897), the
   question form from hook data answered by keys only (Claude, OpenCode, agy), one trial, release. Findings after
   T-1896 are batched into one fix wave. Deferred to BACKLOG: answer by hook, Codex hooks, tab jumps, further panel polish.
