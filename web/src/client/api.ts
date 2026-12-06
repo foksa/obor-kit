@@ -1,6 +1,6 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
-  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, EventsPage, Help, MessagesPage, Prompt,
+  AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, MessagesPage, Prompt,
   ProjectsEntry, ProjectView, ScreenText, Setup, TaskDetail, TaskRow,
 } from "./types";
 
@@ -11,6 +11,9 @@ export interface ClientOptions {
   token?: string;
   // onResponse sees every response before its body is read.
   onResponse?: (r: Response) => void;
+  // page is the signal of the page's lifetime, asked at each request: when it aborts, every request still open ends
+  // with it (none: a request ends on its own signal only).
+  page?: () => AbortSignal;
 }
 
 export type Client = ReturnType<typeof createClient>;
@@ -32,7 +35,8 @@ export interface Reply {
 // the answer's body (a success's or a failure's) could not be read. It may have landed; a retry with the same call id gets serve's first answer.
 export const INDETERMINATE = "indeterminate";
 
-// StreamEvent is one server-sent event of /api/v1/agent/stream: its name and its JSON data.
+// StreamEvent is one server-sent event of a stream (/api/v1/agent/stream, /api/v1/feed/stream): its name and its JSON
+// data.
 export interface StreamEvent {
   event: string;
   data: unknown;
@@ -45,8 +49,11 @@ export function createClient(opts: ClientOptions = {}) {
   const token = opts.token || "";
 
   // open is the response to path, ok or not; an answer that never came is a network ApiError (an abort stays itself).
+  // The request ends when its own signal or the page's (opts.page) aborts.
   async function open(path: string, init: RequestInit): Promise<Response> {
     if (token) init.headers = { ...(init.headers as Record<string, string>), Authorization: `Bearer ${token}` };
+    const page = opts.page?.();
+    if (page) init.signal = init.signal ? AbortSignal.any([init.signal, page]) : page;
     let r: Response;
     try {
       r = await fetch(base + path, init);
@@ -141,8 +148,6 @@ export function createClient(opts: ClientOptions = {}) {
     job: (p: string, j: string, s?: AbortSignal) => get<Prompt>(`/api/job?project=${enc(p)}&job=${enc(j)}`, s),
     help: (s?: AbortSignal) => get<Help>("/api/help", s),
     cursor: (p: string, s?: AbortSignal) => get<Cursor>(`/api/cursor?project=${enc(p)}`, s),
-    events: (p: string, since: number, s?: AbortSignal) =>
-      get<EventsPage>(`/api/events?project=${enc(p)}&since=${since}`, s),
     // config sends the owner's staged setup edits; pause pauses or clears the project (model "") or a model.
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),

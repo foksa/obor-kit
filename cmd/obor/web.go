@@ -91,7 +91,7 @@ func webCmd(args []string) int {
 		return 0
 	}
 	// Any other web: the same address again, so the owner's URL stays (an unset port would change); the
-	// page's long poll reconnects.
+	// page's streams reconnect.
 	if err := selfExec(project.KitRoot(project.OSEnv), []string{"web", "--listen", ln.Addr().String()}); err != nil {
 		errf("obor web: following the new obor binary: %v", err)
 		return 1

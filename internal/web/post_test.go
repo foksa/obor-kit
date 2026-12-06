@@ -149,7 +149,7 @@ func TestPostElsewhereIs405(t *testing.T) {
 	spy := &callSpy{}
 	s.Call = spy.call
 	h := s.Handler()
-	for _, url := range []string{"/api/view?project=pj", "/api/setup?project=pj", "/api/projects", "/", "/api/events?project=pj"} {
+	for _, url := range []string{"/api/view?project=pj", "/api/setup?project=pj", "/api/projects", "/", "/api/cursor?project=pj"} {
 		if w := post(h, url, `{}`, DefaultListen); w.Code != http.StatusMethodNotAllowed {
 			t.Errorf("POST %s: %d, want 405", url, w.Code)
 		}

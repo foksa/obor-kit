@@ -1,16 +1,17 @@
-// Live data: a page's read, kept current. A project page holds one /api/events long poll — a record past the cursor
-// reads the page again — and every page reads itself again every few seconds (an agent's pane, serve's connection
-// and a running command log no record). An answer that lands after a later-started read is dropped, so an older read
-// never replaces a newer one.
+// Live data: a page's read, kept current. A project's read follows the list feed's cursor event for its project (no
+// request of its own stays open: the feed is the page's one stream) — a record past the cursor reads the page again —
+// and every page reads itself again every few seconds (an agent's pane, serve's connection and a running command log
+// no record). An answer that lands after a later-started read is dropped, so an older read never replaces a newer one.
 import { follow, takeCursor } from "../client/poll";
 import { api } from "./client";
+import { watchCursor } from "./feed.svelte";
 
 const REFRESH_MS = 5000; // the shown page is read again this often
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 // mark is the live mark in the top bar: on, or why not. It is the worst of every running Live's own state (the
-// sidebar's and the shown page's), so a healthy sidebar never hides a page's failed refresh or lost poll; a stopped
+// sidebar's and the shown page's), so a healthy sidebar never hides a page's failed refresh or lost feed; a stopped
 // Live (a page navigated away from) does not count.
 export const mark = $state<{ state: "on" | "stale" | "off"; text: string }>({ state: "off", text: "" });
 
@@ -73,7 +74,7 @@ export class Live<T> {
     (async () => {
       // The cursor is taken before the first read: a record that lands between the two reads the page again.
       if (this.project) {
-        try { await takeCursor(api, this.project, ctl.signal); } catch { /* kept, or taken by the poll */ }
+        try { await takeCursor(api, this.project, ctl.signal); } catch { /* kept, or taken by follow */ }
       }
       try { await this.read(); } catch { /* shown as the page's error */ }
       if (ctl.signal.aborted) return;
@@ -102,11 +103,11 @@ export class Live<T> {
     }
   }
 
-  // events is the long poll (client/poll): a record past the cursor reads the page again.
+  // events follows the feed's cursor for the project (client/poll): a record past the cursor reads the page again.
   private events(ctl: AbortController) {
     return follow(api, this.project, ctl.signal, {
       read: () => this.read(),
       polling: (ok) => { this.poll = ok; this.mark(); },
-    });
+    }, watchCursor);
   }
 }

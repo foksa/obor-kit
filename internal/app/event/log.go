@@ -233,7 +233,7 @@ func SendsTo(db *sql.DB, agent string, limit int) ([]Record, error) {
 		StepOwnerAnswer, StepOwnerStart, agent, limit)
 }
 
-// Since is the records newer than seq, at most limit, oldest first (the event cursor's long poll).
+// Since is the records newer than seq, at most limit, oldest first.
 func Since(db *sql.DB, seq int64, limit int) ([]Record, error) {
 	return queryRecords(db, recordQuery+" WHERE seq > ? ORDER BY seq LIMIT ?", seq, limit)
 }

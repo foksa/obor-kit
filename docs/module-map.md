@@ -429,7 +429,7 @@ needs-you, records and jobs; every task the store knows (`TaskList`, the tasks p
 dispatch, merge, drop and review facts and the log's activity per task); an agent's sessions (a transcript path and last write, never contents), briefs, lines and
 jobs; a job's text (a `prompts` row). The pages read narrow: `view.LoadTask`, `view.LoadAgent`, `view.LoadSetup`
 and `view.LoadRows` (the v1 agent rows) build only their read's facts (a task, agent or rows read runs no git and no
-ps; setup reads the lane states). `EventsSince` pages the log by seq for the page's long poll. `docs.go` is the docs page's list (`DocCache`: the
+ps; setup reads the lane states). `NewestSeq` is the log's newest seq, a page's cursor. `docs.go` is the docs page's list (`DocCache`: the
 tracked `.md` files `checks.TrackedDocs` reads, each with its first level-1 heading (`DocTitle`), pinned and grouped by
 `BuildDocs`, read again when HEAD, git's index or one of those files moves) and `ReadDoc`, the one read of a doc's text
 (only a path git's index tracks at the read, as a regular file, never out of the root); `docsearch.go` is `Search`, the
@@ -454,7 +454,7 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
 `setup`, `config` and the rest (`run`, `nightly`, `flakes`, `restart`, `lead`, `plugin`,
 `hook`, `whoami`).
 - `web` (`internal/web`): `obor web`'s HTTP server over the read model — the API (`/api/projects`,
-  `/api/view`, `/api/setup`, `/api/task`, `/api/tasks`, `/api/agent`, `/api/job`, `/api/cursor` (the store's newest seq, a page's starting cursor), `/api/events` with a long poll on the store's seq,
+  `/api/view`, `/api/setup`, `/api/task`, `/api/tasks`, `/api/agent`, `/api/job`, `/api/cursor` (the store's newest seq, a page's starting cursor),
   `/api/help`: `help.Commands` and the kit's README sections, read at the request; `/api/docs` and `/api/doc`: the
   markdown files git's index tracks in the main checkout, `view.DocCache` per HEAD, index and each doc's file stat, a
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
@@ -465,7 +465,7 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
   lines over the viewport; SSE polled while a client stays), `/api/v1/agent/messages` (`messages.go`: an agent's
   transcript as chat rows, paged and followed), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`: every
-  project's rows and what needs the owner, one stream), and the writes `/api/v1/agent/prompt`,
+  project's rows, what needs the owner and each project's newest seq, one stream), and the writes `/api/v1/agent/prompt`,
   `/api/v1/agent/interrupt`, `/api/v1/agent/answer`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
   the owner's text typed into an agent's pane, an agent's turn ended, the owner's keys and text at an agent's dialog, a
   stopped agent started, and the owner's word to a lane worker's task, with serve's refusal codes and their statuses,

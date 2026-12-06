@@ -176,3 +176,71 @@ describe("the shell's way to an agent", () => {
     expect(location.hash).toBe("#/a/qx/qx-lead");
   });
 });
+
+// The page's long requests on a stubbed obor web: the page's reads (READS) answer at once, /api/cursor its seq and the
+// others 404, and every other request (the two streams, and any request the page holds open) stays open until aborted.
+// A browser keeps six connections per host: a page holds at most two, and leaving it ends them all.
+
+const READS = ["/api/projects", "/api/agent?", "/api/view?", "/api/v1/agents?", "/api/v1/agent/messages?"];
+
+interface Request { url: string; signal: AbortSignal; open: boolean }
+
+async function counted(hash: string) {
+  stubBrowser();
+  const reqs: Request[] = [];
+  vi.stubGlobal("fetch", vi.fn((url: string, init: RequestInit = {}) => {
+    const r: Request = { url, signal: init.signal!, open: true };
+    reqs.push(r);
+    if (url.startsWith("/api/cursor?")) {
+      r.open = false;
+      return Promise.resolve(new Response(JSON.stringify({ seq: 1 }), { status: 200 }));
+    }
+    if (READS.some((p) => url.startsWith(p))) {
+      r.open = false;
+      return Promise.resolve(new Response(JSON.stringify({ error: "not here" }), { status: 404 }));
+    }
+    init.signal?.addEventListener("abort", () => (r.open = false));
+    if (url === "/api/v1/feed/stream" || url.startsWith("/api/v1/agent/stream?")) return Promise.resolve(sse([], init.signal));
+    return new Promise((_, reject) => init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))));
+  }));
+  location.hash = hash;
+  await new Promise((r) => setTimeout(r, 0));
+  const t = document.body.appendChild(document.createElement("div"));
+  const c = mount(App, { target: t });
+  cleanup = () => {
+    unmount(c);
+    t.remove();
+  };
+  for (let i = 0; i < 10; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    await flush();
+  }
+  return { reqs, open: () => reqs.filter((r) => r.open).map((r) => r.url.split("?")[0]).sort() };
+}
+
+describe("the page's long requests", () => {
+  test("an agent page holds two, the list feed and the agent stream; a project page one, the feed", async () => {
+    const agent = await counted("#/a/pj/pj-lead");
+    expect(agent.reqs.some((r) => r.url.startsWith("/api/agent?")), "precondition: the agent page read its agent").toBe(true);
+    expect(agent.open()).toEqual(["/api/v1/agent/stream", "/api/v1/feed/stream"]);
+    cleanup?.();
+    cleanup = undefined;
+
+    const proj = await counted("#/p/pj");
+    expect(proj.reqs.some((r) => r.url.startsWith("/api/view?")), "precondition: the project page read its view").toBe(true);
+    expect(proj.open()).toEqual(["/api/v1/feed/stream"]);
+  });
+
+  test("pagehide aborts every request the page opened, its streams with them", async () => {
+    const { reqs, open } = await counted("#/a/pj/pj-lead");
+    try {
+      expect(open(), "precondition: the two streams are open").toHaveLength(2);
+      window.dispatchEvent(new Event("pagehide"));
+      await flush();
+      expect(open(), "no request left open").toEqual([]);
+      expect(reqs.filter((r) => !r.signal.aborted).map((r) => r.url), "every request's signal aborted").toEqual([]);
+    } finally {
+      window.dispatchEvent(new Event("pageshow")); // the next test's page lives again
+    }
+  });
+});
