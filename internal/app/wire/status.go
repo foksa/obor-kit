@@ -363,6 +363,10 @@ type AgentStatus struct {
 	// Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
 	// holds it: wire.QuestionReq), only while the pane's Status is blocked. nil: none held, or not blocked.
 	Question *Question `json:"question,omitempty"`
+	// QuestionShown: with Question, a screen read of serve's showed one of its question steps (not the dialog's last
+	// step) while the pane is blocked this time: a proven match, on which alone the agent's row takes Question at the
+	// dialog's last step.
+	QuestionShown bool `json:"question_shown,omitempty"`
 	// Asked is how the agent's last posted question ended, for AskedFor after serve cleared it. nil: none ended in
 	// that time.
 	Asked *QuestionEnd `json:"asked,omitempty"`

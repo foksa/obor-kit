@@ -21,14 +21,23 @@ import (
 // heldQuestion is the question an agent's CLI shows or is about to show (keyed by agent in App.questions): the
 // question as posted (its ID the CLI's call id), the pane the agent ran in when it came, whether that pane was seen
 // blocked since (the hook fires before the dialog draws, so leaving blocked clears it only after a blocked sighting)
-// and when serve took it (UnixNano). checked: the screen check ran for it (questionShownRule; a restarted serve checks
-// again). The exported fields are the state file's (project.QuestionsFile).
+// and when serve took it (UnixNano). The exported fields are the state file's (project.QuestionsFile); the others live
+// in this serve only:
+//   - checked: the screen check ran for it while its pane was blocked (questionShownRule; a restarted serve checks
+//     again);
+//   - restored: the state file kept it unseen, and no screen read of its pane since serve's start showed one of its
+//     questions: it is on no status entry, toast or needs-you, and the screen check keeps it or drops it;
+//   - shown: a screen read showed one of its question steps while its pane is blocked this time (a proven match: the
+//     row takes it on the dialog's last step on that alone, wire.AgentStatus.QuestionShown); cleared when the pane is
+//     not blocked.
 type heldQuestion struct {
-	Q       wire.Question `json:"question"`
-	Pane    string        `json:"pane"`
-	Seen    bool          `json:"seen,omitempty"`
-	Held    int64         `json:"held"`
-	checked bool
+	Q        wire.Question `json:"question"`
+	Pane     string        `json:"pane"`
+	Seen     bool          `json:"seen,omitempty"`
+	Held     int64         `json:"held"`
+	checked  bool
+	restored bool
+	shown    bool
 }
 
 // questionCall answers the socket's question request (wire.QuestionReq; an agent's question hook): the question is held
@@ -65,10 +74,11 @@ func (a *App) questionCall(c wire.QuestionReq) (string, error) {
 }
 
 // sweepQuestions applies the panes' observations to the held questions of p (under mu; after reconcile, so the table
-// is current): a question whose pane is gone, or no longer proves its agent, ends; one whose pane is blocked is seen;
-// one seen whose pane is no longer blocked ends (answered or dismissed) at the moment the pane left blocked. Ends older
-// than wire.AskedFor and send marks older than wire.AnsweredWithin are dropped. Not connected: nothing (no observation
-// says anything).
+// is current): a question whose pane is gone, or no longer proves its agent, ends; one
+// whose pane is blocked is seen; one seen whose pane is no longer blocked ends (answered or dismissed) at the moment the
+// pane left blocked; a restored one waits for the screen check instead. A pane not blocked clears the shown mark. Ends
+// older than wire.AskedFor and send marks older than wire.AnsweredWithin are dropped. Not connected: nothing (no
+// observation says anything).
 func (a *App) sweepQuestions(p *proj) {
 	if !a.connected {
 		return
@@ -77,15 +87,21 @@ func (a *App) sweepQuestions(p *proj) {
 	changed := false
 	for agent, h := range a.questions {
 		o := a.obs[h.Pane]
-		if o == nil || a.projectOf(o.pane) != p {
+		gone := o == nil || a.projectOf(o.pane) != p
+		if !gone {
+			who, ok := p.reg.WhoIs(o.pane)
+			gone = !ok || who != agent
+		}
+		if gone {
 			a.endQuestion(agent, now)
 			changed = true
 			continue
 		}
-		if who, ok := p.reg.WhoIs(o.pane); !ok || who != agent {
-			a.endQuestion(agent, now)
-			changed = true
+		if h.restored {
 			continue
+		}
+		if o.pane.Status != "blocked" {
+			h.shown = false
 		}
 		switch {
 		case o.pane.Status == "blocked" && !h.Seen:
@@ -112,13 +128,17 @@ func (a *App) sweepQuestions(p *proj) {
 
 // endQuestion drops agent's held question (under mu; the caller saves the state file) and keeps how it ended for
 // wire.AskedFor (App.asked): web when serve sent into its pane in the wire.AnsweredWithin before left (the moment the
-// pane left blocked, or now for any other end), terminal otherwise.
+// pane left blocked, or now for any other end), terminal otherwise. A restored one no screen proved is dropped alone:
+// nothing says it was up.
 func (a *App) endQuestion(agent string, left time.Time) {
 	h := a.questions[agent]
 	if h == nil {
 		return
 	}
 	delete(a.questions, agent)
+	if h.restored {
+		return
+	}
 	how := wire.EndedTerminal
 	if at, ok := a.sent[h.Pane]; ok && !at.Before(left.Add(-wire.AnsweredWithin)) {
 		how = wire.EndedWeb
@@ -137,15 +157,16 @@ func (a *App) clearQuestion(agent string) {
 	}
 }
 
-// questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry, nil when it
-// holds none, the pane is another, or the pane is not blocked.
-func (a *App) questionOf(agent string, o *seen) *wire.Question {
+// questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry and whether a
+// screen read showed one of its question steps while the pane is blocked this time (heldQuestion.shown); nil when it
+// holds none, the pane is another, the pane is not blocked, or it is restored and not yet proven on the screen.
+func (a *App) questionOf(agent string, o *seen) (*wire.Question, bool) {
 	h := a.questions[agent]
-	if h == nil || o.pane.Status != "blocked" || h.Pane != o.pane.ID {
-		return nil
+	if h == nil || h.restored || o.pane.Status != "blocked" || h.Pane != o.pane.ID {
+		return nil, false
 	}
 	q := h.Q
-	return &q
+	return &q, h.shown
 }
 
 // askedOf is how agent's last posted question ended, for the status entry (under mu): nil when none ended in the last
@@ -158,11 +179,11 @@ func (a *App) askedOf(agent string, now time.Time) *wire.QuestionEnd {
 	return &end
 }
 
-// heldText is the first question's text of the question held for pane (under mu; "" when none is held for it): the
-// words the owner's toast and a lane worker's needs-you carry.
+// heldText is the first question's text of the question held for pane (under mu; "" when none is held for it, or it
+// is restored and not yet proven on the screen): the words the owner's toast and a lane worker's needs-you carry.
 func (a *App) heldText(pane string) string {
 	for _, h := range a.questions {
-		if h.Pane == pane {
+		if h.Pane == pane && !h.restored {
 			return h.Q.FirstText()
 		}
 	}
@@ -207,8 +228,9 @@ func (a *App) saveQuestions(p *proj) {
 }
 
 // loadQuestions is the held questions root's state file keeps (serve's start): none when there is no file; a file
-// that does not parse is a log line and none. The first sweep drops one whose pane is gone, proves another agent or
-// left blocked; the row's screen check keeps one the dialog no longer shows off the page.
+// that does not parse is a log line and none. One kept unseen is restored: the screen check's first read of its pane
+// keeps it only when it shows one of its questions. The first sweep drops one whose pane is gone, proves another agent
+// or left blocked; the row's screen check keeps one the dialog no longer shows off the page.
 func (a *App) loadQuestions(root string) map[string]*heldQuestion {
 	out := map[string]*heldQuestion{}
 	b, err := os.ReadFile(project.QuestionsFile(root))
@@ -225,7 +247,9 @@ func (a *App) loadQuestions(root string) map[string]*heldQuestion {
 	for agent, h := range out {
 		if h == nil || h.Q.ID == "" || h.Pane == "" {
 			delete(out, agent)
+			continue
 		}
+		h.restored = !h.Seen
 	}
 	return out
 }
@@ -233,9 +257,8 @@ func (a *App) loadQuestions(root string) map[string]*heldQuestion {
 // ruleQuestionShown is the screen check's key in the rule pass.
 const ruleQuestionShown = "question-shown"
 
-// questionShownRule checks once per held question, when its pane is blocked, that the pane's screen shows one of its
-// questions or its last step (agents.QuestionShown), and logs one line naming what the kind's reader read when it does
-// not: the reason the page offers no form for a question serve holds. No toast, no line to the lead.
+// questionShownRule picks one held question per pass for the screen check (checkQuestion): a restored one whose pane is
+// in p (whatever its status), else one not checked whose pane is blocked.
 func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	names := make([]string, 0, len(a.questions))
@@ -248,7 +271,7 @@ func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time)
 	for _, name := range names {
 		held := a.questions[name]
 		o := a.obs[held.Pane]
-		if held.checked || o == nil || o.pane.Status != "blocked" || a.projectOf(o.pane) != p {
+		if o == nil || a.projectOf(o.pane) != p || !(held.restored || !held.checked && o.pane.Status == "blocked") {
 			continue
 		}
 		agent, kind, h = name, o.pane.Agent, *held
@@ -258,40 +281,80 @@ func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time)
 	if agent == "" {
 		return 0, action{}, false
 	}
-	return h.Held, action{after: func(ctx context.Context) {
-		if why := a.questionUnshown(ctx, p, kind, h); why != "" {
-			a.logf("question %s of %s: pane %s is blocked, but its screen shows none of it: %s", h.Q.ID, agent, h.Pane, why)
-		}
-		a.mu.Lock()
-		if cur := a.questions[agent]; cur != nil && cur.Held == h.Held {
-			cur.checked = true
-		}
-		a.mu.Unlock()
-	}}, true
+	return h.Held, action{after: func(ctx context.Context) { a.checkQuestion(ctx, p, agent, kind, h) }}, true
 }
 
-// questionUnshown is why h's pane's screen shows none of h's questions nor its last step ("": it shows one): the screen
-// not read, the kind's reader finding no question dialog in its last port.AnswerScreen rows, or what it read instead.
-func (a *App) questionUnshown(ctx context.Context, p *proj, kind string, h heldQuestion) string {
-	if a.opt.Screen == nil {
-		return ""
+// checkQuestion reads the screen of h's pane once (h is agent's held question as picked; not under mu): a restored h
+// stays held only when the read shows one of its question steps (agents.QuestionShown, the last step aside), else it is
+// dropped with a log line. A read of a question step while the pane is blocked marks it shown. The check of a blocked
+// pane ends: a read that shows h by the row's rule (a question step; the last step when its review lines name h's
+// texts, agents.ReviewNames, or h is shown) is no line, any other one line naming what the kind's reader read: the
+// reason the page offers no form for a question serve holds. No toast, no line to the lead.
+func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h heldQuestion) {
+	seen, why := a.questionRead(ctx, p, kind, h.Pane)
+	asked := h.Q.Asked()
+	at := -1
+	if why == "" {
+		at = agents.QuestionShown(seen, asked)
+		if at < 0 {
+			why = fmt.Sprintf("%s's reader reads a question %q with %d rows (step %d of %d), which is none of its %d",
+				kind, seen.Title, len(seen.Rows), seen.Step, seen.Steps, len(asked))
+		}
 	}
-	text, err := a.opt.Screen(ctx, h.Pane, port.AnswerScreen)
+	step := at >= 0 && at < len(asked)
+	a.mu.Lock()
+	cur := a.questions[agent]
+	if cur == nil || cur.Held != h.Held {
+		a.mu.Unlock()
+		return
+	}
+	if cur.restored && !step {
+		a.endQuestion(agent, a.opt.Now())
+		a.saveQuestions(p)
+		a.mu.Unlock()
+		if why == "" {
+			why = kind + "'s reader reads the dialog's last step"
+		}
+		a.logf("question %s of %s: serve's state file kept it unseen, and pane %s's screen shows none of its questions: "+
+			"dropped (%s)", h.Q.ID, agent, h.Pane, why)
+		return
+	}
+	o := a.obs[cur.Pane]
+	blocked := o != nil && o.pane.Status == "blocked"
+	cur.restored = false
+	cur.shown = cur.shown || step && blocked
+	check := blocked && !cur.checked
+	cur.checked = cur.checked || blocked
+	shown := cur.shown
+	a.mu.Unlock()
+	if at == len(asked) && !shown && !agents.ReviewNames(seen, asked) {
+		why = kind + "'s reader reads the dialog's last step, whose lines name none of its questions, and no read " +
+			"showed one of its questions while the pane is blocked"
+	}
+	if check && why != "" && a.opt.Screen != nil {
+		a.logf("question %s of %s: pane %s is blocked, but its screen shows none of it: %s", h.Q.ID, agent, h.Pane, why)
+	}
+}
+
+// questionRead is the question dialog the kind's reader finds on pane's screen, its last port.AnswerScreen rows, or
+// why none is read: no screen read (none, or an error), no kind serve knows, or no question dialog the reader knows.
+func (a *App) questionRead(ctx context.Context, p *proj, kind, pane string) (agents.ScreenQuestion, string) {
+	if a.opt.Screen == nil {
+		return agents.ScreenQuestion{}, "serve reads no screens"
+	}
+	text, err := a.opt.Screen(ctx, pane, port.AnswerScreen)
 	if err != nil {
-		return "its screen could not be read: " + err.Error()
+		return agents.ScreenQuestion{}, "its screen could not be read: " + err.Error()
 	}
 	k := p.kind(kind)
-	seen, ok := agents.QuestionOnScreen(k, text)
-	switch {
-	case k == nil:
-		return fmt.Sprintf("serve knows no kind %s to read it", Dash(kind))
-	case !ok:
-		return fmt.Sprintf("%s's reader finds no question dialog in its last %d rows (a dialog taller than that, a "+
-			"pane narrower than the reader knows, another dialog, or a drawing the reader does not know)", kind,
-			port.AnswerScreen)
-	case agents.QuestionShown(seen, h.Q.Asked()) < 0:
-		return fmt.Sprintf("%s's reader reads a question %q with %d rows (step %d of %d), which is none of its %d",
-			kind, seen.Title, len(seen.Rows), seen.Step, seen.Steps, len(h.Q.Questions))
+	if k == nil {
+		return agents.ScreenQuestion{}, fmt.Sprintf("serve knows no kind %s to read it", Dash(kind))
 	}
-	return ""
+	seen, ok := agents.QuestionOnScreen(k, text)
+	if !ok {
+		return agents.ScreenQuestion{}, fmt.Sprintf("%s's reader finds no question dialog in its last %d rows (a "+
+			"dialog taller than that, a pane narrower than the reader knows, another dialog, or a drawing the reader "+
+			"does not know)", kind, port.AnswerScreen)
+	}
+	return seen, ""
 }

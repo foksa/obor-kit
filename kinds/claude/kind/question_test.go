@@ -70,7 +70,7 @@ func TestQuestion(t *testing.T) {
 		filepath.Join(captures, "claude-keys-3-3.txt"):    ptr(fruits(true, true, "", 1, false)),
 		filepath.Join(captures, "claude-keys-4-text.txt"): ptr(fruits(true, true, "Kiwi", 4, false)),
 		filepath.Join(captures, "claude-keys-5-down.txt"): ptr(fruits(true, true, "Kiwi", 0, true)),
-		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Answered: true, Review: true, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
+		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Answered: true, Review: true, Reviewed: []string{"Which colour do you prefer?", "Which fruits do you like?"}, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
 			Tabs: []agents.QuestionTab{{Label: "Colour", Answered: true}, {Label: "Fruits", Answered: true}, {Label: "Submit", Review: true}}},
 		filepath.Join(captures, "claude-keys-7-enter2.txt"):       nil,
 		filepath.Join(captures, "claude-rule-rex-4-text4.txt"):    ptr(fruits(true, true, "Kiwi", 4, false)),

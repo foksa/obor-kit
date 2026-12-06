@@ -351,3 +351,118 @@ func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
 		})
 	}
 }
+
+// heldUnseen fails unless serve's state file holds pj-rev's question id with its pane not yet seen blocked.
+func (r *loopRig) heldUnseen(id string) {
+	r.t.Helper()
+	b, err := os.ReadFile(project.QuestionsFile(r.p.Root))
+	if err != nil || !strings.Contains(string(b), id) || strings.Contains(string(b), `"seen"`) {
+		r.t.Fatalf("precondition: the state file holds %s unseen: %s, %v", id, b, err)
+	}
+}
+
+// A question the state file kept unseen (its hook posted it, its pane never seen blocked) is restored only when the
+// first screen read of its pane after the restart shows one of its questions. Its pane idle (the dialog closed while
+// serve was down): it is dropped with one log line, and a later unrelated dialog shows no old question on the entry or
+// in the owner's toast, and nothing ended. Its dialog up: it is held and shown, proven on the screen.
+func TestQuestionRestoredUnseen(t *testing.T) {
+	t.Parallel()
+	const dropped = "question toolu_1 of pj-rev: serve's state file kept it unseen, and pane w1:p6's screen shows none " +
+		"of its questions: dropped"
+	permission, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs",
+		"claude-herdr-permission.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Run("its pane idle, then an unrelated dialog", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRig(t, nil)
+			r.revIs("working")
+			r.mustHold(colourFruits("toolu_1"))
+			r.heldUnseen("toolu_1")
+			r.stop()
+			r.setPane("w1:p6", func(p *port.Pane) { p.Status = "idle" }) // dismissed while serve was down
+			r.start()
+			r.passes()
+			if n := strings.Count(r.out.String(), dropped); n != 1 {
+				t.Errorf("serve log has %d lines %q; want 1:\n%s", n, dropped, r.out.String())
+			}
+			r.tt.SetFrames("w1:p6", testkit.Frame{Screen: string(permission)})
+			r.revIs("blocked")
+			r.passes()
+			if got := r.revQuestion(); got != nil {
+				t.Errorf("an unrelated dialog: the entry carries %+v; want none", got)
+			}
+			for _, n := range r.notifications() {
+				if strings.Contains(n.Body, "Which colour") || strings.Contains(n.Title, "Which colour") {
+					t.Errorf("an unrelated dialog: the toast %+v carries the old question", n)
+				}
+			}
+			if a, _ := r.revEntry(); a.Asked != nil {
+				t.Errorf("a dropped question: the entry says it ended: %+v", a.Asked)
+			}
+			if _, err := os.Stat(project.QuestionsFile(r.p.Root)); !os.IsNotExist(err) {
+				t.Errorf("the state file with no question held: %v; want none", err)
+			}
+		})
+	})
+	t.Run("its dialog up", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := promptRig(t, nil)
+			r.revIs("working")
+			q := colourFruits("toolu_1")
+			r.mustHold(q)
+			r.heldUnseen("toolu_1")
+			r.stop()
+			r.tt.SetFrames("w1:p6", probeFrame(t, "claude-keys-0-open.txt", ""))
+			r.setPane("w1:p6", func(p *port.Pane) { p.Status = "blocked" }) // the dialog drew while serve was down
+			r.start()
+			r.waitFor("the question held again", func() bool { return reflect.DeepEqual(r.revQuestion(), q) })
+			if a, _ := r.revEntry(); !a.QuestionShown {
+				t.Errorf("restored by its screen: the entry's question_shown false; want true")
+			}
+			if strings.Contains(r.out.String(), dropped) {
+				t.Errorf("serve log drops it:\n%s", r.out.String())
+			}
+		})
+	})
+}
+
+// The entry's question_shown says serve's screen read showed one of the held question's question steps while the pane
+// is blocked: the dialog at its first question, yes; first read at the dialog's last step, no (Claude's review names
+// its texts: no log line; OpenCode's Submit page lists none: one line).
+func TestQuestionShownMark(t *testing.T) {
+	t.Parallel()
+	const line = "question toolu_q of pj-rev: pane w1:p6 is blocked, but its screen shows none of it"
+	for _, c := range []struct {
+		name, kind, capture string
+		shown               bool
+		lines               int
+	}{
+		{"Claude's first question", "claude", "claude-keys-0-open.txt", true, 0},
+		{"Claude's review first", "claude", "claude-keys-6-enter.txt", false, 0},
+		{"OpenCode's first question", "opencode", "opencode-keys-0-open.txt", true, 0},
+		{"OpenCode's Submit page first", "opencode", "opencode-keys-7-tab.txt", false, 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, colourFruits("toolu_q"), probeFrame(t, c.capture, ""))
+				r.passes()
+				r.passes()
+				a, _ := r.revEntry()
+				if a.Question == nil || a.Question.ID != "toolu_q" {
+					t.Fatalf("precondition: blocked, the entry carries %+v; want toolu_q", a.Question)
+				}
+				if a.QuestionShown != c.shown {
+					t.Errorf("the entry's question_shown %v; want %v", a.QuestionShown, c.shown)
+				}
+				if n := strings.Count(r.out.String(), line); n != c.lines {
+					t.Errorf("serve log has %d lines %q; want %d:\n%s", n, line, c.lines, r.out.String())
+				}
+			})
+		})
+	}
+}

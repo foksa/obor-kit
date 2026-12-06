@@ -10,6 +10,8 @@ import "strings"
 //   - Answered: the frame marks some question answered (Claude's `☒` tab).
 //   - Review: the dialog's last step, its answers listed for a last Enter (Claude's `Review your answers`, OpenCode's
 //     Submit page): no question is shown, and Rows are its own choices (Claude's `1. Submit answers`, `2. Cancel`).
+//   - Reviewed: on the last step, the question texts its review lists, in order, each one's wrapped rows joined by one
+//     space (Claude's `● Which colour do you prefer?`); none where it lists none (OpenCode's Submit page lists headers).
 //   - Title is the question's text as shown, its wrapped rows joined by one space.
 //   - Multi: the rows carry tick boxes (a multi-select); Rows are its numbered rows in order, at the choices' indent
 //     only, the free row among them, each with its label as shown (a tick box aside) and whether it is ticked.
@@ -27,6 +29,7 @@ type ScreenQuestion struct {
 	Steps    int           `json:"steps,omitempty"`
 	Answered bool          `json:"answered,omitempty"`
 	Review   bool          `json:"review,omitempty"`
+	Reviewed []string      `json:"reviewed,omitempty"`
 	Title    string        `json:"title,omitempty"`
 	Multi    bool          `json:"multi,omitempty"`
 	Rows     []QuestionRow `json:"rows,omitempty"`
@@ -131,6 +134,21 @@ func QuestionAgrees(seen ScreenQuestion, asked []AskedQuestion) bool {
 	}
 	for _, other := range asked[1:] {
 		if showsQuestion(seen, other) {
+			return false
+		}
+	}
+	return true
+}
+
+// ReviewNames: the read is the dialog's last step and its review lines name asked's question texts, each in its place
+// (Reviewed: as many as asked, each a non-empty prefix of its asked text, a trailing `…` aside). A last step that lists
+// no texts (OpenCode's Submit page) names none.
+func ReviewNames(seen ScreenQuestion, asked []AskedQuestion) bool {
+	if !seen.Review || len(asked) == 0 || len(seen.Reviewed) != len(asked) {
+		return false
+	}
+	for i, a := range asked {
+		if !shownPrefix(seen.Reviewed[i], a.Question) {
 			return false
 		}
 	}

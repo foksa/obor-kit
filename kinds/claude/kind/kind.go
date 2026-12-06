@@ -102,7 +102,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
 	case "question":
-		q, ok := Question(in.Rows)
+		q, ok := questionRead(in.Rows)
 		reply = map[string]any{"ok": ok, "question": q}
 	case "deliver":
 		reply = deliver(in.Text, in.Record)
