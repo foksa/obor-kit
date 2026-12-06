@@ -1,0 +1,9 @@
+{
+  "done": {
+    "state": "done"
+  },
+  "partial": {
+    "state": "partial",
+    "why": "not all answers went in"
+  }
+}
