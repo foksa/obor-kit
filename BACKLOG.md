@@ -44,6 +44,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
+- (T-1919, 12-06) The trial's "keypad jumps on every up/down" did not reproduce from captured frames in `web/e2e`:
+  capture a real status + screen sequence of an up/down on herdr (the 1 s poll, herdr's status flicker) and add it as
+  an e2e scenario before the redesign's no-jump work is called done. Lanes made before a `web/package-lock.json`
+  change run with stale `node_modules` (no install in a lane): refresh lanes (`npm ci`) when the lockfile changes.
 - (T-1903, 12-06) The question form rests on three TUI screen readers; every probe round found a reader gap. The live
   question probes (`make conformance TIER=live KIND=question`) run only when named: re-run them on each Claude Code,
   OpenCode or agy version bump (a gap makes the walk go `partial`, not wrong). On herdr agy's open dialog sometimes
