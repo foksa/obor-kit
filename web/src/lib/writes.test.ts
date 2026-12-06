@@ -375,6 +375,18 @@ describe("restoreWrites", () => {
     expect(restoreWrites({ sent }).last, "a save without last").toBe("resume T-02");
   });
 
+  it("a question form's send comes back with its question and answers, so Ask again sends the same; a malformed one comes back as keys alone", () => {
+    const question = { id: "toolu_1", answers: [{ options: [1], text: "" }, { options: [], text: "mine" }] };
+    const saved = (q: unknown) => ({
+      sent: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], question: q }, text: "", callId: "q", state: "pending", reply: "", code: "", why: "", at: 0 } },
+    });
+    const s = restoreWrites(saved(question)).sent["answer pj-lead"];
+    expect(s?.state).toBe("indeterminate");
+    expect(s?.target).toEqual({ kind: "answer", agent: "pj-lead", keys: [], question });
+    const bad = restoreWrites(saved({ id: "toolu_1", answers: [{ options: [-1], text: "" }] })).sent["answer pj-lead"];
+    expect(bad?.target).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
+  });
+
   it("a value that is not saved writes is an empty set", () => {
     expect(restoreWrites(null)).toEqual(emptyWrites());
     expect(restoreWrites({ drafts: 3, sent: [], settled: "x" })).toEqual(emptyWrites());

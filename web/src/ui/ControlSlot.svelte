@@ -1,3 +1,12 @@
+<script lang="ts" module>
+  import type { Form } from "../lib/question";
+
+  // forms is every question form's state for the page's life, by project, agent and question id: a question that
+  // goes away for a poll and comes back, or a switch of agent and back, finds its choices, face and reply as they were.
+  const forms: Record<string, Form> = $state({});
+  const formKey = (project: string, agent: string, id: string) => `${project}\n${agent}\n${id}`;
+</script>
+
 <script lang="ts">
   // ControlSlot is the console's docked bottom: one status line (the send shownSend picks from the project's writes,
   // labelled with its target unless that target's control is on screen) over the one control the agent takes now
@@ -14,11 +23,17 @@
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
+  // At a question the agent asked (the row's question), the panel shows its form: its state is forms' entry for that
+  // question id, its Submit one send of the answers through the same answer target (so keys and the form go one at a
+  // time), and serve's reply to it is recorded on that entry whenever it comes. When the question leaves (the row is
+  // not blocked, or carries another question) the status line says it was answered from here, or that the terminal
+  // closed it while its form showed and nothing was sent (leftLine), until the next status.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AgentRow } from "../client/types";
   import { tick } from "../lib/clock.svelte";
   import { answering, canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
+  import { afterReply, answeredLine, bodyOf, closedLine, leftLine, newForm, questionOf, type Choice } from "../lib/question";
   import type { Dialog } from "../lib/dialog";
   import {
     anyVerb, asking, callId, dismiss, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetKey, targetLabel,
@@ -136,12 +151,72 @@
   const press = async (keys: string[], text?: string) =>
     (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
 
+  // the question form: the row's question, its state here, the state of its send, and its Submit
+  const question = $derived(answeringNow ? questionOf(row) : null);
+  const form = $derived(question ? forms[formKey(project, agent, question.id)] ?? null : null);
+  const asked = $derived.by(() => {
+    const s = sentTo(writes, answerTo);
+    return s?.target.kind === "answer" && s.target.question ? s : null;
+  });
+  const formState = $derived.by(() => {
+    if (form?.sent) return "sent" as const;
+    if (!question || asked?.target.kind !== "answer" || asked.target.question?.id !== question.id) return "open" as const;
+    return asked.state === "pending" ? "sending" as const : asked.state === "indeterminate" ? "unsure" as const : "open" as const;
+  });
+  const setForm = (f: Form) => {
+    if (question) forms[formKey(project, agent, question.id)] = f;
+  };
+  function ask(choices: Choice[]) {
+    if (!question) return;
+    const q = question;
+    setForm({ ...(form ?? newForm(q)), choices });
+    void submit(get, set, write, { kind: "answer", agent, keys: [], question: bodyOf(q, choices) }, "", newId());
+  }
+  // serve's reply to a form's send, recorded on that question's form whenever it comes (Ask again's too)
+  $effect.pre(() => {
+    const s = asked;
+    if (!s || s.target.kind !== "answer" || !s.target.question || s.state === "pending" || s.state === "indeterminate") return;
+    const k = formKey(project, s.target.agent, s.target.question.id);
+    untrack(() => {
+      const f = forms[k];
+      if (!f) return;
+      const next = afterReply(f, s);
+      if (next.sent !== f.sent || next.fallen !== f.fallen) forms[k] = next;
+    });
+  });
+  // left is the status line for a question that left, and the row it was said at: shown until the next status
+  let left = $state.raw<{ text: string; row: AgentRow | null } | null>(null);
+  let lastQ: { agent: string; id: string; n: number } | null = null;
+  $effect.pre(() => {
+    const r = row;
+    const q = question;
+    const a = agent;
+    untrack(() => {
+      if (lastQ && lastQ.agent !== a) lastQ = null;
+      if (lastQ && (r?.status !== "blocked" || (q && q.id !== lastQ.id))) {
+        const k = formKey(project, a, lastQ.id);
+        const s = sentTo(writes, { kind: "answer", agent: a, keys: [] });
+        const pending = !!s && unresolved(writes, s.target) && s.target.kind === "answer" && s.target.question?.id === lastQ.id;
+        const text = leftLine(forms[k] ?? null, lastQ.n, pending, Date.now());
+        left = text ? { text, row: r } : null;
+        lastQ = null;
+      }
+      if (q) lastQ = { agent: a, id: q.id, n: q.questions.length };
+    });
+  });
+  const leftShown = $derived(left && left.row === row ? left.text : "");
+
   const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
   // the owner.
   const shownText = $derived.by(() => {
     if (!shown) return "";
     if (shown.state === "pending") return "sending…";
+    const q = shown.target.kind === "answer" ? shown.target.question : undefined;
+    if (q && shown.state === "done") {
+      return shown.code === "partial" ? shown.reply || "Not all answers went in." : answeredLine(q.answers.length, shown.at);
+    }
+    if (q && shown.state === "refused" && (shown.code === "gone" || shown.code === "busy")) return closedLine(shown.at);
     if (shown.state === "done") return shown.reply || "sent";
     if (shown.target.kind === "start" && shown.code === "stopped") return "The project is stopped: serve starts no agent in it (obor start wakes it).";
     if (shown.state === "indeterminate") {
@@ -162,7 +237,9 @@
 </script>
 
 <div class="slot" data-control={control || undefined} bind:this={slotEl}>
-  {#if shown}
+  {#if leftShown && !(shown && (shown.state === "pending" || shown.state === "indeterminate"))}
+    <p class="out" role="status" data-state="left"><span class="otext">{leftShown}</span></p>
+  {:else if shown}
     {@const label = labelled ? targetLabel(shown.target) + ": " : ""}
     {@const bad = shown.state === "refused" || shown.state === "indeterminate"}
     <p class="out" class:bad role={bad ? "alert" : "status"} data-state={shown.state} data-code={shown.code || undefined}>
@@ -196,7 +273,7 @@
     <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
       free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
-      keysIn={() => slotEl?.parentElement} />
+      keysIn={() => slotEl?.parentElement} {question} {form} {formState} onform={setForm} {ask} />
   {:else if control === "answer" && row}
     <p class="line card-line" data-tone="wait">
       Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it here.{/if}

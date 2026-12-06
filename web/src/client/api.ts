@@ -26,9 +26,11 @@ export class ApiError extends Error {
   }
 }
 
-// Reply is a write's answer: serve's reply line.
+// Reply is a write's answer: serve's reply line. The question form's answer says its state instead: done, or partial
+// (keys went in, not all of them: reply is serve's why).
 export interface Reply {
   reply: string;
+  state?: "done" | "partial";
 }
 
 // INDETERMINATE is the code of a write whose answer could not be had: serve's deadline ended it unanswered (504), or
@@ -122,10 +124,13 @@ export function createClient(opts: ClientOptions = {}) {
   // whose body was lost, or a proxy's page, may follow a call that landed). Only obor web's own JSON refuses.
   async function write(path: string, body: unknown): Promise<Reply> {
     const r = await open(path, postInit(body));
-    let got: { reply?: unknown; error?: unknown; code?: unknown } | null = null;
+    let got: { reply?: unknown; state?: unknown; why?: unknown; error?: unknown; code?: unknown } | null = null;
     try { got = await r.json(); } catch { got = null; }
     if (typeof got !== "object") got = null;
     if (r.ok && typeof got?.reply === "string") return { reply: got.reply };
+    if (r.ok && (got?.state === "done" || got?.state === "partial")) {
+      return { reply: typeof got.why === "string" ? got.why : "", state: got.state };
+    }
     const error = typeof got?.error === "string" ? got.error : null;
     const code = typeof got?.code === "string" ? got.code : null;
     if (!r.ok && (error !== null || code !== null)) {
@@ -187,6 +192,10 @@ export function createClient(opts: ClientOptions = {}) {
     // answer presses keys, in order, at the dialog agent waits at, then types text with Enter ("": none).
     answer: (p: string, agent: string, keys: string[], text: string, call_id: string) =>
       write("/api/v1/agent/answer", { project: p, agent, keys, text, call_id }),
+    // answerQuestion answers the question agent asked (its id) with the form's answers, one per question: serve walks
+    // the dialog key by key. Its reply's state is done or partial.
+    answerQuestion: (p: string, agent: string, question: string, answers: { options: number[]; text: string }[], call_id: string) =>
+      write("/api/v1/agent/answer", { project: p, agent, call_id, question, answers }),
     // start starts a stopped lead or role agent: its recorded session resumed, or a new one with its role's first
     // prompt (fresh).
     start: (b: { project: string; agent: string; fresh?: boolean; call_id: string }) => write("/api/v1/agent/start", b),

@@ -1,6 +1,7 @@
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { dialogChoices } from "../lib/dialog";
+import { PARTIAL, newForm, type Form, type RowQuestion } from "../lib/question";
 import { rows, type Row, type ScreenFormat } from "../lib/sgr";
 import AnswerPanel, { NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING, inTerminal } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
@@ -9,7 +10,8 @@ import { click, flush, stubBrowser } from "./testkit";
 // digits off leaves the keypad alone, the free-text box comes only with text on the choice the row names free (serve's
 // read: Claude's typed free row too, never its review tab), the two "can't be seen" lines, the
 // pressed line (once serve took the press) until the next screen event, or the line that the screen has not changed,
-// presses one at a time, and the desktop keys.
+// presses one at a time, and the desktop keys. The face: the form while the row carries a question whose form is open,
+// else the keys (with Form while the form can come back, or the reason it cannot).
 
 beforeAll(() => stubBrowser());
 
@@ -50,7 +52,10 @@ function held() {
 // render mounts the panel; each press records its keys (and text) and takes the next of answers (none left: serve
 // took it at once).
 async function render(
-  over: { rows: Row[]; digits?: boolean; text?: boolean; free?: number; typed?: boolean; note?: string; answer?: string },
+  over: {
+    rows: Row[]; digits?: boolean; text?: boolean; free?: number; typed?: boolean; note?: string; answer?: string;
+    question?: RowQuestion | null; form?: Form | null; onform?: (f: Form) => void;
+  },
   answers: Promise<boolean>[] = [],
 ) {
   const presses: [string[], string?][] = [];
@@ -394,5 +399,53 @@ describe("AnswerPanel", () => {
     await keydown(document.body, "1");
     await keydown(document.body, "ArrowDown");
     expect(presses).toEqual([[["down"]]]);
+  });
+});
+
+describe("AnswerPanel: the face", () => {
+  const colour: RowQuestion = {
+    id: "face-1",
+    questions: [{ header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] }],
+  };
+  const head = (t: Element) => t.querySelector(".head strong, .qform .head")?.textContent;
+  const formButton = (t: Element) => [...t.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Form");
+
+  test("a question with an open form shows the form and no key goes to the dialog; Keys, Form and a fallen form's reason pick the keys face", async () => {
+    const asked: Form[] = [];
+    const { target, props, presses } = await render({
+      rows: screen("herdr-claude-dialog.txt"), question: colour, onform: (f) => asked.push(f),
+    });
+    expect(target.querySelector(".qform"), "the form").not.toBeNull();
+    expect(target.querySelector(".keypad"), "no keypad under it").toBeNull();
+    expect(head(target)).toBe("Waiting at a question");
+    await keydown(document.body, "2");
+    await keydown(document.body, "ArrowDown");
+    expect(presses, "no key goes to the dialog while the form shows").toEqual([]);
+
+    await click([...target.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Keys"), "Keys");
+    expect(asked.at(-1)?.keys, "Keys asks for the keys face").toBe(true);
+    props.form = { ...newForm(colour), keys: true };
+    await flush();
+    expect(target.querySelector(".qform")).toBeNull();
+    expect(head(target), "the keys face says it waits at a question").toBe("Waiting at a question");
+    expect(target.querySelector(".answer .note"), "no terminal note with a question").toBeNull();
+    expect(choiceButtons(target).length, "the screen's choices").toBeGreaterThan(0);
+    await keydown(document.body, "2");
+    expect(presses, "the keys face presses again").toEqual([[["2"]]]);
+    await click(formButton(target), "Form");
+    expect(asked.at(-1)?.keys, "Form goes back").toBe(false);
+
+    props.form = { ...newForm(colour), fallen: "partial" };
+    await flush();
+    expect(target.querySelector(".qform")).toBeNull();
+    expect(target.querySelector(".reason")?.textContent).toBe(PARTIAL);
+    expect(formButton(target), "no way back to the form").toBeUndefined();
+
+    props.question = null;
+    props.form = null;
+    await flush();
+    expect(head(target), "no question: a dialog").toBe("Waiting at a dialog");
+    expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
+    expect(target.querySelector(".reason")).toBeNull();
   });
 });

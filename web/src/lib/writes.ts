@@ -4,6 +4,7 @@
 import { ApiError, INDETERMINATE, type Client, type Reply } from "../client/api";
 import { refusalText } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
+import type { QuestionAnswers } from "./question";
 
 // callId is a fresh call id: one per send, so serve tells a new send from a retry of the same one.
 export function callId(): string {
@@ -12,14 +13,15 @@ export function callId(): string {
 
 // Target is what a write goes to: a prompt (clear: its input line replaced first) or an interrupt to an agent, a resume
 // to a task, an answer's keys to the
-// dialog an agent waits at (keyed by its agent alone: one answer at a time, whichever keys it pressed; its draft is
+// dialog an agent waits at, or the question form's answers to the question it asked (question; keyed by its agent
+// alone: one answer at a time, whichever keys it pressed or question it answered; its draft is
 // the free-text answer typed for that dialog), a start of a
 // stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
 // belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string; clear?: boolean }
   | { kind: "interrupt"; agent: string }
-  | { kind: "answer"; agent: string; keys: string[] }
+  | { kind: "answer"; agent: string; keys: string[]; question?: QuestionAnswers }
   | { kind: "start"; agent: string; fresh: boolean }
   | { kind: "resume"; task: string };
 
@@ -255,7 +257,8 @@ export const anyVerb = (c: Can): boolean => c.prompt || c.interrupt || c.resume 
 // gone is whether a send's outcome has gone away by now, by the outcomes table, on its own target's fresh row read
 // since its answer: a done send once the agent works or after DONE_MS (an interrupt's on the next status); a refusal
 // once its cause ended (a blocked one by afterBlocked, an answer's not_blocked once the row is not blocked, a pane again,
-// web control on, and serve_down, project-wide, on any fresh status of the project since); never a pending or
+// web control on, a question's gone, busy and mismatch once the row is not blocked, and serve_down, project-wide, on
+// any fresh status of the project since); never a pending or
 // indeterminate one, nor a refusal that only Dismiss clears.
 export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   const seen = ownSeen(ev, s);
@@ -267,7 +270,10 @@ export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   if (s.state !== "refused") return false;
   switch (s.code) {
     case "blocked": return afterBlocked(s, ev, now) === null;
-    case "not_blocked": return !!row && row.status !== "blocked";
+    case "not_blocked":
+    case "gone":
+    case "busy":
+    case "mismatch": return !!row && row.status !== "blocked";
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!row && anyVerb(row.can);
@@ -335,6 +341,18 @@ export function tooLong(text: string, limit: number): boolean {
 // saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 
+// restoredQuestion is a saved question form's answers (null: none, or not that shape).
+function restoredQuestion(v: unknown): QuestionAnswers | null {
+  if (!isRecord(v) || typeof v.id !== "string" || !v.id || !Array.isArray(v.answers)) return null;
+  const answers: QuestionAnswers["answers"] = [];
+  for (const a of v.answers) {
+    if (!isRecord(a) || typeof a.text !== "string" || !Array.isArray(a.options)) return null;
+    if (!a.options.every((o) => Number.isInteger(o) && o >= 0)) return null;
+    answers.push({ options: a.options as number[], text: a.text });
+  }
+  return { id: v.id, answers };
+}
+
 function restoredTarget(v: unknown): Target | null {
   if (!isRecord(v)) return null;
   if (v.kind === "prompt" && typeof v.agent === "string" && v.agent) {
@@ -343,7 +361,10 @@ function restoredTarget(v: unknown): Target | null {
   if (v.kind === "interrupt" && typeof v.agent === "string" && v.agent) return { kind: "interrupt", agent: v.agent };
   if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
     v.keys.every((k) => typeof k === "string")) {
-    return { kind: "answer", agent: v.agent, keys: v.keys as string[] };
+    const question = restoredQuestion(v.question);
+    return question
+      ? { kind: "answer", agent: v.agent, keys: v.keys as string[], question }
+      : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
   }
   if (v.kind === "start" && typeof v.agent === "string" && v.agent) return { kind: "start", agent: v.agent, fresh: v.fresh === true };
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
@@ -399,12 +420,13 @@ export function restoreWrites(data: unknown): Writes {
   return w;
 }
 
-// answerOf is a write's answer as a send's state: serve's reply is done; the indeterminate code, an answer that never
+// answerOf is a write's answer as a send's state: serve's reply is done (a question form's partial reply too, its code
+// partial: keys went in, so it is serve's stored answer, never a refusal); the indeterminate code, an answer that never
 // came (network) or a failure that is no ApiError is indeterminate; any other refusal is refused, with its code's prose.
 export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   try {
     const r = await reply;
-    return { state: "done", reply: r.reply, code: "", why: "" };
+    return { state: "done", reply: r.reply, code: r.state === "partial" ? "partial" : "", why: "" };
   } catch (e) {
     if (!(e instanceof ApiError)) return { state: "indeterminate", reply: "", code: "", why: (e as Error).message };
     const state = e.network || e.code === INDETERMINATE ? "indeterminate" : "refused";
@@ -412,7 +434,7 @@ export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   }
 }
 
-// Write sends text to t with call id (an answer: t's keys, then text when not ""): serve's reply, or the ApiError of a
+// Write sends text to t with call id (an answer: t's keys, then text when not ""; or its question's answers alone): serve's reply, or the ApiError of a
 // refusal or of an answer that never came.
 export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 
@@ -422,7 +444,10 @@ export function writeTo(client: Client, project: string): Write {
     switch (t.kind) {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id, ...(t.clear ? { clear: true } : {}) });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
-      case "answer": return client.answer(project, t.agent, t.keys, text, call_id);
+      case "answer":
+        return t.question
+          ? client.answerQuestion(project, t.agent, t.question.id, t.question.answers, call_id)
+          : client.answer(project, t.agent, t.keys, text, call_id);
       case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });
       case "resume": return client.resume({ project, task: t.task, text, call_id });
     }
