@@ -63,8 +63,10 @@ type Start struct {
 // port.Refused, Locate's line. The pane label put back over another label is said. A failed start is a *StartError,
 // the terminal's error printed: NoShell when the pane never became its shell, NotReady with a hint when the pane shows
 // a trust dialog (Trust too when the terminal accepted a fresh start: the agent runs and holds its first prompt, in
-// its argv; the hint is agents.TrustHint) or a Codex self-update, or the terminal says NotReady. A failed env line is
-// its own error; a failed pane label is a Fail (nothing started). A start reports the confirmed start (serve ends the
+// its argv; the hint is agents.TrustHint) or a Codex self-update, or the terminal says NotReady; Seen the status of the
+// agent of its kind the pane shows after any other failure. A start the terminal counted at blocked (a dialog its
+// first prompt opened) whose pane shows such a startup dialog is that StartError too. A failed env line is its own
+// error; a failed pane label is a Fail (nothing started). A start reports the confirmed start (serve ends the
 // agent's skew entry) and, for a kind whose sessions its transcript names, its session (done).
 func (l *Launcher) Start(ctx context.Context, s Start) error {
 	_, err := l.start(ctx, s)
@@ -130,6 +132,13 @@ func (l *Launcher) start(ctx context.Context, s Start) (port.Pane, error) {
 		if a.ID != "" {
 			s.Pane = a.ID
 		}
+		// A first-prompt start the terminal counts at blocked (a dialog its prompt opened) is read for a startup
+		// dialog: Claude's trust dialog reads blocked too, and it holds the prompt until a person answers it.
+		if a.Status == "blocked" {
+			if se := l.startupDialog(ctx, s, fmt.Errorf("%s in %s is blocked at a startup dialog", s.Agent, s.Pane), true); se != nil {
+				return port.Pane{}, se
+			}
+		}
 		return l.done(ctx, s, a), nil
 	}
 	// A start that lost a race (a live agent in another pane took the name after Locate) is refused for good with
@@ -143,23 +152,38 @@ func (l *Launcher) start(ctx context.Context, s Start) (port.Pane, error) {
 		return port.Pane{}, port.Refused{Line: runsLine(s.Agent, pane, proofName, label)}
 	}
 	l.say("%v", err)
-	// Only a failed start looks at the screen (a started agent's prompt delivery is judged by the terminal alone).
-	screen, _ := l.H.Screen(ctx, s.Pane, 60)
-	if agents.TrustDialog(screen) {
-		// Trust only for a fresh start the terminal accepted: a refused one ran no agent, and a resumed one carries no
-		// first prompt in its argv (its wake is typed once it is up), so the dialog holds nothing it would deliver.
-		return port.Pane{}, &StartError{Err: err, NotReady: true, Trust: port.Accepted(err) && s.Resume == "",
-			Hint: agents.TrustHint(s.Kind, s.Agent, s.Pane)}
-	}
-	k, _ := l.Cfg.Kind(s.Kind)
-	if hint, retry := notReady(screen, k, s.Pane, l.retry(s.Agent, s.Pane, s)); hint != "" {
-		return port.Pane{}, &StartError{Err: err, NotReady: true, Hint: hint, Retry: retry}
+	if se := l.startupDialog(ctx, s, err, port.Accepted(err)); se != nil {
+		return port.Pane{}, se
 	}
 	if port.NotReady(err) {
 		// Started, but waiting at a startup dialog the screen does not name (live 2026-10-13): the agent runs.
 		return port.Pane{}, &StartError{Err: err, NotReady: true, Hint: s.Agent + " waits at a startup dialog in pane " + s.Pane + ": answer it there"}
 	}
-	return port.Pane{}, &StartError{Err: err}
+	se := &StartError{Err: err}
+	// The agent the pane shows after the failed start, if any: the failure names it rather than a pane at its shell.
+	if p, err := l.H.Pane(ctx, s.Pane); err == nil && p.Agent == s.Kind && p.Status != "" && p.Status != "unknown" {
+		se.Seen = p.Status
+	}
+	return port.Pane{}, se
+}
+
+// startupDialog is the StartError of s's start (err the terminal's error, accepted whether the terminal accepted the
+// start) when s.Pane's screen shows a startup dialog: a trust dialog, or one of the kind's own (notReady); nil when it
+// shows neither. Only a failed start, or one the terminal counted at blocked, looks at the screen (a started agent's
+// prompt delivery is judged by the terminal alone).
+func (l *Launcher) startupDialog(ctx context.Context, s Start, err error, accepted bool) *StartError {
+	screen, _ := l.H.Screen(ctx, s.Pane, 60)
+	if agents.TrustDialog(screen) {
+		// Trust only for a fresh start the terminal accepted: a refused one ran no agent, and a resumed one carries no
+		// first prompt in its argv (its wake is typed once it is up), so the dialog holds nothing it would deliver.
+		return &StartError{Err: err, NotReady: true, Trust: accepted && s.Resume == "",
+			Hint: agents.TrustHint(s.Kind, s.Agent, s.Pane)}
+	}
+	k, _ := l.Cfg.Kind(s.Kind)
+	if hint, retry := notReady(screen, k, s.Pane, l.retry(s.Agent, s.Pane, s)); hint != "" {
+		return &StartError{Err: err, NotReady: true, Hint: hint, Retry: retry}
+	}
+	return nil
 }
 
 // agentStart is s as the terminal's agent start takes it: its pane, the agent's name, kind, the kind's program (of

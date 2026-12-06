@@ -168,6 +168,44 @@ func TestStartCases(t *testing.T) {
 				return Pane{}, nil
 			}},
 			ok: true, want: "new", looks: 4, status: "working", starts: 1, cut: 1},
+		{name: "first-prompt start, its reset record, then the agent blocked at a dialog its prompt opened, never working (pending): started with the blocked one",
+			prompt: wake,
+			pane: &memPane{listed: claudeIn("idle", true, "old"), start: func(m *memPane, _ int) (Pane, error) {
+				resetThen(m, claudeIn("unknown", false, "new"), 2, claudeIn("blocked", false, "new"))
+				return pendingAnswer, nil
+			}},
+			ok: true, want: "new", looks: 2, status: "blocked", starts: 1},
+		{name: "first-prompt start, herdr's answer later than Up, its reset record, then the agent blocked (pending): started with the blocked one",
+			prompt: wake, up: bound,
+			pane: &memPane{late: true, listed: claudeIn("idle", true, "old"), start: func(m *memPane, _ int) (Pane, error) {
+				resetThen(m, pendingAnswer, 2, claudeIn("blocked", false, "new"))
+				return Pane{}, nil
+			}},
+			ok: true, want: "new", looks: 2, status: "blocked", starts: 1, cut: 1},
+		{name: "first-prompt start, its reset record, the agent working, then blocked: started with the working one",
+			prompt: wake,
+			pane: &memPane{listed: claudeIn("idle", true, "old"), start: func(m *memPane, _ int) (Pane, error) {
+				resetThen(m, claudeIn("unknown", false, "new"), 2, claudeIn("working", false, "new"))
+				next := m.onLook
+				m.onLook = func(m *memPane) {
+					if next(m); m.looks-m.accepted > 4 {
+						m.listed = claudeIn("blocked", false, "new")
+					}
+				}
+				return pendingAnswer, nil
+			}},
+			ok: true, want: "new", looks: 2, status: "working", starts: 1},
+		{name: "first-prompt start, herdr never answers, only the old agent's stale blocked listed: failed", prompt: wake, up: shortWait,
+			pane: &memPane{late: true, listed: claudeIn("blocked", true, "old"), start: func(*memPane, int) (Pane, error) {
+				return Pane{}, nil
+			}},
+			ok: false, starts: 1, cut: 1, said: "no claude agent came up in w1:p3 within 60ms", end: claudeIn("blocked", true, "old")},
+		{name: "no first prompt, its reset record, then the agent blocked (a startup dialog, pending): failed", up: shortWait,
+			pane: &memPane{listed: claudeIn("idle", true, "old"), start: func(m *memPane, _ int) (Pane, error) {
+				resetThen(m, claudeIn("unknown", false, "new"), 2, claudeIn("blocked", false, "new"))
+				return pendingAnswer, nil
+			}},
+			ok: false, starts: 1, said: "no claude agent came up in w1:p3 within 60ms", end: claudeIn("blocked", false, "new")},
 		{name: "first-prompt start, herdr never answers, only the old agent's stale idle listed: failed", prompt: wake, up: shortWait,
 			pane: &memPane{late: true, listed: claudeIn("idle", true, "old"), start: func(*memPane, int) (Pane, error) {
 				return Pane{}, nil

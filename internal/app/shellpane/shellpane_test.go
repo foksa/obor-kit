@@ -70,8 +70,8 @@ func running(program string, reported bool, p port.Pane) shellpane.Look {
 
 // A start types the kind's program and its argv, each word quoted, at the pane's shell after marking the pane with
 // the agent and its kind, and is up once the program in the foreground reports a status naming the kind: idle, or
-// working on its first prompt. A program that reports blocked waits at a dialog (NotReady at once: Claude's trust
-// dialog); one that reports nothing by the bound may wait at a silent one (NotReady at the bound: Codex's trust
+// working, or blocked at a dialog, on its first prompt. A program that reports blocked with no first prompt, or
+// blocked naming another kind, waits at a startup dialog (NotReady at once: Claude's trust dialog); one that reports nothing by the bound may wait at a silent one (NotReady at the bound: Codex's trust
 // dialog), as may one whose status names another kind; a shell that never gives the foreground up is TimedOut. Each
 // failure after the typing is Accepted. A pane whose shell is not up, or that runs a program, is PaneBusy, nothing
 // marked or typed.
@@ -89,6 +89,11 @@ func TestStart(t *testing.T) {
 		{name: "up", shell: atShell, agent: running("claude", true, idle), typed: true},
 		{name: "working on its first prompt", shell: atShell, prompt: "go", typed: true,
 			agent: running("claude", true, port.Pane{Agent: "claude", Status: "working", Label: "pj-w1"})},
+		{name: "blocked at a dialog its first prompt opened", shell: atShell, prompt: "go", typed: true,
+			agent: running("claude", true, port.Pane{Agent: "claude", Status: "blocked", Note: "question: answer: Which?", Label: "pj-w1"})},
+		{name: "another kind blocked on a first-prompt start", shell: atShell, prompt: "go", typed: true,
+			agent: running("codex", true, port.Pane{Agent: "codex", Status: "blocked"}),
+			check: func(err error) bool { return port.NotReady(err) && port.Accepted(err) }},
 		{name: "trust dialog", shell: atShell, typed: true,
 			agent: running("claude", true, port.Pane{Agent: "claude", Status: "blocked", Note: "permission: trust this folder"}),
 			check: func(err error) bool {

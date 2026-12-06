@@ -38,8 +38,9 @@ func startOf(pane, prompt string, said *lines) port.AgentStart {
 }
 
 // A start with a first prompt that herdr gave up waiting on (its timeout) while the agent works on the prompt is a
-// start: herdr's error and the start said, nothing renamed, herdr keeping no name. An agent blocked at herdr's
-// timeout, or a start without a first prompt whose agent works, is a failed start herdr had accepted.
+// start: herdr's error and the start said, nothing renamed, herdr keeping no name; so is one whose agent is blocked
+// at a dialog its first prompt opened. A start without a first prompt whose agent works is a failed start herdr had
+// accepted.
 func TestStartBusyOnFirstPrompt(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -47,7 +48,7 @@ func TestStartBusyOnFirstPrompt(t *testing.T) {
 		ok                   bool
 	}{
 		{"wake, working at herdr's timeout: started", startWake, "working", true},
-		{"wake, blocked at herdr's timeout: failed", startWake, "blocked", false},
+		{"wake, blocked at herdr's timeout: started", startWake, "blocked", true},
 		{"no wake, working at herdr's timeout: failed as before", "", "working", false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -75,10 +76,10 @@ func TestStartBusyOnFirstPrompt(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || a.ID != "w1:p3" || a.Status != "working" {
-				t.Fatalf("start = %+v, %v; want the agent working in w1:p3", a, err)
+			if err != nil || a.ID != "w1:p3" || a.Status != c.status {
+				t.Fatalf("start = %+v, %v; want the agent %s in w1:p3", a, err, c.status)
 			}
-			if !strings.Contains(said.String(), "pj-l-01 runs in w1:p3 (working on its first prompt): started") {
+			if !strings.Contains(said.String(), "pj-l-01 runs in w1:p3 ("+c.status+" on its first prompt): started") {
 				t.Errorf("said %q, want the start said", said.String())
 			}
 			if f.Pane("w1:p3").Name != "" {

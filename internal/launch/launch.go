@@ -909,8 +909,9 @@ func (l *Launcher) firstPrompt(ctx context.Context, t *target, req Request, sid 
 // outcome is what start's error err means for the launch of t (st the start made): nil, nothing; a fresh start held by
 // a trust dialog (start's Trust) is started, its success path run (done), and returned as the *port.TrustDialog a
 // caller adopts or fails on; any other StartError is the launch's FAIL with evidence, marked project.RetryHint when
-// its line names the command that starts the agent again (st.Again, else a restart); another error is returned as it
-// is. A resumed start at the dialog is NotReady: its wake is not typed, so it failed.
+// its line names the command that starts the agent again (st.Again, else a restart), and naming the agent the pane
+// showed after the failed start (Seen) rather than a pane at its shell; another error is returned as it is. A resumed
+// start at the dialog is NotReady: its wake is not typed, so it failed.
 func (l *Launcher) outcome(ctx context.Context, t *target, st Start, err error) (*port.TrustDialog, error) {
 	var se *StartError
 	switch {
@@ -937,6 +938,9 @@ func (l *Launcher) outcome(ctx context.Context, t *target, st Start, err error) 
 		}
 		return nil, project.RetryHint(l.giveUp(ctx, t, "start failed in %s (%s; run %s again or start it by hand)",
 			t.pane, why, l.retry(t.agent, t.pane, st)))
+	case errors.As(err, &se) && se.Seen != "":
+		return nil, project.RetryHint(l.giveUp(ctx, t, "start failed in %s (a %s agent shows there, %s, though the start did not count it: look at the pane before you run %s again or start it by hand)",
+			t.pane, st.Kind, se.Seen, l.retry(t.agent, t.pane, st)))
 	case errors.As(err, &se):
 		return nil, project.RetryHint(l.giveUp(ctx, t, "start failed in %s (no agent runs there: the pane is at its shell, maybe mid-command: run %s again or start it by hand)",
 			t.pane, l.retry(t.agent, t.pane, st)))

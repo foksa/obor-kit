@@ -15,7 +15,7 @@ var _ port.PaneOps = (*Socket)(nil)
 // (startAgent: a name herdr kept with no live agent behind it is cleared and the start retried within s.Bound),
 // returning once the agent runs in the pane (started), never at a fixed wait (herdr's own answer waits up to 30 s
 // for an agent ready for input, which an agent busy on its first prompt never is); a start with a first prompt whose
-// agent works on it is a start, its launch pending or herdr's call given up on (attempt.counts, busyStart). herdr's
+// agent works on it, or waits at a dialog it opened, is a start, its launch pending or herdr's call given up on (attempt.counts, busyStart). herdr's
 // agent name is neither required nor renamed back (herdr drops it at times and obor addresses the pane by id).
 // s.Env and s.Cwd are not read: the pane's shell has them already (launch's env line). The error matches
 // port.PaneBusy when herdr refused the
@@ -82,13 +82,17 @@ type attempt struct {
 
 // counts is the evidence rule: a listing a is the start's own agent only when it was read
 // after herdr accepted this attempt, is up, and carries herdr's word that the launch is over
-// (a.Launched, herdr's launch_pending gone or interactive_ready) or, for a start with a first prompt, works: herdr
-// keeps such a launch pending while its agent works on the prompt, until its own ~30 s bound (live H-L14: claude and
-// codex working with launch_pending from ~4 s), and an agent that exited, or the old agent's stale idle, is never
-// working. A listing alone, kind and status, is never the proof: before the acceptance herdr may list the old agent,
-// and a launch whose CLI exits leaves no agent at all.
+// (a.Launched, herdr's launch_pending gone or interactive_ready) or, for a start with a first prompt, works on it or
+// waits at a dialog it opened (working, blocked): herdr keeps such a launch pending while its agent is not ready for
+// input, until its own ~30 s bound (live H-L14: claude and codex working with launch_pending from ~4 s; an agent whose
+// first prompt asks a question goes straight to its dialog, blocked, never working). Read after the acceptance,
+// blocked is as safe as working: the stale status herdr may list while the launch is pending is the old agent's idle
+// (herdr's fallback for a known agent with no matching screen), herdr says blocked only while an approval or question
+// dialog is on screen now, and the start ran at an available shell, so the old agent and its dialog were gone; an agent
+// that exited is neither. A listing alone, kind and status, is never the proof: before the acceptance herdr may list
+// the old agent (any status), and a launch whose CLI exits leaves no agent at all.
 func (t attempt) counts(a Pane, s port.AgentStart) bool {
-	return t.accepted && up(a, s) && (a.Launched || s.Prompt != "" && a.Status == "working")
+	return t.accepted && up(a, s) && (a.Launched || s.Prompt != "" && a.Busy())
 }
 
 // launching: a is the record herdr resets s.Pane's agent to when it accepts a start, which no listing of an agent
@@ -201,25 +205,26 @@ func detected(a Pane, s port.AgentStart) bool {
 	return a.ID == s.Pane && a.Agent == s.Kind && a.Launched && a.Status != "" && a.Status != "unknown"
 }
 
-// up: a is an agent of s's kind in its pane, ready for obor: idle or done, or working on its first prompt.
-// Whether it is the start's own agent is the evidence rule's (attempt.counts). herdr's name is no part of it.
+// up: a is an agent of s's kind in its pane, ready for obor: idle or done, or busy on its first prompt (working, or
+// blocked at a dialog the prompt opened). Whether it is the start's own agent is the evidence rule's
+// (attempt.counts). herdr's name is no part of it.
 func up(a Pane, s port.AgentStart) bool {
 	switch {
 	case a.ID != s.Pane || a.Agent != s.Kind:
 		return false
-	case a.Busy() && s.Prompt == "":
-		return false
+	case a.Busy():
+		return s.Prompt != ""
 	}
-	return a.Ready() || a.Status == "working"
+	return a.Ready()
 }
 
 // busyStart: a start that carried a first prompt failed, yet the agent of s.Kind runs in s.Pane and took it (working,
-// or idle/done after a short turn): started, herdr's error and the start said on s.Say. herdr's start succeeds only
+// blocked at a dialog it opened, or idle/done after a short turn): started, herdr's error and the start said on s.Say. herdr's start succeeds only
 // once the agent is ready for input within its 30 s bound, and an agent that works on its first prompt from the
 // outset is not (live: Sonnet and Codex workers busy on their wake at 30 s); herdr then keeps no name for it. The
 // listing counts by the evidence rule of the last attempt t (attempt.counts): a start herdr refused while the old
 // agent was still listed (agent_pane_busy) is no start, however ready that old agent looks; one herdr accepted and
-// gave up on is, once herdr lists its agent launched, or working on the prompt.
+// gave up on is, once herdr lists its agent launched, or busy on the prompt.
 func busyStart(ctx context.Context, h agentCalls, a port.AgentStart, t attempt) (Pane, bool) {
 	p, err := h.read(ctx, a.Pane)
 	if err != nil || !t.counts(p, a) {

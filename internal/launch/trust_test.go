@@ -48,6 +48,33 @@ func TestLaunchHeldByTrustDialog(t *testing.T) {
 		}
 		eqInt(t, len(x.calls("Start")), 1, "one start")
 	})
+	t.Run("a first-prompt start the terminal counts at blocked, the screen with the dialog: the trust result", func(t *testing.T) {
+		t.Parallel()
+		x := setup(t)
+		x.shell("w1:p3", "pj-l-01", "")
+		x.f.Set("w1:p3", func(p *mpane) { p.Screen, p.OnStart = dialog, "blocked" })
+		var out bytes.Buffer
+		l := x.launcher(&out)
+		var reported []string
+		l.Started = func(_ context.Context, agent string) error {
+			reported = append(reported, agent)
+			return nil
+		}
+		s, err := l.Launch(context.Background(), launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "the brief"})
+		if p, perr := x.f.Pane(context.Background(), "w1:p3"); perr != nil || p.Status != "blocked" {
+			t.Fatalf("precondition: the terminal's start counted the agent blocked: %+v, %v", p, perr)
+		}
+		td := port.TrustHeld(err)
+		if td == nil {
+			t.Fatalf("err %v, want a TrustDialog\n%s", err, out.String())
+		}
+		eq(t, td.Hint, trustHint, "hint")
+		eq(t, s.Pane, "w1:p3", "Started's pane")
+		if len(reported) != 1 || reported[0] != "pj-l-01" {
+			t.Errorf("reported starts %q, want pj-l-01's", reported)
+		}
+		eqInt(t, len(x.calls("Start")), 1, "one start")
+	})
 	t.Run("obor restart: RESTARTED, the dialog named", func(t *testing.T) {
 		t.Parallel()
 		x := setup(t)

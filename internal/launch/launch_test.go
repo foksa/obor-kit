@@ -1497,6 +1497,46 @@ func TestStartAgentNeverUp(t *testing.T) {
 		"run obor restart pj-l-01 --fresh --pane w1:p3 again or start it by hand)", "result")
 }
 
+// a start that failed while the pane shows an agent of the start's kind with a status (live: the agent up at a dialog
+// its first prompt opened, the start not counting it) names that status, not a pane at its shell.
+func TestStartFailedWithTheAgentShowing(t *testing.T) {
+	t.Parallel()
+	x := setup(t)
+	x.shell("w1:p3", "pj-l-01", "")
+	x.f.Once("Start", &termErr{op: "start", kind: "timeout", msg: "agent pj-l-01 not ready for input", accepted: true})
+	x.f.Before(func(call string) {
+		if strings.HasPrefix(call, "Start ") {
+			x.f.Set("w1:p3", func(p *mpane) { p.Kind, p.Status = "claude", "blocked" })
+		}
+	})
+	out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "the brief"})
+	eqInt(t, len(x.calls("Start")), 1, "precondition: one start, sent once")
+	if ok {
+		t.Fatalf("a failed start said RESTARTED:\n%s", out)
+	}
+	eq(t, failLine(out), "FAIL start failed in w1:p3 (a claude agent shows there, blocked, though the start did not "+
+		"count it: look at the pane before you run obor restart pj-l-01 --fresh --pane w1:p3 again or start it by hand)", "result")
+	lacks(t, out, "at its shell", "the generic branch's pane at its shell")
+}
+
+// a first-prompt start the terminal counts at blocked (live: a brief whose first step asks a question goes straight to
+// its dialog) is started: RESTARTED, the start reported, no second start.
+func TestStartBlockedOnItsFirstPrompt(t *testing.T) {
+	t.Parallel()
+	x := setup(t)
+	x.shell("w1:p3", "pj-l-01", "")
+	x.f.Set("w1:p3", func(p *mpane) { p.OnStart = "blocked" })
+	out, ok := x.restart(launch.Request{Agent: "pj-l-01", Fresh: true, Prompt: "ask me first"})
+	eqInt(t, len(x.calls("Start")), 1, "one start")
+	if !ok {
+		t.Fatalf("a start blocked at its first prompt's dialog failed:\n%s", out)
+	}
+	if p, err := x.f.Pane(context.Background(), "w1:p3"); err != nil || p.Agent != "claude" || p.Status != "blocked" {
+		t.Errorf("the pane %+v: want the claude blocked at its dialog", p)
+	}
+	restarted(t, last(out), "pj-l-01", "w1:p3", "new")
+}
+
 // the start's command is typed only once the shell has run the env line and is back at its prompt (zsh runs a
 // line with the tty in cooked mode, where a long command typed at once is cut off): the mark it echoes, read on the
 // pane's recent output until it shows, then a start.

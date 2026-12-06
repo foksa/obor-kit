@@ -84,11 +84,12 @@ type Terminal interface {
 // Start is the agent start (port.PaneOps) on a shell pane: s.Program and s.Argv as one command line (CommandLine) typed at
 // the pane's shell, which has the agent's env and cwd already (launch's env line; s.Env and s.Cwd are not read), after
 // the pane is marked with the agent's name and kind. It returns once the agent is up (started): a program other than
-// the shell holds the foreground and reports a status naming s.Kind, idle or done (or working, for a start with a
-// first prompt). The error matches port.PaneBusy when the pane is no available shell (its shell is not up, or a
-// program holds its foreground), and, once the command line was typed, port.Accepted and one of: port.NotReady when
-// the agent reports blocked (a startup dialog: Claude's trust dialog) or a program holds the foreground with no
-// status at the bound (a dialog that reports nothing: Codex's trust dialog; launch reads the screen for it),
+// the shell holds the foreground and reports a status naming s.Kind, idle or done (or working, or blocked at a dialog
+// the prompt opened, for a start with a first prompt). The error matches port.PaneBusy when the pane is no available
+// shell (its shell is not up, or a program holds its foreground), and, once the command line was typed, port.Accepted
+// and one of: port.NotReady when the agent of a start with no first prompt reports blocked (a startup dialog: Claude's
+// trust dialog) or a program holds the foreground with no status at the bound (a dialog that reports nothing: Codex's
+// trust dialog; launch reads the screen for it),
 // port.TimedOut when the shell still holds the foreground at the bound. A shell pane holds no agent names, so no start
 // is refused as port.NameHeld.
 func Start(ctx context.Context, t Terminal, s port.AgentStart) (port.Pane, error) {
@@ -166,19 +167,21 @@ func up(ctx context.Context, t Terminal, s port.AgentStart) (port.Pane, error) {
 }
 
 // started is what l says of s's start: done with the agent's pane once it is up (a program holds the foreground and
-// reports a status naming s.Kind, ready, or working on a first prompt), done with a NotReady error when it reports
-// blocked; not done while no program reports a status there.
+// reports a status naming s.Kind, ready, or busy on a first prompt: working, or blocked at a dialog the prompt
+// opened), done with a NotReady error when it reports blocked with no first prompt (a startup dialog); not done while
+// no program reports a status there. A first-prompt start whose agent is blocked at Claude's trust dialog is up here
+// too: launch reads its screen for that dialog.
 func started(name string, l Look, s port.AgentStart) (port.Pane, bool, error) {
 	if l.Program == "" || !l.Reported {
 		return port.Pane{}, false, nil
 	}
 	p := l.Pane
 	switch {
-	case p.Status == "blocked":
+	case p.Status == "blocked" && (s.Prompt == "" || p.Agent != s.Kind):
 		return port.Pane{}, true, &notReady{fmt.Sprintf("%s: the %s agent in %s is blocked at start (%s)", name, s.Kind, s.Pane, p.Note)}
 	case p.Agent != s.Kind: // a status naming another kind: not this start's agent
 		return port.Pane{}, false, nil
-	case p.Ready(), p.Status == "working" && s.Prompt != "":
+	case p.Ready(), p.Busy() && s.Prompt != "":
 		return p, true, nil
 	}
 	return port.Pane{}, false, nil

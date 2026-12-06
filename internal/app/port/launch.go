@@ -171,6 +171,9 @@ type StartError struct {
 	// "Trust this folder?" dialog: the agent runs and takes its first prompt once a person answers it (Launch's
 	// TrustDialog). A resumed start at the dialog is no Trust: its wake is not delivered, so it is a failed start.
 	Trust bool
+	// Seen is the status of the agent of the start's kind a read of the pane showed after the start failed (blocked,
+	// working, idle …); "": none showed (the pane at its shell, or an agent with no status yet).
+	Seen string
 }
 
 func (e *StartError) Error() string {
