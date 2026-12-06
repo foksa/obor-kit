@@ -1,0 +1,27 @@
+user@host agy-1 % agy --model gemini-4-hydrogen-low --m
+ode accept-edits
+
+  Do not answer them yourself. After my answers, reply with only the letters
+  Q1A, then the colour in capitals, a hyphen, and every fruit I chose or typed
+  in capitals joined by a plus sign, with no spaces.
+
+? Which colour do you prefer?
+? Which fruits do you like?
+
+Question
+────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which colour do you prefer?
+
+  1. Red
+  2. Green
+  3. Blue
+> 4. Write-in...
+
+  Your answer:
+  Purple
+
+
+
+  enter Submit · esc Back
+esc to cancel                             accept-edits · Gemini 4 Hydrogen · low

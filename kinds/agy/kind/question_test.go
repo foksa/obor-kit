@@ -16,7 +16,9 @@ var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata
 // the question probe and its single-question sample (agy's question has no hc or Rex sample): the first of two questions
 // open (step 1 of 2, the cursor on 1, the write-in its free row 4); the multi-select step 2 with its boxes as each key
 // left them and the cursor where the keys moved it; a single question (step 1 of 1), then its write-in's box open empty
-// and holding `Purple`; the box after each answer none.
+// and holding `Purple`; the box after each answer none. From the later probes: a multi-select that is not the last
+// question (step 1 of 2), and a multi-select's write-in box (`enter Submit All · esc Back`) open empty and holding
+// `Kiwi`.
 func TestQuestion(t *testing.T) {
 	k := agy(t, t.TempDir())
 	if !k.Caps().QuestionCall {
@@ -33,6 +35,11 @@ func TestQuestion(t *testing.T) {
 			Cursor: cursor, Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: apple},
 				{Digit: 2, Label: "Banana"}, {Digit: 3, Label: "Cherry", Ticked: cherry}, {Digit: 4, Label: "Write-in..."}}}
 	}
+	fruitsWith := func(edit func(*agents.ScreenQuestion)) *agents.ScreenQuestion {
+		q := fruits(true, false, 4)
+		edit(q)
+		return q
+	}
 	for path, want := range map[string]*agents.ScreenQuestion{
 		filepath.Join(captures, "agy-multi-0-open.txt"):    colour(2, 1, "", false),
 		filepath.Join(captures, "agy-multi-1-2.txt"):       fruits(false, false, 1),
@@ -44,6 +51,11 @@ func TestQuestion(t *testing.T) {
 		filepath.Join(captures, "agy-writein-2-text.txt"):  colour(1, 4, "Purple", true),
 		filepath.Join(captures, "agy-writein-3-enter.txt"): nil,
 		filepath.Join(dialogs, "agy-herdr-question.txt"):   colour(1, 1, "", false),
+		filepath.Join(captures, "agy-multifirst-2-3.txt"): fruitsWith(func(q *agents.ScreenQuestion) {
+			q.Step, q.Rows[2].Ticked, q.Cursor = 1, true, 3
+		}),
+		filepath.Join(captures, "agy-multiwritein-3-4.txt"):    fruitsWith(func(q *agents.ScreenQuestion) { q.Open = true }),
+		filepath.Join(captures, "agy-multiwritein-4-text.txt"): fruitsWith(func(q *agents.ScreenQuestion) { q.Open, q.Typed = true, "Kiwi" }),
 	} {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -57,9 +69,10 @@ func TestQuestion(t *testing.T) {
 			t.Errorf("%s: QuestionOnScreen = %+v (ok %v),\nwant %+v", name, got, ok, *want)
 		}
 	}
-	files, err := filepath.Glob(filepath.Join(captures, "agy-*.txt"))
-	if err != nil || len(files) != 9 {
-		t.Errorf("%d agy captures in %s (%v), want the 9 the table reads", len(files), captures, err)
+	multi, err1 := filepath.Glob(filepath.Join(captures, "agy-multi-[0-9]*.txt"))
+	writein, err2 := filepath.Glob(filepath.Join(captures, "agy-writein-[0-9]*.txt"))
+	if err1 != nil || err2 != nil || len(multi)+len(writein) != 9 {
+		t.Errorf("%d agy captures of the first walks in %s, want the 9 the table reads", len(multi)+len(writein), captures)
 	}
 }
 

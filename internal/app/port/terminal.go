@@ -129,13 +129,22 @@ func AnswerKey(name string) bool {
 // Answerer answers the dialog an agent waits at (Control's PaneControl has it): the owner's keys, and a text, behind
 // one read of the pane.
 type Answerer interface {
-	// Answer is one read of pane, then keys (AnswerKey names) in order, then text typed with Enter ("": none). Refused
-	// before any key: a pane that runs no agent (NotFound), an agent that is not blocked at that read (NotBlocked: a
-	// key into an idle pane types into its input or submits a draft), or check's refusal of the pane as read (nil: no
-	// check). check gets the pane and screen, one read of the pane's screen (its last AnswerScreen lines) for a check
-	// that needs it (the dialog's type when the pane's note names none), made only when called, before any key. sent:
-	// the keys went out (a text alone: it did); an error with sent true is the text's, after the keys.
-	Answer(ctx context.Context, pane string, keys []string, text string, check AnswerCheck) (sent bool, err error)
+	// Answer is one read of pane, then send's keys (AnswerKey names) in order, then its text typed with Enter, or
+	// without it when Bare ("": none). Refused before any key: a pane that runs no agent (NotFound), an agent that is
+	// not blocked at that read (NotBlocked: a key into an idle pane types into its input or submits a draft), or
+	// check's refusal of the pane as read (nil: no check). check gets the pane and screen, one read of the pane's
+	// screen (its last AnswerScreen lines) for a check that needs it (the dialog's type when the pane's note names
+	// none; a question walk's rule), made only when called, before any key. sent: the keys went out (a text alone: it
+	// did); an error with sent true is the text's, after the keys.
+	Answer(ctx context.Context, pane string, send AnswerSend, check AnswerCheck) (sent bool, err error)
+}
+
+// AnswerSend is what one Answer sends: keys (AnswerKey names) in order, then a text typed with Enter after it, or
+// without it when Bare (a multi-select's own text in a kind whose Enter there acts on the row; "": no text).
+type AnswerSend struct {
+	Keys []string
+	Text string
+	Bare bool
 }
 
 // AnswerCheck is an answer's check of the pane as its read found it (Answerer): screen reads the pane's screen once,
@@ -201,9 +210,9 @@ func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, t
 }
 
 // Answer is the answer's rule, the reverse of Prompt's: one read of the pane, which must run an agent blocked at a
-// dialog and pass check (with a read of its screen, when check asks for it); then c's own SendKeys of keys and Write of
-// text with Enter (Answerer). The one read covers every key of the call.
-func (g guarded) Answer(ctx context.Context, pane string, keys []string, text string, check AnswerCheck) (bool, error) {
+// dialog and pass check (with a read of its screen, when check asks for it); then c's own SendKeys of send's keys and
+// Write of its text, with Enter unless Bare (Answerer). The one read covers every key of the call.
+func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check AnswerCheck) (bool, error) {
 	p, err := g.Pane(ctx, pane)
 	switch {
 	case err != nil:
@@ -219,14 +228,14 @@ func (g guarded) Answer(ctx context.Context, pane string, keys []string, text st
 			return false, err
 		}
 	}
-	if len(keys) > 0 {
-		if err := g.PaneOps.SendKeys(ctx, pane, keys...); err != nil {
+	if len(send.Keys) > 0 {
+		if err := g.PaneOps.SendKeys(ctx, pane, send.Keys...); err != nil {
 			return false, err
 		}
 	}
-	if text != "" {
-		if err := g.PaneOps.Write(ctx, pane, text, true); err != nil {
-			return len(keys) > 0, err
+	if send.Text != "" {
+		if err := g.PaneOps.Write(ctx, pane, send.Text, !send.Bare); err != nil {
+			return len(send.Keys) > 0, err
 		}
 	}
 	return true, nil

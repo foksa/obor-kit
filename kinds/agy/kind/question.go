@@ -15,7 +15,7 @@ const writeIn = "Write-in..."
 // of the last two rows that are not blank: agy draws its `esc to cancel` and mode row below it) up to its title row
 // `Question 1/2: Which colour do you prefer?` (Step 1 of Steps 2, the title the text after the colon and the rows that
 // continue it). The hint is `↑/↓ Navigate · … esc Skip` (a choice list: `→ Next`, `← Back`, `space Toggle`, `enter
-// Select` or `enter Submit All` among its keys) or `enter Submit · esc Back` (the free row's text box open: Open, its
+// Select`, `enter Submit` or `enter Submit All` among its keys) or the free row's text box open (boxHint: Open, its
 // text the rows under `Your answer:`, Typed). The numbered rows are those at the first one's indent, the cursor `>`
 // before one (Cursor), tick boxes `[ ]`/`[x]` on a multi-select; the free row is the one labelled `Write-in...`.
 //
@@ -25,7 +25,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	for i, seen := len(rows)-1, 0; i >= 0 && seen < 2; i-- {
 		if t := strings.TrimSpace(rows[i]); t != "" {
 			seen++
-			if (strings.HasPrefix(t, "↑/↓ Navigate · ") && strings.HasSuffix(t, "esc Skip")) || t == "enter Submit · esc Back" {
+			if (strings.HasPrefix(t, "↑/↓ Navigate · ") && strings.HasSuffix(t, "esc Skip")) || boxHint(t) {
 				hint = i
 				break
 			}
@@ -40,7 +40,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	if hint < 0 || top < 0 {
 		return agents.ScreenQuestion{}, false
 	}
-	q := agents.ScreenQuestion{Step: step, Steps: steps, Open: strings.TrimSpace(rows[hint]) == "enter Submit · esc Back"}
+	q := agents.ScreenQuestion{Step: step, Steps: steps, Open: boxHint(strings.TrimSpace(rows[hint]))}
 	title := []string{text}
 	col, box, titled := -1, false, false
 	var typed []string
@@ -90,4 +90,10 @@ func titleRow(r string) (step, steps int, text string) {
 		return 0, 0, ""
 	}
 	return i, n, strings.TrimSpace(text)
+}
+
+// boxHint is the hint of the free row's open text box: `enter Submit · esc Back`, or in a multi-select `enter Submit
+// All · esc Back` (its Enter submits the whole dialog).
+func boxHint(t string) bool {
+	return t == "enter Submit · esc Back" || t == "enter Submit All · esc Back"
 }

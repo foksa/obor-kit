@@ -29,6 +29,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -66,9 +67,10 @@ func questionProbes() {
 	if a := os.Getenv("AGENTS"); a != "" {
 		kinds = strings.Split(a, ",")
 	}
-	pt, err := openTerm("herdr")
+	termName := envOr("QUESTION_TERM", "herdr")
+	pt, err := openTerm(termName)
 	if err != nil {
-		report("SKIP", "QST", "herdr: no throwaway session: "+err.Error(), qstPlan)
+		report("SKIP", "QST", termName+": no throwaway session: "+err.Error(), qstPlan)
 		return
 	}
 	defer pt.end()
@@ -211,16 +213,52 @@ func (q *qrun) open(prompt string) (seen, bool, error) {
 	return s, up, nil
 }
 
-// replied is the answer the turn's reply names (the text after Q<n>A) and the fact saying so, read off the screen for
-// up to 30 s: the answer token, or "" when no reply named one. A hyphen after the mark (a model's Q1A-GREEN) is let
-// through.
+// replyRE is the reply's mark Q<n>A and the answer token after it.
+func replyRE(n int) *regexp.Regexp {
+	return regexp.MustCompile(fmt.Sprintf(`Q%dA[- ]?([A-Z0-9]{3,}(?:-[A-Z0-9+]+)?)`, n))
+}
+
+// replied is the answer the turn's reply names (the text after Q<n>A) and the fact saying so, read off the whole visible
+// screen (a tall pane, hc's, holds it above the last 30 lines) for up to 30 s: the answer token, or "" when no reply
+// named one. A hyphen or a space after the mark (a model's Q1A-GREEN, OpenCode's Q2A PURPLE) is let through.
 func (q *qrun) replied(n int) (string, string) {
-	re := regexp.MustCompile(fmt.Sprintf(`Q%dA-?([A-Z]{3,}(?:-[A-Z+]+)?)`, n))
+	re := replyRE(n)
 	var m [][]string
-	if poll(30*time.Second, func() bool { m = re.FindAllStringSubmatch(q.screen(), -1); return m != nil }) {
+	if poll(30*time.Second, func() bool {
+		s, _ := q.pt.c.Screen(q.ctx(), q.pane, 200)
+		m = re.FindAllStringSubmatch(s, -1)
+		return m != nil
+	}) {
 		return m[len(m)-1][1], "the reply says " + m[len(m)-1][1]
 	}
 	return "", "no reply naming an answer (screen ends " + tail(q.screen(), 3) + ")"
+}
+
+// transcriptReply is the answer the turn's reply names in the agent's transcript, for a terminal whose screen read
+// keeps no scrollback (hc: Claude's reply is out of view once the dialog closes): the transcript_path of a payload the
+// hook saved (Claude's), the last Q<n>A token in it.
+func (q *qrun) transcriptReply(n int) (string, bool) {
+	re := replyRE(n)
+	for _, name := range q.payloads() {
+		b, err := os.ReadFile(filepath.Join(q.box, "cap", name))
+		if err != nil {
+			continue
+		}
+		var p struct {
+			Transcript string `json:"transcript_path"`
+		}
+		if json.Unmarshal(b, &p) != nil || p.Transcript == "" {
+			continue
+		}
+		t, err := os.ReadFile(p.Transcript)
+		if err != nil {
+			continue
+		}
+		if m := re.FindAllStringSubmatch(string(t), -1); m != nil {
+			return m[len(m)-1][1], true
+		}
+	}
+	return "", false
 }
 
 // next is the next prompt's number.
@@ -296,18 +334,224 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 // runRows walks each row of the table for q's kind through walk and reports its verdict against the row's expected
 // answer: the check line is the walk's facts, then the verdict's clause when there is one.
 func (q *qrun) runRows(prefix string) {
+	prefix = q.pt.name + ", " + prefix
 	for _, r := range walkRows {
-		if r.kind != q.kind {
+		if r.kind != q.kind || !rowNamed(r.id) {
 			continue
 		}
 		n := q.next()
-		facts, seen := q.walk(r.probe, r.prompt(n), n, r.steps)
+		facts, seen := q.walk(q.capName(r.probe), r.prompt(n), n, r.steps)
 		status, why := walkVerdict(seen, r.want)
 		if why != "" {
 			facts = append(facts, why)
 		}
 		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
 	}
+	for _, r := range ruleRows {
+		if r.kind != q.kind || !rowNamed(r.id) {
+			continue
+		}
+		f := q.k.Caps().Dialog.Question
+		if r.bare && f.MultiTextBare && q.pt.name == "hc" {
+			report("SKIP", r.id, prefix+"hc types text only with Enter: a multi-select's own text goes in bare", qstPlan)
+			continue
+		}
+		n := q.next()
+		r.probe = q.capName(r.probe)
+		facts, seen := q.ruleWalk(r, n)
+		status, why := walkVerdict(seen, r.want)
+		if why != "" {
+			facts = append(facts, why)
+		}
+		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
+	}
+}
+
+// capName is a probe's name in its captures: the probe on herdr (the first captures' terminal), probe-<terminal> on
+// another, so one row run on each terminal keeps each one's screens.
+func (q *qrun) capName(probe string) string {
+	if q.pt.name == "herdr" {
+		return probe
+	}
+	return probe + "-" + q.pt.name
+}
+
+// rowNamed: QUESTION_ROWS (comma-separated check ids) names id, or is unset (every row).
+func rowNamed(id string) bool {
+	names := os.Getenv("QUESTION_ROWS")
+	return names == "" || slices.Contains(strings.Split(names, ","), id)
+}
+
+// ruleRow is one walk by the answer rule (agents.NextKey) rather than fixed steps: the check id, the kind and probe
+// (captures <kind>-<probe>-…), the prompt for reply number n, the questions it asks and the answers to give, whether a
+// multi-select's own text is among them (bare: Claude types it without Enter, which hc cannot), and the answer the reply
+// must name.
+type ruleRow struct {
+	id, kind, probe string
+	prompt          func(n int) string
+	asked           []agents.AskedQuestion
+	answers         []agents.QuestionAnswer
+	bare            bool
+	want            string
+}
+
+// colourFruits are twoQuestions' questions as the agree rule compares them.
+var colourFruits = []agents.AskedQuestion{
+	{Question: "Which colour do you prefer?", Labels: []string{"Red", "Green", "Blue"}},
+	{Question: "Which fruits do you like?", Labels: []string{"Apple", "Banana", "Cherry"}, Multi: true},
+}
+
+// ruleRows are the walks by the rule, per kind: two questions, an own text in the multi-select where the kind takes one
+// there and in the single choice (the one an Enter-only terminal can send for Claude), and agy's multi-select asked first
+// (left by Right).
+var ruleRows = []ruleRow{
+	{id: "QST-claude-rule", kind: "claude", probe: "rule", asked: colourFruits, bare: true,
+		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		answers: []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}},
+		want:    "GREEN-APPLE+CHERRY+KIWI"},
+	{id: "QST-claude-ruletext", kind: "claude", probe: "ruletext", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
+		want:    "PURPLE-APPLE+CHERRY"},
+	{id: "QST-opencode-rule", kind: "opencode", probe: "rule", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
+		answers: []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}},
+		want:    "GREEN-APPLE+CHERRY+KIWI"},
+	{id: "QST-opencode-ruletext", kind: "opencode", probe: "ruletext", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
+		want:    "PURPLE-APPLE+CHERRY"},
+	{id: "QST-agy-rule", kind: "agy", probe: "rule", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
+		want:    "PURPLE-APPLE+CHERRY"},
+	// an own text whose first character is a digit, per kind: it lands whole (a digit typed alone chooses)
+	{id: "QST-claude-ruledigit", kind: "claude", probe: "ruledigit", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
+		want:    "2TONE-APPLE+CHERRY"},
+	{id: "QST-opencode-ruledigit", kind: "opencode", probe: "ruledigit", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
+		want:    "2TONE-APPLE+CHERRY"},
+	{id: "QST-agy-ruledigit", kind: "agy", probe: "ruledigit", asked: colourFruits,
+		prompt:  func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
+		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
+		want:    "2TONE-APPLE+CHERRY"},
+	{id: "QST-agy-rulefirst", kind: "agy", probe: "rulefirst", asked: []agents.AskedQuestion{colourFruits[1], colourFruits[0]},
+		prompt:  func(n int) string { return fruitsFirst("ask_question", "is_multi_select: true", n) },
+		answers: []agents.QuestionAnswer{{Options: []int{0, 2}}, {Options: []int{1}}},
+		want:    "GREEN-APPLE+CHERRY"},
+}
+
+// ruleWalk opens r's dialog with its prompt and answers it by the rule as serve's walk does: the screen must show the
+// first question untouched (agents.QuestionAgrees); then per action, the rule on the last read (agents.NextKey), the
+// action sent, and reads every 150 ms until it took (agents.KeyTook; up to 5 s, serve's bound is 2 s: each fact names
+// the time it took) or the dialog closed. Never the same action twice on one read. Screens are saved as
+// <kind>-<probe>-<n>-<action>.txt, and the screen at the end as <kind>-<probe>-end.txt when no reply names an
+// answer. The facts and the walkSeen as walk's (Steps: the actions sent).
+func (q *qrun) ruleWalk(r ruleRow, n int) ([]string, walkSeen) {
+	var seen walkSeen
+	s, up, err := q.open(r.prompt(n))
+	if err != nil {
+		seen.Refused = err.Error()
+		return []string{"the prompt was refused: " + err.Error()}, seen
+	}
+	if !up {
+		q.turnEnd(60 * time.Second)
+		kept, valid := q.keep(r.probe)
+		seen.Payloads = valid
+		return []string{"no dialog came up (" + tail(q.screen(), 4) + ")", "payloads: " + orNone(strings.Join(kept, ", "))}, seen
+	}
+	seen.Dialog = true
+	facts := []string{fmt.Sprintf("dialog up, %s (%s)", s, q.shot(r.probe, "0-open", s.screen))}
+	f := q.k.Caps().Dialog.Question
+	read := func() (agents.ScreenQuestion, bool) {
+		text, err := q.pt.c.Screen(q.ctx(), q.pane, port.AnswerScreen)
+		if err != nil {
+			return agents.ScreenQuestion{}, false
+		}
+		return agents.QuestionOnScreen(q.k, text)
+	}
+	var cur agents.ScreenQuestion
+	agree := poll(5*time.Second, func() bool {
+		var ok bool
+		cur, ok = read()
+		return ok && agents.QuestionAgrees(cur, r.asked)
+	})
+	if !agree {
+		facts = append(facts, fmt.Sprintf("the screen does not show the first question untouched (read %+v)", cur))
+	}
+	for i, k := 0, 0; agree && k < 40; k++ {
+		act, ok := agents.NextKey(f, cur, r.asked, r.answers, i)
+		if q.pt.name == "hc" && act.Text != "" {
+			act.Enter = true // hc types text only with Enter, as serve's walk sends it there
+		}
+		if !ok {
+			facts = append(facts, fmt.Sprintf("no action at question %d on the read %+v", i, cur))
+			break
+		}
+		label := fmt.Sprintf("%d-%s", k+1, strings.NewReplacer("(", "", ")", "", "+", "-").Replace(act.String()))
+		if act.Key != "" {
+			err = q.pt.c.SendKeys(q.ctx(), q.pane, act.Key)
+		} else {
+			err = q.pt.c.Write(q.ctx(), q.pane, act.Text, act.Enter)
+		}
+		if err != nil {
+			fact := fmt.Sprintf("%s: refused: %v", label, err)
+			seen.SendErrs = append(seen.SendErrs, fact)
+			facts = append(facts, fact)
+			break
+		}
+		seen.Steps = append(seen.Steps, act.String())
+		start := time.Now()
+		took, closed := false, false
+		for time.Since(start) < 5*time.Second && !took && !closed {
+			time.Sleep(150 * time.Millisecond)
+			next, ok := read()
+			switch {
+			case ok && agents.KeyTook(cur, next, r.asked, i, act):
+				if j := agents.QuestionShown(next, r.asked); j > i {
+					i = j
+				}
+				cur, took = next, true
+			case !ok && q.now().Status != "blocked":
+				closed = true
+			}
+		}
+		ms := time.Since(start).Milliseconds()
+		name := q.shot(r.probe, label, q.screen())
+		switch {
+		case closed:
+			facts = append(facts, fmt.Sprintf("%s: the dialog closed in %d ms (%s)", label, ms, name))
+			seen.ClosedAt = len(seen.Steps)
+		case took:
+			facts = append(facts, fmt.Sprintf("%s: took in %d ms, at question %d (%s)", label, ms, i, name))
+		default:
+			facts = append(facts, fmt.Sprintf("%s: no progress in 5 s (%s)", label, name))
+		}
+		if !took {
+			break
+		}
+	}
+	if seen.ClosedAt == 0 {
+		if err := q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc); err != nil {
+			facts = append(facts, "Escape refused: "+err.Error())
+		}
+		facts = append(facts, "dismissed with Escape")
+	}
+	q.turnEnd(120 * time.Second)
+	answer, said := q.replied(n)
+	if answer == "" {
+		said += " (" + q.shot(r.probe, "end", q.screen()) + ")"
+		if a, ok := q.transcriptReply(n); ok {
+			answer, said = a, said+"; the transcript's reply says "+a
+		}
+	}
+	seen.Answer = answer
+	kept, valid := q.keep(r.probe)
+	seen.Payloads = valid
+	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
 }
 
 // recordHook is the probe's hook for Claude and agy (box/hook.sh): it saves the payload on stdin as

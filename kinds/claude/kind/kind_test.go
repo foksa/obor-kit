@@ -832,7 +832,8 @@ func TestKind(t *testing.T) {
 		NamedSession: true, ProjectPlugin: true, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
 		Skills: true, Transcript: true, Status: agents.StatusTerminal, Messages: true, Chrome: true, DialogCall: true,
 		QuestionCall: true, App: "claude-code", Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
-			Question: agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true}}}) {
+			Question: agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true,
+				MultiLeave: agents.MultiLeaveSubmit, LastStep: true}}}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if k.Vars() != nil || agents.ProjectConfigOf(k) != ".claude/settings.json" || agents.MCPProjectFileOf(k) != ".mcp.json" ||

@@ -1,0 +1,30 @@
+  Q1A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with
+  no spaces.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which colour do you prefer? → Green
+     · Which fruits do you like? → Apple, Cherry
+
+⏺ Q1A-GREEN-APPLE+CHERRY
+
+✻ Crunched for 2s · done 1:26 PM
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /tmp/obc-dlg-2447507048/w/claude-1 | Haiku 5.5 | [AskUserQuest…
+  ⏸ manual mode on

@@ -14,7 +14,9 @@ const ownPlaceholder = "Type your own answer"
 // (one of the last two rows that are not blank: on hc the gutter's last row carries the project's path) up to its
 // `Questions` row. The hint is a single question's `↑↓ select  enter submit  esc dismiss`, or with several questions
 // `⇆ tab` and then `↑↓ select  enter confirm` (a single choice), `↑↓ select  enter toggle` (a multi-select), `enter
-// done  esc close` (the free row's text box open: Open) or `enter submit` alone (the Submit page: Review, no rows). Under
+// done  esc close` (the free row's text box open, Open: every hint that ends `esc close`; a single question's box hint
+// is `enter submit  esc close`, a single choice's among several `⇆ tab  enter confirm  esc close`) or
+// `enter submit` alone (the Submit page: Review, no rows). Under
 // `Questions` sits the tab row when there are several (its current tab drawn in colour alone: Step stays unknown), then
 // the title rows, then the numbered rows at the first one's indent (descriptions sit deeper), tick boxes `[ ]`/`[✓]` on
 // a multi-select. The free row is the last numbered row (OpenCode adds it last; a question that allows no own answer
@@ -50,7 +52,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	h := strings.TrimSpace(inner[hint])
 	tabbed := strings.HasPrefix(h, "⇆ tab")
 	h = strings.TrimSpace(strings.TrimPrefix(h, "⇆ tab"))
-	q := agents.ScreenQuestion{Open: strings.HasPrefix(h, "enter done")}
+	q := agents.ScreenQuestion{Open: strings.HasSuffix(h, "esc close")}
 	var title []string
 	col, tabSeen := -1, !tabbed
 	for _, r := range inner[top+1 : hint] {
@@ -83,10 +85,11 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	return q, true
 }
 
-// questionHint is the question dialog's hint row, `⇆ tab` aside: `↑↓ select …`, `enter done …` or `enter submit …`, each
-// with its `esc` key.
+// questionHint is the question dialog's hint row, `⇆ tab` aside: `↑↓ select …`, `enter done …`, `enter submit …` or
+// `enter confirm …` (a single choice's own-answer box among several), each with its `esc` key.
 func questionHint(t string) bool {
 	t = strings.TrimSpace(strings.TrimPrefix(t, "⇆ tab"))
-	return (strings.HasPrefix(t, "↑↓ select") || strings.HasPrefix(t, "enter done") || strings.HasPrefix(t, "enter submit")) &&
+	return (strings.HasPrefix(t, "↑↓ select") || strings.HasPrefix(t, "enter done") || strings.HasPrefix(t, "enter submit") ||
+		strings.HasPrefix(t, "enter confirm")) &&
 		strings.Contains(t, "esc ")
 }

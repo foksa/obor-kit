@@ -1,0 +1,30 @@
+
+⏺ Answered Claude's questions:
+  ⎿  · Which colour do you prefer? → Green
+     · Which fruits do you like? → 3Kiwi
+
+⏺ Q4A-GREEN-3KIWI
+
+✻ Sautéed for 2s · done 1:27 PM
+
+❯ Use your AskUserQuestion tool to ask me exactly one question: "Which fruits do you like?" (header "Fruits", a
+  multiple-choice question that allows selecting more than one option, multiSelect: true, exactly the options Apple,
+  Banana and Cherry). Do not answer it yourself. After my answer, reply with only the letters Q5A, then the word
+  FRUITS, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no spaces.
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Fruits  ✔ Submit  →
+
+Which fruits do you like?
+
+❯ 1. [✔] Apple
+         Apple
+  2. [ ] Banana
+         Banana
+  3. [ ] Cherry
+         Cherry
+  4. [ ] Type something
+     Submit
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · ↑/↓ to navigate · Esc to cancel

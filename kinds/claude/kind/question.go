@@ -11,9 +11,10 @@ import (
 // web/src/lib/testdata/questions): from its bottom (the last row that is not blank, the session's named rule aside) up
 // to its tab row (`←  ☐ Colour  ☒ Fruits  ✔ Submit  →`; a single question's ` ☐ Colour`), whose `☐`/`☒` marks count its
 // questions (Steps) and mark them answered (`☒`: Answered). The bottom is one of:
-//   - the question's hint (questionHint): the title rows under the tab row (a `│` gutter aside), then the numbered rows
-//     at the first one's indent down to the rule over `N+1. Chat about this`; the free row is the last of them when that
-//     chat row follows (else the row labelled `Type something.`, or `[ ] Type something` in a multi-select), its text
+//   - the question's hint (questionHint; on a narrow pane it wraps onto one more row, `cancel` on an 80-column Rex once
+//     the hint names `ctrl+g to edit in Vim`): the title rows under the tab row (a `│` gutter aside), then the numbered
+//     rows at the first one's indent down to the rule over `N+1. Chat about this`; the free row is the last of them when
+//     that chat row follows (else the row labelled `Type something.`, or `[ ] Type something` in a multi-select), its text
 //     Typed unless it is the placeholder; a multi-select's rows carry tick boxes (`[ ]`, `[✔]`), and its `Submit` row
 //     may hold the cursor `❯` (AtSubmit);
 //   - the review tab: `Review your answers` and its last rows `1. Submit answers` and `2. Cancel` (Review).
@@ -43,6 +44,9 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 			q.Steps++
 		}
 		q.Answered = q.Answered || r == '☒'
+	}
+	if !questionHint(strings.TrimSpace(rows[end])) && end-1 > tab && questionHint(strings.TrimSpace(rows[end-1])) {
+		end-- // the hint wrapped onto one more row
 	}
 	if !questionHint(strings.TrimSpace(rows[end])) {
 		return review(q, rows[tab+1:end+1])

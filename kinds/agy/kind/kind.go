@@ -151,8 +151,10 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
 // setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
 // denials. Dialog: a digit answers its permission and question dialogs; text with Enter picks the selected choice, not
-// its write-in, and its trust dialog is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type
-// of the dialog on a screen's rows (Dialog); question_call: a question dialog read whole (Question).
+// its write-in, whose row opens a text box by its digit (free_opens); Enter in a multi-select submits the whole dialog,
+// its write-in box's too, and Right leaves one before the last question (multi_leave enter); and its trust dialog is
+// unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows (Dialog);
+// question_call: a question dialog read whole (Question).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -160,7 +162,7 @@ func describe() map[string]any {
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "unknown", "inbox": true, "hook_answers": true,
 			"resume": true, "model_arg": true, "app": "antigravity",
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
-				"question": map[string]any{"digits": true}}},
+				"question": map[string]any{"digits": true, "free_opens": true, "multi_leave": "enter"}}},
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME"},

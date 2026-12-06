@@ -16,7 +16,10 @@ var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata
 // capture of the question probe and the single-question samples on hc and Rex: the first question open (no step or
 // cursor in text, the free row empty); the multi-select with its boxes as each key left them; the free row's box open
 // and empty, then holding `Kiwi`, then closed with `Kiwi` ticked; the Submit page a review with no rows; the chat after
-// the answer none; hc's and Rex's single question (hc's path on the gutter's last row aside).
+// the answer none; hc's and Rex's single question (hc's path on the gutter's last row aside). From the later probes: a
+// single question's own-answer box (`enter submit  esc close`) open empty and holding `jade`, the Submit page after a
+// single choice that is the last of several, and a single choice's own-answer box among several (`⇆ tab  enter confirm
+// esc close`) open empty.
 func TestQuestion(t *testing.T) {
 	k := opencode(t, t.TempDir())
 	if !k.Caps().QuestionCall {
@@ -34,6 +37,12 @@ func TestQuestion(t *testing.T) {
 			Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: apple}, {Digit: 2, Label: "Banana"},
 				{Digit: 3, Label: "Cherry", Ticked: cherry}, {Digit: 4, Label: label, Ticked: ticked}}}
 	}
+	singleWith := func(edit func(*agents.ScreenQuestion)) *agents.ScreenQuestion {
+		q := single
+		q.Rows = append([]agents.QuestionRow(nil), single.Rows...)
+		edit(&q)
+		return &q
+	}
 	for path, want := range map[string]*agents.ScreenQuestion{
 		filepath.Join(captures, "opencode-keys-0-open.txt"):   &single,
 		filepath.Join(captures, "opencode-keys-1-2.txt"):      fruits(false, false, "", false, false),
@@ -46,6 +55,12 @@ func TestQuestion(t *testing.T) {
 		filepath.Join(captures, "opencode-keys-8-enter2.txt"): nil,
 		filepath.Join(dialogs, "opencode-hc-question.txt"):    &single,
 		filepath.Join(dialogs, "opencode-rex-question.txt"):   &single,
+		filepath.Join(captures, "opencode-textone-1-4.txt"):   singleWith(func(q *agents.ScreenQuestion) { q.Open = true }),
+		filepath.Join(captures, "opencode-textone-2-text.txt"): singleWith(func(q *agents.ScreenQuestion) {
+			q.Open, q.Typed, q.Rows[3].Label = true, "jade", "jade"
+		}),
+		filepath.Join(captures, "opencode-lastsingle-4-2.txt"): {Review: true},
+		filepath.Join(captures, "opencode-carry-1-4.txt"):      singleWith(func(q *agents.ScreenQuestion) { q.Open = true }),
 	} {
 		b, err := os.ReadFile(path)
 		if err != nil {
@@ -59,9 +74,9 @@ func TestQuestion(t *testing.T) {
 			t.Errorf("%s: QuestionOnScreen = %+v (ok %v),\nwant %+v", name, got, ok, *want)
 		}
 	}
-	files, err := filepath.Glob(filepath.Join(captures, "opencode-*.txt"))
+	files, err := filepath.Glob(filepath.Join(captures, "opencode-keys-*.txt"))
 	if err != nil || len(files) != 9 {
-		t.Errorf("%d OpenCode captures in %s (%v), want the 9 the table reads", len(files), captures, err)
+		t.Errorf("%d OpenCode captures of the first walk in %s (%v), want the 9 the table reads", len(files), captures, err)
 	}
 }
 

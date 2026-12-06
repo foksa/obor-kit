@@ -71,14 +71,28 @@ func TestWalkVerdict(t *testing.T) {
 	}
 }
 
-// The table's rows are the four walks, each complete: an id, the kind and probe it captures under, a prompt that names
-// the reply's mark, steps with distinct labels, and the expected answer the observed replies gave.
+// The table's rows are the walks (the first four, then the probes P1-P5), each complete: an id, the kind and probe it
+// captures under, a prompt that names the reply's mark, steps with distinct labels, and the expected answer its steps
+// mean.
 func TestWalkRowsAreComplete(t *testing.T) {
 	want := map[string]string{
 		"QST-claude-keys":   "GREEN-APPLE+CHERRY+KIWI",
 		"QST-agy-multi":     "GREEN-APPLE+CHERRY",
 		"QST-agy-writein":   "PURPLE",
 		"QST-opencode-keys": "GREEN-APPLE+CHERRY+KIWI",
+		// the probes P1-P5 (docs/research/question-form-advice.md): each the answer its steps mean
+		"QST-claude-tabopt":       "GREEN-APPLE+CHERRY",
+		"QST-claude-tabtext":      "GREEN-APPLE+KIWI",
+		"QST-claude-digitone":     "2TONE",
+		"QST-claude-digitmulti":   "GREEN-3KIWI",
+		"QST-claude-multione":     "FRUITS-APPLE+CHERRY",
+		"QST-claude-textamong":    "PURPLE-APPLE",
+		"QST-opencode-textone":    "JADE",
+		"QST-opencode-digittext":  "2TONE",
+		"QST-opencode-lastsingle": "GREEN-APPLE+CHERRY",
+		"QST-agy-multifirst":      "GREEN-APPLE+CHERRY",
+		"QST-agy-multiwritein":    "GREEN-APPLE+KIWI",
+		"QST-agy-writeinfirst":    "PURPLE-APPLE",
 	}
 	if len(walkRows) != len(want) {
 		t.Fatalf("%d rows, want %d", len(walkRows), len(want))
@@ -110,7 +124,9 @@ func TestWalkRowsVerdict(t *testing.T) {
 		colour, fruits, _ := strings.Cut(r.want, "-")
 		wrong := map[string]string{"another colour": "BLUE" + strings.TrimPrefix(r.want, colour), "another answer": r.want + "X"}
 		if fruits != "" {
-			wrong["a fruit missing"] = colour + "-" + fruits[:strings.LastIndex(fruits, "+")]
+			if cut := strings.LastIndex(fruits, "+"); cut > 0 {
+				wrong["a fruit missing"] = colour + "-" + fruits[:cut]
+			}
 			wrong["an extra fruit"] = r.want + "+BANANA"
 			wrong["no fruits"] = colour
 		}

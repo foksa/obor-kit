@@ -447,8 +447,8 @@ func TestDialog(t *testing.T) {
 }
 
 // Question is the question call: the request carries the rows, the reply's read comes back whole with ok; ok false is
-// no read. The manifest's question_call is Caps.QuestionCall (absent: false), and its question facts' multi_text_bare
-// is DialogFacts.MultiTextBare.
+// no read. The manifest's question_call is Caps.QuestionCall (absent: false), and its question facts (multi_text_bare,
+// free_opens, multi_leave, last_step) are DialogFacts'; a multi_leave the rule does not know is none.
 func TestQuestion(t *testing.T) {
 	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"question":{"step":1,"steps":2,"title":"Which?",`+
 		`"multi":true,"rows":[{"digit":1,"label":"Red","ticked":true},{"digit":2,"label":"Type something"}],"free":2,`+
@@ -478,10 +478,18 @@ func TestQuestion(t *testing.T) {
 		t.Errorf("ok false: Question = %+v, %v; want none", q, ok)
 	}
 	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","question_call":true,`+
-		`"caps":{"dialog":{"question":{"digits":true,"text":true,"multi_text_bare":true}}}}`), "exit 1")
+		`"caps":{"dialog":{"question":{"digits":true,"text":true,"multi_text_bare":true,"free_opens":true,`+
+		`"multi_leave":"tab","last_step":true}}}}`), "exit 1")
 	k2, err := plugin.Cache("stub", stubCmd, t.TempDir())
-	if err != nil || !k2.Caps().QuestionCall || !k2.Caps().Dialog.Question.MultiTextBare {
-		t.Errorf("a manifest with question_call and multi_text_bare: Caps %+v (%v), want both", k2.Caps(), err)
+	wantFacts := agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true, FreeOpens: true,
+		MultiLeave: agents.MultiLeaveTab, LastStep: true}
+	if err != nil || !k2.Caps().QuestionCall || k2.Caps().Dialog.Question != wantFacts {
+		t.Errorf("a manifest with question_call and the question facts: Caps %+v (%v), want them all", k2.Caps(), err)
+	}
+	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","caps":{"dialog":{"question":{"multi_leave":"space"}}}}`),
+		"exit 1")
+	if k3, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || k3.Caps().Dialog.Question.MultiLeave != "" {
+		t.Errorf("multi_leave space: %q (%v), want none (the rule leaves no multi-select)", k3.Caps().Dialog.Question.MultiLeave, err)
 	}
 }
 

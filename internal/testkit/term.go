@@ -87,6 +87,7 @@ type Term struct {
 	panes  []port.Pane
 	names  map[string]string           // by pane: the terminal's own name of its agent
 	screen map[string]string           // by pane: its visible text (Screen, Recent, Styled)
+	frames map[string][]Frame          // by pane: the frames still to come, one per key press or write (SetFrames)
 	info   map[string]port.ProcessInfo // by pane: its process info
 	stream *termStream                 // the live stream (nil: none)
 	calls  []Call
@@ -97,7 +98,8 @@ type Term struct {
 
 // NewTerm is an empty terminal.
 func NewTerm() *Term {
-	return &Term{names: map[string]string{}, screen: map[string]string{}, info: map[string]port.ProcessInfo{}}
+	return &Term{names: map[string]string{}, screen: map[string]string{}, frames: map[string][]Frame{},
+		info: map[string]port.ProcessInfo{}}
 }
 
 // Add puts p in the table (a pane of that id is replaced) and sends its created event.
@@ -160,6 +162,39 @@ func (t *Term) SetName(id, name string) { t.mu.Lock(); t.names[id] = name; t.mu.
 
 // SetScreen sets what pane id shows (Screen, Recent and Styled answer it).
 func (t *Term) SetScreen(id, text string) { t.mu.Lock(); t.screen[id] = text; t.mu.Unlock() }
+
+// Frame is one screen of a pane's framed run (SetFrames): its text and, when Status is set, the pane's status from then
+// on (sent as its status event).
+type Frame struct {
+	Screen, Status string
+}
+
+// SetFrames gives pane id a run of screens, the TUI's answer to each key: the pane shows frames[0] now, and each
+// SendKeys or Write into it that the terminal takes shows the next frame (one per call, however many keys it sends);
+// after the last frame the screen stays.
+func (t *Term) SetFrames(id string, frames ...Frame) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.frames[id] = frames
+	t.advance(id)
+}
+
+// advance shows pane id's next frame, when it has one (under mu).
+func (t *Term) advance(id string) {
+	fs := t.frames[id]
+	if len(fs) == 0 {
+		return
+	}
+	f := fs[0]
+	t.frames[id] = fs[1:]
+	t.screen[id] = f.Screen
+	if f.Status == "" {
+		return
+	}
+	if p, ok := t.edit(id, func(p *port.Pane) { p.Status = f.Status }); ok {
+		t.send(port.Event{Kind: port.EventStatus, Pane: id, Status: p.Status, Agent: p.Agent, New: p})
+	}
+}
 
 // SetInfo sets pane id's process info (ProcessInfo answers it).
 func (t *Term) SetInfo(id string, info port.ProcessInfo) {
@@ -316,14 +351,25 @@ func (t *Term) text(c Call) (string, error) {
 	return t.screen[c.Pane], nil
 }
 
-// Write logs text typed into pane (submit: with Enter).
+// Write logs text typed into pane (submit: with Enter); a framed pane shows its next frame (SetFrames).
 func (t *Term) Write(_ context.Context, pane, text string, submit bool) error {
-	return t.call(Call{Op: OpWrite, Pane: pane, Text: text, Submit: submit})
+	return t.took(Call{Op: OpWrite, Pane: pane, Text: text, Submit: submit})
 }
 
-// SendKeys logs keys sent to pane.
+// SendKeys logs keys sent to pane; a framed pane shows its next frame (SetFrames).
 func (t *Term) SendKeys(_ context.Context, pane string, keys ...string) error {
-	return t.call(Call{Op: OpKeys, Pane: pane, Keys: keys})
+	return t.took(Call{Op: OpKeys, Pane: pane, Keys: keys})
+}
+
+// took logs c, a key press or a write, and when the hook lets it through shows c's pane's next frame.
+func (t *Term) took(c Call) error {
+	if err := t.call(c); err != nil {
+		return err
+	}
+	t.mu.Lock()
+	t.advance(c.Pane)
+	t.mu.Unlock()
+	return nil
 }
 
 // Prompt logs text typed to the agent in pane (clear: its input line cleared first); began is false only when the

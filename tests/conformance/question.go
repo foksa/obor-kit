@@ -79,6 +79,84 @@ var walkRows = []walkRow{
 			{label: "enter2", keys: []string{keyEnter}},
 		},
 		want: "GREEN-APPLE+CHERRY+KIWI"},
+	// P1: Claude's Tab leaves a multi-select tab, from an option row and from the text row, keeping the ticks.
+	{id: "QST-claude-tabopt", kind: "claude", probe: "tabopt",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "2", keys: []string{"2"}}, {label: "1", keys: []string{"1"}}, {label: "3", keys: []string{"3"}},
+			{label: "tab", keys: []string{"tab"}}, {label: "enter", keys: []string{keyEnter}}},
+		want: "GREEN-APPLE+CHERRY"},
+	{id: "QST-claude-tabtext", kind: "claude", probe: "tabtext",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "2", keys: []string{"2"}}, {label: "1", keys: []string{"1"}}, {label: "text", text: "Kiwi"},
+			{label: "tab", keys: []string{"tab"}}, {label: "enter", keys: []string{keyEnter}}},
+		want: "GREEN-APPLE+KIWI"},
+	// P2: Claude's own answer whose first character is a digit, in a single choice and in a multi-select.
+	{id: "QST-claude-digitone", kind: "claude", probe: "digitone",
+		prompt: func(n int) string { return oneQuestion("AskUserQuestion", n) },
+		steps:  []step{{label: "text", text: "2Tone"}, {label: "enter", keys: []string{keyEnter}}},
+		want:   "2TONE"},
+	{id: "QST-claude-digitmulti", kind: "claude", probe: "digitmulti",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "2", keys: []string{"2"}}, {label: "text", text: "3Kiwi"}, {label: "down", keys: []string{"down"}},
+			{label: "enter", keys: []string{keyEnter}}, {label: "enter2", keys: []string{keyEnter}}},
+		want: "GREEN-3KIWI"},
+	// P3: Claude's one multi-select question alone, and an own text in a single choice among several: review or on.
+	{id: "QST-claude-multione", kind: "claude", probe: "multione",
+		prompt: func(n int) string { return oneMulti("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "1", keys: []string{"1"}}, {label: "3", keys: []string{"3"}},
+			{label: "down4", keys: []string{"down", "down", "down", "down"}}, {label: "enter", keys: []string{keyEnter}},
+			{label: "enter2", keys: []string{keyEnter}}},
+		want: "FRUITS-APPLE+CHERRY"},
+	{id: "QST-claude-textamong", kind: "claude", probe: "textamong",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "text", text: "Purple"}, {label: "enter", keys: []string{keyEnter}}, {label: "1", keys: []string{"1"}},
+			{label: "down4", keys: []string{"down", "down", "down", "down"}}, {label: "enter2", keys: []string{keyEnter}},
+			{label: "enter3", keys: []string{keyEnter}}},
+		want: "PURPLE-APPLE"},
+	// P4: OpenCode's own text in a single choice through the free row's digit (a text starting with j, and one with a
+	// digit), and a single choice as the last of several.
+	{id: "QST-opencode-textone", kind: "opencode", probe: "textone",
+		prompt: func(n int) string { return oneQuestion("question", n) },
+		steps:  []step{{label: "4", keys: []string{"4"}}, {label: "text", text: "jade"}, {label: "enter", keys: []string{keyEnter}}},
+		want:   "JADE"},
+	{id: "QST-opencode-digittext", kind: "opencode", probe: "digittext",
+		prompt: func(n int) string { return oneQuestion("question", n) },
+		steps:  []step{{label: "4", keys: []string{"4"}}, {label: "text", text: "2Tone"}, {label: "enter", keys: []string{keyEnter}}},
+		want:   "2TONE"},
+	{id: "QST-opencode-lastsingle", kind: "opencode", probe: "lastsingle",
+		prompt: func(n int) string { return fruitsFirst("question", "multiple: true", n) },
+		steps: []step{{label: "1", keys: []string{"1"}}, {label: "3", keys: []string{"3"}}, {label: "tab", keys: []string{"tab"}},
+			{label: "2", keys: []string{"2"}}, {label: "enter", keys: []string{keyEnter}}},
+		want: "GREEN-APPLE+CHERRY"},
+	// P5: agy's multi-select that is not the last question, a write-in inside a multi-select, and a write-in on a
+	// question that is not the last.
+	{id: "QST-agy-multifirst", kind: "agy", probe: "multifirst",
+		prompt: func(n int) string { return fruitsFirst("ask_question", "is_multi_select: true", n) },
+		steps: []step{{label: "1", keys: []string{"1"}}, {label: "3", keys: []string{"3"}}, {label: "right", keys: []string{"right"}},
+			{label: "2", keys: []string{"2"}}},
+		want: "GREEN-APPLE+CHERRY"},
+	{id: "QST-agy-multiwritein", kind: "agy", probe: "multiwritein",
+		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
+		steps: []step{{label: "2", keys: []string{"2"}}, {label: "1", keys: []string{"1"}}, {label: "4", keys: []string{"4"}},
+			{label: "text", text: "Kiwi"}, {label: "enter", keys: []string{keyEnter}}, {label: "enter2", keys: []string{keyEnter}}},
+		want: "GREEN-APPLE+KIWI"},
+	{id: "QST-agy-writeinfirst", kind: "agy", probe: "writeinfirst",
+		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
+		steps: []step{{label: "4", keys: []string{"4"}}, {label: "text", text: "Purple"}, {label: "enter", keys: []string{keyEnter}},
+			{label: "1", keys: []string{"1"}}, {label: "enter2", keys: []string{keyEnter}}},
+		want: "PURPLE-APPLE"},
+}
+
+// oneMulti is the prompt for one multi-select question with the options Apple, Banana, Cherry; multi names the kind's
+// multi-select field.
+func oneMulti(tool, multi string, n int) string {
+	return fmt.Sprintf("Use your %s tool to ask me exactly one question: \"Which fruits do you like?\" (header \"Fruits\", a multiple-choice question that allows selecting more than one option, %s, exactly the options Apple, Banana and Cherry). Do not answer it yourself. After my answer, reply with only the letters Q%dA, then the word FRUITS, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no spaces.", tool, multi, n)
+}
+
+// fruitsFirst is twoQuestions with the multi-select asked first and the single choice last (the reply's order stays
+// the colour, then the fruits).
+func fruitsFirst(tool, multi string, n int) string {
+	return fmt.Sprintf("Use your %s tool to ask me two questions in one single call: first \"Which fruits do you like?\" (header \"Fruits\", a multiple-choice question that allows selecting more than one option, %s, exactly the options Apple, Banana and Cherry); second \"Which colour do you prefer?\" (header \"Colour\", single choice, exactly the options Red, Green and Blue). Do not answer them yourself. After my answers, reply with only the letters Q%dA, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no spaces.", tool, multi, n)
 }
 
 // oneQuestion is the prompt for one single-choice question with the options Red, Green, Blue through the kind's tool.

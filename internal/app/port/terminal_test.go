@@ -204,7 +204,7 @@ func TestAnswerKey(t *testing.T) {
 // nothing (sent false); an agent blocked at that read gets every key in order and then the text with Enter, with no
 // read between them. A check that reads the screen gets the pane's last AnswerScreen lines, read after the pane and
 // before the first key; one that does not reads none. Keys that fail send no text (sent false); a text that fails after
-// the keys is sent true.
+// the keys is sent true. A bare text goes without Enter.
 func TestControlAnswer(t *testing.T) {
 	t.Parallel()
 	readErr := errors.New("hc terminal.get: no core answered")
@@ -256,7 +256,7 @@ func TestControlAnswer(t *testing.T) {
 			if !ok {
 				t.Fatal("Control's PaneControl is no Answerer")
 			}
-			sent, err := a.Answer(ctx, "t1", []string{KeyDown, "4"}, "Purple", tc.check)
+			sent, err := a.Answer(ctx, "t1", AnswerSend{Keys: []string{KeyDown, "4"}, Text: "Purple"}, tc.check)
 			if sent != tc.sent {
 				t.Errorf("Answer sent %v, want %v", sent, tc.sent)
 			}
@@ -275,14 +275,20 @@ func TestControlAnswer(t *testing.T) {
 	}
 	// Keys alone send no text; a text alone sends no keys.
 	keysOnly := &fakeOps{pane: blocked}
-	if sent, err := Control(keysOnly).(Answerer).Answer(ctx, "t1", []string{"1"}, "", nil); !sent || err != nil ||
+	if sent, err := Control(keysOnly).(Answerer).Answer(ctx, "t1", AnswerSend{Keys: []string{"1"}}, nil); !sent || err != nil ||
 		strings.Join(keysOnly.sent, " | ") != "read | keys 1" {
 		t.Errorf("keys alone: sent %v, %v, calls %q; want read, keys 1", sent, err, keysOnly.sent)
 	}
 	textOnly := &fakeOps{pane: blocked}
-	if sent, err := Control(textOnly).(Answerer).Answer(ctx, "t1", nil, "Purple", nil); !sent || err != nil ||
+	if sent, err := Control(textOnly).(Answerer).Answer(ctx, "t1", AnswerSend{Text: "Purple"}, nil); !sent || err != nil ||
 		strings.Join(textOnly.sent, " | ") != "read | write Purple +enter" {
 		t.Errorf("text alone: sent %v, %v, calls %q; want read, the text with enter", sent, err, textOnly.sent)
+	}
+	// A bare text goes without Enter.
+	bare := &fakeOps{pane: blocked}
+	if sent, err := Control(bare).(Answerer).Answer(ctx, "t1", AnswerSend{Text: "Kiwi", Bare: true}, nil); !sent || err != nil ||
+		strings.Join(bare.sent, " | ") != "read | write Kiwi" {
+		t.Errorf("a bare text: sent %v, %v, calls %q; want read, the text without enter", sent, err, bare.sent)
 	}
 }
 
