@@ -89,11 +89,17 @@ func questionProbes() {
 		}
 		switch kind {
 		case "claude":
-			q.claude()
+			if q.rowsNamed() {
+				q.claude()
+			}
+			q.claudeHooks()
 		case "agy":
 			q.agy()
 		case "opencode":
-			q.opencode()
+			if q.rowsNamed() {
+				q.opencode()
+			}
+			q.opencodeHooks()
 		default:
 			report("SKIP", "QST-"+kind, kind+": no question probe for this kind", qstPlan)
 		}
@@ -213,9 +219,9 @@ func (q *qrun) open(prompt string) (seen, bool, error) {
 	return s, up, nil
 }
 
-// replyRE is the reply's mark Q<n>A and the answer token after it.
+// replyRE is the reply's mark Q<n>A and the answer token after it (its parts joined by hyphens).
 func replyRE(n int) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`Q%dA[- ]?([A-Z0-9]{3,}(?:-[A-Z0-9+]+)?)`, n))
+	return regexp.MustCompile(fmt.Sprintf(`Q%dA[- ]?([A-Z0-9]{3,}(?:-[A-Z0-9+]+)*)`, n))
 }
 
 // replied is the answer the turn's reply names (the text after Q<n>A) and the fact saying so, read off the whole visible
@@ -290,6 +296,20 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 	seen.Dialog = true
 	facts := []string{fmt.Sprintf("dialog up, %s, first line %q (%s); payloads saved by then: %s", s, firstDialogLine(s.screen),
 		q.shot(probe, "0-open", s.screen), orNone(strings.Join(q.payloads(), ", ")))}
+	facts = append(facts, q.sendSteps(probe, steps, &seen)...)
+	q.turnEnd(120 * time.Second)
+	answer, said := q.replied(n)
+	seen.Answer = answer
+	kept, valid := q.keep(probe)
+	seen.Payloads = valid
+	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
+}
+
+// sendSteps sends steps into the open dialog one at a time, saving the screen after each as
+// <kind>-<probe>-<i>-<label>.txt, and stops when the dialog closed (no dialog line on screen and the pane not blocked);
+// when no step closed it, Escape. Its facts per step; seen gets each refused send and the step that closed the dialog.
+func (q *qrun) sendSteps(probe string, steps []step, seen *walkSeen) []string {
+	var facts []string
 	refused := func(st step, what string, err error) {
 		fact := fmt.Sprintf("%s: %s refused: %v", st.label, what, err)
 		seen.SendErrs = append(seen.SendErrs, fact)
@@ -323,12 +343,7 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 		}
 		facts = append(facts, "dismissed with Escape after the last step")
 	}
-	q.turnEnd(120 * time.Second)
-	answer, said := q.replied(n)
-	seen.Answer = answer
-	kept, valid := q.keep(probe)
-	seen.Payloads = valid
-	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
+	return facts
 }
 
 // runRows walks each row of the table for q's kind through walk and reports its verdict against the row's expected
@@ -374,6 +389,21 @@ func (q *qrun) capName(probe string) string {
 		return probe
 	}
 	return probe + "-" + q.pt.name
+}
+
+// rowsNamed: QUESTION_ROWS names a key walk or a rule walk of q's kind (their agent starts with the recording hook).
+func (q *qrun) rowsNamed() bool {
+	for _, r := range walkRows {
+		if r.kind == q.kind && rowNamed(r.id) {
+			return true
+		}
+	}
+	for _, r := range ruleRows {
+		if r.kind == q.kind && rowNamed(r.id) {
+			return true
+		}
+	}
+	return false
 }
 
 // rowNamed: QUESTION_ROWS (comma-separated check ids) names id, or is unset (every row).
@@ -637,7 +667,8 @@ func (q *qrun) agy() {
 // ---- OpenCode ----
 
 // ocProbePlugin is the probe's OpenCode plugin (box/plugin/index.js; %q: the box): it saves every execute.before call
-// as a line of cap/execute-before.jsonl and changes nothing; the verdict counts only the line that is a question call.
+// as a line of cap/execute-before.jsonl, and the server's form events as cap/events.jsonl, and changes nothing; the
+// verdict counts only the line that is a question call.
 const ocProbePlugin = `import fs from "node:fs";
 const box = %q;
 
@@ -646,6 +677,13 @@ async function setup(ctx) {
     fs.appendFileSync(box + "/cap/execute-before.jsonl",
       JSON.stringify({ tool: call.tool, id: call.id, sessionID: call.sessionID, input: call.input }) + "\n");
   });
+  if (typeof ctx.event?.subscribe === "function") {
+    (async () => {
+      for await (const e of ctx.event.subscribe({ types: ["form.created", "form.replied", "form.cancelled"] })) {
+        fs.appendFileSync(box + "/cap/events.jsonl", JSON.stringify({ type: e.type, location: e.location ?? null, data: e.data }) + "\n");
+      }
+    })().catch(() => {});
+  }
 }
 
 export default { id: "obor.question-probe", setup };

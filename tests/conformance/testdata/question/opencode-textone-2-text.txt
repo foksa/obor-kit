@@ -1,4 +1,4 @@
-     → Asked 1 question
+
 
 
 
@@ -19,11 +19,11 @@
   ┃  Which colour do you prefer?
   ┃
   ┃  1. Red
-  ┃     Red
+  ┃     The colour red
   ┃  2. Green
-  ┃     Green
+  ┃     The colour green
   ┃  3. Blue
-  ┃     Blue
+  ┃     The colour blue
   ┃  4. jade
   ┃
   ┃  enter submit  esc close
