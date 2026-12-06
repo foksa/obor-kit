@@ -1,10 +1,10 @@
 <script lang="ts">
-  // WaitRow is one agent waiting for the owner in a project's "Needs you": the agent, its role and lane, since when,
-  // its note (the pane's, or serve's why), and the one action (waitAction: Answer, Resume or Reply), a link to its
-  // console.
+  // WaitRow is one agent waiting on the owner in a project's "Needs you" (blocked at a dialog: the needs-you dot) or
+  // "Waiting for you" (a recorded wait: the waiting dot): the agent, its role and lane, since when, its note (the
+  // pane's, or serve's why), and the one action (waitAction: Answer, Resume or Reply), a link to its console.
   import type { Waiting } from "../client/types";
   import { href } from "../lib/route";
-  import { roleName, waitAction } from "../lib/format";
+  import { NEEDS_YOU, WAITING, roleName, waitAction } from "../lib/format";
   import Dot from "./Dot.svelte";
   import AgentLink from "./AgentLink.svelte";
   import Note from "./Note.svelte";
@@ -18,7 +18,7 @@
 
 <div class="wrow" data-agent={w.agent}>
   <div class="whead">
-    <Dot tone="wait" title="waiting for you" />
+    {#if w.blocked}<Dot state="needs-you" title={NEEDS_YOU} />{:else}<Dot state="waiting" title={WAITING} />{/if}
     <AgentLink {project} agent={w.agent} />
     <span class="muted small">{roleName(w.role)}{#if w.lane} · <span class="mono">{w.lane}</span>{/if}</span>
     <span class="end">

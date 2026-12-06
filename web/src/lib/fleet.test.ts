@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import Note from "../ui/Note.svelte";
-import { fleetRoles, projectState, waitingText, waitingTitle } from "./fleet";
+import { fleetRoles, needsYouOf, ownerWaitsOf, projectState, waitingState, waitingText, waitingTitle } from "./fleet";
 import type { ProjectsEntry } from "../client/types";
 
 // project is one /api/projects row: up, free and quiet unless a test says otherwise.
@@ -37,24 +37,47 @@ describe("the nav's project state", () => {
   });
 });
 
-describe("the agents waiting for you", () => {
-  const blocked = { agent: "pj-lead", role: "lead", since: 1000 };
-  it("make a project with nothing else in it needs-you, not free", () => {
-    const quiet = project();
-    expect(projectState(quiet)).toBe("free");
-    const p = project({ waiting: [blocked] });
-    expect(p.needs_you).toBe(0);
+describe("the agents waiting on you", () => {
+  const blocked = { agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, since: 1000 };
+  const ownerWait = { agent: "pj-lead", role: "lead", waits: "owner", waits_since: 1000, waits_why: "pick a layout", since: 1000 };
+  it("a lead's recorded wait alone makes the project waiting, not needs-you, and counts in no Needs you", () => {
+    expect(projectState(project()), "precondition: quiet is free").toBe("free");
+    const p = project({ waiting: [ownerWait] });
+    expect(projectState(p)).toBe("waiting");
+    expect(needsYouOf(p)).toBe(0);
+    expect(ownerWaitsOf(p).map((w) => w.agent)).toEqual(["pj-lead"]);
+  });
+  it("a recorded wait ranks between needs-you and working", () => {
+    expect(projectState(project({ busy: 1, free: 1, working: 1, roles: [lead], waiting: [ownerWait] }))).toBe("waiting");
+    expect(projectState(project({ needs_you: 1, waiting: [ownerWait] }))).toBe("needs-you");
+  });
+  it("an agent blocked at a dialog makes the project needs-you and counts in Needs you", () => {
+    const p = project({ busy: 1, free: 1, working: 1, roles: [lead], waiting: [blocked] });
+    expect(p.needs_you, "precondition: no needs-you fact").toBe(0);
+    expect(projectState(p)).toBe("needs-you");
+    expect(needsYouOf(p)).toBe(1);
+    expect(waitingState(blocked)).toBe("needs-you");
+  });
+  it("an agent blocked with a recorded wait too needs you, counted once and never as waiting", () => {
+    const both = { ...ownerWait, blocked: true };
+    const p = project({ waiting: [both] });
+    expect(projectState(p)).toBe("needs-you");
+    expect(needsYouOf(p)).toBe(1);
+    expect(ownerWaitsOf(p)).toEqual([]);
+    expect(waitingText(both, 1021)).toBe("needs you: pj-lead 21s");
+  });
+  it("a needs-you fact alone: counted, needs-you", () => {
+    const p = project({ needs_you: 2 });
+    expect(needsYouOf(p)).toBe(2);
     expect(projectState(p)).toBe("needs-you");
   });
-  it("make a working project needs-you", () => {
-    expect(projectState(project({ busy: 1, free: 1, working: 1, roles: [lead], waiting: [blocked] }))).toBe("needs-you");
-  });
-  it("render the card's line with the agent and its age", () => {
-    expect(waitingText(blocked, 1021)).toBe("waiting for you: pj-lead 21s");
-    expect(waitingText({ agent: "pj-l1", role: "worker", lane: "L-01", since: 1000 }, 1300)).toBe("waiting for you: pj-l1 5m");
+  it("render the card's line: needs you at a dialog, waiting for you for a recorded wait, with the agent and its age", () => {
+    expect(waitingText(blocked, 1300)).toBe("needs you: pj-l1 5m");
+    expect(waitingText(ownerWait, 1021)).toBe("waiting for you: pj-lead 21s");
+    expect(waitingState(ownerWait)).toBe("waiting");
   });
   it("render the line without an age when since is unknown", () => {
-    expect(waitingText({ agent: "pj-rev", role: "reviewer" }, 1300)).toBe("waiting for you: pj-rev");
+    expect(waitingText({ agent: "pj-rev", role: "reviewer", waits: "owner" }, 1300)).toBe("waiting for you: pj-rev");
   });
   it("title a blocked agent's wait as its prompt dialog, with the pane's note", () => {
     expect(waitingTitle({ agent: "pj-l1", role: "worker", lane: "L-01", blocked: true, since: 1000, note: "question: may I edit?" }))

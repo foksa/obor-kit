@@ -57,9 +57,13 @@ describe("the shell on an agent's console", () => {
 // The shell's way to an agent on a stubbed obor web: /api/projects answers the projects, the list feed sends its agents
 // event and stays open, every other read is left unanswered.
 
-const project = (name: string, needs_you: number, waiting: string[]): ProjectsEntry => ({
+// project is one /api/projects row: its needs-you facts, its agents blocked at a dialog and its agents with a recorded
+// wait on the owner.
+const project = (name: string, needs_you: number, blocked: string[], waits: string[] = []): ProjectsEntry => ({
   name, root: "/x/" + name, up: true, busy: 0, working: 0, free: 1, needs_you, queue: 0, running: [], roles: [],
-  waiting: waiting.map((agent) => ({ agent, role: "worker", blocked: true })), background: 0, lanes: [], events: [],
+  waiting: [...blocked.map((agent) => ({ agent, role: "worker", blocked: true })),
+    ...waits.map((agent) => ({ agent, role: "lead", waits: "owner", waits_why: "pick a layout" }))],
+  background: 0, lanes: [], events: [],
 });
 const row = (p: string, name: string, status: string, more: Partial<AgentRow> = {}): AgentRow =>
   ({ project: p, name, role: "worker", status, can: can({}), ...more });
@@ -74,8 +78,8 @@ const ROWS: AgentRow[] = [
   row("qx", "qx-lead", "blocked", { role: "lead" }),
 ];
 // ITEMS is serve's attention for ROWS: the agents it says wait.
-const ITEMS: Attention[] = [["pj", "pj-l2"], ["pj", "pj-adv"], ["qx", "qx-lead"]].map(([project, agent]) =>
-  ({ project, kind: "waiting", agent, why: "waiting for you", url: `#/a/${project}/${agent}` }));
+const ITEMS: Attention[] = ([["pj", "pj-l2", true], ["pj", "pj-adv", false], ["qx", "qx-lead", true]] as const).map(([project, agent, blocked]) =>
+  ({ project, kind: "waiting", agent, ...(blocked ? { blocked } : {}), why: blocked ? "needs you" : "waiting for you", url: `#/a/${project}/${agent}` }));
 
 function sse(events: [string, unknown][], signal?: AbortSignal | null): Response {
   const enc = new TextEncoder();
@@ -144,16 +148,19 @@ describe("the shell's way to an agent", () => {
     expect(sidebarAgents(t)).toEqual([["Lead", "dialog"]]);
   });
 
-  test("a project's badge counts needs-you plus waiting agents, amber when only agents wait; the tab title starts with the count", async () => {
-    const t = await shell("#/p/pj", [project("pj", 1, ["pj-l2"]), project("qx", 0, ["qx-lead"]), project("zz", 0, [])]);
+  test("a project's badge counts needs-you plus blocked agents in red; a lead's recorded wait alone is an amber badge, a waiting dot, and not in the tab title's count", async () => {
+    const t = await shell("#/p/pj", [project("pj", 1, ["pj-l2"], ["pj-lead"]), project("qx", 0, [], ["qx-lead"]), project("zz", 0, [])]);
     const badge = (name: string) => t.querySelector(`.side a[href='#/p/${name}'] .badge`);
-    expect(badge("pj")?.textContent).toBe("2");
+    const dot = (name: string) => t.querySelector(`.side a[href='#/p/${name}'] .dot`);
+    expect(badge("pj")?.textContent, "the fact and the blocked worker, not the lead's wait").toBe("2");
     expect(badge("pj")?.classList.contains("bad")).toBe(true);
+    expect(dot("pj")?.getAttribute("title")).toBe("needs-you");
     expect(badge("qx")?.textContent).toBe("1");
     expect(badge("qx")?.classList.contains("wait")).toBe(true);
     expect(badge("qx")?.classList.contains("bad")).toBe(false);
+    expect(dot("qx")?.getAttribute("title")).toBe("waiting");
     expect(badge("zz")).toBeNull();
-    expect(document.title).toBe("(3) pj · obor");
+    expect(document.title, "the global count: needs you only").toBe("(2) pj · obor");
   });
 
   test("⌘K then an agent's name opens its console, in another project too", async () => {

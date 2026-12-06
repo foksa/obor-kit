@@ -9,9 +9,9 @@
   import { mark } from "./lib/live.svelte";
   import { projects, holdProjects } from "./lib/projects.svelte";
   import { build, reload } from "./lib/build.svelte";
-  import { projectState } from "./lib/fleet";
+  import { needsYouOf, ownerWaitsOf, projectState } from "./lib/fleet";
   import { feed, holdFeed } from "./lib/feed.svelte";
-  import type { AgentRow, ProjectsEntry } from "./client/types";
+  import type { AgentRow } from "./client/types";
   import Fleet from "./pages/Fleet.svelte";
   import Project from "./pages/Project.svelte";
   import Task from "./pages/Task.svelte";
@@ -39,9 +39,9 @@
   });
   const agentsWaiting = $derived(waitingOf(feed.items));
 
-  // waiting is what waits for the owner in every project: needs-you records plus agents waiting for the owner's input.
-  const waitsOf = (p: ProjectsEntry) => p.needs_you + (p.waiting || []).length;
-  const waiting = $derived((projects.data || []).reduce((n, p) => n + waitsOf(p), 0));
+  // needs is what needs the owner in every project: needs-you records plus agents blocked at a dialog (an agent's
+  // recorded wait on the owner waits for the owner and is not counted).
+  const needs = $derived((projects.data || []).reduce((n, p) => n + needsYouOf(p), 0));
 
   // crumbs is where you are, after the fleet.
   const crumbs = $derived.by(() => {
@@ -61,7 +61,7 @@
   });
   $effect(() => {
     const tail = crumbs.map((c) => c.text).reverse();
-    document.title = (waiting ? `(${waiting}) ` : "") + [...tail, "obor"].join(" · ");
+    document.title = (needs ? `(${needs}) ` : "") + [...tail, "obor"].join(" · ");
   });
 
   // The jump box: a task id goes to its page, a project's name to the project, an agent's name (findAgent: the shown
@@ -127,10 +127,13 @@
       {#each projects.data || [] as p (p.name)}
         {@const here = route.project === p.name}
         {@const state = projectState(p)}
+        {@const need = needsYouOf(p)}
+        {@const owner = ownerWaitsOf(p).length}
         <a class="item" class:on={here && route.kind === "p"} href={href.project(p.name)}>
           <Dot state={state} title={state} />
           <span class="ell">{p.name}</span>
-          {#if waitsOf(p)}<span class="badge" class:bad={p.needs_you > 0} class:wait={!p.needs_you}>{waitsOf(p)}</span>
+          {#if need}<span class="badge bad" title="needs you">{need}</span>
+          {:else if owner}<span class="badge wait" title="waiting for you">{owner}</span>
           {:else}<span class="meta mono">{p.busy}/{p.busy + p.free}</span>{/if}
         </a>
         {#if here}

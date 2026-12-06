@@ -9,7 +9,7 @@
   import Stale from "../ui/Stale.svelte";
   import { href } from "../lib/route";
   import { dur, human, now, tone, unixOf, waitAction } from "../lib/format";
-  import { fleetRoles, waitingText, waitingTitle } from "../lib/fleet";
+  import { fleetRoles, needsYouOf, waitingState, waitingText, waitingTitle } from "../lib/fleet";
   import { ownerWaitText } from "../lib/idle";
   import { tick } from "../lib/clock.svelte";
   import { stageOf } from "../lib/stages";
@@ -34,7 +34,7 @@
   const sum = (f: (p: ProjectsEntry) => number) => ps.reduce((n, p) => n + f(p), 0);
   const lanes = $derived(sum((p) => p.busy + p.free));
   const busy = $derived(sum((p) => p.busy));
-  const needs = $derived(sum((p) => p.needs_you));
+  const needs = $derived(sum(needsYouOf)); // needs-you facts plus agents blocked at a dialog
   const queued = $derived(sum((p) => p.queue));
   const busyLanes = (p: ProjectsEntry) => (p.lanes || []).filter((l) => !l.free);
   // running is every busy lane across the fleet, longest running first
@@ -139,9 +139,9 @@
               <p class="owner small" title="the lead waits on the owner">{ownerWaitText(p.owner_wait)}</p>
             {/if}
             {#if p.waiting?.length}
-              <div class="waiting" aria-label="Waiting for you">
+              <div class="waiting" aria-label="Needs you and waiting for you">
                 {#each p.waiting as w (w.agent)}
-                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state="needs-you" text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /><span class="act">{waitAction(w)}</span></a>
+                  <a class="wait" href={href.agent(p.name, w.agent)} title={waitingTitle(w)}><Pill state={waitingState(w)} text={waitingText(w, Math.max(tick.now, Date.now() / 1000))} /><Note text={w.note} /><span class="act">{waitAction(w)}</span></a>
                 {/each}
               </div>
             {/if}

@@ -4,8 +4,9 @@ import type { AgentRow, ProjectView, ProjectsEntry } from "../client/types";
 import Project from "./Project.svelte";
 import { can, flush, json, stubBrowser } from "../ui/testkit";
 
-// The project page in jsdom on a stubbed obor web: the projects list's waiting agents are rows of "Needs you" beside
-// its records, counted with them, and /api/v1/agents' running agents are the Agents strip under it.
+// The project page in jsdom on a stubbed obor web: the projects list's blocked agents are rows of "Needs you" beside
+// its records, counted with them, its recorded waits rows of "Waiting for you", and /api/v1/agents' running agents
+// are the Agents strip under them.
 
 beforeAll(() => stubBrowser());
 
@@ -80,6 +81,39 @@ describe("the project page", () => {
     expect(strip, "the strip").not.toBeNull();
     expect(needs!.compareDocumentPosition(strip!) & Node.DOCUMENT_POSITION_FOLLOWING, "under Needs you").toBeTruthy();
     expect([...strip!.querySelectorAll<HTMLElement>(".acard")].map((c) => c.dataset.agent)).toEqual(["pj-l1", "pj-lead"]);
+  });
+
+  test("a lead's recorded wait alone: not in Needs you, its row under Waiting for you in the waiting tone; the empty state names questions and dialogs", async () => {
+    web(view(), [entry({ waiting: [{ agent: "pj-lead", role: "lead", waits: "owner", waits_since: 1000, waits_why: "pick a layout" }] })], []);
+    const t = await render();
+    const waits = section(t, "Waiting for you");
+    expect(waits, "precondition: the section").not.toBeNull();
+    expect(section(t, "Needs you"), "no Needs you section").toBeNull();
+    expect(waits!.querySelector(".count")?.textContent).toBe("1");
+    expect([...waits!.querySelectorAll<HTMLElement>(".wrow")].map((r) => r.dataset.agent)).toEqual(["pj-lead"]);
+    expect(waits!.querySelector(".wrow a.btn")?.textContent, "its action").toBe("Reply");
+    expect(waits!.querySelector(".wrow .dot")?.getAttribute("title")).toBe("waiting for you");
+    expect((waits!.querySelector(".wrow .dot") as HTMLElement).style.background, "the waiting tone").toContain("--wait");
+    const banner = [...t.querySelectorAll(".banner.ok")].find((b) => b.textContent?.includes("Nothing needs you"));
+    expect(banner, "the empty state").toBeDefined();
+    expect(banner!.textContent).toContain("Questions, dialogs");
+    expect(banner!.textContent).not.toContain("waiting for you");
+    expect(banner!.compareDocumentPosition(waits!) & Node.DOCUMENT_POSITION_FOLLOWING, "Waiting for you below it").toBeTruthy();
+  });
+
+  test("an agent blocked at a dialog with a recorded wait too: listed once, in Needs you, in the needs-you colour", async () => {
+    web(view(), [entry({ waiting: [
+      { agent: "pj-lead", role: "lead", blocked: true, since: 1000, waits: "owner", waits_since: 900, waits_why: "pick a layout" },
+    ] })], []);
+    const t = await render();
+    const needs = section(t, "Needs you");
+    expect(needs, "precondition: the section").not.toBeNull();
+    expect(needs!.querySelector(".count")?.textContent).toBe("1");
+    expect([...t.querySelectorAll<HTMLElement>(".wrow")].map((r) => r.dataset.agent), "listed once").toEqual(["pj-lead"]);
+    expect(section(t, "Waiting for you"), "no Waiting for you section").toBeNull();
+    expect(needs!.querySelector(".wrow .dot")?.getAttribute("title")).toBe("needs you");
+    expect((needs!.querySelector(".wrow .dot") as HTMLElement).style.background, "the needs-you colour").toContain("--bad");
+    expect(needs!.querySelector(".wrow a.btn")?.textContent).toBe("Answer");
   });
 
   test("the Lead button beside the title: the lead's console, with its status dot", async () => {

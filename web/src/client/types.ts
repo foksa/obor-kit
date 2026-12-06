@@ -348,7 +348,7 @@ export interface ProjectsEntry {
   queue: number;
   running: Running[];
   roles: Role[];
-  waiting: Waiting[]; // the agents waiting at a prompt for the owner's input, counted apart from needs_you
+  waiting: Waiting[]; // the agents blocked at a dialog or with a recorded wait on the owner, counted apart from needs_you
   background: number;
   lanes: LaneDot[];
   full_check?: FullCheck | null;
@@ -656,13 +656,14 @@ export interface RowDialog {
 }
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's
-// needs-you fact; waiting: an agent blocked at a prompt or waiting on the owner), the agent (waiting only) and the task
-// (a needs-you fact's, or a waiting agent's lane's), why it needs the owner, since when (epoch seconds; absent:
-// unknown), and the console's route that shows it.
+// needs-you fact; waiting: an agent blocked at a prompt or waiting on the owner), the agent and whether its pane is
+// blocked at a dialog (waiting only), the task (a needs-you fact's, or a waiting agent's lane's), why it needs the
+// owner, since when (epoch seconds; absent: unknown), and the console's route that shows it.
 export interface Attention {
   project: string;
   kind: "needs_you" | "waiting";
   agent?: string;
+  blocked?: boolean; // waiting only: the agent's pane is blocked at a dialog (needs you); absent: a recorded wait (waiting for you)
   task?: string;
   why: string;
   since?: number;

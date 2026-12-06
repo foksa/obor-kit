@@ -51,9 +51,9 @@ describe("wording", () => {
     expect(lineTo("line to aa-rev: verify RV-4")).toEqual({ agent: "aa-rev", text: "verify RV-4" });
     expect(lineTo("merged T-1")).toBeNull();
   });
-  it("says a blocked agent's status as waiting for you, with its age, in the needs-you colour", () => {
-    expect(agentStatusText("blocked", 21)).toBe("waiting for you 21s");
-    expect(agentStatusText("blocked")).toBe("waiting for you");
+  it("says a blocked agent's status as needs you, with its age, in the needs-you colour", () => {
+    expect(agentStatusText("blocked", 21)).toBe("needs you 21s");
+    expect(agentStatusText("blocked")).toBe("needs you");
     expect(tone("blocked")).toBe(tone("needs-you"));
   });
   it("says any other status as serve words it", () => {

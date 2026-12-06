@@ -2,7 +2,7 @@
 // attention items), each agent's group, word and dot, a project's agents in their groups' order, a filter and a jump
 // text, and an agent's status in words.
 import type { AgentRow, Attention } from "../client/types";
-import { WAITING, dur } from "./format";
+import { NEEDS_YOU, WAITING, dur } from "./format";
 
 // Waiting is the agents serve says wait for the owner: the list feed's attention items of kind waiting, keyed by
 // project and agent (waitingOf). Serve decides it; the page never reads it off a row's status.
@@ -74,16 +74,16 @@ export function findAgent(rows: AgentRow[] | null, text: string, project: string
 }
 
 // agentWords is an agent's status in words at now (seconds), as its header and its strip card show it: "no session"
-// with no row, "not running" when stopped (or with no pane); waiting for the owner at a dialog (blocked) or on the
-// owner's word (waits), with how long it has waited; working with how long it has worked; any other status as serve
+// with no row, "not running" when stopped (or with no pane); "needs you" at a dialog (blocked, whatever else it waits
+// on), "waiting for you" on the owner's word (waits), with how long it has waited; working with how long it has worked; any other status as serve
 // words it.
 export function agentWords(row: AgentRow | null, now: number): string {
   if (!row) return "no session";
   if (!row.status || row.status === "stopped") return "not running";
   const age = (at: number | undefined) => (at ? Math.max(0, now - at) : 0);
-  const waited = (a: number) => (a ? WAITING + " " + dur(a) : WAITING);
-  if (row.status === "blocked") return waited(age(row.since));
-  if (row.waits) return waited(age(row.waits_since));
+  const aged = (word: string, a: number) => (a ? word + " " + dur(a) : word);
+  if (row.status === "blocked") return aged(NEEDS_YOU, age(row.since));
+  if (row.waits) return aged(WAITING, age(row.waits_since));
   if (row.status === "working" && age(row.since)) return "working " + dur(age(row.since));
   return row.status;
 }
