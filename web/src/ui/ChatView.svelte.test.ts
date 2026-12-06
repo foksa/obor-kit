@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import { applyMessage, applyPage, emptyChat, type Chat } from "../client/chat";
 import type { MessageRow } from "../client/types";
 import ChatView from "./ChatView.svelte";
+import { browserScroll } from "./testkit";
 
 // ChatView on ui-sdk's scroll area, in jsdom: rows by role, tool calls folded with their results, the hold while the
 // reader is scrolled up (counting the rows that came on the Live chip), the page back at the top and the blocked line.
@@ -84,7 +85,7 @@ async function render(init: { chat: Chat; blocked?: boolean }) {
     flushSync();
     await resized();
   }
-  const chip = () => target.querySelector<HTMLButtonElement>("[data-slot='scroll-area-scroll-to-end']")!;
+  const chip = () => target.querySelector<HTMLButtonElement>(".chat-end")!;
   return { target, viewport, props, items, up, append, chip, more, answer, resized };
 }
 
@@ -140,6 +141,80 @@ describe("ChatView", () => {
     await settle();
     expect(viewport.scrollTop, "the chip returns to the end").toBe(260);
     expect(chip().textContent).toBe("Live ↓");
+  });
+
+  // Following on a browser's scroll position (testkit's browserScroll): an opened tool call's text is 60 px more, the
+  // blocked line takes 30 px off the viewport, and a shrink clamps scrollTop with a scroll event no gesture came with.
+  describe("following", () => {
+    async function browser(rows: MessageRow[], client: () => number = () => 100) {
+      const r = await render({ chat: chatOf(rows, 0, rows.length * 10) });
+      const b = browserScroll(r.viewport, () => 40 * r.items().length + 60 * r.target.querySelectorAll(".io").length, client);
+      const relayout = async () => {
+        flushSync();
+        b.clamp();
+        await r.resized();
+      };
+      const at = (what: string) => {
+        expect(r.viewport.scrollTop, `${what}: at the end`).toBe(r.viewport.scrollHeight - r.viewport.clientHeight);
+        expect(r.chip().hasAttribute("data-visible"), `${what}: no chip`).toBe(false);
+        expect(r.chip().textContent, `${what}: nothing counted`).toBe("Live ↓");
+      };
+      return { ...r, relayout, at };
+    }
+    const lines = (from: number, n: number) => Array.from({ length: n }, (_, i) => msg((from + i) * 10, "assistant", `line ${from + i}`));
+
+    test("rows added, a tool call's text opened and closed, the blocked line shown and gone: at the end, each row shown", async () => {
+      const r = await browser([...lines(0, 5), msg(50, "tool", "go test ./...", { id: "t1", name: "Bash" })], () => (r.props.blocked ? 70 : 100));
+      r.at("precondition");
+      await r.append(lines(6, 2), 80);
+      expect(r.items()).toHaveLength(8);
+      r.at("rows added");
+      const fold = r.items()[5].querySelector<HTMLButtonElement>(".fold-head")!;
+      fold.click();
+      await r.relayout();
+      expect(r.target.querySelector(".io"), "precondition: opened").not.toBeNull();
+      r.at("opened");
+      fold.click();
+      await r.relayout();
+      expect(r.target.querySelector(".io"), "precondition: closed").toBeNull();
+      r.at("closed");
+      r.props.blocked = true;
+      await r.relayout();
+      r.at("the blocked line shown");
+      r.props.blocked = false;
+      await r.relayout();
+      r.at("the blocked line gone");
+      await r.append(lines(8, 1), 90);
+      expect(r.items().at(-1)?.textContent).toContain("line 8");
+      r.at("a row after");
+    });
+
+    test("a sideways swipe keeps it following", async () => {
+      const r = await browser(lines(0, 6));
+      r.at("precondition");
+      r.viewport.dispatchEvent(new WheelEvent("wheel", { deltaX: 40, deltaY: -2, bubbles: true }));
+      r.viewport.dispatchEvent(new Event("scroll"));
+      await settle();
+      await r.append(lines(6, 1), 70);
+      r.at("a row");
+      await r.append(lines(7, 2), 90);
+      expect(r.items()).toHaveLength(9);
+      r.at("two rows");
+    });
+
+    test("the viewport resized shorter, then taller: it follows", async () => {
+      let client = 100;
+      const r = await browser(lines(0, 6), () => client);
+      r.at("precondition");
+      client = 60;
+      await r.relayout();
+      r.at("shorter");
+      client = 180;
+      await r.relayout();
+      r.at("taller");
+      await r.append(lines(6, 1), 70);
+      r.at("a row");
+    });
   });
 
   test("reaching the top asks for the page before; the rows read back keep the view in place; none past the file's first", async () => {

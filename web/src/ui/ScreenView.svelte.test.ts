@@ -7,6 +7,7 @@ import screenSource from "./ScreenView.svelte?raw";
 import uiCSS from "@ui-sdk/core/web.css?raw";
 import type { Screen } from "../lib/screen";
 import ScreenView from "./ScreenView.svelte";
+import { browserScroll } from "./testkit";
 
 // ScreenView on ui-sdk's scroll area, in jsdom: a screen's rows (sgr.ts) on the terminal surface in a named region that
 // follows its end, holds while the reader is scrolled up (counting the screens it does not show), and returns with the
@@ -110,7 +111,7 @@ async function render(init: {
     viewport!.dispatchEvent(new Event("scroll"));
     await settle();
   }
-  const chip = () => target.querySelector<HTMLButtonElement>("[data-slot='scroll-area-scroll-to-end']")!;
+  const chip = () => target.querySelector<HTMLButtonElement>(".screen-end")!;
   return { target, viewport: viewport!, props, shown, rowEls, screen, up, resized, chip };
 }
 
@@ -290,15 +291,125 @@ describe("ScreenView", () => {
     expect(shown(), "following again").toBe(lines(15, "c"));
   });
 
-  test("scrolling back to the end by hand shows the newest screen too", async () => {
-    const { viewport, shown, screen, up } = await render({ screen: text(lines(10)) });
+  test("the wheel back to the end shows the newest screen too, and it follows again", async () => {
+    const { viewport, shown, screen, up, chip } = await render({ screen: text(lines(10)) });
     await up(40);
     await screen(text(lines(10, "b")));
     expect(shown(), "precondition: held").toBe(lines(10));
+    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: 120, bubbles: true }));
     viewport.scrollTop = 150;
     viewport.dispatchEvent(new Event("scroll"));
     await settle();
     expect(shown()).toBe(lines(10, "b"));
+    expect(chip().hasAttribute("data-visible")).toBe(false);
+    await screen(text(lines(12, "c")));
+    expect(shown(), "following again").toBe(lines(12, "c"));
+    expect(viewport.scrollTop).toBe(190);
+  });
+
+  // Following on a browser's scroll position (testkit's browserScroll): a shrink clamps scrollTop and fires a scroll
+  // event no gesture came with, as a browser does. at checks the view is at the end, every screen shown, no chip.
+  describe("following", () => {
+    async function browser(init: Parameters<typeof render>[0], client: () => number = () => 50) {
+      const r = await render(init);
+      const b = browserScroll(r.viewport, () => 20 * Math.max(1, r.rowEls().length), client);
+      // relayout is the browser laying out a change: the clamp, then the resize observers
+      const relayout = async () => {
+        flushSync();
+        b.clamp();
+        await r.resized();
+      };
+      const at = (what: string) => {
+        expect(r.viewport.scrollTop, `${what}: at the end`).toBe(r.viewport.scrollHeight - r.viewport.clientHeight);
+        expect(r.chip().hasAttribute("data-visible"), `${what}: no chip`).toBe(false);
+        expect(r.chip().textContent?.trim(), `${what}: nothing counted`).toBe("Live ↓");
+      };
+      return { ...r, relayout, at };
+    }
+
+    test("screens that grow, shrink by several rows, reflow a paragraph and show or hide the foot bar: at the end, each shown", async () => {
+      let bar = false;
+      const r = await browser({ screen: opencode(), show: true }, () => (bar ? 22 : 50));
+      expect(r.viewport.scrollTop, "precondition: following").toBeGreaterThan(0);
+      r.at("the first screen");
+      await narrow(r, 50);
+      await r.relayout();
+      expect(r.target.querySelector(".row.para"), "precondition: a paragraph reflowed").not.toBeNull();
+      r.at("reflowed");
+      bar = true;
+      r.props.show = false;
+      await r.relayout();
+      expect(r.target.querySelector(".foot"), "precondition: the foot bar").not.toBeNull();
+      r.at("the foot bar shown");
+      bar = false;
+      r.props.show = true;
+      await r.relayout();
+      r.at("the foot bar gone");
+      for (const [n, tag] of [[60, "g"], [45, "s"], [46, "t"], [12, "u"]] as const) {
+        r.props.screen = text(lines(n, tag));
+        await r.relayout();
+        expect(r.shown()).toBe(lines(n, tag));
+        r.at(`${n} rows`);
+      }
+    });
+
+    test("with a grid row wider than the panel, a sideways swipe keeps it following", async () => {
+      const wide = (tag: string, n: number) => `${lines(n, tag)}\n${"col | ".repeat(40)}end`;
+      const r = await browser({ screen: text(wide("l", 10)) });
+      let left = 0;
+      Object.defineProperty(r.viewport, "scrollWidth", { configurable: true, get: () => 1000 });
+      Object.defineProperty(r.viewport, "clientWidth", { configurable: true, get: () => 500 });
+      Object.defineProperty(r.viewport, "scrollLeft", { configurable: true, get: () => left, set: (v: number) => (left = v) });
+      await r.relayout();
+      r.at("precondition");
+      // a trackpad's sideways swipe: mostly x, a little y up, and the viewport moved sideways only
+      r.viewport.dispatchEvent(new WheelEvent("wheel", { deltaX: 40, deltaY: -2, bubbles: true }));
+      left = 40;
+      r.viewport.dispatchEvent(new Event("scroll"));
+      await settle();
+      for (const [n, tag] of [[11, "a"], [12, "b"], [12, "c"]] as const) {
+        r.props.screen = text(wide(tag, n));
+        await r.relayout();
+        expect(r.shown()).toBe(wide(tag, n));
+        r.at(`${n} rows`);
+      }
+    });
+
+    test("the viewport resized shorter, then narrower and taller: it follows", async () => {
+      let client = 50;
+      const r = await browser({ screen: text(lines(10)) }, () => client);
+      r.at("precondition");
+      client = 30;
+      await r.relayout();
+      r.at("shorter");
+      await narrow(r, 20);
+      client = 90;
+      await r.relayout();
+      r.at("narrower and taller");
+      r.props.screen = text(lines(11, "a"));
+      await r.relayout();
+      expect(r.shown()).toBe(lines(11, "a"));
+      r.at("the next screen");
+    });
+
+    test("held, then the held screen shrinks under the view so it is at its end: it catches up with no scroll event", async () => {
+      const at = (tag: string): Screen => ({ ...text(lines(10, tag)), chrome: { from: 4, to: 10, draft: "" } });
+      const r = await render({ screen: at("l"), blocked: true });
+      await r.up(40);
+      await r.screen(at("a"));
+      await r.screen(at("b"));
+      expect(r.shown(), "precondition: held, every row drawn at the dialog").toBe(lines(10, "l"));
+      expect(r.chip().textContent?.trim(), "precondition: counted").toBe("Live ↓ · 2 updates");
+      let scrolled = 0;
+      r.viewport.addEventListener("scroll", () => scrolled++);
+      // the dialog ends: the input area hides, the held screen draws 4 rows (80 px) under scrollTop 40 of a 50 px view
+      r.props.blocked = false;
+      await r.resized();
+      expect(scrolled, "precondition: no scroll event came").toBe(0);
+      expect(r.shown()).toBe(lines(4, "b"));
+      expect(r.chip().hasAttribute("data-visible")).toBe(false);
+      expect(r.chip().textContent?.trim()).toBe("Live ↓");
+    });
   });
 
   // copied is what Copy screen gets: the text the view's bound-out copy gives.
@@ -575,8 +686,11 @@ describe("ScreenView", () => {
     const sheet = () => document.querySelector<HTMLElement>("[data-slot='drawer-content']");
     const sheetButton = (name: string) =>
       [...(sheet()?.querySelectorAll<HTMLElement>("button, a") ?? [])].find((b) => b.textContent?.trim() === name);
+    // press is a press and release on el, then its click
     async function press(el: HTMLElement | undefined, name: string) {
       expect(el, name).toBeDefined();
+      el!.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0, pointerType: "mouse" }));
+      el!.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, button: 0, pointerType: "mouse" }));
       el!.click();
       flushSync();
       await settle();

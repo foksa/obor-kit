@@ -38,18 +38,18 @@
 <script lang="ts">
   // ChatView is an agent's transcript as chat (the Chat tab): the owner's messages as bubbles, the assistant's as the
   // page's markdown, each tool call folded with its result into one line (its name and a failed mark; open, its input
-  // and output, marked when obor cut them), times muted. Append-only in one scroll area that fills its parent: at the
-  // end it follows new rows; scrolled up it holds, counting the rows that came on the "Live ↓" chip (the scroll area's
-  // end button), and scrolling back to the end follows again. Reaching the top (or a view the rows do not fill) asks
+  // and output, marked when obor cut them), times muted. Append-only in one scroll area that fills its parent: it
+  // follows the end (follow.ts): only the reader's own scroll up holds it, never a scroll the layout causes; held, it
+  // counts the rows that came on the "Live ↓" chip, which returns to the end, and the view back within a row of its end
+  // follows again. Reaching the top (or a view the rows do not fill) asks
   // for the page before (more); the rows read back keep what is on view in place. While blocked a line at its foot
   // says the agent waits at a dialog and takes the owner to the Screen (answer); Chat never answers a dialog itself.
   import { tick, untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@ui-sdk/svelte/collapsible";
-  import {
-    createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
-  } from "@ui-sdk/svelte/scroll-area";
+  import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/svelte/scroll-area";
   import { nextPage, type Chat } from "../client/chat";
+  import { followEnd, type Follow } from "../lib/follow";
   import { clock } from "../lib/format";
   import { md } from "../lib/md";
   import { href } from "../lib/route";
@@ -65,17 +65,36 @@
 
   let { chat, project, label, more, blocked = false, answer = () => {} }: Props = $props();
 
-  const area = createScrollAreaController();
   const items = $derived(chatItems(chat.rows));
   const taskHref = (id: string) => href.task(project, id);
   const hhmm = (at: number) => new Date(at * 1000).toLocaleTimeString([], { hour12: false, hour: "2-digit", minute: "2-digit" });
 
   let box: HTMLElement | undefined = $state();
   const viewport = () => box?.querySelector<HTMLElement>("[data-slot='scroll-area-viewport']") ?? null;
-  const following = () => area.isSticking() || area.isAtEnd();
 
-  // held counts the rows appended since the reader scrolled up; last is the chat as the view last took it
+  // held counts the rows appended since the reader scrolled away (away); last is the chat as the view last took it
   let held = $state(0);
+  let away = $state(false);
+  let follow: Follow | null = null;
+  const following = () => {
+    follow?.check();
+    return !away;
+  };
+  // ROW is one row of the chat's text in px: the end's tolerance
+  const ROW = 20;
+  $effect(() => {
+    const vp = box && viewport();
+    if (!vp) return;
+    const f = followEnd(vp, () => ROW, (a) => {
+      away = a;
+      if (!a) held = 0;
+    });
+    follow = f;
+    return () => {
+      f.stop();
+      follow = null;
+    };
+  });
   let last = untrack(() => ({ gen: chat.gen, end: chat.end, start: chat.start }));
   // fromEnd is the viewport's distance from its content's end before rows read back are drawn above (null: none)
   let fromEnd: number | null = null;
@@ -100,6 +119,7 @@
       const vp = viewport();
       if (vp && fromEnd !== null) vp.scrollTop = vp.scrollHeight - fromEnd;
       fromEnd = null;
+      follow?.check();
       if (vp && chat.paged && !chat.failed && vp.scrollHeight <= vp.clientHeight) void earlier();
     });
   });
@@ -112,7 +132,6 @@
 
   function scrolled() {
     const vp = viewport();
-    if (held && following()) held = 0;
     if (vp && vp.scrollTop <= 40 && chat.paged && !chat.failed) void earlier();
   }
 
@@ -123,7 +142,7 @@
 {#snippet time(at: number | undefined)}{#if at}<time class="at" datetime={new Date(at * 1000).toISOString()} title={clock(at)}>{hhmm(at)}</time>{/if}{/snippet}
 
 <div class="chat" bind:this={box} data-stale={chat.stale ? "" : undefined}>
-  <ScrollArea stickToEnd controller={area} class="chat-area">
+  <ScrollArea class="chat-area">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region is reached by keyboard to scroll it) -->
     <ScrollAreaViewport class="chat-viewport" role="region" aria-label={label} tabindex={0} onscroll={scrolled}>
       <ScrollAreaContent class="chat-content">
@@ -173,7 +192,8 @@
         </ol>
       </ScrollAreaContent>
     </ScrollAreaViewport>
-    <ScrollAreaScrollToEnd class="btn sm chat-end">Live ↓{held ? ` · ${held} new` : ""}</ScrollAreaScrollToEnd>
+    <Button class="btn sm chat-end" data-visible={away ? "" : undefined} inert={!away} onclick={() => follow?.toEnd()}
+      >Live ↓{held ? ` · ${held} new` : ""}</Button>
     {#if chat.stale}<p class="chat-stale" role="status"><span class="ld"></span><span>chat not read: {chat.stale}</span></p>{/if}
   </ScrollArea>
   {#if blocked}
@@ -190,7 +210,10 @@
   .chat[data-stale] { border-color: color-mix(in srgb, var(--wait) 45%, var(--line)); }
   .chat :global(.chat-area) { position: relative; flex: 1 1 0; min-width: 0; min-height: 0; overflow: clip; }
   .chat :global(.chat-area[data-slot="scroll-area"]) { border: 0; border-radius: 0; }
-  .chat :global(.chat-viewport) { width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; }
+  /* no scroll anchoring: rows drawn or read back never scroll the viewport by themselves (follow.ts) */
+  .chat :global(.chat-viewport) {
+    width: 100%; height: 100%; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; overflow-anchor: none;
+  }
   .chat :global(.chat-content[data-slot="scroll-area-content"]) { padding: 12px 14px 16px; }
   .top { display: flex; flex-direction: column; align-items: center; gap: 4px; margin: 0 0 12px; text-align: center; }
   .failed { margin: 0; color: var(--bad); overflow-wrap: anywhere; }

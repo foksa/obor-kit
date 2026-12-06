@@ -1,10 +1,11 @@
 <script lang="ts">
   // ScreenView is a screen drawn as the terminal draws it: its rows of styled runs (sgr.ts) on the terminal surface,
-  // dark in both themes (.term), in a block that fills its parent's height (ui-sdk's scroll area, stickToEnd). A text
-  // read takes the same path as rows of plain runs. Rows are keyed by their content, so a new screen replaces only the
-  // rows that changed and the same screen changes nothing. At the end it follows; scrolled up, it holds: new screens
-  // are counted, not shown, and the "Live ↓" chip (the scroll area's end button) returns to the end and shows the
-  // newest; scrolling back to the end does too. Only the block's own viewport ever scrolls. A row's trailing
+  // dark in both themes (.term), in a block that fills its parent's height (ui-sdk's scroll area). A text read takes
+  // the same path as rows of plain runs. Rows are keyed by their content, so a new screen replaces only the rows that
+  // changed and the same screen changes nothing. It follows the end (follow.ts): only the reader's own scroll up holds
+  // it, never a scroll the layout causes; held, new screens are counted, not shown, and the "Live ↓" chip returns to
+  // the end and shows the newest; the view back within a row of its end (scrolled there, or the held screen shrinking
+  // under it) does too. Only the block's own viewport ever scrolls. A row's trailing
   // background paints it to the block's edge; a row of line glyphs is a 1 px rule; wrap breaks long rows (default: on a
   // narrow screen only), without it they scroll sideways inside the block. While `blocked`, the dialog mark rules the
   // rows of the drawn screen its dialog came from (markOf of that screen's own rows: a held screen keeps its own) in
@@ -24,6 +25,7 @@
   import { untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
+  import { followEnd, type Follow } from "../lib/follow";
   import type { Kind } from "../lib/reflow";
   import {
     copyText, heldRows, hiddenFrom, items, keyed, linkText, markOf, reflows, ruleColour, same, sameDrawing, screenRows, textOf,
@@ -31,9 +33,7 @@
   } from "../lib/screen";
   import type { Row } from "../lib/sgr";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
-  import {
-    createScrollAreaController, ScrollArea, ScrollAreaContent, ScrollAreaScrollToEnd, ScrollAreaViewport,
-  } from "@ui-sdk/svelte/scroll-area";
+  import { ScrollArea, ScrollAreaContent, ScrollAreaViewport } from "@ui-sdk/svelte/scroll-area";
 
   interface Props {
     screen: Screen | null;
@@ -52,14 +52,13 @@
     show = $bindable(false), blocked = false, copy = $bindable(null),
   }: Props = $props();
 
-  const area = createScrollAreaController();
   // shown is the screen on view; newest the last screen given, and held how many screens came since shown was taken
-  // (the first screen is shown as it is; take() follows the later ones)
+  // (the first screen is shown as it is; take() follows the later ones); away is whether the reader scrolled away
   let newest = untrack(() => screen);
   let shown = $state.raw(newest);
   let held = $state(0);
-
-  const following = () => area.isSticking() || area.isAtEnd();
+  let away = $state(false);
+  let follow: Follow | null = null;
 
   // drawnOf is what a screen would draw now, to compare: its rows above the hidden input area
   function drawnOf(s: Screen): string {
@@ -75,7 +74,8 @@
     if (same(s, newest)) return;
     const prev = newest;
     newest = s;
-    if (shown !== null && s !== null && !following()) {
+    follow?.check();
+    if (shown !== null && s !== null && away) {
       if (sameDrawing(shown, s)) {
         shown = s;
         held = 0;
@@ -97,10 +97,21 @@
     untrack(() => take(s));
   });
 
-  // the reader is back at the end (scrolled there, or the chip took them): the newest screen shows
-  function scrolled() {
-    if (held && following()) catchUp();
-  }
+  // the view follows its end while the reader has not scrolled away; back at the end (scrolled there, the held screen
+  // shrinking under it, or the chip) the newest screen shows. One row is the screen font's line (the probe's height).
+  $effect(() => {
+    const vp = box && viewport();
+    if (!vp) return;
+    const f = followEnd(vp, () => probe?.getBoundingClientRect().height || 18, (a) => {
+      away = a;
+      if (!a) catchUp();
+    });
+    follow = f;
+    return () => {
+      f.stop();
+      follow = null;
+    };
+  });
 
   // cut is the first hidden row (null: every row is drawn); the rows from it on give way to the foot bar
   const cut = $derived(hiddenFrom(shown, show, blocked));
@@ -141,6 +152,13 @@
   const reflowed = $derived(
     shownRows !== null && reflows(shownRows, reflow, cells) ? items(shownRows, kept).filter((it) => cut === null || it.i < cut) : null,
   );
+  // after each drawn screen (and each change of how it is drawn): follow the end, or end a hold that landed there
+  $effect(() => {
+    void drawn;
+    void reflowed;
+    void view;
+    untrack(() => follow?.check());
+  });
 
   // copy (bound out, null once the view is gone) is the shown screen as this view draws it, as text: the held one while
   // scrolled up, with its input area hidden or shown, reflowed at the viewport's width, the dialog's rows never joined
@@ -176,9 +194,9 @@
 
 <div class="screen" bind:this={box} data-stale={stale ? "" : undefined} data-wrap={wrap === undefined ? undefined : String(wrap)}
   data-reflow={reflowed ? "" : undefined}>
-  <ScrollArea stickToEnd controller={area} class="screen-area term">
+  <ScrollArea class="screen-area term">
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (a scrolling region is reached by keyboard to scroll it) -->
-    <ScrollAreaViewport class="screen-viewport" role="region" aria-label={label} tabindex={0} onscroll={scrolled}>
+    <ScrollAreaViewport class="screen-viewport" role="region" aria-label={label} tabindex={0}>
       <ScrollAreaContent class="screen-content">
         <span class="cell-probe" aria-hidden="true" bind:this={probe}>0000000000</span>
         {#if drawn === null}
@@ -197,7 +215,8 @@
         {/if}
       </ScrollAreaContent>
     </ScrollAreaViewport>
-    <ScrollAreaScrollToEnd class="btn sm screen-end">Live ↓{held ? ` · ${held} ${held === 1 ? "update" : "updates"}` : ""}</ScrollAreaScrollToEnd>
+    <Button class="btn sm screen-end" data-visible={away ? "" : undefined} inert={!away} onclick={() => follow?.toEnd()}
+      >Live ↓{held ? ` · ${held} ${held === 1 ? "update" : "updates"}` : ""}</Button>
     {#if stale}<p class="screen-stale" role="status"><span class="ld"></span><span>screen not read: {stale}</span></p>{/if}
   </ScrollArea>
   {#if cut !== null && shown?.chrome}
@@ -225,7 +244,10 @@
      inset, so a row reaches the surface's edge */
   .screen :global(.screen-area[data-slot="scroll-area"]) { border: 0; border-radius: 0; }
   .screen :global(.screen-content[data-slot="scroll-area-content"]) { padding: 0; }
-  .screen :global(.screen-viewport) { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; }
+  /* no scroll anchoring: a row a redraw moves never scrolls the viewport (follow.ts) */
+  .screen :global(.screen-viewport) {
+    width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; overflow-anchor: none;
+  }
   /* rows reach both edges, their gutter (--term-gutter) inside them, so a painted row fills it; the dialog mark sits in
      the left one */
   .screen-rows {
