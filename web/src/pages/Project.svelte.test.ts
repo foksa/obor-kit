@@ -63,7 +63,7 @@ async function render() {
 const section = (t: Element, name: string) => t.querySelector<HTMLElement>(`section[aria-label='${name}']`);
 
 describe("the project page", () => {
-  test("Needs you: a record and a waiting agent's row, counted together; the Agents strip under it, waiting first", async () => {
+  test("Needs you: a record and a waiting agent's row, counted together; the Agents strip under it, the lead first", async () => {
     web(
       view({ needs_you: [{ task: "T-09", reason: "red gate", since: 1000 }] as ProjectView["needs_you"] }),
       [entry({ name: "other", waiting: [{ agent: "other-lead", role: "lead", blocked: true }] }),
@@ -80,7 +80,7 @@ describe("the project page", () => {
     const strip = section(t, "Agents");
     expect(strip, "the strip").not.toBeNull();
     expect(needs!.compareDocumentPosition(strip!) & Node.DOCUMENT_POSITION_FOLLOWING, "under Needs you").toBeTruthy();
-    expect([...strip!.querySelectorAll<HTMLElement>(".acard")].map((c) => c.dataset.agent)).toEqual(["pj-l1", "pj-lead"]);
+    expect([...strip!.querySelectorAll<HTMLElement>(".acard")].map((c) => c.dataset.agent)).toEqual(["pj-lead", "pj-l1"]);
   });
 
   test("a lead's recorded wait alone: not in Needs you, its row under Waiting for you in the waiting tone; the empty state names questions and dialogs", async () => {
