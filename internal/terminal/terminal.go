@@ -34,6 +34,9 @@ type Descriptor struct {
 	// a send up to its 60 s draft wait and bounds it at 70 s; herdr and Rex bound each request at 10 s (their clients'
 	// default). OwnerPromptDeadline and OwnerPromptTimeout derive from the longest SendBound.
 	SendBound time.Duration
+	// EnterOnly: it types text only with Enter after it (hc's terminal.send), so an answer whose text must go in
+	// without Enter (a Claude multi-select's own text, agents.DialogFacts.MultiTextBare) cannot be sent through it.
+	EnterOnly bool
 }
 
 // CLI is one command that drives a terminal. Outside the lead the guard allows only its reads (Read): every other
@@ -95,6 +98,7 @@ var HC = Descriptor{
 	Group:     "space",
 	PromptMax: 16000,
 	SendBound: HCSendBound,
+	EnterOnly: true,
 	CLIs: []CLI{{
 		Program: "hc",
 		Reads: map[string][]string{"ls": nil, "get": nil, "read": nil, "wait": nil, "schema": nil, "events": nil,

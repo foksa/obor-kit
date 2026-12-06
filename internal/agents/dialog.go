@@ -15,10 +15,13 @@ const (
 )
 
 // DialogFacts are what a kind's dialog of one type takes: Digits, a digit alone chooses and confirms a numbered choice;
-// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves).
+// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves);
+// MultiTextBare, a question's: in a multi-select the own text is typed into the free row without Enter (Claude's: Enter
+// there acts on the row), so a terminal that types text only with Enter (terminal.Descriptor.EnterOnly) cannot send it.
 type DialogFacts struct {
-	Digits bool
-	Text   bool
+	Digits        bool
+	Text          bool
+	MultiTextBare bool
 }
 
 // Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.

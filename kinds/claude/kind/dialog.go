@@ -23,7 +23,9 @@ const dialogRows = 14
 //   - trust (claude-herdr-trust.txt): the hint `Enter to confirm · Esc to cancel` and the choice `Yes, I trust this
 //     folder`.
 //
-// ok false for any other bottom: the input box (its status rows), a question with no free-text choice, a shell.
+// Any other question frame its reader reads whole (Question: a multi-select tab, a question taller than these rows) is a
+// question too (questionDialog). ok false for any other bottom: the input box (its status rows), a question with no
+// free-text choice, a shell.
 func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	bottom := agents.BottomRows(rows, dialogRows+1)
 	if n := len(bottom); n > 0 && namedRule(bottom[n-1]) {
@@ -53,7 +55,19 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	}):
 		return agents.ScreenDialog{Type: agents.DialogTrust}, true
 	}
+	if q, ok := Question(rows); ok {
+		return questionDialog(q), true
+	}
 	return agents.ScreenDialog{}, false
+}
+
+// questionDialog is a question frame the reader reads (Question) as a dialog: its free row, typed or not, on a single
+// choice; a multi-select and the review tab show none to a typed answer (text with Enter there is not one answer).
+func questionDialog(q agents.ScreenQuestion) agents.ScreenDialog {
+	if q.Multi || q.Review {
+		return agents.ScreenDialog{Type: agents.DialogQuestion}
+	}
+	return agents.ScreenDialog{Type: agents.DialogQuestion, Free: q.Free, Typed: q.Typed != ""}
 }
 
 // questionHint is the question's hint row, in either wording of its navigation.

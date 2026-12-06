@@ -388,10 +388,13 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			if want.status {
 				row = s.withMessages(read, []AgentRow{row})[0]
 				if row.Dialog != nil { // the screen names the free-text choice, and the type when the note names none
-					row.Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, func() (string, error) {
+					answerScreen := func() (string, error) {
 						sc, err := readScreen()
 						return answerRows(sc.Text), err
-					})
+					}
+					row.Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, answerScreen)
+					// serve's question, when the same frame shows its first question untouched
+					row.Question = questionOf(read, row.Name, row.Role, answerScreen)
 				}
 				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
 					if !writeEvent(w, fl, "status", row) {

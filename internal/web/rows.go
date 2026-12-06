@@ -46,6 +46,30 @@ type AgentRow struct {
 	// it shows no free-text choice. A stream's status row takes its free-text choice, and its type when the note names
 	// none, from that poll's screen read (streamAPI).
 	Dialog *RowDialog `json:"dialog,omitempty"`
+	// Question is the question the agent's CLI asks in its dialog, as its hook posted it and serve holds it (wire.Question),
+	// only on a stream's status row and only while that poll's one screen read shows its first question untouched
+	// (questionOf). A list row (no screen read) never carries it.
+	Question *RowQuestion `json:"question,omitempty"`
+}
+
+// RowQuestion is a blocked agent's question for the page's form: the CLI's call id and its questions in the dialog's
+// order.
+type RowQuestion struct {
+	ID        string            `json:"id"`
+	Questions []RowQuestionItem `json:"questions"`
+}
+
+// RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options (label and
+// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own:
+// never to a lane worker, which takes keys only, nor where the terminal cannot type the kind's own text: a
+// multi-select whose own text goes in without Enter, agents.DialogFacts.MultiTextBare, on a terminal that types text
+// only with Enter, terminal.Descriptor.EnterOnly).
+type RowQuestionItem struct {
+	Header   string                `json:"header"`
+	Question string                `json:"question"`
+	Options  []wire.QuestionOption `json:"options"`
+	Multi    bool                  `json:"multi"`
+	Own      bool                  `json:"own"`
 }
 
 // RowDialog is a blocked agent's dialog by serve's answer rule (wire.DialogAnswer): its type as the terminal's note
@@ -208,6 +232,42 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 	}
 	d, facts := wire.DialogAnswer(class, k, note, screen)
 	return &RowDialog{Type: d.Type, Free: d.Free, Typed: d.Typed, Digits: facts.Digits, Text: facts.Text}
+}
+
+// questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
+// entry's, wire.AgentStatus.Question), when the kind serve names for agent reads the screen screen reads (read only
+// then, nil: none is read) as that question's first one, untouched (agents.QuestionAgrees); each question's own
+// answer by the row's role class, the kind's question facts and the project's terminal (RowQuestionItem.Own).
+func questionOf(read view.Rows, agent, class string, screen func() (string, error)) *RowQuestion {
+	var held *wire.Question
+	for _, a := range read.Project.Agents {
+		if a.Name == agent && a.Status == "blocked" && a.Question != nil {
+			held = a.Question
+		}
+	}
+	k, ok := kindOf(read, agent)
+	if held == nil || !ok || screen == nil {
+		return nil
+	}
+	text, err := screen()
+	if err != nil {
+		return nil
+	}
+	if seen, ok := agents.QuestionOnScreen(k, text); !ok || !agents.QuestionAgrees(seen, held.Asked()) {
+		return nil
+	}
+	enterOnly := false
+	if t, ok := terminal.Of(read.Config.TerminalKind()); ok {
+		enterOnly = t.EnterOnly
+	}
+	facts := k.Caps().Dialog.Question
+	row := &RowQuestion{ID: held.ID, Questions: make([]RowQuestionItem, 0, len(held.Questions))}
+	for _, q := range held.Questions {
+		row.Questions = append(row.Questions, RowQuestionItem{Header: q.Header, Question: q.Question,
+			Options: q.Options, Multi: q.Multi,
+			Own: class != wire.RoleWorker && !(q.Multi && facts.MultiTextBare && enterOnly)})
+	}
+	return row
 }
 
 // laneRole is a lane agent's role class: drive when cfg names it that lane's drive agent, a worker otherwise.

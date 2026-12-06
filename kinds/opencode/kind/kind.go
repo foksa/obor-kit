@@ -136,6 +136,9 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
+	case "question":
+		q, ok := Question(in.Rows)
+		reply = map[string]any{"ok": ok, "question": q}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).
@@ -166,7 +169,7 @@ func Handle(call string, req []byte) ([]byte, error) {
 // sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome). Dialog: a digit and text
 // with Enter answer its question; its permission dialog is one row (left, right, Enter) that takes neither, and it has
 // no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
-// (Dialog).
+// (Dialog); question_call: a question dialog read whole (Question).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -191,6 +194,7 @@ func describe() map[string]any {
 		"job_note":         JobNote,
 		"chrome":           true,
 		"dialog_call":      true,
+		"question_call":    true,
 	}
 }
 

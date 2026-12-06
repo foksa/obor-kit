@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -315,6 +316,137 @@ func TestStreamDialogFromThePollsScreen(t *testing.T) {
 	n := screens.Load()
 	if r := reads.Load(); n < 4 || n > r-1 {
 		t.Errorf("%d screen reads over %d rows reads (the start's included), want one per poll", n, r)
+	}
+}
+
+// TestStreamQuestionFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr), whose question
+// serve holds (the probe's two questions), carries that question only from a poll whose own screen read shows its first
+// question untouched: the terminal's frames alternate between the first question open and the multi-select tab, and
+// each poll's status has the question (both own answers offered to the lead on herdr) exactly when the screen event
+// that follows it is the first question; the list row of the same read has none.
+func TestStreamQuestionFromThePollsScreen(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	lead := p.Cfg().AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	captures := filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
+	frames := []string{}
+	for _, file := range []string{"claude-keys-0-open.txt", "claude-keys-1-2.txt"} {
+		b, err := os.ReadFile(filepath.Join(captures, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		frames = append(frames, string(b))
+	}
+	held := &wire.Question{ID: "toolu_01", Questions: []wire.QuestionItem{
+		{Header: "Colour", Question: "Which colour do you prefer?",
+			Options: []wire.QuestionOption{{Label: "Red", Description: "Red"}, {Label: "Green", Description: "Green"}, {Label: "Blue", Description: "Blue"}}},
+		{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
+			Options: []wire.QuestionOption{{Label: "Apple", Description: "Apple"}, {Label: "Banana", Description: "Banana"}, {Label: "Cherry", Description: "Cherry"}}},
+	}}
+	want := &RowQuestion{ID: "toolu_01", Questions: []RowQuestionItem{
+		{Header: "Colour", Question: held.Questions[0].Question, Options: held.Questions[0].Options, Own: true},
+		{Header: "Fruits", Question: held.Questions[1].Question, Options: held.Questions[1].Options, Multi: true, Own: true},
+	}}
+	v := leadAt(lead)("blocked", "")
+	v.Agents[0].Question = held
+	v.Serve = view.Serve{Up: true, Project: true}
+	rows := rowsOf(p, v)
+	read, err := rows(context.Background(), p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list := agentRows(read, time.Now().Unix()); len(list) != 1 || list[0].Question != nil {
+		t.Fatalf("list rows %+v, want the lead's with no question (no screen read)", list)
+	}
+	var screens atomic.Int64
+	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		StreamPoll: 20 * time.Millisecond, Rows: rows,
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			n := screens.Add(1)
+			return launch.Screen{Text: frames[(n-1)%2], Format: port.FormatText}, nil
+		}}
+	ch := streamEvents(t, s, lead)
+	seen := map[bool]bool{}
+	for poll := range 4 {
+		st := nextEvent(t, ch, 3*time.Second)
+		sc := nextEvent(t, ch, 3*time.Second)
+		if st.name != "status" || sc.name != "screen" {
+			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
+		}
+		row, first := statusRow(t, st), screenText(t, sc).Text == frames[0]
+		seen[first] = true
+		switch {
+		case first && !reflect.DeepEqual(row.Question, want):
+			t.Errorf("poll %d, the first question's frame: status question %+v, want %+v", poll, row.Question, want)
+		case !first && row.Question != nil:
+			t.Errorf("poll %d, the multi-select's frame: status question %+v, want none", poll, row.Question)
+		}
+	}
+	if !seen[true] || !seen[false] {
+		t.Errorf("frames seen %v, want both", seen)
+	}
+}
+
+// TestQuestionOwn: the question a blocked Claude agent's row carries at its first question's frame offers an own answer
+// to each question for the lead on herdr; to none for a lane worker (keys only); on hc (text only with Enter) to the
+// single choice but not to the multi-select (Claude types its own text there without Enter). No question held, or a
+// failed screen read, is none.
+func TestQuestionOwn(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg := p.Cfg()
+	lead, worker := cfg.AgentName("lead", ""), cfg.AgentName("worker", "L-01")
+	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", "claude-keys-0-open.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	screen := func() (string, error) { return string(b), nil }
+	held := &wire.Question{ID: "toolu_01", Questions: []wire.QuestionItem{
+		{Question: "Which colour do you prefer?", Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}},
+		{Question: "Which fruits do you like?", Multi: true,
+			Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}},
+	}}
+	own := func(q *RowQuestion) []bool {
+		if q == nil {
+			return nil
+		}
+		out := []bool{}
+		for _, item := range q.Questions {
+			out = append(out, item.Own)
+		}
+		return out
+	}
+	hc := *cfg
+	hc.Data.Project.Terminal = "hc"
+	for _, c := range []struct {
+		name, agent, class string
+		v                  func(status, note string) view.Project
+		cfg                *config.Config
+		want               []bool
+	}{
+		{"the lead on herdr", lead, wire.RoleLead, leadAt(lead), cfg, []bool{true, true}},
+		{"a lane worker", worker, wire.RoleWorker, workerAt(worker), cfg, []bool{false, false}},
+		{"the lead on hc", lead, wire.RoleLead, leadAt(lead), &hc, []bool{true, false}},
+	} {
+		v := c.v("blocked", "")
+		v.Agents[0].Question = held
+		if got := own(questionOf(view.Rows{Project: v, Config: c.cfg}, c.agent, c.class, screen)); !slices.Equal(got, c.want) {
+			t.Errorf("%s: own %v, want %v", c.name, got, c.want)
+		}
+	}
+	v := leadAt(lead)("blocked", "")
+	if q := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, screen); q != nil {
+		t.Errorf("no question held: %+v, want none", q)
+	}
+	v.Agents[0].Question = held
+	failed := func() (string, error) { return "", errors.New("no screen") }
+	if q := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, failed); q != nil {
+		t.Errorf("a failed screen read: %+v, want none", q)
 	}
 }
 

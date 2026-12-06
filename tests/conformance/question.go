@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-
-	"obor/internal/app/port"
 )
+
+// keyEnter is the Enter key's name as the terminals' send takes it (keyEnter's value; the tool layer imports no
+// core package, docs/module-map.md).
+const keyEnter = "enter"
 
 const qstPlan = "docs/research/question-hooks.md"
 
@@ -43,8 +45,8 @@ var walkRows = []walkRow{
 			{label: "3", keys: []string{"3"}},
 			{label: "text", text: "Kiwi"},
 			{label: "down", keys: []string{"down"}},
-			{label: "enter", keys: []string{port.KeyEnter}},
-			{label: "enter2", keys: []string{port.KeyEnter}},
+			{label: "enter", keys: []string{keyEnter}},
+			{label: "enter2", keys: []string{keyEnter}},
 		},
 		want: "GREEN-APPLE+CHERRY+KIWI"},
 	{id: "QST-agy-multi", kind: "agy", probe: "multi",
@@ -53,7 +55,7 @@ var walkRows = []walkRow{
 			{label: "2", keys: []string{"2"}},
 			{label: "1", keys: []string{"1"}},
 			{label: "3", keys: []string{"3"}},
-			{label: "enter", keys: []string{port.KeyEnter}},
+			{label: "enter", keys: []string{keyEnter}},
 		},
 		want: "GREEN-APPLE+CHERRY"},
 	{id: "QST-agy-writein", kind: "agy", probe: "writein",
@@ -61,7 +63,7 @@ var walkRows = []walkRow{
 		steps: []step{
 			{label: "4", keys: []string{"4"}},
 			{label: "text", text: "Purple"},
-			{label: "enter", keys: []string{port.KeyEnter}},
+			{label: "enter", keys: []string{keyEnter}},
 		},
 		want: "PURPLE"},
 	{id: "QST-opencode-keys", kind: "opencode", probe: "keys",
@@ -72,9 +74,9 @@ var walkRows = []walkRow{
 			{label: "3", keys: []string{"3"}},
 			{label: "4", keys: []string{"4"}},
 			{label: "text", text: "Kiwi"},
-			{label: "enter", keys: []string{port.KeyEnter}},
+			{label: "enter", keys: []string{keyEnter}},
 			{label: "tab", keys: []string{"tab"}},
-			{label: "enter2", keys: []string{port.KeyEnter}},
+			{label: "enter2", keys: []string{keyEnter}},
 		},
 		want: "GREEN-APPLE+CHERRY+KIWI"},
 }

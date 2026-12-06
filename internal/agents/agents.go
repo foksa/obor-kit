@@ -76,6 +76,11 @@ type Kind interface {
 	// holds typed text (ScreenDialog); ok false: none of the kind's dialogs is there (an input box, a shell, a screen its
 	// rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
 	Dialog(rows []string) (d ScreenDialog, ok bool)
+	// Question is the question dialog at the bottom of a screen's rows (ScreenRows), read whole by the kind's own reader
+	// (ScreenQuestion: its step, title, numbered rows with their ticks, free row, own text, box and cursor); ok false:
+	// no question dialog of the kind's that its reader knows is there. Callers use QuestionOnScreen, which asks only a
+	// kind with Caps.QuestionCall.
+	Question(rows []string) (q ScreenQuestion, ok bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.
 	Session(first []byte) (s Session, ok bool)
@@ -565,6 +570,8 @@ type Caps struct {
 	Chrome   bool // Chrome finds its TUI's input area on a screen (ChromeOf asks no other kind)
 	// DialogCall: Dialog reads the type of the dialog on a screen (DialogOnScreen asks no other kind)
 	DialogCall bool
+	// QuestionCall: Question reads a question dialog whole on a screen (QuestionOnScreen asks no other kind)
+	QuestionCall bool
 	// NamedSession: a fresh start names its session id (Start.Session: obor's choice, recorded before the start) and
 	// its transcript is the path the session itself reports: obor is the only source of its session ids, so herdr's
 	// agent_session is never adopted for a resume.

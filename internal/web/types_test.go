@@ -97,6 +97,8 @@ var goStructs = map[string]reflect.Type{
 	"Can":              reflect.TypeOf(Can{}),
 	"AgentRow":         reflect.TypeOf(AgentRow{}),
 	"RowDialog":        reflect.TypeOf(RowDialog{}),
+	"RowQuestion":      reflect.TypeOf(RowQuestion{}),
+	"RowQuestionItem":  reflect.TypeOf(RowQuestionItem{}),
 	"Attention":        reflect.TypeOf(Attention{}),
 	"ScreenText":       reflect.TypeOf(ScreenText{}),
 	"Chrome":           reflect.TypeOf(agents.Chrome{}),
