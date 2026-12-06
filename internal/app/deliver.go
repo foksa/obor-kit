@@ -275,12 +275,16 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 				return sentStart, nil
 			}
 			if post == startRoute { // the stopped agent's fresh start in its pane carries the line
+				a.mu.Lock()
 				if q.Msg().Fresh {
-					a.mu.Lock()
 					p.startBegan[q.Seq()] = true
-					a.mu.Unlock()
 				}
+				p.launching[q.Msg().To] = true // this start's own report of itself keeps the mark (App.started)
+				a.mu.Unlock()
 				st, err := fx.Agents.Launch(ctx, port.Launch{Agent: q.Msg().To, Pane: target, Fresh: true, Prompt: q.Msg().Line})
+				a.mu.Lock()
+				delete(p.launching, q.Msg().To)
+				a.mu.Unlock()
 				if trust, err = trustHeld(st, err); err != nil { // held: started, the line is taken once the dialog is answered
 					return nil, fmt.Errorf("%s not started on its brief: %w", q.Msg().To, err)
 				}
