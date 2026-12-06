@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -486,6 +487,7 @@ func TestFeedStreamSendsCursors(t *testing.T) {
 		t.Fatal("precondition: pj's store has a record")
 	}
 	f.s.FeedPoll = 20 * time.Millisecond
+	f.s.CursorPoll = 20 * time.Millisecond
 	events := feedStream(t, f.s)
 
 	first := feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
@@ -509,6 +511,67 @@ func TestFeedStreamSendsCursors(t *testing.T) {
 	next = feedBurst(t, events, 3*time.Second, 5*f.s.FeedPoll)
 	if got, want := feedCursorsOf(t, next), []FeedCursor{{Project: "pj", Seq: seq + 1}}; !slices.Equal(got, want) {
 		t.Errorf("after a record in pj the events %v (cursors %+v), want pj's cursor alone %+v", namesOf(next), got, want)
+	}
+}
+
+// TestFeedStreamCursorHasItsOwnCadence: a record written after the first burst sends its cursor within half a second
+// while the agents read is an hour apart, so the cursor never rides on that read; the default cursor poll is 300 ms.
+func TestFeedStreamCursorHasItsOwnCadence(t *testing.T) {
+	f := newFeedFixture(t)
+	f.set(f.d.Root, view.Project{Serve: view.Serve{Up: true, Project: true}})
+	if got := (&Server{}).cursorPoll(); got != 300*time.Millisecond {
+		t.Errorf("the default cursor poll %v, want 300ms", got)
+	}
+	f.s.FeedPoll = time.Hour
+	f.s.CursorPoll = 20 * time.Millisecond
+	events := feedStream(t, f.s)
+	if first := feedBurst(t, events, 3*time.Second, 100*time.Millisecond); len(first) != 5 {
+		t.Fatalf("the first events %v, want the three cursors, agents and attention", namesOf(first))
+	}
+
+	addEvent(t, f.a.Root, "T-01", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix x"})
+	next := feedBurst(t, events, 500*time.Millisecond, 100*time.Millisecond)
+	if got, want := feedCursorsOf(t, next), []FeedCursor{{Project: "pj", Seq: newestSeq(t, f.a.Root)}}; !slices.Equal(got, want) {
+		t.Errorf("within 500ms of a record in pj the events %v (cursors %+v), want pj's cursor alone %+v", namesOf(next), got, want)
+	}
+}
+
+// TestFeedStreamCursorsNeverWaitOnTheFeedRead: while the feed's read of a project's status hangs, a new record's cursor
+// still comes on time.
+func TestFeedStreamCursorsNeverWaitOnTheFeedRead(t *testing.T) {
+	f := newFeedFixture(t)
+	f.set(f.d.Root, view.Project{Serve: view.Serve{Up: true, Project: true}})
+	rows := f.s.Rows
+	var hang atomic.Bool
+	entered := make(chan struct{}, 1)
+	f.s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
+		if hang.Load() {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+			<-ctx.Done()
+			return view.Rows{}, ctx.Err()
+		}
+		return rows(ctx, root)
+	}
+	f.s.FeedPoll = 20 * time.Millisecond
+	f.s.CursorPoll = 20 * time.Millisecond
+	events := feedStream(t, f.s)
+	if first := feedBurst(t, events, 3*time.Second, 100*time.Millisecond); len(first) != 5 {
+		t.Fatalf("the first events %v, want the three cursors, agents and attention", namesOf(first))
+	}
+
+	hang.Store(true)
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("precondition: the feed's next read never reached the hanging status read")
+	}
+	addEvent(t, f.b.Root, "T-09", event.StepSendback, event.KindFact, event.ClassFact, map[string]any{"note": "fix y"})
+	next := feedBurst(t, events, 500*time.Millisecond, 100*time.Millisecond)
+	if got, want := feedCursorsOf(t, next), []FeedCursor{{Project: "px", Seq: newestSeq(t, f.b.Root)}}; !slices.Equal(got, want) {
+		t.Errorf("with the feed read hanging, the events %v (cursors %+v), want px's cursor alone %+v", namesOf(next), got, want)
 	}
 }
 
