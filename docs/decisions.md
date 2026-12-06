@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (owner): **the web's question UI is built from the agent's own structured question** (hook or plugin
+  data: questions, options, multi-select, free text), not from parsing the screen; research `docs/research/question-hooks.md`,
+  then designer, advisor, tasks. T-1898 (tabs from the screen) dropped.
 - 2026-12-06 (owner): **"Needs you" is only for what blocks on the owner**: needs-you facts and agents at a dialog
   (a question). An agent's recorded wait (`obor idle --owner`) reads "waiting for you", a softer state outside every
   Needs you count. T-1888.
