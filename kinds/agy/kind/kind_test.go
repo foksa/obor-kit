@@ -108,7 +108,8 @@ func TestManifest(t *testing.T) {
 		WhileWorking: agents.WhileWorkingUnknown, Inbox: true,
 		HookAnswers: true, Resume: true, ModelArg: true, Transcript: true, Status: agents.StatusTerminal, DialogCall: true, QuestionCall: true,
 		App: "antigravity", Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
-			Question: agents.DialogFacts{Digits: true, FreeOpens: true, MultiLeave: agents.MultiLeaveEnter}}}) {
+			Question: agents.DialogFacts{Digits: true, FreeOpens: true, MultiLeave: agents.MultiLeaveEnter, Next: "right",
+				Back: "left"}}}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := k.Efforts(); got != nil {

@@ -276,7 +276,10 @@ func (q *qrun) next() int { q.seq++; return q.seq }
 // first dialog line) or closed, then the reply, then the payloads kept. Beside the facts it returns what it observed
 // for the verdict: a refused prompt, whether a dialog came up, the valid question payloads captured, each refused send,
 // the planned steps and the one that closed the dialog (none: the Escape fallback did), and the answer the reply named.
-func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSeen) {
+// asked are the questions the prompt asks, as the rule places a read by them (sendSteps' check of a step's action); with
+// them the first step waits until the kind's reader reads a question (agy's `esc to cancel` bar shows before its dialog
+// draws, and a key sent then is lost).
+func (q *qrun) walk(probe, prompt string, n int, steps []step, asked []agents.AskedQuestion) ([]string, walkSeen) {
 	var seen walkSeen
 	for _, st := range steps {
 		seen.Steps = append(seen.Steps, st.label)
@@ -296,7 +299,14 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 	seen.Dialog = true
 	facts := []string{fmt.Sprintf("dialog up, %s, first line %q (%s); payloads saved by then: %s", s, firstDialogLine(s.screen),
 		q.shot(probe, "0-open", s.screen), orNone(strings.Join(q.payloads(), ", ")))}
-	facts = append(facts, q.sendSteps(probe, steps, &seen)...)
+	if asked != nil && !poll(30*time.Second, func() bool {
+		text, err := q.pt.c.Screen(q.ctx(), q.pane, port.AnswerScreen)
+		_, ok := agents.QuestionOnScreen(q.k, text)
+		return err == nil && ok
+	}) {
+		facts = append(facts, "the reader read no question in 30 s ("+q.shot(probe, "0-noread", q.screen())+")")
+	}
+	facts = append(facts, q.sendSteps(probe, steps, asked, &seen)...)
 	q.turnEnd(120 * time.Second)
 	answer, said := q.replied(n)
 	seen.Answer = answer
@@ -307,8 +317,10 @@ func (q *qrun) walk(probe, prompt string, n int, steps []step) ([]string, walkSe
 
 // sendSteps sends steps into the open dialog one at a time, saving the screen after each as
 // <kind>-<probe>-<i>-<label>.txt, and stops when the dialog closed (no dialog line on screen and the pane not blocked);
-// when no step closed it, Escape. Its facts per step; seen gets each refused send and the step that closed the dialog.
-func (q *qrun) sendSteps(probe string, steps []step, seen *walkSeen) []string {
+// when no step closed it, Escape. Its facts per step; seen gets each refused send, each step whose action the rule did
+// not offer on the read before it or named another key for (ruleSays, asked placing the read), and the step that closed
+// the dialog.
+func (q *qrun) sendSteps(probe string, steps []step, asked []agents.AskedQuestion, seen *walkSeen) []string {
 	var facts []string
 	refused := func(st step, what string, err error) {
 		fact := fmt.Sprintf("%s: %s refused: %v", st.label, what, err)
@@ -316,6 +328,10 @@ func (q *qrun) sendSteps(probe string, steps []step, seen *walkSeen) []string {
 		facts = append(facts, fact)
 	}
 	for i, st := range steps {
+		if why := q.ruleSays(st, asked); why != "" {
+			seen.RuleErrs = append(seen.RuleErrs, why)
+			facts = append(facts, why)
+		}
 		if st.keys != nil {
 			for _, k := range st.keys {
 				if err := q.pt.c.SendKeys(q.ctx(), q.pane, k); err != nil {
@@ -346,6 +362,29 @@ func (q *qrun) sendSteps(probe string, steps []step, seen *walkSeen) []string {
 	return facts
 }
 
+// ruleSays is "" when st is no action (act "") or the rule takes it on the screen as it is now: the kind reads a question
+// there, the keys face offers st's action on that read (agents.QuestionRead, asked placing it) and names st's first key for
+// it (agents.ActionKey); else the clause that names what the rule said instead.
+func (q *qrun) ruleSays(st step, asked []agents.AskedQuestion) string {
+	if st.act == "" {
+		return ""
+	}
+	text, err := q.pt.c.Screen(q.ctx(), q.pane, port.AnswerScreen)
+	seen, ok := agents.QuestionOnScreen(q.k, text)
+	if err != nil || !ok {
+		return fmt.Sprintf("%s: the reader reads no question before it (%v)", st.label, err)
+	}
+	f := q.k.Caps().Dialog.Question
+	if offered := agents.QuestionRead(f, seen, asked, true).Actions; !slices.Contains(offered, st.act) {
+		return fmt.Sprintf("%s: the rule offers %v, not %s", st.label, offered, st.act)
+	}
+	key, ok := agents.ActionKey(f, seen, asked, agents.QuestionAct{Name: st.act, Digit: st.digit})
+	if !ok || key.Key != st.keys[0] {
+		return fmt.Sprintf("%s: the rule names %v for %s, the step sends %s", st.label, key, st.act, st.keys[0])
+	}
+	return ""
+}
+
 // runRows walks each row of the table for q's kind through walk and reports its verdict against the row's expected
 // answer: the check line is the walk's facts, then the verdict's clause when there is one.
 func (q *qrun) runRows(prefix string) {
@@ -355,7 +394,7 @@ func (q *qrun) runRows(prefix string) {
 			continue
 		}
 		n := q.next()
-		facts, seen := q.walk(q.capName(r.probe), r.prompt(n), n, r.steps)
+		facts, seen := q.walk(q.capName(r.probe), r.prompt(n), n, r.steps, actAsked[r.probe])
 		status, why := walkVerdict(seen, r.want)
 		if why != "" {
 			facts = append(facts, why)
@@ -411,6 +450,10 @@ func rowNamed(id string) bool {
 	names := os.Getenv("QUESTION_ROWS")
 	return names == "" || slices.Contains(strings.Split(names, ","), id)
 }
+
+// actAsked are the questions each action row's prompt asks (walkRows with an act), by probe.
+var actAsked = map[string][]agents.AskedQuestion{"upfree": colourFruits[:1], "rightleft": colourFruits, "tableft": colourFruits,
+	"left": colourFruits}
 
 // ruleRow is one walk by the answer rule (agents.NextKey) rather than fixed steps: the check id, the kind and probe
 // (captures <kind>-<probe>-…), the prompt for reply number n, the questions it asks and the answers to give, whether a

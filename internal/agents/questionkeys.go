@@ -85,7 +85,8 @@ func QuestionShown(seen ScreenQuestion, asked []AskedQuestion) int {
 // every question done), the next action, by the kind's question facts f (FreeOpens, MultiLeave, LastStep,
 // MultiTextBare); ok false: none (the read is not question i, or shows a state the rule does not know, such as a text
 // the owner typed). Question i, as QuestionShown finds it:
-//   - a single choice with an option: that option's digit;
+//   - a single choice with an option: that option's digit (and a multi-select's tick below), Up first on a kind whose
+//     free row takes typed text (not FreeOpens) while the cursor is on that row;
 //   - an own text (a single choice's, or a multi-select's once its ticks are right): where the free row opens by its
 //     digit (FreeOpens) the free row's digit while its box is closed and empty, the text into the open empty box
 //     (bare: Enter is the next action, once the screen shows the text; on herdr, text and Enter in one send let OpenCode
@@ -138,7 +139,16 @@ func singleKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAn
 	if len(a.Options) != 1 || a.Options[0] < 0 || a.Options[0] >= len(q.Labels) || seen.Typed != "" || seen.Open {
 		return KeyAction{}, false
 	}
-	return KeyAction{Key: strconv.Itoa(a.Options[0] + 1)}, true
+	return digitKey(f, seen, a.Options[0]+1), true
+}
+
+// digitKey is the key toward option row digit on seen: the digit, or Up first on a kind whose free row takes typed text
+// (not FreeOpens) while the cursor is on that row (a digit there is typed as text; live: QST-claude-upfree).
+func digitKey(f DialogFacts, seen ScreenQuestion, digit int) KeyAction {
+	if !f.FreeOpens && seen.Free != 0 && seen.Cursor == seen.Free {
+		return KeyAction{Key: keyUp}
+	}
+	return KeyAction{Key: strconv.Itoa(digit)}
 }
 
 // multiKey is NextKey on a multi-select: a tick to change, the own text, then the way out; last: it is the last question.
@@ -153,7 +163,7 @@ func multiKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAns
 	if !seen.Open {
 		for _, r := range seen.Rows[:len(q.Labels)] {
 			if r.Ticked != want[r.Digit] {
-				return KeyAction{Key: strconv.Itoa(r.Digit)}, true
+				return digitKey(f, seen, r.Digit), true
 			}
 		}
 	}
@@ -205,7 +215,8 @@ func ownKey(f DialogFacts, seen ScreenQuestion, text string, single bool) (KeyAc
 }
 
 // KeyTook: the read cur, after act went out on the read prev of question i, shows that act took: the read shows
-// another question or the last step, or question i read otherwise than prev, except, after a text with Enter, a read
+// another question or the last step, or question i read otherwise than prev (the rows' screen places aside: a dialog
+// drawn a row lower took nothing), except, after a text with Enter, a read
 // that holds that text in the box state prev had (the text landed, its Enter not yet: an answer walk waits for more, so
 // it never names that Enter a second time). A read that shows no asked question (QuestionShown -1: a frame mid-draw,
 // or no dialog) took nothing: the walk asks the pane whether the dialog ended.
@@ -215,7 +226,7 @@ func KeyTook(prev, cur ScreenQuestion, asked []AskedQuestion, i int, act KeyActi
 		return false
 	case j != i:
 		return true
-	case reflect.DeepEqual(prev, cur):
+	case reflect.DeepEqual(prev.unplaced(), cur.unplaced()):
 		return false
 	case act.Text != "" && act.Enter && typedIs(cur.Typed, act.Text) && cur.Open == prev.Open:
 		return false

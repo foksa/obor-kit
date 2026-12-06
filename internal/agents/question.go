@@ -18,6 +18,10 @@ import "strings"
 //     answer:`).
 //   - Cursor is the digit of the numbered row the cursor mark is on (0: none shown, as OpenCode draws it in colour
 //     alone, or the mark is on no numbered row), AtSubmit whether it is on the Submit row of Claude's multi-select.
+//   - Tabs are the dialog's steps as its tab row names them (Claude's `☐ Colour  ☒ Fruits  ✔ Submit`, OpenCode's
+//     `Colour  Fruits  Submit`; none where the frame draws no tab row, as agy's and a single OpenCode question's).
+//   - Exits are the numbered rows that leave the dialog rather than answer it (Claude's `5. Chat about this` under the
+//     choices' rule).
 type ScreenQuestion struct {
 	Step     int           `json:"step,omitempty"`
 	Steps    int           `json:"steps,omitempty"`
@@ -31,13 +35,44 @@ type ScreenQuestion struct {
 	Open     bool          `json:"open,omitempty"`
 	Cursor   int           `json:"cursor,omitempty"`
 	AtSubmit bool          `json:"at_submit,omitempty"`
+	Tabs     []QuestionTab `json:"tabs,omitempty"`
+	Exits    []QuestionRow `json:"exits,omitempty"`
 }
 
-// QuestionRow is one numbered row of a ScreenQuestion: its digit, its label as shown and whether its box is ticked.
+// QuestionRow is one numbered row of a ScreenQuestion: its digit, its label as shown, whether its box is ticked, and
+// Row, the index of its screen row in the rows the reader read (0: the first; a page draws the highlight from it where
+// the kind marks the cursor in colour alone).
 type QuestionRow struct {
 	Digit  int    `json:"digit"`
 	Label  string `json:"label"`
 	Ticked bool   `json:"ticked,omitempty"`
+	Row    int    `json:"row,omitempty"`
+}
+
+// QuestionTab is one tab of a question dialog's tab row: its label, whether the frame marks it answered (Claude's `☒`),
+// and Review, it is the dialog's last step (Claude's `✔ Submit`, the last tab of OpenCode's row).
+type QuestionTab struct {
+	Label    string `json:"label"`
+	Answered bool   `json:"answered,omitempty"`
+	Review   bool   `json:"review,omitempty"`
+}
+
+// unplaced is q without its rows' screen places (QuestionRow.Row): the read a walk compares, so a dialog drawn a row
+// higher or lower is the same read.
+func (q ScreenQuestion) unplaced() ScreenQuestion {
+	strip := func(rows []QuestionRow) []QuestionRow {
+		if rows == nil {
+			return nil
+		}
+		out := make([]QuestionRow, len(rows))
+		for i, r := range rows {
+			r.Row = 0
+			out[i] = r
+		}
+		return out
+	}
+	q.Rows, q.Exits = strip(q.Rows), strip(q.Exits)
+	return q
 }
 
 // QuestionOnScreen is the question dialog k's reader finds on the screen text (Kind.Question): ok false when k is nil
@@ -65,8 +100,10 @@ func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
 }
 
 // AskedQuestion is one question as the agent's hook posted it, the words the agree rule compares: its text, its
-// options' labels in order and whether several may be chosen.
+// options' labels in order and whether several may be chosen; and its header, the step's label the keys face reads
+// (QuestionRead; "": none, as agy's).
 type AskedQuestion struct {
+	Header   string
 	Question string
 	Labels   []string
 	Multi    bool

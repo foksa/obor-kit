@@ -17,11 +17,15 @@ const keyEnter = "enter"
 
 const qstPlan = "docs/research/question-hooks.md"
 
-// step is one move in a key walk: keys sent, or text typed with no Enter.
+// step is one move in a key walk: keys sent, or text typed with no Enter. act names the keys face's action the step
+// is (agents.ActionChoose …, digit choose's option; "": none): before it is sent the rule must offer that action on the
+// screen's read and name the step's first key for it (the live rows check the rule, live_question.go).
 type step struct {
 	label string
 	keys  []string
 	text  string
+	act   string
+	digit int
 }
 
 // walkRow is one question walk: the check id, the kind and probe (the captures are <kind>-<probe>-…), the prompt for
@@ -145,6 +149,46 @@ var walkRows = []walkRow{
 		steps: []step{{label: "4", keys: []string{"4"}}, {label: "text", text: "Purple"}, {label: "enter", keys: []string{keyEnter}},
 			{label: "1", keys: []string{"1"}}, {label: "enter2", keys: []string{keyEnter}}},
 		want: "PURPLE-APPLE"},
+	// The keys face's actions (docs/research/answer-rebuild-advice.md R4, its `*` rows), each walk built so that a key
+	// that does nothing changes the answer. Each step that is an action (act) is checked against the rule on the screen
+	// before it: the rule offers that action and names the step's key for it (Claude's Tab out of the fruits is no
+	// action: its next is Down to Submit). Claude's Up off its free row: the cursor down onto `Type something.`, Up,
+	// then a digit that must choose (on the free row it would be typed as text, and only Escape would close the dialog).
+	{id: "QST-claude-upfree", kind: "claude", probe: "upfree",
+		prompt: func(n int) string { return oneQuestion("AskUserQuestion", n) },
+		steps: []step{{label: "down3", keys: []string{"down", "down", "down"}},
+			{label: "up", keys: []string{"up"}, act: "choose", digit: 2},
+			{label: "2", keys: []string{"2"}, act: "choose", digit: 2}},
+		want: "GREEN"},
+	// Claude's Right as next on a single choice and Left as back: Right to the fruits unanswered, Apple ticked, Left back
+	// to the colour, Green (on to the fruits, Apple still ticked), Cherry, Tab to the review, Enter. A Right that does
+	// nothing makes 1 Red; a Left that does nothing makes 2 Banana.
+	{id: "QST-claude-rightleft", kind: "claude", probe: "rightleft",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		steps: []step{{label: "right", keys: []string{"right"}, act: "next"},
+			{label: "1", keys: []string{"1"}, act: "choose", digit: 1},
+			{label: "left", keys: []string{"left"}, act: "back"}, {label: "2", keys: []string{"2"}, act: "choose", digit: 2},
+			{label: "3", keys: []string{"3"}, act: "choose", digit: 3}, {label: "tab", keys: []string{"tab"}},
+			{label: "enter", keys: []string{keyEnter}, act: "submit"}},
+		want: "GREEN-APPLE+CHERRY"},
+	// OpenCode's Tab as next on a single choice and Left as back, the same walk to its Submit page.
+	{id: "QST-opencode-tableft", kind: "opencode", probe: "tableft",
+		prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) },
+		steps: []step{{label: "tab", keys: []string{"tab"}, act: "next"},
+			{label: "1", keys: []string{"1"}, act: "choose", digit: 1},
+			{label: "left", keys: []string{"left"}, act: "back"}, {label: "2", keys: []string{"2"}, act: "choose", digit: 2},
+			{label: "3", keys: []string{"3"}, act: "choose", digit: 3}, {label: "tab2", keys: []string{"tab"}, act: "next"},
+			{label: "enter", keys: []string{keyEnter}, act: "submit"}},
+		want: "GREEN-APPLE+CHERRY"},
+	// agy's Left as back: Red (on to the fruits), Left back to the colour, Green chosen again, Apple and Cherry, Enter
+	// (Submit All). A Left that does nothing makes the answer Red with Banana ticked.
+	{id: "QST-agy-left", kind: "agy", probe: "left",
+		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
+		steps: []step{{label: "1", keys: []string{"1"}, act: "choose", digit: 1},
+			{label: "left", keys: []string{"left"}, act: "back"},
+			{label: "2", keys: []string{"2"}, act: "choose", digit: 2}, {label: "1b", keys: []string{"1"}, act: "choose", digit: 1},
+			{label: "3", keys: []string{"3"}, act: "choose", digit: 3}, {label: "enter", keys: []string{keyEnter}, act: "submit"}},
+		want: "GREEN-APPLE+CHERRY"},
 }
 
 // oneMulti is the prompt for one multi-select question with the options Apple, Banana, Cherry; multi names the kind's
@@ -176,6 +220,7 @@ type walkSeen struct {
 	Dialog   bool     // a dialog came up
 	Payloads []string // the saved payloads that are a valid question call
 	SendErrs []string // each refused send, naming the step
+	RuleErrs []string // each step whose action the rule did not offer, or named another key for
 	Steps    []string // the labels of the planned steps
 	ClosedAt int      // the 1-based step after which the dialog closed, 0 when the steps never closed it (Escape did)
 	Answer   string   // the answer the reply named, "" when none
@@ -183,7 +228,8 @@ type walkSeen struct {
 
 // walkVerdict is o's status and the clause naming what it saw, "" when the probe observed everything it tests. A
 // refused prompt, or no dialog at all, is inconclusive (WARN: the model's behaviour, not what the probe tests). A
-// walk with no expected answer, a dialog up with no valid question payload captured, a refused send, a dialog the steps
+// walk with no expected answer, a dialog up with no valid question payload captured, a refused send, a step whose action
+// the rule did not offer or named another key for, a dialog the steps
 // did not close or closed before the last step, a reply naming no answer, or an answer other than want, is a FAIL.
 func walkVerdict(o walkSeen, want string) (status, why string) {
 	switch {
@@ -197,6 +243,8 @@ func walkVerdict(o walkSeen, want string) (status, why string) {
 		return "FAIL", "no payload captured"
 	case len(o.SendErrs) > 0:
 		return "FAIL", "a send was refused: " + strings.Join(o.SendErrs, "; ")
+	case len(o.RuleErrs) > 0:
+		return "FAIL", "the rule disagrees: " + strings.Join(o.RuleErrs, "; ")
 	case o.ClosedAt == 0:
 		return "FAIL", "the dialog closed only with Escape, not by the steps"
 	case o.ClosedAt < len(o.Steps):

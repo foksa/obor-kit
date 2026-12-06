@@ -21,7 +21,9 @@ const (
 // The answer rule's three question facts (NextKey): FreeOpens, the free row opens its text box by its digit (OpenCode,
 // agy); MultiLeave, how a multi-select is left once answered (MultiLeaveTab, MultiLeaveEnter, MultiLeaveSubmit; "":
 // the rule cannot leave one); LastStep, the dialog ends at a last step that a last Enter submits (Claude's review tab,
-// OpenCode's Submit page).
+// OpenCode's Submit page). The keys face's two step keys (ActionKey, docs/research/question-hooks.md's live rows):
+// Next, the key that moves a single choice on to the next step unanswered (Claude's and agy's right, OpenCode's tab);
+// Back, the key that returns to the step before (left); "": the action is not offered.
 type DialogFacts struct {
 	Digits        bool
 	Text          bool
@@ -29,6 +31,8 @@ type DialogFacts struct {
 	FreeOpens     bool
 	MultiLeave    string
 	LastStep      bool
+	Next          string
+	Back          string
 }
 
 // Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.

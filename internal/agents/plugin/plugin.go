@@ -122,7 +122,7 @@ type Caps struct {
 }
 
 // Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text,
-// multi_text_bare, free_opens, multi_leave, last_step}.
+// multi_text_bare, free_opens, multi_leave, last_step, next, back}.
 type Dialogs struct {
 	Permission DialogFacts `json:"permission,omitzero"`
 	Question   DialogFacts `json:"question,omitzero"`
@@ -130,7 +130,7 @@ type Dialogs struct {
 }
 
 // DialogFacts are agents.DialogFacts; multi_leave is tab, enter or submit (any other value: the answer rule leaves no
-// multi-select).
+// multi-select); next and back are a step key, left, right or tab (any other value: the action is not offered).
 type DialogFacts struct {
 	Digits        bool   `json:"digits,omitempty"`
 	Text          bool   `json:"text,omitempty"`
@@ -138,6 +138,8 @@ type DialogFacts struct {
 	FreeOpens     bool   `json:"free_opens,omitempty"`
 	MultiLeave    string `json:"multi_leave,omitempty"`
 	LastStep      bool   `json:"last_step,omitempty"`
+	Next          string `json:"next,omitempty"`
+	Back          string `json:"back,omitempty"`
 }
 
 func (d Dialogs) facts() agents.Dialogs {
@@ -147,7 +149,7 @@ func (d Dialogs) facts() agents.Dialogs {
 			leave = ""
 		}
 		return agents.DialogFacts{Digits: f.Digits, Text: f.Text, MultiTextBare: f.MultiTextBare, FreeOpens: f.FreeOpens,
-			MultiLeave: leave, LastStep: f.LastStep}
+			MultiLeave: leave, LastStep: f.LastStep, Next: agents.StepKey(f.Next), Back: agents.StepKey(f.Back)}
 	}
 	return agents.Dialogs{Permission: of(d.Permission), Question: of(d.Question), Trust: of(d.Trust)}
 }

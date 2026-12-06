@@ -49,6 +49,9 @@ func TestWalkVerdict(t *testing.T) {
 			"no payload captured"},
 		{"a refused send fails", walkSeen{Dialog: true, Payloads: all.Payloads, SendErrs: []string{"2: SendKeys 2 refused: blocked"},
 			Steps: all.Steps, ClosedAt: 2, Answer: "GREEN"}, "GREEN", "FAIL", "a send was refused: 2: SendKeys 2 refused: blocked"},
+		{"a step the rule disagrees with fails", walkSeen{Dialog: true, Payloads: all.Payloads,
+			RuleErrs: []string{"left: the rule offers [choose next], not back"}, Steps: all.Steps, ClosedAt: 2, Answer: "GREEN"}, "GREEN",
+			"FAIL", "the rule disagrees: left: the rule offers [choose next], not back"},
 		{"a dialog only Escape closed fails", walkSeen{Dialog: true, Payloads: all.Payloads, Steps: all.Steps, Answer: "GREEN"}, "GREEN", "FAIL",
 			"closed only with Escape"},
 		{"a dialog closed before the last step fails", walkSeen{Dialog: true, Payloads: all.Payloads, Steps: all.Steps, ClosedAt: 1,
@@ -71,9 +74,9 @@ func TestWalkVerdict(t *testing.T) {
 	}
 }
 
-// The table's rows are the walks (the first four, then the probes P1-P5), each complete: an id, the kind and probe it
-// captures under, a prompt that names the reply's mark, steps with distinct labels, and the expected answer its steps
-// mean.
+// The table's rows are the walks (the first four, the probes P1-P5, then the keys face's actions), each complete: an id, the kind and probe it
+// captures under, a prompt that names the reply's mark, steps with distinct labels (an action step is keys, only choose
+// with a digit), and the expected answer its steps mean.
 func TestWalkRowsAreComplete(t *testing.T) {
 	want := map[string]string{
 		"QST-claude-keys":   "GREEN-APPLE+CHERRY+KIWI",
@@ -93,6 +96,11 @@ func TestWalkRowsAreComplete(t *testing.T) {
 		"QST-agy-multifirst":      "GREEN-APPLE+CHERRY",
 		"QST-agy-multiwritein":    "GREEN-APPLE+KIWI",
 		"QST-agy-writeinfirst":    "PURPLE-APPLE",
+		// the keys face's actions (R4's `*` rows)
+		"QST-claude-upfree":    "GREEN",
+		"QST-claude-rightleft": "GREEN-APPLE+CHERRY",
+		"QST-opencode-tableft": "GREEN-APPLE+CHERRY",
+		"QST-agy-left":         "GREEN-APPLE+CHERRY",
 	}
 	if len(walkRows) != len(want) {
 		t.Fatalf("%d rows, want %d", len(walkRows), len(want))
@@ -111,6 +119,11 @@ func TestWalkRowsAreComplete(t *testing.T) {
 		for _, st := range r.steps {
 			if labels[st.label] || (st.keys == nil) == (st.text == "") {
 				t.Errorf("%s: step %q repeats a label or is not exactly keys or text", r.id, st.label)
+			}
+			if acts := map[string]bool{"": true, "choose": true, "next": true, "back": true, "submit": true}; !acts[st.act] ||
+				(st.act != "" && st.keys == nil) || (st.act == "choose") != (st.digit > 0) {
+				t.Errorf("%s: step %q is the action %q with digit %d: an action is keys, and only choose has a digit", r.id,
+					st.label, st.act, st.digit)
 			}
 			labels[st.label] = true
 		}
