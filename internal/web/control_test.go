@@ -6,13 +6,16 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
+	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/view"
 )
@@ -81,6 +84,46 @@ func TestAnswerViaWeb(t *testing.T) {
 	}
 }
 
+// The form's answer reaches serve with the question's id and the answers (no keys), and its reply comes back as the
+// walk's state: done, or partial with serve's why as the reply (the page's contract); the route waits past the
+// walk's bound.
+func TestAnswerQuestionViaWeb(t *testing.T) {
+	p, _, s := fixture(t)
+	if callWait(&wire.AnswerReq{}) <= wire.AnswerWalkBound {
+		t.Errorf("the answer route waits %s, not past the walk's bound %s", callWait(&wire.AnswerReq{}), wire.AnswerWalkBound)
+	}
+	body := `{"project":"pj","agent":"pj-lead","question":"toolu_q","answers":[{"options":[1],"text":""},` +
+		`{"options":[0,2],"text":"Kiwi"}],"call_id":"c-5"}`
+	for _, c := range []struct{ reply, want string }{
+		{wire.QuestionAnswered("pj-lead", "toolu_q", 7), `"state":"done"`},
+		{wire.QuestionPartial("pj-lead", "toolu_q", "not all answers went in"),
+			`"reply":"not all answers went in","state":"partial"`},
+	} {
+		spy := &callSpy{reply: c.reply}
+		var got struct {
+			Question string                  `json:"question"`
+			Answers  []agents.QuestionAnswer `json:"answers"`
+		}
+		s.Call = func(ctx context.Context, root string, r wire.Req) (string, error) {
+			b, _ := json.Marshal(r)
+			_ = json.Unmarshal(b, &got)
+			return spy.call(ctx, root, r)
+		}
+		w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), c.want) {
+			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
+		}
+		calls := spy.all()
+		want := []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}}
+		if len(calls) != 1 || calls[0].method != wire.MethodAnswer || calls[0].root != p.Root ||
+			calls[0].c.Agent != "pj-lead" || calls[0].c.CallID != "c-5" || len(calls[0].c.Keys) != 0 ||
+			calls[0].c.Source != wire.PromptWeb || got.Question != "toolu_q" || !reflect.DeepEqual(got.Answers, want) {
+			t.Errorf("serve was asked %+v (question %q, answers %+v), want one answer to toolu_q with the two answers",
+				calls, got.Question, got.Answers)
+		}
+	}
+}
+
 // The start reaches serve as the owner's web request: the target agent, the body's fresh, the client's call id and
 // source web, and answers serve's reply.
 func TestStartViaWeb(t *testing.T) {
@@ -125,6 +168,9 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{wire.PromptTooLong, http.StatusRequestEntityTooLarge},
 		{wire.PromptServeDown, http.StatusServiceUnavailable},
 		{wire.AnswerNotBlocked, http.StatusConflict},
+		{wire.AnswerGone, http.StatusConflict},
+		{wire.AnswerMismatch, http.StatusConflict},
+		{wire.AnswerBusy, http.StatusConflict},
 		{wire.StartNoSession, http.StatusConflict},
 		{wire.StartFailed, http.StatusBadGateway},
 	} {

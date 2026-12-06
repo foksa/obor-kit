@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: Green
+  ┃  Fruits: Apple, Cherry, Kiwi
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃                                                                                                                                                             /…/tmp/obd-969086735/w/opencode-1:main

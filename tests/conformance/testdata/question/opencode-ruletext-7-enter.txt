@@ -1,0 +1,30 @@
+
+     Q1AGREEN-APPLE+CHERRY+KIWI
+
+     Build · DeepSeek V4.1 Flash 1017 · 10.7s · 59.6 tok/s
+
+  ┃
+  ┃  Use your question tool to ask me two questions in one single call: first "Which colour do you prefer?" (header
+  ┃  "Colour", single choice, exactly the options Red, Green and Blue); second "Which fruits do you like?" (header
+  ┃  "Fruits", a multiple-choice question that allows selecting more than one option, multiple: true, exactly the
+  ┃  options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters
+  ┃  Q2A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign,
+  ┃  with no spaces.
+  ┃
+
+  ┃
+  ┃  # Questions
+  ┃
+  ┃  Which colour do you prefer?
+  ┃  Purple
+  ┃
+  ┃  Which fruits do you like?
+  ┃  Apple, Cherry
+  ┃
+
+  ┃
+  ┃
+  ┃
+  ┃  Build · DeepSeek V4.1 Flash 1017 OpenCode Go · high
+  ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+   ■■■■■■⬝⬝ esc interrupt                                                                  9.2K (1%)  ctrl+p commands

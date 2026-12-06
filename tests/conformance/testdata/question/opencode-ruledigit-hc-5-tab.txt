@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: 2Tone
+  ┃  Fruits: Apple, Cherry
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃                                                                                                                                                             /…/tmp/obd-969086735/w/opencode-1:main

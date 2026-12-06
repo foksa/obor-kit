@@ -60,10 +60,10 @@ type RowQuestion struct {
 }
 
 // RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options (label and
-// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own:
-// never to a lane worker, which takes keys only, nor where the terminal cannot type the kind's own text: a
-// multi-select whose own text goes in without Enter, agents.DialogFacts.MultiTextBare, on a terminal that types text
-// only with Enter, terminal.Descriptor.EnterOnly).
+// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own,
+// wire.OwnAnswer: never to a lane worker, which takes keys only, nor where the walk cannot type the kind's own text: a
+// multi-select whose own text goes in without Enter on a terminal that types text only with Enter, or one before the
+// last question where Enter in a multi-select submits the whole dialog).
 type RowQuestionItem struct {
 	Header   string                `json:"header"`
 	Question string                `json:"question"`
@@ -235,9 +235,10 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 }
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
-// entry's, wire.AgentStatus.Question), when the kind serve names for agent reads the screen screen reads (read only
-// then, nil: none is read) as that question's first one, untouched (agents.QuestionAgrees); each question's own
-// answer by the row's role class, the kind's question facts and the project's terminal (RowQuestionItem.Own).
+// entry's, wire.AgentStatus.Question), when the kind serve names for agent can walk it (agents.QuestionWalkable: a case
+// its facts do not cover is not offered) and reads the screen screen reads (read only then, nil: none is read) as that
+// question's first one, untouched (agents.QuestionAgrees); each question's own answer by the row's role class, the
+// kind's question facts and the project's terminal (RowQuestionItem.Own).
 func questionOf(read view.Rows, agent, class string, screen func() (string, error)) *RowQuestion {
 	var held *wire.Question
 	for _, a := range read.Project.Agents {
@@ -246,7 +247,7 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 		}
 	}
 	k, ok := kindOf(read, agent)
-	if held == nil || !ok || screen == nil {
+	if held == nil || !ok || screen == nil || !agents.QuestionWalkable(k.Caps().Dialog.Question, held.Asked()) {
 		return nil
 	}
 	text, err := screen()
@@ -262,10 +263,10 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 	}
 	facts := k.Caps().Dialog.Question
 	row := &RowQuestion{ID: held.ID, Questions: make([]RowQuestionItem, 0, len(held.Questions))}
-	for _, q := range held.Questions {
+	for i, q := range held.Questions {
 		row.Questions = append(row.Questions, RowQuestionItem{Header: q.Header, Question: q.Question,
 			Options: q.Options, Multi: q.Multi,
-			Own: class != wire.RoleWorker && !(q.Multi && facts.MultiTextBare && enterOnly)})
+			Own: wire.OwnAnswer(class, facts, q.Multi, i == len(held.Questions)-1, enterOnly)})
 	}
 	return row
 }

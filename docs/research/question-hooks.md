@@ -324,3 +324,109 @@ Not in this probe (owner 12-06: payloads and keys only):
 - **Codex's hook needs Codex's hook trust.** A per-project `.codex/hooks.json` is skipped until its hash is reviewed
   and trusted in the TUI; for a read-only feed that is a poor trade. Reading the rollout, or leaving Codex on the screen
   rule, avoids it.
+
+## Addendum 2026-12-06: the answer walk's probes (P1-P6)
+
+These are the probes behind serve's walk of a question's dialog (`agents.NextKey`, `app.answerQuestion`). They use the
+same harness, throwaway sessions, scratch dirs and versions as the addendum above (OpenCode 2.2.0 as there; the model
+calls differ per run). The rows are `QST-<kind>-<probe>`:
+
+- Key walks, as above, in `tests/conformance/question.go`.
+- Rule walks in `tests/conformance/live_question.go`. Each action is the rule's on the last screen read, as serve's walk
+  sends it. They take `QUESTION_TERM=herdr|hc|rex` and `QUESTION_ROWS=<ids>`.
+
+Captures are in `tests/conformance/testdata/question/`, named `<kind>-<probe>-<what>` on herdr and
+`<kind>-<probe>-<terminal>-<what>` on hc and Rex. A rule walk's `<what>` is `<n>-<action>`: a digit, a key,
+`text<length>` (bare) or `text<length>-enter`. The screen at the end is saved as `-end` when no reply names an answer.
+
+### P1: Claude's Tab out of a multi-select
+
+| Probe | Result | Capture |
+|---|---|---|
+| `tabopt`: ticks 1 and 3, cursor on an option row, Tab | goes to the next tab and keeps the ticks | `claude-tabopt-*` |
+| `tabtext`: ticks, own text typed (cursor in the text row), Tab | **moves the cursor to `Submit` only**: the tab stays; Enter on `Submit` then moves on | `claude-tabtext-*` |
+
+Tab leaves a multi-select only from an option row. The rule keeps Down to `Submit` and Enter, which leaves from either
+row (`multi_leave: submit`).
+
+### P2: an own text that starts with a digit
+
+| Probe | Result | Capture |
+|---|---|---|
+| Claude `digitone`: `2Tone` typed in a single choice | lands whole (2TONE): typed text goes to the free row, not to the digit's option | `claude-digitone-*` |
+| Claude `digitmulti`: ticks, then `3Kiwi` | lands whole beside the ticks (GREEN-APPLE+CHERRY+3KIWI) | `claude-digitmulti-*` |
+| OpenCode `digittext`: the free row's digit, then `2Tone` in its box | lands whole (2TONE) | `opencode-digittext-*` |
+| `ruledigit` rule walks, each kind on each terminal | 2TONE-APPLE+CHERRY, 9 of 9 | `<kind>-ruledigit[-<terminal>]-*` |
+
+### P3: Claude's last step
+
+| Probe | Result | Capture |
+|---|---|---|
+| a single question (`digitone`) | no review tab: the digit, or the text with Enter, submits | `claude-digitone-*` |
+| `multione`: one multi-select alone | **has a review tab**: Down to `Submit`, Enter, then Enter at `Submit answers` | `claude-multione-*` |
+| `textamong`: own text in a single choice among several | the text with Enter answers it and moves to the next tab | `claude-textamong-*` |
+
+So the walk reads the last step off the screen (Review) and never counts it. `last_step` says the kind has one.
+
+### P4: OpenCode
+
+| Probe | Result | Capture |
+|---|---|---|
+| `textone`: own text in a one-question dialog | the free row's digit opens its box (hint **`enter submit  esc close`**); the text, then Enter, submits (JADE) | `opencode-textone-*` |
+| `lastsingle`: a single choice last of several | its digit goes to the Submit page; Enter there submits | `opencode-lastsingle-*` |
+| `ruletext`: own text in a single choice among several | the box's hint is **`⇆ tab  enter confirm  esc close`** | `opencode-ruletext-*` |
+| `ruletext` on herdr, the text and Enter in one send | **OpenCode carries the text into the next question**: the fruits' free row shows `[✓] Purple`. The walk stops there, partial (no action fits). | `opencode-carry-*` |
+
+The reader read neither box hint as open. Both now count as the box open: every hint that ends `esc close`.
+
+herdr's `pane.send_input` sends the text and its Enter in one request; Rex pastes, then presses Enter as a second
+request. Only herdr showed the carry. The rule now types a box's text bare and makes Enter the next action once the
+screen shows the text. These are the steps the first key walks took (`opencode-keys-5-text`, `-6-enter`;
+`agy-writein-2-text`, `-3-enter`). With it, `ruletext` and `ruledigit` pass on herdr. hc types text only with Enter, so
+serve's walk sends a box's text with its Enter there: OpenCode on hc showed no carry (3 of 3).
+
+### P5: agy
+
+| Probe | Result | Capture |
+|---|---|---|
+| `multifirst`: a multi-select before the last question | hint `↑/↓ Navigate · → Next · space Toggle · enter Submit`: **Right moves on** and keeps the ticks; Enter would submit the whole dialog | `agy-multifirst-*` |
+| `multiwritein`: a write-in in the last question, a multi-select | its digit opens the box (hint **`enter Submit All · esc Back`**); Enter there submits the whole dialog | `agy-multiwritein-*` |
+| `writeinfirst`: a write-in on a single choice before the last | the text with Enter answers it and moves on (the row's FAIL is the harness: after the close, its dialog check matched agy's `esc to cancel` bar and sent Escape) | `agy-writeinfirst-*`, `agy-rule-*` |
+
+One fact covers these: agy's Enter in a multi-select, its write-in box included, submits the whole dialog.
+- A multi-select before the last question is left by Right and takes no own text (`multi_leave: enter`); obor web's
+  row offers no own answer there.
+- The last multi-select is left by Enter, its write-in's Enter included.
+
+No fourth rule was needed: one rule function serves all three kinds. herdr sometimes reads agy's open dialog as
+`working`, not `blocked` ("dialog up, not reported"). The row then carries no question. A status alone never ends the
+walk: the screen must stop showing the question.
+
+### P6: the rule walks on herdr, hc and Rex
+
+Each row answers by the rule alone. A pass is the dialog closing after the walk's last action, and the agent's reply
+naming the answers. On hc the reply is read off the whole screen: hc's pane is taller than the harness's 30-line view.
+
+| Row | Answers | herdr | hc | Rex |
+|---|---|---|---|---|
+| `QST-claude-rule` | Green; Apple, Cherry, own Kiwi (bare) | PASS | not offered (SKIP: hc cannot type bare) | PASS |
+| `QST-claude-ruletext` | own Purple; Apple, Cherry | PASS | PASS | PASS |
+| `QST-claude-ruledigit` | own 2Tone; Apple, Cherry | PASS | PASS | PASS |
+| `QST-opencode-rule` | Green; Apple, Cherry, own Kiwi | PASS | PASS | PASS |
+| `QST-opencode-ruletext` | own Purple; Apple, Cherry | PASS | PASS | PASS |
+| `QST-opencode-ruledigit` | own 2Tone; Apple, Cherry | PASS | PASS | PASS |
+| `QST-agy-rule` | own Purple; Apple, Cherry | PASS | PASS | PASS |
+| `QST-agy-ruledigit` | own 2Tone; Apple, Cherry | PASS | PASS | PASS |
+| `QST-agy-rulefirst` | Apple, Cherry (Right); Green | PASS | PASS | PASS |
+
+- **Timing.** Each action showed on screen within 150-410 ms on herdr, 150-160 ms on hc and 190-360 ms on Rex. Serve's
+  2 s wait per action leaves a wide margin.
+- **Rex** draws at 80 columns. Once Claude's multi-select hint names `ctrl+g to edit in Vim`, it wraps onto a row of its
+  own (`cancel`). The reader now takes a hint wrapped onto one more row (`claude-rule-rex-4-text4`,
+  `claude-ruletext-rex-6-down`).
+- **hc.** Claude's multi-select own text must go in bare, which hc cannot send. obor web offers no own answer there,
+  and serve refuses one (`no_text`). Every other case passed on hc.
+
+Every case the walk takes was probed on each terminal. A case the facts cannot walk is not offered: the row carries no
+question unless `agents.QuestionWalkable` holds (digits, and a way out of each multi-select). Codex and pi are not
+probed and hold no structured question.

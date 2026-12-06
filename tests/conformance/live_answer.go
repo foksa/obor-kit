@@ -75,7 +75,7 @@ func answerRows(l *lab, kind string, turn bool) {
 	send := func(keys []string) (bool, error) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
-		return a.Answer(ctx, pane, keys, "", nil)
+		return a.Answer(ctx, pane, port.AnswerSend{Keys: keys}, nil)
 	}
 
 	// AN-L2: the idle agent.

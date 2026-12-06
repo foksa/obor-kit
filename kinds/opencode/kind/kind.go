@@ -167,16 +167,18 @@ func Handle(call string, req []byte) ([]byte, error) {
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
 // sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome). Dialog: a digit and text
-// with Enter answer its question; its permission dialog is one row (left, right, Enter) that takes neither, and it has
-// no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
-// (Dialog); question_call: a question dialog read whole (Question).
+// with Enter answer its question (its free row opens a text box by its digit: free_opens; a multi-select is left by Tab:
+// multi_leave tab; its Submit page is a last step: last_step); its permission dialog is one row (left, right, Enter) that
+// takes neither, and it has no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the
+// dialog on a screen's rows (Dialog); question_call: a question dialog read whole (Question).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "empty", "while_working": "steers", "inbox": true, "hook_answers": true,
 			"typed_prompts": true, "resume": true, "model_arg": true, "version_var": "OPENCODE_VERSION",
-			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true}}},
+			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true, "free_opens": true,
+				"multi_leave": "tab", "last_step": true}}},
 		"efforts_call": true,
 		"messages":     true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},

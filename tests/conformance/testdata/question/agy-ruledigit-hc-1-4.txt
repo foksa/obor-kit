@@ -1,0 +1,30 @@
+? Which fruits do you like?
+> Apple, Cherry
+
+  Q1APURPLE-APPLE+CHERRY
+
+────────────────────────────────────────────────────────────
+> Use your ask_question tool to ask me two questions in one single call: first "Which colour do you prefer?" (header "Colour", single choice, exactly the options Red, Green and Blue); second "Which
+  fruits do you like?" (header "Fruits", a multiple-choice question that allows selecting more than one option, is_multi_select: true, exactly the options Apple, Banana and Cherry). Do not answer
+  them yourself. After my answers, reply with only the letters Q2A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no spaces.
+
+? Which colour do you prefer?
+? Which fruits do you like?
+
+Question
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Question 1/2: Which colour do you prefer?
+
+  1. Red
+  2. Green
+  3. Blue
+> 4. Write-in...
+
+  Your answer:
+
+
+
+
+  enter Submit · esc Back
+esc to cancel                                                                                                                                                     accept-edits · Gemini 4 Hydrogen · low

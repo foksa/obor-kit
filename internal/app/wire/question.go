@@ -1,6 +1,12 @@
 package wire
 
-import "obor/internal/agents"
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	"obor/internal/agents"
+)
 
 // MethodQuestion is the question request's method (QuestionReq): an agent's question hook posting the structured
 // question its CLI is about to show.
@@ -59,3 +65,45 @@ type QuestionReq struct {
 }
 
 func (QuestionReq) Method() string { return MethodQuestion }
+
+// AnswerWalkBound is how long serve's walk of a question's dialog may take (AnswerReq with Question): under the answer
+// verb's deadline, and obor web's route waits past it (its caller deadline covers the walk).
+const AnswerWalkBound = 10 * time.Second
+
+// The states of a question walk's reply (QuestionState): every answer went in and the dialog ended, or keys went out
+// and the walk stopped before that.
+const (
+	AnswerDone    = "done"
+	AnswerPartial = "partial"
+)
+
+// QuestionAnswered is a done walk's reply: the agent, the question's id and how many actions went out.
+func QuestionAnswered(agent, id string, actions int) string {
+	return fmt.Sprintf("ANSWERED %s (question %s: %d actions)", agent, id, actions)
+}
+
+// QuestionPartial is a partial walk's reply: the agent, the question's id and why it stopped (a sentence the page shows).
+func QuestionPartial(agent, id, why string) string {
+	return fmt.Sprintf("PARTIAL %s (question %s): %s", agent, id, why)
+}
+
+// QuestionState is a question walk's reply read back: AnswerPartial and its why for QuestionPartial's, else AnswerDone.
+func QuestionState(reply string) (state, why string) {
+	if !strings.HasPrefix(reply, "PARTIAL ") {
+		return AnswerDone, ""
+	}
+	if _, why, ok := strings.Cut(reply, "): "); ok {
+		return AnswerPartial, why
+	}
+	return AnswerPartial, reply
+}
+
+// OwnAnswer is whether an own answer (a typed text) can be sent to a question: never to a lane worker (keys only); not
+// to a multi-select whose own text goes in without Enter (facts.MultiTextBare) on a terminal that types text only with
+// Enter (enterOnly); not to a multi-select before the last question (last false) of a kind where Enter in a
+// multi-select submits the whole dialog (facts.MultiLeave enter: its own-answer box's Enter too). The row's own flag and
+// serve's walk read it alike.
+func OwnAnswer(class string, facts agents.DialogFacts, multi, last, enterOnly bool) bool {
+	return class != RoleWorker && !(multi && facts.MultiTextBare && enterOnly) &&
+		!(multi && facts.MultiLeave == agents.MultiLeaveEnter && !last)
+}

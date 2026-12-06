@@ -166,6 +166,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
 | `agentstart.go` | the owner's start of a stopped lead or role agent (`obor web`'s Start): the launcher's one start under NoStop, in its pane or one `Loop.PlaceAgent` places, resumed or fresh; fact `owner.start`, and the refusal codes | `App.agentStartCall` |
 | `answer.go` | the owner's answer at an agent's dialog (`obor answer`, `obor web`): keys from a closed set, and a question's text, behind the port's one read of a blocked pane; the text rule, fact `owner.answer`, and the refusal codes | `App.answerCall` |
+| `answerquestion.go` | the owner's answer to an agent's structured question (`obor web`'s form): the question serve holds, walked into its dialog one action at a time by the one key rule (`agents.NextKey`), the screen read after each; done, partial (stored), and the refusals gone, mismatch, busy | `App.answerQuestion` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |

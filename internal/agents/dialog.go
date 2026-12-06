@@ -18,10 +18,17 @@ const (
 // Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves);
 // MultiTextBare, a question's: in a multi-select the own text is typed into the free row without Enter (Claude's: Enter
 // there acts on the row), so a terminal that types text only with Enter (terminal.Descriptor.EnterOnly) cannot send it.
+// The answer rule's three question facts (NextKey): FreeOpens, the free row opens its text box by its digit (OpenCode,
+// agy); MultiLeave, how a multi-select is left once answered (MultiLeaveTab, MultiLeaveEnter, MultiLeaveSubmit; "":
+// the rule cannot leave one); LastStep, the dialog ends at a last step that a last Enter submits (Claude's review tab,
+// OpenCode's Submit page).
 type DialogFacts struct {
 	Digits        bool
 	Text          bool
 	MultiTextBare bool
+	FreeOpens     bool
+	MultiLeave    string
+	LastStep      bool
 }
 
 // Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.

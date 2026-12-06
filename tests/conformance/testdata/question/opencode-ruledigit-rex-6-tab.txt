@@ -1,0 +1,23 @@
+ ? Colour and fruit preferences  +
+  ┃  Use your question tool to ask me two questions in one single call: first
+  ┃  "Which colour do you prefer?" (header "Colour", single choice, exactly
+  ┃  the options Red, Green and Blue); second "Which fruits do you like?" (
+  ┃  header "Fruits", a multiple-choice question that allows selecting more
+  ┃  than one option, multiple: true, exactly the options Apple, Banana and
+  ┃  Cherry). Do not answer them yourself. After my answers, reply with only
+  ┃  the letters Q3A, then the colour in capitals, a hyphen, and every fruit I
+  ┃  chose or typed in capitals joined by a plus sign, with no spaces.
+  ┃
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: 2Tone
+  ┃  Fruits: Apple, Cherry
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃

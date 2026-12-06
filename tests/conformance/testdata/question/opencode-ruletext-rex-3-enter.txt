@@ -1,0 +1,23 @@
+ ? Colour and fruit preferences  +
+  ┃  chose or typed in capitals joined by a plus sign, with no spaces.
+  ┃
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Which fruits do you like?
+  ┃
+  ┃  1. [ ] Apple
+  ┃         Apple
+  ┃  2. [ ] Banana
+  ┃         Banana
+  ┃  3. [ ] Cherry
+  ┃         Cherry
+  ┃  4. [ ] Type your own answer
+  ┃
+  ┃  ⇆ tab  ↑↓ select  enter toggle  esc dismiss
+  ┃

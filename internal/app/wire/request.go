@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/project"
 	"obor/internal/store"
 )
@@ -534,11 +535,21 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // read; it records fact owner.answer (the keys and the text's length, never the text). Reply: ANSWERED <agent>
 // (<keys>). A refusal carries its code (Refusal: AnswerBadKey, AnswerNotBlocked, AnswerNoText, Disabled, PromptWorker,
 // PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent.
+//
+// With Question (obor web's form; no keys, no text), the answer is to the question serve holds for the agent by that id
+// (the CLI's call id), Answers one per question in the dialog's order: serve walks the dialog one action at a time, the
+// screen read after each (agents.NextKey), within AnswerWalkBound. Reply: QuestionAnswered (done: the dialog ended
+// after an action that could end it) or QuestionPartial (keys went out, then the walk stopped): both are stored, so a
+// retried call id sends nothing (QuestionState reads them). Refused, nothing sent: AnswerGone (no such question held,
+// or its pane is not blocked), AnswerMismatch (the screen does not show its first question untouched), AnswerBusy
+// (another walk into the agent runs), PromptWorker (an own text to a lane worker), besides the codes above.
 type AnswerReq struct {
 	Envelope
-	Keys   []string `json:"keys,omitempty"`
-	Text   string   `json:"text,omitempty"`
-	Source string   `json:"source"`
+	Keys     []string                `json:"keys,omitempty"`
+	Text     string                  `json:"text,omitempty"`
+	Question string                  `json:"question,omitempty"`
+	Answers  []agents.QuestionAnswer `json:"answers,omitempty"`
+	Source   string                  `json:"source"`
 }
 
 func (AnswerReq) Method() string { return MethodAnswer }
@@ -580,6 +591,15 @@ const (
 	AnswerBadKey     = "bad_key"
 	AnswerNotBlocked = "not_blocked"
 	AnswerNoText     = "no_text"
+)
+
+// The codes of a question walk's refusal (AnswerReq with Question), nothing sent: the question is not up (serve holds
+// none of that id for the agent, or its pane is not blocked), the screen does not show its first question untouched
+// (the owner began in the terminal, or another dialog is up), or another walk into the agent runs.
+const (
+	AnswerGone     = "gone"
+	AnswerMismatch = "mismatch"
+	AnswerBusy     = "busy"
 )
 
 // WhereReq is anyone's, as status is (launch's start decision): which pane runs agent Name in the envelope's Root's

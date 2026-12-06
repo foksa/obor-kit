@@ -33,6 +33,9 @@ import (
 // that is stopped (stopped), what whereRefusal refuses, a terminal that cannot answer (serve_down); at the read, a pane
 // whose agent waits at no dialog (not_blocked: there is no force) or that runs none (stopped), and a text into a
 // dialog that takes none (no_text).
+//
+// An answer to a question (c.Question, obor web's form: its answers alone, no keys and no text; an own text to a lane
+// worker refused as a text is) is admitted the same way, then walked into the dialog by answerQuestion.
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
 	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
 		return a.answer(ctx, p, c)
@@ -45,8 +48,13 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 		// The envelope's agent is the target (InterruptReq's exception): a role names a caller that is an agent.
 		return "", fmt.Errorf("answer: an answer at a dialog is the owner's own (obor answer, obor web), not role %s's", c.Role)
 	}
-	if err := answerKeys(c.Keys, c.Text); err != nil {
-		return "", err
+	switch {
+	case c.Question != "" && (len(c.Keys) > 0 || c.Text != ""):
+		return "", errors.New("answer: a question's answers go alone, with no keys and no text")
+	case c.Question == "":
+		if err := answerKeys(c.Keys, c.Text); err != nil {
+			return "", err
+		}
 	}
 	fx, err := a.loopOf(p)
 	if err != nil {
@@ -56,7 +64,7 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if err != nil {
 		return "", err
 	}
-	if c.Text != "" && call.class == wire.RoleWorker {
+	if (c.Text != "" || ownText(c.Answers)) && call.class == wire.RoleWorker {
 		return "", refusal(wire.PromptWorker, fmt.Sprintf("answer: %s is a lane worker: it takes keys only, never a text "+
 			"(obor resume <T-xx> \"<text>\" sends your word to its task)", c.Agent))
 	}
@@ -73,13 +81,16 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if !ok {
 		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that answers a dialog: nothing is sent")
 	}
+	if c.Question != "" {
+		return a.answerQuestion(ctx, p, fx, call, w, r, c)
+	}
 	var check port.AnswerCheck
 	if c.Text != "" {
 		check = func(pane port.Pane, screen func() (string, error)) error {
 			return textAnswerable(fx.Cfg, c.Agent, call.class, pane, screen)
 		}
 	}
-	sent, err := r.Answer(ctx, w.Pane.ID, c.Keys, c.Text, check)
+	sent, err := r.Answer(ctx, w.Pane.ID, port.AnswerSend{Keys: c.Keys, Text: c.Text}, check)
 	if err != nil && !sent {
 		return "", answerRefused(c.Agent, err)
 	}
@@ -94,6 +105,16 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 			w.Pane.ID, p.name)
 	}
 	return reply, nil
+}
+
+// ownText: some answer of a question's carries an own text.
+func ownText(answers []agents.QuestionAnswer) bool {
+	for _, ans := range answers {
+		if ans.Text != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // answerKeys refuses an answer of no key and no text, and any key outside port.AnswerKey's set (bad_key): before any

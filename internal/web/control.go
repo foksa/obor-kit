@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"syscall"
 
+	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/project"
 )
@@ -80,12 +81,15 @@ type interruptBody struct {
 }
 
 // answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
-// order (serve's closed set) and the text typed with Enter after them ("": none).
+// order (serve's closed set) and the text typed with Enter after them ("": none); or, from the page's form, the question's
+// id and the answers, one per question (the chosen options, 0-based, and the own text).
 type answerBody struct {
 	v1Head
-	Agent string   `json:"agent"`
-	Keys  []string `json:"keys"`
-	Text  string   `json:"text"`
+	Agent    string                  `json:"agent"`
+	Keys     []string                `json:"keys"`
+	Text     string                  `json:"text"`
+	Question string                  `json:"question"`
+	Answers  []agents.QuestionAnswer `json:"answers"`
 }
 
 // startBody is POST /api/v1/agent/start's body: the project and the call id, the stopped agent to start and whether
@@ -105,8 +109,8 @@ type resumeBody struct {
 }
 
 // refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped, not_identified,
-// an answer's not_blocked and no_text, and a start's running and no_session (the agent's state, or its dialog's,
-// refuses the request now) are 409, no_agent (an unknown agent) is 404, worker, integrator, a start's lane and
+// an answer's not_blocked, no_text, gone, mismatch and busy, and a start's running and no_session (the agent's state, or
+// its dialog's, refuses the request now) are 409, no_agent (an unknown agent) is 404, worker, integrator, a start's lane and
 // disabled are 403, too_long is 413, an answer's bad_key (a key outside its set) is 400, a start's no_type (the
 // config lacks the role's type) is 422, a start the launcher failed is 502, and serve_down is 503.
 var refusalStatus = map[string]int{
@@ -119,6 +123,9 @@ var refusalStatus = map[string]int{
 	wire.AnswerNotBlocked:    http.StatusConflict,
 	wire.AnswerNoText:        http.StatusConflict,
 	wire.AnswerBadKey:        http.StatusBadRequest,
+	wire.AnswerGone:          http.StatusConflict,
+	wire.AnswerMismatch:      http.StatusConflict,
+	wire.AnswerBusy:          http.StatusConflict,
 	wire.PromptNoAgent:       http.StatusNotFound,
 	wire.PromptStopped:       http.StatusConflict,
 	wire.PromptNotIdentified: http.StatusConflict,
@@ -143,12 +150,13 @@ func interruptReq(b *interruptBody) (wire.Req, error) {
 }
 
 // answerReq is POST /api/v1/agent/answer: the owner's keys, then the text with Enter, into the named agent's pane at
-// the dialog it waits at, through the project's serve, from the web. Serve decides it (refused unless the agent is
-// blocked at its read; a worker takes keys only; a text only into a dialog that takes one); a refusal is serve's, its
-// code unchanged.
+// the dialog it waits at, through the project's serve, from the web; or the form's answers to the question serve holds
+// for the agent, which serve walks into the dialog one action at a time (its reply's state: control). Serve decides it
+// (refused unless the agent is blocked at its read; a worker takes keys only; a text only into a dialog that takes one;
+// a question only while it is up and its screen agrees); a refusal is serve's, its code unchanged.
 func answerReq(b *answerBody) (wire.Req, error) {
-	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Source: wire.PromptWeb},
-		nil
+	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Question: b.Question,
+		Answers: b.Answers, Source: wire.PromptWeb}, nil
 }
 
 // startReq is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
@@ -169,8 +177,16 @@ func resumeReq(b *resumeBody) (wire.Req, error) {
 	return &wire.ResumeReq{Task: b.Task, Text: b.Text, Source: wire.PromptWeb}, nil
 }
 
+// questionReply is the answer to a question's walk (POST /api/v1/agent/answer with a question): its state (done,
+// partial) and the reply, serve's line when done, its why when partial (the sentence the page shows).
+type questionReply struct {
+	Reply string `json:"reply"`
+	State string `json:"state"`
+}
+
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
-// status, 503 serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
+// status (an answer to a question: 200 with its state, done or partial, the reply a partial's why: questionReply), 503
+// serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
 // error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
 // once and sends it (answerNudge). The nudge and the reply reach the page on separate connections, so that screen may
@@ -184,7 +200,15 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	}
 	reply, err := call(ctx, p.Root, c)
 	if err == nil {
-		writeJSON(w, http.StatusOK, replyBody{Reply: reply})
+		if a, ok := c.(*wire.AnswerReq); ok && a.Question != "" {
+			state, why := wire.QuestionState(reply)
+			if state == wire.AnswerPartial {
+				reply = why
+			}
+			writeJSON(w, http.StatusOK, questionReply{Reply: reply, State: state})
+		} else {
+			writeJSON(w, http.StatusOK, replyBody{Reply: reply})
+		}
 		if a, ok := c.(*wire.AnswerReq); ok {
 			if fl, ok := w.(http.Flusher); ok {
 				fl.Flush()

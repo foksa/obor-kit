@@ -49,16 +49,27 @@ type OwnerPrompt struct {
 
 // OwnerAnswer is an owner's answer's fact data: its sender (from), the agent whose dialog it answered and its pane, the
 // keys in order, the text's byte length (0: none), where it was sent from (cli, web), and the call that recorded it
-// with its reply. Only Call and Reply are folded. The text itself is never stored.
+// with its reply. An answer to a question (obor web's form) records instead the question's id, per question the chosen
+// options and the own text's length, and the walk's outcome (done, partial). Only Call and Reply are folded. A text
+// itself is never stored.
 type OwnerAnswer struct {
-	From   string   `json:"from,omitempty"`
-	Agent  string   `json:"agent"`
-	Pane   string   `json:"pane"`
-	Keys   []string `json:"keys,omitempty"`
-	Len    int      `json:"len,omitempty"`
-	Source string   `json:"source"`
-	Call   string   `json:"call,omitempty"`
-	Reply  string   `json:"reply"`
+	From     string         `json:"from,omitempty"`
+	Agent    string         `json:"agent"`
+	Pane     string         `json:"pane"`
+	Keys     []string       `json:"keys,omitempty"`
+	Len      int            `json:"len,omitempty"`
+	Question string         `json:"question,omitempty"`
+	Answers  []AnswerChoice `json:"answers,omitempty"`
+	Outcome  string         `json:"outcome,omitempty"`
+	Source   string         `json:"source"`
+	Call     string         `json:"call,omitempty"`
+	Reply    string         `json:"reply"`
+}
+
+// AnswerChoice is one question's answer in an OwnerAnswer: the chosen options (0-based) and the own text's byte length.
+type AnswerChoice struct {
+	Options []int `json:"options,omitempty"`
+	Len     int   `json:"len,omitempty"`
 }
 
 // OwnerStart is an owner's start of a stopped agent's fact data: its sender (from), the agent and the pane it started
