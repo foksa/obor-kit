@@ -20,9 +20,9 @@ receives today.
 
 | Kind | Structured question before the dialog? | Hook/plugin can answer it? | Key fallback |
 |---|---|---|---|
-| **claude** | **Yes** (live). `PreToolUse` on `AskUserQuestion`: `questions[]` with `question`, `header`, `options[{label, description}]`, `multiSelect`. Fires before the dialog; carries `tool_use_id`. | **Yes**, documented: `permissionDecision: "allow"` + `updatedInput` = the original `questions` + `answers` (question text → label; free text as the value; multi-select labels joined by `", "` or an array). The hook then runs the tool with no prompt. Hook timeout defaults to 600 s. The terminal dialog's behaviour while the hook waits, and after it answers, is **not probed**. | Digits and arrows, tab row, a Review tab (live; multi-select: digits toggle, typed text fills "Type something", the unnumbered Submit row advances; addendum). |
+| **claude** | **Yes** (live). `PreToolUse` on `AskUserQuestion`: `questions[]` with `question`, `header`, `options[{label, description}]`, `multiSelect`. Fires before the dialog; carries `tool_use_id`. | **Yes**, documented: `permissionDecision: "allow"` + `updatedInput` = the original `questions` + `answers` (question text → label; free text as the value; multi-select labels joined by `", "` or an array). The hook then runs the tool with no prompt. Hook timeout defaults to 600 s. **Live** (last addendum): no dialog while the hook waits or after it answers; a hook that gives up, or is killed at its timeout, lets the dialog show as without it. | Digits and arrows, tab row, a Review tab (live; multi-select: digits toggle, typed text fills "Type something", the unnumbered Submit row advances; addendum). |
 | **codex** | **Yes, by hook.** `PreToolUse` with tool name `request_user_input` (a plain function tool; matcher on its name): `{questions:[{id, header, question, options:[{label, description}]}]}`. No `multiSelect`: single choice plus an always-added free-form "Other". Only in Plan mode (blocking) or, behind an under-development flag, Default mode (non-blocking). Needs a Codex hook: obor's Codex kind has `hooks: none` today. | **No.** A `PreToolUse` hook can only continue, rewrite the arguments or block with a reason the model reads; the answer comes from the TUI through the session's `request_user_input` call, which no hook reaches. | Digits, Enter, `tab`, typed text. |
-| **opencode** | **Yes, already in obor's plugin** (live, `--standalone`). `ctx.tool.hook("execute.before")` sees `{tool:"question", input:{questions:[{question, header, options:[{label, description}], multiple?}]}, sessionID, id}` (`multiple` present only when true); the server also publishes a `form.created` event (`Form.Info`, `metadata.kind:"question"`, fields `q0…`). | **Yes, by the plugin, unprobed:** `ctx.tool.transform` offers `editor.update("question", …)` and `editor.add`, so the plugin can replace the tool's `execute` and return `{answers:[[…],…]}` itself. The server's own `POST /api/session/:sessionID/form/:formID/reply` `{answer:{q0:"Green"}}` exists, but the plugin's context has no form client. | Digits, arrows, tab, Enter, typed text (live; multi-select: digits toggle, the typed-answer row's digit opens its box, `tab` to the Submit page, Enter; addendum). |
+| **opencode** | **Yes, already in obor's plugin** (live, `--standalone`). `ctx.tool.hook("execute.before")` sees `{tool:"question", input:{questions:[{question, header, options:[{label, description}], multiple?}]}, sessionID, id}` (`multiple` present only when true); the server also publishes a `form.created` event (`Form.Info`, `metadata.kind:"question"`, fields `q0…`). | **Yes, by the plugin** (live, last addendum): `ctx.tool.transform` offers `editor.update("question", …)` and `editor.add`, so the plugin can replace the tool's `execute` and return `{answers:[[…],…]}` itself. **But a replaced `execute` cannot hand back to the TUI's form**: calling the tool's own `execute` from it makes a form the TUI never draws. The server's own `POST /api/session/:sessionID/form/:formID/reply` `{answer:{q0:"Green"}}` exists, but the plugin's context has no form client. | Digits, arrows, tab, Enter, typed text (live; multi-select: digits toggle, the typed-answer row's digit opens its box, `tab` to the Submit page, Enter; addendum). |
 | **pi** | **No built-in question tool.** pi 1.7.0 ships none; `ctx.ui.select/input/confirm/custom` are for extensions, and `ui_prompt_start` gives only `kind` and `title`. A question exists only if an extension registers a tool (pi's own `questionnaire.ts` example does). | **Only for a tool obor's extension registers itself**: the extension owns the dialog and can dismiss or resolve it (`ExtensionUIDialogOptions.signal`). Nothing for a user's question extension. | None: pi draws no dialog obor can describe. |
 | **agy** | **Yes** (live, 1.5.25). `PreToolUse` on `ask_question`: `toolCall: {name: "ask_question", id: "call_…", args: {questions:[{question, options:["Red","Green","Blue"], is_multi_select}]}}`: the questions sit under `toolCall.args`, and the call has an id. Options are plain strings (no descriptions, no header). Fires before the dialog. The transport already receives it (`*` matcher). | **No answer.** agy's hook answers are `allow`, `deny` (+ `reason` the model reads), `ask`, `{}` (a deny). `allow` still shows the dialog in default mode. | Digits, arrows, Enter (live). "Write-in…"'s digit opens its answer box, then text + Enter. Multi-select: digits toggle, Enter submits all. |
 
@@ -309,7 +309,8 @@ This matches the mini footer's source read in section 3 (`footer.form.tsx`): the
 Not in this probe (owner 12-06: payloads and keys only):
 
 - **Answer by hook or plugin:** Claude's `updatedInput`, OpenCode's `ctx.tool.transform`; the pane status while a hook
-  waits; whether `PermissionRequest` fires.
+  waits (all probed later: "Addendum 2026-12-06: answering through the hook or the plugin"); whether `PermissionRequest`
+  fires.
 - **Codex:** its hook, Plan vs Default mode, the free row's label, the rollout.
 - **agy:** `ask_question` under other permission modes (auto).
 - **OpenCode:** `form.created` through `ctx.event.subscribe`; reaching the server's URL for `form.reply`.
@@ -430,3 +431,94 @@ naming the answers. On hc the reply is read off the whole screen: hc's pane is t
 Every case the walk takes was probed on each terminal. A case the facts cannot walk is not offered: the row carries no
 question unless `agents.QuestionWalkable` holds (digits, and a way out of each multi-select). Codex and pi are not
 probed and hold no structured question.
+
+## Addendum 2026-12-06: answering through the hook or the plugin
+
+Question: can Claude's hook and OpenCode's plugin take the web's answer, so that obor never types into the dialog, and
+what happens around it? `make conformance TIER=live KIND=question AGENTS=claude,opencode [QUESTION_ROWS=<ids>]
+[QUESTION_HOOK_LONG=<s>]` (`tests/conformance/live_qhook.go`, rows `QST-<kind>-hook<probe>`, non-gating). The harness,
+throwaway herdr session, scratch dirs and terminal are the first addendum's: herdr 0.9.5; Claude Code 2.1.337 (Haiku 5.5,
+permission mode default); OpenCode 2.2.0 (`--standalone`, DeepSeek V4.1 Flash).
+
+The hook or plugin is the probe's own, in the scratch box, never obor's. It holds the question call and waits for a
+file the probe writes, the stand-in for serve's reply, up to a bound. With no answer by then it gives up. While it waits,
+the probe reads the pane once a second: herdr's status, whether a dialog shows (obor's reader `agents.QuestionOnScreen`),
+and screens at 2 s, 10 s and just before the answer. The hook marks how it ended: answered, gave up, or killed (a
+signal). Captures are in `tests/conformance/testdata/question/`: `<kind>-<probe>-wait-<s>.txt` (the screen while
+waiting), `-hook-out-0.json` (the hook's JSON), `-transcript.jsonl` (Claude's transcript lines of the call),
+`-execute-after.jsonl` and `-events.jsonl` (OpenCode's result and form events).
+
+### Claude: the answer by `updatedInput` works
+
+The hook is `PreToolUse`, matcher `AskUserQuestion`, from `--settings`. It answers with the call's own input plus
+`answers`:
+
+```json
+{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow",
+  "updatedInput": {"questions": [/* the call's own */],
+    "answers": {"Which colour do you prefer?": "Green", "Which fruits do you like?": "Apple, Cherry",
+      "Which pet would you like?": "Turtle"}}}}
+```
+
+| Probe | Result | Capture |
+|---|---|---|
+| P1 `hookwait`: three questions (a single choice, a multi-select as `"Apple, Cherry"`, a free text `"Turtle"`), answered at 20 s | **No dialog at any time.** While the hook waits, the terminal shows the turn's spinner with **`(running PreToolUse hook · 12s · …)`**, the prompt box below it (live), and `esc to interrupt`. herdr reads **`working`** for 0-22 s with no note, then `idle`. The model reads the tool_result `The user answered: "Which colour do you prefer?"="Green", "Which fruits do you like?"="Apple, Cherry", "Which pet would you like?"="Turtle". Read the answers carefully — …`. The screen shows "Answered Claude's questions". The transcript's `toolUseResult` is `{questions, answers}`, and its `permissionDecision` is `{decision: "accept", source: "hook"}`. Reply GREEN-APPLE+CHERRY-TURTLE. | `claude-hookwait-*` |
+| P2 `hookgiveup`: exits 0 with no output at 20 s | the dialog shows at 21 s **as without the hook** (`❯ 1. Red` … `4. Type something.`, `5. Chat about this`), herdr reads `blocked`; `2` answers it (GREEN). The transcript's `permissionDecision.source` is `user_temporary`. | `claude-hookgiveup-*` |
+| P3 `hookjoined`, `hookarray`: two questions, the multi-select as `"Apple, Cherry"` and as `["Apple", "Cherry"]` | both answer (GREEN-APPLE+CHERRY). The transcript stores the list as `"Apple, Cherry"`. | `claude-hookjoined-*`, `claude-hookarray-*` |
+| P3 `hookfree`: a free text alone (`"Purple"`, no such option) | answers (PURPLE) | `claude-hookfree-*` |
+| P4 `hookesc`: Escape at 5 s | **the hook is signalled at 5 s and the turn ends at 6 s**: the screen reads "Declined to answer Claude's questions". The model reads an error tool_result: `The user doesn't want to proceed with this tool use. The tool use was rejected …`. The answer written at 20 s goes nowhere. | `claude-hookesc-*` |
+| P4 `hooktype`: a message typed with Enter at 5 s | **queued**: `Queued · ctrl+enter to send now`, prompt box `Press up to edit queued messages`. The hook keeps waiting, and its answer at 20 s lands (tool_result `…="Green"`). The queued message goes to the model with the tool result, and the model answered only the message (ZEBRA1), not the question's reply mark. | `claude-hooktype-*` |
+| P5 `hooklong`: timeout 900, answered at 300 s | answers (GREEN); herdr `working` for 0-301 s | `claude-hooklong-*` |
+| P5 `hooktimeout`, `hooktimeout25`, `hooktimeout5`: the hook's own bound above its timeout (15 s answered at 55 s and at 25 s; 5 s at 45 s) | **killed at its timeout to the second** (15 s, 15 s, 5 s). The dialog then shows as on a give-up, and `2` answers it. | `claude-hooktimeout*-*` |
+
+The tool_result has two wordings. When every answer is an option's label, it reads `Your questions have been answered:
+"<q>"="<a>", …. You can now continue with these answers in mind.` This is the same text as a person's answer in the
+dialog (P2). When an answer is a free text, it reads `The user answered: … Read the answers carefully — they may request
+clarification, changes, or that you not proceed — and follow what they actually say.`
+
+The timeout in the settings is a hard bound, and a killed hook counts as no opinion. The longest wait run is 300 s, under
+a timeout of 900 (the settings take a value above the documented 600 s default). Longer waits were not run.
+
+### OpenCode: the answer by the plugin works; giving up does not
+
+The plugin's `ctx.tool.transform(e => e.update("question", t => …))` keeps the tool's own `execute` as `own` and sets a
+new `t.execute(input, c)`. That function returns `{output: {answers}, content, metadata: {answers}}` (content: the tool's
+own wording, `User has answered your questions: …`), or `own(input, c)` when it gives up.
+
+| Probe | Result | Capture |
+|---|---|---|
+| P6 `hookwait`: answered at 20 s with `[["Green"], ["Apple", "Cherry", "Kiwi"]]` (Kiwi: an own text) | **No form at any time.** The tool row reads `→ Asked 2 questions`, with nothing under it and the working bar `⬝⬝⬝⬝■■■■ esc interrupt`. herdr reads **`working`** for 0-21 s, then `done`. `execute.after`: `status: "completed"`, `result: {output: {answers}, content: [{type: "text", text: "User has answered your questions: …"}], metadata}`. Reply GREEN-APPLE+CHERRY+KIWI. | `opencode-hookwait-*` |
+| P7 `hookgiveup` (after 20 s), `hookgiveup0` (at once): `own(input, c)` | **the TUI draws no form.** The tool row stays `→ Asked 1 question` with nothing under it, yet herdr reads `blocked`, and the server made the form: its `form.created` has the session, message and call ids a normal form has. The digit `2` changes nothing, Escape does not dismiss it, and the pane stays `blocked`: the next prompt was refused ("typing would answer its dialog"). `execute.after` never fires. | `opencode-hookgiveup-*`, `opencode-hookgiveup0-*` |
+
+One difference was found between the two forms. A normal form's `form.created` event carries `location: {directory}`
+(`opencode-textone-events.jsonl`), and the one made through `own` carries none (`location: null`,
+`opencode-hookgiveup0-events.jsonl`). OpenCode's TUI routes form events by location. The likely cause: the tool's own
+`execute`, called through the plugin's promise wrapper, runs without the instance's location. The delay plays no part:
+a give-up at 0 s behaves the same.
+
+So a plugin that replaces the question's `execute` must answer every call itself, from the web or otherwise. It cannot
+hand the question back to the TUI's form.
+
+### The table
+
+| Kind | Answer by hook/plugin | What the terminal shows while it waits | Status obor reads meanwhile | When the hook gives up |
+|---|---|---|---|---|
+| **claude** | **works**: `allow` + `updatedInput` = the call's input + `answers` (question text → label; a multi-select `", "`-joined or a list; a free text as the value; 1 to 3 questions in one) | no dialog: the spinner `running PreToolUse hook · <n>s`, the prompt box live. Typed text is queued; Escape rejects the call and ends the turn. | `working` (herdr), no note; `blocked` only once a dialog shows | exit 0 with no output, or killed at its `timeout`: **the dialog shows as today and takes keys** |
+| **opencode** | **works**: `ctx.tool.transform` replacing `execute`, returning `{output: {answers}, content}` | no form: `→ Asked <n> questions` with the working bar | `working`, then `done` | **does not work**: the tool's own `execute` called from the plugin makes a form the TUI never draws; the pane stays `blocked`, and keys and Escape do nothing |
+
+### What this means for the design
+
+- **Claude.** The hook's own bound must stay below its `timeout`, set explicitly in `hooks.json`; either end gives the
+  dialog back. While the hook waits the pane reads `working`, so serve knows a question is pending only from the hook's
+  post, never from the status. Escape in the terminal rejects the call and signals the hook: the hook's end (a signal,
+  not an answer) is serve's cue to withdraw the question from the web.
+- **OpenCode.** The answer path works only if the plugin never gives up: the web would have to be the question's only
+  answer path for that start, or the plugin must not take over `execute`.
+
+### Still open
+
+- Claude: `PostToolUse` on `AskUserQuestion` (who answered); `ctrl+enter` on a queued message while the hook waits;
+  waits past 300 s.
+- OpenCode: a give-up path that keeps the TUI's form: a different call of the tool's own `execute` that keeps the
+  location, or a decision taken before the call. A cancel or reply of a form from the plugin (the context has no form
+  client).

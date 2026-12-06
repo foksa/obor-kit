@@ -1,0 +1,30 @@
+
+✻ Cooked for 5s · done 3:38 PM
+
+❯ Use your AskUserQuestion tool to ask me two questions in one single call: first "Which colour do you prefer?"
+  (header "Colour", single choice, exactly the options Red, Green and Blue); second "Which fruits do you like?"
+  (header "Fruits", a multiple-choice question that allows selecting more than one option, multiSelect: true, exactly
+  the options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters
+  Q4A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with
+  no spaces.
+
+⏺ Answered Claude's questions:
+  ⎿  · Which colour do you prefer? → Green
+     · Which fruits do you like? → Apple, Cherry
+
+⏺ Q4AGREEN-APPLE+CHERRY
+
+✻ Baked for 5s · done 3:38 PM
+
+❯ Use your AskUserQuestion tool to ask me exactly one question: "Which colour do you prefer?" with the header "Colour"
+  and exactly the three options Red, Green and Blue (single choice). Do not answer it yourself. After my answer,
+  reply with only the letters Q5A followed by the colour I chose (or typed) in capital letters, with no space.
+
+✽ Transmogrifying… (running PreToolUse hook · 3s · ↓ 151 tokens)
+  ⎿  Tip: Run claude --continue or claude --resume to resume a session
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+❯
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  /tmp/obc-dlg-1043045095/w/claude-1 | Haiku 5.5 | [AskUserQuest…
+  ⏸ manual mode on · esc to interrupt
