@@ -50,16 +50,21 @@ let ctl: AbortController | null = null;
 
 async function run(signal: AbortSignal) {
   while (!signal.aborted) {
+    // A hidden page lets the stream go: it waits here, its rows and its open state as they were, until the page is
+    // visible again; the stream then sends every value anew.
+    const hold = await api.held(signal);
+    if (signal.aborted) return;
     try {
       await api.feed((e) => {
         setOpen(true);
         applyFeed(e);
-      }, signal);
-      feed.error = "the agents feed ended";
+      }, AbortSignal.any([signal, hold]));
+      if (!hold.aborted) feed.error = "the agents feed ended";
     } catch (e) {
       if (signal.aborted) return;
-      feed.error = (e as Error).message;
+      if (!hold.aborted) feed.error = (e as Error).message;
     }
+    if (hold.aborted) continue;
     setOpen(false);
     await new Promise<void>((r) => {
       const t = setTimeout(r, RETRY_MS);

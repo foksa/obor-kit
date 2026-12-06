@@ -11,6 +11,7 @@ vi.mock("./client", () => ({
   api: {
     view: (...a: unknown[]) => view(...a), cursor: (...a: unknown[]) => cursor(...a),
     feed: (...a: unknown[]) => feedStream(...a),
+    held: () => Promise.resolve(new AbortController().signal),
   },
 }));
 

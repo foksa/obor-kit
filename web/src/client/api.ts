@@ -14,6 +14,10 @@ export interface ClientOptions {
   // page is the signal of the page's lifetime, asked at each request: when it aborts, every request still open ends
   // with it (none: a request ends on its own signal only).
   page?: () => AbortSignal;
+  // held is asked before a stream is (re)opened: it resolves, once the page's streams may be open, with the signal that
+  // aborts when they are let go again (none: they are never let go). A stream's caller passes that signal to the
+  // stream with its own; a write never carries it.
+  held?: (signal: AbortSignal) => Promise<AbortSignal>;
 }
 
 export type Client = ReturnType<typeof createClient>;
@@ -142,6 +146,7 @@ export function createClient(opts: ClientOptions = {}) {
   }
 
   return {
+    held: (signal: AbortSignal) => (opts.held ? opts.held(signal) : Promise.resolve(new AbortController().signal)),
     projects: (s?: AbortSignal) => get<ProjectsEntry[]>("/api/projects", s),
     view: (p: string, s?: AbortSignal) => get<ProjectView>(`/api/view?project=${enc(p)}`, s),
     setup: (p: string, s?: AbortSignal) => get<Setup>(`/api/setup?project=${enc(p)}`, s),
