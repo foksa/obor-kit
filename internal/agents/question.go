@@ -1,0 +1,164 @@
+package agents
+
+import "strings"
+
+// ScreenQuestion is a question dialog as a kind's reader reads it on a screen (Kind.Question): the neutral read that the
+// agree rule (QuestionAgrees) compares with the question the agent's hook posted, and that the answer's key rule reads.
+//   - Step is the question shown, 1-based, as the frame numbers it (agy's `Question 1/2`); 0: the frame does not say.
+//   - Steps is how many questions the dialog holds as the frame shows them (Claude's tabs, agy's `1/2`); 0: it does not
+//     say.
+//   - Answered: the frame marks some question answered (Claude's `☒` tab).
+//   - Review: the dialog's last step, its answers listed for a last Enter (Claude's `Review your answers`, OpenCode's
+//     Submit page): no question is shown, and Rows are its own choices (Claude's `1. Submit answers`, `2. Cancel`).
+//   - Title is the question's text as shown, its wrapped rows joined by one space.
+//   - Multi: the rows carry tick boxes (a multi-select); Rows are its numbered rows in order, at the choices' indent
+//     only, the free row among them, each with its label as shown (a tick box aside) and whether it is ticked.
+//   - Free is the free row's digit (the own-answer choice; 0: none shown), Typed the own text it holds (in place of its
+//     placeholder, or in its open box), Open whether its text box is open (OpenCode's `enter done`, agy's `Your
+//     answer:`).
+//   - Cursor is the digit of the numbered row the cursor mark is on (0: none shown, as OpenCode draws it in colour
+//     alone, or the mark is on no numbered row), AtSubmit whether it is on the Submit row of Claude's multi-select.
+type ScreenQuestion struct {
+	Step     int           `json:"step,omitempty"`
+	Steps    int           `json:"steps,omitempty"`
+	Answered bool          `json:"answered,omitempty"`
+	Review   bool          `json:"review,omitempty"`
+	Title    string        `json:"title,omitempty"`
+	Multi    bool          `json:"multi,omitempty"`
+	Rows     []QuestionRow `json:"rows,omitempty"`
+	Free     int           `json:"free,omitempty"`
+	Typed    string        `json:"typed,omitempty"`
+	Open     bool          `json:"open,omitempty"`
+	Cursor   int           `json:"cursor,omitempty"`
+	AtSubmit bool          `json:"at_submit,omitempty"`
+}
+
+// QuestionRow is one numbered row of a ScreenQuestion: its digit, its label as shown and whether its box is ticked.
+type QuestionRow struct {
+	Digit  int    `json:"digit"`
+	Label  string `json:"label"`
+	Ticked bool   `json:"ticked,omitempty"`
+}
+
+// QuestionOnScreen is the question dialog k's reader finds on the screen text (Kind.Question): ok false when k is nil
+// or has no Caps.QuestionCall (such a kind is never asked), its reader finds none, or the read is not one a dialog can
+// show (a row's digit or the free row's outside 1-9, a free row no row has, a step past the steps): fail closed.
+func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
+	if k == nil || !k.Caps().QuestionCall {
+		return ScreenQuestion{}, false
+	}
+	q, ok := k.Question(ScreenRows(text))
+	if !ok || q.Free < 0 || q.Free > 9 || (q.Steps > 0 && q.Step > q.Steps) {
+		return ScreenQuestion{}, false
+	}
+	free := q.Free == 0
+	for _, r := range q.Rows {
+		if r.Digit < 1 || r.Digit > 9 {
+			return ScreenQuestion{}, false
+		}
+		free = free || r.Digit == q.Free
+	}
+	if !free {
+		return ScreenQuestion{}, false
+	}
+	return q, true
+}
+
+// AskedQuestion is one question as the agent's hook posted it, the words the agree rule compares: its text, its
+// options' labels in order and whether several may be chosen.
+type AskedQuestion struct {
+	Question string
+	Labels   []string
+	Multi    bool
+}
+
+// QuestionAgrees is the one agree rule (the stream's row and the answer's walk alike): the screen's read shows asked's
+// first question untouched. The read is no review step, marks no question answered, numbers no step but the first nor
+// a count of steps other than asked's, ticks no row, holds no own text and has no box open; it shows a free row (the
+// form always offers an own answer); and it shows the first question's words: its title a non-empty prefix of the asked
+// text, as many option rows (the rows before the free row, numbered from 1, the free row next) as the asked labels,
+// each shown label a non-empty prefix of its asked label (a narrow pane cuts a label; a trailing `…` aside), and the same
+// Multi. A later question whose words the read matches as well makes it no (two questions the screen cannot tell apart).
+func QuestionAgrees(seen ScreenQuestion, asked []AskedQuestion) bool {
+	if len(asked) == 0 || seen.Review || seen.Answered || seen.Step > 1 || seen.Typed != "" || seen.Open ||
+		seen.Free == 0 || (seen.Steps > 0 && seen.Steps != len(asked)) {
+		return false
+	}
+	for _, r := range seen.Rows {
+		if r.Ticked {
+			return false
+		}
+	}
+	if !showsQuestion(seen, asked[0]) {
+		return false
+	}
+	for _, other := range asked[1:] {
+		if showsQuestion(seen, other) {
+			return false
+		}
+	}
+	return true
+}
+
+// showsQuestion: the read shows a's words: its title, its option labels before the free row and its Multi.
+func showsQuestion(seen ScreenQuestion, a AskedQuestion) bool {
+	if seen.Multi != a.Multi || !shownPrefix(seen.Title, a.Question) || len(seen.Rows) != len(a.Labels)+1 {
+		return false
+	}
+	for i, r := range seen.Rows {
+		if r.Digit != i+1 {
+			return false
+		}
+		if i == len(a.Labels) {
+			return r.Digit == seen.Free
+		}
+		if !shownPrefix(r.Label, a.Labels[i]) {
+			return false
+		}
+	}
+	return false
+}
+
+// shownPrefix: shown, as a screen draws it (its spaces collapsed, a trailing `…` aside), is a non-empty prefix of asked
+// with its spaces collapsed.
+func shownPrefix(shown, asked string) bool {
+	s := strings.TrimSpace(strings.TrimSuffix(strings.Join(strings.Fields(shown), " "), "…"))
+	return s != "" && strings.HasPrefix(strings.Join(strings.Fields(asked), " "), s)
+}
+
+// ChoiceLine is one numbered row of a question dialog as drawn (ParseChoice): Col, the rune column of its number (the
+// choices' indent: a description that starts with `2. ` sits deeper); its number; its label, a tick box aside; Boxed,
+// it has a tick box (`[ ]`, `[✔]`, `[✓]`, `[x]`), Ticked, the box is ticked; Cursor, the kind's cursor mark is before it.
+type ChoiceLine struct {
+	Col, Digit            int
+	Label                 string
+	Boxed, Ticked, Cursor bool
+}
+
+// ParseChoice is the numbered row r of a question dialog (`❯ 1. Red`, `  2. [✔] Apple`, `> 4. Write-in...`), mark the
+// kind's cursor mark ("": it draws none in text); ok false for a row that is not `N. <label>`.
+func ParseChoice(r, mark string) (ChoiceLine, bool) {
+	var c ChoiceLine
+	rest := strings.TrimLeft(r, " ")
+	if mark != "" && strings.HasPrefix(rest, mark) {
+		c.Cursor = true
+		rest = strings.TrimLeft(strings.TrimPrefix(rest, mark), " ")
+	}
+	c.Col = len([]rune(r)) - len([]rune(rest))
+	i := 0
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' && i < 3 {
+		c.Digit = c.Digit*10 + int(rest[i]-'0')
+		i++
+	}
+	if i == 0 || !strings.HasPrefix(rest[i:], ". ") {
+		return ChoiceLine{}, false
+	}
+	c.Label = strings.TrimSpace(rest[i+2:])
+	for box, ticked := range map[string]bool{"[ ]": false, "[✔]": true, "[✓]": true, "[x]": true, "[X]": true} {
+		if after, ok := strings.CutPrefix(c.Label, box); ok && (after == "" || after[0] == ' ') {
+			c.Boxed, c.Ticked, c.Label = true, ticked, strings.TrimSpace(after)
+			break
+		}
+	}
+	return c, c.Label != "" || c.Boxed
+}

@@ -19,7 +19,9 @@ const dialogRows = 14
 //   - question (opencode-herdr-question.txt): the hint `↑↓ select  enter submit  esc dismiss` and the free-text choice
 //     `4. Type your own answer`, whose digit it gives (agents.FreeChoice).
 //
-// OpenCode has no trust dialog. ok false for any other bottom: the input box and its status row, the home screen.
+// Any other question frame its reader reads whole (Question: several questions, a multi-select, the free row's open box,
+// the Submit page) is a question too (questionDialog). OpenCode has no trust dialog. ok false for any other bottom: the
+// input box and its status row, the home screen.
 func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	inner := make([]string, len(rows))
 	for i, r := range rows {
@@ -37,7 +39,20 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 			return agents.ScreenDialog{Type: agents.DialogQuestion, Free: agents.FreeChoice(above)}, true
 		}
 	}
+	if q, ok := Question(rows); ok {
+		return questionDialog(q), true
+	}
 	return agents.ScreenDialog{}, false
+}
+
+// questionDialog is a question frame the reader reads (Question) as a dialog: on a single choice with its box closed,
+// the free row while it shows its placeholder (agents.FreeChoice's, as on a single question); a multi-select, an open
+// box and the Submit page show none to a typed answer (text with Enter there is not one answer).
+func questionDialog(q agents.ScreenQuestion) agents.ScreenDialog {
+	if q.Multi || q.Open || q.Review || q.Typed != "" {
+		return agents.ScreenDialog{Type: agents.DialogQuestion}
+	}
+	return agents.ScreenDialog{Type: agents.DialogQuestion, Free: q.Free}
 }
 
 // hasRow: some row of rows is row.

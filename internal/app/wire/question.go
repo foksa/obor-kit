@@ -1,5 +1,7 @@
 package wire
 
+import "obor/internal/agents"
+
 // MethodQuestion is the question request's method (QuestionReq): an agent's question hook posting the structured
 // question its CLI is about to show.
 const MethodQuestion = "question"
@@ -25,6 +27,23 @@ type QuestionItem struct {
 type QuestionOption struct {
 	Label       string `json:"label"`
 	Description string `json:"description,omitempty"`
+}
+
+// Asked is q's questions as the agree rule compares them with a screen's read (agents.QuestionAgrees): each one's text,
+// its options' labels and Multi; nil for a nil q.
+func (q *Question) Asked() []agents.AskedQuestion {
+	if q == nil {
+		return nil
+	}
+	out := make([]agents.AskedQuestion, 0, len(q.Questions))
+	for _, item := range q.Questions {
+		a := agents.AskedQuestion{Question: item.Question, Multi: item.Multi}
+		for _, o := range item.Options {
+			a.Labels = append(a.Labels, o.Label)
+		}
+		out = append(out, a)
+	}
+	return out
 }
 
 // QuestionReq is an agent's question hook (obor hook question): the envelope's agent, in session Session (the CLI's

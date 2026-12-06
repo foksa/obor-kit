@@ -668,6 +668,26 @@ export interface AgentRow {
   after_interrupt?: "empty" | "restores" | "unknown";
   while_working?: "steers" | "queued" | "unknown";
   dialog?: RowDialog;
+  // question: the question the agent's CLI asks, on a stream's status row only, while that poll's screen shows its
+  // first question untouched (lib/question.ts validates and reads it).
+  question?: RowQuestion;
+}
+
+// RowQuestion is a blocked agent's question for the form: the CLI's call id and its questions in the dialog's order.
+export interface RowQuestion {
+  id: string;
+  questions: RowQuestionItem[];
+}
+
+// RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options, whether several may
+// be chosen (multi) and whether an own answer can be sent to it (own: false for a lane worker, and where the terminal
+// cannot type the kind's own text).
+export interface RowQuestionItem {
+  header: string;
+  question: string;
+  options: QuestionOption[];
+  multi: boolean;
+  own: boolean;
 }
 
 // RowDialog is a blocked agent's dialog: its type as the terminal's note names it, else as the kind's rule finds it on

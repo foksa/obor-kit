@@ -20,7 +20,9 @@ const dialogRows = 14
 //     until selected);
 //   - trust (agy-herdr-trust.txt): the hint `↑/↓ Navigate · enter Confirm` and the choice `Yes, I trust this folder`.
 //
-// ok false for any other bottom: the input box, a shell.
+// Any other question frame its reader reads whole (Question: `→ Next` and `space Toggle` lists, the write-in's open box)
+// is a question too, with no free-text choice (its write-in takes no typed text until selected). ok false for any other
+// bottom: the input box, a shell.
 func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	bottom := agents.BottomRows(rows, dialogRows)
 	for h := len(bottom) - 1; h >= 1 && h >= len(bottom)-2; h-- {
@@ -39,6 +41,9 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 		}):
 			return agents.ScreenDialog{Type: agents.DialogTrust}, true
 		}
+	}
+	if _, ok := Question(rows); ok {
+		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
 	}
 	return agents.ScreenDialog{}, false
 }

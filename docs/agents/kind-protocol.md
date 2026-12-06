@@ -98,7 +98,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 - The reply must have `"version": 1`. `"error": "<why>"` in a reply makes the call fail with that text.
 - The command runs in its own process group with obor's environment, under a timeout: `describe` 10 s, `install`
   30 s, `start` and `turn` 5 s, `turn` `what: context` 1 s (it runs inside a lead's hook and under serve's lock),
-  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane`, `chrome` and `dialog` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
+  `deliver` 3 s, `not-ready`, `install-check`, `mcp-lane`, `chrome`, `dialog` and `question` 2 s, `efforts` 10 s. A kit kind answered in process runs under no
   timeout: it runs no process. A timeout, a non-zero exit (its stderr's first line is quoted), a reply that does not
   parse or names another version is an error naming the kind and the call:
   `kind mykind: start: no reply within 5s`, `kind mykind: turn: exit 3: boom`, `kind mykind: deliver: malformed reply: …`.
@@ -119,6 +119,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
 | `chrome` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a frame of the kind's found), `chrome: {from, to, draft}` | `Chrome` (`agents.ChromeOf`) | obor web, on each screen it sends of an agent the status read lists as the kind, when the manifest says `chrome: true` |
 | `dialog` | `rows` (as `chrome`'s) | `ok` (a dialog of the kind's found), `dialog` (`permission`, `question` or `trust`), `free` (a question's free-text choice's digit, 1-9; 0 or absent: none), `typed` (that choice holds text typed in the terminal) | `Dialog` (`agents.DialogOnScreen`) | serve's answer with a text and obor web's stream status rows, for an agent blocked at a dialog, under any note (the note may name the type, never the free-text choice), when the manifest says `dialog_call: true` |
+| `question` | `rows` (as `chrome`'s) | `ok` (a question dialog of the kind's that its reader knows found), `question: {step, steps, answered, review, title, multi, rows: [{digit, label, ticked}], free, typed, open, cursor, at_submit}` (each absent: zero) | `Question` (`agents.QuestionOnScreen`) | obor web's stream status row, for an agent blocked while serve holds its question (from that poll's one screen read), when the manifest says `question_call: true` |
 | `project-warnings` | `dir` | `warnings: ["<file>: <why>", …]` | `agents.ProjectChecker` | `obor config validate`, when the manifest says `project_warnings: true` (the kind reads the project's CLI files in `dir` itself) |
 | `mcp-lane` | `kit`, `args` (a lane's whole start argv, obor's own additions in it) | `how`, `registered`, `static` | `MCPRegistration.Lane` | `obor setup mcp --model`, when the manifest says `mcp_lane: {call: true}`; a failed call is its error, nothing registered |
 | `efforts` | `model` (the model id, "" none), `args` (the model's args) | `efforts` (the list the CLI states for that start; none: it states none here, any effort passes), `source` (where the kind read it: `claude 2.1.335 --help`), `warning` (a cached list in place of one it could not read, or none read: obor logs it as a WARN) | `agents.EffortLister` (in place of the manifest's `efforts`) | when the manifest says `efforts_call: true`: `obor spec set`, dispatch, a move, the drive, `obor config` edits and validate, a launch, and the Setup page's list; hooks never run it. An effort outside the list is refused naming the list and its source; no list passes it (with the warning a WARN naming why); a failed call is no list, its error the WARN. A kind keys what it reads on its CLI's binary (`agents.EffortsCache`: the binary's resolved path, size and mtime; per obor process for a list that changes without a binary change) |
@@ -177,6 +178,23 @@ for the type; the screen still names the free-text choice (none without a screen
 recognise answers `ok: false`: no type, so no text and no digits (fail closed); a reply naming another word is no type
 too, and a `free` on any dialog but a question, or past 9, is none. A kind whose manifest does not say
 `dialog_call: true` is never asked; a failed call is no type, logged.
+
+`question` reads the question dialog at the screen's bottom whole, from its hint up to its title and no row bound (a
+question with descriptions, its free row and its Submit row is taller than the `dialog` rule's rows): `step` the
+question shown, 1-based, where the frame numbers it (agy's `Question 1/2`; 0: it does not say), `steps` how many the
+frame shows (Claude's tabs, agy's `1/2`), `answered` when the frame marks one answered (Claude's `☒` tab), `review` on
+the dialog's last step (Claude's `Review your answers`, OpenCode's Submit page: no question shown), `title` the
+question's text (wrapped rows joined by a space), `rows` the numbered rows at the choices' indent only (a description
+that starts with `2. ` sits deeper), each with its label as shown and its tick (`multi`: the rows carry tick boxes),
+`free` the own-answer row's digit, `typed` the own text it holds (in place of its placeholder or in its open box),
+`open` whether that box is open, and `cursor` the digit under the cursor mark (0 where the TUI draws it in colour alone,
+as OpenCode does) or `at_submit` on Claude's multi-select `Submit` row. A frame the reader does not know answers `ok:
+false`; a read with a digit past 9, a free row no row has, or a step past the steps is none (fail closed). obor web
+puts serve's held question on the stream's status row only when this read shows its first question untouched
+(`agents.QuestionAgrees`: no review step, nothing answered, ticked or typed, no box open, a free row shown, the title and
+the option labels each a prefix of the asked ones). A kind whose `dialog` call finds a question also finds one on every
+frame its reader reads. A kind whose manifest does not say `question_call: true` is never asked; a failed call is no
+question, logged.
 
 ### start: the closures as data
 
@@ -247,7 +265,7 @@ What the CLI has no switch for stays visible.
   "caps": {"hooks": "none", "after_interrupt": "unknown", "while_working": "unknown", "inbox": false, "hook_answers": false, "typed_prompts": false,
            "resume": true, "skills": false, "sessions": false, "named_session": false, "project_plugin": false,
            "model_arg": false, "version_var": "", "app": "",
-           "dialog": {"permission": {"digits": true}, "question": {"digits": true, "text": true}}},
+           "dialog": {"permission": {"digits": true}, "question": {"digits": true, "text": true, "multi_text_bare": false}}},
   "efforts": ["low", "high"],
   "efforts_call": false,
   "role_args": false,
@@ -268,6 +286,7 @@ What the CLI has no switch for stays visible.
   "messages": false,
   "chrome": false,
   "dialog_call": false,
+  "question_call": false,
   "project_config": ".mykind/settings.json",
   "mcp_project_file": ".mykind/mcp.json",
   "job_note": "You run in mykind, not in a sandbox: obor's extension enforces the role text's denials.",
@@ -281,7 +300,7 @@ What the CLI has no switch for stays visible.
 |---|---|
 | `version`, `name` | 1, and the config's `<name>`: anything else is refused |
 | `status` | where the agents' status and turns come from (`Caps.Status`): `terminal` (the terminal's agent detection: herdr's own, else the `app` an agent reports in OSC 7501), `hooks` (the kind's hooks report turns), `transcript` (`turn` reads them from the session's transcript) |
-| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `after_interrupt` is what the kind leaves in its input line after an interrupt: `empty`, `restores` (the interrupted prompt comes back) or `unknown` (absent: `unknown`; the fact a client uses to offer "replace the input" only where it is needed); `while_working` is what the kind does with a prompt typed while its agent works: `steers` (the agent takes it in the running turn), `queued` (it waits until the turn ends) or `unknown` (absent: `unknown`; the fact a client uses to tell the owner what a typed prompt will do); `dialog` is what the kind's dialogs take per type (`permission`, `question`, `trust`; `Dialogs`): `digits`, a digit alone chooses and confirms a numbered choice, and `text`, text typed with Enter reaches a free-text choice (absent: false; serve's answer types text only into a dialog whose type, as the blocked pane's note names it or else the kind's `dialog` call finds on its screen, says `text`, never into a permission dialog, where Enter approves); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
+| `caps` | `Caps`; `hooks` is `none`, `native` or `plugin` (`HookTransport`); `after_interrupt` is what the kind leaves in its input line after an interrupt: `empty`, `restores` (the interrupted prompt comes back) or `unknown` (absent: `unknown`; the fact a client uses to offer "replace the input" only where it is needed); `while_working` is what the kind does with a prompt typed while its agent works: `steers` (the agent takes it in the running turn), `queued` (it waits until the turn ends) or `unknown` (absent: `unknown`; the fact a client uses to tell the owner what a typed prompt will do); `dialog` is what the kind's dialogs take per type (`permission`, `question`, `trust`; `Dialogs`): `digits`, a digit alone chooses and confirms a numbered choice, and `text`, text typed with Enter reaches a free-text choice (absent: false; serve's answer types text only into a dialog whose type, as the blocked pane's note names it or else the kind's `dialog` call finds on its screen, says `text`, never into a permission dialog, where Enter approves), and on a question `multi_text_bare`, a multi-select's own text goes into its free row without Enter (Claude's: obor web's row offers no own answer there on a terminal that types text only with Enter, hc); `hook_answers` (absent: false) says its hook transport acts on the answers of `user-prompt-submit` (the context) and `stop` (the block), so a lead of it with no live inbox (none, none recorded, or its socket gone) takes its lines through them (design
 "Lines to the lead"); `typed_prompts` (absent: false) says its `user-prompt-submit` carries a person's typed text only for a prompt a person typed (obor's own lines come tagged `[obor] ` or `[obor `), so the lead's hook reports the owner's typed prompt to serve (an owner-wait's end; design "Lines to the lead"); `app` is the name its agents report in a terminal's status (hc's OSC 7501 `status.app`; `""`: the kind's name). `Caps.Transcript` is `transcript` being set |
 | `efforts` | the values a model ref's `:<effort>` may take (`Efforts`; none: no effort) |
 | `efforts_call` | the kind answers `efforts` (the list its CLI states per start), which obor checks in place of `efforts`; absent: `efforts` is the list |
@@ -300,6 +319,7 @@ What the CLI has no switch for stays visible.
 | `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (every kit kind but agy says true) |
 | `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and pi kinds say true) |
 | `dialog_call` | the kind answers `dialog`, the type of the dialog on a screen (`Caps.DialogCall`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and agy kinds say true; pi has no dialogs) |
+| `question_call` | the kind answers `question`, a question dialog on a screen read whole (`Caps.QuestionCall`); absent: false, and it is never asked (the kit's Claude, OpenCode and agy kinds say true) |
 | `project_config` | the CLI's config file a setting for its agents belongs in (`agents.ProjectConfig`), relative to a project's root (agy's: the user's saved settings): `obor config validate` names it in its warning on a file left in the project's `.obor/<name>/` dir |
 | `mcp_project_file` | the file of a project its MCP server definitions belong in when it is not `project_config` (`agents.MCPProjectFile`, Claude's `.mcp.json`), relative to the root; absent: `project_config` |
 | `model_flags` | the spellings of the flag a model id goes on the args with (`agents.ModelEditor`, `config.Model`): one of them in the args takes the id in place, else the first is appended; absent: `--model` |
