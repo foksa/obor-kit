@@ -436,7 +436,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
 `docs/ui/agent-control.md`.
 - **Reads** (GET; `project` and `agent` are query values). `/api/v1/agents?project=` is the project's agent rows: the
   lead, the role agents and each lane's agent (`AgentRow`: name, role class, task, status, note, since, `waits` on the
-  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked); without
+  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked: its type, `digits`, `text`, `free` the free-text choice's digit on the screen (absent: none) and `typed` the text that choice already holds); without
   `project` it is every registered project's rows, each naming its project (a project whose serve is down gives its
   rows without status; one whose read fails is left out). `/api/v1/attention` is every project's needs-you facts in
   force and agents waiting on the owner, newest first; a waiting item carries `blocked` when its agent is at a
@@ -446,7 +446,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   `/api/v1/agent/messages?…&before=&limit=` is the page of the agent's transcript that ends at `before` (absent: the
   end), its last `limit` rows, naming the session. A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone.
+  dialog's type is the pane's note's alone, and it has no free-text choice.
 - **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the
   project's `web.control` (`wire.WebControls`, the rule serve admits the write by); screen and messages are the reads'
   (messages: the kind reads chat rows and the transcript is of its format). `can` is permission (the role and the
@@ -460,8 +460,8 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   change), `message` (`{agent, session, messages, end, reset}`: without `messages_from` the first has no rows and the
   transcript's end, the client pages back from there; then each whole line's rows; `reset` when the file shrinks, the
   session is another one, or `messages_from` is past the file or not at a line start) and `unavailable` (`{code, read,
-  error}`, `read` one of status, screen, messages). A blocked row whose note names no dialog type takes it from that
-  poll's one screen read, so the row and the screen describe one frame. `/api/v1/feed/stream` polls every project
+  error}`, `read` one of status, screen, messages). A blocked row takes its free-text choice, and its type when the note names none, from
+  that poll's one screen read, so the row and the screen describe one frame. `/api/v1/feed/stream` polls every project
   about every two seconds and sends `agents` (every project's rows), `attention` (the items), each the first time and
   on change, and `unavailable` (`{code, read: "agents", project, error}`) per project. An `unavailable` is sent once
   per failure spell and invalidates only the read it names; each value is current again at its own next event: the
@@ -494,7 +494,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   | `stopped` | 409 | the agent is not running (a start: the project is stopped) |
   | `worker`, `integrator` | 403 | a lane worker's prompt or an answer's text to it (it takes keys); the integrator's prompt, interrupt or start |
   | `too_long` | 413 | a prompt longer than the terminal takes in one typed text (the row's `prompt_max`) |
-  | `not_blocked`, `no_text` | 409 | an answer to an agent at no dialog; a text where the dialog takes none |
+  | `not_blocked`, `no_text` | 409 | an answer to an agent at no dialog; a text where the dialog takes none or its screen shows no free-text choice |
   | `bad_key` | 400 | an answer's key outside the set |
   | `running`, `no_session` | 409 | a start of a running agent; of the lead with no session to resume and no `fresh` |
   | `lane` | 403 | a start of a lane's agent (its dispatch or `obor drive` starts it) |
