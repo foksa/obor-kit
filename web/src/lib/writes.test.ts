@@ -158,6 +158,9 @@ describe("settle: a blocked refusal", () => {
       [[{ row: { ...lead, status: "working" }, stale: "obor serve is not running" }, 10 * W, "seen"]]],
     ["stream reconnect (unavailable then fresh working, ≥ BLOCKED_MS): gone only at the fresh event", {},
       [[status("working"), 0, "kept"], ["lost", W, "kept"], [screen, W + 1, "kept"], [status("working"), W + 2, "gone"]]],
+    ["tab hidden past the grace (stale idle row, the pre-dialog one), refusal after it, ≥ BLOCKED_MS: kept until a fresh status", {},
+      [[status("idle"), 0, "kept"], [{ row: { ...lead, status: "idle" }, stale: "the page is hidden" }, W + 1, "kept"],
+        [status("idle"), W + 2, "gone"]]],
     ["refusal for agent A, sends for other targets in the store: only A's send changes", {},
       [[status("blocked"), 0, "seen"], [status("working"), 1, "gone"]]],
   ])("%s", (_, p, steps) => {

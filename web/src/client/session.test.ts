@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient, type StreamEvent } from "./api";
 import { chatReader, type Chat } from "./chat";
 import {
-  applyEvent, emptySession, followAgent, lost, nextWarning, refusalText, shown, WARN_MS, type Session,
+  applyEvent, emptySession, followAgent, lost, nextWarning, refusalText, shown, statusStale, WARN_MS, type Session,
 } from "./session";
 import type { AgentRow, MessageRow } from "./types";
 
@@ -158,6 +158,46 @@ describe("followAgent", () => {
     expect(seen[2].stale, "after the delay, with no event").toEqual({ status: "the stream ended", screen: "the stream ended" });
     expect(shownAt - started, "not before the delay").toBeGreaterThanOrEqual(40);
     expect(n, "opened again after the retry").toBe(2);
+  });
+});
+
+describe("followAgent while the page is hidden", () => {
+  it("the hold's end marks the status stale with no warning, the row kept; the next stream's first status clears it", async () => {
+    const enc = new TextEncoder();
+    let n = 0;
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      n++;
+      const first = n === 1;
+      return new Response(new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode(`event: status\ndata: ${JSON.stringify(first ? lead : { ...lead, status: "idle" })}\n\n`));
+          init?.signal?.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")), { once: true });
+        },
+      }), { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }));
+    const hold1 = new AbortController();
+    const holds = [hold1.signal, new AbortController().signal];
+    let asked = 0;
+    const client = createClient({
+      held: async (signal) => {
+        if (asked++ === 1) await new Promise<void>((r) => setTimeout(r, 20)); // hidden until visible again
+        return signal.aborted ? new AbortController().signal : holds[Math.min(asked - 1, 1)];
+      },
+    });
+    const seen: { row: string | undefined; stale: string; shown: string }[] = [];
+    const ctl = new AbortController();
+    const done = followAgent(client, "pj", "pj-lead", ctl.signal, (s) => {
+      seen.push({ row: s.row?.status, stale: statusStale(s), shown: s.stale.status });
+      if (s.row?.status === "working" && !seen.some((x) => x.stale)) hold1.abort();
+      if (s.row?.status === "idle") ctl.abort();
+    }, 1, undefined, 60_000);
+    await done;
+    expect(seen[0], "precondition: a fresh status reads current").toEqual({ row: "working", stale: "", shown: "" });
+    const held = seen[1];
+    expect(held.stale, "the hold's end: stale for the writes' evidence").not.toBe("");
+    expect(held.row, "the last row stays").toBe("working");
+    expect(held.shown, "no warning shown while held").toBe("");
+    expect(seen[2], "the first status after reopening clears it").toEqual({ row: "idle", stale: "", shown: "" });
   });
 });
 
