@@ -9,6 +9,13 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-06 (owner, trial 4): **v0.51.0 is held** until the question flow is rebuilt and tested; the console fixes
+  it carries wait for it (the lead had recommended releasing with the form switched off).
+- 2026-12-06 (trial default: owner took the recommendation after trial 4, "stop fixing broken flow, let's implement
+  this properly"): answering is rebuilt, not patched: Claude and OpenCode answer through their hook/plugin (no keys
+  into the dialog) where the probe shows it works; agy and Codex keep keys; the designer redesigns the Answer panel,
+  the fallback keypad included; browser tests drive the real page against scripted dialogs. Order: hook-answer probe
+  → designer → advisor → tasks; the browser test harness starts at once. Supersedes the v0.51.0 scope cap above.
 - 2026-12-06 (trial default: owner took the designer's recommendations, `docs/ui/agent-control.md` question form):
   a tap only selects, Submit always sends (also for one single-choice question); Submit waits until every question
   has an answer.
