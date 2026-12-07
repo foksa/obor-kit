@@ -149,8 +149,9 @@ streams (N20); hc gives text (BACKLOG). What the owner types goes into the pane 
 as one bracketed paste (its newlines no Enter), Shift+Enter and the key bar's newline as a new line in the agent's
 input, never a submit.
 
-- **Size**: the pane's own (80-200 columns). Off Fit, a narrow box scrolls sideways, never scaled. **Fit** (trial
-  default, 12-07) holds the pane at the size that fits the box at the terminal's 13 px font while it is on, and again
+- **Size**: the pane's own (80-200 columns). Off Fit, a narrow box scrolls sideways, never scaled. **Fit** (a trial
+  default, 12-07) is off until the owner turns it on; each browser keeps the choice. It holds the pane at the size
+  that fits the box at the terminal's 13 px font while it is on, and again
   when the box settles at a new size (a rotation, the keyboard, the keys face docking); off, a lost connection or the
   view closing gives the pane its size back. Its line says what else a Fit moves in the terminal's own window, or why
   the terminal cannot.

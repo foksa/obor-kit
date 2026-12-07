@@ -4,8 +4,8 @@
   // bytes) at the pane's size, which Fit makes the visible box's. Scrolling is ghostty-web's own (its scrollback of
   // 10,000 lines, the wheel); the view adds what it lacks: a one-finger drag scrolls it on a touch screen (where the
   // box itself has nowhere left to move), the viewport holds while output comes (ghostty-web jumps to the bottom on
-  // every write), and "↓ Live" at the box's foot goes back to the bottom. Without Fit the pane keeps its own size: a
-  // narrow screen scrolls sideways, never scaled.
+  // every write), and "↓ Live" at the box's foot goes back to the bottom. Without Fit the pane keeps its own size: the
+  // box is the scroll area, both ways, never scaled, and the page never scrolls.
   //
   // The bar: the connection ("Live", "Connecting…", "Reconnecting…" with the reason the server's end message gave),
   // the status line the page gives (status), Fit and Keys. A lost connection connects again after a pause (1 s,
@@ -14,8 +14,8 @@
   // instead. A row that says the agent is stopped or web.control is off opens no socket: its line stands in the box's
   // place. While not live a key typed or pressed says "Not typed: reconnecting" and the key bar is disabled.
   //
-  // Fit (on by default; turned off, this browser keeps the choice) asks obor web to hold the pane at the size of the
-  // room the view has with no dock and no keyboard (fitArea):
+  // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
+  // the room the view has with no dock and no keyboard (fitArea):
   // a rotation or a window resize refits, a dock or a phone's keyboard does not (the box scrolls to the cursor's row
   // instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
   // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
@@ -140,19 +140,19 @@
     return fitSize(a.w, a.h, m.width, m.height);
   }
 
-  // fitKey keeps the owner's Fit off in this browser (Fit is on by default)
+  // fitKey keeps the owner's Fit in this browser: "on" once the owner turned it on, "off" once turned off again; Fit
+  // is off in a browser that never turned it on (a pane is never resized without the owner's toggle)
   const fitKey = "obor.term.fit";
   function fitSaved(): boolean {
     try {
-      return localStorage.getItem(fitKey) !== "off";
+      return localStorage.getItem(fitKey) === "on";
     } catch {
-      return true;
+      return false;
     }
   }
   function fitSave(on: boolean) {
     try {
-      if (on) localStorage.removeItem(fitKey);
-      else localStorage.setItem(fitKey, "off");
+      localStorage.setItem(fitKey, on ? "on" : "off");
     } catch {
       // no storage: the choice lasts this view
     }
