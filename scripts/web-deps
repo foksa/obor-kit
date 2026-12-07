@@ -1,0 +1,102 @@
+#!/bin/sh
+# web-deps: the page's node_modules in a worktree, from one machine-level copy per web/package-lock.json.
+# check-web and web-e2e run in gate worktrees (a lane's detached candidate, the nightly's worktree) that never ran
+# npm ci, so they link the prepared copy instead; `make web` and `make web-dev` prepare it once per lockfile.
+#   prepare  builds the copy with npm ci --ignore-scripts --no-audit --no-fund, the one command that uses the network
+#            (a warm npm cache needs none); an existing copy for the lockfile is kept.
+#   link     points web/node_modules at this lockfile's copy (replacing a link to another lockfile's copy); a worktree
+#            with its own install keeps it when there is no copy.
+# A lockfile with no prepared copy is exit 3 and a SKIP line, never a red: nothing to run, not a failure. Any other
+# failure is exit 1. The copy sits under the user cache dir (os.UserCacheDir's default: $XDG_CACHE_HOME, else
+# ~/Library/Caches on macOS and ~/.cache elsewhere). Run from the worktree root. POSIX sh.
+set -u
+
+case ${1:-} in
+  prepare | link) mode=$1 ;;
+  *)
+    echo "usage: sh scripts/web-deps prepare|link" >&2
+    exit 2
+    ;;
+esac
+
+lock=web/package-lock.json
+if [ ! -f "$lock" ]; then
+  echo "FAIL web-deps: no $lock: this is not the kit's tree" >&2
+  exit 1
+fi
+
+if [ -z "${XDG_CACHE_HOME:-}" ]; then
+  case $(uname -s) in
+    Darwin) XDG_CACHE_HOME=$HOME/Library/Caches ;;
+    *) XDG_CACHE_HOME=$HOME/.cache ;;
+  esac
+fi
+hash=$(shasum -a 256 "$lock" | cut -d ' ' -f 1) || exit 1
+root=$XDG_CACHE_HOME/obor/web-node_modules
+copy=$root/$hash
+link=web/node_modules
+
+if [ "$mode" = prepare ]; then
+  if [ -d "$copy" ]; then
+    echo "web-deps: the copy for lockfile $hash is $copy"
+    exit 0
+  fi
+  if ! command -v npm > /dev/null 2>&1; then
+    echo "FAIL web-deps: no npm on PATH: preparing the copy for lockfile $hash needs npm ci once" >&2
+    exit 1
+  fi
+  # npm ci runs in a scratch dir beside the copies, so the finished node_modules moves into place in one rename
+  # (same filesystem) and no half-installed copy is ever linked. Only node_modules is kept: the copy is the installed
+  # modules, not a package tree.
+  mkdir -p "$root" || exit 1
+  tmp=$root/.tmp-$$
+  rm -rf "$tmp"
+  mkdir -p "$tmp" || exit 1
+  if ! cp web/package.json web/package-lock.json "$tmp"/; then
+    rm -rf "$tmp"
+    exit 1
+  fi
+  if ! (cd "$tmp" && npm ci --ignore-scripts --no-audit --no-fund); then
+    rm -rf "$tmp"
+    echo "FAIL web-deps: npm ci failed for lockfile $hash" >&2
+    exit 1
+  fi
+  if [ -d "$copy" ] || ! mv "$tmp/node_modules" "$copy"; then
+    rm -rf "$tmp"
+    if [ ! -d "$copy" ]; then
+      echo "FAIL web-deps: could not put the copy at $copy" >&2
+      exit 1
+    fi
+    echo "web-deps: another prepare made the copy for lockfile $hash ($copy)"
+    exit 0
+  fi
+  rm -rf "$tmp"
+  echo "web-deps: prepared $copy (lockfile $hash)"
+  exit 0
+fi
+
+# link. A link into the cache that names another lockfile is this script's own, stale, and gives way.
+if [ -L "$link" ]; then
+  target=$(readlink "$link") || exit 1
+  case $target in
+    "$root"/*)
+      if [ "$target" != "$copy" ]; then
+        rm -f "$link" || exit 1
+      fi
+      ;;
+  esac
+fi
+if [ -d "$copy" ]; then
+  if [ ! -L "$link" ] || [ "$(readlink "$link")" != "$copy" ]; then
+    rm -rf "$link" || exit 1
+    ln -s "$copy" "$link" || exit 1
+  fi
+  echo "web-deps: web/node_modules is the copy for lockfile $hash ($copy)"
+  exit 0
+fi
+if [ -e "$link" ] || [ -L "$link" ]; then
+  echo "web-deps: web/node_modules is in place, no prepared copy for lockfile $hash"
+  exit 0
+fi
+echo "SKIP web-deps: no prepared web/node_modules for lockfile $hash (run make web-deps once, with the network)"
+exit 3

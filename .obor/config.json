@@ -251,6 +251,7 @@
       "release_tests",
       "check_budget",
       "race",
+      "web_e2e",
       "trim_go_cache"
     ]
   },
@@ -293,6 +294,10 @@
     "conformance_live": {
       "cmd": "make -s conformance-live",
       "timeout": 1800
+    },
+    "web_e2e": {
+      "cmd": "make -s web-e2e",
+      "timeout": 600
     },
     "trim_go_cache": {
       "cmd": "make -s trim-go-cache",
