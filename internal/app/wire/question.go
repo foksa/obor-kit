@@ -54,6 +54,18 @@ func (q *Question) Asked() []agents.AskedQuestion {
 	return out
 }
 
+// AskedAs is q's Asked with serve's record of each question's answer (AgentStatus.QuestionAnswered; a record of
+// another length is none), nil for a nil q.
+func (q *Question) AskedAs(answered []*bool) []agents.AskedQuestion {
+	out := q.Asked()
+	if len(answered) == len(out) {
+		for i := range out {
+			out[i].Answered = answered[i]
+		}
+	}
+	return out
+}
+
 // FirstText is q's first question's text, what the owner's toast and a lane worker's needs-you say while serve holds
 // q ("" for a nil q or one with no question).
 func (q *Question) FirstText() string {

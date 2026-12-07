@@ -252,10 +252,11 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 
 // readOf is the keys face's read of the question dialog on the screen screen reads (agents.QuestionRead; nil: k has
 // no question reader, or it reads none there): its steps, the step shown, its choices, the actions it takes now and
-// its exits, by k's question facts, with the question serve holds for agent when it holds one (its words while the
-// screen shows one of its questions or its last step), and an own answer as the row's role class and the project's
-// terminal allow one (wire.OwnAnswer, read as at the last question: the key rule keeps a text off a multi-select
-// before it).
+// its exits, those of them that end the dialog (closing) and each step's answered state, by k's question facts, with the
+// question serve holds for agent when it holds one (its words while the screen shows one of its questions or its last
+// step; serve's answer record, wire.AgentStatus.QuestionAnswered, where the screen tells nothing), and an own answer
+// as the row's role class and the project's terminal allow one (wire.OwnAnswer, read as at the last question: the key
+// rule keeps a text off a multi-select before it).
 func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (string, error)) *agents.DialogRead {
 	text, err := screen()
 	if err != nil {
@@ -268,7 +269,7 @@ func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (s
 	var asked []agents.AskedQuestion
 	for _, a := range read.Project.Agents {
 		if a.Name == agent && a.Question != nil {
-			asked = a.Question.Asked()
+			asked = a.Question.AskedAs(a.QuestionAnswered)
 		}
 	}
 	facts := k.Caps().Dialog.Question

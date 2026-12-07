@@ -574,6 +574,49 @@ func TestDialogReadConstructedCases(t *testing.T) {
 	}
 }
 
+// TestDialogReadTakesTheRecord: a stream row's keys-face read of agy's fruits (its frames mark no question answered)
+// takes serve's answer record from the status entry: the colour reads false with the record and absent without it;
+// the read's closing names the own text and submit (the last question of a dialog with no last step).
+func TestDialogReadTakesTheRecord(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question",
+		"agy-act-1-next-right.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	held := &wire.Question{ID: "call_9", Questions: []wire.QuestionItem{
+		{Question: "Which colour do you prefer?", Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"},
+			{Label: "Blue"}}},
+		{Question: "Which fruits do you like?", Multi: true, Options: []wire.QuestionOption{{Label: "Apple"},
+			{Label: "Banana"}, {Label: "Cherry"}}}}}
+	readWith := func(record []*bool) *agents.DialogRead {
+		t.Helper()
+		v := leadAt(lead)("blocked", "")
+		v.Agents[0].Agent, v.Agents[0].Question, v.Agents[0].QuestionAnswered = "agy", held, record
+		d := dialogOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, "blocked", "",
+			func() (string, error) { return string(b), nil })
+		if d == nil || d.Read == nil || len(d.Read.Steps) != 2 || d.Read.Step != 2 {
+			t.Fatalf("dialog %+v; want agy's read at its second of two steps", d)
+		}
+		return d.Read
+	}
+	if bare := readWith(nil); bare.Steps[0].Answered != nil {
+		t.Fatalf("precondition: with no record the colour reads %v; want absent", *bare.Steps[0].Answered)
+	}
+	no := false
+	r := readWith([]*bool{&no, nil})
+	if r.Steps[0].Answered == nil || *r.Steps[0].Answered {
+		t.Errorf("with the record the colour reads %v; want false", r.Steps[0].Answered)
+	}
+	if !slices.Equal(r.Closing, []string{agents.ActionText, agents.ActionSubmit}) {
+		t.Errorf("closing %v; want text and submit", r.Closing)
+	}
+}
+
 // TestAgentRowAsked: how an agent's posted question ended, as serve's status entry carries it, is on its list row (no
 // screen read needed); an entry with none gives a row with none.
 func TestAgentRowAsked(t *testing.T) {

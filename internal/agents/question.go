@@ -109,13 +109,15 @@ func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
 // AskedQuestion is one question as the agent's hook posted it, the words the agree rule compares: its text, its
 // options' labels in order and whether several may be chosen; its header, the step's label the keys face reads
 // (QuestionRead; "": none, as agy's); and NoOwn, it allows no own answer (OpenCode's custom answers off): its dialog
-// draws its options alone, with no free row after them.
+// draws its options alone, with no free row after them. Answered is serve's record of whether it has an answer (nil:
+// none), read by QuestionRead only where the screen does not tell (OpenCode's and agy's frames mark no step answered).
 type AskedQuestion struct {
 	Header   string
 	Question string
 	Labels   []string
 	Multi    bool
 	NoOwn    bool
+	Answered *bool
 }
 
 // QuestionAgrees is the one agree rule (the stream's row and the answer's walk alike): the screen's read shows asked's

@@ -43,7 +43,8 @@ var errMoved = errors.New("the dialog moved since the screen was read")
 // a pane not blocked at the first read (gone), a kind whose facts cannot walk the question (mismatch:
 // agents.QuestionWalkable), an own text where the row offers none (no_text: wire.OwnAnswer, or a question that allows
 // no own answer), a screen that does not
-// show the first question untouched (mismatch: agents.QuestionAgrees). Then walkQuestion.
+// show the first question untouched (mismatch: agents.QuestionAgrees). Then the record's answer record starts over
+// (keepRecord: nothing recorded before holds for answers from the start) and the walk.
 func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerCall, w Where, r port.Answerer,
 	c wire.AnswerReq) (string, error) {
 	rd, ok := fx.Prompter.(paneReader)
@@ -103,6 +104,7 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's screen does not show its question %s at its "+
 			"first question, untouched: nothing is sent (obor read %s shows it)", c.Agent, c.Question, c.Agent))
 	}
+	a.keepRecord(c.Agent, h.Held, nil, 0) // the form answers every question from the start: nothing recorded holds
 	wk := walk{rd: rd, r: r, k: k, pane: w.Pane.ID, enter: enterOnly, mark: a.markSent,
 		goal: &formGoal{facts: facts, asked: q.Asked(), answers: c.Answers}}
 	sent, why, err := wk.run(ctx, seen)
@@ -160,16 +162,20 @@ func questionAnswers(q wire.Question, answers []agents.QuestionAnswer) error {
 	return nil
 }
 
-// answerAction is answer's call with a keys-face action (c.Action, its digit or text; admitted, its pane proven as w,
-// r the terminal that answers): the action walked into the question dialog the agent's screen shows, from the read as
-// it is (no start asked of it), with the question serve holds for the agent while that record is proven for the pane
-// (heldQuestion: the status entry's gate; its words place the read), else none (the read's own), until the action's own
-// end or the dialog closing. Refused, nothing sent: another walk
-// into the agent running (busy), a pane not blocked at the first read or a screen that shows no question dialog its
-// kind reads (gone), a kind with no question reader (mismatch), a text the owner cannot type there (no_text: the row's
-// own rule, wire.OwnAnswer, or a read that takes no text now), any other action the read does not take now (mismatch:
-// agents.ActionKey). Then the walk; its reply ActionAnswered or ActionPartial, its fact owner.answer (the action, its
-// digit and its text's length, never the text).
+// answerAction is answer's call with a keys-face action (c.Action, its digit, text or step; admitted, its pane proven
+// as w, r the terminal that answers): the action walked into the question dialog the agent's screen shows, from the
+// read as it is (no start asked of it), with the question serve holds for the agent while that record is proven for the
+// pane (heldQuestion: the status entry's gate; its words place the read), else none (the read's own), until the action's
+// own end or the dialog closing. Where the screen's tab row marks no step answered (OpenCode, agy), the record's answer
+// record goes with its words (agents.AnswerRecord): cleared first when the walk's first read shows another step than serve's
+// last walk ended on (the terminal moved the dialog). Refused, nothing sent: another walk into the agent running (busy),
+// a pane not blocked at the first read or a screen that shows no question dialog its kind reads (gone), a kind with no
+// question reader (mismatch), a text the owner cannot type there (no_text: the row's own rule, wire.OwnAnswer, or a read
+// that takes no text now), any other action the read does not take now (mismatch: agents.ActionKey), an action that
+// ends the dialog (agents.ActionCloses) while a step other than the one shown reads answered false (unanswered:
+// agents.DialogRead.Unanswered, the shown step judged by its own rows). Then the walk; its reply ActionAnswered or
+// ActionPartial, its fact owner.answer (the action, its digit and its text's length, never the text), and the answer
+// record after it.
 func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCall, w Where, r port.Answerer,
 	c wire.AnswerReq) (string, error) {
 	rd, ok := fx.Prompter.(paneReader)
@@ -181,9 +187,9 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 	if !busy {
 		a.walks[c.Agent] = true
 	}
-	var asked []agents.AskedQuestion
+	var held heldQuestion // the record as the walk began (Held 0: none proven for the pane)
 	if h != nil && h.Pane == w.Pane.ID && h.proven() {
-		asked = h.Q.Asked()
+		held = *h
 	}
 	a.mu.Unlock()
 	if busy {
@@ -194,7 +200,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 		delete(a.walks, c.Agent)
 		a.mu.Unlock()
 	}()
-	act := agents.QuestionAct{Name: c.Action, Digit: c.Digit, Text: c.Text}
+	act := agents.QuestionAct{Name: c.Action, Digit: c.Digit, Text: c.Text, Step: c.Step}
 	pane, err := rd.Pane(ctx, w.Pane.ID)
 	switch {
 	case err != nil:
@@ -216,6 +222,18 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 	}
 	enterOnly := terminalEnterOnly(fx)
 	act.Typed = seen.Typed // a text goes after the row's own text at the start
+	var asked []agents.AskedQuestion
+	keeps := held.Held != 0 && !agents.MarksSteps(seen) // a record only where the tab row marks no step answered
+	if held.Held != 0 {
+		if keeps && held.ended > 0 && dialogStep(seen, held.Q.Asked()) != held.ended {
+			held.answered, held.ended = nil, 0 // the terminal moved the dialog since serve's last walk ended
+			a.keepRecord(c.Agent, held.Held, nil, 0)
+		}
+		if !keeps {
+			held.answered = nil
+		}
+		asked = held.Q.AskedAs(held.answered)
+	}
 	_, takes := agents.ActionKey(facts, seen, asked, act)
 	// the own rule read as at the last question: ActionKey already takes no text on a multi-select before it
 	switch {
@@ -226,11 +244,22 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's dialog does not take %s on its screen now: "+
 			"nothing is sent (obor read %s shows it)", c.Agent, act.Name, c.Agent))
 	}
-	wk := walk{rd: rd, r: r, k: k, pane: w.Pane.ID, enter: enterOnly, mark: a.markSent,
-		goal: &actionGoal{facts: facts, asked: asked, act: act, from: seen}}
+	if agents.ActionCloses(facts, seen, asked, act.Name) {
+		if step := agents.QuestionRead(facts, seen, asked, false).Unanswered(); step > 0 {
+			return "", refusal(wire.AnswerUnanswered, fmt.Sprintf("answer: %s's dialog has no answer at step %d, and %s "+
+				"would send it without one: nothing is sent", c.Agent, step, act.Name))
+		}
+	}
+	g := &actionGoal{facts: facts, asked: asked, act: act, from: seen}
+	wk := walk{rd: rd, r: r, k: k, pane: w.Pane.ID, enter: enterOnly, mark: a.markSent, goal: g}
 	sent, why, err := wk.run(ctx, seen)
 	if err != nil {
 		return "", err
+	}
+	if keeps {
+		reads := g.reads()
+		rec := agents.AnswerRecord(held.answered, asked, act.Name, reads, why == "")
+		a.keepRecord(c.Agent, held.Held, rec, dialogStep(reads[len(reads)-1], held.Q.Asked()))
 	}
 	reply, outcome := wire.ActionAnswered(c.Agent, act.Name, sent), wire.AnswerDone
 	if why != "" {
@@ -243,6 +272,22 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 			c.Agent, p.name)
 	}
 	return reply, nil
+}
+
+// dialogStep is the step seen shows of asked's dialog (1-based; its last step after the questions; 0: the read places
+// none, agents.QuestionShown).
+func dialogStep(seen agents.ScreenQuestion, asked []agents.AskedQuestion) int {
+	return agents.QuestionShown(seen, asked) + 1
+}
+
+// keepRecord puts rec and ended as the answer record of agent's held question (under its own lock) while it is still
+// the one held at held (heldQuestion.Held): a newer question, or none, keeps nothing.
+func (a *App) keepRecord(agent string, held int64, rec []*bool, ended int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if h := a.questions[agent]; h != nil && h.Held == held {
+		h.answered, h.ended = rec, ended
+	}
 }
 
 // walkKind is the kind fx's config knows by name (nil: none) and its question facts.
@@ -330,12 +375,18 @@ func (g *formGoal) at() string             { return fmt.Sprintf(" at question %d
 
 // actionGoal is one keys-face action (agents.ActionKey), begun on the read from as it is, with the question serve
 // holds for the agent (asked; nil: none, as for an old session or a lost record), until its own end (agents.ActionEnd)
-// or the dialog closing.
+// or the dialog closing; steps, the reads that showed each of its keys took, in order (the answer record's, agents.AnswerRecord).
 type actionGoal struct {
 	facts agents.DialogFacts
 	asked []agents.AskedQuestion
 	act   agents.QuestionAct
 	from  agents.ScreenQuestion
+	steps []agents.ScreenQuestion
+}
+
+// reads are the walk's reads in order: the one it began on, then the one each key left.
+func (g *actionGoal) reads() []agents.ScreenQuestion {
+	return append([]agents.ScreenQuestion{g.from}, g.steps...)
 }
 
 func (g *actionGoal) key(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
@@ -348,6 +399,7 @@ func (g *actionGoal) took(prev, cur agents.ScreenQuestion, act agents.KeyAction)
 
 // after ends the walk at the action's own end, and partial where submit reached a question still open.
 func (g *actionGoal) after(next agents.ScreenQuestion, _ int, _ agents.KeyAction) (bool, string) {
+	g.steps = append(g.steps, next)
 	ended, halt, open := agents.ActionEnd(g.facts, g.from, next, g.asked, g.act)
 	switch {
 	case halt && open > 0:

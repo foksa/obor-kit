@@ -652,13 +652,51 @@ func TestActionKeyTextAfterTheRowsText(t *testing.T) {
 // on the review), the step shown by its own rows (a tick counts though its tab still read `☐`; the answered colour's
 // chosen row; a single choice's own text in the terminal's row is no answer); OpenCode's and agy's frames mark no step,
 // so every step but the shown one is absent, the shown one by its rows (a multi-select's ticks, none ticked false; a
-// single choice not known); the last step always absent.
+// single choice not known); the last step always absent. Serve's record (AskedQuestion.Answered) fills only a step the
+// screen tells nothing of: agy's colour recorded false beside its ticked fruits, OpenCode's shown colour recorded true;
+// Claude's marks and a multi-select's own rows win over it.
 func TestQuestionReadAnswered(t *testing.T) {
 	ticked := capturedRead(t, "claude", "claude-keys-3-3.txt")
 	if !ticked.Rows[0].Ticked || len(ticked.Tabs) != 3 {
 		t.Fatalf("precondition: Claude's fruits with Apple ticked and three tabs: %+v", ticked)
 	}
 	ticked.Tabs[1].Answered = false // its tab still `☐`
+	recorded := func(colour, fruits *bool) []agents.AskedQuestion {
+		asked := slices.Clone(colourFruits)
+		asked[0].Answered, asked[1].Answered = colour, fruits
+		return asked
+	}
+	for _, c := range []struct {
+		name, kind string
+		seen       agents.ScreenQuestion
+		want       []*bool
+		asked      []agents.AskedQuestion // nil: colourFruits, no record
+	}{
+		{name: "agy's colour recorded false, its fruits ticked", kind: "agy",
+			seen: capturedRead(t, "agy", "agy-act-7-text-enter.txt"), want: []*bool{no, yes}, asked: recorded(no, nil)},
+		{name: "OpenCode's colour shown, recorded true", kind: "opencode",
+			seen: capturedRead(t, "opencode", "opencode-keys-0-open.txt"), want: []*bool{yes, nil, nil},
+			asked: recorded(yes, nil)},
+		{name: "Claude's fresh colour, recorded true: the marks win", kind: "claude",
+			seen: capturedRead(t, "claude", "claude-keys-0-open.txt"), want: []*bool{no, no, nil},
+			asked: recorded(yes, yes)},
+		{name: "OpenCode's fruits untouched, recorded true: its rows win", kind: "opencode",
+			seen: capturedRead(t, "opencode", "opencode-keys-1-2.txt"), want: []*bool{nil, no, nil},
+			asked: recorded(nil, yes)},
+	} {
+		asked := c.asked
+		if asked == nil {
+			asked = colourFruits
+		}
+		steps := agents.QuestionRead(questionFacts(t, c.kind), c.seen, asked, true).Steps
+		got := make([]*bool, len(steps))
+		for i, s := range steps {
+			got[i] = s.Answered
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: answered %s, want %s", c.name, answeredOf(got), answeredOf(c.want))
+		}
+	}
 	for _, c := range []struct {
 		name, kind string
 		seen       agents.ScreenQuestion
@@ -702,4 +740,27 @@ func answeredOf(states []*bool) string {
 		}
 	}
 	return "[" + strings.Join(out, " ") + "]"
+}
+
+// Unanswered is the first step other than the one shown that reads answered false: none on a read with every other step
+// answered or not known, the shown step never (it is judged by its own rows), the first of two.
+func TestDialogReadUnanswered(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		read agents.DialogRead
+		want int
+	}{
+		{"every other step answered", agents.DialogRead{Step: 3, Steps: []agents.ReadStep{{Answered: yes}, {Answered: yes},
+			{}}}, 0},
+		{"the others not known", agents.DialogRead{Step: 2, Steps: []agents.ReadStep{{}, {Answered: no}}}, 0},
+		{"the shown step alone false", agents.DialogRead{Step: 1, Steps: []agents.ReadStep{{Answered: no},
+			{Answered: yes}}}, 0},
+		{"one before the shown step", agents.DialogRead{Step: 2, Steps: []agents.ReadStep{{Answered: no}, {}}}, 1},
+		{"the first of two", agents.DialogRead{Step: 4, Steps: []agents.ReadStep{{Answered: yes}, {Answered: no},
+			{Answered: no}, {}}}, 2},
+	} {
+		if got := c.read.Unanswered(); got != c.want {
+			t.Errorf("%s: %d, want %d", c.name, got, c.want)
+		}
+	}
 }

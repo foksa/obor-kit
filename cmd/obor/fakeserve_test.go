@@ -52,6 +52,7 @@ type sentCall struct {
 	Text    string              `json:"text"`
 	Action  string              `json:"action"`
 	Digit   int                 `json:"digit"`
+	Step    int                 `json:"step"`
 	// The question hook's question.
 	Question *wire.Question `json:"question"`
 }

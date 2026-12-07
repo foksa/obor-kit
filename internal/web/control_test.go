@@ -155,16 +155,21 @@ func TestAnswerQuestionViaWeb(t *testing.T) {
 	}
 }
 
-// A keys-face action reaches serve with the action and its digit (no keys, no question), and its reply comes back as
-// the walk's state: done alone, or partial with serve's why.
+// A keys-face action reaches serve with the action and its digit or step (no keys, no question), and its reply comes
+// back as the walk's state: done alone, or partial with serve's why.
 func TestAnswerActionViaWeb(t *testing.T) {
 	p, _, s := fixture(t)
-	body := `{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`
 	for _, c := range []struct {
-		reply, want string
+		body, action string
+		digit, step  int
+		reply, want  string
 	}{
-		{wire.ActionAnswered("pj-lead", "choose", 1), `{"state":"done"}`},
-		{wire.ActionPartial("pj-lead", "choose", "choose stopped: why"), `{"state":"partial","why":"choose stopped: why"}`},
+		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
+			wire.ActionAnswered("pj-lead", "choose", 1), `{"state":"done"}`},
+		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
+			wire.ActionPartial("pj-lead", "choose", "choose stopped: why"), `{"state":"partial","why":"choose stopped: why"}`},
+		{`{"project":"pj","agent":"pj-lead","action":"go","step":1,"call_id":"c-6"}`, "go", 0, 1,
+			wire.ActionAnswered("pj-lead", "go", 2), `{"state":"done"}`},
 	} {
 		spy := &callSpy{reply: c.reply}
 		var got wire.AnswerReq
@@ -174,7 +179,7 @@ func TestAnswerActionViaWeb(t *testing.T) {
 			}
 			return spy.call(ctx, root, r)
 		}
-		w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
+		w := post(s.Handler(), "/api/v1/agent/answer", c.body, DefaultListen)
 		var gotBody, wantBody any
 		_ = json.Unmarshal(w.Body.Bytes(), &gotBody)
 		_ = json.Unmarshal([]byte(c.want), &wantBody)
@@ -182,9 +187,10 @@ func TestAnswerActionViaWeb(t *testing.T) {
 			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
 		}
 		if calls := spy.all(); len(calls) != 1 || calls[0].root != p.Root || got.Agent != "pj-lead" ||
-			got.Action != "choose" || got.Digit != 2 || len(got.Keys) != 0 || got.Question != "" ||
-			got.CallID != "c-6" || got.Source != wire.PromptWeb {
-			t.Errorf("serve was asked %+v, want one choose 2 for pj-lead from the web", got)
+			got.Action != c.action || got.Digit != c.digit || got.Step != c.step || len(got.Keys) != 0 ||
+			got.Question != "" || got.CallID != "c-6" || got.Source != wire.PromptWeb {
+			t.Errorf("serve was asked %+v, want one %s (digit %d, step %d) for pj-lead from the web", got, c.action,
+				c.digit, c.step)
 		}
 	}
 }
@@ -236,6 +242,7 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{wire.AnswerGone, http.StatusConflict},
 		{wire.AnswerMismatch, http.StatusConflict},
 		{wire.AnswerBusy, http.StatusConflict},
+		{wire.AnswerUnanswered, http.StatusConflict},
 		{wire.StartNoSession, http.StatusConflict},
 		{wire.StartFailed, http.StatusBadGateway},
 	} {
