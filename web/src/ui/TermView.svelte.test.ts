@@ -11,15 +11,19 @@ const terms: FakeTerm[] = [];
 class FakeTerm {
   did: string[] = [];
   data: ((d: string) => void) | null = null;
+  keys: ((e: KeyboardEvent) => boolean) | null = null;
   renderer = { getMetrics: () => ({ width: 8, height: 17 }) };
+  buffer = { active: { cursorY: 0 } };
   constructor(public opts: { cols: number; rows: number }) { terms.push(this); }
-  open() { this.did.push("open"); }
+  // open takes its keys on a textarea inside the element, as ghostty-web does
+  open(el: HTMLElement) { this.did.push("open"); el.append(document.createElement("textarea")); }
   write(d: string | Uint8Array) { this.did.push("write " + (typeof d === "string" ? d : new TextDecoder().decode(d))); }
   reset() { this.did.push("reset"); }
   resize(c: number, r: number) { this.did.push(`resize ${c}x${r}`); }
   focus() {}
   dispose() { this.did.push("dispose"); }
   onData(cb: (d: string) => void) { this.data = cb; }
+  attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean) { this.keys = h; }
 }
 vi.mock("ghostty-web", () => ({ init: async () => {}, Terminal: FakeTerm }));
 
@@ -198,5 +202,37 @@ describe("TermView", () => {
     sock.onclose?.();
     await step();
     expect(fit().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("Shift+Enter sends the newline message, not Enter's byte; the key bar's newline key sends the same", async () => {
+    const target = await mountView(true);
+    socks[0].open();
+    expect(terms[0].keys, "the view takes keys before ghostty's own handler").not.toBeNull();
+    expect(terms[0].keys!(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true })), "taken: ghostty sends nothing").toBe(true);
+    expect(terms[0].keys!(new KeyboardEvent("keydown", { key: "Enter" })), "a bare Enter is ghostty's").toBe(false);
+    expect(socks[0].texts()).toEqual(['{"type":"newline"}']);
+    target.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Newline"]')!.click();
+    expect(socks[0].texts()).toEqual(['{"type":"newline"}', '{"type":"newline"}']);
+    expect(socks[0].typed(), "no byte typed for either").toEqual([]);
+  });
+
+  test("a phone's keyboard shrinking the box keeps the cursor's row in view and refits once the box settles", async () => {
+    const { target, sock, resize, fit, step } = await fitView();
+    const box = target.querySelector<HTMLElement>(".scroll")!;
+    let top = 0;
+    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    await step();
+    fit().click();
+    await step();
+    expect(sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
+
+    terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
+    target.querySelector("textarea")!.focus();
+    for (const rows of [17, 14, 11, 10]) resize(44, rows); // the keyboard's animation, frame by frame
+    expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "one refit, at the settled size").toEqual(['{"type":"fit","cols":44,"rows":20}', '{"type":"fit","cols":44,"rows":10}']);
   });
 });

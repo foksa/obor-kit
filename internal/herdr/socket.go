@@ -516,7 +516,8 @@ func (s *Socket) Prompt(ctx context.Context, pane, text string, clear bool) (boo
 }
 
 // keyNames is obor's key names (port.Keys) as herdr's.
-var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "esc", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u"}
+var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "esc", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u",
+	port.KeyNewline: "ctrl+j"}
 
 // herdrKeys is keys in herdr's names: obor's names mapped (keyNames); a digit, and a key obor has no name for (a
 // kind's own recipe may send one), as it is: herdr refuses a key it does not know.

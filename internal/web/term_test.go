@@ -264,10 +264,11 @@ func TestTermStreamsAndTypes(t *testing.T) {
 	ws.send(t, false, wsText, []byte("h"))
 	ws.send(t, true, wsPing, []byte("p"))
 	ws.send(t, true, wsContinuation, []byte("i"))
+	ws.send(t, true, wsText, []byte(`{"type":"newline"}`)) // Shift+Enter: the key a new line is, not Enter
 	if op, b = ws.recv(t); op != wsPong || string(b) != "p" {
 		t.Fatalf("after a ping: %d %q, want its pong", op, b)
 	}
-	want := []string{"w1:p1 keys up", "w1:p1 keys 2", "w1:p1 text hi"}
+	want := []string{"w1:p1 keys up", "w1:p1 keys 2", "w1:p1 text hi", "w1:p1 keys " + port.KeyNewline}
 	deadline := time.Now().Add(5 * time.Second)
 	for !reflect.DeepEqual(ctl.all(), want) && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)

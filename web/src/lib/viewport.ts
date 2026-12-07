@@ -1,8 +1,10 @@
 // The console fits what the screen shows: while a text box has focus (a phone's keyboard is open), the root carries
 // --vvh and --vvt, the visual viewport's height and top, read again on each of its resizes and scrolls; with no box
-// focused, or no visualViewport, neither is set and the console is 100dvh tall.
+// focused, or no visualViewport, neither is set and the console is 100dvh tall. A box is a textarea, an input, or an
+// editable element (the Terminal view's terminal takes its keys on one).
 
-const isBox = (el: Element | null) => !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
+const isBox = (el: Element | null) =>
+  !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.getAttribute("contenteditable") === "true");
 
 // followViewport keeps --vvh and --vvt current on win's root until the returned stop is called (which clears them).
 export function followViewport(win: Window = window): () => void {

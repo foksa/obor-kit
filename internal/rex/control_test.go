@@ -25,8 +25,8 @@ func TestTypingRequests(t *testing.T) {
 	if string(b) != want {
 		t.Errorf("paste params %s, want %s", b, want)
 	}
-	got := keyArgs("session:s", "block:b", []string{port.KeyEnter, port.KeyEsc, port.KeyCtrlC, port.KeyCtrlU, "1"})
-	if want := []string{"send-key", "-s", "session:s", "-b", "block:b", "enter", "escape", "ctrl+c", "ctrl+u", "1"}; !slices.Equal(got, want) {
+	got := keyArgs("session:s", "block:b", []string{port.KeyEnter, port.KeyEsc, port.KeyCtrlC, port.KeyCtrlU, port.KeyNewline, "1"})
+	if want := []string{"send-key", "-s", "session:s", "-b", "block:b", "enter", "escape", "ctrl+c", "ctrl+u", "ctrl+j", "1"}; !slices.Equal(got, want) {
 		t.Errorf("send-key args %q, want %q", got, want)
 	}
 }

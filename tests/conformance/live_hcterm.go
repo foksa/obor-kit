@@ -154,6 +154,10 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		fitShell(port.Control(cl), cl, cl, "hc", rfHC(hl, pane), pane)
 		return
 	}
+	if newlineProbe() {
+		nlShell(port.Control(cl), "hc", pane)
+		return
+	}
 
 	where1 := at("internal/hc/start.go", "func (cl *Client) Start") + ", " + hcTermPlan
 	t0 := time.Now()

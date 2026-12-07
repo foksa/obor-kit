@@ -284,6 +284,6 @@
     .sess { grid-template-columns: 70px minmax(0, 1fr); }
     .body { padding: 6px 8px; }
     /* the keyboard is open: the view switch gives its row to the screen */
-    :global(.agent-console:has(textarea:focus)) .switch { display: none; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch { display: none; }
   }
 </style>

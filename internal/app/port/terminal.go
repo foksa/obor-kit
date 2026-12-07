@@ -23,6 +23,11 @@ const (
 	KeyShiftLeft = "shift+left"
 	KeyTab       = "tab"
 	KeySpace     = "space"
+	// KeyNewline is a new line in an agent's input that sends nothing (the Terminal view's Shift+Enter). Every adapter
+	// maps it to ctrl+j, which each terminal encodes for the program's keyboard mode (a line feed; the kitty protocol's
+	// CSI 106;5u): the new line Claude Code, Codex, OpenCode and pi each take, where Shift+Enter is a bare Enter in the
+	// legacy mode on herdr and Alt+Enter queues a follow-up in pi.
+	KeyNewline = "newline"
 )
 
 // The formats of a styled read (PaneOps.Styled): herdr's ansi (SGR escapes), Rex's vt (SGR escapes, OSC 8 links, runs

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { apply, fitSize, Fitter, framePaste, keyBar, termURL, type Size, type TermScreen } from "./term";
+import { apply, cursorScroll, fitSize, Fitter, framePaste, isNewline, keyBar, newlineFrame, termURL, type Size, type TermScreen } from "./term";
 
 // A screen that records what the messages did to it.
 function recorder() {
@@ -75,11 +75,29 @@ describe("term", () => {
     expect(did).toEqual([]);
   });
 
-  test("the key bar sends a terminal's bytes for each key", () => {
-    const bytes = Object.fromEntries(keyBar.map((k) => [k.name, k.bytes]));
-    expect(bytes).toEqual({
-      Up: "\x1b[A", Down: "\x1b[B", Left: "\x1b[D", Right: "\x1b[C", Tab: "\t", Enter: "\r", Esc: "\x1b",
+  test("the key bar sends a terminal's bytes for each key, and the newline key the newline message", () => {
+    const sent = Object.fromEntries(keyBar.map((k) => [k.name, "frame" in k ? k.frame : k.bytes]));
+    expect(newlineFrame).toBe('{"type":"newline"}');
+    expect(sent).toEqual({
+      Up: "\x1b[A", Down: "\x1b[B", Left: "\x1b[D", Right: "\x1b[C", Tab: "\t", Enter: "\r", Newline: newlineFrame, Esc: "\x1b",
       1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", Space: " ", "Ctrl-C": "\x03",
     });
+  });
+
+  test("Shift+Enter alone is a new line; Enter, or Shift+Enter with another modifier, is not", () => {
+    const k = (key: string, mods: Partial<Record<"shiftKey" | "ctrlKey" | "altKey" | "metaKey", boolean>>) =>
+      isNewline({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
+    expect(k("Enter", { shiftKey: true })).toBe(true);
+    expect(k("Enter", {})).toBe(false);
+    expect(k("Enter", { shiftKey: true, ctrlKey: true })).toBe(false);
+    expect(k("Enter", { shiftKey: true, altKey: true })).toBe(false);
+    expect(k("Enter", { shiftKey: true, metaKey: true })).toBe(false);
+    expect(k("A", { shiftKey: true })).toBe(false);
+  });
+
+  test("the cursor's row is brought into the box by the least scroll; a row in view keeps the scroll", () => {
+    expect(cursorScroll(0, 170, 34 * 17, 17), "below: its bottom at the box's").toBe(35 * 17 - 170);
+    expect(cursorScroll(400, 170, 17, 17), "above: its top at the box's").toBe(17);
+    expect(cursorScroll(100, 170, 136, 17), "in view").toBe(100);
   });
 });
