@@ -22,7 +22,9 @@ package web
 // was typed or pasted; a refused write is {"type":"error","error":"..."}, and the connection stays. web.control is
 // read again before each message: off, or a config that does not load, and the message is refused, nothing typed,
 // with an end message (disabled, unreadable) and the close. The server pings every 20 s and closes on no pong within
-// 10 s (a page asleep or gone: its Fit ends with the connection).
+// 10 s (a page asleep or gone: its Fit ends with the connection); a frame the page does not take within 10 s
+// (wsWriteWait: a peer that reads nothing, its send buffer full) closes it too, as an end does without waiting
+// behind that write.
 //
 // Who may type (the role table, typeRefusal): the agent's row is read at the upgrade, and its class kept for the
 // connection. A text, a paste and a new line go only where the row can be prompted (lead, role, drive), which takes
@@ -124,8 +126,14 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
+	if s.writeWait > 0 {
+		ws.writeWait = s.writeWait
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// an end (the page's side, a refusal) closes the socket at once, even while a write to a peer that reads nothing
+	// holds it: that write fails, and the stream's loop returns, releasing the view's Fit
+	defer context.AfterFunc(ctx, func() { ws.close(1000, "") })()
 	agent := r.URL.Query().Get("agent")
 	p, tp, err := s.termOpen(ctx, r.URL.Query().Get("project"), agent)
 	if err != nil {
@@ -137,15 +145,18 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := fitKey(p.Root, tp.Pane)
-	v, held := s.fits.join(p.Root, tp.Pane, agent)
+	v := s.fits.join(p.Root, tp.Pane, agent)
 	s.record(p.Root)
 	defer s.fits.leave(key, v)
 	c := &termConn{ws: ws, tp: tp, stream: tp.Stream, fresh: true}
 	defer func() { c.stream.Close() }()
-	if held != ([2]int{}) && !c.reattach(ctx, held) {
+	// the pane's Fit at the join, or a newer one that replaced it: a pane another view fitted shows that size, with
+	// Restore, before the first paint
+	first := <-v.ev
+	if !c.reattach(ctx, [2]int{first.Cols, first.Rows}) {
 		return
 	}
-	c.sendFit(fitEvent{})
+	c.sendFit(first)
 	role := &termRole{agent: agent, now: time.Now, read: func(ctx context.Context) (AgentRow, *Unavailable) {
 		read, err := s.rowsRead(ctx, p.Root)
 		return agentState(read, err, agent, time.Now().Unix())
@@ -201,8 +212,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	var pongBy <-chan time.Time
 	for {
 		select {
-		case <-ctx.Done():
-			ws.close(1000, "")
+		case <-ctx.Done(): // the socket closed by the AfterFunc above
 			return
 		case <-ping.C:
 			pinged = time.Now()
