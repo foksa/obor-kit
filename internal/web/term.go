@@ -629,20 +629,6 @@ type termInput struct {
 	pending []byte
 }
 
-// typeMsg types one message of the page's bytes into the pane, stroke by stroke (strokes): keys through SendKeys, a
-// text through Write without Enter (a terminal that takes no text without Enter, hc, gets its characters as keys
-// instead), and a paste through one Write without Enter, its newlines in it. A paste is never typed as keys (each
-// newline an Enter would send the lines before it): one longer than pasteMax (0: no limit known), or one the
-// terminal does not take without Enter, is refused, nothing of it typed. A paste whose end does not come within
-// wsMaxMessage bytes is refused too.
-func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
-	ss, over := in.take(b)
-	if err := in.typeAll(ctx, ss, pasteMax); err != nil {
-		return err
-	}
-	return over
-}
-
 // take is the strokes of b after the paste waiting in pending (strokes), the start of a paste whose end is not in it
 // kept in pending; a paste whose end does not come within wsMaxMessage bytes is dropped, with its error.
 func (in *termInput) take(b []byte) ([]stroke, error) {
@@ -655,7 +641,11 @@ func (in *termInput) take(b []byte) ([]stroke, error) {
 	return ss, nil
 }
 
-// typeAll types ss into the pane in order (typeStroke), stopping at the first error.
+// typeAll types ss into the pane in order, stopping at the first error (typeStroke): keys through SendKeys, a text
+// through Write without Enter (a terminal that takes no text without Enter, hc, gets its characters as keys instead),
+// and a paste through one Write without Enter, its newlines in it. A paste is never typed as keys (each newline an
+// Enter would send the lines before it): one longer than pasteMax (0: no limit known), or one the terminal does not
+// take without Enter, is refused, nothing of it typed.
 func (in *termInput) typeAll(ctx context.Context, ss []stroke, pasteMax int) error {
 	for _, s := range ss {
 		if err := typeStroke(ctx, in.c, in.pane, s, pasteMax); err != nil {
@@ -677,7 +667,7 @@ func mayHave(err error) error {
 	return fmt.Errorf("%s (%w)", mayHaveSent, err)
 }
 
-// typeStroke types s into pane (termInput.typeMsg). A text the terminal refused before sending (hc: no text without
+// typeStroke types s into pane (termInput.typeAll). A text the terminal refused before sending (hc: no text without
 // Enter) goes as its characters' keys; any other Write error is mayHaveSent, never typed again.
 func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, pasteMax int) error {
 	switch {

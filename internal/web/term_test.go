@@ -380,6 +380,16 @@ func TestStrokes(t *testing.T) {
 	}
 }
 
+// typeMsg types one message of the page's bytes as the socket does after the role check: its strokes (take), then
+// each typed (typeAll); a paste over wsMaxMessage bytes is its error after the strokes before it.
+func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
+	ss, over := in.take(b)
+	if err := in.typeAll(ctx, ss, pasteMax); err != nil {
+		return err
+	}
+	return over
+}
+
 // A terminal that takes no text without Enter (hc) gets a typed text's characters as keys.
 func TestTypeTextAsKeys(t *testing.T) {
 	ctl := &typedControl{noTxt: true}
