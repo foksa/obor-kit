@@ -179,7 +179,8 @@ export interface FaceStep {
  * screen (Codex, a permission dialog): a choice is its digit, the free row's text goes bare, and there are no actions.
  * steps and step (1-based; 0: not known) draw the strip; question is the shown step's question text from the posted
  * question ("": none matched); multi says the choices take ticks; closing is the actions that end the dialog now; exits
- * are the rows that leave the dialog (More keys presses each as its digit).
+ * are the rows that leave the dialog (More keys presses each as its digit); open: the free row's answer box is open in
+ * the terminal (serve's read; false on the page's parse).
  */
 export interface KeysView {
   served: boolean;
@@ -191,6 +192,7 @@ export interface KeysView {
   actions: ReadAction[];
   closing: ReadAction[];
   exits: { digit: number; label: string }[];
+  open: boolean;
 }
 
 /**
@@ -224,6 +226,7 @@ export function keysViewOf(
       actions: read.actions ?? [],
       closing: read.closing ?? [],
       exits: (read.exits ?? []).map((e) => ({ digit: e.digit, label: e.label })),
+      open: !!read.open,
     };
   }
   if (!digits || !page?.choices.length) return null;
@@ -239,6 +242,7 @@ export function keysViewOf(
     actions: [],
     closing: [],
     exits: [],
+    open: false,
   };
 }
 
@@ -255,11 +259,9 @@ export const stepLabel = (v: KeysView, i: number) => v.steps[i]?.label || `Quest
 export const unansweredSteps = (v: KeysView): number[] =>
   v.steps.flatMap((s, i) => (s.answered === false ? [i] : []));
 
-/** boxOpen is whether a view of serve's offers Send but neither way off its step that is not an end (Back past the
- *  first step, Next before the last): the free row's answer box is open in the terminal. */
+/** boxOpen is whether serve's read of the view has the free row's answer box open in the terminal. */
 export function boxOpen(v: KeysView): boolean {
-  if (!v.served || v.step < 1 || v.steps.length < 2 || !v.actions.includes("text") || !v.choices.some((c) => c.free)) return false;
-  return (v.step > 1 && !v.actions.includes("back")) || (v.step < v.steps.length && !v.actions.includes("next"));
+  return v.served && v.open;
 }
 
 /** A page key on the keys face: a digit 1-9, Space, Enter, ← or →. */

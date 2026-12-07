@@ -173,9 +173,10 @@ function holdOf(l: Life, i: LifeRead, word: boolean): Life {
 // lifeStep is the panel's dialog after a read: a closing action from here answered done ends the dialog at once, the
 // status stale or not (its blocked row, read after, stale until a fresh status shows anything else); else a stale
 // status changes nothing; a blocked row
-// (with can.answer) at the held dialog keeps it, at another starts a new one (a held question's row read without its
-// question at its type and spell is a torn poll: the question is held); not at a dialog, a word ends it at once (the
-// status idle or stopped, asked for its question, blocked with no can.answer), else it is held (a working blink).
+// (with can.answer) at the held dialog keeps it, at another starts a new one (a held dialog's row read with no dialog
+// at all, or a held question's without its question, is a torn poll: the dialog is held); not at a dialog, a word ends
+// it at once (the status idle or stopped, asked for its question, blocked with no can.answer), else it is held (a
+// working blink).
 // A read that changes nothing returns prev itself.
 export function lifeStep(prev: Life, i: LifeRead): Life {
   let l = prev.agent === i.agent ? prev : noLife(i.agent);
@@ -200,7 +201,9 @@ export function lifeStep(prev: Life, i: LifeRead): Life {
     if (l.key && (id.q ? l.q?.id === id.q : !l.q && same)) {
       return { ...l, q: questionOf(at), since: id.since, row: at, until: 0, why: "", blinked: false };
     }
-    if (l.key && l.q && !id.q && same) return { ...holdOf(l, i, false), row: at };
+    // a held dialog's row read with no dialog at all, or a held question's without its question, is a torn poll
+    const torn = !id.q && (same || (id.type === "" && near(id.since, l.since)));
+    if (l.key && torn) return { ...holdOf(l, i, false), row: at };
     const key = `${i.agent} ${id.q ? `q ${id.q}` : `d ${id.type} ${id.since}`}`;
     return { ...noLife(i.agent), key, q: questionOf(at), type: id.type, since: id.since, row: at };
   }
