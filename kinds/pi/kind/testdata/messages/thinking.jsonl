@@ -1,1 +1,0 @@
-{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"pondering the request","thinkingSignature":"c2ln"}],"provider":"anthropic","model":"claude-sonnet-5-5","stopReason":"stop","timestamp":1795940400000}}

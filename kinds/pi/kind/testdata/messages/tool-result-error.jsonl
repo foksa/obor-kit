@@ -1,1 +1,0 @@
-{"type":"message","id":"t1","parentId":"a1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"toolResult","toolCallId":"call_2","toolName":"bash","content":[{"type":"text","text":"Exit code 1\nboom"}],"isError":true,"timestamp":1795940400000}}

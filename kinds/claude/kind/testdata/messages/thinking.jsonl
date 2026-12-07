@@ -1,2 +1,0 @@
-{"type":"assistant","uuid":"a0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"c2lnbmF0dXJl"}],"stop_reason":null}}
-{"type":"assistant","uuid":"a1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","message":{"id":"m1","role":"assistant","content":[{"type":"thinking","thinking":"weighing it","text":"not a text block","signature":"c2ln"}],"stop_reason":null}}

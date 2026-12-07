@@ -208,7 +208,6 @@ func piLive(l *lab, turn bool) {
 	piResume(l, k, real, pane, sessions, quit)
 	piLeadAndReview(l, k, real, turn)
 	piSkill(l, k, real, pane, turn)
-	msgPi(l, k, real, pane, turn)
 	// PI-L6: pi wrote nothing under the user's ~/.pi; its sessions are the dirs the starts named.
 	if changed := piTreeChanges(before, piTree(piHome)); len(changed) > 0 {
 		more := ""

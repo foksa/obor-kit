@@ -1,3 +1,0 @@
-{"type":"user","message":{"role":"user","content":"a Claude line"},"timestamp":"2026-12-05T10:00:00.250Z"}
-{"type":"context","at":"2026-12-05T10:00:01.250Z"}
-{"obor":"other","role":"user","text":"not a message line"}

@@ -664,7 +664,6 @@ export interface Can {
   resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
   answer: boolean; // keys at a dialog (/api/v1/agent/answer; a worker's are keys only), while web.control is on
   start: boolean; // the lead's or a role agent's start while stopped (/api/v1/agent/start), while web.control is on
-  messages: boolean;
 }
 
 // AgentRow is one agent of /api/v1/agents and a stream's status event: its project's name when the list spans the
@@ -820,7 +819,7 @@ export interface Chrome {
   draft: string;
 }
 
-// Unavailable is a stream's unavailable event: the read (status, screen or messages) that failed now, its code and why;
+// Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why;
 // the list feed's event also names the project whose read failed. It makes that read's shown value stale until its own
 // event arrives.
 export interface Unavailable {
@@ -828,41 +827,4 @@ export interface Unavailable {
   read: string;
   project?: string; // the list feed's project whose read failed; the agent stream leaves it out
   error: string;
-}
-
-// MessageRow is one chat row of an agent's transcript: who (user, assistant, tool or result), its text, when (epoch
-// seconds; absent: none known), the byte offset of its line in the file, a tool call's and its result's id, a tool's
-// name, whether the tool failed and whether the text was cut.
-export interface MessageRow {
-  role: string;
-  text: string;
-  at?: number;
-  off: number;
-  id?: string;
-  name?: string;
-  error?: boolean;
-  cut?: boolean;
-}
-
-// MessagesPage is /api/v1/agent/messages' answer: the agent's session id (the token a stream's messages_session is
-// compared with), the rows of the whole lines between start and end (file offsets); the page before it is asked with
-// before=start, and start 0 is the file's first.
-export interface MessagesPage {
-  session: string;
-  messages: MessageRow[];
-  start: number;
-  end: number;
-}
-
-// MessageEvent is a stream's message event (want messages): the agent and its session id, the rows of the lines the
-// transcript gained and the offset after them; messages is an empty array on an event with no rows that is no reset, so
-// a stream without messages_from first sends its end and the client pages back from there; reset: the file shrank, the
-// session is another one or messages_from is past the file or not a line start, so the rows shown are stale and the
-// stream goes on from end.
-export interface MessageEvent {
-  agent: string;
-  session: string;
-  messages?: MessageRow[];
-  end: number;
-  reset?: boolean;
 }

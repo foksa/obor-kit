@@ -1,2 +1,0 @@
-{"type":"user","uuid":"u0","sessionId":"s1","agentId":"ag1","timestamp":"2026-12-05T10:00:00.250Z","isSidechain":true,"message":{"role":"user","content":"a subagent's prompt"}}
-{"type":"assistant","uuid":"a1","sessionId":"s1","agentId":"ag1","timestamp":"2026-12-05T10:00:01.250Z","isSidechain":true,"message":{"id":"m1","role":"assistant","content":[{"type":"text","text":"a subagent's reply"}]}}

@@ -830,7 +830,7 @@ func TestKind(t *testing.T) {
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksNative, AfterInterrupt: agents.AfterInterruptRestores,
 		WhileWorking: agents.WhileWorkingSteers,
 		NamedSession: true, ProjectPlugin: true, Inbox: true, HookAnswers: true, TypedPrompts: true, Resume: true,
-		Skills: true, Transcript: true, Status: agents.StatusTerminal, Messages: true, Chrome: true, DialogCall: true,
+		Skills: true, Transcript: true, Status: agents.StatusTerminal, Chrome: true, DialogCall: true,
 		QuestionCall: true, App: "claude-code", Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
 			Question: agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true,
 				MultiLeave: agents.MultiLeaveSubmit, LastStep: true, Next: "right", Back: "left"}}}) {

@@ -1,1 +1,0 @@
-{"type":"message","id":"t1","parentId":"a1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"toolResult","toolCallId":"call_1","toolName":"bash","content":[{"type":"text","text":"ok"},{"type":"image","data":"aW1n","mimeType":"image/png"},{"type":"text","text":"1 x 1"}],"isError":false,"timestamp":1795940400000}}

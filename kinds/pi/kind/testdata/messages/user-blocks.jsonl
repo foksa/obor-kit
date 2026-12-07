@@ -1,2 +1,0 @@
-{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"user","content":[{"type":"text","text":"from a text block"},{"type":"image","data":"aW1n","mimeType":"image/png"}],"timestamp":1795940400000}}
-{"type":"message","id":"u2","parentId":"u1","timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"user","content":[{"type":"image","data":"aW1n","mimeType":"image/png"}],"timestamp":1795940401000}}

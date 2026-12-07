@@ -1,2 +1,0 @@
-{"timestamp":"2026-12-05T10:00:00.250Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"hello there"}]}}
-{"timestamp":"2026-12-05T10:00:01.250Z","type":"response_item","payload":{"type":"reasoning","summary":[]}}
