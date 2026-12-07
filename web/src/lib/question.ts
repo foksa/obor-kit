@@ -313,8 +313,8 @@ export interface DialogId {
 // latest since, the last row read at it (the panel draws it), and how it ends: until is 0 while the row is at it, else
 // when its hold ends (ms; Infinity: at its form's reply), why what set the hold (a repeat of the same reason keeps it),
 // blinked whether a read that was not blocked came during the hold (blocked back at its type is then the same dialog,
-// its since anew). ended is a dialog a closing action from this page ended (done) while its row may still read it: that
-// row is stale and not shown, until the row shows anything else. staleOut: the status read has failed for KEPT_MS of
+// its since anew). ended is a dialog a closing action from this page ended (done; the status read stale or not) while
+// its row may still read it: that row is stale and not shown, until a fresh status shows anything else. staleOut: the status read has failed for KEPT_MS of
 // the page on view (the slot's timer says so), until a status is read again.
 export interface Life {
   agent: string;
@@ -369,19 +369,25 @@ function holdOf(l: Life, i: LifeRead, word: boolean): Life {
   return { ...l, until: ms === Infinity ? Infinity : i.now + ms, why };
 }
 
-// lifeStep is the panel's dialog after a read: a stale status changes nothing; a closing action from here answered
-// done ends the dialog at once (its blocked row, read after, stale until the row shows anything else); a blocked row
+// lifeStep is the panel's dialog after a read: a closing action from here answered done ends the dialog at once, the
+// status stale or not (its blocked row, read after, stale until a fresh status shows anything else); else a stale
+// status changes nothing; a blocked row
 // (with can.answer) at the held dialog keeps it, at another starts a new one (a held question's row read without its
 // question at its type and spell is a torn poll: the question is held); not at a dialog, a word ends it at once (the
 // status idle or stopped, asked for its question, blocked with no can.answer), else it is held (a working blink).
 // A read that changes nothing returns prev itself.
 export function lifeStep(prev: Life, i: LifeRead): Life {
   let l = prev.agent === i.agent ? prev : noLife(i.agent);
+  // the closing reply comes apart from the status read: a word even while the status is stale (a repeat of it, its
+  // dialog held for the Answered card, changes nothing)
+  if (l.key && i.closed === l.key) {
+    const held = holdOf(l, i, true);
+    if (held !== l || !l.ended) l = { ...held, ended: { q: l.q?.id ?? "", type: l.type, since: l.since } };
+  }
   if (i.stale) return l;
   if (l.staleOut) l = { ...l, staleOut: false };
   const r = i.row;
   const at = r?.status === "blocked" && r.can?.answer ? r : null;
-  if (l.key && i.closed === l.key) l = { ...holdOf(l, i, true), ended: { q: l.q?.id ?? "", type: l.type, since: l.since } };
   if (l.ended) {
     if (at && isEnded(l.ended, at)) return l;
     l = { ...l, ended: null };

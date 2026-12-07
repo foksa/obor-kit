@@ -238,6 +238,41 @@ describe("lifeStep: the panel's dialog, one owner", () => {
     expect(moved.ended, "the row moved on: nothing stale left").toBeNull();
   });
 
+  test.each([["a recorded question", "q1"], ["an unrecorded question", ""]])(
+    "%s, Submit in flight, the status stale: a done closing reply ends it at once; the stale row stays not shown until a fresh status shows another dialog",
+    (_, id) => {
+      const r = at("question", 100, id);
+      const first = step(read(r));
+      const stale = lifeStep(first, read(r, { stale: true, sending: !!id, form: id ? newForm(questionOf(r)!) : null }));
+      expect(stale, "precondition: the stale read alone changes nothing").toBe(first);
+      const ended = lifeStep(stale, read(r, { stale: true, closed: first.key }));
+      expect(ended.key, "ended at once").toBe("");
+      expect(ended.ended, "the ended dialog's identity kept").toEqual({ q: id, type: "question", since: 100 });
+      expect(lifeStep(ended, read(r, { stale: true, closed: first.key })), "a repeat stale read: nothing").toBe(ended);
+      const fresh = lifeStep(ended, read({ ...r }, { closed: first.key }));
+      expect(fresh.key, "the fresh stale row: still not shown").toBe("");
+      expect(fresh.ended, "its identity still kept").toEqual(ended.ended);
+      const next = lifeStep(fresh, read(at("question", 300, id ? "q2" : ""), { closed: first.key }));
+      expect(next.key, "a fresh status shows another dialog").toBe(id ? "pj-lead q q2" : "pj-lead d question 300");
+      expect(next.ended).toBeNull();
+    });
+
+  test("a closing action started after the status went stale, answered done, ends it at once", () => {
+    const r = at("permission", 100);
+    const first = step(read(r));
+    const stale = lifeStep(first, read(null, { stale: true }));
+    expect(stale.key, "precondition: held while stale").toBe(first.key);
+    const ended = lifeStep(stale, read(null, { stale: true, closed: stale.key }));
+    expect(ended.key, "ended at once").toBe("");
+    expect(ended.ended).toEqual({ q: "", type: "permission", since: 100 });
+  });
+
+  test("while the status is stale, a pending, refused or partial closing reply (no closed key) changes nothing", () => {
+    const first = step(read(at("question", 100, "q1")));
+    expect(lifeStep(first, read(at("question", 100, "q1"), { stale: true, closed: "" }))).toBe(first);
+    expect(lifeStep(first, read(at("question", 100, "q1"), { stale: true, closed: "pj-lead q other" })), "another dialog's key").toBe(first);
+  });
+
   test("a stale read changes nothing; a torn poll holds the question", () => {
     const first = step(read(at("question", 100, "q1")));
     expect(lifeStep(first, read(row("idle", undefined), { stale: true }))).toBe(first);

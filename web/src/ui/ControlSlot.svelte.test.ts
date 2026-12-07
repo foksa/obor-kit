@@ -1216,4 +1216,63 @@ describe("ControlSlot: a stale status", () => {
     await status(props, row);
     expect(panel(target), "a status read again: the panel").not.toBeNull();
   });
+
+  test.each([["a recorded question", "stale-sub-1"], ["an unrecorded question", ""]])(
+    "%s, Submit in flight, the status stale: a done reply ends the panel at once; the stale row stays hidden until a fresh status shows another dialog",
+    async (_, id) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+      const reply = later();
+      serve(reply.answer);
+      const row = keysAt(id, fruits(4, 2, ["choose", "back", "submit"]));
+      const { target, props } = await render(row, dialogRows());
+      await click(button(target, "Submit answers"), "Submit answers");
+      await status(props, row, "status read unavailable");
+      expect(panel(target), "precondition: in flight, stale, the panel").not.toBeNull();
+      reply.release(json(200, { state: "done", why: "" }));
+      await flush();
+      expect(panel(target), "gone at once on the done reply").toBeNull();
+      expect(target.querySelector(".card-line"), "no line in its place").toBeNull();
+      await wait(KEPT_MS);
+      expect(target.querySelector(".card-line"), "past the stale hold: still nothing (it ended)").toBeNull();
+      await status(props, { ...row }); // a fresh status, the stale blocked row
+      expect(panel(target), "the stale row is not shown").toBeNull();
+      await status(props, keysAt(id ? "stale-sub-2" : "", fruits(3, 0), 300));
+      expect(panel(target), "a fresh status shows another dialog").not.toBeNull();
+      expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
+    });
+
+  test("a closing action started after the status went stale, answered done, ends the panel at once", async () => {
+    const reply = later();
+    serve(reply.answer);
+    const row = keysAt("stale-late-1", fruits(4, 2, ["choose", "back", "submit"]));
+    const { target, props } = await render(row, dialogRows());
+    await status(props, row, "status read unavailable");
+    expect(panel(target), "precondition: stale, the panel held").not.toBeNull();
+    await click(button(target, "Submit answers"), "Submit answers");
+    expect(panel(target), "precondition: its reply not in, the panel").not.toBeNull();
+    reply.release(json(200, { state: "done", why: "" }));
+    await flush();
+    expect(panel(target), "gone at once on the done reply").toBeNull();
+  });
+
+  test.each([
+    ["pending", () => new Promise<Response>(() => {})],
+    ["refused", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" })],
+    ["partial", () => json(200, { state: "partial", why: "the dialog changed after 1 key" })],
+  ] as [string, () => Response | Promise<Response>][])("while the status is stale, a closing action's %s reply keeps the stale hold", async (_, answer) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    serve(answer as () => Response);
+    const row = keysAt("stale-stay-1", fruits(4, 2, ["choose", "back", "submit"]));
+    const { target, props } = await render(row, dialogRows());
+    await openMore(target);
+    await status(props, row, "status read unavailable");
+    await click(button(target, "Submit answers"), "Submit answers");
+    await flush();
+    expect(panel(target), "the panel stays").not.toBeNull();
+    expect(moreOpen(target), "the same panel").toBe(true);
+    await wait(KEPT_MS);
+    expect(panel(target), "the stale hold ends it").toBeNull();
+    expect(target.querySelector(".card-line")?.textContent).toBe(
+      "pj-lead's status can't be read now: the dialog may have ended. Its screen shows where it is.");
+  });
 });
