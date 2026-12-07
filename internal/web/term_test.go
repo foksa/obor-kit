@@ -549,11 +549,35 @@ func TestPasteIntoRex(t *testing.T) {
 	}
 }
 
-// A stream's first paint starts with the pane's scrollback (TermPane.History, asked for the view's 10,000 lines) less
-// its last lines the paint already shows (the pane moved them off its screen after the paint): each line ended by CR
-// LF, the screen's rows less one line feeds that scroll them off it, the style reset and the cursor home. A later
-// repaint of the same stream carries none; the stream opened again at a Fit's size starts with it again, less the same
-// lines (the page reset its terminal for that paint too).
+// replayed is what history puts before a first paint of a screen rows high when the pane's scrollback reads h.
+func replayed(t *testing.T, h string, rows int) string {
+	t.Helper()
+	c := &termConn{tp: TermPane{History: func(context.Context, int) (string, error) { return h, nil }}}
+	return string(c.history(context.Background(), rows))
+}
+
+// RV-358-verify #2: a scrollback whose last line repeats the text of the screen's top row (a stationary pane, nothing
+// scrolled) is replayed whole: the repeated line is distinct history and stays.
+func TestReview358NoAdvanceRepeatedContent(t *testing.T) {
+	got := replayed(t, "previous\r\nworking...", 3) // the screen's top row reads "working..." too
+	if want := "previous\r\nworking...\r\n\x1b[0m\n\n\x1b[H"; got != want {
+		t.Fatalf("replayed %q, want %q: both history lines, the repeated one kept", got, want)
+	}
+}
+
+// RV-358-verify #2: a scrollback ending in a blank line before a screen whose top row is blank is replayed whole: the
+// blank line is distinct history and stays.
+func TestReview358NoAdvanceRepeatedLine(t *testing.T) {
+	got := replayed(t, "previous output\r\n", 3) // the screen's top row is blank too
+	if want := "previous output\r\n\r\n\x1b[0m\n\n\x1b[H"; got != want {
+		t.Fatalf("replayed %q, want %q: both history lines, the blank one kept", got, want)
+	}
+}
+
+// A stream's first paint starts with the pane's scrollback (TermPane.History, asked for the view's 10,000 lines): each
+// line ended by CR LF, the screen's rows less one line feeds that scroll them off it, the style reset and the cursor
+// home. A later repaint of the same stream carries none; the stream opened again at a Fit's size starts with it again
+// (the page reset its terminal for that paint too).
 func TestTermFirstPaintCarriesScrollback(t *testing.T) {
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
@@ -577,7 +601,7 @@ func TestTermFirstPaintCarriesScrollback(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				asked = append(asked, lines)
-				return "old 1\r\nold 2\r\n\x1b[1mrow A\x1b[0m", nil // row A scrolled off after the paint
+				return "old 1\r\nold 2", nil
 			}}, nil
 	}
 	srv := httptest.NewServer(s.Handler())
@@ -598,10 +622,9 @@ func TestTermFirstPaintCarriesScrollback(t *testing.T) {
 		}
 		return string(b)
 	}
-	const replay = "old 1\r\nold 2\r\n\x1b[0m\n\n\x1b[H" // no row A: the paint shows it
-	const screen = "\x1b[H\x1b[2Jrow A\r\nrow B"
-	if got := paint("the first paint", port.Chunk{Data: []byte(screen), Repaint: true, Cols: 80, Rows: 3}); got != replay+screen {
-		t.Fatalf("the first paint's bytes %q, want the scrollback without row A, two line feeds for its 3 rows, then the screen", got)
+	const replay = "old 1\r\nold 2\r\n\x1b[0m\n\n\x1b[H"
+	if got := paint("the first paint", port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}); got != replay+"screen" {
+		t.Fatalf("the first paint's bytes %q, want the scrollback, two line feeds for its 3 rows, then the screen", got)
 	}
 	if got := paint("a later repaint", port.Chunk{Data: []byte("again"), Repaint: true}); got != "again" {
 		t.Fatalf("a later repaint's bytes %q, want its own alone", got)
@@ -615,8 +638,8 @@ func TestTermFirstPaintCarriesScrollback(t *testing.T) {
 	for deadline := time.Now().Add(5 * time.Second); opened() < 2 && time.Now().Before(deadline); {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if got := paint("the stream opened again", port.Chunk{Data: []byte(screen), Repaint: true, Cols: 40, Rows: 3}); got != replay+screen {
-		t.Fatalf("the reopened stream's first paint %q, want the scrollback without row A again before it", got)
+	if got := paint("the stream opened again", port.Chunk{Data: []byte("fitted"), Repaint: true, Cols: 40, Rows: 3}); got != replay+"fitted" {
+		t.Fatalf("the reopened stream's first paint %q, want the scrollback again before it", got)
 	}
 	mu.Lock()
 	defer mu.Unlock()
