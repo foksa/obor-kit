@@ -21,7 +21,8 @@ import "strings"
 //     placeholder, or in its open box), Open whether its text box is open (OpenCode's `enter done`, agy's `Your
 //     answer:`).
 //   - Cursor is the digit of the numbered row the cursor mark is on (0: none shown, as OpenCode draws it in colour
-//     alone, or the mark is on no numbered row), AtSubmit whether it is on the Submit row of Claude's multi-select.
+//     alone, or the mark is on no numbered row), AtSubmit whether it is on the row that leaves Claude's
+//     multi-select (`Submit` on the last question, `Next` before it).
 //   - Tabs are the dialog's steps as its tab row names them (Claude's `☐ Colour  ☒ Fruits  ✔ Submit`, OpenCode's
 //     `Colour  Fruits  Submit`; none where the frame draws no tab row, as agy's and a single OpenCode question's).
 //   - Exits are the numbered rows that leave the dialog rather than answer it (Claude's `5. Chat about this` under the

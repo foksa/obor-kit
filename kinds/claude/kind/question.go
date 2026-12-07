@@ -17,7 +17,8 @@ import (
 //     rows at the first one's indent down to the rule over `N+1. Chat about this`; the free row is the last of them when
 //     that chat row follows (that row is the dialog's exit: Exits; else the row labelled `Type something.`, or `[ ]
 //     Type something` in a multi-select), its text Typed unless it is the placeholder; a multi-select's rows carry tick
-//     boxes (`[ ]`, `[✔]`), and its `Submit` row may hold the cursor `❯` (AtSubmit); a single choice answered before
+//     boxes (`[ ]`, `[✔]`), and the unnumbered row that leaves it (`Submit` on the last question, `Next` before it)
+//     may hold the cursor `❯` (AtSubmit; live QST-claude-actnext); a single choice answered before
 //     draws its chosen row with a trailing `✔` (`❯ 2. Green ✔`, back on it: live QST-claude-uptext): that row Ticked,
 //     its label without the mark;
 //   - the review tab: `Review your answers` and its last rows `1. Submit answers` and `2. Cancel` (Review).
@@ -81,7 +82,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 			}
 		case col < 0:
 			title = append(title, strings.TrimSpace(strings.TrimPrefix(t, "│")))
-		case strings.TrimSpace(strings.TrimPrefix(t, "❯")) == "Submit" && strings.HasPrefix(t, "❯"):
+		case strings.HasPrefix(t, "❯") && leaveRow(strings.TrimSpace(strings.TrimPrefix(t, "❯"))):
 			q.AtSubmit = true
 		}
 	}
@@ -107,6 +108,10 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	}
 	return q, true
 }
+
+// leaveRow is the label of the unnumbered row under a multi-select's choices that leaves it: `Submit` on the last
+// question, `Next` before it.
+func leaveRow(label string) bool { return label == "Submit" || label == "Next" }
 
 // freePlaceholder is the free row's label while it holds no text: `Type something.` in a single choice, `Type
 // something` (its box aside) in a multi-select.

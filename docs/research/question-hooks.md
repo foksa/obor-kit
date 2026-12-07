@@ -560,7 +560,7 @@ What the rule takes from this (`internal/agents/questionactions.go`, the kinds' 
 | Action | Claude | OpenCode | agy |
 |---|---|---|---|
 | `choose` | the digit; Up first with the cursor on the free row | the digit | the digit |
-| `next` | Right (`next: right`); a multi-select Down to `Submit`, Enter | Tab (`next: tab`), a multi-select too | Right (`next: right`); not on the last question |
+| `next` | Right (`next: right`); a multi-select Down to `Submit` (`Next` before the last question), Enter | Tab (`next: tab`), a multi-select too | Right (`next: right`); not on the last question |
 | `back` | Left (`back: left`) | Left | Left |
 
 `back` is offered past the first question and on the last step. Left from the last step (Claude's review, OpenCode's
@@ -620,3 +620,16 @@ Gemini 4 Neon low). `actdigit` (Claude, OpenCode): **text** 2Tone as the colour'
   Claude's and OpenCode's model (its first prompt on a fresh hc pane) sometimes did not open the dialog (WARN), agy's
   once replied with the colour alone, and two replies put a line break or a comma after the mark (`Q1A` / `PURPLE…`,
   `Q1A,2TONE…`), which the reply reader now takes.
+
+### Claude's multi-select before the last question
+
+Claude 2.1.337 on herdr 0.9.5, the fruits asked first (`actnext`): **choose 1**, **choose 3**, **next**, **choose 2**
+(Green: on to the review), **submit**; the reply must say GREEN-APPLE+CHERRY. A multi-select that is not the last
+question draws the row that leaves it as `Next` where the last one draws `Submit` (`❯    Next`,
+`claude-actnext-6-next-down.txt`); the reader reads the cursor there as on `Submit` (`at_submit`).
+
+| Row | herdr |
+|---|---|
+| `QST-claude-actnext` | PASS |
+
+- next: Down ×4 to `Next`, Enter: the colour shows, the fruits' tab `☒`. Each key took within one poll (150-260 ms).
