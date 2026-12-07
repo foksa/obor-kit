@@ -41,7 +41,7 @@ func TestQuestion(t *testing.T) {
 		if own != "" {
 			free = agents.QuestionRow{Digit: 4, Label: own, Ticked: true}
 		}
-		return agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which fruits do you like?", Multi: true, Free: 4,
+		return agents.ScreenQuestion{Steps: 2, Title: "Which fruits do you like?", Multi: true, Free: 4,
 			Typed: own, Cursor: cursor, AtSubmit: submit, Tabs: two(true, apple || cherry || own != ""),
 			Exits: chat,
 			Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: apple}, {Digit: 2, Label: "Banana"},
@@ -66,11 +66,11 @@ func TestQuestion(t *testing.T) {
 			Rows: []agents.QuestionRow{{Digit: 1, Label: "Keep the 7 (Recommended)"}, {Digit: 2, Label: "Drop some"}, free}}
 	}
 	// back on the colour answered Green: its chosen row drawn `❯ 2. Green ✔` (ticked, the label as asked), Ki still typed
-	answered := agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which colour do you prefer?", Free: 4, Typed: "Ki",
+	answered := agents.ScreenQuestion{Steps: 2, Title: "Which colour do you prefer?", Free: 4, Typed: "Ki",
 		Cursor: 2, Tabs: two(true, true), Exits: chat, Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"},
 			{Digit: 2, Label: "Green", Ticked: true}, {Digit: 3, Label: "Blue"}, {Digit: 4, Label: "Ki"}}}
 	// the fruits asked first, Apple and Cherry ticked, the cursor on its `Next` row (live QST-claude-actnext)
-	fruitsFirst := agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which fruits do you like?", Multi: true, Free: 4,
+	fruitsFirst := agents.ScreenQuestion{Steps: 2, Title: "Which fruits do you like?", Multi: true, Free: 4,
 		AtSubmit: true, Exits: chat, Tabs: []agents.QuestionTab{{Label: "Fruits", Answered: true, Marked: true},
 			{Label: "Colour", Marked: true}, {Label: "Submit", Review: true}},
 		Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: true}, {Digit: 2, Label: "Banana"},
@@ -83,7 +83,7 @@ func TestQuestion(t *testing.T) {
 		filepath.Join(captures, "claude-keys-3-3.txt"):            ptr(fruits(true, true, "", 1, false)),
 		filepath.Join(captures, "claude-keys-4-text.txt"):         ptr(fruits(true, true, "Kiwi", 4, false)),
 		filepath.Join(captures, "claude-keys-5-down.txt"):         ptr(fruits(true, true, "Kiwi", 0, true)),
-		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Answered: true, Review: true, Reviewed: []string{"Which colour do you prefer?", "Which fruits do you like?"}, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
+		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Review: true, Reviewed: []string{"Which colour do you prefer?", "Which fruits do you like?"}, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
 			Tabs: two(true, true)},
 		filepath.Join(captures, "claude-keys-7-enter2.txt"):       nil,
 		filepath.Join(captures, "claude-uptext-7-back-left.txt"):  &answered,

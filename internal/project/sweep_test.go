@@ -88,7 +88,8 @@ func TestSweep(t *testing.T) {
 		{"the retired names' files go, the live names'", func(t *testing.T, cfg *config.Config, now time.Time) {
 			state := StateDir(cfg.Root)
 			old := []string{filepath.Join(state, "herdr-instance"), filepath.Join(state, "opencode-lane.json"),
-				filepath.Join(state, "opencode-trimmed.json"), filepath.Join(state, "mcp", "pj-l-01.json")}
+				filepath.Join(state, "opencode-trimmed.json"), filepath.Join(state, "mcp", "pj-l-01.json"),
+				filepath.Join(state, "questions.json")}
 			live := []string{filepath.Join(state, "terminal-instance"), filepath.Join(state, "opencode-lane-1a2b3c4d.json")}
 			for _, p := range old {
 				sweepFile(t, now, p, time.Hour)

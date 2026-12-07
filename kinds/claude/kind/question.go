@@ -10,7 +10,7 @@ import (
 // (tests/conformance/testdata/question/claude-*, web/src/lib/testdata/dialogs/claude-*-question.txt,
 // web/src/lib/testdata/questions): from its bottom (the last row that is not blank, the session's named rule aside) up
 // to its tab row (`←  ☐ Colour  ☒ Fruits  ✔ Submit  →`; a single question's ` ☐ Colour`), whose marks are its Tabs (`☐`
-// a question, `☒` one answered: Answered; `✔` the review tab), each with its label; its question tabs count Steps.
+// a question, `☒` one answered, the tab's Answered; `✔` the review tab), each with its label; its question tabs count Steps.
 // Each numbered row keeps its screen row (QuestionRow.Row). The bottom is one of:
 //   - the question's hint (questionHint; on a narrow pane it wraps onto one more row, `cancel` on an 80-column Rex once
 //     the hint names `ctrl+g to edit in Vim`): the title rows under the tab row (a `│` gutter aside), then the numbered
@@ -47,7 +47,6 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 		if !t.Review {
 			q.Steps++
 		}
-		q.Answered = q.Answered || t.Answered
 	}
 	if !questionHint(strings.TrimSpace(rows[end])) && end-1 > tab && questionHint(strings.TrimSpace(rows[end-1])) {
 		end-- // the hint wrapped onto one more row

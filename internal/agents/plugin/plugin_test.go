@@ -453,12 +453,12 @@ func TestDialog(t *testing.T) {
 func TestQuestion(t *testing.T) {
 	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"question":{"step":1,"steps":2,"title":"Which?",`+
 		`"multi":true,"rows":[{"digit":1,"label":"Red","ticked":true,"row":7},{"digit":2,"label":"Type something","row":8}],"free":2,`+
-		`"typed":"x","open":true,"cursor":1,"at_submit":true,"answered":true,"review":true,`+
+		`"typed":"x","open":true,"cursor":1,"at_submit":true,"review":true,`+
 		`"tabs":[{"label":"Colour","answered":true},{"label":"Submit","review":true}],"exits":[{"digit":3,"label":"Chat about this","row":9}]}}`))
 	if k.Caps().QuestionCall {
 		t.Error("a manifest without question_call: Caps.QuestionCall true")
 	}
-	want := agents.ScreenQuestion{Step: 1, Steps: 2, Answered: true, Review: true, Title: "Which?", Multi: true,
+	want := agents.ScreenQuestion{Step: 1, Steps: 2, Review: true, Title: "Which?", Multi: true,
 		Rows: []agents.QuestionRow{{Digit: 1, Label: "Red", Ticked: true, Row: 7}, {Digit: 2, Label: "Type something", Row: 8}},
 		Free: 2, Typed: "x", Open: true, Cursor: 1, AtSubmit: true,
 		Tabs:  []agents.QuestionTab{{Label: "Colour", Answered: true}, {Label: "Submit", Review: true}},
