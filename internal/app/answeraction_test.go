@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"obor/internal/agents"
+	"obor/internal/app/event"
 	"obor/internal/app/wire"
 )
 
@@ -38,9 +39,7 @@ func TestActionArgs(t *testing.T) {
 		{"submit with a text", wire.AnswerReq{Action: agents.ActionSubmit, Text: "x"},
 			"answer: submit takes no digit, no text and no step"},
 		{"with keys", wire.AnswerReq{Action: agents.ActionNext, Keys: []string{"1"}},
-			"answer: an action goes alone, with no keys and no question"},
-		{"with a question", wire.AnswerReq{Action: agents.ActionNext, Question: "toolu_q"},
-			"answer: an action goes alone, with no keys and no question"},
+			"answer: an action goes alone, with no keys"},
 		{"no such action", wire.AnswerReq{Action: "chat"}, `answer: "chat" is no action (choose, text, next, back, submit, go)`},
 	} {
 		err := actionArgs(c.req)
@@ -50,5 +49,19 @@ func TestActionArgs(t *testing.T) {
 		case c.want != "" && (err == nil || err.Error() != c.want):
 			t.Errorf("%s: %v, want %q", c.name, err, c.want)
 		}
+	}
+}
+
+// An owner.answer record an older serve wrote for a question's answers (its id, per question the options and the own
+// text's length) still replays: its call's stored reply folds, so the call id repeated sends nothing.
+func TestOldQuestionAnswerRecordReplays(t *testing.T) {
+	t.Parallel()
+	p := &proj{folded: newFolded()}
+	const reply = "ANSWERED pj-rev (question toolu_q: 7 actions)"
+	p.foldRecord(event.Record{Task: event.PromptTask, Step: event.StepOwnerAnswer, Kind: event.KindFact,
+		Data: []byte(`{"from":"owner","agent":"pj-rev","pane":"w1:p6","question":"toolu_q","answers":[{"options":[1]},` +
+			`{"options":[0,2],"len":4}],"outcome":"done","source":"web","call":"q1","reply":"` + reply + `"}`)})
+	if got := p.folded.calls[verdictStep(wire.MethodAnswer, "q1")]; got != reply {
+		t.Errorf("the old record's call reply %q, want the stored reply %q", got, reply)
 	}
 }

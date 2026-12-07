@@ -784,16 +784,14 @@ describe("ControlSlot: the status line and the writes", () => {
   });
 });
 
-// asking is the lead at a question it asked (id): Colour, a single choice, and Size, a multi-select. The row may carry
-// start and own (serve's older rows): the page ignores them.
+// asking is the lead at a question it asked (id): Colour, a single choice, and Size, a multi-select.
 const asking = (id: string): AgentRow => ({
   ...blockedLead(),
   question: {
     id,
-    start: true,
     questions: [
-      { header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] },
-      { header: "Size", question: "Which size?", multi: true, own: false, options: [{ label: "S", description: "" }, { label: "L", description: "" }] },
+      { header: "Colour", question: "Which colour?", multi: false, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] },
+      { header: "Size", question: "Which size?", multi: true, options: [{ label: "S", description: "" }, { label: "L", description: "" }] },
     ],
   },
 } as AgentRow);
@@ -807,17 +805,14 @@ async function wait(ms: number) {
 }
 
 describe("ControlSlot: a question the row carries", () => {
-  test("the keys face, no Form button, whether the row has start and own or not; a new id is a new panel, the first one's line says it closed", async () => {
+  test("the keys face, no Form button; the same id again says nothing; a new id is a new panel, the first one's line says it closed", async () => {
     const { target, props } = await render(asking("g1-a"), dialogRows());
     expect(panel(target), "the keys face").not.toBeNull();
     expect(target.querySelector(".answer .head strong")?.textContent).toBe("Waiting at a question");
     expect(choiceLabels(target).length, "precondition: the screen's choices drawn").toBeGreaterThan(0);
     expect(button(target, "Form"), "no Form button").toBeUndefined();
-    const bare = asking("g1-a");
-    const q = bare.question!;
-    await status(props, { ...bare, question: { id: q.id, questions: q.questions.map(({ header, question, options, multi }) => ({ header, question, options, multi })) } } as AgentRow);
-    expect(panel(target), "no start or own on the row: the same face").not.toBeNull();
-    expect(button(target, "Form")).toBeUndefined();
+    await status(props, asking("g1-a"));
+    expect(panel(target), "the same question: the same face").not.toBeNull();
     expect(outcomes(target), "the same question: nothing said").toEqual([]);
 
     await status(props, asking("g1-b"));

@@ -310,8 +310,8 @@ func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time)
 // dialog's last step whose review lines name h's texts (agents.ReviewNames) marks it named. Any other read (a read
 // error, no question dialog, a frame mid-draw, a last step naming none of them) is not yet a proof: the next pass reads
 // again. A read that does not show h by the row's rule (a question step; the last step when its review lines name h's
-// texts, or h is shown) is one line naming what the kind's reader read, once per record: the reason the page offers no
-// form for a question serve holds. No toast, no line to the lead.
+// texts, or h is shown) is one line naming what the kind's reader read, once per record: the reason the page's row
+// carries no question for a question serve holds. No toast, no line to the lead.
 func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h heldQuestion) {
 	seen, why := a.questionRead(ctx, p, kind, h.Pane)
 	asked := h.Q.Asked()

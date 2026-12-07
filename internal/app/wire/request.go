@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/project"
 	"obor/internal/store"
 )
@@ -536,18 +535,10 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // (<keys>). A refusal carries its code (Refusal: AnswerBadKey, AnswerNotBlocked, AnswerNoText, Disabled, PromptWorker,
 // PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent.
 //
-// With Question (obor web's form; no keys, no text), the answer is to the question serve holds for the agent by that id
-// (the CLI's call id), Answers one per question in the dialog's order: serve walks the dialog one action at a time, the
-// screen read after each (agents.NextKey), within AnswerWalkBound. Reply: QuestionAnswered (done: the dialog ended
-// after an action that could end it) or QuestionPartial (keys went out, then the walk stopped): both are stored, so a
-// retried call id sends nothing (QuestionState reads them). Refused, nothing sent: AnswerGone (no such question held,
-// or its pane is not blocked), AnswerMismatch (the screen does not show its first question untouched), AnswerBusy
-// (another walk into the agent runs), PromptWorker (an own text to a lane worker), besides the codes above.
-//
-// With Action (obor answer <agent> choose|text|next|back|submit|go, the keys face's actions; no keys, no question),
-// serve walks the one action (agents.QuestionAct: choose Digit, an option row 1-9; text Text, one line, the own answer;
-// go Step, the step to show, 1-based; next, back and submit alone) into the question dialog the agent's screen shows,
-// from the read as it is, with or without a question serve holds, until the action's own end or the dialog closing,
+// With Action (obor answer <agent> choose|text|next|back|submit|go, the keys face's actions; no keys), serve walks
+// the one action (agents.QuestionAct: choose Digit, an option row 1-9; text Text, one line, the own answer; go Step,
+// the step to show, 1-based; next, back and submit alone) into the question dialog the agent's screen shows, from the
+// read as it is, with or without a question serve holds, until the action's own end or the dialog closing,
 // within AnswerWalkBound. Reply: ActionAnswered or ActionPartial, both stored. Refused, nothing sent: AnswerBusy
 // (another walk runs), AnswerGone (the pane is not blocked, or its screen shows no question dialog its kind reads),
 // AnswerNoText (a text the screen or the row's own rule takes none of), AnswerMismatch (a kind with no question reader,
@@ -557,14 +548,12 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // the others'.
 type AnswerReq struct {
 	Envelope
-	Keys     []string                `json:"keys,omitempty"`
-	Text     string                  `json:"text,omitempty"`
-	Question string                  `json:"question,omitempty"`
-	Answers  []agents.QuestionAnswer `json:"answers,omitempty"`
-	Action   string                  `json:"action,omitempty"`
-	Digit    int                     `json:"digit,omitempty"`
-	Step     int                     `json:"step,omitempty"`
-	Source   string                  `json:"source"`
+	Keys   []string `json:"keys,omitempty"`
+	Text   string   `json:"text,omitempty"`
+	Action string   `json:"action,omitempty"`
+	Digit  int      `json:"digit,omitempty"`
+	Step   int      `json:"step,omitempty"`
+	Source string   `json:"source"`
 }
 
 func (AnswerReq) Method() string { return MethodAnswer }
@@ -608,11 +597,10 @@ const (
 	AnswerNoText     = "no_text"
 )
 
-// The codes of a question walk's refusal (AnswerReq with Question), nothing sent: the question is not up (serve holds
-// none of that id for the agent, or its pane is not blocked), the screen does not show its first question untouched
-// (the owner began in the terminal, or another dialog is up), or another walk into the agent runs; and an action's
-// own: one that ends the dialog (agents.ActionCloses) while a step other than the one shown reads answered false
-// (agents.DialogRead.Unanswered: the code alone, the page names the step from its read).
+// The codes of an action walk's refusal (AnswerReq with Action), nothing sent: the question is not up (its pane is not
+// blocked, or its screen shows no question dialog its kind reads), the read does not take the action now, or another
+// walk into the agent runs; and one that ends the dialog (agents.ActionCloses) while a step other than the one shown
+// reads answered false (agents.DialogRead.Unanswered: the code alone, the page names the step from its read).
 const (
 	AnswerGone       = "gone"
 	AnswerMismatch   = "mismatch"

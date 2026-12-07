@@ -35,10 +35,9 @@ import (
 // whose agent waits at no dialog (not_blocked: there is no force) or that runs none (stopped), and a text into a
 // dialog that takes none (no_text).
 //
-// An answer to a question (c.Question, obor web's form: its answers alone, no keys and no text; an own text to a lane
-// worker refused as a text is) is admitted the same way, then walked into the dialog by answerQuestion; a keys-face
-// action (c.Action, alone: actionArgs) likewise by answerAction. Keys while a walk into the agent runs are refused
-// (busy), and a text with no key before it goes only to a kind with no question reader (textAnswerable).
+// A keys-face action (c.Action, alone: actionArgs; a text action to a lane worker refused as a text is) is admitted the
+// same way, then walked into the dialog by answerAction. Keys while a walk into the agent runs are refused (busy), and
+// a text with no key before it goes only to a kind with no question reader (textAnswerable).
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
 	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
 		return a.answer(ctx, p, c)
@@ -51,17 +50,12 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 		// The envelope's agent is the target (InterruptReq's exception): a role names a caller that is an agent.
 		return "", fmt.Errorf("answer: an answer at a dialog is the owner's own (obor answer, obor web), not role %s's", c.Role)
 	}
-	switch {
-	case c.Action != "":
-		if err := actionArgs(c); err != nil {
-			return "", err
-		}
-	case c.Question != "" && (len(c.Keys) > 0 || c.Text != ""):
-		return "", errors.New("answer: a question's answers go alone, with no keys and no text")
-	case c.Question == "":
-		if err := answerKeys(c.Keys, c.Text); err != nil {
-			return "", err
-		}
+	args := answerKeys(c.Keys, c.Text)
+	if c.Action != "" {
+		args = actionArgs(c)
+	}
+	if args != nil {
+		return "", args
 	}
 	fx, err := a.loopOf(p)
 	if err != nil {
@@ -71,7 +65,7 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if err != nil {
 		return "", err
 	}
-	if (c.Text != "" || ownText(c.Answers)) && call.class == wire.RoleWorker {
+	if c.Text != "" && call.class == wire.RoleWorker {
 		return "", refusal(wire.PromptWorker, fmt.Sprintf("answer: %s is a lane worker: it takes keys only, never a text "+
 			"(obor resume <T-xx> \"<text>\" sends your word to its task)", c.Agent))
 	}
@@ -88,11 +82,8 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if !ok {
 		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that answers a dialog: nothing is sent")
 	}
-	switch {
-	case c.Action != "":
+	if c.Action != "" {
 		return a.answerAction(ctx, p, fx, call, w, r, c)
-	case c.Question != "":
-		return a.answerQuestion(ctx, p, fx, call, w, r, c)
 	}
 	a.mu.Lock()
 	busy := a.walks[c.Agent]
@@ -133,13 +124,13 @@ func walkBusy(agent string) error {
 	return refusal(wire.AnswerBusy, fmt.Sprintf("answer: another answer is walking %s's dialog: nothing is sent", agent))
 }
 
-// actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys, no question, no
-// answers); choose with an option row's digit 1-9; text with a text of one line (a newline would submit the dialog
-// early); go with a step, 1 or more; next, back and submit with none of them. Only go takes a step.
+// actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys); choose with an option
+// row's digit 1-9; text with a text of one line (a newline would submit the dialog early); go with a step, 1 or more;
+// next, back and submit with none of them. Only go takes a step.
 func actionArgs(c wire.AnswerReq) error {
 	switch {
-	case len(c.Keys) > 0 || c.Question != "" || len(c.Answers) > 0:
-		return errors.New("answer: an action goes alone, with no keys and no question")
+	case len(c.Keys) > 0:
+		return errors.New("answer: an action goes alone, with no keys")
 	case c.Action == agents.ActionChoose:
 		if c.Digit < 1 || c.Digit > 9 || c.Text != "" || c.Step != 0 {
 			return errors.New("answer: choose takes an option's digit, 1-9, and no text and no step")
@@ -161,16 +152,6 @@ func actionArgs(c wire.AnswerReq) error {
 		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit, go)", c.Action)
 	}
 	return nil
-}
-
-// ownText: some answer of a question's carries an own text.
-func ownText(answers []agents.QuestionAnswer) bool {
-	for _, ans := range answers {
-		if ans.Text != "" {
-			return true
-		}
-	}
-	return false
 }
 
 // answerKeys refuses an answer of no key and no text, and any key outside port.AnswerKey's set (bad_key): before any

@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/store"
@@ -197,17 +198,19 @@ func (r *loopRig) askedIs(id, how string) {
 	}
 }
 
-// A question that ends within wire.AnsweredWithin after serve sent an answer into its pane ended from the web: a walk
-// of the form, and keys. Keys sent longer before the pane left blocked do not count: it ended in the terminal. The
+// A question that ends within wire.AnsweredWithin after serve sent an answer into its pane ended from the web: an
+// action's walk, and keys. Keys sent longer before the pane left blocked do not count: it ended in the terminal. The
 // entry says so for wire.AskedFor, then no more.
 func TestQuestionAskedFromTheWeb(t *testing.T) {
 	t.Parallel()
 	t.Run("a walk", func(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
-			r := questionRig(t, "claude", colourFruits("toolu_q"), claudeWalk(t)...)
-			if _, err := r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi); err != nil {
-				t.Fatalf("answer: %v", err)
+			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-6-enter.txt",
+				"claude-keys-7-enter2.txt=idle")...)
+			r.waitProven("toolu_q")
+			if _, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit}); err != nil {
+				t.Fatalf("submit: %v", err)
 			}
 			r.waitFor("pj-rev idle", func() bool { a, _ := r.revEntry(); return a.Status == "idle" })
 			r.askedIs("toolu_q", wire.EndedWeb)

@@ -17,7 +17,6 @@ import (
 	"net/http"
 	"syscall"
 
-	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/project"
 )
@@ -81,19 +80,17 @@ type interruptBody struct {
 }
 
 // answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
-// order (serve's closed set) and the text typed with Enter after them ("": none); or, from the page's form, the question's
-// id and the answers, one per question (the chosen options, 0-based, and the own text); or, from the keys face, an
-// action (choose with its digit, text with its text, go with its step, next, back, submit).
+// order (serve's closed set) and the text typed with Enter after them ("": none); or, from the keys face, an action
+// (choose with its digit, text with its text, go with its step, next, back, submit). It names no other field: a body
+// with one (a question's answers) is a 400 (readBody).
 type answerBody struct {
 	v1Head
-	Agent    string                  `json:"agent"`
-	Keys     []string                `json:"keys"`
-	Text     string                  `json:"text"`
-	Question string                  `json:"question"`
-	Answers  []agents.QuestionAnswer `json:"answers"`
-	Action   string                  `json:"action"`
-	Digit    int                     `json:"digit"`
-	Step     int                     `json:"step"`
+	Agent  string   `json:"agent"`
+	Keys   []string `json:"keys"`
+	Text   string   `json:"text"`
+	Action string   `json:"action"`
+	Digit  int      `json:"digit"`
+	Step   int      `json:"step"`
 }
 
 // startBody is POST /api/v1/agent/start's body: the project and the call id, the stopped agent to start and whether
@@ -156,13 +153,13 @@ func interruptReq(b *interruptBody) (wire.Req, error) {
 }
 
 // answerReq is POST /api/v1/agent/answer: the owner's keys, then the text with Enter, into the named agent's pane at
-// the dialog it waits at, through the project's serve, from the web; or the form's answers to the question serve holds
-// for the agent, which serve walks into the dialog one action at a time (its reply's state: control). Serve decides it
-// (refused unless the agent is blocked at its read; a worker takes keys only; a text only into a dialog that takes one;
-// a question only while it is up and its screen agrees); a refusal is serve's, its code unchanged.
+// the dialog it waits at, through the project's serve, from the web; or a keys-face action, which serve walks into the
+// dialog one key at a time (its reply's state: control). Serve decides it (refused unless the agent is blocked at its
+// read; a worker takes keys only; a text only into a dialog that takes one; an action only where the dialog's read
+// takes it); a refusal is serve's, its code unchanged.
 func answerReq(b *answerBody) (wire.Req, error) {
-	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Question: b.Question,
-		Answers: b.Answers, Action: b.Action, Digit: b.Digit, Step: b.Step, Source: wire.PromptWeb}, nil
+	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Action: b.Action,
+		Digit: b.Digit, Step: b.Step, Source: wire.PromptWeb}, nil
 }
 
 // startReq is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
@@ -183,7 +180,7 @@ func resumeReq(b *resumeBody) (wire.Req, error) {
 	return &wire.ResumeReq{Task: b.Task, Text: b.Text, Source: wire.PromptWeb}, nil
 }
 
-// questionReply is the answer to a question's walk (POST /api/v1/agent/answer with a question): its state (done,
+// questionReply is the answer to an action's walk (POST /api/v1/agent/answer with an action): its state (done,
 // partial), and why partial stopped (the sentence the page shows; done carries none).
 type questionReply struct {
 	State string `json:"state"`
@@ -191,7 +188,7 @@ type questionReply struct {
 }
 
 // control sends c to p's serve and writes its answer: 200 with the reply, serve's refusal with its code and the code's
-// status (an answer to a question: 200 with its state, done or partial, a partial's why: questionReply), 503
+// status (an action's answer: 200 with its state, done or partial, a partial's why: questionReply), 503
 // serve_down when serve certainly did not take it, 504 indeterminate when the call's deadline ended it
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
 // error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
@@ -206,7 +203,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	}
 	reply, err := call(ctx, p.Root, c)
 	if err == nil {
-		if a, ok := c.(*wire.AnswerReq); ok && (a.Question != "" || a.Action != "") {
+		if a, ok := c.(*wire.AnswerReq); ok && a.Action != "" {
 			state, why := wire.QuestionState(reply)
 			writeJSON(w, http.StatusOK, questionReply{State: state, Why: why})
 		} else {

@@ -17,7 +17,6 @@ import (
 	"strings"
 	"testing"
 
-	"obor/internal/agents"
 	"obor/internal/app/wire"
 	"obor/internal/view"
 )
@@ -86,7 +85,7 @@ func TestAnswerViaWeb(t *testing.T) {
 	}
 }
 
-// questionReplyBodies reads the shared fixture of a question answer's two 200 bodies (testdata/question-reply.json):
+// questionReplyBodies reads the shared fixture of an action answer's two 200 bodies (testdata/question-reply.json):
 // the page's client test reads the same file, so the route and the page cannot pass on different shapes.
 func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
 	t.Helper()
@@ -104,15 +103,30 @@ func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
 	return fx
 }
 
-// The form's answer reaches serve with the question's id and the answers (no keys), and its reply comes back as the
-// walk's state (the page's contract): done alone, or partial with serve's why; the route waits past the walk's bound.
-func TestAnswerQuestionViaWeb(t *testing.T) {
+// A body with a question's answers (an old page's form) is a 400, and serve is never asked: the verb takes keys and
+// actions only.
+func TestAnswerQuestionBodyIs400(t *testing.T) {
+	_, _, s := fixture(t)
+	spy := &callSpy{reply: "ANSWERED pj-lead (choose: 1 keys)"}
+	s.Call = spy.call
+	body := `{"project":"pj","agent":"pj-lead","question":"toolu_q","answers":[{"options":[1],"text":""}],"call_id":"c-5"}`
+	w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `unknown field \"question\"`) {
+		t.Errorf("a question's answers: %d %s, want 400 naming the field", w.Code, w.Body.String())
+	}
+	if calls := spy.all(); len(calls) != 0 {
+		t.Errorf("serve was asked %+v, want nothing", calls)
+	}
+}
+
+// A keys-face action reaches serve with the action and its digit or step (no keys), and its reply comes back as the
+// walk's state (the page's contract, the shared fixture's bodies): done alone, or partial with serve's why; the route
+// waits past the walk's bound.
+func TestAnswerActionViaWeb(t *testing.T) {
 	p, _, s := fixture(t)
 	if callWait(&wire.AnswerReq{}) <= wire.AnswerWalkBound {
 		t.Errorf("the answer route waits %s, not past the walk's bound %s", callWait(&wire.AnswerReq{}), wire.AnswerWalkBound)
 	}
-	body := `{"project":"pj","agent":"pj-lead","question":"toolu_q","answers":[{"options":[1],"text":""},` +
-		`{"options":[0,2],"text":"Kiwi"}],"call_id":"c-5"}`
 	bodies := questionReplyBodies(t)
 	var partial struct {
 		Why string `json:"why"`
@@ -121,55 +135,17 @@ func TestAnswerQuestionViaWeb(t *testing.T) {
 		t.Fatalf("the fixture's partial body names no why: %s", bodies["partial"])
 	}
 	for _, c := range []struct {
-		reply string
-		want  json.RawMessage
-	}{
-		{wire.QuestionAnswered("pj-lead", "toolu_q", 7), bodies["done"]},
-		{wire.QuestionPartial("pj-lead", "toolu_q", partial.Why), bodies["partial"]},
-	} {
-		spy := &callSpy{reply: c.reply}
-		var got struct {
-			Question string                  `json:"question"`
-			Answers  []agents.QuestionAnswer `json:"answers"`
-		}
-		s.Call = func(ctx context.Context, root string, r wire.Req) (string, error) {
-			b, _ := json.Marshal(r)
-			_ = json.Unmarshal(b, &got)
-			return spy.call(ctx, root, r)
-		}
-		w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
-		var gotBody, wantBody any
-		_ = json.Unmarshal(w.Body.Bytes(), &gotBody)
-		_ = json.Unmarshal(c.want, &wantBody)
-		if w.Code != http.StatusOK || !reflect.DeepEqual(gotBody, wantBody) {
-			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
-		}
-		calls := spy.all()
-		want := []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}}
-		if len(calls) != 1 || calls[0].method != wire.MethodAnswer || calls[0].root != p.Root ||
-			calls[0].c.Agent != "pj-lead" || calls[0].c.CallID != "c-5" || len(calls[0].c.Keys) != 0 ||
-			calls[0].c.Source != wire.PromptWeb || got.Question != "toolu_q" || !reflect.DeepEqual(got.Answers, want) {
-			t.Errorf("serve was asked %+v (question %q, answers %+v), want one answer to toolu_q with the two answers",
-				calls, got.Question, got.Answers)
-		}
-	}
-}
-
-// A keys-face action reaches serve with the action and its digit or step (no keys, no question), and its reply comes
-// back as the walk's state: done alone, or partial with serve's why.
-func TestAnswerActionViaWeb(t *testing.T) {
-	p, _, s := fixture(t)
-	for _, c := range []struct {
 		body, action string
 		digit, step  int
-		reply, want  string
+		reply        string
+		want         json.RawMessage
 	}{
 		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
-			wire.ActionAnswered("pj-lead", "choose", 1), `{"state":"done"}`},
+			wire.ActionAnswered("pj-lead", "choose", 1), bodies["done"]},
 		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
-			wire.ActionPartial("pj-lead", "choose", "choose stopped: why"), `{"state":"partial","why":"choose stopped: why"}`},
+			wire.ActionPartial("pj-lead", "choose", partial.Why), bodies["partial"]},
 		{`{"project":"pj","agent":"pj-lead","action":"go","step":1,"call_id":"c-6"}`, "go", 0, 1,
-			wire.ActionAnswered("pj-lead", "go", 2), `{"state":"done"}`},
+			wire.ActionAnswered("pj-lead", "go", 2), bodies["done"]},
 	} {
 		spy := &callSpy{reply: c.reply}
 		var got wire.AnswerReq
@@ -182,13 +158,13 @@ func TestAnswerActionViaWeb(t *testing.T) {
 		w := post(s.Handler(), "/api/v1/agent/answer", c.body, DefaultListen)
 		var gotBody, wantBody any
 		_ = json.Unmarshal(w.Body.Bytes(), &gotBody)
-		_ = json.Unmarshal([]byte(c.want), &wantBody)
+		_ = json.Unmarshal(c.want, &wantBody)
 		if w.Code != http.StatusOK || !reflect.DeepEqual(gotBody, wantBody) {
 			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
 		}
 		if calls := spy.all(); len(calls) != 1 || calls[0].root != p.Root || got.Agent != "pj-lead" ||
 			got.Action != c.action || got.Digit != c.digit || got.Step != c.step || len(got.Keys) != 0 ||
-			got.Question != "" || got.CallID != "c-6" || got.Source != wire.PromptWeb {
+			got.CallID != "c-6" || got.Source != wire.PromptWeb {
 			t.Errorf("serve was asked %+v, want one %s (digit %d, step %d) for pj-lead from the web", got, c.action,
 				c.digit, c.step)
 		}

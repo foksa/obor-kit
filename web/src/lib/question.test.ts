@@ -23,8 +23,6 @@ const nine = Array.from({ length: 9 }, (_, i) => ({ label: `o${i}`, description:
 describe("questionOf", () => {
   test.each([
     ["a blocked row's question", row("blocked", wire), rq(single)],
-    ["start and own on the row are ignored, whatever they say", row("blocked", { ...wire, start: true, questions: [{ ...wire.questions[0], own: true }] }), rq(single)],
-    ["a start of false is ignored too", row("blocked", { ...wire, start: false }), rq(single)],
     ["agy's: no header, no descriptions (absent keys read as empty)", row("blocked", { id: "a", questions: [{ question: "Go?", options: [{ label: "yes" }] }] }),
       { id: "a", questions: [{ header: "", question: "Go?", options: [{ label: "yes", description: "" }] }] }],
     ["none on a row that is not blocked", row("working", wire), null],
