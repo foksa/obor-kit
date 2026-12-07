@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, after `obor lead` typed in Rex started tunnel-game's lead in herdr): **a project runs in the
+  terminal obor is called from**: "It should start in terminal it is called from always, unless there is obor already
+  running for same project in other terminal". `project.terminal` no longer picks the terminal. Lead's reading
+  (reversible): "obor running in another terminal" = any of the project's agents live in serve's current terminal;
+  then the command says where and starts nothing.
 - 2026-12-07 (owner, trial 5): **needs-you agents show in the sidebar** under the project's Lead item, only while they
   need the owner, one click to resolve ("so I can click on it and resolve it right away"). This narrows the 12-05
   "only a Lead link" decision: agents that need nothing still stay off the sidebar. Trial defaults (owner took the
