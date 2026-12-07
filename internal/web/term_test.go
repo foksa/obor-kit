@@ -219,8 +219,8 @@ func (w *wsClient) recv(t *testing.T) (byte, []byte) {
 }
 
 // The WebSocket is taken as the other agent writes are: no handshake is a bad request and an Origin that is not the
-// page's is refused, both before the handshake; after it, no such project and web.control off are end messages with
-// their codes (no_project, disabled), the pane never opened.
+// page's is refused, both before the handshake; after it, no such project is an end message with its code
+// (no_project), the pane never opened. web.control off is no refusal: the socket streams (TestTermControlOff).
 func TestTermRefusals(t *testing.T) {
 	_, _, s := fixture(t)
 	opened := 0
@@ -243,7 +243,6 @@ func TestTermRefusals(t *testing.T) {
 	host := strings.TrimPrefix(srv.URL, "http://")
 	for _, c := range []struct{ query, code, says string }{
 		{"project=nope&agent=pj-l1", codeNoProject, "no such project: nope"},
-		{"project=pj&agent=pj-l1", wire.Disabled, "web.control is off"},
 	} {
 		status, ws := dialTermQuery(t, srv, host, c.query, srv.URL)
 		if ws == nil {
@@ -572,8 +571,9 @@ func (m scrollMsg) back() int {
 }
 
 // The page's scroll messages scroll the pane in the terminal (TermPane.Scroll: a wheel's rows, bottom as
-// ScrollBottom), into a lane worker that takes no typed text and while a keys-face walk holds it (a scroll is viewing),
-// nothing typed, each answered with where the pane's view is ({"type":"scroll","back":n}); the watch's (TermPane.
+// ScrollBottom), into a lane worker that takes no input and while a keys-face walk holds it: a scroll of the
+// terminal's own scrollback is viewing, so it goes with input refused (mayInput false), nothing typed, each answered
+// with where the pane's view is ({"type":"scroll","back":n}); the watch's (TermPane.
 // WatchScroll) comes at the upgrade and on each change it reports; a scroll the terminal refuses is the scroll
 // message's error, and the connection stays.
 func TestTermScroll(t *testing.T) {
@@ -584,7 +584,7 @@ func TestTermScroll(t *testing.T) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
-			tp.Scroll = func(_ context.Context, lines int) (int, error) {
+			tp.Scroll = func(_ context.Context, lines int, _ bool) (int, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				scrolled = append(scrolled, lines)
@@ -644,7 +644,7 @@ func TestTermScrollMerges(t *testing.T) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
-			tp.Scroll = func(_ context.Context, lines int) (int, error) {
+			tp.Scroll = func(_ context.Context, lines int, _ bool) (int, error) {
 				mu.Lock()
 				first := len(scrolled) == 0
 				scrolled = append(scrolled, lines)
@@ -716,16 +716,16 @@ func (m mouseMsg) takes() string {
 	return "off"
 }
 
-// The page's mouse messages reach the pane through the terminal (TermPane.Mouse) as the wheel's do: into a lane
-// worker that takes no typed text and while a keys-face walk holds it, at the cell and button they name with their
-// modifiers, a wheel with its rows, in order, a press and its release in one call; at the upgrade the mode is read
-// alone (no events); each call is answered with the mode the terminal says ({"type":"mouse","on":..,"motion":..}); a
-// message out of range (a wheel of no rows too), or a call the terminal refuses, is the mouse message's error,
-// nothing typed.
+// The page's mouse messages reach the pane through the terminal (TermPane.Mouse) as the wheel's do: from the lead,
+// which takes them all, at the cell and button they name with their modifiers, a wheel with its rows, in order, a
+// press and its release in one call; at the upgrade the mode is read alone (no events); each call is answered with the
+// mode the terminal says ({"type":"mouse","on":..,"motion":..}); a message out of range (a wheel of no rows too), or a
+// call the terminal refuses, is the mouse message's error, nothing typed. While a keys-face walk holds the agent a
+// wheel still goes (viewing) and a click is refused ("the page is answering").
 func TestTermMouse(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]port.MouseEvent
-	s, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", func(s *Server) {
+	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
@@ -744,8 +744,6 @@ func TestTermMouse(t *testing.T) {
 	if m := ws.mouseOf(t); m.takes() != "on" || m.Error != "" {
 		t.Fatalf("at the upgrade: %+v, want the mode, on", m)
 	}
-	release := s.walks.hold(s.projects()[0].Root, "pj-l1")
-	defer release()
 	// the press and release go in one frame each, back to back: the call after the first holds the rest; then a wheel
 	// over a cell with Ctrl
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"alt":true}`))
@@ -763,6 +761,17 @@ func TestTermMouse(t *testing.T) {
 		}
 		mu.Unlock()
 	}
+	// a keys-face walk holds the lead: the wheel is viewing and goes, a click is input and is refused
+	release := s.walks.hold(s.projects()[0].Root, lead)
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":2,"col":5,"row":5}`))
+	if m := ws.mouseOf(t); m.takes() != "on" {
+		t.Errorf("a wheel while the walk holds the lead: %+v, want it to go", m)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7}`))
+	if m := ws.mouseOf(t); m.Error != walkHeld {
+		t.Errorf("a click while the walk holds the lead: %+v, want %q", m, walkHeld)
+	}
+	release()
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
 	if m := ws.mouseOf(t); m.Error != "a mouse button 3: the buttons are 0 to 2" || m.takes() != "none" {
 		t.Errorf("a button out of range: %+v, want its error alone", m)
@@ -786,7 +795,8 @@ func TestTermMouse(t *testing.T) {
 		t.Errorf("the upgrade's read sent %+v, want no events", read)
 	}
 	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7, Alt: true}, {Col: 12, Row: 7, Alt: true},
-		{Wheel: -6, Col: 30, Row: 4, Ctrl: true}, {Button: 2, Press: true, Col: 1, Row: 1}}
+		{Wheel: -6, Col: 30, Row: 4, Ctrl: true}, {Wheel: 2, Col: 5, Row: 5},
+		{Button: 2, Press: true, Col: 1, Row: 1}}
 	if !reflect.DeepEqual(evs, want) {
 		t.Errorf("the terminal got %+v, want %+v", evs, want)
 	}
@@ -802,7 +812,7 @@ func TestTermMouseMotionMerges(t *testing.T) {
 		{Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1}, {Motion: true, Col: 4, Row: 1}} {
 		q.addMouse(ev)
 	}
-	_, _, mice, mouse := q.take()
+	_, _, mice, mouse, _, _ := q.take()
 	want := []port.MouseEvent{{Press: true, Col: 1, Row: 1}, {Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1},
 		{Motion: true, Col: 4, Row: 1}}
 	if !mouse || !reflect.DeepEqual(mice, want) {
@@ -835,16 +845,167 @@ func TestTermFirstPaintCarriesNoHistory(t *testing.T) {
 	}
 }
 
-// web.control turned off while the terminal is open: the next message is refused, nothing of it typed, with an end
-// message (disabled) that says why and the close.
-func TestTermControlOffMidConnection(t *testing.T) {
+// fakeInput is a pane's mouse and scroll adapters for the view's tests: they record what the view sent and, when the
+// scroll's branch would reach the program (inject: the terminal sends the wheel or the pages, as hc, Rex and herdr's
+// full-screen branch do), refuse it as port.InputRefused where the view may send no input.
+type fakeInput struct {
+	mu      sync.Mutex
+	scrolls []scrollCall
+	mice    [][]port.MouseEvent
+	inject  bool
+}
+
+// scrollCall is one Scroll the view asked for: its rows and whether they may reach the program.
+type scrollCall struct {
+	lines    int
+	mayInput bool
+}
+
+func (f *fakeInput) scroll(_ context.Context, lines int, mayInput bool) (int, error) {
+	f.mu.Lock()
+	f.scrolls = append(f.scrolls, scrollCall{lines, mayInput})
+	f.mu.Unlock()
+	if f.inject && !mayInput {
+		return 0, port.InputRefused
+	}
+	return max(0, -lines), nil
+}
+
+func (f *fakeInput) mouse(_ context.Context, evs []port.MouseEvent) (port.MouseMode, error) {
+	f.mu.Lock()
+	f.mice = append(f.mice, append([]port.MouseEvent(nil), evs...))
+	f.mu.Unlock()
+	return port.MouseMode{On: true, Motion: true}, nil
+}
+
+// scrollsOf is every scroll the view asked for.
+func (f *fakeInput) scrollsOf() []scrollCall {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]scrollCall(nil), f.scrolls...)
+}
+
+// eventsOf is every mouse event the view sent, the upgrade's mode read (no events) left out.
+func (f *fakeInput) eventsOf() []port.MouseEvent {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []port.MouseEvent
+	for _, evs := range f.mice {
+		out = append(out, evs...)
+	}
+	return out
+}
+
+// termInputSocket is a terminal socket of the named agent ("lead", "integrator" or "worker") in a project with
+// web.control on and termRows' rows (the worker at workerStatus), whose pane's mouse and scroll go to in (inject: the
+// scroll branch reaches the program); the server, in, the open client, the control that records typing and the agent's
+// name.
+func termInputSocket(t *testing.T, who, workerStatus string, inject bool) (*Server, *fakeInput, *wsClient, *typedControl, string) {
+	t.Helper()
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
-	lead := termRows(t, p, s, "working")
+	lead := termRows(t, p, s, workerStatus)
+	name := lead
+	if who == "integrator" {
+		name = p.Cfg().AgentName("integrator", "")
+		if name == "" {
+			t.Fatal("precondition: the config names an integrator")
+		}
+	} else if who == "worker" {
+		name = "pj-l1"
+	}
 	ctl := &typedControl{}
+	in := &fakeInput{inject: inject}
 	s.Term = func(context.Context, string, string) (TermPane, error) {
-		return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
-			Err: func() error { return nil }, Close: func() {}}}, nil
+		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse, Scroll: in.scroll,
+			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	status, ws := dialTerm(t, srv, name, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	if m := ws.mouseOf(t); m.takes() != "on+motion" {
+		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	}
+	return s, in, ws, ctl, name
+}
+
+// With web.control off the terminal view is read-only, not closed: the socket opens, the stream arrives, and a stroke,
+// a paste, a click and a wheel report are each refused with the bar's line, nothing typed and no mouse event handed to
+// the pane.
+func TestTermControlOff(t *testing.T) {
+	p, _, s := fixture(t)
+	if p.Cfg().WebControlOn() {
+		t.Fatal("precondition: web.control is off")
+	}
+	lead := termRows(t, p, s, "working")
+	ctl, in := &typedControl{}, &fakeInput{}
+	chunks := make(chan port.Chunk, 2)
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse, Scroll: in.scroll,
+			Stream: &port.PaneStream{C: chunks, Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, lead, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake with web.control off: %s, want 101", status)
+	}
+	if m := ws.mouseOf(t); m.takes() != "on+motion" {
+		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	}
+	chunks <- port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}
+	if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"paint"`) {
+		t.Fatalf("%d %s, want the paint message", op, b)
+	}
+	if op, b := ws.recv(t); op != wsBinary || string(b) != "screen" {
+		t.Fatalf("the stream with web.control off: %d %q, want the bytes", op, b)
+	}
+
+	ws.send(t, true, wsBinary, []byte("a"))
+	if got := ws.errorOf(t); got != controlOff {
+		t.Errorf("a stroke: %q, want %q", got, controlOff)
+	}
+	ws.send(t, true, wsBinary, []byte(pasteStart+"hi"+pasteEnd))
+	if got := ws.errorOf(t); got != controlOff {
+		t.Errorf("a paste: %q, want %q", got, controlOff)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"newline"}`))
+	if got := ws.errorOf(t); got != controlOff {
+		t.Errorf("a new line: %q, want %q", got, controlOff)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":3,"row":2}`))
+	if m := ws.mouseOf(t); m.Error != controlOff || m.takes() != "none" {
+		t.Errorf("a click: %+v, want %q alone", m, controlOff)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":-2,"col":3,"row":2}`))
+	if m := ws.mouseOf(t); m.Error != controlOff || m.takes() != "none" {
+		t.Errorf("a wheel report: %+v, want %q alone", m, controlOff)
+	}
+	if typed := ctl.all(); len(typed) != 0 {
+		t.Errorf("typed %q, want nothing: web.control is off", typed)
+	}
+	if evs := in.eventsOf(); len(evs) != 0 {
+		t.Errorf("the pane got %+v, want no mouse event with web.control off", evs)
+	}
+
+	chunks <- port.Chunk{Data: []byte("more")}
+	if op, b := ws.recv(t); op != wsBinary || string(b) != "more" {
+		t.Errorf("after the refusals: %d %q, want the stream to go on", op, b)
+	}
+}
+
+// A scroll of the terminal's own scrollback is viewing and goes with web.control off; one whose terminal branch sends
+// the program the wheel or the pages (hc's, Rex's, herdr's full-screen branch) is input and is refused, nothing sent.
+func TestTermControlOffScroll(t *testing.T) {
+	p, _, s := fixture(t)
+	lead := termRows(t, p, s, "working")
+	in := &fakeInput{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: &typedControl{}, Mouse: in.mouse, Scroll: in.scroll,
+			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
 	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -852,16 +1013,141 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
+	if m := ws.mouseOf(t); m.takes() != "on+motion" {
+		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
+		t.Errorf("a scrollback scroll with web.control off: %+v, want back 3", m)
+	}
+	if got := in.scrollsOf(); len(got) != 1 || got[0].mayInput {
+		t.Errorf("the terminal got %+v, want the scroll with input refused", got)
+	}
+
+	in.mu.Lock()
+	in.inject = true // the same terminal's branch now reaches the program: the wheel or a page
+	in.mu.Unlock()
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.Error != controlOff || m.Back != nil {
+		t.Errorf("a page into the program with web.control off: %+v, want %q alone", m, controlOff)
+	}
+}
+
+// web.control turned off while the terminal is open: the next input message is refused with the bar's line, nothing
+// typed, and the connection stays (the stream goes on).
+func TestTermControlOffMidConnection(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, "working")
+	ctl, in := &typedControl{}, &fakeInput{}
+	chunks := make(chan port.Chunk, 1)
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse, Scroll: in.scroll,
+			Stream: &port.PaneStream{C: chunks, Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, lead, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	if m := ws.mouseOf(t); m.takes() != "on+motion" {
+		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	}
 	ws.send(t, true, wsText, []byte("a"))
 	waitTyped(t, ctl, []string{"w1:p1 text a"})
 
 	p.Config(testkit.Set("web.control", "off"))
 	ws.send(t, true, wsText, []byte("hello"))
-	if m := ws.endOf(t); m.Code != wire.Disabled || !strings.Contains(m.Error, "web.control is off") {
-		t.Fatalf("after web.control off: end %+v, want code disabled saying web.control is off", m)
+	if got := ws.errorOf(t); got != controlOff {
+		t.Fatalf("after web.control off: %q, want %q", got, controlOff)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":1,"row":1}`))
+	if m := ws.mouseOf(t); m.Error != controlOff {
+		t.Errorf("a click after web.control off: %+v, want %q", m, controlOff)
 	}
 	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after web.control off: typed %q, want nothing more than %q", got, want)
+	}
+	chunks <- port.Chunk{Data: []byte("more")}
+	if op, b := ws.recv(t); op != wsBinary || string(b) != "more" {
+		t.Errorf("after the refusals: %d %q, want the stream to go on", op, b)
+	}
+}
+
+// With web.control on the role rule decides what input reaches the pane: a click and a drag are refused on the
+// integrator's view-only pane while a wheel report goes there; a working worker's click is refused and a blocked one's
+// goes (a click is a dialog's key); the lead takes every one.
+func TestTermRoleInput(t *testing.T) {
+	click := []byte(`{"type":"mouse","button":0,"action":"press","col":3,"row":2}`)
+	drag := []byte(`{"type":"mouse","button":0,"action":"motion","col":4,"row":2}`)
+	wheel := []byte(`{"type":"mouse","action":"wheel","lines":-2,"col":3,"row":2}`)
+	for _, c := range []struct {
+		name, who, status string
+		clicks            []string // the refusal of each click sent, "" when it goes
+	}{
+		{"the integrator", "integrator", "blocked", []string{"view only", "view only"}},
+		{"a working worker", "worker", "working", []string{"not at a dialog"}},
+		{"a blocked worker", "worker", "blocked", []string{""}},
+		{"the lead", "lead", "working", []string{"", ""}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, true)
+			sent := [][]byte{click, drag}[:len(c.clicks)]
+			for i, msg := range sent {
+				ws.send(t, true, wsText, msg)
+				m := ws.mouseOf(t)
+				switch {
+				case c.clicks[i] == "" && m.Error != "":
+					t.Errorf("a click: %+v, want it to go", m)
+				case c.clicks[i] != "" && !strings.Contains(m.Error, c.clicks[i]):
+					t.Errorf("a click: %+v, want a refusal saying %q", m, c.clicks[i])
+				}
+			}
+			ws.send(t, true, wsText, wheel)
+			if m := ws.mouseOf(t); m.Error != "" || m.takes() != "on+motion" {
+				t.Errorf("the wheel: %+v, want it to go", m)
+			}
+			going := 1
+			for _, why := range c.clicks {
+				if why == "" {
+					going++
+				}
+			}
+			if got := len(in.eventsOf()); got != going {
+				t.Errorf("the pane got %d mouse events, want %d: the clicks that may go and the wheel", got, going)
+			}
+			if typed := ctl.all(); len(typed) != 0 {
+				t.Errorf("typed %q into %s, want nothing: a click is no typing", typed, name)
+			}
+		})
+	}
+}
+
+// A scroll whose terminal branch reaches the program is input under the role rule: refused on the integrator's
+// view-only pane (the refusal line, nothing sent), where a scroll of the terminal's own scrollback still goes; the
+// lead's scroll reaches the program.
+func TestTermRoleScroll(t *testing.T) {
+	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", true)
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m, want := ws.scrollOf(t), name+" is view only: obor web types nothing into its pane"; m.Error != want || m.Back != nil {
+		t.Errorf("a page into the integrator's program: %+v, want the view-only line %q alone", m, want)
+	}
+	in.mu.Lock()
+	in.inject = false // the terminal's own scrollback: viewing
+	in.mu.Unlock()
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.back() != 3 {
+		t.Errorf("a scrollback scroll of the integrator's pane: %+v, want back 3", m)
+	}
+
+	_, in, ws, _, _ = termInputSocket(t, "lead", "working", true)
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
+		t.Errorf("the lead's page into its program: %+v, want back 3", m)
+	}
+	if got := in.scrollsOf(); len(got) != 1 || !got[0].mayInput {
+		t.Errorf("the terminal got %+v, want the scroll with input", got)
 	}
 }
 
@@ -905,6 +1191,39 @@ func TestMayType(t *testing.T) {
 			t.Fatalf("%s: precondition: a named row with a role", c.name)
 		}
 		if got := mayType(c.row, c.ss); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The role table's rule on inputs that are no typed stroke: a click or a drag is a dialog's key (a lane worker takes
+// it only while it is blocked), a scroll that reaches the program is no dialog key (only a row that can be prompted
+// takes it), and the integrator takes neither.
+func TestMayTake(t *testing.T) {
+	row := func(name, role, status string) AgentRow {
+		return AgentRow{Name: name, Role: role, Status: status, Can: controlsOn(role)}
+	}
+	lead := row("pj-lead", wire.RoleLead, "idle")
+	working, blocked := row("pj-l1", wire.RoleWorker, "working"), row("pj-l1", wire.RoleWorker, "blocked")
+	integ := row("pj-integrator", wire.RoleIntegrator, "blocked")
+	for _, c := range []struct {
+		name   string
+		row    AgentRow
+		answer bool
+		want   string
+	}{
+		{"a click to the lead", lead, true, ""},
+		{"a scroll to the lead", lead, false, ""},
+		{"a click to a blocked worker", blocked, true, ""},
+		{"a click to a working worker", working, true, "pj-l1 is not at a dialog as serve reads it: answer in its terminal"},
+		{"a scroll to a blocked worker", blocked, false, "pj-l1 takes no typed text (Resume its task)"},
+		{"a click to the integrator", integ, true, "pj-integrator is view only: obor web types nothing into its pane"},
+		{"a scroll to the integrator", integ, false, "pj-integrator is view only: obor web types nothing into its pane"},
+	} {
+		if c.row.Name == "" || c.row.Role == "" {
+			t.Fatalf("%s: precondition: a named row with a role", c.name)
+		}
+		if got := mayTake(c.row, c.answer); got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}

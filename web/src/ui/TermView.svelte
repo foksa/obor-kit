@@ -17,9 +17,10 @@
   // hides all but the view; each browser keeps the choice, as Fit's) gives the view the whole screen, the browser's own
   // full screen too where the browser allows it, and refits once with Fit on; Exit full screen ends both. A lost connection connects again after a pause (1 s,
   // doubling to 10 s) with a fresh first paint, and at once when the page comes back after 5 s hidden (a phone's lock
-  // drops the socket); web.control off (disabled) and no such agent (no_agent) wait for the agent's row to change
-  // instead. A row that says the agent is stopped or web.control is off opens no socket: its line stands in the box's
-  // place. While not live a key typed or pressed says "Not typed: reconnecting" and the key bar is disabled.
+  // drops the socket); no such agent (no_agent) waits for the agent's row to change instead. A row that says the agent
+  // is stopped opens no socket: its line stands in the box's place. With web.control off the socket streams the pane
+  // read-only: the bar says "web.control is off: view only" and Fit and the key bar are off. While not live a key
+  // typed or pressed says "Not typed: reconnecting" and the key bar is disabled.
   //
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
   // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
@@ -57,12 +58,11 @@
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
-  import { href } from "../lib/route";
   import {
     apply, bufferRow, closedLine, ctrlV, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isCtrlV, isNewline,
     keysShown, newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
     wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
-    wheelFrame, touchPan,
+    viewOnly, viewOnlyLine, wheelFrame, touchPan,
   } from "../lib/term";
   import type { Cell, Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -132,6 +132,7 @@
   const encode = new TextEncoder();
 
   const closed = $derived(closedLine(row, agent));
+  const noWrite = $derived(viewOnly(row));
   const rowKey = $derived(row ? `${row.status}|${row.can.answer}` : "");
   const dockSide = $derived<"beside" | "under" | null>(dock ? (dockOpen && wide ? "beside" : "under") : null);
   const keyboard = $derived(touch.current && focused);
@@ -308,10 +309,11 @@
         return;
       }
       if (m.type === "paint" && m.repaint && fresh) {
-        // the connection's first paint: the Fit the owner left on comes back, unless another view holds the pane
+        // the connection's first paint: the Fit the owner left on comes back, unless another view holds the pane or
+        // this view may not write (web.control off: Fit resizes the pane)
         fresh = false;
         wait = 1000;
-        if (fitCan && !held) fitter.resume();
+        if (fitCan && !held && !noWrite) fitter.resume();
         fit = fitter.on;
       }
       if (m.type === "end") {
@@ -718,9 +720,10 @@
   <div class="bar">
     <span class="small muted state">{stateWord}{#if reason && (phase === "lost" || phase === "waiting")}<span class="reason">: {reason}</span>{/if}</span>
     {#if status}<span class="small status">{status}</span>{/if}
+    {#if noWrite}<span class="small muted view-only">{viewOnlyLine}</span>{/if}
     {#if note}<span class="small note" role="status">{note}</span>{/if}
     <span class="toggles">
-      <Button class="btn sm toggle" aria-pressed={fit} disabled={!fitCan || phase !== "live"}
+      <Button class="btn sm toggle" aria-pressed={fit} disabled={!fitCan || phase !== "live" || noWrite}
         onclick={toggleFit}>Fit</Button>
       <Button class="btn sm toggle" aria-pressed={keys} onclick={() => (keys = !keys)}>Keys</Button>
       <Button class="btn sm" onclick={toggleFull}>{full ? "Exit full screen" : "Full screen"}</Button>
@@ -741,7 +744,7 @@
           onfocusin={() => (focused = true)} onfocusout={() => (focused = false)}></div>
       </div>
       {#if phase === "closed"}
-        <p class="closed small" role="status">{closed}{#if row && !row.can.answer && row.status !== "stopped"}{" "}Turn it on under <a href={href.setup(project)}>Setup → Web</a>.{/if}</p>
+        <p class="closed small" role="status">{closed}</p>
       {/if}
       {#if scrolled && phase !== "closed"}
         <Button class="btn sm live-chip" onclick={live}>↓ Live</Button>
@@ -753,7 +756,7 @@
     <div class="keys" role="toolbar" aria-label="Keys" bind:this={keysEl}>
       {#each keyRow as k (k.name)}
         <!-- the pointerdown keeps the focus (and a phone's keyboard) where it is -->
-        <Button class="btn sm key" aria-label={k.name} disabled={phase !== "live"}
+        <Button class="btn sm key" aria-label={k.name} disabled={phase !== "live" || noWrite}
           onpointerdown={(e: PointerEvent) => e.preventDefault()}
           onclick={() => ("frame" in k ? control(k.frame) : send(k.bytes))}>{k.label}</Button>
       {/each}

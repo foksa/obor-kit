@@ -3,7 +3,7 @@ import {
   apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
   ctrlV, flingSpeed, framePaste, isCtrlV, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame,
   rowText, scrollFrame, Scroller, softInput, termURL, touchPan,
-  urlAt, waitsForRow, wheelFrame, wheelLines, type Cells, type Size, type TermScreen,
+  urlAt, viewOnly, viewOnlyLine, waitsForRow, wheelFrame, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
 // A screen that records what the messages did to it.
@@ -189,20 +189,30 @@ describe("term", () => {
     expect(flingSpeed([], 0, 16), "no moves").toBe(0);
   });
 
-  test("web.control off and no such agent wait for the row; every other end connects again", () => {
-    expect(waitsForRow("disabled")).toBe(true);
+  test("no such agent waits for the row; every other end connects again", () => {
     expect(waitsForRow("no_agent")).toBe(true);
-    for (const code of [undefined, "", "unreadable", "no_project", "not_identified"]) expect(waitsForRow(code), String(code)).toBe(false);
+    for (const code of [undefined, "", "unreadable", "no_project", "not_identified", "disabled"]) expect(waitsForRow(code), String(code)).toBe(false);
   });
 
-  test("a stopped agent and web.control off close the view with their line; no row yet or a live one connects", () => {
+  test("a stopped agent closes the view with its line; a live row or web.control off connects (read-only)", () => {
     const row = (status: string, answer: boolean) => ({ status, can: { answer } });
     expect(closedLine(row("stopped", true), "pj-lead")).toBe("pj-lead is stopped: its terminal opens when it starts.");
     expect(closedLine(row("stopped", false), "pj-lead"), "stopped first").toBe("pj-lead is stopped: its terminal opens when it starts.");
-    expect(closedLine(row("idle", false), "pj-lead")).toBe("web.control is off: obor web opens no terminal.");
+    expect(closedLine(row("idle", false), "pj-lead"), "web.control off streams read-only").toBe("");
     expect(closedLine(row("blocked", true), "pj-lead")).toBe("");
     expect(closedLine(undefined, "pj-lead")).toBe("");
     expect(closedLine(null, "pj-lead")).toBe("");
+  });
+
+  test("web.control off is the view-only bar line with Fit and the key bar off; a stopped row or a live one is not", () => {
+    const row = (status: string, answer: boolean) => ({ status, can: { answer } });
+    expect(viewOnly(row("idle", false))).toBe(true);
+    expect(viewOnly(row("blocked", false))).toBe(true);
+    expect(viewOnly(row("stopped", false)), "stopped is the closed card, not a view-only view").toBe(false);
+    expect(viewOnly(row("idle", true)), "web.control on").toBe(false);
+    expect(viewOnly(undefined)).toBe(false);
+    expect(viewOnly(null)).toBe(false);
+    expect(viewOnlyLine).toBe("web.control is off: view only");
   });
 
   test("a box fits the cells it holds whole, the scrollbar's width left free; nothing before it is laid out", () => {

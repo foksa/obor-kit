@@ -296,7 +296,7 @@ describe("TermView", () => {
     expect(socks).toHaveLength(2);
   });
 
-  test("a refusal's end message says why in the bar: a stream's end connects again, web.control off waits for the row", async () => {
+  test("a refusal's end message says why in the bar: a stream's end connects again, no such agent waits for the row", async () => {
     const { target, props } = await mountView(false, { row: { status: "idle", can: { answer: true } } });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     socks[0].open();
@@ -308,27 +308,22 @@ describe("TermView", () => {
     expect(socks, "the stream's end connects again").toHaveLength(2);
 
     socks[1].open();
-    socks[1].serve(JSON.stringify({ type: "end", code: "disabled", error: "web.control is off: obor web may not type into pj-lead" }));
+    socks[1].serve(JSON.stringify({ type: "end", code: "no_agent", error: "no agent of that name" }));
     socks[1].gone();
     flushSync();
-    expect(bar(target)).toContain("Not connected: web.control is off: obor web may not type into pj-lead");
+    expect(bar(target)).toContain("Not connected: no agent of that name");
     vi.advanceTimersByTime(60000);
-    expect(socks, "disabled waits for the row").toHaveLength(2);
+    expect(socks, "no agent waits for the row").toHaveLength(2);
     props.row = { status: "working", can: { answer: true } };
     flushSync();
     expect(socks, "the row changed: connects again").toHaveLength(3);
   });
 
-  test("a stopped agent's or web.control off's row opens no socket, its line in the box's place; a live row opens it", async () => {
+  test("a stopped agent opens no socket, its line in the box's place; a live row opens it", async () => {
     const { target, props } = await mountView(false, { row: { status: "stopped", can: { answer: true } } });
     expect(socks, "stopped: no socket").toHaveLength(0);
     expect(target.querySelector(".closed")?.textContent).toBe("pj-lead is stopped: its terminal opens when it starts.");
     expect(target.querySelector<HTMLElement>(".scroll")!.hidden).toBe(true);
-    props.row = { status: "idle", can: { answer: false } };
-    await step();
-    expect(socks).toHaveLength(0);
-    expect(target.querySelector(".closed")?.textContent).toBe("web.control is off: obor web opens no terminal. Turn it on under Setup → Web.");
-    expect(target.querySelector<HTMLAnchorElement>(".closed a")?.getAttribute("href")).toBe("#/s/pj");
     props.row = { status: "idle", can: { answer: true } };
     await step();
     expect(socks).toHaveLength(1);
@@ -338,6 +333,25 @@ describe("TermView", () => {
     await step();
     expect(socks[0].readyState, "the open socket closed").toBe(3);
     expect(target.querySelector(".closed")).not.toBeNull();
+  });
+
+  test("web.control off streams the pane read-only: the bar says view only, Fit and the key bar are off", async () => {
+    const { target, props } = await mountView(true, { row: { status: "idle", can: { answer: false } } });
+    expect(socks, "the view-only socket opens").toHaveLength(1);
+    expect(target.querySelector<HTMLElement>(".scroll")!.hidden, "the box is the terminal's").toBe(false);
+    expect(target.querySelector(".view-only")?.textContent).toBe("web.control is off: view only");
+    expect(target.querySelector(".closed"), "no closed card for web.control off").toBeNull();
+    expect(button(target, "Fit")!.disabled, "Fit resizes the real pane").toBe(true);
+    expect(key(target, "Up")!.disabled, "the key bar types into the pane").toBe(true);
+    socks[0].open();
+    await step();
+    expect(button(target, "Fit")!.disabled, "live, and still off").toBe(true);
+    expect(key(target, "Up")!.disabled, "live, and still off").toBe(true);
+
+    props.row = { status: "idle", can: { answer: true } };
+    await step();
+    expect(target.querySelector(".view-only"), "web.control on: no view-only line").toBeNull();
+    expect(key(target, "Up")!.disabled).toBe(false);
   });
 
   test("back after 5 s hidden it connects again at once; after a shorter hide it keeps the socket", async () => {

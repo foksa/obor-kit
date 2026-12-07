@@ -2,47 +2,51 @@ package web
 
 // term.go: the terminal view's WebSocket, GET /api/v1/agent/term?project=<name>&agent=<name>. It relays the agent's
 // pane as the terminal draws it (the terminal's raw stream, port.PaneStreamer: a first paint, then live bytes) and
-// types what the page sends into the pane through the terminal's own send path (SendKeys and Write: the keys a
-// terminal emulator's input encodes, the text between them, and a paste as one text with its newlines). It is a
-// write, so it is taken as the other agent writes are: only from the page itself (sameOrigin's Origin check, 403
-// before the handshake: a page on another origin can open a WebSocket) and only while the project's web.control is
-// on. Each connection is one stream: a page that lost it connects again and gets a fresh first paint.
+// takes what the page sends into the pane through the terminal's own send path (SendKeys and Write: the keys a
+// terminal emulator's input encodes, the text between them, a paste as one text with its newlines, a mouse event, a
+// scroll). Every message is classed (termClass): view, which never reaches the program's bytes (the stream, a scroll
+// of herdr's own scrollback, a wheel to a program that takes the mouse), or input, which does (typed bytes, a mouse
+// press, release or drag, and a scroll whose terminal branch sends the program the wheel or PageUp/PageDown). Input is
+// taken as the other agent writes are: only from the page itself (sameOrigin's Origin check, 403 before the
+// handshake: a page on another origin can open a WebSocket) and only while the project's web.control is on; off, the
+// socket still streams (it is a read) and every input message is refused with the bar's line, nothing written. Each
+// connection is one stream: a page that lost it connects again and gets a fresh first paint.
 //
 // A browser gives the page neither the status nor the body of a refused handshake, so after the Origin check every
 // refusal is an accepted socket that sends {"type":"end","code":"...","error":"..."} and closes: no project
-// (no_project), no agent (no_agent), web.control off (disabled), a config that does not load or no terminal stream
-// (unreadable), and the pane's refusals as the screen read gives them (no_agent, not_identified, unreadable).
+// (no_project), no agent (no_agent), a config that does not load or no terminal stream (unreadable), and the pane's
+// refusals as the screen read gives them (no_agent, not_identified, unreadable). A refused input message is
+// {"type":"error","error":"..."} (a mouse or scroll message's own error), and the connection stays: web.control is
+// read again before each message.
 //
 // The server's messages: a text message {"type":"paint","repaint":bool,"cols":n,"rows":n} before bytes that redraw the
 // whole screen (repaint: the page resets its terminal first) or come with a new size (0: unchanged), a binary message
 // of the pane's bytes (the view keeps no history of its own: what it shows is the pane's stream, and the terminal
 // scrolls the pane, Scroll below), and {"type":"end","code":"...","error":"..."} when the stream ended (no code) or the
-// socket was refused, before the close. The page's messages, text or binary, are the bytes its terminal emulator encoded for what
-// was typed or pasted; a refused write is {"type":"error","error":"..."}, and the connection stays. web.control is
-// read again before each message: off, or a config that does not load, and the message is refused, nothing typed,
-// with an end message (disabled, unreadable) and the close. The server pings every 20 s and closes on no pong within
-// 10 s (a page asleep or gone: its Fit ends with the connection); a frame the page does not take within 10 s
-// (wsWriteWait: a peer that reads nothing, its send buffer full) closes it too, as an end does without waiting
-// behind that write.
+// socket was refused, before the close. The server pings every 20 s and closes on no pong within 10 s (a page asleep or
+// gone: its Fit ends with the connection); a frame the page does not take within 10 s (wsWriteWait: a peer that reads
+// nothing, its send buffer full) closes it too, as an end does without waiting behind that write.
 //
 // Who may type (the role table, typeRefusal): the agent's row is read at the upgrade, and its class kept for the
 // connection. A text, a paste and a new line go only where the row can be prompted (lead, role, drive), which takes
-// every key too; a lane worker takes only a dialog's keys (port.AnswerKey) and only while serve's status, read at most
-// 1 s before, says it is blocked; the integrator's terminal is view only. While a keys-face walk this obor web sent
-// holds the agent (walkMark) typed bytes are refused, not queued: "the page is answering". A dialog key typed alone
-// wakes the agent's streams (answerNudge), at most once per 250 ms, so the keys face reads the step it moved to.
+// every key too; a lane worker takes only a dialog's keys (port.AnswerKey, and a click or a drag, which is a dialog's
+// press) and only while serve's status, read at most 1 s before, says it is blocked; the integrator's terminal is view
+// only. A scroll whose terminal branch reaches the program is input that is no dialog key: only a row that can be
+// prompted takes it. The wheel is viewing (it scrolls, it cannot press anything), so every row takes it while
+// web.control is on. While a keys-face walk this obor web sent holds the agent (walkMark) input is refused, not
+// queued: "the page is answering"; viewing, the wheel's reports included, is not held. A dialog key typed alone wakes
+// the agent's streams (answerNudge), at most once per 250 ms, so the keys face reads the step it moved to.
 //
 // Scroll: the terminal owns scrolling. The page's text message {"type":"scroll","lines":n} (a wheel or a drag: n < 0
 // back, n > 0 toward the bottom) scrolls the pane in the terminal (TermPane.Scroll, port.PaneScroller), for every
 // viewer of it, its stream showing the scrolled view; {"type":"bottom"} brings it back to the live screen. A scroll is
-// viewing, not typing: where the terminal scrolls its own buffer the program sees nothing, and where it sends the
-// wheel to a full-screen program (a key under the role table) the program only moves its view of its own content,
-// nothing the agent acts on, so every row of the role table takes it and a keys-face walk does not hold it. The scroll
-// messages that come while a scroll is in the terminal make one scroll after it, their rows summed (termScrolls). After
-// each scroll the server sends {"type":"scroll","back":n}, where the pane's view is (n: rows above the bottom; the page
-// offers the way back while n > 0), and where the terminal says it (TermPane.WatchScroll, port.ScrollWatcher) also at
-// the upgrade and on each change it reports; a scroll refused, or a terminal that cannot scroll, is
-// {"type":"scroll","error":"..."}.
+// viewing where the terminal scrolls its own buffer (herdr's scrollback: the program sees nothing), and input where it
+// sends the wheel or PageUp/PageDown to a full-screen program: the adapter's branch says which, so the rule reaches
+// the adapter (mayInput) and it refuses the input branch before writing. The scroll messages that come while a scroll
+// is in the terminal make one scroll after it, their rows summed (termScrolls). After each scroll the server sends
+// {"type":"scroll","back":n}, where the pane's view is (n: rows above the bottom; the page offers the way back while
+// n > 0), and where the terminal says it (TermPane.WatchScroll, port.ScrollWatcher) also at the upgrade and on each
+// change it reports; a scroll refused, or a terminal that cannot scroll, is {"type":"scroll","error":"..."}.
 //
 // Mouse: as a terminal emulator does, the server hands a click to a pane's program that asked for mouse reports. The
 // page's text message {"type":"mouse","button":b,"action":"press"|"release"|"motion","col":c,"row":r,"alt":bool,
@@ -50,10 +54,10 @@ package web
 // {"type":"mouse","action":"wheel","lines":n,"col":c,"row":r,...} (the wheel turned n rows over that cell: the page
 // sends the wheel so while the program takes the mouse, the scroll message otherwise) goes to the pane through the
 // terminal (TermPane.Mouse, port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a
-// motion where it asked for motion) and nothing elsewhere. It takes the scroll's path and rule: gathered with the
-// scroll messages and carried out by the same goroutine, in order, a motion that follows a motion replacing it
-// (termScrolls), taken by every row of the role table and not held by a keys-face walk. At the upgrade and after each
-// mouse message the terminal carried out the
+// motion where it asked for motion) and nothing elsewhere. A press, a release and a drag are input under the role
+// rule (a click is a dialog's key); a wheel is viewing, taken by every row and not held by a keys-face walk. Input
+// takes the scroll's path from there: gathered with the scroll messages and carried out by the same goroutine, in
+// order, a motion that follows a motion replacing it (termScrolls). At the upgrade and after each mouse message the
 // server sends {"type":"mouse","on":bool,"motion":bool}, which reports the program takes (the page keeps its own
 // selection and links where it takes none); a message out of range, or one the terminal refused, is
 // {"type":"mouse","error":"..."}.
@@ -64,7 +68,7 @@ package web
 // was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size,
 // {"type":"unfit"} gives it its size back, and {"type":"restore"} (Restore, on a view of a pane another view fitted)
 // releases whichever view's Fit holds the pane, as `obor fit off` does (fitoff.go); the page sends typed bytes as
-// binary messages.
+// binary messages. A Fit writes to the pane (it resizes the program), so with web.control off it is refused.
 //
 // Shift+Enter: a terminal emulator's Enter, shifted or not, is a CR in the legacy keyboard mode, a submit. The page
 // sends Shift+Enter (and its key bar's newline key) as the text message {"type":"newline"}, typed as port.KeyNewline:
@@ -97,9 +101,10 @@ const termPath = "/api/v1/agent/term"
 // holds the pane at a size for Fit (nil: the terminal cannot size one pane alone) and Fit is the toggle's line, what a
 // Fit moves beyond the pane (terminal.Descriptor.Fit). AttachAt opens the pane's stream again drawn at cols×rows (0, 0:
 // the pane's own size), for a stream drawn at a size of its own (port.SizedStreamer; nil: the stream follows the
-// pane's size itself and is kept). Scroll scrolls the pane in the terminal (port.PaneScroller; nil: the terminal cannot)
-// and WatchScroll says where its view is (port.ScrollWatcher; nil: the terminal does not say). Mouse hands the pane's
-// program the mouse (port.PaneMouser; nil: the terminal cannot, and no program takes it).
+// pane's size itself and is kept). Scroll scrolls the pane in the terminal (port.PaneScroller; nil: the terminal cannot),
+// mayInput saying whether the scroll may reach the program as input, and WatchScroll says where its view is
+// (port.ScrollWatcher; nil: the terminal does not say). Mouse hands the pane's program the mouse (port.PaneMouser; nil:
+// the terminal cannot, and no program takes it).
 type TermPane struct {
 	Pane        string
 	Stream      *port.PaneStream
@@ -107,7 +112,7 @@ type TermPane struct {
 	Size        port.PaneSizer
 	Fit         string
 	AttachAt    func(ctx context.Context, cols, rows int) (*port.PaneStream, error)
-	Scroll      func(ctx context.Context, lines int) (int, error)
+	Scroll      func(ctx context.Context, lines int, mayInput bool) (int, error)
 	WatchScroll func(ctx context.Context) (<-chan int, error)
 	Mouse       func(ctx context.Context, evs []port.MouseEvent) (port.MouseMode, error)
 }
@@ -231,43 +236,70 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	go func() {
 		defer cancel()
 		in := &termInput{c: tp.Control, pane: tp.Pane}
+		refuse := func(err error) {
+			b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
+			_ = ws.write(wsText, b)
+		}
 		var nudged time.Time
 		for {
 			op, msg, err := ws.read()
 			if err != nil {
 				return
 			}
-			pasteMax, refused := termControl(p.Root, p.Name, agent)
+			pasteMax, on, refused := termControl(p.Root, p.Name)
 			if refused != nil {
 				wsEnd(ws, refused)
 				return
 			}
 			f, ctl := ctlOf(op, msg)
-			if ctl && (f.Type == "scroll" || f.Type == "bottom") {
-				c.scrolls.add(f)
-				continue
-			}
-			if ctl && f.Type == "mouse" {
-				if ev, why := mouseOf(f); why != "" {
-					sendMouse(ws, port.MouseMode{}, why)
-				} else {
+			if ctl {
+				switch f.Type {
+				case "scroll", "bottom":
+					// viewing where the terminal scrolls its own scrollback, input where its branch sends the program
+					// the wheel or PageUp/PageDown: the adapter says which, so the rule goes there with the rows
+					why := ""
+					if !on {
+						why = controlOff
+					} else {
+						why = s.inputRefusal(ctx, role, p.Root, false)
+					}
+					c.scrolls.add(f, why == "", why)
+					continue
+				case "mouse":
+					ev, why := mouseOf(f)
+					if why == "" {
+						why = s.mouseRefusal(ctx, role, p.Root, ev, on)
+					}
+					if why != "" {
+						sendMouse(ws, port.MouseMode{}, why)
+						continue
+					}
 					c.scrolls.addMouse(ev)
+					continue
+				case "newline":
+					// an input like a text: below
+				default: // fit, unfit, restore: the pane's size, which the program sees
+					if !on {
+						refuse(errors.New(controlOff))
+						continue
+					}
+					if err := s.termFit(key, v, c, f); err != nil {
+						e := s.fits.state(key, v)
+						e.Why = err.Error()
+						c.sendFit(e)
+					}
+					continue
 				}
-				continue
-			}
-			if ctl && f.Type != "newline" {
-				if err := s.termFit(key, v, c, f); err != nil {
-					e := s.fits.state(key, v)
-					e.Why = err.Error()
-					c.sendFit(e)
-				}
-				continue
 			}
 			ss, over := []stroke{{Keys: []string{port.KeyNewline}}}, error(nil)
 			if !ctl {
 				ss, over = in.take(msg)
 			}
-			if why := s.typeRefusal(ctx, role, p.Root, ss); why != "" {
+			why := controlOff
+			if on {
+				why = s.typeRefusal(ctx, role, p.Root, ss)
+			}
+			if why != "" {
 				in.pending = nil
 				err = errors.New(why)
 			} else if err = in.typeAll(ctx, ss, pasteMax); err == nil {
@@ -278,8 +310,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			if err != nil {
-				b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
-				_ = ws.write(wsText, b)
+				refuse(err)
 			}
 		}
 	}()
@@ -360,28 +391,33 @@ type termConn struct {
 
 // termScrolls are the page's scroll and mouse messages the terminal has not been asked for yet: the rows of the scroll
 // messages since the last scroll began, whether a bottom came among them (the rows before it dropped: the view goes
-// back to the live screen, then by the rows after it), the mouse events in order (a motion after a motion replaces it)
-// and whether the mouse mode is to be read. One goroutine carries them out (runScrolls), off the reader, so the
-// messages that come while a scroll is in the terminal make one scroll after it: a burst of a wheel's or a drag's
-// messages is one terminal call with their rows, never a queue of calls, the mouse events one call too, and typing
-// never waits behind either.
+// back to the live screen, then by the rows after it), whether those rows may reach the program as input (input, and
+// why not when they may not: the refusal the view's bar shows), the mouse events in order (a motion after a motion
+// replaces it) and whether the mouse mode is to be read. One goroutine carries them out (runScrolls), off the reader,
+// so the messages that come while a scroll is in the terminal make one scroll after it: a burst of a wheel's or a
+// drag's messages is one terminal call with their rows, never a queue of calls, the mouse events one call too, and
+// typing never waits behind either.
 type termScrolls struct {
 	mu        sync.Mutex
 	lines     int
 	bottom    bool
+	input     bool
+	why       string
 	mice      []port.MouseEvent
 	mouseRead bool
 	wake      chan struct{}
 }
 
-// add gathers the scroll message f and wakes runScrolls.
-func (q *termScrolls) add(f ctlReq) {
+// add gathers the scroll message f and wakes runScrolls: input says whether the rows may reach the program, why why
+// they may not ("" when they may).
+func (q *termScrolls) add(f ctlReq, input bool, why string) {
 	q.mu.Lock()
 	if f.Type == "bottom" {
 		q.lines, q.bottom = 0, true
 	} else {
 		q.lines += f.Lines
 	}
+	q.input, q.why = input, why
 	q.mu.Unlock()
 	q.poke()
 }
@@ -415,12 +451,13 @@ func (q *termScrolls) poke() {
 
 // take is what add, addMouse and readMouse gathered (mouse: the mode to be read, with or without events), and
 // empties it.
-func (q *termScrolls) take() (lines int, bottom bool, mice []port.MouseEvent, mouse bool) {
+func (q *termScrolls) take() (lines int, bottom bool, mice []port.MouseEvent, mouse bool, input bool, why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	lines, bottom, mice, mouse = q.lines, q.bottom, q.mice, q.mouseRead || len(q.mice) > 0
-	q.lines, q.bottom, q.mice, q.mouseRead = 0, false, nil, false
-	return lines, bottom, mice, mouse
+	input, why = q.input, q.why
+	q.lines, q.bottom, q.mice, q.mouseRead, q.input, q.why = 0, false, nil, false, false, ""
+	return lines, bottom, mice, mouse, input, why
 }
 
 // runScrolls carries out the gathered scrolls and mouse events in the terminal until ctx ends: bottom first, then the
@@ -432,12 +469,12 @@ func (c *termConn) runScrolls(ctx context.Context) {
 			return
 		case <-c.scrolls.wake:
 		}
-		lines, bottom, mice, mouse := c.scrolls.take()
+		lines, bottom, mice, mouse, input, why := c.scrolls.take()
 		if bottom {
-			c.scroll(ctx, port.ScrollBottom)
+			c.scroll(ctx, port.ScrollBottom, input, why)
 		}
 		if lines != 0 {
-			c.scroll(ctx, lines)
+			c.scroll(ctx, lines, input, why)
 		}
 		if mouse {
 			c.mouse(ctx, mice)
@@ -465,21 +502,29 @@ func (c *termConn) mouse(ctx context.Context, evs []port.MouseEvent) {
 // termScrollWait bounds one scroll of the pane, and one mouse call.
 const termScrollWait = 5 * time.Second
 
-// scroll scrolls the pane lines rows in the terminal (port.ScrollBottom: back to the live screen), then sends where
-// the pane's view is after it; a terminal that cannot scroll, or a scroll it refused, is the scroll message's error.
-func (c *termConn) scroll(ctx context.Context, lines int) {
+// scroll scrolls the pane lines rows in the terminal (port.ScrollBottom: back to the live screen), mayInput saying
+// whether it may reach the program as input, then sends where the pane's view is after it; a terminal that cannot
+// scroll, a scroll it refused, and an input scroll it may not send (port.InputRefused: why says who refuses it) are the
+// scroll message's error.
+func (c *termConn) scroll(ctx context.Context, lines int, mayInput bool, why string) {
 	if c.tp.Scroll == nil {
 		sendScroll(c.ws, scrollMsg{Error: "scrolling is not available on this terminal"})
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, termScrollWait)
 	defer cancel()
-	back, err := c.tp.Scroll(ctx, lines)
-	if err != nil {
+	back, err := c.tp.Scroll(ctx, lines, mayInput)
+	switch {
+	case errors.Is(err, port.InputRefused):
+		if why == "" {
+			why = err.Error()
+		}
+		sendScroll(c.ws, scrollMsg{Error: why})
+	case err != nil:
 		sendScroll(c.ws, scrollMsg{Error: err.Error()})
-		return
+	default:
+		sendScroll(c.ws, scrollMsg{Back: &back})
 	}
-	sendScroll(c.ws, scrollMsg{Back: &back})
 }
 
 // setSize records the pane's size as the stream says it.
@@ -613,28 +658,32 @@ func (s *Server) termFit(key string, v *viewer, c *termConn, f ctlReq) error {
 	return s.fits.fit(key, v, c.tp.Size, c.tp.Pane, c.paneSize(), f.Cols, f.Rows)
 }
 
-// termControl is the project's config at root, read now, on typing into agent's pane: the longest paste its terminal
-// takes whole (terminal.Descriptor.PromptMax; 0: none known), or why nothing may be typed, as the end message
-// (web.control off: disabled; a config that does not load: unreadable).
-func termControl(root, name, agent string) (pasteMax int, refused *termEnd) {
+// controlOff is the refusal of an input message while web.control is off: the terminal view streams the pane, and
+// nothing typed or clicked reaches it.
+const controlOff = "web.control is off: view only"
+
+// termControl is the project's config at root, read now, on writing into agent's pane: the longest paste its terminal
+// takes whole (terminal.Descriptor.PromptMax; 0: none known) and whether web.control lets obor web write at all, or, for
+// a config that does not load, why nothing may be written, as the end message (unreadable: the stream ends with it).
+func termControl(root, name string) (pasteMax int, on bool, refused *termEnd) {
 	cfg, err := config.Load(root)
 	if err != nil {
-		return 0, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v: nothing typed, the terminal is closed", name, err)}
+		return 0, false, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v: nothing written, the terminal is closed", name, err)}
 	}
 	if !cfg.WebControlOn() {
-		return 0, &termEnd{wire.Disabled, fmt.Sprintf("web.control is off: obor web may not type into %s; nothing "+
-			"typed, the terminal is closed", agent)}
+		return 0, false, nil
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
 		pasteMax = t.PromptMax
 	}
-	return pasteMax, nil
+	return pasteMax, true, nil
 }
 
 // termOpen is the pane of agent in the project named name, opened for the terminal view (Server.Term, bound to ctx),
 // or the refusal as its end message (termEnd): no project or one obor does not register (no_project), no agent
-// (no_agent), a config that does not load (unreadable), web.control off (disabled), no terminal stream (unreadable),
-// and the pane's refusals as the screen read gives them (screenCode: no_agent, not_identified, unreadable).
+// (no_agent), a config that does not load (unreadable), no terminal stream (unreadable), and the pane's refusals as the
+// screen read gives them (screenCode: no_agent, not_identified, unreadable). A read: web.control off does not refuse it,
+// the socket's input messages are refused as they come.
 func (s *Server) termOpen(ctx context.Context, name, agent string) (project.Project, TermPane, error) {
 	p, missing := s.projectNamed(name)
 	if missing != "" {
@@ -643,13 +692,8 @@ func (s *Server) termOpen(ctx context.Context, name, agent string) (project.Proj
 	if agent == "" {
 		return p, TermPane{}, &termEnd{wire.PromptNoAgent, "missing agent"}
 	}
-	cfg, err := config.Load(p.Root)
-	if err != nil {
+	if _, err := config.Load(p.Root); err != nil {
 		return p, TermPane{}, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v", p.Name, err)}
-	}
-	if !cfg.WebControlOn() {
-		return p, TermPane{}, &termEnd{wire.Disabled, fmt.Sprintf("term: obor web may not type into %s while "+
-			`web.control is off (set web.control: "on" in .obor/config.json)`, agent)}
 	}
 	if s.Term == nil {
 		return p, TermPane{}, &termEnd{codeUnreadable, "obor web has no terminal stream"}
@@ -698,6 +742,31 @@ func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, s
 	return ""
 }
 
+// inputRefusal is why an input that is no typed stroke may not go to the connection's agent now ("": it may): the
+// role table's (termRole.checkInput: answer, a dialog's key, a click or a drag), then this obor web's walk mark.
+func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, answer bool) string {
+	if why := role.checkInput(ctx, answer); why != "" {
+		return why
+	}
+	if s.walks.held(root, role.agent) {
+		return walkHeld
+	}
+	return ""
+}
+
+// mouseRefusal is why the mouse event ev may not go to the connection's pane now ("": it may): with web.control off
+// nothing reaches the program; a press, a release and a drag are input under the role rule (a click is a dialog's
+// key), while a wheel is viewing: it scrolls and cannot press anything, so every row takes it.
+func (s *Server) mouseRefusal(ctx context.Context, role *termRole, root string, ev port.MouseEvent, on bool) string {
+	if !on {
+		return controlOff
+	}
+	if ev.Wheel != 0 {
+		return ""
+	}
+	return s.inputRefusal(ctx, role, root, true)
+}
+
 // termRole is the role table's read of a terminal connection's agent: its row from the first read that lists it (the
 // class at the upgrade: kept for the connection) and when the status in it was read, read again for a lane worker
 // when older than termFresh.
@@ -730,12 +799,30 @@ func (r *termRole) load(ctx context.Context) string {
 // when the agent is a lane worker and its status was read over termFresh ago. A read that fails refuses: no class or
 // status is guessed.
 func (r *termRole) check(ctx context.Context, ss []stroke) string {
+	if why := r.fresh(ctx); why != "" {
+		return why
+	}
+	return mayType(r.row, ss)
+}
+
+// checkInput is why an input that is no typed stroke may not be sent by the role table (mayTake), the row read again
+// as check's.
+func (r *termRole) checkInput(ctx context.Context, answer bool) string {
+	if why := r.fresh(ctx); why != "" {
+		return why
+	}
+	return mayTake(r.row, answer)
+}
+
+// fresh reads the row again when none was read yet, or when the agent is a lane worker and its status was read over
+// termFresh ago; why that failed ("" when it did not).
+func (r *termRole) fresh(ctx context.Context) string {
 	if !r.ok || r.row.Role == wire.RoleWorker && r.now().Sub(r.at) > termFresh {
 		if why := r.load(ctx); why != "" {
 			return fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, why)
 		}
 	}
-	return mayType(r.row, ss)
+	return ""
 }
 
 // mayType is the role table's rule (N21) on the strokes ss into row's agent: "" when they may be typed, else the
@@ -744,16 +831,27 @@ func (r *termRole) check(ctx context.Context, ss []stroke) string {
 // never a text, a paste or a new line), and those only while its status is blocked: a dialog serve reads as working
 // (agy on herdr) is refused, answered in its terminal.
 func mayType(row AgentRow, ss []stroke) string {
+	for _, s := range ss {
+		if !dialogKeys(s) {
+			return mayTake(row, false)
+		}
+	}
+	return mayTake(row, true)
+}
+
+// mayTake is the role table's rule on an input that is no typed stroke: answer, a dialog's key (a click or a drag, as
+// Enter answers a dialog), or other input (a scroll that reaches the program, no dialog key). A row that can be
+// prompted takes it; the integrator's terminal is view only, and so is any row with no answer; a lane worker takes a
+// dialog's key only while its status is blocked, and other input not at all.
+func mayTake(row AgentRow, answer bool) string {
 	if row.Can.Prompt {
 		return ""
 	}
 	if row.Role == wire.RoleIntegrator || !row.Can.Answer {
 		return row.Name + " is view only: obor web types nothing into its pane"
 	}
-	for _, s := range ss {
-		if !dialogKeys(s) {
-			return row.Name + " takes no typed text (Resume its task)"
-		}
+	if !answer {
+		return row.Name + " takes no typed text (Resume its task)"
 	}
 	if row.Status != "blocked" {
 		return row.Name + " is not at a dialog as serve reads it: answer in its terminal"

@@ -293,17 +293,18 @@ var _ port.PaneScroller = (*Client)(nil)
 // program, by the modes it set (the modes method): a program that asked for SGR mouse reports (1006, with 1000, 1002
 // or 1003) gets the wheel as a terminal sends it (shellpane.Wheel, at the middle of the size method's rows), typed
 // by the write method; a program on the alternate screen without them PageUp or PageDown (`rex send-key`), the keys a
-// full-screen program pages with. A program on the primary screen (a shell) is refused, nothing sent. ScrollBottom
-// sends nothing: the program keeps its own place.
-func (cl *Client) Scroll(ctx context.Context, pane string, lines int) (int, error) {
+// full-screen program pages with. A program on the primary screen (a shell) is refused, nothing sent as a scroll.
+// ScrollBottom sends nothing: the program keeps its own place. The wheel and the pages are input: mayInput false
+// refuses them before anything is sent (port.InputRefused).
+func (cl *Client) Scroll(ctx context.Context, pane string, lines int, mayInput bool) (int, error) {
 	if lines == port.ScrollBottom {
 		return 0, nil
 	}
-	return 0, cl.scroll(ctx, pane, lines)
+	return 0, cl.scroll(ctx, pane, lines, mayInput)
 }
 
-// scroll is Scroll of lines rows (none: ScrollBottom) in pane.
-func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
+// scroll is Scroll of lines rows in pane (mayInput as Scroll says).
+func (cl *Client) scroll(ctx context.Context, pane string, lines int, mayInput bool) error {
 	a, err := cl.find(ctx, pane)
 	if err != nil {
 		return err
@@ -314,6 +315,9 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
 	}
 	switch {
 	case shellpane.MouseModeOf(on).On:
+		if !mayInput {
+			return port.InputRefused
+		}
 		var sz struct {
 			Rows int `json:"rows"`
 		}
@@ -323,6 +327,9 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
 		data := shellpane.Wheel(lines, sz.Rows)
 		return cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
 	case screen == "alternate":
+		if !mayInput {
+			return port.InputRefused
+		}
 		key := "pagedown"
 		if lines < 0 {
 			key = "pageup"

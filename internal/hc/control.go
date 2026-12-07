@@ -102,24 +102,32 @@ var _ port.PaneScroller = (*Client)(nil)
 // reports (1006, with 1000, 1002 or 1003) gets the wheel (shellpane.Wheel, at the middle of its rows); a program on
 // the alternate screen without them PageUp or PageDown, the keys a full-screen program pages with. A program on the
 // primary screen (a shell) has its history in hc's read only: refused, nothing sent (port.Unsent). ScrollBottom sends
-// nothing: the program keeps its own place.
-func (cl *Client) Scroll(ctx context.Context, pane string, lines int) (int, error) {
+// nothing: the program keeps its own place. The wheel and the pages are input: mayInput false refuses them before
+// anything is sent (port.InputRefused).
+func (cl *Client) Scroll(ctx context.Context, pane string, lines int, mayInput bool) (int, error) {
 	if lines == port.ScrollBottom {
 		return 0, nil
 	}
 	return 0, cl.typeData(ctx, pane, func(paint []byte, rows int) ([]byte, error) {
 		up := lines < 0
+		var data []byte
 		switch {
 		case shellpane.MouseModeOf(paintModes(paint)).On:
-			return []byte(shellpane.Wheel(lines, rows)), nil
+			data = []byte(shellpane.Wheel(lines, rows))
 		case modeOn(paint, 1049) || modeOn(paint, 1047) || modeOn(paint, 47):
 			if up {
-				return []byte("\x1b[5~"), nil
+				data = []byte("\x1b[5~")
+			} else {
+				data = []byte("\x1b[6~")
 			}
-			return []byte("\x1b[6~"), nil
+		default:
+			return nil, &Error{Op: "terminal.attach", Msg: "scrolling is not available on hc for a program on the " +
+				"primary screen (hc keeps no view a viewer can scroll): nothing sent", unsent: true}
 		}
-		return nil, &Error{Op: "terminal.attach", Msg: "scrolling is not available on hc for a program on the " +
-			"primary screen (hc keeps no view a viewer can scroll): nothing sent", unsent: true}
+		if !mayInput {
+			return nil, port.InputRefused
+		}
+		return data, nil
 	})
 }
 
