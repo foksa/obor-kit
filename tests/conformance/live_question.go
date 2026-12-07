@@ -495,7 +495,8 @@ const actTyped = "typed"
 //
 // Then each kind's own text whose first character is a digit (it lands whole: a digit typed alone chooses): Claude's
 // and OpenCode's actdigit (actDigitSeq); agy's actfirst, its multi-select asked first and left by next (Right), then
-// 2Tone as the last single choice's own text (its Enter submits the dialog).
+// 2Tone as the last single choice's own text (its Enter submits the dialog). Claude's actnext asks the multi-select
+// first: Apple and Cherry, next (Down to its `Next` row, Enter: the colour shows), Green (on to the review), submit.
 var actRows = []actRow{
 	{id: "QST-claude-act", kind: "claude", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
@@ -531,6 +532,10 @@ var actRows = []actRow{
 		want: "2TONE-APPLE+CHERRY", prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
 	{id: "QST-opencode-actdigit", kind: "opencode", probe: "actdigit", asked: colourFruits, acts: actDigitSeq,
 		want: "2TONE-APPLE+CHERRY", prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
+	{id: "QST-claude-actnext", kind: "claude", probe: "actnext", asked: []agents.AskedQuestion{colourFruits[1], colourFruits[0]},
+		acts: []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 1}, {Name: agents.ActionChoose, Digit: 3},
+			{Name: agents.ActionNext}, {Name: agents.ActionChoose, Digit: 2}, {Name: agents.ActionSubmit}},
+		want: "GREEN-APPLE+CHERRY", prompt: func(n int) string { return fruitsFirst("AskUserQuestion", "multiSelect: true", n) }},
 	{id: "QST-agy-actfirst", kind: "agy", probe: "actfirst", asked: []agents.AskedQuestion{colourFruits[1], colourFruits[0]},
 		acts: []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 1}, {Name: agents.ActionChoose, Digit: 3},
 			{Name: agents.ActionNext}, {Name: agents.ActionText, Text: "2Tone"}},

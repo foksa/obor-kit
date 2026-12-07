@@ -74,6 +74,13 @@ func TestActionKeyOnTheCaptures(t *testing.T) {
 			all, []string{"submit"}},
 		{"claude", "claude-uptext-7-back-left.txt", colourFruits, 1, "Ki", [5]agents.KeyAction{key("1"), kiwiEnter, right, none, none},
 			[]string{"choose", "text", "next", "go"}, nil},
+		// Claude's multi-select asked first (live QST-claude-actnext): next is Down with the cursor on an option row, Enter
+		// with it on the `Next` row (read as on `Submit`: every action keyed); no back on the first step, no submit before
+		// the last question
+		{"claude", "claude-actnext-2-choose3-3.txt", fruitsColour, 2, "", [5]agents.KeyAction{key("2"), kiwiBare, down, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"claude", "claude-actnext-6-next-down.txt", fruitsColour, 2, "", [5]agents.KeyAction{key("2"), kiwiBare, enter, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
 		// OpenCode: the colour, the fruits (last), the free row's box open empty, then holding Kiwi (Send stays: text goes
 		// after it), Kiwi entered with the box closed (text moves on by Tab; no new text into the closed row), the
 		// Submit page; a single question (no tabs: no Submit page, no next; its choice and text close the dialog)
@@ -358,6 +365,11 @@ func TestActionEnd(t *testing.T) {
 			agents.QuestionAct{Name: agents.ActionNext}, end{}},
 		{"claude", "claude-rightleft-2-1.txt", "claude-rightleft-3-left.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionBack}, end{ended: true}},
+		// next from Claude's multi-select asked first: not on its `Next` row (the same step), ended on the colour
+		{"claude", "claude-actnext-2-choose3-3.txt", "claude-actnext-6-next-down.txt", fruitsColour,
+			agents.QuestionAct{Name: agents.ActionNext}, end{}},
+		{"claude", "claude-actnext-2-choose3-3.txt", "claude-actnext-7-next-enter.txt", fruitsColour,
+			agents.QuestionAct{Name: agents.ActionNext}, end{ended: true}},
 		{"claude", "claude-rightleft-1-right.txt", "claude-rightleft-2-1.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}, end{ended: true}},
 		{"claude", "claude-rightleft-1-right.txt", "claude-rightleft-2-1.txt", colourFruits,

@@ -128,7 +128,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // obor's --mcp-config (mcp-lane reads the start's args). messages: turn reads a transcript part's chat rows. chrome:
 // the input area on a screen's rows (Chrome). Dialog: a digit answers its permission and question dialogs, and text
 // with Enter its question's "Type something." (in a multi-select the own text goes in without Enter: multi_text_bare; a
-// multi-select is left by Down to its `Submit` row and Enter: multi_leave submit; its review tab is a last step: last_step; Right moves a single choice on and Left goes back a
+// multi-select is left by Down to its `Submit` row (`Next` before the last question) and Enter: multi_leave submit; its review tab is a last step: last_step; Right moves a single choice on and Left goes back a
 // step: next right, back left, live QST-claude-rightleft);
 // its trust dialog is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a
 // screen's rows (Dialog); question_call: a question dialog read whole (Question).

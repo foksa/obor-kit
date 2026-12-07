@@ -10,8 +10,9 @@ import (
 // How a kind's multi-select question is left once its ticks and own text are right (DialogFacts.MultiLeave): Tab to
 // the next tab (OpenCode); Enter, where Enter anywhere in a multi-select submits the whole dialog (agy's `enter Submit`,
 // `enter Submit All`, its write-in box's too: a multi-select before the last question is left by Right, `→ Next`, and
-// takes an own text only as the last question); or the cursor down to the unnumbered `Submit` row and Enter there
-// (Claude: Enter on an option row toggles it, and Tab from its text row only moves to `Submit`).
+// takes an own text only as the last question); or the cursor down to the unnumbered `Submit` row (`Next` before the
+// last question) and Enter there (Claude: Enter on an option row toggles it, and Tab from its text row only moves to
+// that row).
 const (
 	MultiLeaveTab    = "tab"
 	MultiLeaveEnter  = "enter"

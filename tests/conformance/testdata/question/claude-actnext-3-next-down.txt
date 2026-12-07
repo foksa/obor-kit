@@ -1,0 +1,30 @@
+  the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with no
+  spaces.
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Fruits  ☐ Colour  ✔ Submit  →
+
+Which fruits do you like?
+
+  1. [✔] Apple
+         Apple
+❯ 2. [ ] Banana
+         Banana
+  3. [✔] Cherry
+         Cherry
+  4. [ ] Type something
+     Next
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

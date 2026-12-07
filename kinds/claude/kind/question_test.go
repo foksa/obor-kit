@@ -19,7 +19,8 @@ var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata
 // without the mark) and Ki still in its free row; the idle box after the answer none; hc's and Rex's single question
 // one tab; a tabbed question whose title wraps under a `│` gutter (its rows joined), empty and then holding typed text
 // in its free row 3 (found by its place over the chat row); and on an 80-column Rex the multi-select whose hint wraps
-// onto a row of its own (`cancel`), holding `Kiwi` and then empty with the cursor on the free row. Each read names its
+// onto a row of its own (`cancel`), holding `Kiwi` and then empty with the cursor on the free row; the multi-select asked
+// first, its cursor on the `Next` row that leaves it (read as on `Submit`: AtSubmit, no numbered row). Each read names its
 // tabs (each question's marked, answered once chosen or a box ticked, the review tab `✔ Submit` last; a single question
 // one tab and no review) and its exit, the chat row under the choices; the review has none.
 func TestQuestion(t *testing.T) {
@@ -68,13 +69,20 @@ func TestQuestion(t *testing.T) {
 	answered := agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which colour do you prefer?", Free: 4, Typed: "Ki",
 		Cursor: 2, Tabs: two(true, true), Exits: chat, Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"},
 			{Digit: 2, Label: "Green", Ticked: true}, {Digit: 3, Label: "Blue"}, {Digit: 4, Label: "Ki"}}}
+	// the fruits asked first, Apple and Cherry ticked, the cursor on its `Next` row (live QST-claude-actnext)
+	fruitsFirst := agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which fruits do you like?", Multi: true, Free: 4,
+		AtSubmit: true, Exits: chat, Tabs: []agents.QuestionTab{{Label: "Fruits", Answered: true, Marked: true},
+			{Label: "Colour", Marked: true}, {Label: "Submit", Review: true}},
+		Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: true}, {Digit: 2, Label: "Banana"},
+			{Digit: 3, Label: "Cherry", Ticked: true}, {Digit: 4, Label: "Type something"}}}
 	for path, want := range map[string]*agents.ScreenQuestion{
-		filepath.Join(captures, "claude-keys-0-open.txt"): &colour,
-		filepath.Join(captures, "claude-keys-1-2.txt"):    ptr(fruits(false, false, "", 1, false)),
-		filepath.Join(captures, "claude-keys-2-1.txt"):    ptr(fruits(true, false, "", 1, false)),
-		filepath.Join(captures, "claude-keys-3-3.txt"):    ptr(fruits(true, true, "", 1, false)),
-		filepath.Join(captures, "claude-keys-4-text.txt"): ptr(fruits(true, true, "Kiwi", 4, false)),
-		filepath.Join(captures, "claude-keys-5-down.txt"): ptr(fruits(true, true, "Kiwi", 0, true)),
+		filepath.Join(captures, "claude-keys-0-open.txt"):         &colour,
+		filepath.Join(captures, "claude-actnext-6-next-down.txt"): &fruitsFirst,
+		filepath.Join(captures, "claude-keys-1-2.txt"):            ptr(fruits(false, false, "", 1, false)),
+		filepath.Join(captures, "claude-keys-2-1.txt"):            ptr(fruits(true, false, "", 1, false)),
+		filepath.Join(captures, "claude-keys-3-3.txt"):            ptr(fruits(true, true, "", 1, false)),
+		filepath.Join(captures, "claude-keys-4-text.txt"):         ptr(fruits(true, true, "Kiwi", 4, false)),
+		filepath.Join(captures, "claude-keys-5-down.txt"):         ptr(fruits(true, true, "Kiwi", 0, true)),
 		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Answered: true, Review: true, Reviewed: []string{"Which colour do you prefer?", "Which fruits do you like?"}, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
 			Tabs: two(true, true)},
 		filepath.Join(captures, "claude-keys-7-enter2.txt"):       nil,
