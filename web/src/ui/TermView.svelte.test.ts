@@ -512,6 +512,31 @@ describe("TermView", () => {
     expect(mice()).toHaveLength(2);
   });
 
+  test("a press, a drag's move and the release carry Alt and Ctrl as held", async () => {
+    const { canvas, mice } = await mouseView({ on: true, motion: true });
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 1, clientY: 2, altKey: true, bubbles: true, cancelable: true }));
+    document.dispatchEvent(new MouseEvent("mousemove", { clientX: 9, clientY: 2, ctrlKey: true }));
+    document.dispatchEvent(new MouseEvent("mouseup", { clientX: 9, clientY: 2 }));
+    expect(mice()).toEqual([
+      { type: "mouse", button: 0, action: "press", col: 1, row: 1, alt: true },
+      { type: "mouse", button: 0, action: "motion", col: 2, row: 1, ctrl: true },
+      { type: "mouse", button: 0, action: "release", col: 2, row: 1 },
+    ]);
+  });
+
+  test("a wheel over a pane whose program takes the mouse is its wheel at the pointer's cell, with Ctrl too; no scroll of the pane in the terminal", async () => {
+    const { canvas, mice } = await mouseView({ on: true, motion: true });
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 1, clientY: 2, bubbles: true, cancelable: true }));
+    const wheel = new WheelEvent("wheel", { deltaY: 40, clientX: 8 * 4 + 1, clientY: 17 + 2, ctrlKey: true, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented, "the wheel is the program's, not the page's").toBe(true);
+    expect(mice().slice(1), "40 px down at 17 px rows: 2 rows, over column 5 of row 2, while the press is held").toEqual([
+      { type: "mouse", action: "wheel", lines: 2, col: 5, row: 2, ctrl: true },
+    ]);
+    expect(socks[0].texts().filter((t) => t.includes('"scroll"')), "no scroll message").toEqual([]);
+    expect(terms[0].did.filter((d) => d.startsWith("scroll")), "ghostty's handler").toEqual([]);
+  });
+
   test("Shift+click keeps the view's own selection and sends nothing", async () => {
     const { canvas, mice } = await mouseView({ on: true });
     press(canvas, 9, 2, { shiftKey: true });
@@ -945,5 +970,15 @@ describe("TermView", () => {
     key(target, "Newline")!.click();
     expect(socks[0].texts()).toEqual(['{"type":"newline"}', '{"type":"newline"}']);
     expect(socks[0].typed(), "no byte typed for either").toEqual([]);
+  });
+
+  test("Ctrl+V is typed as its byte, taken before ghostty's own handler (which leaves it to the browser); Ctrl+Shift+V is not", async () => {
+    await mountView(false);
+    socks[0].open();
+    await step();
+    const ctrlV = new KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true });
+    expect(terms[0].keys!(ctrlV), "taken").toBe(true);
+    expect(terms[0].keys!(new KeyboardEvent("keydown", { key: "V", code: "KeyV", ctrlKey: true, shiftKey: true })), "the browser's paste").toBe(false);
+    expect(socks[0].typed()).toEqual(["\x16"]);
   });
 });

@@ -1334,9 +1334,9 @@ func TestSocketScroll(t *testing.T) {
 	notFound(t, err, "pane.get", "pane_not_found")
 }
 
-// Mouse hands a full-screen agent (no scrollback, an agent in the pane) a click as SGR reports at its cell, press and
-// release in one pane.send_text, a motion left out (herdr names no motion mode), and answers on; a shell and a pane
-// with scrollback get nothing and answer off; no events reads the mode alone.
+// Mouse hands a full-screen agent (no scrollback, an agent in the pane) a drag as SGR reports at its cells, press,
+// motion and release in one pane.send_text, and answers on with motion (Claude Code's fullscreen mode takes any-event
+// tracking); a shell and a pane with scrollback get nothing and answer off; no events reads the mode alone.
 func TestSocketMouse(t *testing.T) {
 	t.Parallel()
 	f := fixture()
@@ -1352,10 +1352,10 @@ func TestSocketMouse(t *testing.T) {
 	}
 	click := []port.MouseEvent{{Press: true, Col: 30, Row: 18}, {Motion: true, Col: 31, Row: 18}, {Col: 31, Row: 18}}
 	mode, err := c.Mouse(ctx, "w1:p1", click)
-	if err != nil || mode != (port.MouseMode{On: true}) {
-		t.Fatalf("Mouse of the full-screen agent = %+v, %v; want on, no motion", mode, err)
+	if err != nil || mode != (port.MouseMode{On: true, Motion: true}) {
+		t.Fatalf("Mouse of the full-screen agent = %+v, %v; want on with motion", mode, err)
 	}
-	if got, want := f.Pane("w1:p1").Raw, []string{"\x1b[<0;30;18M\x1b[<0;31;18m"}; !reflect.DeepEqual(got, want) {
+	if got, want := f.Pane("w1:p1").Raw, []string{"\x1b[<0;30;18M\x1b[<32;31;18M\x1b[<0;31;18m"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("the full-screen agent got %q, want %q", got, want)
 	}
 	if mode, err := c.Mouse(ctx, "w1:p1", nil); err != nil || !mode.On || len(f.Pane("w1:p1").Raw) != 1 {

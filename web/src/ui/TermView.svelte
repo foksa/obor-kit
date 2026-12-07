@@ -45,7 +45,9 @@
   // reads the terminal's cells once per drawn frame (cacheCells), not once per row.
   //
   // The mouse, as a terminal emulator hands it on: a press and its release (a tap: both, at the tapped cell) go to obor
-  // web as mouse messages at the cell under the pointer, and a drag's moves too while the pane's program takes motion;
+  // web as mouse messages at the cell under the pointer with Alt and Ctrl as held, a drag's moves too while the pane's
+  // program takes motion, and the wheel while it takes the mouse (at the pointer's cell, so the program's own selection
+  // grows with its scroll);
   // obor web hands them to a program that asked for mouse reports and drops them elsewhere, and says which reports the
   // program takes (at the connect and after each click). While it takes them a click is the program's: no selection of
   // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
@@ -55,9 +57,10 @@
   import { Button } from "@ui-sdk/svelte/button";
   import { href } from "../lib/route";
   import {
-    apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
-    newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
+    apply, bufferRow, closedLine, ctrlV, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isCtrlV, isNewline,
+    keysShown, newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
     wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
+    wheelFrame,
   } from "../lib/term";
   import type { Cell, Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -264,6 +267,7 @@
     sock?.close();
     fitter.dropped();
     scroller.stop();
+    wheeler.stop();
     fit = false;
     held = null;
     scrolled = false;
@@ -345,6 +349,7 @@
       ws = null;
       fitter.dropped(); // obor web gave the pane its size back when the connection dropped
       scroller.stop();
+    wheeler.stop();
       fit = false;
       held = null;
       scrolled = false;
@@ -441,20 +446,34 @@
     scroller.add(r.lines);
   }
 
-  // a wheel on the terminal scrolls the pane in the terminal (Scroller); sideways, a pinch (Ctrl), or while the box can
-  // still move that way, it is the box's own scroll. ghostty's own handler never sees it (it would scroll its empty
-  // scrollback, or send the wheel as typed bytes): taken on the box, before the terminal's element
+  // a wheel on the terminal scrolls the pane in the terminal (Scroller); while the pane's program takes the mouse it
+  // is the program's wheel instead, at the cell under the pointer with the modifiers held (wheeler: a terminal
+  // emulator's wheel reports, so a selection the program draws follows it); sideways, a pinch (Ctrl with no program
+  // taking the mouse), or while the box can still move that way, it is the box's own scroll. ghostty's own handler
+  // never sees it (it would scroll its empty scrollback, or send the wheel as typed bytes): taken on the box, before
+  // the terminal's element
   let wheelAcc = 0;
+  let wheelAt: Cell = { col: 1, row: 1 };
+  let wheelMods = { altKey: false, ctrlKey: false };
+  const wheeler = new Scroller(control, scrollEvery, () => Date.now(), () => (ws?.bufferedAmount ?? 0) > 0,
+    (n) => wheelFrame(n, wheelAt, wheelMods));
   function wheel(e: WheelEvent) {
     e.stopPropagation();
     const m = term?.renderer?.getMetrics();
-    if (!m || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (!m || (e.ctrlKey && !mouseOn) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     if (boxScrolls(-e.deltaY, { top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight })) return;
     e.preventDefault();
     scroller.stopFling();
     const r = wheelLines(wheelAcc, e.deltaY, e.deltaMode, m.height, term?.rows ?? 24);
     wheelAcc = r.acc;
-    scroller.add(r.lines);
+    const at = mouseOn ? cellAt(e.clientX, e.clientY, true) : null;
+    if (!at) {
+      scroller.add(r.lines);
+      return;
+    }
+    wheelAt = at;
+    wheelMods = { altKey: e.altKey, ctrlKey: e.ctrlKey };
+    wheeler.add(r.lines);
   }
   function touchend(e: TouchEvent) {
     const t = e.changedTouches[0];
@@ -510,7 +529,7 @@
     const at = cellAt(e.clientX, e.clientY, false);
     if (!at) return;
     pressed = { button, ...at };
-    control(mouseFrame(button, "press", at));
+    control(mouseFrame(button, "press", at, e));
     document.addEventListener("mousemove", mousemove, true);
     document.addEventListener("mouseup", mouseup, true);
     if (!mouseOn) return;
@@ -523,12 +542,12 @@
     const at = cellAt(e.clientX, e.clientY, true);
     if (!at || (at.col === pressed.col && at.row === pressed.row)) return;
     pressed = { ...pressed, ...at };
-    control(mouseFrame(pressed.button, "motion", at));
+    control(mouseFrame(pressed.button, "motion", at, e));
   }
   function mouseup(e: MouseEvent) {
     if (!pressed || mouseButton(e.button) !== pressed.button) return;
     const at = cellAt(e.clientX, e.clientY, true) ?? pressed;
-    control(mouseFrame(pressed.button, "release", at));
+    control(mouseFrame(pressed.button, "release", at, e));
     mouseOff(true);
   }
   // mouseOff ends a press (its listeners gone); keep: the mode obor web said stays (a connection's end drops it too)
@@ -617,8 +636,13 @@
       host.addEventListener("compositionend", () => setTimeout(() => {
         if (input) input.value = "";
       }));
-      // Shift+Enter goes as a new line (newlineFrame), taken before ghostty's own handler, which sends it as Enter
+      // Shift+Enter goes as a new line (newlineFrame), taken before ghostty's own handler, which sends it as Enter;
+      // Ctrl+V as its byte (isCtrlV), which ghostty's handler leaves to the browser
       t.attachCustomKeyEventHandler((e) => {
+        if (e.type === "keydown" && isCtrlV(e)) {
+          send(ctrlV);
+          return true;
+        }
         if (!isNewline(e)) return false;
         control(newlineFrame);
         return true;
@@ -662,6 +686,7 @@
     clearTimeout(timer);
     clearTimeout(refitTimer);
     scroller.stop();
+    wheeler.stop();
     mouseOff();
     watch?.disconnect();
     window.removeEventListener("resize", resized);

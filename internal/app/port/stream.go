@@ -59,11 +59,14 @@ type PaneMouser interface {
 }
 
 // MouseEvent is one mouse event on a pane's cell (Col, Row: 1-based): Button 0 (left), 1 (middle) or 2 (right)
-// pressed (Press), released, or moved while held (Motion).
+// pressed (Press), released, or moved while held (Motion); or, with Wheel set, the wheel turned Wheel rows there (< 0
+// up, > 0 down; Button and the rest unused). Alt and Ctrl are the modifiers held with it.
 type MouseEvent struct {
 	Button        int
 	Press, Motion bool
+	Wheel         int
 	Col, Row      int
+	Alt, Ctrl     bool
 }
 
 // MouseMode is which mouse reports a pane's program takes: On, SGR mouse reports of presses and releases; Motion,

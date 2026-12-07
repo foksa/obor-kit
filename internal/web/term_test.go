@@ -367,6 +367,8 @@ func TestStrokes(t *testing.T) {
 		{"hé llo\r", []stroke{{Text: "hé llo"}, {Keys: []string{"enter"}}}},
 		{"\x1b[?1;2cok", []stroke{{Text: "ok"}}},
 		{"\x1b[1;2D\x1b[Z", []stroke{{Keys: []string{"shift+left", "shift+tab"}}}},
+		{"a\x1bb\x1b\x7f\x1b.", []stroke{{Text: "a"}, {Keys: []string{"alt+b", "alt+backspace", "alt+."}}}},
+		{"\x1b]11;rgb:1c1c/1c1c/1c1c\x1b\\ok\x1b]10;rgb:0/0/0\x07\x1bP>|ghostty\x1b\\", []stroke{{Text: "ok"}}},
 		{"\x1b[200~a\r\nb\rc\x1b[201~", []stroke{{Text: "a\nb\nc", Paste: true}}},
 		{"x\x1b[200~p\x1b[201~y\x1b[200~\x1b[201~", []stroke{{Text: "x"}, {Text: "p", Paste: true}, {Text: "y"}}},
 	} {
@@ -715,10 +717,11 @@ func (m mouseMsg) takes() string {
 }
 
 // The page's mouse messages reach the pane through the terminal (TermPane.Mouse) as the wheel's do: into a lane
-// worker that takes no typed text and while a keys-face walk holds it, at the cell and button they name, in order, a
-// press and its release in one call; at the upgrade the mode is read alone (no events); each call is answered with the
-// mode the terminal says ({"type":"mouse","on":..,"motion":..}); a message out of range, or a call the terminal
-// refuses, is the mouse message's error, nothing typed.
+// worker that takes no typed text and while a keys-face walk holds it, at the cell and button they name with their
+// modifiers, a wheel with its rows, in order, a press and its release in one call; at the upgrade the mode is read
+// alone (no events); each call is answered with the mode the terminal says ({"type":"mouse","on":..,"motion":..}); a
+// message out of range (a wheel of no rows too), or a call the terminal refuses, is the mouse message's error,
+// nothing typed.
 func TestTermMouse(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]port.MouseEvent
@@ -743,11 +746,13 @@ func TestTermMouse(t *testing.T) {
 	}
 	release := s.walks.hold(s.projects()[0].Root, "pj-l1")
 	defer release()
-	// the press and release go in one frame each, back to back: the call after the first holds the rest
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7}`))
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7}`))
+	// the press and release go in one frame each, back to back: the call after the first holds the rest; then a wheel
+	// over a cell with Ctrl
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"alt":true}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7,"alt":true}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":-6,"col":30,"row":4,"ctrl":true}`))
 	got := 0
-	for got < 2 {
+	for got < 3 {
 		if m := ws.mouseOf(t); m.takes() != "on" {
 			t.Fatalf("a click's answer: %+v, want on", m)
 		}
@@ -761,6 +766,10 @@ func TestTermMouse(t *testing.T) {
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
 	if m := ws.mouseOf(t); m.Error != "a mouse button 3: the buttons are 0 to 2" || m.takes() != "none" {
 		t.Errorf("a button out of range: %+v, want its error alone", m)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":0,"col":1,"row":1}`))
+	if m := ws.mouseOf(t); m.Error != "a mouse wheel of no rows" || m.takes() != "none" {
+		t.Errorf("a wheel of no rows: %+v, want its error alone", m)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":2,"action":"press","col":1,"row":1}`))
 	if m := ws.mouseOf(t); m.Error != "pane gone" || m.takes() != "none" {
@@ -776,7 +785,8 @@ func TestTermMouse(t *testing.T) {
 	if len(read) != 0 {
 		t.Errorf("the upgrade's read sent %+v, want no events", read)
 	}
-	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7}, {Col: 12, Row: 7}, {Button: 2, Press: true, Col: 1, Row: 1}}
+	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7, Alt: true}, {Col: 12, Row: 7, Alt: true},
+		{Wheel: -6, Col: 30, Row: 4, Ctrl: true}, {Button: 2, Press: true, Col: 1, Row: 1}}
 	if !reflect.DeepEqual(evs, want) {
 		t.Errorf("the terminal got %+v, want %+v", evs, want)
 	}

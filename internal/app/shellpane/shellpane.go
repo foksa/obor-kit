@@ -67,15 +67,33 @@ const wheelRows, wheelMax = 3, 50
 // down, 65) at the middle row of a screen rows high: one per wheelRows rows, at least one, at most wheelMax ("" for
 // no rows), for a terminal adapter's port.PaneScroller to send a program that asked for mouse reports.
 func Wheel(lines, rows int) string {
-	if lines == 0 {
+	return wheelAt(port.MouseEvent{Wheel: lines, Col: 1, Row: max(1, rows/2)})
+}
+
+// wheelAt is the SGR mouse reports of the wheel e (its rows, cell and modifiers: mouseMods), as Wheel counts them.
+func wheelAt(e port.MouseEvent) string {
+	if e.Wheel == 0 {
 		return ""
 	}
-	button := "65"
-	if lines < 0 {
-		button = "64"
+	button := 65
+	if e.Wheel < 0 {
+		button = 64
 	}
-	n := min(wheelMax, (max(lines, -lines)+wheelRows-1)/wheelRows)
-	return strings.Repeat("\x1b[<"+button+";1;"+fmt.Sprint(max(1, rows/2))+"M", n)
+	n := min(wheelMax, (max(e.Wheel, -e.Wheel)+wheelRows-1)/wheelRows)
+	return strings.Repeat(fmt.Sprintf("\x1b[<%d;%d;%dM", button+mouseMods(e), e.Col, e.Row), n)
+}
+
+// mouseMods is the modifier bits an SGR mouse report's button carries for e: Alt 8, Ctrl 16 (Shift, 4, a terminal
+// emulator keeps for its own selection).
+func mouseMods(e port.MouseEvent) int {
+	m := 0
+	if e.Alt {
+		m += 8
+	}
+	if e.Ctrl {
+		m += 16
+	}
+	return m
 }
 
 // MouseModeOf is the mouse reports a program takes by the DEC private modes it set (on): SGR's (1006) with normal
@@ -86,18 +104,23 @@ func MouseModeOf(on func(mode int) bool) port.MouseMode {
 }
 
 // MouseReports is the SGR mouse reports a terminal emulator sends for evs to a program that takes m: CSI < b ; col ;
-// row M for a press (b the button) or a motion (b the button + 32), m for a release; a motion only with m.Motion, and
-// nothing without m.On.
+// row M for a press (b the button) or a motion (b the button + 32), m for a release, a wheel's as Wheel counts them
+// at its cell (b 64 up, 65 down); b carries the modifiers (mouseMods); a motion only with m.Motion, and nothing
+// without m.On.
 func MouseReports(evs []port.MouseEvent, m port.MouseMode) string {
 	if !m.On {
 		return ""
 	}
 	var b strings.Builder
 	for _, e := range evs {
+		if e.Wheel != 0 {
+			b.WriteString(wheelAt(e))
+			continue
+		}
 		if e.Motion && !m.Motion {
 			continue
 		}
-		button, final := e.Button, "m"
+		button, final := e.Button+mouseMods(e), "m"
 		if e.Motion {
 			button += 32
 		}

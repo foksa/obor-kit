@@ -168,6 +168,32 @@ input, never a submit.
 - **Theme**: the page's tokens (`--sunk` ground, `--fg` text, `--accent` cursor); the programs' own colours as they
   send them.
 
+### Events, native ghostty and the Terminal view
+
+The Terminal passes events, it adds no behaviour of its own: what the program asked for goes to the program, what
+ghostty would hand the OS goes to the browser's equivalent. "Native" is ghostty with herdr in it, on the same pane:
+herdr takes ghostty's events and hands them to the pane's program by the modes the program set (herdr keeps them per
+pane), or acts on them itself (its scrollback, its selection). Where neither herdr's socket nor ghostty-web 0.4 has
+the means, the row says so and the Terminal leaves it. herdr's stream (`terminal session observe`) is documented as
+base64 ANSI frames, a full frame of the screen with its size, then increments; whether a frame sets the pane's modes
+or carries an OSC 52 write is not documented and obor reads neither from it: "unknown" below.
+
+| Event | Native | Through obor web | Gap |
+|---|---|---|---|
+| Mouse press, release, drag (1000/1002/1003, SGR 1006) | herdr hands them to a program that asked, motion where it asked for motion, with the Alt and Ctrl bits; elsewhere herdr selects | the page sends press, release and a drag's moves at the pointer's cell with Alt and Ctrl; obor web hands them on as SGR reports. hc and Rex by the modes the program set; herdr by a guess, as its socket names no mouse mode (its stream's modes: unknown): an agent's pane with no scrollback takes the mouse with motion (Claude Code's fullscreen mode sets 1000, 1002, 1003 and 1006) | herdr's guess: a full-screen program that set no mouse mode gets SGR bytes as text, and a mouse-mode program on a pane with scrollback gets none |
+| A click on a tab of Claude's question dialog (Colour) | not compared yet | press and release at the tab's cell, as for an option (an option's click picks it; the tab's click did nothing); the one difference known: a program in any-event tracking (1003, as Claude Code sets) gets moves with no button held from ghostty, from the page none | open: if the tab works natively, the hover moves are the first suspect; if not, it is Claude's |
+| Wheel | over a program that takes the mouse: wheel reports at the pointer's cell, with the modifiers (a selection the program draws grows with its scroll); elsewhere herdr scrolls its scrollback | the same split: over a program that takes the mouse, wheel reports at the pointer's cell with Alt and Ctrl; elsewhere the pane scrolls in herdr's scrollback (pane.scroll), every viewer's view with it | none past the guess above |
+| Alternate scroll (1007) | a program on the alternate screen that takes no mouse gets the wheel as arrow keys | herdr: nothing (no mode to tell; its stream's: unknown); Rex: PageUp and PageDown; hc: by its modes | herdr names no 1007: left |
+| Focus reporting (1004) | `CSI I` and `CSI O` to a program that asked, as the pane gains and loses focus | nothing: the browser's focus does not reach the program | herdr names no focus mode, and a report to a program that did not ask is typed text: left |
+| Bracketed paste (2004) | a paste framed where the program set 2004 | the page frames every paste; obor web types it as one text with its newlines (pane.send_input) | none for an agent (each sets 2004) |
+| Keyboard (kitty, modifyOtherKeys) | ghostty encodes by the flags the program pushed; herdr encodes again for the pane | ghostty-web encodes the legacy way; obor web reads named keys (Enter, Esc, arrows, ctrl+ letters, Alt with a key as one alt+ key) and the terminal encodes them for the pane | keys obor has no name for (F-keys, Ctrl or Alt with an arrow) are dropped |
+| Ctrl+V (an image paste) | ghostty sends `^V`; Claude Code reads the image from the Mac's clipboard itself (⌘V is ghostty's text paste) | the page sends `^V` for Ctrl+V (ghostty-web leaves it to the browser, which on a Mac makes no paste of it); Ctrl+Shift+V and ⌘V stay the browser's paste, one bracketed paste | an image copied on a phone is on the phone's clipboard, not the Mac's: nothing passes it |
+| OSC 52 clipboard write (Claude's own copy) | herdr hands it to its window, ghostty to the Mac's clipboard | nothing: ghostty-web 0.4 has no OSC 52 handler, and whether herdr's stream carries the write is unknown (herdr hands its own window the clipboard apart from the screen) | left: no browser clipboard from the pane |
+| OSC 8 links | ghostty's hit test; ⌘-click opens | ghostty-web's link hit test (OSC 8 and printed URLs): a click opens a new tab, a tap the link sheet; while the program takes the mouse a click is the program's | none |
+| Cursor shape and visibility | drawn by ghostty | drawn by ghostty-web as the stream sets them (herdr's frames draw the cursor; a shape: unknown) | none known |
+| Title | herdr sets ghostty's window title (its own, not the pane's) | the page's own title | none: native shows herdr's title, not the program's |
+| Bell | herdr marks the pane | none | left: herdr's status reaches the page as the row's status |
+
 ## Structure
 
 ### Routes
