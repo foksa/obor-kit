@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { AgentRow } from "../client/types";
 import {
-  ANSWERED_MS, HELD, KEPT_MS, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
+  ANSWERED_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
   closedLine, endedLine, faceOf, firstUnanswered, formHead, formLive, formOffered, keptFor, leftLine, newForm, otherPageLine,
   pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, toForm, typeOwn, unansweredLine, type Asked, type Choice, type Form,
   type Question, type RowQuestion,
@@ -142,6 +142,7 @@ describe("the face", () => {
     ["no question: the keys, no Form", null, null, false, "keys", false, false, ""],
     ["the owner chose Keys, at its start: the keys, Form live", rq(single), f({ keys: true }), false, "keys", true, true, ""],
     ["the owner chose Keys, past its start: Form held", past(rq(single)), f({ keys: true }), false, "keys", true, false, HELD],
+    ["a key pressed from here, past its start: Form held with the page's line", past(rq(single)), pressedOn(f({})), false, "keys", true, false, KEYED],
     ["a key pressed from here, back at its start: the keys, Form live", rq(single), pressedOn(f({})), false, "keys", true, true, ""],
     ["mismatch, past its start: the keys, its reason, Form held", past(rq(single)), f({ fallen: "mismatch" }), false, "keys", true, false, MISMATCH],
     ["mismatch, back at its start: the form by itself", rq(single), f({ fallen: "mismatch" }), false, "form", true, true, ""],

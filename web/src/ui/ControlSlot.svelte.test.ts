@@ -8,7 +8,7 @@ import type { AgentRow } from "../client/types";
 import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
 import { submit } from "../lib/console";
-import { ANSWERED_MS, HELD, KEPT_MS, MISMATCH, PARTIAL, SENDING } from "../lib/question";
+import { ANSWERED_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, SENDING } from "../lib/question";
 import { refusalText } from "../client/session";
 import ControlSlot from "./ControlSlot.svelte";
 import {
@@ -857,7 +857,9 @@ describe("ControlSlot: the question form", () => {
     serve(ok("ANSWERED pj-lead (1)"));
     const { target, props } = await render(asking("press-1", false), dialogRows());
     expect(formOn(target), "precondition: the keys face").toBe(false);
+    expect(target.querySelector(".reason")?.textContent, "precondition: no key from here yet").toBe(HELD);
     await click(target.querySelector<HTMLButtonElement>("button.choice") ?? undefined, "choice 1");
+    expect(target.querySelector(".reason")?.textContent, "a key from here: the page's line").toBe(KEYED);
     await status(props, asking("press-1"));
     expect(formOn(target), "a key from here: the keys face stays").toBe(false);
     expect(button(target, "Form")?.disabled, "with Form live").toBe(false);
