@@ -179,7 +179,6 @@ func TestAnswerActionRefused(t *testing.T) {
 	for _, c := range []struct {
 		name, kind, agent, status, screen string
 		frames                            []string
-		terminal                          string // the project's terminal kind ("": herdr's)
 		act                               agents.QuestionAct
 		code, why                         string
 		noRecord                          bool
@@ -194,10 +193,6 @@ func TestAnswerActionRefused(t *testing.T) {
 		{name: "text at the review", kind: "claude", agent: "pj-rev", frames: []string{"claude-keys-6-enter.txt"},
 			act: agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.AnswerNoText,
 			why: "answer: pj-rev's question takes no own answer on its screen now (claude on herdr): nothing is sent"},
-		{name: "a bare text on hc", kind: "claude", agent: "pj-rev", frames: []string{"claude-keys-3-3.txt"},
-			terminal: "hc",
-			act:      agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.AnswerNoText,
-			why: "answer: pj-rev's question takes no own answer on its screen now (claude on hc): nothing is sent"},
 		{name: "back on the first question", kind: "claude", agent: "pj-rev",
 			frames: []string{"claude-rightleft-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionBack},
 			code: wire.AnswerMismatch, why: "answer: pj-rev's dialog does not take back on its screen now: nothing is " +
@@ -223,7 +218,7 @@ func TestAnswerActionRefused(t *testing.T) {
 				if c.noRecord {
 					held = nil
 				}
-				r := questionRigOn(t, c.terminal, c.kind, held, probeFrames(t, c.frames...)...)
+				r := questionRig(t, c.kind, held, probeFrames(t, c.frames...)...)
 				if c.screen != "" {
 					r.setScreen("w1:p6", dialogSample(t, c.screen))
 				}

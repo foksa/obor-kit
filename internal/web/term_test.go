@@ -32,7 +32,7 @@ type typedControl struct {
 	port.PaneControl
 	mu    sync.Mutex
 	typed []string
-	noTxt bool  // Write refuses a text without Enter before sending it, as hc does (port.Unsent)
+	noTxt bool  // Write refuses a text without Enter before sending it, as hc does one it cannot type whole (port.Unsent)
 	lost  error // Write types the text, then fails with lost: its answer lost after the request went
 }
 
@@ -53,10 +53,10 @@ func (c *typedControl) Write(_ context.Context, pane, text string, submit bool) 
 	return c.lost
 }
 
-// unsentErr is a refusal before sending (port.Unsent), as hc's Write without Enter.
+// unsentErr is a refusal before sending (port.Unsent), as hc's Write without Enter of a text it cannot type whole.
 type unsentErr struct{}
 
-func (unsentErr) Error() string { return "no text without Enter" }
+func (unsentErr) Error() string { return "no bracketed paste" }
 func (unsentErr) Unsent() bool  { return true }
 
 func (c *typedControl) all() []string {
@@ -322,14 +322,16 @@ func TestStrokes(t *testing.T) {
 	}
 }
 
-// A terminal that takes no text without Enter (hc) gets a typed text's characters as keys.
-func TestTypeTextAsKeys(t *testing.T) {
+// A typed text the terminal refused before sending (port.Unsent) is said as refused, nothing of it typed, and is
+// never typed as keys.
+func TestTypedTextRefused(t *testing.T) {
 	ctl := &typedControl{noTxt: true}
-	if err := (&termInput{c: ctl, pane: "t1"}).typeMsg(context.Background(), []byte("a b"), 0); err != nil {
-		t.Fatal(err)
+	err := (&termInput{c: ctl, pane: "t1"}).typeMsg(context.Background(), []byte("Ab c"), 0)
+	if err == nil || !strings.Contains(err.Error(), "the text was refused, nothing of it typed") || !port.Unsent(err) {
+		t.Errorf("a refused text: %v, want the refusal with its cause", err)
 	}
-	if got, want := ctl.all(), []string{"t1 keys a,space,b"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("typed %q, want %q", got, want)
+	if got := ctl.all(); len(got) != 0 {
+		t.Errorf("a refused text typed %q, want nothing (no keys)", got)
 	}
 }
 
@@ -348,8 +350,8 @@ func TestTypedNewlineIsEnter(t *testing.T) {
 }
 
 // A paste goes whole or not at all: one split across messages is one write once its end comes; one the terminal
-// takes no text without Enter for (hc), or one over the terminal's paste limit, is refused with nothing typed, never
-// typed as keys.
+// refused before sending (hc: a program with no bracketed paste), or one over the terminal's paste limit, is refused
+// with nothing typed, never typed as keys.
 func TestPasteWholeOrRefused(t *testing.T) {
 	ctx := context.Background()
 	ctl := &typedControl{}

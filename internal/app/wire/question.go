@@ -145,11 +145,10 @@ func QuestionState(reply string) (state, why string) {
 	return AnswerPartial, reply
 }
 
-// OwnAnswer is whether an own answer (a typed text) can be sent to a question: never to a lane worker (keys only); not
-// to a multi-select whose own text goes in without Enter (facts.MultiTextBare) on a terminal that types text only with
-// Enter (enterOnly). A multi-select before the last question of a kind where Enter in a multi-select submits the
+// OwnAnswer is whether an own answer (a typed text) can be sent to a question of an agent of class: never to a lane
+// worker (keys only). A multi-select before the last question of a kind where Enter in a multi-select submits the
 // whole dialog takes none either: the key rule keeps a text off it (agents.ActionKey). The row's read and serve's walk
 // read it alike.
-func OwnAnswer(class string, facts agents.DialogFacts, multi, enterOnly bool) bool {
-	return class != RoleWorker && !(multi && facts.MultiTextBare && enterOnly)
+func OwnAnswer(class string) bool {
+	return class != RoleWorker
 }

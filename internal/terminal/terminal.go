@@ -34,9 +34,6 @@ type Descriptor struct {
 	// a send up to its 60 s draft wait and bounds it at 70 s; herdr and Rex bound each request at 10 s (their clients'
 	// default). OwnerPromptDeadline and OwnerPromptTimeout derive from the longest SendBound.
 	SendBound time.Duration
-	// EnterOnly: it types text only with Enter after it (hc's terminal.send), so an answer whose text must go in
-	// without Enter (a Claude multi-select's own text, agents.DialogFacts.MultiTextBare) cannot be sent through it.
-	EnterOnly bool
 	// Fit is the Terminal view's Fit toggle's line: how this terminal holds one pane at the page's size, and what else
 	// that moves while Fit is on.
 	Fit string
@@ -102,7 +99,6 @@ var HC = Descriptor{
 	Group:     "space",
 	PromptMax: 16000,
 	SendBound: HCSendBound,
-	EnterOnly: true,
 	Fit:       "hc sizes the terminal for every viewer: the herdr-app window shows it at this size too.",
 	CLIs: []CLI{{
 		Program: "hc",

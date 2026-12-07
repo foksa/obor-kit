@@ -13,7 +13,8 @@ import (
 // attach.go: the core's framed mode (hc's schema/README.md), written apart from the client's: after a hello with
 // framed, every message is a frame [channel u32 LE][kind u8][len u32 LE][payload], JSON-RPC as DATA on channel 0.
 // terminal.attach opens a channel on which the core sends the terminal's screen as its first paint, then what Output
-// writes; the viewer's CREDIT frames are counted (Credited) and its CLOSE detaches it.
+// writes; the viewer's CREDIT frames are counted (Credited), a typing viewer's DATA is typed into the terminal
+// (Typed), and its CLOSE detaches it.
 
 const (
 	kindData   byte = 0
@@ -140,7 +141,8 @@ func (c *Core) attach(k *conn, ch uint32, id int, raw json.RawMessage) {
 	_ = k.frame(ch, kindData, []byte(screen))
 }
 
-// channelFrame is a viewer's frame on its channel: CREDIT counted, CLOSE answered with an empty CLOSE and detached.
+// channelFrame is a viewer's frame on its channel: CREDIT counted, a typing viewer's DATA typed (the terminal's unsent
+// input, as a person's keys), CLOSE answered with an empty CLOSE and detached.
 func (c *Core) channelFrame(k *conn, ch uint32, kind byte, payload []byte) {
 	c.mu.Lock()
 	i := slices.IndexFunc(c.attached, func(a *attachment) bool { return a.k == k && a.ch == ch })
@@ -150,6 +152,12 @@ func (c *Core) channelFrame(k *conn, ch uint32, kind byte, payload []byte) {
 	}
 	a := c.attached[i]
 	switch kind {
+	case kindData:
+		if !a.observe {
+			c.shell.input[a.terminal] += string(payload)
+			c.shell.typed[a.terminal] = append(c.shell.typed[a.terminal], string(payload))
+		}
+		c.mu.Unlock()
 	case kindCredit:
 		if len(payload) == 4 {
 			a.credited += int(binary.LittleEndian.Uint32(payload))

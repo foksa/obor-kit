@@ -433,11 +433,9 @@ type termInput struct {
 }
 
 // typeMsg types one message of the page's bytes into the pane, stroke by stroke (strokes): keys through SendKeys, a
-// text through Write without Enter (a terminal that takes no text without Enter, hc, gets its characters as keys
-// instead), and a paste through one Write without Enter, its newlines in it. A paste is never typed as keys (each
-// newline an Enter would send the lines before it): one longer than pasteMax (0: no limit known), or one the
-// terminal does not take without Enter, is refused, nothing of it typed. A paste whose end does not come within
-// wsMaxMessage bytes is refused too.
+// text through Write without Enter, and a paste through one Write without Enter, its newlines in it. A paste is never
+// typed as keys (each newline an Enter would send the lines before it): one longer than pasteMax (0: no limit known)
+// is refused, nothing of it typed. A paste whose end does not come within wsMaxMessage bytes is refused too.
 func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
 	ss, rest := strokes(append(in.pending, b...))
 	in.pending = rest
@@ -465,8 +463,9 @@ func mayHave(err error) error {
 	return fmt.Errorf("%s (%w)", mayHaveSent, err)
 }
 
-// typeStroke types s into pane (termInput.typeMsg). A text the terminal refused before sending (hc: no text without
-// Enter) goes as its characters' keys; any other Write error is mayHaveSent, never typed again.
+// typeStroke types s into pane (termInput.typeMsg). A text or paste the terminal refused before sending (port.Unsent:
+// hc's, one it cannot type whole) is said as refused, nothing of it typed; any other Write error is mayHaveSent. Either
+// way it is never typed again as keys: a paste's newlines would each be an Enter, and a text could be there twice.
 func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, pasteMax int) error {
 	switch {
 	case len(s.Keys) > 0:
@@ -474,30 +473,15 @@ func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, 
 	case s.Paste && pasteMax > 0 && len(s.Text) > pasteMax:
 		return fmt.Errorf("a paste of %d bytes; this terminal takes at most %d whole: nothing pasted", len(s.Text),
 			pasteMax)
-	case s.Paste:
-		err := c.Write(ctx, pane, s.Text, false)
-		if err != nil && port.Unsent(err) {
-			return fmt.Errorf("the paste was refused, nothing of it typed (a paste goes whole, never as keys): %w", err)
-		}
-		return mayHave(err)
 	}
 	err := c.Write(ctx, pane, s.Text, false)
-	if err == nil {
+	switch {
+	case err == nil:
 		return nil
+	case port.Unsent(err) && s.Paste:
+		return fmt.Errorf("the paste was refused, nothing of it typed (a paste goes whole, never as keys): %w", err)
+	case port.Unsent(err):
+		return fmt.Errorf("the text was refused, nothing of it typed: %w", err)
 	}
-	if !port.Unsent(err) {
-		return mayHave(err) // typed again as keys, it could be there twice
-	}
-	var keys []string
-	for _, r := range s.Text {
-		if r == ' ' {
-			keys = append(keys, port.KeySpace)
-		} else {
-			keys = append(keys, string(r))
-		}
-	}
-	if kerr := c.SendKeys(ctx, pane, keys...); kerr != nil {
-		return errors.Join(err, kerr)
-	}
-	return nil
+	return mayHave(err)
 }

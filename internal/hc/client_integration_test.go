@@ -138,3 +138,50 @@ func TestRealCore(t *testing.T) {
 		t.Errorf("Pane after the stop = %v, want NotRunning", err)
 	}
 }
+
+// Against a real hc, Write without submit types through an attach: a program with bracketed paste on gets a text
+// exact (its capital, no Enter after it) and a text with a newline as one bracketed paste, its newline a CR; a
+// program with it off gets no text with a newline (port.Unsent).
+func TestRealCoreWriteBare(t *testing.T) {
+	env, run := realCore(t)
+	ctx := context.Background()
+	cl := &hc.Client{Path: hc.SocketPath(func(k string) (string, bool) { v, ok := env[k]; return v, ok })}
+	start := func(script string) string {
+		t.Helper()
+		var made struct {
+			Address string `json:"address"`
+		}
+		out := run("run", "--bg", "--json", "--no-parent", "--keep", "--", "/bin/sh", "-c", script)
+		if err := json.Unmarshal([]byte(out), &made); err != nil || made.Address == "" {
+			t.Fatalf("hc run: %q, %v", out, err)
+		}
+		return made.Address
+	}
+	// head takes the 19 bytes of the two writes, then od prints them: an Enter after the text would be one more.
+	paste := start(`printf '\033[?2004h'; stty raw -echo; printf 'ready\r\n'; head -c 19 | od -An -c; sleep 30`)
+	plain := start(`stty raw -echo; printf 'ready\r\n'; sleep 30`)
+	screen := func(pane, want string) string {
+		t.Helper()
+		var text string
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
+			text, _ = cl.Screen(ctx, pane, 0)
+			if strings.Contains(strings.Join(strings.Fields(text), ""), want) {
+				return text
+			}
+		}
+		t.Fatalf("%s's screen never showed %q: %q", pane, want, text)
+		return ""
+	}
+	screen(paste, "ready")
+	screen(plain, "ready")
+	if err := cl.Write(ctx, paste, "Ab c", false); err != nil {
+		t.Fatalf("Write of a text = %v", err)
+	}
+	if err := cl.Write(ctx, paste, "X\nY", false); err != nil {
+		t.Fatalf("Write of a text with a newline = %v", err)
+	}
+	screen(paste, `Abc033[200~X\rY033[201~`)
+	if err := cl.Write(ctx, plain, "X\nY", false); !port.Unsent(err) {
+		t.Errorf("Write of a text with a newline to a program with no bracketed paste = %v, want port.Unsent", err)
+	}
+}

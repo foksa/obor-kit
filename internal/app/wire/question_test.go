@@ -2,31 +2,13 @@ package wire
 
 import (
 	"testing"
-
-	"obor/internal/agents"
 )
 
-// OwnAnswer by table: a lead's own answer goes to any question of a kind whose walk can type it; never to a lane worker;
-// not to Claude's multi-select (its text bare) on an Enter-only terminal.
+// OwnAnswer by table: a lead's own answer goes to a question; never a lane worker's.
 func TestOwnAnswer(t *testing.T) {
-	claude := agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true, MultiLeave: agents.MultiLeaveSubmit}
-	agy := agents.DialogFacts{Digits: true, FreeOpens: true, MultiLeave: agents.MultiLeaveEnter}
-	for _, c := range []struct {
-		name             string
-		class            string
-		facts            agents.DialogFacts
-		multi, enterOnly bool
-		own              bool
-	}{
-		{"a lead, Claude's single choice", RoleLead, claude, false, false, true},
-		{"a lead, Claude's multi-select", RoleLead, claude, true, false, true},
-		{"a worker", RoleWorker, claude, false, false, false},
-		{"Claude's multi-select on an Enter-only terminal", RoleLead, claude, true, true, false},
-		{"Claude's single choice on an Enter-only terminal", RoleLead, claude, false, true, true},
-		{"agy's multi-select on an Enter-only terminal", RoleLead, agy, true, true, true},
-	} {
-		if got := OwnAnswer(c.class, c.facts, c.multi, c.enterOnly); got != c.own {
-			t.Errorf("%s: OwnAnswer = %v, want %v", c.name, got, c.own)
+	for class, own := range map[string]bool{RoleLead: true, RoleWorker: false} {
+		if got := OwnAnswer(class); got != own {
+			t.Errorf("OwnAnswer(%s) = %v, want %v", class, got, own)
 		}
 	}
 }

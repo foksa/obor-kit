@@ -13,7 +13,6 @@ import (
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/terminal"
 )
 
 // The walk's pacing: at most walkActions actions, the screen read every walkPoll after an action until it took, and
@@ -93,7 +92,6 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 		return "", refusal(wire.AnswerGone, fmt.Sprintf("answer: %s's screen shows no question dialog its kind (%s) "+
 			"reads: nothing is sent (obor read %s shows it)", c.Agent, Dash(pane.Agent), c.Agent))
 	}
-	enterOnly := terminalEnterOnly(fx)
 	act.Typed = seen.Typed // a text goes after the row's own text at the start
 	var asked []agents.AskedQuestion
 	keeps := held.Held != 0 && !agents.MarksSteps(seen) // a record only where the tab row marks no step answered
@@ -109,7 +107,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 	}
 	_, takes := agents.ActionKey(facts, seen, asked, act)
 	switch {
-	case act.Name == agents.ActionText && (!takes || !wire.OwnAnswer(call.class, facts, seen.Multi, enterOnly)):
+	case act.Name == agents.ActionText && (!takes || !wire.OwnAnswer(call.class)):
 		return "", refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's question takes no own answer on its screen now "+
 			"(%s on %s): nothing is sent", c.Agent, Dash(pane.Agent), fx.Cfg.TerminalKind()))
 	case !takes:
@@ -122,7 +120,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 				"would send it without one: nothing is sent", c.Agent, step, act.Name))
 		}
 	}
-	wk := &walk{rd: rd, r: r, k: k, facts: facts, pane: w.Pane.ID, asked: asked, act: act, from: seen, enter: enterOnly,
+	wk := &walk{rd: rd, r: r, k: k, facts: facts, pane: w.Pane.ID, asked: asked, act: act, from: seen,
 		mark: a.markSent}
 	sent, why, err := wk.run(ctx, seen)
 	if err != nil {
@@ -171,12 +169,6 @@ func walkKind(fx *Loop, name string) (agents.Kind, agents.DialogFacts) {
 	return k, k.Caps().Dialog.Question
 }
 
-// terminalEnterOnly: fx's terminal types text only with Enter (terminal.Descriptor.EnterOnly).
-func terminalEnterOnly(fx *Loop) bool {
-	t, ok := terminal.Of(fx.Cfg.TerminalKind())
-	return ok && t.EnterOnly
-}
-
 // walk is one walk of a question dialog toward one keys-face action (agents.ActionKey): the pane's reads, the terminal
 // that answers, the agent's kind and its question facts, the pane, the question serve holds for the agent (asked; nil:
 // none, as for an old session or a lost record), the action and the read it began on (from), until the action's own
@@ -192,7 +184,6 @@ type walk struct {
 	act   agents.QuestionAct
 	from  agents.ScreenQuestion
 	steps []agents.ScreenQuestion
-	enter bool                // the terminal types text only with Enter (terminal.Descriptor.EnterOnly)
 	mark  func(string) func() // notes a send into the pane before it goes, undone when it went nowhere (App.markSent)
 }
 
@@ -232,16 +223,6 @@ func (wk *walk) send(ctx context.Context, send port.AnswerSend, check port.Answe
 	return went, err
 }
 
-// next is the action's key on read cur, a text with Enter on a terminal that types text only with it (a box's text: its
-// Enter, the rule's next key, goes with it; a text that must go in bare is never offered there, wire.OwnAnswer).
-func (wk *walk) next(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
-	act, ok := agents.ActionKey(wk.facts, cur, wk.asked, wk.act)
-	if wk.enter && act.Text != "" {
-		act.Enter = true
-	}
-	return act, ok
-}
-
 // run walks the dialog from seen toward the walk's action, within wire.AnswerWalkBound: per key, the action's rule on
 // the last read (agents.ActionKey, from the read as it is), sent through the Answerer, whose check is its own read
 // holding the same decisions as the read the key was chosen on (agents.SameDecision: step, ticks, own text, free row,
@@ -260,7 +241,7 @@ func (wk *walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, 
 	defer cancel()
 	cur := seen
 	for {
-		act, ok := wk.next(cur)
+		act, ok := agents.ActionKey(wk.facts, cur, wk.asked, wk.act)
 		switch {
 		case !ok:
 			return sent, wk.why("the screen shows the dialog in a state the walk cannot go on from"), nil
@@ -277,7 +258,7 @@ func (wk *walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, 
 			if !ok || !agents.SameDecision(was, now) {
 				return errMoved
 			}
-			if again, same := wk.next(now); !same || again != act {
+			if again, same := agents.ActionKey(wk.facts, now, wk.asked, wk.act); !same || again != act {
 				return errMoved
 			}
 			return nil
