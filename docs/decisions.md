@@ -9,6 +9,18 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, trial 5): **needs-you agents show in the sidebar** under the project's Lead item, only while they
+  need the owner, one click to resolve ("so I can click on it and resolve it right away"). This narrows the 12-05
+  "only a Lead link" decision: agents that need nothing still stay off the sidebar. Trial defaults (owner took the
+  designer's and advisor's recommendations): projects that are not shown list their needs-you agents under their own
+  row; the why word comes from what serve already holds (a proven question, else the dialog note's type).
+- 2026-12-07 (owner, trial 5): **the keys face moves on by Enter**: "If on single choice enter moves to next screen it
+  should behave same on multi choice with space to toggle"; an own answer's Send moves on, and nothing leaves Back or
+  Next dead after it; Submit never sends a dialog with a question skipped. Trial defaults (lead, on the designer and
+  advisor `docs/research/answer-rebuild-advice.md` revision b): Enter on an unanswered single choice picks the
+  highlighted row, on an answered one it is Next; the page's arrow keys are the back/next actions, raw keys only under
+  More keys; the unanswered check covers every action that closes the dialog; agy's own answer on a multi-select
+  before the last question stays not offered.
 - 2026-12-07 (owner, answer-rebuild questions): **the terminal always shows the agent's question**: "I don't want to
   have to move from terminal to web to answer". So no hook holds a question away from the terminal; every kind
   (Claude included) answers on the keys path (the question shown in the terminal, the web's answer typed as keys).

@@ -643,3 +643,117 @@ claude, opencode and agy on herdr, hc and Rex.
 - **Texts to change that are the lead's**: `docs/design.md` (the agent-session API's row and answer verb, "Hooks"),
   `AGENTS.md`'s hook line, `docs/ui/agent-control.md` where this advice differs (N12's status, N16's actions, N17
   required, OpenCode's row of the path table).
+
+## Revision 2026-12-07 b: the owner-trial-5 additions
+
+Asked by the lead: check `docs/ui/agent-control.md` at 036743dd before tasks (the keys face's Enter, the own answer,
+the Submit check, the panel's end, needs-you agents in the sidebar, N16's additions, N18, open questions 2-4). This
+section adds to R4, R6 and R7 and supersedes nothing. Read: the design's diff, `internal/agents/{questionactions,
+questionkeys,question}.go`, `internal/app/{answerquestion,question}.go`, `internal/web/{rows,web}.go`,
+`web/src/ui/{AnswerPanel,ControlSlot}.svelte`, `web/src/lib/{question,dialog,fleet}.ts`, `web/src/App.svelte`,
+`tests/conformance/live_question.go`. Not done: no probe (read-only role), and the stale panel was not reproduced.
+
+### Verdict
+
+1. **The additions fit the one engine**, with no second road. Six rules need a change before tasks (H1-H6): each
+   leaves the owner with no working key, sends a dialog with a question skipped, or replaces an answer.
+2. **The stale "2 of 5" is not explained by the cause the design names** (H10). Its task starts by reproducing it.
+3. **Most of the new per-kind walks reduce to one cursor rule and one "this action closes the dialog" rule**
+   (S1, S2). With the cuts below, open question 2 shrinks to three Claude rows.
+4. **Five tasks**: two in Go, in order; three on the page, in parallel from the contract.
+
+### (a) Holes
+
+| # | What goes wrong | Where | Change |
+|---|---|---|---|
+| H1 | **Stuck.** Claude with the cursor on a free row that holds text: `choose`, `back` and a single choice's `next` are refused, and `text` is not offered either (it takes only an empty row). The design's fallback "Send stays live" is itself a walk nobody probed | `questionactions.go:160-166,179,209`, `questionkeys.go:216-229` | S1, and probe row 3. The spec says More keys stays live on every dialog serve reads: it is the floor in every state |
+| H2 | **Stuck on the main road.** After an own answer sent from the page, Back to that multi-select finds text in the row: `choose` and `back` are refused though the cursor is on an option row. The hazard is the cursor's row, not the row's text | `questionactions.go:160` (`typedRow`) | S1 |
+| H3 | **A skipped question is still sent.** agy has no last step: a digit or an own answer on its last single choice closes the dialog. The Submit check covers `submit` only, so Next on question 1, then a choice on the last one, repeats trial 5's defect 3 | design "Submit with a question unanswered"; `questionactions.go:183-197` | S2: the check sits on every action that closes the dialog |
+| H4 | **Submit refuses the question the owner is on.** The check reads the tab marks, and the mark of a multi-select the owner just ticked may still read `☐` until it is left (not known) | N16's addition | The step the read shows is judged by its own rows (a tick, an own text); only the other steps by their marks or serve's record |
+| H5 | **The last step's digit passes the check.** The key table gives 1-9 on the last step "the exit or confirm row's digit": `1` on Claude's Review is Submit answers, raw. Today the page presses nothing there | design's key table; `AnswerPanel.svelte:263-270`, `questionactions.go:108-111` | On the last step digits press nothing; confirm is `submit`, exits stay under More keys |
+| H6 | **Enter replaces an answer.** "Enter moves on everywhere", but on a single choice the owner went Back to, Enter picks the highlighted row, which need not be the answer given | design's key table, open question 3 | On a step that reads `answered: true`, Enter is `next`; a tap or digit changes the answer. Elsewhere Enter keeps the terminal's meaning |
+| H7 | **Enter picks a row the owner already left.** The highlight is the page's read, kept across frames; Enter straight after ↓ sends the old row's digit | `dialog.ts:249` (`marksOf`) | Enter and Space send nothing until the first screen event after an ↑ ↓ press from this page (the press line's rule). They act only when the highlighted row is one of the step's choices |
+| H8 | **A wrong "no answer" has no way out.** On OpenCode and agy nothing on screen marks a question answered, so a `false` from serve's record can be stale (answered later in the terminal) and Submit is refused each time | N16's addition | S3. The reason line names the floor: "… or press Enter under More keys to send it as it is" |
+| H9 | **agy's "Send and submit" before the last question has a condition serve cannot evaluate** ("every other question has an answer": agy draws no marks), and "a question serve cannot tell does not block" then lets it send the dialog from question 1 | design's agy row of "An own answer, then on" | S4 |
+| H10 | **The stale panel's named cause is not in the code.** `keptFor` gives `Infinity` only for a form's send, and the face is then the form. A question that left the row stays 3 s, a dropped read 2 s. A keys face that stays means the row stayed `blocked` with a `dialog.read`, or the page held a frozen row (the slot gets `stale` and the panel does not read it) | `ControlSlot.svelte:183,236-237`, `question.ts:282-286`, `AnswerPanel.svelte:134-147` | Task C's step 0: reproduce it and record which of the three it was. If the row stayed `blocked`, the fix is serve's and the page rule changes nothing |
+| H11 | **"Goes at once when the row leaves `blocked`" tears the panel down mid-dialog on agy.** herdr reads agy's open dialog as `working` for a moment; the reason line, More keys and the height go with the panel. It also contradicts R2's 3 s and R6's "blink" | `answerquestion.go:466-467,497-499` | At once only on a word: `asked` for this question, a `done` reply to a closing action from this page, or status idle or stopped. `working` with no word keeps today's bounded hold |
+| H12 | **Every chip ahead is amber on a fresh Claude dialog**: all its tabs read `☐` at the start | design's step strip | "–" only on steps before the one shown, and on the steps a refusal named |
+| H13 | **The sidebar reverses an owner decision that has no new line**, and N18's `permission` and `trust` "from the kind's dialog read" would add a screen read per blocked agent to every projects read | `docs/decisions.md:46-48`; `web.go:370-387` | A 12-07 decisions line before the task. `at` comes from what the status already holds: a proven held question, else the note's type (`agents.DialogOf`), else `dialog` |
+
+### (b) What to cut or simplify
+
+- **S1. One cursor rule in place of the "lift the cursor" walks.** On a kind whose free row takes typed text, a key
+  that would be typed there (a digit, ←, →) goes after Up while the cursor is on the free row: `digitKey`'s rule
+  (`questionkeys.go:161-166`, live `QST-claude-upfree`), extended to `back` and a single choice's `next`. `typedRow`
+  goes; an action is refused only where the cursor's row is not read. Claude's multi-select `next` needs nothing new
+  (Down from the free row reaches `Submit`). `text` into a row that holds text types after it: the walk carries the
+  row's text at its start, so the rule stays pure and the check names the same key again.
+- **S2. One predicate, `ActionCloses`** (pure, `internal/agents`): this action on this read ends the dialog. Three
+  readers: the unanswered check (H3), the read's new `closing` list (Send reads "Send and submit" when it holds
+  `text`), and Enter on a last multi-select. The page still decides nothing per kind.
+- **S3. The answered state without a second lifetime.** Claude: the tab marks alone, no record; that covers the
+  trial's report if it was Claude's (5 steps for 4 questions: a kind with a last step). OpenCode and agy: a record
+  on the held question (`heldQuestion`, so the same proof gate and the same end, memory only): per question `true`
+  when serve's `choose` or `text` ended there, `false` when serve's `next`, `back` or `go` left it with no tick, no
+  own text and no `true`. A walk's first read that shows another step than serve's last walk ended on clears it (the
+  terminal moved the dialog). No held question: marks or absent.
+- **S4. agy's own answer on a multi-select before the last question stays as today** (not offered,
+  `questionactions.go:168-169`), with the field's line. This is the one cut that defers designed behaviour; Next,
+  Back, the ticks and the terminal remain. It removes a probe and H9.
+- **S5. No Esc walk for an open box** (OpenCode, agy). Send stays live into the open box; Next and Back are not
+  offered, with the reason line "Its answer box is open in the terminal: Send, or close it there." Esc is the one key
+  that can end a whole dialog, and it stays the owner's press under More keys.
+- **S6. No "Tab if the step did not move"** on OpenCode: the act row's sequence already expects the own answer to
+  move on (`live_question.go:660-664`). A walk that does not move ends `partial` with its sentence, and Next is live.
+- **S7. `unanswered` carries the code only.** The page words the line and the Go to target from `read.steps` (the
+  first `answered: false`), the chips' own source, so line and chips cannot disagree. No `{step, label}`.
+- **S8. The panel is keyed by its dialog** (`{#key}` in the slot: the question's id, else the dialog's type and the
+  blocked spell's `since`), so every per-dialog state ends with the component. Today only the height and More keys
+  reset, and only on a question id (`AnswerPanel.svelte:173-180`).
+- **`go` stays**: one goal (back or forward until the step shows), listed in `actions` when the kind has both keys.
+  It is the first piece to cut if task B must shrink: Back and Next reach the step.
+
+### (c) Tasks, by files
+
+```
+dialog.read   steps[].answered: true | false | absent     actions: + "go"     closing: [actions that end the dialog now]
+POST answer   { action: "go", step }        done, partial, gone, busy, mismatch
+              a closing action              refused unanswered (nothing sent) while a step reads answered: false
+waiting[]     at: "question" | "permission" | "trust" | "dialog"
+```
+
+| Task | What | Files | After |
+|---|---|---|---|
+| **A** | The rule, pure. Step 0, live: the probe rows below. Then `text` ending at the next step, S1, `go`'s key, `ActionCloses`, the read's `answered`, `closing` and `go` | `internal/agents/{questionactions,questionkeys}.go` and their tests, `tests/conformance/live_question.go`, the captures | first |
+| **B** | The engine and the verb: the `go` goal, the unanswered check before the first key, S3's record, the wire's action and code, the CLI twin, the row's read | `internal/app/{answerquestion,question,answer}.go`, `internal/app/wire`, `cmd/obor`, `internal/web/rows.go`, `internal/testkit/term.go` | A |
+| **C** | When the dialog ends: step 0 reproduces H10; then H11's rule and S8 | `web/src/ui/ControlSlot.svelte`, `web/src/lib/question.ts`, one spec in `web/e2e/` | first |
+| **D** | The keys face: the key table (H5-H7), the chips (H12), the unanswered line with Go to, "Send and submit", the row-holds-text and open-box lines | `web/src/ui/AnswerPanel.svelte`, `web/src/lib/{dialog,console}.ts`, `web/src/client/{types,api}.ts`, `internal/web/e2e_test.go`, `web/e2e/keys.spec.ts` | starts at once from the contract; merges after B |
+| **E** | The sidebar with N18 | `internal/web/web.go`, `web/src/lib/fleet.ts` and its test, `web/src/App.svelte`, `web/src/client/types.ts` (`Waiting.at`) | first |
+
+A, C and E run in parallel, D beside them; B waits for A. Shared files: `types.ts` (D and E, different interfaces);
+C owns the slot and D the panel, and D owns `internal/web/e2e_test.go` (C's scenarios use the steps it has). Tests:
+A, rows in the `ActionKey`, `ActionEnd` and `QuestionRead` tables; B, one rig row per new reply and the record's
+rows; C, a row going idle mid-dialog drops the panel and a `working` blink keeps it; D, one e2e row per cell of the
+key table that changed; E, `fleet.ts` by table. Live before `task_done`: A its step 0; B the act rows for claude,
+opencode and agy with an own answer on the multi-select, a `go` and one `unanswered` refusal.
+
+**Open question 2, placed: step 0 of task A**, three Claude rows, since the same worker turns each result into a rule
+row and an action is offered only where its row passed:
+
+1. Single choice, text typed in the terminal's row: Up, then →. The step moves, the text stays, the tab reads `☐`.
+2. Multi-select, the cursor on the text row: Up, then ←.
+3. A text sent into a row that holds text: a single choice (answers with both), a multi-select (then Down, Enter).
+
+Two looks ride along and gate nothing: the tab's mark on a ticked multi-select before it is left (H4), and the
+cursor's row on return to an answered single choice (H6). If S4-S6 are not taken, the Esc rows (they must assert the
+dialog is still up, not only the text), agy's mid-dialog own answer and OpenCode's Tab come back, and the probes are
+a task of their own before A.
+
+**Open question 3**: keep the terminal's meaning on a single choice with no answer; `next` on an answered one (H6).
+**Open question 4**: listed, as recommended: the same read and one flag in the helper; it needs H13's decisions line.
+
+### Concern
+
+Each owner trial adds states times three kinds times a live probe to the keys face. S1 and S2 hold that to one fact
+per kind (where the cursor is, what closes the dialog); a new walk that needs its own probe per state is the signal
+to say "finish this one in the terminal" in the reason line instead.
