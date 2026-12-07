@@ -1,0 +1,30 @@
+
+     + Thought · 2.8s
+
+     → Asked 2 questions
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Which colour do you prefer?
+  ┃
+  ┃  1. Red
+  ┃     Red
+  ┃  2. Green
+  ┃     Green
+  ┃  3. Blue
+  ┃     Blue
+  ┃  4. Purple
+  ┃
+  ┃  ⇆ tab  enter confirm  esc close
+  ┃

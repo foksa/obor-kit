@@ -50,6 +50,8 @@ type sentCall struct {
 	Began   bool                `json:"began"`
 	Keys    []string            `json:"keys"`
 	Text    string              `json:"text"`
+	Action  string              `json:"action"`
+	Digit   int                 `json:"digit"`
 	// The question hook's question.
 	Question *wire.Question `json:"question"`
 }

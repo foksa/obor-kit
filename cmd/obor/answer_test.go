@@ -38,3 +38,50 @@ func TestAnswerRequest(t *testing.T) {
 		t.Errorf("request %+v, want the target pj-lead, keys down,4, the text, source cli, the owner's envelope", c)
 	}
 }
+
+// obor answer <agent> choose <digit> | text "<t>" | next | back | submit is one answer request per action: the target,
+// the action with its digit or text and no keys, source cli; serve's reply is printed. A malformed action is a usage
+// error that sends nothing.
+func TestAnswerActionRequest(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	home, serve := startFakeServe(t, p.Root, wire.Status{}, "ANSWERED pj-lead (next: 1 keys)", "")
+	env := []string{"OBOR_STATE_HOME=" + home}
+	for _, args := range [][]string{{"answer", "pj-lead", "choose"}, {"answer", "pj-lead", "choose", "0"},
+		{"answer", "pj-lead", "choose", "two"}, {"answer", "pj-lead", "text"}, {"answer", "pj-lead", "text", " "},
+		{"answer", "pj-lead", "next", "1"}, {"answer", "pj-lead", "submit", "--force"}} {
+		if rc, stdout, _ := run(t, p.Root, env, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor answer") {
+			t.Errorf("obor %q: exit %d, %q; want 1, FAIL usage", args, rc, stdout)
+		}
+	}
+	if _, n := serve.requests(); n != 0 {
+		t.Fatalf("a refused command sent %d requests", n)
+	}
+	for i, c := range []struct {
+		args         []string
+		action, text string
+		digit        int
+	}{
+		{[]string{"choose", "2"}, "choose", "", 2},
+		{[]string{"text", "Kiwi pie"}, "text", "Kiwi pie", 0},
+		{[]string{"next"}, "next", "", 0},
+		{[]string{"back"}, "back", "", 0},
+		{[]string{"submit"}, "submit", "", 0},
+	} {
+		rc, stdout, _ := run(t, p.Root, env, append([]string{"answer", "pj-lead"}, c.args...)...)
+		if rc != 0 || stdout != "ANSWERED pj-lead (next: 1 keys)\n" {
+			t.Fatalf("obor answer pj-lead %q: exit %d, %q; want serve's reply", c.args, rc, stdout)
+		}
+		calls, _ := serve.requests()
+		if len(calls) != i+1 || serve.sentMethods()[i] != wire.MethodAnswer {
+			t.Fatalf("requests %+v (methods %q), want one answer more", calls, serve.sentMethods())
+		}
+		if got := calls[i]; got.Agent != "pj-lead" || got.Action != c.action || got.Digit != c.digit ||
+			got.Text != c.text || len(got.Keys) != 0 || got.Source != wire.PromptCLI || got.Role != "" ||
+			got.CallID == "" {
+			t.Errorf("obor answer pj-lead %q: request %+v, want action %s, digit %d, text %q, no keys, source cli",
+				c.args, got, c.action, c.digit, c.text)
+		}
+	}
+}

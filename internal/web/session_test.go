@@ -254,6 +254,12 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 }
 
+// withoutRead is d without its keys-face read (RowDialog.Read): the fields a dialog's type and free-text choice set.
+func withoutRead(d RowDialog) RowDialog {
+	d.Read = nil
+	return d
+}
+
 // dialogFrames is Claude's herdr screens at a question and at a permission dialog, by type, and the dialog each is
 // as a stream's status row of the lead (which may answer with a text) carries it.
 func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDialog) {
@@ -272,8 +278,8 @@ func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDi
 
 // TestStreamDialogFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr) takes the
 // dialog's type from the poll's own screen read: the terminal's frames alternate between a question and a permission
-// dialog, and each poll's status names the dialog of the screen event that follows it (one frame), with a single
-// terminal read per poll.
+// dialog, and each poll's status names the dialog of the screen event that follows it (one frame), the question's with
+// the keys face's read of that frame (dialog.read) and the permission's with none, with a single terminal read per poll.
 func TestStreamDialogFromThePollsScreen(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -306,9 +312,19 @@ func TestStreamDialogFromThePollsScreen(t *testing.T) {
 			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
 		}
 		row, text := statusRow(t, st), screenText(t, sc).Text
-		if row.Dialog == nil || frames[row.Dialog.Type] != text || *row.Dialog != want[row.Dialog.Type] {
+		if row.Dialog == nil || frames[row.Dialog.Type] != text || withoutRead(*row.Dialog) != want[row.Dialog.Type] {
 			t.Errorf("poll %d: status dialog %+v, want the dialog of the screen sent after it (%q first)", poll,
 				row.Dialog, strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
+			continue
+		}
+		// the question's read from the same frame (choose and the lead's own answer among its actions); none at the
+		// permission dialog, which has no reader
+		switch read := row.Dialog.Read; {
+		case row.Dialog.Type == "question" && (read == nil || !slices.Contains(read.Actions, agents.ActionChoose) ||
+			!slices.Contains(read.Actions, agents.ActionText) || len(read.Choices) == 0):
+			t.Errorf("poll %d: the question's read %+v, want its choices with choose and text offered", poll, read)
+		case row.Dialog.Type == "permission" && read != nil:
+			t.Errorf("poll %d: the permission dialog's read %+v, want none", poll, read)
 		}
 	}
 	// Each poll reads the rows before the screen, and the start's rows read has no screen: one terminal read a poll is
@@ -475,6 +491,68 @@ func TestQuestionOfPerCapture(t *testing.T) {
 	}
 }
 
+// TestDialogReadConstructedCases (RV-350): the row's read of Claude's last step with no record has the tab row's steps
+// and the last one shown (no record places it at step 1 with no tabs), the same last step with the record; OpenCode's
+// question with custom answers off (its last option drawn where the free row would be) read with the record lists that
+// option as a choice and offers no text, read with none keeps the reader's free row and offers no choose to its digit.
+func TestDialogReadConstructedCases(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg := p.Cfg()
+	lead := cfg.AgentName("lead", "")
+	if lead == "" {
+		t.Fatal("precondition: the config names a lead")
+	}
+	capture := func(file string) string {
+		b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	var lines []string
+	for _, l := range strings.Split(capture("opencode-textone-0-open.txt"), "\n") {
+		if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
+			lines = append(lines, l)
+		}
+	}
+	ownOff := strings.Join(lines, "\n")
+	colour := wire.QuestionItem{Header: "Colour", Question: "Which colour do you prefer?",
+		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}
+	fruits := wire.QuestionItem{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
+		Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}
+	both := &wire.Question{ID: "toolu_keys", Questions: []wire.QuestionItem{colour, fruits}}
+	one := &wire.Question{ID: "que_one", Questions: []wire.QuestionItem{colour}}
+	readAt := func(kind, screen string, held *wire.Question) *agents.DialogRead {
+		t.Helper()
+		v := leadAt(lead)("blocked", "")
+		v.Agents[0].Agent, v.Agents[0].Question = kind, held
+		d := dialogOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, "blocked", "",
+			func() (string, error) { return screen, nil })
+		if d == nil || d.Read == nil {
+			t.Fatalf("%s: dialog %+v, want a question's read", kind, d)
+		}
+		return d.Read
+	}
+	for _, held := range []*wire.Question{nil, both} {
+		r := readAt("claude", capture("claude-keys-6-enter.txt"), held)
+		if len(r.Steps) != 3 || r.Step != 3 || !slices.Contains(r.Actions, agents.ActionSubmit) {
+			t.Errorf("Claude's last step, record %v: steps %+v, step %d, actions %v; want three steps, the third "+
+				"shown, submit offered", held != nil, r.Steps, r.Step, r.Actions)
+		}
+	}
+	held := readAt("opencode", ownOff, one)
+	if len(held.Choices) != 3 || held.Choices[2].Free || held.Choices[2].Label != "Blue" ||
+		slices.Contains(held.Actions, agents.ActionText) {
+		t.Errorf("OpenCode custom answers off, held: %+v; want Blue as the third choice, no free row, no text", held)
+	}
+	bare := readAt("opencode", ownOff, nil)
+	if len(bare.Choices) != 3 || !bare.Choices[2].Free {
+		t.Errorf("OpenCode custom answers off, no record: %+v; want the reader's free row kept", bare)
+	}
+}
+
 // TestAgentRowAsked: how an agent's posted question ended, as serve's status entry carries it, is on its list row (no
 // screen read needed); an entry with none gives a row with none.
 func TestAgentRowAsked(t *testing.T) {
@@ -632,7 +710,7 @@ func TestStreamFreeChoiceUnderANote(t *testing.T) {
 		if st.name != "status" {
 			t.Fatalf("%s: first event %s, want status", file, st.name)
 		}
-		if row := statusRow(t, st); row.Dialog == nil || *row.Dialog != want {
+		if row := statusRow(t, st); row.Dialog == nil || withoutRead(*row.Dialog) != want {
 			t.Errorf("%s: status dialog %+v, want %+v", file, row.Dialog, want)
 		}
 	}

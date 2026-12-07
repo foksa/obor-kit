@@ -1,0 +1,24 @@
+  first "Which colour do you prefer?" (header "Colour", single choice, exactly
+  the options Red, Green and Blue); second "Which fruits do you like?" (header
+  "Fruits", a multiple-choice question that allows selecting more than one
+  option, multiSelect: true, exactly the options Apple, Banana and Cherry). Do
+  not answer them yourself. After my answers, reply with only the letters Q1A,
+  then the colour in capitals, a hyphen, and every fruit I chose or typed in
+  capitals joined by a plus sign, with no spaces.
+────────────────────────────────────────────────────────────────────────────────
+←  ☐ Colour  ☐ Fruits  ✔ Submit  →
+
+Which fruits do you like?
+
+❯ 1. [ ] Apple
+         Apple
+  2. [ ] Banana
+         Banana
+  3. [ ] Cherry
+         Cherry
+  4. [ ] Type something
+     Submit
+────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

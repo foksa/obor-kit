@@ -1,0 +1,315 @@
+package app_test
+
+import (
+	"reflect"
+	"strings"
+	"testing"
+
+	"obor/internal/agents"
+	"obor/internal/app/event"
+	"obor/internal/app/port"
+	"obor/internal/app/wire"
+	"obor/internal/testkit"
+)
+
+// answerAction is a keys-face action on agent's dialog (obor web's {action}, obor answer <agent> <action>).
+func (r *loopRig) answerAction(callID, agent string, act agents.QuestionAct) (string, error) {
+	return r.ask(&wire.AnswerReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: agent, CallID: callID}, Action: act.Name,
+		Digit: act.Digit, Text: act.Text, Source: wire.PromptWeb})
+}
+
+// probeFrames are question probe captures as frames, each status "" (kept) but a name's after a `=` (name=idle); a
+// name after `ownoff:` is an OpenCode capture with its free row's line left out (custom answers off: a question that
+// allows no own answer, its last option where the free row would be).
+func probeFrames(t *testing.T, names ...string) []testkit.Frame {
+	t.Helper()
+	var fs []testkit.Frame
+	for _, n := range names {
+		n, ownOff := strings.CutPrefix(n, "ownoff:")
+		name, status, _ := strings.Cut(n, "=")
+		f := probeFrame(t, name, status)
+		if ownOff {
+			var lines []string
+			for _, l := range strings.Split(f.Screen, "\n") {
+				if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
+					lines = append(lines, l)
+				}
+			}
+			f.Screen = strings.Join(lines, "\n")
+		}
+		fs = append(fs, f)
+	}
+	return fs
+}
+
+// One walk engine runs each keys-face action from the read as it is, with the question serve holds or with none, each
+// key decided on the screen the last one left, until the action's own end: next and back when another step shows,
+// choose when the step moves on (a single choice) or the row's tick changes (a multi-select; Up first off Claude's free
+// row), text once a multi-select holds it or the step moves on (agy's box: its digit, the text, Enter), submit when the
+// dialog closes (Claude: Down to Submit, Enter, Enter at the review).
+func TestAnswerActionWalks(t *testing.T) {
+	t.Parallel()
+	colourOne := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
+	claudeOne := &wire.Question{ID: "toolu_q", Questions: colourFruits("toolu_q").Questions[:1]}
+	for _, c := range []struct {
+		name, kind string
+		held       *wire.Question
+		frames     []string
+		act        agents.QuestionAct
+		reply      string
+		sent       string
+	}{
+		{"next, held", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-0-open.txt",
+			"claude-rightleft-1-right.txt"}, agents.QuestionAct{Name: agents.ActionNext},
+			"ANSWERED pj-rev (next: 1 keys)", "keys right"},
+		{"next, no record", "claude", nil, []string{"claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt"},
+			agents.QuestionAct{Name: agents.ActionNext}, "ANSWERED pj-rev (next: 1 keys)", "keys right"},
+		{"choose toggles a tick", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-1-right.txt",
+			"claude-rightleft-2-1.txt"}, agents.QuestionAct{Name: agents.ActionChoose, Digit: 1},
+			"ANSWERED pj-rev (choose: 1 keys)", "keys 1"},
+		{"back", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-2-1.txt", "claude-rightleft-3-left.txt"},
+			agents.QuestionAct{Name: agents.ActionBack}, "ANSWERED pj-rev (back: 1 keys)", "keys left"},
+		{"choose answers a single choice", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-3-left.txt",
+			"claude-rightleft-4-2.txt"}, agents.QuestionAct{Name: agents.ActionChoose, Digit: 2},
+			"ANSWERED pj-rev (choose: 1 keys)", "keys 2"},
+		{"choose off the free row", "claude", claudeOne, []string{"claude-upfree-1-down3.txt", "claude-upfree-2-up.txt",
+			"claude-upfree-3-2.txt=idle"}, agents.QuestionAct{Name: agents.ActionChoose, Digit: 2},
+			"ANSWERED pj-rev (choose: 2 keys)", "keys up | keys 2"},
+		{"text into a multi-select", "claude", colourFruits("toolu_q"), []string{"claude-keys-3-3.txt",
+			"claude-keys-4-text.txt"}, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"},
+			"ANSWERED pj-rev (text: 1 keys)", "write Kiwi"},
+		{"text through agy's box, no record", "agy", nil, []string{"agy-writein-0-open.txt", "agy-writein-1-4.txt",
+			"agy-writein-2-text.txt", "agy-writein-3-enter.txt=working"},
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, "ANSWERED pj-rev (text: 3 keys)",
+			"keys 4 | write Purple | keys enter"},
+		{"text through agy's box, held", "agy", colourOne, []string{"agy-writein-0-open.txt", "agy-writein-1-4.txt",
+			"agy-writein-2-text.txt", "agy-writein-3-enter.txt=working"},
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, "ANSWERED pj-rev (text: 3 keys)",
+			"keys 4 | write Purple | keys enter"},
+		{"submit from the last question", "claude", colourFruits("toolu_q"), []string{"claude-keys-4-text.txt",
+			"claude-keys-5-down.txt", "claude-keys-6-enter.txt", "claude-keys-7-enter2.txt=idle"},
+			agents.QuestionAct{Name: agents.ActionSubmit}, "ANSWERED pj-rev (submit: 3 keys)",
+			"keys down | keys enter | keys enter"},
+		{"submit at the review, held", "claude", colourFruits("toolu_q"), []string{"claude-keys-6-enter.txt",
+			"claude-keys-7-enter2.txt=idle"}, agents.QuestionAct{Name: agents.ActionSubmit},
+			"ANSWERED pj-rev (submit: 1 keys)", "keys enter"},
+		{"submit at the review, no record", "claude", nil, []string{"claude-keys-6-enter.txt",
+			"claude-keys-7-enter2.txt=idle"}, agents.QuestionAct{Name: agents.ActionSubmit},
+			"ANSWERED pj-rev (submit: 1 keys)", "keys enter"},
+		{"choose the last option, custom answers off, held", "opencode", colourOne, []string{
+			"ownoff:opencode-textone-0-open.txt", "opencode-textone-3-enter.txt=working"},
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}, "ANSWERED pj-rev (choose: 1 keys)", "keys 3"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, c.held, probeFrames(t, c.frames...)...)
+				if reply, err := r.answerAction("a1", "pj-rev", c.act); err != nil || reply != c.reply {
+					t.Fatalf("%s: %q, %v; want %q", c.act.Name, reply, err, c.reply)
+				}
+				if s := strings.Join(r.sentInto("w1:p6"), " | "); s != c.sent {
+					t.Errorf("sent into w1:p6: %q; want %q", s, c.sent)
+				}
+			})
+		})
+	}
+}
+
+// An action's fact records the action, its digit and its text's length (never the text), the outcome and the reply;
+// its call id repeated gets the stored reply and sends nothing again.
+func TestAnswerActionFact(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-3-3.txt",
+			"claude-keys-4-text.txt")...)
+		const want = "ANSWERED pj-rev (text: 1 keys)"
+		act := agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}
+		if reply, err := r.answerAction("a1", "pj-rev", act); err != nil || reply != want {
+			t.Fatalf("text: %q, %v; want %q", reply, err, want)
+		}
+		wantFact := event.OwnerAnswer{From: "owner", Agent: "pj-rev", Pane: "w1:p6", Action: agents.ActionText, Len: 4,
+			Outcome: wire.AnswerDone, Source: wire.PromptWeb, Call: "a1", Reply: want}
+		if f := r.ownerAnswers(); len(f) != 1 || !reflect.DeepEqual(f[0], wantFact) {
+			t.Errorf("owner.answer facts %+v; want one %+v", f, wantFact)
+		}
+		for _, rec := range r.records() {
+			if strings.Contains(string(rec.Data), "Kiwi") {
+				t.Errorf("the log holds the action's text: %s %s", rec.Step, rec.Data)
+			}
+		}
+		if again, err := r.answerAction("a1", "pj-rev", act); err != nil || again != want {
+			t.Errorf("the repeated call: %q, %v; want the stored reply %q", again, err, want)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 1 {
+			t.Errorf("the repeated call sent again: %q", s)
+		}
+	})
+}
+
+// An action is refused before any key, nothing sent and nothing recorded: gone (the pane not blocked; a screen with
+// no question dialog its kind reads), no_text (a text where the screen takes none: Claude's review; the row's own rule:
+// a multi-select's bare text on hc), mismatch (an action the read does not take: back on the first question; a kind
+// with no question reader; with no record, OpenCode's last option where custom answers are off, read as its free row),
+// worker (a text to a lane worker).
+func TestAnswerActionRefused(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, kind, agent, status, screen string
+		frames                            []string
+		edits                             []func(map[string]any)
+		act                               agents.QuestionAct
+		code, why                         string
+		noRecord                          bool
+	}{
+		{name: "the pane not blocked", kind: "claude", agent: "pj-rev", status: "working",
+			frames: []string{"claude-rightleft-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionNext},
+			code: wire.AnswerGone, why: "answer: pj-rev waits at no question (pane w1:p6 working): nothing is sent"},
+		{name: "no question on screen", kind: "claude", agent: "pj-rev", screen: "claude-herdr-permission.txt",
+			act: agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}, code: wire.AnswerGone,
+			why: "answer: pj-rev's screen shows no question dialog its kind (claude) reads: nothing is sent " +
+				"(obor read pj-rev shows it)"},
+		{name: "text at the review", kind: "claude", agent: "pj-rev", frames: []string{"claude-keys-6-enter.txt"},
+			act: agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.AnswerNoText,
+			why: "answer: pj-rev's question takes no own answer on its screen now (claude on herdr): nothing is sent"},
+		{name: "a bare text on hc", kind: "claude", agent: "pj-rev", frames: []string{"claude-keys-3-3.txt"},
+			edits: []func(map[string]any){testkit.Set("project.terminal", "hc")},
+			act:   agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.AnswerNoText,
+			why: "answer: pj-rev's question takes no own answer on its screen now (claude on hc): nothing is sent"},
+		{name: "back on the first question", kind: "claude", agent: "pj-rev",
+			frames: []string{"claude-rightleft-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionBack},
+			code: wire.AnswerMismatch, why: "answer: pj-rev's dialog does not take back on its screen now: nothing is " +
+				"sent (obor read pj-rev shows it)"},
+		{name: "a kind with no reader", kind: "codex", agent: "pj-rev", screen: "codex-hc-question.txt",
+			act: agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}, code: wire.AnswerMismatch,
+			why: "answer: pj-rev's kind (codex) reads no question dialog: nothing is sent (obor answer pj-rev <key>… " +
+				"answers it)"},
+		{name: "a text to a worker", kind: "claude", agent: "pj-l-01", frames: []string{"claude-keys-3-3.txt"},
+			act: agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.PromptWorker},
+		{name: "the last option, custom answers off, no record", kind: "opencode", agent: "pj-rev", noRecord: true,
+			frames: []string{"ownoff:opencode-textone-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionChoose,
+				Digit: 3}, code: wire.AnswerMismatch, why: "answer: pj-rev's dialog does not take choose on its screen " +
+				"now: nothing is sent (obor read pj-rev shows it)"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				held := colourFruits("toolu_q")
+				if c.noRecord {
+					held = nil
+				}
+				r := questionRigOn(t, c.edits, c.kind, held, probeFrames(t, c.frames...)...)
+				if c.screen != "" {
+					r.setScreen("w1:p6", dialogSample(t, c.screen))
+				}
+				if c.status != "" {
+					r.setPane("w1:p6", func(p *port.Pane) { p.Status = c.status })
+				}
+				_, err := r.answerAction("a1", c.agent, c.act)
+				if refusalCode(err) != c.code || c.why != "" && err.Error() != c.why {
+					t.Fatalf("%s: %v (code %q); want %q with %q", c.act.Name, err, refusalCode(err), c.code, c.why)
+				}
+				for _, pane := range []string{"w1:p6", "w1:p1"} {
+					if s := r.sentInto(pane); len(s) != 0 {
+						t.Errorf("a refused action sent into %s: %q", pane, s)
+					}
+				}
+				if f := r.ownerAnswers(); len(f) != 0 {
+					t.Errorf("a refused action recorded %+v", f)
+				}
+			})
+		})
+	}
+}
+
+// An action stops partial once keys went out: a key that does not take (no progress in walkWait), and submit that
+// reaches a question other than the one it began on (it never walks past a question it cannot see answered); the
+// reply is recorded with outcome partial.
+func TestAnswerActionPartial(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name   string
+		frames []string
+		act    agents.QuestionAct
+		reply  string
+		sent   string
+	}{
+		{"no progress", []string{"claude-rightleft-0-open.txt"}, agents.QuestionAct{Name: agents.ActionNext},
+			"PARTIAL pj-rev (next): next stopped: the screen showed no progress in 2s after action 1 (right)",
+			"keys right"},
+		{"submit at a question still open", []string{"claude-keys-3-3.txt", "claude-rightleft-3-left.txt"},
+			agents.QuestionAct{Name: agents.ActionSubmit},
+			"PARTIAL pj-rev (submit): submit stopped: question 1 is still open", "keys down"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, c.frames...)...)
+				if reply, err := r.answerAction("a1", "pj-rev", c.act); err != nil || reply != c.reply {
+					t.Fatalf("%s: %q, %v; want %q", c.act.Name, reply, err, c.reply)
+				}
+				if s := strings.Join(r.sentInto("w1:p6"), " | "); s != c.sent {
+					t.Errorf("sent into w1:p6: %q; want %q", s, c.sent)
+				}
+				if f := r.ownerAnswers(); len(f) != 1 || f[0].Outcome != wire.AnswerPartial || f[0].Reply != c.reply {
+					t.Errorf("owner.answer facts %+v; want one partial with the reply", f)
+				}
+			})
+		})
+	}
+}
+
+// pressBetween makes a press in the terminal between the walk's first and second key: once the first key went out and
+// the walk's poll read the pane (and then its screen, the frame the key left), the next read of the pane (the second
+// key's own read) finds the screen at frame, so that key's check sees a dialog other than the one it was decided on.
+func pressBetween(r *loopRig, frame testkit.Frame) {
+	panes := 0
+	r.tt.Before(func(c testkit.Call) error {
+		if c.Op != testkit.OpPane || c.Pane != "w1:p6" || len(r.tt.Calls(testkit.OpKeys)) != 1 {
+			return nil
+		}
+		if panes++; panes == 2 {
+			r.tt.SetScreen("w1:p6", frame.Screen)
+		}
+		return nil
+	})
+}
+
+// A press in the terminal between two of the walk's keys ends it partial, the second key never sent: the form's walk
+// (the owner ticks Apple after the colour's digit went in) and an action's (the owner moves the cursor back up after
+// submit's Down) alike.
+func TestAnswerPressBetweenKeysIsPartial(t *testing.T) {
+	t.Parallel()
+	t.Run("form", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := questionRig(t, "claude", colourFruits("toolu_q"), claudeWalk(t)...)
+			pressBetween(r, probeFrame(t, "claude-keys-2-1.txt", ""))
+			const want = "PARTIAL pj-rev (question toolu_q): not all answers went in: action 2 (1) at question 2 was " +
+				"not sent: the dialog moved since the screen was read"
+			if reply, err := r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi); err != nil || reply != want {
+				t.Fatalf("answer: %q, %v; want %q", reply, err, want)
+			}
+			if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 2" {
+				t.Errorf("sent into w1:p6: %q; want the first key alone", s)
+			}
+		})
+	})
+	t.Run("action", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-4-text.txt",
+				"claude-keys-5-down.txt", "claude-keys-6-enter.txt")...)
+			pressBetween(r, probeFrame(t, "claude-keys-4-text.txt", ""))
+			const want = "PARTIAL pj-rev (submit): submit stopped: action 2 (enter) was not sent: the dialog moved " +
+				"since the screen was read"
+			if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit}); err != nil ||
+				reply != want {
+				t.Fatalf("submit: %q, %v; want %q", reply, err, want)
+			}
+			if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys down" {
+				t.Errorf("sent into w1:p6: %q; want the first key alone", s)
+			}
+		})
+	})
+}

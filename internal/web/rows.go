@@ -84,12 +84,16 @@ type RowQuestionItem struct {
 // that choice holds text typed in the terminal (typed); and what the owner's answer may send there: a digit alone
 // chooses and confirms (digits), text with Enter reaches the free-text choice (text: the kind's fact where the screen
 // shows one, never for a lane worker, which takes keys only). With no type both are false: the page shows the keypad.
+// Read, on a stream's status row at a question dialog its kind's reader reads, is the keys face's read of it
+// (agents.DialogRead: steps, step, choices, the actions it takes now, exits; dialogOf); absent where the kind has no
+// reader (Codex) or the dialog is no question.
 type RowDialog struct {
-	Type   string `json:"type"`
-	Free   int    `json:"free,omitempty"`
-	Typed  bool   `json:"typed,omitempty"`
-	Digits bool   `json:"digits"`
-	Text   bool   `json:"text"`
+	Type   string             `json:"type"`
+	Free   int                `json:"free,omitempty"`
+	Typed  bool               `json:"typed,omitempty"`
+	Digits bool               `json:"digits"`
+	Text   bool               `json:"text"`
+	Read   *agents.DialogRead `json:"read,omitempty"`
 }
 
 // waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
@@ -227,7 +231,8 @@ func canOf(role string, cfg *config.Config) Can {
 // row's role class and the kind serve's pane status names for agent: its type from the note, else from the kind's rule
 // on the screen screen reads, its free-text choice from that screen (nil: none is read: the note's type alone, no
 // free-text choice), and what the owner's answer may send there (a lane worker
-// never a text); a kind serve names none of, or the config does not know, takes neither.
+// never a text); a kind serve names none of, or the config does not know, takes neither. On a question dialog its
+// kind's reader reads on that screen, read is the keys face's read of it (readOf).
 func dialogOf(read view.Rows, agent, class, status, note string, screen func() (string, error)) *RowDialog {
 	if status != "blocked" {
 		return nil
@@ -237,7 +242,46 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 		k = found
 	}
 	d, facts := wire.DialogAnswer(class, k, note, screen)
-	return &RowDialog{Type: d.Type, Free: d.Free, Typed: d.Typed, Digits: facts.Digits, Text: facts.Text}
+	row := &RowDialog{Type: d.Type, Free: d.Free, Typed: d.Typed, Digits: facts.Digits, Text: facts.Text}
+	if d.Type == agents.DialogQuestion && screen != nil {
+		row.Read = readOf(read, agent, class, k, screen)
+	}
+	return row
+}
+
+// readOf is the keys face's read of the question dialog on the screen screen reads (agents.QuestionRead; nil: k has
+// no question reader, or it reads none there): its steps, the step shown, its choices, the actions it takes now and
+// its exits, by k's question facts, with the question serve holds for agent when it holds one (its words while the
+// screen shows one of its questions or its last step), and an own answer as the row's role class and the project's
+// terminal allow one (wire.OwnAnswer, read as at the last question: the key rule keeps a text off a multi-select
+// before it).
+func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (string, error)) *agents.DialogRead {
+	text, err := screen()
+	if err != nil {
+		return nil
+	}
+	seen, ok := agents.QuestionOnScreen(k, text)
+	if !ok {
+		return nil
+	}
+	var asked []agents.AskedQuestion
+	for _, a := range read.Project.Agents {
+		if a.Name == agent && a.Question != nil {
+			asked = a.Question.Asked()
+		}
+	}
+	facts := k.Caps().Dialog.Question
+	r := agents.QuestionRead(facts, seen, asked, wire.OwnAnswer(class, facts, seen.Multi, true, enterOnlyOf(read)))
+	return &r
+}
+
+// enterOnlyOf: read's project terminal types text only with Enter (terminal.Descriptor.EnterOnly).
+func enterOnlyOf(read view.Rows) bool {
+	if read.Config == nil {
+		return false
+	}
+	t, ok := terminal.Of(read.Config.TerminalKind())
+	return ok && t.EnterOnly
 }
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
@@ -272,10 +316,7 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 	if !ok || at < 0 || at == len(asked) && !proven && !agents.ReviewNames(seen, asked) {
 		return nil
 	}
-	enterOnly := false
-	if t, ok := terminal.Of(read.Config.TerminalKind()); ok {
-		enterOnly = t.EnterOnly
-	}
+	enterOnly := enterOnlyOf(read)
 	facts := k.Caps().Dialog.Question
 	row := &RowQuestion{ID: held.ID, Start: agents.QuestionAgrees(seen, held.Asked()),
 		Questions: make([]RowQuestionItem, 0, len(held.Questions))}

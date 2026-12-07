@@ -720,6 +720,42 @@ export interface RowDialog {
   typed?: boolean;
   digits: boolean;
   text: boolean;
+  read?: DialogRead; // a question dialog its kind's reader reads, on a stream's status row; absent: no reader (Codex)
+}
+
+// DialogRead is serve's read of a question dialog for the keys face: its steps in order (its questions, then its last
+// step where it has one), the step shown (1-based; absent: not known), the step's numbered rows, the actions it takes
+// now (each one the answer verb's {action}), and the rows that leave the dialog (pressed as their digit).
+export interface DialogRead {
+  steps?: ReadStep[];
+  step?: number;
+  choices?: ReadChoice[];
+  actions?: ("choose" | "text" | "next" | "back" | "submit")[];
+  exits?: QuestionRow[];
+}
+
+// ReadStep is one step of a DialogRead: its label ("": none known) and whether the frame marks it answered.
+export interface ReadStep {
+  label: string;
+  answered?: boolean;
+}
+
+// ReadChoice is one numbered row of a DialogRead: its digit, its label (the posted question's while serve holds it),
+// whether it is ticked, whether it is the free row, and its screen row (the highlight's place).
+export interface ReadChoice {
+  digit: number;
+  label: string;
+  ticked?: boolean;
+  free?: boolean;
+  row?: number;
+}
+
+// QuestionRow is one numbered row as the reader read it: its digit, its label, whether it is ticked and its screen row.
+export interface QuestionRow {
+  digit: number;
+  label: string;
+  ticked?: boolean;
+  row?: number;
 }
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's

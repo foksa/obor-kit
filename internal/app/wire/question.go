@@ -120,7 +120,18 @@ func QuestionPartial(agent, id, why string) string {
 	return fmt.Sprintf("PARTIAL %s (question %s): %s", agent, id, why)
 }
 
-// QuestionState is a question walk's reply read back: AnswerPartial and its why for QuestionPartial's, else AnswerDone.
+// ActionAnswered is a done action walk's reply (AnswerReq with Action): the agent, the action and how many keys went out.
+func ActionAnswered(agent, action string, keys int) string {
+	return fmt.Sprintf("ANSWERED %s (%s: %d keys)", agent, action, keys)
+}
+
+// ActionPartial is a partial action walk's reply: the agent, the action and why it stopped (a sentence the page shows).
+func ActionPartial(agent, action, why string) string {
+	return fmt.Sprintf("PARTIAL %s (%s): %s", agent, action, why)
+}
+
+// QuestionState is a question or action walk's reply read back: AnswerPartial and its why for QuestionPartial's and
+// ActionPartial's, else AnswerDone.
 func QuestionState(reply string) (state, why string) {
 	if !strings.HasPrefix(reply, "PARTIAL ") {
 		return AnswerDone, ""

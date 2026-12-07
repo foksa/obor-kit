@@ -82,7 +82,8 @@ type interruptBody struct {
 
 // answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
 // order (serve's closed set) and the text typed with Enter after them ("": none); or, from the page's form, the question's
-// id and the answers, one per question (the chosen options, 0-based, and the own text).
+// id and the answers, one per question (the chosen options, 0-based, and the own text); or, from the keys face, an
+// action (choose with its digit, text with its text, next, back, submit).
 type answerBody struct {
 	v1Head
 	Agent    string                  `json:"agent"`
@@ -90,6 +91,8 @@ type answerBody struct {
 	Text     string                  `json:"text"`
 	Question string                  `json:"question"`
 	Answers  []agents.QuestionAnswer `json:"answers"`
+	Action   string                  `json:"action"`
+	Digit    int                     `json:"digit"`
 }
 
 // startBody is POST /api/v1/agent/start's body: the project and the call id, the stopped agent to start and whether
@@ -156,7 +159,7 @@ func interruptReq(b *interruptBody) (wire.Req, error) {
 // a question only while it is up and its screen agrees); a refusal is serve's, its code unchanged.
 func answerReq(b *answerBody) (wire.Req, error) {
 	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Question: b.Question,
-		Answers: b.Answers, Source: wire.PromptWeb}, nil
+		Answers: b.Answers, Action: b.Action, Digit: b.Digit, Source: wire.PromptWeb}, nil
 }
 
 // startReq is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's
@@ -200,7 +203,7 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	}
 	reply, err := call(ctx, p.Root, c)
 	if err == nil {
-		if a, ok := c.(*wire.AnswerReq); ok && a.Question != "" {
+		if a, ok := c.(*wire.AnswerReq); ok && (a.Question != "" || a.Action != "") {
 			state, why := wire.QuestionState(reply)
 			writeJSON(w, http.StatusOK, questionReply{State: state, Why: why})
 		} else {
