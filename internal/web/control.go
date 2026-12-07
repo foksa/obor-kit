@@ -81,8 +81,9 @@ type interruptBody struct {
 
 // answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
 // order (serve's closed set) and the text typed with Enter after them ("": none); or, from the keys face, an action
-// (choose with its digit, text with its text, go with its step, next, back, submit). It names no other field: a body
-// with one (a question's answers) is a 400 (readBody).
+// (choose with its digit, text with its text, go with its step, next, back, submit), each but go with the step the keys
+// face showed when it was pressed (step; 0: none said: serve refuses mismatch when its first read shows another). It
+// names no other field: a body with one (a question's answers) is a 400 (readBody).
 type answerBody struct {
 	v1Head
 	Agent  string   `json:"agent"`

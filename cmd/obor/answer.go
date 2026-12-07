@@ -20,9 +20,10 @@ import (
 // <agent> (<keys>)), or FAIL with its refusal's prose (the agent at no dialog, a key outside the set, a text the dialog
 // takes none of, …) or serve down (exit 1).
 //
-// `obor answer <agent> choose <digit> | text "<t>" | next | back | submit | go <step>` is each keys-face action's twin
-// (the web's {action}; go walks back or next until that step, 1-based, shows): serve walks the action into the
-// question dialog the agent's screen shows, by its kind's keys, until the action's own end. Serve's reply (ANSWERED <agent> (<action>: <n> keys), or PARTIAL <agent> (<action>): <why>), or
+// `obor answer <agent> choose <digit> | text "<t>" | next | back | submit [--step <n>] | go <step>` is each keys-face
+// action's twin (the web's {action}; go walks back or next until that step, 1-based, shows; --step names the step the
+// action is meant for, and serve refuses it, mismatch, when its first read shows another): serve walks the action into
+// the question dialog the agent's screen shows, by its kind's keys, until the action's own end. Serve's reply (ANSWERED <agent> (<action>: <n> keys), or PARTIAL <agent> (<action>): <why>), or
 // FAIL with its refusal (busy, gone, no_text, mismatch, …).
 func answerCmd(args []string) int {
 	if len(args) >= 2 && isAction(args[1]) {
@@ -67,12 +68,18 @@ func isAction(word string) bool {
 	return false
 }
 
-// actionCmd is answerCmd's action form, args <agent> <action> [<digit>|"<text>"|<step>]: choose takes a digit 1-9,
-// text one non-empty text, go a step 1 or more, next, back and submit nothing more (FAIL with the usage otherwise).
+// actionCmd is answerCmd's action form, args <agent> <action> [<digit>|"<text>"|<step>] [--step <n>]: choose takes a
+// digit 1-9, text one non-empty text, go a step 1 or more, next, back and submit nothing more; each but go may end in
+// --step and the step it is meant for, 1 or more (FAIL with the usage otherwise).
 func actionCmd(args []string) int {
 	target, action := args[0], args[1]
 	req := wire.AnswerReq{Action: action, Source: wire.PromptCLI}
 	usage := strings.TrimSpace(target) == "" || strings.HasPrefix(target, "-")
+	if n := len(args); action != agents.ActionGo && n >= 4 && args[n-2] == "--step" {
+		step, err := strconv.Atoi(args[n-1])
+		usage = usage || err != nil || step < 1
+		req.Step, args = step, args[:n-2]
+	}
 	switch action {
 	case agents.ActionChoose:
 		d, err := strconv.Atoi(argAt(args, 2))

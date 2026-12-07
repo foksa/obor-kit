@@ -54,7 +54,8 @@ var probeKinds = []string{"claude", "codex", "opencode", "pi", "agy"}
 type probeTerm struct {
 	name    string
 	c       port.PaneControl
-	root    string // the scratch dir the probe's dirs go under
+	size    port.PaneSizer // the adapter's own Fit (port.Control hides it); nil: it sizes no pane
+	root    string         // the scratch dir the probe's dirs go under
 	newPane func(cwd string) (string, error)
 	end     func()
 }
@@ -148,8 +149,9 @@ func openTerm(name string) (*probeTerm, error) {
 			}
 			return nil, err
 		}
-		c := port.Control(&herdr.Socket{Path: l.sock, Timeout: 25 * time.Second})
-		return &probeTerm{name: name, c: c, root: l.root, end: l.close, newPane: func(cwd string) (string, error) {
+		sock := &herdr.Socket{Path: l.sock, Timeout: 25 * time.Second}
+		c := port.Control(sock)
+		return &probeTerm{name: name, c: c, size: sock, root: l.root, end: l.close, newPane: func(cwd string) (string, error) {
 			return l.workspace(fmt.Sprintf("dlg-%d", l.seq.Add(1)), cwd)
 		}}, nil
 	case "hc":
@@ -169,7 +171,7 @@ func openTerm(name string) (*probeTerm, error) {
 		home, _ := os.UserHomeDir()
 		env := map[string]string{"XDG_CONFIG_HOME": envOr("XDG_CONFIG_HOME", filepath.Join(home, ".config")),
 			"XDG_STATE_HOME": envOr("XDG_STATE_HOME", filepath.Join(home, ".local", "state"))}
-		return &probeTerm{name: name, c: port.Control(cl), root: root, end: end.close, newPane: func(cwd string) (string, error) {
+		return &probeTerm{name: name, c: port.Control(cl), size: cl, root: root, end: end.close, newPane: func(cwd string) (string, error) {
 			t, err := hl.term(map[string]any{"keep": true, "no_parent": true, "cwd": cwd, "env": env})
 			if err != nil {
 				return "", err
@@ -199,7 +201,7 @@ func openTerm(name string) (*probeTerm, error) {
 		}
 		cl := rl.cl
 		cl.Kinds = testkit.Kinds
-		return &probeTerm{name: name, c: port.Control(cl), root: root, end: end.close, newPane: func(cwd string) (string, error) {
+		return &probeTerm{name: name, c: port.Control(cl), size: cl, root: root, end: end.close, newPane: func(cwd string) (string, error) {
 			return cl.Place(context.Background(), port.Placement{Kind: port.KindLane, Cwd: cwd,
 				Project: port.PlaceProject{Name: "dlg", Root: root, MaxPanes: 8}})
 		}}, nil

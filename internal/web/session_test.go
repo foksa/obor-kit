@@ -254,14 +254,16 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 }
 
-// withoutRead is d without its keys-face read (RowDialog.Read): the fields a dialog's type and free-text choice set.
+// withoutRead is d without its keys-face reads (RowDialog.Read, RowDialog.Numbered): the fields a dialog's type and
+// free-text choice set.
 func withoutRead(d RowDialog) RowDialog {
-	d.Read = nil
+	d.Read, d.Numbered = nil, nil
 	return d
 }
 
 // dialogFrames is Claude's herdr screens at a question and at a permission dialog, by type, and the dialog each is
-// as a stream's status row of the lead (which may answer with a text) carries it.
+// as a stream's status row of the lead carries it (no bare text: Claude reads its question, whose own answer goes as
+// the text action).
 func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDialog) {
 	t.Helper()
 	frames = map[string]string{}
@@ -272,14 +274,15 @@ func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDi
 		}
 		frames[typ] = string(b)
 	}
-	return frames, map[string]RowDialog{"question": {Type: "question", Free: 4, Digits: true, Text: true},
+	return frames, map[string]RowDialog{"question": {Type: "question", Free: 4, Digits: true},
 		"permission": {Type: "permission", Digits: true}}
 }
 
 // TestStreamDialogFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr) takes the
 // dialog's type from the poll's own screen read: the terminal's frames alternate between a question and a permission
 // dialog, and each poll's status names the dialog of the screen event that follows it (one frame), the question's with
-// the keys face's read of that frame (dialog.read) and the permission's with none, with a single terminal read per poll.
+// the keys face's read of that frame (dialog.read) and the permission's with none but its numbered choices from that
+// frame (dialog.numbered: the four choices, the cursor's glyph on the first), with a single terminal read per poll.
 func TestStreamDialogFromThePollsScreen(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -325,6 +328,13 @@ func TestStreamDialogFromThePollsScreen(t *testing.T) {
 			t.Errorf("poll %d: the question's read %+v, want its choices with choose and text offered", poll, read)
 		case row.Dialog.Type == "permission" && read != nil:
 			t.Errorf("poll %d: the permission dialog's read %+v, want none", poll, read)
+		case row.Dialog.Type == "question" && row.Dialog.Numbered != nil:
+			t.Errorf("poll %d: the question's numbered read %+v, want none beside its read", poll, row.Dialog.Numbered)
+		}
+		if n := row.Dialog.Numbered; row.Dialog.Type == "permission" &&
+			(n == nil || len(n.Choices) != 4 || n.Choices[0].Label != "Yes" || n.Cursor != 1 || len(n.Actions) != 0) {
+			t.Errorf("poll %d: the permission dialog's numbered read %+v, want its four choices, Yes first, the cursor on "+
+				"1, no actions", poll, n)
 		}
 	}
 	// Each poll reads the rows before the screen, and the start's rows read has no screen: one terminal read a poll is
@@ -650,13 +660,23 @@ func TestAgentRowAsked(t *testing.T) {
 	}
 }
 
-// TestStreamScreenAtOnceAfterAnAnswer: an answer serve took through obor web makes the answered agent's stream read
-// its screen at once and send it, unchanged as it is, long before the next poll; a refused answer, and an answer to
-// another agent, send nothing.
-func TestStreamScreenAtOnceAfterAnAnswer(t *testing.T) {
+// TestStreamAtOnceAfterAnAnswer: an answer serve took through obor web makes the answered agent's stream poll at once
+// and send its status and its screen, unchanged as they are, long before the next poll; a refused answer, and an
+// answer to another agent, send nothing.
+func TestStreamAtOnceAfterAnAnswer(t *testing.T) {
 	t.Parallel()
 	s, a, _, _, _, screens := messagesServer(t)
 	s.StreamPoll = time.Hour // only the first poll and the answers' reads: no poll brings a screen in this test
+	rows := s.Rows
+	s.Rows = func(ctx context.Context, root string) (view.Rows, error) { // the lead's age grows with the clock, as serve's
+		r, err := rows(ctx, root)
+		if r.Project.Lead != nil {
+			l := *r.Project.Lead
+			l.Age = time.Now().Unix() - 1700000000
+			r.Project.Lead = &l
+		}
+		return r, err
+	}
 	spy := &callSpy{reply: "ANSWERED " + a.lead + " (down)"}
 	s.Call = spy.call
 	answer := func(agent, call string, want int) {
@@ -667,17 +687,18 @@ func TestStreamScreenAtOnceAfterAnAnswer(t *testing.T) {
 		}
 	}
 	ch := streamEvents(t, s, a.lead)
+	firstStatus := statusRow(t, waitEvent(t, ch, "status", 3*time.Second))
 	first := screenText(t, waitEvent(t, ch, "screen", 3*time.Second))
-	noEvent(t, ch, "screen", 100*time.Millisecond)
+	quiet(t, ch, 100*time.Millisecond)
 	before := screens.Load()
 
 	answer(a.reviewer, "c-other", http.StatusOK)
-	noEvent(t, ch, "screen", 100*time.Millisecond)
+	quiet(t, ch, 100*time.Millisecond)
 	spy.mu.Lock()
 	spy.err = &wire.Refusal{Code: wire.AnswerNotBlocked, Text: "answer: at no dialog"}
 	spy.mu.Unlock()
 	answer(a.lead, "c-refused", http.StatusConflict)
-	noEvent(t, ch, "screen", 100*time.Millisecond)
+	quiet(t, ch, 100*time.Millisecond)
 	if n := screens.Load(); n != before {
 		t.Fatalf("precondition: %d screen reads after an answer to another agent and a refused one, want none", n-before)
 	}
@@ -687,21 +708,29 @@ func TestStreamScreenAtOnceAfterAnAnswer(t *testing.T) {
 	spy.mu.Unlock()
 	at := time.Now()
 	answer(a.lead, "c-1", http.StatusOK)
+	st := nextEvent(t, ch, 2*time.Second)
+	if st.name != "status" {
+		t.Fatalf("first event after the answer %s, want the status", st.name)
+	}
 	got := screenText(t, waitEvent(t, ch, "screen", 2*time.Second))
 	took := time.Since(at)
 	t.Logf("answer reply → screen event: %v", took)
+	if row := statusRow(t, st); !reflect.DeepEqual(row, firstStatus) {
+		t.Errorf("status after the answer %+v, want the lead's status as it was (%+v): sent even unchanged", row, firstStatus)
+	}
 	if got.Text != first.Text || got.Agent != a.lead {
 		t.Errorf("screen after the answer %+v, want the lead's screen as it was (%q): sent even unchanged", got, first.Text)
 	}
 	if n := screens.Load(); n != before+1 {
 		t.Errorf("%d screen reads for the answer, want one", n-before)
 	}
-	noEvent(t, ch, "screen", 100*time.Millisecond)
+	quiet(t, ch, 100*time.Millisecond)
 }
 
 // TestStreamFreeChoiceUnderANote: a stream of the lead's Claude row blocked under a note that names the question (hc,
 // Rex) still reads the poll's screen for the free-text choice: Claude's question with typed text in its free choice 3
-// is free 3, typed, and takes a text; its review tab shows none and takes digits only.
+// is free 3 and typed, and takes no bare text (Claude reads its question: its own answer goes as the text action); its
+// review tab shows none and takes digits only.
 func TestStreamFreeChoiceUnderANote(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -711,7 +740,7 @@ func TestStreamFreeChoiceUnderANote(t *testing.T) {
 		t.Fatal("precondition: the config names a lead")
 	}
 	for file, want := range map[string]RowDialog{
-		"claude-question-typing.txt": {Type: "question", Free: 3, Typed: true, Digits: true, Text: true},
+		"claude-question-typing.txt": {Type: "question", Free: 3, Typed: true, Digits: true},
 		"claude-question-last.txt":   {Type: "question", Digits: true},
 	} {
 		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "questions", file))

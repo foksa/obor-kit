@@ -78,17 +78,22 @@ type RowQuestionItem struct {
 // the free-text choice that screen read shows (free; 0: none, and on a list row, which reads no screen) and whether
 // that choice holds text typed in the terminal (typed); and what the owner's answer may send there: a digit alone
 // chooses and confirms (digits), text with Enter reaches the free-text choice (text: the kind's fact where the screen
-// shows one, never for a lane worker, which takes keys only). With no type both are false: the page shows the keypad.
+// shows one, never for a lane worker, which takes keys only, and never for a kind with a question reader, whose own
+// answer goes as the text action: wire.BareText). With no type both are false: the page shows the keypad.
 // Read, on a stream's status row at a question dialog its kind's reader reads, is the keys face's read of it
 // (agents.DialogRead: steps, step, choices, multi, the actions it takes now, exits; dialogOf); absent where the kind has no
-// reader (Codex) or the dialog is no question.
+// reader (Codex) or the dialog is no question. Numbered, on a stream's status row with no Read while the dialog takes a
+// digit (Codex's question, a permission or trust dialog), is its numbered choices as the screen draws them
+// (agents.NumberedRead: each one's digit, label and second line, the free row the free-text choice while the dialog
+// takes text, the cursor's digit) with no actions: a choice is its digit, pressed as a key.
 type RowDialog struct {
-	Type   string             `json:"type"`
-	Free   int                `json:"free,omitempty"`
-	Typed  bool               `json:"typed,omitempty"`
-	Digits bool               `json:"digits"`
-	Text   bool               `json:"text"`
-	Read   *agents.DialogRead `json:"read,omitempty"`
+	Type     string             `json:"type"`
+	Free     int                `json:"free,omitempty"`
+	Typed    bool               `json:"typed,omitempty"`
+	Digits   bool               `json:"digits"`
+	Text     bool               `json:"text"`
+	Read     *agents.DialogRead `json:"read,omitempty"`
+	Numbered *agents.DialogRead `json:"numbered,omitempty"`
 }
 
 // waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
@@ -227,7 +232,8 @@ func canOf(role string, cfg *config.Config) Can {
 // on the screen screen reads, its free-text choice from that screen (nil: none is read: the note's type alone, no
 // free-text choice), and what the owner's answer may send there (a lane worker
 // never a text); a kind serve names none of, or the config does not know, takes neither. On a question dialog its
-// kind's reader reads on that screen, read is the keys face's read of it (readOf).
+// kind's reader reads on that screen, read is the keys face's read of it (readOf); with no such read, while the dialog
+// takes a digit, numbered is its numbered choices on that screen (numberedOf).
 func dialogOf(read view.Rows, agent, class, status, note string, screen func() (string, error)) *RowDialog {
 	if status != "blocked" {
 		return nil
@@ -236,12 +242,32 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 	if found, ok := kindOf(read, agent); ok {
 		k = found
 	}
-	d, facts := wire.DialogAnswer(class, k, note, screen)
+	d, facts := wire.DialogAnswer(class, k, note, screen, true) // the page sends a free row's text alone
 	row := &RowDialog{Type: d.Type, Free: d.Free, Typed: d.Typed, Digits: facts.Digits, Text: facts.Text}
 	if d.Type == agents.DialogQuestion && screen != nil {
 		row.Read = readOf(read, agent, class, k, screen)
 	}
+	if row.Read == nil && row.Digits && screen != nil {
+		row.Numbered = numberedOf(row, screen)
+	}
 	return row
+}
+
+// numberedOf is the numbered choices of row's dialog on the screen screen reads (agents.NumberedRead; nil: the read
+// failed, or it shows none): the free-text choice row names is the free row while the dialog takes text.
+func numberedOf(row *RowDialog, screen func() (string, error)) *agents.DialogRead {
+	text, err := screen()
+	if err != nil {
+		return nil
+	}
+	r, ok := agents.NumberedRead(agents.ScreenRows(text))
+	if !ok {
+		return nil
+	}
+	for i := range r.Choices {
+		r.Choices[i].Free = row.Text && row.Free > 0 && r.Choices[i].Digit == row.Free
+	}
+	return &r
 }
 
 // readOf is the keys face's read of the question dialog on the screen screen reads (agents.QuestionRead; nil: k has

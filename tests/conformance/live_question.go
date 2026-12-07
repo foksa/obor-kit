@@ -15,6 +15,7 @@
 //     ask_question saves the payload and answers ask; a two-question call with is_multi_select, and a Write-in answer.
 //   - opencode, --standalone (obor's start): OPENCODE_CONFIG naming a scratch plugin package that saves each
 //     execute.before call; a two-question call with a multiple question and a typed answer.
+//   - each kind's dialog at a phone's width, codex's permission dialog among them (QST-<kind>-narrow, live_narrow.go).
 //
 // Captures (each payload a hook saw, each screen) go to QUESTION_CAPTURES (default tests/conformance/testdata/question),
 // scrubbed of the user's identity (scrubCap): <kind>-<probe>-<what>.
@@ -54,8 +55,9 @@ func scrubCap(s string) string {
 	return macTmpCutRE.ReplaceAllString(macTmpDashRE.ReplaceAllString(scrub(s), "-tmp-"), "tmp/")
 }
 
-// questionKinds are the kinds the probes run, in the order of the plan's list (AGENTS names some, comma-separated).
-var questionKinds = []string{"claude", "agy", "opencode"}
+// questionKinds are the kinds the probes run, in the order of the plan's list (AGENTS names some, comma-separated);
+// codex runs its narrow row alone (live_narrow.go).
+var questionKinds = []string{"claude", "agy", "opencode", "codex"}
 
 // questionProbes runs each kind's probes in one throwaway herdr session.
 func questionProbes() {
@@ -101,6 +103,10 @@ func questionProbes() {
 				q.opencode()
 			}
 			q.opencodeHooks()
+		case "codex":
+			if rowNamed(narrowID("codex")) {
+				q.codexNarrow()
+			}
 		default:
 			report("SKIP", "QST-"+kind, kind+": no question probe for this kind", qstPlan)
 		}
@@ -417,6 +423,9 @@ func (q *qrun) runRows(prefix string) {
 		}
 		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
 	}
+	if rowNamed(narrowID(q.kind)) { // last: it holds the pane at a phone's width
+		q.narrow(prefix)
+	}
 }
 
 // capName is a probe's name in its captures: the probe on herdr (the first captures' terminal), probe-<terminal> on
@@ -428,8 +437,12 @@ func (q *qrun) capName(probe string) string {
 	return probe + "-" + q.pt.name
 }
 
-// rowsNamed: QUESTION_ROWS names a key walk or an action walk of q's kind (their agent starts with the recording hook).
+// rowsNamed: QUESTION_ROWS names a key walk, an action walk or the narrow row of q's kind (their agent starts with the
+// recording hook).
 func (q *qrun) rowsNamed() bool {
+	if rowNamed(narrowID(q.kind)) {
+		return true
+	}
 	for _, r := range walkRows {
 		if r.kind == q.kind && rowNamed(r.id) {
 			return true

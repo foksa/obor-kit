@@ -43,7 +43,9 @@ var errMoved = errors.New("the dialog moved since the screen was read")
 // record goes with its words (agents.AnswerRecord): cleared first when the walk's first read shows another step than serve's
 // last walk ended on (the terminal moved the dialog). Refused, nothing sent: another walk into the agent running (busy),
 // a pane not blocked at the first read or a screen that shows no question dialog its kind reads (gone), a kind with no
-// question reader (mismatch), a text the owner cannot type there (no_text: the row's own rule, wire.OwnAnswer, or a read
+// question reader (mismatch), a first read on another step than the one the action was pressed on (mismatch: c.Step,
+// for any action but go, against the step the read shows as agents.QuestionRead places it; a key typed in the terminal
+// moved the dialog since the keys face drew it), a text the owner cannot type there (no_text: the row's own rule, wire.OwnAnswer, or a read
 // that takes no text now), any other action the read does not take now (mismatch: agents.ActionKey), an action that
 // ends the dialog (agents.ActionCloses) while a step it does not answer reads answered false (unanswered:
 // agents.DialogRead.Unanswered: the shown step, judged by its own rows, counts for submit, not for a closing choose or
@@ -73,7 +75,10 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 		delete(a.walks, c.Agent)
 		a.mu.Unlock()
 	}()
-	act := agents.QuestionAct{Name: c.Action, Digit: c.Digit, Text: c.Text, Step: c.Step}
+	act := agents.QuestionAct{Name: c.Action, Digit: c.Digit, Text: c.Text}
+	if c.Action == agents.ActionGo {
+		act.Step = c.Step // go's step is where it walks to; any other action's is the step it was pressed on
+	}
 	pane, err := rd.Pane(ctx, w.Pane.ID)
 	switch {
 	case err != nil:
@@ -106,6 +111,12 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 			held.answered = nil
 		}
 		asked = held.Q.AskedAs(held.answered)
+	}
+	if c.Step > 0 && act.Name != agents.ActionGo {
+		if shown := agents.QuestionRead(facts, seen, asked, false).Step; shown != c.Step {
+			return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's dialog shows %s, not step %d where %s was "+
+				"pressed: nothing is sent (obor read %s shows it)", c.Agent, stepWords(shown), c.Step, act.Name, c.Agent))
+		}
 	}
 	_, takes := agents.ActionKey(facts, seen, asked, act)
 	switch {
@@ -144,6 +155,14 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 			c.Agent, p.name)
 	}
 	return reply, nil
+}
+
+// stepWords names a read's step in a refusal: "step N", or "a step it cannot place" for 0.
+func stepWords(step int) string {
+	if step == 0 {
+		return "a step it cannot place"
+	}
+	return fmt.Sprintf("step %d", step)
 }
 
 // dialogStep is the step seen shows of asked's dialog (1-based; its last step after the questions; 0: the read places

@@ -46,21 +46,30 @@ type QuestionAct struct {
 	Step  int
 }
 
-// DialogRead is a question dialog as the keys face reads it (the row's dialog.read): Steps, the dialog's steps in order
-// (its questions, then its last step where it has one), Step the one shown (1-based; 0: not known), Choices the step's
-// numbered rows, Actions those the step takes now (ActionKey names a key for each; go where the kind has both step keys,
-// the step is known and the read takes back or next), Closing those of them that end the dialog now (ActionCloses),
-// Exits the rows that leave the dialog (Claude's `Chat about this`, its review's `Cancel`), pressed as their digit;
-// Multi, the step is a multi-select as the kind's reader reads it (ScreenQuestion.Multi; with no row ticked, as with
-// no record, the page has no other way to tell it from a single choice).
+// DialogRead is a dialog as the keys face reads it (the row's dialog.read; NumberedRead's for a dialog no question
+// reader reads): Steps, the dialog's steps in order (its questions, then its last step where it has one), Step the one
+// shown (1-based; 0: not known), Choices the step's numbered rows, Actions those the step takes now (ActionKey names a
+// key for each; go where the kind has both step keys, the step is known and the read takes back or next), Closing those
+// of them that end the dialog now (ActionCloses), Exits the rows that leave the dialog (Claude's `Chat about this`, its
+// review's `Cancel`), pressed as their digit; Multi, the step is a multi-select as the kind's reader reads it
+// (ScreenQuestion.Multi; with no row ticked, as with no record, the page has no other way to tell it from a single
+// choice). Cursor is the digit of the choice the terminal's cursor is on (0: not told: a highlight in colour alone, or
+// on no numbered row); Question the shown step's question text (the posted one's while the read shows it, else the
+// frame's title; none on the last step); Review, the read is the dialog's last step (Claude's review tab, OpenCode's
+// Submit page); Typed, the own text the free row holds, and Open, its text box is open.
 type DialogRead struct {
-	Steps   []ReadStep    `json:"steps,omitempty"`
-	Step    int           `json:"step,omitempty"`
-	Choices []ReadChoice  `json:"choices,omitempty"`
-	Multi   bool          `json:"multi"`
-	Actions []string      `json:"actions,omitempty"`
-	Closing []string      `json:"closing,omitempty"`
-	Exits   []QuestionRow `json:"exits,omitempty"`
+	Steps    []ReadStep    `json:"steps,omitempty"`
+	Step     int           `json:"step,omitempty"`
+	Choices  []ReadChoice  `json:"choices,omitempty"`
+	Multi    bool          `json:"multi"`
+	Actions  []string      `json:"actions,omitempty"`
+	Closing  []string      `json:"closing,omitempty"`
+	Exits    []QuestionRow `json:"exits,omitempty"`
+	Cursor   int           `json:"cursor,omitempty"`
+	Question string        `json:"question,omitempty"`
+	Review   bool          `json:"review,omitempty"`
+	Typed    string        `json:"typed,omitempty"`
+	Open     bool          `json:"open,omitempty"`
 }
 
 // ReadStep is one step of a DialogRead: its label ("": none known, as agy's without a record) and whether it has an
@@ -71,21 +80,25 @@ type ReadStep struct {
 }
 
 // ReadChoice is one numbered row of a DialogRead: its digit, its label, whether it is ticked, whether it is the free
-// row, and its screen row (QuestionRow.Row).
+// row, and its screen row (QuestionRow.Row); Description, the posted option's description while the read shows its
+// question (QuestionShown), Second, the indented rows the screen draws under it, joined (NumberedRead's).
 type ReadChoice struct {
-	Digit  int    `json:"digit"`
-	Label  string `json:"label"`
-	Ticked bool   `json:"ticked,omitempty"`
-	Free   bool   `json:"free,omitempty"`
-	Row    int    `json:"row,omitempty"`
+	Digit       int    `json:"digit"`
+	Label       string `json:"label"`
+	Ticked      bool   `json:"ticked,omitempty"`
+	Free        bool   `json:"free,omitempty"`
+	Row         int    `json:"row,omitempty"`
+	Description string `json:"description,omitempty"`
+	Second      string `json:"second,omitempty"`
 }
 
 // QuestionRead is the keys face's read of seen, the kind's read of a question dialog, by the kind's question facts f;
 // asked is the question serve holds for the agent (nil: none, as for an old session or a lost record), own whether the
 // owner may type an own answer into it (the row's own rule: not a lane worker, not a bare text on a terminal that types
 // text only with Enter). The words come from asked while the read shows one of its questions or its last step
-// (QuestionShown): each step's label is its question's header (else its text), each option row's label its asked label;
-// else from the read: the tab row's labels, the rows as shown. Each question step's answered state is stepAnswered's,
+// (QuestionShown): each step's label is its question's header (else its text), each option row's label its asked label
+// and its description the asked one, the question its asked text; else from the read: the tab row's labels, the rows
+// as shown, the frame's title. The cursor, the free row's own text and its box state are the read's. Each question step's answered state is stepAnswered's,
 // else, where the read shows one of asked's steps, serve's record of it (AskedQuestion.Answered).
 // The actions are those ActionKey names a key for now (text with own only, sent after the row's own text), then go
 // where the kind has both step keys, the step shown is known and the read takes back or next; closing those of them
@@ -94,10 +107,14 @@ type ReadChoice struct {
 func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own bool) DialogRead {
 	j, seen := shownAs(seen, asked)
 	at := placeOf(f, seen, asked)
-	r := DialogRead{Step: at.step, Multi: seen.Multi && !seen.Review}
-	var labels []string
-	if j >= 0 && j < len(asked) {
-		labels = asked[j].Labels
+	r := DialogRead{Step: at.step, Multi: seen.Multi && !seen.Review, Cursor: seen.Cursor, Review: seen.Review,
+		Typed: seen.Typed, Open: seen.Open}
+	var labels, descriptions []string
+	switch {
+	case j >= 0 && j < len(asked):
+		labels, descriptions, r.Question = asked[j].Labels, asked[j].Descriptions, asked[j].Question
+	case !seen.Review:
+		r.Question = seen.Title
 	}
 	if j >= 0 {
 		for _, a := range asked {
@@ -132,6 +149,9 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 			c := ReadChoice{Digit: row.Digit, Label: row.Label, Ticked: row.Ticked, Free: row.Digit == seen.Free, Row: row.Row}
 			if !c.Free && row.Digit >= 1 && row.Digit <= len(labels) {
 				c.Label = labels[row.Digit-1]
+			}
+			if !c.Free && row.Digit >= 1 && row.Digit <= len(descriptions) {
+				c.Description = descriptions[row.Digit-1]
 			}
 			r.Choices = append(r.Choices, c)
 		}

@@ -74,16 +74,24 @@ func RoleClass(role string) string {
 // web's row alike: the dialog (agents.DialogAt: its type as the terminal's note names it, else as k's rule finds it on
 // the pane's screen, and the free-text choice that screen shows, read once through screen), and what the owner's
 // answer may send there: k's facts for that type (agents.Caps.Dialog), a text only where the screen shows a free-text
-// choice and never to a lane worker (RoleWorker), which takes keys only. k nil (a kind the config does not know): the
-// note's type and neither fact. No type: neither fact (fail closed: the keypad only).
-func DialogAnswer(class string, k agents.Kind, note string, screen func() (string, error)) (agents.ScreenDialog, agents.DialogFacts) {
+// choice, never to a lane worker (RoleWorker), which takes keys only, and, for a text with no key before it (bare:
+// obor web's row, whose page sends a free row's text alone), only where BareText allows it. k nil (a kind the config
+// does not know): the note's type and neither fact. No type: neither fact (fail closed: the keypad only).
+func DialogAnswer(class string, k agents.Kind, note string, screen func() (string, error), bare bool) (agents.ScreenDialog, agents.DialogFacts) {
 	d := agents.DialogAt(k, note, screen)
 	if k == nil {
 		return d, agents.DialogFacts{}
 	}
 	facts := k.Caps().Dialog.Of(d.Type)
-	if class == RoleWorker || d.Free == 0 {
+	if class == RoleWorker || d.Free == 0 || bare && !BareText(k) {
 		facts.Text = false
 	}
 	return d, facts
+}
+
+// BareText: a text with no key before it may go into a dialog of kind k: only where k has no question reader
+// (agents.Caps.QuestionCall; Codex): a kind that reads its question dialog takes its own answer as the text action,
+// which opens the free row where the kind needs it.
+func BareText(k agents.Kind) bool {
+	return k == nil || !k.Caps().QuestionCall
 }

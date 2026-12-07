@@ -1,0 +1,30 @@
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+• Working (8s • esc to interrupt)
+
+• Queued follow-up inputs
+
+
+  Colour
+
+  › 1. Red
+    2. Green
+    3. Blue
+    4. Other
+
+  enter submit   ⌃] skip   ⇧→ main prompt
