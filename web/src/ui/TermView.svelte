@@ -26,7 +26,7 @@
   // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
   // (the window's resize where the keyboard resizes the page, Android's interactive-widget=resizes-content; the visual
   // viewport's where it does not, iOS) refits once it has settled, to the box above the keyboard, and so does a row above
-  // the box changing its height; Fit measures the box as laid out, with its own line already above it; a dock does not (the
+  // or under the box changing its height, keyboard open or not; Fit measures the box as laid out, with its own line already above it; a dock does not (the
   // box scrolls to the cursor's row instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
   // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
   // released it meanwhile; a Fit ended elsewhere also turns this browser's choice off, so the next view does not fit
@@ -623,14 +623,15 @@
     full = fullSaved();
     // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; the window or the visual viewport
     // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled, and so does the box's own
-    // size changing (a row above it: Fit's line, a strip) while no phone's keyboard is open (that one refits at the
-    // viewport's resize); a dock leaves the room Fit measures as it was (fitArea), so it refits nothing
+    // size changing (a row above or under it: Fit's line, a strip, the slot's Resume), a phone's keyboard open or not:
+    // one settled refit, so a keyboard's animation and the viewport's resize send one Fit, and a size Fit already sent
+    // sends nothing (Fitter); a dock leaves the room Fit measures as it was (fitArea), so it refits nothing
     watch = new ResizeObserver((entries) => {
       panNow();
       if (entries.length && entries.every((e) => e.target === host)) return; // the terminal's own size: its touch-action only
       for (const e of entries) if (e.target === root) wide = root.clientWidth >= besideAt;
       keepCursor();
-      if (!keyboard) resized();
+      resized();
     });
     watch.observe(box);
     watch.observe(host);
