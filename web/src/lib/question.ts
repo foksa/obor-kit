@@ -297,6 +297,123 @@ export function keptFor(f: Form | null, word: boolean, sending: boolean, now: nu
   return f?.sent ? Math.max(0, f.at + ANSWERED_MS - now) : 0;
 }
 
+// DIALOG_MS is how long a dialog with no question (a permission, a trust prompt) stays on the panel after it leaves
+// the row with no word on how it ended (a working blink); a question, recorded or not, stays KEPT_MS.
+export const DIALOG_MS = 2000;
+
+// DialogId is a dialog as a row shows it: its question's id ("": none held), its type and its blocked spell's since.
+export interface DialogId {
+  q: string;
+  type: string;
+  since: number;
+}
+
+// Life is the Answer panel's one record of the dialog it holds, for agent: its key (the panel's {#key}: the question's
+// id, else the dialog's type and the since it started at; "": no dialog), its question (null: none held), its type and
+// latest since, the last row read at it (the panel draws it), and how it ends: until is 0 while the row is at it, else
+// when its hold ends (ms; Infinity: at its form's reply), why what set the hold (a repeat of the same reason keeps it),
+// blinked whether a read that was not blocked came during the hold (blocked back at its type is then the same dialog,
+// its since anew). ended is a dialog a closing action from this page ended (done) while its row may still read it: that
+// row is stale and not shown, until the row shows anything else. staleOut: the status read has failed for KEPT_MS of
+// the page on view (the slot's timer says so), until a status is read again.
+export interface Life {
+  agent: string;
+  key: string;
+  q: RowQuestion | null;
+  type: string;
+  since: number;
+  row: AgentRow | null;
+  until: number;
+  why: string;
+  blinked: boolean;
+  ended: DialogId | null;
+  staleOut: boolean;
+}
+
+export const noLife = (agent: string): Life => ({
+  agent, key: "", q: null, type: "", since: 0, row: null, until: 0, why: "", blinked: false, ended: null, staleOut: false,
+});
+
+// LifeRead is what the slot reads now: the agent, its row and whether the status read is stale (the row then is the
+// last one read: no word on the dialog), the key of the dialog a closing action from this page was answered done at
+// ("": none), the held question's form and whether its send has no answer yet (sending), at now (ms).
+export interface LifeRead {
+  agent: string;
+  row: AgentRow | null;
+  stale: boolean;
+  closed: string;
+  form: Form | null;
+  sending: boolean;
+  now: number;
+}
+
+const idOf = (row: AgentRow): DialogId =>
+  ({ q: questionOf(row)?.id ?? "", type: row.dialog?.type ?? "", since: row.since ?? 0 });
+// a since a second or two off, as the status's age rounds, is the same spell
+const near = (a: number, b: number) => Math.abs(a - b) <= 2;
+// isEnded is whether a blocked row shows the dialog ended: its question's id, else its type and spell.
+const isEnded = (e: DialogId, row: AgentRow) => {
+  const id = idOf(row);
+  return id.q ? id.q === e.q : id.type === e.type && near(id.since, e.since);
+};
+
+// holdOf is life's hold, with a word on how its dialog ended (word) or none: a question keptFor's (its form's send
+// running: until the reply; a word: what is left of the Answered card; none: KEPT_MS), a dialog with no question 0 with
+// a word, else DIALOG_MS (an unrecorded question's type is a question's: KEPT_MS).
+function holdOf(l: Life, i: LifeRead, word: boolean): Life {
+  const question = !!l.q || l.type === "question";
+  const ms = !word && !question ? DIALOG_MS : keptFor(l.q ? i.form : null, word, !!l.q && i.sending, i.now);
+  const why = `${word} ${!!l.q && i.sending} ${!!l.q && !!i.form?.sent}`;
+  if (l.until !== 0 && l.why === why) return l; // held already, for the same reason
+  if (ms <= 0) return { ...noLife(l.agent), ended: l.ended, staleOut: l.staleOut };
+  return { ...l, until: ms === Infinity ? Infinity : i.now + ms, why };
+}
+
+// lifeStep is the panel's dialog after a read: a stale status changes nothing; a closing action from here answered
+// done ends the dialog at once (its blocked row, read after, stale until the row shows anything else); a blocked row
+// (with can.answer) at the held dialog keeps it, at another starts a new one (a held question's row read without its
+// question at its type and spell is a torn poll: the question is held); not at a dialog, a word ends it at once (the
+// status idle or stopped, asked for its question, blocked with no can.answer), else it is held (a working blink).
+// A read that changes nothing returns prev itself.
+export function lifeStep(prev: Life, i: LifeRead): Life {
+  let l = prev.agent === i.agent ? prev : noLife(i.agent);
+  if (i.stale) return l;
+  if (l.staleOut) l = { ...l, staleOut: false };
+  const r = i.row;
+  const at = r?.status === "blocked" && r.can?.answer ? r : null;
+  if (l.key && i.closed === l.key) l = { ...holdOf(l, i, true), ended: { q: l.q?.id ?? "", type: l.type, since: l.since } };
+  if (l.ended) {
+    if (at && isEnded(l.ended, at)) return l;
+    l = { ...l, ended: null };
+  }
+  if (at) {
+    if (at === l.row && l.until === 0) return l;
+    const id = idOf(at);
+    const same = id.type === l.type && (l.blinked || near(id.since, l.since));
+    if (l.key && (id.q ? l.q?.id === id.q : !l.q && same)) {
+      return { ...l, q: questionOf(at), since: id.since, row: at, until: 0, why: "", blinked: false };
+    }
+    if (l.key && l.q && !id.q && same) return { ...holdOf(l, i, false), row: at };
+    const key = `${i.agent} ${id.q ? `q ${id.q}` : `d ${id.type} ${id.since}`}`;
+    return { ...noLife(i.agent), key, q: questionOf(at), type: id.type, since: id.since, row: at };
+  }
+  if (!l.key) return l;
+  // blocked with no can.answer: the panel cannot answer it, so it goes at once
+  const word = statusEnds(r?.status) || r?.status === "blocked" || (!!l.q && askedOf(r)?.id === l.q.id);
+  const held = holdOf(l, i, word);
+  return held.key && !held.blinked ? { ...held, blinked: true } : held;
+}
+
+// lifeStaleOut is the panel's dialog once the status read has failed for KEPT_MS of the page on view.
+export const lifeStaleOut = (l: Life): Life => (l.staleOut ? l : { ...l, staleOut: true });
+
+// lifeExpire is the panel's dialog once its hold ran out: none, then the read now (a blocked row with no question, its
+// question's hold over, is its own dialog).
+export function lifeExpire(prev: Life, i: LifeRead): Life {
+  if (!prev.key || prev.until === 0) return prev;
+  return lifeStep({ ...noLife(prev.agent), ended: prev.ended, staleOut: prev.staleOut }, i);
+}
+
 export const hhmm = (at: number): string => {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { AgentRow } from "../client/types";
 import {
-  ANSWERED_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
+  ANSWERED_MS, DIALOG_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
   closedLine, closes, endedLine, faceOf, firstUnanswered, formHead, formLive, formOffered, keptFor, leftLine, newForm,
-  otherPageLine, pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, statusEnds, toForm, typeOwn, unansweredLine,
-  type Asked, type Choice, type Form, type Question, type RowQuestion,
+  lifeExpire, lifeStep, noLife, otherPageLine, pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, statusEnds, toForm, typeOwn, unansweredLine,
+  type Asked, type Choice, type Form, type Life, type LifeRead, type Question, type RowQuestion,
 } from "./question";
 import type { DialogRead } from "../client/types";
 
@@ -194,6 +194,57 @@ describe("keptFor", () => {
     ["a word, its form went in long ago: gone at once", sent(now - 9000), true, false, 0],
   ] as [string, Form | null, boolean, boolean, number][])("%s", (_, form, word, sending, want) => {
     expect(keptFor(form, word, sending, now)).toBe(want);
+  });
+});
+
+describe("lifeStep: the panel's dialog, one owner", () => {
+  const now = 50_000;
+  const at = (type: "question" | "permission", since: number, id = ""): AgentRow =>
+    ({ ...row("blocked", id ? { id, start: true, questions: [single] } : undefined), dialog: { type, digits: true, text: false }, since });
+  const read = (r: AgentRow | null, more: Partial<LifeRead> = {}): LifeRead =>
+    ({ agent: "pj-lead", row: r, stale: false, closed: "", form: null, sending: false, now, ...more });
+  const step = (...reads: LifeRead[]): Life => reads.reduce(lifeStep, noLife("pj-lead"));
+
+  test("its key: the question's id, else the dialog's type and the since it started at; a since off by one keeps it", () => {
+    expect(step(read(at("question", 100, "q1"))).key).toBe("pj-lead q q1");
+    expect(step(read(at("permission", 100)), read(at("permission", 101))).key).toBe("pj-lead d permission 100");
+    expect(step(read(at("permission", 100)), read(at("permission", 200))).key, "another spell").toBe("pj-lead d permission 200");
+  });
+
+  test.each([
+    ["a question", at("question", 100, "q1"), KEPT_MS],
+    ["an unrecorded question", at("question", 100), KEPT_MS],
+    ["a permission dialog", at("permission", 100), DIALOG_MS],
+  ] as [string, AgentRow, number][])("%s through a working blink: held, its last row kept; back blocked (since anew) the same key", (_, r, ms) => {
+    const first = step(read(r));
+    const held = lifeStep(first, read(row("working", undefined)));
+    expect(held.key).toBe(first.key);
+    expect(held.until, "the dialog hold").toBe(now + ms);
+    expect(held.row, "its last row").toBe(r);
+    const back = lifeStep(held, read({ ...r, since: 104 }));
+    expect(back.key, "the same key").toBe(first.key);
+    expect(back.until, "live again").toBe(0);
+    expect(lifeExpire(held, read(row("working", undefined))).key, "the hold over: none").toBe("");
+  });
+
+  test("a closing action answered done ends it at once; its stale blocked row is not taken; another dialog is", () => {
+    const r = at("question", 100);
+    const first = step(read(r));
+    const ended = lifeStep(first, read(r, { closed: first.key }));
+    expect(ended.key, "ended").toBe("");
+    expect(lifeStep(ended, read({ ...r }, { closed: first.key })).key, "the stale row: still none").toBe("");
+    expect(lifeStep(ended, read(at("question", 300))).key, "the next dialog").toBe("pj-lead d question 300");
+    const moved = lifeStep(ended, read(row("working", undefined)));
+    expect(moved.ended, "the row moved on: nothing stale left").toBeNull();
+  });
+
+  test("a stale read changes nothing; a torn poll holds the question", () => {
+    const first = step(read(at("question", 100, "q1")));
+    expect(lifeStep(first, read(row("idle", undefined), { stale: true }))).toBe(first);
+    const torn = lifeStep(first, read(at("question", 100)));
+    expect(torn.q?.id, "the question held").toBe("q1");
+    expect(torn.until).toBe(now + KEPT_MS);
+    expect(lifeExpire(torn, read(at("question", 100))).key, "its hold over: the unrecorded dialog").toBe("pj-lead d question 100");
   });
 });
 
