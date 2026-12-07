@@ -430,6 +430,7 @@ func TestAnswerEditBetweenKeysIsPartial(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := questionRig(t, "claude", colourFruits("toolu_q"), c.frames(t)...)
+				r.waitProven("toolu_q")
 				pressAfter(r, c.sends, c.edit(t))
 				if reply, err := c.walk(r); err != nil || reply != c.reply {
 					t.Fatalf("walk: %q, %v; want %q", reply, err, c.reply)
