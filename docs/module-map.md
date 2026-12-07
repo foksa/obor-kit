@@ -188,6 +188,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `interrupt.go` | the owner's or the web's interrupt: the kind's keys to an agent's pane through the launcher, fact `interrupted`, and the refusal codes | `App.interruptCall` |
 | `jobs.go` | the watch on an open job, its timer, and the job's id | `App.watchJob` |
 | `jobstart.go` | job start, texts | `App.job` |
+| `kindswitch.go` | a project's move to another terminal kind while no serve runs: the kind recorded, the old terminal's instance and panes' runs dropped | `SwitchKind` |
 | `laneadd.go` | serve's add of a configured lane's missing worktree, as `obor setup lane` does, off the pass | `App.laneAddPass` |
 | `lanepick.go` | the lane a dispatch takes and the replies that say why none was free | `App.held` |
 | `lanerows.go` | the `lanes` table projection | `proj.foldLanes` |
@@ -216,7 +217,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `question.go` | the agent's structured question its question hook posts before the dialog draws: held in memory per agent (never the event log), cleared by its rule (blocked then not, turn, session start, pane gone, a newer one), on the status entry while blocked | `App.questionCall` |
 | `registry.go` | agent identity: a start's result folded into the `app/identity` table; `reconcile` collects the proofs the table accepts; `whereIs` and the table's `WhoIs` the only lookups, never herdr's name | `App.whereIs` |
 | `report.go` | a worker's report as its readers parse it: its sections, what a missing one refuses, an open question, a `Blocked:` report's ask | `reportRefusal` |
-| `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.dropOtherKind` |
+| `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.restoreWhy` |
 | `resume.go` | `obor resume` | `App.resume` |
 | `review.go` | a review request: `obor review start` records it and the merge loop fires the reviewer's start | `proj.foldReview` |
 | `reviewclose.go` | a review's close is a call to serve, which commits it and records `review.closed` | `App.reviewCloseCall` |

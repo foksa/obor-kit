@@ -20,6 +20,28 @@ import (
 	"obor/internal/service"
 )
 
+// recordKey records cfg's project.terminal as the project's terminal kind while none is recorded
+// (config.KindToRecord): the upgrade of a project that chose its terminal by the key, once, at serve's start and obor
+// lead. It says so on out and returns the config reloaded on it; nothing to record: cfg. A failure is one line on out
+// and cfg (the key is still the kind until it is recorded).
+func recordKey(cfg *config.Config, out io.Writer) *config.Config {
+	kind := cfg.KindToRecord()
+	if kind == "" {
+		return cfg
+	}
+	if err := project.RecordKind(cfg.Root, kind); err != nil {
+		fmt.Fprintf(out, "terminal: %s (project.terminal) not recorded: %v\n", kind, err)
+		return cfg
+	}
+	fmt.Fprintf(out, "terminal: %s recorded from project.terminal\n", kind)
+	next, err := config.Load(cfg.Root)
+	if err != nil {
+		fmt.Fprintf(out, "terminal: the config does not load again (%v)\n", err)
+		return cfg
+	}
+	return next
+}
+
 // movesTo is the terminal kind the caller of obor lead moves the project to: the caller's (callerTerminal) when it is
 // another than the kind serve runs (cfg.TerminalKind); "": the project stays (the caller sits in no terminal, or in
 // serve's).
@@ -66,7 +88,7 @@ func (m kindSwitch) run(ctx context.Context, cfg *config.Config, to string) (*co
 		}
 	}
 	apply := func() error {
-		line, err := app.SwitchKind(cfg.Root, to)
+		line, err := app.SwitchKind(cfg, to)
 		if line != "" {
 			fmt.Fprintln(m.out, line)
 		}

@@ -147,7 +147,8 @@ var Rex = Descriptor{
 // do not gate.
 var All = []Descriptor{Herdr, HC, Rex}
 
-// Default is the terminal of a project with no terminal kind recorded (config.KindFile).
+// Default is the terminal of a project with no terminal kind recorded (config.KindFile) and no project.terminal naming
+// one (config.TerminalKind).
 var Default = Herdr
 
 // ownerPromptMargins are how far the caller's and serve's owner-prompt bounds sit above the longest terminal

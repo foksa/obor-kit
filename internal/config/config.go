@@ -81,8 +81,9 @@ type Project struct {
 	AgentPrefix string `json:"agent_prefix,omitempty"`
 	// TaskIDPattern is what a task id looks like (Go RE2). Default T-[0-9]+[a-z]?.
 	TaskIDPattern string `json:"task_id_pattern"`
-	// Terminal is not read: a project runs in the terminal obor lead (or obor init) is called from, and the kind serve
-	// runs is state (KindFile, Config.TerminalKind). A config holding it gets one warning (TerminalKeyWarning).
+	// Terminal is read only while the project has no terminal kind recorded (KindFile): then it is the kind
+	// (Config.KindToRecord), and serve's start or obor lead records it. A project runs in the terminal obor lead (or
+	// obor init) is called from. A config holding the key gets one warning (TerminalKeyWarning).
 	Terminal string `json:"terminal,omitempty"`
 }
 
@@ -254,44 +255,84 @@ func (c *Config) WorkflowKind() string {
 	return DefaultWorkflow
 }
 
-// KindFile is where the project's terminal kind is kept: <root>/.obor/state/terminal-kind, one line, the one source of
-// the kind serve runs. obor lead and obor init write it (the caller's terminal); none: the default terminal's.
+// KindFile is where the project's terminal kind is recorded: <root>/.obor/state/terminal-kind, one line. obor init and
+// obor lead's move write the caller's terminal there, serve's start and obor lead a config's project.terminal while
+// none is recorded (project.RecordKind, the one writer); Config.TerminalKind is its one reader.
 func KindFile(root string) string {
 	return filepath.Join(root, ".obor", "state", "terminal-kind")
 }
 
-// readKind is the kind KindFile at root names ("": none, or root "").
-func readKind(root string) string {
+// kindRecord is KindFile as read at a config's load: the kind it names ("": none or an empty file) and whether the
+// file is there.
+type kindRecord struct {
+	name     string
+	recorded bool
+}
+
+// readKind is KindFile at root (none for root "").
+func readKind(root string) kindRecord {
 	if root == "" {
-		return ""
+		return kindRecord{}
 	}
 	b, err := os.ReadFile(KindFile(root))
 	if err != nil {
-		return ""
+		return kindRecord{}
 	}
-	return strings.TrimSpace(string(b))
+	return kindRecord{name: strings.TrimSpace(string(b)), recorded: true}
 }
 
-// TerminalKind is the terminal kind serve runs: KindFile's, read at the config's load, else the default terminal's
-// (terminal.Default).
+// TerminalKind is the terminal kind the project runs: KindFile's, read at the config's load; while no KindFile is there,
+// project.terminal when it names a terminal obor knows (KindToRecord: the upgrade of a project that chose its terminal
+// by the key); else the default terminal's (terminal.Default).
 func (c *Config) TerminalKind() string {
-	if c != nil && c.terminal != "" {
-		return c.terminal
+	switch {
+	case c == nil:
+	case c.kind.recorded && c.kind.name != "":
+		return c.kind.name
+	case c.KindToRecord() != "":
+		return c.KindToRecord()
 	}
 	return terminal.Default.Name
 }
 
-// OnTerminal is a config of no project with kind as its terminal kind: what obor init builds its terminal from before
-// the project has a config.
-func OnTerminal(kind string) *Config { return &Config{terminal: kind} }
+// KindRecorded is whether KindFile was there at the config's load.
+func (c *Config) KindRecorded() bool { return c != nil && c.kind.recorded }
 
-// TerminalKeyWarning is the warning a config holding project.terminal gets ("": it holds none): the key is not read.
+// KindToRecord is project.terminal while no KindFile was there at the config's load and the key names a terminal obor
+// knows ("": nothing to record): the kind serve's start and obor lead record once, as the upgrade.
+func (c *Config) KindToRecord() string {
+	if c == nil || c.kind.recorded {
+		return ""
+	}
+	if _, ok := terminal.Of(c.Data.Project.Terminal); !ok {
+		return ""
+	}
+	return c.Data.Project.Terminal
+}
+
+// OnTerminal is a config of no project with kind as its terminal kind (recorded): what obor init builds its terminal
+// from before the project has a config.
+func OnTerminal(kind string) *Config { return &Config{kind: kindRecord{name: kind, recorded: true}} }
+
+// TerminalKeyWarning is the warning a config holding project.terminal gets ("": it holds none): with a terminal kind
+// recorded the key is not read; with none, a key naming a terminal obor knows is the kind until serve's start or obor
+// lead records it, another is not read.
 func (c *Config) TerminalKeyWarning() string {
 	if c == nil || c.Data.Project.Terminal == "" {
 		return ""
 	}
-	return fmt.Sprintf("WARN project.terminal (%s) is not read: a project runs in the terminal obor lead is called "+
-		"from (the kind serve runs: .obor/state/terminal-kind); delete the key", Compact(c.Data.Project.Terminal))
+	key := Compact(c.Data.Project.Terminal)
+	switch {
+	case c.kind.recorded:
+		return fmt.Sprintf("WARN project.terminal (%s) is not read: the terminal kind is recorded "+
+			"(.obor/state/terminal-kind: %s), and a project runs in the terminal obor lead is called from; delete the key",
+			key, c.TerminalKind())
+	case c.KindToRecord() != "":
+		return fmt.Sprintf("WARN project.terminal (%s) is the terminal kind until it is recorded: serve's start or obor "+
+			"lead records it in .obor/state/terminal-kind; delete the key after that", key)
+	}
+	return fmt.Sprintf("WARN project.terminal (%s) is not read: no terminal obor knows (%s); delete the key", key,
+		strings.Join(terminal.Names(), ", "))
 }
 
 // WebControl is web.control: "off" (the default) or "on". A value validate refuses reads as off.
@@ -488,7 +529,7 @@ type Config struct {
 	unknownErr error    // LoadReader's warning when read dropped an unknown key
 	unknownIn  []string // the unknown keys config.json itself has (the others are local.json's), for LoadForValidate
 	kinds      agents.Kinds
-	terminal   string // the terminal kind serve runs (KindFile at load; "": the default's)
+	kind       kindRecord // KindFile as read at load (TerminalKind)
 }
 
 // Load builds the effective config of the project whose main checkout is root (absolute, physical): config.json and
@@ -633,7 +674,7 @@ func readWithLocal(root string, doc []byte, withLocal bool) (*Config, []string, 
 	if files[1] != nil {
 		merged = merge(files[0], files[1])
 	}
-	c := &Config{Root: root, Data: Defaults(), local: files[1], terminal: readKind(root)}
+	c := &Config{Root: root, Data: Defaults(), local: files[1], kind: readKind(root)}
 	merged, unknown := dropUnknown(merged, reflect.TypeOf(c.Data), "")
 	if err := strict(merged, &c.Data); err != nil {
 		// Name the file at fault: config.json when it fails alone, else local.json.

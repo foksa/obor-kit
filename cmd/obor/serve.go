@@ -42,6 +42,16 @@ func serveCmd(args []string) int {
 	return serve(ctx, args, project.OSEnv, cwd)
 }
 
+// serveConfig is the config serve starts with: the project's at root, its project.terminal recorded as the terminal
+// kind first while none is recorded (recordKey).
+func serveConfig(root string, out io.Writer) (*config.Config, error) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return cfg, err
+	}
+	return recordKey(cfg, out), nil
+}
+
 // serve runs the app for the project around cwd until ctx ends: it holds the project's serve.flock (one serve per
 // project) and listens on <root>/.obor/state/serve.sock, and it writes the project into the machine's list of obor
 // projects by name.
@@ -95,7 +105,7 @@ func serve(ctx context.Context, args []string, env project.Env, cwd string) int 
 	_ = os.Remove(sock) // a leftover of a serve that died: the lock says none runs
 	// The plugin kinds' manifests, before anything reads them: the merge loop keeps them current.
 	kinds := &kindCache{}
-	cfg, cfgErr := config.Load(root)
+	cfg, cfgErr := serveConfig(root, flushWriter{})
 	if cfgErr == nil {
 		kinds.refresh(cfg, flushWriter{})
 	}

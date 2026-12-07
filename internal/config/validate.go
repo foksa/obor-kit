@@ -421,7 +421,7 @@ func (v *validator) workflow() {
 	}
 }
 
-// terminal: project.terminal is not read (TerminalKeyWarning): a warning, never a failure.
+// terminal: a config holding project.terminal (TerminalKeyWarning): a warning, never a failure.
 func (v *validator) terminal() {
 	if w := v.c.TerminalKeyWarning(); w != "" {
 		v.warns = append(v.warns, w)
