@@ -36,6 +36,8 @@ type Pane struct {
 	// the pane's recent output only (Later), never Screen.
 	Stale bool
 	Later string // what the shell printed while Stale: a recent read shows it after Screen, a visible read never
+	// Scrollback is what scrolled off the screen: a recent read shows it before Screen, its lines ended by LF.
+	Scrollback string
 	// OnQuit is what /exit (Claude) or /quit (Codex) does: "" the agent exits (herdr drops it and its name, keeps the
 	// session); "stay": nothing; "linger": it exits, but herdr still lists it and its name for now; "dialog": Claude's
 	// background-task dialog opens on the Screen, its "1. Exit and stop tasks" exits, esc closes it.
@@ -327,13 +329,13 @@ func (p *Pane) print(text string) {
 	p.Screen += text
 }
 
-// read is what pane.read (and pane.wait_for_output) of source shows: the Screen for visible, the Screen then Later for
-// a recent source.
+// read is what pane.read (and pane.wait_for_output) of source shows: the Screen for visible, the Scrollback, the
+// Screen and Later for a recent source.
 func (p *Pane) read(source string) string {
 	if source == "visible" {
 		return p.Screen
 	}
-	return p.Screen + p.Later
+	return p.Scrollback + p.Screen + p.Later
 }
 
 // echoWord is the word line echoes after sep ("&& echo " when it succeeded, "|| echo " when it failed), quotes

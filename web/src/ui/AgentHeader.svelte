@@ -7,7 +7,9 @@
   // input box" switch while the screen has one, the other view). Interrupt's send goes on the page's Writes, beside the
   // slot's. The reflow switch binds `reflow` and keeps the choice in this browser; the input box switch binds `show`
   // (ScreenView's, for this page's life). Copy screen writes what `copy` gives (ScreenView's, bound out: the screen on
-  // view as it is drawn, the held one while scrolled up) and is off while no screen view is there to copy.
+  // view as it is drawn, the held one while scrolled up) and is off while no screen view is there to copy. Copy last
+  // 200 lines writes the pane's last 200 lines as text, read when taken (the screen route's text read, scrollback
+  // included): what the terminal's selection cannot reach.
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import {
@@ -16,6 +18,7 @@
   import type { AgentRow } from "../client/types";
   import { agentWords, waitingOthers } from "../lib/agents";
   import { tick } from "../lib/clock.svelte";
+  import { api } from "../lib/client";
   import { canInterruptNow, submit } from "../lib/console";
   import { feed } from "../lib/feed.svelte";
   import { href, type AgentView } from "../lib/route";
@@ -74,6 +77,20 @@
 
   function act(value: string) {
     if (value === "copy" && copy) void navigator.clipboard?.writeText(copy());
+    if (value === "lines") void copyLines().catch(() => {});
+  }
+
+  // copyLines copies the pane's last copyLineCount lines, read now; where the clipboard takes a pending item (Safari
+  // takes a write only within the tap) the read goes in as one
+  const copyLineCount = 200;
+  async function copyLines() {
+    const text = api.screen(project, agent, undefined, copyLineCount).then((s) => s.text);
+    if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+      const blob = text.then((t) => new Blob([t], { type: "text/plain" }));
+      await navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+      return;
+    }
+    await navigator.clipboard?.writeText(await text);
   }
 </script>
 
@@ -102,6 +119,7 @@
         <MenuGroup>
           {#if screen}<MenuGroupLabel class="form">{screenLine(screen)}</MenuGroupLabel>{/if}
           <MenuItem value="copy" disabled={screen === null || !copy}>Copy screen</MenuItem>
+          <MenuItem value="lines">Copy last 200 lines</MenuItem>
           <MenuCheckboxItem value="reflow" bind:checked={reflow} onCheckedChange={saveReflow}>
             <MenuItemIndicator keepMounted>
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 8.5l3 3 7-7"></path></svg>

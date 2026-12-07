@@ -104,6 +104,24 @@ describe("AgentHeader", () => {
     expect(writeText).toHaveBeenCalledTimes(1);
   });
 
+  test("Copy last 200 lines reads the pane's last 200 lines as text when taken and copies them", async () => {
+    stubBrowser();
+    const writeText = vi.fn(async (_: string) => {});
+    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      asked.push(url);
+      return new Response(JSON.stringify({ agent: "pj-lead", text: "line 1\nline 200", styled: "", format: "text" }),
+        { status: 200, headers: { "content-type": "application/json" } });
+    }));
+    const { target } = await render(lead({}));
+    expect(asked, "nothing read before it is taken").toEqual([]);
+    await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
+    await click([...document.querySelectorAll<HTMLElement>("[data-slot='menu-item']")].find((e) => e.textContent?.trim() === "Copy last 200 lines"), "Copy last 200 lines");
+    await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith("line 1\nline 200"));
+    expect(asked).toEqual(["/api/v1/agent/screen?project=pj&agent=pj-lead&lines=200"]);
+  });
+
   test("the ⋯ menu's Show its input box switch is there while the screen has one, and binds show", async () => {
     stubBrowser();
     const switchItem = () =>

@@ -376,16 +376,41 @@ func (cl *Client) Styled(ctx context.Context, pane string, lines int) (string, s
 }
 
 func (cl *Client) read(ctx context.Context, pane string, lines int) (string, error) {
+	text, err := cl.readAbove(ctx, pane, 0)
+	if err != nil {
+		return "", err
+	}
+	return shellpane.LastLines(text, lines), nil
+}
+
+var _ port.PaneHistory = (*Client)(nil)
+
+// History is what scrolled off the terminal's screen (port.PaneHistory), as text (hc's read has no styles):
+// terminal.read with lines of history above the screen, less the screen's own read it ends with.
+func (cl *Client) History(ctx context.Context, pane string, lines int) (string, error) {
+	screen, err := cl.readAbove(ctx, pane, 0)
+	if err != nil {
+		return "", err
+	}
+	read, err := cl.readAbove(ctx, pane, lines)
+	if err != nil {
+		return "", err
+	}
+	return shellpane.Above(read, screen), nil
+}
+
+// readAbove is terminal.read's text: the screen, with up to above lines of history before it.
+func (cl *Client) readAbove(ctx context.Context, pane string, above int) (string, error) {
 	var r struct {
 		Text *string `json:"text"`
 	}
-	if err := cl.call(ctx, &r, "terminal.read", map[string]any{"terminal": pane, "lines": 0}); err != nil {
+	if err := cl.call(ctx, &r, "terminal.read", map[string]any{"terminal": pane, "lines": above}); err != nil {
 		return "", err
 	}
 	if r.Text == nil {
 		return "", &Error{Op: "terminal.read", Msg: "no text in the answer"}
 	}
-	return shellpane.LastLines(*r.Text, lines), nil
+	return *r.Text, nil
 }
 
 // ProcessInfo is the terminal's shell and its foreground (terminal.get's pid and foreground): hc names only the

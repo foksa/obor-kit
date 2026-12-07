@@ -232,7 +232,7 @@
       {/if}
     </TabsPanel>
     <TabsPanel value="term" class="pane term-pane">
-      {#if tab === "term"}<TermView {project} agent={id} />{/if}
+      {#if tab === "term"}<TermView {project} agent={id} {row} />{/if}
     </TabsPanel>
   </div>
 

@@ -1260,6 +1260,42 @@ func TestSocketStyled(t *testing.T) {
 	}
 }
 
+// History is the recent read (with its ANSI codes) less the visible screen it ends with, cut to its last lines; the
+// recent read asks for those lines and the screen's.
+func TestSocketHistory(t *testing.T) {
+	t.Parallel()
+	f := fixture()
+	f.Pane("w1:p1").Scrollback = "\x1b[1mh1\x1b[0m\nh2\nh3\n"
+	f.Pane("w1:p1").Screen = "s1\ns2"
+	srv := herdrtest.Serve(t, f)
+	c := srv.Client()
+
+	if h, err := c.History(ctx, "w1:p1", 2); err != nil || h != "h2\nh3" {
+		t.Errorf("History(2) = %q, %v; want the last 2 lines above the screen", h, err)
+	}
+	var reads []string
+	for _, r := range srv.Requests() {
+		if r.Method == "pane.read" {
+			var v any
+			_ = json.Unmarshal(r.Params, &v)
+			b, _ := json.Marshal(v)
+			reads = append(reads, string(b))
+		}
+	}
+	if len(reads) != 2 || reads[0] != `{"format":"ansi","pane_id":"w1:p1","source":"visible","strip_ansi":false}` ||
+		reads[1] != `{"format":"ansi","lines":4,"pane_id":"w1:p1","source":"recent","strip_ansi":false}` {
+		t.Errorf("History's pane.read params = %q, want the whole visible screen (no lines), then recent for 2 + its 2 lines", reads)
+	}
+	if h, err := c.History(ctx, "w1:p1", 100); err != nil || h != "\x1b[1mh1\x1b[0m\nh2\nh3" {
+		t.Errorf("History(100) = %q, %v; want every line above the screen, its codes kept", h, err)
+	}
+	if h, err := c.History(ctx, "w1:p2", 100); err != nil || h != "" {
+		t.Errorf("History of a pane with no scrollback = %q, %v; want none", h, err)
+	}
+	_, err := c.History(ctx, "w9:x", 100)
+	notFound(t, err, "pane.read", "pane_not_found")
+}
+
 func TestSocketPaneInput(t *testing.T) {
 	t.Parallel()
 	f := fixture()

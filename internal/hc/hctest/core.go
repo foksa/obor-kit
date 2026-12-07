@@ -16,6 +16,7 @@ import (
 	"sync"
 	"syscall"
 
+	"obor/internal/app/shellpane"
 	"obor/internal/hc"
 )
 
@@ -37,6 +38,7 @@ type Core struct {
 	down       bool
 	recs       []hc.Record // in the order they were added
 	screens    map[string]string
+	histories  map[string]string // what scrolled off each terminal's screen (SetHistory)
 	fails      map[string]string // method → the data.kind it answers with
 	seq        uint64
 	conns      []*conn
@@ -53,7 +55,7 @@ type Core struct {
 // New is a core of hc 0.1.21 with one holder and no terminals.
 func New() *Core {
 	return &Core{version: "0.1.21", generation: hc.Generation, methods: Methods, id: "6bdfe8023479182e4e1a5ff565c060e4",
-		holders: []string{"3b6b8d65e9f538dd68637cd26c3be7e2"}, screens: map[string]string{}, fails: map[string]string{},
+		holders: []string{"3b6b8d65e9f538dd68637cd26c3be7e2"}, screens: map[string]string{}, histories: map[string]string{}, fails: map[string]string{},
 		shell: newShell()}
 }
 
@@ -149,6 +151,14 @@ func (c *Core) SetScreen(address, text string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.screens[address] = text
+}
+
+// SetHistory is what scrolled off address's screen: terminal.read with lines > 0 answers its last lines before the
+// screen.
+func (c *Core) SetHistory(address, text string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.histories[address] = text
 }
 
 // Labels is address's labels now (nil: no such terminal).
@@ -385,6 +395,7 @@ func (c *Core) answer(k *conn, method string, raw json.RawMessage) (any, string,
 	var p struct {
 		Generation int    `json:"generation"`
 		Terminal   string `json:"terminal"`
+		Lines      int    `json:"lines"`
 	}
 	_ = json.Unmarshal(raw, &p)
 	c.mu.Lock()
@@ -429,7 +440,11 @@ func (c *Core) answer(k *conn, method string, raw json.RawMessage) (any, string,
 		}
 	case "terminal.read":
 		if _, ok := find(); ok {
-			return map[string]any{"text": c.screens[p.Terminal], "complete": true, "how": "screen"}, "", ""
+			text := c.screens[p.Terminal]
+			if h := c.histories[p.Terminal]; h != "" && p.Lines > 0 {
+				text = shellpane.LastLines(h, p.Lines) + "\n" + text
+			}
+			return map[string]any{"text": text, "complete": true, "how": "screen"}, "", ""
 		}
 	case "events.subscribe":
 		c.subs = append(c.subs, k) // with its seq: every later event reaches it

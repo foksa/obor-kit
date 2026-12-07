@@ -59,6 +59,24 @@ func LastLines(text string, n int) string {
 	return strings.Join(ls[len(ls)-n:], "\n")
 }
 
+// Above is the lines of read (the scrollback, then the screen) above screen (a read of the screen alone), one per LF:
+// read before screen when read ends with it, else read without as many last lines as screen has (the screen changed
+// between the two reads). "" when nothing is above it.
+func Above(read, screen string) string {
+	var above string
+	if strings.HasSuffix(read, screen) {
+		above = read[:len(read)-len(screen)]
+	} else {
+		ls := strings.Split(read, "\n")
+		n := len(ls) - len(strings.Split(screen, "\n"))
+		if n <= 0 {
+			return ""
+		}
+		above = strings.Join(ls[:n], "\n")
+	}
+	return strings.TrimSuffix(above, "\n")
+}
+
 // Look is a pane as a start reads it: the pane as the terminal reports it (Group not set), whether its shell is up
 // (something holds its foreground), the program other than the pane's shell that holds the foreground ("" at the
 // shell), and whether the pane's status is a program's report that counts (hc: a status; Rex: a root record whose

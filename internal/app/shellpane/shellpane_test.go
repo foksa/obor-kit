@@ -224,3 +224,18 @@ func TestLastLines(t *testing.T) {
 		}
 	}
 }
+
+// Above is the read before the screen it ends with; a screen that changed between the reads takes as many last lines.
+func TestAbove(t *testing.T) {
+	for _, c := range []struct{ read, screen, want string }{
+		{"h1\nh2\ns1\ns2", "s1\ns2", "h1\nh2"},
+		{"s1\ns2", "s1\ns2", ""},
+		{"h1\nh2\ns1\nX", "s1\ns2", "h1\nh2"},
+		{"s1", "s1\ns2\ns3", ""},
+		{"h1\nh2\n", "", "h1\nh2"},
+	} {
+		if got := shellpane.Above(c.read, c.screen); got != c.want {
+			t.Errorf("Above(%q, %q) = %q, want %q", c.read, c.screen, got, c.want)
+		}
+	}
+}

@@ -167,8 +167,9 @@ func webScreen(env project.Env) func(ctx context.Context, root, agent string, li
 }
 
 // webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream), the
-// terminal's control to type into it and its Fit (the terminal's Size, its descriptor's line, and the stream opened
-// again at a held size where it draws at a size of its own), through the project's terminal as its config names it now.
+// terminal's control to type into it, its Fit (the terminal's Size, its descriptor's line, and the stream opened again
+// at a held size where it draws at a size of its own) and its scrollback read where the terminal has one, through the
+// project's terminal as its config names it now.
 func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web.TermPane, error) {
 	return func(ctx context.Context, root, agent string) (web.TermPane, error) {
 		cfg, err := config.Load(root)
@@ -195,6 +196,9 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 			tp.AttachAt = func(ctx context.Context, cols, rows int) (*port.PaneStream, error) {
 				return ss.AttachAt(ctx, pane, cols, rows)
 			}
+		}
+		if h, ok := t.Stream.(port.PaneHistory); ok {
+			tp.History = func(ctx context.Context, lines int) (string, error) { return h.History(ctx, pane, lines) }
 		}
 		return tp, nil
 	}
