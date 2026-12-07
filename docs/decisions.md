@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner): **spike a real terminal in the agent console** (ghostty wasm streaming the pane from herdr,
+  hc or Rex; typing goes to the pane; a toggle for navigation keys on the phone) before deciding anything: "Spike
+  first, let me test it on mobile... might decide to keep also current impl if it is lot easier to use". The keys
+  face stays as it is meanwhile; the form removal goes on (deletion only).
 - 2026-12-07 (owner, trial 5): **one way to answer on the web: the keys face**, for every agent and dialog: "I don't
   want to keep and maintain 2 ways of doing things... use just one that supports all agents". The all-at-once
   question form (QuestionForm, the form walk and its rules, the `{question, answers}` request) goes; the keys face
