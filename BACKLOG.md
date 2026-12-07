@@ -33,8 +33,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1); ghostty-web as one lazy chunk (the
   inlined bundle grows every page load from 231 KB to 418 KB gzip).
 
-- **After the owner's terminal decision** (keys face stays or goes): `docs/research/answer-deep-dive-verdict.md` (c)
-  T1 tasks C-F if it stays, the T2 deletion wave if it goes (and the question whether `obor answer` stays CLI-only).
+- **Terminal wave (owner 12-07: Terminal replaces Screen, keys face docked)**: `docs/research/answer-rebuild-advice.md`
+  revision d (c). Tasks 1-6 dispatched (T-1959..T-1964). **Before 7-9: the owner tries the terminal alone with its
+  key bar on the phone** (advisor's concern): if answering by typing is enough, the verdict's T2 deletion wave
+  replaces 7-9 and most of 3; else 7 (keys face on the read), 8 (panel lifetime), 9 (the console, dock), then 10-11
+  (deletions). Designer's text fixes listed under "For the designer" there.
 
 ## Owner decisions pending
 ## Later candidates
