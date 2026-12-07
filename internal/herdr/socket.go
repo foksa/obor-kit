@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -170,6 +171,9 @@ type Socket struct {
 	// whose connections a testing/synctest bubble can wait on (a unix socket's it cannot). Production leaves it
 	// nil.
 	Conn func(ctx context.Context) (net.Conn, error)
+	// Observe, when set, is a pane's observer output in place of `herdr terminal session observe` (Attach), given the
+	// size it is asked to draw at (0, 0: herdr's own): a test's records. Production leaves it nil.
+	Observe func(ctx context.Context, pane string, cols, rows int) (io.Reader, error)
 }
 
 // Dial is the socket client for path once herdr answers ping with this client's Protocol or a newer one.

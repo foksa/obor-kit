@@ -6,7 +6,7 @@ package hc
 // A call that sends a new method or param adds it here in the same change. hello's method list is checked against it
 // at every snapshot (a newer hc without one of them gets a Note).
 var Sent = map[string][]string{
-	"hello":            {"generation"},
+	"hello":            {"generation", "framed"},
 	"server.status":    nil,
 	"machine.exec":     {"argv"},
 	"terminal.list":    nil,
@@ -19,6 +19,7 @@ var Sent = map[string][]string{
 	"terminal.run":     {"cwd", "env", "keep", "no_parent", "labels"},
 	"terminal.keep":    {"terminal", "keep"},
 	"terminal.kill":    {"terminal"},
+	"terminal.attach":  {"terminal", "cols", "rows", "observe", "resize_notifications"},
 }
 
 // Read is every result field the client reads, by the schema's component that holds it (its notifications are not
@@ -26,13 +27,14 @@ var Sent = map[string][]string{
 // copy; Record, Status, Foreground and the answers' structs decode exactly these.
 var Read = map[string][]string{
 	"HelloResult":     {"generation", "version", "methods"},
+	"AttachResult":    {"channel"},
 	"StatusResult":    {"core"},
 	"CoreInfo":        {"id"},
 	"ExecResult":      {"code", "stdout"},
 	"ListResult":      {"terminals"},
 	"SubscribeResult": {"seq", "terminals"},
 	"ReadResult":      {"text"},
-	"Terminal":        {"address", "state", "reason", "pid", "cwd", "keep", "labels", "reported", "status", "foreground"},
+	"Terminal":        {"address", "state", "reason", "pid", "cwd", "keep", "labels", "reported", "status", "foreground", "cols", "rows"},
 	"Status":          {"state", "kind", "msg", "app"},
 	"Foreground":      {"pid", "name", "argv", "cwd"},
 }

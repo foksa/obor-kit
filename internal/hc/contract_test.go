@@ -95,8 +95,8 @@ func TestSchemaHasRead(t *testing.T) {
 var envelope = []string{"jsonrpc", "id", "method", "params"}
 
 // Sent names exactly the methods the package's non-test files send ((*session).call's and (*Client).call's string
-// literal) and every string key of their params maps (map[string]any literals) is a param Sent lists or the
-// envelope's.
+// literal, and the "method" of a request map written by hand: terminal.attach on a framed connection) and every string
+// key of their params maps (map[string]any literals) is a param Sent lists or the envelope's.
 func TestSentCoversCallSites(t *testing.T) {
 	fset := token.NewFileSet()
 	pkgs, err := parser.ParseDir(fset, ".", func(fi fs.FileInfo) bool { return !strings.HasSuffix(fi.Name(), "_test.go") }, 0)
@@ -135,6 +135,10 @@ func TestSentCoversCallSites(t *testing.T) {
 									if kv, ok := e.(*ast.KeyValueExpr); ok {
 										if s, ok := lit(kv.Key); ok {
 											keys[s] = true
+											// a request written by hand (a framed connection's DATA): its method
+											if m, ok := lit(kv.Value); ok && s == "method" {
+												methods[m] = true
+											}
 										}
 									}
 								}

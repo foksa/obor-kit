@@ -45,7 +45,7 @@ var terminalRows = []terminalKind{{
 		s := &herdr.Socket{Path: herdr.SocketPath(env)}
 		p := herdr.Panes{S: s}
 		return port.Terminal{Panes: p, Control: port.ControlAt(s, dialogSeen(kinds)), Setup: &herdr.Setup{Socket: s, Env: env},
-			Note: port.NoteOf(p), Notify: port.Toast(terminals.Herdr.Name, p)}
+			Note: port.NoteOf(p), Notify: port.Toast(terminals.Herdr.Name, p), Stream: s}
 	},
 }, {
 	Descriptor: terminals.HC,
@@ -54,7 +54,7 @@ var terminalRows = []terminalKind{{
 		cl.Kinds = kinds
 		p := hc.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: port.NoteOf(p), Notify: port.Toast(terminals.HC.Name, p)}
+			Note: port.NoteOf(p), Notify: port.Toast(terminals.HC.Name, p), Stream: cl}
 	},
 	// serve's copy holds the core: each subscribe first starts a core that is down from serve's own environment
 	// scrubbed, and refuses a core whose environment holds another terminal's identity (hc.Core).
@@ -70,7 +70,7 @@ var terminalRows = []terminalKind{{
 		cl := &rex.Client{Kinds: kinds}
 		p := rex.Panes{C: cl}
 		return port.Terminal{Panes: p, Control: port.ControlAt(cl, dialogSeen(kinds)), Setup: cl, Check: cl.Check,
-			Note: p.Note, Notify: port.Toast(terminals.Rex.Name, p)}
+			Note: p.Note, Notify: port.Toast(terminals.Rex.Name, p), Stream: cl}
 	},
 }}
 

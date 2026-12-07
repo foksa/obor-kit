@@ -99,6 +99,10 @@ type Server struct {
 	// for its plain text read (the screen route's, over the viewport), with launch's typed refusals (default: none;
 	// cmd/obor wires both reads through the project's terminal): /api/v1/agent/screen and the stream's screen.
 	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
+	// Term opens an agent's pane for the terminal view (/api/v1/agent/term): its raw stream, bound to ctx, and the
+	// control that types into it, with the screen read's refusals (nil: the route answers unreadable; cmd/obor wires it
+	// through the project's terminal).
+	Term func(ctx context.Context, root, agent string) (TermPane, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
 	// Log receives obor web's own lines: a stream's one line about a read that fails, with its error, when a failure
@@ -139,7 +143,7 @@ func callWait(c wire.Req) time.Duration {
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
 // /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/messages, /api/v1/agent/stream and
-// /api/v1/feed/stream, the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
+// /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
 // page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -162,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agent/messages", s.messagesAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
+	mux.HandleFunc(termPath, s.termAPI)
 	for _, route := range writeRoutes {
 		mux.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) { route.handler(s, w, r) })
 	}
