@@ -1,9 +1,10 @@
 import { mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
-import type { AgentRow, Attention, ProjectsEntry } from "./client/types";
+import type { AgentRow, Attention, ProjectsEntry, Waiting } from "./client/types";
 import { HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
+import { projects as projectsList } from "./lib/projects.svelte";
 import { can, flush, stubBrowser } from "./ui/testkit";
 
 // The shell in jsdom, every read left unanswered: on an agent's console the shell is held to the viewport (it does not
@@ -108,7 +109,7 @@ async function shell(hash: string, projects: ProjectsEntry[], rows = ROWS) {
     unmount(c);
     t.remove();
   };
-  const listed = () => t.querySelectorAll(".side a[href^='#/p/']").length === projects.length;
+  const listed = () => t.querySelectorAll(".side a.item:not(.sub)[href^='#/p/']").length === projects.length;
   for (let i = 0; i < 10 && !(feed.rows && listed()); i++) {
     await new Promise((r) => setTimeout(r, 0));
     await flush();
@@ -162,6 +163,52 @@ describe("the shell's way to an agent", () => {
     expect(dot("qx")?.getAttribute("title")).toBe("waiting");
     expect(badge("zz")).toBeNull();
     expect(document.title, "the global count: needs you only").toBe("(2) pj · obor");
+  });
+
+  test("a blocked agent shows under the Lead item with its why and opens its console; another project lists its blocked lead; answered, it leaves", async () => {
+    const blocked = (agent: string, role: string, since: number, at?: Waiting["at"]): Waiting =>
+      ({ agent, role, blocked: true, since, note: "Which colour?", ...(at ? { at } : {}) });
+    const pj = project("pj", 0, []);
+    pj.waiting = [blocked("pj-lead", "lead", 50, "question"), blocked("pj-l2", "worker", 100, "question"),
+      { agent: "pj-adv", role: "advisor", waits: "owner", waits_why: "pick a layout", since: 10 }];
+    const qx = project("qx", 0, []);
+    qx.waiting = [blocked("qx-lead", "lead", 70, "permission")];
+    const list = [pj, qx];
+    const t = await shell("#/p/pj", list);
+    const needs = () => [...t.querySelectorAll<HTMLAnchorElement>(".side a.need")]
+      .map((a) => [a.getAttribute("href"), a.querySelector(".nm")?.textContent, a.querySelector(".why")?.textContent]);
+    expect(sidebarAgents(t)[0], "the Lead item first (its word from the list feed: idle there)").toEqual(["Lead", ""]);
+    expect(needs(), "the shown project's blocked worker (its lead and the recorded wait left out), then qx's blocked lead")
+      .toEqual([["#/a/pj/pj-l2", "pj-l2", "· question"], ["#/a/qx/qx-lead", "Lead", "· permission"]]);
+    const l2 = t.querySelector<HTMLAnchorElement>(".side a.need[href='#/a/pj/pj-l2']")!;
+    expect(l2.title).toBe("worker: its pane waits at a prompt: Which colour?");
+    expect(l2.previousElementSibling?.getAttribute("href"), "under the Lead item").toBe("#/a/pj/pj-lead");
+    const qxLead = t.querySelector(".side a.need[href='#/a/qx/qx-lead']")!;
+    expect(qxLead.previousElementSibling?.getAttribute("href"), "straight under qx's row").toBe("#/p/qx");
+    expect(t.querySelector(".side .more-needs")).toBeNull();
+
+    l2.click();
+    for (let i = 0; i < 5 && location.hash !== "#/a/pj/pj-l2"; i++) await flush();
+    expect(location.hash, "a click opens its console").toBe("#/a/pj/pj-l2");
+    await flush();
+    expect(t.querySelector(".side a.need[href='#/a/pj/pj-l2']")?.classList.contains("on"), "on while its console shows").toBe(true);
+
+    pj.waiting = [];
+    await projectsList.read();
+    await flush();
+    expect(needs(), "answered: it leaves at the next projects read").toEqual([["#/a/qx/qx-lead", "Lead", "· permission"]]);
+    expect(location.hash, "the page stays").toBe("#/a/pj/pj-l2");
+  });
+
+  test("more than five blocked agents: the first five, then + n more to the project page", async () => {
+    const pj = project("pj", 0, []);
+    pj.waiting = [1, 2, 3, 4, 5, 6, 7].map((i) => ({ agent: "pj-l" + i, role: "worker", blocked: true, since: 100 + i }));
+    const t = await shell("#/p/pj", [pj]);
+    expect([...t.querySelectorAll(".side a.need .nm")].map((n) => n.textContent)).toEqual(["pj-l1", "pj-l2", "pj-l3", "pj-l4", "pj-l5"]);
+    const more = t.querySelector<HTMLAnchorElement>(".side .more-needs");
+    expect(more?.textContent).toBe("+2 more");
+    expect(more?.getAttribute("href")).toBe("#/p/pj");
+    expect(t.querySelector(".side a.need .why")?.textContent, "no at from serve: dialog").toBe("· dialog");
   });
 
   test("⌘K then an agent's name opens its console, in another project too", async () => {

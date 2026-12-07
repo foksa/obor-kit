@@ -60,3 +60,25 @@ export function waitingTitle(w: Waiting): string {
   if (w.waits) parts.push(w.waits_why || "waits on the owner");
   return who + ": " + parts.join(" · ");
 }
+
+// SIDEBAR_NEEDS is how many needs-you agents a project lists in the sidebar before "+N more".
+export const SIDEBAR_NEEDS = 5;
+
+// whyWord is a blocked agent's short why in the sidebar: what it waits at (question, permission, trust), else dialog.
+export const whyWord = (w: Waiting): string => w.at || "dialog";
+
+// SidebarNeeds is a project's needs-you agents as the sidebar lists them: the first shown and how many more there are.
+export interface SidebarNeeds {
+  shown: Waiting[];
+  more: number;
+}
+
+// sidebarNeeds is a project's agents blocked at a dialog (blockedOf) as the sidebar lists them: longest waiting first
+// (since; unknown last), then by name, at most SIDEBAR_NEEDS and the count of the rest. The lead is left out when the
+// project is shown (its Lead item stands for it) and kept when not.
+export function sidebarNeeds(p: ProjectsEntry, withLead: boolean): SidebarNeeds {
+  const all = blockedOf(p)
+    .filter((w) => withLead || w.role !== "lead")
+    .sort((a, b) => (a.since || Infinity) - (b.since || Infinity) || (a.agent < b.agent ? -1 : a.agent > b.agent ? 1 : 0));
+  return { shown: all.slice(0, SIDEBAR_NEEDS), more: Math.max(0, all.length - SIDEBAR_NEEDS) };
+}

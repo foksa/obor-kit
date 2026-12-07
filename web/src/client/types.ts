@@ -365,6 +365,9 @@ export interface LaneDot {
 // absent: unknown), its note (what it waits for; absent: none: at a prompt, the first text of the question serve holds
 // for it while proven, else its pane's note as the terminal says: hc's blocked kind and msg),
 // and, for a wait on the owner, why, since when and the line to show. An agent that is both is one entry.
+// WaitingAt is what a blocked agent waits at: a question serve holds for it, a permission or trust dialog, any other.
+export type WaitingAt = "question" | "permission" | "trust" | "dialog";
+
 export interface Waiting {
   agent: string;
   role: string;
@@ -372,6 +375,7 @@ export interface Waiting {
   blocked?: boolean;
   since?: number;
   note?: string;
+  at?: WaitingAt; // what a blocked agent waits at (absent: not blocked, or an older serve)
   waits?: string;
   waits_since?: number;
   waits_why?: string;
