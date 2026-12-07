@@ -62,32 +62,45 @@ func setupCmd(args []string) int {
 
 // initCmd is `obor init` (setup.InitUsage): the project set up with no questions
 // (internal/setup/oborinit.go), its summary, OK or FAIL; when that succeeds the lead starts (obor lead's start: a lead
-// already running is OK, nothing touched, so a rerun of init stays a safe repair).
+// already running is OK, nothing touched, so a rerun of init stays a safe repair; after --terminal, in that terminal,
+// with no move to the caller's).
 func initCmd(args []string) int {
 	return initFlow{
 		init: func(a []string) int { return setupCmd(append([]string{"obor-init"}, a...)) },
-		lead: func(ctx context.Context) int {
+		lead: func(ctx context.Context, on string) int {
 			cwd, _ := os.Getwd()
 			// initRun fails: init has just written the config, so obor lead must not run init again
-			r := leadRun{dir: cwd, kit: project.KitRoot(project.OSEnv), env: project.OSEnv, out: out,
+			r := leadRun{dir: cwd, kit: project.KitRoot(project.OSEnv), env: project.OSEnv, out: out, on: on,
 				initRun: func(context.Context) int { fmt.Fprintln(out, "FAIL obor init wrote no config"); return 1 }}
 			return r.run(ctx, nil)
 		},
 	}.run(context.Background(), args)
 }
 
-// initFlow is obor init then the lead: init's steps (init), and only when they end 0 the lead start (lead). Tests
-// fake both.
+// initFlow is obor init then the lead: init's steps (init), and only when they end 0 the lead start (lead), given the
+// terminal init's --terminal named ("": none). Tests fake both.
 type initFlow struct {
 	init func(args []string) int
-	lead func(ctx context.Context) int
+	lead func(ctx context.Context, on string) int
 }
 
 func (f initFlow) run(ctx context.Context, args []string) int {
 	if rc := f.init(args); rc != 0 {
 		return rc
 	}
-	return f.lead(ctx)
+	return f.lead(ctx, terminalFlag(args))
+}
+
+// terminalFlag is the terminal args' --terminal names, the last one given as initTerminalKind reads them ("": none).
+func terminalFlag(args []string) string {
+	on := ""
+	for i := 0; i+1 < len(args); i++ {
+		if args[i] == "--terminal" {
+			on = args[i+1]
+			i++
+		}
+	}
+	return on
 }
 
 // serveInstalled is setup's Installed: the plist of cfg's serve LaunchAgent (service) when it is there.

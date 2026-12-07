@@ -31,7 +31,8 @@ func movesTo(env project.Env, cfg *config.Config) string {
 }
 
 // kindSwitch moves a project to another terminal kind: refused, nothing changed, while an agent of the project
-// (projectAgent: the lead, a lane's worker, a role agent) is live in the terminal serve runs; else, with serve down,
+// (livePanes: the lead, a lane's worker, a role agent, or a program with no status in a pane labelled as one) is live
+// in the terminal serve runs; else, with serve down,
 // the kind recorded (app.SwitchKind, which drops the old terminal's records) and serve started again on it. live and
 // serve are its outside systems (nil: liveAgents and serveAround; tests fake them).
 type kindSwitch struct {
@@ -83,21 +84,40 @@ func (m kindSwitch) run(ctx context.Context, cfg *config.Config, to string) (*co
 }
 
 // liveRefusal is the refusal of a move while agents of the project named name are live in terminal from: each agent at
-// its pane, and the two ways on.
+// its pane (one that reports no status said so), and the ways on: an agent with a status is used there or stopped
+// (obor restart --stop); a program with no status (an agent at a startup dialog, say) is answered or quit there.
 func liveRefusal(name, from string, agents []port.Pane) string {
 	at := make([]string, 0, len(agents))
+	var known, silent []string
 	for _, a := range agents {
+		if a.Agent == "" {
+			at = append(at, a.Label+" at "+a.ID+" (a program with no status: an agent at a dialog?)")
+			silent = append(silent, a.Label)
+			continue
+		}
 		at = append(at, a.Label+" at "+a.ID)
+		known = append(known, a.Label)
 	}
-	use, stop := "it", fmt.Sprintf("`obor restart %s --stop`", agents[0].Label)
-	if len(agents) > 1 {
-		use, stop = "them", "`obor restart <agent> --stop` for each"
+	var ways string
+	switch {
+	case len(silent) == 0 && len(known) == 1:
+		ways = fmt.Sprintf("Use it there, or `obor restart %s --stop` and run obor lead here again", known[0])
+	case len(silent) == 0:
+		ways = "Use them there, or `obor restart <agent> --stop` for each and run obor lead here again"
+	case len(known) == 0:
+		pron := "it"
+		if len(silent) > 1 {
+			pron = "each"
+		}
+		ways = fmt.Sprintf("Answer or quit %s there and run obor lead here again", pron)
+	default:
+		ways = fmt.Sprintf("Use them there, or `obor restart <agent> --stop` for %s and answer or quit %s there, "+
+			"and run obor lead here again", strings.Join(known, ", "), strings.Join(silent, ", "))
 	}
-	return fmt.Sprintf("%s runs in %s: %s. Use %s there, or %s and run obor lead here again", name, from,
-		strings.Join(at, ", "), use, stop)
+	return fmt.Sprintf("%s runs in %s: %s. %s", name, from, strings.Join(at, ", "), ways)
 }
 
-// liveAgents is the agents of cfg's project live in its terminal (projectAgent); a terminal that is not running has
+// liveAgents is the agents of cfg's project live in its terminal (livePanes); a terminal that is not running has
 // none.
 func liveAgents(ctx context.Context, cfg *config.Config, env project.Env) ([]port.Pane, error) {
 	t, err := terminal(cfg, env)
@@ -111,10 +131,36 @@ func liveAgents(ctx context.Context, cfg *config.Config, env project.Env) ([]por
 	if err != nil {
 		return nil, err
 	}
+	return livePanes(ctx, cfg, t.Control, panes)
+}
+
+// processReader is the terminal's process evidence of a pane (port.PaneOps.ProcessInfo).
+type processReader interface {
+	ProcessInfo(ctx context.Context, pane string) (port.ProcessInfo, error)
+}
+
+// livePanes is panes' agents of cfg's project a move must not leave behind: each one projectAgent names (an agent
+// that reports its kind), and each pane labelled as the project's (projectLabel) with no agent reported whose
+// foreground the terminal's process evidence (procs) shows is not its shell: a program that reports no status, such
+// as an agent at its trust dialog, is no proof that no agent runs there. A labelled pane at its shell is none; a
+// pane gone before its read is none; a read that fails is an error (no proof either way).
+func livePanes(ctx context.Context, cfg *config.Config, procs processReader, panes []port.Pane) ([]port.Pane, error) {
 	var out []port.Pane
 	for _, p := range panes {
-		if projectAgent(cfg, p) {
+		switch {
+		case projectAgent(cfg, p):
 			out = append(out, p)
+		case p.Agent == "" && projectLabel(cfg, p):
+			info, err := procs.ProcessInfo(ctx, p.ID)
+			if port.NotFound(err) {
+				continue
+			}
+			if err != nil {
+				return nil, fmt.Errorf("pane %s (%s): its processes not read: %v", p.ID, p.Label, err)
+			}
+			if !info.AtShell() {
+				out = append(out, p)
+			}
 		}
 	}
 	return out, nil

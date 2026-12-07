@@ -297,3 +297,44 @@ func TestLeadNewTabWhenTheCallersHCTerminalHasASibling(t *testing.T) {
 		t.Errorf("detached runs %v, want none", k.spawn)
 	}
 }
+
+// obor init --terminal hc typed in herdr: init recorded hc, and its lead start stays there, with no move back to the
+// caller's herdr (the fixture's move fails the test when used): the lead runs in a new tab on hc. obor init with no
+// flag from the same herdr caller keeps obor lead's rule: the move to herdr is asked (here refused, an agent live).
+func TestInitTerminalFlagStartsTheLeadThereWithNoMoveBack(t *testing.T) {
+	t.Parallel()
+	k := newHCCaller(t)
+	k.env = []string{"HERDR_PANE_ID=w1:p1"}
+	k.core.Program("claude", &hc.Status{State: "idle", App: "claude-code"})
+	if callerTerminal(k.p.Env(k.env...)) != "herdr" || k.p.Read(".obor/state/terminal-kind") != "hc\n" {
+		t.Fatal("precondition: a herdr caller, the project recorded on hc")
+	}
+	var out bytes.Buffer
+	flow := initFlow{
+		init: func([]string) int { return 0 }, // init's steps ran: hc recorded
+		lead: func(ctx context.Context, on string) int {
+			r := leadRun{dir: k.p.Root, kit: k.p.Base, env: k.p.Env(k.env...), out: &out, tune: k.launcher, on: on,
+				t: port.Terminal{Panes: hc.Panes{C: k.cl}, Control: port.Control(k.cl), Setup: k.cl}, move: k.move}
+			return r.run(ctx, nil)
+		},
+	}
+	if rc := flow.run(context.Background(), []string{"--terminal", "hc"}); rc != 0 ||
+		!strings.HasPrefix(lastLine(out.String()), "OK pj-lead runs in space proj, tab lead (pane ") {
+		t.Fatalf("exit %d, want the lead in a new tab on hc:\n%s", rc, out.String())
+	}
+	if got := k.p.Read(".obor/state/terminal-kind"); got != "hc\n" || strings.Contains(out.String(), "terminal: ") {
+		t.Errorf("terminal-kind %q, output:\n%s\nwant hc and no move", got, out.String())
+	}
+
+	read := 0
+	k.move.live = func(_ context.Context, cfg *config.Config) ([]port.Pane, error) {
+		read++
+		return []port.Pane{{ID: "t9", Label: "pj-l-01", Agent: "claude", Status: "idle"}}, nil
+	}
+	out.Reset()
+	if rc := flow.run(context.Background(), nil); rc != 1 || read != 1 ||
+		!strings.HasPrefix(lastLine(out.String()), "FAIL proj runs in hc: pj-l-01 at t9.") {
+		t.Errorf("no flag: exit %d, live agents read %d times, want the move to herdr asked once and refused:\n%s", rc,
+			read, out.String())
+	}
+}

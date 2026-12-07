@@ -446,7 +446,13 @@ func (s *sleeper) stopAgents(ctx context.Context) error {
 // projectAgent: p runs an agent of cfg's project in a pane labelled with its name (a lane's worker, a role agent, an
 // agents entry), the pane's cwd the project's or the agent's own.
 func projectAgent(cfg *config.Config, p port.Pane) bool {
-	if p.Label == "" || p.Agent == "" {
+	return p.Agent != "" && projectLabel(cfg, p)
+}
+
+// projectLabel: p is labelled with the name of an agent of cfg's project, the pane's cwd the project's or the agent's
+// own, whatever runs in it.
+func projectLabel(cfg *config.Config, p port.Pane) bool {
+	if p.Label == "" {
 		return false
 	}
 	info, ok := cfg.AgentLookup(p.Label, "")

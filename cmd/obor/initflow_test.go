@@ -17,7 +17,7 @@ func TestInitFlowStartsTheLeadOnlyWhenInitSucceeds(t *testing.T) {
 		initRuns, leads := 0, 0
 		f := initFlow{
 			init: func(args []string) int { initRuns++; return tc.initRC },
-			lead: func(context.Context) int { leads++; return 0 },
+			lead: func(context.Context, string) int { leads++; return 0 },
 		}
 		if rc := f.run(context.Background(), nil); rc != tc.wantRC || initRuns != 1 || leads != tc.wantLeads {
 			t.Errorf("%s: exit %d, init runs %d, leads %d", tc.name, rc, initRuns, leads)
@@ -28,7 +28,7 @@ func TestInitFlowStartsTheLeadOnlyWhenInitSucceeds(t *testing.T) {
 // The lead's rc is init's: a lead start that fails fails obor init.
 func TestInitFlowReturnsTheLeadsRC(t *testing.T) {
 	t.Parallel()
-	f := initFlow{init: func([]string) int { return 0 }, lead: func(context.Context) int { return 3 }}
+	f := initFlow{init: func([]string) int { return 0 }, lead: func(context.Context, string) int { return 3 }}
 	if rc := f.run(context.Background(), nil); rc != 3 {
 		t.Errorf("exit %d, want the lead's 3", rc)
 	}
@@ -43,7 +43,7 @@ func TestInitFlowWithTheLeadRunningSaysOKRuns(t *testing.T) {
 	var out bytes.Buffer
 	f := initFlow{
 		init: func([]string) int { return 0 },
-		lead: func(ctx context.Context) int {
+		lead: func(ctx context.Context, _ string) int {
 			r := leadRun{dir: x.p.Root, kit: x.p.Base, env: x.p.Env(), t: fakeTerminal(x.srv.Client(), x.p.Env()), out: &out, tune: x.launcher}
 			return r.run(ctx, nil)
 		},
