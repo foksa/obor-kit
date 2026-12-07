@@ -49,7 +49,7 @@ func TestWebPortHeld(t *testing.T) {
 	}
 }
 
-// obor web reads each project's panes through that project's own terminal (project.terminal): hc's client for an hc
+// obor web reads each project's panes through that project's own terminal (its terminal-kind): hc's client for an hc
 // project, herdr's socket for one on the default, beside each other in one web; a project with no config reads none.
 func TestWebProcessPicksEachProjectsTerminal(t *testing.T) {
 	t.Parallel()
@@ -58,11 +58,12 @@ func TestWebProcessPicksEachProjectsTerminal(t *testing.T) {
 		return v, ok
 	})
 	onHC := testkit.NewPlain(t)
-	onHC.Config(func(c map[string]any) { c["project"].(map[string]any)["terminal"] = terminals.HC.Name })
+	onHC.Config()
+	onHC.Write(".obor/state/terminal-kind", terminals.HC.Name+"\n")
 	onHerdr := testkit.NewPlain(t)
 	onHerdr.Config()
 	if cfg, err := config.Load(onHC.Root); err != nil || cfg.TerminalKind() != terminals.HC.Name {
-		t.Fatalf("precondition: the hc project's config names hc: %v", err)
+		t.Fatalf("precondition: the hc project's terminal kind is hc: %v", err)
 	}
 	ht, err := webTerminal(env, onHC.Root)
 	if cl, ok := ht.Panes.(hc.Panes); err != nil || !ok || cl.C.Path != "/tmp/hc.sock" {

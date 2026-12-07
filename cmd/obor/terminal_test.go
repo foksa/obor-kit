@@ -23,12 +23,12 @@ func fakeTerminal(s *herdr.Socket, env project.Env) port.Terminal {
 	return port.Terminal{Panes: p, Control: s, Setup: &herdr.Setup{Socket: s, Env: env}}
 }
 
-// The selector builds hc's adapter for project.terminal "hc": its panes, control and setup over one client of the
+// The selector builds hc's adapter for terminal kind "hc": its panes, control and setup over one client of the
 // env's core, with the env guard as its check; serve's copy holds the core (a start of a core that is down, the
 // guard at each subscribe), the other commands' only dial. herdr's has no check and serve's is unchanged.
 func TestTerminalSelectsHC(t *testing.T) {
 	t.Parallel()
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
+	hcCfg := config.OnTerminal(terminals.HC.Name)
 	env := project.Env(func(k string) (string, bool) {
 		v, ok := map[string]string{"HC_SOCKET": "/tmp/hc.sock", "HERDR_SOCKET_PATH": "/tmp/herdr.sock"}[k]
 		return v, ok
@@ -62,11 +62,11 @@ func TestTerminalSelectsHC(t *testing.T) {
 	}
 }
 
-// The selector builds Rex's adapter for project.terminal "rex": its panes, control and setup over one client of the
+// The selector builds Rex's adapter for terminal kind "rex": its panes, control and setup over one client of the
 // rex CLI on PATH, with the CLI's PATH check as its check; serve's copy is the same terminal (no core to hold).
 func TestTerminalSelectsRex(t *testing.T) {
 	t.Parallel()
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
+	rexCfg := config.OnTerminal(terminals.Rex.Name)
 	term, err := terminal(rexCfg, project.Env(func(string) (string, bool) { return "", false }))
 	if err != nil {
 		t.Fatal(err)
@@ -98,7 +98,7 @@ func TestTerminalEnvByKind(t *testing.T) {
 		}
 		return out
 	}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
+	hcCfg := config.OnTerminal(terminals.HC.Name)
 	if got, want := names(hcCfg), []string{"HC_SOCKET=/s", "HC_SESSION=obor", "XDG_RUNTIME_DIR=/r", "XDG_STATE_HOME=/st",
 		"XDG_CONFIG_HOME=/c"}; !slices.Equal(got, want) {
 		t.Errorf("hc's serve env %q, want %q", got, want)
@@ -106,7 +106,7 @@ func TestTerminalEnvByKind(t *testing.T) {
 	if got := names(nil); !slices.Equal(got, []string{"HERDR_SOCKET_PATH=/h"}) {
 		t.Errorf("herdr's serve env %q, want its socket only", got)
 	}
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
+	rexCfg := config.OnTerminal(terminals.Rex.Name)
 	if got := names(rexCfg); !slices.Equal(got, []string{"XDG_RUNTIME_DIR=/r"}) {
 		t.Errorf("Rex's serve env %q, want the CLI's registry dir only", got)
 	}
@@ -116,7 +116,7 @@ func TestTerminalEnvByKind(t *testing.T) {
 func TestEveryTerminalBuilds(t *testing.T) {
 	t.Parallel()
 	for _, d := range terminals.All {
-		cfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: d.Name}}}
+		cfg := config.OnTerminal(d.Name)
 		if k, ok := kindOf(cfg); !ok || k.Name != d.Name || k.Build == nil {
 			t.Errorf("%s: kindOf = %q (ok %v, build %v), want its row with a build", d.Name, k.Name, ok, k.Build != nil)
 		}
@@ -204,9 +204,9 @@ func TestDetectTerminal(t *testing.T) {
 	}
 }
 
-// A new project gets the detected kind as init's --terminal (the one given replaced, the other arguments kept); an
-// existing config's terminal wins over the env and the flag, and says so in one line only when the caller sits in the
-// other terminal (or asked for the other); detection does not run for it.
+// A new project gets the detected kind as init's --terminal (the one given replaced, the other arguments kept); a
+// project with a config gets the --terminal given, else the caller's terminal, else the kind serve runs, with no line;
+// detection does not run for it.
 func TestInitTerminalKind(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
@@ -244,8 +244,8 @@ func TestInitTerminalKind(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, ".obor", "config.json"), []byte("{}"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.Rex.Name}}}
+	hcCfg := config.OnTerminal(terminals.HC.Name)
+	rexCfg := config.OnTerminal(terminals.Rex.Name)
 	for _, c := range []struct {
 		name, line string
 		env        map[string]string
@@ -253,18 +253,14 @@ func TestInitTerminalKind(t *testing.T) {
 		args       []string
 		kind       string
 	}{
-		{"hc config, in hc", "", hcEnv, hcCfg, nil, "hc"},
-		{"hc config, in herdr", "terminal hc (from .obor/config.json; the config wins, change project.terminal to switch)",
-			map[string]string{"HERDR_PANE_ID": "p1"}, hcCfg, nil, "hc"},
-		{"hc config, --terminal herdr", "terminal hc (from .obor/config.json; the config wins, change project.terminal to switch)",
-			nil, hcCfg, []string{"--terminal", "herdr"}, "hc"},
-		{"no terminal key (herdr), in hc", "terminal herdr (from .obor/config.json; the config wins, change project.terminal to switch)",
-			hcEnv, &config.Config{}, nil, "herdr"},
-		{"no terminal key, in herdr", "", map[string]string{"HERDR_PANE_ID": "p1"}, &config.Config{}, nil, "herdr"},
-		{"rex config, in a Rex block that inherited a herdr pane", "",
+		{"on hc, in hc", "", hcEnv, hcCfg, nil, "hc"},
+		{"on hc, in herdr", "", map[string]string{"HERDR_PANE_ID": "p1"}, hcCfg, nil, "herdr"},
+		{"on hc, --terminal herdr", "", hcEnv, hcCfg, []string{"--terminal", "herdr"}, "herdr"},
+		{"on hc, in no terminal", "", nil, hcCfg, nil, "hc"},
+		{"no terminal kind (herdr), in hc", "", hcEnv, &config.Config{}, nil, "hc"},
+		{"on rex, in a Rex block that inherited a herdr pane", "",
 			map[string]string{"REX_BLOCK": "block:1", "HERDR_PANE_ID": "p1"}, rexCfg, nil, "rex"},
-		{"hc config, in a Rex block", "terminal hc (from .obor/config.json; the config wins, change project.terminal to switch)",
-			map[string]string{"REX_BLOCK": "block:1"}, hcCfg, nil, "hc"},
+		{"on hc, in a Rex block", "", map[string]string{"REX_BLOCK": "block:1"}, hcCfg, nil, "rex"},
 	} {
 		kind, line, rest, err := run(c.env, c.cfg, c.args...)
 		if err != nil || kind != c.kind || line != c.line || !slices.Equal(rest, []string{"--terminal", c.kind}) {

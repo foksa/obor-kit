@@ -55,10 +55,12 @@ opencode agents after it.
 Optional: offer a bug-triage agent (`agents.roles.triage` = a model ref like `<model>[:<effort>]`, then `obor setup role triage --new-tab triage`): the person reports bugs to it, it keeps `docs/BUGS.md` and hands fixes to the project's lead (`agents/triage.md`).
 
 ## Terminals
-On any terminal: `project.terminal` names it (herdr, the default, hc or rex), obor serve reads it at its start (restart
-serve after changing it: `obor stop`, the key, `obor start`; serve then drops its records of the old terminal's panes
-and identifies them afresh), placement goes by the pane's kind as above, and `obor setup check` runs the terminal's
-own check (`OK check: …` or `FAIL …`).
+On any terminal: the project runs in the terminal `obor lead` (or `obor init`) is called from (herdr, the default, hc
+or rex; kept in `.obor/state/terminal-kind`, never in the config). Called from another terminal than serve's, `obor
+lead` moves the project there (serve restarted around the switch, the old terminal's records dropped, its panes
+identified afresh), unless an agent of the project still runs in the old one: then it refuses, naming the agent and
+its pane (`obor restart <agent> --stop`, then `obor lead` again); placement goes by the pane's kind as above,
+and `obor setup check` runs the terminal's own check (`OK check: …` or `FAIL …`).
 - **herdr:** workspaces, tabs and splits are herdr's; serve restores obor's panes itself after a herdr restart,
   replacing an agent herdr resumed there; `resume_agents_on_restore = false` under `[session]` in herdr's config.toml
   (optional, user-global) saves that double start. `obor setup check` has nothing of its own to check.

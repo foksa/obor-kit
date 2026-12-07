@@ -18,7 +18,6 @@ import (
 	"obor/internal/agents"
 	"obor/internal/roles"
 	"obor/internal/spec"
-	"obor/internal/terminal"
 )
 
 var (
@@ -422,11 +421,10 @@ func (v *validator) workflow() {
 	}
 }
 
-// terminal: project.terminal names a terminal obor has an adapter for.
+// terminal: project.terminal is not read (TerminalKeyWarning): a warning, never a failure.
 func (v *validator) terminal() {
-	k := v.d.Project.Terminal
-	if _, ok := terminal.Of(k); k != "" && !ok {
-		v.fail(".project.terminal", "must be one of "+strings.Join(terminal.Names(), ", ")+", got "+Compact(k))
+	if w := v.c.TerminalKeyWarning(); w != "" {
+		v.warns = append(v.warns, w)
 	}
 }
 
@@ -750,12 +748,11 @@ func gitCmd(args ...string) *exec.Cmd {
 const ReloadRule = "serve reads it at its next pass (no restart)"
 
 // StartKeys are the config keys serve loads once, at its start, so a change to one counts at `obor serve`'s next start:
-// project.terminal (the terminal adapter it builds then), project.name (its logs and the machine's project list it
-// registers then), project.agent_prefix (the agent names it derives), agents.roles.integrator (whether it merges at
-// all), agents.roles.lead (the lead's name) and agents.models.<the lead's model>.kind (the kind its outbox routes to,
-// resolved with the lead's role).
-var StartKeys = []string{"project.name", "project.agent_prefix", "project.terminal", "agents.roles.integrator",
-	"agents.roles.lead", "agents.models.<the lead's model>.kind"}
+// project.name (its logs and the machine's project list it registers then), project.agent_prefix (the agent names it
+// derives), agents.roles.integrator (whether it merges at all), agents.roles.lead (the lead's name)
+// and agents.models.<the lead's model>.kind (the kind its outbox routes to, resolved with the lead's role).
+var StartKeys = []string{"project.name", "project.agent_prefix", "agents.roles.integrator", "agents.roles.lead",
+	"agents.models.<the lead's model>.kind"}
 
 // ReloadLine is `obor config validate`'s OK line: ReloadRule, then the keys a restart is for (StartKeys, the lead
 // model's kind beside the lead's role).

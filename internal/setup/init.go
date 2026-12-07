@@ -130,7 +130,7 @@ func (s *Setup) writeConfig(name, prefix string) (wrote bool, err error) {
 		s.say("skip .obor/config.json (exists)")
 		return false, nil
 	}
-	doc, err := s.configJSON(name, prefix, s.initTerminal())
+	doc, err := s.configJSON(name, prefix)
 	if err != nil {
 		return false, err
 	}
@@ -140,20 +140,29 @@ func (s *Setup) writeConfig(name, prefix string) (wrote bool, err error) {
 	if err := project.WriteAtomic(path, doc); err != nil {
 		return false, project.Failf("cannot write %s", path)
 	}
-	s.say("created .obor/config.json (name %s, prefix %s, terminal %s, no lanes)", name, prefix, s.initTerminal())
+	// the terminal kind is state, not config: the one source of the kind serve runs
+	kind := config.KindFile(s.root)
+	if err := os.MkdirAll(filepath.Dir(kind), 0o755); err != nil {
+		return false, project.Failf("cannot create %s", filepath.Dir(kind))
+	}
+	if err := project.WriteAtomic(kind, []byte(s.initTerminal()+"\n")); err != nil {
+		return false, project.Failf("cannot write %s", kind)
+	}
+	s.say("created .obor/config.json (name %s, prefix %s, no lanes); terminal %s in .obor/state/terminal-kind", name,
+		prefix, s.initTerminal())
 	return true, nil
 }
 
-// configJSON is the .obor/config.json init writes: the kit's example with name, prefix, terminal, the lanes dir beside the root
+// configJSON is the .obor/config.json init writes: the kit's example with name, prefix, the lanes dir beside the root
 // and no lanes, commands, lane links or protected files; the example's difficulty, models and kinds go (initDifficulty
 // writes the levels from the kinds it detected, initModels their models; a kit kind needs no agents.kinds entry:
 // KindCommand answers it in process).
-func (s *Setup) configJSON(name, prefix, terminal string) ([]byte, error) {
+func (s *Setup) configJSON(name, prefix string) ([]byte, error) {
 	example, err := os.ReadFile(filepath.Join(s.Kit, "templates", "config.example.json"))
 	if err != nil {
 		return nil, project.Failf("cannot read %s", filepath.Join(s.Kit, "templates", "config.example.json"))
 	}
-	example, err = config.ProjectDoc(example, name, prefix, terminal, "../"+filepath.Base(s.root)+"-wt")
+	example, err = config.ProjectDoc(example, name, prefix, "../"+filepath.Base(s.root)+"-wt")
 	if err != nil {
 		return nil, project.Failf("cannot read templates/config.example.json: %v", err)
 	}

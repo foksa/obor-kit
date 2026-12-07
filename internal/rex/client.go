@@ -3,7 +3,7 @@
 // --json` as the event stream. It implements port.Panes (Panes: the snapshot and the stream), port.PaneOps (Client:
 // control.go, the start by internal/app/shellpane) and port.TerminalSetup (Client: setup.go, place.go). A pane is a
 // terminal block: the block's id is the pane's id, its session's label the pane's group and its own label the pane's
-// label (a label Rex made up is none). A project picks it with project.terminal "rex".
+// label (a label Rex made up is none). A project runs on it when obor lead is called from a Rex block (config.TerminalKind "rex").
 //
 // Every failure is an *Error: Rex's own answer carries its code (not_found and session_not_found → port.NotFound); a
 // server that does not answer (the CLI's exit status 4: none runs at the address, or it went away) is port.NotRunning.

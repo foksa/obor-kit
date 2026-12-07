@@ -63,7 +63,7 @@ func status(args []string) int {
 		errf("obor status: %v", err)
 		return 1
 	}
-	// A terminal obor cannot build (an unknown project.terminal) shows no background processes: the rest of the
+	// A terminal obor cannot build (an unknown kind in .obor/state/terminal-kind) shows no background processes: the rest of the
 	// read is the config's and serve's, which say what is wrong.
 	var info func(context.Context, string) (port.ProcessInfo, error)
 	if t, terr := terminal(cfg, project.OSEnv); terr == nil {

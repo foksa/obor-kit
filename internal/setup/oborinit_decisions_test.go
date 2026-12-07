@@ -419,14 +419,17 @@ func TestOborInitSetsUpTheProject(t *testing.T) {
 					t.Errorf("rerun added levels to an existing difficulty: %v", cfg.Data.Agents.Difficulty)
 				}
 			}},
-		{name: "a terminal the config has stays: --terminal does not rewrite it", args: []string{"--terminal", "hc"},
+		{name: "a rerun leaves the terminal kind to obor init's switch: --terminal writes neither config nor state",
+			args: []string{"--terminal", "hc"},
 			then: func(t *testing.T, x *initFx, _ string) {
-				if !strings.Contains(x.Read(".obor/config.json"), `"terminal": "hc"`) {
-					t.Fatalf("precondition: the first init wrote no hc terminal:\n%s", x.Read(".obor/config.json"))
+				if x.Read(".obor/state/terminal-kind") != "hc\n" {
+					t.Fatalf("precondition: the first init recorded no hc kind: %q", x.Read(".obor/state/terminal-kind"))
 				}
+				doc := x.Read(".obor/config.json")
 				x.init(t, "--terminal", "herdr")
-				if got := x.Read(".obor/config.json"); !strings.Contains(got, `"terminal": "hc"`) {
-					t.Errorf("a rerun with --terminal herdr rewrote the config's terminal:\n%s", got)
+				if got := x.Read(".obor/state/terminal-kind"); got != "hc\n" || x.Read(".obor/config.json") != doc {
+					t.Errorf("a rerun with --terminal herdr: terminal-kind %q, config changed %v; want both as they were "+
+						"(the move is obor init's kindSwitch, before setup)", got, x.Read(".obor/config.json") != doc)
 				}
 			}},
 		{name: "L-02 gone, an unknown pane in L-01's tab: L-02 in a new tab, nothing split",

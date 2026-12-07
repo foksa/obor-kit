@@ -12,7 +12,7 @@ import (
 
 // Descriptor is one terminal's data.
 type Descriptor struct {
-	Name    string // project.terminal
+	Name    string // the kind's name (config.TerminalKind)
 	PaneVar string // the variable the terminal sets in each pane it runs (project.PaneOf's fallback)
 	// Identity are the environment names saying a process runs in this terminal; a name that ends in "_" is a prefix.
 	// A server started from another terminal's pane hands them to the panes it makes, so every other terminal's
@@ -147,7 +147,7 @@ var Rex = Descriptor{
 // do not gate.
 var All = []Descriptor{Herdr, HC, Rex}
 
-// Default is the terminal of a project with no project.terminal.
+// Default is the terminal of a project with no terminal kind recorded (config.KindFile).
 var Default = Herdr
 
 // ownerPromptMargins are how far the caller's and serve's owner-prompt bounds sit above the longest terminal

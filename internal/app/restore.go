@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/project"
 	"obor/internal/terminal"
 )
@@ -99,51 +101,42 @@ func RunsFile(root string) string {
 	return filepath.Join(project.StateDir(root), "terminal-runs")
 }
 
-// KindFile is where serve keeps the terminal kind (config.TerminalKind) its InstanceFile and RunsFile belong to:
-// <root>/.obor/state/terminal-kind, one line. None: herdr's, the one kind there was before it was kept.
-func KindFile(root string) string {
-	return filepath.Join(project.StateDir(root), "terminal-kind")
-}
-
-// dropOtherKind runs at serve's first connect, before the records are read: when the project's terminal kind (read at
-// serve's start) is another than the one its records belong to (KindFile), the old terminal's instance and panes' runs
-// are removed, so neither restores nor skips anything on the new terminal and serve watches it afresh; then KindFile
-// names the project's kind. The identity table's start rows name the old terminal's pane and terminal ids, which no
-// pane of the new one has (herdr's wN:pN and term_…, hc's tN, Rex's block:…), so every agent is identified afresh by
-// its label and session; each agent's next start replaces its row.
-func (a *App) dropOtherKind() {
-	a.mu.Lock()
-	kind := ""
-	if a.p != nil {
-		kind = a.p.terminal
-	}
-	a.mu.Unlock()
-	if kind == "" {
-		return
-	}
-	was := terminal.Herdr.Name
-	b, err := os.ReadFile(KindFile(a.opt.Root))
+// SwitchKind makes kind the project's terminal kind (config.KindFile) while no serve runs: when the kind recorded
+// there is another (none: herdr's), the old terminal's instance and panes' runs are removed first, so the next serve
+// neither restores nor skips anything on the new terminal and watches it afresh. The identity table's start rows name
+// the old terminal's pane and terminal ids, which no pane of the new one has (herdr's wN:pN and term_…, hc's tN, Rex's
+// block:…), so every agent is identified afresh by its label and session; each agent's next start replaces its row.
+// line says what was done ("": kind was the recorded one).
+func SwitchKind(root, kind string) (line string, err error) {
+	was := terminal.Default.Name
+	b, err := os.ReadFile(config.KindFile(root))
 	switch {
 	case err == nil:
 		was = strings.TrimSpace(string(b))
 	case !errors.Is(err, os.ErrNotExist):
-		a.logf("terminal: %v: read as %s's records", err, was)
+		return "", fmt.Errorf("terminal kind: %v", err)
+	}
+	if was == kind && err == nil {
+		return "", nil
 	}
 	if was != kind {
-		for _, f := range []string{InstanceFile(a.opt.Root), RunsFile(a.opt.Root)} {
+		for _, f := range []string{InstanceFile(root), RunsFile(root)} {
 			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-				a.logf("terminal: %s's record %s not removed: %v", was, filepath.Base(f), err)
+				return "", fmt.Errorf("terminal: %s's record %s not removed: %v", was, filepath.Base(f), err)
 			}
 		}
-		a.logf("terminal: the project's terminal is %s, its records were %s's: the old terminal's instance and panes' runs "+
-			"dropped, its panes identified afresh", kind, was)
 	}
-	if err == nil && was == kind {
-		return
+	if err := os.MkdirAll(project.StateDir(root), 0o755); err != nil {
+		return "", err
 	}
-	if err := project.WriteAtomic(KindFile(a.opt.Root), []byte(kind+"\n")); err != nil {
-		a.logf("terminal: kind not recorded: %v", err)
+	if err := project.WriteAtomic(config.KindFile(root), []byte(kind+"\n")); err != nil {
+		return "", fmt.Errorf("terminal kind not recorded: %v", err)
 	}
+	if was == kind {
+		return fmt.Sprintf("terminal: %s recorded", kind), nil
+	}
+	return fmt.Sprintf("terminal: %s recorded, %s's instance and panes' runs dropped (its panes are identified afresh)",
+		kind, was), nil
 }
 
 // recordedInstance is the terminal instance serve recorded last ("": none), from InstanceFile. An error: it could not be
@@ -186,9 +179,6 @@ func (a *App) noteWoke(p *proj) {
 func (a *App) restoreWhy(snap port.Snapshot, first, lost bool) restoreCall {
 	if a.opt.Restore == nil || a.opt.Root == "" {
 		return restoreCall{}
-	}
-	if first {
-		a.dropOtherKind()
 	}
 	if snap.PaneRuns {
 		return a.runsLost(snap, first)

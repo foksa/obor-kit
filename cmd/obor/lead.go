@@ -30,12 +30,16 @@ type leadRun struct {
 	// initRun is obor init with no flags, which starts the lead itself (nil: the real one, in the current directory;
 	// tests fake it).
 	initRun func(ctx context.Context) int
+	// move is the move to the caller's terminal, its live and serve (nil: the real ones; tests fake them).
+	move kindSwitch
 }
 
 // lead is `obor lead [--resume]`: (re)start the project's lead (roles.lead) in a fresh session;
 // --resume continues its last one. A project with no .obor/config.json (or no repository) runs obor init, which
 // starts the lead as its last step: obor lead returns init's rc. A stopped project is woken first: obor start's steps run, its STARTED said,
-// and only then the lead starts; a start that fails ends obor lead with its error and starts no lead. Where the lead
+// and only then the lead starts; a start that fails ends obor lead with its error and starts no lead. Typed in another
+// terminal than the one serve runs, it moves the project there first (kindSwitch: refused while an agent of the
+// project is live in the old one; a config's project.terminal is not read, one WARN says so). Where the lead
 // runs is launch's Locate (serve's identity table, the pane labels, the terminal's name): its agent already running →
 // OK naming its pane (and the pane's label when a person relabelled it), nothing touched; ambiguous, not decidable
 // (serve down beside an unaccounted agent of the project) or an agent of that name running outside the project →
@@ -79,6 +83,17 @@ func (r leadRun) run(ctx context.Context, args []string) int {
 	}
 	if err != nil {
 		return fail("the config does not load: %v (obor config validate)", err)
+	}
+	if w := cfg.TerminalKeyWarning(); w != "" {
+		fmt.Fprintln(r.out, w)
+	}
+	// The project runs in the terminal obor lead is typed in: another than serve's moves it there first.
+	if to := movesTo(r.env, cfg); to != "" {
+		m := r.move
+		m.env, m.out = r.env, r.out
+		if cfg, err = m.run(ctx, cfg, to); err != nil {
+			return fail("%v", err)
+		}
 	}
 	if r.t.Control == nil {
 		t, err := terminal(cfg, r.env)

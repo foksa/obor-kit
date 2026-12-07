@@ -97,7 +97,8 @@ func TestWhoamiTerminalManual(t *testing.T) {
 		{"rex", "terminal: rex (its manual: rex skill show)\n"},
 	} {
 		p := testkit.NewPlain(t)
-		p.Config(testkit.Set("project.terminal", c.terminal))
+		p.Config()
+		p.Write(".obor/state/terminal-kind", c.terminal+"\n")
 		if text, _ := whoamiIn(t, p.Root, "OBOR_ROLE=lead"); !strings.Contains(text, c.line) {
 			t.Errorf("%s project: whoami does not say %q: %q", c.terminal, c.line, text)
 		}

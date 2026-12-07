@@ -14,8 +14,8 @@ import (
 func TestPane(t *testing.T) {
 	t.Parallel()
 	herdr := (*config.Config)(nil) // no config: the default kind
-	hc := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.HC.Name}}}
-	rex := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.Rex.Name}}}
+	hc := config.OnTerminal(terminal.HC.Name)
+	rex := config.OnTerminal(terminal.Rex.Name)
 	if herdr.TerminalKind() != terminal.Default.Name || hc.TerminalKind() != terminal.HC.Name || rex.TerminalKind() != "rex" {
 		t.Fatalf("precondition: kinds %q, %q and %q, want herdr, hc and rex", herdr.TerminalKind(), hc.TerminalKind(),
 			rex.TerminalKind())
@@ -55,7 +55,7 @@ func TestPane(t *testing.T) {
 			map[string]string{"HERDR_PANE_ID": "w1:p3", "HC_TERMINAL_ID": "t7", "REX_BLOCK": "block:9"}, "block:9", ""},
 		{"rex: another kind's variable alone names no pane", rex, map[string]string{"HERDR_PANE_ID": "w1:p3", "HC_TERMINAL_ID": "t7"},
 			"", "no pane: neither OBOR_PANE nor REX_BLOCK is set"},
-		{"a kind with no pane variable: OBOR_PANE only", &config.Config{Data: config.Data{Project: config.Project{Terminal: "zellij"}}},
+		{"a kind with no pane variable: OBOR_PANE only", config.OnTerminal("zellij"),
 			map[string]string{"HERDR_PANE_ID": "w1:p3"}, "", "no pane: OBOR_PANE is not set (terminal zellij has no pane variable)"},
 	} {
 		env := Env(func(k string) (string, bool) { v, ok := c.env[k]; return v, ok })

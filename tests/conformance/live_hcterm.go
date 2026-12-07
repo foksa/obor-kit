@@ -265,7 +265,7 @@ func hcTermIdentity(l *lab, kind, pane string) {
 		return
 	}
 	r := rs[len(rs)-1]
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.HC.Name}}}
+	hcCfg := config.OnTerminal(terminal.HC.Name)
 	got, err := project.PaneOf(hcCfg, project.Env(func(k string) (string, bool) { v, ok := r.Env[k]; return v, ok }))
 	herdr := envNames(r.Env, "^HERDR_")
 	fact := fmt.Sprintf("%s: the obor server sees OBOR_PANE=%q HC_TERMINAL_ID=%q, cwd %s, HERDR_ names %v; project.Pane on hc → %q (%v)",

@@ -223,7 +223,8 @@ func (r *fakeRepo) sha() string { return fmt.Sprintf("%040x", len(r.commits)) }
 
 // status is git status --porcelain[ -z] --untracked-files=all: "?? path" for each file on disk the last commit does
 // not hold, "A  path" (or "M  " when the commit holds it) for each path staged there; one entry per path, sorted. z:
-// git's NUL-terminated form. The fake knows no ignore rules.
+// git's NUL-terminated form. The fake knows one ignore rule, init's .obor/state/ line: its state files (terminal-kind
+// among them) are never counted.
 func (r *fakeRepo) status(z bool) (string, error) {
 	held := map[string]bool{}
 	if n := len(r.commits); n > 0 {
@@ -247,6 +248,9 @@ func (r *fakeRepo) status(z bool) (string, error) {
 		rel = filepath.ToSlash(rel)
 		if rel == "." {
 			return nil
+		}
+		if rel == ".obor/state" && d.IsDir() {
+			return filepath.SkipDir
 		}
 		if rel == ".git" {
 			if d.IsDir() {

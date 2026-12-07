@@ -6,7 +6,6 @@ import (
 
 	"obor/internal/app/wire"
 	"obor/internal/terminal"
-	"obor/internal/testkit"
 )
 
 // ownerPromptWait is obor prompt's request by the owner with the caller's own wait: a send held longer than
@@ -43,7 +42,7 @@ func TestOwnerPromptWaitsOutASlowSend(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
-				r := newLoopRig(t, noCheck(), withConfig(testkit.Set("project.terminal", "hc")))
+				r := newLoopRig(t, noCheck(), onTerminal("hc"))
 				r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
 				r.tick = time.Hour // no tick runs while the send is held
 				r.start()

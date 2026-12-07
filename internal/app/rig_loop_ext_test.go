@@ -168,12 +168,16 @@ type rigOpts struct {
 	pool     bool                   // lanes 2: L-02 free too (the dispatch adapters on)
 	start    bool                   // started
 	working  bool                   // T-1 dispatched by its level onto L-01, its worker working (started)
+	terminal string                 // the project's terminal kind (its terminal-kind; "": none, herdr's)
 }
 
 type rigOpt func(*rigOpts)
 
 // noCheck: no merge.check (a green lane test says "no check").
 func noCheck() rigOpt { return func(o *rigOpts) { o.check = false } }
+
+// onTerminal records kind as the project's terminal kind (config.KindFile).
+func onTerminal(kind string) rigOpt { return func(o *rigOpts) { o.terminal = kind } }
 
 // withConfig changes the config further.
 func withConfig(edits ...func(map[string]any)) rigOpt {
@@ -211,6 +215,9 @@ func newLoopRig(t *testing.T, opts ...rigOpt) *loopRig {
 	// The lane's worker is pj-l-01 (L-01's derived name, its pane's label): serve's lane rows come from its log,
 	// and T-1's is its submission's.
 	p.Config(append(edits, o.edits...)...)
+	if o.terminal != "" {
+		p.Write(".obor/state/terminal-kind", o.terminal+"\n")
+	}
 	r.lanes.lanes = []port.Lane{{Name: "L-01", Dir: r.lane, Task: "T-1", Agent: "pj-l-01"}}
 	r.addPane(agentPane("w1:p1", "pj-l-01", r.lane)) // labelled by its launch: serve's identity of it (registry.go)
 	head := ""

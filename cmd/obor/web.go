@@ -111,7 +111,7 @@ func webProcess(env project.Env) func(root string) func(context.Context, string)
 	}
 }
 
-// webTerminal is the terminal of the project at root (project.terminal), its config read at each call so a changed
+// webTerminal is the terminal of the project at root (config.TerminalKind), its config read at each call so a changed
 // terminal counts.
 func webTerminal(env project.Env, root string) (port.Terminal, error) {
 	cfg, err := config.Load(root)

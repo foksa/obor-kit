@@ -233,44 +233,48 @@ func TestServeOnHCRecordsACreatedPanesRun(t *testing.T) {
 	})
 }
 
-// A terminal kind change (project.terminal, read at serve's start) drops the records serve kept for the old terminal:
-// at the first connect under the new kind its instance and panes' runs are removed (the new terminal's are recorded
-// after), so a pane whose run differs from
-// the old record restores nothing (the same change under one kind restores it: TestServeOnHCRecordsACreatedPanesRun),
-// the log says so once, and terminal-kind names the new kind; the next serve under that kind, pids unchanged, drops
-// and restores nothing.
-func TestServeKindChangeDropsTheOldTerminalsRecords(t *testing.T) {
+// A terminal kind change (app.SwitchKind, which obor lead runs from another terminal while no serve runs) drops the
+// records serve kept for the old terminal: its instance and panes' runs are removed and terminal-kind names the new
+// kind, so at the next serve's first connect a pane whose run differs from the old record restores nothing (the same
+// change under one kind restores it: TestServeOnHCRecordsACreatedPanesRun); a switch to the kind already recorded
+// drops nothing, and the next serve, pids unchanged, restores nothing.
+func TestKindSwitchDropsTheOldTerminalsRecords(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
-		r := newHCRig(t) // its config names no terminal: herdr's records
+		r := newHCRig(t) // no terminal-kind: herdr's records
 		r.start()
 		r.stop()
-		b, err := os.ReadFile(app.KindFile(r.root))
+		_, kerr := os.Stat(config.KindFile(r.root))
 		runs, rerr := os.ReadFile(app.RunsFile(r.root))
-		if err != nil || string(b) != "herdr\n" || rerr != nil || !strings.Contains(string(runs), `"t2":"41002"`) ||
+		if !os.IsNotExist(kerr) || rerr != nil || !strings.Contains(string(runs), `"t2":"41002"`) ||
 			strings.Contains(string(runs), "t3") {
-			t.Fatalf("precondition: kind %q (%v), runs %s (%v); want herdr and t2's run, not t3's (another project's)", b,
-				err, runs, rerr)
+			t.Fatalf("precondition: no terminal-kind (%v), runs %s (%v); want t2's run, not t3's (another project's)",
+				kerr, runs, rerr)
 		}
 		write(t, app.InstanceFile(r.root), "2026-11-20T10:00:00.123456789Z\n")
-		write(t, filepath.Join(r.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","terminal":"hc"}}`)
+		line, err := app.SwitchKind(r.root, "hc")
+		if err != nil || line != "terminal: hc recorded, herdr's instance and panes' runs dropped (its panes are identified afresh)" {
+			t.Errorf("SwitchKind to hc = %q, %v", line, err)
+		}
+		if b, err := os.ReadFile(config.KindFile(r.root)); err != nil || string(b) != "hc\n" {
+			t.Errorf("terminal-kind = %q, %v; want hc", b, err)
+		}
+		for _, f := range []string{app.InstanceFile(r.root), app.RunsFile(r.root)} {
+			if _, err := os.Stat(f); !os.IsNotExist(err) {
+				t.Errorf("%s after the switch: %v; want it removed", filepath.Base(f), err)
+			}
+		}
 		r.shells("t2")
 		r.start()
 		r.noRestore("the first connect after the kind change")
-		if !strings.Contains(r.out.String(), "terminal: the project's terminal is hc, its records were herdr's") {
-			t.Errorf("no line for the kind change:\n%s", r.out)
-		}
-		if b, err := os.ReadFile(app.KindFile(r.root)); err != nil || string(b) != "hc\n" {
-			t.Errorf("terminal-kind = %q, %v; want hc", b, err)
-		}
-		if b, err := os.ReadFile(app.InstanceFile(r.root)); err != nil || strings.Contains(string(b), "2026-11-20") {
-			t.Errorf("terminal-instance = %q, %v; want the old terminal's dropped (the new one's recorded)", b, err)
-		}
 		r.stop()
-		r.start()
-		if n := strings.Count(r.out.String(), "its records were"); n != 0 {
-			t.Errorf("the next serve under hc dropped records again (%d lines):\n%s", n, r.out)
+		if line, err := app.SwitchKind(r.root, "hc"); line != "" || err != nil {
+			t.Errorf("SwitchKind to the recorded kind = %q, %v; want nothing done", line, err)
 		}
+		if b, err := os.ReadFile(app.RunsFile(r.root)); err != nil || !strings.Contains(string(b), `"t2"`) {
+			t.Errorf("terminal-runs = %q, %v; want the new terminal's runs kept", b, err)
+		}
+		r.start()
 		r.noRestore("the next serve's first connect, pids unchanged")
 	})
 }

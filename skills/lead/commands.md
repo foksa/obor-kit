@@ -121,7 +121,7 @@ the owner commits them together: serve writes them as one commit on main itself 
 A save made on a config that changed since the owner's page read it (your hand edit, say) is refused, nothing written:
 the owner reviews it against yours.
 
-It counts from serve's next pass, no restart — except `project.name`, `project.agent_prefix`, `project.terminal`,
+It counts from serve's next pass, no restart — except `project.name`, `project.agent_prefix`,
 whether `agents.roles.integrator` is set, `agents.roles.lead` and the kind its model resolves to
 (`agents.models.<the lead's model>.kind`), which serve reads at its start: restart serve for those. Another role's type
 counts at its next start; the lead's needs that restart too, because serve's outbox routes the lead's lines by its name
