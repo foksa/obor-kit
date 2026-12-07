@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
@@ -83,6 +84,28 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	}
 	if e.Waiting == nil || len(e.Waiting) != 0 {
 		t.Errorf("waiting %+v, want an empty list", e.Waiting)
+	}
+}
+
+// TestWaitingNoteIsTheHeldQuestion: a blocked agent whose status entry carries a question (a proven record) has its
+// first text as its waiting note, over the pane's note or none; a blocked one with no question has the pane's note.
+func TestWaitingNoteIsTheHeldQuestion(t *testing.T) {
+	t.Parallel()
+	asked := &wire.Question{ID: "q1", Questions: []wire.QuestionItem{{Question: "Which colour?"}, {Question: "Which fruit?"}}}
+	v := view.Project{Serve: view.Serve{Up: true},
+		Lead:  &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Note: "permission: approve Bash"},
+		Roles: []view.Role{{Role: "researcher", Agent: "pj-res", Status: "blocked"}},
+		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "blocked",
+			AgentNote: "question: may I edit?"}},
+		Agents: []wire.AgentStatus{{Name: "pj-lead", Status: "blocked", Question: asked},
+			{Name: "pj-res", Status: "blocked", Question: asked}, {Name: "pj-l1", Lane: "L-01", Status: "blocked"}}}
+	got := map[string]string{}
+	for _, w := range overviewOf(t, v).Waiting {
+		got[w.Agent] = w.Note
+	}
+	want := map[string]string{"pj-lead": "Which colour?", "pj-res": "Which colour?", "pj-l1": "question: may I edit?"}
+	if !maps.Equal(got, want) {
+		t.Errorf("waiting notes %q, want %q", got, want)
 	}
 }
 

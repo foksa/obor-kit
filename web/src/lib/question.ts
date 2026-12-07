@@ -245,15 +245,18 @@ export function afterReply(f: Form, r: Reply): Form {
 }
 
 // The keys face's reason line: a reply's (partial; mismatch while the dialog is past its start), else the held form's
-// while the dialog is past its start.
+// while the dialog is past its start: KEYED once a key went to this question's dialog from this page (pressed), else
+// HELD (it was moved in the terminal).
 export const MISMATCH = "The dialog changed before the first key: answer by keys.";
 export const PARTIAL = "Not all answers went in: check the screen and finish by keys.";
 export const HELD = "You started this in its terminal. Finish here by keys or there; the form comes back if the dialog goes back to its start.";
+export const KEYED = "Answering by keys. The form comes back if the dialog goes back to its start.";
 export function reasonOf(q: RowQuestion | null, f: Form | null): string {
   if (!q) return "";
   if (f?.fallen === "partial") return PARTIAL;
   if (f?.fallen === "mismatch" && !q.start) return MISMATCH;
-  return formOffered(q, f) && !q.start ? HELD : "";
+  if (!formOffered(q, f) || q.start) return "";
+  return f?.pressed ? KEYED : HELD;
 }
 
 // formHead is the form's head: who asks, and how many questions when more than one.
