@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, trial 5): **one way to answer on the web: the keys face**, for every agent and dialog: "I don't
+  want to keep and maintain 2 ways of doing things... use just one that supports all agents". The all-at-once
+  question form (QuestionForm, the form walk and its rules, the `{question, answers}` request) goes; the keys face
+  shows the posted question's descriptions where serve holds them. Supersedes the 12-06 form trial defaults (a tap
+  only selects, Submit waits for every question).
 - 2026-12-07 (owner, after `obor lead` typed in Rex started tunnel-game's lead in herdr): **a project runs in the
   terminal obor is called from**: "It should start in terminal it is called from always, unless there is obor already
   running for same project in other terminal". `project.terminal` no longer picks the terminal. Lead's reading
