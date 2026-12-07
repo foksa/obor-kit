@@ -182,6 +182,14 @@ describe("lifeStep: the panel's dialog, one owner", () => {
     expect(torn.q?.id, "the question held").toBe("q1");
     expect(torn.until).toBe(now + KEPT_MS);
     expect(lifeExpire(torn, read(at("question", 100))).key, "its hold over: the unrecorded dialog").toBe("pj-lead d question 100");
+    const blank = lifeStep(first, read({ ...row("blocked", undefined), since: 100 }));
+    expect(blank.key, "no dialog at all, the blocked spell's own: held").toBe(first.key);
+    expect(blank.q?.id, "the question held").toBe("q1");
+    expect(blank.row?.status, "the row drawn is the one read").toBe("blocked");
+    const permission = step(read(at("permission", 100)));
+    const permBlank = lifeStep(permission, read({ ...row("blocked", undefined), since: 100 }));
+    expect(permBlank.key, "a permission's no-dialog frame: held").toBe(permission.key);
+    expect(permBlank.until, "for DIALOG_MS").toBe(now + DIALOG_MS);
   });
 });
 

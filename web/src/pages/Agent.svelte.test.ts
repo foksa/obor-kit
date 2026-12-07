@@ -413,7 +413,7 @@ describe("the agent console", () => {
     await settled();
     expect(target.querySelector<HTMLInputElement>("form.free input")?.value, "precondition: still in the panel's box").toBe("teal");
     expect(history().querySelector(".ended"), "the panel shows it in its box: not in History").toBeNull();
-    await push("status", lead({ prompt: true, interrupt: true, answer: true }, "working"));
+    await push("status", lead({ prompt: true, interrupt: true, answer: true }, "idle"));
     expect(target.querySelector(".answer"), "precondition: the Answer panel is gone").toBeNull();
     const row = history().querySelector(".ended");
     expect(row?.querySelector("p")?.textContent).toBe(keptLabel);
