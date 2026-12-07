@@ -584,24 +584,34 @@ func (s *Socket) Styled(ctx context.Context, pane string, lines int) (string, st
 var _ port.PaneHistory = (*Socket)(nil)
 
 // History is what scrolled off the pane's screen (port.PaneHistory), with its ANSI codes: pane.read of source recent
-// (the scrollback, then the screen; herdr gives at most its own cap of lines) less the visible read it ends with.
+// (the scrollback, then the screen; herdr gives at most its own cap of rows, 1,000 in herdr 0.9) less the visible read
+// it ends with. A program in the alternate screen (a full-screen TUI: Claude Code's fullscreen mode) has no
+// scrollback, and herdr's ANSI read of it holds the screen alone; its text read still holds the lines the program
+// wrote, so that history is the same pair of reads as text, without codes.
 func (s *Socket) History(ctx context.Context, pane string, lines int) (string, error) {
-	ansi := func(source string, lines int) (string, error) {
-		p := map[string]any{"pane_id": pane, "source": source, "format": port.FormatANSI, "strip_ansi": false}
-		if lines > 0 {
-			p["lines"] = lines
+	above := func(format string) (string, error) {
+		read := func(source string, lines int) (string, error) {
+			p := map[string]any{"pane_id": pane, "source": source, "format": format, "strip_ansi": format != port.FormatANSI}
+			if lines > 0 {
+				p["lines"] = lines
+			}
+			return s.read1(ctx, p)
 		}
-		return s.read1(ctx, p)
+		screen, err := read("visible", 0) // no lines: the whole screen (herdr answers lines 0 with nothing)
+		if err != nil {
+			return "", err
+		}
+		recent, err := read("recent", lines+strings.Count(screen, "\n")+1)
+		if err != nil {
+			return "", err
+		}
+		return shellpane.LastLines(shellpane.Above(recent, screen), lines), nil
 	}
-	screen, err := ansi("visible", 0) // no lines: the whole screen (herdr answers lines 0 with nothing)
-	if err != nil {
-		return "", err
+	h, err := above(port.FormatANSI)
+	if err != nil || h != "" {
+		return h, err
 	}
-	read, err := ansi("recent", lines+strings.Count(screen, "\n")+1)
-	if err != nil {
-		return "", err
-	}
-	return shellpane.LastLines(shellpane.Above(read, screen), lines), nil
+	return above(port.FormatText)
 }
 
 // paneRead is pane.read of source: the pane's last lines, without ANSI codes.

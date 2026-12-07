@@ -9,7 +9,6 @@ function recorder() {
   const did: string[] = [];
   const screen: TermScreen = {
     write: (d) => did.push("write " + (typeof d === "string" ? d : new TextDecoder().decode(d))),
-    reset: () => did.push("reset"),
     resize: (c, r) => did.push(`resize ${c}x${r}`),
   };
   return { did, screen };
@@ -27,14 +26,14 @@ describe("term", () => {
     expect(framePaste("a\x1b[201~\rb\x1b[200~")).toBe("\x1b[200~a\rb\x1b[201~");
   });
 
-  test("a repaint resets and resizes before its bytes; an increment is written alone; text messages come back", () => {
+  test("a repaint resizes, then writes the full reset, before its bytes; an increment is written alone; text messages come back", () => {
     const { did, screen } = recorder();
     const repaint = { type: "paint", repaint: true, cols: 80, rows: 24 };
     expect(apply(screen, JSON.stringify(repaint)), "the view tells a connection's first paint by it").toEqual(repaint);
     expect(apply(screen, new TextEncoder().encode("hello").buffer)).toBeNull();
     expect(apply(screen, JSON.stringify({ type: "paint", cols: 100, rows: 30 }))).toEqual({ type: "paint", cols: 100, rows: 30 });
     expect(apply(screen, new TextEncoder().encode("more").buffer)).toBeNull();
-    expect(did).toEqual(["reset", "resize 80x24", "write hello", "resize 100x30", "write more"]);
+    expect(did).toEqual(["resize 80x24", "write \x1bc\x1b[3J", "write hello", "resize 100x30", "write more"]);
     expect(apply(screen, JSON.stringify({ type: "end", code: "disabled", error: "gone" })))
       .toEqual({ type: "end", code: "disabled", error: "gone" });
   });
@@ -45,7 +44,7 @@ describe("term", () => {
     const did: string[] = [];
     const screen: TermScreen = {
       write: (d) => { back += new TextDecoder().decode(d as Uint8Array).split("\n").length - 1; y = 0; },
-      reset: () => {}, resize: () => {},
+      resize: () => {},
       getViewportY: () => y, getScrollbackLength: () => back,
       scrollLines: (n) => { did.push(`scroll ${n}`); y = Math.max(0, Math.min(back, y - n)); },
     };

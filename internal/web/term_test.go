@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -549,11 +550,10 @@ func TestPasteIntoRex(t *testing.T) {
 	}
 }
 
-// replayed is what history puts before a first paint of a screen rows high when the pane's scrollback reads h.
+// replayed is what goes before a first paint of a screen rows high when the pane's scrollback reads h.
 func replayed(t *testing.T, h string, rows int) string {
 	t.Helper()
-	c := &termConn{tp: TermPane{History: func(context.Context, int) (string, error) { return h, nil }}}
-	return string(c.history(context.Background(), rows))
+	return string(replay(h, rows))
 }
 
 // RV-358-verify #2: a scrollback whose last line repeats the text of the screen's top row (a stationary pane, nothing
@@ -645,6 +645,79 @@ func TestTermFirstPaintCarriesScrollback(t *testing.T) {
 	defer mu.Unlock()
 	if !reflect.DeepEqual(asked, []int{termScrollback, termScrollback}) || termScrollback != 10000 {
 		t.Errorf("History asked for %v lines (termScrollback %d), want 10000 at each first paint", asked, termScrollback)
+	}
+}
+
+// A scrollback read slower than the first paint's wait (a full-screen program's, which herdr reads as text in about
+// 2 s): the first paint goes without it at once; once read, the stream opens again at the size it draws at and that
+// stream's first paint carries it, the read not made again.
+func TestTermSlowScrollbackComesWithTheStreamOpenedAgain(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, "working")
+	s.historyQuick = 20 * time.Millisecond
+	var mu sync.Mutex
+	var streams []chan port.Chunk
+	var reads, opens []string
+	release := make(chan struct{})
+	open := func() *port.PaneStream {
+		mu.Lock()
+		defer mu.Unlock()
+		c := make(chan port.Chunk, 4)
+		streams = append(streams, c)
+		return &port.PaneStream{C: c, Err: func() error { return nil }, Close: func() {}}
+	}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: &typedControl{}, Stream: open(),
+			AttachAt: func(_ context.Context, cols, rows int) (*port.PaneStream, error) {
+				mu.Lock()
+				opens = append(opens, fmt.Sprintf("%dx%d", cols, rows))
+				mu.Unlock()
+				return open(), nil
+			},
+			History: func(context.Context, int) (string, error) {
+				mu.Lock()
+				reads = append(reads, "read")
+				mu.Unlock()
+				<-release
+				return "old 1\r\nold 2", nil
+			}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, lead, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	last := func() chan port.Chunk { mu.Lock(); defer mu.Unlock(); return streams[len(streams)-1] }
+	paint := func(what string, c port.Chunk) string {
+		t.Helper()
+		last() <- c
+		if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"repaint":true`) {
+			t.Fatalf("%s: %d %s, want the repaint message", what, op, b)
+		}
+		op, b := ws.recv(t)
+		if op != wsBinary {
+			t.Fatalf("%s: opcode %d, want the bytes", what, op)
+		}
+		return string(b)
+	}
+	if got := paint("the first paint", port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}); got != "screen" {
+		t.Fatalf("the first paint's bytes %q, want the screen alone: the scrollback is still being read", got)
+	}
+	close(release)
+	opened := func() int { mu.Lock(); defer mu.Unlock(); return len(streams) }
+	for deadline := time.Now().Add(5 * time.Second); opened() < 2 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	const replay = "old 1\r\nold 2\r\n\x1b[0m\n\n\x1b[H"
+	if got := paint("the stream opened again", port.Chunk{Data: []byte("again"), Repaint: true, Cols: 80, Rows: 3}); got != replay+"again" {
+		t.Fatalf("the reopened stream's first paint %q, want the scrollback before it", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(opens, []string{"0x0"}) || len(reads) != 1 {
+		t.Errorf("streams opened again %v and scrollback reads %d, want one at the size it draws at (0x0: the pane's) and one read", opens, len(reads))
 	}
 }
 

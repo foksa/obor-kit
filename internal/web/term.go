@@ -16,7 +16,8 @@ package web
 // The server's messages: a text message {"type":"paint","repaint":bool,"cols":n,"rows":n} before bytes that redraw the
 // whole screen (repaint: the page resets its terminal first) or come with a new size (0: unchanged), a binary message
 // of the pane's bytes (a stream's first paint, after the upgrade and after a Fit opened the stream again, starts with
-// the pane's scrollback where the terminal reads it, TermPane.History, so the page can scroll back past its screen),
+// the pane's scrollback where the terminal reads it, TermPane.History, so the page can scroll back past its screen; a
+// read slower than termHistoryQuick lets the paint go without it, and the stream opens again with it once read),
 // and {"type":"end","code":"...","error":"..."} when the stream ended (no code) or the socket was refused, before the
 // close. The page's messages, text or binary, are the bytes its terminal emulator encoded for what
 // was typed or pasted; a refused write is {"type":"error","error":"..."}, and the connection stays. web.control is
@@ -148,7 +149,10 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	v := s.fits.join(p.Root, tp.Pane, agent)
 	s.record(p.Root)
 	defer s.fits.leave(key, v)
-	c := &termConn{ws: ws, tp: tp, stream: tp.Stream, fresh: true}
+	c := &termConn{ws: ws, tp: tp, stream: tp.Stream, fresh: true, quick: termHistoryQuick}
+	if s.historyQuick > 0 {
+		c.quick = s.historyQuick
+	}
 	defer func() { c.stream.Close() }()
 	// the pane's Fit at the join, or a newer one that replaced it: a pane another view fitted shows that size, with
 	// Restore, before the first paint
@@ -231,6 +235,11 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			if !c.reattach(ctx, [2]int{e.Cols, e.Rows}) {
 				return
 			}
+		case h := <-c.late:
+			c.late = nil
+			if !c.reopen(ctx, h) {
+				return
+			}
 		case ch, ok := <-c.stream.C:
 			if !ok {
 				why := "the stream ended"
@@ -249,7 +258,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				// line from the same one (RV-358-verify), so lost history would be the cost. Known duplicate: lines
 				// the pane scrolls off its screen between this paint and the history read show twice (a burst at
 				// connect). The fix is a snapshot/continuation contract from the terminal (BACKLOG).
-				ch.Data = append(c.history(ctx, ch.Rows), ch.Data...)
+				ch.Data = append(c.firstHistory(ctx, ch.Rows), ch.Data...)
 			}
 			if ch.Repaint || ch.Cols > 0 {
 				b, _ := json.Marshal(termMsg{Type: "paint", Repaint: ch.Repaint, Cols: ch.Cols, Rows: ch.Rows})
@@ -266,13 +275,17 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 
 // termConn is one terminal view's connection: its WebSocket, its pane, the stream it relays now (opened again when
 // the held size changes, TermPane.AttachAt), whether that stream's first paint is still to come, the size that stream
-// drew at and the size the stream says the pane has.
+// drew at and the size the stream says the pane has. A scrollback read slower than quick still runs into late, and
+// held is a scrollback read late, for the first paint of the stream opened again with it.
 type termConn struct {
 	ws     *wsConn
 	tp     TermPane
 	stream *port.PaneStream
 	fresh  bool
 	drawn  [2]int
+	quick  time.Duration
+	late   <-chan string
+	held   string
 	mu     sync.Mutex
 	size   [2]int
 }
@@ -281,21 +294,67 @@ type termConn struct {
 // scrollback (TermView.svelte's).
 const termScrollback = 10000
 
-// termHistoryWait bounds the read of a pane's scrollback before a first paint.
-const termHistoryWait = 3 * time.Second
+// termHistoryQuick is how long a first paint waits for the pane's scrollback before it goes without it (a shell's
+// whole scrollback reads in about 100 ms on herdr; a full-screen program's, as text, in about 2 s).
+const termHistoryQuick = 500 * time.Millisecond
 
-// history is what goes before a stream's first paint of a screen rows high (the page reset its terminal for it): the
-// pane's scrollback (TermPane.History), each line ended by CR LF, then rows-1 line feeds that scroll its last lines
-// off the screen into the terminal's scrollback, the style reset and the cursor home, so the paint draws on a blank
-// screen as on a reset one. Nothing when the terminal has no history read, the pane has none or the read fails.
-func (c *termConn) history(ctx context.Context, rows int) []byte {
+// termHistoryWait bounds the read of a pane's scrollback.
+const termHistoryWait = 10 * time.Second
+
+// firstHistory is what goes before a stream's first paint of a screen rows high (replay): the scrollback held for it,
+// else the pane's (TermPane.History) when read within c.quick. A read that takes longer goes on: the paint goes
+// without it, and the scrollback reaches the page with the stream opened again once read (late, reopen).
+func (c *termConn) firstHistory(ctx context.Context, rows int) []byte {
+	if c.held != "" {
+		h := c.held
+		c.held = ""
+		return replay(h, rows)
+	}
 	if c.tp.History == nil || rows < 1 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, termHistoryWait)
-	defer cancel()
-	h, err := c.tp.History(ctx, termScrollback)
-	if err != nil || h == "" {
+	got := make(chan string, 1)
+	go func() {
+		ctx, cancel := context.WithTimeout(ctx, termHistoryWait)
+		defer cancel()
+		h, err := c.tp.History(ctx, termScrollback)
+		if err != nil {
+			h = ""
+		}
+		got <- h
+	}()
+	select {
+	case h := <-got:
+		return replay(h, rows)
+	case <-time.After(c.quick):
+		c.late = got
+		return nil
+	}
+}
+
+// reopen opens the stream again at the size it draws at with the scrollback h read late, held for its first paint;
+// nothing when h is empty or the stream cannot be opened again (no AttachAt). false when that fails, after the end
+// message and the close.
+func (c *termConn) reopen(ctx context.Context, h string) bool {
+	if h == "" || c.tp.AttachAt == nil {
+		return true
+	}
+	st, err := c.tp.AttachAt(ctx, c.drawn[0], c.drawn[1])
+	if err != nil {
+		wsEnd(c.ws, &termEnd{why: "the stream did not open again with the scrollback: " + err.Error()})
+		return false
+	}
+	c.stream.Close()
+	c.stream, c.fresh, c.held = st, true, h
+	return true
+}
+
+// replay is the scrollback h before a first paint of a screen rows high (the page reset its terminal for it): each
+// line ended by CR LF, then rows-1 line feeds that scroll its last lines off the screen into the terminal's
+// scrollback, the style reset and the cursor home, so the paint draws on a blank screen as on a reset one. Nothing
+// for no scrollback.
+func replay(h string, rows int) []byte {
+	if h == "" || rows < 1 {
 		return nil
 	}
 	var b bytes.Buffer

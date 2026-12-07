@@ -13,7 +13,6 @@ export function termURL(loc: { protocol: string; host: string }, project: string
 // (getViewportY: lines scrolled back from the bottom; scrollLines: up by a negative count).
 export interface TermScreen {
   write(data: string | Uint8Array): void;
-  reset(): void;
   resize(cols: number, rows: number): void;
   getViewportY?(): number;
   getScrollbackLength?(): number;
@@ -39,9 +38,9 @@ export interface Msg {
 
 // apply is one server message on screen: a binary one is the pane's bytes, written with the viewport held where the
 // owner scrolled it (ghostty-web jumps to the bottom on every write: held, the lines the write pushed into the
-// scrollback are added to how far back it is, so the same lines stay in view); a paint resets the screen for a
-// repaint and resizes it to a new size; every text message comes back for the view (a repaint is a stream's first
-// paint after a connect; end, error and fit it says).
+// scrollback are added to how far back it is, so the same lines stay in view); a paint resizes the screen to a new
+// size, then for a repaint writes fullReset, which clears whatever the resize moved; every text message comes back for
+// the view (a repaint is a stream's first paint after a connect; end, error and fit it says).
 export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | null {
   if (typeof data !== "string") {
     const back = Math.floor(screen.getViewportY?.() ?? 0);
@@ -62,11 +61,22 @@ export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | nul
     return null;
   }
   if (m.type === "paint") {
-    if (m.repaint) screen.reset();
     if (m.cols && m.rows) screen.resize(m.cols, m.rows);
+    if (m.repaint) screen.write(fullReset);
   }
   return m;
 }
+
+// fullReset is how the view resets its terminal for a repaint, written into it: RIS (the screen, its modes and style)
+// and the scrollback erased. Never ghostty-web's reset(): it frees its wasm terminal and makes a new one, and
+// ghostty-web 0.4's wasm reuses the freed memory badly: a new terminal resized moves rows of the freed one's text into
+// its scrollback (a screen of old text, broken where the width changed), and one filled after a big one was freed
+// writes out of bounds. One terminal for the view's life has neither.
+export const fullReset = "\x1bc\x1b[3J";
+
+// scrollbackBytes is the terminal's scrollback option: ghostty-web passes it to ghostty as its scrollback limit, which
+// is bytes, not lines (about 13 a cell): 10,000 lines of a 200-column pane, more of a narrower one.
+export const scrollbackBytes = 10000 * 200 * 13;
 
 // waitsForRow is whether an end message's code waits for the agent's row to change before the view connects again:
 // web.control off (disabled) and no such agent (no_agent) stay so until the row says otherwise; any other end (the

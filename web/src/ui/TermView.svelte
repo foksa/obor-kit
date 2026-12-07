@@ -2,7 +2,8 @@
   // The terminal view: the agent's pane in a real terminal emulator (ghostty's, compiled to wasm: ghostty-web), fed by
   // obor web's WebSocket of the pane (the pane's scrollback where its terminal reads it, a first paint, then live
   // bytes) at the pane's size, which Fit makes the visible box's. Scrolling is ghostty-web's own (its scrollback of
-  // 10,000 lines, the wheel); the view adds what it lacks: a one-finger drag scrolls it on a touch screen (where the
+  // 10,000 lines of a 200-column pane, the wheel); the view adds what it lacks (ghostty-web has no touch scrolling: a
+  // tap only focuses it): a one-finger drag scrolls it on a touch screen (where the
   // box itself has nowhere left to move), the viewport holds while output comes (ghostty-web jumps to the bottom on
   // every write), and "↓ Live" at the box's foot goes back to the bottom. Without Fit the pane keeps its own size: the
   // box is the scroll area, both ways, never scaled, and the page never scrolls.
@@ -39,7 +40,7 @@
   import { href } from "../lib/route";
   import {
     apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
-    newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls,
+    newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollbackBytes,
   } from "../lib/term";
   import type { Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -54,7 +55,7 @@
   } = $props();
 
   type Line = { length: number; getCell(x: number): { getCode(): number } | undefined };
-  type Term = { write(d: string | Uint8Array): void; reset(): void; resize(c: number, r: number): void;
+  type Term = { write(d: string | Uint8Array): void; resize(c: number, r: number): void;
     open(el: HTMLElement): void; focus(): void; dispose(): void; onData(cb: (d: string) => void): unknown;
     attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void; rows?: number;
     onScroll?: (cb: (y: number) => void) => unknown; onCursorMove?: (cb: () => void) => unknown;
@@ -63,7 +64,6 @@
     renderer?: { getMetrics(): { width: number; height: number } };
     buffer?: { active: { cursorY: number; length?: number; getLine?(y: number): Line | undefined } } };
 
-  const scrollbackLines = 10000; // obor web replays this many lines of the pane's scrollback (termScrollback)
   const besideAt = 1000; // an open dock goes beside the box from this view width
   const hiddenLong = 5000; // back after this long hidden: connect again at once
 
@@ -391,7 +391,7 @@
       if (gone) return;
       const css = getComputedStyle(document.documentElement);
       const tok = (n: string) => css.getPropertyValue(n).trim() || undefined;
-      const t = new g.Terminal({ cols: 80, rows: 24, fontSize: 13, fontFamily: tok("--mono"), scrollback: scrollbackLines,
+      const t = new g.Terminal({ cols: 80, rows: 24, fontSize: 13, fontFamily: tok("--mono"), scrollback: scrollbackBytes,
         theme: { background: tok("--sunk"), foreground: tok("--fg"), cursor: tok("--accent") } }) as unknown as Term;
       t.open(host);
       t.onData(send);

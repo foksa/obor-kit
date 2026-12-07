@@ -20,6 +20,7 @@ type Pane struct {
 	// instead. Neither: herdr reports no session.
 	Session, Transcript string
 	W, H                int // the size pane.layout gives; a split halves it
+	Rows                int // pane.get's scroll.viewport_rows (0: no scroll in the answer, as herdr's schema allows)
 	Shell               int // the pane's shell pid (pane.process_info; 0: 1)
 	// Ready is when the pane's shell becomes an available shell (zero: at once). Until then pane.process_info
 	// reports no shell in the foreground and agent.start answers agent_pane_busy, as herdr does for a pane a new tab or
@@ -38,6 +39,9 @@ type Pane struct {
 	Later string // what the shell printed while Stale: a recent read shows it after Screen, a visible read never
 	// Scrollback is what scrolled off the screen: a recent read shows it before Screen, its lines ended by LF.
 	Scrollback string
+	// Alt: the pane's program is in the alternate screen (a full-screen TUI): an ANSI read of a recent source shows
+	// the Screen alone, as herdr's does; a text read still shows the Scrollback before it (the lines it wrote).
+	Alt bool
 	// OnQuit is what /exit (Claude) or /quit (Codex) does: "" the agent exits (herdr drops it and its name, keeps the
 	// session); "stay": nothing; "linger": it exits, but herdr still lists it and its name for now; "dialog": Claude's
 	// background-task dialog opens on the Screen, its "1. Exit and stop tasks" exits, esc closes it.
@@ -222,6 +226,17 @@ func (p *Pane) agentJSON() herdr.Wire {
 
 func (p *Pane) paneJSON() herdr.Wire { return p.wire() }
 
+// infoJSON is pane.get's pane: paneJSON with the scroll's viewport rows when Rows is set.
+func (p *Pane) infoJSON() any {
+	if p.Rows == 0 {
+		return p.paneJSON()
+	}
+	return struct {
+		herdr.Wire
+		Scroll map[string]int `json:"scroll"`
+	}{p.paneJSON(), map[string]int{"viewport_rows": p.Rows}}
+}
+
 // processInfo is herdr's process_info of the pane (the shell is pid 1).
 func (p *Pane) processInfo() map[string]any {
 	procs := p.Procs
@@ -329,10 +344,10 @@ func (p *Pane) print(text string) {
 	p.Screen += text
 }
 
-// read is what pane.read (and pane.wait_for_output) of source shows: the Screen for visible, the Scrollback, the
-// Screen and Later for a recent source.
-func (p *Pane) read(source string) string {
-	if source == "visible" {
+// read is what pane.read (and pane.wait_for_output) of source in format ("": text) shows: the Screen for visible, the
+// Scrollback, the Screen and Later for a recent source (an Alt pane's ANSI read the Screen alone).
+func (p *Pane) read(source, format string) string {
+	if source == "visible" || p.Alt && format == "ansi" {
 		return p.Screen
 	}
 	return p.Scrollback + p.Screen + p.Later

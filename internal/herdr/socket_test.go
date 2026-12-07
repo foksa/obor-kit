@@ -1261,12 +1261,18 @@ func TestSocketStyled(t *testing.T) {
 }
 
 // History is the recent read (with its ANSI codes) less the visible screen it ends with, cut to its last lines; the
-// recent read asks for those lines and the screen's.
+// recent read asks for those lines and the screen's. A long scrollback within the lines asked comes whole.
 func TestSocketHistory(t *testing.T) {
 	t.Parallel()
 	f := fixture()
 	f.Pane("w1:p1").Scrollback = "\x1b[1mh1\x1b[0m\nh2\nh3\n"
 	f.Pane("w1:p1").Screen = "s1\ns2"
+	long := make([]string, 5000)
+	for i := range long {
+		long[i] = fmt.Sprintf("line %d", i)
+	}
+	f.Pane("w1:p3").Scrollback = strings.Join(long, "\n") + "\n"
+	f.Pane("w1:p3").Screen = "s1"
 	srv := herdrtest.Serve(t, f)
 	c := srv.Client()
 
@@ -1292,8 +1298,40 @@ func TestSocketHistory(t *testing.T) {
 	if h, err := c.History(ctx, "w1:p2", 100); err != nil || h != "" {
 		t.Errorf("History of a pane with no scrollback = %q, %v; want none", h, err)
 	}
+	if h, err := c.History(ctx, "w1:p3", 10000); err != nil || h != strings.Join(long, "\n") {
+		t.Errorf("History(10000) of a 5,000-line scrollback = %d lines, %v; want every line", strings.Count(h, "\n")+1, err)
+	}
 	_, err := c.History(ctx, "w9:x", 100)
 	notFound(t, err, "pane.read", "pane_not_found")
+}
+
+// A program in the alternate screen (Claude Code's fullscreen mode): herdr's ANSI reads hold its screen alone, so
+// History is the text reads' lines above the screen, after the ANSI pair found none.
+func TestSocketHistoryAlternateScreen(t *testing.T) {
+	t.Parallel()
+	f := fixture()
+	f.Pane("w1:p1").Alt = true
+	f.Pane("w1:p1").Scrollback = "said 1\nsaid 2\nsaid 3\n"
+	f.Pane("w1:p1").Screen = "s1\ns2"
+	srv := herdrtest.Serve(t, f)
+	c := srv.Client()
+
+	if r, err := c.Recent(ctx, "w1:p1", 100); err != nil || !strings.HasPrefix(r, "said 1\n") {
+		t.Fatalf("the fake's text read = %q, %v; want the lines above the screen in it (the precondition)", r, err)
+	}
+	before := len(srv.Requests())
+	if h, err := c.History(ctx, "w1:p1", 100); err != nil || h != "said 1\nsaid 2\nsaid 3" {
+		t.Errorf("History = %q, %v; want the text read's lines above the screen", h, err)
+	}
+	var formats []string
+	for _, r := range srv.Requests()[before:] {
+		var p struct{ Source, Format string }
+		_ = json.Unmarshal(r.Params, &p)
+		formats = append(formats, p.Format+" "+p.Source)
+	}
+	if want := []string{"ansi visible", "ansi recent", "text visible", "text recent"}; !reflect.DeepEqual(formats, want) {
+		t.Errorf("History's reads = %q, want %q", formats, want)
+	}
 }
 
 func TestSocketPaneInput(t *testing.T) {
