@@ -2,8 +2,11 @@
 # web-deps: the page's node_modules in a worktree, from one machine-level copy per web/package-lock.json.
 # check-web and web-e2e run in gate worktrees (a lane's detached candidate, the nightly's worktree) that never ran
 # npm ci, so they link the prepared copy instead; `make web` and `make web-dev` prepare it once per lockfile.
-#   prepare  builds the copy with npm ci --ignore-scripts --no-audit --no-fund, the one command that uses the network
-#            (a warm npm cache needs none); an existing copy for the lockfile is kept.
+#   prepare  builds the copy with npm ci --ignore-scripts --no-audit --no-fund in a private scratch dir, the one command
+#            that uses the network (a warm npm cache needs none); the finished tree publishes in one rename under a
+#            per-lockfile lock, an existing copy for the lockfile is kept, and a prepare that loses the lock uses the
+#            copy and discards its own scratch. A published copy is never removed: an old-layout tree at <hash> is left
+#            beside <hash>/node_modules.
 #   link     points web/node_modules at this lockfile's copy (replacing a link to another lockfile's copy); a worktree
 #            with its own install keeps it when there is no copy.
 # The copy is <cache>/<hash>/node_modules: node resolves a package's own dependencies by walking up from the package's
@@ -63,27 +66,50 @@ if [ "$mode" = prepare ]; then
     echo "FAIL web-deps: npm ci failed for lockfile $hash" >&2
     exit 1
   fi
-  if [ -d "$copy" ]; then
-    rm -rf "$tmp"
-    echo "web-deps: another prepare made the copy for lockfile $hash ($copy)"
-    exit 0
-  fi
-  # A <hash> that already holds an installed tree rather than a node_modules folder is not a copy node resolves
-  # through (a package there finds no siblings): it goes, and the fresh tree moves into <hash>/node_modules.
-  rm -rf "$root/$hash" || exit 1
-  mkdir -p "$root/$hash" || exit 1
-  if ! mv "$tmp/node_modules" "$copy"; then
-    rm -rf "$tmp"
-    if [ ! -d "$copy" ]; then
-      echo "FAIL web-deps: could not put the copy at $copy" >&2
+  # Publish under a per-hash lock: one prepare at a time renames its scratch tree into the copy, and the others wait
+  # for that copy and discard their own scratch. The rename is the commit: a reader sees no copy or the whole tree,
+  # never a half-installed one. A published copy is never removed.
+  lockdir=$root/.lock-$hash
+  tries=0
+  while :; do
+    if mkdir "$lockdir" 2>/dev/null; then
+      if [ -d "$copy" ]; then
+        rmdir "$lockdir"
+        rm -rf "$tmp"
+        echo "web-deps: another prepare prepared $copy (lockfile $hash)"
+        exit 0
+      fi
+      # <hash> may be an old layout's installed tree, which a link can name: node_modules publishes beside it and the
+      # tree stays for a later prune.
+      if ! mkdir -p "$root/$hash" || ! mv "$tmp/node_modules" "$copy"; then
+        rmdir "$lockdir"
+        rm -rf "$tmp"
+        if [ -d "$copy" ]; then
+          echo "web-deps: another prepare prepared $copy (lockfile $hash)"
+          exit 0
+        fi
+        echo "FAIL web-deps: could not put the copy at $copy" >&2
+        exit 1
+      fi
+      rmdir "$lockdir"
+      rm -rf "$tmp"
+      echo "web-deps: prepared $copy (lockfile $hash)"
+      exit 0
+    fi
+    # Another prepare holds the lock and renames its tree in within a moment.
+    if [ -d "$copy" ]; then
+      rm -rf "$tmp"
+      echo "web-deps: another prepare prepared $copy (lockfile $hash)"
+      exit 0
+    fi
+    tries=$((tries + 1))
+    if [ "$tries" -gt 100 ]; then
+      rm -rf "$tmp"
+      echo "FAIL web-deps: the publish lock $lockdir is still held: remove it if no prepare is running" >&2
       exit 1
     fi
-    echo "web-deps: another prepare made the copy for lockfile $hash ($copy)"
-    exit 0
-  fi
-  rm -rf "$tmp"
-  echo "web-deps: prepared $copy (lockfile $hash)"
-  exit 0
+    sleep 0.1
+  done
 fi
 
 # link. A link into the cache that names another lockfile is this script's own, stale, and gives way.

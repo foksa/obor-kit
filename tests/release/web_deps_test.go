@@ -186,9 +186,10 @@ func TestWebDepsCopyResolvesAPackagesDependencyThroughTheLink(t *testing.T) {
 	}
 }
 
-// A cache <hash> that holds an installed tree rather than a copy's node_modules is prepared again: prepare runs npm ci,
-// discards the tree and puts the fresh copy in <hash>/node_modules, which is what link then names.
-func TestWebDepsPreparesAgainOverATreeAtTheCacheRoot(t *testing.T) {
+// A cache <hash> that holds an old layout's installed tree rather than a copy's node_modules is not removed (a link
+// may still name it): prepare runs npm ci and publishes <hash>/node_modules beside the tree, which is what link then
+// names, and the tree stays for a later prune.
+func TestWebDepsPublishesBesideALegacyTreeAtTheCacheRoot(t *testing.T) {
 	t.Parallel()
 	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
 	cache := filepath.Join(dir, "cache")
@@ -197,17 +198,115 @@ func TestWebDepsPreparesAgainOverATreeAtTheCacheRoot(t *testing.T) {
 	writeFile(t, filepath.Join(hashDir, "vite", "marker"), "the installed tree\n")
 
 	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
-		t.Fatalf("prepare over a tree at <hash>: exit %d\n%s", code, out)
+		t.Fatalf("prepare beside an old-layout tree at <hash>: exit %d\n%s", code, out)
 	}
 	if log := readFile(t, npmLog); strings.Count(log, "ci ") != 1 {
-		t.Errorf("prepare over a tree at <hash> ran npm %q, want one npm ci", log)
+		t.Errorf("prepare beside an old-layout tree ran npm %q, want one npm ci", log)
 	}
 	copy := webDepsCopy(cache, hash)
 	if got := readFile(t, filepath.Join(copy, ".bin", "marker")); got != "" {
 		t.Errorf("the copy %s was not made from npm's node_modules: %q", copy, got)
 	}
-	if _, err := os.Stat(filepath.Join(hashDir, "vite")); !os.IsNotExist(err) {
-		t.Errorf("the installed tree at %s is still beside the copy: %v", hashDir, err)
+	if got := readFile(t, filepath.Join(hashDir, "vite", "marker")); got != "the installed tree\n" {
+		t.Errorf("the old-layout tree at %s lost its files: %q", hashDir, got)
+	}
+
+	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, out)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Errorf("web/node_modules links to %q (%v), want %q", target, err, copy)
+	}
+}
+
+// Two concurrent prepares of one lockfile publish one copy and leave it in place: the prepare that publishes second
+// finds the copy, uses it and discards its own scratch. The stub rm reproduces the interleaving a review found
+// deleting a published copy: it holds the first removal until the second prepare reaches its own (so both are past
+// the copy's existence check), then lets the second wait for that copy and records the published tree it removes.
+func TestWebDepsConcurrentPreparesPublishOneCopy(t *testing.T) {
+	t.Parallel()
+	dir := testkit.Dir(t)
+	writeKit(t, dir)
+	cache := filepath.Join(dir, "cache")
+	hash := webDepsHash(t, dir)
+	hashDir := filepath.Join(cache, "obor", "web-node_modules", hash)
+	copy := webDepsCopy(cache, hash)
+	stub := filepath.Join(dir, "stub")
+
+	// Each install names itself: the first npm run marks its tree A, the second B, and both installs run together.
+	npmLog := filepath.Join(dir, "npm.log")
+	writeExec(t, filepath.Join(stub, "npm"), "#!/bin/bash\n"+
+		"printf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+
+		"if mkdir \""+filepath.Join(dir, "first-run")+"\" 2>/dev/null; then m=A; else m=B; fi\n"+
+		"mkdir -p node_modules/.bin\n"+
+		"echo \"$m\" > node_modules/.bin/marker\n"+
+		"echo \"$m\" > node_modules/.bin/install\n"+
+		"sleep 0.2\n")
+
+	real, err := exec.LookPath("rm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, second := filepath.Join(dir, "rm-first"), filepath.Join(dir, "rm-second")
+	removed := filepath.Join(dir, "rm.log")
+	writeExec(t, filepath.Join(stub, "rm"), "#!/bin/bash\n"+
+		"last=\nfor a in \"$@\"; do last=$a; done\n"+
+		"if [ \"$last\" = \""+hashDir+"\" ]; then\n"+
+		"  if mkdir \""+first+"\" 2>/dev/null; then\n"+
+		"    for i in $(seq 1 500); do [ -e \""+second+"\" ] && break; sleep 0.02; done\n"+
+		"  else\n"+
+		"    touch \""+second+"\"\n"+
+		"    for i in $(seq 1 500); do [ -d \""+copy+"\" ] && break; sleep 0.02; done\n"+
+		"    if [ -f \""+copy+"/.bin/marker\" ]; then echo \"removed $(cat \""+copy+"/.bin/marker\")\" >> \""+removed+"\"; fi\n"+
+		"  fi\n"+
+		"fi\n"+
+		"exec \""+real+"\" \"$@\"\n")
+
+	run := func() (string, error) {
+		cmd := exec.Command("sh", "scripts/web-deps", "prepare")
+		cmd.Dir = dir
+		cmd.Env = webDepsEnv(dir, cache)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	type result struct {
+		out string
+		err error
+	}
+	results := make(chan result, 2)
+	for range 2 {
+		go func() {
+			out, err := run()
+			results <- result{out, err}
+		}()
+	}
+	for range 2 {
+		if r := <-results; r.err != nil || !strings.Contains(r.out, "prepared") {
+			t.Fatalf("a concurrent prepare: %v, output %q, want a prepared line", r.err, r.out)
+		}
+	}
+
+	// Both installs ran, so the prepares really overlapped.
+	if log := readFile(t, npmLog); strings.Count(log, "ci ") != 2 {
+		t.Fatalf("precondition: both prepares ran npm ci: %q", log)
+	}
+	if b, err := os.ReadFile(removed); err == nil {
+		t.Errorf("a prepare removed the published copy: %s", b)
+	}
+	if got, want := strings.TrimSpace(readFile(t, filepath.Join(copy, ".bin", "marker"))), strings.TrimSpace(readFile(t, filepath.Join(copy, ".bin", "install"))); got != want || (got != "A" && got != "B") {
+		t.Errorf("the published copy mixes installs: marker %q, install %q", got, want)
+	}
+	// The loser discarded its own scratch and the winner released the lock: one hash dir is left.
+	entries, err := os.ReadDir(filepath.Join(cache, "obor", "web-node_modules"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != hash {
+		var names []string
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Errorf("the cache holds %q after both prepares, want only the copy's hash dir", names)
 	}
 
 	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
