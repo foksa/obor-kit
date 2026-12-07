@@ -42,7 +42,8 @@ type leadRun struct {
 // starts the lead as its last step: obor lead returns init's rc. A stopped project is woken first: obor start's steps run, its STARTED said,
 // and only then the lead starts; a start that fails ends obor lead with its error and starts no lead. Typed in another
 // terminal than the one serve runs, it moves the project there first (kindSwitch: refused while an agent of the
-// project is live in the old one; a config's project.terminal is not read, one WARN says so). Where the lead
+// project is live in the old one). A config's project.terminal is recorded as the terminal kind first while none is
+// recorded (recordKey: the upgrade), and one WARN names the key. Where the lead
 // runs is launch's Locate (serve's identity table, the pane labels, the terminal's name): its agent already running →
 // OK naming its pane (and the pane's label when a person relabelled it), nothing touched; ambiguous, not decidable
 // (serve down beside an unaccounted agent of the project) or an agent of that name running outside the project →
@@ -87,6 +88,7 @@ func (r leadRun) run(ctx context.Context, args []string) int {
 	if err != nil {
 		return fail("the config does not load: %v (obor config validate)", err)
 	}
+	cfg = recordKey(cfg, r.out)
 	if w := cfg.TerminalKeyWarning(); w != "" {
 		fmt.Fprintln(r.out, w)
 	}

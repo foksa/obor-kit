@@ -221,6 +221,14 @@ func Group(cmd *exec.Cmd) (cleanup func()) {
 // StateDir is <root>/.obor/state (not created: readers never write).
 func StateDir(root string) string { return filepath.Join(root, ".obor", "state") }
 
+// RecordKind records kind as the terminal kind of the project at root (config.KindFile): the file's one writer.
+func RecordKind(root, kind string) error {
+	if err := os.MkdirAll(StateDir(root), 0o755); err != nil {
+		return err
+	}
+	return WriteAtomic(config.KindFile(root), []byte(kind+"\n"))
+}
+
 // LaneAddMarker is <root>/.obor/state/lanes/<lane>.adding, beside the lane's .setup marker: serve's add of the lane
 // (worktree, lanes.links, lanes.setup: setup.EnsureLane) writes it before it starts and removes it only once the add
 // succeeded, as does `obor setup lane <LANE>` succeeding (the manual repair). While it is there the lane table calls the

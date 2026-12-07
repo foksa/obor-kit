@@ -226,6 +226,34 @@ func TestMergeLoopWorkflowWiring(t *testing.T) {
 	}
 }
 
+// A project that chose its terminal by project.terminal and has no terminal kind recorded (one upgraded from a release
+// that read the key): serve's start records the key's kind and runs that terminal; the next start records nothing.
+func TestServeStartRecordsTheConfigsTerminalKey(t *testing.T) {
+	t.Parallel()
+	p := servedProject(t, testkit.Set("project.terminal", "rex"))
+	if _, err := os.Stat(config.KindFile(p.Root)); !os.IsNotExist(err) {
+		t.Fatalf("precondition: no terminal-kind (%v)", err)
+	}
+	var out bytes.Buffer
+	cfg, err := serveConfig(p.Root, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(config.KindFile(p.Root)); err != nil || string(b) != "rex\n" {
+		t.Errorf("terminal-kind %q (%v), want rex recorded", b, err)
+	}
+	if want := "terminal: rex recorded from project.terminal\n"; out.String() != want {
+		t.Errorf("serve's start said %q, want %q", out.String(), want)
+	}
+	if k, ok := kindOf(cfg); !ok || k.Name != terminals.Rex.Name || !cfg.KindRecorded() {
+		t.Errorf("serve runs %q (recorded %v), want rex as recorded", k.Name, cfg.KindRecorded())
+	}
+	out.Reset()
+	if cfg, err := serveConfig(p.Root, &out); err != nil || out.Len() != 0 || cfg.TerminalKind() != terminals.Rex.Name {
+		t.Errorf("the next start: %v, said %q, kind %q; want rex, nothing recorded", err, out.String(), cfg.TerminalKind())
+	}
+}
+
 // hc's adapter on serve reads its kinds through serve's cache: a pass of the merge loop points them at the config it
 // loaded, so a plugin kind the config holds that the terminal was built before counts from that pass on.
 func TestServeTerminalKindsFollowTheLastPass(t *testing.T) {

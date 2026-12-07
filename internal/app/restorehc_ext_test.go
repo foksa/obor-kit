@@ -252,7 +252,7 @@ func TestKindSwitchDropsTheOldTerminalsRecords(t *testing.T) {
 				kerr, runs, rerr)
 		}
 		write(t, app.InstanceFile(r.root), "2026-11-20T10:00:00.123456789Z\n")
-		line, err := app.SwitchKind(r.root, "hc")
+		line, err := app.SwitchKind(loadConfig(t, r.root), "hc")
 		if err != nil || line != "terminal: hc recorded, herdr's instance and panes' runs dropped (its panes are identified afresh)" {
 			t.Errorf("SwitchKind to hc = %q, %v", line, err)
 		}
@@ -268,7 +268,7 @@ func TestKindSwitchDropsTheOldTerminalsRecords(t *testing.T) {
 		r.start()
 		r.noRestore("the first connect after the kind change")
 		r.stop()
-		if line, err := app.SwitchKind(r.root, "hc"); line != "" || err != nil {
+		if line, err := app.SwitchKind(loadConfig(t, r.root), "hc"); line != "" || err != nil {
 			t.Errorf("SwitchKind to the recorded kind = %q, %v; want nothing done", line, err)
 		}
 		if b, err := os.ReadFile(app.RunsFile(r.root)); err != nil || !strings.Contains(string(b), `"t2"`) {
@@ -277,6 +277,16 @@ func TestKindSwitchDropsTheOldTerminalsRecords(t *testing.T) {
 		r.start()
 		r.noRestore("the next serve's first connect, pids unchanged")
 	})
+}
+
+// loadConfig is the config of the project at root as it is now.
+func loadConfig(t *testing.T, root string) *config.Config {
+	t.Helper()
+	cfg, err := config.Load(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg
 }
 
 // trialRig is serve on hc for a testkit project (proj, prefix pj) whose one holder holds five kept terminals: t5 and t6

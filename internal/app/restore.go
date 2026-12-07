@@ -6,7 +6,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,9 +16,7 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/config"
 	"obor/internal/project"
-	"obor/internal/terminal"
 )
 
 // Rule: serve restores a pane of its project only on the terminal's evidence that the pane lost its program, never
@@ -99,44 +96,6 @@ func InstanceFile(root string) string {
 // <root>/.obor/state/terminal-runs, a JSON object of pane id → Run.
 func RunsFile(root string) string {
 	return filepath.Join(project.StateDir(root), "terminal-runs")
-}
-
-// SwitchKind makes kind the project's terminal kind (config.KindFile) while no serve runs: when the kind recorded
-// there is another (none: herdr's), the old terminal's instance and panes' runs are removed first, so the next serve
-// neither restores nor skips anything on the new terminal and watches it afresh. The identity table's start rows name
-// the old terminal's pane and terminal ids, which no pane of the new one has (herdr's wN:pN and term_…, hc's tN, Rex's
-// block:…), so every agent is identified afresh by its label and session; each agent's next start replaces its row.
-// line says what was done ("": kind was the recorded one).
-func SwitchKind(root, kind string) (line string, err error) {
-	was := terminal.Default.Name
-	b, err := os.ReadFile(config.KindFile(root))
-	switch {
-	case err == nil:
-		was = strings.TrimSpace(string(b))
-	case !errors.Is(err, os.ErrNotExist):
-		return "", fmt.Errorf("terminal kind: %v", err)
-	}
-	if was == kind && err == nil {
-		return "", nil
-	}
-	if was != kind {
-		for _, f := range []string{InstanceFile(root), RunsFile(root)} {
-			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return "", fmt.Errorf("terminal: %s's record %s not removed: %v", was, filepath.Base(f), err)
-			}
-		}
-	}
-	if err := os.MkdirAll(project.StateDir(root), 0o755); err != nil {
-		return "", err
-	}
-	if err := project.WriteAtomic(config.KindFile(root), []byte(kind+"\n")); err != nil {
-		return "", fmt.Errorf("terminal kind not recorded: %v", err)
-	}
-	if was == kind {
-		return fmt.Sprintf("terminal: %s recorded", kind), nil
-	}
-	return fmt.Sprintf("terminal: %s recorded, %s's instance and panes' runs dropped (its panes are identified afresh)",
-		kind, was), nil
 }
 
 // recordedInstance is the terminal instance serve recorded last ("": none), from InstanceFile. An error: it could not be

@@ -140,13 +140,9 @@ func (s *Setup) writeConfig(name, prefix string) (wrote bool, err error) {
 	if err := project.WriteAtomic(path, doc); err != nil {
 		return false, project.Failf("cannot write %s", path)
 	}
-	// the terminal kind is state, not config: the one source of the kind serve runs
-	kind := config.KindFile(s.root)
-	if err := os.MkdirAll(filepath.Dir(kind), 0o755); err != nil {
-		return false, project.Failf("cannot create %s", filepath.Dir(kind))
-	}
-	if err := project.WriteAtomic(kind, []byte(s.initTerminal()+"\n")); err != nil {
-		return false, project.Failf("cannot write %s", kind)
+	// the terminal kind is state, not config
+	if err := project.RecordKind(s.root, s.initTerminal()); err != nil {
+		return false, project.Failf("cannot write %s: %v", config.KindFile(s.root), err)
 	}
 	s.say("created .obor/config.json (name %s, prefix %s, no lanes); terminal %s in .obor/state/terminal-kind", name,
 		prefix, s.initTerminal())
