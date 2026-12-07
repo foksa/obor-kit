@@ -338,6 +338,13 @@ describe("shownSend", () => {
     expect(shownSend(writes(s), rowOf("pj-c", "idle"))).toBe(s);
     expect(shownSend(writes(s), rowOf("pj-a", "idle"))).toBeNull();
   });
+
+  it("a keys-face action refused unanswered: hidden (nothing was sent; the keys face's reason line names the question)", () => {
+    const action = refusal("pj-a", { target: { kind: "answer", agent: "pj-a", keys: [], action: { name: "submit" } } });
+    const mismatch = { ...action, code: "mismatch", why: refusalText("mismatch", "") };
+    expect(shownSend(writes(mismatch), rowOf("pj-a", "blocked")), "precondition: another refused action shows").toBe(mismatch);
+    expect(shownSend(writes({ ...action, code: "unanswered", why: refusalText("unanswered", "") }), rowOf("pj-a", "blocked"))).toBeNull();
+  });
 });
 
 describe("restoreWrites", () => {

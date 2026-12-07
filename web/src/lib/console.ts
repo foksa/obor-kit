@@ -64,6 +64,7 @@ export function actionWords(a: AnswerAction): string {
     case "next": return "Next";
     case "back": return "Back";
     case "submit": return "Submitting";
+    case "go": return `Go to step ${a.step ?? ""}`.trimEnd();
   }
 }
 

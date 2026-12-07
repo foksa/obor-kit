@@ -25,9 +25,21 @@
   /** The line under the dialog's exits (More keys). */
   export const EXITS_LINE = "These leave the questions: you write the agent a reply yourself.";
 
-  // A desktop key's name for the answer verb: 1-9, the arrows, Enter and Esc ("" for any other key).
+  /** The press line for Space or Enter on serve's read when the highlighted row can't be read: they send nothing. */
+  export const UNSEEN_KEY = "Press a choice's number: the highlight can't be seen.";
+  /** The reason line while the free row's answer box is open in the terminal: Back and Next are not offered. */
+  export const BOX_OPEN = "Its answer box is open in the terminal: Send, or close it there.";
+  /** The reason line after a closing action serve refused unanswered: the first step with no answer, and how many
+   *  more; and the button that walks to that step. */
+  export const unansweredLine = (label: string, more: number) =>
+    `${label}${more ? ` and ${more} more have` : " has"} no answer yet: answer ${more ? "them" : "it"}, or press Enter under More keys to send it as it is.`;
+  export const goTo = (label: string) => `Go to ${label}`;
+  /** Send's label when the own answer ends the dialog (the read's closing holds text). */
+  export const SEND_SUBMIT = "Send and submit";
+
+  // A desktop key's name for the answer verb: 1-9, the arrows, Enter, Esc and Space ("" for any other key).
   const DESKTOP: Record<string, string> = {
-    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Escape: "esc",
+    ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "enter", Escape: "esc", " ": "space",
   };
   export function desktopKey(key: string): string {
     if (/^[1-9]$/.test(key)) return key;
@@ -43,15 +55,17 @@
   //   - the head: "Waiting at a question" (with the step of serve's read, "· 2 of 3") and Form at the right while the
   //     question's form can come back (live at the dialog's start, held past it), or "Waiting at a dialog" and the
   //     terminal's note;
-  //   - the reason line: an action's (refused mismatch, or stopped part way), else the form's (a reply's, or the held
-  //     form's);
-  //   - the step strip (several steps): serve's steps, the answered ones ticked, the current one outlined; it never
-  //     presses;
+  //   - the reason line: a closing action refused unanswered (the first step serve reads with no answer, and Go to it
+  //     while the read offers go), else an action's (refused mismatch, or stopped part way), else the open answer
+  //     box's (boxOpen), else the form's (a reply's, or the held form's);
+  //   - the step strip (several steps): serve's steps, the answered ones ticked, "–" on one with no answer before the
+  //     step shown or named by an unanswered refusal, the current one outlined; it never presses;
   //   - the choices (keysViewOf): serve's read of the step (read, the row's dialog.read: its words, ticks and free row),
   //     else the page's parse of the screen (dialog, while digits says the dialog takes one: Codex, a permission
   //     dialog). A tap is the choose action on serve's read, the choice's digit on the page's. The free row is a field
-  //     with Send: a tap only puts the caret in it; Send (or Enter) sends the text as the text action on serve's read,
-  //     bare on the page's (where text and free say the dialog takes one); typed says the terminal's row holds text.
+  //     with Send: a tap only puts the caret in it; Send (or Enter) sends the text as the text action on serve's read
+  //     ("Send and submit" while it ends the dialog), bare on the page's (where text and free say the dialog takes
+  //     one); typed says the terminal's row holds text.
   //     The terminal's highlight (the page's read of rows: a glyph, else a style; marksOf keeps it while a frame on the
   //     same step shows none) is marked on its row, in a slot every row keeps; where none can be read, a line says so;
   //   - the action bar on serve's read: Back and Next (on a dialog of several steps, live only while the read offers
@@ -70,7 +84,9 @@
   // before the reply clears the line at the reply); with none in SCREEN_WAIT_MS from the reply it says the press was
   // sent and the screen has not changed, until the next screen event. answer is the free row's text: bindable and
   // never emptied here (its owner empties it once serve took it). On desktop, with the focus outside a box (and inside
-  // keysIn's element when given, or on no element at all), 1-9 press the choices (the free row's digit focuses its
+  // keysIn's element when given, or on no element at all): on serve's read 1-9, Space, Enter, ← and → are its actions
+  // by the key table (keyMove), Space and Enter only after the first screen event that follows an ↑ or ↓ pressed from
+  // here, and ↑ ↓ Esc go to the dialog; on the page's read 1-9 press the choices (the free row's digit focuses its
   // field), and the arrows, Enter and Esc go to the dialog. Buttons draw in the page's tokens, never the terminal's
   // colours. While the form shows, no key goes to the dialog from here.
   import { untrack } from "svelte";
@@ -79,8 +95,8 @@
   import type { DialogRead, ReadAction } from "../client/types";
   import { KEYPAD, actionWords } from "../lib/console";
   import {
-    HOLD_MS, NO_MARKS, keysViewOf, marksOf, sameStep, steadyTakes, styled, type Dialog, type FaceChoice, type KeysView,
-    type Marks,
+    HOLD_MS, NO_MARKS, boxOpen, keyMove, keysViewOf, marksOf, sameStep, steadyTakes, stepLabel, styled, unansweredSteps,
+    type Dialog, type FaceChoice, type KeysView, type Marks, type PageKey,
   } from "../lib/dialog";
   import {
     faceOf, formLive, formOffered, newForm, reasonOf, toForm, type Choice as Picked, type Form, type RowQuestion,
@@ -158,9 +174,23 @@
   let sending = $state(false);
   const held = $derived(busy || sending);
 
-  // the reason line: an action's reply (until the next send), else the form's
+  // the reason line: a closing action refused unanswered (refusal: the steps serve's read had with no answer then, until
+  // the next send; the line names those that still have none, Go to the first), else an action's reply (until the next
+  // send), else the open answer box's, else the form's
   let actionReason = $state("");
-  const reason = $derived(actionReason || reasonOf(question, form));
+  let refusal = $state.raw<number[] | null>(null);
+  const stillOpen = $derived(refusal && view ? refusal.filter((i) => view.steps[i]?.answered === false) : []);
+  const unanswered = $derived.by(() => {
+    if (!refusal || !view) return "";
+    if (stillOpen.length) return unansweredLine(stepLabel(view, stillOpen[0]), stillOpen.length - 1);
+    return refusal.length ? "" : unansweredLine("A question", 0);
+  });
+  const reason = $derived(actionReason || (view && boxOpen(view) ? BOX_OPEN : "") || reasonOf(question, form));
+
+  // Space and Enter wait after an ↑ or ↓ pressed from here: arrowFrom is the screen event count at that press, and they
+  // send nothing until the first screen event after it (the highlight they would act on is the old row's till then)
+  let arrowFrom = $state<number | null>(null);
+  const arrowWait = $derived(arrowFrom !== null && arrowFrom === screens);
 
   // More keys: open by the owner's choice, else while nothing is read
   let more = $state<boolean | null>(null);
@@ -212,7 +242,9 @@
     }
     sending = true;
     actionReason = "";
+    refusal = null;
     const from = screens; // counted at the press's start: a screen event may reach the page before the reply does
+    if (keys.length === 1 && (keys[0] === "up" || keys[0] === "down")) arrowFrom = from;
     let a: Answer | null = null;
     try {
       a = action ? await press(keys, typedText, action) : typedText === undefined ? await press(keys) : await press(keys, typedText);
@@ -222,6 +254,7 @@
     const ok = a?.state === "done";
     if (action && a) {
       if (a.state === "refused" && a.code === "mismatch") actionReason = ACTION_MISMATCH;
+      else if (a.state === "refused" && a.code === "unanswered") refusal = view ? unansweredSteps(view) : [];
       else if (ok && a.code === "partial") actionReason = a.reply || ACTION_PARTIAL;
     }
     said = ok && screens === from ? { what: what + WAITING, on: screens, late: what + UNCHANGED } : null;
@@ -249,7 +282,8 @@
   }
   const focusFree = () => section?.querySelector<HTMLInputElement>("form.free input")?.focus();
 
-  // A key typed outside a box presses that key; Enter on a button or link is that control's own click.
+  // A key typed outside a box: on serve's read the key table's action (onRead), on the page's that key; Enter or Space
+  // on a button or link is that control's own click.
   function keydown(e: KeyboardEvent) {
     if (face === "form") return;
     if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -259,7 +293,12 @@
     if (keysIn && target !== document.body && !(scope && target && scope.contains(target))) return;
     const key = desktopKey(e.key);
     if (!key) return;
-    if (key === "enter" && target?.closest("button, a")) return;
+    if ((key === "enter" || key === "space") && target?.closest("button, a")) return;
+    if (view?.served && key !== "up" && key !== "down" && key !== "esc") {
+      onRead(e, view, key as PageKey);
+      return;
+    }
+    if (key === "space") return;
     if (/^[1-9]$/.test(key)) {
       const c = choices.find((x) => String(x.digit) === key);
       if (!c) return;
@@ -270,6 +309,21 @@
     }
     e.preventDefault();
     void pressKey(key);
+  }
+
+  // onRead is a page key on serve's read v: its move by the key table; Space and Enter send nothing while an ↑ or ↓
+  // pressed from here has had no screen event since.
+  function onRead(e: KeyboardEvent, v: KeysView, key: PageKey) {
+    if ((key === "space" || key === "enter") && arrowWait) {
+      e.preventDefault();
+      return;
+    }
+    const m = keyMove(v, key, shown.marks.lit);
+    if (m.do === "none") return;
+    e.preventDefault();
+    if (m.do === "act") void act(m.action);
+    else if (m.do === "focus") focusFree();
+    else said = { what: UNSEEN_KEY, on: screens, late: "" };
   }
 </script>
 
@@ -290,13 +344,21 @@
   {:else}
     <p class="head"><strong>Waiting at a dialog</strong>{#if note}<span class="note">{note}</span>{/if}</p>
   {/if}
-  {#if reason}<p class="reason">{reason}</p>{/if}
+  {#if unanswered && view}
+    <p class="reason">{unanswered}
+      {#if stillOpen.length && offers("go")}
+        <Button class="btn quiet goto" disabled={held} onclick={() => act({ name: "go", step: stillOpen[0] + 1 })}>{goTo(stepLabel(view, stillOpen[0]))}</Button>
+      {/if}
+    </p>
+  {:else if reason}<p class="reason">{reason}</p>{/if}
 
   {#if view && several}
     <ol class="steps" aria-label="Steps">
       {#each view.steps as s, i (i)}
-        <li class="step" aria-current={i + 1 === view.step ? "step" : undefined} data-answered={s.answered ? "" : undefined}>
-          <span class="done" aria-label={s.answered ? "answered" : undefined}>{s.answered ? "✓" : ""}</span>{s.label || `Question ${i + 1}`}
+        {@const none = s.answered === false && (i + 1 < view.step || stillOpen.includes(i))}
+        <li class="step" aria-current={i + 1 === view.step ? "step" : undefined} data-answered={s.answered ? "" : undefined}
+          data-unanswered={none ? "" : undefined}>
+          <span class="done" class:none aria-label={s.answered ? "answered" : none ? "no answer" : undefined}>{s.answered ? "✓" : none ? "–" : ""}</span>{stepLabel(view, i)}
         </li>
       {/each}
     </ol>
@@ -310,7 +372,7 @@
           <form class="free" data-highlighted={lit ? "" : undefined} onsubmit={sendText}>
             <span class="num">{c.digit}</span>
             <TextField bind:value={answer} label="Your answer" placeholder={c.label || "Your answer"} class="freebox" />
-            <Button class="btn primary send" type="submit" disabled={held || !textOffered || !answer.trim()}>Send</Button>
+            <Button class="btn primary send" type="submit" disabled={held || !textOffered || !answer.trim()}>{view.closing.includes("text") ? SEND_SUBMIT : "Send"}</Button>
             <span class="sel">{lit ? "highlighted" : ""}</span>
           </form>
         {:else}
@@ -382,6 +444,8 @@
   .step[aria-current] { border-color: var(--accent); color: var(--fg); }
   /* the answered mark's slot is kept on every step, so a step answered moves nothing */
   .done { flex: none; width: 10px; color: var(--ok); }
+  .done.none { color: var(--wait); }
+  .answer :global(.btn.goto) { height: 24px; padding: 0 6px; border-color: transparent; background: transparent; font-size: 12px; }
   .choices { display: flex; flex-direction: column; gap: 6px; }
   .answer :global(.btn.choice) {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ui-touch-lg); height: auto;

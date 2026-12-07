@@ -225,6 +225,9 @@ const interruptSeen = (s: Sent, row: AgentRow): boolean => row.since !== undefin
 
 export const isBlockedRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "blocked";
 
+// isUnansweredRefusal is whether s is a keys-face action serve refused because a question has no answer yet.
+const isUnansweredRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "unanswered";
+
 // ownRow is whether row is the agent s went to: a prompt's or an interrupt's agent, a resume's task.
 const ownRow = (s: Sent, row: AgentRow): boolean =>
   s.target.kind === "resume" ? row.task === s.target.task : row.name === s.target.agent;
@@ -319,10 +322,11 @@ const open = (s: Sent) => s.state === "pending" || s.state === "indeterminate";
 // shownSend is the one send the status line shows on the console of the agent whose row is row: the newest (w.last)
 // unless another may still land, which then waits in its place. Every target's send shows (the slot labels another
 // target's), except a blocked refusal to this agent (or its task) while the row is blocked or the dialog was seen:
-// the agent's Answer line speaks for it.
+// the agent's Answer line speaks for it; and except an unanswered refusal (nothing was sent: the keys face's reason
+// line names the question).
 export function shownSend(w: Writes, row: AgentRow | null): Sent | null {
   const answered = (s: Sent) => isBlockedRefusal(s) && !!row && ownRow(s, row) && (!!s.blockedSeen || row.status === "blocked");
-  const all = Object.values(w.sent).filter((s) => !answered(s));
+  const all = Object.values(w.sent).filter((s) => !answered(s) && !isUnansweredRefusal(s));
   const newest = w.last ? all.find((s) => targetKey(s.target) === w.last) ?? null : null;
   const waiting = all.filter(open);
   if (newest && (open(newest) || !waiting.length)) return newest;

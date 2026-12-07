@@ -17,8 +17,10 @@ export interface Scripted {
 }
 
 // Write is one write as serve got it: its method (answer, owner_prompt, ...), the request (an answer's keys, text,
-// question and answers, or action), the step it was taken at and when it arrived (unix ms).
+// question and answers, or action), the step it was taken at and when it arrived (unix ms); and an answer's body as
+// the page posted it (a go action's step).
 export interface Write {
+  body?: { action?: string; step?: number; digit?: number };
   method: string;
   req: {
     agent?: string;

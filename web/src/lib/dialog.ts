@@ -4,6 +4,7 @@
 // read only where serve reads none (Codex, permission dialogs). The keys face's view of a dialog (keysViewOf: serve's
 // read, else this parse) and the rule that keeps it still across a frame that drops it (steadyTakes) are here too.
 
+import type { AnswerAction } from "../client/api";
 import type { DialogRead, ReadAction } from "../client/types";
 import type { RowQuestion } from "./question";
 import type { Range } from "./reflow";
@@ -165,18 +166,19 @@ export interface FaceChoice {
   free: boolean;
 }
 
-/** One step of the keys face's strip: its label and whether the frame marks it answered. */
+/** One step of the keys face's strip: its label and whether it has an answer (true, false; undefined: serve cannot
+ *  tell, and it blocks nothing). */
 export interface FaceStep {
   label: string;
-  answered: boolean;
+  answered: boolean | undefined;
 }
 
 /**
  * The keys face's view of a dialog. served: serve read it (the row's dialog.read): a choice goes as the choose
  * action, the free row's text as the text action, and only the actions it lists are offered; else the page parsed the
  * screen (Codex, a permission dialog): a choice is its digit, the free row's text goes bare, and there are no actions.
- * steps and step (1-based; 0: not known) draw the strip; multi says the choices take ticks; exits are the rows that
- * leave the dialog (More keys presses each as its digit).
+ * steps and step (1-based; 0: not known) draw the strip; multi says the choices take ticks; closing is the actions that
+ * end the dialog now; exits are the rows that leave the dialog (More keys presses each as its digit).
  */
 export interface KeysView {
   served: boolean;
@@ -185,6 +187,7 @@ export interface KeysView {
   choices: FaceChoice[];
   multi: boolean;
   actions: ReadAction[];
+  closing: ReadAction[];
   exits: { digit: number; label: string }[];
 }
 
@@ -210,11 +213,12 @@ export function keysViewOf(
     if (ours) for (const c of options) c.second = asked.options[c.digit - 1].description;
     return {
       served: true,
-      steps: (read.steps ?? []).map((s) => ({ label: s.label, answered: !!s.answered })),
+      steps: (read.steps ?? []).map((s) => ({ label: s.label, answered: s.answered })),
       step,
       choices,
       multi: ours ? asked.multi : choices.some((c) => c.ticked),
       actions: read.actions ?? [],
+      closing: read.closing ?? [],
       exits: (read.exits ?? []).map((e) => ({ digit: e.digit, label: e.label })),
     };
   }
@@ -228,8 +232,78 @@ export function keysViewOf(
     })),
     multi: false,
     actions: [],
+    closing: [],
     exits: [],
   };
+}
+
+/** lastStep is whether a view of serve's shows the dialog's last step (Claude's Review, OpenCode's Submit page): the
+ *  last of its steps, with no option row to choose. */
+export function lastStep(v: KeysView): boolean {
+  return v.served && v.step >= 1 && v.step === v.steps.length && !v.choices.some((c) => !c.free);
+}
+
+/** stepLabel is step i's (0-based) words on the strip and in the keys face's lines: its label, else "Question N". */
+export const stepLabel = (v: KeysView, i: number) => v.steps[i]?.label || `Question ${i + 1}`;
+
+/** unansweredSteps is the steps (0-based) serve reads as having no answer (answered false; an unknown one is none). */
+export const unansweredSteps = (v: KeysView): number[] =>
+  v.steps.flatMap((s, i) => (s.answered === false ? [i] : []));
+
+/** boxOpen is whether a view of serve's offers Send but neither way off its step that is not an end (Back past the
+ *  first step, Next before the last): the free row's answer box is open in the terminal. */
+export function boxOpen(v: KeysView): boolean {
+  if (!v.served || v.step < 1 || v.steps.length < 2 || !v.actions.includes("text") || !v.choices.some((c) => c.free)) return false;
+  return (v.step > 1 && !v.actions.includes("back")) || (v.step < v.steps.length && !v.actions.includes("next"));
+}
+
+/** A page key on the keys face: a digit 1-9, Space, Enter, ← or →. */
+export type PageKey = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "space" | "enter" | "left" | "right";
+
+/** What a page key does on a view of serve's: an action (act), the caret into the free row's field (focus), the line
+ *  that the highlight can't be seen (unseen), or nothing. */
+export type KeyMove =
+  | { do: "act"; action: AnswerAction }
+  | { do: "focus" }
+  | { do: "unseen" }
+  | { do: "none" };
+
+const NONE: KeyMove = { do: "none" };
+
+/**
+ * keyMove is the key table of the keys face (design "Keys on the page") on a view of serve's, lit the highlighted
+ * row's digit (null: none read). Each key is an action the read offers, never a raw key:
+ *   - 1-9: choose that option (a multi-select toggles it); the free row's digit focuses its field; nothing on the last
+ *     step (its confirm is submit, its exits sit under More keys);
+ *   - Space: on a multi-select, choose the highlighted row (it toggles); else nothing;
+ *   - Enter: on the last step submit; on a multi-select next (submit where the dialog has no next); on a single choice
+ *     with an answer next, else choose the highlighted row;
+ *   - →: next (nothing on the last step); ←: back.
+ * Space and Enter act on the highlighted row only when it is one of the step's choices: on the free row they focus its
+ * field, with none read they say so, on another row (an exit) they do nothing.
+ */
+export function keyMove(v: KeysView, key: PageKey, lit: number | null): KeyMove {
+  const act = (a: AnswerAction): KeyMove => (v.actions.includes(a.name) ? { do: "act", action: a } : NONE);
+  const last = lastStep(v);
+  const row = (digit: number): KeyMove => {
+    const c = v.choices.find((x) => x.digit === digit);
+    if (!c) return NONE;
+    return c.free ? { do: "focus" } : act({ name: "choose", digit });
+  };
+  const highlighted = (): KeyMove => (lit === null ? { do: "unseen" } : row(lit));
+  switch (key) {
+    case "space":
+      return last || !v.multi ? NONE : highlighted();
+    case "enter":
+      if (last) return act({ name: "submit" });
+      if (v.multi) return act({ name: v.actions.includes("next") ? "next" : "submit" });
+      return v.steps[v.step - 1]?.answered === true ? act({ name: "next" }) : highlighted();
+    case "right":
+      return last ? NONE : act({ name: "next" });
+    case "left":
+      return act({ name: "back" });
+  }
+  return last ? NONE : row(Number(key));
 }
 
 /** The keys face's marks from the page's parse of the screen: the highlighted choice's digit (null: none read), and

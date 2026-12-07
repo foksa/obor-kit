@@ -218,28 +218,28 @@ describe("keysViewOf", () => {
 
   it.each([
     ["serve's read with the posted question: its descriptions, its multi", read, question, {
-      served: true, step: 2, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
-      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      served: true, step: 2, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "Crisp", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "Soft", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
     ["serve's read with no question: no descriptions, multi from a tick", read, null, {
-      served: true, step: 2, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
-      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      served: true, step: 2, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
     ["serve's read whose labels are not the question's step: no descriptions", { ...read, step: 1 }, question, {
-      served: true, step: 1, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
-      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      served: true, step: 1, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
     ["a bare read (the Submit tab): no choices, no actions", { step: 3 }, null, {
-      served: true, step: 3, multi: false, actions: [], exits: [], steps: [], choices: [],
+      served: true, step: 3, multi: false, actions: [], closing: [], exits: [], steps: [], choices: [],
     }],
   ] as [string, DialogRead, RowQuestion | null, KeysView][])("%s", (_, r, q, want) => {
     expect(keysViewOf(r, q, page, true, true, 3)).toEqual(want);
@@ -248,7 +248,7 @@ describe("keysViewOf", () => {
   it("no read: the page's parse while the dialog takes a digit, its free row the one serve names while it takes text", () => {
     const view = keysViewOf(null, null, page, true, true, 3);
     expect(view).toEqual({
-      served: false, step: 0, multi: false, actions: [], exits: [], steps: [],
+      served: false, step: 0, multi: false, actions: [], closing: [], exits: [], steps: [],
       choices: [{ digit: 1, label: "Yes", second: "", ticked: false, free: false },
         { digit: 2, label: "No", second: "and say why", ticked: false, free: false },
         { digit: 3, label: "Other", second: "", ticked: false, free: true }],
@@ -261,7 +261,7 @@ describe("keysViewOf", () => {
 
 describe("steadyTakes, sameStep", () => {
   const view = (over: Partial<KeysView>): KeysView => ({
-    served: true, steps: [], step: 1, multi: false, actions: [], exits: [],
+    served: true, steps: [], step: 1, multi: false, actions: [], closing: [], exits: [],
     choices: [1, 2, 3].map((d) => ({ digit: d, label: `c${d}`, second: "", ticked: false, free: false })), ...over,
   });
   const fewer = view({ choices: view({}).choices.slice(0, 2) });
