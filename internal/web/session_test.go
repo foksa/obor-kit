@@ -1047,13 +1047,15 @@ func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 }
 
-// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (unreadable, read status, its prose);
-// the stream keeps polling without a second one, and the first successful read after it sends the current status
-// again even unchanged.
+// TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (unreadable, read status, its prose) and
+// one line on Log with that prose; the stream keeps polling without a second one, and the first successful read after
+// it sends the current status again even unchanged.
 func TestStreamStatusReadIsUnavailable(t *testing.T) {
 	p, want, s := fixture(t)
 	var mu sync.Mutex
 	fail := false
+	log := &logLines{}
+	s.Log = log
 	ok := rowsOf(p, narrowView(want))
 	s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
 		mu.Lock()
@@ -1080,6 +1082,10 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 		read != readStatus || msg == "" {
 		t.Errorf("unavailable %q %q %q, want code %q, read %q and the build's prose", code, read, msg, codeUnreadable, readStatus)
 	}
+	if got := log.String(); !strings.Contains(got, "pj-l1") || !strings.Contains(got, "cannot read the project") ||
+		strings.Count(got, "\n") != 1 {
+		t.Errorf("log %q, want one line naming the agent and the read's error", got)
+	}
 	noEvent(t, events, "unavailable", 5*s.StreamPoll)
 	mu.Lock()
 	fail = false
@@ -1087,6 +1093,72 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
 		again.Role != first.Role || again.Status != first.Status {
 		t.Errorf("recovered status %+v, want the row %+v sent again", again, first)
+	}
+	if got := strings.Count(log.String(), "\n"); got != 1 {
+		t.Errorf("log has %d lines, want the spell's one line", got)
+	}
+}
+
+// TestStreamStatusReadFailsSeveralPolls: a status read that fails for several polls sends one unavailable and one line on
+// Log, never one per poll, while the screen read keeps sending its events; the first successful read after the spell
+// sends the status again.
+func TestStreamStatusReadFailsSeveralPolls(t *testing.T) {
+	p, want, s := fixture(t)
+	ok := rowsOf(p, narrowView(want))
+	var mu sync.Mutex
+	failing, failed := false, 0
+	log := &logLines{}
+	s.Log = log
+	s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		if failing {
+			failed++
+			return view.Rows{}, fmt.Errorf("config: cannot read the project")
+		}
+		return ok(ctx, root)
+	}
+	screens := 0
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		screens++
+		return launch.Screen{Text: fmt.Sprintf("the pane, frame %d", screens), Format: port.FormatText}, nil
+	}
+	s.StreamPoll = 20 * time.Millisecond
+	events := streamEvents(t, s, "pj-l1")
+	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
+	if first.Name != "pj-l1" {
+		t.Fatalf("first status %+v, want the lane's worker", first)
+	}
+	waitEvent(t, events, "screen", 3*time.Second)
+	mu.Lock()
+	failing = true
+	mu.Unlock()
+	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeUnreadable ||
+		read != readStatus || !strings.Contains(msg, "cannot read the project") {
+		t.Errorf("unavailable %q %q %q, want code %q, read %q and the read's error", code, read, msg, codeUnreadable, readStatus)
+	}
+	// The screen read is no part of the spell: its events keep arriving (the text changes each read).
+	waitEvent(t, events, "screen", 3*time.Second)
+	noEvent(t, events, "unavailable", 10*s.StreamPoll)
+	mu.Lock()
+	fails := failed
+	failing = false
+	mu.Unlock()
+	if fails < 3 {
+		t.Fatalf("the status read failed %d polls, want several", fails)
+	}
+	if got := log.String(); !strings.Contains(got, "pj-l1") || !strings.Contains(got, "cannot read the project") ||
+		strings.Count(got, "\n") != 1 {
+		t.Errorf("log %q, want one line for the spell, naming the agent and the read's error", got)
+	}
+	if again := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); again.Name != first.Name ||
+		again.Role != first.Role || again.Status != first.Status {
+		t.Errorf("recovered status %+v, want the row %+v sent again", again, first)
+	}
+	if got := strings.Count(log.String(), "\n"); got != 1 {
+		t.Errorf("log has %d lines, want the spell's one line", got)
 	}
 }
 
@@ -1510,6 +1582,24 @@ func streamQuery(t *testing.T, s *Server, agent, query string) <-chan sseEvent {
 		t.Fatalf("stream: %d %s", resp.StatusCode, body)
 	}
 	return scanSSE(resp.Body)
+}
+
+// logLines is a Server.Log sink the stream writes from its goroutine: a test reads it without a race.
+type logLines struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (l *logLines) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logLines) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // unavailableEvent decodes an unavailable event's code, failed read and prose.

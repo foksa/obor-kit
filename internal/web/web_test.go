@@ -94,6 +94,7 @@ func fixture(t *testing.T) (*testkit.Project, view.Project, *Server) {
 		},
 		Git:    laneGit(p, oneLane),
 		Events: 20,
+		Log:    io.Discard, // a stream's failure line is the one test that asserts it, not the suite's output
 	}
 	return p, want, s
 }

@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"mime"
 	"net"
@@ -100,6 +101,9 @@ type Server struct {
 	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
+	// Log receives obor web's own lines: a stream's one line about a read that fails, with its error, when a failure
+	// spell begins, never one per poll (nil: os.Stderr).
+	Log io.Writer
 	// FeedPoll is how often /api/v1/feed/stream reads the agents and the attention items (0: 2s).
 	FeedPoll time.Duration
 	// CursorPoll is how often /api/v1/feed/stream reads each project's newest seq (0: 300ms).
@@ -998,6 +1002,15 @@ func ListenAddr(listen string) (string, error) {
 		return "", fmt.Errorf("--listen %q: %q is no port", listen, port)
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// logf writes one of obor web's own lines to Server.Log (os.Stderr when nil).
+func (s *Server) logf(format string, a ...any) {
+	w := s.Log
+	if w == nil {
+		w = os.Stderr
+	}
+	fmt.Fprintf(w, "obor web: "+format+"\n", a...)
 }
 
 // writeJSON writes v as the response body.
