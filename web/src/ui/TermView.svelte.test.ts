@@ -1,7 +1,7 @@
 import { settle } from "@ui-sdk/core/testing";
 import { createRawSnippet, flushSync, mount, unmount, type Snippet } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import type { Row } from "../lib/term";
+import { scrollbackBytes, type Row } from "../lib/term";
 import { flush, stubBrowser } from "./testkit";
 
 // The terminal view in jsdom: ghostty-web replaced by a recording terminal (jsdom runs no wasm canvas) whose cells are
@@ -51,7 +51,6 @@ class FakeTerm {
     this.viewportY = Math.max(0, Math.min(100, this.viewportY - n));
     this.scroll?.(this.viewportY);
   }
-  reset() { this.did.push("reset"); }
   resize(c: number, r: number) { this.did.push(`resize ${c}x${r}`); }
   focus() { this.did.push("focus"); }
   dispose() { this.did.push("dispose"); }
@@ -185,17 +184,17 @@ async function reopen() {
 }
 
 describe("TermView", () => {
-  test("mounts a terminal with 10,000 lines of scrollback, opens the pane's WebSocket and writes what it receives", async () => {
+  test("mounts a terminal with the scrollback's budget (scrollbackBytes), opens the pane's WebSocket and writes what it receives", async () => {
     const { target } = await mountView(false);
     expect(terms).toHaveLength(1);
-    expect(terms[0].opts.scrollback).toBe(10000);
+    expect(terms[0].opts.scrollback).toBe(scrollbackBytes);
     expect(socks).toHaveLength(1);
     expect(socks[0].url).toBe(`ws://${location.host}/api/v1/agent/term?project=pj&agent=pj-lead`);
     expect(socks[0].binaryType).toBe("arraybuffer");
     socks[0].open();
     socks[0].serve(JSON.stringify({ type: "paint", repaint: true, cols: 120, rows: 40 }));
     socks[0].serve(new TextEncoder().encode("\x1b[Hhello").buffer);
-    expect(terms[0].did).toEqual(["open", "reset", "resize 120x40", "write \x1b[Hhello"]);
+    expect(terms[0].did).toEqual(["open", "resize 120x40", "write \x1bc\x1b[3J", "write \x1b[Hhello"]);
     terms[0].data?.("ls\r");
     expect(socks[0].typed()).toEqual(["ls\r"]);
     expect(socks[0].texts(), "typed bytes go as binary messages").toEqual([]);

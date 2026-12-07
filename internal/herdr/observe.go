@@ -24,9 +24,10 @@ var _ port.PaneStreamer = (*Socket)(nil)
 // as the pane is (paneSize: the observer draws at its own size, 120x40 unless told, with scrollback in the rows the
 // pane does not have). It prints one JSON record per line: terminal.frame records of base64 ANSI bytes, the first a
 // full frame of the screen with its size (width, height), then increments, and terminal.closed when herdr ends the
-// stream. Each frame is a chunk; a full one is a repaint with the size it carries. Each Attach runs its own observer,
-// so it starts with a full frame. A pane pane.layout does not know is NotFound before any observer; the stream ends at
-// terminal.closed or when the observer exits (its stderr's line).
+// stream. Each frame is a chunk; a full one is a repaint with the size it carries, but a later full frame of the same
+// size is an increment (repaintOnce). Each Attach runs its own observer, so it starts with a full frame. A pane
+// pane.layout does not know is NotFound before any observer; the stream ends at terminal.closed or when the observer
+// exits (its stderr's line).
 func (s *Socket) Attach(ctx context.Context, pane string) (*port.PaneStream, error) {
 	return s.AttachAt(ctx, pane, 0, 0)
 }
@@ -52,8 +53,15 @@ func (s *Socket) AttachAt(ctx context.Context, pane string, cols, rows int) (*po
 	r := bufio.NewReaderSize(src, 1<<20)
 	ls := linestream.Start[port.Chunk](ctx, cancel, func() ([]byte, error) { return r.ReadBytes('\n') }, 64,
 		&Error{Kind: Unavailable, Op: "terminal session observe", Msg: "closed"})
+	var size [2]int
 	ls.Run(linestream.Rules[port.Chunk]{
-		Apply: frameChunk,
+		Apply: func(line []byte) ([]port.Chunk, error) {
+			cs, err := frameChunk(line)
+			for i, c := range cs {
+				cs[i], size = repaintOnce(c, size)
+			}
+			return cs, err
+		},
 		End: func(err error) error {
 			msg := "the observer ended"
 			if c, ok := src.(interface{ Stderr() string }); ok {
@@ -108,18 +116,52 @@ func frameChunk(line []byte) ([]port.Chunk, error) {
 	return []port.Chunk{c}, nil
 }
 
-// paneSize is pane's size in cells as its program sees it: its pane.layout rect less herdr's border, one cell on each
-// side (a 97x23 rect holds 95x21 cells, scroll.viewport_rows' 21). 0, 0: the layout gives the pane no size (the
-// observer's own then).
+// repaintOnce is the observer's chunk c as the stream sends it, size the size of its last full frame: a full frame is
+// a repaint only at the stream's first or at a new size. herdr's observer sends a full frame again now and then at the
+// same size, every row drawn at its own place: a repaint there would reset the viewer's terminal and drop the
+// scrollback it replayed before the first paint, so it goes as an increment.
+func repaintOnce(c port.Chunk, size [2]int) (port.Chunk, [2]int) {
+	if !c.Repaint {
+		return c, size
+	}
+	if now := [2]int{c.Cols, c.Rows}; now != size {
+		return c, now
+	}
+	return port.Chunk{Data: c.Data}, size
+}
+
+// paneSize is pane's size in cells as its program sees it: its pane.layout rect less herdr's border, which is
+// pane.get's scroll.viewport_rows' rows short of the rect's height and as wide on each side (a 97x23 rect in a split
+// holds 95x21 cells; a pane alone in its tab has no border, its 195x45 rect all cells). 0, 0: the layout gives the
+// pane no size (the observer's own then). herdr's schema leaves scroll out of pane.get at will: with no viewport rows
+// the border is the layout's, none for a pane alone in it, one cell on each side in a split.
 func (s *Socket) paneSize(ctx context.Context, pane string) (cols, rows int, err error) {
 	rects, err := s.Layout(ctx, pane)
 	if err != nil {
 		return 0, 0, err
 	}
 	for _, r := range rects {
-		if r.Pane == pane && r.W > 2 && r.H > 2 {
-			return r.W - 2, r.H - 2, nil
+		if r.Pane != pane || r.W <= 2 || r.H <= 2 {
+			continue
 		}
+		var a struct {
+			Pane *struct {
+				Scroll struct {
+					Rows int `json:"viewport_rows"`
+				} `json:"scroll"`
+			} `json:"pane"`
+		}
+		if err := s.call(ctx, 0, &a, "pane.get", map[string]any{"pane_id": pane}); err != nil {
+			return 0, 0, err
+		}
+		border := 2
+		switch {
+		case a.Pane != nil && a.Pane.Scroll.Rows > 0 && a.Pane.Scroll.Rows <= r.H:
+			border = r.H - a.Pane.Scroll.Rows
+		case len(rects) == 1:
+			border = 0
+		}
+		return r.W - border, r.H - border, nil
 	}
 	return 0, 0, nil
 }

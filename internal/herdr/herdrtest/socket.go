@@ -722,7 +722,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 		if pane == nil {
 			return fail("pane_not_found", "pane "+p.Pane+" not found"), nil
 		}
-		return ok(map[string]any{"type": "pane_info", "pane": pane.paneJSON()}), nil
+		return ok(map[string]any{"type": "pane_info", "pane": pane.infoJSON()}), nil
 	case "pane.process_info":
 		var p struct {
 			Pane string `json:"pane_id"`
@@ -830,7 +830,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 				f.mu.Unlock()
 				return fail("pane_not_found", "pane "+p.Pane+" not found"), nil
 			}
-			screen := pane.read(p.Source)
+			screen := pane.read(p.Source, "")
 			f.mu.Unlock()
 			if line, hit := outputLine(screen, p.Match.Type, p.Match.Value, re); hit {
 				return ok(map[string]any{"type": "output_matched", "pane_id": p.Pane, "revision": 1, "matched_line": line,
@@ -848,6 +848,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 			Keys   []string `json:"keys"`
 			Label  *string  `json:"label"`
 			Source string   `json:"source"`
+			Format string   `json:"format"`
 		}
 		_ = json.Unmarshal(params, &p)
 		f.mu.Lock()
@@ -861,7 +862,7 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 			return ok(map[string]any{"type": "pane_layout", "layout": f.layout(pane)}), nil
 		case "pane.read":
 			return ok(map[string]any{"type": "pane_read", "read": map[string]any{"pane_id": pane.ID, "source": p.Source,
-				"text": pane.read(p.Source)}}), nil
+				"text": pane.read(p.Source, p.Format)}}), nil
 		case "pane.send_input":
 			// The text is typed into the pane and waits there: only Enter submits it (running it as the command recipe
 			// does), and the other keys act on it as typed keys do (Escape clears it).

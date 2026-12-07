@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -42,11 +43,13 @@ func (o *observed) observe(_ context.Context, pane string, cols, rows int) (io.R
 	return strings.NewReader(o.records), nil
 }
 
-// sockWith is the fake herdr's client whose observer is o's, with pane w2:a in a 97x23 rect.
+// sockWith is the fake herdr's client whose observer is o's, with pane w2:a in a 97x23 rect that herdr says holds 21
+// rows (a border on each side).
 func sockWith(t *testing.T, o *observed) *herdr.Socket {
 	t.Helper()
 	f := fixture()
 	f.Tab("w2:t1", 97, 23, "w2:a")
+	f.Pane("w2:a").Rows = 21
 	s := herdrtest.Serve(t, f).Client()
 	s.Observe = o.observe
 	return s
@@ -104,6 +107,50 @@ func TestAttachUnknownPaneAndUnsized(t *testing.T) {
 	}
 	if c, _ := nextChunk(t, st); c.Cols != 120 || c.Rows != 40 || !c.Repaint {
 		t.Errorf("first chunk %+v, want the frame's own 120x40", c)
+	}
+}
+
+// A pane alone in its tab has no border: its observer draws the whole rect, as herdr's viewport rows say, and with no
+// viewport rows in pane.get (herdr's schema leaves scroll out at will) as the layout's one pane; a pane in a split
+// with no viewport rows loses a cell on each side.
+func TestAttachSizedAsHerdrDrawsThePane(t *testing.T) {
+	o := &observed{}
+	f := fixture()
+	f.Tab("w2:t1", 195, 45, "w2:a")
+	f.Pane("w2:a").Rows = 45
+	f.Tab("w2:t2", 195, 45, "w2:b")
+	f.Tab("w2:t3", 97, 23, "w2:c", "w2:d")
+	s := herdrtest.Serve(t, f).Client()
+	s.Observe = o.observe
+	for _, pane := range []string{"w2:a", "w2:b", "w2:c"} {
+		st, err := s.Attach(context.Background(), pane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Close()
+	}
+	if want := []string{"w2:a 195x45", "w2:b 195x45", "w2:c 95x21"}; !slices.Equal(o.runs, want) {
+		t.Errorf("observers %v, want %v", o.runs, want)
+	}
+}
+
+// herdr's observer sends a full frame again at the same size now and then (every row at its place): that one is an
+// increment, so the viewer keeps the scrollback it replayed; a full frame at a new size is a repaint with it.
+func TestAttachLaterFullFrameIsAnIncrement(t *testing.T) {
+	o := &observed{records: frameLine("first", true, 95, 21) + frameLine("again", true, 95, 21) +
+		frameLine("bigger", true, 100, 30)}
+	st, err := sockWith(t, o).Attach(context.Background(), "w2:a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	want := []port.Chunk{{Data: []byte("first"), Cols: 95, Rows: 21, Repaint: true}, {Data: []byte("again")},
+		{Data: []byte("bigger"), Cols: 100, Rows: 30, Repaint: true}}
+	for i, w := range want {
+		c, ok := nextChunk(t, st)
+		if !ok || string(c.Data) != string(w.Data) || c.Repaint != w.Repaint || c.Cols != w.Cols || c.Rows != w.Rows {
+			t.Fatalf("chunk %d = %+v (open %v), want %+v", i, c, ok, w)
+		}
 	}
 }
 
