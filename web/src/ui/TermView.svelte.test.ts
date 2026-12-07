@@ -684,6 +684,61 @@ describe("TermView", () => {
     expect(sock.texts()[2], "one refit to the whole box again").toBe('{"type":"fit","cols":44,"rows":20}');
   });
 
+  // keyboardOpen is fitOn on a touch screen with the terminal's input focused (a phone's keyboard open), the box still
+  // 44×20 with Fit at that size, and nothing sent since
+  async function keyboardOpen() {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    vi.stubGlobal("visualViewport", vv);
+    const v = await fitOn(true);
+    v.target.querySelector("textarea")!.focus();
+    await step();
+    expect(document.activeElement, "the terminal's input has focus").toBe(v.target.querySelector("textarea"));
+    expect(key(v.target, "3"), "the view reads the keyboard as open (the key bar drops the digits)").toBeNull();
+    await new Promise((r) => setTimeout(r, 300));
+    expect(v.sock.texts(), "nothing sent since the Fit at 44×20").toEqual(['{"type":"fit","cols":44,"rows":20}']);
+    return { ...v, vv };
+  }
+
+  test("with a phone's keyboard open a row added beside the box (no viewport resize) refits once to the rows left", async () => {
+    const { sock, resize } = await keyboardOpen();
+    resize(44, 18); // the slot's Resume appears under the box: the box loses its rows, no window or viewport event
+    resize(44, 18);
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    expect(sock.texts()[1], "one Fit at the new rows").toBe('{"type":"fit","cols":44,"rows":18}');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "once").toHaveLength(2);
+  });
+
+  test("with a phone's keyboard open its animation and the viewport's resize send one Fit, and a viewport resize that leaves the box's size sends none", async () => {
+    const { sock, resize, vv } = await keyboardOpen();
+    vv.height = window.innerHeight - 340; // the keyboard opening: the viewport and the box together, frame by frame
+    for (const rows of [17, 14, 11, 10]) {
+      resize(44, rows);
+      vv.dispatchEvent(new Event("resize"));
+    }
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    expect(sock.texts()[1], "one Fit, to the box above the keyboard, no frame's own").toBe('{"type":"fit","cols":44,"rows":10}');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "once").toHaveLength(2);
+
+    resize(44, 10); // the keyboard's suggestion row settling: the viewport and the box fire, the box's size as it was
+    vv.dispatchEvent(new Event("resize"));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "no new Fit: the size already sent").toHaveLength(2);
+  });
+
+  test("with a phone's keyboard open a row going from beside the box refits once to the rows back", async () => {
+    const { sock, resize } = await keyboardOpen();
+    resize(44, 18); // a row appears
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    expect(sock.texts()[1]).toBe('{"type":"fit","cols":44,"rows":18}');
+    resize(44, 20); // it goes: the box has its rows back, no window or viewport event
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(3), { timeout: 2000 });
+    expect(sock.texts()[2], "one Fit back at the rows the row gave back").toBe('{"type":"fit","cols":44,"rows":20}');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "once").toHaveLength(3);
+  });
+
   test("Fit the owner left on comes back after a lost connection's first paint, not when another view holds the pane", async () => {
     const { sock, fit } = await fitOn();
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
