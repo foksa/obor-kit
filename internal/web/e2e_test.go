@@ -954,6 +954,8 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 			{Status: "blocked", Frame: frames[pre+"0-open.txt"], Question: q, Start: true, On: map[string]int{"action:next": 1}},
 			{Status: "blocked", Frame: frames[next], Question: q, On: map[string]int{"action:submit": 2}},
 			{Status: "idle", Frame: frames[end], Asked: "web"}}}, nil
+	case "endclosed", "endother", "endblink", "endpartial", "endgone", "endbusy":
+		return e2eEnds(name, agent, questions["act"], frames), nil
 	case "permission": // Claude's permission dialog: a digit chooses
 		return claude(e2eStep{Status: "blocked", Frame: frames["dialogs/claude-herdr-permission.txt"]})
 	case "codex": // Codex's approval dialog: no reader of serve's, the page's read
@@ -972,5 +974,42 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 	}
 	return e2eScript{}, fmt.Errorf("no scenario %q (question, single, draft, closed, partial, gone, busy, mismatch, "+
 		"twopages, aside, answered, blink, still, opencode, agy, keys, keysq, freerow, act, actmismatch, keytable, "+
-		"arrowwait, chips, unanswered, sendsubmit, flicker, nothing, opencodeact, agyact, permission, codex, follow)", name)
+		"arrowwait, chips, unanswered, sendsubmit, flicker, nothing, opencodeact, agyact, endclosed, endother, endblink, "+
+		"endpartial, endgone, endbusy, permission, codex, follow)", name)
+}
+
+// e2eEnds is a scenario of how a question ends, or how an action of the keys face falls, on Claude's two questions
+// past their start (the claude-act captures: Fruits showing, so the panel is its keys face) with act held.
+func e2eEnds(name, agent string, act *wire.Question, frames map[string]string) e2eScript {
+	shown := frames["claude-act-1-next-right.txt"]
+	at := func(frame string, on map[string]int) e2eStep {
+		return e2eStep{Status: "blocked", Frame: frame, Question: act, On: on}
+	}
+	idle := func(how string) e2eStep {
+		return e2eStep{Status: "idle", Frame: frames["claude-act-11-submit-enter.txt"], Asked: how}
+	}
+	script := func(steps ...e2eStep) e2eScript { return e2eScript{kind: "claude", question: act, steps: steps} }
+	switch name {
+	case "endclosed": // idle (the owner drafts a prompt), then Fruits; by hand: closed in the terminal
+		return script(idle(""), at(shown, nil), idle("terminal"))
+	case "endother": // Fruits, where Submit answers closes the dialog (answered from the web)
+		return script(at(shown, map[string]int{"action:submit": 1}), idle("web"))
+	case "endblink": // Fruits; by hand: one poll without the question (the highlight moved), then back with its id
+		return script(at(shown, nil), e2eStep{Status: "blocked", Frame: e2eHighlight(shown, 2)}, at(shown, nil))
+	case "endpartial": // Fruits, where Submit answers is partial with serve's why; the walk left the dialog at Colour
+		st := at(shown, map[string]int{"action:submit": 1})
+		st.Reply = wire.ActionPartial(agent, "submit", "submit stopped: question 1 is still open")
+		return script(st, at(frames["claude-act-4-back-left.txt"], nil))
+	case "endgone": // Fruits, where an action is refused gone (closed in the terminal a moment before); by hand: idle
+		st := at(shown, nil)
+		st.Refuse, st.Text = wire.AnswerGone, fmt.Sprintf("answer: %s waits at no question (pane w1:p1 idle): nothing "+
+			"is sent", agent)
+		return script(st, idle("terminal"))
+	}
+	// endbusy: Fruits, where an action is refused busy (another answer walks the dialog); the next one is taken, Next
+	// to the Submit tab
+	st := at(shown, map[string]int{"refused": 1})
+	st.Refuse, st.Text = wire.AnswerBusy, fmt.Sprintf("answer: another answer is walking %s's dialog: nothing is sent",
+		agent)
+	return script(st, at(shown, map[string]int{"action:next": 2}), at(frames["claude-act-10-submit-enter.txt"], nil))
 }
