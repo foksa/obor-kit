@@ -15,11 +15,13 @@ class FakeTerm {
   keys: ((e: KeyboardEvent) => boolean) | null = null;
   rows = 3;
   viewportY = 0;
+  textarea?: HTMLTextAreaElement;
   // lines is the buffer, the scrollback's top first: 2 lines of scrollback over a 3-row screen
   lines = ["old", "older", "see https://example.com/x.", "", "$ "];
   renderer = { getMetrics: () => ({ width: 8, height: 17 }) };
   buffer = {
     active: {
+      cursorX: 0,
       cursorY: 0,
       get length() { return terms[terms.length - 1].lines.length; },
       getLine: (y: number) => {
@@ -30,13 +32,17 @@ class FakeTerm {
     },
   };
   constructor(public opts: { cols: number; rows: number; scrollback: number }) { terms.push(this); }
-  // open takes its keys on a textarea inside the element and draws on a canvas, as ghostty-web does: the wheel on the
-  // element (its capture) scrolls its viewport, and a touch's end on the canvas focuses it
+  // open takes its keys on a textarea inside the element (its textarea) and draws on a canvas, as ghostty-web does: the
+  // wheel on the element (its capture) scrolls its viewport, a touch's end on the canvas focuses it, every edit that
+  // reaches the element is cancelled, and it ends by focusing itself
   open(el: HTMLElement) {
     this.did.push("open");
     const canvas = document.createElement("canvas");
     canvas.addEventListener("touchend", () => this.did.push("focus by touch"));
-    el.append(canvas, document.createElement("textarea"));
+    this.textarea = document.createElement("textarea");
+    el.append(canvas, this.textarea);
+    el.addEventListener("beforeinput", (e) => e.preventDefault());
+    this.focus();
     el.addEventListener("wheel", (e) => this.scrollLines(Math.sign((e as WheelEvent).deltaY) * 3), { capture: true });
   }
   write(d: string | Uint8Array) {
@@ -94,7 +100,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-type Props = { project: string; agent: string; row?: Row | null; status?: string; dock?: Snippet; dockOpen?: boolean };
+type Props = { project: string; agent: string; row?: Row | null; status?: string; dock?: Snippet; dockOpen?: boolean; full?: boolean };
 
 async function mountView(touch: boolean, init: Partial<Props> = {}) {
   stubBrowser((q) => (touch && q.includes("coarse")) || q.includes("reduce")); // reduced motion: the drawer does not animate
@@ -103,7 +109,7 @@ async function mountView(touch: boolean, init: Partial<Props> = {}) {
   const TermView = (await import("./TermView.svelte")).default;
   const target = document.createElement("div");
   document.body.append(target);
-  const props: Props = $state({ project: "pj", agent: "pj-lead", ...init });
+  const props: Props = $state({ project: "pj", agent: "pj-lead", full: false, ...init }); // full: the page's binding
   const c = mount(TermView, { target, props });
   cleanup = () => { unmount(c); target.remove(); };
   for (let i = 0; i < 20 && !terms.length; i++) await flush();
@@ -185,7 +191,7 @@ describe("TermView", () => {
     socks[0].serve(JSON.stringify({ type: "paint", repaint: true, cols: 120, rows: 40 }));
     socks[0].serve(new TextEncoder().encode("\x1b[Hhello").buffer);
     expect(terms[0].did, "the first paint's bytes alone: no history before them, what they scrolled off erased")
-      .toEqual(["open", "resize 120x40", "write \x1bc\x1b[3J", "write \x1b[Hhello", "write \x1b[3J"]);
+      .toEqual(["open", "focus", "resize 120x40", "write \x1bc\x1b[3J", "write \x1b[Hhello", "write \x1b[3J"]);
     terms[0].data?.("ls\r");
     expect(socks[0].typed()).toEqual(["ls\r"]);
     expect(socks[0].texts(), "typed bytes go as binary messages").toEqual([]);
@@ -217,6 +223,35 @@ describe("TermView", () => {
     target.querySelector("textarea")!.blur();
     await step();
     expect(key(target, "3")).not.toBeNull();
+  });
+
+  test("a soft keyboard's edits in the input box are typed as their bytes, before the terminal's host cancels them; a composition's are not", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    await step();
+    const box = target.querySelector("textarea")!;
+    const edit = (inputType: string, data: string | null = null) =>
+      box.dispatchEvent(new InputEvent("beforeinput", { inputType, data, bubbles: true, cancelable: true }));
+    expect(socks[0].typed(), "nothing typed yet").toEqual([]);
+    edit("insertText", "hi");
+    edit("insertLineBreak");
+    edit("deleteContentBackward");
+    expect(socks[0].typed(), "the text, Return and Backspace").toEqual(["hi", "\r", "\x7f"]);
+    edit("insertCompositionText", "h");
+    expect(socks[0].typed(), "a composition's edit is the terminal's (at its end)").toEqual(["hi", "\r", "\x7f"]);
+  });
+
+  test("the input box sits on the cursor's cell, a cell's size, invisible, at 16 px, and taps go through it", async () => {
+    await mountView(true);
+    socks[0].open();
+    const box = terms[0].textarea!;
+    expect([box.style.fontSize, box.style.opacity, box.style.pointerEvents, box.style.clipPath]).toEqual(["16px", "0", "none", "none"]);
+    expect([box.style.left, box.style.top], "at the first cell before any byte").toEqual(["0px", "0px"]);
+    terms[0].buffer.active.cursorX = 3;
+    terms[0].buffer.active.cursorY = 2;
+    socks[0].serve(new TextEncoder().encode("abc").buffer);
+    expect([box.style.position, box.style.left, box.style.top, box.style.width, box.style.height],
+      "on the cursor's cell after the pane's bytes").toEqual(["absolute", "24px", "34px", "8px", "17px"]);
   });
 
   test("while not live a key typed says Not typed: reconnecting, and the key bar is disabled", async () => {
@@ -352,7 +387,8 @@ describe("TermView", () => {
     const { target, props } = await mountView(true, { dock, dockOpen: true });
     const box = target.querySelector<HTMLElement>(".scroll")!;
     box.click();
-    expect(terms[0].did.filter((d) => d === "focus"), "a click on the box").toEqual([]);
+    expect(document.activeElement, "a click on the box").not.toBe(terms[0].textarea);
+    expect(terms[0].did.filter((d) => d === "focus"), "nor ghostty's own focus").toEqual([]);
     const screen = target.querySelector<HTMLElement>(".screen")!;
     const at = { clientX: 300, clientY: 40 } as Touch;
     screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
@@ -362,7 +398,8 @@ describe("TermView", () => {
     props.dockOpen = false;
     await step();
     box.click();
-    expect(terms[0].did.filter((d) => d === "focus"), "collapsed: a click focuses").toEqual(["focus"]);
+    expect(document.activeElement, "collapsed: a click focuses the terminal's input box").toBe(terms[0].textarea);
+    expect(terms[0].did.filter((d) => d === "focus"), "never ghostty's own focus (its host)").toEqual([]);
   });
 
   test("a tap on a printed URL opens the link sheet; a click opens a new tab; elsewhere a click focuses", async () => {
@@ -384,9 +421,10 @@ describe("TermView", () => {
     try {
       target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8 * 10, clientY: 2, bubbles: true }));
       expect(open).toHaveBeenCalledWith("https://example.com/x", "_blank", "noopener,noreferrer");
+      expect(document.activeElement, "a link's click does not focus").not.toBe(terms[0].textarea);
       target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8, clientY: 2, bubbles: true }));
       expect(open, "no link there").toHaveBeenCalledTimes(1);
-      expect(terms[0].did.filter((d) => d === "focus")).toEqual(["focus"]);
+      expect(document.activeElement, "elsewhere a click focuses the input box").toBe(terms[0].textarea);
       terms[0].viewportY = 2; // scrolled back 2 lines: the first row is "old"
       target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8 * 10, clientY: 2, bubbles: true }));
       expect(open, "the row scrolled back is no link").toHaveBeenCalledTimes(1);
@@ -640,6 +678,58 @@ describe("TermView", () => {
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
     await step();
     expect(target.querySelector(".fit-held"), "the pane has its own size back").toBeNull();
+  });
+
+  test("on a touch screen the terminal opens without ghostty's focus (no keyboard opens for it); on a desktop with it", async () => {
+    await mountView(true);
+    expect(terms[0].did, "the precondition: opened").toContain("open");
+    expect(terms[0].did, "touch: not focused").not.toContain("focus");
+    cleanup?.();
+    cleanup = undefined;
+    await mountView(false);
+    expect(terms[1].did, "desktop: ghostty's own focus at its open").toEqual(["open", "focus"]);
+  });
+
+  test("Full screen: the page's full on, the browser's full screen asked for, the choice kept; with Fit on one refit to the new box; Exit ends both", async () => {
+    const want = vi.fn(async () => {});
+    const leave = vi.fn(async () => {});
+    let shown: Element | null = null;
+    Object.defineProperty(document.documentElement, "requestFullscreen", { configurable: true, value: want });
+    Object.defineProperty(document, "exitFullscreen", { configurable: true, value: leave });
+    Object.defineProperty(document, "fullscreenElement", { configurable: true, get: () => shown });
+    try {
+      const { target, props, sock, resize } = await fitOn();
+      expect(props.full, "the precondition: not full").toBe(false);
+      button(target, "Full screen")!.click();
+      resize(60, 30); // the box the page gives the view now (jsdom lays nothing out)
+      await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+      expect(sock.texts()[1], "one refit to the new box").toBe('{"type":"fit","cols":60,"rows":30}');
+      expect(props.full, "the page's full screen").toBe(true);
+      expect(want, "the browser's full screen asked for").toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem("obor.term.full"), "kept in this browser").toBe("on");
+      expect(button(target, "Exit full screen"), "the button exits now").toBeTruthy();
+      await new Promise((r) => setTimeout(r, 300));
+      expect(sock.texts(), "once").toHaveLength(2);
+
+      shown = document.documentElement;
+      button(target, "Exit full screen")!.click();
+      await step();
+      expect(props.full).toBe(false);
+      expect(leave, "the browser's full screen left").toHaveBeenCalledTimes(1);
+      expect(localStorage.getItem("obor.term.full")).toBe("off");
+      expect(button(target, "Full screen")).toBeTruthy();
+    } finally {
+      delete (document.documentElement as { requestFullscreen?: unknown }).requestFullscreen;
+      delete (document as { exitFullscreen?: unknown }).exitFullscreen;
+      delete (document as { fullscreenElement?: unknown }).fullscreenElement;
+    }
+  });
+
+  test("Full screen the owner left on comes back with the next view", async () => {
+    localStorage.setItem("obor.term.full", "on");
+    const { target, props } = await mountView(false);
+    expect(props.full, "the page's full screen at the view's start").toBe(true);
+    expect(button(target, "Exit full screen")).toBeTruthy();
   });
 
   test("Fit off sends unfit", async () => {

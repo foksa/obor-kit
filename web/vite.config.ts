@@ -2,7 +2,7 @@
 // obor web's page (T-760): `vite build` writes it into internal/web/dist, which the obor binary embeds; `vite` (make
 // web-dev) serves it with hot reload on 127.0.0.1:5173 and proxies /api to a running obor web.
 import { svelte } from "@sveltejs/vite-plugin-svelte";
-import { writeFileSync } from "node:fs";
+import { realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
 import { defineConfig, type Plugin } from "vite";
@@ -10,6 +10,9 @@ import { sourceHash } from "./stamp.ts";
 
 const root = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(root, "../internal/web/dist");
+// the page's node_modules where it really is: scripts/web-deps links it to a copy outside the tree, whose files the
+// dev server and the tests (a ?raw import) read
+const modules = realpathSync(resolve(root, "node_modules"));
 
 // The dev server: localhost only, a fixed port (its own origin is what the proxy trusts).
 const DEV_HOST = "127.0.0.1";
@@ -57,6 +60,7 @@ export default defineConfig({
     host: DEV_HOST,
     port: DEV_PORT,
     strictPort: true,
+    fs: { allow: [root, modules] },
     proxy: {
       "/api": {
         target,
