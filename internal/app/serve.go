@@ -150,11 +150,7 @@ func (a *App) Serve(ctx context.Context) error {
 		refresh := a.opt.Refresh(err)
 		a.mu.Lock()
 		a.connected = false
-		if refresh {
-			a.unproveQuestions() // a layout refresh: the records stay, each proven again from the screen
-		} else {
-			a.dropQuestions() // fail closed: what the panes showed while the stream was down is unknown
-		}
+		a.unproveQuestions() // any end: the records stay, unused until each is proven again from its screen
 		a.mu.Unlock()
 		switch {
 		case ctx.Err() != nil || refresh:

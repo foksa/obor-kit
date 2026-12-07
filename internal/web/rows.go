@@ -241,7 +241,8 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 }
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
-// entry's, wire.AgentStatus.Question, set only while the pane is blocked), when the kind serve names for agent can walk
+// entry's, wire.AgentStatus.Question, set only while the pane is blocked and serve's screen read proved it), when the
+// kind serve names for agent can walk
 // it (agents.QuestionWalkable: a case its facts do not cover is not offered) and reads the screen screen reads (read
 // only then, nil: none is read) as one of its questions (agents.QuestionShown), or as its last step when that step's
 // review lines name its question texts (agents.ReviewNames) or serve proved one of its question steps on the screen
