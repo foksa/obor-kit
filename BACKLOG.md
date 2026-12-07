@@ -28,6 +28,11 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **12-07 (owner): when the form-removal wave is done, run the two deep dives** as `docs/agents/lead.md` has them:
   agy first, then opus, neither seeing the other's file; then fable (the advisor) validates both and plans.
 
+- **Terminal spike T-1949 (12-07), what a real build must change if the owner keeps it:** typing gated by the role
+  table (text only where Can.Prompt, keys where Can.Answer); Rex streamed instead of polled every 250 ms (needs
+  `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1); ghostty-web as one lazy chunk (the
+  inlined bundle grows every page load from 231 KB to 418 KB gzip).
+
 ## Owner decisions pending
 ## Later candidates
 - herdr: a project workspace obor creates keeps herdr's empty first tab ("1", a bare shell) beside the lead tab (seen on tunnel-game 12-07); obor should reuse or close it.
