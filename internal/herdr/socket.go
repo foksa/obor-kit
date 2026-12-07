@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/project"
 )
 
@@ -578,6 +579,29 @@ func (s *Socket) Styled(ctx context.Context, pane string, lines int) (string, st
 	}
 	text, err := s.Screen(ctx, pane, lines)
 	return text, port.FormatText, err
+}
+
+var _ port.PaneHistory = (*Socket)(nil)
+
+// History is what scrolled off the pane's screen (port.PaneHistory), with its ANSI codes: pane.read of source recent
+// (the scrollback, then the screen; herdr gives at most its own cap of lines) less the visible read it ends with.
+func (s *Socket) History(ctx context.Context, pane string, lines int) (string, error) {
+	ansi := func(source string, lines int) (string, error) {
+		p := map[string]any{"pane_id": pane, "source": source, "format": port.FormatANSI, "strip_ansi": false}
+		if lines > 0 {
+			p["lines"] = lines
+		}
+		return s.read1(ctx, p)
+	}
+	screen, err := ansi("visible", 0) // no lines: the whole screen (herdr answers lines 0 with nothing)
+	if err != nil {
+		return "", err
+	}
+	read, err := ansi("recent", lines+strings.Count(screen, "\n")+1)
+	if err != nil {
+		return "", err
+	}
+	return shellpane.LastLines(shellpane.Above(read, screen), lines), nil
 }
 
 // paneRead is pane.read of source: the pane's last lines, without ANSI codes.

@@ -549,6 +549,80 @@ func TestPasteIntoRex(t *testing.T) {
 	}
 }
 
+// A stream's first paint starts with the pane's scrollback (TermPane.History, asked for the view's 10,000 lines): each
+// line ended by CR LF, the screen's rows less one line feeds that scroll them off it, the style reset and the cursor
+// home. A later repaint of the same stream carries none; the stream opened again at a Fit's size starts with it again
+// (the page reset its terminal for that paint too).
+func TestTermFirstPaintCarriesScrollback(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, "working")
+	var mu sync.Mutex
+	var streams []chan port.Chunk
+	var asked []int
+	open := func() *port.PaneStream {
+		mu.Lock()
+		defer mu.Unlock()
+		c := make(chan port.Chunk, 4)
+		streams = append(streams, c)
+		return &port.PaneStream{C: c, Err: func() error { return nil }, Close: func() {}}
+	}
+	last := func() chan port.Chunk { mu.Lock(); defer mu.Unlock(); return streams[len(streams)-1] }
+	z := &fakeSizer{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: &typedControl{}, Stream: open(), Size: z,
+			AttachAt: func(context.Context, int, int) (*port.PaneStream, error) { return open(), nil },
+			History: func(_ context.Context, lines int) (string, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				asked = append(asked, lines)
+				return "old 1\r\nold 2", nil
+			}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, lead, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	paint := func(what string, c port.Chunk) string {
+		t.Helper()
+		last() <- c
+		if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"paint"`) {
+			t.Fatalf("%s: %d %s, want the paint message", what, op, b)
+		}
+		op, b := ws.recv(t)
+		if op != wsBinary {
+			t.Fatalf("%s: opcode %d, want the bytes", what, op)
+		}
+		return string(b)
+	}
+	const replay = "old 1\r\nold 2\r\n\x1b[0m\n\n\x1b[H"
+	if got := paint("the first paint", port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}); got != replay+"screen" {
+		t.Fatalf("the first paint's bytes %q, want the scrollback, two line feeds for its 3 rows, then the screen", got)
+	}
+	if got := paint("a later repaint", port.Chunk{Data: []byte("again"), Repaint: true}); got != "again" {
+		t.Fatalf("a later repaint's bytes %q, want its own alone", got)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":40,"rows":3}`))
+	if m := fitMsgOf(t, ws); !m.On {
+		t.Fatalf("after fit: %+v, want on", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 40x3"})
+	opened := func() int { mu.Lock(); defer mu.Unlock(); return len(streams) }
+	for deadline := time.Now().Add(5 * time.Second); opened() < 2 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := paint("the stream opened again", port.Chunk{Data: []byte("fitted"), Repaint: true, Cols: 40, Rows: 3}); got != replay+"fitted" {
+		t.Fatalf("the reopened stream's first paint %q, want the scrollback again before it", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !reflect.DeepEqual(asked, []int{termScrollback, termScrollback}) || termScrollback != 10000 {
+		t.Errorf("History asked for %v lines (termScrollback %d), want 10000 at each first paint", asked, termScrollback)
+	}
+}
+
 // web.control turned off while the terminal is open: the next message is refused, nothing of it typed, with an end
 // message (disabled) that says why and the close.
 func TestTermControlOffMidConnection(t *testing.T) {

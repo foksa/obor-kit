@@ -1,6 +1,7 @@
 // The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
-// do to the terminal, a paste's framing, Shift+Enter's message, the cursor kept in view, and the key bar's keys as the
-// bytes a terminal sends for them.
+// do to the terminal and which end waits for the agent's row, a paste's framing, Shift+Enter's message, Fit's size and
+// its toggle across reconnects, the cursor kept in view, the key bar's keys as the bytes a terminal sends for them, and
+// the link under a tap or a click.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -8,33 +9,50 @@ export function termURL(loc: { protocol: string; host: string }, project: string
   return `${scheme}//${loc.host}/api/v1/agent/term?project=${encodeURIComponent(project)}&agent=${encodeURIComponent(agent)}`;
 }
 
-// TermScreen is what the view's messages act on: the terminal emulator.
+// TermScreen is what the view's messages act on: the terminal emulator, and its viewport into the scrollback
+// (getViewportY: lines scrolled back from the bottom; scrollLines: up by a negative count).
 export interface TermScreen {
   write(data: string | Uint8Array): void;
   reset(): void;
   resize(cols: number, rows: number): void;
+  getViewportY?(): number;
+  getScrollbackLength?(): number;
+  scrollLines?(amount: number): void;
 }
 
 // Msg is a text message of the server: paint before bytes that redraw the screen (repaint) or come with a new size
-// (0: unchanged), end when the stream ended (its error), error when a typed write was refused, fit when the view's Fit
-// changed (can: the terminal can size the pane alone; note: the toggle's line; on: this view's Fit; cols and rows: the
-// size the pane is held at; error: why the Fit ended or was refused).
+// (0: unchanged), end when the stream ended or the socket was refused (its code, none for a stream's end, and its
+// error), error when a typed write was refused, fit when the view's Fit changed (can: the terminal can size the pane
+// alone; note: the toggle's line; on: this view's Fit; cols and rows: the size the pane is held at; error: why the Fit
+// ended or was refused).
 export interface Msg {
   type: "paint" | "end" | "error" | "fit";
   repaint?: boolean;
   cols?: number;
   rows?: number;
+  code?: string;
   error?: string;
   can?: boolean;
   on?: boolean;
   note?: string;
 }
 
-// apply is one server message on screen: a binary one is the pane's bytes, a paint resets the screen for a repaint
-// and resizes it to a new size; end and error come back for the view to say.
+// apply is one server message on screen: a binary one is the pane's bytes, written with the viewport held where the
+// owner scrolled it (ghostty-web jumps to the bottom on every write: held, the lines the write pushed into the
+// scrollback are added to how far back it is, so the same lines stay in view); a paint resets the screen for a
+// repaint and resizes it to a new size; every text message comes back for the view (a repaint is a stream's first
+// paint after a connect; end, error and fit it says).
 export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | null {
   if (typeof data !== "string") {
+    const back = Math.floor(screen.getViewportY?.() ?? 0);
+    const before = back > 0 ? (screen.getScrollbackLength?.() ?? 0) : 0;
     screen.write(new Uint8Array(data));
+    if (back > 0) {
+      const after = screen.getScrollbackLength?.() ?? before;
+      const want = Math.min(after, back + after - before);
+      const now = screen.getViewportY?.() ?? 0;
+      if (want !== now) screen.scrollLines?.(now - want);
+    }
     return null;
   }
   let m: Msg;
@@ -46,9 +64,32 @@ export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | nul
   if (m.type === "paint") {
     if (m.repaint) screen.reset();
     if (m.cols && m.rows) screen.resize(m.cols, m.rows);
-    return null;
   }
   return m;
+}
+
+// waitsForRow is whether an end message's code waits for the agent's row to change before the view connects again:
+// web.control off (disabled) and no such agent (no_agent) stay so until the row says otherwise; any other end (the
+// stream ended, the pane unreadable) connects again after a pause.
+export function waitsForRow(code?: string): boolean {
+  return code === "disabled" || code === "no_agent";
+}
+
+// Row is what the view reads of the agent's row: its status and whether obor web may type to it (can.answer: every
+// class has it while web.control is on).
+export interface Row {
+  status?: string;
+  can: { answer: boolean };
+}
+
+// closedLine is the line the view shows in the terminal's place, with no socket opened, when the row says there is
+// nothing to connect to: a stopped agent has no pane, and with web.control off obor web opens no terminal. "" when
+// the view connects (no row read yet included).
+export function closedLine(row: Row | null | undefined, agent: string): string {
+  if (!row) return "";
+  if (row.status === "stopped") return `${agent} is stopped: its terminal opens when it starts.`;
+  if (!row.can.answer) return "web.control is off: obor web opens no terminal.";
+  return "";
 }
 
 // framePaste is what the view sends for a paste: the text between bracketed paste's marks (marks inside it dropped), so
@@ -74,29 +115,59 @@ export function fitSize(boxW: number, boxH: number, cellW: number, cellH: number
   return { cols: Math.max(2, Math.floor((boxW - fitScrollbar) / cellW)), rows: Math.max(1, Math.floor(boxH / cellH)) };
 }
 
+// fitArea is the room Fit sizes the pane to, in pixels: the box's width and the view's height with no dock and no
+// keyboard, whatever is up now. A dock beside the box gives its width back (region: the box and the dock together),
+// a dock under it its height; a phone's keyboard gives back the height it took (the console follows the visual
+// viewport), and a key bar the open dock hides takes its row back from the height. The box then scrolls to the
+// cursor's row, and wide the rows under the dock's column scroll sideways.
+export function fitArea(a: {
+  box: { w: number; h: number };
+  region: { w: number; h: number };
+  dock: "beside" | "under" | null;
+  keyboard: number;
+  keybar: number;
+}): { w: number; h: number } {
+  const w = a.dock === "beside" ? a.region.w : a.box.w;
+  const h = (a.dock === "under" ? a.region.h : a.box.h) + a.keyboard - a.keybar;
+  return { w, h };
+}
+
 // Fitter is the view's Fit: on, it sends the size measure gives ({"type":"fit","cols":n,"rows":n}) and sends it again
-// when refit finds the box holds another size (a rotation, a resize); off, it sends {"type":"unfit"}. ended is the Fit
-// ended elsewhere (the server said so, or the connection dropped): nothing is sent.
+// when refit finds the room holds another size (a rotation, a window resize); off, it sends {"type":"unfit"}. want is
+// the owner's choice, starting as the view's default, kept across a lost connection (dropped: the connection's Fit
+// ended with it, nothing is sent) so resume fits after a connection's first paint; ended is the Fit ended elsewhere
+// (the server said so: another view took it, or `obor fit off` released it), which ends the choice too.
 export class Fitter {
   on = false;
   private sent = "";
-  constructor(private send: (msg: string) => void, private measure: () => Size | null) {}
+  constructor(private send: (msg: string) => void, private measure: () => Size | null, public want = false) {}
 
   start(): void {
+    this.want = true;
     this.on = true;
     this.sent = "";
     this.refit();
   }
 
   stop(): void {
+    this.want = false;
     if (!this.on) return;
-    this.ended();
+    this.dropped();
     this.send(JSON.stringify({ type: "unfit" }));
   }
 
   ended(): void {
+    this.want = false;
+    this.dropped();
+  }
+
+  dropped(): void {
     this.on = false;
     this.sent = "";
+  }
+
+  resume(): void {
+    if (this.want && !this.on) this.start();
   }
 
   refit(): void {
@@ -142,8 +213,8 @@ export function cursorScroll(top: number, viewH: number, rowTop: number, rowH: n
 // (frame: the newline key).
 export type Key = { label: string; name: string } & ({ bytes: string } | { frame: string });
 
-// keyBar is the touch screen's key bar: the arrows, Tab, Enter, a new line (as Shift+Enter), Esc, the digits 1-9,
-// Space and Ctrl-C.
+// keyBar is the touch screen's key bar, one row that scrolls sideways: the arrows, Tab, Enter, a new line (as
+// Shift+Enter), Esc, the digits 1-9, Space and Ctrl-C.
 export const keyBar: Key[] = [
   { label: "↑", name: "Up", bytes: "\x1b[A" },
   { label: "↓", name: "Down", bytes: "\x1b[B" },
@@ -157,3 +228,49 @@ export const keyBar: Key[] = [
   { label: "Space", name: "Space", bytes: " " },
   { label: "^C", name: "Ctrl-C", bytes: "\x03" },
 ];
+
+// keysShown is the key bar's keys: while a phone's keyboard is open it has the digits and Space, so the bar drops them.
+export function keysShown(keyboard: boolean): Key[] {
+  return keyboard ? keyBar.filter((k) => !/^[1-9]$/.test(k.name) && k.name !== "Space") : keyBar;
+}
+
+// bufferRow is the buffer line (0: the top of the scrollback) shown at the viewport's row y: scrollback lines of
+// scrollback, the viewport scrolled back viewportY lines (fractional while it scrolls).
+export function bufferRow(y: number, scrollback: number, viewportY: number): number {
+  return scrollback - Math.floor(viewportY) + y;
+}
+
+// rowText is a buffer line's text from its cells' code points, one UTF-16 unit per column so an index is a column: an
+// empty or control cell is a space, a code point past the BMP a "?" (a URL is ASCII).
+export function rowText(codes: number[]): string {
+  return codes.map((c) => (c < 32 ? " " : c > 0xffff ? "?" : String.fromCharCode(c))).join("");
+}
+
+// linkPattern is a printed http or https URL (ghostty-web's own pattern, its other schemes left out); trailing
+// punctuation is the sentence's, not the URL's.
+const linkPattern = /https?:\/\/[\w\-.~:/?#@!$&*+,;=%]+/g;
+const trailing = /[.,;!?)\]]+$/;
+
+// urlAt is the printed http(s) URL of text that covers column col, null when none does.
+export function urlAt(text: string, col: number): string | null {
+  for (const m of text.matchAll(linkPattern)) {
+    const url = m[0].replace(trailing, "");
+    if (url.length > 8 && col >= m.index && col < m.index + url.length) return url;
+  }
+  return null;
+}
+
+// dragLines is a one-finger drag on the terminal as its scroll (ghostty-web has none for touch): the drag so far
+// (acc px, carried between moves) and this move's dy px make whole rows of cellH px; lines is scrollLines' amount
+// (a finger moving down scrolls back: negative), acc what is left of a row.
+export function dragLines(acc: number, dy: number, cellH: number): { lines: number; acc: number } {
+  const total = acc + dy;
+  const rows = Math.trunc(total / cellH);
+  return { lines: rows === 0 ? 0 : -rows, acc: total - rows * cellH };
+}
+
+// boxScrolls is whether a drag of dy px goes to the box's own scroll (the box is taller than it shows: under a dock or
+// a phone's keyboard) rather than to the terminal's scrollback: while the box can still move that way.
+export function boxScrolls(dy: number, box: { top: number; height: number; client: number }): boolean {
+  return dy > 0 ? box.top > 0 : box.top + box.client < box.height - 1;
+}

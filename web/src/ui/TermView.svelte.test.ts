@@ -1,6 +1,7 @@
 import { settle } from "@ui-sdk/core/testing";
-import { flushSync, mount, unmount } from "svelte";
+import { createRawSnippet, flushSync, mount, unmount, type Snippet } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import type { Row } from "../lib/term";
 import { flush, stubBrowser } from "./testkit";
 
 // The terminal view in jsdom: ghostty-web replaced by a recording terminal (jsdom runs no wasm canvas) whose cells are
@@ -12,17 +13,53 @@ class FakeTerm {
   did: string[] = [];
   data: ((d: string) => void) | null = null;
   keys: ((e: KeyboardEvent) => boolean) | null = null;
+  scroll: ((y: number) => void) | null = null;
+  rows = 3;
+  viewportY = 0;
+  // lines is the buffer, the scrollback's top first: 2 lines of scrollback over a 3-row screen
+  lines = ["old", "older", "see https://example.com/x.", "", "$ "];
   renderer = { getMetrics: () => ({ width: 8, height: 17 }) };
-  buffer = { active: { cursorY: 0 } };
-  constructor(public opts: { cols: number; rows: number }) { terms.push(this); }
-  // open takes its keys on a textarea inside the element, as ghostty-web does
-  open(el: HTMLElement) { this.did.push("open"); el.append(document.createElement("textarea")); }
-  write(d: string | Uint8Array) { this.did.push("write " + (typeof d === "string" ? d : new TextDecoder().decode(d))); }
+  buffer = {
+    active: {
+      cursorY: 0,
+      get length() { return terms[terms.length - 1].lines.length; },
+      getLine: (y: number) => {
+        const text = this.lines[y];
+        if (text === undefined) return undefined;
+        return { length: text.length, getCell: (x: number) => ({ getCode: () => text.codePointAt(x) ?? 0 }) };
+      },
+    },
+  };
+  constructor(public opts: { cols: number; rows: number; scrollback: number }) { terms.push(this); }
+  // open takes its keys on a textarea inside the element and draws on a canvas, as ghostty-web does: the wheel on the
+  // element scrolls its viewport, and a touch's end on the canvas focuses it
+  open(el: HTMLElement) {
+    this.did.push("open");
+    const canvas = document.createElement("canvas");
+    canvas.addEventListener("touchend", () => this.did.push("focus by touch"));
+    el.append(canvas, document.createElement("textarea"));
+    el.addEventListener("wheel", (e) => this.scrollLines(Math.sign((e as WheelEvent).deltaY) * 3), { capture: true });
+  }
+  // write jumps to the bottom, as ghostty-web's does
+  write(d: string | Uint8Array) {
+    this.did.push("write " + (typeof d === "string" ? d : new TextDecoder().decode(d)));
+    this.viewportY = 0;
+  }
+  getScrollbackLength() { return 100; }
+  scrollLines(n: number) {
+    this.did.push(`scroll ${n}`);
+    this.viewportY = Math.max(0, Math.min(100, this.viewportY - n));
+    this.scroll?.(this.viewportY);
+  }
   reset() { this.did.push("reset"); }
   resize(c: number, r: number) { this.did.push(`resize ${c}x${r}`); }
-  focus() {}
+  focus() { this.did.push("focus"); }
   dispose() { this.did.push("dispose"); }
   onData(cb: (d: string) => void) { this.data = cb; }
+  onScroll(cb: (y: number) => void) { this.scroll = cb; }
+  getViewportY() { return this.viewportY; }
+  scrollToBottom() { this.viewportY = 0; this.did.push("bottom"); }
+  hasSelection() { return false; }
   attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean) { this.keys = h; }
 }
 vi.mock("ghostty-web", () => ({ init: async () => {}, Terminal: FakeTerm }));
@@ -41,6 +78,8 @@ class FakeSocket {
   close() { this.readyState = 3; }
   open() { this.readyState = 1; this.onopen?.(); }
   serve(d: ArrayBuffer | string) { this.onmessage?.({ data: d }); }
+  // gone is the server closing the socket
+  gone() { this.readyState = 3; this.onclose?.(); }
   // typed is the binary messages' bytes as text; texts the text messages (the Fit messages)
   typed() { return this.sent.filter((s) => typeof s !== "string").map((s) => new TextDecoder().decode(s)); }
   texts() { return this.sent.filter((s): s is string => typeof s === "string"); }
@@ -62,47 +101,79 @@ afterEach(() => {
   socks.length = 0;
   observers.length = 0;
   vi.unstubAllGlobals();
+  vi.useRealTimers();
+  localStorage.clear();
 });
 
-async function mountView(touch: boolean) {
-  stubBrowser((q) => touch && q.includes("coarse"));
+type Props = { project: string; agent: string; row?: Row | null; status?: string; dock?: Snippet; dockOpen?: boolean };
+
+async function mountView(touch: boolean, init: Partial<Props> = {}) {
+  stubBrowser((q) => (touch && q.includes("coarse")) || q.includes("reduce")); // reduced motion: the drawer does not animate
   vi.stubGlobal("WebSocket", FakeSocket);
   vi.stubGlobal("ResizeObserver", FakeObserver);
   const TermView = (await import("./TermView.svelte")).default;
   const target = document.createElement("div");
   document.body.append(target);
-  const c = mount(TermView, { target, props: { project: "pj", agent: "pj-lead" } });
+  const props: Props = $state({ project: "pj", agent: "pj-lead", ...init });
+  const c = mount(TermView, { target, props });
   cleanup = () => { unmount(c); target.remove(); };
-  for (let i = 0; i < 20 && !socks.length; i++) await flush();
-  return target;
+  for (let i = 0; i < 20 && !terms.length; i++) await flush();
+  await flush();
+  return { target, props };
 }
 
+const step = async () => {
+  flushSync();
+  await settle();
+};
+const button = (target: Element, name: string) =>
+  [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === name);
+const key = (target: Element, name: string) => target.querySelector<HTMLButtonElement>(`[role="toolbar"] button[aria-label="${name}"]`);
+const bar = (target: Element) => target.querySelector(".bar")?.textContent?.replace(/\s+/g, " ").trim();
+const firstPaint = (s: FakeSocket) => s.serve(JSON.stringify({ type: "paint", repaint: true, cols: 80, rows: 24 }));
+
 // fitView is a mounted view, its connection open, whose box is 44×20 cells of the fake terminal (the scrollbar's 15 px
-// beside them); resize gives the box another size in cells and fires the resize observer, as a rotation does.
-async function fitView() {
-  const target = await mountView(false);
+// beside them); resize gives the box another size in cells and fires the resize observer (a keyboard, a dock), rotate
+// does that and fires the window's resize (a rotation).
+async function fitView(touch = false, init: Partial<Props> = {}) {
+  const { target, props } = await mountView(touch, init);
   const box = target.querySelector<HTMLElement>(".scroll")!;
+  const region = target.querySelector<HTMLElement>(".region")!;
   let w = 15 + 8 * 44, h = 17 * 20;
-  Object.defineProperty(box, "clientWidth", { configurable: true, get: () => w });
-  Object.defineProperty(box, "clientHeight", { configurable: true, get: () => h });
+  for (const el of [box, region]) {
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => w });
+    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => h });
+  }
   const resize = (cols: number, rows: number) => {
     w = 15 + 8 * cols;
     h = 17 * rows;
     for (const cb of observers) cb([], {} as ResizeObserver);
   };
-  const button = (name: string) => [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === name)!;
-  const step = async () => {
-    flushSync();
-    await settle();
+  const rotate = (cols: number, rows: number) => {
+    resize(cols, rows);
+    window.dispatchEvent(new Event("resize"));
   };
   socks[0].open();
-  return { target, sock: socks[0], resize, fit: () => button("Fit"), button, step };
+  await step();
+  return { target, props, box, sock: socks[0], resize, rotate, fit: () => button(target, "Fit")! };
+}
+
+// fitOn is fitView with obor web saying the terminal can and the first paint served: Fit, on by default, at 44×20.
+async function fitOn() {
+  const v = await fitView();
+  v.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+  firstPaint(v.sock);
+  await step();
+  expect(v.sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
+  expect(v.fit().getAttribute("aria-pressed")).toBe("true");
+  return v;
 }
 
 describe("TermView", () => {
-  test("mounts a terminal, opens the pane's WebSocket and writes what it receives", async () => {
-    const target = await mountView(false);
+  test("mounts a terminal with 10,000 lines of scrollback, opens the pane's WebSocket and writes what it receives", async () => {
+    const { target } = await mountView(false);
     expect(terms).toHaveLength(1);
+    expect(terms[0].opts.scrollback).toBe(10000);
     expect(socks).toHaveLength(1);
     expect(socks[0].url).toBe(`ws://${location.host}/api/v1/agent/term?project=pj&agent=pj-lead`);
     expect(socks[0].binaryType).toBe("arraybuffer");
@@ -113,42 +184,233 @@ describe("TermView", () => {
     terms[0].data?.("ls\r");
     expect(socks[0].typed()).toEqual(["ls\r"]);
     expect(socks[0].texts(), "typed bytes go as binary messages").toEqual([]);
-    socks[0].serve(JSON.stringify({ type: "end", error: "the observer ended" }));
-    flushSync();
-    expect(target.querySelector('[role="status"]')?.textContent).toContain("the observer ended");
   });
 
-  test("the key bar shows on a touch screen and sends each key's bytes; the toggle hides it", async () => {
-    const target = await mountView(true);
+  test("the key bar shows on a touch screen as one row and sends each key's bytes; the toggle hides it", async () => {
+    const { target } = await mountView(true);
     socks[0].open();
-    const key = (name: string) => target.querySelector<HTMLButtonElement>(`[role="toolbar"] button[aria-label="${name}"]`);
-    expect(key("Up")).not.toBeNull();
-    for (const name of ["Up", "Enter", "Esc", "3", "Space", "Ctrl-C"]) key(name)!.click();
+    await step();
+    expect(key(target, "Up")).not.toBeNull();
+    for (const name of ["Up", "Enter", "Esc", "3", "Space", "Ctrl-C"]) key(target, name)!.click();
     expect(socks[0].typed()).toEqual(["\x1b[A", "\r", "\x1b", "3", " ", "\x03"]);
-    const toggle = [...target.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Keys")!;
+    const toggle = button(target, "Keys")!;
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     toggle.click();
     flushSync();
     expect(target.querySelector('[role="toolbar"]')).toBeNull();
   });
 
+  test("with a phone's keyboard open the key bar drops the digits and Space", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    await step();
+    target.querySelector("textarea")!.focus();
+    await step();
+    expect(key(target, "3"), "the keyboard has the digits").toBeNull();
+    expect(key(target, "Space")).toBeNull();
+    expect(key(target, "Up")).not.toBeNull();
+    target.querySelector("textarea")!.blur();
+    await step();
+    expect(key(target, "3")).not.toBeNull();
+  });
+
+  test("while not live a key typed says Not typed: reconnecting, and the key bar is disabled", async () => {
+    const { target } = await mountView(true);
+    expect(key(target, "Up")!.disabled, "connecting").toBe(true);
+    socks[0].open();
+    await step();
+    expect(key(target, "Up")!.disabled).toBe(false);
+    socks[0].gone();
+    await step();
+    expect(key(target, "Up")!.disabled, "reconnecting").toBe(true);
+    terms[0].data?.("x");
+    await step();
+    expect(target.querySelector(".note")?.textContent).toBe("Not typed: reconnecting.");
+    expect(socks[0].typed()).toEqual([]);
+  });
+
   test("off a touch screen the key bar starts hidden; a lost connection connects again with a new socket", async () => {
-    const target = await mountView(false);
+    const { target } = await mountView(false);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    expect(target.querySelector('[role="toolbar"]')).toBeNull();
+    socks[0].open();
+    socks[0].gone();
+    expect(socks).toHaveLength(1);
+    vi.advanceTimersByTime(1000);
+    expect(socks).toHaveLength(2);
+  });
+
+  test("a refusal's end message says why in the bar: a stream's end connects again, web.control off waits for the row", async () => {
+    const { target, props } = await mountView(false, { row: { status: "idle", can: { answer: true } } });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    socks[0].open();
+    socks[0].serve(JSON.stringify({ type: "end", error: "the observer ended" }));
+    socks[0].gone();
+    flushSync();
+    expect(bar(target)).toContain("Reconnecting…: the observer ended");
+    vi.advanceTimersByTime(1000);
+    expect(socks, "the stream's end connects again").toHaveLength(2);
+
+    socks[1].open();
+    socks[1].serve(JSON.stringify({ type: "end", code: "disabled", error: "web.control is off: obor web may not type into pj-lead" }));
+    socks[1].gone();
+    flushSync();
+    expect(bar(target)).toContain("Not connected: web.control is off: obor web may not type into pj-lead");
+    vi.advanceTimersByTime(60000);
+    expect(socks, "disabled waits for the row").toHaveLength(2);
+    props.row = { status: "working", can: { answer: true } };
+    flushSync();
+    expect(socks, "the row changed: connects again").toHaveLength(3);
+  });
+
+  test("a stopped agent's or web.control off's row opens no socket, its line in the box's place; a live row opens it", async () => {
+    const { target, props } = await mountView(false, { row: { status: "stopped", can: { answer: true } } });
+    expect(socks, "stopped: no socket").toHaveLength(0);
+    expect(target.querySelector(".closed")?.textContent).toBe("pj-lead is stopped: its terminal opens when it starts.");
+    expect(target.querySelector<HTMLElement>(".scroll")!.hidden).toBe(true);
+    props.row = { status: "idle", can: { answer: false } };
+    await step();
+    expect(socks).toHaveLength(0);
+    expect(target.querySelector(".closed")?.textContent).toBe("web.control is off: obor web opens no terminal. Turn it on under Setup → Web.");
+    expect(target.querySelector<HTMLAnchorElement>(".closed a")?.getAttribute("href")).toBe("#/s/pj");
+    props.row = { status: "idle", can: { answer: true } };
+    await step();
+    expect(socks).toHaveLength(1);
+    expect(target.querySelector(".closed")).toBeNull();
+    socks[0].open();
+    props.row = { status: "stopped", can: { answer: true } };
+    await step();
+    expect(socks[0].readyState, "the open socket closed").toBe(3);
+    expect(target.querySelector(".closed")).not.toBeNull();
+  });
+
+  test("back after 5 s hidden it connects again at once; after a shorter hide it keeps the socket", async () => {
+    await mountView(false);
+    socks[0].open();
+    let hidden = false;
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => hidden });
+    const now = vi.spyOn(Date, "now");
     try {
-      expect(target.querySelector('[role="toolbar"]')).toBeNull();
-      socks[0].open();
-      socks[0].onclose?.();
-      expect(socks).toHaveLength(1);
-      vi.advanceTimersByTime(1000);
-      expect(socks).toHaveLength(2);
+      now.mockReturnValue(1000);
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      now.mockReturnValue(4000);
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(socks, "3 s hidden").toHaveLength(1);
+      hidden = true;
+      document.dispatchEvent(new Event("visibilitychange"));
+      now.mockReturnValue(9500);
+      hidden = false;
+      document.dispatchEvent(new Event("visibilitychange"));
+      expect(socks, "5.5 s hidden").toHaveLength(2);
+      expect(socks[0].readyState).toBe(3);
     } finally {
-      vi.useRealTimers();
+      now.mockRestore();
+      Reflect.deleteProperty(document, "hidden");
     }
   });
 
-  test("Fit sends the size the box holds, refits when the box changes, and turns off when obor web ends it", async () => {
-    const { target, sock, resize, fit, step } = await fitView();
+  test("the status line the page gives is in the bar", async () => {
+    const { target, props } = await mountView(false, { status: "Typed into its pane · 14:43" });
+    expect(target.querySelector(".bar .status")?.textContent).toBe("Typed into its pane · 14:43");
+    props.status = "";
+    await step();
+    expect(target.querySelector(".bar .status")).toBeNull();
+  });
+
+  test("the dock goes under the box, beside it when open on a wide view; an open dock hides the key bar", async () => {
+    const dock = createRawSnippet(() => ({ render: () => "<p class=\"face\">keys face</p>" }));
+    const { target, props } = await mountView(true, { dock, dockOpen: true });
+    const region = target.querySelector<HTMLElement>(".region")!;
+    expect(region.dataset.dock).toBe("under");
+    expect(target.querySelector(".dock .face")?.textContent).toBe("keys face");
+    expect(target.querySelector('[role="toolbar"]'), "an open dock hides the key bar").toBeNull();
+    props.dockOpen = false;
+    await step();
+    expect(target.querySelector('[role="toolbar"]'), "collapsed: the key bar is back").not.toBeNull();
+    const root = target.querySelector<HTMLElement>(".term-view")!;
+    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 1200 });
+    for (const cb of observers) cb([{ target: root } as unknown as ResizeObserverEntry], {} as ResizeObserver);
+    await step();
+    expect(region.dataset.dock, "collapsed: under on every width").toBe("under");
+    props.dockOpen = true;
+    await step();
+    expect(region.dataset.dock).toBe("beside");
+    props.dock = undefined;
+    await step();
+    expect(region.dataset.dock).toBeUndefined();
+  });
+
+  test("on a touch screen, while the dock is open, a tap on the terminal does not focus it; focus() does", async () => {
+    const dock = createRawSnippet(() => ({ render: () => "<p>keys face</p>" }));
+    const { target, props } = await mountView(true, { dock, dockOpen: true });
+    const box = target.querySelector<HTMLElement>(".scroll")!;
+    box.click();
+    expect(terms[0].did.filter((d) => d === "focus"), "a click on the box").toEqual([]);
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    const at = { clientX: 300, clientY: 40 } as Touch;
+    screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+    const end = new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true });
+    screen.dispatchEvent(end);
+    expect(end.defaultPrevented, "the tap's default (the focus) is taken").toBe(true);
+    props.dockOpen = false;
+    await step();
+    box.click();
+    expect(terms[0].did.filter((d) => d === "focus"), "collapsed: a click focuses").toEqual(["focus"]);
+  });
+
+  test("a tap on a printed URL opens the link sheet; a click opens a new tab; elsewhere a click focuses", async () => {
+    // a pointer that is no touch screen's: the drawer's phone sheet animates by Web Animations, which jsdom lacks
+    const { target } = await mountView(false);
+    const canvas = target.querySelector("canvas")!;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0 }) as DOMRect;
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    // the screen's first row is buffer line 2 ("see https://example.com/x."): the URL from column 4
+    const at = { clientX: 8 * 6 + 1, clientY: 2 } as Touch;
+    screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+    const end = new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true });
+    screen.dispatchEvent(end);
+    await flush();
+    expect(end.defaultPrevented, "a link's tap does not focus").toBe(true);
+    expect(document.querySelector(".link-sheet [data-url]")?.textContent).toBe("https://example.com/x");
+
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8 * 10, clientY: 2, bubbles: true }));
+      expect(open).toHaveBeenCalledWith("https://example.com/x", "_blank", "noopener,noreferrer");
+      target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8, clientY: 2, bubbles: true }));
+      expect(open, "no link there").toHaveBeenCalledTimes(1);
+      expect(terms[0].did.filter((d) => d === "focus")).toEqual(["focus"]);
+      terms[0].viewportY = 2; // scrolled back 2 lines: the first row is "old"
+      target.querySelector<HTMLElement>(".scroll")!.dispatchEvent(new MouseEvent("click", { clientX: 8 * 10, clientY: 2, bubbles: true }));
+      expect(open, "the row scrolled back is no link").toHaveBeenCalledTimes(1);
+    } finally {
+      open.mockRestore();
+    }
+  });
+
+  test("scrolled up in the scrollback, ↓ Live goes back to the bottom; a repaint is at the bottom", async () => {
+    const { target } = await mountView(false);
+    socks[0].open();
+    expect(button(target, "↓ Live")).toBeUndefined();
+    terms[0].viewportY = 12;
+    terms[0].scroll?.(12);
+    await step();
+    button(target, "↓ Live")!.click();
+    await step();
+    expect(terms[0].did).toContain("bottom");
+    expect(button(target, "↓ Live")).toBeUndefined();
+    terms[0].viewportY = 3;
+    terms[0].scroll?.(3);
+    await step();
+    firstPaint(socks[0]);
+    await step();
+    expect(button(target, "↓ Live")).toBeUndefined();
+  });
+
+  test("Fit sends the room's size, refits on a rotation, and turns off when obor web ends it", async () => {
+    const { target, sock, rotate, fit } = await fitView();
     expect(fit().disabled, "before obor web says the terminal can").toBe(true);
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "herdr sizes this pane alone" }));
     await step();
@@ -162,7 +424,7 @@ describe("TermView", () => {
     await step();
     expect(target.querySelector(".fit-note")?.textContent).toBe("herdr sizes this pane alone");
 
-    resize(30, 40); // a rotation
+    rotate(30, 40);
     await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
     expect(sock.texts()[1]).toBe('{"type":"fit","cols":30,"rows":40}');
 
@@ -170,20 +432,119 @@ describe("TermView", () => {
     await step();
     expect(fit().getAttribute("aria-pressed")).toBe("false");
     expect(target.querySelector('[role="status"]')?.textContent).toBe("Fit: Fit is on in another view");
-    resize(20, 40);
+    rotate(20, 40);
     await new Promise((r) => setTimeout(r, 300));
     expect(sock.texts(), "a Fit that ended elsewhere refits nothing").toHaveLength(2);
   });
 
+  test("a phone's keyboard or the dock shrinking the box keeps the cursor's row in view and refits nothing", async () => {
+    const { target, sock, resize, box } = await fitOn();
+    let top = 0;
+    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
+    target.querySelector("textarea")!.focus();
+    for (const rows of [17, 14, 11, 10]) resize(44, rows); // the keyboard's animation, frame by frame
+    expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "no refit: the pane keeps the view's rows").toEqual(['{"type":"fit","cols":44,"rows":20}']);
+  });
+
+  test("Fit the owner left on comes back after a lost connection's first paint, not when another view holds the pane", async () => {
+    const { sock, fit } = await fitOn();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    sock.gone();
+    flushSync();
+    expect(fit().getAttribute("aria-pressed"), "the connection's Fit ended with it").toBe("false");
+    vi.advanceTimersByTime(1000);
+    const again = socks[1];
+    again.open();
+    again.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    expect(again.texts(), "not before the first paint").toEqual([]);
+    firstPaint(again);
+    flushSync();
+    expect(again.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
+    expect(fit().getAttribute("aria-pressed")).toBe("true");
+
+    again.gone();
+    vi.advanceTimersByTime(1000);
+    const third = socks[2];
+    third.open();
+    third.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 50, rows: 22, note: "line" }));
+    firstPaint(third);
+    flushSync();
+    expect(third.texts(), "another view took the Fit meanwhile").toEqual([]);
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("Fit is on by default: the first paint fits the pane to the box; turned off, this browser keeps it off", async () => {
+    const { sock, fit } = await fitOn();
+    fit().click();
+    await step();
+    expect(sock.texts().at(-1)).toBe('{"type":"unfit"}');
+    cleanup?.();
+    cleanup = undefined;
+    socks.length = 0;
+    const again = await fitView();
+    again.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    firstPaint(again.sock);
+    await step();
+    expect(again.sock.texts(), "the owner's off is kept").toEqual([]);
+    expect(again.fit().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("the wheel is ghostty's own: it scrolls the terminal's viewport", async () => {
+    const { target } = await mountView(false);
+    socks[0].open();
+    target.querySelector(".screen")!.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
+    await step();
+    expect(terms[0].viewportY).toBe(3);
+    expect(button(target, "↓ Live"), "scrolled back: the way to the bottom").toBeDefined();
+  });
+
+  test("a one-finger drag scrolls the terminal's scrollback by rows and does not focus it", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    const canvas = target.querySelector("canvas")!;
+    const at = (y: number) => ({ clientX: 100, clientY: y }) as Touch;
+    canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
+    const move = new TouchEvent("touchmove", { touches: [at(140)], bubbles: true, cancelable: true });
+    canvas.dispatchEvent(move);
+    expect(move.defaultPrevented, "the drag is the terminal's, not the page's").toBe(true);
+    canvas.dispatchEvent(new TouchEvent("touchmove", { touches: [at(152)], bubbles: true, cancelable: true }));
+    canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(152)], bubbles: true, cancelable: true }));
+    expect(terms[0].did.filter((d) => d.startsWith("scroll")), "52 px down at 17 px rows: 2, then 1 more").toEqual(["scroll -2", "scroll -1"]);
+    expect(terms[0].viewportY).toBe(3);
+    expect(terms[0].did, "a drag never focuses").not.toContain("focus by touch");
+    canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
+    canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(100)], bubbles: true, cancelable: true }));
+    expect(terms[0].did, "a tap is the terminal's own").toContain("focus by touch");
+  });
+
+  test("output while scrolled back keeps the viewport and ↓ Live", async () => {
+    const { target } = await mountView(false);
+    socks[0].open();
+    firstPaint(socks[0]);
+    terms[0].scrollLines(-5);
+    await step();
+    socks[0].serve(new TextEncoder().encode("spinner frame").buffer);
+    await step();
+    expect(terms[0].viewportY, "held where the owner scrolled it").toBe(5);
+    expect(button(target, "↓ Live")).toBeDefined();
+    button(target, "↓ Live")!.click();
+    await step();
+    socks[0].serve(new TextEncoder().encode("more").buffer);
+    expect(terms[0].viewportY, "at the bottom it follows").toBe(0);
+  });
+
   test("a pane another screen fitted shows its size with Restore, which sends restore; the fitting view's toggle goes off with its line", async () => {
-    const { target, sock, fit, button, step } = await fitView();
+    const { target, sock, fit } = await fitView();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
     await step();
     expect(target.querySelector(".fit-held"), "no Fit holds the pane").toBeNull();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 44, rows: 30, note: "line" }));
     await step();
     expect(target.querySelector(".fit-held .muted")?.textContent).toBe("Fitted to another screen (44×30)");
-    button("Restore").click();
+    button(target, "Restore")!.click();
     expect(sock.texts()).toEqual(['{"type":"restore"}']);
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
     await step();
@@ -202,7 +563,7 @@ describe("TermView", () => {
   });
 
   test("Fit off sends unfit", async () => {
-    const { sock, fit, step } = await fitView();
+    const { sock, fit } = await fitView();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
     await step();
     fit().click();
@@ -213,52 +574,24 @@ describe("TermView", () => {
     expect(fit().getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("a terminal that cannot size one pane alone keeps Fit disabled with its line; a lost connection ends a Fit", async () => {
-    const { target, sock, fit, step } = await fitView();
+  test("a terminal that cannot size one pane alone keeps Fit disabled with its line", async () => {
+    const { target, sock, fit } = await fitView();
     sock.serve(JSON.stringify({ type: "fit", can: false, on: false, note: "This terminal cannot size one pane alone: Fit is off." }));
     await step();
     expect(fit().disabled).toBe(true);
     expect(target.querySelector(".fit-note")?.textContent).toBe("This terminal cannot size one pane alone: Fit is off.");
-
-    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
-    await step();
-    fit().click();
-    await step();
-    expect(fit().getAttribute("aria-pressed")).toBe("true");
-    sock.onclose?.();
-    await step();
-    expect(fit().getAttribute("aria-pressed")).toBe("false");
   });
 
   test("Shift+Enter sends the newline message, not Enter's byte; the key bar's newline key sends the same", async () => {
-    const target = await mountView(true);
+    const { target } = await mountView(true);
     socks[0].open();
+    await step();
     expect(terms[0].keys, "the view takes keys before ghostty's own handler").not.toBeNull();
     expect(terms[0].keys!(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true })), "taken: ghostty sends nothing").toBe(true);
     expect(terms[0].keys!(new KeyboardEvent("keydown", { key: "Enter" })), "a bare Enter is ghostty's").toBe(false);
     expect(socks[0].texts()).toEqual(['{"type":"newline"}']);
-    target.querySelector<HTMLButtonElement>('[role="toolbar"] button[aria-label="Newline"]')!.click();
+    key(target, "Newline")!.click();
     expect(socks[0].texts()).toEqual(['{"type":"newline"}', '{"type":"newline"}']);
     expect(socks[0].typed(), "no byte typed for either").toEqual([]);
-  });
-
-  test("a phone's keyboard shrinking the box keeps the cursor's row in view and refits once the box settles", async () => {
-    const { target, sock, resize, fit, step } = await fitView();
-    const box = target.querySelector<HTMLElement>(".scroll")!;
-    let top = 0;
-    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
-    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
-    await step();
-    fit().click();
-    await step();
-    expect(sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
-
-    terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
-    target.querySelector("textarea")!.focus();
-    for (const rows of [17, 14, 11, 10]) resize(44, rows); // the keyboard's animation, frame by frame
-    expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
-    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
-    await new Promise((r) => setTimeout(r, 300));
-    expect(sock.texts(), "one refit, at the settled size").toEqual(['{"type":"fit","cols":44,"rows":20}', '{"type":"fit","cols":44,"rows":10}']);
   });
 });

@@ -2,6 +2,7 @@ package rex
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -106,4 +107,32 @@ func TestPolledFirstPaintThenRepaintsAndReattach(t *testing.T) {
 			t.Errorf("end %v, want the read's NotFound", again.Err())
 		}
 	})
+}
+
+// Attach's first paint is the format method's vt read whole: the lines that scrolled off the 2-row screen come before
+// it, so the view's terminal keeps them as its scrollback. Rex has no history read of its own (port.PaneHistory).
+func TestAttachFirstPaintCarriesScrollback(t *testing.T) {
+	cl, calls := rexStub(t, "old 1\nold 2\nscreen 1\nscreen 2", "", false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	st, err := cl.Attach(ctx, "block:b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	var first port.Chunk
+	select {
+	case first = <-st.C:
+	case <-time.After(10 * time.Second):
+		t.Fatal("no first paint in 10 s")
+	}
+	if string(first.Data) != "old 1\r\nold 2\r\nscreen 1\r\nscreen 2" || !first.Repaint || first.Cols != 80 || first.Rows != 2 {
+		t.Fatalf("first paint %+v, want the vt read with its scrollback as an 80x2 repaint", first)
+	}
+	if c := calls(); !strings.Contains(strings.Join(c, "\n"), `"extra_cursor":true`) {
+		t.Errorf("calls %q, want the vt read with the cursor", c)
+	}
+	if _, ok := any(cl).(port.PaneHistory); ok {
+		t.Error("Rex has a history read: its first paint would carry the scrollback twice")
+	}
 }

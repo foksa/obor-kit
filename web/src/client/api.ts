@@ -173,7 +173,7 @@ export function createClient(opts: ClientOptions = {}) {
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
     // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
-    // a screen, a page of an agent's chat rows (before: the offset it ends at, absent the file's end; limit: its last
+    // a screen (lines: its last lines, past the viewport the text read), a page of an agent's chat rows (before: the offset it ends at, absent the file's end; limit: its last
     // rows), the two streams (the agent stream's want: status, screen, messages; absent status and screen;
     // messagesFrom: the end of the client's last message page, so the stream first sends the lines after it;
     // messagesSession: that page's session, so another session is a reset), and the writes, each with the client's
@@ -181,8 +181,8 @@ export function createClient(opts: ClientOptions = {}) {
     agents: (p?: string, s?: AbortSignal) =>
       get<AgentRow[]>(p ? `/api/v1/agents?project=${enc(p)}` : "/api/v1/agents", s),
     attention: (s?: AbortSignal) => get<Attention[]>("/api/v1/attention", s),
-    screen: (p: string, a: string, s?: AbortSignal) =>
-      get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}`, s),
+    screen: (p: string, a: string, s?: AbortSignal, lines?: number) =>
+      get<ScreenText>(`/api/v1/agent/screen?project=${enc(p)}&agent=${enc(a)}${lines ? `&lines=${lines}` : ""}`, s),
     messages: (p: string, a: string, page: { before?: number; limit?: number } = {}, s?: AbortSignal) =>
       get<MessagesPage>(
         `/api/v1/agent/messages?project=${enc(p)}&agent=${enc(a)}` +

@@ -156,9 +156,9 @@ func TestShell(t *testing.T) {
 	}
 }
 
-// rexStub is a rex CLI on its own: target.resolve finds every block in session s1, the format method answers the vt
-// file for a vt read (exit 1 when vtFail) and the text file for any other; each call's params go to the log, a line
-// each.
+// rexStub is a rex CLI on its own: target.resolve finds every block in session s1, the size method answers 80x2, the
+// format method answers the vt file for a vt read (exit 1 when vtFail) and the text file for any other; each call's
+// params go to the log, a line each.
 func rexStub(t *testing.T, vt, text string, vtFail bool) (*Client, func() []string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -182,6 +182,7 @@ func rexStub(t *testing.T, vt, text string, vtFail bool) (*Client, func() []stri
 printf '%s %s\n' "$3" "$4" >> ` + shq(log) + `
 case "$3" in
 target.resolve) printf '%s\n' '{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;;
+com.superlogical.terminal.size) printf '%s\n' '{"columns":80,"rows":2}' ;;
 com.superlogical.terminal.format)
 	case "$4" in
 	*'"format":"vt"'*) ` + fail + `

@@ -1,5 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { apply, cursorScroll, fitSize, Fitter, framePaste, isNewline, keyBar, newlineFrame, termURL, type Size, type TermScreen } from "./term";
+import {
+  apply, boxScrolls, bufferRow, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter, framePaste, isNewline, keyBar,
+  keysShown, newlineFrame, rowText, termURL, urlAt, waitsForRow, type Size, type TermScreen,
+} from "./term";
 
 // A screen that records what the messages did to it.
 function recorder() {
@@ -24,14 +27,69 @@ describe("term", () => {
     expect(framePaste("a\x1b[201~\rb\x1b[200~")).toBe("\x1b[200~a\rb\x1b[201~");
   });
 
-  test("a repaint resets and resizes before its bytes; an increment is written alone; end comes back", () => {
+  test("a repaint resets and resizes before its bytes; an increment is written alone; text messages come back", () => {
     const { did, screen } = recorder();
-    expect(apply(screen, JSON.stringify({ type: "paint", repaint: true, cols: 80, rows: 24 }))).toBeNull();
+    const repaint = { type: "paint", repaint: true, cols: 80, rows: 24 };
+    expect(apply(screen, JSON.stringify(repaint)), "the view tells a connection's first paint by it").toEqual(repaint);
     expect(apply(screen, new TextEncoder().encode("hello").buffer)).toBeNull();
-    expect(apply(screen, JSON.stringify({ type: "paint", cols: 100, rows: 30 }))).toBeNull();
+    expect(apply(screen, JSON.stringify({ type: "paint", cols: 100, rows: 30 }))).toEqual({ type: "paint", cols: 100, rows: 30 });
     expect(apply(screen, new TextEncoder().encode("more").buffer)).toBeNull();
     expect(did).toEqual(["reset", "resize 80x24", "write hello", "resize 100x30", "write more"]);
-    expect(apply(screen, JSON.stringify({ type: "end", error: "gone" }))).toEqual({ type: "end", error: "gone" });
+    expect(apply(screen, JSON.stringify({ type: "end", code: "disabled", error: "gone" })))
+      .toEqual({ type: "end", code: "disabled", error: "gone" });
+  });
+
+  test("output while scrolled back keeps the same lines in view; at the bottom it follows", () => {
+    // ghostty-web's way: each write adds its lines to the scrollback and jumps to the bottom
+    let y = 0, back = 100;
+    const did: string[] = [];
+    const screen: TermScreen = {
+      write: (d) => { back += new TextDecoder().decode(d as Uint8Array).split("\n").length - 1; y = 0; },
+      reset: () => {}, resize: () => {},
+      getViewportY: () => y, getScrollbackLength: () => back,
+      scrollLines: (n) => { did.push(`scroll ${n}`); y = Math.max(0, Math.min(back, y - n)); },
+    };
+    const bytes = (s: string) => new TextEncoder().encode(s).buffer;
+    apply(screen, bytes("a\nb\n"));
+    expect([y, did], "at the bottom: follows").toEqual([0, []]);
+    y = 10;
+    apply(screen, bytes("c\nd\ne\n"));
+    expect(y, "3 lines more scrolled back: the same lines in view").toBe(13);
+    expect(did).toEqual(["scroll -13"]);
+    y = 2.5;
+    apply(screen, bytes("f"));
+    expect(y, "mid smooth scroll, nothing pushed: its whole lines").toBe(2);
+  });
+
+  test("a one-finger drag scrolls by whole rows, the rest carried; down scrolls back", () => {
+    expect(dragLines(0, 40, 17)).toEqual({ lines: -2, acc: 6 });
+    expect(dragLines(6, 12, 17)).toEqual({ lines: -1, acc: 1 });
+    expect(dragLines(0, -20, 17)).toEqual({ lines: 1, acc: -3 });
+    expect(dragLines(0, 5, 17)).toEqual({ lines: 0, acc: 5 });
+  });
+
+  test("a drag goes to the box's own scroll while it can move that way, else to the scrollback", () => {
+    expect(boxScrolls(10, { top: 0, height: 300, client: 300 }), "a box that fits: the scrollback").toBe(false);
+    expect(boxScrolls(10, { top: 50, height: 500, client: 300 }), "down, the box scrolled: the box").toBe(true);
+    expect(boxScrolls(10, { top: 0, height: 500, client: 300 }), "down, the box at its top: the scrollback").toBe(false);
+    expect(boxScrolls(-10, { top: 0, height: 500, client: 300 }), "up, room below: the box").toBe(true);
+    expect(boxScrolls(-10, { top: 200, height: 500, client: 300 }), "up, at its bottom: the scrollback").toBe(false);
+  });
+
+  test("web.control off and no such agent wait for the row; every other end connects again", () => {
+    expect(waitsForRow("disabled")).toBe(true);
+    expect(waitsForRow("no_agent")).toBe(true);
+    for (const code of [undefined, "", "unreadable", "no_project", "not_identified"]) expect(waitsForRow(code), String(code)).toBe(false);
+  });
+
+  test("a stopped agent and web.control off close the view with their line; no row yet or a live one connects", () => {
+    const row = (status: string, answer: boolean) => ({ status, can: { answer } });
+    expect(closedLine(row("stopped", true), "pj-lead")).toBe("pj-lead is stopped: its terminal opens when it starts.");
+    expect(closedLine(row("stopped", false), "pj-lead"), "stopped first").toBe("pj-lead is stopped: its terminal opens when it starts.");
+    expect(closedLine(row("idle", false), "pj-lead")).toBe("web.control is off: obor web opens no terminal.");
+    expect(closedLine(row("blocked", true), "pj-lead")).toBe("");
+    expect(closedLine(undefined, "pj-lead")).toBe("");
+    expect(closedLine(null, "pj-lead")).toBe("");
   });
 
   test("a box fits the cells it holds whole, the scrollbar's width left free; nothing before it is laid out", () => {
@@ -68,6 +126,48 @@ describe("term", () => {
     expect(f.on).toBe(false);
   });
 
+  test("Fit comes back after a lost connection's next first paint; not after it ended elsewhere or was turned off", () => {
+    const sent: string[] = [];
+    const f = new Fitter((m) => sent.push(m), () => ({ cols: 44, rows: 20 }));
+    f.resume();
+    expect(sent, "never turned on").toEqual([]);
+    f.start();
+    f.dropped();
+    expect([f.on, f.want], "dropped: off for now, the choice kept").toEqual([false, true]);
+    f.resume();
+    expect(sent).toEqual(['{"type":"fit","cols":44,"rows":20}', '{"type":"fit","cols":44,"rows":20}']);
+    f.resume();
+    expect(sent, "already on: nothing again").toHaveLength(2);
+    f.ended();
+    f.resume();
+    expect(sent, "another view took it").toHaveLength(2);
+    f.start();
+    f.stop();
+    f.dropped();
+    f.resume();
+    expect(sent.slice(2), "turned off by the owner").toEqual(['{"type":"fit","cols":44,"rows":20}', '{"type":"unfit"}']);
+    expect(f.want).toBe(false);
+    const byDefault = new Fitter((m) => sent.push(m), () => ({ cols: 30, rows: 10 }), true);
+    byDefault.resume();
+    expect(sent.at(-1), "the view's default on: the first paint fits").toBe('{"type":"fit","cols":30,"rows":10}');
+  });
+
+  test("Fit sizes the room with no dock and no keyboard: a dock or the keyboard gives its room back", () => {
+    const box = { w: 600, h: 300 };
+    const region = { w: 990, h: 520 };
+    for (const [name, a, want] of [
+      ["nothing up", { box, region: box, dock: null, keyboard: 0, keybar: 0 }, { w: 600, h: 300 }],
+      ["a dock beside: its column's width", { box, region, dock: "beside", keyboard: 0, keybar: 0 }, { w: 990, h: 300 }],
+      ["a dock under: its height", { box, region, dock: "under", keyboard: 0, keybar: 0 }, { w: 600, h: 520 }],
+      ["the keyboard: its height", { box, region: box, dock: null, keyboard: 260, keybar: 0 }, { w: 600, h: 560 }],
+      ["a dock under hiding the key bar: the bar's row taken back", { box, region, dock: "under", keyboard: 0, keybar: 56 }, { w: 600, h: 464 }],
+    ] as const) {
+      expect(fitArea(a), name).toEqual(want);
+    }
+    const under = fitArea({ box: { w: 375, h: 200 }, region: { w: 375, h: 500 }, dock: "under", keyboard: 0, keybar: 0 });
+    expect(fitSize(under.w, under.h, 8, 17), "a phone with the dock under: the rows of the whole view").toEqual({ cols: 45, rows: 29 });
+  });
+
   test("a Fit message comes back for the view", () => {
     const { did, screen } = recorder();
     const m = { type: "fit", can: true, on: true, cols: 44, rows: 20, note: "line" };
@@ -82,6 +182,31 @@ describe("term", () => {
       Up: "\x1b[A", Down: "\x1b[B", Left: "\x1b[D", Right: "\x1b[C", Tab: "\t", Enter: "\r", Newline: newlineFrame, Esc: "\x1b",
       1: "1", 2: "2", 3: "3", 4: "4", 5: "5", 6: "6", 7: "7", 8: "8", 9: "9", Space: " ", "Ctrl-C": "\x03",
     });
+  });
+
+  test("the key bar is one row; with a phone's keyboard open it drops the digits and Space", () => {
+    expect(keysShown(false)).toBe(keyBar);
+    expect(keysShown(true).map((k) => k.name)).toEqual(["Up", "Down", "Left", "Right", "Tab", "Enter", "Newline", "Esc", "Ctrl-C"]);
+  });
+
+  test("a printed http(s) URL is the link under a column: its trailing punctuation left out, other schemes not links", () => {
+    const text = rowText([..."see https://example.com/a?b=1). or mailto:x@y.z"].map((c) => c.codePointAt(0)!));
+    expect(urlAt(text, 4)).toBe("https://example.com/a?b=1");
+    expect(urlAt(text, 28)).toBe("https://example.com/a?b=1");
+    expect(urlAt(text, 29), "the closing parenthesis").toBeNull();
+    expect(urlAt(text, 2)).toBeNull();
+    expect(urlAt(text, 40), "mailto").toBeNull();
+    expect(urlAt("http://x", 3), "too short to be one").toBeNull();
+  });
+
+  test("a row's text has one unit per column: empty cells are spaces, a code point past the BMP one mark", () => {
+    expect(rowText([0x61, 0, 0x1f600, 0x62, 9])).toBe("a ?b ");
+  });
+
+  test("the viewport's row is a buffer line counted from the scrollback's top, scrolled back by the viewport", () => {
+    expect(bufferRow(0, 100, 0), "at the bottom").toBe(100);
+    expect(bufferRow(5, 100, 30)).toBe(75);
+    expect(bufferRow(5, 100, 30.6), "mid smooth scroll").toBe(75);
   });
 
   test("Shift+Enter alone is a new line; Enter, or Shift+Enter with another modifier, is not", () => {

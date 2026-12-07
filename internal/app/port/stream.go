@@ -34,6 +34,14 @@ type SizedStreamer interface {
 	AttachAt(ctx context.Context, pane string, cols, rows int) (*PaneStream, error)
 }
 
+// PaneHistory is a PaneStreamer that reads what scrolled off a pane's screen (its scrollback), for the first paint of
+// obor web's terminal view: History is the pane's last lines above its screen, at most lines of them, oldest first and
+// one per LF, as text or the escape sequences a terminal replays ("": none). A terminal whose first paint already
+// carries the scrollback (Rex's vt read) has none.
+type PaneHistory interface {
+	History(ctx context.Context, pane string, lines int) (string, error)
+}
+
 // PaneSizer is a terminal's way to set one pane's size (Terminal.Size), obor web's Fit: the pane's program sees the
 // new size and redraws at it. Fit sets pane to cols×rows and holds it there until the hold's Release; the hold
 // outlives ctx, which bounds only the call. A pane that is gone is NotFound.
