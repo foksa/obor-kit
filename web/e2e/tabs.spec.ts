@@ -2,7 +2,7 @@
 // connections per host, so three tabs hold them all and a write from any of them would wait. A hidden tab lets its
 // streams go after the grace (lib/client.ts HIDDEN_GRACE_MS, 5 s): with two of the three hidden past it, a write from
 // the third goes out within a second.
-import { expect, open, scripted, streams, test, writesWhen } from "./kit";
+import { expect, moreKeys, open, scripted, streams, test, writesWhen } from "./kit";
 import type { Page } from "@playwright/test";
 
 const GRACE_MS = 5000;
@@ -36,7 +36,7 @@ test("two tabs hidden past the grace: a write from the third goes out within 1 s
     .toBe(2);
   expect(Date.now() - hidden, "not before the grace").toBeGreaterThanOrEqual(GRACE_MS - 500);
 
-  const down = tabs[2].getByRole("region", { name: "Answer the dialog" }).getByRole("button", { name: "Down", exact: true });
+  const down = (await moreKeys(tabs[2])).getByRole("button", { name: "Down", exact: true });
   await expect(down).toBeEnabled();
   const pressed = Date.now();
   await down.click();

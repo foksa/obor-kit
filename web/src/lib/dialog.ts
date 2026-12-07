@@ -1,7 +1,11 @@
 // A dialog's choices read from a screen's rows (design docs/ui/agent-control.md "Answer panel"). A pure function of
 // the rows sgr.ts gives, styled or text: it knows no kind, no terminal and no status. The caller reads choices only while the agent is blocked: a numbered list in prose (pi's,
-// Codex's printed question) reads as choices too.
+// Codex's printed question) reads as choices too. It gives the keys face its highlight on every dialog, and its whole
+// read only where serve reads none (Codex, permission dialogs). The keys face's view of a dialog (keysViewOf: serve's
+// read, else this parse) and the rule that keeps it still across a frame that drops it (steadyTakes) are here too.
 
+import type { DialogRead, ReadAction } from "../client/types";
+import type { RowQuestion } from "./question";
 import type { Range } from "./reflow";
 import type { Row } from "./sgr";
 
@@ -149,4 +153,122 @@ export function styled(rows: Row[]): boolean {
   return rows.some(
     (r) => !!r.painted || r.runs.some((x) => !!(x.fg || x.bg || x.bold || x.dim || x.italic || x.underline || x.inverse)),
   );
+}
+
+/** One row of the keys face: the digit that picks it, its words (label, second line), whether it is ticked, and
+ *  whether it is the free row (a field that sends its text, never its digit). */
+export interface FaceChoice {
+  digit: number;
+  label: string;
+  second: string;
+  ticked: boolean;
+  free: boolean;
+}
+
+/** One step of the keys face's strip: its label and whether the frame marks it answered. */
+export interface FaceStep {
+  label: string;
+  answered: boolean;
+}
+
+/**
+ * The keys face's view of a dialog. served: serve read it (the row's dialog.read): a choice goes as the choose
+ * action, the free row's text as the text action, and only the actions it lists are offered; else the page parsed the
+ * screen (Codex, a permission dialog): a choice is its digit, the free row's text goes bare, and there are no actions.
+ * steps and step (1-based; 0: not known) draw the strip; multi says the choices take ticks; exits are the rows that
+ * leave the dialog (More keys presses each as its digit).
+ */
+export interface KeysView {
+  served: boolean;
+  steps: FaceStep[];
+  step: number;
+  choices: FaceChoice[];
+  multi: boolean;
+  actions: ReadAction[];
+  exits: { digit: number; label: string }[];
+}
+
+/**
+ * keysViewOf is the keys face's view (null: nothing is read, so the panel is the keypad): serve's read when the row
+ * has one, its words as serve gives them (the posted question's labels while the step is one of its questions), each
+ * option's second line the posted question's description when the step's labels are that question's; else the page's
+ * parse of the screen (page) while the dialog takes a digit (digits), its free row the choice serve names free (free)
+ * while the dialog takes text (text).
+ */
+export function keysViewOf(
+  read: DialogRead | null | undefined, question: RowQuestion | null, page: Dialog | null, digits: boolean, text: boolean,
+  free: number,
+): KeysView | null {
+  if (read) {
+    const step = read.step ?? 0;
+    const choices = (read.choices ?? []).map((c): FaceChoice => ({
+      digit: c.digit, label: c.label, second: "", ticked: !!c.ticked, free: !!c.free,
+    }));
+    const asked = question && step >= 1 ? question.questions[step - 1] : undefined;
+    const options = choices.filter((c) => !c.free);
+    const ours = !!asked && options.length > 0 && options.every((c) => asked.options[c.digit - 1]?.label === c.label);
+    if (ours) for (const c of options) c.second = asked.options[c.digit - 1].description;
+    return {
+      served: true,
+      steps: (read.steps ?? []).map((s) => ({ label: s.label, answered: !!s.answered })),
+      step,
+      choices,
+      multi: ours ? asked.multi : choices.some((c) => c.ticked),
+      actions: read.actions ?? [],
+      exits: (read.exits ?? []).map((e) => ({ digit: e.digit, label: e.label })),
+    };
+  }
+  if (!digits || !page?.choices.length) return null;
+  return {
+    served: false,
+    steps: [],
+    step: 0,
+    choices: page.choices.map((c) => ({
+      digit: c.digit, label: c.label, second: c.second, ticked: false, free: text && free > 0 && c.digit === free,
+    })),
+    multi: false,
+    actions: [],
+    exits: [],
+  };
+}
+
+/** The keys face's marks from the page's parse of the screen: the highlighted choice's digit (null: none read), and
+ *  blind: the parse found the choices but no highlight (the "can't be seen" line). */
+export interface Marks {
+  lit: number | null;
+  blind: boolean;
+}
+
+export const NO_MARKS: Marks = { lit: null, blind: false };
+
+/**
+ * marksOf is the marks the keys face draws, from page (the page's parse of the current screen): a frame it parsed no
+ * choices on keeps the last marks prev while the face shows the same step (same: serve's read and the screen reach
+ * the page as separate events, and a frame read mid-repaint shows none), else has none.
+ */
+export function marksOf(prev: Marks, same: boolean, page: Dialog | null): Marks {
+  if (!page?.choices.length) return same ? prev : NO_MARKS;
+  return { lit: page.selected, blind: page.selected === null };
+}
+
+/** HOLD_MS is how long the keys face ignores a frame that drops the dialog while the agent still waits. */
+export const HOLD_MS = 2000;
+
+/**
+ * steadyTakes is whether the keys face, showing shown (null: nothing), draws cur at once: a first view, serve's read
+ * after the page's, another step (sameStep), or the same step with at least as many choices does; a frame with no
+ * dialog (cur null), one serve no longer reads, or fewer choices on the same step does not (the face keeps shown, and
+ * takes cur only once it has lasted HOLD_MS: a repaint, a frame read between two draws).
+ */
+export function steadyTakes(shown: KeysView | null, cur: KeysView | null): boolean {
+  if (!shown) return true;
+  if (!cur || (shown.served && !cur.served)) return false;
+  return !sameStep(shown, cur) || cur.choices.length >= shown.choices.length;
+}
+
+/** sameStep is whether two views show the same step of a dialog: serve's reads of one step number, or the page's
+ *  reads whose first choices have the same words (another dialog reads otherwise). */
+export function sameStep(a: KeysView, b: KeysView): boolean {
+  if (a.served !== b.served || a.step !== b.step) return false;
+  return a.served || a.choices[0]?.label === b.choices[0]?.label;
 }

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dialogChoices, styled } from "./dialog";
+import type { DialogRead } from "../client/types";
+import {
+  NO_MARKS, dialogChoices, keysViewOf, marksOf, sameStep, steadyTakes, styled, type Dialog, type KeysView, type Marks,
+} from "./dialog";
+import type { RowQuestion } from "./question";
 import { rows, type Row, type ScreenFormat } from "./sgr";
 
 // The rule over real screens: every dialog the probe saved (docs/research/console-probes-dialogs.md, the screen's last
@@ -186,5 +190,119 @@ describe("dialogChoices on hand-made rows", () => {
   it("no numbered row: no dialog", () => {
     expect(dialogChoices([row(["> Yes, I trust this folder"]), row(["  No, exit"])])).toBeNull();
     expect(dialogChoices([])).toBeNull();
+  });
+});
+
+// The keys face's rules: its view of a dialog (serve's read, else the page's parse), when a new frame is drawn at
+// once, and the marks a frame gives.
+describe("keysViewOf", () => {
+  const read: DialogRead = {
+    steps: [{ label: "Colour" }, { label: "Fruits", answered: true }, { label: "Submit" }], step: 2,
+    choices: [{ digit: 1, label: "Apple", ticked: true, row: 18 }, { digit: 2, label: "Banana", row: 20 },
+      { digit: 3, label: "Type something", free: true, row: 24 }],
+    actions: ["choose", "text", "next", "back", "submit"], exits: [{ digit: 5, label: "Chat about this", row: 27 }],
+  };
+  const question: RowQuestion = {
+    id: "q", start: false,
+    questions: [
+      { header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "Warm" }] },
+      { header: "Fruits", question: "Which fruits?", multi: true, own: true,
+        options: [{ label: "Apple", description: "Crisp" }, { label: "Banana", description: "Soft" }] },
+    ],
+  };
+  const page: Dialog = {
+    choices: [{ digit: 1, label: "Yes", second: "", row: 3 }, { digit: 2, label: "No", second: "and say why", row: 4 },
+      { digit: 3, label: "Other", second: "", row: 5 }],
+    selected: 1, range: { from: 0, to: 6 },
+  };
+
+  it.each([
+    ["serve's read with the posted question: its descriptions, its multi", read, question, {
+      served: true, step: 2, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      choices: [{ digit: 1, label: "Apple", second: "Crisp", ticked: true, free: false },
+        { digit: 2, label: "Banana", second: "Soft", ticked: false, free: false },
+        { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
+    }],
+    ["serve's read with no question: no descriptions, multi from a tick", read, null, {
+      served: true, step: 2, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
+        { digit: 2, label: "Banana", second: "", ticked: false, free: false },
+        { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
+    }],
+    ["serve's read whose labels are not the question's step: no descriptions", { ...read, step: 1 }, question, {
+      served: true, step: 1, multi: true, actions: read.actions, exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: false }, { label: "Fruits", answered: true }, { label: "Submit", answered: false }],
+      choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
+        { digit: 2, label: "Banana", second: "", ticked: false, free: false },
+        { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
+    }],
+    ["a bare read (the Submit tab): no choices, no actions", { step: 3 }, null, {
+      served: true, step: 3, multi: false, actions: [], exits: [], steps: [], choices: [],
+    }],
+  ] as [string, DialogRead, RowQuestion | null, KeysView][])("%s", (_, r, q, want) => {
+    expect(keysViewOf(r, q, page, true, true, 3)).toEqual(want);
+  });
+
+  it("no read: the page's parse while the dialog takes a digit, its free row the one serve names while it takes text", () => {
+    const view = keysViewOf(null, null, page, true, true, 3);
+    expect(view).toEqual({
+      served: false, step: 0, multi: false, actions: [], exits: [], steps: [],
+      choices: [{ digit: 1, label: "Yes", second: "", ticked: false, free: false },
+        { digit: 2, label: "No", second: "and say why", ticked: false, free: false },
+        { digit: 3, label: "Other", second: "", ticked: false, free: true }],
+    });
+    expect(keysViewOf(null, null, page, true, false, 3)?.choices.some((c) => c.free), "no text: no free row").toBe(false);
+    expect(keysViewOf(null, null, page, false, true, 3), "no digits: nothing read").toBeNull();
+    expect(keysViewOf(null, null, null, true, true, 3), "no parse: nothing read").toBeNull();
+  });
+});
+
+describe("steadyTakes, sameStep", () => {
+  const view = (over: Partial<KeysView>): KeysView => ({
+    served: true, steps: [], step: 1, multi: false, actions: [], exits: [],
+    choices: [1, 2, 3].map((d) => ({ digit: d, label: `c${d}`, second: "", ticked: false, free: false })), ...over,
+  });
+  const fewer = view({ choices: view({}).choices.slice(0, 2) });
+  const page = (labels: string[]) => view({ served: false, step: 0,
+    choices: labels.map((label, i) => ({ digit: i + 1, label, second: "", ticked: false, free: false })) });
+
+  it.each([
+    ["a first view", null, view({}), true],
+    ["the same step, as many choices (a tick, the highlight)", view({}), view({ multi: true }), true],
+    ["the same step, more choices", fewer, view({}), true],
+    ["another step, fewer choices", view({}), view({ step: 2, choices: [] }), true],
+    ["serve's read after the page's", page(["Yes", "No"]), view({}), true],
+    ["the page's parse of another dialog, fewer choices", page(["Red", "Green", "Blue"]), page(["Yes", "No"]), true],
+    ["no dialog", view({}), null, false],
+    ["the same step, fewer choices", view({}), fewer, false],
+    ["a frame serve no longer reads, the page parsing it", view({}), page(["c1", "c2", "c3"]), false],
+    ["the page's parse of the same dialog, fewer choices", page(["Red", "Green", "Blue"]), page(["Red", "Green"]), false],
+  ] as [string, KeysView | null, KeysView | null, boolean][])("%s", (_, shown, cur, want) => {
+    expect(steadyTakes(shown, cur)).toBe(want);
+  });
+
+  it("serve's reads by step number; the page's by their first choice's words", () => {
+    expect(sameStep(view({}), view({ choices: [] }))).toBe(true);
+    expect(sameStep(view({}), view({ step: 2 }))).toBe(false);
+    expect(sameStep(page(["Red"]), page(["Red", "Green"]))).toBe(true);
+    expect(sameStep(page(["Red"]), page(["Yes"]))).toBe(false);
+    expect(sameStep(view({}), page(["c1", "c2", "c3"]))).toBe(false);
+  });
+});
+
+describe("marksOf", () => {
+  const parsed = (selected: number | null): Dialog => ({
+    choices: [{ digit: 1, label: "A", second: "", row: 0 }, { digit: 2, label: "B", second: "", row: 1 }], selected,
+    range: { from: 0, to: 2 },
+  });
+  it.each([
+    ["the frame's highlight", NO_MARKS, false, parsed(2), { lit: 2, blind: false }],
+    ["a frame with choices and no highlight: blind", { lit: 1, blind: false }, true, parsed(null), { lit: null, blind: true }],
+    ["no parse on the same step keeps the last marks", { lit: 1, blind: false }, true, null, { lit: 1, blind: false }],
+    ["no parse on another step: none", { lit: 1, blind: true }, false, null, NO_MARKS],
+  ] as [string, Marks, boolean, Dialog | null, Marks][])("%s", (_, prev, same, page, want) => {
+    expect(marksOf(prev, same, page)).toEqual(want);
   });
 });

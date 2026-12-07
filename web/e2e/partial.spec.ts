@@ -2,7 +2,7 @@
 // multi-select stopped it; the row then carries the question past its start) turns the panel to its keys face on the
 // dialog as it is, with the reason and serve's why; refusals say why nothing was sent: gone and busy close the form,
 // mismatch (the dialog moved before the walk) says so on the line and turns to the keys face with its reason.
-import { clock, expect, open, scripted, test, writesWhen, type Scripted } from "./kit";
+import { clock, expect, moreKeys, open, scripted, test, writesWhen, type Scripted } from "./kit";
 import type { Page } from "@playwright/test";
 
 const PARTIAL = "Not all answers went in: check the screen and finish by keys.";
@@ -20,19 +20,19 @@ async function submitted(page: Page, request: Parameters<typeof writesWhen>[0], 
   return form;
 }
 
-// keysFace is the panel's keys face, its keypad pressable.
+// keysFace is the panel's keys face, its keypad (under More keys) pressable.
 async function keysFace(page: Page) {
-  const panel = page.getByRole("region", { name: "Answer the dialog" });
-  await expect(panel).toBeVisible();
+  await expect(page.getByRole("region", { name: "Answer the dialog" })).toBeVisible();
+  const panel = await moreKeys(page);
   for (const k of ["Up", "Down", "Enter", "Esc"]) await expect(panel.getByRole("button", { name: k, exact: true })).toBeEnabled();
   return panel;
 }
 
 // afterWalk waits until the page drew the frame the walk left (the multi-select tab): its screen and the panel's
-// choices read from it. The stream sends a poll's status before its screen, so the row the page shows is that poll's.
+// choices as serve reads it. The stream sends a poll's status before its screen, so the row the page shows is that poll's.
 async function afterWalk(page: Page, agent: string) {
   await expect(page.getByRole("region", { name: `Screen of ${agent}` })).toContainText("Which fruits do you like?");
-  await expect(page.getByRole("region", { name: "Answer the dialog" }).getByRole("button", { name: /^1 \[ \] Apple/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Answer the dialog" }).getByRole("button", { name: /^1 Apple/ })).toHaveAttribute("aria-pressed", "false");
 }
 
 // shown is whether locator is visible now (no wait: a line that shows for a moment and goes does not count).

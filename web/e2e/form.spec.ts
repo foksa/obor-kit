@@ -4,7 +4,7 @@
 // ☒, so that form stays held. A question that ends says how (closed in the terminal, answered from another page); one
 // that leaves for a poll with no word comes back to its form as it was. The form keeps still while the dialog under it
 // repaints, and works on agy's and OpenCode's frames.
-import { clock, expect, open, record, scripted, step, test, writesWhen, type Scripted } from "./kit";
+import { clock, expect, moreKeys, open, record, scripted, step, test, writesWhen, type Scripted } from "./kit";
 import type { APIRequestContext, Page } from "@playwright/test";
 
 const HELD = "You started this in its terminal. Finish here by keys or there; the form comes back if the dialog goes back to its start.";
@@ -59,7 +59,7 @@ test("put aside and back: after Keys, or a key pressed here, the dialog back at 
   await expect(formOf(page)).toBeVisible();
   await moved(page, request, pressed, "[✔] Apple");
   await held(page);
-  await panelOf(page).getByRole("button", { name: "Down", exact: true }).click();
+  await (await moreKeys(page)).getByRole("button", { name: "Down", exact: true }).click();
   const [w] = await writesWhen(request, pressed, 1);
   expect(w.req.keys).toEqual(["down"]);
   await moved(page, request, pressed, "[ ] Apple");

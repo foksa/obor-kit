@@ -18,8 +18,11 @@
   // replaceOffered says so (the page's own record: the status read when the interrupt settled done, the status reads
   // since, row with stale as the page read it, and the prompts sent since; none of it survives a reload or a switch of
   // agent). The option sends the prompt with clear; serve's line for a cleared input with nothing typed shows as its
-  // refusal, the draft kept. The Answer panel shows dialog's choices (the page reads it once from rows, the screen's
-  // current rows; screens counts the stream's screen events, which end the panel's line on a press) and presses each key as one send through the answer route, its keys held while the agent's last answer may still land; its free-text answer is the answer target's draft, emptied
+  // refusal, the draft kept. The Answer panel shows the dialog as serve reads it (the row's dialog.read), else dialog's
+  // choices (the page reads it once from rows, the screen's current rows, which give the highlight in both cases;
+  // screens counts the stream's screen events, which end the panel's line on a press) and sends each key or action as
+  // one send through the answer route (Submit answers' done says "Submitted"), its keys held while the agent's last
+  // answer may still land; its free-text answer is the answer target's draft, emptied
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
@@ -33,12 +36,13 @@
   // page, closed), until the next status.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
+  import type { AnswerAction } from "../client/api";
   import type { AgentRow } from "../client/types";
   import { tick } from "../lib/clock.svelte";
   import { answering, canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
   import {
     afterReply, answeredLine, askedOf, bodyOf, keptFor, leftLine, newForm, pressedOn, questionOf, refusedLine,
-    type Choice, type RowQuestion,
+    submittedLine, type Choice, type RowQuestion,
   } from "../lib/question";
   import type { Dialog } from "../lib/dialog";
   import {
@@ -154,9 +158,10 @@
     if (s.target.kind === "prompt" && s.target.agent === agent) prompts++;
     return submit(get, set, write, s.target, s.text, s.callId);
   }
-  const press = async (keys: string[], text?: string) => {
+  const press = (keys: string[], text?: string, action?: AnswerAction) => {
     if (question) setForm(pressedOn(form ?? newForm(question)));
-    return (await submit(get, set, write, { kind: "answer", agent, keys }, text ?? "", newId()))?.state === "done";
+    const t: Target = action ? { kind: "answer", agent, keys: [], action } : { kind: "answer", agent, keys };
+    return submit(get, set, write, t, text ?? "", newId());
   };
 
   // the question form: the row's question, or the one kept a while after it left the row (kept), its state here, the
@@ -278,6 +283,8 @@
       const word = askedOf(row);
       return refusedLine(word?.id === q.id ? word : null, shown.at);
     }
+    const action = shown.target.kind === "answer" ? shown.target.action : undefined;
+    if (action?.name === "submit" && shown.state === "done" && shown.code !== "partial") return submittedLine(shown.at);
     if (shown.state === "done") return shown.reply || "sent";
     if (shown.target.kind === "start" && shown.code === "stopped") return "The project is stopped: serve starts no agent in it (obor start wakes it).";
     if (shown.state === "indeterminate") {
@@ -314,7 +321,7 @@
   {/if}
 
   {#if panelShown && row}
-    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
+    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} read={row.dialog?.read ?? null} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
       free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
       busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
       keysIn={() => slotEl?.parentElement} {question} {form} {formState} {agent} onform={setForm} {ask} />

@@ -730,9 +730,12 @@ export interface DialogRead {
   steps?: ReadStep[];
   step?: number;
   choices?: ReadChoice[];
-  actions?: ("choose" | "text" | "next" | "back" | "submit")[];
+  actions?: ReadAction[];
   exits?: QuestionRow[];
 }
+
+// ReadAction is one action of the answer verb's {action} that a DialogRead may offer.
+export type ReadAction = "choose" | "text" | "next" | "back" | "submit";
 
 // ReadStep is one step of a DialogRead: its label ("": none known) and whether the frame marks it answered.
 export interface ReadStep {

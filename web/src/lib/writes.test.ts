@@ -390,6 +390,21 @@ describe("restoreWrites", () => {
     expect(bad?.target).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
   });
 
+  it("a keys-face action's send comes back with its action, so Ask again sends the same; a malformed one comes back as keys alone", () => {
+    const saved = (action: unknown) => ({
+      sent: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], action }, text: "teal", callId: "a", state: "pending", reply: "", code: "", why: "", at: 0 } },
+    });
+    for (const action of [{ name: "choose", digit: 2 }, { name: "text" }, { name: "next" }, { name: "back" }, { name: "submit" }]) {
+      const s = restoreWrites(saved(action)).sent["answer pj-lead"];
+      expect(s?.state, action.name).toBe("indeterminate");
+      expect(s?.target, action.name).toEqual({ kind: "answer", agent: "pj-lead", keys: [], action });
+      expect(s?.text, action.name).toBe("teal");
+    }
+    for (const bad of [{ name: "choose" }, { name: "choose", digit: 0 }, { name: "jump" }, "next"]) {
+      expect(restoreWrites(saved(bad)).sent["answer pj-lead"]?.target, JSON.stringify(bad)).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
+    }
+  });
+
   it("a value that is not saved writes is an empty set", () => {
     expect(restoreWrites(null)).toEqual(emptyWrites());
     expect(restoreWrites({ drafts: 3, sent: [], settled: "x" })).toEqual(emptyWrites());

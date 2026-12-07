@@ -291,6 +291,9 @@ export const hhmm = (at: number): string => {
 export const answeredLine = (n: number, at: number): string =>
   n > 1 ? `Answered ${n} questions · ${hhmm(at)}` : `Answered · ${hhmm(at)}`;
 
+// submittedLine is the status line once the keys face's Submit answers went in: "Submitted · 14:52" (at: ms).
+export const submittedLine = (at: number): string => `Submitted · ${hhmm(at)}`;
+
 // The status lines when a question ended with nothing sent from here: closed in the terminal (asked: terminal),
 // answered from another page (asked: web), or closed with no word on how (at: ms).
 export const closedLine = (at: number): string => `Closed in the terminal · ${hhmm(at)}`;
