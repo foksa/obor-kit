@@ -224,8 +224,10 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // the cause's code and the read it names (status, screen or messages) once per failure spell. An unavailable invalidates that
 // read's value only; each value is current again when its own event arrives, and the first successful read after the
 // spell sends the current status and screen again, even unchanged, and a messages read that recovers with nothing
-// gained a message event with no rows at the current end. The status read reloads the project's config each
-// poll, so can follows a web.control change; a config that cannot be loaded is unavailable {unreadable, status}. The
+// gained a message event with no rows at the current end. The poll retries every read, so a spell never stops a read
+// for the stream, and its first status failure is one line on Log, with the error, for the diagnosis the spell leaves.
+// The status read reloads the project's config each poll, so can follows a web.control change; a config that cannot be
+// loaded is unavailable {unreadable, status}. The
 // start refuses a down, foreign or starting serve with serve_down, an agent the read does not list with no_agent, a want that
 // names another read and a messages_from that is no offset with bad_request.
 func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
@@ -347,9 +349,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		return ev == nil || writeEvent(w, fl, "message", ev)
 	}
-	// failStatus is a failed status read: its unavailable once per failure spell; false when the client is gone.
+	// failStatus is a failed status read: its unavailable once per failure spell, and the spell's first line on Log
+	// with the error (the diagnosis a spell leaves; every poll would flood it); false when the client is gone.
 	failStatus := func(u Unavailable) bool {
 		if !failingStatus {
+			s.logf("%s: %s: the status read failed: %s (%s)", p.Name, agent, u.Error, u.Code)
 			if !writeEvent(w, fl, "unavailable", u) {
 				return false
 			}
