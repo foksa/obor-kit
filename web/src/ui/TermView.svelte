@@ -4,7 +4,8 @@
   // scrolls sideways, never scaled. The Fit toggle asks obor web to hold the pane at the size that fits the view's box
   // at the terminal's font (the program redraws at it), and again when the box changes (a rotation); off, a lost
   // connection or another view's Fit ends it and the pane gets its size back. Its line says what else a Fit moves in
-  // the terminal's own window, or why this terminal cannot. What is typed in it goes to the pane as the bytes a
+  // the terminal's own window, or why this terminal cannot. A pane another screen's Fit holds shows that size with
+  // Restore, which releases that Fit (as `obor fit off` does): the pane gets its own size back. What is typed in it goes to the pane as the bytes a
   // terminal sends, a paste as one bracketed paste (the pane gets it whole, its newlines no Enter), Shift+Enter as a new
   // line in the agent's input (never a submit); a toggle shows a key bar of the keys a phone's keyboard lacks (arrows,
   // Tab, Enter, a new line, Esc, digits, Space, Ctrl-C). A phone's keyboard shrinks the box to the screen above it (the
@@ -13,7 +14,8 @@
   import { onDestroy, onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
-  import { apply, cursorScroll, fitSize, Fitter, framePaste, isNewline, keyBar, newlineFrame, termURL } from "../lib/term";
+  import { apply, cursorScroll, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keyBar, newlineFrame, restoreFrame, termURL } from "../lib/term";
+  import type { Size } from "../lib/term";
 
   let { project, agent }: { project: string; agent: string } = $props();
 
@@ -32,6 +34,7 @@
   let fit = $state(false);
   let fitCan = $state(false);
   let fitNote = $state("");
+  let held = $state<Size | null>(null);
   let term: Term | null = null;
   let ws: WebSocket | null = null;
   let gone = false;
@@ -98,6 +101,7 @@
         fitNote = m.note || "";
         if (!m.on && fitter.on) fitter.ended();
         fit = fitter.on;
+        held = heldElsewhere(m);
         if (m.error) note = "Fit: " + m.error;
       }
     };
@@ -106,6 +110,7 @@
       phase = "lost";
       fitter.ended(); // obor web gave the pane its size back when the connection dropped
       fit = false;
+      held = null;
       if (!opened) note = "Could not open the terminal (web.control must be on, and the agent's pane found).";
       timer = setTimeout(connect, wait);
       wait = Math.min(wait * 2, 10000);
@@ -173,6 +178,12 @@
       <Button class="btn sm toggle" aria-pressed={keys} onclick={() => (keys = !keys)}>Keys</Button>
     </span>
     {#if fitNote && (fit || !fitCan) && phase === "live"}<span class="small muted fit-note">{fitNote}</span>{/if}
+    {#if held && phase === "live"}
+      <span class="small fit-held">
+        <span class="muted">Fitted to another screen ({held.cols}×{held.rows})</span>
+        <Button class="btn sm" onclick={() => control(restoreFrame)}>Restore</Button>
+      </span>
+    {/if}
   </div>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a tap focuses the terminal, which takes the keys) -->
   <div class="scroll" bind:this={box} onclick={() => term?.focus()}>
@@ -196,6 +207,7 @@
   .toggles { display: flex; gap: 6px; margin-left: auto; }
   .bar :global(.toggle[aria-pressed="true"]) { color: var(--accent); }
   .fit-note { flex-basis: 100%; overflow-wrap: anywhere; }
+  .fit-held { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   /* the pane's own size: a narrow screen scrolls sideways, never scales (Fit makes the pane's size the box's) */
   .scroll { min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--sunk); border-radius: 8px; }
   .screen { width: max-content; }

@@ -82,8 +82,12 @@ func webCmd(args []string) int {
 		go watchBinary(ctx, changed, func() { followed.Store(true); _ = srv.Close() })
 	}
 	err = srv.Serve(ln)
-	// the panes a Fit holds get their size back before this process ends (a crash leaves them at the held size)
+	// the panes a Fit holds get their size back before this process ends (a crash leaves them at the held size), and
+	// the projects' records of this obor web (obor fit off finds it by them) go
 	if ferr := ws.ReleaseFits(); ferr != nil {
+		errf("obor web: %v", ferr)
+	}
+	if ferr := ws.Forget(); ferr != nil {
 		errf("obor web: %v", ferr)
 	}
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

@@ -63,6 +63,8 @@ var Commands = []Command{
 	{"whoami", "obor whoami [--json]", "this session's role, agent, lane, task and the protected files it may edit", "agents"},
 	{"status", "obor status [--facts] [--json] [--short]",
 		"serve, lanes, agents, what needs you, the last full check", "project"},
+	{"fit", "obor fit [off [<agent>]]",
+		"the panes a terminal view's Fit holds at another screen's size (every running obor web of the project); off gives them their own size back, the agent's pane alone or every fitted pane, and the view that fitted turns its Fit off", "agents"},
 	{"web", "obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>]",
 		"a localhost page for every project on this machine (launchd keeps it up on macOS): lanes, queue, needs-you, events, reports, setup, help; --listen on the Mac's Tailscale IP serves it to the tailnet with no login (a LAN address is refused)", "project"},
 	{"pause", `obor pause [--model <name>] [--for <dur>] "<why>" | obor pause [--model <name>] --clear`,

@@ -110,6 +110,16 @@ export class Fitter {
   }
 }
 
+// restoreFrame is what the view sends for Restore (a text message), on a view of a pane another screen's Fit holds:
+// obor web releases that Fit, the pane gets its own size back and the fitting view's toggle turns off.
+export const restoreFrame = JSON.stringify({ type: "restore" });
+
+// heldElsewhere is the size another view's Fit holds the pane at, from a fit message: null when this view's own Fit
+// is on or no Fit holds the pane.
+export function heldElsewhere(m: Msg): Size | null {
+  return !m.on && m.cols && m.rows ? { cols: m.cols, rows: m.rows } : null;
+}
+
 // newlineFrame is what the view sends for Shift+Enter (a text message): a new line in the agent's input that sends
 // nothing. A terminal's Enter, shifted or not, is a CR (a submit) in the legacy keyboard mode, so obor web types
 // the key each terminal maps a new line to instead.

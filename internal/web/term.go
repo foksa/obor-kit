@@ -18,8 +18,10 @@ package web
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
 // pane alone, whether this view's Fit is on, the size the pane is held at, the toggle's line, and why the Fit ended or
-// was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size and
-// {"type":"unfit"} gives it its size back; the page sends typed bytes as binary messages.
+// was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size,
+// {"type":"unfit"} gives it its size back, and {"type":"restore"} (Restore, on a view of a pane another view fitted)
+// releases whichever view's Fit holds the pane, as `obor fit off` does (fitoff.go); the page sends typed bytes as
+// binary messages.
 //
 // Shift+Enter: a terminal emulator's Enter, shifted or not, is a CR in the legacy keyboard mode, a submit. The page
 // sends Shift+Enter (and its key bar's newline key) as the text message {"type":"newline"}, typed as port.KeyNewline:
@@ -119,7 +121,8 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	key := fitKey(p.Root, tp.Pane)
-	v, held := s.fits.join(key)
+	v, held := s.fits.join(p.Root, tp.Pane, agent)
+	s.record(p.Root)
 	defer s.fits.leave(key, v)
 	c := &termConn{ws: ws, tp: tp, stream: tp.Stream}
 	defer func() { c.stream.Close() }()
@@ -269,7 +272,8 @@ func (c *termConn) sendFit(e fitEvent) {
 }
 
 // ctlReq is a page's control message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"}
-// gives it its size back (Fit), {"type":"newline"} types a new line that sends nothing (port.KeyNewline: Shift+Enter).
+// gives it its size back (Fit), {"type":"restore"} releases another view's Fit of the pane, {"type":"newline"} types
+// a new line that sends nothing (port.KeyNewline: Shift+Enter).
 type ctlReq struct {
 	Type       string `json:"type"`
 	Cols, Rows int
@@ -285,15 +289,20 @@ func ctlOf(op byte, msg []byte) (ctlReq, bool) {
 	if op != wsText || len(msg) == 0 || msg[0] != '{' || json.Unmarshal(msg, &f) != nil {
 		return ctlReq{}, false
 	}
-	return f, f.Type == "fit" || f.Type == "unfit" || f.Type == "newline"
+	return f, f.Type == "fit" || f.Type == "unfit" || f.Type == "restore" || f.Type == "newline"
 }
 
-// termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, fit holds it at f's size (the
+// termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, restore ends the Fit that
+// holds the pane whoever's it is (its viewer told fitReleased; v's own, as unfit), fit holds it at f's size (the
 // pane's size now kept for the release when no Fit holds it yet). A terminal that cannot size one pane alone, or a
 // size out of range, is refused.
 func (s *Server) termFit(key string, v *viewer, c *termConn, f ctlReq) error {
-	if f.Type == "unfit" {
+	if f.Type == "unfit" || f.Type == "restore" && s.fits.state(key, v).On {
 		return s.fits.unfit(key, v)
+	}
+	if f.Type == "restore" {
+		_, _, err := s.fits.end(key, nil, fitReleased)
+		return err
 	}
 	if c.tp.Size == nil {
 		return errors.New(fitCannot)

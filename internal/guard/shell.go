@@ -33,8 +33,8 @@ import (
 //     Nothing is evaluated (no environment reads beyond the above).
 //   - git -C / --git-dir / --work-tree / GIT_DIR= / GIT_WORK_TREE= name the repo a rule is about: git commit -a in
 //     the main checkout; a reviewer's or deep dive's checkout of a commit in its own role worktree.
-//   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause) at its loopback address
-//     (127.0.0.1, localhost or [::1], any port) in any command of an obor agent: denied, the writes are the owner's.
+//   - obor web's write routes (/api/v1/agent/, /api/v1/task/resume, /api/config, /api/pause, /api/v1/fits/release) at
+//     its loopback address (127.0.0.1, localhost or [::1], any port) in any command of an obor agent: denied, the writes are the owner's.
 //   - writers: > >> &> >| <> targets, tee, rm, mv and cp targets (incl. <dir>/<source basename>), sed -i, git
 //     checkout/restore paths (non-workers; workers can't run them at all): each goes through checkWrite, the same
 //     path policy as the editor tools (protected files, the role's write profile, a final symlink at its target).
@@ -720,8 +720,8 @@ loop:
 
 // webWriteRoutes are the paths of obor web's write routes (internal/web/web.go's writeRoutes): the agent-session
 // writes /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/answer, /api/v1/agent/start and
-// /api/v1/task/resume, and the Setup writes /api/config and /api/pause. A test holds it equal to web.WritePaths; a
-// read route needs no entry.
+// /api/v1/task/resume, the Setup writes /api/config and /api/pause, and the Fits' release /api/v1/fits/release (an
+// agent runs `obor fit off`). A test holds it equal to web.WritePaths; a read route needs no entry.
 var webWriteRoutes = []string{
 	"/api/v1/agent/prompt",
 	"/api/v1/agent/interrupt",
@@ -730,6 +730,7 @@ var webWriteRoutes = []string{
 	"/api/v1/task/resume",
 	"/api/config",
 	"/api/pause",
+	"/api/v1/fits/release",
 }
 
 // webWrite denies a shell command of any obor agent (the lead included) that names one of obor web's write routes at

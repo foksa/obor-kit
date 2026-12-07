@@ -175,6 +175,32 @@ describe("TermView", () => {
     expect(sock.texts(), "a Fit that ended elsewhere refits nothing").toHaveLength(2);
   });
 
+  test("a pane another screen fitted shows its size with Restore, which sends restore; the fitting view's toggle goes off with its line", async () => {
+    const { target, sock, fit, button, step } = await fitView();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    await step();
+    expect(target.querySelector(".fit-held"), "no Fit holds the pane").toBeNull();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 44, rows: 30, note: "line" }));
+    await step();
+    expect(target.querySelector(".fit-held .muted")?.textContent).toBe("Fitted to another screen (44×30)");
+    button("Restore").click();
+    expect(sock.texts()).toEqual(['{"type":"restore"}']);
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    await step();
+    expect(target.querySelector(".fit-held"), "the pane has its own size back").toBeNull();
+
+    fit().click();
+    await step();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: true, cols: 44, rows: 20, note: "line" }));
+    await step();
+    expect(fit().getAttribute("aria-pressed")).toBe("true");
+    expect(target.querySelector(".fit-held"), "this view's own Fit").toBeNull();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line", error: "Fit released from another screen" }));
+    await step();
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+    expect(target.querySelector('[role="status"]')?.textContent).toBe("Fit: Fit released from another screen");
+  });
+
   test("Fit off sends unfit", async () => {
     const { sock, fit, step } = await fitView();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));

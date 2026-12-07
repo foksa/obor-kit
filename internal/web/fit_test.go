@@ -3,8 +3,12 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -49,12 +53,13 @@ func (h fakeHold) Release(_ context.Context, cols, rows int) error {
 	return nil
 }
 
-// fitRig is obor web with web.control on whose terminal view opens pane w1:p1 with z as its Fit (nil: none): each
-// view's stream is a channel of its own (streams, in the order opened), and each open again at a size goes to the
-// sizer's log as "attach CxR".
+// fitRig is obor web with web.control on whose terminal view opens pane w1:p1 (agent pj-l1; any other agent's: w1:p2)
+// with z as its Fit (nil: none): each view's stream is a channel of its own (streams, in the order opened), and each
+// open again at a size goes to the sizer's log as "attach CxR".
 type fitRig struct {
 	srv     *httptest.Server
 	s       *Server
+	root    string
 	mu      sync.Mutex
 	streams []chan port.Chunk
 }
@@ -63,7 +68,7 @@ func newFitRig(t *testing.T, z *fakeSizer) *fitRig {
 	t.Helper()
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
-	g := &fitRig{s: s}
+	g := &fitRig{s: s, root: p.Root}
 	open := func() *port.PaneStream {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -71,8 +76,12 @@ func newFitRig(t *testing.T, z *fakeSizer) *fitRig {
 		g.streams = append(g.streams, c)
 		return &port.PaneStream{C: c, Err: func() error { return nil }, Close: func() {}}
 	}
-	s.Term = func(context.Context, string, string) (TermPane, error) {
-		tp := TermPane{Pane: "w1:p1", Control: &typedControl{}, Stream: open(), Fit: "the line"}
+	s.Term = func(_ context.Context, _, agent string) (TermPane, error) {
+		pane := "w1:p1"
+		if agent != "pj-l1" {
+			pane = "w1:p2"
+		}
+		tp := TermPane{Pane: pane, Control: &typedControl{}, Stream: open(), Fit: "the line"}
 		if z != nil {
 			tp.Size = z
 			tp.AttachAt = func(_ context.Context, cols, rows int) (*port.PaneStream, error) {
@@ -87,10 +96,16 @@ func newFitRig(t *testing.T, z *fakeSizer) *fitRig {
 	return g
 }
 
-// view opens a terminal view and paints it at 80x24, its stream's first paint.
+// view opens a terminal view of pj-l1 and paints it at 80x24, its stream's first paint.
 func (g *fitRig) view(t *testing.T) *wsClient {
 	t.Helper()
-	status, ws := dialTerm(t, g.srv, "pj-l1", g.srv.URL)
+	return g.viewOf(t, "pj-l1")
+}
+
+// viewOf opens a terminal view of agent and paints it at 80x24, its stream's first paint.
+func (g *fitRig) viewOf(t *testing.T, agent string) *wsClient {
+	t.Helper()
+	status, ws := dialTerm(t, g.srv, agent, g.srv.URL)
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
@@ -240,4 +255,127 @@ func TestReleaseFitsAtShutdown(t *testing.T) {
 		t.Fatalf("after ReleaseFits: %+v, want off", m)
 	}
 	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "release 80x24", "attach 0x0"})
+}
+
+// fitsOf is the reply of a fits route on h.
+func fitsOf(t *testing.T, w *httptest.ResponseRecorder) FitsReply {
+	t.Helper()
+	if w.Code != http.StatusOK {
+		t.Fatalf("fits route: %d %s, want 200", w.Code, w.Body.String())
+	}
+	var r FitsReply
+	decode(t, w, &r)
+	return r
+}
+
+// The fits route lists every fitted pane of the project; the release of one agent's pane gives that pane its size back
+// alone and its view is told fitReleased; the release with no agent takes every other one; with none fitted it
+// releases nothing. A release without the page's Origin is refused, nothing released.
+func TestFitsReleaseOneAgentAndAll(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	a, b := g.viewOf(t, "pj-l1"), g.viewOf(t, "pj-lead")
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	b.send(t, true, wsText, []byte(`{"type":"fit","cols":50,"rows":22}`))
+	if ma, mb := fitMsgOf(t, a), fitMsgOf(t, b); !ma.On || !mb.On {
+		t.Fatalf("after both fits: %+v, %+v, want both on", ma, mb)
+	}
+	h := g.s.Handler()
+	pl1 := Fitted{Agent: "pj-l1", Pane: "w1:p1", Cols: 44, Rows: 20, OwnCols: 80, OwnRows: 24}
+	lead := Fitted{Agent: "pj-lead", Pane: "w1:p2", Cols: 50, Rows: 22, OwnCols: 80, OwnRows: 24}
+	if got := fitsOf(t, get(t, h, FitsPath+"?project=pj")).Fits; !reflect.DeepEqual(got, []Fitted{pl1, lead}) {
+		t.Fatalf("listed %+v, want both panes", got)
+	}
+
+	noOrigin := func(r *http.Request) { r.Header.Del("Origin") }
+	if w := post(h, FitsReleasePath, `{"project":"pj"}`, DefaultListen, noOrigin); w.Code != http.StatusForbidden {
+		t.Fatalf("a release without the Origin: %d %s, want 403", w.Code, w.Body.String())
+	}
+	released := func(body string) []Fitted { return fitsOf(t, post(h, FitsReleasePath, body, DefaultListen)).Released }
+	if got := released(`{"project":"pj","agent":"pj-l1"}`); !reflect.DeepEqual(got, []Fitted{pl1}) {
+		t.Fatalf("released %+v for pj-l1, want its pane alone", got)
+	}
+	if m := fitMsgOf(t, a); m.On || m.Cols != 0 || m.Error != fitReleased {
+		t.Fatalf("pj-l1's view after the release: %+v, want off with %q", m, fitReleased)
+	}
+	if got := fitsOf(t, get(t, h, FitsPath+"?project=pj")).Fits; !reflect.DeepEqual(got, []Fitted{lead}) {
+		t.Fatalf("listed %+v after pj-l1's release, want pj-lead's pane alone", got)
+	}
+
+	if got := released(`{"project":"pj"}`); !reflect.DeepEqual(got, []Fitted{lead}) {
+		t.Fatalf("released %+v with no agent, want every fitted pane left", got)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Error != fitReleased {
+		t.Fatalf("pj-lead's view after the release: %+v, want off with %q", m, fitReleased)
+	}
+	if got := released(`{"project":"pj"}`); len(got) != 0 {
+		t.Fatalf("released %+v with nothing fitted, want none", got)
+	}
+	if got := fitsOf(t, get(t, h, FitsPath+"?project=pj")).Fits; len(got) != 0 {
+		t.Fatalf("listed %+v with nothing fitted, want none", got)
+	}
+	releases := 0
+	for _, l := range z.all() {
+		if l == "release 80x24" {
+			releases++
+		}
+	}
+	if releases != 2 {
+		t.Errorf("calls %q, want two releases at the panes' own 80x24", z.all())
+	}
+}
+
+// Another view of a fitted pane is told the size held with its Fit off; its Restore releases the other view's Fit:
+// the pane gets its own size back, the fitting view's toggle goes off with fitReleased, the restoring view is told no
+// size is held.
+func TestTermFitRestoreFromAnotherView(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	a, b := g.view(t), g.view(t)
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":30}`))
+	if m := fitMsgOf(t, a); !m.On {
+		t.Fatalf("A after its fit: %+v, want on", m)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 44 || m.Rows != 30 {
+		t.Fatalf("B after A's fit: %+v, want off, told the 44x30 held", m)
+	}
+	b.send(t, true, wsText, []byte(`{"type":"restore"}`))
+	if m := fitMsgOf(t, a); m.On || m.Cols != 0 || m.Error != fitReleased {
+		t.Fatalf("A after B's Restore: %+v, want off with %q", m, fitReleased)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 0 || m.Error != "" {
+		t.Fatalf("B after its Restore: %+v, want off, no size held, no line", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0",
+		"attach 0x0"})
+}
+
+// A terminal view records obor web's listen address in its project's state (Webs finds it), a record whose process is
+// gone is removed and left out, and Forget removes this obor web's record.
+func TestWebRecordAndForget(t *testing.T) {
+	g := newFitRig(t, &fakeSizer{})
+	g.s.Listen = "127.0.0.1:8799"
+	if got := Webs(g.root); len(got) != 0 {
+		t.Fatalf("precondition: records %+v before any view", got)
+	}
+	stale := filepath.Join(webDir(g.root), "99999999.json")
+	if err := os.MkdirAll(webDir(g.root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(stale, []byte(`{"pid":99999999,"addr":"127.0.0.1:1"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	g.view(t)
+	if got, want := Webs(g.root), []Web{{PID: os.Getpid(), Addr: "127.0.0.1:8799"}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("records %+v after a view, want %+v", got, want)
+	}
+	if _, err := os.Stat(stale); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the stale record: %v, want removed", err)
+	}
+	if err := g.s.Forget(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(webFile(g.root, os.Getpid())); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("this obor web's record after Forget: %v, want removed", err)
+	}
 }
