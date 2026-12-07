@@ -7,7 +7,9 @@
   // free-text answer the Answer panel does not show, each with Copy and Discard; or Terminal: the pane in a terminal
   // emulator, typed into directly, the docked slot out of sight) and switching it never remounts the console. With no view in the route a phone shows Chat
   // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
-  // width on every screen size.
+  // width on every screen size. The Terminal's Full screen shows that view alone (data-full: no header, view switch or
+  // strips, nor App's bars). On a phone, while a box has the focus (its keyboard is open), the header is one line (the
+  // agent's name and status) and the view switch hides.
   import { onDestroy, onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
@@ -80,6 +82,8 @@
   // the screen's input box shown (its foot bar's Show and the ⋯ menu's switch) for this page's life; nothing is hidden
   // at a dialog
   let showChrome = $state(false);
+  // the Terminal view's full screen (its Full screen button; each browser keeps it): the console shows the view alone
+  let termFull = $state(false);
   // the screen on view as ScreenView draws it, as text (null while the screen view is not there): Copy screen copies it
   let copyScreen: (() => string) | null = $state(null);
   const blocked = $derived(row?.status === "blocked");
@@ -117,7 +121,7 @@
   ]);
 </script>
 
-<Tabs class="agent-console" data-view={tab} value={tab} onValueChange={pick}>
+<Tabs class="agent-console" data-view={tab} data-full={tab === "term" && termFull ? "" : undefined} value={tab} onValueChange={pick}>
   <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
     view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} copy={copyScreen} />
 
@@ -232,7 +236,7 @@
       {/if}
     </TabsPanel>
     <TabsPanel value="term" class="pane term-pane">
-      {#if tab === "term"}<TermView {project} agent={id} {row} />{/if}
+      {#if tab === "term"}<TermView {project} agent={id} {row} bind:full={termFull} />{/if}
     </TabsPanel>
   </div>
 
@@ -259,7 +263,9 @@
     margin: 6px 12px 0; padding: 6px 10px; border-radius: 8px; font-size: 12px; overflow-wrap: anywhere; color: var(--bad);
     background: color-mix(in srgb, var(--bad) var(--tint), transparent);
   }
-  .body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; padding: 8px 0; }
+  /* the view and the slot keep their rows when a row above them is hidden (the view switch, while a phone types) */
+  .body { grid-row: 4; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; min-height: 0; padding: 8px 0; }
+  :global(.agent-console > .slot) { grid-row: 5; }
   .body :global(.pane) { min-height: 0; min-width: 0; height: 100%; }
   .body :global(.pane[hidden]) { display: none; }
   .body :global(.history-pane) {
@@ -267,6 +273,10 @@
   }
   /* the terminal view types into the pane itself: the slot stays mounted (its drafts), out of sight */
   :global(.agent-console[data-view="term"] > .slot) { display: none; }
+  /* the Terminal's full screen: the view alone, edge to edge (App's shell hides its bars) */
+  :global(.agent-console[data-full]) { max-width: none; padding: 0; }
+  :global(.agent-console[data-full] > .ahead), :global(.agent-console[data-full]) :is(.switch, .strips) { display: none; }
+  :global(.agent-console[data-full]) .body, :global(.agent-console[data-full] .term-pane) { padding: 0; }
   .pad { padding: 12px 16px; }
   .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; }
   .ended p { margin: 0; }
@@ -283,7 +293,15 @@
   @media (max-width: 700px) {
     .sess { grid-template-columns: 70px minmax(0, 1fr); }
     .body { padding: 6px 8px; }
-    /* the keyboard is open: the view switch gives its row to the screen */
+    /* the keyboard is open (a box has the focus): the view switch gives its row to the view, and the header is one
+       line, the agent's name and its status (App's shell hides its own bar) */
     :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus)) .switch { display: none; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead) { min-height: 0; padding: 4px 12px; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead :is(.back, .acts)) { display: none; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead .who) {
+      flex-direction: row; align-items: center; gap: 8px;
+    }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead .name) { font-size: 14px; }
+    :global(.agent-console:has(textarea:focus, [contenteditable="true"]:focus) > .ahead .sline > :not(.words)) { display: none; }
   }
 </style>

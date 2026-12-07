@@ -42,8 +42,8 @@ export async function scripted(request: APIRequestContext, scenario: string): Pr
   return (await r.json()) as Scripted;
 }
 
-// open opens the agent's console of s in page, on its Screen view (term: its Terminal view).
-export async function open(page: Page, s: Scripted, view: "screen" | "term" = "screen"): Promise<void> {
+// open opens the agent's console of s in page, on its Screen view (term: its Terminal view; chat: its Chat).
+export async function open(page: Page, s: Scripted, view: "screen" | "term" | "chat" = "screen"): Promise<void> {
   await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}/${view}`);
 }
 

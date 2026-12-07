@@ -10,7 +10,9 @@
   // both ways, never scaled, and the page never scrolls.
   //
   // The bar: the connection ("Live", "Connecting…", "Reconnecting…" with the reason the server's end message gave),
-  // the status line the page gives (status), Fit and Keys. A lost connection connects again after a pause (1 s,
+  // the status line the page gives (status), Fit, Keys and Full screen. Full screen (full, which the page binds: it
+  // hides all but the view; each browser keeps the choice, as Fit's) gives the view the whole screen, the browser's own
+  // full screen too where the browser allows it, and refits once with Fit on; Exit full screen ends both. A lost connection connects again after a pause (1 s,
   // doubling to 10 s) with a fresh first paint, and at once when the page comes back after 5 s hidden (a phone's lock
   // drops the socket); web.control off (disabled) and no such agent (no_agent) wait for the agent's row to change
   // instead. A row that says the agent is stopped or web.control is off opens no socket: its line stands in the box's
@@ -28,32 +30,37 @@
   // Enter), Shift+Enter as a new line in the agent's input (never a submit); the key bar (one row that scrolls
   // sideways, shown by default on a touch screen) has the keys a phone's keyboard lacks, the digits and Space only
   // while that keyboard is closed. A phone's keyboard shrinks the box to the screen above it with the cursor's row in
-  // view. The side that takes the keys is outlined.
+  // view. The side that takes the keys is outlined. The keys go into the terminal's input box (ghostty-web's textarea),
+  // which the view keeps on the cursor's cell, invisible, at 16 px (a smaller font makes iOS zoom the page in on
+  // focus); a click or a tap focuses it. A soft keyboard types by edits in that box, with no key event per letter: the
+  // view sends each edit as the bytes it stands for (softInput), before ghostty-web's host cancels it unread.
   //
   // The dock: the page's control for the agent (dock, its keys face while the agent waits at a dialog) goes beside the
   // box (an open dock on a view 1000 px or wider, a 380 px column) or under it. While an open dock is there the key
   // bar hides, and on a touch screen a tap on the terminal does not focus it (the keyboard would collapse the dock):
   // the dock's Type calls focus. A printed http(s) URL is a link: a click opens it in a new tab (its URL the title on
-  // hover), a tap on a touch screen opens LinkSheet first. ghostty-web loads only when the view opens.
-  import { onDestroy, onMount, untrack, type Snippet } from "svelte";
+  // hover), a tap on a touch screen opens LinkSheet first. ghostty-web loads only when the view opens; its renderer
+  // reads the terminal's cells once per drawn frame (cacheCells), not once per row.
+  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import { href } from "../lib/route";
   import {
     apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
     newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
-    wheelLines, bottomFrame,
+    wheelLines, bottomFrame, cacheCells, softInput,
   } from "../lib/term";
-  import type { Row, Size } from "../lib/term";
+  import type { Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
-  let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false }: {
+  let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false, full = $bindable(false) }: {
     project: string;
     agent: string;
     row?: Row | null;
     status?: string;
     dock?: Snippet;
     dockOpen?: boolean;
+    full?: boolean;
   } = $props();
 
   type Line = { length: number; getCell(x: number): { getCode(): number } | undefined };
@@ -61,8 +68,9 @@
     open(el: HTMLElement): void; focus(): void; dispose(): void; onData(cb: (d: string) => void): unknown;
     attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void; rows?: number;
     onCursorMove?: (cb: () => void) => unknown; getViewportY?(): number; hasSelection?(): boolean;
-    renderer?: { getMetrics(): { width: number; height: number } };
-    buffer?: { active: { cursorY: number; length?: number; getLine?(y: number): Line | undefined } } };
+    renderer?: { getMetrics(): { width: number; height: number } }; textarea?: HTMLTextAreaElement;
+    wasmTerm?: Cells<object>;
+    buffer?: { active: { cursorX?: number; cursorY: number; length?: number; getLine?(y: number): Line | undefined } } };
 
   const besideAt = 1000; // an open dock goes beside the box from this view width
   const hiddenLong = 5000; // back after this long hidden: connect again at once
@@ -89,6 +97,7 @@
   let tapped = $state<Tapped | null>(null);
   let keybarH = 0;
   let term: Term | null = null;
+  let input: HTMLTextAreaElement | null = null;
   let ws: WebSocket | null = null;
   let fresh = false;
   let endCode: string | undefined;
@@ -107,10 +116,32 @@
   const keyRow = $derived(keysShown(keyboard));
   const keyBarShown = $derived(keys && !(dock && dockOpen));
 
-  // focus puts the keys in the terminal: the dock's Type (on a touch screen a tap on the terminal does not, while the
-  // dock is open)
+  // focus puts the keys in the terminal's input box: the dock's Type (on a touch screen a tap on the terminal does not,
+  // while the dock is open). Never ghostty-web's own focus: it focuses the box's host, where a soft keyboard's edits are
+  // cancelled.
   export function focus() {
-    term?.focus();
+    if (input) input.focus();
+    else term?.focus();
+  }
+
+  // placeInput keeps the terminal's input box on the cursor's cell (a phone keeps the focused box in view: the keyboard
+  // opens with the cursor's row on screen), the size of a cell; a style already in place is not written again
+  function placeInput() {
+    const m = term?.renderer?.getMetrics();
+    const b = term?.buffer?.active;
+    if (!input || !m || !b) return;
+    const at: Record<string, string> = { position: "absolute", left: `${(b.cursorX ?? 0) * m.width}px`,
+      top: `${b.cursorY * m.height}px`, width: `${m.width}px`, height: `${m.height}px` };
+    for (const [k, v] of Object.entries(at)) if (input.style.getPropertyValue(k) !== v) input.style.setProperty(k, v);
+  }
+
+  // typed sends a soft keyboard's edit in the input box as its bytes (softInput), taken on the way down: ghostty-web's
+  // host cancels every edit, so a keyboard with no key event per letter would type nothing
+  function typed(e: Event) {
+    const d = softInput((e as InputEvent).inputType, (e as InputEvent).data);
+    if (d === null) return;
+    e.preventDefault();
+    send(d);
   }
 
   // send types data into the pane, while the connection is open: typed bytes go as a binary message
@@ -179,6 +210,36 @@
     fitSave(fitter.want);
   }
 
+  // fullKey keeps the owner's Full screen in this browser, as fitKey keeps Fit: "on" once turned on, "off" once off
+  const fullKey = "obor.term.full";
+  function fullSaved(): boolean {
+    try {
+      return localStorage.getItem(fullKey) === "on";
+    } catch {
+      return false;
+    }
+  }
+  function fullSave(on: boolean) {
+    try {
+      localStorage.setItem(fullKey, on ? "on" : "off");
+    } catch {
+      // no storage: the choice lasts this view
+    }
+  }
+
+  // toggleFull turns the view's full screen on or off (the page hides all but the view: full), the browser's own full
+  // screen with it where the browser allows it (Android Chrome then hides its URL bar; the press is the gesture it
+  // asks for), and refits once to the new box while Fit is on
+  async function toggleFull() {
+    full = !full;
+    fullSave(full);
+    const doc = document as Document & { fullscreenElement?: Element | null };
+    if (full) void Promise.resolve(document.documentElement.requestFullscreen?.()).catch(() => {});
+    else if (doc.fullscreenElement) void Promise.resolve(document.exitFullscreen?.()).catch(() => {});
+    await tick();
+    requestAnimationFrame(() => fitter.refit());
+  }
+
   // drop ends the connection without connecting again (the row closed the view, or the page reconnects at once): its
   // Fit ended with it, the owner's choice kept
   function drop() {
@@ -217,7 +278,10 @@
     sock.onmessage = (e: MessageEvent) => {
       if (!term || ws !== sock) return;
       const m = apply(term, e.data as ArrayBuffer | string);
-      if (!m) return;
+      if (!m) {
+        placeInput();
+        return;
+      }
       if (m.type === "paint" && m.repaint && fresh) {
         // the connection's first paint: the Fit the owner left on comes back, unless another view holds the pane
         fresh = false;
@@ -386,7 +450,7 @@
       window.open(url, "_blank", "noopener,noreferrer");
       return;
     }
-    if (!(touch.current && dock && dockOpen)) term?.focus();
+    if (!(touch.current && dock && dockOpen)) focus();
   }
 
   let hoverAt = 0;
@@ -404,6 +468,7 @@
   }
 
   onMount(async () => {
+    full = fullSaved();
     // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; only the window resizing (a
     // rotation, a desktop window) refits, once it has settled
     watch = new ResizeObserver((entries) => {
@@ -423,11 +488,28 @@
       const tok = (n: string) => css.getPropertyValue(n).trim() || undefined;
       const t = new g.Terminal({ cols: 80, rows: 24, fontSize: 13, fontFamily: tok("--mono"), scrollback,
         theme: { background: tok("--sunk"), foreground: tok("--fg"), cursor: tok("--accent") } }) as unknown as Term;
+      // on a touch screen the terminal opens without the focus ghostty-web gives it (no keyboard opens for it, and the
+      // page reads a focused box as an open keyboard): a tap focuses it
+      const own = t.focus;
+      if (touch.current) t.focus = () => {};
       t.open(host);
+      t.focus = own;
+      if (t.wasmTerm) cacheCells(t.wasmTerm);
+      // the input box: invisible, taps go through it to the terminal, 16 px (no zoom on a phone's focus)
+      input = t.textarea ?? null;
+      if (input) Object.assign(input.style, { fontSize: "16px", clipPath: "none", opacity: "0", color: "transparent",
+        background: "transparent", caretColor: "transparent", pointerEvents: "none" });
       t.onData(send);
       t.onCursorMove?.(() => {
+        placeInput();
         if (dock) keepCursor();
       });
+      host.addEventListener("beforeinput", typed, true);
+      // a composition's text is typed at its end (ghostty-web's own handler); the box is emptied after, so a phone's
+      // keyboard has no text there to compose again or replace (and type twice)
+      host.addEventListener("compositionend", () => setTimeout(() => {
+        if (input) input.value = "";
+      }));
       // Shift+Enter goes as a new line (newlineFrame), taken before ghostty's own handler, which sends it as Enter
       t.attachCustomKeyEventHandler((e) => {
         if (!isNewline(e)) return false;
@@ -448,6 +530,7 @@
       host.addEventListener("touchend", touchend, { capture: true });
       box.addEventListener("wheel", wheel, { capture: true, passive: false });
       term = t;
+      placeInput();
       connect();
     } catch (err) {
       phase = "lost";
@@ -473,6 +556,10 @@
     watch?.disconnect();
     window.removeEventListener("resize", resized);
     document.removeEventListener("visibilitychange", visibility);
+    // the browser's own full screen was the view's: it ends with the view (the owner's choice is kept)
+    if ((document as Document & { fullscreenElement?: Element | null }).fullscreenElement) {
+      void Promise.resolve(document.exitFullscreen?.()).catch(() => {});
+    }
     ws?.close();
     term?.dispose();
   });
@@ -492,6 +579,7 @@
       <Button class="btn sm toggle" aria-pressed={fit} disabled={!fitCan || phase !== "live"}
         onclick={toggleFit}>Fit</Button>
       <Button class="btn sm toggle" aria-pressed={keys} onclick={() => (keys = !keys)}>Keys</Button>
+      <Button class="btn sm" onclick={toggleFull}>{full ? "Exit full screen" : "Full screen"}</Button>
     </span>
     {#if fitNote && (fit || !fitCan) && phase === "live"}<span class="small muted fit-note">{fitNote}</span>{/if}
     {#if held && phase === "live"}
@@ -555,7 +643,7 @@
   }
   .scroll:focus-within { outline-color: var(--accent); }
   .scroll[hidden] { display: none; }
-  .screen { width: max-content; }
+  .screen { position: relative; width: max-content; } /* the input box sits on the cursor's cell */
   .closed { margin: 0; padding: 12px 16px; border-radius: 8px; background: var(--sunk); overflow-wrap: anywhere; }
   .boxwrap :global(.live-chip) { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); }
   .keys { display: flex; flex-wrap: nowrap; gap: 4px; padding: 0 8px 6px; overflow-x: auto; overscroll-behavior-x: contain; }

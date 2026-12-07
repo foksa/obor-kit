@@ -52,11 +52,14 @@ import (
 )
 
 // e2eCaptures is where the question frames come from; e2eDialogs the page's samples of the other dialogs (a
-// permission dialog, Codex's).
+// permission dialog, Codex's); e2eTranscript the Claude transcript a chat scenario's agent has (its session e2eSession).
 var (
-	e2eCaptures = filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
-	e2eDialogs  = filepath.Join("..", "..", "web", "src", "lib", "testdata")
+	e2eCaptures   = filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
+	e2eDialogs    = filepath.Join("..", "..", "web", "src", "lib", "testdata")
+	e2eTranscript = filepath.Join("..", "..", "kinds", "claude", "kind", "testdata", "messages", "conversation.jsonl")
 )
+
+const e2eSession = "s1"
 
 // e2eStep is one state of a scripted agent and what a write taken in it gets. Status and Note are its pane's status,
 // Frame its screen, Question the question serve holds (only while blocked: serve's status carries it once proven,
@@ -76,11 +79,13 @@ type e2eStep struct {
 	Hold                time.Duration
 }
 
-// e2eScript is a scenario: its agent's kind, the question it asks (asked's id) and its steps.
+// e2eScript is a scenario: its agent's kind, the question it asks (asked's id), its steps, and whether serve's status
+// names its transcript (chat: e2eTranscript, so the page shows its Chat).
 type e2eScript struct {
 	kind     string
 	question *wire.Question
 	steps    []e2eStep
+	chat     bool
 }
 
 // e2eWrite is one write as serve got it: its method (term: typed into the terminal view), the request (a term write's
@@ -139,16 +144,17 @@ func (p *e2eProject) prove(cfg *config.Config) (proven, shown bool) {
 }
 
 // e2eBackend is the script behind Server: the projects by name, the config every project reads (cfgFile its
-// .obor/config.json, copied into each project's root for the reads that load it there: the terminal view's), and the
-// open stream connections.
+// .obor/config.json, copied into each project's root for the reads that load it there: the terminal view's), the
+// chat scenarios' transcript (e2eTranscript's absolute path) and the open stream connections.
 type e2eBackend struct {
-	base    string
-	cfg     *config.Config
-	cfgFile string
-	agent   string
-	mu      sync.Mutex
-	order   []*e2eProject
-	streams atomic.Int64
+	base       string
+	cfg        *config.Config
+	cfgFile    string
+	agent      string
+	transcript string
+	mu         sync.Mutex
+	order      []*e2eProject
+	streams    atomic.Int64
 }
 
 // TestE2EBackend serves the scripted backend until it is stopped (see the file's comment). It is no test of its own:
@@ -161,7 +167,12 @@ func TestE2EBackend(t *testing.T) {
 	if lead == "" {
 		t.Fatal("the config names no lead")
 	}
-	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead}
+	transcript, err := filepath.Abs(e2eTranscript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead,
+		transcript: transcript}
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
 		Screen: b.screen, Term: b.term, StreamPoll: 250 * time.Millisecond}
 	mux := http.NewServeMux()
@@ -255,6 +266,9 @@ func (b *e2eBackend) viewOf(root string) (view.Project, error) {
 	}
 	if st.Asked != "" {
 		a.Asked = &wire.QuestionEnd{ID: p.question.ID, How: st.Asked, At: p.entered.Unix()}
+	}
+	if p.chat {
+		a.Session, a.Transcript = e2eSession, b.transcript
 	}
 	return view.Project{Serve: view.Serve{Up: true, Project: true},
 		Lead:   &view.Role{Role: "lead", Agent: p.agent, Status: st.Status, Note: st.Note, Age: age},
@@ -831,6 +845,8 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 	case "codex": // Codex's approval dialog: no reader of serve's, the page's read
 		return e2eScript{kind: "codex", steps: []e2eStep{
 			{Status: "blocked", Frame: frames["screens/herdr-codex-dialog.txt"]}}}, nil
+	case "chat": // idle at Claude's prompt, serve's status naming its transcript (the page shows Chat)
+		return e2eScript{kind: "claude", steps: []e2eStep{{Status: "idle", Frame: done}}, chat: true}, nil
 	case "follow": // the agent works and its screen grows by a few lines a step
 		steps := []e2eStep{}
 		for i := range 8 {
@@ -844,7 +860,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 	}
 	return e2eScript{}, fmt.Errorf("no scenario %q (answered, keys, keysq, freerow, act, actmismatch, keytable, "+
 		"arrowwait, chips, unanswered, sendsubmit, flicker, nothing, opencodeact, agyact, endclosed, endother, endblink, "+
-		"endpartial, endgone, endbusy, permission, codex, follow)", name)
+		"endpartial, endgone, endbusy, permission, codex, chat, follow)", name)
 }
 
 // e2eEnds is a scenario of how a question ends, or how an action of the keys face falls, on Claude's two questions

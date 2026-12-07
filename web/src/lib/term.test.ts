@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import {
-  apply, bottomFrame, boxScrolls, bufferRow, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter, framePaste,
-  isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, termURL, urlAt, waitsForRow, wheelLines,
-  type Size, type TermScreen,
+  apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
+  framePaste, isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, softInput, termURL, urlAt,
+  waitsForRow, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
 // A screen that records what the messages did to it.
@@ -251,5 +251,74 @@ describe("term", () => {
     expect(cursorScroll(0, 170, 34 * 17, 17), "below: its bottom at the box's").toBe(35 * 17 - 170);
     expect(cursorScroll(400, 170, 17, 17), "above: its top at the box's").toBe(17);
     expect(cursorScroll(100, 170, 136, 17), "in view").toBe(100);
+  });
+
+  test("a soft keyboard's text, Return and Backspace are their bytes; a composition's and a paste's edits are not", () => {
+    expect(softInput("insertText", "hi")).toBe("hi");
+    expect(softInput("insertText", ""), "no text").toBeNull();
+    expect(softInput("insertText", null)).toBeNull();
+    expect(softInput("insertLineBreak", null), "Return").toBe("\r");
+    expect(softInput("insertParagraph", null), "Return in a box that takes paragraphs").toBe("\r");
+    expect(softInput("deleteContentBackward", null), "Backspace").toBe("\x7f");
+    expect(softInput("insertCompositionText", "h"), "taken at the composition's end").toBeNull();
+    expect(softInput("insertFromPaste", "x"), "the paste event's").toBeNull();
+  });
+});
+
+// FakeCells is a wasm terminal of cols×rows cells that counts its viewport reads and render state updates: each cell
+// is {ch}, the text written so far laid out row by row.
+class FakeCells implements Cells<{ ch: string }> {
+  reads = 0;
+  updates = 0;
+  text = "";
+  constructor(public cols: number, public rows: number) {}
+  update() { this.updates++; }
+  getViewport() {
+    this.reads++;
+    return Array.from({ length: this.cols * this.rows }, (_, i) => ({ ch: this.text[i] ?? " " }));
+  }
+  getLine(y: number) {
+    const v = this.getViewport();
+    return v.slice(y * this.cols, (y + 1) * this.cols);
+  }
+  write(d: string | Uint8Array) { this.text += typeof d === "string" ? d : new TextDecoder().decode(d); }
+  resize(cols: number, rows: number) { this.cols = cols; this.rows = rows; }
+}
+
+const rowOf = (t: Cells<{ ch: string }>, y: number) => t.getLine(y)?.map((c) => c.ch).join("");
+
+describe("the terminal's cells read once per task (cacheCells)", () => {
+  test("the rows read in one task share one viewport read, each a copy of its cells", () => {
+    const t = new FakeCells(3, 4);
+    t.write("abcdefghijkl");
+    expect([0, 1, 2, 3].map((y) => t.getLine(y)), "the precondition: each row read reads the viewport").toHaveLength(4);
+    expect(t.reads).toBe(4);
+    t.reads = 0;
+    cacheCells(t);
+    expect([0, 1, 2, 3].map((y) => rowOf(t, y))).toEqual(["abc", "def", "ghi", "jkl"]);
+    expect(t.reads, "one read for the four rows").toBe(1);
+    expect(t.updates, "the render state brought up to date before it").toBe(1);
+    t.getLine(0)![0].ch = "Z";
+    expect(rowOf(t, 0), "a row read is a copy").toBe("abc");
+    expect(t.getLine(-1), "above the screen").toBeNull();
+    expect(t.getLine(4), "below the screen").toBeNull();
+  });
+
+  test("a write or a resize, or the task's end, makes the next row read read the cells again", async () => {
+    const t = new FakeCells(3, 2);
+    cacheCells(t);
+    t.write("abc");
+    expect(rowOf(t, 0)).toBe("abc");
+    t.write("def");
+    expect(rowOf(t, 1), "after a write in the same task: its text").toBe("def");
+    expect(t.reads).toBe(2);
+    t.resize(2, 3);
+    expect(rowOf(t, 2), "after a resize: its size").toBe("ef");
+    expect(t.reads).toBe(3);
+    rowOf(t, 0);
+    expect(t.reads, "still the same task").toBe(3);
+    await Promise.resolve();
+    rowOf(t, 0);
+    expect(t.reads, "the next task reads again").toBe(4);
   });
 });

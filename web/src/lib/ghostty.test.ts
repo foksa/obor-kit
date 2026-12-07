@@ -1,8 +1,9 @@
 // The terminal view's messages on ghostty itself: ghostty-web's wasm terminal (no canvas, so node runs it) under
-// apply, as the view's Terminal holds it. What a mock cannot show: what reaches the scrollback.
-import { beforeAll, describe, expect, test } from "vitest";
+// apply, as the view's Terminal holds it. What a mock cannot show: what reaches the scrollback, and the rows its
+// renderer reads with their cells read once per task.
+import { beforeAll, describe, expect, test, vi } from "vitest";
 import { Ghostty, type GhosttyTerminal } from "ghostty-web";
-import { apply, scrollback, type TermScreen } from "./term";
+import { apply, cacheCells, scrollback, type TermScreen } from "./term";
 
 let ghostty: Ghostty;
 beforeAll(async () => {
@@ -42,5 +43,21 @@ describe("the view's terminal on ghostty", () => {
     apply(s, paint(30, 3));
     apply(s, bytes(lines));
     expect(s.t.getScrollbackLength(), "after a repaint at another size").toBe(0);
+  });
+
+  test("with its cells read once per task (cacheCells) every row reads as ghostty's own, a write's in the same task too", () => {
+    const own = new Screen(20, 4);
+    const cached = new Screen(20, 4);
+    cacheCells(cached.t);
+    const reads = vi.spyOn(cached.t, "getViewport");
+    const text = (s: Screen) => [0, 1, 2, 3].map((y) => s.t.getLine(y)?.map((c) => String.fromCodePoint(c.codepoint || 32)).join("").trimEnd());
+    for (const s of [own, cached]) apply(s, bytes("\x1b[1mone\x1b[0m\r\ntwo\r\nthree"));
+    expect(text(own), "the precondition: ghostty's rows").toEqual(["one", "two", "three", ""]);
+    expect(text(cached)).toEqual(text(own));
+    expect(reads, "one viewport read for the four rows").toHaveBeenCalledTimes(1);
+    expect(cached.t.getLine(0)?.[0].flags, "a cell's style as ghostty's").toBe(own.t.getLine(0)?.[0].flags);
+    for (const s of [own, cached]) apply(s, bytes("\r\nfour"));
+    expect(text(cached), "after a write in the same task").toEqual(["one", "two", "three", "four"]);
+    expect(text(cached)).toEqual(text(own));
   });
 });

@@ -2,7 +2,8 @@
   // The shell: the sidebar (the fleet's projects; the shown project's pages and its lead; each project's agents blocked
   // at a dialog, from the projects list), the top bar (where
   // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
-  // around it; on a narrow screen the console's own header stands in for the top bar.
+  // around it; on a narrow screen the console's own header stands in for the top bar, and for the sidebar's bar too
+  // while a phone's keyboard is open there. The Terminal's full screen hides the sidebar and the top bar.
   import { onDestroy } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { router, go } from "./lib/router.svelte";
@@ -289,6 +290,12 @@
   .shell[data-console] .side { height: 100%; }
   .shell[data-console] .main, .shell[data-console] main { min-height: 0; }
   .shell[data-console] main { display: flex; flex-direction: column; }
+  /* the Terminal's full screen: the console alone */
+  .shell[data-console]:has(:global(.agent-console[data-full])) :is(.side, .top) { display: none; }
+  /* a phone's keyboard open on the console (a box has the focus): the console's one-line header is the top */
+  @media (max-width: 700px) {
+    .shell[data-console]:has(:global(.agent-console :is(textarea, [contenteditable="true"]):focus)) .side { display: none; }
+  }
 
   @media (max-width: 860px) {
     .shell { flex-direction: column; }

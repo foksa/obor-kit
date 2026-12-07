@@ -1,7 +1,8 @@
 // The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
 // do to the terminal and which end waits for the agent's row, a paste's framing, Shift+Enter's message, Fit's size and
-// its toggle across reconnects, the cursor kept in view, the key bar's keys as the bytes a terminal sends for them, the
-// link under a tap or a click, and a wheel or a drag as the scroll the view asks the terminal for.
+// its toggle across reconnects, the cursor kept in view, the key bar's keys and a soft keyboard's edits as the bytes a
+// terminal sends for them, the link under a tap or a click, a wheel or a drag as the scroll the view asks the terminal
+// for, and the terminal's cells read once per drawn frame.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -204,6 +205,67 @@ export const newlineFrame = JSON.stringify({ type: "newline" });
 // isNewline is a keydown that is Shift+Enter (no other modifier).
 export function isNewline(e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
   return e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
+}
+
+// softInput is the bytes a terminal sends for an edit a phone's soft keyboard makes in the terminal's input box (a
+// beforeinput event's inputType and data), null for one the terminal takes another way. A soft keyboard sends no key
+// event per letter (or one with keyCode 229, which the terminal skips): its text, Return and Backspace arrive as
+// edits only. A key the terminal took as a keydown never makes an edit, and a composition's text the terminal takes at
+// its end (compositionend), so neither is typed twice. The view takes every edit it types (the input box stays empty).
+export function softInput(type: string, data: string | null): string | null {
+  switch (type) {
+    case "insertText":
+      return data || null;
+    case "insertLineBreak":
+    case "insertParagraph":
+      return "\r";
+    case "deleteContentBackward":
+      return "\x7f";
+  }
+  return null;
+}
+
+// Cell and Cells are what cacheCells reads of ghostty-web's wasm terminal (its public GhosttyTerminal API): the
+// viewport's cells in one read, a row of them, its size, the render state's update, and what changes the cells.
+export interface Cells<C extends object> {
+  readonly cols: number;
+  readonly rows: number;
+  update(): unknown;
+  getViewport(): C[];
+  getLine(y: number): C[] | null;
+  write(data: string | Uint8Array): void;
+  resize(cols: number, rows: number): void;
+}
+
+// cacheCells makes term's row reads share one read of its viewport's cells until the task ends or the cells change (a
+// write, a resize). ghostty-web's renderer reads each row it draws with getLine, which copies and parses the whole
+// viewport every time: a repaint of n rows read n viewports, the cost of a phone's slow terminal. A row read is a copy
+// of its cells, as getLine's is.
+export function cacheCells<C extends object>(term: Cells<C>): void {
+  let cells: C[] | null = null;
+  const drop = () => {
+    cells = null;
+  };
+  const write = term.write.bind(term);
+  const resize = term.resize.bind(term);
+  term.write = (data) => {
+    drop();
+    write(data);
+  };
+  term.resize = (cols, rows) => {
+    drop();
+    resize(cols, rows);
+  };
+  term.getLine = (y) => {
+    if (y < 0 || y >= term.rows) return null;
+    if (!cells) {
+      term.update();
+      cells = term.getViewport();
+      queueMicrotask(drop);
+    }
+    const at = y * term.cols;
+    return cells.slice(at, at + term.cols).map((c) => ({ ...c }));
+  };
 }
 
 // cursorScroll is the box's scrollTop that shows the cursor's row (rowTop, rowH px down the terminal) in a box of viewH
