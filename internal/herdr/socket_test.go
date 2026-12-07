@@ -1294,7 +1294,7 @@ func TestSocketScroll(t *testing.T) {
 	}
 	var backs []int
 	for _, lines := range []int{-5, 2, -100, 40, port.ScrollBottom} {
-		back, err := c.Scroll(ctx, "w1:p3", lines)
+		back, err := c.Scroll(ctx, "w1:p3", lines, true)
 		if err != nil {
 			t.Fatalf("Scroll(%d) = %v", lines, err)
 		}
@@ -1307,15 +1307,15 @@ func TestSocketScroll(t *testing.T) {
 	if got, want := scrolls(), []int{5, 3, 30, 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("pane.scroll offsets = %v, want %v", got, want)
 	}
-	if _, err := c.Scroll(ctx, "w1:p3", -4); err != nil || f.Pane("w1:p3").Offset != 4 {
+	if _, err := c.Scroll(ctx, "w1:p3", -4, true); err != nil || f.Pane("w1:p3").Offset != 4 {
 		t.Fatalf("Scroll(-4) = %v, offset %d; want 4", err, f.Pane("w1:p3").Offset)
 	}
-	if _, err := c.Scroll(ctx, "w1:p3", port.ScrollBottom); err != nil || f.Pane("w1:p3").Offset != 0 {
+	if _, err := c.Scroll(ctx, "w1:p3", port.ScrollBottom, true); err != nil || f.Pane("w1:p3").Offset != 0 {
 		t.Errorf("ScrollBottom = %v, offset %d; want 0", err, f.Pane("w1:p3").Offset)
 	}
 
 	for _, lines := range []int{-30, 2, port.ScrollBottom} {
-		if back, err := c.Scroll(ctx, "w1:p1", lines); err != nil || back != 0 {
+		if back, err := c.Scroll(ctx, "w1:p1", lines, true); err != nil || back != 0 {
 			t.Fatalf("Scroll(%d) of the full-screen agent = %d, %v; want 0: the agent keeps its own place", lines, back, err)
 		}
 	}
@@ -1326,12 +1326,39 @@ func TestSocketScroll(t *testing.T) {
 	if n := strings.Count(want[0], "\x1b[<64;1;10M"); n != 10 {
 		t.Errorf("30 rows back in one pane.send_text holds %d wheel-up reports, want 10 (3 rows each)", n)
 	}
-	if _, err := c.Scroll(ctx, "w1:p2", -3); err != nil || len(f.Pane("w1:p2").Raw) != 0 || len(scrolls()) != 6 {
+	if _, err := c.Scroll(ctx, "w1:p2", -3, true); err != nil || len(f.Pane("w1:p2").Raw) != 0 || len(scrolls()) != 6 {
 		t.Errorf("Scroll of a shell with no scrollback = %v, sent %q and %d pane.scroll; want nothing", err,
 			f.Pane("w1:p2").Raw, len(scrolls())-6)
 	}
-	_, err := c.Scroll(ctx, "w9:x", -1)
+	_, err := c.Scroll(ctx, "w9:x", -1, true)
 	notFound(t, err, "pane.get", "pane_not_found")
+}
+
+// A scroll of a pane herdr keeps scrollback for is viewing: it goes with input refused, pane.scroll to the offset. The
+// wheel of a full-screen agent is input: with mayInput false it is refused before pane.send_text (port.InputRefused),
+// nothing sent, and ScrollBottom still sends nothing.
+func TestSocketScrollInputRefused(t *testing.T) {
+	t.Parallel()
+	f := fixture()
+	f.Pane("w1:p1").Rows = 20
+	f.Pane("w1:p1").Alt = true
+	f.Pane("w1:p3").Rows = 20
+	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 30)
+	srv := herdrtest.Serve(t, f)
+	c := srv.Client()
+	if _, err := c.Scroll(ctx, "w1:p3", -5, false); err != nil || f.Pane("w1:p3").Offset != 5 {
+		t.Fatalf("a scrollback scroll with input refused = %v, offset %d; want the pane scrolled to 5", err,
+			f.Pane("w1:p3").Offset)
+	}
+	if _, err := c.Scroll(ctx, "w1:p1", -3, false); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with input refused = %v, want port.InputRefused", err)
+	}
+	if got := f.Pane("w1:p1").Raw; len(got) != 0 {
+		t.Errorf("the full-screen agent got %q, want nothing: the wheel is input and was refused", got)
+	}
+	if _, err := c.Scroll(ctx, "w1:p1", port.ScrollBottom, false); err != nil {
+		t.Errorf("ScrollBottom with input refused = %v, want nothing sent", err)
+	}
 }
 
 // Mouse hands a full-screen agent (no scrollback, an agent in the pane) a drag as SGR reports at its cells, press,

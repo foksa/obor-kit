@@ -3,6 +3,7 @@ package rex
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -120,26 +121,28 @@ const (
 
 // Scroll goes to the program by the modes method: SGR mouse reports on, the wheel (shellpane.Wheel at the middle of
 // the size method's rows) typed by the write method; the alternate screen without them, `rex send-key`
-// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing.
+// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing. A
+// scroll that would reach the program is input: with mayInput false it is refused after the modes read
+// (port.InputRefused), with no write or key, and ScrollBottom still calls nothing.
 func TestScroll(t *testing.T) {
 	cl, setModes, calls := modesRex(t)
 	ctx := context.Background()
 	setModes("alternate", 1049, 1002, 1006)
-	if _, err := cl.Scroll(ctx, "block:b", -6); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", -6, true); err != nil {
 		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, true); err != nil {
 		t.Fatal(err)
 	}
 	setModes("alternate", 1049, 1002) // mouse reports, but not SGR's
-	if _, err := cl.Scroll(ctx, "block:b", -3); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", -3, true); err != nil {
 		t.Fatalf("Scroll up of a full-screen program with no SGR mouse reports = %v", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", 3); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", 3, true); err != nil {
 		t.Fatal(err)
 	}
 	setModes("primary")
-	if _, err := cl.Scroll(ctx, "block:b", -1); err == nil || !strings.Contains(err.Error(), "not available") {
+	if _, err := cl.Scroll(ctx, "block:b", -1, true); err == nil || !strings.Contains(err.Error(), "not available") {
 		t.Errorf("Scroll of a shell = %v, want a refusal that says scrolling is not available", err)
 	}
 	want := []string{resolveCall, modesCall,
@@ -151,6 +154,28 @@ func TestScroll(t *testing.T) {
 	}
 	if got := calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q,\nwant %q", got, want)
+	}
+}
+
+// A scroll that would reach the program is input: with mayInput false the modes read still happens (it is a read) and
+// nothing is written or sent as a key, the refusal port.InputRefused.
+func TestScrollInputRefused(t *testing.T) {
+	cl, setModes, calls := modesRex(t)
+	ctx := context.Background()
+	setModes("alternate", 1049, 1002, 1006)
+	if _, err := cl.Scroll(ctx, "block:b", -6, false); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with input refused = %v, want port.InputRefused", err)
+	}
+	setModes("alternate", 1049, 1002)
+	if _, err := cl.Scroll(ctx, "block:b", 3, false); !errors.Is(err, port.InputRefused) {
+		t.Errorf("PageDown with input refused = %v, want port.InputRefused", err)
+	}
+	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, false); err != nil {
+		t.Errorf("ScrollBottom with input refused = %v, want nothing sent", err)
+	}
+	want := []string{resolveCall, modesCall, resolveCall, modesCall}
+	if got := calls(); !slices.Equal(got, want) {
+		t.Errorf("calls %q, want the resolve and modes reads alone: nothing written or sent as a key", got)
 	}
 }
 

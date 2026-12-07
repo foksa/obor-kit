@@ -1,6 +1,9 @@
 package port
 
-import "context"
+import (
+	"context"
+	"errors"
+)
 
 // PaneStreamer is a terminal's raw stream of a pane (Terminal.Stream): what the pane's program draws, as the escape
 // sequences a terminal emulator replays, for obor web's terminal view. Attach never types into the pane or resizes it.
@@ -43,9 +46,17 @@ type SizedStreamer interface {
 // does not know where the program is), and ScrollBottom sends nothing. A pane the terminal can scroll in neither way
 // is refused before anything is sent, with a line that says scrolling is not available there. A pane that is gone is
 // NotFound.
+//
+// A scroll the terminal sends the program reaches it as input (the wheel, or PageUp/PageDown): mayInput is false
+// where obor web may send no input to the pane (web.control off, or its role rule refuses), and Scroll then refuses
+// that branch before anything is sent (InputRefused) while a scroll of the terminal's own scrollback still goes.
 type PaneScroller interface {
-	Scroll(ctx context.Context, pane string, lines int) (back int, err error)
+	Scroll(ctx context.Context, pane string, lines int, mayInput bool) (back int, err error)
 }
+
+// InputRefused is a PaneScroller's refusal of a scroll that would reach the program while mayInput was false: nothing
+// was sent. The caller says why in its own words.
+var InputRefused = errors.New("the scroll would type into the program")
 
 // ScrollBottom is Scroll's lines that bring the pane's view back to the bottom: the live screen.
 const ScrollBottom = 0

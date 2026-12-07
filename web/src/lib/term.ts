@@ -78,28 +78,36 @@ export const scrollback = 1;
 export const eraseSaved = "\x1b[3J";
 
 // waitsForRow is whether an end message's code waits for the agent's row to change before the view connects again:
-// web.control off (disabled) and no such agent (no_agent) stay so until the row says otherwise; any other end (the
-// stream ended, the pane unreadable) connects again after a pause.
+// no such agent (no_agent) stays so until the row says otherwise; any other end (the stream ended, the pane unreadable)
+// connects again after a pause.
 export function waitsForRow(code?: string): boolean {
-  return code === "disabled" || code === "no_agent";
+  return code === "no_agent";
 }
 
 // Row is what the view reads of the agent's row: its status and whether obor web may type to it (can.answer: every
-// class has it while web.control is on).
+// class has it while web.control is on, so it is off exactly when web.control is off).
 export interface Row {
   status?: string;
   can: { answer: boolean };
 }
 
 // closedLine is the line the view shows in the terminal's place, with no socket opened, when the row says there is
-// nothing to connect to: a stopped agent has no pane, and with web.control off obor web opens no terminal. "" when
-// the view connects (no row read yet included).
+// nothing to connect to: a stopped agent has no pane. "" when the view connects (no row read yet included, and
+// web.control off: the view streams the pane read-only).
 export function closedLine(row: Row | null | undefined, agent: string): string {
   if (!row) return "";
   if (row.status === "stopped") return `${agent} is stopped: its terminal opens when it starts.`;
-  if (!row.can.answer) return "web.control is off: obor web opens no terminal.";
   return "";
 }
+
+// viewOnly is whether the row lets obor web write nothing into its agent (web.control off): the terminal view streams
+// the pane and shows viewOnlyLine in its bar, with the key bar and Fit off.
+export function viewOnly(row: Row | null | undefined): boolean {
+  return !!row && !row.can.answer && row.status !== "stopped";
+}
+
+// viewOnlyLine is the bar's line on a view-only terminal: what is typed or clicked there reaches no pane.
+export const viewOnlyLine = "web.control is off: view only";
 
 // framePaste is what the view sends for a paste: the text between bracketed paste's marks (marks inside it dropped), so
 // obor web types it into the pane as one text with its newlines, never a newline as Enter. The view frames every paste

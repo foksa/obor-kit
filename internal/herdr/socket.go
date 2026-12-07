@@ -616,13 +616,20 @@ func (s *Socket) scrollOf(ctx context.Context, pane string) (string, scrollInfo,
 // mouse reports (shellpane.Wheel), by pane.send_text, which writes them as they are. herdr names no mouse mode, so a
 // pane with no scrollback and no agent (a fresh shell) gets nothing: no wheel goes where a program may take it as
 // typed text. ScrollBottom is pane.scroll to 0, nothing at the bottom already. The offset it scrolled to is the
-// answer: herdr sends no pane.scroll_changed for its API's pane.scroll (herdr 1.x).
-func (s *Socket) Scroll(ctx context.Context, pane string, lines int) (int, error) {
+// answer: herdr sends no pane.scroll_changed for its API's pane.scroll (herdr 1.x). The wheel is input: mayInput
+// false refuses it (port.InputRefused) before anything is sent, and the pane's own scrollback still scrolls.
+func (s *Socket) Scroll(ctx context.Context, pane string, lines int, mayInput bool) (int, error) {
 	agent, sc, err := s.scrollOf(ctx, pane)
 	if err != nil {
 		return 0, err
 	}
 	if sc.Max == 0 && agent != "" {
+		if lines == port.ScrollBottom {
+			return 0, nil // nothing to send: the program keeps its own place
+		}
+		if !mayInput {
+			return 0, port.InputRefused
+		}
 		return 0, s.wheel(ctx, pane, lines, sc.Rows)
 	}
 	to := max(0, min(sc.Max, sc.Offset-lines))
