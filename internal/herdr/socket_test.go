@@ -1263,8 +1263,9 @@ func TestSocketStyled(t *testing.T) {
 
 // Scroll moves a pane with scrollback by pane.scroll (offset_from_bottom further back for a scroll up, nearer for one
 // down, kept within the scrollback, ScrollBottom to 0, nothing sent where it already is), and answers the offset; a full-screen agent (no
-// scrollback, an agent in the pane) gets the wheel (shellpane.Wheel at its middle row) by pane.send_text, and nothing
-// at ScrollBottom; a shell with no scrollback gets nothing.
+// scrollback, an agent in the pane) gets the wheel (shellpane.Wheel at its middle row) by pane.send_text, a scroll of
+// many rows as all its wheel reports in that one call, and nothing at ScrollBottom; a shell with no scrollback gets
+// nothing.
 func TestSocketScroll(t *testing.T) {
 	t.Parallel()
 	f := fixture()
@@ -1313,14 +1314,17 @@ func TestSocketScroll(t *testing.T) {
 		t.Errorf("ScrollBottom = %v, offset %d; want 0", err, f.Pane("w1:p3").Offset)
 	}
 
-	for _, lines := range []int{-6, 2, port.ScrollBottom} {
+	for _, lines := range []int{-30, 2, port.ScrollBottom} {
 		if back, err := c.Scroll(ctx, "w1:p1", lines); err != nil || back != 0 {
 			t.Fatalf("Scroll(%d) of the full-screen agent = %d, %v; want 0: the agent keeps its own place", lines, back, err)
 		}
 	}
-	want := []string{shellpane.Wheel(-6, 20), shellpane.Wheel(2, 20)}
+	want := []string{shellpane.Wheel(-30, 20), shellpane.Wheel(2, 20)}
 	if got := f.Pane("w1:p1").Raw; !reflect.DeepEqual(got, want) {
 		t.Errorf("the full-screen agent got %q, want %q (nothing for ScrollBottom)", got, want)
+	}
+	if n := strings.Count(want[0], "\x1b[<64;1;10M"); n != 10 {
+		t.Errorf("30 rows back in one pane.send_text holds %d wheel-up reports, want 10 (3 rows each)", n)
 	}
 	if _, err := c.Scroll(ctx, "w1:p2", -3); err != nil || len(f.Pane("w1:p2").Raw) != 0 || len(scrolls()) != 6 {
 		t.Errorf("Scroll of a shell with no scrollback = %v, sent %q and %d pane.scroll; want nothing", err,

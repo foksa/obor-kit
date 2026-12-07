@@ -37,8 +37,9 @@ package web
 // viewer of it, its stream showing the scrolled view; {"type":"bottom"} brings it back to the live screen. A scroll is
 // viewing, not typing: where the terminal scrolls its own buffer the program sees nothing, and where it sends the
 // wheel to a full-screen program (a key under the role table) the program only moves its view of its own content,
-// nothing the agent acts on, so every row of the role table takes it and a keys-face walk does not hold it. After each
-// scroll the server sends {"type":"scroll","back":n}, where the pane's view is (n: rows above the bottom; the page
+// nothing the agent acts on, so every row of the role table takes it and a keys-face walk does not hold it. The scroll
+// messages that come while a scroll is in the terminal make one scroll after it, their rows summed (termScrolls). After
+// each scroll the server sends {"type":"scroll","back":n}, where the pane's view is (n: rows above the bottom; the page
 // offers the way back while n > 0), and where the terminal says it (TermPane.WatchScroll, port.ScrollWatcher) also at
 // the upgrade and on each change it reports; a scroll refused, or a terminal that cannot scroll, is
 // {"type":"scroll","error":"..."}.
@@ -174,8 +175,9 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	v := s.fits.join(p.Root, tp.Pane, agent)
 	s.record(p.Root)
 	defer s.fits.leave(key, v)
-	c := &termConn{ws: ws, tp: tp, stream: tp.Stream}
+	c := &termConn{ws: ws, tp: tp, stream: tp.Stream, scrolls: termScrolls{wake: make(chan struct{}, 1)}}
 	defer func() { c.stream.Close() }()
+	go c.runScrolls(ctx)
 	// the pane's Fit at the join, or a newer one that replaced it: a pane another view fitted shows that size, with
 	// Restore, before the first paint
 	first := <-v.ev
@@ -204,7 +206,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			f, ctl := ctlOf(op, msg)
 			if ctl && (f.Type == "scroll" || f.Type == "bottom") {
-				c.scroll(ctx, f)
+				c.scrolls.add(f)
 				continue
 			}
 			if ctl && f.Type != "newline" {
@@ -301,29 +303,77 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 // termConn is one terminal view's connection: its WebSocket, its pane, the stream it relays now (opened again when
 // the held size changes, TermPane.AttachAt), the size that stream drew at and the size the stream says the pane has.
 type termConn struct {
-	ws     *wsConn
-	tp     TermPane
-	stream *port.PaneStream
-	drawn  [2]int
+	ws      *wsConn
+	tp      TermPane
+	stream  *port.PaneStream
+	drawn   [2]int
+	mu      sync.Mutex
+	size    [2]int
+	scrolls termScrolls
+}
+
+// termScrolls are the page's scroll messages the terminal has not been asked for yet: the rows of the scroll messages
+// since the last scroll began, and whether a bottom came among them (the rows before it dropped: the view goes back to
+// the live screen, then by the rows after it). One goroutine carries them out (runScrolls), off the reader, so the
+// messages that come while a scroll is in the terminal make one scroll after it: a burst of a wheel's or a drag's
+// messages is one terminal call with their rows, never a queue of calls, and typing never waits behind a scroll.
+type termScrolls struct {
 	mu     sync.Mutex
-	size   [2]int
+	lines  int
+	bottom bool
+	wake   chan struct{}
+}
+
+// add gathers the scroll message f and wakes runScrolls.
+func (q *termScrolls) add(f ctlReq) {
+	q.mu.Lock()
+	if f.Type == "bottom" {
+		q.lines, q.bottom = 0, true
+	} else {
+		q.lines += f.Lines
+	}
+	q.mu.Unlock()
+	select {
+	case q.wake <- struct{}{}:
+	default:
+	}
+}
+
+// take is what add gathered, and empties it.
+func (q *termScrolls) take() (lines int, bottom bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	lines, bottom = q.lines, q.bottom
+	q.lines, q.bottom = 0, false
+	return lines, bottom
+}
+
+// runScrolls carries out the gathered scrolls in the terminal until ctx ends: bottom first, then the rows.
+func (c *termConn) runScrolls(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-c.scrolls.wake:
+		}
+		lines, bottom := c.scrolls.take()
+		if bottom {
+			c.scroll(ctx, port.ScrollBottom)
+		}
+		if lines != 0 {
+			c.scroll(ctx, lines)
+		}
+	}
 }
 
 // termScrollWait bounds one scroll of the pane.
 const termScrollWait = 5 * time.Second
 
-// scroll carries out the page's scroll message f (scroll: f.Lines rows, bottom: back to the live screen) in the
-// terminal, then sends where the pane's view is after it; a terminal that cannot scroll, or a scroll it refused, is
-// the scroll message's error.
-func (c *termConn) scroll(ctx context.Context, f ctlReq) {
+// scroll scrolls the pane lines rows in the terminal (port.ScrollBottom: back to the live screen), then sends where
+// the pane's view is after it; a terminal that cannot scroll, or a scroll it refused, is the scroll message's error.
+func (c *termConn) scroll(ctx context.Context, lines int) {
 	if c.tp.Scroll == nil {
 		sendScroll(c.ws, scrollMsg{Error: "scrolling is not available on this terminal"})
-		return
-	}
-	lines := f.Lines
-	if f.Type == "bottom" {
-		lines = port.ScrollBottom
-	} else if lines == 0 {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, termScrollWait)

@@ -1,5 +1,5 @@
 // The agent's console on a phone (the android and iphone projects): what is typed on the soft keyboard reaches the
-// pane, the keyboard covers neither the terminal's cursor row nor the prompt box (the header one line meanwhile), the
+// pane, the keyboard resizes the page and covers neither the terminal's cursor row nor the prompt box (the header one line meanwhile), the
 // prompt box is on screen and takes a tap, the Terminal's Full screen gives it the whole screen, and a repaint of the
 // pane reads the terminal's cells once per frame. A soft keyboard's text comes as input events with no key event per
 // letter (insertText); its opening is the viewport shrinking to the screen above it.
@@ -91,9 +91,12 @@ const heights = (page: Page) => page.evaluate(() => {
   return { bar: Math.round(h(".shell > .side")), header: Math.round(h(".agent-console > .ahead")) };
 });
 
-test("Terminal with the keyboard open: the header is one line, the page's bar gone, and the cursor's row is inside the box and on screen", async ({ page, request }) => {
+test("Terminal with the keyboard open: the page lets the keyboard resize it, the header is one line, the page's bar gone, and the cursor's row is inside the box and on screen", async ({ page, request }) => {
   const s = await scripted(request, "keys");
   const input = await openTerm(page, s);
+  expect(await page.locator('meta[name="viewport"]').getAttribute("content"),
+    "Android Chrome's keyboard resizes the page (the layout viewport and 100dvh), not only the visual viewport")
+    .toContain("interactive-widget=resizes-content");
   const rest = await heights(page);
   expect(rest.bar, "the precondition: the page's bar shows with the keyboard closed").toBeGreaterThan(0);
   expect(rest.header, "the precondition: the full header with the keyboard closed").toBeGreaterThan(50);

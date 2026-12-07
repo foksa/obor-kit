@@ -156,11 +156,11 @@ async function fitView(touch = false, init: Partial<Props> = {}) {
 // fitKey is where the view keeps the owner's Fit in this browser ("on" or "off"; none: off).
 const fitKey = "obor.term.fit";
 
-// fitOn is fitView in a browser whose owner turned Fit on before, with obor web saying the terminal can and the first
-// paint served: Fit on at 44×20.
-async function fitOn() {
+// fitOn is fitView (on a touch screen with touch) in a browser whose owner turned Fit on before, with obor web saying
+// the terminal can and the first paint served: Fit on at 44×20.
+async function fitOn(touch = false) {
   localStorage.setItem(fitKey, "on");
-  const v = await fitView();
+  const v = await fitView(touch);
   v.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
   firstPaint(v.sock);
   await step();
@@ -484,7 +484,7 @@ describe("TermView", () => {
     expect(sock.texts(), "a Fit that ended elsewhere refits nothing").toHaveLength(2);
   });
 
-  test("a phone's keyboard or the dock shrinking the box keeps the cursor's row in view and refits nothing", async () => {
+  test("the box shrinking alone (a dock, no viewport resize) keeps the cursor's row in view and refits nothing", async () => {
     const { target, sock, resize, box } = await fitOn();
     let top = 0;
     Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
@@ -494,6 +494,36 @@ describe("TermView", () => {
     expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
     await new Promise((r) => setTimeout(r, 300));
     expect(sock.texts(), "no refit: the pane keeps the view's rows").toEqual(['{"type":"fit","cols":44,"rows":20}']);
+  });
+
+  test("a phone's keyboard keeps the cursor's row in view as keys are typed, and refits once to the box above it: at the window's resize (Android) or the visual viewport's (iOS)", async () => {
+    const vv = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0 });
+    vi.stubGlobal("visualViewport", vv);
+    const { target, sock, resize, box } = await fitOn(true);
+    let top = 0;
+    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
+    target.querySelector("textarea")!.focus();
+    await step();
+    vv.height = window.innerHeight - 340; // the screen above the keyboard
+    for (const rows of [17, 14, 11, 10]) resize(44, rows); // the keyboard's animation: the box shrinks above it
+    expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
+    top = 0; // the box moved off the cursor's row
+    terms[0].data!("x");
+    expect(sock.typed(), "the key typed").toEqual(["x"]);
+    expect(top, "a key typed brings the cursor's row back into the box").toBe(20 * 17 - 10 * 17);
+
+    window.dispatchEvent(new Event("resize")); // Android: the keyboard resized the page
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    expect(sock.texts()[1], "one refit to the box above the keyboard").toBe('{"type":"fit","cols":44,"rows":10}');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "once").toHaveLength(2);
+
+    vv.height = window.innerHeight;
+    resize(44, 20);
+    vv.dispatchEvent(new Event("resize")); // iOS: the keyboard closed, the visual viewport alone says so
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(3), { timeout: 2000 });
+    expect(sock.texts()[2], "one refit to the whole box again").toBe('{"type":"fit","cols":44,"rows":20}');
   });
 
   test("Fit the owner left on comes back after a lost connection's first paint, not when another view holds the pane", async () => {
@@ -635,6 +665,58 @@ describe("TermView", () => {
     canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
     canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(100)], bubbles: true, cancelable: true }));
     expect(terms[0].did, "a tap is the terminal's own").toContain("focus by touch");
+  });
+
+  // linesOf is the rows of each scroll message the socket sent
+  const linesOf = (texts: string[]) => texts.map((m) => (JSON.parse(m) as { lines: number }).lines);
+
+  test("a burst of wheel events sends all its rows, one message per 50 ms at most", async () => {
+    const { target } = await mountView(false);
+    socks[0].open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const canvas = target.querySelector("canvas")!;
+    for (let i = 0; i < 24; i++) {
+      canvas.dispatchEvent(new WheelEvent("wheel", { deltaY: -17, bubbles: true, cancelable: true })); // a row up each
+      vi.advanceTimersByTime(8);
+    }
+    vi.advanceTimersByTime(200);
+    const sent = linesOf(socks[0].texts());
+    expect(sent.reduce((a, b) => a + b, 0), "24 rows back in total").toBe(-24);
+    expect(sent.length, "192 ms of wheel: one message per 50 ms at most").toBeLessThanOrEqual(5);
+  });
+
+  test("a drag released at speed flings on in decaying steps; a touch stops the fling", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const canvas = target.querySelector("canvas")!;
+    const at = (y: number) => ({ clientX: 100, clientY: y }) as Touch;
+    const flick = () => {
+      canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
+      for (let i = 1; i <= 6; i++) {
+        vi.advanceTimersByTime(16);
+        canvas.dispatchEvent(new TouchEvent("touchmove", { touches: [at(100 + 17 * i)], bubbles: true, cancelable: true }));
+      }
+      canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(202)], bubbles: true, cancelable: true }));
+    };
+    flick(); // 17 px rows, a row per 16 ms down: 6 rows back under the finger
+    vi.advanceTimersByTime(60);
+    const lifted = linesOf(socks[0].texts()).reduce((a, b) => a + b, 0);
+    vi.advanceTimersByTime(2000);
+    const all = linesOf(socks[0].texts());
+    expect(all.reduce((a, b) => a + b, 0), "the fling went on back past the finger's 6 rows").toBeLessThan(lifted);
+    expect(all.every((n) => n < 0), "all back").toBe(true);
+    const n = socks[0].texts().length;
+    vi.advanceTimersByTime(2000);
+    expect(socks[0].texts(), "the fling ended").toHaveLength(n);
+
+    flick();
+    vi.advanceTimersByTime(60);
+    canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(300)], bubbles: true }));
+    vi.advanceTimersByTime(50); // the step the fling had gathered before the touch goes at the interval's end
+    const held = socks[0].texts().length;
+    vi.advanceTimersByTime(2000);
+    expect(socks[0].texts(), "a touch stopped the fling").toHaveLength(held);
   });
 
   test("a pane another screen fitted shows its size with Restore, which sends restore; the fitting view's toggle goes off with its line", async () => {

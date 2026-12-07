@@ -4,7 +4,8 @@
   // box's. The view keeps no history of its own (its terminal keeps no scrollback): the terminal owns scrolling. A
   // wheel, or a one-finger drag on a touch screen, on the terminal (where the box itself has nowhere left to move that
   // way) asks obor web to scroll the pane in the terminal (Scroller: the rows gathered, one message at most every
-  // 80 ms), for every viewer of it, the herdr app too, and the stream shows the scrolled view; a full-screen program
+  // 50 ms and none while the socket still holds the last; a drag released at speed flings on a few decaying steps),
+  // for every viewer of it, the herdr app too, and the stream shows the scrolled view; a full-screen program
   // that takes the wheel scrolls its own content. While the terminal says the pane is scrolled back, "↓ Live" at the
   // box's foot brings it back to the live screen. Without Fit the pane keeps its own size: the box is the scroll area,
   // both ways, never scaled, and the page never scrolls.
@@ -19,9 +20,10 @@
   // place. While not live a key typed or pressed says "Not typed: reconnecting" and the key bar is disabled.
   //
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
-  // the room the view has with no dock and no keyboard (fitArea):
-  // a rotation or a window resize refits, a dock or a phone's keyboard does not (the box scrolls to the cursor's row
-  // instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
+  // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
+  // (the window's resize where the keyboard resizes the page, Android's interactive-widget=resizes-content; the visual
+  // viewport's where it does not, iOS) refits once it has settled, to the box above the keyboard; a dock does not (the
+  // box scrolls to the cursor's row instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
   // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
   // released it meanwhile; a Fit ended elsewhere also turns this browser's choice off, so the next view does not fit
   // again. Its line says what else a Fit moves in the terminal's own window, or why this terminal cannot. A pane another screen's Fit holds shows that size with Restore, which releases that Fit.
@@ -30,7 +32,7 @@
   // Enter), Shift+Enter as a new line in the agent's input (never a submit); the key bar (one row that scrolls
   // sideways, shown by default on a touch screen) has the keys a phone's keyboard lacks, the digits and Space only
   // while that keyboard is closed. A phone's keyboard shrinks the box to the screen above it with the cursor's row in
-  // view. The side that takes the keys is outlined. The keys go into the terminal's input box (ghostty-web's textarea),
+  // view, kept there as the cursor moves and on each key typed. The side that takes the keys is outlined. The keys go into the terminal's input box (ghostty-web's textarea),
   // which the view keeps on the cursor's cell, invisible, at 16 px (a smaller font makes iOS zoom the page in on
   // focus); a click or a tap focuses it. A soft keyboard types by edits in that box, with no key event per letter: the
   // view sends each edit as the bytes it stands for (softInput), before ghostty-web's host cancels it unread.
@@ -48,7 +50,7 @@
   import {
     apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
     newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
-    wheelLines, bottomFrame, cacheCells, softInput,
+    wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow,
   } from "../lib/term";
   import type { Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -144,10 +146,12 @@
     send(d);
   }
 
-  // send types data into the pane, while the connection is open: typed bytes go as a binary message
+  // send types data into the pane, while the connection is open: typed bytes go as a binary message, the cursor's row
+  // brought into the box (a phone's keyboard open: the row typed on stays on screen)
   function send(data: string) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(data));
     else note = "Not typed: reconnecting.";
+    keepCursor();
   }
 
   // control sends a control message (a text message: Fit, a new line), while the connection is open
@@ -156,16 +160,14 @@
     else if (msg === newlineFrame) note = "Not typed: reconnecting.";
   }
 
-  // measure is the size in cells that fits the room the view has with no dock and no keyboard (fitArea)
+  // measure is the size in cells that fits the room the view has with no dock, above a phone's keyboard (fitArea)
   function measure() {
     const m = term?.renderer?.getMetrics();
     if (!m) return null;
-    const vv = window.visualViewport;
     const a = fitArea({
       box: { w: box.clientWidth, h: box.clientHeight },
       region: { w: region.clientWidth, h: region.clientHeight },
       dock: dockSide,
-      keyboard: keyboard && vv ? Math.max(0, window.innerHeight - vv.height) : 0,
       keybar: keys && !keyBarShown ? keybarH : 0,
     });
     return fitSize(a.w, a.h, m.width, m.height);
@@ -191,11 +193,12 @@
 
   const fitter = new Fitter(control, measure, fitSaved());
 
-  // the wheel's and the drag's rows go to the terminal as scroll messages (Scroller)
-  const scroller = new Scroller(control);
+  // the wheel's and the drag's rows go to the terminal as scroll messages (Scroller), held while the socket has not
+  // sent the last (a slow link)
+  const scroller = new Scroller(control, scrollEvery, () => Date.now(), () => (ws?.bufferedAmount ?? 0) > 0);
 
   // keepCursor scrolls the box to the cursor's row while the terminal has focus or a dock is there (a phone's keyboard
-  // or the dock took the room below; the pane keeps its rows)
+  // or the dock took the room below)
   function keepCursor() {
     const m = term?.renderer?.getMetrics();
     const y = term?.buffer?.active.cursorY;
@@ -384,12 +387,15 @@
   }
 
   // a touch on the terminal: a one-finger drag scrolls (the box's own scroll while it can move that way, sideways
-  // too; else the pane in the terminal, row by row: Scroller) and never focuses; a tap on a link opens LinkSheet (no focus); with an
+  // too; else the pane in the terminal, row by row: Scroller, flung on at the release's speed: flingSpeed) and never
+  // focuses; a touch stops a fling; a tap on a link opens LinkSheet (no focus); with an
   // open dock a tap does nothing (no keyboard); any other tap is the terminal's own (it focuses)
-  let touchAt: { x: number; y: number; lastY: number; acc: number; mode: "" | "box" | "term" } | null = null;
+  type Drag = { x: number; y: number; lastY: number; acc: number; mode: "" | "box" | "term"; moves: { t: number; y: number }[] };
+  let touchAt: Drag | null = null;
   function touchstart(e: TouchEvent) {
+    scroller.stopFling();
     const t = e.touches[0];
-    touchAt = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY, lastY: t.clientY, acc: 0, mode: "" } : null;
+    touchAt = e.touches.length === 1 && t ? { x: t.clientX, y: t.clientY, lastY: t.clientY, acc: 0, mode: "", moves: [] } : null;
   }
   function touchmove(e: TouchEvent) {
     const t = e.touches[0];
@@ -407,6 +413,9 @@
     const r = dragLines(touchAt.acc, t.clientY - touchAt.lastY, m.height);
     touchAt.acc = r.acc;
     touchAt.lastY = t.clientY;
+    const now = Date.now();
+    touchAt.moves.push({ t: now, y: t.clientY });
+    while (touchAt.moves.length > 1 && now - touchAt.moves[0].t > flingWindow) touchAt.moves.shift();
     scroller.add(r.lines);
   }
 
@@ -420,6 +429,7 @@
     if (!m || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     if (boxScrolls(-e.deltaY, { top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight })) return;
     e.preventDefault();
+    scroller.stopFling();
     const r = wheelLines(wheelAcc, e.deltaY, e.deltaMode, m.height, term?.rows ?? 24);
     wheelAcc = r.acc;
     scroller.add(r.lines);
@@ -428,6 +438,11 @@
     const t = e.changedTouches[0];
     const dragged = touchAt?.mode !== "";
     const tap = touchAt && t && !dragged && Math.abs(t.clientX - touchAt.x) < 10 && Math.abs(t.clientY - touchAt.y) < 10;
+    const cellH = term?.renderer?.getMetrics()?.height;
+    if (touchAt?.mode === "term" && cellH) {
+      const v = flingSpeed(touchAt.moves, Date.now(), cellH);
+      if (v) scroller.fling(v);
+    }
     touchAt = null;
     if (dragged || !tap || !t) {
       e.stopPropagation(); // a drag scrolled: the terminal's handler would focus it (and open the keyboard)
@@ -469,8 +484,8 @@
 
   onMount(async () => {
     full = fullSaved();
-    // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; only the window resizing (a
-    // rotation, a desktop window) refits, once it has settled
+    // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; the window or the visual viewport
+    // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled
     watch = new ResizeObserver((entries) => {
       for (const e of entries) if (e.target === root) wide = root.clientWidth >= besideAt;
       keepCursor();
@@ -479,6 +494,7 @@
     watch.observe(root);
     wide = root.clientWidth >= besideAt;
     window.addEventListener("resize", resized);
+    window.visualViewport?.addEventListener("resize", resized);
     document.addEventListener("visibilitychange", visibility);
     try {
       const g = await import("ghostty-web");
@@ -502,7 +518,7 @@
       t.onData(send);
       t.onCursorMove?.(() => {
         placeInput();
-        if (dock) keepCursor();
+        if (dock || keyboard) keepCursor();
       });
       host.addEventListener("beforeinput", typed, true);
       // a composition's text is typed at its end (ghostty-web's own handler); the box is emptied after, so a phone's
@@ -555,6 +571,7 @@
     scroller.stop();
     watch?.disconnect();
     window.removeEventListener("resize", resized);
+    window.visualViewport?.removeEventListener("resize", resized);
     document.removeEventListener("visibilitychange", visibility);
     // the browser's own full screen was the view's: it ends with the view (the owner's choice is kept)
     if ((document as Document & { fullscreenElement?: Element | null }).fullscreenElement) {
