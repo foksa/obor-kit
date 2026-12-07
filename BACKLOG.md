@@ -27,6 +27,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (T-1923 worker) Each live action-probe set commits ~35 captures per kind and terminal (~104 from T-1923): keep only
+  the captures a test reads.
 - (owner 12-07) Answer by hook works for Claude (T-1918) but is not used: the terminal always shows the question.
   Candidates if that changes: OpenCode's own form reply endpoint (`POST /api/session/:id/form/:formID/reply`, a probe
   whether the plugin can reach it: the TUI form would stay and the web answer with no keys); a Codex question reader
