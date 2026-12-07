@@ -782,24 +782,33 @@ func answeredOf(states []*bool) string {
 	return "[" + strings.Join(out, " ") + "]"
 }
 
-// Unanswered is the first step other than the one shown that reads answered false: none on a read with every other step
-// answered or not known, the shown step never (it is judged by its own rows), the first of two.
+// Unanswered is the first step that reads answered false for the closing action: none on a read with every step
+// answered or not known; the shown step false counts for submit, not for a closing choose or text (they answer it); a
+// step before it counts for each; the first of two.
 func TestDialogReadUnanswered(t *testing.T) {
+	shownFalse := agents.DialogRead{Step: 2, Steps: []agents.ReadStep{{Answered: yes}, {Answered: no}}}
 	for _, c := range []struct {
-		name string
-		read agents.DialogRead
-		want int
+		name, act string
+		read      agents.DialogRead
+		want      int
 	}{
-		{"every other step answered", agents.DialogRead{Step: 3, Steps: []agents.ReadStep{{Answered: yes}, {Answered: yes},
-			{}}}, 0},
-		{"the others not known", agents.DialogRead{Step: 2, Steps: []agents.ReadStep{{}, {Answered: no}}}, 0},
-		{"the shown step alone false", agents.DialogRead{Step: 1, Steps: []agents.ReadStep{{Answered: no},
-			{Answered: yes}}}, 0},
-		{"one before the shown step", agents.DialogRead{Step: 2, Steps: []agents.ReadStep{{Answered: no}, {}}}, 1},
-		{"the first of two", agents.DialogRead{Step: 4, Steps: []agents.ReadStep{{Answered: yes}, {Answered: no},
-			{Answered: no}, {}}}, 2},
+		{"every step answered, submit", agents.ActionSubmit, agents.DialogRead{Step: 3,
+			Steps: []agents.ReadStep{{Answered: yes}, {Answered: yes}, {}}}, 0},
+		{"the others not known, submit", agents.ActionSubmit, agents.DialogRead{Step: 2,
+			Steps: []agents.ReadStep{{}, {Answered: yes}}}, 0},
+		{"the shown step false, submit", agents.ActionSubmit, shownFalse, 2},
+		{"the shown step false, choose", agents.ActionChoose, shownFalse, 0},
+		{"the shown step false, text", agents.ActionText, shownFalse, 0},
+		{"one before the shown step, submit", agents.ActionSubmit, agents.DialogRead{Step: 2,
+			Steps: []agents.ReadStep{{Answered: no}, {}}}, 1},
+		{"one before the shown step, choose", agents.ActionChoose, agents.DialogRead{Step: 2,
+			Steps: []agents.ReadStep{{Answered: no}, {Answered: no}}}, 1},
+		{"one before the shown step, text", agents.ActionText, agents.DialogRead{Step: 2,
+			Steps: []agents.ReadStep{{Answered: no}, {}}}, 1},
+		{"the first of two", agents.ActionSubmit, agents.DialogRead{Step: 4, Steps: []agents.ReadStep{{Answered: yes},
+			{Answered: no}, {Answered: no}, {}}}, 2},
 	} {
-		if got := c.read.Unanswered(); got != c.want {
+		if got := c.read.Unanswered(c.act); got != c.want {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}

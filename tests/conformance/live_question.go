@@ -744,8 +744,9 @@ func actLabel(a agents.QuestionAct) string {
 
 // actWalk opens r's dialog with its prompt and walks r's actions as serve's engine does, each from the read as it is:
 // the read must offer the action (agents.QuestionRead, else a rule fact and the walk stops); a closing action
-// (agents.ActionCloses) while another step reads no answer (DialogRead.Unanswered: the tab marks, else serve's answer
-// record, agents.AnswerRecord, kept after each action that ended where the tab row marks none) sends nothing: a fact
+// (agents.ActionCloses) while a step it does not answer reads no answer (DialogRead.Unanswered: the shown step's rows,
+// the tab marks, else serve's answer record, agents.AnswerRecord, kept after each action that ended where the tab row
+// marks none) sends nothing: a fact
 // when it is r's refused action, a rule fact (the walk stops) otherwise, and r's refused action that is not refused is
 // one too; per key, the rule on the last read (agents.ActionKey; a text with Enter on hc, which types text only with
 // it), sent, then reads every 150 ms until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog
@@ -830,7 +831,7 @@ walk:
 		}
 		step := 0
 		if agents.ActionCloses(f, cur, asked, act.Name) {
-			step = dr.Unanswered()
+			step = dr.Unanswered(act.Name)
 		}
 		switch {
 		case step > 0 && i+1 == r.refused:

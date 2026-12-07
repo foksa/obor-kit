@@ -182,12 +182,14 @@ func stepAnswered(seen ScreenQuestion, at place, steps, step int) *bool {
 	return flag(tabs[step-1].Answered)
 }
 
-// Unanswered is the first step of r (1-based) other than the one shown that reads answered false (0: none): a closing
-// action (ActionCloses) would send the dialog with that question skipped. The step shown is judged by its own rows
-// (stepAnswered), so it never stops it.
-func (r DialogRead) Unanswered() int {
+// Unanswered is the first step of r (1-based) that reads answered false (0: none) for the closing action name
+// (ActionCloses): the action would send the dialog with that question skipped. The step shown (judged by its own rows,
+// stepAnswered) counts unless the action answers it: a closing choose or text gives it its answer, submit (and Enter
+// as submit) gives none.
+func (r DialogRead) Unanswered(name string) int {
+	answers := name == ActionChoose || name == ActionText
 	for i, s := range r.Steps {
-		if i+1 != r.Step && s.Answered != nil && !*s.Answered {
+		if (i+1 != r.Step || !answers) && s.Answered != nil && !*s.Answered {
 			return i + 1
 		}
 	}
