@@ -2,6 +2,7 @@ package agents
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -254,6 +255,44 @@ func readMoved(prev, cur ScreenQuestion, act KeyAction) bool {
 		return false
 	}
 	return true
+}
+
+// SameDecision: now, the read at an action's own send, holds what was, the read the action was chosen on, holds for any
+// decision: the same step and steps, the same review and answered marks and reviewed texts, the same title, the same
+// choices (each row's digit, label and tick, the free row's among them, and the exits), the same free row and own
+// text and box state, the same tabs. The cursor (the highlight row a key itself moves: Cursor, AtSubmit) and pure
+// presentation (the rows' screen places, a text's spacing, a narrow pane's cut with its trailing `…`) are no decision.
+// False: the dialog was edited between the two reads (a press in the terminal), though the next key may be the same.
+func SameDecision(was, now ScreenQuestion) bool {
+	return was.Step == now.Step && was.Steps == now.Steps && was.Answered == now.Answered &&
+		was.Review == now.Review && was.Multi == now.Multi && was.Free == now.Free && was.Open == now.Open &&
+		sameShown(was.Title, now.Title) && sameShown(was.Typed, now.Typed) &&
+		slices.EqualFunc(was.Reviewed, now.Reviewed, sameShown) &&
+		slices.EqualFunc(was.Rows, now.Rows, sameRow) && slices.EqualFunc(was.Exits, now.Exits, sameRow) &&
+		slices.EqualFunc(was.Tabs, now.Tabs, func(a, b QuestionTab) bool {
+			return a.Answered == b.Answered && a.Review == b.Review && sameShown(a.Label, b.Label)
+		})
+}
+
+// sameRow: two reads' rows are one choice (their screen places aside).
+func sameRow(a, b QuestionRow) bool {
+	return a.Digit == b.Digit && a.Ticked == b.Ticked && sameShown(a.Label, b.Label)
+}
+
+// sameShown: two reads draw the same text, their spaces collapsed, a cut one (a trailing `…`) a non-empty prefix of
+// the other.
+func sameShown(a, b string) bool {
+	a, b = strings.Join(strings.Fields(a), " "), strings.Join(strings.Fields(b), " ")
+	ca, cutA := strings.CutSuffix(a, "…")
+	cb, cutB := strings.CutSuffix(b, "…")
+	ca, cb = strings.TrimSpace(ca), strings.TrimSpace(cb)
+	switch {
+	case !cutA && !cutB:
+		return a == b
+	case ca == "" || cb == "":
+		return false
+	}
+	return (cutA && strings.HasPrefix(cb, ca)) || (cutB && strings.HasPrefix(ca, cb))
 }
 
 // typedIs: the own text a read shows is text, as a screen draws it (its spaces collapsed; a narrow pane's cut, a

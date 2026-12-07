@@ -290,3 +290,48 @@ func TestQuestionWalkable(t *testing.T) {
 		}
 	}
 }
+
+// SameDecision ignores the cursor, the rows' screen places and a narrow pane's cut, and sees a step, a tick, an own
+// text, the box, a row's label and a tab's mark change.
+func TestSameDecision(t *testing.T) {
+	t.Parallel()
+	was := agents.ScreenQuestion{Step: 2, Steps: 2, Title: "Which fruits do you like?", Multi: true, Free: 4, Cursor: 1,
+		Rows: []agents.QuestionRow{{Digit: 1, Label: "Apple", Ticked: true, Row: 3}, {Digit: 2, Label: "Banana", Row: 5},
+			{Digit: 3, Label: "Cherry", Row: 7}, {Digit: 4, Label: "Type something", Row: 9}},
+		Tabs: []agents.QuestionTab{{Label: "Colour", Answered: true}, {Label: "Fruits"}, {Label: "Submit", Review: true}}}
+	if !agents.SameDecision(was, was) {
+		t.Fatal("precondition: a read is not the same decision as itself")
+	}
+	edit := func(fn func(*agents.ScreenQuestion)) agents.ScreenQuestion {
+		q := was
+		q.Rows = append([]agents.QuestionRow(nil), was.Rows...)
+		q.Tabs = append([]agents.QuestionTab(nil), was.Tabs...)
+		fn(&q)
+		return q
+	}
+	for _, c := range []struct {
+		name string
+		edit func(*agents.ScreenQuestion)
+		same bool
+	}{
+		{"the cursor moved", func(q *agents.ScreenQuestion) { q.Cursor = 0; q.AtSubmit = true }, true},
+		{"drawn a row lower", func(q *agents.ScreenQuestion) {
+			for i := range q.Rows {
+				q.Rows[i].Row++
+			}
+		}, true},
+		{"a narrow pane's cut", func(q *agents.ScreenQuestion) { q.Title = "Which fruits do…"; q.Rows[1].Label = "Ban…" },
+			true},
+		{"another step", func(q *agents.ScreenQuestion) { q.Step = 1 }, false},
+		{"a tick toggled", func(q *agents.ScreenQuestion) { q.Rows[1].Ticked = true }, false},
+		{"the free row's tick", func(q *agents.ScreenQuestion) { q.Rows[3].Ticked = true }, false},
+		{"an own text typed", func(q *agents.ScreenQuestion) { q.Typed = "Kiwi"; q.Rows[3].Label = "Kiwi" }, false},
+		{"the box opened", func(q *agents.ScreenQuestion) { q.Open = true }, false},
+		{"a cut that is not a prefix", func(q *agents.ScreenQuestion) { q.Rows[1].Label = "Bla…" }, false},
+		{"a tab marked answered", func(q *agents.ScreenQuestion) { q.Tabs[1].Answered = true }, false},
+	} {
+		if got := agents.SameDecision(was, edit(c.edit)); got != c.same {
+			t.Errorf("%s: SameDecision = %v, want %v", c.name, got, c.same)
+		}
+	}
+}

@@ -34,7 +34,7 @@ type paneReader interface {
 }
 
 // errMoved is a walk's check refusing an action: the screen at the action's own read is no longer the one the action
-// was decided on.
+// was decided on (another decision on it, agents.SameDecision, or another next action).
 var errMoved = errors.New("the dialog moved since the screen was read")
 
 // answerQuestion is answer's call with a question (c.Question; admitted, its pane proven as w, r the terminal that
@@ -389,8 +389,10 @@ func (wk walk) next(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
 
 // run walks the dialog from seen toward the walk's goal, within wire.AnswerWalkBound: per action, the goal's rule on
 // the last read (formGoal: agents.NextKey from the first question, untouched; actionGoal: agents.ActionKey from the
-// read as it is), sent through the Answerer, whose check is the same rule on its own read (so the pane's blocked
-// status and the frame are proved again at the key: a press in the terminal since the last read stops the walk); then
+// read as it is), sent through the Answerer, whose check is its own read holding the same decisions as the read the
+// action was chosen on (agents.SameDecision: step, ticks, own text, free row, choices; the cursor aside) and the same
+// rule naming the same action on it (so the pane's blocked status and the frame are proved again at the key: a press
+// in the terminal since the last read stops the walk, even one that leaves the next key as it was); then
 // the screen read every walkPoll until the action took (the goal's took: the same action is never sent twice on one
 // read, a stale read only waits), the pane leaves blocked or shows another dialog, or walkWait passes. An action after
 // the first that Answer refuses because the pane is not blocked, with the dialog still on screen, waits for the pane to
@@ -411,13 +413,17 @@ func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, w
 		case sent == walkActions:
 			return sent, g.why(fmt.Sprintf("%d actions went out and the dialog is still up", walkActions)), nil
 		}
+		was := cur
 		check := func(_ port.Pane, screen func() (string, error)) error {
 			text, err := screen()
 			if err != nil {
 				return err
 			}
 			now, ok := agents.QuestionOnScreen(wk.k, text)
-			if again, same := wk.next(now); !ok || !same || again != act {
+			if !ok || !agents.SameDecision(was, now) {
+				return errMoved
+			}
+			if again, same := wk.next(now); !same || again != act {
 				return errMoved
 			}
 			return nil

@@ -318,10 +318,14 @@ func TestAnswerActionPartial(t *testing.T) {
 // pressBetween makes a press in the terminal between the walk's first and second key: once the first key went out and
 // the walk's poll read the pane (and then its screen, the frame the key left), the next read of the pane (the second
 // key's own read) finds the screen at frame, so that key's check sees a dialog other than the one it was decided on.
-func pressBetween(r *loopRig, frame testkit.Frame) {
+func pressBetween(r *loopRig, frame testkit.Frame) { pressAfter(r, 1, frame) }
+
+// pressAfter is pressBetween after the walk's sends-th send (a key or a write) instead of its first.
+func pressAfter(r *loopRig, sends int, frame testkit.Frame) {
 	panes := 0
 	r.tt.Before(func(c testkit.Call) error {
-		if c.Op != testkit.OpPane || c.Pane != "w1:p6" || len(r.tt.Calls(testkit.OpKeys)) != 1 {
+		if c.Op != testkit.OpPane || c.Pane != "w1:p6" ||
+			len(r.tt.Calls(testkit.OpKeys))+len(r.tt.Calls(testkit.OpWrite)) != sends {
 			return nil
 		}
 		if panes++; panes == 2 {
@@ -369,4 +373,74 @@ func TestAnswerPressBetweenKeysIsPartial(t *testing.T) {
 			}
 		})
 	})
+}
+
+// edited is probe capture name as a frame with old replaced by new once (the owner's edit in the terminal).
+func edited(t *testing.T, name, old, new string) testkit.Frame {
+	t.Helper()
+	f := probeFrame(t, name, "")
+	if strings.Count(f.Screen, old) != 1 {
+		t.Fatalf("precondition: %s holds %q %d times; want once", name, old, strings.Count(f.Screen, old))
+	}
+	f.Screen = strings.Replace(f.Screen, old, new, 1)
+	return f
+}
+
+// An edit in the terminal between two of the walk's keys ends it partial, the next key never sent, though that key is
+// the one the walk would send anyway: a tick toggled between two Downs of Claude's submit (RV-352's probe), an own text
+// typed between two Downs of next, and the own text's tick taken off between the form's write and its Down.
+func TestAnswerEditBetweenKeysIsPartial(t *testing.T) {
+	t.Parallel()
+	steps := []string{"claude-act-5-text-text6-enter.txt", "claude-act-6-submit-down.txt",
+		"claude-act-7-submit-down.txt", "claude-act-8-submit-down.txt", "claude-act-9-submit-down.txt",
+		"claude-act-10-submit-enter.txt", "claude-act-11-submit-enter.txt=idle"}
+	for _, c := range []struct {
+		name   string
+		frames func(*testing.T) []testkit.Frame
+		sends  int
+		edit   func(*testing.T) testkit.Frame
+		walk   func(*loopRig) (string, error)
+		reply  string
+		sent   string
+	}{
+		{"a tick toggled between Downs of submit", func(t *testing.T) []testkit.Frame {
+			return probeFrames(t, steps...)
+		}, 1, func(t *testing.T) testkit.Frame {
+			return edited(t, "claude-act-6-submit-down.txt", "❯ 2. [ ] Banana", "❯ 2. [✔] Banana")
+		}, func(r *loopRig) (string, error) {
+			return r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit})
+		}, "PARTIAL pj-rev (submit): submit stopped: action 2 (down) was not sent: the dialog moved since the screen " +
+			"was read", "keys down"},
+		{"a typed text between Downs of next", func(t *testing.T) []testkit.Frame {
+			return probeFrames(t, steps...)
+		}, 1, func(t *testing.T) testkit.Frame {
+			return edited(t, "claude-act-6-submit-down.txt", "  4. [ ] Type something", "  4. [✔] Kiwi")
+		}, func(r *loopRig) (string, error) {
+			return r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionNext})
+		}, "PARTIAL pj-rev (next): next stopped: action 2 (down) was not sent: the dialog moved since the screen was read",
+			"keys down"},
+		{"the form: a tick changed on the second question", claudeWalk, 4, func(t *testing.T) testkit.Frame {
+			return edited(t, "claude-keys-4-text.txt", "❯ 4. [✔] Kiwi", "❯ 4. [ ] Kiwi")
+		}, func(r *loopRig) (string, error) {
+			return r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi)
+		}, "PARTIAL pj-rev (question toolu_q): not all answers went in: action 5 (down) at question 2 was not sent: the " +
+			"dialog moved since the screen was read", "keys 2 | keys 1 | keys 3 | write Kiwi"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, "claude", colourFruits("toolu_q"), c.frames(t)...)
+				pressAfter(r, c.sends, c.edit(t))
+				if reply, err := c.walk(r); err != nil || reply != c.reply {
+					t.Fatalf("walk: %q, %v; want %q", reply, err, c.reply)
+				}
+				if s := strings.Join(r.sentInto("w1:p6"), " | "); s != c.sent {
+					t.Errorf("sent into w1:p6: %q; want %q", s, c.sent)
+				}
+				if f := r.ownerAnswers(); len(f) != 1 || f[0].Outcome != wire.AnswerPartial || f[0].Reply != c.reply {
+					t.Errorf("owner.answer facts %+v; want one partial with the reply", f)
+				}
+			})
+		})
+	}
 }
