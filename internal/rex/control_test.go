@@ -121,28 +121,27 @@ const (
 
 // Scroll goes to the program by the modes method: SGR mouse reports on, the wheel (shellpane.Wheel at the middle of
 // the size method's rows) typed by the write method; the alternate screen without them, `rex send-key`
-// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing. A
-// scroll that would reach the program is input: with mayInput false it is refused after the modes read
-// (port.InputRefused), with no write or key, and ScrollBottom still calls nothing.
+// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing. The
+// rule each branch needs (the wheel view, the pages input) is TestScrollRule's.
 func TestScroll(t *testing.T) {
 	cl, setModes, calls := modesRex(t)
 	ctx := context.Background()
 	setModes("alternate", 1049, 1002, 1006)
-	if _, err := cl.Scroll(ctx, "block:b", -6, true); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, true); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatal(err)
 	}
 	setModes("alternate", 1049, 1002) // mouse reports, but not SGR's
-	if _, err := cl.Scroll(ctx, "block:b", -3, true); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", -3, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a full-screen program with no SGR mouse reports = %v", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", 3, true); err != nil {
+	if _, err := cl.Scroll(ctx, "block:b", 3, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatal(err)
 	}
 	setModes("primary")
-	if _, err := cl.Scroll(ctx, "block:b", -1, true); err == nil || !strings.Contains(err.Error(), "not available") {
+	if _, err := cl.Scroll(ctx, "block:b", -1, port.ScrollRule{Control: true, Input: true}); err == nil || !strings.Contains(err.Error(), "not available") {
 		t.Errorf("Scroll of a shell = %v, want a refusal that says scrolling is not available", err)
 	}
 	want := []string{resolveCall, modesCall,
@@ -157,25 +156,40 @@ func TestScroll(t *testing.T) {
 	}
 }
 
-// A scroll that would reach the program is input: with mayInput false the modes read still happens (it is a read) and
-// nothing is written or sent as a key, the refusal port.InputRefused.
-func TestScrollInputRefused(t *testing.T) {
+// The branch a scroll would send says which permission it needs: the wheel is view, so web.control alone sends it (a
+// view-only role's scroll too); PageUp/PageDown are input, refused under the role rule. With web.control off the wheel
+// is refused too. A refusal comes after the modes read (it is a read) and nothing is written or sent as a key;
+// ScrollBottom sends nothing.
+func TestScrollRule(t *testing.T) {
 	cl, setModes, calls := modesRex(t)
 	ctx := context.Background()
 	setModes("alternate", 1049, 1002, 1006)
-	if _, err := cl.Scroll(ctx, "block:b", -6, false); !errors.Is(err, port.InputRefused) {
-		t.Errorf("the wheel with input refused = %v, want port.InputRefused", err)
+	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{Control: true}); err != nil {
+		t.Fatalf("the wheel with web.control on = %v, want it sent", err)
+	}
+	writeWheel := `api call com.superlogical.terminal.write {"args":{"data":"\u001b[\u003c64;1;20M\u001b[\u003c64;1;20M"},"block_id":"block:b","session_id":"s1"}`
+	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
 	}
 	setModes("alternate", 1049, 1002)
-	if _, err := cl.Scroll(ctx, "block:b", 3, false); !errors.Is(err, port.InputRefused) {
-		t.Errorf("PageDown with input refused = %v, want port.InputRefused", err)
+	if _, err := cl.Scroll(ctx, "block:b", 3, port.ScrollRule{Control: true}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("PageDown without the role's input = %v, want port.InputRefused", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, false); err != nil {
-		t.Errorf("ScrollBottom with input refused = %v, want nothing sent", err)
+	if _, err := cl.Scroll(ctx, "block:b", 3, port.ScrollRule{Control: true, Input: true}); err != nil {
+		t.Fatalf("PageDown with the role's input = %v, want it sent", err)
 	}
-	want := []string{resolveCall, modesCall, resolveCall, modesCall}
+	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, port.ScrollRule{}); err != nil {
+		t.Errorf("ScrollBottom with web.control off = %v, want nothing sent", err)
+	}
+	want := []string{
+		resolveCall, modesCall,
+		`api call com.superlogical.terminal.size {"args":{},"block_id":"block:b","session_id":"s1"}`, writeWheel,
+		resolveCall, modesCall,
+		resolveCall, modesCall,
+		resolveCall, modesCall, `send-key -s s1 -b block:b pagedown`,
+	}
 	if got := calls(); !slices.Equal(got, want) {
-		t.Errorf("calls %q, want the resolve and modes reads alone: nothing written or sent as a key", got)
+		t.Errorf("calls %q,\nwant %q", got, want)
 	}
 }
 

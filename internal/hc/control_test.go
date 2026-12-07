@@ -173,28 +173,27 @@ func TestWriteBarePaste(t *testing.T) {
 // Scroll goes to the program by the modes the first paint leaves on: SGR mouse reports on, the wheel (shellpane.Wheel
 // at the middle of its rows) in one DATA of an attach at the terminal's own size; the alternate screen
 // without them, PageUp or PageDown; the primary screen (a shell), refused before sending. ScrollBottom sends nothing.
-// A scroll that would reach the program is input: with mayInput false it is refused before sending (port.InputRefused),
-// nothing typed, and ScrollBottom still goes.
+// The rule each branch needs (the wheel view, the pages input) is TestScrollRule's.
 func TestScroll(t *testing.T) {
 	const reset = "\x1b[?1049l\x1b[?1000l\x1b[?1006l\x1b[H\x1b[2J"
 	core := agentCore(&hc.Status{State: "idle", App: "claude-code"})
 	core.Update("t1", func(r *hc.Record) { r.Cols, r.Rows = 120, 40 })
 	c := core.Client()
 	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1000h\x1b[?1006h> ")
-	if _, err := c.Scroll(ctx, "t1", -6, true); err != nil {
+	if _, err := c.Scroll(ctx, "t1", -6, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
 	}
-	if _, err := c.Scroll(ctx, "t1", 1, true); err != nil {
+	if _, err := c.Scroll(ctx, "t1", 1, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Scroll(ctx, "t1", port.ScrollBottom, true); err != nil {
+	if _, err := c.Scroll(ctx, "t1", port.ScrollBottom, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatal(err)
 	}
 	core.SetScreen("t1", reset+"\x1b[?1049h> ")
-	if _, err := c.Scroll(ctx, "t1", -3, true); err != nil {
+	if _, err := c.Scroll(ctx, "t1", -3, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a full-screen program with no mouse reports = %v", err)
 	}
-	if _, err := c.Scroll(ctx, "t1", 3, true); err != nil {
+	if _, err := c.Scroll(ctx, "t1", 3, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatal(err)
 	}
 	want := []string{shellpane.Wheel(-6, 40), shellpane.Wheel(1, 40), "\x1b[5~", "\x1b[6~"}
@@ -205,7 +204,7 @@ func TestScroll(t *testing.T) {
 		t.Errorf("sizing viewers did %q; want an attach at the terminal's own size and its close per scroll", got)
 	}
 	core.SetScreen("t1", reset+"$ ")
-	if _, err := c.Scroll(ctx, "t1", -1, true); !port.Unsent(err) || !strings.Contains(err.Error(), "not available") {
+	if _, err := c.Scroll(ctx, "t1", -1, port.ScrollRule{Control: true, Input: true}); !port.Unsent(err) || !strings.Contains(err.Error(), "not available") {
 		t.Errorf("Scroll of a shell = %v, want a refusal before sending that says scrolling is not available", err)
 	}
 	if got := core.Typed("t1"); len(got) != len(want) {
@@ -213,27 +212,36 @@ func TestScroll(t *testing.T) {
 	}
 }
 
-// A scroll that would send the program the wheel or PageUp/PageDown is input: with mayInput false it is refused before
-// sending, nothing typed, where the pane's own scrollback could not move; ScrollBottom still sends nothing and is no
-// input.
-func TestScrollInputRefused(t *testing.T) {
+// The branch a scroll would send says which permission it needs: the wheel is view, so web.control alone sends it (a
+// view-only role's scroll too); PageUp/PageDown are input, refused under the role rule. With web.control off the wheel
+// is refused too. Every refusal is before sending, nothing typed; ScrollBottom still sends nothing.
+func TestScrollRule(t *testing.T) {
 	const reset = "\x1b[?1049l\x1b[?1000l\x1b[?1006l\x1b[H\x1b[2J"
 	core := agentCore(&hc.Status{State: "idle", App: "claude-code"})
 	core.Update("t1", func(r *hc.Record) { r.Cols, r.Rows = 120, 40 })
 	c := core.Client()
 	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1000h\x1b[?1006h> ")
-	if _, err := c.Scroll(ctx, "t1", -6, false); !errors.Is(err, port.InputRefused) {
-		t.Errorf("the wheel with input refused = %v, want port.InputRefused", err)
+	if _, err := c.Scroll(ctx, "t1", -6, port.ScrollRule{Control: true}); err != nil {
+		t.Errorf("the wheel with web.control on = %v, want it sent", err)
+	}
+	if got, want := core.Typed("t1"), []string{shellpane.Wheel(-6, 40)}; !slices.Equal(got, want) {
+		t.Errorf("typed %q, want the wheel %q", got, want)
+	}
+	if _, err := c.Scroll(ctx, "t1", -6, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
 	}
 	core.SetScreen("t1", reset+"\x1b[?1049h> ")
-	if _, err := c.Scroll(ctx, "t1", 3, false); !errors.Is(err, port.InputRefused) {
-		t.Errorf("PageDown with input refused = %v, want port.InputRefused", err)
+	if _, err := c.Scroll(ctx, "t1", 3, port.ScrollRule{Control: true}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("PageDown without the role's input = %v, want port.InputRefused", err)
 	}
-	if _, err := c.Scroll(ctx, "t1", port.ScrollBottom, false); err != nil {
-		t.Errorf("ScrollBottom with input refused = %v, want nothing sent", err)
+	if _, err := c.Scroll(ctx, "t1", 3, port.ScrollRule{Control: true, Input: true}); err != nil {
+		t.Errorf("PageDown with the role's input = %v, want it sent", err)
 	}
-	if got := core.Typed("t1"); len(got) != 0 {
-		t.Errorf("typed %q, want nothing: every write was refused before sending", got)
+	if _, err := c.Scroll(ctx, "t1", port.ScrollBottom, port.ScrollRule{}); err != nil {
+		t.Errorf("ScrollBottom with web.control off = %v, want nothing sent", err)
+	}
+	if got := core.Typed("t1"); len(got) != 2 {
+		t.Errorf("typed %q, want the wheel and PageDown alone: every other write was refused before sending", got)
 	}
 }
 
