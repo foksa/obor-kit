@@ -4,16 +4,30 @@ package web
 // pane as the terminal draws it (the terminal's raw stream, port.PaneStreamer: a first paint, then live bytes) and
 // types what the page sends into the pane through the terminal's own send path (SendKeys and Write: the keys a
 // terminal emulator's input encodes, the text between them, and a paste as one text with its newlines). It is a
-// write, so it is taken as the other agent writes are: only from the page itself (sameOrigin's Origin check; a page
-// on another origin can open a WebSocket) and only while the project's web.control is on (disabled, 403). Each
-// connection is one stream: a page that lost it connects again and gets a fresh first paint.
+// write, so it is taken as the other agent writes are: only from the page itself (sameOrigin's Origin check, 403
+// before the handshake: a page on another origin can open a WebSocket) and only while the project's web.control is
+// on. Each connection is one stream: a page that lost it connects again and gets a fresh first paint.
+//
+// A browser gives the page neither the status nor the body of a refused handshake, so after the Origin check every
+// refusal is an accepted socket that sends {"type":"end","code":"...","error":"..."} and closes: no project
+// (no_project), no agent (no_agent), web.control off (disabled), a config that does not load or no terminal stream
+// (unreadable), and the pane's refusals as the screen read gives them (no_agent, not_identified, unreadable).
 //
 // The server's messages: a text message {"type":"paint","repaint":bool,"cols":n,"rows":n} before bytes that redraw the
 // whole screen (repaint: the page resets its terminal first) or come with a new size (0: unchanged), a binary message
-// of the pane's bytes, and {"type":"end","error":"..."} when the stream ended, before the close. The page's messages,
-// text or binary, are the bytes its terminal emulator encoded for what was typed or pasted; a refused write is
-// {"type":"error","error":"..."}, and the connection stays. web.control is read again before each message: off, or a
-// config that does not load, and the message is refused, nothing typed, with an end message and the close.
+// of the pane's bytes, and {"type":"end","code":"...","error":"..."} when the stream ended (no code) or the socket was
+// refused, before the close. The page's messages, text or binary, are the bytes its terminal emulator encoded for what
+// was typed or pasted; a refused write is {"type":"error","error":"..."}, and the connection stays. web.control is
+// read again before each message: off, or a config that does not load, and the message is refused, nothing typed,
+// with an end message (disabled, unreadable) and the close. The server pings every 20 s and closes on no pong within
+// 10 s (a page asleep or gone: its Fit ends with the connection).
+//
+// Who may type (the role table, typeRefusal): the agent's row is read at the upgrade, and its class kept for the
+// connection. A text, a paste and a new line go only where the row can be prompted (lead, role, drive), which takes
+// every key too; a lane worker takes only a dialog's keys (port.AnswerKey) and only while serve's status, read at most
+// 1 s before, says it is blocked; the integrator's terminal is view only. While a keys-face walk this obor web sent
+// holds the agent (walkMark) typed bytes are refused, not queued: "the page is answering". A dialog key typed alone
+// wakes the agent's streams (answerNudge), at most once per 250 ms, so the keys face reads the step it moved to.
 //
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
@@ -37,11 +51,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode/utf8"
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/project"
 	"obor/internal/terminal"
 )
 
@@ -68,13 +84,28 @@ type termMsg struct {
 	Repaint bool   `json:"repaint,omitempty"`
 	Cols    int    `json:"cols,omitempty"`
 	Rows    int    `json:"rows,omitempty"`
+	Code    string `json:"code,omitempty"`
 	Error   string `json:"error,omitempty"`
 }
 
-// termAPI is the terminal view's WebSocket. Before the upgrade, as an HTTP refusal: a request that is no WebSocket
-// handshake (bad_request), an Origin that is not the page's (403), no project or agent, web.control off (disabled,
-// 403), a config that does not load or no terminal stream (unreadable), and the pane's refusals as the screen read
-// gives them (no_agent, not_identified, unreadable).
+// termEnd is why the terminal view's socket closes: the end message's code ("": the stream ended) and line.
+type termEnd struct{ code, why string }
+
+func (e *termEnd) Error() string { return e.why }
+
+// wsEnd sends e as the end message, then closes the socket.
+func wsEnd(ws *wsConn, e *termEnd) {
+	b, _ := json.Marshal(termMsg{Type: "end", Code: e.code, Error: e.why})
+	_ = ws.write(wsText, b)
+	ws.close(1000, "")
+}
+
+// The server's keepalive (D13): a ping every termPingEvery, the socket closed when no pong came termPongWait after it.
+const termPingEvery, termPongWait = 20 * time.Second, 10 * time.Second
+
+// termAPI is the terminal view's WebSocket. Refused before the handshake, as HTTP: a request that is no WebSocket
+// handshake (bad_request) and an Origin that is not the page's (403); every other refusal is an end message on the
+// accepted socket (termOpen).
 func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	if !wsUpgrade(r) {
 		refuseV1(w, http.StatusBadRequest, codeBadRequest, termPath+" is a WebSocket: open it with Upgrade: websocket")
@@ -84,40 +115,21 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, "Origin "+strconv.Quote(o)+" is not this page's (http://"+r.Host+")")
 		return
 	}
-	p, ok := s.projectV1(w, r)
-	if !ok {
-		return
-	}
-	agent := r.URL.Query().Get("agent")
-	if agent == "" {
-		refuseV1(w, http.StatusBadRequest, wire.PromptNoAgent, "missing agent")
-		return
-	}
-	cfg, err := config.Load(p.Root)
+	ws, err := wsAccept(w, r)
 	if err != nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, fmt.Sprintf("%s: %v", p.Name, err))
-		return
-	}
-	if !cfg.WebControlOn() {
-		refuseV1(w, http.StatusForbidden, wire.Disabled, fmt.Sprintf("term: obor web may not type into %s while "+
-			`web.control is off (set web.control: "on" in .obor/config.json)`, agent))
-		return
-	}
-	if s.Term == nil {
-		refuseV1(w, http.StatusServiceUnavailable, codeUnreadable, "obor web has no terminal stream")
+		refuseV1(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	tp, err := s.Term(ctx, p.Root, agent)
+	agent := r.URL.Query().Get("agent")
+	p, tp, err := s.termOpen(ctx, r.URL.Query().Get("project"), agent)
 	if err != nil {
-		refuseScreen(w, err)
-		return
-	}
-	ws, err := wsAccept(w, r)
-	if err != nil {
-		tp.Stream.Close()
-		refuseV1(w, http.StatusBadRequest, codeBadRequest, err.Error())
+		var e *termEnd
+		if !errors.As(err, &e) {
+			e = &termEnd{codeUnreadable, err.Error()}
+		}
+		wsEnd(ws, e)
 		return
 	}
 	key := fitKey(p.Root, tp.Pane)
@@ -130,33 +142,47 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.sendFit(fitEvent{})
+	role := &termRole{agent: agent, now: time.Now, read: func(ctx context.Context) (AgentRow, *Unavailable) {
+		read, err := s.rowsRead(ctx, p.Root)
+		return agentState(read, err, agent, time.Now().Unix())
+	}}
+	role.load(ctx) // the class at the upgrade; a read that fails is taken again at the first typed message
 	go func() {
 		defer cancel()
 		in := &termInput{c: tp.Control, pane: tp.Pane}
+		var nudged time.Time
 		for {
 			op, msg, err := ws.read()
 			if err != nil {
 				return
 			}
 			pasteMax, refused := termControl(p.Root, p.Name, agent)
-			if refused != "" {
-				b, _ := json.Marshal(termMsg{Type: "end", Error: refused})
-				_ = ws.write(wsText, b)
+			if refused != nil {
+				wsEnd(ws, refused)
 				return
 			}
 			f, ctl := ctlOf(op, msg)
-			switch {
-			case ctl && f.Type == "newline":
-				err = tp.Control.SendKeys(ctx, tp.Pane, port.KeyNewline)
-			case ctl:
+			if ctl && f.Type != "newline" {
 				if err := s.termFit(key, v, c, f); err != nil {
 					e := s.fits.state(key, v)
 					e.Why = err.Error()
 					c.sendFit(e)
 				}
 				continue
-			default:
-				err = in.typeMsg(ctx, msg, pasteMax)
+			}
+			ss, over := []stroke{{Keys: []string{port.KeyNewline}}}, error(nil)
+			if !ctl {
+				ss, over = in.take(msg)
+			}
+			if why := s.typeRefusal(ctx, role, p.Root, ss); why != "" {
+				in.pending = nil
+				err = errors.New(why)
+			} else if err = in.typeAll(ctx, ss, pasteMax); err == nil {
+				err = over
+				if dialogKeyAlone(ss) && time.Since(nudged) >= termNudgeEvery {
+					s.answered.nudge(p.Root, agent)
+					nudged = time.Now()
+				}
 			}
 			if err != nil {
 				b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
@@ -164,11 +190,28 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+	pingEvery, pongWait := s.termPing()
+	ping := time.NewTicker(pingEvery)
+	defer ping.Stop()
+	var pinged time.Time
+	var pongBy <-chan time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			ws.close(1000, "")
 			return
+		case <-ping.C:
+			pinged = time.Now()
+			if ws.write(wsPing, nil) != nil {
+				return
+			}
+			pongBy = time.After(pongWait)
+		case <-pongBy:
+			pongBy = nil
+			if !ws.pongSince(pinged) {
+				ws.close(1001, "no pong")
+				return
+			}
 		case e := <-v.ev:
 			c.sendFit(e)
 			if !c.reattach(ctx, [2]int{e.Cols, e.Rows}) {
@@ -180,9 +223,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				if err := c.stream.Err(); err != nil {
 					why = err.Error()
 				}
-				b, _ := json.Marshal(termMsg{Type: "end", Error: why})
-				_ = ws.write(wsText, b)
-				ws.close(1000, "")
+				wsEnd(ws, &termEnd{why: why})
 				return
 			}
 			if ch.Cols > 0 {
@@ -235,9 +276,7 @@ func (c *termConn) reattach(ctx context.Context, held [2]int) bool {
 	}
 	st, err := c.tp.AttachAt(ctx, held[0], held[1])
 	if err != nil {
-		b, _ := json.Marshal(termMsg{Type: "end", Error: "the stream did not open again at the new size: " + err.Error()})
-		_ = c.ws.write(wsText, b)
-		c.ws.close(1000, "")
+		wsEnd(c.ws, &termEnd{why: "the stream did not open again at the new size: " + err.Error()})
 		return false
 	}
 	c.stream.Close()
@@ -314,21 +353,170 @@ func (s *Server) termFit(key string, v *viewer, c *termConn, f ctlReq) error {
 }
 
 // termControl is the project's config at root, read now, on typing into agent's pane: the longest paste its terminal
-// takes whole (terminal.Descriptor.PromptMax; 0: none known), or why nothing may be typed (web.control off, or a
-// config that does not load).
-func termControl(root, name, agent string) (pasteMax int, refused string) {
+// takes whole (terminal.Descriptor.PromptMax; 0: none known), or why nothing may be typed, as the end message
+// (web.control off: disabled; a config that does not load: unreadable).
+func termControl(root, name, agent string) (pasteMax int, refused *termEnd) {
 	cfg, err := config.Load(root)
 	if err != nil {
-		return 0, fmt.Sprintf("%s: %v: nothing typed, the terminal is closed", name, err)
+		return 0, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v: nothing typed, the terminal is closed", name, err)}
 	}
 	if !cfg.WebControlOn() {
-		return 0, fmt.Sprintf("web.control is off: obor web may not type into %s; nothing typed, the terminal is "+
-			"closed", agent)
+		return 0, &termEnd{wire.Disabled, fmt.Sprintf("web.control is off: obor web may not type into %s; nothing "+
+			"typed, the terminal is closed", agent)}
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
 		pasteMax = t.PromptMax
 	}
-	return pasteMax, ""
+	return pasteMax, nil
+}
+
+// termOpen is the pane of agent in the project named name, opened for the terminal view (Server.Term, bound to ctx),
+// or the refusal as its end message (termEnd): no project or one obor does not register (no_project), no agent
+// (no_agent), a config that does not load (unreadable), web.control off (disabled), no terminal stream (unreadable),
+// and the pane's refusals as the screen read gives them (screenCode: no_agent, not_identified, unreadable).
+func (s *Server) termOpen(ctx context.Context, name, agent string) (project.Project, TermPane, error) {
+	p, missing := s.projectNamed(name)
+	if missing != "" {
+		return p, TermPane{}, &termEnd{codeNoProject, missing}
+	}
+	if agent == "" {
+		return p, TermPane{}, &termEnd{wire.PromptNoAgent, "missing agent"}
+	}
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		return p, TermPane{}, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v", p.Name, err)}
+	}
+	if !cfg.WebControlOn() {
+		return p, TermPane{}, &termEnd{wire.Disabled, fmt.Sprintf("term: obor web may not type into %s while "+
+			`web.control is off (set web.control: "on" in .obor/config.json)`, agent)}
+	}
+	if s.Term == nil {
+		return p, TermPane{}, &termEnd{codeUnreadable, "obor web has no terminal stream"}
+	}
+	tp, err := s.Term(ctx, p.Root, agent)
+	if err != nil {
+		return p, TermPane{}, &termEnd{screenCode(err), err.Error()}
+	}
+	return p, tp, nil
+}
+
+// termPing is the socket's keepalive: a ping every termPingEvery, closed on no pong within termPongWait (a test's
+// Server sets shorter ones).
+func (s *Server) termPing() (every, wait time.Duration) {
+	every, wait = termPingEvery, termPongWait
+	if s.pingEvery > 0 {
+		every = s.pingEvery
+	}
+	if s.pongWait > 0 {
+		wait = s.pongWait
+	}
+	return every, wait
+}
+
+// termFresh is how old a read of serve's status may be when it decides a lane worker's key: at most one poll.
+const termFresh = time.Second
+
+// termNudgeEvery is how often a dialog key typed in the terminal wakes the agent's streams, at most.
+const termNudgeEvery = 250 * time.Millisecond
+
+// walkHeld is the refusal of typed bytes while a keys-face walk of this obor web holds the agent (walkMark).
+const walkHeld = "the page is answering"
+
+// typeRefusal is why the strokes ss may not be typed into the connection's agent now ("": they may; none to type:
+// ""): the role table's (termRole.check), then this obor web's walk mark on the agent in the project at root.
+func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, ss []stroke) string {
+	if len(ss) == 0 {
+		return ""
+	}
+	if why := role.check(ctx, ss); why != "" {
+		return why
+	}
+	if s.walks.held(root, role.agent) {
+		return walkHeld
+	}
+	return ""
+}
+
+// termRole is the role table's read of a terminal connection's agent: its row from the first read that lists it (the
+// class at the upgrade: kept for the connection) and when the status in it was read, read again for a lane worker
+// when older than termFresh.
+type termRole struct {
+	agent string
+	read  func(context.Context) (AgentRow, *Unavailable)
+	now   func() time.Time
+	row   AgentRow
+	ok    bool
+	at    time.Time
+}
+
+// load reads the agent's row: the first that lists it is kept, a later one gives its status only. Why it did not
+// ("": it did).
+func (r *termRole) load(ctx context.Context) string {
+	row, u := r.read(ctx)
+	if u != nil {
+		return u.Error
+	}
+	if r.ok {
+		r.row.Status = row.Status
+	} else {
+		r.row, r.ok = row, true
+	}
+	r.at = r.now()
+	return ""
+}
+
+// check is why ss may not be typed by the role table (mayType), its row read again first when none was read yet, or
+// when the agent is a lane worker and its status was read over termFresh ago. A read that fails refuses: no class or
+// status is guessed.
+func (r *termRole) check(ctx context.Context, ss []stroke) string {
+	if !r.ok || r.row.Role == wire.RoleWorker && r.now().Sub(r.at) > termFresh {
+		if why := r.load(ctx); why != "" {
+			return fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, why)
+		}
+	}
+	return mayType(r.row, ss)
+}
+
+// mayType is the role table's rule (N21) on the strokes ss into row's agent: "" when they may be typed, else the
+// refusal the terminal's bar shows. A row that can be prompted (lead, role, drive) takes them all; the integrator's
+// terminal is view only, and so is any row with no answer; a lane worker takes only a dialog's keys (port.AnswerKey,
+// never a text, a paste or a new line), and those only while its status is blocked: a dialog serve reads as working
+// (agy on herdr) is refused, answered in its terminal.
+func mayType(row AgentRow, ss []stroke) string {
+	if row.Can.Prompt {
+		return ""
+	}
+	if row.Role == wire.RoleIntegrator || !row.Can.Answer {
+		return row.Name + " is view only: obor web types nothing into its pane"
+	}
+	for _, s := range ss {
+		if !dialogKeys(s) {
+			return row.Name + " takes no typed text (Resume its task)"
+		}
+	}
+	if row.Status != "blocked" {
+		return row.Name + " is not at a dialog as serve reads it: answer in its terminal"
+	}
+	return ""
+}
+
+// dialogKeys: s is keys, each one a dialog's (port.AnswerKey).
+func dialogKeys(s stroke) bool {
+	if len(s.Keys) == 0 {
+		return false
+	}
+	for _, k := range s.Keys {
+		if !port.AnswerKey(k) {
+			return false
+		}
+	}
+	return true
+}
+
+// dialogKeyAlone: ss is one dialog key typed alone (Enter, Esc, Tab, Space, a digit, an arrow), a key that may move a
+// dialog the keys face shows.
+func dialogKeyAlone(ss []stroke) bool {
+	return len(ss) == 1 && len(ss[0].Keys) == 1 && dialogKeys(ss[0])
 }
 
 // pasteStart and pasteEnd frame a bracketed paste: what a terminal emulator sends for a paste while the program in the
@@ -448,16 +636,31 @@ type termInput struct {
 // terminal does not take without Enter, is refused, nothing of it typed. A paste whose end does not come within
 // wsMaxMessage bytes is refused too.
 func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
+	ss, over := in.take(b)
+	if err := in.typeAll(ctx, ss, pasteMax); err != nil {
+		return err
+	}
+	return over
+}
+
+// take is the strokes of b after the paste waiting in pending (strokes), the start of a paste whose end is not in it
+// kept in pending; a paste whose end does not come within wsMaxMessage bytes is dropped, with its error.
+func (in *termInput) take(b []byte) ([]stroke, error) {
 	ss, rest := strokes(append(in.pending, b...))
 	in.pending = rest
+	if len(rest) > wsMaxMessage {
+		in.pending = nil
+		return ss, fmt.Errorf("a paste over %d bytes: nothing pasted", wsMaxMessage)
+	}
+	return ss, nil
+}
+
+// typeAll types ss into the pane in order (typeStroke), stopping at the first error.
+func (in *termInput) typeAll(ctx context.Context, ss []stroke, pasteMax int) error {
 	for _, s := range ss {
 		if err := typeStroke(ctx, in.c, in.pane, s, pasteMax); err != nil {
 			return err
 		}
-	}
-	if len(in.pending) > wsMaxMessage {
-		in.pending = nil
-		return fmt.Errorf("a paste over %d bytes: nothing pasted", wsMaxMessage)
 	}
 	return nil
 }

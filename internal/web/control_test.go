@@ -105,7 +105,7 @@ func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
 
 // A keys-face action reaches serve with the action and its digit or step (no keys), and its reply comes back as the
 // walk's state (the page's contract, the shared fixture's bodies): done alone, or partial with serve's why; the route
-// waits past the walk's bound.
+// waits past the walk's bound, and the agent is held (walkMark) while serve walks, released at its reply.
 func TestAnswerActionViaWeb(t *testing.T) {
 	p, _, s := fixture(t)
 	if callWait(&wire.AnswerReq{}) <= wire.AnswerWalkBound {
@@ -133,10 +133,12 @@ func TestAnswerActionViaWeb(t *testing.T) {
 	} {
 		spy := &callSpy{reply: c.reply}
 		var got wire.AnswerReq
+		held := false
 		s.Call = func(ctx context.Context, root string, r wire.Req) (string, error) {
 			if a, ok := r.(*wire.AnswerReq); ok {
 				got = *a
 			}
+			held = s.walks.held(root, "pj-lead")
 			return spy.call(ctx, root, r)
 		}
 		w := post(s.Handler(), "/api/v1/agent/answer", c.body, DefaultListen)
@@ -151,6 +153,10 @@ func TestAnswerActionViaWeb(t *testing.T) {
 			got.CallID != "c-6" || got.Source != wire.PromptWeb {
 			t.Errorf("serve was asked %+v, want one %s (digit %d, step %d) for pj-lead from the web", got, c.action,
 				c.digit, c.step)
+		}
+		if !held || s.walks.held(p.Root, "pj-lead") {
+			t.Errorf("%s: held during serve's walk %v, after its reply %v; want held, then released", c.action, held,
+				s.walks.held(p.Root, "pj-lead"))
 		}
 	}
 }
