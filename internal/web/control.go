@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"sync"
 	"syscall"
 
 	"obor/internal/app/wire"
@@ -193,7 +194,9 @@ type questionReply struct {
 // unanswered (serve may still complete it: a retry with the same call id gets its first answer), 400 for any other
 // error. An answer serve took nudges the answered agent's streams once its reply is flushed: each reads the screen at
 // once and sends it (answerNudge). The nudge and the reply reach the page on separate connections, so that screen may
-// arrive before or after the reply; the page's Answer panel counts screen events from the press.
+// arrive before or after the reply; the page's Answer panel counts screen events from the press. A keys-face action
+// holds its agent (walkMark) from sending it to serve until serve's reply: the agent's terminal takes no typed bytes
+// while serve walks the dialog.
 func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Project, c wire.Req) {
 	ctx, cancel := context.WithTimeout(r.Context(), callWait(c))
 	defer cancel()
@@ -201,7 +204,12 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request, p project.Proje
 	if call == nil {
 		call = serveCall
 	}
+	release := func() {}
+	if a, ok := c.(*wire.AnswerReq); ok && a.Action != "" {
+		release = s.walks.hold(p.Root, a.Agent)
+	}
 	reply, err := call(ctx, p.Root, c)
+	release()
 	if err == nil {
 		if a, ok := c.(*wire.AnswerReq); ok && a.Action != "" {
 			state, why := wire.QuestionState(reply)
@@ -249,15 +257,61 @@ func refusalCode(err error) string {
 // projectV1Name is the project named by a v1 write's body field: ok false when the refusal is written. A missing
 // project is no_project (400), and so is one obor does not register (404).
 func (s *Server) projectV1Name(w http.ResponseWriter, name string) (project.Project, bool) {
+	p, missing := s.projectNamed(name)
+	if missing == "" {
+		return p, true
+	}
+	status := http.StatusNotFound
 	if name == "" {
-		refuseV1(w, http.StatusBadRequest, codeNoProject, "missing project")
-		return project.Project{}, false
+		status = http.StatusBadRequest
+	}
+	refuseV1(w, status, codeNoProject, missing)
+	return project.Project{}, false
+}
+
+// projectNamed is the registered project called name, or why there is none (the no_project line; "": found).
+func (s *Server) projectNamed(name string) (project.Project, string) {
+	if name == "" {
+		return project.Project{}, "missing project"
 	}
 	for _, p := range s.projects() {
 		if p.Name == name {
-			return p, true
+			return p, ""
 		}
 	}
-	refuseV1(w, http.StatusNotFound, codeNoProject, "no such project: "+name)
-	return project.Project{}, false
+	return project.Project{}, "no such project: " + name
+}
+
+// walkMark is this obor web's mark of the keys-face walks it sends (N21's one writer at a time): an action holds its
+// agent, by project root, from sending it to serve until serve's reply (Server.control), and the agent's terminal
+// socket refuses typed bytes while it is held (walkHeld). A walk from obor answer or another obor web is not seen:
+// its per-key check stops it partial, as for a key typed in the terminal app.
+type walkMark struct {
+	mu sync.Mutex
+	n  map[string]int // by project root and agent: the walks sent and not answered yet
+}
+
+// hold marks agent in the project at root held until release is called.
+func (m *walkMark) hold(root, agent string) (release func()) {
+	key := root + "\x00" + agent
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.n == nil {
+		m.n = map[string]int{}
+	}
+	m.n[key]++
+	return func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.n[key]--; m.n[key] <= 0 {
+			delete(m.n, key)
+		}
+	}
+}
+
+// held: a walk holds agent in the project at root now.
+func (m *walkMark) held(root, agent string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.n[root+"\x00"+agent] > 0
 }

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -37,9 +38,15 @@ const wsMaxMessage = 1 << 20
 
 // wsConn is one accepted WebSocket.
 type wsConn struct {
-	c   net.Conn
-	r   *bufio.Reader
-	wmu sync.Mutex
+	c    net.Conn
+	r    *bufio.Reader
+	wmu  sync.Mutex
+	pong atomic.Int64 // when the client's last pong came (UnixNano; 0: none yet)
+}
+
+// pongSince: a pong came from the client at t or after (the answer to a ping sent at t).
+func (ws *wsConn) pongSince(t time.Time) bool {
+	return ws.pong.Load() >= t.UnixNano()
 }
 
 // wsUpgrade: r asks to open a WebSocket (a GET with Upgrade: websocket).
@@ -164,7 +171,7 @@ func (ws *wsConn) frame() (fin bool, op byte, payload []byte, err error) {
 }
 
 // read is the client's next message (text or binary), its continuations joined: a ping is answered with a pong on
-// the way, a close is answered and ends the read with io.EOF.
+// the way, a pong is noted (pongSince), a close is answered and ends the read with io.EOF.
 func (ws *wsConn) read() (op byte, msg []byte, err error) {
 	for {
 		fin, fop, payload, err := ws.frame()
@@ -178,6 +185,7 @@ func (ws *wsConn) read() (op byte, msg []byte, err error) {
 			}
 			continue
 		case wsPong:
+			ws.pong.Store(time.Now().UnixNano())
 			continue
 		case wsClose:
 			ws.close(1000, "")

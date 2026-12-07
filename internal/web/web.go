@@ -128,6 +128,9 @@ type Server struct {
 
 	known    messagesKnown // can.messages' file reads, per transcript and size
 	answered answerNudge   // the agent streams' read at once after an answer this server took (answerNudge)
+	walks    walkMark      // the agents a keys-face walk this server sent holds: their terminals take no typed bytes
+	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
+	pingEvery, pongWait time.Duration
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).

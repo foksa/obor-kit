@@ -21,10 +21,12 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/app/wire"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/launch"
 	"obor/internal/rex"
 	"obor/internal/testkit"
+	"obor/internal/view"
 )
 
 // typedControl is a pane control that records what is typed (SendKeys, Write) and nothing else.
@@ -83,13 +85,27 @@ func dialTerm(t *testing.T, srv *httptest.Server, agent, origin string) (string,
 // dialTermAs is dialTerm under Host host (the name the request arrives as).
 func dialTermAs(t *testing.T, srv *httptest.Server, host, agent, origin string) (string, *wsClient) {
 	t.Helper()
+	status, ws := dialTermQuery(t, srv, host, "project=pj&agent="+agent, origin)
+	if ws == nil {
+		return status, nil
+	}
+	if op, b := ws.recv(t); op != wsText || json.Unmarshal(b, &ws.hello) != nil || ws.hello.Type != "fit" {
+		t.Fatalf("first message %d %s, want the Fit message", op, b)
+	}
+	return status, ws
+}
+
+// dialTermQuery opens the terminal WebSocket with query under Host host: the response's status line and, on 101, the
+// client, nothing read from it yet.
+func dialTermQuery(t *testing.T, srv *httptest.Server, host, query, origin string) (string, *wsClient) {
+	t.Helper()
 	c, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { c.Close() })
 	key := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
-	req := "GET " + termPath + "?project=pj&agent=" + agent + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\n" +
+	req := "GET " + termPath + "?" + query + " HTTP/1.1\r\nHost: " + host + "\r\nUpgrade: websocket\r\n" +
 		"Connection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\nOrigin: " + origin + "\r\n\r\n"
 	if _, err := c.Write([]byte(req)); err != nil {
 		t.Fatal(err)
@@ -108,11 +124,51 @@ func dialTermAs(t *testing.T, srv *httptest.Server, host, agent, origin string) 
 	if got, want := resp.Header.Get("Sec-WebSocket-Accept"), base64.StdEncoding.EncodeToString(sum[:]); got != want {
 		t.Fatalf("Sec-WebSocket-Accept %q, want %q", got, want)
 	}
-	ws := &wsClient{c: c, r: r}
-	if op, b := ws.recv(t); op != wsText || json.Unmarshal(b, &ws.hello) != nil || ws.hello.Type != "fit" {
-		t.Fatalf("first message %d %s, want the Fit message", op, b)
+	return resp.Status, &wsClient{c: c, r: r}
+}
+
+// endOf reads the server's next message as the end message, then the close: the end message.
+func (w *wsClient) endOf(t *testing.T) termMsg {
+	t.Helper()
+	op, b := w.recv(t)
+	var m termMsg
+	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "end" {
+		t.Fatalf("message %d %s, want the end message", op, b)
 	}
-	return resp.Status, ws
+	if op, _ = w.recv(t); op != wsClose {
+		t.Fatalf("after the end message: opcode %d, want close", op)
+	}
+	return m
+}
+
+// termRows gives s's rows read the lead (idle), the integrator (idle) and the lane's worker pj-l1 at workerStatus: the
+// role table's read of the terminal socket. It returns the lead's name.
+func termRows(t *testing.T, p *testkit.Project, s *Server, workerStatus string) string {
+	t.Helper()
+	cfg := p.Cfg()
+	lead, integrator := cfg.AgentName("lead", ""), cfg.AgentName("integrator", "")
+	if lead == "" || integrator == "" {
+		t.Fatalf("precondition: the config names a lead and an integrator: %q %q", lead, integrator)
+	}
+	v := view.Project{Serve: view.Serve{Up: true, Project: true},
+		Lead:   &view.Role{Role: "lead", Agent: lead, Status: "idle"},
+		Roles:  []view.Role{{Role: "integrator", Agent: integrator, Status: "idle"}},
+		Lanes:  []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: workerStatus}},
+		Agents: []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Task: "T-01", Status: workerStatus}}}
+	s.Rows = rowsOf(p, v)
+	return lead
+}
+
+// waitTyped waits up to 5 s for ctl to have typed want, and fails the test when it has not.
+func waitTyped(t *testing.T, ctl *typedControl, want []string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !reflect.DeepEqual(ctl.all(), want) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := ctl.all(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("typed %q, want %q", got, want)
+	}
 }
 
 // send writes one masked frame.
@@ -161,8 +217,9 @@ func (w *wsClient) recv(t *testing.T) (byte, []byte) {
 	return h[0] & 0x0F, p
 }
 
-// The WebSocket is taken as the other agent writes are: no handshake is a bad request, an Origin that is not the
-// page's is refused, and web.control off refuses it as disabled before the pane is opened.
+// The WebSocket is taken as the other agent writes are: no handshake is a bad request and an Origin that is not the
+// page's is refused, both before the handshake; after it, no such project and web.control off are end messages with
+// their codes (no_project, disabled), the pane never opened.
 func TestTermRefusals(t *testing.T) {
 	_, _, s := fixture(t)
 	opened := 0
@@ -182,9 +239,18 @@ func TestTermRefusals(t *testing.T) {
 		!strings.Contains(status, "is not this page's") {
 		t.Errorf("another Origin: %s, want 403", status)
 	}
-	if status, _ := dialTerm(t, srv, "pj-l1", srv.URL); !strings.HasPrefix(status, "403") ||
-		!strings.Contains(status, `"code":"disabled"`) {
-		t.Errorf("web.control off: %s, want 403 disabled", status)
+	host := strings.TrimPrefix(srv.URL, "http://")
+	for _, c := range []struct{ query, code, says string }{
+		{"project=nope&agent=pj-l1", codeNoProject, "no such project: nope"},
+		{"project=pj&agent=pj-l1", wire.Disabled, "web.control is off"},
+	} {
+		status, ws := dialTermQuery(t, srv, host, c.query, srv.URL)
+		if ws == nil {
+			t.Fatalf("%s: %s, want 101 and the end message", c.query, status)
+		}
+		if m := ws.endOf(t); m.Code != c.code || !strings.Contains(m.Error, c.says) {
+			t.Errorf("%s: end %+v, want code %s saying %q", c.query, m, c.code, c.says)
+		}
 	}
 	if opened != 0 {
 		t.Errorf("the pane was opened %d times, want never", opened)
@@ -219,16 +285,17 @@ func TestTermOriginFromTailscaleListen(t *testing.T) {
 // With web.control on the WebSocket relays the pane's stream (a paint message before a repaint's bytes, the bytes
 // as a binary message) and types what the page sends, stroke by stroke: an arrow and a digit alone as keys, a text
 // (here sent in two fragments) as a text, a ping answered on the way. The stream's end is an end message and the
-// close; the pane's refusal is the screen read's.
+// close; the pane's refusal is the screen read's code in an end message.
 func TestTermStreamsAndTypes(t *testing.T) {
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, "working")
 	chunks := make(chan port.Chunk, 4)
 	ctl := &typedControl{}
 	var mu sync.Mutex
 	var end error
 	s.Term = func(_ context.Context, _, agent string) (TermPane, error) {
-		if agent != "pj-l1" {
+		if agent != lead {
 			return TermPane{}, launch.ErrUnknownAgent
 		}
 		errOf := func() error { mu.Lock(); defer mu.Unlock(); return end }
@@ -237,11 +304,13 @@ func TestTermStreamsAndTypes(t *testing.T) {
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
-	if status, _ := dialTerm(t, srv, "nobody", srv.URL); !strings.HasPrefix(status, "404") ||
-		!strings.Contains(status, `"code":"no_agent"`) {
-		t.Errorf("an unknown agent: %s, want 404 no_agent", status)
+	if status, ws := dialTermQuery(t, srv, strings.TrimPrefix(srv.URL, "http://"), "project=pj&agent=nobody",
+		srv.URL); ws == nil {
+		t.Errorf("an unknown agent: %s, want 101 and the end message", status)
+	} else if m := ws.endOf(t); m.Code != wire.PromptNoAgent {
+		t.Errorf("an unknown agent: end %+v, want code no_agent", m)
 	}
-	status, ws := dialTerm(t, srv, "pj-l1", srv.URL)
+	status, ws := dialTerm(t, srv, lead, srv.URL)
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
@@ -268,25 +337,14 @@ func TestTermStreamsAndTypes(t *testing.T) {
 	if op, b = ws.recv(t); op != wsPong || string(b) != "p" {
 		t.Fatalf("after a ping: %d %q, want its pong", op, b)
 	}
-	want := []string{"w1:p1 keys up", "w1:p1 keys 2", "w1:p1 text hi", "w1:p1 keys " + port.KeyNewline}
-	deadline := time.Now().Add(5 * time.Second)
-	for !reflect.DeepEqual(ctl.all(), want) && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got := ctl.all(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("typed %q, want %q", got, want)
-	}
+	waitTyped(t, ctl, []string{"w1:p1 keys up", "w1:p1 keys 2", "w1:p1 text hi", "w1:p1 keys " + port.KeyNewline})
 
 	mu.Lock()
 	end = errors.New("the observer ended")
 	mu.Unlock()
 	close(chunks)
-	op, b = ws.recv(t)
-	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "end" || m.Error != "the observer ended" {
-		t.Fatalf("at the stream's end: %d %s, want the end message with its error", op, b)
-	}
-	if op, _ = ws.recv(t); op != wsClose {
-		t.Errorf("after the end message: opcode %d, want close", op)
+	if m := ws.endOf(t); m.Error != "the observer ended" || m.Code != "" {
+		t.Fatalf("at the stream's end: %+v, want the end message with its error and no code", m)
 	}
 }
 
@@ -320,6 +378,16 @@ func TestStrokes(t *testing.T) {
 		string(rest) != "\x1b[200~fir\nst" {
 		t.Errorf("a paste with no end: %+v, rest %q; want the text before it, the paste from its start as rest", got, rest)
 	}
+}
+
+// typeMsg types one message of the page's bytes as the socket does after the role check: its strokes (take), then
+// each typed (typeAll); a paste over wsMaxMessage bytes is its error after the strokes before it.
+func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
+	ss, over := in.take(b)
+	if err := in.typeAll(ctx, ss, pasteMax); err != nil {
+		return err
+	}
+	return over
 }
 
 // A typed text the terminal refused before sending (port.Unsent) is said as refused, nothing of it typed, and is
@@ -482,10 +550,11 @@ func TestPasteIntoRex(t *testing.T) {
 }
 
 // web.control turned off while the terminal is open: the next message is refused, nothing of it typed, with an end
-// message that says why and the close.
+// message (disabled) that says why and the close.
 func TestTermControlOffMidConnection(t *testing.T) {
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, "working")
 	ctl := &typedControl{}
 	s.Term = func(context.Context, string, string) (TermPane, error) {
 		return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
@@ -493,30 +562,225 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
-	status, ws := dialTerm(t, srv, "pj-l1", srv.URL)
+	status, ws := dialTerm(t, srv, lead, srv.URL)
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
 	ws.send(t, true, wsText, []byte("a"))
-	deadline := time.Now().Add(5 * time.Second)
-	for len(ctl.all()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("with web.control on: typed %q, want %q", got, want)
-	}
+	waitTyped(t, ctl, []string{"w1:p1 text a"})
 
 	p.Config(testkit.Set("web.control", "off"))
 	ws.send(t, true, wsText, []byte("hello"))
-	op, b := ws.recv(t)
-	var m termMsg
-	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "end" || !strings.Contains(m.Error, "web.control is off") {
-		t.Fatalf("after web.control off: %d %s, want the end message saying web.control is off", op, b)
-	}
-	if op, _ = ws.recv(t); op != wsClose {
-		t.Errorf("after the end message: opcode %d, want close", op)
+	if m := ws.endOf(t); m.Code != wire.Disabled || !strings.Contains(m.Error, "web.control is off") {
+		t.Fatalf("after web.control off: end %+v, want code disabled saying web.control is off", m)
 	}
 	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after web.control off: typed %q, want nothing more than %q", got, want)
+	}
+}
+
+// controlsOn is a row's verbs for role class with web.control on (wire.Controls).
+func controlsOn(role string) Can {
+	c := wire.Controls(role)
+	return Can{Screen: true, Prompt: c.Prompt, Interrupt: c.Interrupt, Resume: c.Resume, Answer: c.Answer, Start: c.Start}
+}
+
+// The role table's rule on typed strokes: the lead (and any row that can be prompted) takes a text, a new line and any
+// key; a lane worker takes no text, no new line and no other key, a dialog's keys only while it is blocked; the
+// integrator takes nothing.
+func TestMayType(t *testing.T) {
+	row := func(name, role, status string) AgentRow {
+		return AgentRow{Name: name, Role: role, Status: status, Can: controlsOn(role)}
+	}
+	text, newline := []stroke{{Text: "hi"}}, []stroke{{Keys: []string{port.KeyNewline}}}
+	digit, arrows, ctrlC := []stroke{{Keys: []string{"2"}}}, []stroke{{Keys: []string{"up", "enter"}}},
+		[]stroke{{Keys: []string{"ctrl+c"}}}
+	lead, drive := row("pj-lead", wire.RoleLead, "idle"), row("pj-l2", wire.RoleDrive, "working")
+	working, blocked := row("pj-l1", wire.RoleWorker, "working"), row("pj-l1", wire.RoleWorker, "blocked")
+	integ := row("pj-integrator", wire.RoleIntegrator, "blocked")
+	for _, c := range []struct {
+		name string
+		row  AgentRow
+		ss   []stroke
+		want string
+	}{
+		{"a text to the lead", lead, text, ""},
+		{"ctrl+c to the lead", lead, ctrlC, ""},
+		{"a new line to the drive agent", drive, newline, ""},
+		{"a text to a worker", blocked, text, "pj-l1 takes no typed text (Resume its task)"},
+		{"a new line to a worker", blocked, newline, "pj-l1 takes no typed text (Resume its task)"},
+		{"ctrl+c to a worker", blocked, ctrlC, "pj-l1 takes no typed text (Resume its task)"},
+		{"a key to a working worker", working, digit, "pj-l1 is not at a dialog as serve reads it: answer in its terminal"},
+		{"a digit to a blocked worker", blocked, digit, ""},
+		{"arrows and Enter to a blocked worker", blocked, arrows, ""},
+		{"a key to the integrator", integ, digit, "pj-integrator is view only: obor web types nothing into its pane"},
+	} {
+		if c.row.Name == "" || c.row.Role == "" {
+			t.Fatalf("%s: precondition: a named row with a role", c.name)
+		}
+		if got := mayType(c.row, c.ss); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// The role read of a connection: the class is the first read's (a later read changes the status only); a lane
+// worker's status is read again when the last read is over a second old, never while it is fresher, and a lead's is
+// not read again; a read that fails refuses, nothing guessed.
+func TestTermRoleRead(t *testing.T) {
+	now := time.Unix(1000, 0)
+	reads := 0
+	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked", Can: controlsOn(wire.RoleWorker)}
+	var fail *Unavailable
+	r := &termRole{agent: "pj-l1", now: func() time.Time { return now },
+		read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
+	key := []stroke{{Keys: []string{"1"}}}
+	ctx := context.Background()
+	if why := r.check(ctx, key); why != "" || reads != 1 {
+		t.Fatalf("the first key to a blocked worker: %q after %d reads, want it typed after one read", why, reads)
+	}
+	next.Status, next.Role = "working", wire.RoleLead // a later read: its status counts, its class does not
+	now = now.Add(time.Second)
+	if why := r.check(ctx, key); why != "" || reads != 1 {
+		t.Errorf("a key a second after the read: %q after %d reads, want typed on that read", why, reads)
+	}
+	now = now.Add(time.Millisecond)
+	if why := r.check(ctx, key); !strings.Contains(why, "not at a dialog") || reads != 2 {
+		t.Errorf("a key over a second after the read: %q after %d reads, want a new read that says working", why, reads)
+	}
+	if r.row.Role != wire.RoleWorker {
+		t.Errorf("after a later read the class is %q, want the first read's worker", r.row.Role)
+	}
+	now = now.Add(2 * time.Second)
+	fail = &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
+	if why := r.check(ctx, key); why != "pj-l1's role or status is not read (obor serve is not running): nothing typed" {
+		t.Errorf("a key when the read fails: %q, want the refusal naming why", why)
+	}
+
+	lead := &termRole{agent: "pj-lead", now: func() time.Time { return now },
+		read: func(context.Context) (AgentRow, *Unavailable) {
+			reads++
+			return AgentRow{Name: "pj-lead", Role: wire.RoleLead, Can: controlsOn(wire.RoleLead)}, nil
+		}}
+	reads = 0
+	lead.check(ctx, key)
+	now = now.Add(time.Hour)
+	if why := lead.check(ctx, []stroke{{Text: "hi"}}); why != "" || reads != 1 {
+		t.Errorf("the lead an hour on: %q after %d reads, want typed on the first read", why, reads)
+	}
+}
+
+// termSocket is a terminal socket on pane w1:p1 of agent in a project with web.control on and termRows' agents (the
+// worker at workerStatus): the server, its Server, the control that records what is typed, the open client and the
+// lead's name.
+func termSocket(t *testing.T, agent func(lead string) string, workerStatus string, tune func(*Server)) (
+	*Server, *typedControl, *wsClient, string) {
+	t.Helper()
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	lead := termRows(t, p, s, workerStatus)
+	ctl := &typedControl{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
+			Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	if tune != nil {
+		tune(s)
+	}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	status, ws := dialTerm(t, srv, agent(lead), srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	return s, ctl, ws, lead
+}
+
+// errorOf reads the server's next message as a refused write's error message: its line.
+func (w *wsClient) errorOf(t *testing.T) string {
+	t.Helper()
+	op, b := w.recv(t)
+	var m termMsg
+	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "error" {
+		t.Fatalf("message %d %s, want the error message", op, b)
+	}
+	return m.Error
+}
+
+// The socket types by the role table: a text and a digit to a working lane worker are refused with the bar's words,
+// nothing typed, and the connection stays (the next refusal comes on it).
+func TestTermRefusesWorkerText(t *testing.T) {
+	_, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", nil)
+	ws.send(t, true, wsText, []byte("hi"))
+	if got := ws.errorOf(t); got != "pj-l1 takes no typed text (Resume its task)" {
+		t.Errorf("a text to the worker: %q, want its refusal", got)
+	}
+	ws.send(t, true, wsBinary, []byte("1"))
+	if got := ws.errorOf(t); !strings.Contains(got, "not at a dialog") {
+		t.Errorf("a digit to the working worker: %q, want its refusal", got)
+	}
+	if got := ctl.all(); len(got) != 0 {
+		t.Errorf("typed %q into the worker, want nothing", got)
+	}
+}
+
+// While a keys-face walk of this obor web holds the agent, typed bytes are refused ("the page is answering"), nothing
+// typed and nothing queued; once the walk's reply came they are typed again.
+func TestTermRefusedWhileWalkHolds(t *testing.T) {
+	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", nil)
+	root := s.projects()[0].Root
+	release := s.walks.hold(root, lead)
+	if !s.walks.held(root, lead) {
+		t.Fatal("precondition: the walk holds the lead")
+	}
+	ws.send(t, true, wsText, []byte("a"))
+	if got := ws.errorOf(t); got != walkHeld {
+		t.Errorf("typed during the walk: %q, want %q", got, walkHeld)
+	}
+	release()
+	ws.send(t, true, wsText, []byte("b"))
+	waitTyped(t, ctl, []string{"w1:p1 text b"})
+}
+
+// A dialog key typed alone wakes the agent's streams (answerNudge); a text typed does not.
+func TestTermNudgesOnDialogKey(t *testing.T) {
+	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", nil)
+	root := s.projects()[0].Root
+	woke := s.answered.after(root, lead)
+	ws.send(t, true, wsText, []byte("hi"))
+	waitTyped(t, ctl, []string{"w1:p1 text hi"})
+	select {
+	case <-woke:
+		t.Fatal("a text typed woke the streams, want no nudge")
+	default:
+	}
+	ws.send(t, true, wsBinary, []byte("2"))
+	select {
+	case <-woke:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a digit typed alone did not wake the streams")
+	}
+	if got, want := ctl.all(), []string{"w1:p1 text hi", "w1:p1 keys 2"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
+	}
+}
+
+// The server pings; a client that answers keeps the socket, one that does not is closed (1001) once the pong's wait
+// is over.
+func TestTermPingsAndClosesOnNoPong(t *testing.T) {
+	_, _, ws, _ := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
+		s.pingEvery, s.pongWait = 30*time.Millisecond, 20*time.Millisecond
+	})
+	op, b := ws.recv(t)
+	if op != wsPing {
+		t.Fatalf("first message after the Fit: opcode %d, want a ping", op)
+	}
+	ws.send(t, true, wsPong, b)
+	if op, _ = ws.recv(t); op != wsPing {
+		t.Fatalf("after the pong: opcode %d, want the next ping (the socket kept)", op)
+	}
+	op, b = ws.recv(t)
+	if op != wsClose || len(b) < 2 || binary.BigEndian.Uint16(b) != 1001 {
+		t.Fatalf("no pong: opcode %d %q, want close 1001", op, b)
 	}
 }
