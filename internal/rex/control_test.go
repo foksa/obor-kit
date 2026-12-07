@@ -71,6 +71,76 @@ esac
 	}
 }
 
+// Scroll goes to the program by the modes method: SGR mouse reports on, the wheel (shellpane.Wheel at the middle of
+// the size method's rows) typed by the write method; the alternate screen without them, `rex send-key`
+// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing.
+func TestScroll(t *testing.T) {
+	dir := t.TempDir()
+	log, modes := filepath.Join(dir, "calls"), filepath.Join(dir, "modes.json")
+	script := `#!/bin/sh
+printf '%s\n' "$*" >> ` + shq(log) + `
+case "$1 $3" in
+"api target.resolve") printf '%s\n' '{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;;
+"api com.superlogical.terminal.modes") cat ` + shq(modes) + ` ;;
+"api com.superlogical.terminal.size") printf '%s\n' '{"columns":80,"rows":40}' ;;
+"api com.superlogical.terminal.write") printf '%s\n' '{"bytes_written":1}' ;;
+send-key*) ;;
+*) printf 'unexpected call %s\n' "$*" >&2; exit 1 ;;
+esac
+`
+	bin := filepath.Join(dir, "rex")
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	setModes := func(screen string, on ...int) {
+		ms := []map[string]any{{"name": "bracketed_paste", "number": 2004, "set": true},
+			{"name": "insert", "number": 1006, "ansi": true, "set": true}} // an ANSI mode of the same number: not SGR
+		for _, n := range on {
+			ms = append(ms, map[string]any{"name": "m", "number": n, "set": true})
+		}
+		b, _ := json.Marshal(map[string]any{"screen": screen, "modes": ms})
+		if err := os.WriteFile(modes, b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cl := &Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}
+	ctx := context.Background()
+	setModes("alternate", 1049, 1002, 1006)
+	if _, err := cl.Scroll(ctx, "block:b", -6); err != nil {
+		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
+	}
+	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom); err != nil {
+		t.Fatal(err)
+	}
+	setModes("alternate", 1049, 1002) // mouse reports, but not SGR's
+	if _, err := cl.Scroll(ctx, "block:b", -3); err != nil {
+		t.Fatalf("Scroll up of a full-screen program with no SGR mouse reports = %v", err)
+	}
+	if _, err := cl.Scroll(ctx, "block:b", 3); err != nil {
+		t.Fatal(err)
+	}
+	setModes("primary")
+	if _, err := cl.Scroll(ctx, "block:b", -1); err == nil || !strings.Contains(err.Error(), "not available") {
+		t.Errorf("Scroll of a shell = %v, want a refusal that says scrolling is not available", err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const resolve = `api call target.resolve {"kinds":["block"],"queries":["block:b"]}`
+	const modesCall = `api call com.superlogical.terminal.modes {"args":{},"block_id":"block:b","session_id":"s1"}`
+	want := []string{resolve, modesCall,
+		`api call com.superlogical.terminal.size {"args":{},"block_id":"block:b","session_id":"s1"}`,
+		`api call com.superlogical.terminal.write {"args":{"data":"\u001b[\u003c64;1;20M\u001b[\u003c64;1;20M"},"block_id":"block:b","session_id":"s1"}`,
+		resolve, modesCall, `send-key -s s1 -b block:b pageup`,
+		resolve, modesCall, `send-key -s s1 -b block:b pagedown`,
+		resolve, modesCall,
+	}
+	if got := strings.Split(strings.TrimSpace(string(b)), "\n"); !slices.Equal(got, want) {
+		t.Errorf("calls %q,\nwant %q", got, want)
+	}
+}
+
 // A start reads a block as up only by the owner rule: a program in the foreground (not the shell) whose root record
 // it owns is up (its report's word); one that has not reported is a program with no report (shellpane: NotReady at
 // the bound); a record a dead agent left, its shell back in the foreground, is no start at all (no program), and one

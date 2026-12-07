@@ -133,9 +133,6 @@ type Server struct {
 	pingEvery, pongWait time.Duration
 	// writeWait bounds each of the terminal socket's frame writes (0: wsWriteWait): a test shortens it.
 	writeWait time.Duration
-	// historyQuick is how long a terminal's first paint waits for the pane's scrollback (0: termHistoryQuick): a test
-	// shortens it.
-	historyQuick time.Duration
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).

@@ -20,8 +20,12 @@ type Pane struct {
 	// instead. Neither: herdr reports no session.
 	Session, Transcript string
 	W, H                int // the size pane.layout gives; a split halves it
-	Rows                int // pane.get's scroll.viewport_rows (0: no scroll in the answer, as herdr's schema allows)
-	Shell               int // the pane's shell pid (pane.process_info; 0: 1)
+	// Rows is pane.get's scroll.viewport_rows (0: no scroll in the answer, as herdr's schema allows); its
+	// max_offset_from_bottom is the Scrollback's lines (none on the alternate screen, Alt), its offset_from_bottom
+	// Offset, which pane.scroll sets.
+	Rows   int
+	Offset int
+	Shell  int // the pane's shell pid (pane.process_info; 0: 1)
 	// Ready is when the pane's shell becomes an available shell (zero: at once). Until then pane.process_info
 	// reports no shell in the foreground and agent.start answers agent_pane_busy, as herdr does for a pane a new tab or
 	// a split just made.
@@ -39,9 +43,11 @@ type Pane struct {
 	Later string // what the shell printed while Stale: a recent read shows it after Screen, a visible read never
 	// Scrollback is what scrolled off the screen: a recent read shows it before Screen, its lines ended by LF.
 	Scrollback string
-	// Alt: the pane's program is in the alternate screen (a full-screen TUI): an ANSI read of a recent source shows
-	// the Screen alone, as herdr's does; a text read still shows the Scrollback before it (the lines it wrote).
+	// Alt: the pane's program is in the alternate screen (a full-screen TUI): pane.get's scroll has no scrollback, and
+	// an ANSI read of a recent source shows the Screen alone, as herdr's do.
 	Alt bool
+	// Raw is what pane.send_text wrote to the pane, each text as it came.
+	Raw []string
 	// OnQuit is what /exit (Claude) or /quit (Codex) does: "" the agent exits (herdr drops it and its name, keeps the
 	// session); "stay": nothing; "linger": it exits, but herdr still lists it and its name for now; "dialog": Claude's
 	// background-task dialog opens on the Screen, its "1. Exit and stop tasks" exits, esc closes it.
@@ -226,7 +232,7 @@ func (p *Pane) agentJSON() herdr.Wire {
 
 func (p *Pane) paneJSON() herdr.Wire { return p.wire() }
 
-// infoJSON is pane.get's pane: paneJSON with the scroll's viewport rows when Rows is set.
+// infoJSON is pane.get's pane: paneJSON with the scroll when Rows is set.
 func (p *Pane) infoJSON() any {
 	if p.Rows == 0 {
 		return p.paneJSON()
@@ -234,7 +240,17 @@ func (p *Pane) infoJSON() any {
 	return struct {
 		herdr.Wire
 		Scroll map[string]int `json:"scroll"`
-	}{p.paneJSON(), map[string]int{"viewport_rows": p.Rows}}
+	}{p.paneJSON(), p.scroll()}
+}
+
+// scroll is pane.get's scroll of the pane: its rows, Offset, and the Scrollback's lines as how far back it goes (none
+// on the alternate screen).
+func (p *Pane) scroll() map[string]int {
+	back := strings.Count(p.Scrollback, "\n")
+	if p.Alt {
+		back = 0
+	}
+	return map[string]int{"viewport_rows": p.Rows, "offset_from_bottom": p.Offset, "max_offset_from_bottom": back}
 }
 
 // processInfo is herdr's process_info of the pane (the shell is pid 1).

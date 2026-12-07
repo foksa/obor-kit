@@ -15,11 +15,9 @@ package web
 //
 // The server's messages: a text message {"type":"paint","repaint":bool,"cols":n,"rows":n} before bytes that redraw the
 // whole screen (repaint: the page resets its terminal first) or come with a new size (0: unchanged), a binary message
-// of the pane's bytes (a stream's first paint, after the upgrade and after a Fit opened the stream again, starts with
-// the pane's scrollback where the terminal reads it, TermPane.History, so the page can scroll back past its screen; a
-// read slower than termHistoryQuick lets the paint go without it, and the stream opens again with it once read),
-// and {"type":"end","code":"...","error":"..."} when the stream ended (no code) or the socket was refused, before the
-// close. The page's messages, text or binary, are the bytes its terminal emulator encoded for what
+// of the pane's bytes (the view keeps no history of its own: what it shows is the pane's stream, and the terminal
+// scrolls the pane, Scroll below), and {"type":"end","code":"...","error":"..."} when the stream ended (no code) or the
+// socket was refused, before the close. The page's messages, text or binary, are the bytes its terminal emulator encoded for what
 // was typed or pasted; a refused write is {"type":"error","error":"..."}, and the connection stays. web.control is
 // read again before each message: off, or a config that does not load, and the message is refused, nothing typed,
 // with an end message (disabled, unreadable) and the close. The server pings every 20 s and closes on no pong within
@@ -33,6 +31,17 @@ package web
 // 1 s before, says it is blocked; the integrator's terminal is view only. While a keys-face walk this obor web sent
 // holds the agent (walkMark) typed bytes are refused, not queued: "the page is answering". A dialog key typed alone
 // wakes the agent's streams (answerNudge), at most once per 250 ms, so the keys face reads the step it moved to.
+//
+// Scroll: the terminal owns scrolling. The page's text message {"type":"scroll","lines":n} (a wheel or a drag: n < 0
+// back, n > 0 toward the bottom) scrolls the pane in the terminal (TermPane.Scroll, port.PaneScroller), for every
+// viewer of it, its stream showing the scrolled view; {"type":"bottom"} brings it back to the live screen. A scroll is
+// viewing, not typing: where the terminal scrolls its own buffer the program sees nothing, and where it sends the
+// wheel to a full-screen program (a key under the role table) the program only moves its view of its own content,
+// nothing the agent acts on, so every row of the role table takes it and a keys-face walk does not hold it. After each
+// scroll the server sends {"type":"scroll","back":n}, where the pane's view is (n: rows above the bottom; the page
+// offers the way back while n > 0), and where the terminal says it (TermPane.WatchScroll, port.ScrollWatcher) also at
+// the upgrade and on each change it reports; a scroll refused, or a terminal that cannot scroll, is
+// {"type":"scroll","error":"..."}.
 //
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
@@ -73,16 +82,17 @@ const termPath = "/api/v1/agent/term"
 // holds the pane at a size for Fit (nil: the terminal cannot size one pane alone) and Fit is the toggle's line, what a
 // Fit moves beyond the pane (terminal.Descriptor.Fit). AttachAt opens the pane's stream again drawn at cols×rows (0, 0:
 // the pane's own size), for a stream drawn at a size of its own (port.SizedStreamer; nil: the stream follows the
-// pane's size itself and is kept). History reads what scrolled off the pane's screen, at most lines of it
-// (port.PaneHistory; nil: the terminal has none, or its first paint carries it).
+// pane's size itself and is kept). Scroll scrolls the pane in the terminal (port.PaneScroller; nil: the terminal cannot)
+// and WatchScroll says where its view is (port.ScrollWatcher; nil: the terminal does not say).
 type TermPane struct {
-	Pane     string
-	Stream   *port.PaneStream
-	Control  port.PaneControl
-	Size     port.PaneSizer
-	Fit      string
-	AttachAt func(ctx context.Context, cols, rows int) (*port.PaneStream, error)
-	History  func(ctx context.Context, lines int) (string, error)
+	Pane        string
+	Stream      *port.PaneStream
+	Control     port.PaneControl
+	Size        port.PaneSizer
+	Fit         string
+	AttachAt    func(ctx context.Context, cols, rows int) (*port.PaneStream, error)
+	Scroll      func(ctx context.Context, lines int) (int, error)
+	WatchScroll func(ctx context.Context) (<-chan int, error)
 }
 
 // termMsg is a text message the server sends.
@@ -93,6 +103,21 @@ type termMsg struct {
 	Rows    int    `json:"rows,omitempty"`
 	Code    string `json:"code,omitempty"`
 	Error   string `json:"error,omitempty"`
+}
+
+// scrollMsg is the server's scroll message: how many rows above the bottom the pane's view is, or why a scroll was
+// refused (Error, Back left out).
+type scrollMsg struct {
+	Type  string `json:"type"`
+	Back  *int   `json:"back,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// sendScroll sends the scroll message m; false when the write failed.
+func sendScroll(ws *wsConn, m scrollMsg) bool {
+	m.Type = "scroll"
+	b, _ := json.Marshal(m)
+	return ws.write(wsText, b) == nil
 }
 
 // termEnd is why the terminal view's socket closes: the end message's code ("": the stream ended) and line.
@@ -149,10 +174,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	v := s.fits.join(p.Root, tp.Pane, agent)
 	s.record(p.Root)
 	defer s.fits.leave(key, v)
-	c := &termConn{ws: ws, tp: tp, stream: tp.Stream, fresh: true, quick: termHistoryQuick}
-	if s.historyQuick > 0 {
-		c.quick = s.historyQuick
-	}
+	c := &termConn{ws: ws, tp: tp, stream: tp.Stream}
 	defer func() { c.stream.Close() }()
 	// the pane's Fit at the join, or a newer one that replaced it: a pane another view fitted shows that size, with
 	// Restore, before the first paint
@@ -181,6 +203,10 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			f, ctl := ctlOf(op, msg)
+			if ctl && (f.Type == "scroll" || f.Type == "bottom") {
+				c.scroll(ctx, f)
+				continue
+			}
 			if ctl && f.Type != "newline" {
 				if err := s.termFit(key, v, c, f); err != nil {
 					e := s.fits.state(key, v)
@@ -209,6 +235,10 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}()
+	var watch <-chan int
+	if tp.WatchScroll != nil {
+		watch, _ = tp.WatchScroll(ctx) // a watch that fails: no way back offered, the scroll itself still goes
+	}
 	pingEvery, pongWait := s.termPing()
 	ping := time.NewTicker(pingEvery)
 	defer ping.Stop()
@@ -235,9 +265,12 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			if !c.reattach(ctx, [2]int{e.Cols, e.Rows}) {
 				return
 			}
-		case h := <-c.late:
-			c.late = nil
-			if !c.reopen(ctx, h) {
+		case back, ok := <-watch:
+			if !ok {
+				watch = nil
+				continue
+			}
+			if !sendScroll(ws, scrollMsg{Back: &back}) {
 				return
 			}
 		case ch, ok := <-c.stream.C:
@@ -251,14 +284,6 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			if ch.Cols > 0 {
 				c.setSize(ch.Cols, ch.Rows)
-			}
-			if ch.Repaint && c.fresh {
-				c.fresh = false
-				// The whole scrollback goes first, never trimmed against the paint: line text cannot tell a repeated
-				// line from the same one (RV-358-verify), so lost history would be the cost. Known duplicate: lines
-				// the pane scrolls off its screen between this paint and the history read show twice (a burst at
-				// connect). The fix is a snapshot/continuation contract from the terminal (BACKLOG).
-				ch.Data = append(c.firstHistory(ctx, ch.Rows), ch.Data...)
 			}
 			if ch.Repaint || ch.Cols > 0 {
 				b, _ := json.Marshal(termMsg{Type: "paint", Repaint: ch.Repaint, Cols: ch.Cols, Rows: ch.Rows})
@@ -274,98 +299,41 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 // termConn is one terminal view's connection: its WebSocket, its pane, the stream it relays now (opened again when
-// the held size changes, TermPane.AttachAt), whether that stream's first paint is still to come, the size that stream
-// drew at and the size the stream says the pane has. A scrollback read slower than quick still runs into late, and
-// held is a scrollback read late, for the first paint of the stream opened again with it.
+// the held size changes, TermPane.AttachAt), the size that stream drew at and the size the stream says the pane has.
 type termConn struct {
 	ws     *wsConn
 	tp     TermPane
 	stream *port.PaneStream
-	fresh  bool
 	drawn  [2]int
-	quick  time.Duration
-	late   <-chan string
-	held   string
 	mu     sync.Mutex
 	size   [2]int
 }
 
-// termScrollback is the most lines of a pane's scrollback a stream's first paint replays: the terminal view's own
-// scrollback (TermView.svelte's).
-const termScrollback = 10000
+// termScrollWait bounds one scroll of the pane.
+const termScrollWait = 5 * time.Second
 
-// termHistoryQuick is how long a first paint waits for the pane's scrollback before it goes without it (a shell's
-// whole scrollback reads in about 100 ms on herdr; a full-screen program's, as text, in about 2 s).
-const termHistoryQuick = 500 * time.Millisecond
-
-// termHistoryWait bounds the read of a pane's scrollback.
-const termHistoryWait = 10 * time.Second
-
-// firstHistory is what goes before a stream's first paint of a screen rows high (replay): the scrollback held for it,
-// else the pane's (TermPane.History) when read within c.quick. A read that takes longer goes on: the paint goes
-// without it, and the scrollback reaches the page with the stream opened again once read (late, reopen).
-func (c *termConn) firstHistory(ctx context.Context, rows int) []byte {
-	if c.held != "" {
-		h := c.held
-		c.held = ""
-		return replay(h, rows)
+// scroll carries out the page's scroll message f (scroll: f.Lines rows, bottom: back to the live screen) in the
+// terminal, then sends where the pane's view is after it; a terminal that cannot scroll, or a scroll it refused, is
+// the scroll message's error.
+func (c *termConn) scroll(ctx context.Context, f ctlReq) {
+	if c.tp.Scroll == nil {
+		sendScroll(c.ws, scrollMsg{Error: "scrolling is not available on this terminal"})
+		return
 	}
-	if c.tp.History == nil || rows < 1 {
-		return nil
+	lines := f.Lines
+	if f.Type == "bottom" {
+		lines = port.ScrollBottom
+	} else if lines == 0 {
+		return
 	}
-	got := make(chan string, 1)
-	go func() {
-		ctx, cancel := context.WithTimeout(ctx, termHistoryWait)
-		defer cancel()
-		h, err := c.tp.History(ctx, termScrollback)
-		if err != nil {
-			h = ""
-		}
-		got <- h
-	}()
-	select {
-	case h := <-got:
-		return replay(h, rows)
-	case <-time.After(c.quick):
-		c.late = got
-		return nil
-	}
-}
-
-// reopen opens the stream again at the size it draws at with the scrollback h read late, held for its first paint;
-// nothing when h is empty or the stream cannot be opened again (no AttachAt). false when that fails, after the end
-// message and the close.
-func (c *termConn) reopen(ctx context.Context, h string) bool {
-	if h == "" || c.tp.AttachAt == nil {
-		return true
-	}
-	st, err := c.tp.AttachAt(ctx, c.drawn[0], c.drawn[1])
+	ctx, cancel := context.WithTimeout(ctx, termScrollWait)
+	defer cancel()
+	back, err := c.tp.Scroll(ctx, lines)
 	if err != nil {
-		wsEnd(c.ws, &termEnd{why: "the stream did not open again with the scrollback: " + err.Error()})
-		return false
+		sendScroll(c.ws, scrollMsg{Error: err.Error()})
+		return
 	}
-	c.stream.Close()
-	c.stream, c.fresh, c.held = st, true, h
-	return true
-}
-
-// replay is the scrollback h before a first paint of a screen rows high (the page reset its terminal for it): each
-// line ended by CR LF, then rows-1 line feeds that scroll its last lines off the screen into the terminal's
-// scrollback, the style reset and the cursor home, so the paint draws on a blank screen as on a reset one. Nothing
-// for no scrollback.
-func replay(h string, rows int) []byte {
-	if h == "" || rows < 1 {
-		return nil
-	}
-	var b bytes.Buffer
-	for _, l := range strings.Split(strings.ReplaceAll(h, "\r\n", "\n"), "\n") {
-		b.WriteString(l)
-		b.WriteString("\r\n")
-	}
-	b.WriteString("\x1b[0m")
-	b.WriteString(strings.Repeat("\n", rows-1))
-	b.WriteString("\x1b[H")
-	return b.Bytes()
+	sendScroll(c.ws, scrollMsg{Back: &back})
 }
 
 // setSize records the pane's size as the stream says it.
@@ -395,7 +363,7 @@ func (c *termConn) reattach(ctx context.Context, held [2]int) bool {
 		return false
 	}
 	c.stream.Close()
-	c.stream, c.drawn, c.fresh = st, held, true
+	c.stream, c.drawn = st, held
 	return true
 }
 
@@ -427,10 +395,12 @@ func (c *termConn) sendFit(e fitEvent) {
 
 // ctlReq is a page's control message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"}
 // gives it its size back (Fit), {"type":"restore"} releases another view's Fit of the pane, {"type":"newline"} types
-// a new line that sends nothing (port.KeyNewline: Shift+Enter).
+// a new line that sends nothing (port.KeyNewline: Shift+Enter), {"type":"scroll","lines":n} scrolls the pane n rows
+// and {"type":"bottom"} back to the live screen (Scroll).
 type ctlReq struct {
 	Type       string `json:"type"`
 	Cols, Rows int
+	Lines      int
 }
 
 // fitMax is the largest size a Fit asks for, either way.
@@ -443,7 +413,11 @@ func ctlOf(op byte, msg []byte) (ctlReq, bool) {
 	if op != wsText || len(msg) == 0 || msg[0] != '{' || json.Unmarshal(msg, &f) != nil {
 		return ctlReq{}, false
 	}
-	return f, f.Type == "fit" || f.Type == "unfit" || f.Type == "restore" || f.Type == "newline"
+	switch f.Type {
+	case "fit", "unfit", "restore", "newline", "scroll", "bottom":
+		return f, true
+	}
+	return ctlReq{}, false
 }
 
 // termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, restore ends the Fit that

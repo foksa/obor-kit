@@ -1,7 +1,7 @@
 // The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
 // do to the terminal and which end waits for the agent's row, a paste's framing, Shift+Enter's message, Fit's size and
-// its toggle across reconnects, the cursor kept in view, the key bar's keys as the bytes a terminal sends for them, and
-// the link under a tap or a click.
+// its toggle across reconnects, the cursor kept in view, the key bar's keys as the bytes a terminal sends for them, the
+// link under a tap or a click, and a wheel or a drag as the scroll the view asks the terminal for.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -9,23 +9,20 @@ export function termURL(loc: { protocol: string; host: string }, project: string
   return `${scheme}//${loc.host}/api/v1/agent/term?project=${encodeURIComponent(project)}&agent=${encodeURIComponent(agent)}`;
 }
 
-// TermScreen is what the view's messages act on: the terminal emulator, and its viewport into the scrollback
-// (getViewportY: lines scrolled back from the bottom; scrollLines: up by a negative count).
+// TermScreen is what the view's messages act on: the terminal emulator.
 export interface TermScreen {
   write(data: string | Uint8Array): void;
   resize(cols: number, rows: number): void;
-  getViewportY?(): number;
-  getScrollbackLength?(): number;
-  scrollLines?(amount: number): void;
 }
 
 // Msg is a text message of the server: paint before bytes that redraw the screen (repaint) or come with a new size
 // (0: unchanged), end when the stream ended or the socket was refused (its code, none for a stream's end, and its
 // error), error when a typed write was refused, fit when the view's Fit changed (can: the terminal can size the pane
 // alone; note: the toggle's line; on: this view's Fit; cols and rows: the size the pane is held at; error: why the Fit
-// ended or was refused).
+// ended or was refused), scroll where the pane's view is in the terminal (back: rows above the bottom) or why a scroll
+// was refused (error).
 export interface Msg {
-  type: "paint" | "end" | "error" | "fit";
+  type: "paint" | "end" | "error" | "fit" | "scroll";
   repaint?: boolean;
   cols?: number;
   rows?: number;
@@ -34,24 +31,17 @@ export interface Msg {
   can?: boolean;
   on?: boolean;
   note?: string;
+  back?: number;
 }
 
-// apply is one server message on screen: a binary one is the pane's bytes, written with the viewport held where the
-// owner scrolled it (ghostty-web jumps to the bottom on every write: held, the lines the write pushed into the
-// scrollback are added to how far back it is, so the same lines stay in view); a paint resizes the screen to a new
-// size, then for a repaint writes fullReset, which clears whatever the resize moved; every text message comes back for
-// the view (a repaint is a stream's first paint after a connect; end, error and fit it says).
+// apply is one server message on screen: a binary one is the pane's bytes, written, then eraseSaved (what they
+// scrolled off the screen erased: the view keeps no history); a paint resizes the screen to a new size, then for a
+// repaint writes fullReset, which clears whatever the resize moved; every text message comes back for the view (a
+// repaint is a stream's first paint after a connect; end, error, fit and scroll it says).
 export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | null {
   if (typeof data !== "string") {
-    const back = Math.floor(screen.getViewportY?.() ?? 0);
-    const before = back > 0 ? (screen.getScrollbackLength?.() ?? 0) : 0;
     screen.write(new Uint8Array(data));
-    if (back > 0) {
-      const after = screen.getScrollbackLength?.() ?? before;
-      const want = Math.min(after, back + after - before);
-      const now = screen.getViewportY?.() ?? 0;
-      if (want !== now) screen.scrollLines?.(now - want);
-    }
+    screen.write(eraseSaved);
     return null;
   }
   let m: Msg;
@@ -68,15 +58,20 @@ export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | nul
 }
 
 // fullReset is how the view resets its terminal for a repaint, written into it: RIS (the screen, its modes and style)
-// and the scrollback erased. Never ghostty-web's reset(): it frees its wasm terminal and makes a new one, and
+// and the scrollback erased (the view keeps none: scrollback). Never ghostty-web's reset(): it frees its wasm terminal and makes a new one, and
 // ghostty-web 0.4's wasm reuses the freed memory badly: a new terminal resized moves rows of the freed one's text into
 // its scrollback (a screen of old text, broken where the width changed), and one filled after a big one was freed
 // writes out of bounds. One terminal for the view's life has neither.
 export const fullReset = "\x1bc\x1b[3J";
 
-// scrollbackBytes is the terminal's scrollback option: ghostty-web passes it to ghostty as its scrollback limit, which
-// is bytes, not lines (about 13 a cell): 10,000 lines of a 200-column pane, more of a narrower one.
-export const scrollbackBytes = 10000 * 200 * 13;
+// scrollback is the terminal's scrollback option, the least ghostty takes: the view keeps no history of its own (the
+// terminal owns scrolling: a wheel or a drag scrolls the pane there, Scroller), and shows the pane's stream alone.
+// ghostty's limit is bytes, and 0 is no limit at all; 1 holds about a page, which apply erases after each write
+// (eraseSaved).
+export const scrollback = 1;
+
+// eraseSaved erases what scrolled off the screen (ED 3), written after each of the pane's bytes.
+export const eraseSaved = "\x1b[3J";
 
 // waitsForRow is whether an end message's code waits for the agent's row to change before the view connects again:
 // web.control off (disabled) and no such agent (no_agent) stay so until the row says otherwise; any other end (the
@@ -270,17 +265,73 @@ export function urlAt(text: string, col: number): string | null {
   return null;
 }
 
-// dragLines is a one-finger drag on the terminal as its scroll (ghostty-web has none for touch): the drag so far
-// (acc px, carried between moves) and this move's dy px make whole rows of cellH px; lines is scrollLines' amount
-// (a finger moving down scrolls back: negative), acc what is left of a row.
+// dragLines is a one-finger drag on the terminal as its scroll: the drag so far (acc px, carried between moves) and
+// this move's dy px make whole rows of cellH px; lines is the scroll's rows (a finger moving down scrolls back:
+// negative), acc what is left of a row.
 export function dragLines(acc: number, dy: number, cellH: number): { lines: number; acc: number } {
   const total = acc + dy;
   const rows = Math.trunc(total / cellH);
   return { lines: rows === 0 ? 0 : -rows, acc: total - rows * cellH };
 }
 
-// boxScrolls is whether a drag of dy px goes to the box's own scroll (the box is taller than it shows: under a dock or
-// a phone's keyboard) rather than to the terminal's scrollback: while the box can still move that way.
+// boxScrolls is whether a drag of dy px (or a wheel of -dy) goes to the box's own scroll (the box is taller than it
+// shows: under a dock or a phone's keyboard, or the pane is larger than the box) rather than to the terminal's scroll:
+// while the box can still move that way.
 export function boxScrolls(dy: number, box: { top: number; height: number; client: number }): boolean {
   return dy > 0 ? box.top > 0 : box.top + box.client < box.height - 1;
+}
+
+// wheelLines is a wheel event as its scroll: the wheel so far (acc px, carried between events) and this event's deltaY
+// in its deltaMode (0 pixels, 1 lines, 2 pages of rows) make whole rows of cellH px; lines is the scroll's rows (a
+// wheel up scrolls back: negative), acc what is left of a row.
+export function wheelLines(acc: number, deltaY: number, deltaMode: number, cellH: number, rows: number): { lines: number; acc: number } {
+  const px = deltaMode === 1 ? deltaY * cellH : deltaMode === 2 ? deltaY * cellH * rows : deltaY;
+  const total = acc + px;
+  const n = Math.trunc(total / cellH);
+  return { lines: n, acc: total - n * cellH };
+}
+
+// scrollFrame is what the view sends to scroll the pane lines rows in the terminal (a text message): back for lines
+// < 0, toward the bottom for lines > 0. bottomFrame brings the pane back to the live screen.
+export function scrollFrame(lines: number): string {
+  return JSON.stringify({ type: "scroll", lines });
+}
+export const bottomFrame = JSON.stringify({ type: "bottom" });
+
+// Scroller gathers a wheel's or a drag's rows and sends them as one scroll message at most every "every" ms (a wheel
+// fires many events, each a round trip to the terminal otherwise): the first rows go at once, the rest of the
+// interval's at its end.
+export class Scroller {
+  private rows = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private last = -Infinity;
+  constructor(private send: (msg: string) => void, private every = 80, private now = () => Date.now()) {}
+
+  add(lines: number): void {
+    if (!lines) return;
+    this.rows += lines;
+    if (this.timer !== undefined) return;
+    const wait = this.last + this.every - this.now();
+    if (wait <= 0) {
+      this.flush();
+      return;
+    }
+    this.timer = setTimeout(() => this.flush(), wait);
+  }
+
+  flush(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    if (!this.rows) return;
+    this.last = this.now();
+    const n = this.rows;
+    this.rows = 0;
+    this.send(scrollFrame(n));
+  }
+
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+    this.rows = 0;
+  }
 }

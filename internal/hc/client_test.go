@@ -144,35 +144,6 @@ func TestReads(t *testing.T) {
 	}
 }
 
-// History is terminal.read's history above the screen, the screen's own read taken off it: at most lines of it; a
-// terminal with none has none, and a gone one is NotFound.
-func TestHistory(t *testing.T) {
-	ctx := context.Background()
-	core := hctest.New()
-	core.Add(shell("t1", map[string]string{hc.LabelProject: "cap", hc.LabelAgent: "w1"}, "/w"))
-	core.Add(shell("t3", map[string]string{hc.LabelProject: "cap", hc.LabelAgent: "w3"}, "/w"))
-	core.SetScreen("t1", "line a\nprompt %")
-	core.SetHistory("t1", "old 1\nold 2\nold 3")
-	core.SetScreen("t3", "prompt %")
-	cl := core.Client()
-
-	if h, err := cl.History(ctx, "t1", 2); err != nil || h != "old 2\nold 3" {
-		t.Errorf("History(t1, 2) = %q, %v; want the last 2 lines above the screen", h, err)
-	}
-	if h, err := cl.History(ctx, "t1", 100); err != nil || h != "old 1\nold 2\nold 3" {
-		t.Errorf("History(t1, 100) = %q, %v; want all of it", h, err)
-	}
-	if s, err := cl.Screen(ctx, "t1", 0); err != nil || s != "line a\nprompt %" {
-		t.Errorf("Screen(t1) = %q, %v; want the screen alone", s, err)
-	}
-	if h, err := cl.History(ctx, "t3", 100); err != nil || h != "" {
-		t.Errorf("History(t3) = %q, %v; want none", h, err)
-	}
-	if _, err := cl.History(ctx, "t9", 100); !port.NotFound(err) {
-		t.Errorf("History(t9) = %v, want NotFound", err)
-	}
-}
-
 // Snapshot: the version, the instance (the core id, whatever its holders), the live terminals with their group and
 // run (PaneRuns), and a note only when hc lacks a method obor sends.
 func TestSnapshot(t *testing.T) {

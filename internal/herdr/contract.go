@@ -18,6 +18,8 @@ var Sent = map[string][]string{
 	"pane.get":          {"pane_id"},
 	"pane.send_keys":    {"pane_id", "keys"},
 	"pane.send_input":   {"pane_id", "text", "keys"},
+	"pane.send_text":    {"pane_id", "text"},
+	"pane.scroll":       {"pane_id", "offset_from_bottom"},
 	"pane.read":         {"pane_id", "source", "lines", "format", "strip_ansi"},
 	"pane.rename":       {"pane_id", "label"},
 	"pane.layout":       {"pane_id"},
@@ -45,4 +47,5 @@ var SentSubscriptions = map[string][]string{
 	"workspace.created":         nil,
 	"workspace.renamed":         nil,
 	"pane.agent_status_changed": {"pane_id"},
+	"pane.scroll_changed":       {"pane_id"},
 }

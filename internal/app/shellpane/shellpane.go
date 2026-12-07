@@ -59,22 +59,23 @@ func LastLines(text string, n int) string {
 	return strings.Join(ls[len(ls)-n:], "\n")
 }
 
-// Above is the lines of read (the scrollback, then the screen) above screen (a read of the screen alone), one per LF:
-// read before screen when read ends with it, else read without as many last lines as screen has (the screen changed
-// between the two reads). "" when nothing is above it.
-func Above(read, screen string) string {
-	var above string
-	if strings.HasSuffix(read, screen) {
-		above = read[:len(read)-len(screen)]
-	} else {
-		ls := strings.Split(read, "\n")
-		n := len(ls) - len(strings.Split(screen, "\n"))
-		if n <= 0 {
-			return ""
-		}
-		above = strings.Join(ls[:n], "\n")
+// wheelRows is how many rows one wheel report moves a program that takes the wheel (Claude Code's fullscreen mode
+// scrolls about 3), and wheelMax the most reports one Wheel holds.
+const wheelRows, wheelMax = 3, 50
+
+// Wheel is the SGR mouse reports a terminal emulator sends for a wheel of lines rows (lines < 0 up, button 64; > 0
+// down, 65) at the middle row of a screen rows high: one per wheelRows rows, at least one, at most wheelMax ("" for
+// no rows), for a terminal adapter's port.PaneScroller to send a program that asked for mouse reports.
+func Wheel(lines, rows int) string {
+	if lines == 0 {
+		return ""
 	}
-	return strings.TrimSuffix(above, "\n")
+	button := "65"
+	if lines < 0 {
+		button = "64"
+	}
+	n := min(wheelMax, (max(lines, -lines)+wheelRows-1)/wheelRows)
+	return strings.Repeat("\x1b[<"+button+";1;"+fmt.Sprint(max(1, rows/2))+"M", n)
 }
 
 // Look is a pane as a start reads it: the pane as the terminal reports it (Group not set), whether its shell is up

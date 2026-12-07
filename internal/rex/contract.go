@@ -2,7 +2,8 @@ package rex
 
 // Sent is every method this client calls and, for each, the params it puts in the call: the one list of what obor
 // depends on in Rex's API. TestSchemaHasSent checks it against the committed copy of `rex api describe --json` for
-// these methods (testdata/rex-api-19.describe.json, API revision 19), and TestSentCoversCallSites keeps it in step with
+// these methods (testdata/rex-api-19.describe.json, API revision 19; the modes and write methods' entries from Rex
+// 1.0.1, API revision 31), and TestSentCoversCallSites keeps it in step with
 // the call sites in this package. A block method (Terminal + ".process") takes its block's session_id and block_id and
 // its own args (Args) under args (blockParams). A call that sends a new method or param adds it here in the same
 // change.
@@ -27,6 +28,8 @@ var Sent = map[string][]string{
 	Terminal + ".program_status": {"session_id", "block_id", "args"},
 	Terminal + ".format":         {"session_id", "block_id", "args"},
 	Terminal + ".size":           {"session_id", "block_id", "args"},
+	Terminal + ".modes":          {"session_id", "block_id", "args"},
+	Terminal + ".write":          {"session_id", "block_id", "args"},
 }
 
 // Lua is every method the owner script (fit.go's ownerLua) calls with rex.call and, for each, the params it puts in
@@ -43,7 +46,7 @@ var Lua = map[string][]string{
 // (inputEvent: a paste).
 var (
 	Args = map[string][]string{Terminal + ".format": {"format", "trim", "unwrap", "extra_cursor", "extra_modes", "extra_style"},
-		Terminal + ".resize": {"columns", "rows"}}
+		Terminal + ".resize": {"columns", "rows"}, Terminal + ".write": {"data"}}
 	Options = []string{"shell", "command", "cwd", "exit", "exit.on_completion"}
 	Event   = []string{"type", "payload"}
 )
@@ -78,6 +81,7 @@ var Read = map[string]map[string][]string{
 		"records[].owner": {"pid"}},
 	Terminal + ".format": {"": {"content"}},
 	Terminal + ".size":   {"": {"columns", "rows"}},
+	Terminal + ".modes":  {"": {"screen", "modes"}, "modes[]": {"number", "ansi", "set"}},
 }
 
 // The stream's delivery. Rex numbers a connection's events with a seq that has no gaps and says it closes a connection

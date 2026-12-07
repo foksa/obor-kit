@@ -1,7 +1,7 @@
 import { settle } from "@ui-sdk/core/testing";
 import { createRawSnippet, flushSync, mount, unmount, type Snippet } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { scrollbackBytes, type Row } from "../lib/term";
+import { scrollback, type Row } from "../lib/term";
 import { flush, stubBrowser } from "./testkit";
 
 // The terminal view in jsdom: ghostty-web replaced by a recording terminal (jsdom runs no wasm canvas) whose cells are
@@ -13,7 +13,6 @@ class FakeTerm {
   did: string[] = [];
   data: ((d: string) => void) | null = null;
   keys: ((e: KeyboardEvent) => boolean) | null = null;
-  scroll: ((y: number) => void) | null = null;
   rows = 3;
   viewportY = 0;
   // lines is the buffer, the scrollback's top first: 2 lines of scrollback over a 3-row screen
@@ -32,7 +31,7 @@ class FakeTerm {
   };
   constructor(public opts: { cols: number; rows: number; scrollback: number }) { terms.push(this); }
   // open takes its keys on a textarea inside the element and draws on a canvas, as ghostty-web does: the wheel on the
-  // element scrolls its viewport, and a touch's end on the canvas focuses it
+  // element (its capture) scrolls its viewport, and a touch's end on the canvas focuses it
   open(el: HTMLElement) {
     this.did.push("open");
     const canvas = document.createElement("canvas");
@@ -40,24 +39,15 @@ class FakeTerm {
     el.append(canvas, document.createElement("textarea"));
     el.addEventListener("wheel", (e) => this.scrollLines(Math.sign((e as WheelEvent).deltaY) * 3), { capture: true });
   }
-  // write jumps to the bottom, as ghostty-web's does
   write(d: string | Uint8Array) {
     this.did.push("write " + (typeof d === "string" ? d : new TextDecoder().decode(d)));
-    this.viewportY = 0;
   }
-  getScrollbackLength() { return 100; }
-  scrollLines(n: number) {
-    this.did.push(`scroll ${n}`);
-    this.viewportY = Math.max(0, Math.min(100, this.viewportY - n));
-    this.scroll?.(this.viewportY);
-  }
+  scrollLines(n: number) { this.did.push(`scroll ${n}`); }
   resize(c: number, r: number) { this.did.push(`resize ${c}x${r}`); }
   focus() { this.did.push("focus"); }
   dispose() { this.did.push("dispose"); }
   onData(cb: (d: string) => void) { this.data = cb; }
-  onScroll(cb: (y: number) => void) { this.scroll = cb; }
   getViewportY() { return this.viewportY; }
-  scrollToBottom() { this.viewportY = 0; this.did.push("bottom"); }
   hasSelection() { return false; }
   attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean) { this.keys = h; }
 }
@@ -184,17 +174,18 @@ async function reopen() {
 }
 
 describe("TermView", () => {
-  test("mounts a terminal with the scrollback's budget (scrollbackBytes), opens the pane's WebSocket and writes what it receives", async () => {
+  test("mounts a terminal that keeps no scrollback, opens the pane's WebSocket and writes what it receives alone", async () => {
     const { target } = await mountView(false);
     expect(terms).toHaveLength(1);
-    expect(terms[0].opts.scrollback).toBe(scrollbackBytes);
+    expect(terms[0].opts.scrollback).toBe(scrollback);
     expect(socks).toHaveLength(1);
     expect(socks[0].url).toBe(`ws://${location.host}/api/v1/agent/term?project=pj&agent=pj-lead`);
     expect(socks[0].binaryType).toBe("arraybuffer");
     socks[0].open();
     socks[0].serve(JSON.stringify({ type: "paint", repaint: true, cols: 120, rows: 40 }));
     socks[0].serve(new TextEncoder().encode("\x1b[Hhello").buffer);
-    expect(terms[0].did).toEqual(["open", "resize 120x40", "write \x1bc\x1b[3J", "write \x1b[Hhello"]);
+    expect(terms[0].did, "the first paint's bytes alone: no history before them, what they scrolled off erased")
+      .toEqual(["open", "resize 120x40", "write \x1bc\x1b[3J", "write \x1b[Hhello", "write \x1b[3J"]);
     terms[0].data?.("ls\r");
     expect(socks[0].typed()).toEqual(["ls\r"]);
     expect(socks[0].texts(), "typed bytes go as binary messages").toEqual([]);
@@ -404,23 +395,27 @@ describe("TermView", () => {
     }
   });
 
-  test("scrolled up in the scrollback, ↓ Live goes back to the bottom; a repaint is at the bottom", async () => {
+  test("while the terminal says the pane is scrolled back, ↓ Live shows and sends bottom; back at the bottom it hides", async () => {
     const { target } = await mountView(false);
     socks[0].open();
-    expect(button(target, "↓ Live")).toBeUndefined();
-    terms[0].viewportY = 12;
-    terms[0].scroll?.(12);
+    socks[0].serve(JSON.stringify({ type: "scroll", back: 0 }));
+    await step();
+    expect(button(target, "↓ Live"), "at the bottom").toBeUndefined();
+    socks[0].serve(JSON.stringify({ type: "scroll", back: 12 }));
     await step();
     button(target, "↓ Live")!.click();
     await step();
-    expect(terms[0].did).toContain("bottom");
-    expect(button(target, "↓ Live")).toBeUndefined();
-    terms[0].viewportY = 3;
-    terms[0].scroll?.(3);
-    await step();
+    expect(socks[0].texts()).toEqual(['{"type":"bottom"}']);
+    expect(button(target, "↓ Live"), "until the terminal says the pane is back").toBeDefined();
     firstPaint(socks[0]);
     await step();
+    expect(button(target, "↓ Live"), "a repaint says nothing of where the pane's view is").toBeDefined();
+    socks[0].serve(JSON.stringify({ type: "scroll", back: 0 }));
+    await step();
     expect(button(target, "↓ Live")).toBeUndefined();
+    socks[0].serve(JSON.stringify({ type: "scroll", error: "scrolling is not available on this terminal" }));
+    await step();
+    expect(target.querySelector('[role="status"]')?.textContent).toBe("Scroll: scrolling is not available on this terminal");
   });
 
   test("Fit sends the room's size, refits on a rotation, and turns off when obor web ends it", async () => {
@@ -521,6 +516,21 @@ describe("TermView", () => {
     expect(again.fit().getAttribute("aria-pressed")).toBe("true");
   });
 
+  test("a Fit released elsewhere (obor fit off, Restore) turns this browser's choice off: the next view sends no fit", async () => {
+    const { sock, fit } = await fitOn();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: true, cols: 44, rows: 20, note: "line" }));
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line", error: "released by obor fit off" }));
+    await step();
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+    expect(localStorage.getItem(fitKey)).toBe("off");
+    const again = await reopen();
+    again.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    firstPaint(again.sock);
+    await step();
+    expect(again.sock.texts(), "no fit at the next first paint").toEqual([]);
+    expect(again.fit().getAttribute("aria-pressed")).toBe("false");
+  });
+
   test("Fit turned off is kept in this browser: the next view sends no fit", async () => {
     const { sock, fit } = await fitOn();
     fit().click();
@@ -534,18 +544,44 @@ describe("TermView", () => {
     expect(again.fit().getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("the wheel is ghostty's own: it scrolls the terminal's viewport", async () => {
+  test("a wheel on the terminal scrolls the pane in the terminal: its rows sent, up back; ghostty's own handler sees none", async () => {
     const { target } = await mountView(false);
     socks[0].open();
-    target.querySelector(".screen")!.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
-    await step();
-    expect(terms[0].viewportY).toBe(3);
-    expect(button(target, "↓ Live"), "scrolled back: the way to the bottom").toBeDefined();
+    const wheel = new WheelEvent("wheel", { deltaY: -40, bubbles: true, cancelable: true });
+    target.querySelector("canvas")!.dispatchEvent(wheel);
+    expect(wheel.defaultPrevented, "the wheel is the terminal's, not the page's").toBe(true);
+    expect(socks[0].texts(), "40 px up at 17 px rows: 2 rows back").toEqual(['{"type":"scroll","lines":-2}']);
+    expect(terms[0].did.filter((d) => d.startsWith("scroll")), "ghostty's handler").toEqual([]);
+    const sideways = new WheelEvent("wheel", { deltaX: 50, deltaY: 5, bubbles: true, cancelable: true });
+    target.querySelector("canvas")!.dispatchEvent(sideways);
+    expect(sideways.defaultPrevented, "sideways: the box's own scroll").toBe(false);
+    expect(terms[0].did.filter((d) => d.startsWith("scroll")), "ghostty's handler, sideways too").toEqual([]);
   });
 
-  test("a one-finger drag scrolls the terminal's scrollback by rows and does not focus it", async () => {
+  test("a wheel goes to the box's own scroll while the box can move that way, then to the terminal", async () => {
+    const { target } = await mountView(false);
+    socks[0].open();
+    const box = target.querySelector<HTMLElement>(".scroll")!;
+    let top = 100;
+    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top });
+    Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 600 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 300 });
+    const up = () => {
+      const e = new WheelEvent("wheel", { deltaY: -51, bubbles: true, cancelable: true });
+      target.querySelector("canvas")!.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(up(), "the box scrolled down: it scrolls up first").toBe(false);
+    expect(socks[0].texts()).toEqual([]);
+    top = 0;
+    expect(up(), "the box at its top: the terminal").toBe(true);
+    expect(socks[0].texts()).toEqual(['{"type":"scroll","lines":-3}']);
+  });
+
+  test("a one-finger drag scrolls the pane in the terminal by rows and does not focus it", async () => {
     const { target } = await mountView(true);
     socks[0].open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
     const canvas = target.querySelector("canvas")!;
     const at = (y: number) => ({ clientX: 100, clientY: y }) as Touch;
     canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
@@ -554,28 +590,13 @@ describe("TermView", () => {
     expect(move.defaultPrevented, "the drag is the terminal's, not the page's").toBe(true);
     canvas.dispatchEvent(new TouchEvent("touchmove", { touches: [at(152)], bubbles: true, cancelable: true }));
     canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(152)], bubbles: true, cancelable: true }));
-    expect(terms[0].did.filter((d) => d.startsWith("scroll")), "52 px down at 17 px rows: 2, then 1 more").toEqual(["scroll -2", "scroll -1"]);
-    expect(terms[0].viewportY).toBe(3);
+    vi.advanceTimersByTime(100);
+    expect(socks[0].texts(), "52 px down at 17 px rows: 2 back at once, then 1 more at the interval's end")
+      .toEqual(['{"type":"scroll","lines":-2}', '{"type":"scroll","lines":-1}']);
     expect(terms[0].did, "a drag never focuses").not.toContain("focus by touch");
     canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
     canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(100)], bubbles: true, cancelable: true }));
     expect(terms[0].did, "a tap is the terminal's own").toContain("focus by touch");
-  });
-
-  test("output while scrolled back keeps the viewport and ↓ Live", async () => {
-    const { target } = await mountView(false);
-    socks[0].open();
-    firstPaint(socks[0]);
-    terms[0].scrollLines(-5);
-    await step();
-    socks[0].serve(new TextEncoder().encode("spinner frame").buffer);
-    await step();
-    expect(terms[0].viewportY, "held where the owner scrolled it").toBe(5);
-    expect(button(target, "↓ Live")).toBeDefined();
-    button(target, "↓ Live")!.click();
-    await step();
-    socks[0].serve(new TextEncoder().encode("more").buffer);
-    expect(terms[0].viewportY, "at the bottom it follows").toBe(0);
   });
 
   test("a pane another screen fitted shows its size with Restore, which sends restore; the fitting view's toggle goes off with its line", async () => {

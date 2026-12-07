@@ -581,37 +581,115 @@ func (s *Socket) Styled(ctx context.Context, pane string, lines int) (string, st
 	return text, port.FormatText, err
 }
 
-var _ port.PaneHistory = (*Socket)(nil)
+var _ port.ScrollWatcher = (*Socket)(nil)
 
-// History is what scrolled off the pane's screen (port.PaneHistory), with its ANSI codes: pane.read of source recent
-// (the scrollback, then the screen; herdr gives at most its own cap of rows, 1,000 in herdr 0.9) less the visible read
-// it ends with. A program in the alternate screen (a full-screen TUI: Claude Code's fullscreen mode) has no
-// scrollback, and herdr's ANSI read of it holds the screen alone; its text read still holds the lines the program
-// wrote, so that history is the same pair of reads as text, without codes.
-func (s *Socket) History(ctx context.Context, pane string, lines int) (string, error) {
-	above := func(format string) (string, error) {
-		read := func(source string, lines int) (string, error) {
-			p := map[string]any{"pane_id": pane, "source": source, "format": format, "strip_ansi": format != port.FormatANSI}
-			if lines > 0 {
-				p["lines"] = lines
+// scrollInfo is pane.get's scroll of a pane: how many rows above the bottom its view is, how far back herdr's
+// scrollback lets it go (none on the alternate screen), and its rows.
+type scrollInfo struct {
+	Offset int `json:"offset_from_bottom"`
+	Max    int `json:"max_offset_from_bottom"`
+	Rows   int `json:"viewport_rows"`
+}
+
+// scrollOf is pane.get of pane: the agent herdr detects in it ("": none) and its scroll (herdr's schema may leave the
+// scroll out: a BadAnswer then).
+func (s *Socket) scrollOf(ctx context.Context, pane string) (string, scrollInfo, error) {
+	var a struct {
+		Pane *struct {
+			Agent  string      `json:"agent"`
+			Scroll *scrollInfo `json:"scroll"`
+		} `json:"pane"`
+	}
+	if err := s.call(ctx, 0, &a, "pane.get", map[string]any{"pane_id": pane}); err != nil {
+		return "", scrollInfo{}, err
+	}
+	if a.Pane == nil || a.Pane.Scroll == nil {
+		return "", scrollInfo{}, &Error{Kind: BadAnswer, Op: "pane.get", Msg: "no scroll of " + pane + " in the answer"}
+	}
+	return a.Pane.Agent, *a.Pane.Scroll, nil
+}
+
+// Scroll scrolls the pane as herdr's app does (port.PaneScroller), pane.get first. A pane with scrollback herdr keeps
+// (the primary screen) is pane.scroll to an offset_from_bottom lines nearer the bottom (clamped to herdr's scrollback),
+// the view herdr's app and its observer show. An agent's pane with none is a full-screen agent on the alternate
+// screen (Claude Code's fullscreen mode), which takes mouse reports: it gets the wheel as a terminal sends it, SGR
+// mouse reports (shellpane.Wheel), by pane.send_text, which writes them as they are. herdr names no mouse mode, so a
+// pane with no scrollback and no agent (a fresh shell) gets nothing: no wheel goes where a program may take it as
+// typed text. ScrollBottom is pane.scroll to 0, nothing at the bottom already. The offset it scrolled to is the
+// answer: herdr sends no pane.scroll_changed for its API's pane.scroll (herdr 1.x).
+func (s *Socket) Scroll(ctx context.Context, pane string, lines int) (int, error) {
+	agent, sc, err := s.scrollOf(ctx, pane)
+	if err != nil {
+		return 0, err
+	}
+	if sc.Max == 0 && agent != "" {
+		return 0, s.wheel(ctx, pane, lines, sc.Rows)
+	}
+	to := max(0, min(sc.Max, sc.Offset-lines))
+	if lines == port.ScrollBottom {
+		to = 0
+	}
+	if to == sc.Offset {
+		return to, nil
+	}
+	return to, s.call(ctx, 0, nil, "pane.scroll", map[string]any{"pane_id": pane, "offset_from_bottom": to})
+}
+
+// wheel sends the program in pane the wheel of lines rows (shellpane.Wheel, at the middle of its rows): one
+// pane.send_text, none for no rows.
+func (s *Socket) wheel(ctx context.Context, pane string, lines, rows int) error {
+	text := shellpane.Wheel(lines, rows)
+	if text == "" {
+		return nil
+	}
+	return s.call(ctx, 0, nil, "pane.send_text", map[string]any{"pane_id": pane, "text": text})
+}
+
+// eventScroll is herdr's event of a pane's view scrolled (WatchScroll's own subscription, no Stream's).
+const eventScroll = "pane.scroll_changed"
+
+// WatchScroll is where the pane's view is (port.ScrollWatcher): events.subscribe of its pane.scroll_changed on a
+// connection of its own, then pane.get's offset_from_bottom sent first, then each event's (herdr's app scrolled it;
+// its API's pane.scroll sends none: Scroll answers it). The channel closes when ctx ends or the connection goes.
+func (s *Socket) WatchScroll(ctx context.Context, pane string) (<-chan int, error) {
+	c, r, err := s.subscribe(ctx, []map[string]any{{"type": eventScroll, "pane_id": pane}})
+	if err != nil {
+		return nil, err
+	}
+	_, sc, err := s.scrollOf(ctx, pane)
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	stop := context.AfterFunc(ctx, func() { c.Close() })
+	out := make(chan int, 1)
+	out <- sc.Offset
+	go func() {
+		defer close(out)
+		defer stop()
+		defer c.Close()
+		for {
+			b, err := r.ReadBytes('\n')
+			if err != nil {
+				return
 			}
-			return s.read1(ctx, p)
+			var l struct {
+				Event string `json:"event"`
+				Data  struct {
+					Scroll *scrollInfo `json:"scroll"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(b, &l) != nil || l.Event != eventScroll || l.Data.Scroll == nil {
+				continue
+			}
+			select {
+			case out <- l.Data.Scroll.Offset:
+			case <-ctx.Done():
+				return
+			}
 		}
-		screen, err := read("visible", 0) // no lines: the whole screen (herdr answers lines 0 with nothing)
-		if err != nil {
-			return "", err
-		}
-		recent, err := read("recent", lines+strings.Count(screen, "\n")+1)
-		if err != nil {
-			return "", err
-		}
-		return shellpane.LastLines(shellpane.Above(recent, screen), lines), nil
-	}
-	h, err := above(port.FormatANSI)
-	if err != nil || h != "" {
-		return h, err
-	}
-	return above(port.FormatText)
+	}()
+	return out, nil
 }
 
 // paneRead is pane.read of source: the pane's last lines, without ANSI codes.
@@ -1087,14 +1165,16 @@ func (st *Stream) subscribePanes(ids []string) error {
 	return nil
 }
 
-// open sends events.subscribe on a new connection and, once herdr confirms it, feeds its lines to the stream.
-func (st *Stream) open(subs []map[string]any) error {
+// subscribe opens a connection with herdr's events.subscribe of subs and reads its answer (within the socket's
+// timeout): the connection, its reader for the events that follow, no deadline left on it. An error answer, or one obor
+// cannot read, closes it.
+func (s *Socket) subscribe(ctx context.Context, subs []map[string]any) (net.Conn, *bufio.Reader, error) {
 	const op = "events.subscribe"
-	c, err := st.s.dial(st.ctx, op)
+	c, err := s.dial(ctx, op)
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	timeout := st.s.Timeout
+	timeout := s.Timeout
 	if timeout <= 0 {
 		timeout = 10 * time.Second
 	}
@@ -1102,11 +1182,11 @@ func (st *Stream) open(subs []map[string]any) error {
 	r := bufio.NewReaderSize(c, 1<<20)
 	confirm := func() error {
 		if _, err := c.Write(request(op, map[string]any{"subscriptions": subs})); err != nil {
-			return connError(st.ctx, op, timeout, err)
+			return connError(ctx, op, timeout, err)
 		}
 		b, err := r.ReadBytes('\n')
 		if err != nil {
-			return connError(st.ctx, op, timeout, err)
+			return connError(ctx, op, timeout, err)
 		}
 		var l line
 		if err := json.Unmarshal(b, &l); err != nil {
@@ -1119,9 +1199,19 @@ func (st *Stream) open(subs []map[string]any) error {
 	}
 	if err := confirm(); err != nil {
 		c.Close()
-		return err
+		return nil, nil, err
 	}
 	_ = c.SetDeadline(time.Time{})
+	return c, r, nil
+}
+
+// open sends events.subscribe on a new connection and, once herdr confirms it, feeds its lines to the stream.
+func (st *Stream) open(subs []map[string]any) error {
+	const op = "events.subscribe"
+	c, r, err := st.s.subscribe(st.ctx, subs)
+	if err != nil {
+		return err
+	}
 	st.mu.Lock()
 	if st.err != nil {
 		st.mu.Unlock()

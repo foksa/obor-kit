@@ -168,8 +168,8 @@ func webScreen(env project.Env) func(ctx context.Context, root, agent string, li
 
 // webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream), the
 // terminal's control to type into it, its Fit (the terminal's Size, its descriptor's line, and the stream opened again
-// at a held size where it draws at a size of its own) and its scrollback read where the terminal has one, through the
-// project's terminal as its config names it now.
+// at a held size where it draws at a size of its own) and its scroll of the pane, with where the pane's view is, where
+// the terminal has them, through the project's terminal as its config names it now.
 func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web.TermPane, error) {
 	return func(ctx context.Context, root, agent string) (web.TermPane, error) {
 		cfg, err := config.Load(root)
@@ -197,8 +197,12 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 				return ss.AttachAt(ctx, pane, cols, rows)
 			}
 		}
-		if h, ok := t.Stream.(port.PaneHistory); ok {
-			tp.History = func(ctx context.Context, lines int) (string, error) { return h.History(ctx, pane, lines) }
+		// the adapter whose stream it is scrolls the pane: a scroll is viewing, never typing (t.Control's prompt rule)
+		if sc, ok := t.Stream.(port.PaneScroller); ok {
+			tp.Scroll = func(ctx context.Context, lines int) (int, error) { return sc.Scroll(ctx, pane, lines) }
+		}
+		if w, ok := t.Stream.(port.ScrollWatcher); ok {
+			tp.WatchScroll = func(ctx context.Context) (<-chan int, error) { return w.WatchScroll(ctx, pane) }
 		}
 		return tp, nil
 	}

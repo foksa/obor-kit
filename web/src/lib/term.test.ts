@@ -1,7 +1,8 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
-  apply, boxScrolls, bufferRow, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter, framePaste, isNewline, keyBar,
-  keysShown, newlineFrame, rowText, termURL, urlAt, waitsForRow, type Size, type TermScreen,
+  apply, bottomFrame, boxScrolls, bufferRow, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter, framePaste,
+  isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, termURL, urlAt, waitsForRow, wheelLines,
+  type Size, type TermScreen,
 } from "./term";
 
 // A screen that records what the messages did to it.
@@ -26,38 +27,24 @@ describe("term", () => {
     expect(framePaste("a\x1b[201~\rb\x1b[200~")).toBe("\x1b[200~a\rb\x1b[201~");
   });
 
-  test("a repaint resizes, then writes the full reset, before its bytes; an increment is written alone; text messages come back", () => {
+  test("a repaint resizes, then writes the full reset, before its bytes; bytes are written, then what they scrolled off erased; text messages come back", () => {
     const { did, screen } = recorder();
     const repaint = { type: "paint", repaint: true, cols: 80, rows: 24 };
     expect(apply(screen, JSON.stringify(repaint)), "the view tells a connection's first paint by it").toEqual(repaint);
     expect(apply(screen, new TextEncoder().encode("hello").buffer)).toBeNull();
     expect(apply(screen, JSON.stringify({ type: "paint", cols: 100, rows: 30 }))).toEqual({ type: "paint", cols: 100, rows: 30 });
     expect(apply(screen, new TextEncoder().encode("more").buffer)).toBeNull();
-    expect(did).toEqual(["resize 80x24", "write \x1bc\x1b[3J", "write hello", "resize 100x30", "write more"]);
+    expect(did).toEqual(["resize 80x24", "write \x1bc\x1b[3J", "write hello", "write \x1b[3J", "resize 100x30", "write more",
+      "write \x1b[3J"]);
     expect(apply(screen, JSON.stringify({ type: "end", code: "disabled", error: "gone" })))
       .toEqual({ type: "end", code: "disabled", error: "gone" });
   });
 
-  test("output while scrolled back keeps the same lines in view; at the bottom it follows", () => {
-    // ghostty-web's way: each write adds its lines to the scrollback and jumps to the bottom
-    let y = 0, back = 100;
-    const did: string[] = [];
-    const screen: TermScreen = {
-      write: (d) => { back += new TextDecoder().decode(d as Uint8Array).split("\n").length - 1; y = 0; },
-      resize: () => {},
-      getViewportY: () => y, getScrollbackLength: () => back,
-      scrollLines: (n) => { did.push(`scroll ${n}`); y = Math.max(0, Math.min(back, y - n)); },
-    };
-    const bytes = (s: string) => new TextEncoder().encode(s).buffer;
-    apply(screen, bytes("a\nb\n"));
-    expect([y, did], "at the bottom: follows").toEqual([0, []]);
-    y = 10;
-    apply(screen, bytes("c\nd\ne\n"));
-    expect(y, "3 lines more scrolled back: the same lines in view").toBe(13);
-    expect(did).toEqual(["scroll -13"]);
-    y = 2.5;
-    apply(screen, bytes("f"));
-    expect(y, "mid smooth scroll, nothing pushed: its whole lines").toBe(2);
+  test("a scroll message comes back for the view: where the pane's view is, or why a scroll was refused", () => {
+    const { did, screen } = recorder();
+    expect(apply(screen, JSON.stringify({ type: "scroll", back: 12 }))).toEqual({ type: "scroll", back: 12 });
+    expect(apply(screen, JSON.stringify({ type: "scroll", error: "no" }))).toEqual({ type: "scroll", error: "no" });
+    expect(did, "nothing on the screen").toEqual([]);
   });
 
   test("a one-finger drag scrolls by whole rows, the rest carried; down scrolls back", () => {
@@ -67,12 +54,53 @@ describe("term", () => {
     expect(dragLines(0, 5, 17)).toEqual({ lines: 0, acc: 5 });
   });
 
-  test("a drag goes to the box's own scroll while it can move that way, else to the scrollback", () => {
-    expect(boxScrolls(10, { top: 0, height: 300, client: 300 }), "a box that fits: the scrollback").toBe(false);
+  test("a drag goes to the box's own scroll while it can move that way, else to the terminal", () => {
+    expect(boxScrolls(10, { top: 0, height: 300, client: 300 }), "a box that fits: the terminal").toBe(false);
     expect(boxScrolls(10, { top: 50, height: 500, client: 300 }), "down, the box scrolled: the box").toBe(true);
-    expect(boxScrolls(10, { top: 0, height: 500, client: 300 }), "down, the box at its top: the scrollback").toBe(false);
+    expect(boxScrolls(10, { top: 0, height: 500, client: 300 }), "down, the box at its top: the terminal").toBe(false);
     expect(boxScrolls(-10, { top: 0, height: 500, client: 300 }), "up, room below: the box").toBe(true);
-    expect(boxScrolls(-10, { top: 200, height: 500, client: 300 }), "up, at its bottom: the scrollback").toBe(false);
+    expect(boxScrolls(-10, { top: 200, height: 500, client: 300 }), "up, at its bottom: the terminal").toBe(false);
+  });
+
+  test("a wheel scrolls by whole rows in pixels, lines or pages, the rest carried; up scrolls back", () => {
+    expect(wheelLines(0, -40, 0, 17, 24), "pixels up").toEqual({ lines: -2, acc: -6 });
+    expect(wheelLines(-6, -12, 0, 17, 24), "the rest carried").toEqual({ lines: -1, acc: -1 });
+    expect(wheelLines(0, 3, 1, 17, 24), "3 lines down").toEqual({ lines: 3, acc: 0 });
+    expect(wheelLines(0, -1, 2, 17, 24), "a page up: the screen's rows").toEqual({ lines: -24, acc: 0 });
+    expect(wheelLines(0, 5, 0, 17, 24), "less than a row").toEqual({ lines: 0, acc: 5 });
+  });
+
+  test("the scroll messages: rows to scroll the pane in the terminal, and back to the bottom", () => {
+    expect(JSON.parse(scrollFrame(-3))).toEqual({ type: "scroll", lines: -3 });
+    expect(JSON.parse(bottomFrame)).toEqual({ type: "bottom" });
+  });
+
+  test("the scroller sends the first rows at once, then the interval's rows together at its end", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const s = new Scroller((m) => sent.push(m), 80, () => Date.now());
+      s.add(-2);
+      expect(sent, "the first rows at once").toEqual([scrollFrame(-2)]);
+      s.add(-1);
+      s.add(-3);
+      s.add(0);
+      expect(sent, "within the interval: held").toHaveLength(1);
+      vi.advanceTimersByTime(80);
+      expect(sent, "at its end: the rows together").toEqual([scrollFrame(-2), scrollFrame(-4)]);
+      s.add(2);
+      s.add(-2);
+      vi.advanceTimersByTime(80);
+      expect(sent, "rows that cancel out send nothing").toHaveLength(2);
+      s.add(5);
+      expect(sent, "an interval after the last send: at once").toEqual([scrollFrame(-2), scrollFrame(-4), scrollFrame(5)]);
+      s.add(1);
+      s.stop();
+      vi.advanceTimersByTime(200);
+      expect(sent, "stopped: the held rows dropped").toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("web.control off and no such agent wait for the row; every other end connects again", () => {
