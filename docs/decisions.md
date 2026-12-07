@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, after the phone test): **the Terminal replaces the Screen tab** ("Yes terminal replaces
+  screen"): the agent page's view of the pane is the streamed real terminal (ghostty wasm, Fit, key bar); the Screen
+  tab, its text frames and the page's reflow and screen parsing go. **The keys face stays for now**, "integrated
+  better with the terminal screen if possible". The spike's follow-ups become the real build (BACKLOG: role-table
+  input, Rex streamed, lazy chunk, hc exact text).
 - 2026-12-07 (lead, reversible, on the deep-dive verdict row 1): **an existing `project.terminal` is read once as
   the upgrade**: while a project has no recorded terminal kind, the key is its kind, and the first serve start or
   `obor lead` records it; from then on the caller's terminal rule (owner 12-07) applies. Without it a Rex or hc
