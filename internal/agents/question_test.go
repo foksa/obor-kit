@@ -20,6 +20,18 @@ func (k *questionKind) Question([]string) (agents.ScreenQuestion, bool) {
 	return k.q, k.ok
 }
 
+// ScreenQuestion carries no Answered of its own: a tab's mark (QuestionTab.Answered) is the frame's word on an answer,
+// and no reader or caller reads a dialog-wide one.
+func TestScreenQuestionHasNoAnswered(t *testing.T) {
+	tab := reflect.TypeOf(agents.QuestionTab{})
+	if _, ok := tab.FieldByName("Answered"); !ok {
+		t.Fatal("precondition: QuestionTab has its Answered (the lookup works)")
+	}
+	if f, ok := reflect.TypeOf(agents.ScreenQuestion{}).FieldByName("Answered"); ok {
+		t.Errorf("ScreenQuestion has a field Answered (%s); want none", f.Type)
+	}
+}
+
 // QuestionOnScreen keeps the kind's read when it is one a dialog can show; a kind without Caps.QuestionCall is never
 // asked, and a read with a row numbered past 9, a free row no row has, a free digit past 9 or a step past the steps is
 // none.

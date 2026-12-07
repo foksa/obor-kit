@@ -8,7 +8,6 @@ import "strings"
 //   - Step is the question shown, 1-based, as the frame numbers it (agy's `Question 1/2`); 0: the frame does not say.
 //   - Steps is how many questions the dialog holds as the frame shows them (Claude's tabs, agy's `1/2`); 0: it does not
 //     say.
-//   - Answered: the frame marks some question answered (Claude's `☒` tab).
 //   - Review: the dialog's last step, its answers listed for a last Enter (Claude's `Review your answers`, OpenCode's
 //     Submit page): no question is shown, and Rows are its own choices (Claude's `1. Submit answers`, `2. Cancel`).
 //   - Reviewed: on the last step, the question texts its review lists, in order, each one's wrapped rows joined by one
@@ -30,7 +29,6 @@ import "strings"
 type ScreenQuestion struct {
 	Step     int           `json:"step,omitempty"`
 	Steps    int           `json:"steps,omitempty"`
-	Answered bool          `json:"answered,omitempty"`
 	Review   bool          `json:"review,omitempty"`
 	Reviewed []string      `json:"reviewed,omitempty"`
 	Title    string        `json:"title,omitempty"`

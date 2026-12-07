@@ -37,6 +37,7 @@ import (
 
 	"obor/internal/agents"
 	"obor/internal/app/port"
+	"obor/internal/terminal"
 	"obor/internal/testkit"
 )
 
@@ -582,8 +583,8 @@ func actLabel(a agents.QuestionAct) string {
 // the tab marks, else serve's answer record, agents.AnswerRecord, kept after each action that ended where the tab row
 // marks none) sends nothing: a fact
 // when it is r's refused action, a rule fact (the walk stops) otherwise, and r's refused action that is not refused is
-// one too; per key, the rule on the last read (agents.ActionKey; a text with Enter on hc, which types text only with
-// it), sent, then reads every 150 ms until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog
+// one too; per key, the rule on the last read (agents.ActionKey; a text with Enter on a terminal that types text only
+// with it, terminal.Descriptor.EnterOnly: hc), sent, then reads every 150 ms until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog
 // closed; the action ends at its own end (agents.ActionEnd; submit halting at a question is a rule fact) or with the
 // dialog. Screens are saved as <kind>-<probe>-<n>-<action>-<key>.txt. A text carries the row's own text at its start
 // (QuestionAct.Typed). A step typed raw (actTyped) is typed bare, then read until it took, its screen saved as
@@ -684,7 +685,7 @@ walk:
 		from, keys, reads := cur, []string{}, []agents.ScreenQuestion{cur}
 		for k := 0; ; k++ {
 			key, ok := agents.ActionKey(f, cur, asked, act)
-			if q.pt.name == "hc" && key.Text != "" {
+			if d, _ := terminal.Of(q.pt.name); d.EnterOnly && key.Text != "" {
 				key.Enter = true
 			}
 			if !ok || k == 20 {

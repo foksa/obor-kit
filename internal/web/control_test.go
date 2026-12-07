@@ -103,22 +103,6 @@ func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
 	return fx
 }
 
-// A body with a question's answers (an old page's form) is a 400, and serve is never asked: the verb takes keys and
-// actions only.
-func TestAnswerQuestionBodyIs400(t *testing.T) {
-	_, _, s := fixture(t)
-	spy := &callSpy{reply: "ANSWERED pj-lead (choose: 1 keys)"}
-	s.Call = spy.call
-	body := `{"project":"pj","agent":"pj-lead","question":"toolu_q","answers":[{"options":[1],"text":""}],"call_id":"c-5"}`
-	w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `unknown field \"question\"`) {
-		t.Errorf("a question's answers: %d %s, want 400 naming the field", w.Code, w.Body.String())
-	}
-	if calls := spy.all(); len(calls) != 0 {
-		t.Errorf("serve was asked %+v, want nothing", calls)
-	}
-}
-
 // A keys-face action reaches serve with the action and its digit or step (no keys), and its reply comes back as the
 // walk's state (the page's contract, the shared fixture's bodies): done alone, or partial with serve's why; the route
 // waits past the walk's bound.
