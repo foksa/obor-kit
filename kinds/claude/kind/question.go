@@ -17,7 +17,9 @@ import (
 //     rows at the first one's indent down to the rule over `N+1. Chat about this`; the free row is the last of them when
 //     that chat row follows (that row is the dialog's exit: Exits; else the row labelled `Type something.`, or `[ ]
 //     Type something` in a multi-select), its text Typed unless it is the placeholder; a multi-select's rows carry tick
-//     boxes (`[ ]`, `[✔]`), and its `Submit` row may hold the cursor `❯` (AtSubmit);
+//     boxes (`[ ]`, `[✔]`), and its `Submit` row may hold the cursor `❯` (AtSubmit); a single choice answered before
+//     draws its chosen row with a trailing `✔` (`❯ 2. Green ✔`, back on it: live QST-claude-uptext): that row Ticked,
+//     its label without the mark;
 //   - the review tab: `Review your answers` and its last rows `1. Submit answers` and `2. Cancel` (Review).
 //
 // ok false for any other bottom, and for a question with no free row.
@@ -69,6 +71,9 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 		case t == "":
 		case ok && (col < 0 || c.Col == col):
 			col = c.Col
+			if label, chosen := strings.CutSuffix(c.Label, " ✔"); chosen && !c.Boxed {
+				c.Label, c.Ticked = strings.TrimSpace(label), true // an answered single choice's chosen row
+			}
 			q.Rows = append(q.Rows, agents.QuestionRow{Digit: c.Digit, Label: c.Label, Ticked: c.Ticked, Row: tab + 1 + j})
 			q.Multi = q.Multi || c.Boxed
 			if c.Cursor {
@@ -160,7 +165,7 @@ func tabRow(r string) bool {
 		strings.ContainsAny(t, "☐☒")
 }
 
-// tabs are the tabs of the tab row r: each mark (`☐` a question, `☒` an answered one, `✔` the review tab) and the
+// tabs are the tabs of the tab row r: each mark (`☐` a question, `☒` an answered one, both Marked; `✔` the review tab) and the
 // label after it up to the next mark, the row's arrows aside.
 func tabs(r string) []agents.QuestionTab {
 	var out []agents.QuestionTab
@@ -175,7 +180,7 @@ func tabs(r string) []agents.QuestionTab {
 		switch c {
 		case '☐', '☒', '✔':
 			end()
-			out = append(out, agents.QuestionTab{Answered: c == '☒', Review: c == '✔'})
+			out = append(out, agents.QuestionTab{Answered: c == '☒', Marked: c != '✔', Review: c == '✔'})
 		case '←', '→':
 		default:
 			label.WriteRune(c)

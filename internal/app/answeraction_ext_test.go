@@ -46,11 +46,11 @@ func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 // One walk engine runs each keys-face action from the read as it is, with the question serve holds or with none, each
 // key decided on the screen the last one left, until the action's own end: next and back when another step shows,
 // choose when the step moves on (a single choice) or the row's tick changes (a multi-select; Up first off Claude's free
-// row), text once a multi-select holds it or the step moves on (agy's box: its digit, the text, Enter), submit when the
-// dialog closes (Claude: Down to Submit, Enter, Enter at the review). A held record is proven on the screen before the
-// action (the action takes it only then). OpenCode with custom answers off (a record that allows no own answer): the
-// proof places the frame with no free row, and choose 3 presses the last option's digit, a single question's and a
-// two-question call's multi-select alike.
+// row), text when the step moves on (Claude's multi-select: the text, Down to Submit, Enter; agy's box: its digit, the
+// text, Enter), submit when the dialog closes (Claude: Down to Submit, Enter, Enter at the review). A held record is
+// proven on the screen before the action (the action takes it only then). OpenCode with custom answers off (a record
+// that allows no own answer): the proof places the frame with no free row, and choose 3 presses the last option's
+// digit, a single question's and a two-question call's multi-select alike.
 func TestAnswerActionWalks(t *testing.T) {
 	t.Parallel()
 	colourOne := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
@@ -86,9 +86,10 @@ func TestAnswerActionWalks(t *testing.T) {
 		{"choose off the free row", "claude", claudeOne, []string{"claude-upfree-1-down3.txt", "claude-upfree-2-up.txt",
 			"claude-upfree-3-2.txt=idle"}, agents.QuestionAct{Name: agents.ActionChoose, Digit: 2},
 			"ANSWERED pj-rev (choose: 2 keys)", "keys up | keys 2"},
-		{"text into a multi-select", "claude", colourFruits("toolu_q"), []string{"claude-keys-3-3.txt",
-			"claude-keys-4-text.txt"}, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"},
-			"ANSWERED pj-rev (text: 1 keys)", "write Kiwi"},
+		{"text into a multi-select, then on", "claude", colourFruits("toolu_q"), []string{"claude-keys-3-3.txt",
+			"claude-keys-4-text.txt", "claude-keys-5-down.txt", "claude-keys-6-enter.txt"},
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, "ANSWERED pj-rev (text: 3 keys)",
+			"write Kiwi | keys down | keys enter"},
 		{"text through agy's box, no record", "agy", nil, []string{"agy-writein-0-open.txt", "agy-writein-1-4.txt",
 			"agy-writein-2-text.txt", "agy-writein-3-enter.txt=working"},
 			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, "ANSWERED pj-rev (text: 3 keys)",
@@ -138,8 +139,8 @@ func TestAnswerActionFact(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-3-3.txt",
-			"claude-keys-4-text.txt")...)
-		const want = "ANSWERED pj-rev (text: 1 keys)"
+			"claude-keys-4-text.txt", "claude-keys-5-down.txt", "claude-keys-6-enter.txt")...)
+		const want = "ANSWERED pj-rev (text: 3 keys)"
 		act := agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}
 		if reply, err := r.answerAction("a1", "pj-rev", act); err != nil || reply != want {
 			t.Fatalf("text: %q, %v; want %q", reply, err, want)
@@ -157,7 +158,7 @@ func TestAnswerActionFact(t *testing.T) {
 		if again, err := r.answerAction("a1", "pj-rev", act); err != nil || again != want {
 			t.Errorf("the repeated call: %q, %v; want the stored reply %q", again, err, want)
 		}
-		if s := r.sentInto("w1:p6"); len(s) != 1 {
+		if s := r.sentInto("w1:p6"); len(s) != 3 {
 			t.Errorf("the repeated call sent again: %q", s)
 		}
 	})

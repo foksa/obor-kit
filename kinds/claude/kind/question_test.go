@@ -15,19 +15,20 @@ var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata
 // of the question probe and the single-question samples on hc and Rex: the first question open (two tabs, none
 // answered, the free row empty, the cursor on 1); the multi-select tab with its boxes as each key left them (the colour
 // tab answered), the free row holding the typed `Kiwi` ticked with the cursor on it, then the cursor on `Submit`; the
-// review tab with its two choices; the idle box after the answer none; hc's and Rex's single question one tab; a tabbed
-// question whose title wraps under a `│` gutter (its rows joined), empty and then holding typed text in its free row 3
-// (found by its place over the chat row); and on an 80-column Rex the multi-select whose hint wraps onto a row of its
-// own (`cancel`), holding `Kiwi` and then empty with the cursor on the free row. Each read names its tabs (a question
-// answered once chosen or a box ticked, the review tab `✔ Submit` last; a single question one tab and no review) and
-// its exit, the chat row under the choices; the review has none.
+// review tab with its two choices; back on the colour once answered, its chosen row marked `✔` (read ticked, its label
+// without the mark) and Ki still in its free row; the idle box after the answer none; hc's and Rex's single question
+// one tab; a tabbed question whose title wraps under a `│` gutter (its rows joined), empty and then holding typed text
+// in its free row 3 (found by its place over the chat row); and on an 80-column Rex the multi-select whose hint wraps
+// onto a row of its own (`cancel`), holding `Kiwi` and then empty with the cursor on the free row. Each read names its
+// tabs (each question's marked, answered once chosen or a box ticked, the review tab `✔ Submit` last; a single question
+// one tab and no review) and its exit, the chat row under the choices; the review has none.
 func TestQuestion(t *testing.T) {
 	k := claude(t)
 	if !k.Caps().QuestionCall {
 		t.Fatal("precondition: the manifest says question_call")
 	}
 	two := func(colour, fruits bool) []agents.QuestionTab {
-		return []agents.QuestionTab{{Label: "Colour", Answered: colour}, {Label: "Fruits", Answered: fruits},
+		return []agents.QuestionTab{{Label: "Colour", Answered: colour, Marked: true}, {Label: "Fruits", Answered: fruits, Marked: true},
 			{Label: "Submit", Review: true}}
 	}
 	chat := []agents.QuestionRow{{Digit: 5, Label: "Chat about this"}}
@@ -46,7 +47,7 @@ func TestQuestion(t *testing.T) {
 				{Digit: 3, Label: "Cherry", Ticked: cherry}, free}}
 	}
 	single := agents.ScreenQuestion{Steps: 1, Title: "Which colour do you prefer?", Free: 4, Cursor: 1,
-		Tabs: []agents.QuestionTab{{Label: "Colour"}}, Exits: chat,
+		Tabs: []agents.QuestionTab{{Label: "Colour", Marked: true}}, Exits: chat,
 		Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"}, {Digit: 2, Label: "Green"}, {Digit: 3, Label: "Blue"},
 			{Digit: 4, Label: "Type something."}}}
 	tabs := func(cursor int, own string) *agents.ScreenQuestion {
@@ -56,13 +57,17 @@ func TestQuestion(t *testing.T) {
 		}
 		return &agents.ScreenQuestion{Steps: 2, Free: 3, Typed: own, Cursor: cursor,
 			Exits: []agents.QuestionRow{{Digit: 4, Label: "Chat about this"}},
-			Tabs:  []agents.QuestionTab{{Label: "Defaults"}, {Label: "Release"}, {Label: "Submit", Review: true}},
+			Tabs:  []agents.QuestionTab{{Label: "Defaults", Marked: true}, {Label: "Release", Marked: true}, {Label: "Submit", Review: true}},
 			Title: "Apart from (3), which is being fixed (the input box isn't hidden), keep the other 7 trial defaults as " +
 				"owner decisions? (1) the page answers a blocked integrator, (2) `obor restart` is the CLI version of " +
 				"Start, (4) the dark terminal and the link sheet, (5) the row model with one scroller, (6) the 1 s poll, " +
 				"(7) your web prompt typed into the pane, (8) two-tap Interrupt and a hidden top bar on the phone.",
 			Rows: []agents.QuestionRow{{Digit: 1, Label: "Keep the 7 (Recommended)"}, {Digit: 2, Label: "Drop some"}, free}}
 	}
+	// back on the colour answered Green: its chosen row drawn `❯ 2. Green ✔` (ticked, the label as asked), Ki still typed
+	answered := agents.ScreenQuestion{Steps: 2, Answered: true, Title: "Which colour do you prefer?", Free: 4, Typed: "Ki",
+		Cursor: 2, Tabs: two(true, true), Exits: chat, Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"},
+			{Digit: 2, Label: "Green", Ticked: true}, {Digit: 3, Label: "Blue"}, {Digit: 4, Label: "Ki"}}}
 	for path, want := range map[string]*agents.ScreenQuestion{
 		filepath.Join(captures, "claude-keys-0-open.txt"): &colour,
 		filepath.Join(captures, "claude-keys-1-2.txt"):    ptr(fruits(false, false, "", 1, false)),
@@ -71,8 +76,9 @@ func TestQuestion(t *testing.T) {
 		filepath.Join(captures, "claude-keys-4-text.txt"): ptr(fruits(true, true, "Kiwi", 4, false)),
 		filepath.Join(captures, "claude-keys-5-down.txt"): ptr(fruits(true, true, "Kiwi", 0, true)),
 		filepath.Join(captures, "claude-keys-6-enter.txt"): {Steps: 2, Answered: true, Review: true, Reviewed: []string{"Which colour do you prefer?", "Which fruits do you like?"}, Title: "Review your answers", Cursor: 1, Rows: []agents.QuestionRow{{Digit: 1, Label: "Submit answers"}, {Digit: 2, Label: "Cancel"}},
-			Tabs: []agents.QuestionTab{{Label: "Colour", Answered: true}, {Label: "Fruits", Answered: true}, {Label: "Submit", Review: true}}},
+			Tabs: two(true, true)},
 		filepath.Join(captures, "claude-keys-7-enter2.txt"):       nil,
+		filepath.Join(captures, "claude-uptext-7-back-left.txt"):  &answered,
 		filepath.Join(captures, "claude-rule-rex-4-text4.txt"):    ptr(fruits(true, true, "Kiwi", 4, false)),
 		filepath.Join(captures, "claude-ruletext-rex-6-down.txt"): ptr(fruits(true, true, "", 4, false)),
 		filepath.Join(dialogs, "claude-hc-question.txt"):          &single,

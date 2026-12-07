@@ -14,7 +14,8 @@ import "strings"
 //     space (Claude's `● Which colour do you prefer?`); none where it lists none (OpenCode's Submit page lists headers).
 //   - Title is the question's text as shown, its wrapped rows joined by one space.
 //   - Multi: the rows carry tick boxes (a multi-select); Rows are its numbered rows in order, at the choices' indent
-//     only, the free row among them, each with its label as shown (a tick box aside) and whether it is ticked.
+//     only, the free row among them, each with its label as shown (a tick box aside) and whether it is ticked (on a single
+//     choice: the frame marks it chosen, Claude's trailing `✔`).
 //   - Free is the free row's digit (the own-answer choice; 0: none shown), Typed the own text it holds (in place of its
 //     placeholder, or in its open box), Open whether its text box is open (OpenCode's `enter done`, agy's `Your
 //     answer:`).
@@ -42,9 +43,9 @@ type ScreenQuestion struct {
 	Exits    []QuestionRow `json:"exits,omitempty"`
 }
 
-// QuestionRow is one numbered row of a ScreenQuestion: its digit, its label as shown, whether its box is ticked, and
-// Row, the index of its screen row in the rows the reader read (0: the first; a page draws the highlight from it where
-// the kind marks the cursor in colour alone).
+// QuestionRow is one numbered row of a ScreenQuestion: its digit, its label as shown, whether its box is ticked (a
+// single choice's: the frame marks the row chosen), and Row, the index of its screen row in the rows the reader read
+// (0: the first; a page draws the highlight from it where the kind marks the cursor in colour alone).
 type QuestionRow struct {
 	Digit  int    `json:"digit"`
 	Label  string `json:"label"`
@@ -53,10 +54,13 @@ type QuestionRow struct {
 }
 
 // QuestionTab is one tab of a question dialog's tab row: its label, whether the frame marks it answered (Claude's `☒`),
-// and Review, it is the dialog's last step (Claude's `✔ Submit`, the last tab of OpenCode's row).
+// Marked, the tab draws a mark either way (Claude's `☐` and `☒`: its Answered is the frame's word; none on OpenCode's
+// tabs, which say nothing of an answer), and Review, it is the dialog's last step (Claude's `✔ Submit`, the last tab of
+// OpenCode's row).
 type QuestionTab struct {
 	Label    string `json:"label"`
 	Answered bool   `json:"answered,omitempty"`
+	Marked   bool   `json:"marked,omitempty"`
 	Review   bool   `json:"review,omitempty"`
 }
 

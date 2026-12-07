@@ -1,15 +1,21 @@
 package agents
 
-import "strings"
+import (
+	"slices"
+	"strconv"
+	"strings"
+)
 
 // The keys face's actions on a question dialog (QuestionRead's Actions, ActionKey): choose an option by its digit,
-// type an own answer, move to the next or the previous step, submit the dialog from its last question or last step.
+// type an own answer, move to the next or the previous step, submit the dialog from its last question or last step,
+// go to a step by Back or Next.
 const (
 	ActionChoose = "choose"
 	ActionText   = "text"
 	ActionNext   = "next"
 	ActionBack   = "back"
 	ActionSubmit = "submit"
+	ActionGo     = "go"
 )
 
 // The step keys a kind's facts may name (DialogFacts.Next, DialogFacts.Back), and the key that lifts the cursor off a
@@ -30,30 +36,35 @@ func StepKey(key string) string {
 }
 
 // QuestionAct is one keys-face action with its argument: Digit, the option row choose picks; Text, the own answer text
-// types.
+// types, and Typed the own text the free row held when the action began (the read it began on: what text sends goes
+// after it); Step, the step go walks to (1-based, the last step counted after the questions).
 type QuestionAct struct {
 	Name  string
 	Digit int
 	Text  string
+	Typed string
+	Step  int
 }
 
 // DialogRead is a question dialog as the keys face reads it (the row's dialog.read): Steps, the dialog's steps in order
 // (its questions, then its last step where it has one), Step the one shown (1-based; 0: not known), Choices the step's
-// numbered rows, Actions those the step takes now (ActionKey names a key for each), Exits the rows that leave the
-// dialog (Claude's `Chat about this`, its review's `Cancel`), pressed as their digit.
+// numbered rows, Actions those the step takes now (ActionKey names a key for each; go where the kind has both step keys,
+// the step is known and the read takes back or next), Closing those of them that end the dialog now (ActionCloses),
+// Exits the rows that leave the dialog (Claude's `Chat about this`, its review's `Cancel`), pressed as their digit.
 type DialogRead struct {
 	Steps   []ReadStep    `json:"steps,omitempty"`
 	Step    int           `json:"step,omitempty"`
 	Choices []ReadChoice  `json:"choices,omitempty"`
 	Actions []string      `json:"actions,omitempty"`
+	Closing []string      `json:"closing,omitempty"`
 	Exits   []QuestionRow `json:"exits,omitempty"`
 }
 
-// ReadStep is one step of a DialogRead: its label ("": none known, as agy's without a record) and whether the frame
-// marks it answered.
+// ReadStep is one step of a DialogRead: its label ("": none known, as agy's without a record) and whether it has an
+// answer as far as the screen tells (nil: it does not tell; stepAnswered).
 type ReadStep struct {
 	Label    string `json:"label"`
-	Answered bool   `json:"answered,omitempty"`
+	Answered *bool  `json:"answered,omitempty"`
 }
 
 // ReadChoice is one numbered row of a DialogRead: its digit, its label, whether it is ticked, whether it is the free
@@ -71,9 +82,11 @@ type ReadChoice struct {
 // owner may type an own answer into it (the row's own rule: not a lane worker, not a bare text on a terminal that types
 // text only with Enter). The words come from asked while the read shows one of its questions or its last step
 // (QuestionShown): each step's label is its question's header (else its text), each option row's label its asked label;
-// else from the read: the tab row's labels, the rows as shown. The actions are those ActionKey names a key for now
-// (text with own only). A question that allows no own answer is read as its dialog (showsQuestion): no free row, its
-// last option a choice like any other.
+// else from the read: the tab row's labels, the rows as shown. Each question step's answered state is stepAnswered's.
+// The actions are those ActionKey names a key for now (text with own only, sent after the row's own text), then go
+// where the kind has both step keys, the step shown is known and the read takes back or next; closing those of them
+// ActionCloses names. A question that allows no own answer is read as its dialog (showsQuestion): no free row, its last
+// option a choice like any other.
 func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own bool) DialogRead {
 	j, seen := shownAs(seen, asked)
 	at := placeOf(f, seen, asked)
@@ -82,28 +95,27 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 	if j >= 0 && j < len(asked) {
 		labels = asked[j].Labels
 	}
-	tabs := questionTabs(seen.Tabs)
 	if j >= 0 {
-		for i, a := range asked {
+		for _, a := range asked {
 			s := ReadStep{Label: a.Header}
 			if s.Label == "" {
 				s.Label = a.Question
 			}
-			if len(tabs) == len(asked) {
-				s.Answered = tabs[i].Answered
-			}
 			r.Steps = append(r.Steps, s)
 		}
-		if at.hasLast {
-			r.Steps = append(r.Steps, ReadStep{Label: lastLabel(seen.Tabs)})
-		}
 	} else {
-		for _, t := range seen.Tabs {
-			r.Steps = append(r.Steps, ReadStep{Label: t.Label, Answered: t.Answered})
+		for _, t := range questionTabs(seen.Tabs) {
+			r.Steps = append(r.Steps, ReadStep{Label: t.Label})
 		}
 		for i := len(r.Steps); len(seen.Tabs) == 0 && i < seen.Steps; i++ {
 			r.Steps = append(r.Steps, ReadStep{})
 		}
+	}
+	for i := range r.Steps {
+		r.Steps[i].Answered = stepAnswered(seen, at, len(r.Steps), i+1)
+	}
+	if label := lastLabel(seen.Tabs); at.hasLast && (j >= 0 || label != "") {
+		r.Steps = append(r.Steps, ReadStep{Label: label})
 	}
 	if seen.Review {
 		if len(seen.Rows) > 1 {
@@ -119,11 +131,8 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 		}
 		r.Exits = seen.Exits
 	}
-	for _, act := range []QuestionAct{{Name: ActionChoose}, {Name: ActionText, Text: "x"}, {Name: ActionNext},
-		{Name: ActionBack}, {Name: ActionSubmit}} {
-		if act.Name == ActionChoose {
-			act.Digit = firstOption(seen)
-		}
+	for _, act := range []QuestionAct{{Name: ActionChoose, Digit: firstOption(seen)},
+		{Name: ActionText, Text: "x", Typed: seen.Typed}, {Name: ActionNext}, {Name: ActionBack}, {Name: ActionSubmit}} {
 		if act.Name == ActionText && !own {
 			continue
 		}
@@ -131,23 +140,85 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 			r.Actions = append(r.Actions, act.Name)
 		}
 	}
+	if f.Next != "" && f.Back != "" && at.step > 0 &&
+		(slices.Contains(r.Actions, ActionNext) || slices.Contains(r.Actions, ActionBack)) {
+		r.Actions = append(r.Actions, ActionGo)
+	}
+	for _, name := range r.Actions {
+		if ActionCloses(f, seen, asked, name) {
+			r.Closing = append(r.Closing, name)
+		}
+	}
 	return r
+}
+
+// stepAnswered is whether step (1-based) of a dialog of steps questions, seen placed at at, has an answer as far as the
+// screen tells (nil: it does not tell): the step the read shows by its own rows first (a row ticked, a single choice's
+// row marked chosen, has one; a multi-select's own text in its closed row has one, and with neither a multi-select has
+// none; a single choice's own text is no answer until sent); then, and for every other step, its tab's mark where the
+// kind's tab row draws marks (Claude's `☒` true, `☐` false); else nil (OpenCode's and agy's frames mark no step
+// answered).
+func stepAnswered(seen ScreenQuestion, at place, steps, step int) *bool {
+	if !seen.Review && step == at.step {
+		for _, r := range seen.Rows {
+			if r.Ticked {
+				return flag(true)
+			}
+		}
+		if seen.Multi {
+			return flag(seen.Typed != "" && !seen.Open)
+		}
+	}
+	tabs := questionTabs(seen.Tabs)
+	if len(tabs) != steps || !tabs[step-1].Marked {
+		return nil
+	}
+	return flag(tabs[step-1].Answered)
+}
+
+// flag is a pointer to b (a three-valued answer: nil is not known).
+func flag(b bool) *bool { return &b }
+
+// ActionCloses: the keys-face action name, taken on seen (asked placing it), ends the dialog now: submit always; on
+// the dialog's last question where it has no last step (agy's, a lone question's), choose on a single choice and text
+// on either (its Enter submits). Every other action stays in the dialog (next and back move, go walks them, a
+// multi-select's choose toggles).
+func ActionCloses(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, name string) bool {
+	_, seen = shownAs(seen, asked)
+	at := placeOf(f, seen, asked)
+	switch name {
+	case ActionSubmit:
+		return true
+	case ActionChoose:
+		return !seen.Review && !seen.Multi && at.last && !at.hasLast
+	case ActionText:
+		return !seen.Review && at.last && !at.hasLast
+	}
+	return false
 }
 
 // ActionKey is the next key of the keys-face action act on seen, the kind's read of a question dialog, by the kind's
 // question facts f (asked as QuestionRead's: it places the read); ok false: the action is not one this read takes. An
-// action runs as a walk of such keys until its own end (the step changed, the tick changed, the text went in), each key
-// named on the read the one before it left:
-//   - choose (an option row's digit, never the free row's): the digit; on a kind whose free row takes typed text (not
-//     FreeOpens) with the cursor on that row, Up first (a digit there is typed as text). Not with the free row's box
-//     open, nor on such a kind with an own text typed in the terminal's row;
-//   - text: toward the own answer as the form's walk types it (NextKey's own text: the free row's digit, the text, its
-//     Enter); not on agy's multi-select before the last question (its box's Enter submits the whole dialog);
+// action runs as a walk of such keys until its own end (ActionEnd), each key named on the read the one before it left.
+// One cursor rule (liftKey): on a kind whose free row takes typed text (not FreeOpens), a key that would be typed there
+// (a digit, Back, a single choice's Next) goes after Up while the cursor is on the free row, and is refused where the
+// cursor's row is not read; an own text in that row stops none of them.
+//   - choose (an option row's digit, never the free row's): the digit, by the cursor rule; not with the free row's box
+//     open;
+//   - text: the own answer typed after the text the free row held at the action's start (act.Typed), then on to the
+//     next step: where the free row opens by its digit (FreeOpens) the digit while its box is closed and empty, the text
+//     into the open box, its Enter; else the text typed (with Enter on a single choice, bare on a multi-select whose
+//     own text goes in bare, MultiTextBare); once the row holds the whole text with no box open, a multi-select is left
+//     as next leaves it (a single choice's own text moved on with its Enter). Not on agy's multi-select before the last
+//     question (its box's Enter submits the whole dialog), nor on a row whose text is neither the start's nor the
+//     whole;
 //   - next: a multi-select left by the kind's way out (MultiLeave: Tab; Right before the last question; Down to
-//     `Submit` and Enter there), a single choice by the kind's Next key; only where a step follows (the dialog has a last
-//     step, or the read is known not to be its last question), with no box open and no own text typed in the
-//     terminal's row (the arrows would edit it);
-//   - back: the kind's Back key, past the first question (known) or on the last step, on the same terms as next;
+//     `Submit` and Enter there), a single choice by the kind's Next key, by the cursor rule; only where a step follows
+//     (the dialog has a last step, or the read is known not to be its last question), with no box open;
+//   - back: the kind's Back key, past the first question (known) or on the last step, by the cursor rule, with no box
+//     open;
+//   - go (act.Step): back's key while the read shows a later step, next's while it shows an earlier one; only on a kind
+//     with both step keys, the read's step known, the target another step of the dialog;
 //   - submit: on the last step (a kind with LastStep) Enter with the cursor on its first row; on the last question
 //     (known), forward as next where the dialog has a last step, Enter on a multi-select a kind leaves by Enter (agy:
 //     its Enter is Submit All); on any other question none: submit never walks past a question.
@@ -156,30 +227,45 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 // any other, no own text.
 func ActionKey(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, act QuestionAct) (KeyAction, bool) {
 	_, seen = shownAs(seen, asked)
-	at := placeOf(f, seen, asked)
-	typedRow := !f.FreeOpens && seen.Typed != ""
+	return actionKey(f, seen, placeOf(f, seen, asked), act)
+}
+
+// actionKey is ActionKey on seen as its question's dialog, placed at at.
+func actionKey(f DialogFacts, seen ScreenQuestion, at place, act QuestionAct) (KeyAction, bool) {
 	switch act.Name {
 	case ActionChoose:
-		if seen.Review || seen.Open || typedRow || !isOption(seen, act.Digit) {
+		if seen.Review || seen.Open || !isOption(seen, act.Digit) {
 			return KeyAction{}, false
 		}
-		return digitKey(f, seen, act.Digit), true
+		return liftKey(f, seen, strconv.Itoa(act.Digit))
 	case ActionText:
 		if seen.Review || act.Text == "" || (!f.FreeOpens && !f.Text) ||
 			(seen.Multi && f.MultiLeave == MultiLeaveEnter && !at.last) {
 			return KeyAction{}, false
 		}
-		return ownKey(f, seen, act.Text, !seen.Multi)
+		return textKey(f, seen, at, act)
 	case ActionNext:
 		if seen.Review || !at.forward() {
 			return KeyAction{}, false
 		}
 		return forwardKey(f, seen, at)
 	case ActionBack:
-		if f.Back == "" || seen.Open || typedRow || !(seen.Review || at.step > 1) {
+		switch {
+		case f.Back == "" || seen.Open || !(seen.Review || at.step > 1):
 			return KeyAction{}, false
+		case seen.Review:
+			return KeyAction{Key: f.Back}, true
 		}
-		return KeyAction{Key: f.Back}, true
+		return liftKey(f, seen, f.Back)
+	case ActionGo:
+		switch {
+		case f.Next == "" || f.Back == "" || at.step == 0 || act.Step < 1 || act.Step == at.step ||
+			(at.steps > 0 && act.Step > at.steps):
+			return KeyAction{}, false
+		case act.Step < at.step:
+			return actionKey(f, seen, at, QuestionAct{Name: ActionBack})
+		}
+		return actionKey(f, seen, at, QuestionAct{Name: ActionNext})
 	case ActionSubmit:
 		switch {
 		case seen.Review:
@@ -198,18 +284,55 @@ func ActionKey(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, act Qu
 	return KeyAction{}, false
 }
 
+// liftKey is key on seen by the one cursor rule: on a kind whose free row takes typed text (not FreeOpens) and a read
+// with a free row, Up while the cursor is on that row (the key would be typed there; live: QST-claude-upfree,
+// QST-claude-uptext, QST-claude-upback), none where the cursor's row is not read (no numbered row marked, not on
+// `Submit`); else key.
+func liftKey(f DialogFacts, seen ScreenQuestion, key string) (KeyAction, bool) {
+	switch {
+	case f.FreeOpens || seen.Free == 0 || seen.AtSubmit:
+	case seen.Cursor == 0:
+		return KeyAction{}, false
+	case seen.Cursor == seen.Free:
+		return KeyAction{Key: keyUp}, true
+	}
+	return KeyAction{Key: key}, true
+}
+
+// textKey is text's next key on seen (ActionKey): the own text act.Text after act.Typed, then on.
+func textKey(f DialogFacts, seen ScreenQuestion, at place, act QuestionAct) (KeyAction, bool) {
+	whole := act.Typed + act.Text
+	switch {
+	case seen.Free == 0:
+	case typedIs(seen.Typed, whole) && !seen.Open:
+		if seen.Multi {
+			return forwardKey(f, seen, at)
+		}
+	case typedIs(seen.Typed, whole) && seen.Open:
+		return KeyAction{Key: keyEnter}, true
+	case !(seen.Typed == "" && act.Typed == "") && !typedIs(seen.Typed, act.Typed):
+	case f.FreeOpens && !seen.Open && seen.Typed == "":
+		return KeyAction{Key: strconv.Itoa(seen.Free)}, true
+	case f.FreeOpens && seen.Open:
+		return KeyAction{Text: act.Text}, true
+	case !f.FreeOpens:
+		return KeyAction{Text: act.Text, Enter: !seen.Multi || !f.MultiTextBare}, true
+	}
+	return KeyAction{}, false
+}
+
 // forwardKey is the key that leaves the question seen shows for the next step (next, and submit from the last
-// question): a multi-select by the kind's way out, a single choice by its Next key; none with a box open or, on a
-// single choice of a kind whose free row takes typed text, an own text typed there.
+// question): a multi-select by the kind's way out, a single choice by its Next key (by the cursor rule, liftKey); none
+// with a box open.
 func forwardKey(f DialogFacts, seen ScreenQuestion, at place) (KeyAction, bool) {
 	if seen.Open {
 		return KeyAction{}, false
 	}
 	if !seen.Multi {
-		if f.Next == "" || (!f.FreeOpens && seen.Typed != "") {
+		if f.Next == "" {
 			return KeyAction{}, false
 		}
-		return KeyAction{Key: f.Next}, true
+		return liftKey(f, seen, f.Next)
 	}
 	switch f.MultiLeave {
 	case MultiLeaveTab:
@@ -230,10 +353,12 @@ func forwardKey(f DialogFacts, seen ScreenQuestion, at place) (KeyAction, bool) 
 }
 
 // place is where a read stands in its dialog: step, the step shown (1-based; 0: not known; the last step counts after
-// the questions), last, the read is known to show the dialog's last question, and hasLast, the dialog has a last step
-// (a kind with LastStep whose tab row draws it, or the read is it).
+// the questions), steps, how many steps the dialog has (its questions, then its last step where it has one; 0: not
+// known), last, the read is known to show the dialog's last question, and hasLast, the dialog has a last step (a kind
+// with LastStep whose tab row draws it, or the read is it).
 type place struct {
 	step    int
+	steps   int
 	last    bool
 	hasLast bool
 }
@@ -258,6 +383,9 @@ func placeOf(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion) place {
 		p.step = 1
 	}
 	p.last = !seen.Review && p.step > 0 && p.step == n
+	if p.steps = n; n > 0 && p.hasLast {
+		p.steps++
+	}
 	return p
 }
 
@@ -327,8 +455,9 @@ func ActionTook(prev, cur ScreenQuestion, asked []AskedQuestion, act KeyAction) 
 // ActionEnd is where the keys-face action act, begun on the read from, stands on the read cur (asked as QuestionRead's:
 // it places the reads; a dialog that closed is the walk's to see). ended: the action is at its own end:
 //   - choose: another step shows, or the chosen row's tick changed (a multi-select's toggle);
-//   - text: another step shows, or a multi-select holds the text with no box open;
-//   - next, back: another step shows;
+//   - text, next, back: another step shows (an own answer moves on: the next question, or the last step after the
+//     last question);
+//   - go: the read shows act.Step;
 //   - submit: never on a read (only the dialog closing ends it).
 //
 // halt: submit's walk reached a question other than the one it began on (it never walks past a question it cannot see
@@ -338,10 +467,10 @@ func ActionEnd(f DialogFacts, from, cur ScreenQuestion, asked []AskedQuestion, a
 	switch act.Name {
 	case ActionChoose:
 		return moved || tickOf(from, act.Digit) != tickOf(cur, act.Digit), false, 0
-	case ActionText:
-		return moved || (cur.Multi && !cur.Open && typedIs(cur.Typed, act.Text)), false, 0
-	case ActionNext, ActionBack:
+	case ActionText, ActionNext, ActionBack:
 		return moved, false, 0
+	case ActionGo:
+		return act.Step > 0 && placeOf(f, cur, asked).step == act.Step, false, 0
 	case ActionSubmit:
 		if moved && !cur.Review {
 			return false, true, placeOf(f, cur, asked).step
