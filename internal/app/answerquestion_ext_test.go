@@ -37,14 +37,7 @@ func probeFrame(t *testing.T, name, status string) testkit.Frame {
 // (the observed row told), holding q when q is not nil.
 func questionRig(t *testing.T, kind string, q *wire.Question, frames ...testkit.Frame) *loopRig {
 	t.Helper()
-	return questionRigOn(t, "", kind, q, frames...)
-}
-
-// questionRigOn is questionRig on the project's terminal kind terminal ("": herdr's) with web.control on.
-func questionRigOn(t *testing.T, terminal, kind string, q *wire.Question,
-	frames ...testkit.Frame) *loopRig {
-	t.Helper()
-	r := newLoopRig(t, noCheck(), onTerminal(terminal),
+	r := newLoopRig(t, noCheck(),
 		withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("web.control", "on")))
 	r.guarded = true
 	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
@@ -171,25 +164,6 @@ func TestAnswerActionFirstNotBlockedIsGone(t *testing.T) {
 		}
 		if d := time.Since(start); d >= time.Second {
 			t.Errorf("the refusal took %s; want no wait", d)
-		}
-	})
-}
-
-// On a terminal that types text only with Enter (hc) the write-in's text goes with its Enter, the box's next key, in
-// one: two keys, done.
-func TestAnswerActionEnterOnlyTerminal(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := questionRigOn(t, "hc", "agy", agyColour(),
-			probeFrame(t, "agy-writein-0-open.txt", ""), probeFrame(t, "agy-writein-1-4.txt", ""),
-			probeFrame(t, "agy-writein-3-enter.txt", "working"))
-		r.waitProven("call_1")
-		reply, err := r.answerAction("a1", "pj-rev", purple)
-		if err != nil || reply != "ANSWERED pj-rev (text: 2 keys)" {
-			t.Fatalf("text: %q, %v; want done in 2 keys", reply, err)
-		}
-		if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 4 | write Purple +enter" {
-			t.Errorf("sent into w1:p6: %q; want the write-in's digit, then the text with Enter", s)
 		}
 	})
 }

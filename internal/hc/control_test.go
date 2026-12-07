@@ -96,19 +96,74 @@ func TestPromptBound(t *testing.T) {
 	})
 }
 
-// Write types whatever runs in the pane, a blocked program too (force), always with Enter: hc has no typing without
-// it, so submit false is refused with nothing typed.
+// Write with submit types whatever runs in the pane, a blocked program too (force): terminal.send, Enter after it.
 func TestWrite(t *testing.T) {
 	core := agentCore(&hc.Status{State: "blocked", Kind: "permission"})
-	c := core.Client()
-	if err := c.Write(ctx, "t1", "/exit", false); err == nil {
-		t.Error("Write without submit succeeded")
-	}
-	if err := c.Write(ctx, "t1", "/exit", true); err != nil {
+	if err := core.Client().Write(ctx, "t1", "/exit", true); err != nil {
 		t.Errorf("Write at a blocked program = %v, want it typed", err)
 	}
 	if got := core.Sent("t1"); !slices.Equal(got, []string{"/exit"}) {
-		t.Errorf("typed %q, want only the submitted /exit", got)
+		t.Errorf("sent %q, want the submitted /exit", got)
+	}
+	if got := core.Typed("t1"); len(got) != 0 {
+		t.Errorf("a submitted Write typed %q through an attach, want terminal.send alone", got)
+	}
+}
+
+// Write without submit types the text alone, case and all, at a blocked program too: one attach that types (no
+// observe), at the terminal's own size, the text as its DATA, then detached; no terminal.send, no key, no Enter. The
+// text waits in the input: a later send goes after it.
+func TestWriteBare(t *testing.T) {
+	core := agentCore(&hc.Status{State: "blocked", Kind: "question"})
+	core.Update("t1", func(r *hc.Record) { r.Cols, r.Rows = 120, 40 })
+	c := core.Client()
+	if err := c.Write(ctx, "t1", "Kiwi Pie", false); err != nil {
+		t.Fatalf("Write without submit = %v, want it typed", err)
+	}
+	if got := core.Typed("t1"); !slices.Equal(got, []string{"Kiwi Pie"}) {
+		t.Errorf("typed %q, want the text exact in one DATA", got)
+	}
+	if got := core.Sized("t1"); !slices.Equal(got, []string{"attach 120x40", "close"}) {
+		t.Errorf("sizing viewers did %q; want one attach at the terminal's own size, then its close", got)
+	}
+	if n, _ := core.Viewers("t1"); n != 0 {
+		t.Errorf("%d viewers after the Write, want it detached", n)
+	}
+	if got := core.Keys("t1"); len(got) != 0 {
+		t.Errorf("pressed %q, want no key (no Enter)", got)
+	}
+	if err := c.Write(ctx, "t1", "!", true); err != nil {
+		t.Fatal(err)
+	}
+	if got := core.Sent("t1"); !slices.Equal(got, []string{"Kiwi Pie!"}) {
+		t.Errorf("sent %q; want the bare text, unsent until the send after it", got)
+	}
+}
+
+// A text with a newline goes as one bracketed paste, its newlines as CR, when the first paint leaves the program's
+// bracketed paste on; with it off (the paint resets every mode first), or with an escape byte in the text, nothing is
+// typed and the refusal is port.Unsent.
+func TestWriteBarePaste(t *testing.T) {
+	const reset, on = "\x1b[?2004l\x1b[H\x1b[2J", "\x1b[?2004h"
+	core := agentCore(&hc.Status{State: "idle", App: "claude-code"})
+	c := core.Client()
+	core.SetScreen("t1", reset+on+"> ")
+	if err := c.Write(ctx, "t1", "one\ntwo", false); err != nil {
+		t.Fatalf("a paste into a program with bracketed paste on = %v, want it typed", err)
+	}
+	if got, want := core.Typed("t1"), []string{"\x1b[200~one\rtwo\x1b[201~"}; !slices.Equal(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
+	}
+	core.SetScreen("t1", reset+"$ ")
+	err := c.Write(ctx, "t1", "one\ntwo", false)
+	if !port.Unsent(err) {
+		t.Errorf("a paste into a program with bracketed paste off = %v, want a refusal before sending", err)
+	}
+	if err := c.Write(ctx, "t1", "x\x1b[201~y", false); !port.Unsent(err) {
+		t.Errorf("a text with an escape byte = %v, want a refusal before sending", err)
+	}
+	if got := core.Typed("t1"); len(got) != 1 {
+		t.Errorf("typed %q after the refusals, want the first paste alone", got)
 	}
 }
 

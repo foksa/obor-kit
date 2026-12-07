@@ -423,7 +423,7 @@ func NotRunning(err error) bool {
 }
 
 // Unsent: err is a refusal the terminal made before sending anything (an error in the chain with Unsent() true): hc's
-// Write without Enter. Any other Write error may come after the text reached the pane.
+// Write without Enter of a text it cannot type whole. Any other Write error may come after the text reached the pane.
 func Unsent(err error) bool {
 	var e interface{ Unsent() bool }
 	return errors.As(err, &e) && e.Unsent()

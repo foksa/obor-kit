@@ -61,7 +61,7 @@ type Error struct {
 	refresh bool
 	// sent: the request went out whole before its answer failed to come: hc may have acted on it (a send typed).
 	sent bool
-	// unsent: refused before anything was sent (Write without Enter; port.Unsent).
+	// unsent: refused before anything was sent (a text Write without Enter cannot type whole; port.Unsent).
 	unsent bool
 }
 

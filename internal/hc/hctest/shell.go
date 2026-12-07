@@ -24,6 +24,7 @@ type shell struct {
 	input    map[string]string            // address → its unsent input
 	sent     map[string][]string          // address → each line a send delivered, unsent input first
 	keys     map[string][]string          // address → each key pressed
+	typed    map[string][]string          // address → each DATA a typing viewer sent (attach.go)
 	sendWait time.Duration                // how long terminal.send holds its answer (a person's draft)
 	pid      int                          // the last pid a program got
 	runs     []Run                        // every terminal.run answered
@@ -32,7 +33,7 @@ type shell struct {
 
 func newShell() shell {
 	return shell{programs: map[string]*hc.Status{}, input: map[string]string{}, sent: map[string][]string{},
-		keys: map[string][]string{}, pid: 60000, env: map[string]map[string]string{}}
+		keys: map[string][]string{}, typed: map[string][]string{}, pid: 60000, env: map[string]map[string]string{}}
 }
 
 // event is one event an answer made, sent after the answer.
@@ -76,6 +77,13 @@ func (c *Core) Keys(address string) []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return slices.Clone(c.shell.keys[address])
+}
+
+// Typed is each DATA a typing viewer (an attach without observe) sent to address: the bytes a person typed there.
+func (c *Core) Typed(address string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return slices.Clone(c.shell.typed[address])
 }
 
 // Exit ends address's program by its own exit with code (a person typed `exit` at a kept terminal's shell): finished

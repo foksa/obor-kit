@@ -267,17 +267,8 @@ func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (s
 		}
 	}
 	facts := k.Caps().Dialog.Question
-	r := agents.QuestionRead(facts, seen, asked, wire.OwnAnswer(class, facts, seen.Multi, enterOnlyOf(read)))
+	r := agents.QuestionRead(facts, seen, asked, wire.OwnAnswer(class))
 	return &r
-}
-
-// enterOnlyOf: read's project terminal types text only with Enter (terminal.Descriptor.EnterOnly).
-func enterOnlyOf(read view.Rows) bool {
-	if read.Config == nil {
-		return false
-	}
-	t, ok := terminal.Of(read.Config.TerminalKind())
-	return ok && t.EnterOnly
 }
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status

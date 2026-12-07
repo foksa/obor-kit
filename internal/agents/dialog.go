@@ -17,7 +17,7 @@ const (
 // DialogFacts are what a kind's dialog of one type takes: Digits, a digit alone chooses and confirms a numbered choice;
 // Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves);
 // MultiTextBare, a question's: in a multi-select the own text is typed into the free row without Enter (Claude's: Enter
-// there acts on the row), so a terminal that types text only with Enter (terminal.Descriptor.EnterOnly) cannot send it.
+// there acts on the row).
 // The action rule's three question facts (ActionKey): FreeOpens, the free row opens its text box by its digit (OpenCode,
 // agy); MultiLeave, how a multi-select is left once answered (MultiLeaveTab, MultiLeaveEnter, MultiLeaveSubmit; "":
 // the actions cannot leave one); LastStep, the dialog ends at a last step that a last Enter submits (Claude's review tab,
