@@ -2,15 +2,18 @@ package web
 
 // fit.go: the terminal view's Fit, per pane, in memory. A viewer's Fit asks the terminal to hold the pane at the size
 // the page measured (port.PaneSizer); the pane's size before the first Fit is kept, and the pane goes back to it when
-// the Fit ends: the viewer turns it off, its view closes or its connection drops, or obor web shuts down
-// (ReleaseFits). A second viewer's Fit takes the hold over (the first is told its Fit ended) and keeps the size from
-// before the first. Every viewer of the pane is told the size held now, so a stream drawn at a size of its own
-// (TermPane.AttachAt) is opened again at it. An obor web that crashes leaves the pane at the held size.
+// the Fit ends: the viewer turns it off, its view closes or its connection drops, another view's Restore or `obor fit
+// off` releases it (the viewer is told fitReleased), or obor web shuts down (ReleaseFits). A second viewer's Fit takes
+// the hold over (the first is told its Fit ended) and keeps the size from before the first. Every viewer of the pane is
+// told the size held now, so a stream drawn at a size of its own (TermPane.AttachAt) is opened again at it. An obor web
+// that crashes leaves the pane at the held size.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -22,6 +25,9 @@ const fitBound = 15 * time.Second
 
 // fitTaken is what a viewer whose Fit another viewer took over is told.
 const fitTaken = "Fit is on in another view: this view shows the pane at that size"
+
+// fitReleased is what a viewer whose Fit another view's Restore or `obor fit off` released is told.
+const fitReleased = "Fit released from another screen"
 
 // fitEvent is what a viewer is told when the pane's Fit changes: whether its own Fit is on, the size the pane is held
 // at (0, 0: none) and why its Fit ended ("": it did not, or it was turned off here).
@@ -48,15 +54,34 @@ func (v *viewer) tell(e fitEvent) {
 	v.ev <- e
 }
 
-// fitPane is one pane's Fit: the hold (nil: none), the size before the first Fit, the size held now, the viewer whose
-// Fit it is, and the pane's viewers. op orders the calls to the hold.
+// fitPane is one pane's Fit: the project's root, the pane and the agent its views opened, the hold (nil: none), the
+// size before the first Fit, the size held now, the viewer whose Fit it is, and the pane's viewers. op orders the calls
+// to the hold.
 type fitPane struct {
-	op         sync.Mutex
-	hold       port.PaneFit
-	cols, rows int
-	held       [2]int
-	owner      *viewer
-	viewers    map[*viewer]bool
+	op                sync.Mutex
+	root, pane, agent string
+	hold              port.PaneFit
+	cols, rows        int
+	held              [2]int
+	owner             *viewer
+	viewers           map[*viewer]bool
+}
+
+// Fitted is a pane a Fit holds: the agent whose pane it is, the pane, the size it is held at and its own size, the one
+// a release gives back. Error is why a release did not give that size back (the hold ended all the same).
+type Fitted struct {
+	Agent   string `json:"agent"`
+	Pane    string `json:"pane"`
+	Cols    int    `json:"cols"`
+	Rows    int    `json:"rows"`
+	OwnCols int    `json:"own_cols"`
+	OwnRows int    `json:"own_rows"`
+	Error   string `json:"error,omitempty"`
+}
+
+// fitted is fp's Fit as a Fitted (fitBoard.mu held).
+func (fp *fitPane) fitted() Fitted {
+	return Fitted{Agent: fp.agent, Pane: fp.pane, Cols: fp.held[0], Rows: fp.held[1], OwnCols: fp.cols, OwnRows: fp.rows}
 }
 
 // fitBoard is every pane's Fit, by key (fitKey). Its zero value is ready.
@@ -68,18 +93,20 @@ type fitBoard struct {
 // fitKey is the board's key of pane in the project at root.
 func fitKey(root, pane string) string { return root + "\x00" + pane }
 
-// join adds a viewer of key's pane; the size the pane is held at now (0, 0: none).
-func (b *fitBoard) join(key string) (*viewer, [2]int) {
+// join adds a viewer of agent's pane in the project at root; the size the pane is held at now (0, 0: none).
+func (b *fitBoard) join(root, pane, agent string) (*viewer, [2]int) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.panes == nil {
 		b.panes = map[string]*fitPane{}
 	}
+	key := fitKey(root, pane)
 	fp := b.panes[key]
 	if fp == nil {
-		fp = &fitPane{viewers: map[*viewer]bool{}}
+		fp = &fitPane{root: root, pane: pane, viewers: map[*viewer]bool{}}
 		b.panes[key] = fp
 	}
+	fp.agent = agent
 	v := &viewer{ev: make(chan fitEvent, 1)}
 	fp.viewers[v] = true
 	return v, fp.held
@@ -150,62 +177,111 @@ func (b *fitBoard) fit(key string, v *viewer, sizer port.PaneSizer, pane string,
 	return nil
 }
 
-// unfit ends v's Fit of key's pane, when v holds it: the hold released at the size from before the first Fit, every
-// viewer told. A release that fails still ends the hold; its error is returned.
+// unfit ends v's Fit of key's pane, when v holds it (end).
 func (b *fitBoard) unfit(key string, v *viewer) error {
+	_, _, err := b.end(key, v, "")
+	return err
+}
+
+// end ends the Fit of key's pane, when one holds it and only (non-nil) holds it: the hold released at the size from
+// before the first Fit, every viewer told, the viewer whose Fit it was told why ("": nothing). The pane as it was held,
+// and whether a hold ended; a release that fails still ends the hold, and its error is returned.
+func (b *fitBoard) end(key string, only *viewer, why string) (Fitted, bool, error) {
 	fp := b.pane(key)
 	if fp == nil {
-		return nil
+		return Fitted{}, false, nil
 	}
 	fp.op.Lock()
 	defer fp.op.Unlock()
 	b.mu.Lock()
-	if fp.owner != v || fp.hold == nil {
+	if fp.hold == nil || only != nil && fp.owner != only {
 		b.mu.Unlock()
-		return nil
+		return Fitted{}, false, nil
 	}
-	hold, cols, rows := fp.hold, fp.cols, fp.rows
+	hold, was, owner := fp.hold, fp.fitted(), fp.owner
 	b.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), fitBound)
 	defer cancel()
-	err := hold.Release(ctx, cols, rows)
+	err := hold.Release(ctx, was.OwnCols, was.OwnRows)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	fp.hold, fp.owner, fp.held = nil, nil, [2]int{}
 	for w := range fp.viewers {
-		w.tell(fitEvent{})
+		e := fitEvent{}
+		if w == owner {
+			e.Why = why
+		}
+		w.tell(e)
 	}
 	if err != nil {
-		return fmt.Errorf("the pane's size was not given back (%dx%d): %w", cols, rows, err)
+		return was, true, fmt.Errorf("the pane's size was not given back (%dx%d): %w", was.OwnCols, was.OwnRows, err)
 	}
-	return nil
+	return was, true, nil
 }
 
-// release gives every held pane its size back (obor web's shutdown); the errors, joined.
-func (b *fitBoard) release() error {
+// heldKeys are the keys of the panes a Fit holds in the project at root ("": every project), agent's alone when agent
+// is not "", in agent and pane order.
+func (b *fitBoard) heldKeys(root, agent string) []string {
 	b.mu.Lock()
-	type held struct {
-		key string
-		v   *viewer
-	}
-	var all []held
-	for k, fp := range b.panes {
-		if fp.hold != nil {
-			all = append(all, held{k, fp.owner})
+	defer b.mu.Unlock()
+	var held []*fitPane
+	for _, fp := range b.panes {
+		if fp.hold != nil && (root == "" || fp.root == root) && (agent == "" || fp.agent == agent) {
+			held = append(held, fp)
 		}
 	}
-	b.mu.Unlock()
+	slices.SortFunc(held, func(a, c *fitPane) int {
+		return cmp.Or(cmp.Compare(a.agent, c.agent), cmp.Compare(a.pane, c.pane))
+	})
+	keys := make([]string, len(held))
+	for i, fp := range held {
+		keys[i] = fitKey(fp.root, fp.pane)
+	}
+	return keys
+}
+
+// fitted is the panes a Fit holds in the project at root, in agent and pane order.
+func (b *fitBoard) fitted(root string) []Fitted {
+	keys := b.heldKeys(root, "")
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := []Fitted{}
+	for _, k := range keys {
+		if fp := b.panes[k]; fp != nil && fp.hold != nil {
+			out = append(out, fp.fitted())
+		}
+	}
+	return out
+}
+
+// releaseAll ends every Fit in the project at root ("": every project), agent's alone when agent is not "", whoever
+// holds it; each viewer whose Fit it was is told why. The panes released, each with the error of a release that did
+// not give its size back.
+func (b *fitBoard) releaseAll(root, agent, why string) []Fitted {
+	out := []Fitted{}
+	for _, k := range b.heldKeys(root, agent) {
+		f, ok, err := b.end(k, nil, why)
+		if !ok {
+			continue
+		}
+		if err != nil {
+			f.Error = err.Error()
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+// ReleaseFits gives every pane a Fit holds its size back: obor web calls it when it stops serving. The errors, joined.
+func (s *Server) ReleaseFits() error {
 	var errs []error
-	for _, h := range all {
-		if err := b.unfit(h.key, h.v); err != nil {
-			errs = append(errs, err)
+	for _, f := range s.fits.releaseAll("", "", "") {
+		if f.Error != "" {
+			errs = append(errs, fmt.Errorf("%s (pane %s): %s", f.Agent, f.Pane, f.Error))
 		}
 	}
 	return errors.Join(errs...)
 }
-
-// ReleaseFits gives every pane a Fit holds its size back: obor web calls it when it stops serving.
-func (s *Server) ReleaseFits() error { return s.fits.release() }
 
 // state is v's view of key's pane's Fit now: whether its own Fit is on, the size held.
 func (b *fitBoard) state(key string, v *viewer) fitEvent {

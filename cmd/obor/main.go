@@ -80,6 +80,8 @@ func main() {
 		exit(status(args))
 	case "web":
 		exit(webCmd(args))
+	case "fit":
+		exit(fitCmd(args))
 	case "config":
 		exit(configCmd(args))
 	case "hook":
@@ -226,6 +228,7 @@ var commands = map[string][]string{
 	"uninstall": nil,
 	"status":    nil,
 	"web":       nil,
+	"fit":       {"off"},
 	"config":    {"get", "validate"},
 	"hook":      {"noop", "pre-tool-use", "question", "stop", "stop-failure", "session-start", "user-prompt-submit"},
 	"version":   nil,

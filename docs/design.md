@@ -405,14 +405,15 @@ version every ten minutes, records a change as fact `version`, and sends the lea
 next start"); it holds or refuses nothing.
 
 ## obor web's write path
-`obor web` reads the read model like `obor status`. It has seven write routes, one table (`writeRoutes`: the mux,
+`obor web` reads the read model like `obor status`. It has eight write routes, one table (`writeRoutes`: the mux,
 the POST-only check and the 405's text read it, and the guard's list of web writes matches it): the five agent-session
-writes ("obor web's agent-session API (v1)" below) and the Setup page's two edits, `POST /api/config`
+writes and the Fits' release ("obor web's agent-session API (v1)" below) and the Setup page's two edits, `POST /api/config`
 (`{changes: [{key, value}], base}`: a list of changes, each `agents.difficulty.<level>`, `agents.roles.<role>`,
 `lanes.count` or `agents.kinds.<kind>.args`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
 setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear). Web writes nothing:
 each is a request on the project's app socket (`config_set`, `pause`), so serve stays the one writer; serve down is
-503. It listens on loopback (`127.0.0.1:8787`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
+503. The one exception is the Fits' release, which ends a hold obor web itself keeps in memory (the Terminal view's
+Fit, below). It listens on loopback (`127.0.0.1:8787`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
 Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48; owner 12-07, to test: the phone over the tailnet, no SSH
 tunnel); any other host (a LAN address, every interface) is refused. There is no login: on a Tailscale address every
 tailnet device has full control, as its startup line says. Every request's Host must be a loopback name
@@ -485,6 +486,21 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
   twin) and `/api/v1/task/resume` `{task, text}` (`resume`, `obor resume`). A write is 200 `{reply}` (an action: its state above). Serve admits
   each by one rule for every source: the role table (`wire.Controls`), with `web.control` in front for a web call; the
   owner's shell is never gated ("Lines to the lead", the owner's own prompt).
+- **The Terminal view's Fit** (`internal/web/fit.go`, `fitoff.go`; the WebSocket `/api/v1/agent/term`, `term.go`):
+  a view's Fit holds the pane at the view's size while on, and the pane gets its own size back when the view turns
+  it off, closes or drops, when obor web stops, or when it is released from elsewhere: **Restore** on another view of
+  the pane (which shows "Fitted to another screen (<cols>×<rows>)" while another view's Fit holds it) or **`obor fit
+  off [<agent>]`** from a shell (the agent's pane, or every fitted pane of the project). Released from elsewhere,
+  the fitting view's toggle turns off with "Fit released from another screen". `obor fit` lists the fitted panes,
+  one line each; `obor fit off` prints one line per pane released; with none, "no pane is fitted". The CLI finds
+  every running obor web of the project by its record: each obor web writes `.obor/state/web/<pid>.json` (`{pid,
+  addr}`, its listen address) in a project's state when it opens a terminal view there, and removes it at exit; a
+  record whose process is gone is removed and skipped, and an address that refuses the connection is skipped. The
+  CLI asks each one `GET /api/v1/fits?project=` (`{fits: [{agent, pane, cols, rows, own_cols, own_rows}]}`, the size
+  held and the pane's own size) or the write route `POST /api/v1/fits/release` `{project, agent}` (`{released:
+  [...]}`, each with `error` when the pane's size was not given back; the hold ends all the same). The release takes
+  the Host and Origin rules of every write and trusts the owner's OS user; it is no serve request and, an undo,
+  `web.control` does not gate it.
 - **Refusals** are `{error, code}`: the code is one closed set a client decides on, the prose is for a person. The
   writes pass serve's code through unchanged; a code with no row below is 400. A body obor web cannot read, a write
   with no `call_id` and a resume with no task are 400 with `{error}` alone, and serve is not asked.

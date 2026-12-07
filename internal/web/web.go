@@ -9,16 +9,17 @@
 // would share its restarts. Loopback, or the Mac's Tailscale address (ListenAddr), no auth: other remote access is an
 // SSH tunnel.
 //
-// Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
-// of config changes, one commit) and POST /api/pause (set or clear the pause), and the agent-session writes POST
+// Eight verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
+// of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
 // /api/v1/agent/prompt (type the owner's text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's
 // turn), POST /api/v1/agent/answer (keys, and a question's text, into an agent at a dialog), POST /api/v1/agent/start
-// (start a stopped agent) and POST /api/v1/task/resume (the
-// owner's word to a lane worker's task, obor resume's request). None writes anything itself: each
-// is a request to the project's serve (its app socket), the one writer; serve not running is 503. Every other route is
+// (start a stopped agent) and POST /api/v1/task/resume (the owner's word to a lane worker's task, obor resume's
+// request), and POST /api/v1/fits/release (`obor fit off`: the terminal view's Fits released, fitoff.go). None but the
+// release writes anything itself: each is a request to the project's serve (its app socket), the one writer; serve not
+// running is 503. The release ends a hold this obor web keeps in memory. Every other route is
 // GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback name on
 // any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), one of Server.Hosts, or the
-// listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when its Origin is the
+// listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those eight routes and only when its Origin is the
 // page's own origin and its Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
@@ -121,8 +122,9 @@ type Server struct {
 	clock func() time.Time
 	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
 	chrome func(read view.Rows, agent, text string) *agents.Chrome
-	// fits is the terminal view's Fit per pane (fit.go).
+	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
+	recs recorded
 
 	known    messagesKnown // can.messages' file reads, per transcript and size
 	answered answerNudge   // the agent streams' read at once after an answer this server took (answerNudge)
@@ -150,7 +152,8 @@ func callWait(c wire.Req) time.Duration {
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
 // /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/messages, /api/v1/agent/stream and
-// /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
+// /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits
+// (fitoff.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
 // page itself reads).
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -174,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
 	mux.HandleFunc(termPath, s.termAPI)
+	mux.HandleFunc(FitsPath, s.fitsAPI)
 	for _, route := range writeRoutes {
 		mux.HandleFunc(route.path, func(w http.ResponseWriter, r *http.Request) { route.handler(s, w, r) })
 	}
@@ -200,6 +204,7 @@ var writeRoutes = []writeRoute{
 	{"/api/v1/agent/answer", v1Write(answerReq)},
 	{"/api/v1/agent/start", v1Write(startReq)},
 	{"/api/v1/task/resume", v1Write(resumeReq)},
+	{FitsReleasePath, (*Server).fitsReleaseAPI},
 }
 
 // WritePaths are the write routes' paths, in writeRoutes' order.
