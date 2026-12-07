@@ -3,7 +3,8 @@ package agents
 import "strings"
 
 // ScreenQuestion is a question dialog as a kind's reader reads it on a screen (Kind.Question): the neutral read that the
-// agree rule (QuestionAgrees) compares with the question the agent's hook posted, and that the answer's key rule reads.
+// question match (showsQuestion, through QuestionShown) compares with the question the agent's hook posted, and that the
+// keys face's action rule (ActionKey) reads.
 //   - Step is the question shown, 1-based, as the frame numbers it (agy's `Question 1/2`); 0: the frame does not say.
 //   - Steps is how many questions the dialog holds as the frame shows them (Claude's tabs, agy's `1/2`); 0: it does not
 //     say.
@@ -106,7 +107,7 @@ func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
 	return q, true
 }
 
-// AskedQuestion is one question as the agent's hook posted it, the words the agree rule compares: its text, its
+// AskedQuestion is one question as the agent's hook posted it, the words the question match compares: its text, its
 // options' labels in order and whether several may be chosen; its header, the step's label the keys face reads
 // (QuestionRead; "": none, as agy's); and NoOwn, it allows no own answer (OpenCode's custom answers off): its dialog
 // draws its options alone, with no free row after them. Answered is serve's record of whether it has an answer (nil:
@@ -118,32 +119,6 @@ type AskedQuestion struct {
 	Multi    bool
 	NoOwn    bool
 	Answered *bool
-}
-
-// QuestionAgrees is the one agree rule (the stream's row and the answer's walk alike): the screen's read shows asked's
-// first question untouched. The read is no review step, marks no question answered, numbers no step but the first nor
-// a count of steps other than asked's; it shows the first question (showsQuestion: its words, and its free row where it
-// allows an own answer); and, read as that question's dialog, it ticks no row, holds no own text and has no box open.
-// A later question the read shows as well makes it no (two questions the screen cannot tell apart).
-func QuestionAgrees(seen ScreenQuestion, asked []AskedQuestion) bool {
-	if len(asked) == 0 || seen.Review || seen.Answered || seen.Step > 1 || (seen.Steps > 0 && seen.Steps != len(asked)) {
-		return false
-	}
-	read, ok := showsQuestion(seen, asked[0])
-	if !ok || read.Typed != "" || read.Open {
-		return false
-	}
-	for _, r := range read.Rows {
-		if r.Ticked {
-			return false
-		}
-	}
-	for _, other := range asked[1:] {
-		if _, ok := showsQuestion(seen, other); ok {
-			return false
-		}
-	}
-	return true
 }
 
 // ReviewNames: the read is the dialog's last step and its review lines name asked's question texts, each in its place

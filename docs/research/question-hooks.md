@@ -328,13 +328,14 @@ Not in this probe (owner 12-06: payloads and keys only):
 
 ## Addendum 2026-12-06: the answer walk's probes (P1-P6)
 
-These are the probes behind serve's walk of a question's dialog (`agents.NextKey`, `app.answerQuestion`). They use the
-same harness, throwaway sessions, scratch dirs and versions as the addendum above (OpenCode 2.2.0 as there; the model
-calls differ per run). The rows are `QST-<kind>-<probe>`:
+These are the probes behind the question facts serve's walk of a question's dialog reads (`agents.ActionKey`,
+`app.answerAction`). They use the same harness, throwaway sessions, scratch dirs and versions as the addendum above
+(OpenCode 2.2.0 as there; the model calls differ per run). The rows are `QST-<kind>-<probe>`:
 
 - Key walks, as above, in `tests/conformance/question.go`.
-- Rule walks in `tests/conformance/live_question.go`. Each action is the rule's on the last screen read, as serve's walk
-  sends it. They take `QUESTION_TERM=herdr|hc|rex` and `QUESTION_ROWS=<ids>`.
+- Rule walks (`QST-<kind>-rule*`, P2 and P4-P6): each action the answer rule's on the last screen read, as serve's walk
+  sent it. Their facts are checked today by the action walks (addendum 2026-12-07: a digit-first own text per kind,
+  agy's multi-select asked first), which take `QUESTION_TERM=herdr|hc|rex` and `QUESTION_ROWS=<ids>`.
 
 Captures are in `tests/conformance/testdata/question/`, named `<kind>-<probe>-<what>` on herdr and
 `<kind>-<probe>-<terminal>-<what>` on hc and Rex. A rule walk's `<what>` is `<n>-<action>`: a digit, a key,
@@ -428,9 +429,9 @@ naming the answers. On hc the reply is read off the whole screen: hc's pane is t
 - **hc.** Claude's multi-select own text must go in bare, which hc cannot send. obor web offers no own answer there,
   and serve refuses one (`no_text`). Every other case passed on hc.
 
-Every case the walk takes was probed on each terminal. A case the facts cannot walk is not offered: the row carries no
-question unless `agents.QuestionWalkable` holds (digits, and a way out of each multi-select). Codex and pi are not
-probed and hold no structured question.
+Every case the walk takes was probed on each terminal. A case the facts cannot walk is not offered: the read offers
+only the actions the kind's facts take (`agents.QuestionRead`, by `agents.ActionKey`; no `next` out of a multi-select
+with no way out). Codex and pi are not probed and hold no structured question.
 
 ## Addendum 2026-12-06: answering through the hook or the plugin
 
@@ -594,3 +595,28 @@ The keys each action took, the same on the three terminals but where a terminal 
 - agy takes Right on an unanswered single choice (its `→ Next`), and keeps the fruits' ticks across Back and the
   colour's own answer.
 - Each key took within one poll (150 ms on herdr and hc, about 230 ms on Rex): serve's 2 s wait per key is ample.
+
+### A digit-first own text, and agy's multi-select asked first
+
+Two facts the rule walks checked, as action walks (same harness, Claude Haiku 5.5, OpenCode 2.2.0, agy 1.5.25 on
+Gemini 4 Neon low). `actdigit` (Claude, OpenCode): **text** 2Tone as the colour's own answer, **choose 1**, **choose 3**,
+**submit**; the reply must say 2TONE-APPLE+CHERRY. `actfirst` (agy, the fruits asked first): **choose 1**, **choose 3**,
+**next** out of the multi-select, **text** 2Tone as the last single choice's own answer; the same reply.
+
+| Row | herdr | hc | Rex |
+|---|---|---|---|
+| `QST-claude-actdigit` | PASS | PASS | PASS |
+| `QST-opencode-actdigit` | PASS | PASS | PASS |
+| `QST-agy-actfirst` | PASS | PASS | PASS |
+
+| Action | Claude | OpenCode | agy |
+|---|---|---|---|
+| text 2Tone | the text with Enter: lands whole | `4`, the text, Enter: lands whole | `4`, the text, Enter (hc: the text with Enter): lands whole and submits the dialog |
+| next (fruits first) | | | Right; the ticks kept |
+| submit (fruits) | Down ×4 to `Submit`, Enter, Enter at the review | Tab to the Submit page, Enter | |
+
+- Each key took within one poll (150 ms on herdr and hc, 280-550 ms on Rex).
+- The terminal's dialog showed the right answers in every run. Some runs were repeated for the model, not the walk:
+  Claude's and OpenCode's model (its first prompt on a fresh hc pane) sometimes did not open the dialog (WARN), agy's
+  once replied with the colour alone, and two replies put a line break or a comma after the mark (`Q1A` / `PURPLE…`,
+  `Q1A,2TONE…`), which the reply reader now takes.
