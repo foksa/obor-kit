@@ -13,8 +13,9 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
   don't need them anymore with terminal on web"): the agent page has Terminal (default) and History. Lead's reading
   (reversible): the slot shows under the terminal only for what the terminal cannot do (a stopped agent's Start, a
   needs-you task's Resume); the keys face's code stays, unused on screen, until the owner's phone check decides it
-  (docked or deleted); Copy screen becomes "Copy last 200 lines" (the text route). T-1978 (page), T-1979 (Chat's
-  server side). The owner raised Claude Code's auto-compact to 700k, so `agents.handoff_tokens` 500k fires before it.
+  (docked or deleted). The header's ⋯ menu goes whole (owner: "We can remove that ... menu also"). The Terminal
+  view behaves as native ghostty does "only by passing events, not adding our logic on top" (owner; T-1980). T-1978 (page), T-1979 (Chat's
+  server side), T-1980 (parity). The owner raised Claude Code's auto-compact to 700k, so `agents.handoff_tokens` 500k fires before it.
 - 2026-12-07 (owner, after the phone test): **the Terminal replaces the Screen tab** ("Yes terminal replaces
   screen"): the agent page's view of the pane is the streamed real terminal (ghostty wasm, Fit, key bar); the Screen
   tab, its text frames and the page's reflow and screen parsing go. **The keys face stays for now**, "integrated
