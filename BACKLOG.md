@@ -25,6 +25,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   the keyboard now `interactive-widget=resizes-content`); if scrolling still feels slow, offer Chat for reading or a
   local transcript view. (2) **keys face: docked (revision d tasks 7-9, UI, opus) or deleted (verdict T2 wave,
   mostly deepseek)**, after the phone check. (3) `agents.handoff_tokens` 500k vs ~400k window (still open).
+- **Night 12-07 (owner):** after T-1981/T-1982/T-1983 merge and their reviews close (RV-361 verify; a review of
+  T-1982/T-1983), run the two-step deep dive: brief `.obor/drafts/DD-terminal.md` to ob-deep-dive (agy gemini:high),
+  move its file out of the project, role `opus:high`, same brief fresh, role back once started, then the advisor
+  (fable) judges both and plans (`docs/agents/lead.md`). A watch on the three carries this.
 - **Next:** T-1977's merge → check → tell the owner; then the owner's keys-face decision → that wave; then the
   Screen tab's deletion (revision d tasks 10-11), the designer's text fixes ("For the designer" in revision d), then
   v0.51.0 release prep (`docs/UPGRADE-v0.51.md`, `docs/releases/v0.51.0.md`, the two deep dives agy then opus +
