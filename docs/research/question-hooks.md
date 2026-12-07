@@ -564,3 +564,33 @@ What the rule takes from this (`internal/agents/questionactions.go`, the kinds' 
 
 `back` is offered past the first question and on the last step. Left from the last step (Claude's review, OpenCode's
 Submit page) was not probed; the tab rows' arrows say it is a step key there too.
+
+## Addendum 2026-12-07: the action walks (`QST-<kind>-act`)
+
+One walk per kind by the keys face's actions as serve's engine runs them (`actWalk` in
+`tests/conformance/live_question.go`): each action from the read as it is, offered by `agents.QuestionRead`, each key
+named by `agents.ActionKey` on the read the last key left, a key taken by `agents.ActionTook`, the action ended by
+`agents.ActionEnd` or the dialog closing. The walk on the two-question call: **next** past the colour unanswered,
+**choose 1** and **choose 3** on the fruits, **back** to the colour, **text** Purple as its own answer (which moves on to
+the fruits), **submit** from the last question; the reply must say PURPLE-APPLE+CHERRY. Same versions as above.
+Captures: `<kind>-act[-<terminal>]-<n>-<action>-<key>.txt`.
+
+| Row | herdr | hc | Rex |
+|---|---|---|---|
+| `QST-claude-act` | PASS | PASS | PASS |
+| `QST-opencode-act` | PASS | PASS | PASS |
+| `QST-agy-act` | PASS | PASS | PASS |
+
+The keys each action took, the same on the three terminals but where a terminal types text only with Enter (hc):
+
+| Action | Claude | OpenCode | agy |
+|---|---|---|---|
+| next (colour, unanswered) | Right | Tab | Right |
+| choose 1, choose 3 (fruits) | the digit, the tick | the digit, the tick | the digit, the tick |
+| back (fruits) | Left | Left | Left |
+| text Purple (colour) | the text with Enter | `4`, the text, Enter (hc: the text with Enter) | `4`, the text, Enter (hc: the text with Enter) |
+| submit (fruits) | Down ×4 to `Submit`, Enter, Enter at the review | Tab to the Submit page, Enter | Enter (Submit All) |
+
+- agy takes Right on an unanswered single choice (its `→ Next`), and keeps the fruits' ticks across Back and the
+  colour's own answer.
+- Each key took within one poll (150 ms on herdr and hc, about 230 ms on Rex): serve's 2 s wait per key is ample.

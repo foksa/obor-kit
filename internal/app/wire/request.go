@@ -543,12 +543,25 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // retried call id sends nothing (QuestionState reads them). Refused, nothing sent: AnswerGone (no such question held,
 // or its pane is not blocked), AnswerMismatch (the screen does not show its first question untouched), AnswerBusy
 // (another walk into the agent runs), PromptWorker (an own text to a lane worker), besides the codes above.
+//
+// With Action (obor answer <agent> choose|text|next|back|submit, the keys face's actions; no keys, no question),
+// serve walks the one action (agents.QuestionAct: choose Digit, an option row 1-9; text Text, one line, the own answer;
+// next, back and submit alone) into the question dialog the agent's screen shows, from the read as it is, with or
+// without a question serve holds, until the action's own end or the dialog closing, within AnswerWalkBound. Reply:
+// ActionAnswered or ActionPartial, both stored. Refused, nothing sent: AnswerBusy (another walk runs), AnswerGone (the
+// pane is not blocked, or its screen shows no question dialog its kind reads), AnswerNoText (a text the screen or the
+// row's own rule takes none of), AnswerMismatch (a kind with no question reader, or another action the read does not
+// take now), PromptWorker (a text to a lane worker), besides the codes above. Keys while a walk runs are refused
+// AnswerBusy; a text with no key before it goes only to a kind with no question reader (Codex): the text action types
+// the others'.
 type AnswerReq struct {
 	Envelope
 	Keys     []string                `json:"keys,omitempty"`
 	Text     string                  `json:"text,omitempty"`
 	Question string                  `json:"question,omitempty"`
 	Answers  []agents.QuestionAnswer `json:"answers,omitempty"`
+	Action   string                  `json:"action,omitempty"`
+	Digit    int                     `json:"digit,omitempty"`
 	Source   string                  `json:"source"`
 }
 

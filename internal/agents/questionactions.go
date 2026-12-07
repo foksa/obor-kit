@@ -1,5 +1,7 @@
 package agents
 
+import "strings"
+
 // The keys face's actions on a question dialog (QuestionRead's Actions, ActionKey): choose an option by its digit,
 // type an own answer, move to the next or the previous step, submit the dialog from its last question or last step.
 const (
@@ -68,11 +70,12 @@ type ReadChoice struct {
 // asked is the question serve holds for the agent (nil: none, as for an old session or a lost record), own whether the
 // owner may type an own answer into it (the row's own rule: not a lane worker, not a bare text on a terminal that types
 // text only with Enter). The words come from asked while the read shows one of its questions or its last step
-// (QuestionShown): each step's label is its question's header (else its text), each option row's label its asked label;
+// (shownAt): each step's label is its question's header (else its text), each option row's label its asked label;
 // else from the read: the tab row's labels, the rows as shown. The actions are those ActionKey names a key for now
-// (text with own only).
+// (text with own only). A question that allows no own answer is read without a free row (ownless).
 func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own bool) DialogRead {
-	j := QuestionShown(seen, asked)
+	seen = ownless(seen, asked)
+	j := shownAt(seen, asked)
 	at := placeOf(f, seen, asked)
 	r := DialogRead{Step: at.step}
 	var labels []string
@@ -148,7 +151,10 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 //   - submit: on the last step (a kind with LastStep) Enter with the cursor on its first row; on the last question
 //     (known), forward as next where the dialog has a last step, Enter on a multi-select a kind leaves by Enter (agy:
 //     its Enter is Submit All); on any other question none: submit never walks past a question.
+//
+// A question that allows no own answer is read without a free row (ownless): its last option is chosen as any other.
 func ActionKey(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, act QuestionAct) (KeyAction, bool) {
+	seen = ownless(seen, asked)
 	at := placeOf(f, seen, asked)
 	typedRow := !f.FreeOpens && seen.Typed != ""
 	switch act.Name {
@@ -234,12 +240,12 @@ type place struct {
 // forward: a step is known to follow the read's question.
 func (p place) forward() bool { return p.hasLast || (p.step > 0 && !p.last) }
 
-// placeOf places seen: by the question serve holds (QuestionShown), else by the frame's own count (agy's `Question 1/2`),
+// placeOf places seen: by the question serve holds (shownAt), else by the frame's own count (agy's `Question 1/2`),
 // else a frame of one question (Steps 1) is its first and last.
 func placeOf(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion) place {
 	p := place{hasLast: f.LastStep && (seen.Review || lastLabel(seen.Tabs) != "")}
 	n := seen.Steps
-	j := QuestionShown(seen, asked)
+	j := shownAt(seen, asked)
 	switch {
 	case j >= 0:
 		p.step, n = j+1, len(asked)
@@ -293,4 +299,115 @@ func firstOption(seen ScreenQuestion) int {
 		}
 	}
 	return 0
+}
+
+// shownAt is the index of the asked question the read shows, as QuestionShown finds it, or, for a read whose rows are
+// all options of one asked question (a question that allows no own answer, ownless; a free row the reader read there
+// is its last option), that question; -1 for none, or two it cannot tell apart.
+func shownAt(seen ScreenQuestion, asked []AskedQuestion) int {
+	if j := QuestionShown(seen, asked); j >= 0 || seen.Review || seen.Open {
+		return j
+	}
+	bare := seen
+	if bare.Free != 0 {
+		if len(bare.Rows) == 0 || bare.Rows[len(bare.Rows)-1].Digit != bare.Free {
+			return -1
+		}
+		bare.Free = 0
+	}
+	found := -1
+	for j, a := range asked {
+		if showsOptions(bare, a) {
+			if found >= 0 {
+				return -1
+			}
+			found = j
+		}
+	}
+	return found
+}
+
+// ownless is seen read without its free row where its rows are all options of one asked question (shownAt, not
+// QuestionShown): a question that allows no own answer (OpenCode's custom answers off) draws its last option where the
+// free row would be, and the reader, which cannot tell the two apart on the screen, reads that option as the free row
+// holding its label as text. With nothing asked the read stays as the reader reads it: the last row is no option to
+// choose, and its text is one no action types over.
+func ownless(seen ScreenQuestion, asked []AskedQuestion) ScreenQuestion {
+	if seen.Free == 0 || QuestionShown(seen, asked) >= 0 || shownAt(seen, asked) < 0 {
+		return seen
+	}
+	seen.Free, seen.Typed = 0, ""
+	return seen
+}
+
+// showsOptions: every row of the read is one of a's options: its title, as many rows as a's labels, numbered from 1,
+// each shown label a non-empty prefix of its asked label, and the same Multi.
+func showsOptions(seen ScreenQuestion, a AskedQuestion) bool {
+	if seen.Multi != a.Multi || !shownPrefix(seen.Title, a.Question) || len(seen.Rows) != len(a.Labels) {
+		return false
+	}
+	for i, r := range seen.Rows {
+		if r.Digit != i+1 || !shownPrefix(r.Label, a.Labels[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// sameStep: the reads a and b show the same step of their dialog: both its last step; else, where either shows one
+// of the asked questions (shownAt), the same one; else (nothing asked, as for an old session or a lost record,
+// or a read the question does not place) the same frame number, title and kind of question.
+func sameStep(a, b ScreenQuestion, asked []AskedQuestion) bool {
+	if a.Review || b.Review {
+		return a.Review == b.Review
+	}
+	if ja, jb := shownAt(a, asked), shownAt(b, asked); ja >= 0 || jb >= 0 {
+		return ja == jb
+	}
+	return a.Step == b.Step && a.Multi == b.Multi && strings.Join(strings.Fields(a.Title), " ") ==
+		strings.Join(strings.Fields(b.Title), " ")
+}
+
+// ActionTook: the read cur, after key act of an action's walk went out on the read prev, shows that it took: another
+// step (sameStep), or the same step read otherwise than prev (the rows' screen places aside), except, after a text
+// with Enter, a read that holds that text in the box state prev had (the text landed, its Enter not yet: the walk
+// waits for more, so it never names that Enter a second time).
+func ActionTook(prev, cur ScreenQuestion, asked []AskedQuestion, act KeyAction) bool {
+	return !sameStep(prev, cur, asked) || readMoved(prev, cur, act)
+}
+
+// ActionEnd is where the keys-face action act, begun on the read from, stands on the read cur (asked as QuestionRead's:
+// it places the reads; a dialog that closed is the walk's to see). ended: the action is at its own end:
+//   - choose: another step shows, or the chosen row's tick changed (a multi-select's toggle);
+//   - text: another step shows, or a multi-select holds the text with no box open;
+//   - next, back: another step shows;
+//   - submit: never on a read (only the dialog closing ends it).
+//
+// halt: submit's walk reached a question other than the one it began on (it never walks past a question it cannot see
+// answered), open that question's step (1-based; 0: not known).
+func ActionEnd(f DialogFacts, from, cur ScreenQuestion, asked []AskedQuestion, act QuestionAct) (ended, halt bool, open int) {
+	moved := !sameStep(from, cur, asked)
+	switch act.Name {
+	case ActionChoose:
+		return moved || tickOf(from, act.Digit) != tickOf(cur, act.Digit), false, 0
+	case ActionText:
+		return moved || (cur.Multi && !cur.Open && typedIs(cur.Typed, act.Text)), false, 0
+	case ActionNext, ActionBack:
+		return moved, false, 0
+	case ActionSubmit:
+		if moved && !cur.Review {
+			return false, true, placeOf(f, cur, asked).step
+		}
+	}
+	return false, false, 0
+}
+
+// tickOf: seen's row digit is ticked.
+func tickOf(seen ScreenQuestion, digit int) bool {
+	for _, r := range seen.Rows {
+		if r.Digit == digit {
+			return r.Ticked
+		}
+	}
+	return false
 }

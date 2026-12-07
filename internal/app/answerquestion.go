@@ -1,6 +1,6 @@
-// answerquestion.go: the owner's answer to the question an agent's CLI asks (obor web's form): serve walks its dialog
-// one action at a time, reading the screen after each, so every key is decided by the one rule (agents.NextKey) on the
-// dialog as it is.
+// answerquestion.go: the owner's answer to the question an agent's CLI asks (obor web's form, the keys face's actions):
+// serve walks its dialog one key at a time, reading the screen after each, so every key is decided by the one rule
+// (agents.NextKey for the form, agents.ActionKey for an action) on the dialog as it is.
 package app
 
 import (
@@ -65,8 +65,7 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 		return "", refusal(wire.AnswerGone, fmt.Sprintf("answer: %s holds no question %s (answered, dismissed or replaced): "+
 			"nothing is sent", c.Agent, c.Question))
 	case busy:
-		return "", refusal(wire.AnswerBusy, fmt.Sprintf("answer: another answer is walking %s's dialog: nothing is sent",
-			c.Agent))
+		return "", walkBusy(c.Agent)
 	}
 	defer func() {
 		a.mu.Lock()
@@ -84,22 +83,12 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 		return "", refusal(wire.AnswerGone, fmt.Sprintf("answer: %s's question %s is not up (pane %s %s): nothing is sent",
 			c.Agent, c.Question, w.Pane.ID, Dash(pane.Status)))
 	}
-	var k agents.Kind
-	if found, ok := fx.Cfg.Kinds().Lookup(pane.Agent); ok {
-		k = found
-	}
-	var facts agents.DialogFacts
-	if k != nil {
-		facts = k.Caps().Dialog.Question
-	}
+	k, facts := walkKind(fx, pane.Agent)
 	if k == nil || !agents.QuestionWalkable(facts, q.Asked()) {
 		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's kind (%s) has no key rule for question %s: "+
 			"nothing is sent (obor answer %s <key>… answers it)", c.Agent, Dash(pane.Agent), c.Question, c.Agent))
 	}
-	enterOnly := false
-	if t, ok := terminal.Of(fx.Cfg.TerminalKind()); ok {
-		enterOnly = t.EnterOnly
-	}
+	enterOnly := terminalEnterOnly(fx)
 	for i, item := range q.Questions {
 		if c.Answers[i].Text != "" && !wire.OwnAnswer(call.class, facts, item.Multi, i == len(q.Questions)-1, enterOnly) {
 			return "", refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's question %d takes no own answer here (%s on "+
@@ -112,8 +101,8 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's screen does not show its question %s at its "+
 			"first question, untouched: nothing is sent (obor read %s shows it)", c.Agent, c.Question, c.Agent))
 	}
-	wk := walk{rd: rd, r: r, k: k, facts: facts, pane: w.Pane.ID, asked: q.Asked(), answers: c.Answers,
-		enter: enterOnly, mark: a.markSent}
+	wk := walk{rd: rd, r: r, k: k, pane: w.Pane.ID, enter: enterOnly, mark: a.markSent,
+		goal: &formGoal{facts: facts, asked: q.Asked(), answers: c.Answers}}
 	sent, why, err := wk.run(ctx, seen)
 	if err != nil {
 		return "", err
@@ -169,19 +158,207 @@ func questionAnswers(q wire.Question, answers []agents.QuestionAnswer) error {
 	return nil
 }
 
-// walk is one question walk: the pane's reads, the terminal that answers, the agent's kind and its question facts, the
-// pane, the questions asked and the owner's answers.
+// answerAction is answer's call with a keys-face action (c.Action, its digit or text; admitted, its pane proven as w,
+// r the terminal that answers): the action walked into the question dialog the agent's screen shows, from the read as
+// it is (no start asked of it), with the question serve holds for the agent when it holds one (its words place the
+// read; none: the read's own), until the action's own end or the dialog closing. Refused, nothing sent: another walk
+// into the agent running (busy), a pane not blocked at the first read or a screen that shows no question dialog its
+// kind reads (gone), a kind with no question reader (mismatch), a text the owner cannot type there (no_text: the row's
+// own rule, wire.OwnAnswer, or a read that takes no text now), any other action the read does not take now (mismatch:
+// agents.ActionKey). Then the walk; its reply ActionAnswered or ActionPartial, its fact owner.answer (the action, its
+// digit and its text's length, never the text).
+func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCall, w Where, r port.Answerer,
+	c wire.AnswerReq) (string, error) {
+	rd, ok := fx.Prompter.(paneReader)
+	if !ok {
+		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that reads a dialog: nothing is sent")
+	}
+	a.mu.Lock()
+	h, busy := a.questions[c.Agent], a.walks[c.Agent]
+	if !busy {
+		a.walks[c.Agent] = true
+	}
+	var asked []agents.AskedQuestion
+	if h != nil {
+		asked = h.Q.Asked()
+	}
+	a.mu.Unlock()
+	if busy {
+		return "", walkBusy(c.Agent)
+	}
+	defer func() {
+		a.mu.Lock()
+		delete(a.walks, c.Agent)
+		a.mu.Unlock()
+	}()
+	act := agents.QuestionAct{Name: c.Action, Digit: c.Digit, Text: c.Text}
+	pane, err := rd.Pane(ctx, w.Pane.ID)
+	switch {
+	case err != nil:
+		return "", answerRefused(c.Agent, err)
+	case pane.Status != "blocked":
+		return "", refusal(wire.AnswerGone, fmt.Sprintf("answer: %s waits at no question (pane %s %s): nothing is sent",
+			c.Agent, w.Pane.ID, Dash(pane.Status)))
+	}
+	k, facts := walkKind(fx, pane.Agent)
+	if k == nil || !k.Caps().QuestionCall {
+		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's kind (%s) reads no question dialog: nothing "+
+			"is sent (obor answer %s <key>… answers it)", c.Agent, Dash(pane.Agent), c.Agent))
+	}
+	text, err := rd.Screen(ctx, w.Pane.ID, port.AnswerScreen)
+	seen, ok := agents.QuestionOnScreen(k, text)
+	if err != nil || !ok {
+		return "", refusal(wire.AnswerGone, fmt.Sprintf("answer: %s's screen shows no question dialog its kind (%s) "+
+			"reads: nothing is sent (obor read %s shows it)", c.Agent, Dash(pane.Agent), c.Agent))
+	}
+	enterOnly := terminalEnterOnly(fx)
+	_, takes := agents.ActionKey(facts, seen, asked, act)
+	// the own rule read as at the last question: ActionKey already takes no text on a multi-select before it
+	switch {
+	case act.Name == agents.ActionText && (!takes || !wire.OwnAnswer(call.class, facts, seen.Multi, true, enterOnly)):
+		return "", refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's question takes no own answer on its screen now "+
+			"(%s on %s): nothing is sent", c.Agent, Dash(pane.Agent), fx.Cfg.TerminalKind()))
+	case !takes:
+		return "", refusal(wire.AnswerMismatch, fmt.Sprintf("answer: %s's dialog does not take %s on its screen now: "+
+			"nothing is sent (obor read %s shows it)", c.Agent, act.Name, c.Agent))
+	}
+	wk := walk{rd: rd, r: r, k: k, pane: w.Pane.ID, enter: enterOnly, mark: a.markSent,
+		goal: &actionGoal{facts: facts, asked: asked, act: act, from: seen}}
+	sent, why, err := wk.run(ctx, seen)
+	if err != nil {
+		return "", err
+	}
+	reply, outcome := wire.ActionAnswered(c.Agent, act.Name, sent), wire.AnswerDone
+	if why != "" {
+		reply, outcome = wire.ActionPartial(c.Agent, act.Name, why), wire.AnswerPartial
+	}
+	d := event.OwnerAnswer{From: "owner", Agent: c.Agent, Pane: w.Pane.ID, Action: act.Name, Digit: act.Digit,
+		Len: len(act.Text), Outcome: outcome, Source: c.Source, Call: c.CallID, Reply: reply}
+	if !a.record(p, event.Record{Task: event.PromptTask, Step: event.StepOwnerAnswer, Kind: event.KindFact}, d) {
+		return "", fmt.Errorf("answer: walked %s into %s's dialog, but the event log of %s refused its record", act.Name,
+			c.Agent, p.name)
+	}
+	return reply, nil
+}
+
+// walkKind is the kind fx's config knows by name (nil: none) and its question facts.
+func walkKind(fx *Loop, name string) (agents.Kind, agents.DialogFacts) {
+	k, ok := fx.Cfg.Kinds().Lookup(name)
+	if !ok || k == nil {
+		return nil, agents.DialogFacts{}
+	}
+	return k, k.Caps().Dialog.Question
+}
+
+// terminalEnterOnly: fx's terminal types text only with Enter (terminal.Descriptor.EnterOnly).
+func terminalEnterOnly(fx *Loop) bool {
+	t, ok := terminal.Of(fx.Cfg.TerminalKind())
+	return ok && t.EnterOnly
+}
+
+// walk is one walk of a question dialog: the pane's reads, the terminal that answers, the agent's kind, the pane, and
+// the goal it walks toward (the form's answers, or one keys-face action).
 type walk struct {
-	rd      paneReader
-	r       port.Answerer
-	k       agents.Kind
+	rd    paneReader
+	r     port.Answerer
+	k     agents.Kind
+	pane  string
+	goal  goal
+	enter bool                // the terminal types text only with Enter (terminal.Descriptor.EnterOnly)
+	mark  func(string) func() // notes a send into the pane before it goes, undone when it went nowhere (App.markSent)
+}
+
+// goal is what a walk walks toward, one engine for both: the form's answers (formGoal) or one keys-face action
+// (actionGoal).
+type goal interface {
+	// key is the next key on the read cur; ok false: the rule names none there.
+	key(cur agents.ScreenQuestion) (agents.KeyAction, bool)
+	// took: cur, read after act went out on the read prev, shows that act took.
+	took(prev, cur agents.ScreenQuestion, act agents.KeyAction) bool
+	// after is the walk on next, the read that showed the action sent (the sent-th) took: end, with why "" done and
+	// else partial's reason; or go on from next.
+	after(next agents.ScreenQuestion, sent int, act agents.KeyAction) (end bool, why string)
+	// closed is the walk's end when the dialog closed after the sent-th action act: "" done, else partial's reason.
+	closed(sent int, act agents.KeyAction) string
+	// why is a partial's reason around what stopped the walk; at names the walk's place in it ("" none).
+	why(what string) string
+	at() string
+}
+
+// formGoal is the form's answers: one per question asked, typed by the one answer rule (agents.NextKey); i is the
+// question being answered (len(asked): the dialog's last step).
+type formGoal struct {
 	facts   agents.DialogFacts
-	pane    string
 	asked   []agents.AskedQuestion
 	answers []agents.QuestionAnswer
-	enter   bool                // the terminal types text only with Enter (terminal.Descriptor.EnterOnly)
-	mark    func(string) func() // notes a send into the pane before it goes, undone when it went nowhere (App.markSent)
+	i       int
 }
+
+func (g *formGoal) key(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
+	return agents.NextKey(g.facts, cur, g.asked, g.answers, g.i)
+}
+
+func (g *formGoal) took(prev, cur agents.ScreenQuestion, act agents.KeyAction) bool {
+	return agents.KeyTook(prev, cur, g.asked, g.i, act)
+}
+
+// after goes on at the question next shows, and stops partial when the dialog went back.
+func (g *formGoal) after(next agents.ScreenQuestion, sent int, act agents.KeyAction) (bool, string) {
+	j := agents.QuestionShown(next, g.asked)
+	if j < g.i {
+		return true, g.why(fmt.Sprintf("the dialog went back to question %d after action %d (%s)", j+1, sent, act))
+	}
+	g.i = j
+	return false, ""
+}
+
+// closed is done after an action that could end the dialog (one on the last question, or the last step's Enter).
+func (g *formGoal) closed(sent int, act agents.KeyAction) string {
+	if g.i >= len(g.asked)-1 {
+		return ""
+	}
+	return g.why(fmt.Sprintf("the dialog closed after action %d (%s) at question %d of %d", sent, act, g.i+1,
+		len(g.asked)))
+}
+
+func (g *formGoal) why(what string) string { return "not all answers went in: " + what }
+func (g *formGoal) at() string             { return fmt.Sprintf(" at question %d", g.i+1) }
+
+// actionGoal is one keys-face action (agents.ActionKey), begun on the read from as it is, with the question serve
+// holds for the agent (asked; nil: none, as for an old session or a lost record), until its own end (agents.ActionEnd)
+// or the dialog closing.
+type actionGoal struct {
+	facts agents.DialogFacts
+	asked []agents.AskedQuestion
+	act   agents.QuestionAct
+	from  agents.ScreenQuestion
+}
+
+func (g *actionGoal) key(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
+	return agents.ActionKey(g.facts, cur, g.asked, g.act)
+}
+
+func (g *actionGoal) took(prev, cur agents.ScreenQuestion, act agents.KeyAction) bool {
+	return agents.ActionTook(prev, cur, g.asked, act)
+}
+
+// after ends the walk at the action's own end, and partial where submit reached a question still open.
+func (g *actionGoal) after(next agents.ScreenQuestion, _ int, _ agents.KeyAction) (bool, string) {
+	ended, halt, open := agents.ActionEnd(g.facts, g.from, next, g.asked, g.act)
+	switch {
+	case halt && open > 0:
+		return true, g.why(fmt.Sprintf("question %d is still open", open))
+	case halt:
+		return true, g.why("the dialog shows a question that is still open")
+	}
+	return ended, ""
+}
+
+// closed is done: any action ends with its dialog.
+func (g *actionGoal) closed(int, agents.KeyAction) string { return "" }
+
+func (g *actionGoal) why(what string) string { return g.act.Name + " stopped: " + what }
+func (g *actionGoal) at() string             { return "" }
 
 // send is one action through the Answerer behind check, its send noted first (mark; nil: not noted) and the note undone
 // when nothing went.
@@ -197,40 +374,39 @@ func (wk walk) send(ctx context.Context, send port.AnswerSend, check port.Answer
 	return went, err
 }
 
-// next is the rule's action on read cur at question i (agents.NextKey), a text with Enter on a terminal that types
-// text only with it (a box's text: its Enter, the rule's next action, goes with it; a text that must go in bare is
-// never offered there, wire.OwnAnswer).
-func (wk walk) next(cur agents.ScreenQuestion, i int) (agents.KeyAction, bool) {
-	act, ok := agents.NextKey(wk.facts, cur, wk.asked, wk.answers, i)
+// next is the goal's key on read cur, a text with Enter on a terminal that types text only with it (a box's text: its
+// Enter, the rule's next key, goes with it; a text that must go in bare is never offered there, wire.OwnAnswer).
+func (wk walk) next(cur agents.ScreenQuestion) (agents.KeyAction, bool) {
+	act, ok := wk.goal.key(cur)
 	if wk.enter && act.Text != "" {
 		act.Enter = true
 	}
 	return act, ok
 }
 
-// run walks the dialog from seen (its first question, untouched), within wire.AnswerWalkBound: per action, the rule on
-// the last read (agents.NextKey), sent through the Answerer, whose check is the same rule on its own read (so the
-// pane's blocked status and the frame are proved again at the key); then the screen read every walkPoll until the
-// action took (agents.KeyTook: the same action is never sent twice on one read, a stale read only waits), the pane
-// leaves blocked or shows another dialog, or walkWait passes. An action after the first that Answer refuses because the
-// pane is not blocked, with the dialog still on screen, waits for the pane to read blocked again (blockedAgain) and
-// goes out then, its frame checked as always; a pane that stays not blocked ends the walk. sent: the actions that went out; why: the walk stopped
-// before the dialog ended after an action that could end it (one on the last question, or the last step's Enter): no
-// progress, a dialog that closed early or went back, a state the rule names nothing for, walkActions actions, the
-// bound ("": done). err: the first action was refused (nothing sent): its refusal (gone, mismatch, the terminal's).
+// run walks the dialog from seen toward the walk's goal, within wire.AnswerWalkBound: per action, the goal's rule on
+// the last read (formGoal: agents.NextKey from the first question, untouched; actionGoal: agents.ActionKey from the
+// read as it is), sent through the Answerer, whose check is the same rule on its own read (so the pane's blocked
+// status and the frame are proved again at the key: a press in the terminal since the last read stops the walk); then
+// the screen read every walkPoll until the action took (the goal's took: the same action is never sent twice on one
+// read, a stale read only waits), the pane leaves blocked or shows another dialog, or walkWait passes. An action after
+// the first that Answer refuses because the pane is not blocked, with the dialog still on screen, waits for the pane to
+// read blocked again (blockedAgain) and goes out then, its frame checked as always; a pane that stays not blocked ends
+// the walk. sent: the actions that went out; why: the walk stopped before its goal (the goal's after and closed: the
+// form's dialog closed early or went back, an action's submit reached a question still open), with no progress, a
+// state the rule names nothing for, walkActions actions, the bound ("": done). err: the first action was refused
+// (nothing sent): its refusal (gone, mismatch, the terminal's).
 func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, why string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, wire.AnswerWalkBound)
 	defer cancel()
-	cur, i := seen, 0
+	g, cur := wk.goal, seen
 	for {
-		act, ok := wk.next(cur, i)
+		act, ok := wk.next(cur)
 		switch {
 		case !ok:
-			return sent, fmt.Sprintf("not all answers went in: the screen shows question %d in a state the answer "+
-				"cannot go on from", i+1), nil
+			return sent, g.why("the screen shows the dialog" + g.at() + " in a state the walk cannot go on from"), nil
 		case sent == walkActions:
-			return sent, fmt.Sprintf("not all answers went in: %d actions went out and the dialog is still up",
-				walkActions), nil
+			return sent, g.why(fmt.Sprintf("%d actions went out and the dialog is still up", walkActions)), nil
 		}
 		check := func(_ port.Pane, screen func() (string, error)) error {
 			text, err := screen()
@@ -238,7 +414,7 @@ func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, w
 				return err
 			}
 			now, ok := agents.QuestionOnScreen(wk.k, text)
-			if again, same := wk.next(now, i); !ok || !same || again != act {
+			if again, same := wk.next(now); !ok || !same || again != act {
 				return errMoved
 			}
 			return nil
@@ -259,36 +435,28 @@ func (wk walk) run(ctx context.Context, seen agents.ScreenQuestion) (sent int, w
 			if sent == 0 {
 				return 0, "", firstRefused(err)
 			}
-			return sent, fmt.Sprintf("not all answers went in: action %d (%s) at question %d was not sent: %v", sent+1,
-				act, i+1, err), nil
+			return sent, g.why(fmt.Sprintf("action %d (%s)%s was not sent: %v", sent+1, act, g.at(), err)), nil
 		}
 		sent++
-		ends := i >= len(wk.asked)-1
-		next, closed, err := wk.took(ctx, cur, i, act)
+		next, closed, err := wk.took(ctx, cur, act)
 		switch {
-		case closed && ends:
-			return sent, "", nil
 		case closed:
-			return sent, fmt.Sprintf("not all answers went in: the dialog closed after action %d (%s) at question %d of "+
-				"%d", sent, act, i+1, len(wk.asked)), nil
+			return sent, g.closed(sent, act), nil
 		case err != nil:
-			return sent, fmt.Sprintf("not all answers went in: %v after action %d (%s) at question %d", err, sent, act,
-				i+1), nil
+			return sent, g.why(fmt.Sprintf("%v after action %d (%s)%s", err, sent, act, g.at())), nil
 		}
-		j := agents.QuestionShown(next, wk.asked)
-		if j < i {
-			return sent, fmt.Sprintf("not all answers went in: the dialog went back to question %d after action %d (%s)",
-				j+1, sent, act), nil
+		if end, why := g.after(next, sent, act); end {
+			return sent, why, nil
 		}
-		cur, i = next, j
+		cur = next
 	}
 }
 
-// took reads the pane and screen every walkPoll after act went out on the read prev of question i: the read that shows
-// act took (agents.KeyTook); closed, the pane runs no agent, or its screen shows no question and either another dialog
+// took reads the pane and screen every walkPoll after act went out on the read prev: the read that shows act took
+// (the goal's took); closed, the pane runs no agent, or its screen shows no question and either another dialog
 // type (a permission after the question) or a pane no longer blocked (a status alone does not close it: herdr can read
 // agy's open dialog as working); err, walkWait passed with neither (no progress) or the walk's bound ended.
-func (wk walk) took(ctx context.Context, prev agents.ScreenQuestion, i int, act agents.KeyAction) (agents.ScreenQuestion,
+func (wk walk) took(ctx context.Context, prev agents.ScreenQuestion, act agents.KeyAction) (agents.ScreenQuestion,
 	bool, error) {
 	start := time.Now()
 	for {
@@ -304,7 +472,7 @@ func (wk walk) took(ctx context.Context, prev agents.ScreenQuestion, i int, act 
 		if text, serr := wk.rd.Screen(ctx, wk.pane, port.AnswerScreen); serr == nil {
 			seen, ok := agents.QuestionOnScreen(wk.k, text)
 			switch d := agents.DialogOnScreen(wk.k, text); {
-			case ok && agents.KeyTook(prev, seen, wk.asked, i, act):
+			case ok && wk.goal.took(prev, seen, act):
 				return seen, false, nil
 			case ok:
 			case d.Type != "" && d.Type != agents.DialogQuestion, err == nil && p.Status != "blocked":

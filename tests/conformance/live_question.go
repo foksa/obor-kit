@@ -419,6 +419,19 @@ func (q *qrun) runRows(prefix string) {
 		}
 		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
 	}
+	for _, r := range actRows {
+		if r.kind != q.kind || !rowNamed(r.id) {
+			continue
+		}
+		n := q.next()
+		r.probe = q.capName(r.probe)
+		facts, seen := q.actWalk(r, n)
+		status, why := walkVerdict(seen, r.want)
+		if why != "" {
+			facts = append(facts, why)
+		}
+		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
+	}
 }
 
 // capName is a probe's name in its captures: the probe on herdr (the first captures' terminal), probe-<terminal> on
@@ -430,7 +443,8 @@ func (q *qrun) capName(probe string) string {
 	return probe + "-" + q.pt.name
 }
 
-// rowsNamed: QUESTION_ROWS names a key walk or a rule walk of q's kind (their agent starts with the recording hook).
+// rowsNamed: QUESTION_ROWS names a key walk, a rule walk or an action walk of q's kind (their agent starts with the
+// recording hook).
 func (q *qrun) rowsNamed() bool {
 	for _, r := range walkRows {
 		if r.kind == q.kind && rowNamed(r.id) {
@@ -438,6 +452,11 @@ func (q *qrun) rowsNamed() bool {
 		}
 	}
 	for _, r := range ruleRows {
+		if r.kind == q.kind && rowNamed(r.id) {
+			return true
+		}
+	}
+	for _, r := range actRows {
 		if r.kind == q.kind && rowNamed(r.id) {
 			return true
 		}
@@ -605,6 +624,170 @@ func (q *qrun) ruleWalk(r ruleRow, n int) ([]string, walkSeen) {
 		}
 		if !took {
 			break
+		}
+	}
+	if seen.ClosedAt == 0 {
+		if err := q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc); err != nil {
+			facts = append(facts, "Escape refused: "+err.Error())
+		}
+		facts = append(facts, "dismissed with Escape")
+	}
+	q.turnEnd(120 * time.Second)
+	answer, said := q.replied(n)
+	if answer == "" {
+		said += " (" + q.shot(r.probe, "end", q.screen()) + ")"
+		if a, ok := q.transcriptReply(n); ok {
+			answer, said = a, said+"; the transcript's reply says "+a
+		}
+	}
+	seen.Answer = answer
+	kept, valid := q.keep(r.probe)
+	seen.Payloads = valid
+	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
+}
+
+// actRow is one walk by the keys face's actions as serve's engine runs them (agents.ActionKey, ActionTook, ActionEnd):
+// the check id, the kind and probe (captures <kind>-<probe>-…), the prompt for reply number n, the questions it asks
+// (the record serve holds, placing each read), the actions in order, and the answer the reply must name.
+type actRow struct {
+	id, kind, probe string
+	prompt          func(n int) string
+	asked           []agents.AskedQuestion
+	acts            []agents.QuestionAct
+	want            string
+}
+
+// actSeq is every kind's action walk of twoQuestions: next past the colour unanswered, two fruits chosen, back to the
+// colour, Purple typed as its own answer (which moves on to the fruits), then submit from the last question.
+var actSeq = []agents.QuestionAct{{Name: agents.ActionNext}, {Name: agents.ActionChoose, Digit: 1},
+	{Name: agents.ActionChoose, Digit: 3}, {Name: agents.ActionBack}, {Name: agents.ActionText, Text: "Purple"},
+	{Name: agents.ActionSubmit}}
+
+// actRows are the action walks, one per kind.
+var actRows = []actRow{
+	{id: "QST-claude-act", kind: "claude", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
+	{id: "QST-opencode-act", kind: "opencode", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
+		prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
+	{id: "QST-agy-act", kind: "agy", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
+		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) }},
+}
+
+// actLabel is an action as a step's label: its name, with its digit (choose).
+func actLabel(a agents.QuestionAct) string {
+	if a.Name == agents.ActionChoose {
+		return fmt.Sprintf("%s%d", a.Name, a.Digit)
+	}
+	return a.Name
+}
+
+// actWalk opens r's dialog with its prompt and walks r's actions as serve's engine does, each from the read as it is:
+// the read must offer the action (agents.QuestionRead, else a rule fact and the walk stops); per key, the rule on the
+// last read (agents.ActionKey; a text with Enter on hc, which types text only with it), sent, then reads every 150 ms
+// until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog closed; the action ends at its own
+// end (agents.ActionEnd; submit halting at a question is a rule fact) or with the dialog. Screens are saved as
+// <kind>-<probe>-<n>-<action>-<key>.txt. The facts and the walkSeen as walk's (Steps: the actions).
+func (q *qrun) actWalk(r actRow, n int) ([]string, walkSeen) {
+	var seen walkSeen
+	for _, a := range r.acts {
+		seen.Steps = append(seen.Steps, actLabel(a))
+	}
+	s, up, err := q.open(r.prompt(n))
+	if err != nil {
+		seen.Refused = err.Error()
+		return []string{"the prompt was refused: " + err.Error()}, seen
+	}
+	if !up {
+		q.turnEnd(60 * time.Second)
+		kept, valid := q.keep(r.probe)
+		seen.Payloads = valid
+		return []string{"no dialog came up (" + tail(q.screen(), 4) + ")", "payloads: " + orNone(strings.Join(kept, ", "))}, seen
+	}
+	seen.Dialog = true
+	facts := []string{fmt.Sprintf("dialog up, %s (%s)", s, q.shot(r.probe, "0-open", s.screen))}
+	f := q.k.Caps().Dialog.Question
+	read := func() (agents.ScreenQuestion, bool) {
+		text, err := q.pt.c.Screen(q.ctx(), q.pane, port.AnswerScreen)
+		if err != nil {
+			return agents.ScreenQuestion{}, false
+		}
+		return agents.QuestionOnScreen(q.k, text)
+	}
+	var cur agents.ScreenQuestion
+	if !poll(30*time.Second, func() bool { var ok bool; cur, ok = read(); return ok }) {
+		facts = append(facts, "the reader read no question in 30 s ("+q.shot(r.probe, "0-noread", q.screen())+")")
+		seen.RuleErrs = append(seen.RuleErrs, "no question read")
+	}
+	shot := 0
+walk:
+	for i, act := range r.acts {
+		if len(seen.RuleErrs) > 0 {
+			break
+		}
+		label := actLabel(act)
+		if offered := agents.QuestionRead(f, cur, r.asked, true).Actions; !slices.Contains(offered, act.Name) {
+			why := fmt.Sprintf("%s: the read offers %v", label, offered)
+			seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
+			break
+		}
+		from, keys := cur, []string{}
+		for k := 0; ; k++ {
+			key, ok := agents.ActionKey(f, cur, r.asked, act)
+			if q.pt.name == "hc" && key.Text != "" {
+				key.Enter = true
+			}
+			if !ok || k == 20 {
+				why := fmt.Sprintf("%s: no key on the read after %v (%+v)", label, keys, cur)
+				seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
+				break walk
+			}
+			if key.Key != "" {
+				err = q.pt.c.SendKeys(q.ctx(), q.pane, key.Key)
+			} else {
+				err = q.pt.c.Write(q.ctx(), q.pane, key.Text, key.Enter)
+			}
+			if err != nil {
+				fact := fmt.Sprintf("%s: %v refused: %v", label, key, err)
+				seen.SendErrs, facts = append(seen.SendErrs, fact), append(facts, fact)
+				break walk
+			}
+			keys = append(keys, key.String())
+			start := time.Now()
+			took, closed := false, false
+			for time.Since(start) < 5*time.Second && !took && !closed {
+				time.Sleep(150 * time.Millisecond)
+				next, ok := read()
+				switch {
+				case ok && agents.ActionTook(cur, next, r.asked, key):
+					cur, took = next, true
+				case !ok && q.now().Status != "blocked":
+					closed = true
+				}
+			}
+			shot++
+			name := q.shot(r.probe, fmt.Sprintf("%d-%s-%s", shot, label,
+				strings.NewReplacer("(", "", ")", "", "+", "-").Replace(key.String())), q.screen())
+			switch {
+			case closed:
+				facts = append(facts, fmt.Sprintf("%s: %v, the dialog closed in %d ms (%s)", label, keys,
+					time.Since(start).Milliseconds(), name))
+				seen.ClosedAt = i + 1
+				break walk
+			case !took:
+				facts = append(facts, fmt.Sprintf("%s: %v, no progress in 5 s (%s)", label, keys, name))
+				break walk
+			}
+			ended, halt, open := agents.ActionEnd(f, from, cur, r.asked, act)
+			if halt {
+				why := fmt.Sprintf("%s: halted at question %d (%s)", label, open, name)
+				seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
+				break walk
+			}
+			if ended {
+				facts = append(facts, fmt.Sprintf("%s: %v, ended in %d ms (%s)", label, keys,
+					time.Since(start).Milliseconds(), name))
+				break
+			}
 		}
 	}
 	if seen.ClosedAt == 0 {

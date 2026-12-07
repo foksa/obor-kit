@@ -330,8 +330,8 @@ func TestAnswerQuestionMismatch(t *testing.T) {
 	})
 }
 
-// busy, nothing sent by it: a second answer (another call id) while a walk into the same agent runs; the first walk
-// then completes.
+// busy, nothing sent by it: a second answer (another call id), a keys-face action or plain keys while a walk into the
+// same agent runs; the first walk then completes.
 func TestAnswerQuestionBusy(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -354,6 +354,14 @@ func TestAnswerQuestionBusy(t *testing.T) {
 		const why = "answer: another answer is walking pj-rev's dialog: nothing is sent"
 		if refusalCode(err) != wire.AnswerBusy || err.Error() != why {
 			t.Errorf("the second answer: %v (code %q); want busy with %q", err, refusalCode(err), why)
+		}
+		if _, err := r.answerAction("q3", "pj-rev", agents.QuestionAct{Name: agents.ActionNext}); refusalCode(err) !=
+			wire.AnswerBusy || err.Error() != why {
+			t.Errorf("an action during the walk: %v (code %q); want busy with %q", err, refusalCode(err), why)
+		}
+		if _, err := r.dialogAnswer("q4", "pj-rev", wire.PromptCLI, []string{"1"}, ""); refusalCode(err) !=
+			wire.AnswerBusy || err.Error() != why {
+			t.Errorf("keys during the walk: %v (code %q); want busy with %q", err, refusalCode(err), why)
 		}
 		if n := len(r.tt.Calls(testkit.OpKeys)); n != 1 {
 			t.Errorf("%d key presses while the first walk waits; want its one", n)

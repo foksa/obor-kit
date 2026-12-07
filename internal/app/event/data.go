@@ -50,7 +50,8 @@ type OwnerPrompt struct {
 // OwnerAnswer is an owner's answer's fact data: its sender (from), the agent whose dialog it answered and its pane, the
 // keys in order, the text's byte length (0: none), where it was sent from (cli, web), and the call that recorded it
 // with its reply. An answer to a question (obor web's form) records instead the question's id, per question the chosen
-// options and the own text's length, and the walk's outcome (done, partial). Only Call and Reply are folded. A text
+// options and the own text's length, and the walk's outcome (done, partial); a keys-face action records the action,
+// its digit (choose) and its text's length (text), and the walk's outcome. Only Call and Reply are folded. A text
 // itself is never stored.
 type OwnerAnswer struct {
 	From     string         `json:"from,omitempty"`
@@ -60,6 +61,8 @@ type OwnerAnswer struct {
 	Len      int            `json:"len,omitempty"`
 	Question string         `json:"question,omitempty"`
 	Answers  []AnswerChoice `json:"answers,omitempty"`
+	Action   string         `json:"action,omitempty"`
+	Digit    int            `json:"digit,omitempty"`
 	Outcome  string         `json:"outcome,omitempty"`
 	Source   string         `json:"source"`
 	Call     string         `json:"call,omitempty"`

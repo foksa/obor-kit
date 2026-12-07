@@ -250,3 +250,168 @@ func TestQuestionRowsPlaced(t *testing.T) {
 		t.Error("KeyTook: the same read drawn a row lower took the key")
 	}
 }
+
+// An action's end by table, on pairs of captures (the read it began on, a read after a key), placed by the question
+// serve holds or by none: next and back end when another step shows (with no record, by the frame's title), choose when
+// the step moves on or the chosen row's tick changes (not when only the cursor moved off the free row), text when a
+// multi-select holds the text with no box open or the step moves on (not with the box open, nor with a single choice's
+// text typed and its Enter not yet in), submit never on a read; submit halts at a question other than its own, naming
+// it, never at the last step.
+func TestActionEnd(t *testing.T) {
+	type end struct {
+		ended, halt bool
+		open        int
+	}
+	for _, c := range []struct {
+		kind, from, cur string
+		asked           []agents.AskedQuestion
+		act             agents.QuestionAct
+		want            end
+	}{
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionNext}, end{ended: true}},
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt", nil,
+			agents.QuestionAct{Name: agents.ActionNext}, end{ended: true}},
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-0-open.txt", nil,
+			agents.QuestionAct{Name: agents.ActionNext}, end{}},
+		{"claude", "claude-rightleft-2-1.txt", "claude-rightleft-3-left.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionBack}, end{ended: true}},
+		{"claude", "claude-rightleft-1-right.txt", "claude-rightleft-2-1.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}, end{ended: true}},
+		{"claude", "claude-rightleft-1-right.txt", "claude-rightleft-2-1.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}, end{}},
+		{"claude", "claude-upfree-1-down3.txt", "claude-upfree-2-up.txt", colourOnly,
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}, end{}},
+		{"claude", "claude-rightleft-3-left.txt", "claude-rightleft-4-2.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}, end{ended: true}},
+		{"claude", "claude-keys-3-3.txt", "claude-keys-4-text.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{ended: true}},
+		{"opencode", "opencode-keys-3-3.txt", "opencode-keys-5-text.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{}},
+		{"opencode", "opencode-keys-3-3.txt", "opencode-keys-6-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{ended: true}},
+		{"opencode", "opencode-textone-0-open.txt", "opencode-textone-2-text.txt", colourOnly,
+			agents.QuestionAct{Name: agents.ActionText, Text: "jade"}, end{}},
+		{"claude", "claude-keys-4-text.txt", "claude-keys-5-down.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionSubmit}, end{}},
+		{"claude", "claude-keys-5-down.txt", "claude-keys-6-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionSubmit}, end{}},
+		{"claude", "claude-keys-3-3.txt", "claude-rightleft-3-left.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionSubmit}, end{halt: true, open: 1}},
+	} {
+		f := questionFacts(t, c.kind)
+		from, cur := capturedRead(t, c.kind, c.from), capturedRead(t, c.kind, c.cur)
+		var got end
+		got.ended, got.halt, got.open = agents.ActionEnd(f, from, cur, c.asked, c.act)
+		if got != c.want {
+			t.Errorf("%s from %s to %s (record %v): %+v, want %+v", c.act.Name, c.from, c.cur, c.asked != nil, got, c.want)
+		}
+	}
+}
+
+// An action's key took when another step shows, or the same step reads otherwise (a tick, the cursor), not on the same
+// read drawn a row lower, nor on a single choice's text typed with its Enter not yet in; with no record the steps are
+// told apart by the frame's title.
+func TestActionTook(t *testing.T) {
+	for _, c := range []struct {
+		kind, prev, cur string
+		asked           []agents.AskedQuestion
+		act             agents.KeyAction
+		want            bool
+	}{
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt", nil, agents.KeyAction{Key: "right"}, true},
+		{"claude", "claude-rightleft-1-right.txt", "claude-rightleft-2-1.txt", colourFruits, agents.KeyAction{Key: "1"}, true},
+		{"claude", "claude-upfree-1-down3.txt", "claude-upfree-2-up.txt", nil, agents.KeyAction{Key: "up"}, true},
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-0-open.txt", nil, agents.KeyAction{Key: "right"}, false},
+	} {
+		prev, cur := capturedRead(t, c.kind, c.prev), capturedRead(t, c.kind, c.cur)
+		if got := agents.ActionTook(prev, cur, c.asked, c.act); got != c.want {
+			t.Errorf("%v from %s to %s (record %v): took %v, want %v", c.act, c.prev, c.cur, c.asked != nil, got, c.want)
+		}
+	}
+	open := capturedRead(t, "claude", "claude-rightleft-0-open.txt")
+	typed := open // Purple typed in the colour's free row, its Enter not yet in
+	typed.Typed = "Purple"
+	if agents.ActionTook(open, typed, colourFruits, agents.KeyAction{Text: "Purple", Enter: true}) {
+		t.Error("ActionTook: a single choice's text typed, its Enter not yet in, took the text with Enter")
+	}
+	if !agents.ActionTook(open, typed, colourFruits, agents.KeyAction{Text: "Purple"}) {
+		t.Error("ActionTook: a bare text typed did not take")
+	}
+	lower := open
+	lower.Rows = append([]agents.QuestionRow(nil), open.Rows...)
+	for i := range lower.Rows {
+		lower.Rows[i].Row++
+	}
+	if agents.ActionTook(open, lower, nil, agents.KeyAction{Key: "right"}) {
+		t.Error("ActionTook: the same read drawn a row lower took the key")
+	}
+}
+
+// With no record, Claude's last step is read from its own frame: its steps are the tab row's labels with their
+// answered marks (the colour and the fruits, then Submit), the step shown is the last; with the record, the steps carry
+// the questions' texts and the same last step.
+func TestQuestionReadAtTheReviewWithNoRecord(t *testing.T) {
+	f, seen := questionFacts(t, "claude"), capturedRead(t, "claude", "claude-keys-6-enter.txt")
+	if !seen.Review || len(seen.Tabs) != 3 {
+		t.Fatalf("precondition: claude-keys-6-enter is the review with three tabs: %+v", seen)
+	}
+	got := agents.QuestionRead(f, seen, nil, true)
+	want := []agents.ReadStep{{Label: seen.Tabs[0].Label, Answered: seen.Tabs[0].Answered},
+		{Label: seen.Tabs[1].Label, Answered: seen.Tabs[1].Answered}, {Label: seen.Tabs[2].Label}}
+	if !reflect.DeepEqual(got.Steps, want) || got.Step != 3 {
+		t.Errorf("no record: steps %+v, step %d; want the tab row's %+v, step 3", got.Steps, got.Step, want)
+	}
+	held := agents.QuestionRead(f, seen, colourFruits, true)
+	if len(held.Steps) != 3 || held.Steps[0].Label != colourFruits[0].Question || held.Step != 3 {
+		t.Errorf("held: steps %+v, step %d; want the questions' texts and the last step, step 3", held.Steps, held.Step)
+	}
+}
+
+// ownOff is an OpenCode capture with its free row's line left out: a question that allows no own answer (custom answers
+// off), its last option where the free row would be.
+func ownOff(t *testing.T, name string) agents.ScreenQuestion {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	for _, l := range strings.Split(string(b), "\n") {
+		if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
+			lines = append(lines, l)
+		}
+	}
+	k, _ := kinds.Lookup("opencode")
+	q, ok := agents.QuestionOnScreen(k, strings.Join(lines, "\n"))
+	if !ok {
+		t.Fatalf("%s without its free row: OpenCode's reader reads no question", name)
+	}
+	return q
+}
+
+// OpenCode with custom answers off: the reader reads the last option, Blue, as the free row holding its label. With the
+// question serve holds, the rule knows it is an option: choose takes its digit, the read lists it as a choice (no free
+// row) and offers no own answer; with no record the read stays as read, and choose refuses it (no digit for a free row,
+// nothing typed over its text).
+func TestActionsWithCustomAnswersOff(t *testing.T) {
+	f, seen := questionFacts(t, "opencode"), ownOff(t, "opencode-textone-0-open.txt")
+	if len(seen.Rows) != 3 || seen.Free != 3 || seen.Typed != "Blue" {
+		t.Fatalf("precondition: the reader reads Blue as the free row holding its label: %+v", seen)
+	}
+	choose3 := agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}
+	if key, ok := agents.ActionKey(f, seen, colourOnly, choose3); !ok || key.Key != "3" {
+		t.Errorf("held: choose 3 names %v (ok %v), want 3", key, ok)
+	}
+	r := agents.QuestionRead(f, seen, colourOnly, true)
+	if len(r.Choices) != 3 || r.Choices[2].Free || r.Choices[2].Label != "Blue" || slices.Contains(r.Actions, agents.ActionText) ||
+		!slices.Contains(r.Actions, agents.ActionChoose) {
+		t.Errorf("held: the read %+v; want three choices, Blue no free row, choose and no text", r)
+	}
+	if key, ok := agents.ActionKey(f, seen, nil, choose3); ok {
+		t.Errorf("no record: choose 3 names %v, want none (the reader's free row)", key)
+	}
+	if key, ok := agents.ActionKey(f, seen, nil, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}); ok {
+		t.Errorf("no record: text names %v, want none (the row holds a text)", key)
+	}
+}

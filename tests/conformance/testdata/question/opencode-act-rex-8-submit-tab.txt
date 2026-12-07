@@ -1,0 +1,23 @@
+ ? Colour and fruit preferences  +
+  ┃  the options Red, Green and Blue); second "Which fruits do you like?" (
+  ┃  header "Fruits", a multiple-choice question that allows selecting more
+  ┃  than one option, multiple: true, exactly the options Apple, Banana and
+  ┃  Cherry). Do not answer them yourself. After my answers, reply with only
+  ┃  the letters Q1A, then the colour in capitals, a hyphen, and every fruit I
+  ┃  chose or typed in capitals joined by a plus sign, with no spaces.
+  ┃
+
+     + Thought · 894ms
+
+     → Asked 2 questions
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: Purple
+  ┃  Fruits: Apple, Cherry
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃

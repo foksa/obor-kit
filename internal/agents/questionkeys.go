@@ -56,9 +56,12 @@ func (a KeyAction) String() string {
 
 // QuestionShown is the index of the asked question the read shows: len(asked) for the dialog's last step (Review), the
 // question its step numbers when the frame numbers one and shows its words, else the one question whose words it shows
-// (its title, its option labels before the free row, its Multi: the agree rule's comparison); -1 for none, or two
-// questions it cannot tell apart.
+// (its title, its option labels before the free row, its Multi: the agree rule's comparison); -1 for none, two
+// questions it cannot tell apart, or nothing asked (no record places even the last step).
 func QuestionShown(seen ScreenQuestion, asked []AskedQuestion) int {
+	if len(asked) == 0 {
+		return -1
+	}
 	if seen.Review {
 		return len(asked)
 	}
@@ -226,6 +229,15 @@ func KeyTook(prev, cur ScreenQuestion, asked []AskedQuestion, i int, act KeyActi
 		return false
 	case j != i:
 		return true
+	}
+	return readMoved(prev, cur, act)
+}
+
+// readMoved: cur, a read of the same step as prev after act went out on prev, reads otherwise than prev (the rows'
+// screen places aside), except, after a text with Enter, a read that holds that text in the box state prev had (the
+// text landed, its Enter not yet).
+func readMoved(prev, cur ScreenQuestion, act KeyAction) bool {
+	switch {
 	case reflect.DeepEqual(prev.unplaced(), cur.unplaced()):
 		return false
 	case act.Text != "" && act.Enter && typedIs(cur.Typed, act.Text) && cur.Open == prev.Open:

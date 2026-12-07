@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
@@ -35,7 +36,9 @@ import (
 // dialog that takes none (no_text).
 //
 // An answer to a question (c.Question, obor web's form: its answers alone, no keys and no text; an own text to a lane
-// worker refused as a text is) is admitted the same way, then walked into the dialog by answerQuestion.
+// worker refused as a text is) is admitted the same way, then walked into the dialog by answerQuestion; a keys-face
+// action (c.Action, alone: actionArgs) likewise by answerAction. Keys while a walk into the agent runs are refused
+// (busy), and a text with no key before it goes only to a kind with no question reader (textAnswerable).
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
 	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
 		return a.answer(ctx, p, c)
@@ -49,6 +52,10 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 		return "", fmt.Errorf("answer: an answer at a dialog is the owner's own (obor answer, obor web), not role %s's", c.Role)
 	}
 	switch {
+	case c.Action != "":
+		if err := actionArgs(c); err != nil {
+			return "", err
+		}
 	case c.Question != "" && (len(c.Keys) > 0 || c.Text != ""):
 		return "", errors.New("answer: a question's answers go alone, with no keys and no text")
 	case c.Question == "":
@@ -81,13 +88,22 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	if !ok {
 		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that answers a dialog: nothing is sent")
 	}
-	if c.Question != "" {
+	switch {
+	case c.Action != "":
+		return a.answerAction(ctx, p, fx, call, w, r, c)
+	case c.Question != "":
 		return a.answerQuestion(ctx, p, fx, call, w, r, c)
+	}
+	a.mu.Lock()
+	busy := a.walks[c.Agent]
+	a.mu.Unlock()
+	if busy {
+		return "", walkBusy(c.Agent)
 	}
 	var check port.AnswerCheck
 	if c.Text != "" {
 		check = func(pane port.Pane, screen func() (string, error)) error {
-			return textAnswerable(fx.Cfg, c.Agent, call.class, pane, screen)
+			return textAnswerable(fx.Cfg, c.Agent, call.class, len(c.Keys) == 0, pane, screen)
 		}
 	}
 	undo := a.markSent(w.Pane.ID) // a question that ends now ended from the web
@@ -109,6 +125,37 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 			w.Pane.ID, p.name)
 	}
 	return reply, nil
+}
+
+// walkBusy is the refusal of an answer while a walk into agent's dialog runs (busy): its keys would land between the
+// walk's.
+func walkBusy(agent string) error {
+	return refusal(wire.AnswerBusy, fmt.Sprintf("answer: another answer is walking %s's dialog: nothing is sent", agent))
+}
+
+// actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys, no question, no
+// answers); choose with an option row's digit 1-9; text with a text of one line (a newline would submit the dialog
+// early); next, back and submit with neither.
+func actionArgs(c wire.AnswerReq) error {
+	switch {
+	case len(c.Keys) > 0 || c.Question != "" || len(c.Answers) > 0:
+		return errors.New("answer: an action goes alone, with no keys and no question")
+	case c.Action == agents.ActionChoose:
+		if c.Digit < 1 || c.Digit > 9 || c.Text != "" {
+			return errors.New("answer: choose takes an option's digit, 1-9, and no text")
+		}
+	case c.Action == agents.ActionText:
+		if c.Digit != 0 || strings.TrimSpace(c.Text) == "" || strings.IndexFunc(c.Text, unicode.IsControl) >= 0 {
+			return errors.New("answer: text takes one line of text and no digit")
+		}
+	case c.Action == agents.ActionNext || c.Action == agents.ActionBack || c.Action == agents.ActionSubmit:
+		if c.Digit != 0 || c.Text != "" {
+			return fmt.Errorf("answer: %s takes no digit and no text", c.Action)
+		}
+	default:
+		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit)", c.Action)
+	}
+	return nil
 }
 
 // ownText: some answer of a question's carries an own text.
@@ -139,11 +186,18 @@ func answerKeys(keys []string, text string) error {
 // textAnswerable is the text rule on pane as the answer's read found it, wire.DialogAnswer's (the row's rule too): the
 // dialog's type, the one its note names or else the one its kind's rule finds on its screen, must take a text by its
 // kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
-// under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why.
-func textAnswerable(cfg *config.Config, agent, class string, pane port.Pane, screen func() (string, error)) error {
+// under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why. A text
+// with no key before it (bare) goes only to a kind with no question reader (Codex): a kind that reads its question
+// dialog takes its own answer as the text action, which opens the free row where the kind needs it.
+func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane port.Pane,
+	screen func() (string, error)) error {
 	var k agents.Kind
 	if found, ok := cfg.Kinds().Lookup(pane.Agent); ok {
 		k = found
+	}
+	if bare && k != nil && k.Caps().QuestionCall {
+		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: an own answer "+
+			"goes as the text action (obor answer %s text \"<text>\"); nothing is sent", agent, Dash(pane.Agent), agent))
 	}
 	d, facts := wire.DialogAnswer(class, k, pane.Note, screen)
 	switch {

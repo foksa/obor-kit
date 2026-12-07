@@ -1,0 +1,30 @@
+
+     + Thought · 2.8s
+
+     → Asked 2 questions
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+  ┃
+  ┃  Questions
+  ┃
+  ┃  Colour  Fruits  Submit
+  ┃
+  ┃  Colour: Purple
+  ┃  Fruits: Apple, Cherry
+  ┃
+  ┃  ⇆ tab  enter submit  esc dismiss
+  ┃
