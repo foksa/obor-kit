@@ -41,6 +41,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- Terminal view: a burst of output while the view connects can show a few lines twice in the scrollback (RV-358;
+  text matching cannot fix it, T-1967 reverted by T-1968). Fix needs a history+screen snapshot with a continuation from
+  the terminal (herdr pane.read and observe at one boundary).
 - Lanes keep a stale `web/node_modules` after a web dependency change (ghostty-web, 12-07: T-1951 could not build
   dist until it ran `make web`). obor-kit has no `lanes.setup`/`lanes.ready`; a ready check such as `cd web && npm ls
   --depth=0` with setup `npm ci` would refresh a lane at dispatch.
