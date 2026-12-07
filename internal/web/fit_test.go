@@ -1,10 +1,13 @@
 package web
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -348,6 +351,194 @@ func TestTermFitRestoreFromAnotherView(t *testing.T) {
 	}
 	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0",
 		"attach 0x0"})
+}
+
+// A view opened after another view's Fit is told the size held, its own Fit off (the page shows Restore), in its
+// first message; its Restore releases that Fit: the pane gets its own size back, the fitting view goes off with
+// fitReleased, the late view is told no size is held.
+func TestTermFitLateViewSeesFitAndRestores(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	a := g.view(t)
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":30}`))
+	if m := fitMsgOf(t, a); !m.On || m.Cols != 44 || m.Rows != 30 {
+		t.Fatalf("precondition: A after its fit: %+v, want on at 44x30", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30"})
+
+	b := g.view(t)
+	if want := (fitMsg{Type: "fit", Can: true, Cols: 44, Rows: 30, Note: "the line"}); b.hello != want {
+		t.Fatalf("the late view's first Fit message %+v, want %+v (off, told the 44x30 held)", b.hello, want)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30"})
+
+	b.send(t, true, wsText, []byte(`{"type":"restore"}`))
+	if m := fitMsgOf(t, a); m.On || m.Cols != 0 || m.Error != fitReleased {
+		t.Fatalf("A after the late view's Restore: %+v, want off with %q", m, fitReleased)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 0 || m.Error != "" {
+		t.Fatalf("the late view after its Restore: %+v, want off, no size held, no line", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0",
+		"attach 0x0"})
+}
+
+// A view's first event is the pane's Fit at its join, and a change before the view reads it replaces it: the view
+// reads the newer state alone, whether the Fit was resized or released meanwhile.
+func TestFitBoardJoinStateKeepsNewer(t *testing.T) {
+	var b fitBoard
+	z := &fakeSizer{}
+	key := fitKey("/r", "w1:p1")
+	a := b.join("/r", "w1:p1", "pj-l1")
+	if e := <-a.ev; e != (fitEvent{}) {
+		t.Fatalf("precondition: the first view's first event %+v, want no Fit", e)
+	}
+	if err := b.fit(key, a, z, "w1:p1", [2]int{80, 24}, 44, 30); err != nil {
+		t.Fatal(err)
+	}
+	<-a.ev
+
+	if e := <-b.join("/r", "w1:p1", "pj-l1").ev; e != (fitEvent{Cols: 44, Rows: 30}) {
+		t.Fatalf("precondition: a view joined while fitted reads %+v first, want the 44x30 held, its own Fit off", e)
+	}
+	late := b.join("/r", "w1:p1", "pj-l1")
+	if len(late.ev) != 1 {
+		t.Fatalf("precondition: %d events queued at the late join, want the Fit's state", len(late.ev))
+	}
+	if err := b.fit(key, a, z, "w1:p1", [2]int{80, 24}, 50, 22); err != nil {
+		t.Fatal(err)
+	}
+	if e := <-late.ev; e != (fitEvent{Cols: 50, Rows: 22}) {
+		t.Fatalf("after a resize before the read: %+v, want the newer 50x22 alone", e)
+	}
+	if len(late.ev) != 0 {
+		t.Fatalf("%d more events after the newer state, want none (the older 44x30 replaced)", len(late.ev))
+	}
+
+	later := b.join("/r", "w1:p1", "pj-l1")
+	if _, ok, err := b.end(key, nil, fitReleased); !ok || err != nil {
+		t.Fatalf("the release: ended %v, %v", ok, err)
+	}
+	if e := <-later.ev; e != (fitEvent{}) {
+		t.Fatalf("after a release before the read: %+v, want no Fit (the 50x22 replaced)", e)
+	}
+	if len(later.ev) != 0 {
+		t.Fatalf("%d more events after the release, want none", len(later.ev))
+	}
+}
+
+// pipeWriter is a ResponseWriter whose Hijack hands over conn: a socket whose peer reads only when the test does
+// (net.Pipe: a write waits for the read).
+type pipeWriter struct {
+	*httptest.ResponseRecorder
+	conn net.Conn
+}
+
+func (p pipeWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return p.conn, bufio.NewReadWriter(bufio.NewReader(p.conn), bufio.NewWriter(p.conn)), nil
+}
+
+// A page that stops reading while its Fit is on (a phone asleep): the frame the server writes cannot finish, and
+// once the write's bound passes the connection closes and the view's Fit is released, the pane at its own size.
+func TestTermStalledWriterClosesAndReleasesFit(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	const bound = 300 * time.Millisecond
+	g.s.writeWait = bound
+	srvEnd, cliEnd := net.Pipe()
+	t.Cleanup(func() { cliEnd.Close() })
+	r := httptest.NewRequest(http.MethodGet, termPath+"?project=pj&agent=pj-l1", nil)
+	r.Header.Set("Upgrade", "websocket")
+	r.Header.Set("Connection", "Upgrade")
+	r.Header.Set("Sec-WebSocket-Version", "13")
+	r.Header.Set("Sec-WebSocket-Key", "MDEyMzQ1Njc4OWFiY2RlZg==")
+	r.Header.Set("Origin", "http://"+r.Host)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		g.s.termAPI(pipeWriter{httptest.NewRecorder(), srvEnd}, r)
+	}()
+
+	_ = cliEnd.SetReadDeadline(time.Now().Add(10 * time.Second))
+	ws := &wsClient{c: cliEnd, r: bufio.NewReader(cliEnd)}
+	resp, err := http.ReadResponse(ws.r, nil)
+	if err != nil || resp.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("handshake: %v %v, want 101", resp, err)
+	}
+	if m := fitMsgOf(t, ws); m.On || m.Cols != 0 {
+		t.Fatalf("precondition: the first Fit message %+v, want off", m)
+	}
+	g.mu.Lock()
+	first := g.streams[0]
+	g.mu.Unlock()
+	first <- port.Chunk{Data: []byte("x"), Repaint: true, Cols: 80, Rows: 24}
+	ws.recv(t)
+	ws.recv(t)
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	if m := fitMsgOf(t, ws); !m.On {
+		t.Fatalf("precondition: after its fit: %+v, want on", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20"})
+
+	// the page reads nothing more; the stream's next bytes are a frame no one takes
+	g.mu.Lock()
+	cur := g.streams[len(g.streams)-1]
+	g.mu.Unlock()
+	start := time.Now()
+	cur <- port.Chunk{Data: []byte("output while the phone sleeps")}
+	select {
+	case <-done:
+		t.Fatal("precondition: the socket ended before the write's bound, not by it")
+	case <-time.After(bound / 2):
+	}
+	if got := z.all(); len(got) != 2 {
+		t.Fatalf("precondition: calls %q while the write waits, want no release yet", got)
+	}
+	select {
+	case <-done:
+	case <-time.After(bound + 3*time.Second):
+		t.Fatal("the socket did not close after a write the page did not take")
+	}
+	if el := time.Since(start); el < bound {
+		t.Errorf("closed after %v, want the write's bound of %v first", el, bound)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "release 80x24"})
+	_ = cliEnd.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := io.ReadAll(cliEnd); err != nil {
+		t.Errorf("the page's end after the close: %v, want EOF (the connection closed)", err)
+	}
+}
+
+// close does not wait behind a write a peer does not take: the connection closes at once, which ends that write.
+func TestWSCloseDoesNotWaitBehindBlockedWrite(t *testing.T) {
+	srvEnd, cliEnd := net.Pipe()
+	t.Cleanup(func() { cliEnd.Close() })
+	ws := &wsConn{c: srvEnd, r: bufio.NewReader(srvEnd)} // no write bound: the write waits for the read alone
+	wrote := make(chan error, 1)
+	go func() { wrote <- ws.write(wsBinary, []byte("no one reads this")) }()
+	select {
+	case err := <-wrote:
+		t.Fatalf("precondition: the write returned %v with no reader, want it waiting", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	closed := make(chan struct{})
+	go func() {
+		ws.close(1001, "no pong")
+		close(closed)
+	}()
+	select {
+	case <-closed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close waited behind the blocked write")
+	}
+	select {
+	case err := <-wrote:
+		if err == nil {
+			t.Error("the blocked write succeeded, want it ended by the close")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the blocked write did not end with the close")
+	}
 }
 
 // A terminal view records obor web's listen address in its project's state (Webs finds it), a record whose process is

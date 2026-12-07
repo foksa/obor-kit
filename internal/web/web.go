@@ -131,6 +131,8 @@ type Server struct {
 	walks    walkMark      // the agents a keys-face walk this server sent holds: their terminals take no typed bytes
 	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
 	pingEvery, pongWait time.Duration
+	// writeWait bounds each of the terminal socket's frame writes (0: wsWriteWait): a test shortens it.
+	writeWait time.Duration
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).

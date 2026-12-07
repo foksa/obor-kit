@@ -36,12 +36,20 @@ const wsGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 // wsMaxMessage is the largest message a client may send: typed keys and pastes, never more.
 const wsMaxMessage = 1 << 20
 
-// wsConn is one accepted WebSocket.
+// wsWriteWait bounds one frame's write: a peer that reads nothing for that long (a phone asleep, a link gone with
+// the send buffer full) ends the connection.
+const wsWriteWait = 10 * time.Second
+
+// wsCloseWait bounds the close frame's write.
+const wsCloseWait = time.Second
+
+// wsConn is one accepted WebSocket. writeWait bounds each frame's write (wsWriteWait; a test shortens it).
 type wsConn struct {
-	c    net.Conn
-	r    *bufio.Reader
-	wmu  sync.Mutex
-	pong atomic.Int64 // when the client's last pong came (UnixNano; 0: none yet)
+	c         net.Conn
+	r         *bufio.Reader
+	wmu       sync.Mutex
+	writeWait time.Duration
+	pong      atomic.Int64 // when the client's last pong came (UnixNano; 0: none yet)
 }
 
 // pongSince: a pong came from the client at t or after (the answer to a ping sent at t).
@@ -95,10 +103,11 @@ func wsAccept(w http.ResponseWriter, r *http.Request) (*wsConn, error) {
 		c.Close()
 		return nil, err
 	}
-	return &wsConn{c: c, r: rw.Reader}, nil
+	return &wsConn{c: c, r: rw.Reader, writeWait: wsWriteWait}, nil
 }
 
-// write sends one unmasked frame with FIN set.
+// write sends one unmasked frame with FIN set, within writeWait: a write that does not finish in time, or fails,
+// closes the connection (a frame cut short leaves nothing more to send on it).
 func (ws *wsConn) write(op byte, payload []byte) error {
 	h := []byte{0x80 | op}
 	switch n := len(payload); {
@@ -111,17 +120,33 @@ func (ws *wsConn) write(op byte, payload []byte) error {
 	}
 	ws.wmu.Lock()
 	defer ws.wmu.Unlock()
-	_, err := ws.c.Write(append(h, payload...))
+	return ws.send(append(h, payload...), ws.writeWait)
+}
+
+// send writes b within wait (0: no bound), closing the connection when that fails (ws.wmu held).
+func (ws *wsConn) send(b []byte, wait time.Duration) error {
+	if wait > 0 {
+		_ = ws.c.SetWriteDeadline(time.Now().Add(wait))
+	}
+	_, err := ws.c.Write(b)
+	if err != nil {
+		ws.c.Close()
+	}
 	return err
 }
 
-// close sends a close frame with code and reason, then closes the connection.
+// close sends a close frame with code and reason (within wsCloseWait), then closes the connection. It never waits
+// behind another write: while one holds the socket (a peer that reads nothing), the connection is closed without the
+// frame, which ends that write too.
 func (ws *wsConn) close(code int, reason string) {
 	p := binary.BigEndian.AppendUint16(nil, uint16(code))
 	if len(reason) > 123 {
 		reason = reason[:123]
 	}
-	_ = ws.write(wsClose, append(p, reason...))
+	if ws.wmu.TryLock() {
+		_ = ws.send(append([]byte{0x80 | wsClose, byte(len(p) + len(reason))}, append(p, reason...)...), wsCloseWait)
+		ws.wmu.Unlock()
+	}
 	ws.c.Close()
 }
 

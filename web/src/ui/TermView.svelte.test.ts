@@ -562,6 +562,22 @@ describe("TermView", () => {
     expect(target.querySelector('[role="status"]')?.textContent).toBe("Fit: Fit released from another screen");
   });
 
+  test("a view opened on a pane another screen already fitted shows Restore from its first message and fits nothing", async () => {
+    const { target, sock, fit } = await fitView();
+    expect(target.querySelector(".fit-held"), "before obor web's first message").toBeNull();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 44, rows: 30, note: "line" }));
+    firstPaint(sock);
+    await step();
+    expect(sock.texts(), "the owner's default Fit does not take the pane over").toEqual([]);
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+    expect(target.querySelector(".fit-held .muted")?.textContent).toBe("Fitted to another screen (44×30)");
+    button(target, "Restore")!.click();
+    expect(sock.texts()).toEqual(['{"type":"restore"}']);
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    await step();
+    expect(target.querySelector(".fit-held"), "the pane has its own size back").toBeNull();
+  });
+
   test("Fit off sends unfit", async () => {
     const { sock, fit } = await fitView();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));

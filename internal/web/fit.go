@@ -93,8 +93,10 @@ type fitBoard struct {
 // fitKey is the board's key of pane in the project at root.
 func fitKey(root, pane string) string { return root + "\x00" + pane }
 
-// join adds a viewer of agent's pane in the project at root; the size the pane is held at now (0, 0: none).
-func (b *fitBoard) join(root, pane, agent string) (*viewer, [2]int) {
+// join adds a viewer of agent's pane in the project at root. Its first event is the pane's Fit at the join (the size
+// a Fit holds the pane at, 0, 0: none; never its own), queued as every later event is: a change after the join
+// replaces it (viewer.tell), so the view never shows an older Fit over a newer one.
+func (b *fitBoard) join(root, pane, agent string) *viewer {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.panes == nil {
@@ -109,7 +111,8 @@ func (b *fitBoard) join(root, pane, agent string) (*viewer, [2]int) {
 	fp.agent = agent
 	v := &viewer{ev: make(chan fitEvent, 1)}
 	fp.viewers[v] = true
-	return v, fp.held
+	v.tell(fitEvent{Cols: fp.held[0], Rows: fp.held[1]})
+	return v
 }
 
 // leave ends v's view of key's pane: its Fit, when it holds one, is released first.
