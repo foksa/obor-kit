@@ -1,7 +1,9 @@
 package main
 
 // obor web: a page for every obor project on the machine, in its own process (never inside serve: serve is the
-// one writer, and a handler there would share its restarts). It listens on localhost only, serves the read model's JSON
+// one writer, and a handler there would share its restarts). It listens on localhost, or on the Mac's Tailscale address
+// (owner 12-07, to test: the phone over the tailnet, no SSH tunnel; no login, so every tailnet device has full
+// control; a LAN address stays refused), serves the read model's JSON
 // (view.Build as obor status --json builds it) and one embedded HTML page. No auth; its two verbs, the Setup page's
 // edits, are requests to the project's serve, taken only from the page's own origin.
 
@@ -27,8 +29,9 @@ import (
 	"obor/internal/web"
 )
 
-// webCmd is `obor web [--listen 127.0.0.1:<port>]`: says where it listens, then serves until Ctrl-C. A --listen that is
-// not loopback is refused before anything starts.
+// webCmd is `obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>]`: says where it listens, then serves until
+// Ctrl-C. A --listen that is neither loopback nor the Mac's Tailscale address (web.ListenAddr: a LAN address, every
+// interface) is refused before anything starts.
 func webCmd(args []string) int {
 	listen := ""
 	for i := 0; i < len(args); i++ {
@@ -60,8 +63,9 @@ func webCmd(args []string) int {
 		return 1
 	}
 	srv := &http.Server{Handler: (&web.Server{Events: statusEvents, Process: webProcess(project.OSEnv),
-		Screen: webScreen(project.OSEnv), Term: webTerm(project.OSEnv)}).Handler(), ReadHeaderTimeout: 5 * time.Second}
-	fmt.Fprintf(out, "obor web: http://%s/ (localhost; Ctrl-C ends it)\n", ln.Addr())
+		Screen: webScreen(project.OSEnv), Term: webTerm(project.OSEnv), Listen: ln.Addr().String()}).Handler(),
+		ReadHeaderTimeout: 5 * time.Second}
+	fmt.Fprintln(out, webBanner(ln.Addr().String()))
 	out.Flush() // said before the first request, not when the process ends
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -97,6 +101,15 @@ func webCmd(args []string) int {
 		return 1
 	}
 	return 0 // only a test's selfExec returns nil
+}
+
+// webBanner is obor web's startup line for the address it listens on: a Tailscale address says that every tailnet
+// device has full control (there is no login).
+func webBanner(addr string) string {
+	if host, _, err := net.SplitHostPort(addr); err == nil && web.Tailnet(host) {
+		return fmt.Sprintf("obor web: http://%s/ (Tailscale; no login: every tailnet device has full control)", addr)
+	}
+	return fmt.Sprintf("obor web: http://%s/ (localhost; Ctrl-C ends it)", addr)
 }
 
 // webProcess is obor web's process info of a project's panes: its own terminal's (webTerminal). A project whose

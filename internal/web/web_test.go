@@ -545,6 +545,68 @@ func TestListenLocalhostOnly(t *testing.T) {
 	}
 }
 
+// TestListenTailscale: --listen takes an IP in Tailscale's ranges (100.64.0.0/10, fd7a:115c:a1e0::/48) besides
+// loopback; a LAN address and every interface stay refused, the refusal naming both kinds it takes.
+func TestListenTailscale(t *testing.T) {
+	for _, c := range []struct{ listen, want string }{
+		{"100.67.51.2:8787", "100.67.51.2:8787"},
+		{"[fd7a:115c:a1e0::1]:8787", "[fd7a:115c:a1e0::1]:8787"},
+		{"100.64.0.1:0", "100.64.0.1:0"},
+		{"100.127.255.254:9000", "100.127.255.254:9000"},
+	} {
+		got, err := ListenAddr(c.listen)
+		if err != nil || got != c.want {
+			t.Errorf("ListenAddr(%q) = %q, %v; want %q", c.listen, got, err, c.want)
+		}
+	}
+	for _, bad := range []string{"192.168.1.21:8787", "0.0.0.0:8787", "[::]:8787", "100.63.255.255:8787",
+		"100.128.0.1:8787", "[fd7a:115c:a1e1::1]:8787", "10.0.0.5:8787"} {
+		got, err := ListenAddr(bad)
+		if err == nil {
+			t.Errorf("ListenAddr(%q) = %q, want a refusal", bad, got)
+			continue
+		}
+		if msg := err.Error(); !strings.Contains(msg, "loopback") || !strings.Contains(msg, "Tailscale") {
+			t.Errorf("ListenAddr(%q): %q, want the refusal to name loopback and Tailscale", bad, msg)
+		}
+	}
+}
+
+// TestTailscaleListenHostServed: with obor web listening on its Tailscale address, a request whose Host is that address
+// (IP and port) is served, a GET and the page's POST; the same IP on another port, a LAN IP and another name are 403.
+// Without Listen the Tailscale Host is a foreign one.
+func TestTailscaleListenHostServed(t *testing.T) {
+	_, _, s := fixture(t)
+	spy := &callSpy{reply: "OK"}
+	s.Call = spy.call
+	h := s.Handler()
+	const ts = "100.67.51.2:8787"
+	if w := at(h, http.MethodGet, "/api/projects", ts); w.Code != http.StatusForbidden {
+		t.Fatalf("precondition: with no Listen, Host %s: %d, want 403", ts, w.Code)
+	}
+	s.Listen = ts
+	if w := at(h, http.MethodGet, "/api/projects", ts); w.Code != http.StatusOK {
+		t.Errorf("GET under the listen address %s: %d %s, want 200", ts, w.Code, w.Body.String())
+	}
+	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, ts); w.Code != http.StatusOK {
+		t.Errorf("the page's POST under the listen address %s: %d %s, want 200", ts, w.Code, w.Body.String())
+	}
+	if n := len(spy.all()); n != 1 {
+		t.Errorf("serve was asked %d times, want once (the POST)", n)
+	}
+	for _, host := range []string{"100.67.51.2:9000", "100.67.51.2", "100.67.51.3:8787", "192.168.1.21:8787",
+		"evil.example:8787"} {
+		if w := at(h, http.MethodGet, "/api/projects", host); w.Code != http.StatusForbidden ||
+			!strings.Contains(w.Body.String(), host) {
+			t.Errorf("GET under Host %s: %d %s, want 403 naming it", host, w.Code, w.Body.String())
+		}
+	}
+	s.Listen = "[fd7a:115c:a1e0::1]:8787"
+	if w := at(h, http.MethodGet, "/api/projects", "[fd7a:115c:a1e0::1]:8787"); w.Code != http.StatusOK {
+		t.Errorf("GET under the IPv6 listen address: %d %s, want 200", w.Code, w.Body.String())
+	}
+}
+
 // a project whose config has a key this binary does not know (a long-running obor web older than the config:
 // "unknown field roles.researcher") is served with the warning among the view's notes instead of failing the page,
 // and a stopped project says so; the landing's row carries no error.
