@@ -125,27 +125,33 @@ export interface Size {
 // fitScrollbar is the width the terminal's own scrollbar takes at the right (ghostty-web's FitAddon reserves the same).
 export const fitScrollbar = 15;
 
-// fitSize is how many cells of cellW×cellH fit a box of boxW×boxH pixels, the scrollbar's width left free: at least 2
-// columns and 1 row; null while the cell or the box has no size (nothing laid out yet).
+// fitSize is how many cells of cellW×cellH fit a box of boxW×boxH pixels (fractional, as laid out), the scrollbar's
+// width left free: whole cells only, so the rows never take more than boxH; at least 2 columns and 1 row; null while
+// the cell or the box has no size (nothing laid out yet).
 export function fitSize(boxW: number, boxH: number, cellW: number, cellH: number): Size | null {
   if (cellW <= 0 || cellH <= 0 || boxW <= 0 || boxH <= 0) return null;
   return { cols: Math.max(2, Math.floor((boxW - fitScrollbar) / cellW)), rows: Math.max(1, Math.floor(boxH / cellH)) };
 }
 
-// fitArea is the room Fit sizes the pane to, in pixels: the box's width and the view's height with no dock, whatever
-// dock is up now; a phone's keyboard keeps the room it takes (the console is the screen above it). A dock beside the
-// box gives its width back (region: the box and the dock together), a dock under it its height, and a key bar the open
-// dock hides takes its row back from the height. The box then scrolls to the cursor's row, and wide the rows under the
-// dock's column scroll sideways.
-export function fitArea(a: {
-  box: { w: number; h: number };
-  region: { w: number; h: number };
-  dock: "beside" | "under" | null;
-  keybar: number;
-}): { w: number; h: number } {
-  const w = a.dock === "beside" ? a.region.w : a.box.w;
-  const h = (a.dock === "under" ? a.region.h : a.box.h) - a.keybar;
-  return { w, h };
+// Laid is an element's size as laid out, in pixels: its border box (getBoundingClientRect's, fractional; a scrollbar
+// showing in it changes nothing) and what its padding and border take across (x: left and right) and down (y: top and
+// bottom).
+export interface Laid {
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+}
+
+// fitArea is the room Fit sizes the pane to, in pixels: inside the padding and border of the box's width and the
+// view's height with no dock, whatever dock is up now; a phone's keyboard keeps the room it takes (the console is the
+// screen above it). A dock beside the box gives its width back (region: the box and the dock together), a dock under
+// it its height, and a key bar the open dock hides takes its row back from the height. The box then scrolls to the
+// cursor's row, and wide the rows under the dock's column scroll sideways.
+export function fitArea(a: { box: Laid; region: Laid; dock: "beside" | "under" | null; keybar: number }): { w: number; h: number } {
+  const across = a.dock === "beside" ? a.region : a.box;
+  const down = a.dock === "under" ? a.region : a.box;
+  return { w: across.w - across.x, h: down.h - down.y - a.keybar };
 }
 
 // Fitter is the view's Fit: on, it sends the size measure gives ({"type":"fit","cols":n,"rows":n}) and sends it again

@@ -235,6 +235,8 @@
   :global(.agent-console > .slot) { grid-row: 5; }
   .body :global(.pane) { min-height: 0; min-width: 0; height: 100%; }
   .body :global(.pane[hidden]) { display: none; }
+  /* the Terminal takes all the height below the view switch: its bar is the view's first row */
+  .body :global(.term-pane) { padding-block-start: 0; }
   .body :global(.history-pane) {
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }

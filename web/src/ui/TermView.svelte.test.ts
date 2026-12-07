@@ -143,21 +143,26 @@ const key = (target: Element, name: string) => target.querySelector<HTMLButtonEl
 const bar = (target: Element) => target.querySelector(".bar")?.textContent?.replace(/\s+/g, " ").trim();
 const firstPaint = (s: FakeSocket) => s.serve(JSON.stringify({ type: "paint", repaint: true, cols: 80, rows: 24 }));
 
-// fitView is a mounted view, its connection open, whose box is 44×20 cells of the fake terminal (the scrollbar's 15 px
-// beside them); resize gives the box another size in cells and fires the resize observer (a keyboard, a dock), rotate
-// does that and fires the window's resize (a rotation).
-async function fitView(touch = false, init: Partial<Props> = {}) {
+// fitView is a mounted view, its connection open, whose box (and the region around it) is 44×20 cells of the fake
+// terminal (the scrollbar's 15 px beside them) as laid out, less line px while Fit's line shows in the bar; resize gives
+// the box another size in cells (the region too, unless boxOnly: a dock under the box takes the rest) and fires the
+// resize observer (a keyboard, a dock, a row above the box), rotate does that and fires the window's resize (a rotation).
+async function fitView(touch = false, init: Partial<Props> = {}, line = 0) {
   const { target, props } = await mountView(touch, init);
   const box = target.querySelector<HTMLElement>(".scroll")!;
   const region = target.querySelector<HTMLElement>(".region")!;
-  let w = 15 + 8 * 44, h = 17 * 20;
-  for (const el of [box, region]) {
-    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => w });
-    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => h });
+  const sizes = new Map([box, region].map((el) => [el, { w: 15 + 8 * 44, h: 17 * 20 }]));
+  for (const [el, s] of sizes) {
+    const high = () => s.h - (target.querySelector(".fit-note") ? line : 0);
+    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => s.w });
+    Object.defineProperty(el, "clientHeight", { configurable: true, get: high });
+    el.getBoundingClientRect = () => ({ width: s.w, height: high() }) as DOMRect;
   }
-  const resize = (cols: number, rows: number) => {
-    w = 15 + 8 * cols;
-    h = 17 * rows;
+  const resize = (cols: number, rows: number, boxOnly = false) => {
+    for (const [el, s] of sizes) {
+      if (boxOnly && el === region) continue;
+      Object.assign(s, { w: 15 + 8 * cols, h: 17 * rows });
+    }
     for (const cb of observers) cb([], {} as ResizeObserver);
   };
   const rotate = (cols: number, rows: number) => {
@@ -174,9 +179,9 @@ const fitKey = "obor.term.fit";
 
 // fitOn is fitView (on a touch screen with touch) in a browser whose owner turned Fit on before, with obor web saying
 // the terminal can and the first paint served: Fit on at 44×20.
-async function fitOn(touch = false) {
+async function fitOn(touch = false, init: Partial<Props> = {}) {
   localStorage.setItem(fitKey, "on");
-  const v = await fitView(touch);
+  const v = await fitView(touch, init);
   v.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
   firstPaint(v.sock);
   await step();
@@ -185,14 +190,15 @@ async function fitOn(touch = false) {
   return v;
 }
 
-// reopen closes the mounted view and opens a new one in the same browser (its storage kept): fitView again.
-async function reopen() {
+// reopen closes the mounted view and opens a new one in the same browser (its storage kept): fitView again (line: its
+// Fit line's px).
+async function reopen(line = 0) {
   cleanup?.();
   cleanup = undefined;
   terms.length = 0;
   socks.length = 0;
   observers.length = 0;
-  return fitView();
+  return fitView(false, {}, line);
 }
 
 describe("TermView", () => {
@@ -635,13 +641,14 @@ describe("TermView", () => {
     expect(sock.texts(), "a Fit that ended elsewhere refits nothing").toHaveLength(2);
   });
 
-  test("the box shrinking alone (a dock, no viewport resize) keeps the cursor's row in view and refits nothing", async () => {
-    const { target, sock, resize, box } = await fitOn();
+  test("the box shrinking under a dock (no viewport resize) keeps the cursor's row in view and refits nothing", async () => {
+    const dock = createRawSnippet(() => ({ render: () => "<p>dock</p>" }));
+    const { target, sock, resize, box } = await fitOn(false, { dock, dockOpen: true });
     let top = 0;
     Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
     terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
     target.querySelector("textarea")!.focus();
-    for (const rows of [17, 14, 11, 10]) resize(44, rows); // the keyboard's animation, frame by frame
+    for (const rows of [17, 14, 11, 10]) resize(44, rows, true); // the dock opening under the box, frame by frame
     expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
     await new Promise((r) => setTimeout(r, 300));
     expect(sock.texts(), "no refit: the pane keeps the view's rows").toEqual(['{"type":"fit","cols":44,"rows":20}']);
@@ -715,6 +722,28 @@ describe("TermView", () => {
     rotate(30, 40);
     await new Promise((r) => setTimeout(r, 300));
     expect(sock.texts(), "no fit sent").toEqual([]);
+  });
+
+  test("Fit measures the box under its line in the bar: turned on, and back at a first paint, it sends the rows that fit under it; a row above the box changing its height later refits once", async () => {
+    const { sock, fit, resize } = await fitView(false, {}, 21);
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "herdr sizes this pane alone" }));
+    firstPaint(sock);
+    await step();
+    expect(sock.texts(), "off before the owner's toggle").toEqual([]);
+    fit().click();
+    await step();
+    expect(sock.texts(), "20 rows of 17 px less the line's 21 px: 18 rows").toEqual(['{"type":"fit","cols":44,"rows":18}']);
+    for (const rows of [19, 17, 16]) resize(44, rows); // a row above the box grows, frame by frame (no window resize)
+    await vi.waitFor(() => expect(sock.texts()).toHaveLength(2), { timeout: 2000 });
+    expect(sock.texts()[1], "16 rows of 17 px less the line: 14 rows").toBe('{"type":"fit","cols":44,"rows":14}');
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "once, settled").toHaveLength(2);
+    const again = await reopen(21);
+    again.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "herdr sizes this pane alone" }));
+    firstPaint(again.sock);
+    await step();
+    expect(again.sock.texts(), "the next view's first paint: 18 rows too").toEqual(['{"type":"fit","cols":44,"rows":18}']);
+    expect(again.fit().getAttribute("aria-pressed")).toBe("true");
   });
 
   test("Fit turned on is kept in this browser: the next view fits the pane at its first paint", async () => {
