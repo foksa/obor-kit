@@ -30,10 +30,13 @@
   // is forms' entry for that question id, its Submit one send of the answers through the same answer target (so keys
   // and the form go one at a time), serve's reply to it is recorded on that entry whenever it comes, and a key pressed
   // from the panel while the row carries the question keeps that question on the keys face. A question that leaves the
-  // row stays on the panel a while (keptFor: with no word on how it ended, it may come back with its id; once its form
-  // went in, the Answered card's dwell). When it leaves the panel (the row is not blocked, or carries another question)
-  // the status line says how it ended (leftLine: answered from here, closed in the terminal, answered from another
-  // page, closed), until the next status.
+  // row stays on the panel a while (keptFor: with no word on how it ended, it may come back with its id: a torn poll, a
+  // working blink; once its form went in, the Answered card's dwell); a word (asked for it, a closing action from here
+  // answered done, the row idle or stopped) ends it at once. When it leaves the panel (the row is not blocked, or
+  // carries another question) the status line says how it ended (leftLine: answered or submitted from here, closed in
+  // the terminal, answered from another page, closed), until the next status. The panel is keyed by its dialog (the
+  // question's id, else the dialog's type and its blocked spell): a later dialog starts clean. A stale status keeps the
+  // panel only KEPT_MS.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AnswerAction } from "../client/api";
@@ -41,8 +44,8 @@
   import { tick } from "../lib/clock.svelte";
   import { answering, canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
   import {
-    afterReply, answeredLine, askedOf, bodyOf, keptFor, leftLine, newForm, pressedOn, questionOf, refusedLine,
-    submittedLine, type Choice, type RowQuestion,
+    KEPT_MS, afterReply, answeredLine, askedOf, bodyOf, closes, keptFor, leftLine, newForm, pressedOn, questionOf,
+    refusedLine, statusEnds, submittedLine, type Choice, type RowQuestion,
   } from "../lib/question";
   import type { Dialog } from "../lib/dialog";
   import {
@@ -158,10 +161,17 @@
     if (s.target.kind === "prompt" && s.target.agent === agent) prompts++;
     return submit(get, set, write, s.target, s.text, s.callId);
   }
+  // closedBy is the last action from here that closes its dialog (closes, on the read it was pressed on): its call id
+  // and the question it was pressed at ("": none). Its done reply is a word on how that question ended (closedHere).
+  let closedBy: { callId: string; q: string } | null = null;
+  const closedHere = (id: string, settled: Sent[]) =>
+    !!closedBy && closedBy.q === id && settled.some((d) => d.callId === closedBy?.callId && d.code !== "partial");
   const press = (keys: string[], text?: string, action?: AnswerAction) => {
     if (question) setForm(pressedOn(form ?? newForm(question)));
     const t: Target = action ? { kind: "answer", agent, keys: [], action } : { kind: "answer", agent, keys };
-    return submit(get, set, write, t, text ?? "", newId());
+    const id = newId();
+    if (action && closes(row?.dialog?.read ?? null, action.name)) closedBy = { callId: id, q: question?.id ?? "" };
+    return submit(get, set, write, t, text ?? "", id);
   };
 
   // the question form: the row's question, or the one kept a while after it left the row (kept), its state here, the
@@ -180,7 +190,6 @@
     }, ms);
   };
   const question = $derived(rowQuestion ?? kept);
-  const panelShown = $derived(!!row && (answeringNow || !!kept));
   const form = $derived(question ? forms[formKey(project, agent, question.id)] ?? null : null);
   const asked = $derived.by(() => {
     const s = sentTo(writes, answerTo);
@@ -191,6 +200,47 @@
     if (!question || asked?.target.kind !== "answer" || asked.target.question?.id !== question.id) return "open" as const;
     return asked.state === "pending" ? "sending" as const : asked.state === "indeterminate" ? "unsure" as const : "open" as const;
   });
+  // A stale status (its read fails: the row is the last one read) is no word on the dialog: the panel keeps it for
+  // KEPT_MS of the page on view, then gives way to a line that says so, until a status is read again (a form that is
+  // sending or went in keeps its own rules).
+  let visible = $state(typeof document === "undefined" || document.visibilityState !== "hidden");
+  $effect(() => {
+    const onView = () => (visible = document.visibilityState !== "hidden");
+    document.addEventListener("visibilitychange", onView);
+    return () => document.removeEventListener("visibilitychange", onView);
+  });
+  const isStale = $derived(!!stale);
+  let staleOut = $state(false);
+  $effect(() => {
+    if (!isStale) {
+      staleOut = false;
+      return;
+    }
+    if (!visible || untrack(() => staleOut)) return;
+    const t = setTimeout(() => (staleOut = true), KEPT_MS);
+    return () => clearTimeout(t);
+  });
+  const panelShown = $derived(!!row && (!staleOut || formState !== "open") && (answeringNow || !!kept));
+  // The panel is keyed by its dialog, so all its state for that dialog ends with it: the question's id, else the
+  // dialog's type and since when the row is blocked at it (spell: a since a second or two off, as the status's age
+  // rounds, is the same spell).
+  let spell = $state.raw<{ agent: string; type: string; since: number } | null>(null);
+  $effect.pre(() => {
+    const r = row;
+    const a = agent;
+    const on = answeringNow;
+    untrack(() => {
+      if (!on || !r) {
+        spell = null;
+        return;
+      }
+      const type = r.dialog?.type ?? "";
+      const since = r.since ?? 0;
+      if (spell && spell.agent === a && spell.type === type && Math.abs(since - spell.since) <= 2) return;
+      spell = { agent: a, type, since };
+    });
+  });
+  const panelKey = $derived(question ? `${agent} q ${question.id}` : `${agent} d ${spell?.type ?? ""} ${spell?.since ?? 0}`);
   const setForm = (f: Form) => {
     if (question) forms[formKey(project, agent, question.id)] = f;
   };
@@ -221,6 +271,7 @@
     const s = sentTo(writes, answerTo);
     const f = seen ? forms[formKey(project, a, seen.q.id)] ?? null : null;
     const sent = !!f?.sent;
+    const settled = writes.settled;
     untrack(() => {
       if (seen && seen.agent !== a) {
         seen = null;
@@ -235,7 +286,8 @@
       const prev = seen.q;
       const sending = s?.target.kind === "answer" && s.target.question?.id === prev.id &&
         (s.state === "pending" || s.state === "indeterminate");
-      const word = askedOf(r)?.id === prev.id;
+      // a word on how it ended: asked for it, a closing action from here answered done, or a status that ends it
+      const word = askedOf(r)?.id === prev.id || closedHere(prev.id, settled) || statusEnds(r?.status);
       const by = `${sending} ${word} ${sent}`;
       if (kept === prev && keptBy === by) return; // kept already, for the same reason
       keptBy = by;
@@ -258,9 +310,12 @@
       if (lastQ && q?.id !== lastQ.id && (r?.status !== "blocked" || q)) {
         const k = formKey(project, a, lastQ.id);
         const s = sentTo(writes, { kind: "answer", agent: a, keys: [] });
-        const pending = !!s && unresolved(writes, s.target) && s.target.kind === "answer" && s.target.question?.id === lastQ.id;
+        // a send from here that may still land: its form's, or a key or action (its reply then says how it went)
+        const pending = !!s && unresolved(writes, s.target) && s.target.kind === "answer" &&
+          (!s.target.question || s.target.question.id === lastQ.id);
         const word = askedOf(r);
-        const text = leftLine(forms[k] ?? null, lastQ.n, pending, word?.id === lastQ.id ? word : null, Date.now());
+        const text = leftLine(forms[k] ?? null, lastQ.n, pending, word?.id === lastQ.id ? word : null, Date.now(),
+          closedHere(lastQ.id, writes.settled));
         left = text ? { text, agent: a, status: r?.status ?? "" } : null;
         lastQ = null;
       }
@@ -321,10 +376,14 @@
   {/if}
 
   {#if panelShown && row}
-    <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} read={row.dialog?.read ?? null} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
-      free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
-      busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
-      keysIn={() => slotEl?.parentElement} {question} {form} {formState} {agent} onform={setForm} {ask} />
+    {#key panelKey}
+      <AnswerPanel note={row.note || ""} {rows} {screens} {dialog} read={row.dialog?.read ?? null} digits={!!row.dialog?.digits} text={!!row.dialog?.text}
+        free={row.dialog?.free ?? 0} typed={!!row.dialog?.typed} {press}
+        busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
+        keysIn={() => slotEl?.parentElement} {question} {form} {formState} {agent} onform={setForm} {ask} />
+    {/key}
+  {:else if control === "answer" && staleOut}
+    <p class="line card-line" data-tone="wait">{agent}'s status can't be read now: the dialog may have ended. Its screen shows where it is.</p>
   {:else if control === "prompt" && row}
     <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
       bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}

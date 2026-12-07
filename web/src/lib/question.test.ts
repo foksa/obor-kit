@@ -2,10 +2,11 @@ import { describe, expect, test } from "vitest";
 import type { AgentRow } from "../client/types";
 import {
   ANSWERED_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
-  closedLine, endedLine, faceOf, firstUnanswered, formHead, formLive, formOffered, keptFor, leftLine, newForm, otherPageLine,
-  pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, toForm, typeOwn, unansweredLine, type Asked, type Choice, type Form,
-  type Question, type RowQuestion,
+  closedLine, closes, endedLine, faceOf, firstUnanswered, formHead, formLive, formOffered, keptFor, leftLine, newForm,
+  otherPageLine, pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, statusEnds, toForm, typeOwn, unansweredLine,
+  type Asked, type Choice, type Form, type Question, type RowQuestion,
 } from "./question";
+import type { DialogRead } from "../client/types";
 
 // The question form's rules by table: the row's question and its word on how a question ended as the page takes them,
 // the choices a tap or typing makes, when the form is complete and the line before Submit, the verb's body, the
@@ -196,6 +197,22 @@ describe("keptFor", () => {
   });
 });
 
+describe("statusEnds and closes", () => {
+  test.each([
+    ["idle", true], ["stopped", true], [undefined, true], ["", true], ["working", false], ["blocked", false],
+  ] as [string | undefined, boolean][])("status %s ends the dialog: %s", (status, want) => {
+    expect(statusEnds(status)).toBe(want);
+  });
+  test.each([
+    ["no closing list: submit closes", null, "submit", true],
+    ["no closing list: next does not", null, "next", false],
+    ["the read's list: text closes", { closing: ["text"] }, "text", true],
+    ["the read's list: submit not in it", { closing: ["text"] }, "submit", false],
+  ] as [string, object | null, string, boolean][])("%s", (_, read, name, want) => {
+    expect(closes(read as DialogRead | null, name)).toBe(want);
+  });
+});
+
 describe("status lines", () => {
   const at = new Date(2026, 11, 6, 14, 3).getTime();
   const f = (over: Partial<Form>): Form => ({ ...newForm(rq(single)), ...over });
@@ -231,6 +248,14 @@ describe("status lines", () => {
     ["no word, the owner chose Keys: closed", f({ keys: true }), 1, false, null, "Closed · 14:03"],
     ["no word, fallen with a reason: closed", f({ fallen: "partial" }), 1, false, null, "Closed · 14:03"],
   ] as [string, Form | null, number, boolean, Asked | null, string][])("left: %s", (_, form, n, pending, asked, want) => {
-    expect(leftLine(form, n, pending, asked, at)).toBe(want);
+    expect(leftLine(form, n, pending, asked, at, false)).toBe(want);
+  });
+  test.each([
+    ["a closing action from here answered done: submitted", f({}), false, web, "Submitted · 14:03"],
+    ["submitted, with no word", f({}), false, null, "Submitted · 14:03"],
+    ["submitted, but a send may still land: nothing", f({}), true, null, ""],
+    ["submitted, its form went in: answered", f({ sent: true }), false, null, "Answered · 14:03"],
+  ] as [string, Form, boolean, Asked | null, string][])("left, closed from here: %s", (_, form, pending, asked, want) => {
+    expect(leftLine(form, 1, pending, asked, at, true)).toBe(want);
   });
 });
