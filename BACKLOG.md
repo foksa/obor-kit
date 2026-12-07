@@ -35,6 +35,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- Lanes keep a stale `web/node_modules` after a web dependency change (ghostty-web, 12-07: T-1951 could not build
+  dist until it ran `make web`). obor-kit has no `lanes.setup`/`lanes.ready`; a ready check such as `cd web && npm ls
+  --depth=0` with setup `npm ci` would refresh a lane at dispatch.
 - herdr: a project workspace obor creates keeps herdr's empty first tab ("1", a bare shell) beside the lead tab (seen on tunnel-game 12-07); obor should reuse or close it.
 - (lead live run 12-07) Keys face with no held record (a question open across a serve restart): the Fruit
   multi-select showed no tick boxes until one was ticked, and Submit answers appeared only on the Review step. The walk
