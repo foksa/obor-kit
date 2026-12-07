@@ -128,22 +128,38 @@ func TestBlockedRule(t *testing.T) {
 			t.Errorf("toasts %q, want %q", h.panes.notes, want)
 		}
 	})
-	t.Run("a blocked role agent with a held question: one toast with its first text", func(t *testing.T) {
-		t.Parallel()
-		h := ruleHarness(t)
-		h.panes.screen = "←  ☐ Colour  ✔ Submit  →\nWhich colour do you prefer?\n❯ 1. Red"
-		role(h)
-		h.a.mu.Lock()
-		h.a.questions["pj-rev"] = &heldQuestion{Pane: "w1:p4", Seen: true, Q: wire.Question{ID: "toolu_1",
-			Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
-				Options: []wire.QuestionOption{{Label: "Red"}}}}}}
-		h.a.mu.Unlock()
-		pass(h)
-		want := "obor: pj: pj-rev waits on you: Which colour do you prefer?"
-		if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
-			t.Errorf("toasts %q, want %q (not the screen's tab row)", h.panes.notes, want)
-		}
-	})
+	for _, c := range []struct {
+		name, screen, want string
+		shown              bool
+	}{
+		{"a blocked role agent with a proven held question: one toast with its first text",
+			"←  ☐ Colour  ✔ Submit  →\nWhich colour do you prefer?\n❯ 1. Red", "Which colour do you prefer?", true},
+		{"a blocked role agent with an unproven held question: one toast with the screen's question",
+			"Allow the command?\n$ make check\n\n1. yes  2. no", "Allow the command?", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := ruleHarness(t)
+			h.panes.screen = c.screen
+			role(h)
+			h.a.mu.Lock()
+			h.a.questions["pj-rev"] = &heldQuestion{Pane: "w1:p4", Seen: true, shown: c.shown, Q: wire.Question{
+				ID: "toolu_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+					Options: []wire.QuestionOption{{Label: "Red"}}}}}}
+			h.a.mu.Unlock()
+			pass(h)
+			want := "obor: pj: pj-rev waits on you: " + c.want
+			if len(h.panes.notes) != 1 || h.panes.notes[0] != want {
+				t.Errorf("toasts %q, want %q", h.panes.notes, want)
+			}
+			h.a.mu.Lock()
+			held := h.a.questions["pj-rev"] != nil
+			h.a.mu.Unlock()
+			if !held {
+				t.Errorf("after the toast: pj-rev's record is gone; want it held (the gate decides, not an end)")
+			}
+		})
+	}
 	t.Run("a role agent blocked at its trust dialog: the trust needs-you's one toast", func(t *testing.T) {
 		t.Parallel()
 		h := ruleHarness(t)

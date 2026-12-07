@@ -94,13 +94,13 @@ var rows = []row{
 				t.Errorf("screen reads = %v, want one", h.panes.screens)
 			}
 		}},
-	{name: "row 11: blocked with a question serve holds for the pane → needs-you{blocked} with its first text",
+	{name: "row 11: blocked with a proven question serve holds for the pane → needs-you{blocked} with its first text",
 		setup: func(h *harness) {
 			h.pane("w1:p1").Status = "blocked"
 			h.panes.screen = "←  ☐ Colour  ✔ Submit  →\n Which colour do you prefer?\n❯ 1. Red"
 			h.a.mu.Lock()
-			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Q: wire.Question{ID: "toolu_1",
-				Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Kind: "claude", shown: true,
+				Q: wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
 					Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}}}}}}
 			h.a.mu.Unlock()
 		},
@@ -108,6 +108,28 @@ var rows = []row{
 		check: func(t *testing.T, h *harness) {
 			if q := h.records()[0].Fact().Question; q != "Which colour do you prefer?" {
 				t.Errorf("the blocked needs-you's question = %q, want the held question's first text", q)
+			}
+		}},
+	{name: "row 11: blocked with an unproven question serve holds for the pane → needs-you{blocked} with the screen's",
+		setup: func(h *harness) {
+			h.pane("w1:p1").Status = "blocked"
+			h.panes.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No"
+			h.a.mu.Lock()
+			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Kind: "claude",
+				Q: wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+					Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}}}}}}
+			h.a.mu.Unlock()
+		},
+		event: connect, facts: []string{"T-1 needs-you{blocked}"},
+		check: func(t *testing.T, h *harness) {
+			h.a.mu.Lock()
+			held := h.a.questions["pj-l-01"] != nil
+			h.a.mu.Unlock()
+			if !held {
+				t.Fatalf("precondition: pj-l-01's record held after the needs-you")
+			}
+			if q := h.records()[0].Fact().Question; q != "Do you want to proceed?\n❯ 1. Yes\n2. No" {
+				t.Errorf("the blocked needs-you's question = %q, want the screen's, not the unproven record's", q)
 			}
 		}},
 	{name: "row 11: a Screen error records needs-you{blocked} without its question",

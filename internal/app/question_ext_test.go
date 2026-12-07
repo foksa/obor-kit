@@ -9,6 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/store"
 	"obor/internal/testkit"
@@ -60,20 +61,37 @@ func (r *loopRig) revQuestion() *wire.Question {
 	return a.Question
 }
 
+// atDialog shows pj-rev's pane (w1:p6) at Claude's colourFruits dialog, its first question, on every read.
+func (r *loopRig) atDialog() { r.tt.SetFrames("w1:p6", probeFrame(r.t, "claude-keys-0-open.txt", "")) }
+
+// dialogGone shows pj-rev's pane with Claude's dialog closed: serve takes an idle or done status as it comes.
+func (r *loopRig) dialogGone() {
+	r.tt.SetFrames("w1:p6", probeFrame(r.t, "claude-keys-7-enter2.txt", ""))
+}
+
+// waitProven waits until pj-rev's entry carries question id: the screen check proved it.
+func (r *loopRig) waitProven(id string) {
+	r.t.Helper()
+	r.waitFor("pj-rev's question "+id+" proven", func() bool { q := r.revQuestion(); return q != nil && q.ID == id })
+}
+
 // The question hook fires before the dialog draws: serve holds the question in memory, its status entry carries it
-// only while the pane is blocked, and the event log gets nothing of it.
+// only while the pane is blocked (and the screen proves it), and the event log gets nothing of it.
 func TestQuestionOnTheStatusOnlyWhileBlocked(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := promptRig(t, nil)
 		before := len(r.records())
+		r.atDialog()
 		r.revIs("working")
-		q := colours("toolu_1")
+		q := colourFruits("toolu_1")
 		r.mustHold(q)
+		r.passes()
 		if got := r.revQuestion(); got != nil {
 			t.Errorf("working: the entry carries %+v; want none until the pane is blocked", got)
 		}
 		r.revIs("blocked")
+		r.waitProven("toolu_1")
 		if got := r.revQuestion(); !reflect.DeepEqual(got, q) {
 			t.Errorf("blocked: the entry carries %+v; want %+v", got, q)
 		}
@@ -91,7 +109,7 @@ func TestQuestionOnTheStatusOnlyWhileBlocked(t *testing.T) {
 
 // Each clearing rule drops the held question, and the entry says it ended in the terminal (serve sent nothing into the
 // pane): the pane seen blocked after it came and then not blocked, the agent's turn (begun or ended), its session
-// starting, its pane gone, and a newer question in its place.
+// starting, its pane gone, its pane running another kind, and a newer question in its place.
 func TestQuestionClearing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -99,6 +117,7 @@ func TestQuestionClearing(t *testing.T) {
 		clear func(r *loopRig)
 	}{
 		{"seen blocked, then not blocked", func(r *loopRig) {
+			r.dialogGone()
 			r.revIs("idle")
 		}},
 		{"its turn", func(r *loopRig) {
@@ -122,21 +141,28 @@ func TestQuestionClearing(t *testing.T) {
 			r.announce("w1:p6")
 			r.waitFor("pj-rev back", func() bool { _, ok := r.revEntry(); return ok })
 		}},
+		{"its pane running another kind", func(r *loopRig) {
+			r.setPane("w1:p6", func(p *port.Pane) { p.Agent = "codex" })
+			r.statusEvent("w1:p6", "blocked", "codex")
+			r.waitFor("pj-rev in codex", func() bool { a, ok := r.revEntry(); return ok && a.Agent == "codex" })
+			r.passes()
+		}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := promptRig(t, nil)
-				r.mustHold(colours("toolu_1"))
+				r.atDialog()
+				r.mustHold(colourFruits("toolu_1"))
 				r.revIs("blocked")
-				if r.revQuestion() == nil {
-					t.Fatal("precondition: blocked, the entry carries the question")
-				}
+				r.waitProven("toolu_1")
 				if a, _ := r.revEntry(); a.Asked != nil {
 					t.Fatalf("precondition: held, the entry says it ended: %+v", a.Asked)
 				}
 				c.clear(r)
+				r.atDialog()
 				r.revIs("blocked") // blocked again (a later dialog): no question held for it
+				r.passes()
 				if got := r.revQuestion(); got != nil {
 					t.Errorf("after %s: the entry carries %+v; want none", c.name, got)
 				}
@@ -148,11 +174,12 @@ func TestQuestionClearing(t *testing.T) {
 		t.Parallel()
 		bubble(t, func(t *testing.T) {
 			r := promptRig(t, nil)
-			r.mustHold(colours("toolu_1"))
-			newer := colours("toolu_2")
-			newer.Questions[0].Question = "Which colour now?"
+			r.atDialog()
+			r.mustHold(colourFruits("toolu_1"))
+			newer := colourFruits("toolu_2")
 			r.mustHold(newer)
 			r.revIs("blocked")
+			r.waitProven("toolu_2")
 			if got := r.revQuestion(); !reflect.DeepEqual(got, newer) {
 				t.Errorf("the entry carries %+v; want the newer %+v", got, newer)
 			}
@@ -224,12 +251,11 @@ func TestQuestionNoneAcrossARestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := promptRig(t, nil)
-		q := colours("toolu_1")
+		r.atDialog()
+		q := colourFruits("toolu_1")
 		r.mustHold(q)
 		r.revIs("blocked")
-		if got := r.revQuestion(); !reflect.DeepEqual(got, q) {
-			t.Fatalf("precondition: blocked, the entry carries %+v; want %+v", got, q)
-		}
+		r.waitProven("toolu_1")
 		file := filepath.Join(r.p.Root, ".obor", "state", "questions.json")
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("a question held: the state file %s: %v; want none", file, err)
@@ -241,7 +267,9 @@ func TestQuestionNoneAcrossARestart(t *testing.T) {
 		if got := r.revQuestion(); got != nil {
 			t.Errorf("after the restart, the dialog still up: the entry carries %+v; want none", got)
 		}
+		r.dialogGone()
 		r.revIs("idle")
+		r.atDialog()
 		r.revIs("blocked") // a later dialog
 		r.passes()
 		if got := r.revQuestion(); got != nil {
@@ -256,112 +284,147 @@ func TestQuestionNoneAcrossARestart(t *testing.T) {
 	})
 }
 
-// A lost terminal stream drops every held question and its proof: back on the stream with the pane blocked at another
-// question's last step (OpenCode's Submit page, which lists no texts: only a proof made before the loss would match it),
-// the entry carries no question and no proof, so the row offers none.
-func TestQuestionDroppedOnALostStream(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
-		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
-		if got := r.revQuestion(); got == nil || got.ID != "call_1" {
-			t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
-		}
-		// While the stream is down, call_1 is answered and another question's dialog reaches its Submit page.
-		r.tt.SetFrames("w1:p6", probeFrame(t, "opencode-keys-7-tab.txt", ""))
+// streamEnds are the ends of serve's terminal stream, each returning once serve is on the next stream: a refresh
+// (port.Refreshed: hc's subscriber gap, Rex's events process exiting, herdr's layout change) and a lost connection.
+var streamEnds = []struct {
+	name string
+	end  func(r *loopRig)
+}{
+	{"a refresh", func(r *loopRig) { r.connectedAgain() }},
+	{"a lost connection", func(r *loopRig) {
 		n := strings.Count(r.out.String(), "subscribed again")
 		r.endStream()
 		r.waitFor("back on the stream", func() bool { return strings.Count(r.out.String(), "subscribed again") > n })
-		r.passes()
-		a, _ := r.revEntry()
-		if a.Status != "blocked" {
-			t.Fatalf("precondition: back on the stream, pj-rev reads %q; want blocked", a.Status)
-		}
-		if a.Question != nil || a.QuestionShown {
-			t.Errorf("back on the stream at another question's Submit page: the entry carries %+v, question_shown %v; "+
-				"want none, false", a.Question, a.QuestionShown)
-		}
-		if a.Asked != nil {
-			t.Errorf("a question dropped on the lost stream: the entry says it ended: %+v", a.Asked)
-		}
-	})
+	}},
 }
 
-// A layout refresh of the terminal's stream (herdr's on a workspace created or renamed, a pane moved) keeps the held
-// question and resets its proof: back on the stream with Claude's dialog unchanged on the screen, the screen check
-// reads it again and proves it, and the entry carries the question and the proof.
-func TestQuestionKeptOnARefresh(t *testing.T) {
+// Any end of the terminal's stream keeps the held question and resets its proof: back on the stream with Claude's
+// dialog unchanged on the screen, the screen check reads it again and proves it, and the entry carries the question
+// and the proof.
+func TestQuestionKeptOnAStreamEnd(t *testing.T) {
+	t.Parallel()
+	for _, c := range streamEnds {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				q := colourFruits("toolu_1")
+				r := questionRig(t, "claude", q, probeFrame(t, "claude-keys-0-open.txt", ""))
+				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+				r.passes()
+				reads := r.screenReads("w1:p6")
+				r.passes()
+				if got := r.screenReads("w1:p6"); got != reads {
+					t.Fatalf("precondition: proven, the screen check read w1:p6 %d more times; want none", got-reads)
+				}
+				c.end(r)
+				r.passes()
+				a, _ := r.revEntry()
+				if a.Status != "blocked" {
+					t.Fatalf("precondition: after %s, pj-rev reads %q; want blocked", c.name, a.Status)
+				}
+				if !reflect.DeepEqual(a.Question, q) {
+					t.Errorf("after %s: the entry carries %+v; want %+v (the record kept)", c.name, a.Question, q)
+				}
+				if !a.QuestionShown {
+					t.Errorf("after %s, the dialog unchanged: question_shown false; want true (proven again)", c.name)
+				}
+				if got := r.screenReads("w1:p6"); got <= reads {
+					t.Errorf("after %s: no new screen read of w1:p6; want the proof made again from a read", c.name)
+				}
+				if a.Asked != nil {
+					t.Errorf("a question kept across %s: the entry says it ended: %+v", c.name, a.Asked)
+				}
+			})
+		})
+	}
+}
+
+// Any end of the terminal's stream resets the proof, and an unproven record is not used: back on the stream with the
+// pane blocked at another question's last step (OpenCode's Submit page, which lists no texts: only a proof made
+// before the end would match it), the record is kept (the screen check still reads for it, and nothing says it
+// ended) but the entry carries no question and no proof, and no toast carries its words. A worker's needs-you takes
+// the screen's words over an unproven record (TestWatchdogTable's row 11).
+func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
+	t.Parallel()
+	const line = "question call_1 of pj-rev: pane w1:p6 is blocked, but its screen shows none of it"
+	for _, c := range streamEnds {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
+				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+				if got := r.revQuestion(); got == nil || got.ID != "call_1" {
+					t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
+				}
+				if strings.Contains(r.out.String(), line) {
+					t.Fatalf("precondition: proven, serve logged %q", line)
+				}
+				// Around the end, call_1 is answered and another question's dialog reaches its Submit page.
+				r.tt.SetFrames("w1:p6", probeFrame(t, "opencode-keys-7-tab.txt", ""))
+				toasts := len(r.notifications())
+				c.end(r)
+				r.passes()
+				r.passes()
+				a, _ := r.revEntry()
+				if a.Status != "blocked" {
+					t.Fatalf("precondition: after %s, pj-rev reads %q; want blocked", c.name, a.Status)
+				}
+				if a.Question != nil || a.QuestionShown {
+					t.Errorf("after %s at another question's Submit page: the entry carries %+v, question_shown %v; "+
+						"want none, false (an unproven record is not used)", c.name, a.Question, a.QuestionShown)
+				}
+				if !strings.Contains(r.out.String(), line) {
+					t.Errorf("after %s: serve logged no %q; want the screen check reading for the record kept:\n%s",
+						c.name, line, r.out.String())
+				}
+				if a.Asked != nil {
+					t.Errorf("a record kept across %s: the entry says it ended: %+v", c.name, a.Asked)
+				}
+				for _, n := range r.notifications()[toasts:] {
+					if strings.Contains(n.Body, "Which colour do you prefer?") {
+						t.Errorf("after %s: toast %q carries the unproven record's words", c.name, n.Body)
+					}
+				}
+			})
+		})
+	}
+}
+
+// A record follows its agent, not the pane id: herdr moves the blocked reviewer's pane from w1:p6 to w1:p9 (same
+// terminal, same agent) and refreshes its stream; the record is kept for the new pane id and proven again from its
+// screen, the entry carries it, and nothing says it ended.
+func TestQuestionFollowsAMovedPane(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		q := colourFruits("toolu_1")
 		r := questionRig(t, "claude", q, probeFrame(t, "claude-keys-0-open.txt", ""))
+		if !r.setPane("w1:p6", func(p *port.Pane) { p.Terminal = "term-6" }) {
+			t.Fatal("precondition: pane w1:p6 missing")
+		}
+		r.connectedAgain()
 		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
-		r.passes()
-		reads := r.screenReads("w1:p6")
-		r.passes()
-		if got := r.screenReads("w1:p6"); got != reads {
-			t.Fatalf("precondition: proven, the screen check read w1:p6 %d more times; want none", got-reads)
+		if !r.setPane("w1:p6", func(p *port.Pane) { p.ID = "w1:p9" }) {
+			t.Fatal("precondition: pane w1:p6 missing")
 		}
-		if got := r.revQuestion(); !reflect.DeepEqual(got, q) {
-			t.Fatalf("precondition: proven, the entry carries %+v; want %+v", got, q)
-		}
-		r.connectedAgain() // ends serve's stream as a refresh and waits for the next one
-		r.passes()
-		a, _ := r.revEntry()
-		if a.Status != "blocked" {
-			t.Fatalf("precondition: after the refresh, pj-rev reads %q; want blocked", a.Status)
-		}
-		if !reflect.DeepEqual(a.Question, q) {
-			t.Errorf("after the refresh: the entry carries %+v; want %+v (the record kept)", a.Question, q)
-		}
-		if !a.QuestionShown {
-			t.Errorf("after the refresh, the dialog unchanged: question_shown false; want true (proven again)")
-		}
-		if got := r.screenReads("w1:p6"); got <= reads {
-			t.Errorf("after the refresh: no new screen read of w1:p6; want the proof made again from a read")
-		}
-		if a.Asked != nil {
-			t.Errorf("a question kept across a refresh: the entry says it ended: %+v", a.Asked)
-		}
-		if s := r.out.String(); strings.Contains(s, "held question(s) dropped") {
-			t.Errorf("a refresh logged a drop:\n%s", s)
-		}
-	})
-}
-
-// A layout refresh resets the proof: back on the stream with the pane blocked at another question's last step
-// (OpenCode's Submit page, which lists no texts), no read proves the held question again, so the entry carries no
-// proof and the row offers no question (the row's rule: a last step takes the question only on a proof or texts it
-// names).
-func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
-	t.Parallel()
-	bubble(t, func(t *testing.T) {
-		r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
-		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
-		if got := r.revQuestion(); got == nil || got.ID != "call_1" {
-			t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
-		}
-		// Around the refresh, call_1 is answered and another question's dialog reaches its Submit page.
-		r.tt.SetFrames("w1:p6", probeFrame(t, "opencode-keys-7-tab.txt", ""))
-		reads := r.screenReads("w1:p6")
+		r.tt.SetName("w1:p9", "pj-rev")
+		r.tt.SetFrames("w1:p9", probeFrame(t, "claude-keys-0-open.txt", ""))
+		reads := r.screenReads("w1:p9")
 		r.connectedAgain()
 		r.passes()
-		r.passes()
-		a, _ := r.revEntry()
-		if a.Status != "blocked" {
-			t.Fatalf("precondition: after the refresh, pj-rev reads %q; want blocked", a.Status)
+		a, ok := r.revEntry()
+		if !ok || a.Pane != "w1:p9" || a.Status != "blocked" {
+			t.Fatalf("precondition: after the move, pj-rev's entry %v reads pane %s %q; want w1:p9 blocked", ok, a.Pane,
+				a.Status)
 		}
-		if a.Question == nil || a.Question.ID != "call_1" {
-			t.Errorf("after the refresh: the entry carries %+v; want call_1 (the record kept, a refresh is no loss)",
-				a.Question)
+		if !reflect.DeepEqual(a.Question, q) || !a.QuestionShown {
+			t.Errorf("after the move: the entry carries %+v, question_shown %v; want %+v, true (kept, proven again)",
+				a.Question, a.QuestionShown, q)
 		}
-		if a.QuestionShown {
-			t.Errorf("after the refresh at another question's Submit page: question_shown true; want false (the " +
-				"proof reset, so the row offers no question)")
+		if got := r.screenReads("w1:p9"); got <= reads {
+			t.Errorf("after the move: no screen read of w1:p9; want the proof made again from the new pane's screen")
 		}
-		if got := r.screenReads("w1:p6"); got <= reads {
-			t.Errorf("after the refresh, no screen read of w1:p6; want the screen check to read it (a proof not made " +
-				"on a read, not for want of one)")
+		if a.Asked != nil {
+			t.Errorf("a question that followed its agent's pane: the entry says it ended: %+v", a.Asked)
 		}
 	})
 }
@@ -386,15 +449,17 @@ func TestQuestionProofRetried(t *testing.T) {
 				r := questionRig(t, c.kind, colourFruits("q_1"), probeFrame(t, c.first, ""))
 				r.passes()
 				r.passes()
-				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || a.QuestionShown != (c.first == c.open) {
-					t.Fatalf("precondition: the first read, the entry carries %+v, question_shown %v; want q_1, %v",
-						a.Question, a.QuestionShown, c.first == c.open)
+				proven := c.first == c.open
+				if a, _ := r.revEntry(); (a.Question != nil) != proven || a.QuestionShown != proven {
+					t.Fatalf("precondition: the first read, the entry carries %+v, question_shown %v; want q_1 %v, %v",
+						a.Question, a.QuestionShown, proven, proven)
 				}
 				r.tt.SetFrames("w1:p6", probeFrame(t, c.open, ""))
 				r.passes()
 				r.passes()
-				if a, _ := r.revEntry(); !a.QuestionShown {
-					t.Errorf("its dialog drawn: question_shown false; want true (proven on a later pass)")
+				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || !a.QuestionShown {
+					t.Errorf("its dialog drawn: the entry carries %+v, question_shown %v; want q_1, true (proven on a "+
+						"later pass)", a.Question, a.QuestionShown)
 				}
 				r.tt.SetFrames("w1:p6", probeFrame(t, c.last, ""))
 				r.passes()
@@ -453,12 +518,14 @@ func TestQuestionOfAnotherSessionNotHeld(t *testing.T) {
 		if _, err := r.ask(wire.SessionRequest(r.p.Root, store.Session{Agent: "pj-rev", ID: "s-1", Kind: "claude"})); err != nil {
 			t.Fatalf("precondition: pj-rev's session recorded: %v", err)
 		}
-		_, err := r.postQuestion("s-9", colours("toolu_1"))
+		r.atDialog() // a record held would be proven
+		_, err := r.postQuestion("s-9", colourFruits("toolu_1"))
 		const want = "question: session s-9 is not pj-rev's current session s-1: not held"
 		if err == nil || err.Error() != want {
 			t.Errorf("a foreign session's question: %v; want %q", err, want)
 		}
 		r.revIs("blocked")
+		r.passes()
 		if got := r.revQuestion(); got != nil {
 			t.Errorf("the entry carries %+v; want none", got)
 		}
@@ -490,9 +557,7 @@ func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := questionRig(t, c.kind, c.q, probeFrame(t, c.open, ""))
-				if got := r.revQuestion(); got == nil || got.ID != c.q.ID {
-					t.Fatalf("precondition: blocked, the entry carries %+v; want question %s", got, c.q.ID)
-				}
+				r.waitProven(c.q.ID)
 				r.tt.SetFrames("w1:p6", probeFrame(t, c.typed, ""))
 				r.statusEvent("w1:p6", c.status, c.kind)
 				synctest.Wait() // serve has taken the event
@@ -510,21 +575,22 @@ func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
 	}
 }
 
-// The entry's question_shown says serve's screen read showed one of the held question's question steps while the pane
-// is blocked: the dialog at its first question, yes; first read at the dialog's last step, no (Claude's review names
-// its texts: no log line; OpenCode's Submit page lists none: one line).
+// The entry carries the held question once a screen read proves it while the pane is blocked, and its question_shown
+// says the read showed one of its question steps: the dialog at its first question, carried and shown; first read at
+// the dialog's last step: Claude's review names its texts (carried, not shown, no log line), OpenCode's Submit page
+// lists none (not carried: one line).
 func TestQuestionShownMark(t *testing.T) {
 	t.Parallel()
 	const line = "question toolu_q of pj-rev: pane w1:p6 is blocked, but its screen shows none of it"
 	for _, c := range []struct {
 		name, kind, capture string
-		shown               bool
+		carried, shown      bool
 		lines               int
 	}{
-		{"Claude's first question", "claude", "claude-keys-0-open.txt", true, 0},
-		{"Claude's review first", "claude", "claude-keys-6-enter.txt", false, 0},
-		{"OpenCode's first question", "opencode", "opencode-keys-0-open.txt", true, 0},
-		{"OpenCode's Submit page first", "opencode", "opencode-keys-7-tab.txt", false, 1},
+		{"Claude's first question", "claude", "claude-keys-0-open.txt", true, true, 0},
+		{"Claude's review first", "claude", "claude-keys-6-enter.txt", true, false, 0},
+		{"OpenCode's first question", "opencode", "opencode-keys-0-open.txt", true, true, 0},
+		{"OpenCode's Submit page first", "opencode", "opencode-keys-7-tab.txt", false, false, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -533,8 +599,11 @@ func TestQuestionShownMark(t *testing.T) {
 				r.passes()
 				r.passes()
 				a, _ := r.revEntry()
-				if a.Question == nil || a.Question.ID != "toolu_q" {
-					t.Fatalf("precondition: blocked, the entry carries %+v; want toolu_q", a.Question)
+				if a.Status != "blocked" {
+					t.Fatalf("precondition: pj-rev reads %q; want blocked", a.Status)
+				}
+				if got := a.Question != nil && a.Question.ID == "toolu_q"; got != c.carried {
+					t.Errorf("the entry carries %+v; want toolu_q %v", a.Question, c.carried)
 				}
 				if a.QuestionShown != c.shown {
 					t.Errorf("the entry's question_shown %v; want %v", a.QuestionShown, c.shown)

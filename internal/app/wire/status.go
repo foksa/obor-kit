@@ -361,7 +361,9 @@ type AgentStatus struct {
 	// its Status, not a wait.
 	Waits *WaitStatus `json:"waits,omitempty"`
 	// Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
-	// holds it: wire.QuestionReq), only while the pane's Status is blocked. nil: none held, or not blocked.
+	// holds it: wire.QuestionReq), only while the pane's Status is blocked and a screen read of serve's in this blocked
+	// spell showed one of its question steps or its last step naming its texts. nil: none held, not blocked, or not
+	// proven.
 	Question *Question `json:"question,omitempty"`
 	// QuestionShown: with Question, a screen read of serve's showed one of its question steps (not the dialog's last
 	// step) while the pane is blocked this time: a proven match, on which alone the agent's row takes Question at the

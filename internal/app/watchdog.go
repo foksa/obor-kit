@@ -78,6 +78,9 @@ func (a *App) decideLanes(ctx context.Context, p *proj) {
 			e.turn, e.turned = a.activity.Turn(p.kind(ep.kind), ep.pane, ep.pane.Transcript)
 		}
 		ev[o.ID] = e
+		if o.Status == "blocked" { // its needs-you takes the held question's words only once proven (heldText)
+			a.proveHeld(ctx, p, o.ID)
+		}
 	}
 	a.mu.Lock()
 	a.decide(p, ev, now)
@@ -180,7 +183,8 @@ type verdict struct {
 // facts and ev, the evidence sampled by pane. Its lane's panes running no agent after one ran for the task: the pane
 // exited, or the agent did and its shell stays (after Gone: a restart takes a moment). Working: activity, the stall
 // ends (an interrupt wait by its own rule, interruptEnds). Blocked: the owner is needed at once, its text the question
-// a person answers in the pane: the first text of the question serve holds for it, else the screen's lines. Ready:
+// a person answers in the pane: the first text of the question serve holds for it while proven (heldText), else the
+// screen's lines. Ready:
 // sample.
 func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string]*evidence) verdict {
 	at, panes := a.agentOf(p, w.lane)

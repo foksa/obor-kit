@@ -17,24 +17,40 @@ import (
 )
 
 // heldQuestion is the question an agent's CLI shows or is about to show (keyed by agent in App.questions): the
-// question as posted (its ID the CLI's call id), the pane the agent ran in when it came, whether that pane was seen
+// question as posted (its ID the CLI's call id), the agent's pane (the one serve's identity table proves for the
+// agent: sweepQuestions follows it to another pane id), the agent's kind when it came, whether the pane was seen
 // blocked since (the hook fires before the dialog draws, so leaving blocked clears it only after a blocked sighting)
-// and when serve took it (UnixNano). Also:
-//   - shown: a screen read showed one of its question steps while its pane is blocked this time (a proven match: the
-//     row takes it on the dialog's last step on that alone, wire.AgentStatus.QuestionShown); cleared when the pane is
-//     not blocked and on a layout refresh (unproveQuestions). The screen check reads again on each pass until it is
-//     made (questionShownRule);
+// and when serve took it (UnixNano). Its proof for the current blocked spell (proven) is the one gate on using it:
+// every consumer (the status entry, questionOf; the toast and a worker's needs-you, heldText) takes it only while it
+// is proven, and falls back to the pane's note and screen as with no record. The proof is:
+//   - shown: a screen read showed one of its question steps (wire.AgentStatus.QuestionShown), or
+//   - named: a screen read showed the dialog's last step naming its question texts (agents.ReviewNames).
+//
+// Both are cleared when the pane is not blocked, on every end of the terminal's stream and when the record follows
+// the agent to another pane (unprove); the screen check reads again on each pass until one is made
+// (questionShownRule). Also:
 //   - logged: the screen check's one diagnostic line for it went to serve's log;
-//   - round: how many layout refreshes reset its proof (unproveQuestions): a screen check picked before one does not
-//     mark it shown after it.
+//   - round: how many resets of its proof there were (unprove): a screen check picked before one does not prove it
+//     after it.
 type heldQuestion struct {
 	Q      wire.Question
 	Pane   string
+	Kind   string
 	Seen   bool
 	Held   int64
 	shown  bool
+	named  bool
 	logged bool
 	round  int
+}
+
+// proven: a screen read in this blocked spell showed one of its question steps or its review naming its texts.
+func (h *heldQuestion) proven() bool { return h.shown || h.named }
+
+// unprove resets the proof: nothing read before says what the pane shows now.
+func (h *heldQuestion) unprove() {
+	h.shown, h.named = false, false
+	h.round++
 }
 
 // questionCall answers the socket's question request (wire.QuestionReq; an agent's question hook): the question is held
@@ -65,35 +81,37 @@ func (a *App) questionCall(c wire.QuestionReq) (string, error) {
 	if old := a.questions[c.Agent]; old != nil && old.Q.ID != c.Question.ID {
 		a.endQuestion(c.Agent, now)
 	}
-	a.questions[c.Agent] = &heldQuestion{Q: *c.Question, Pane: w.Pane.ID, Seen: w.Pane.Status == "blocked",
-		Held: now.UnixNano()}
+	a.questions[c.Agent] = &heldQuestion{Q: *c.Question, Pane: w.Pane.ID, Kind: w.Pane.Agent,
+		Seen: w.Pane.Status == "blocked", Held: now.UnixNano()}
 	return "HELD " + c.Agent + " " + c.Question.ID, nil
 }
 
 // sweepQuestions applies the panes' observations to the held questions of p (under mu; after reconcile, so the table
-// is current): a question whose pane is gone, or no longer proves its agent, ends; one
-// whose pane is blocked is seen; one seen whose pane is no longer blocked ends (answered or dismissed) at the moment the
-// pane left blocked. A pane not blocked clears the shown mark. Ends older than wire.AskedFor and send marks older than
-// wire.AnsweredWithin are dropped. Not connected: nothing (no observation says anything; a lost stream dropped every
-// record already, dropQuestions, and a refresh reset each one's proof, unproveQuestions).
+// is current). Each record follows its agent: the pane serve's identity table proves for it now (whereIs; a moved
+// pane under a new id after a reconnect's snapshot included), its proof reset when that is another pane (unprove: made
+// again from that pane's screen). An agent no pane proves now (gone, two panes claiming it, another project's) or one
+// whose pane runs another kind ends its record; one whose pane is blocked is seen; one seen whose pane is no longer
+// blocked ends (answered or dismissed) at the moment the pane left blocked. A pane not blocked resets the proof. Ends
+// older than wire.AskedFor and send marks older than wire.AnsweredWithin are dropped. Not connected: nothing (no
+// observation says anything; the stream's end reset every record's proof, unproveQuestions).
 func (a *App) sweepQuestions(p *proj) {
 	if !a.connected {
 		return
 	}
 	now := a.opt.Now()
 	for agent, h := range a.questions {
-		o := a.obs[h.Pane]
-		gone := o == nil || a.projectOf(o.pane) != p
-		if !gone {
-			who, ok := p.reg.WhoIs(o.pane)
-			gone = !ok || who != agent
-		}
-		if gone {
+		w := a.whereIs(p, agent)
+		o := a.obs[w.Pane.ID]
+		if w.State != Identified || o == nil || w.Pane.Agent != h.Kind {
 			a.endQuestion(agent, now)
 			continue
 		}
-		if o.pane.Status != "blocked" {
-			h.shown = false
+		if o.pane.ID != h.Pane {
+			h.Pane = o.pane.ID
+			h.unprove()
+		}
+		if o.pane.Status != "blocked" && h.proven() {
+			h.unprove()
 		}
 		switch {
 		case o.pane.Status == "blocked" && !h.Seen:
@@ -114,26 +132,14 @@ func (a *App) sweepQuestions(p *proj) {
 	}
 }
 
-// dropQuestions drops every held question and its proof (under mu): the terminal's stream is lost, and nothing seen
-// while it is down says whether a question ended or another took its place (the hook's post of a newer one is refused
-// while serve is not connected). No end is kept for them: nothing says how they ended. A question still up after the
-// reconnect has no record, and the keys face answers it.
-func (a *App) dropQuestions() {
-	if len(a.questions) > 0 {
-		a.logf("terminal: stream lost: %d held question(s) dropped (the keys face answers one still up)",
-			len(a.questions))
-	}
-	clear(a.questions)
-}
-
-// unproveQuestions resets the proof of every held question (under mu): the terminal ended its stream as a refresh
-// (port.Refreshed: a layout change the subscription cannot follow, herdr's workspace created or renamed, a pane moved),
-// not a lost connection, so the records stay; the screen check proves each again from a question step on the next
-// passes (questionShownRule), and until then a last step that names none of its texts carries no question on the row.
+// unproveQuestions resets the proof of every held question (under mu): the terminal's stream ended (any end: a
+// refresh, a gap, a lost connection), and nothing seen before says what a pane shows after it (a question answered
+// and another dialog up in between). The records stay, unused until proven (heldQuestion): the reconnect's sweep
+// ends or follows each (sweepQuestions), and the screen check proves each again from its pane's screen on the next
+// passes (questionShownRule).
 func (a *App) unproveQuestions() {
 	for _, h := range a.questions {
-		h.shown = false
-		h.round++
+		h.unprove()
 	}
 }
 
@@ -163,10 +169,10 @@ func (a *App) clearQuestion(agent string) {
 
 // questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry and whether a
 // screen read showed one of its question steps while the pane is blocked this time (heldQuestion.shown); nil when it
-// holds none, the pane is another or the pane is not blocked.
+// holds none, the pane is another, the pane is not blocked or the record is not proven for this blocked spell.
 func (a *App) questionOf(agent string, o *seen) (*wire.Question, bool) {
 	h := a.questions[agent]
-	if h == nil || o.pane.Status != "blocked" || h.Pane != o.pane.ID {
+	if h == nil || o.pane.Status != "blocked" || h.Pane != o.pane.ID || !h.proven() {
 		return nil, false
 	}
 	q := h.Q
@@ -183,11 +189,12 @@ func (a *App) askedOf(agent string, now time.Time) *wire.QuestionEnd {
 	return &end
 }
 
-// heldText is the first question's text of the question held for pane (under mu; "" when none is held for it): the
-// words the owner's toast and a lane worker's needs-you carry.
+// heldText is the first question's text of the question held for pane (under mu; "" when none is held for it, or the
+// one held is not proven for this blocked spell): the words the owner's toast and a lane worker's needs-you carry. A
+// caller proves the record first (proveHeld), so a dialog up already gives its own words.
 func (a *App) heldText(pane string) string {
 	for _, h := range a.questions {
-		if h.Pane == pane {
+		if h.Pane == pane && h.proven() {
 			return h.Q.FirstText()
 		}
 	}
@@ -221,9 +228,42 @@ type shownCheck struct {
 	h           heldQuestion
 }
 
-// questionShownRule picks, on each pass, every held question whose pane in p is blocked and whose proof is not yet made
-// (heldQuestion.shown) for the screen check (checkQuestion), in agent order: a read that does not prove it is "not
-// yet", and the next pass reads again while the pane stays blocked.
+// shownDue is agent's held question as the screen check reads for it (under mu): ok only while its pane in p is
+// blocked and its proof is not yet made (heldQuestion.proven).
+func (a *App) shownDue(p *proj, agent string) (shownCheck, bool) {
+	held := a.questions[agent]
+	if held == nil || held.proven() {
+		return shownCheck{}, false
+	}
+	o := a.obs[held.Pane]
+	if o == nil || a.projectOf(o.pane) != p || o.pane.Status != "blocked" {
+		return shownCheck{}, false
+	}
+	return shownCheck{agent: agent, kind: o.pane.Agent, h: *held}, true
+}
+
+// proveHeld runs the screen check now for the question held for pane in p when its proof is due (shownDue; not under
+// mu): a toast or needs-you about to be built from it takes the record's words on a dialog already up, not only from
+// the next pass.
+func (a *App) proveHeld(ctx context.Context, p *proj, pane string) {
+	a.mu.Lock()
+	var c shownCheck
+	ok := false
+	for agent, h := range a.questions {
+		if h.Pane == pane {
+			c, ok = a.shownDue(p, agent)
+			break
+		}
+	}
+	a.mu.Unlock()
+	if ok {
+		a.checkQuestion(ctx, p, c.agent, c.kind, c.h)
+	}
+}
+
+// questionShownRule picks, on each pass, every held question whose proof is due (shownDue) for the screen check
+// (checkQuestion), in agent order: a read that does not prove it is "not yet", and the next pass reads again while the
+// pane stays blocked.
 func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time) (int64, action, bool) {
 	a.mu.Lock()
 	names := make([]string, 0, len(a.questions))
@@ -233,12 +273,9 @@ func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time)
 	sort.Strings(names)
 	var due []shownCheck
 	for _, name := range names {
-		held := a.questions[name]
-		o := a.obs[held.Pane]
-		if o == nil || a.projectOf(o.pane) != p || held.shown || o.pane.Status != "blocked" {
-			continue
+		if c, ok := a.shownDue(p, name); ok {
+			due = append(due, c)
 		}
-		due = append(due, shownCheck{agent: name, kind: o.pane.Agent, h: *held})
 	}
 	a.mu.Unlock()
 	if len(due) == 0 {
@@ -252,11 +289,12 @@ func questionShownRule(_ context.Context, a *App, p *proj, _ *Loop, _ time.Time)
 }
 
 // checkQuestion reads the screen of h's pane once (h is agent's held question as picked; not under mu). A read of a
-// question step (agents.QuestionShown, the last step aside) while the pane is blocked marks it shown. Any other read (a
-// read error, no question dialog, a frame mid-draw, the dialog's last step) is not yet a proof: the next pass reads
+// question step (agents.QuestionShown, the last step aside) while the pane is blocked marks it shown; a read of the
+// dialog's last step whose review lines name h's texts (agents.ReviewNames) marks it named. Any other read (a read
+// error, no question dialog, a frame mid-draw, a last step naming none of them) is not yet a proof: the next pass reads
 // again. A read that does not show h by the row's rule (a question step; the last step when its review lines name h's
-// texts, agents.ReviewNames, or h is shown) is one line naming what the kind's reader read, once per record: the reason
-// the page offers no form for a question serve holds. No toast, no line to the lead.
+// texts, or h is shown) is one line naming what the kind's reader read, once per record: the reason the page offers no
+// form for a question serve holds. No toast, no line to the lead.
 func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h heldQuestion) {
 	seen, why := a.questionRead(ctx, p, kind, h.Pane)
 	asked := h.Q.Asked()
@@ -269,6 +307,7 @@ func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h 
 		}
 	}
 	step := at >= 0 && at < len(asked)
+	named := at == len(asked) && agents.ReviewNames(seen, asked)
 	a.mu.Lock()
 	cur := a.questions[agent]
 	if cur == nil || cur.Held != h.Held || cur.round != h.round {
@@ -281,8 +320,9 @@ func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h 
 		return
 	}
 	cur.shown = cur.shown || step
+	cur.named = cur.named || named
 	shown := cur.shown
-	if at == len(asked) && !shown && !agents.ReviewNames(seen, asked) {
+	if at == len(asked) && !shown && !named {
 		why = kind + "'s reader reads the dialog's last step, whose lines name none of its questions, and no read " +
 			"showed one of its questions while the pane is blocked"
 	}
