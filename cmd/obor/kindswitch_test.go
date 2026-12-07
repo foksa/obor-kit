@@ -126,3 +126,92 @@ func TestKindSwitchRefusesWhileAnAgentIsLive(t *testing.T) {
 		t.Errorf("refusal of two %v, want %q", err, want)
 	}
 }
+
+// A pane labelled as the project's lead whose foreground is a program that reports no status (Codex at its trust
+// dialog: hc's and Rex's unknown, no agent) is live by the terminal's process evidence, so the move is refused; the
+// same pane at its shell is none, whatever status the terminal gives (herdr says unknown at a shell). obor stop's
+// projectAgent keeps its meaning: the silent pane is no agent of it.
+func TestLivePanesCountsAProgramWithNoStatus(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	p.Config()
+	cfg, err := config.Load(p.Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	codex := func(shell, fg int) port.ProcessInfo {
+		return port.ProcessInfo{ShellPID: shell, FgPGID: fg, Processes: []port.Process{{PID: fg, Argv0: "codex"}}}
+	}
+	atShell := port.ProcessInfo{ShellPID: 100, FgPGID: 100, Processes: []port.Process{{PID: 100, Argv0: "-zsh"}}}
+	for _, c := range []struct {
+		name string
+		pane port.Pane
+		info port.ProcessInfo
+		live bool
+	}{
+		{"hc: codex at its trust dialog", port.Pane{ID: "t3", Label: "pj-lead", Cwd: p.Root, Status: "unknown"}, codex(100, 200), true},
+		{"rex: codex at its trust dialog", port.Pane{ID: "block:3", Label: "pj-lead", Cwd: p.Root, Status: "unknown"}, codex(101, 300), true},
+		{"hc: the labelled pane at its shell", port.Pane{ID: "t3", Label: "pj-lead", Cwd: p.Root}, atShell, false},
+		{"herdr: the labelled pane at its shell, status unknown", port.Pane{ID: "w1:p3", Label: "pj-lead", Cwd: p.Root, Status: "unknown"}, atShell, false},
+		{"an unlabelled pane running codex", port.Pane{ID: "t4", Cwd: p.Root, Status: "unknown"}, codex(100, 200), false},
+	} {
+		term := testkit.NewTerm()
+		term.Put(c.pane)
+		term.SetInfo(c.pane.ID, c.info)
+		if projectAgent(cfg, c.pane) {
+			t.Fatalf("%s: precondition: projectAgent names the pane (it reports no agent)", c.name)
+		}
+		got, err := livePanes(context.Background(), cfg, term.Control(), term.Table())
+		if err != nil {
+			t.Errorf("%s: %v", c.name, err)
+			continue
+		}
+		if live := len(got) == 1 && got[0].ID == c.pane.ID; live != c.live || len(got) > 1 {
+			t.Errorf("%s: live %+v, want live %v", c.name, got, c.live)
+		}
+	}
+	// An agent that reports its kind is live without a process read; a labelled silent pane whose processes are not
+	// read is no proof either way: an error.
+	term := testkit.NewTerm()
+	term.Put(port.Pane{ID: "t2", Label: "pj-lead", Agent: "codex", Status: "idle", Cwd: p.Root})
+	if got, err := livePanes(context.Background(), cfg, term.Control(), term.Table()); err != nil || len(got) != 1 ||
+		len(term.Calls(testkit.OpProcessInfo)) != 0 {
+		t.Errorf("an agent with a status: live %+v, err %v, process reads %d; want it live, no read", got, err,
+			len(term.Calls(testkit.OpProcessInfo)))
+	}
+	term.Put(port.Pane{ID: "t3", Label: "pj-lead", Cwd: p.Root, Status: "unknown"})
+	term.Before(func(c testkit.Call) error {
+		if c.Op == testkit.OpProcessInfo {
+			return errors.New("terminal.get: timed out")
+		}
+		return nil
+	})
+	if _, err := livePanes(context.Background(), cfg, term.Control(), term.Table()); err == nil ||
+		err.Error() != "pane t3 (pj-lead): its processes not read: terminal.get: timed out" {
+		t.Errorf("a failed process read: %v, want the error naming the pane", err)
+	}
+}
+
+// A live program with no status in the lead's pane: the move is refused naming the pane and the way on (answer or
+// quit it there); beside an agent with a status, both ways are named.
+func TestKindSwitchRefusesWhileAProgramWithNoStatusRuns(t *testing.T) {
+	t.Parallel()
+	x := newSwitchFx(t)
+	x.agents = []port.Pane{{ID: "t3", Label: "pj-lead", Status: "unknown", Cwd: x.p.Root}}
+	_, err := x.run(t, "hc")
+	if want := "proj runs in herdr: pj-lead at t3 (a program with no status: an agent at a dialog?). Answer or quit it " +
+		"there and run obor lead here again"; err == nil || err.Error() != want {
+		t.Errorf("refusal %v, want %q", err, want)
+	}
+	if x.served != 0 || x.p.Exists(".obor/state/terminal-kind") {
+		t.Errorf("serve restarted %d times, terminal-kind there %v: want nothing changed", x.served,
+			x.p.Exists(".obor/state/terminal-kind"))
+	}
+	x.agents = append(x.agents, port.Pane{ID: "t4", Label: "pj-l-01", Agent: "claude", Status: "idle", Cwd: x.p.Root})
+	_, err = x.run(t, "hc")
+	if want := "proj runs in herdr: pj-lead at t3 (a program with no status: an agent at a dialog?), pj-l-01 at t4. " +
+		"Use them there, or `obor restart <agent> --stop` for pj-l-01 and answer or quit pj-lead there, and run obor " +
+		"lead here again"; err == nil || err.Error() != want {
+		t.Errorf("refusal of both %v, want %q", err, want)
+	}
+}

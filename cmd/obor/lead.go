@@ -32,6 +32,9 @@ type leadRun struct {
 	initRun func(ctx context.Context) int
 	// move is the move to the caller's terminal, its live and serve (nil: the real ones; tests fake them).
 	move kindSwitch
+	// on is the terminal obor init --terminal chose for the project (init's own lead start): set, the lead starts in
+	// the project's terminal as init recorded it, with no move to the caller's; "": obor lead's rule.
+	on string
 }
 
 // lead is `obor lead [--resume]`: (re)start the project's lead (roles.lead) in a fresh session;
@@ -87,8 +90,9 @@ func (r leadRun) run(ctx context.Context, args []string) int {
 	if w := cfg.TerminalKeyWarning(); w != "" {
 		fmt.Fprintln(r.out, w)
 	}
-	// The project runs in the terminal obor lead is typed in: another than serve's moves it there first.
-	if to := movesTo(r.env, cfg); to != "" {
+	// The project runs in the terminal obor lead is typed in: another than serve's moves it there first (not after
+	// obor init --terminal, whose choice stands).
+	if to := movesTo(r.env, cfg); to != "" && r.on == "" {
 		m := r.move
 		m.env, m.out = r.env, r.out
 		if cfg, err = m.run(ctx, cfg, to); err != nil {
