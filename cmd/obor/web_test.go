@@ -24,11 +24,27 @@ func TestWebRefusesNonLocalhostListen(t *testing.T) {
 		t.Errorf("obor web --listen 0.0.0.0:8787: exit %d, stdout %q, stderr %q; want 2 and the refusal", rc, stdout, stderr)
 	}
 	if rc, stdout, stderr := run(t, dir, nil, "web", "--bogus"); rc != 2 || stdout != "" ||
-		!strings.Contains(stderr, "usage: obor web [--listen 127.0.0.1:<port>]") {
+		!strings.Contains(stderr, "usage: obor web [--listen 127.0.0.1:<port> | <tailscale-ip>:<port>]") {
 		t.Errorf("obor web --bogus: exit %d, %q, %q; want 2 and the usage", rc, stdout, stderr)
 	}
 	if rc, stdout, stderr := run(t, dir, nil, "has", "web"); rc != 0 || stdout+stderr != "" {
 		t.Errorf("obor has web: exit %d, %q %q; want 0 and nothing", rc, stdout, stderr)
+	}
+}
+
+// obor web's startup line on a Tailscale address says that every tailnet device has full control; on loopback it is
+// the localhost line.
+func TestWebBanner(t *testing.T) {
+	t.Parallel()
+	for addr, want := range map[string]string{
+		"100.67.51.2:8787": "obor web: http://100.67.51.2:8787/ (Tailscale; no login: every tailnet device has full control)",
+		"[fd7a:115c:a1e0::1]:8787": "obor web: http://[fd7a:115c:a1e0::1]:8787/ (Tailscale; no login: every tailnet " +
+			"device has full control)",
+		"127.0.0.1:8787": "obor web: http://127.0.0.1:8787/ (localhost; Ctrl-C ends it)",
+	} {
+		if got := webBanner(addr); got != want {
+			t.Errorf("webBanner(%q) = %q, want %q", addr, got, want)
+		}
 	}
 }
 

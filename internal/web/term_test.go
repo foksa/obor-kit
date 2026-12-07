@@ -68,8 +68,13 @@ type wsClient struct {
 // client.
 func dialTerm(t *testing.T, srv *httptest.Server, agent, origin string) (string, *wsClient) {
 	t.Helper()
-	host := strings.TrimPrefix(srv.URL, "http://")
-	c, err := net.Dial("tcp", host)
+	return dialTermAs(t, srv, strings.TrimPrefix(srv.URL, "http://"), agent, origin)
+}
+
+// dialTermAs is dialTerm under Host host (the name the request arrives as).
+func dialTermAs(t *testing.T, srv *httptest.Server, host, agent, origin string) (string, *wsClient) {
+	t.Helper()
+	c, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +176,31 @@ func TestTermRefusals(t *testing.T) {
 	if opened != 0 {
 		t.Errorf("the pane was opened %d times, want never", opened)
 	}
+}
+
+// With obor web on its Tailscale address, the terminal WebSocket under that Host with the page's Origin from it
+// (http://<tailscale ip>:<port>) is taken (101); another Origin under it is 403.
+func TestTermOriginFromTailscaleListen(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	const ts = "100.67.51.2:8787"
+	s.Listen = ts
+	chunks := make(chan port.Chunk)
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: &typedControl{},
+			Stream: &port.PaneStream{C: chunks, Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	if status, _ := dialTermAs(t, srv, ts, "pj-l1", "http://evil.example"); !strings.HasPrefix(status, "403") ||
+		!strings.Contains(status, "is not this page's") {
+		t.Errorf("another Origin under the Tailscale Host: %s, want 403", status)
+	}
+	status, ws := dialTermAs(t, srv, ts, "pj-l1", "http://"+ts)
+	if ws == nil || !strings.HasPrefix(status, "101") {
+		t.Fatalf("the Tailscale address's Origin: %s, want 101", status)
+	}
+	ws.c.Close()
 }
 
 // With web.control on the WebSocket relays the pane's stream (a paint message before a repaint's bytes, the bytes

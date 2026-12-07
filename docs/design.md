@@ -412,8 +412,12 @@ writes ("obor web's agent-session API (v1)" below) and the Setup page's two edit
 `lanes.count` or `agents.kinds.<kind>.args`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
 setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear). Web writes nothing:
 each is a request on the project's app socket (`config_set`, `pause`), so serve stays the one writer; serve down is
-503. Every request's Host must be a loopback name (`localhost`, `127.0.0.1`, `[::1]`, any port; no DNS
-rebinding of reads either), else 403. A POST is taken only on the write routes, only with the page's own Origin
+503. It listens on loopback (`127.0.0.1:8787`; the launchd agent's listen) or, with `--listen <ip>:<port>`, on the
+Mac's Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48; owner 12-07, to test: the phone over the tailnet, no SSH
+tunnel); any other host (a LAN address, every interface) is refused. There is no login: on a Tailscale address every
+tailnet device has full control, as its startup line says. Every request's Host must be a loopback name
+(`localhost`, `127.0.0.1`, `[::1]`, any port) or the listen address itself (its IP and port), no DNS rebinding of
+reads either, else 403. A POST is taken only on the write routes, only with the page's own Origin
 and a JSON body (403 otherwise); every other route is GET/HEAD (405). Serve applies the changes in order to
 `.obor/config.json`, each to the bytes the one before wrote (`config.Edit`), runs `config.Validate` once on the result (refused for a new FAIL), writes the file in its own layout and
 commits that one file on main once (`config: <key> <old> → <new> (owner, web)`; several: the keys as the subject, one

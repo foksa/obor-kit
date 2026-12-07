@@ -6,7 +6,8 @@
 // web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention, screen and a stream;
 // messages.go: an agent's chat rows; feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
-// would share its restarts. Localhost only, no auth: remote access is an SSH tunnel.
+// would share its restarts. Loopback, or the Mac's Tailscale address (ListenAddr), no auth: other remote access is an
+// SSH tunnel.
 //
 // Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), and the agent-session writes POST
@@ -16,8 +17,8 @@
 // owner's word to a lane worker's task, obor resume's request). None writes anything itself: each
 // is a request to the project's serve (its app socket), the one writer; serve not running is 503. Every other route is
 // GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback name on
-// any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port) or one of Server.Hosts — so a
-// DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when its Origin is the
+// any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), one of Server.Hosts, or the
+// listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when its Origin is the
 // page's own origin and its Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
@@ -35,6 +36,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,6 +89,9 @@ type Server struct {
 	// Hosts are the extra names obor web answers to (a tunnel's or a proxy's name), lower case, no port. A loopback
 	// name on any port is always one of its names.
 	Hosts []string
+	// Listen is the address obor web listens on (cmd/obor sets it): a Host that is this address itself, IP and port
+	// (the Mac's Tailscale address, ListenAddr), is one of its names too ("": none).
+	Listen string
 	// Call is a request to the serve of the project at root (default: wire.Verdict on its socket; no socket:
 	// errServeDown).
 	Call func(ctx context.Context, root string, r wire.Req) (string, error)
@@ -244,8 +249,8 @@ func (s *Server) methods(h http.Handler) http.Handler {
 			}
 		}
 		if !s.answersTo(r.Host) {
-			fail(w, http.StatusForbidden, "Host "+strconv.Quote(r.Host)+" is not a loopback name obor web answers to "+
-				"(localhost, 127.0.0.1, [::1])")
+			fail(w, http.StatusForbidden, "Host "+strconv.Quote(r.Host)+" is not a name obor web answers to "+
+				"(localhost, 127.0.0.1, [::1], its listen address)")
 			return
 		}
 		write := slices.ContainsFunc(writeRoutes, func(route writeRoute) bool { return route.path == r.URL.Path })
@@ -297,11 +302,24 @@ func loopback(name string) bool {
 }
 
 // answersTo is whether host (a request's Host) is one of obor web's names: a loopback name on any port (the page itself,
-// an SSH tunnel on any local port) or one of Hosts. Any other Host is a DNS rebinding name, or a proxy the owner did not
-// name.
+// an SSH tunnel on any local port), one of Hosts, or the listen address itself (Listen: its IP and port). Any other
+// Host is a DNS rebinding name, or a proxy the owner did not name.
 func (s *Server) answersTo(host string) bool {
 	name := hostName(host)
-	return name != "" && (loopback(name) || slices.Contains(s.Hosts, name))
+	return name != "" && (loopback(name) || slices.Contains(s.Hosts, name) || s.isListen(host))
+}
+
+// isListen is whether host (a request's Host) is Listen's IP and port.
+func (s *Server) isListen(host string) bool {
+	if s.Listen == "" {
+		return false
+	}
+	want, err := netip.ParseAddrPort(s.Listen)
+	if err != nil {
+		return false
+	}
+	got, err := netip.ParseAddrPort(host)
+	return err == nil && got == want
 }
 
 // ProjectsEntry is one row of /api/projects: the project's name and root, whether serve is up, its busy and free lanes,
@@ -984,8 +1002,26 @@ func (s *Server) build(ctx context.Context, root string) (view.Project, error) {
 	return view.Load(ctx, root, time.Now(), n, info)
 }
 
-// ListenAddr is a --listen value as an address to serve on: "" is DefaultListen; a host that is not loopback — and no
-// host at all (":8787", every interface) — is refused, obor web is localhost only.
+// tailnet is Tailscale's address ranges: its CGNAT IPv4 block and its IPv6 ULA prefix (owner 12-07: obor web may
+// listen on the Mac's Tailscale address, to test).
+var tailnet = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("fd7a:115c:a1e0::/48")}
+
+// tailnetRanges is tailnet as a refusal names it.
+const tailnetRanges = "100.64.0.0/10, fd7a:115c:a1e0::/48"
+
+// Tailnet is whether host (an IP, no port) is in Tailscale's ranges.
+func Tailnet(host string) bool {
+	ip, err := netip.ParseAddr(host)
+	if err != nil || ip.Zone() != "" {
+		return false
+	}
+	ip = ip.Unmap()
+	return slices.ContainsFunc(tailnet, func(p netip.Prefix) bool { return p.Contains(ip) })
+}
+
+// ListenAddr is a --listen value as an address to serve on: "" is DefaultListen; a loopback host, or an IP in
+// Tailscale's ranges (Tailnet: the phone over the tailnet, no SSH tunnel; no login); any other host — a LAN address,
+// and no host at all (":8787", every interface) — is refused.
 func ListenAddr(listen string) (string, error) {
 	if listen == "" {
 		listen = DefaultListen
@@ -995,11 +1031,13 @@ func ListenAddr(listen string) (string, error) {
 		return "", fmt.Errorf("--listen %q: %v (want 127.0.0.1:<port>)", listen, err)
 	}
 	if host == "" {
-		return "", fmt.Errorf("--listen %q: no host: obor web is localhost only (127.0.0.1:%s)", listen, port)
+		return "", fmt.Errorf("--listen %q: no host: obor web listens on loopback (127.0.0.1:%s) or a Tailscale IP "+
+			"(%s) only", listen, port, tailnetRanges)
 	}
 	if host != "localhost" {
-		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() {
-			return "", fmt.Errorf("--listen %q: %s is not loopback: obor web is localhost only", listen, host)
+		if ip := net.ParseIP(host); ip == nil || !ip.IsLoopback() && !Tailnet(host) {
+			return "", fmt.Errorf("--listen %q: %s is neither loopback nor a Tailscale address: obor web listens on "+
+				"127.0.0.1 or the Mac's Tailscale IP (%s) only", listen, host, tailnetRanges)
 		}
 	}
 	n, err := strconv.Atoi(port)
