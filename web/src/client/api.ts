@@ -39,8 +39,8 @@ export class ApiError extends Error {
   }
 }
 
-// Reply is a write's answer: serve's reply line. The question form's answer says its state instead: done, or partial
-// (keys went in, not all of them: reply is serve's why).
+// Reply is a write's answer: serve's reply line. An answer action's says its state instead: done, or partial (keys
+// went in, not all of them: reply is serve's why).
 export interface Reply {
   reply: string;
   state?: "done" | "partial";
@@ -140,8 +140,8 @@ export function createClient(opts: ClientOptions = {}) {
     let got: { reply?: unknown; state?: unknown; why?: unknown; error?: unknown; code?: unknown } | null = null;
     try { got = await r.json(); } catch { got = null; }
     if (typeof got !== "object") got = null;
-    // a question answer's body is {state, why}, never a reply: its state comes before the reply test, so a partial's
-    // why is the reply the form shows rather than a success the page cannot tell from done.
+    // an answer action's body is {state, why}, never a reply: its state comes before the reply test, so a partial's
+    // why is the reply the panel shows rather than a success the page cannot tell from done.
     if (r.ok && (got?.state === "done" || got?.state === "partial")) {
       return { reply: typeof got.why === "string" ? got.why : "", state: got.state };
     }
@@ -208,10 +208,6 @@ export function createClient(opts: ClientOptions = {}) {
     // answer presses keys, in order, at the dialog agent waits at, then types text with Enter ("": none).
     answer: (p: string, agent: string, keys: string[], text: string, call_id: string) =>
       write("/api/v1/agent/answer", { project: p, agent, keys, text, call_id }),
-    // answerQuestion answers the question agent asked (its id) with the form's answers, one per question: serve walks
-    // the dialog key by key. Its reply's state is done or partial.
-    answerQuestion: (p: string, agent: string, question: string, answers: { options: number[]; text: string }[], call_id: string) =>
-      write("/api/v1/agent/answer", { project: p, agent, call_id, question, answers }),
     // answerAction asks serve for one keys-face action at the dialog agent waits at (choose with its digit, text with
     // text, go with its step, next, back, submit): serve picks the kind's keys on the screen it reads. Its reply's state
     // is done or partial.

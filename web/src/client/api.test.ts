@@ -13,8 +13,8 @@ function capture() {
 }
 const auth = (init: RequestInit) => (init.headers as Record<string, string> | undefined)?.Authorization;
 
-// The question answer's 200 bodies are one fixture (internal/web/testdata/question-reply.json) the Go route test reads
-// too: the page must read each as the walk's state, a partial's why shown as its reply.
+// The answer route's {state, why} 200 bodies are one fixture (internal/web/testdata/question-reply.json) the Go route
+// test reads too: the page must read each as the action's state, a partial's why shown as its reply.
 const questionReplies = import.meta.glob("../../../internal/web/testdata/question-reply.json", {
   query: "?raw", import: "default", eager: true,
 }) as Record<string, string>;
@@ -46,7 +46,7 @@ describe("the client", () => {
     expect(auth(calls[2].init)).toBeUndefined();
   });
 
-  it("reads the shared question-answer bodies: done's state, a partial's why as its reply, state before reply", async () => {
+  it("reads the shared answer bodies on an action: done's state, a partial's why as its reply, state before reply", async () => {
     const bodies = questionReplyBodies();
     const cases: [string, unknown, unknown][] = [
       ["done", bodies.done, { reply: "", state: "done" }],
@@ -57,7 +57,7 @@ describe("the client", () => {
     ];
     for (const [name, body, want] of cases) {
       vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })));
-      expect(await createClient().answerQuestion("pj", "pj-lead", "toolu_q", [{ options: [0], text: "" }], "c-1"),
+      expect(await createClient().answerAction("pj", "pj-lead", { name: "submit" }, "", "c-1"),
         name).toEqual(want);
     }
   });

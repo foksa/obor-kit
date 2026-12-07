@@ -698,24 +698,22 @@ export interface AgentRow {
   asked?: QuestionEnd;
 }
 
-// RowQuestion is a blocked agent's question for the form: the CLI's call id, whether the screen shows the dialog at
-// its start (start: its first question untouched; the form answers only from there) and its questions in the dialog's
-// order.
+// RowQuestion is a blocked agent's question for the Answer panel: the CLI's call id (the panel's key, and the match
+// for asked) and its questions in the dialog's order. start is serve's; the page does not read it.
 export interface RowQuestion {
   id: string;
-  start: boolean;
+  start?: boolean;
   questions: RowQuestionItem[];
 }
 
-// RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options, whether several may
-// be chosen (multi) and whether an own answer can be sent to it (own: false for a lane worker, and where the terminal
-// cannot type the kind's own text).
+// RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options and whether several
+// may be chosen (multi; the panel takes the read's). own is serve's; the page does not read it.
 export interface RowQuestionItem {
   header: string;
   question: string;
   options: QuestionOption[];
   multi: boolean;
-  own: boolean;
+  own?: boolean;
 }
 
 // RowDialog is a blocked agent's dialog: its type as the terminal's note names it, else as the kind's rule finds it on

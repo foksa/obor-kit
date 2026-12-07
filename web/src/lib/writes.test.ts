@@ -385,16 +385,20 @@ describe("restoreWrites", () => {
     expect(restoreWrites({ sent }).last, "a save without last").toBe("resume T-02");
   });
 
-  it("a question form's send comes back with its question and answers, so Ask again sends the same; a malformed one comes back as keys alone", () => {
+  it("a send saved with a question (the answer route takes none) is dropped, well-formed or not, as its draft is; a keys send beside it comes back", () => {
+    const answer = (q: unknown, agent = "pj-lead") =>
+      ({ target: { kind: "answer", agent, keys: [], question: q }, text: "", callId: "q", state: "pending", reply: "", code: "", why: "", at: 0 });
+    const keys = { target: { kind: "answer", agent: "pj-l1", keys: ["1"] }, text: "", callId: "k", state: "pending", reply: "", code: "", why: "", at: 0 };
     const question = { id: "toolu_1", answers: [{ options: [1], text: "" }, { options: [], text: "mine" }] };
-    const saved = (q: unknown) => ({
-      sent: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], question: q }, text: "", callId: "q", state: "pending", reply: "", code: "", why: "", at: 0 } },
+    const w = restoreWrites({
+      sent: { "answer pj-lead": answer(question), "answer pj-l2": answer({ id: "x", answers: [{ options: [-1], text: "" }] }, "pj-l2"), "answer pj-l1": keys },
+      drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], question }, text: "mine" } },
     });
-    const s = restoreWrites(saved(question)).sent["answer pj-lead"];
-    expect(s?.state).toBe("indeterminate");
-    expect(s?.target).toEqual({ kind: "answer", agent: "pj-lead", keys: [], question });
-    const bad = restoreWrites(saved({ id: "toolu_1", answers: [{ options: [-1], text: "" }] })).sent["answer pj-lead"];
-    expect(bad?.target).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
+    expect(w.sent["answer pj-l1"]?.target, "precondition: a keys send restores").toEqual({ kind: "answer", agent: "pj-l1", keys: ["1"] });
+    expect(w.sent["answer pj-lead"], "a well-formed question send: dropped").toBeUndefined();
+    expect(w.sent["answer pj-l2"], "a malformed one: dropped").toBeUndefined();
+    expect(w.drafts["answer pj-lead"], "a draft whose target carries a question: dropped").toBeUndefined();
+    expect(Object.keys(w.sent)).toEqual(["answer pj-l1"]);
   });
 
   it("a keys-face action's send comes back with its action, so Ask again sends the same; a malformed one comes back as keys alone", () => {

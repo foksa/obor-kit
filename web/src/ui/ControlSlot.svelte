@@ -1,12 +1,3 @@
-<script lang="ts" module>
-  import type { Form } from "../lib/question";
-
-  // forms is every question form's state for the page's life, by project, agent and question id: a question that
-  // goes away for a poll and comes back, or a switch of agent and back, finds its choices, face and reply as they were.
-  const forms: Record<string, Form> = $state({});
-  const formKey = (project: string, agent: string, id: string) => `${project}\n${agent}\n${id}`;
-</script>
-
 <script lang="ts">
   // ControlSlot is the console's docked bottom: one status line (the send shownSend picks from the project's writes,
   // labelled with its target unless that target's control is on screen) over the one control the agent takes now
@@ -26,18 +17,15 @@
   // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
   // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
   // lead with none), Start fresh: a new session with its role's first prompt.
-  // At a question the agent asked (the row's question), the panel shows its form by the face rule (faceOf): its state
-  // is forms' entry for that question id, its Submit one send of the answers through the same answer target (so keys
-  // and the form go one at a time), serve's reply to it is recorded on that entry whenever it comes, and a key pressed
-  // from the panel while the row carries the question keeps that question on the keys face. The panel's dialog has one
-  // owner of its lifetime (life, lifeStep in question.ts): a dialog, recorded or not, that leaves the row with no word
-  // on how it ended stays on the panel a while, drawn from its last row (a torn poll, a working blink: it may come back,
-  // with the same key; once its form went in, the Answered card's dwell); a word (asked for it, a closing action from
-  // here answered done, even while the row still reads it blocked, which is then stale and not shown, the row idle or
-  // stopped) ends it at once. When a question leaves the panel (the row is not blocked, or carries another question)
-  // the status line says how it ended (leftLine: answered or submitted from here, closed in the terminal, answered from
-  // another page, closed), until the next status. The panel is keyed by its dialog (the question's id, else the
-  // dialog's type and its blocked spell): a later dialog starts clean. A stale status keeps the panel only KEPT_MS.
+  // The panel's dialog has one owner of its lifetime (life, lifeStep in question.ts): a dialog, recorded or not, that
+  // leaves the row with no word on how it ended stays on the panel a while, drawn from its last row (a torn poll, a
+  // working blink: it may come back, with the same key); a word (asked for it, a closing action from here answered
+  // done, even while the row still reads it blocked, which is then stale and not shown, the row idle or stopped) ends
+  // it at once. A key or action pressed from the panel marks its life (pressed). When a question leaves the panel (the
+  // row is not blocked, or carries another question) the status line says how it ended (leftLine: submitted from here,
+  // closed in the terminal, answered from another page unless a key went from here, closed), until the next status.
+  // The panel is keyed by its dialog (the question's id, else the dialog's type and its blocked spell): a later dialog
+  // starts clean. A stale status keeps the panel only KEPT_MS.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AnswerAction } from "../client/api";
@@ -45,8 +33,8 @@
   import { tick } from "../lib/clock.svelte";
   import { canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
   import {
-    KEPT_MS, afterReply, answeredLine, askedOf, bodyOf, closes, leftLine, lifeExpire, lifeStaleOut, lifeStep, newForm,
-    noLife, pressedOn, refusedLine, submittedLine, type Choice, type Life, type LifeRead,
+    KEPT_MS, askedOf, closes, leftLine, lifeExpire, lifePressed, lifeStaleOut, lifeStep, noLife, submittedLine, type Life,
+    type LifeRead,
   } from "../lib/question";
   import type { Dialog } from "../lib/dialog";
   import {
@@ -162,8 +150,8 @@
     return submit(get, set, write, s.target, s.text, s.callId);
   }
   // The panel's dialog has one record of its lifetime (life, by lifeStep): its key, its question, the last row read at
-  // it (the panel draws it) and how it ends. Its inputs: each status read, a closing action from here answered done,
-  // its form's send and reply, and the timers of its hold and of a stale status.
+  // it (the panel draws it) and how it ends. Its inputs: each status read, a press from here, a closing action from
+  // here answered done, and the timers of its hold and of a stale status.
   let life = $state.raw<Life>(noLife(untrack(() => agent)));
   // closedBy is the last action from here that closes its dialog (closes, on the read it was pressed on): its call id
   // and the dialog's key. Its done reply is a word on how that dialog ended (closedKey).
@@ -171,29 +159,17 @@
   const closedKey = (settled: Sent[]) =>
     closedBy && settled.some((d) => d.callId === closedBy?.callId && d.code !== "partial") ? closedBy.key : "";
   const press = (keys: string[], text?: string, action?: AnswerAction) => {
-    if (question) setForm(pressedOn(form ?? newForm(question)));
+    life = lifePressed(life);
     const t: Target = action ? { kind: "answer", agent, keys: [], action } : { kind: "answer", agent, keys };
     const id = newId();
     if (action && closes(life.row?.dialog?.read ?? null, action.name)) closedBy = { callId: id, key: life.key };
     return submit(get, set, write, t, text ?? "", id);
   };
 
-  // the question form: the dialog's question (the row's, or held a while after it left the row), its state here, the
-  // state of its send, and its Submit
+  // the dialog's question: the row's, or held a while after it left the row
   const question = $derived(life.q);
-  const form = $derived(question ? forms[formKey(project, agent, question.id)] ?? null : null);
-  const asked = $derived.by(() => {
-    const s = sentTo(writes, answerTo);
-    return s?.target.kind === "answer" && s.target.question ? s : null;
-  });
-  const formState = $derived.by(() => {
-    if (form?.sent) return "sent" as const;
-    if (!question || asked?.target.kind !== "answer" || asked.target.question?.id !== question.id) return "open" as const;
-    return asked.state === "pending" ? "sending" as const : asked.state === "indeterminate" ? "unsure" as const : "open" as const;
-  });
   // A stale status (its read fails: the row is the last one read) is no word on the dialog: the panel keeps it for
-  // KEPT_MS of the page on view, then gives way to a line that says so, until a status is read again (a form that is
-  // sending or went in keeps its own rules).
+  // KEPT_MS of the page on view, then gives way to a line that says so, until a status is read again.
   let visible = $state(typeof document === "undefined" || document.visibilityState !== "hidden");
   $effect(() => {
     const onView = () => (visible = document.visibilityState !== "hidden");
@@ -206,43 +182,12 @@
     const t = setTimeout(() => (life = lifeStaleOut(life)), KEPT_MS);
     return () => clearTimeout(t);
   });
-  const panelShown = $derived(!!row && !!life.key && !!life.row && (!life.staleOut || formState !== "open"));
+  const panelShown = $derived(!!row && !!life.key && !!life.row && !life.staleOut);
   // The panel is keyed by its dialog, so all its state for that dialog ends with it.
   const panelKey = $derived(life.key);
-  const setForm = (f: Form) => {
-    if (question) forms[formKey(project, agent, question.id)] = f;
-  };
-  function ask(choices: Choice[]) {
-    if (!question) return;
-    const q = question;
-    setForm({ ...(form ?? newForm(q)), choices });
-    void submit(get, set, write, { kind: "answer", agent, keys: [], question: bodyOf(q, choices) }, "", newId());
-  }
-  // serve's reply to a form's send, recorded on that question's form whenever it comes (Ask again's too)
-  $effect.pre(() => {
-    const s = asked;
-    if (!s || s.target.kind !== "answer" || !s.target.question || s.state === "pending" || s.state === "indeterminate") return;
-    const k = formKey(project, s.target.agent, s.target.question.id);
-    untrack(() => {
-      const f = forms[k];
-      if (!f) return;
-      const next = afterReply(f, s);
-      if (next.sent !== f.sent || next.fallen !== f.fallen || next.keys !== f.keys) forms[k] = next;
-    });
-  });
-  // what the life reads now: its form and its send are its held question's (read untracked: the life is what the
-  // effect below writes)
-  const lifeRead = (): LifeRead => {
-    const q = untrack(() => life.q);
-    const s = sentTo(writes, answerTo);
-    return {
-      agent, row, stale: isStale, closed: closedKey(writes.settled), now: Date.now(),
-      form: q ? forms[formKey(project, agent, q.id)] ?? null : null,
-      sending: !!q && s?.target.kind === "answer" && s.target.question?.id === q.id &&
-        (s.state === "pending" || s.state === "indeterminate"),
-    };
-  };
-  // each read (after a reply is on its form: the hold reads it)
+  // what the life reads now
+  const lifeRead = (): LifeRead => ({ agent, row, stale: isStale, closed: closedKey(writes.settled), now: Date.now() });
+  // each read
   $effect.pre(() => {
     const i = lifeRead();
     untrack(() => (life = lifeStep(life, i)));
@@ -257,27 +202,28 @@
   // left is the status line for a question that left, and the agent and status it was said at: shown until the status
   // changes (a repeat of the same status, its since a second off, keeps it)
   let left = $state.raw<{ text: string; agent: string; status: string } | null>(null);
-  let lastQ: { agent: string; id: string; key: string; n: number } | null = null;
+  // lastQ is the question the panel held at the last read: its agent, id, life key and whether a key went to it from
+  // here (the life's own record ends with the life, before this effect reads it)
+  let lastQ: { agent: string; id: string; key: string; pressed: boolean } | null = null;
   $effect.pre(() => {
     const r = row;
     const q = question;
     const a = agent;
+    const pressed = life.pressed;
     untrack(() => {
       if (lastQ && lastQ.agent !== a) lastQ = null;
       // the question left the panel: the row is not blocked, or carries another question
       if (lastQ && q?.id !== lastQ.id && (r?.status !== "blocked" || q)) {
-        const k = formKey(project, a, lastQ.id);
         const s = sentTo(writes, { kind: "answer", agent: a, keys: [] });
-        // a send from here that may still land: its form's, or a key or action (its reply then says how it went)
-        const pending = !!s && unresolved(writes, s.target) && s.target.kind === "answer" &&
-          (!s.target.question || s.target.question.id === lastQ.id);
+        // a key or action from here that may still land (its reply then says how it went)
+        const pending = !!s && unresolved(writes, s.target);
         const word = askedOf(r);
-        const text = leftLine(forms[k] ?? null, lastQ.n, pending, word?.id === lastQ.id ? word : null, Date.now(),
+        const text = leftLine(lastQ.pressed, pending, word?.id === lastQ.id ? word : null, Date.now(),
           closedKey(writes.settled) === lastQ.key);
         left = text ? { text, agent: a, status: r?.status ?? "" } : null;
         lastQ = null;
       }
-      if (q) lastQ = { agent: a, id: q.id, key: life.key, n: q.questions.length };
+      if (q) lastQ = { agent: a, id: q.id, key: life.key, pressed };
     });
   });
   const leftShown = $derived(left && left.agent === agent && left.status === (row?.status ?? "") ? left.text : "");
@@ -288,14 +234,6 @@
   const shownText = $derived.by(() => {
     if (!shown) return "";
     if (shown.state === "pending") return "sending…";
-    const q = shown.target.kind === "answer" ? shown.target.question : undefined;
-    if (q && shown.state === "done") {
-      return shown.code === "partial" ? shown.reply || "Not all answers went in." : answeredLine(q.answers.length, shown.at);
-    }
-    if (q && shown.state === "refused" && (shown.code === "gone" || shown.code === "busy")) {
-      const word = askedOf(row);
-      return refusedLine(word?.id === q.id ? word : null, shown.at);
-    }
     const action = shown.target.kind === "answer" ? shown.target.action : undefined;
     if (action?.name === "submit" && shown.state === "done" && shown.code !== "partial") return submittedLine(shown.at);
     if (shown.state === "done") return shown.reply || "sent";
@@ -339,7 +277,7 @@
       <AnswerPanel note={at.note || ""} {rows} {screens} {dialog} read={at.dialog?.read ?? null} digits={!!at.dialog?.digits} text={!!at.dialog?.text}
         free={at.dialog?.free ?? 0} typed={!!at.dialog?.typed} {press}
         busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
-        keysIn={() => slotEl?.parentElement} {question} {form} {formState} {agent} onform={setForm} {ask} />
+        keysIn={() => slotEl?.parentElement} {question} />
     {/key}
   {:else if control === "answer" && life.ended}
     <!-- the dialog ended on this page's closing action: its blocked row, read before, is stale -->

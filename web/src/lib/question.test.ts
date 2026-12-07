@@ -1,43 +1,32 @@
 import { describe, expect, test } from "vitest";
 import type { AgentRow } from "../client/types";
 import {
-  ANSWERED_MS, DIALOG_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, afterReply, answered, answeredLine, answeredRows, askedOf, bodyOf,
-  closedLine, closes, endedLine, faceOf, firstUnanswered, formHead, formLive, formOffered, keptFor, leftLine, newForm,
-  lifeExpire, lifeStep, noLife, otherPageLine, pick, pickOwn, pressedOn, questionOf, reasonOf, refusedLine, statusEnds, toForm, typeOwn, unansweredLine,
-  type Asked, type Choice, type Form, type Life, type LifeRead, type Question, type RowQuestion,
+  DIALOG_MS, KEPT_MS, askedOf, closedLine, closes, endedLine, keptFor, leftLine, lifeExpire, lifePressed, lifeStep, noLife,
+  otherPageLine, questionOf, statusEnds, submittedLine, type Asked, type Life, type LifeRead, type Question, type RowQuestion,
 } from "./question";
 import type { DialogRead } from "../client/types";
 
-// The question form's rules by table: the row's question and its word on how a question ended as the page takes them,
-// the choices a tap or typing makes, when the form is complete and the line before Submit, the verb's body, the
-// Answered card's rows, the face, serve's replies on a form, how long a question that left stays, and the status lines.
+// The Answer panel's dialog rules by table: the row's question and its word on how a question ended as the page takes
+// them, the life's two holds (a word: gone at once; none: KEPT_MS), its pressed flag, and the status lines.
 
 const single: Question = {
-  header: "Release", question: "Which release?", multi: false, own: true,
+  header: "Release", question: "Which release?",
   options: [{ label: "v0.51.0", description: "Inside the cap" }, { label: "v0.52.0", description: "" }],
 };
-const multi: Question = {
-  header: "Kinds", question: "Which kinds?", multi: true, own: true,
-  options: [{ label: "Claude", description: "" }, { label: "OpenCode", description: "" }, { label: "agy", description: "" }],
-};
-const noOwn: Question = { ...single, header: "", own: false };
-const rq = (...questions: Question[]): RowQuestion => ({ id: "toolu_1", start: true, questions });
-const past = (q: RowQuestion): RowQuestion => ({ ...q, start: false });
-const none: Choice = { options: [], text: "", own: false };
-const c = (options: number[], text = "", own = false): Choice => ({ options, text, own });
+const rq = (...questions: Question[]): RowQuestion => ({ id: "toolu_1", questions });
 
 const row = (status: string, question: unknown, asked?: unknown): AgentRow =>
   ({ name: "pj-lead", role: "lead", status, can: { screen: true, prompt: true, interrupt: true, resume: false, answer: true, start: false, messages: false }, question, asked } as AgentRow);
-const wire = { id: "toolu_1", start: true, questions: [{ header: "Release", question: "Which release?", options: [{ label: "v0.51.0", description: "Inside the cap" }, { label: "v0.52.0", description: "" }], multi: false, own: true }] };
+const wire = { id: "toolu_1", questions: [{ header: "Release", question: "Which release?", options: [{ label: "v0.51.0", description: "Inside the cap" }, { label: "v0.52.0", description: "" }], multi: false }] };
 const nine = Array.from({ length: 9 }, (_, i) => ({ label: `o${i}`, description: "" }));
 
 describe("questionOf", () => {
   test.each([
-    ["a blocked row's question at its start", row("blocked", wire), rq(single)],
-    ["past its start", row("blocked", { ...wire, start: false }), past(rq(single))],
-    ["a start that is not true is false", row("blocked", { ...wire, start: "yes" }), past(rq(single))],
-    ["agy's: no header, no descriptions (absent keys read as empty)", row("blocked", { id: "a", start: true, questions: [{ question: "Go?", options: [{ label: "yes" }], multi: false, own: true }] }),
-      { id: "a", start: true, questions: [{ header: "", question: "Go?", options: [{ label: "yes", description: "" }], multi: false, own: true }] }],
+    ["a blocked row's question", row("blocked", wire), rq(single)],
+    ["start and own on the row are ignored, whatever they say", row("blocked", { ...wire, start: true, questions: [{ ...wire.questions[0], own: true }] }), rq(single)],
+    ["a start of false is ignored too", row("blocked", { ...wire, start: false }), rq(single)],
+    ["agy's: no header, no descriptions (absent keys read as empty)", row("blocked", { id: "a", questions: [{ question: "Go?", options: [{ label: "yes" }] }] }),
+      { id: "a", questions: [{ header: "", question: "Go?", options: [{ label: "yes", description: "" }] }] }],
     ["none on a row that is not blocked", row("working", wire), null],
     ["none without a question", row("blocked", undefined), null],
     ["none without an id", row("blocked", { ...wire, id: "" }), null],
@@ -65,150 +54,49 @@ describe("askedOf", () => {
   test("none for no row", () => expect(askedOf(null)).toBeNull());
 });
 
-describe("choices", () => {
-  test.each([
-    ["a single choice's tap holds that option alone", pick(single, c([0]), 1), c([1])],
-    ["a single choice's tap deselects the own row and keeps its text", pick(single, c([], "mine", true), 0), c([0], "mine", false)],
-    ["a multi-select's tap checks an option, in order", pick(multi, c([2]), 0), c([0, 2])],
-    ["a multi-select's tap on a checked option unchecks it", pick(multi, c([0, 2]), 2), c([0])],
-    ["typing in a single choice selects the own row and drops the option", typeOwn(single, c([1]), "x"), c([], "x", true)],
-    ["typing in a multi-select checks the own row and keeps the options", typeOwn(multi, c([1]), "x"), c([1], "x", true)],
-    ["an emptied text deselects the own row", typeOwn(multi, c([1], "x", true), ""), c([1], "", false)],
-    ["the own radio selects it in a single choice", pickOwn(single, c([0], "t")), c([], "t", true)],
-    ["the own checkbox toggles it in a multi-select", pickOwn(multi, c([0], "t", true)), c([0], "t", false)],
-  ] as [string, Choice, Choice][])("%s", (_, got, want) => {
-    expect(got).toEqual(want);
-  });
-});
-
-describe("answered", () => {
-  test.each([
-    ["nothing", single, none, false],
-    ["an option", single, c([1]), true],
-    ["own text", single, c([], "mine", true), true],
-    ["blank own text", single, c([], "  ", true), false],
-    ["text left unselected", single, c([], "mine", false), false],
-    ["own text where the question takes none", noOwn, c([], "mine", true), false],
-    ["a multi-select with nothing checked", multi, none, false],
-    ["a multi-select with one checked", multi, c([2]), true],
-    ["a multi-select with own text alone", multi, c([], "x", true), true],
-  ] as [string, Question, Choice, boolean][])("%s: %s", (_, q, ch, want) => {
-    expect(answered(q, ch)).toBe(want);
-  });
-});
-
-describe("the line before Submit", () => {
-  test.each([
-    ["every question answered: no line", rq(single, multi), [c([0]), c([1])], -1, ""],
-    ["the first without an answer, by header", rq(single, multi), [c([0]), none], 1, "Kinds has no answer yet"],
-    ["one without a header, counted", rq(noOwn), [none], 0, "1 question has no answer yet"],
-    ["several without headers, counted from the first", rq(noOwn, { ...multi, header: "" }), [none, none], 0, "2 questions have no answer yet"],
-  ] as [string, RowQuestion, Choice[], number, string][])("%s", (_, q, ch, first, line) => {
-    expect(firstUnanswered(q, ch)).toBe(first);
-    expect(unansweredLine(q, ch)).toBe(line);
-  });
-});
-
-describe("bodyOf", () => {
-  test.each([
-    ["an option per question", rq(single, multi), [c([1]), c([0, 2])], [{ options: [1], text: "" }, { options: [0, 2], text: "" }]],
-    ["a single choice's own answer goes as text alone", rq(single), [c([], "mine", true)], [{ options: [], text: "mine" }]],
-    ["a multi-select's own answer goes with its ticks", rq(multi), [c([1], "also", true)], [{ options: [1], text: "also" }]],
-    ["text left unselected does not go", rq(single), [c([0], "left", false)], [{ options: [0], text: "" }]],
-    ["no text where the question takes none", rq(noOwn), [c([1], "x", true)], [{ options: [1], text: "" }]],
-  ] as [string, RowQuestion, Choice[], { options: number[]; text: string }[]][])("%s", (_, q, ch, answers) => {
-    expect(bodyOf(q, ch)).toEqual({ id: "toolu_1", answers });
-  });
-});
-
-describe("answeredRows", () => {
-  test.each([
-    ["the chosen labels by header", rq(single, multi), [c([1]), c([0, 2])], [{ name: "Release", answer: "v0.52.0" }, { name: "Kinds", answer: "Claude, agy" }]],
-    ["an own answer marked, after the ticks", rq(multi), [c([1], "pi", true)], [{ name: "Kinds", answer: "OpenCode, pi (your own)" }]],
-    ["a single choice's own answer alone", rq(single), [c([], "v1", true)], [{ name: "Release", answer: "v1 (your own)" }]],
-    ["no header: the question's text", rq(noOwn), [c([0])], [{ name: "Which release?", answer: "v0.51.0" }]],
-  ] as [string, RowQuestion, Choice[], { name: string; answer: string }[]][])("%s", (_, q, ch, want) => {
-    expect(answeredRows(q, ch)).toEqual(want);
-  });
-});
-
-describe("the face", () => {
-  const f = (over: Partial<Form>): Form => ({ ...newForm(rq(single)), ...over });
-  test.each([
-    // [name, question, form, sending, face, Form shown, Form live, reason line]
-    ["at its start with no form yet: the form", rq(single), null, false, "form", true, true, ""],
-    ["at its start, its form open: the form", rq(single), f({}), false, "form", true, true, ""],
-    ["past its start: the keys, Form held with its line", past(rq(single)), f({}), false, "keys", true, false, HELD],
-    ["past its start, no form yet: the same", past(rq(single)), null, false, "keys", true, false, HELD],
-    ["no question: the keys, no Form", null, null, false, "keys", false, false, ""],
-    ["the owner chose Keys, at its start: the keys, Form live", rq(single), f({ keys: true }), false, "keys", true, true, ""],
-    ["the owner chose Keys, past its start: Form held", past(rq(single)), f({ keys: true }), false, "keys", true, false, HELD],
-    ["a key pressed from here, past its start: Form held with the page's line", past(rq(single)), pressedOn(f({})), false, "keys", true, false, KEYED],
-    ["a key pressed from here, back at its start: the keys, Form live", rq(single), pressedOn(f({})), false, "keys", true, true, ""],
-    ["mismatch, past its start: the keys, its reason, Form held", past(rq(single)), f({ fallen: "mismatch" }), false, "keys", true, false, MISMATCH],
-    ["mismatch, back at its start: the form by itself", rq(single), f({ fallen: "mismatch" }), false, "form", true, true, ""],
-    ["partial: the keys, its reason, no Form", rq(single), f({ fallen: "partial" }), false, "keys", false, false, PARTIAL],
-    ["closed: the keys, no Form, no line", rq(single), f({ fallen: "closed" }), false, "keys", false, false, ""],
-    ["its send runs, past its start: the form", past(rq(single)), f({}), true, "form", true, false, HELD],
-    ["went in, past its start: the form (the Answered card)", past(rq(single)), f({ sent: true }), false, "form", false, false, ""],
-  ] as [string, RowQuestion | null, Form | null, boolean, string, boolean, boolean, string][])("%s", (_, q, form, sending, face, offered, live, reason) => {
-    expect(faceOf(q, form, sending)).toBe(face);
-    expect(formOffered(q, form)).toBe(offered);
-    expect(formLive(q, form)).toBe(live);
-    expect(reasonOf(q, form)).toBe(reason);
-  });
-  test("Form turns back to the form; a mismatch's reason goes with it, a partial stays", () => {
-    expect(toForm(f({ keys: true, pressed: true }))).toEqual(f({ pressed: true }));
-    expect(toForm(f({ keys: true, fallen: "mismatch" }))).toEqual(f({}));
-    expect(toForm(f({ fallen: "partial" }))).toEqual(f({ fallen: "partial" }));
-  });
-});
-
-describe("afterReply", () => {
-  const f: Form = { ...newForm(rq(single)), choices: [c([1])] };
-  test.each([
-    ["done: sent, when", { state: "done", code: "" }, { ...f, sent: true, at: 7 }, ""],
-    ["partial: the keys with its reason", { state: "done", code: "partial" }, { ...f, fallen: "partial" }, PARTIAL],
-    ["mismatch: the keys with its reason while past its start", { state: "refused", code: "mismatch" }, { ...f, fallen: "mismatch" }, MISMATCH],
-    ["gone: closed, the choices dropped", { state: "refused", code: "gone" }, { ...f, fallen: "closed", choices: [none] }, ""],
-    ["busy: as gone", { state: "refused", code: "busy" }, { ...f, fallen: "closed", choices: [none] }, ""],
-    ["another refusal: as it was (the held form's line)", { state: "refused", code: "not_blocked" }, f, HELD],
-    ["no answer yet: as it was", { state: "indeterminate", code: "" }, f, HELD],
-  ] as [string, { state: string; code: string }, Form, string][])("%s (the dialog past its start)", (_, r, want, reason) => {
-    const got = afterReply(f, { ...r, at: 7 });
-    expect(got).toEqual(want);
-    expect(reasonOf(past(rq(single)), got)).toBe(reason);
-  });
-});
-
 describe("keptFor", () => {
-  const now = 10_000;
-  const sent = (at: number): Form => ({ ...newForm(rq(single)), sent: true, at });
   test.each([
-    ["no word: kept", null, false, false, KEPT_MS],
-    ["no word, its form went in: kept", sent(now), false, false, KEPT_MS],
-    ["its send has no answer yet: until it has, word or none", null, true, true, Infinity],
-    ["a word, nothing sent: gone at once", null, true, false, 0],
-    ["a word, its form went in just now: the Answered card's dwell", sent(now), true, false, ANSWERED_MS],
-    ["a word, its form went in 1.5 s ago: what is left", sent(now - 1500), true, false, ANSWERED_MS - 1500],
-    ["a word, its form went in long ago: gone at once", sent(now - 9000), true, false, 0],
-  ] as [string, Form | null, boolean, boolean, number][])("%s", (_, form, word, sending, want) => {
-    expect(keptFor(form, word, sending, now)).toBe(want);
+    ["no word: kept", false, KEPT_MS],
+    ["a word: gone at once", true, 0],
+  ] as [string, boolean, number][])("%s", (_, word, want) => {
+    expect(keptFor(word)).toBe(want);
   });
 });
 
 describe("lifeStep: the panel's dialog, one owner", () => {
   const now = 50_000;
   const at = (type: "question" | "permission", since: number, id = ""): AgentRow =>
-    ({ ...row("blocked", id ? { id, start: true, questions: [single] } : undefined), dialog: { type, digits: true, text: false }, since });
+    ({ ...row("blocked", id ? { id, questions: [single] } : undefined), dialog: { type, digits: true, text: false }, since });
   const read = (r: AgentRow | null, more: Partial<LifeRead> = {}): LifeRead =>
-    ({ agent: "pj-lead", row: r, stale: false, closed: "", form: null, sending: false, now, ...more });
+    ({ agent: "pj-lead", row: r, stale: false, closed: "", now, ...more });
   const step = (...reads: LifeRead[]): Life => reads.reduce(lifeStep, noLife("pj-lead"));
 
   test("its key: the question's id, else the dialog's type and the since it started at; a since off by one keeps it", () => {
     expect(step(read(at("question", 100, "q1"))).key).toBe("pj-lead q q1");
     expect(step(read(at("permission", 100)), read(at("permission", 101))).key).toBe("pj-lead d permission 100");
     expect(step(read(at("permission", 100)), read(at("permission", 200))).key, "another spell").toBe("pj-lead d permission 200");
+  });
+
+  // the life's two holds for a question that leaves the row: a word ends it at once, none keeps it KEPT_MS
+  test.each([
+    ["asked for its id: a word, gone at once", row("working", undefined, { id: "q1", how: "web", at: 1 }), 0],
+    ["closed in the terminal: a word, gone at once", row("working", undefined, { id: "q1", how: "terminal", at: 1 }), 0],
+    ["idle: a word, gone at once", row("idle", undefined), 0],
+    ["stopped: a word, gone at once", row("stopped", undefined), 0],
+    ["blocked with no can.answer: a word, gone at once", { ...row("blocked", undefined), can: { ...row("blocked", undefined).can, answer: false } }, 0],
+    ["working, asked for another id: no word, kept", row("working", undefined, { id: "q2", how: "web", at: 1 }), KEPT_MS],
+    ["working with no word: kept", row("working", undefined), KEPT_MS],
+  ] as [string, AgentRow, number][])("a recorded question that leaves, %s", (_, r, ms) => {
+    const first = step(read(at("question", 100, "q1")));
+    expect(first.key, "precondition: held").toBe("pj-lead q q1");
+    const next = lifeStep(first, read(r));
+    if (ms === 0) {
+      expect(next.key, "gone").toBe("");
+      return;
+    }
+    expect(next.key, "kept").toBe(first.key);
+    expect(next.until, "for KEPT_MS").toBe(now + ms);
+    expect(lifeStep(next, read(r)), "a repeat of the same read keeps the hold").toBe(next);
   });
 
   test.each([
@@ -227,6 +115,22 @@ describe("lifeStep: the panel's dialog, one owner", () => {
     expect(lifeExpire(held, read(row("working", undefined))).key, "the hold over: none").toBe("");
   });
 
+  test("pressed: set by a key from here, kept through a blink with the same key, never on the next dialog", () => {
+    const first = step(read(at("question", 100, "q1")));
+    expect(first.pressed, "precondition: nothing pressed").toBe(false);
+    const pressed = lifePressed(first);
+    expect(pressed.pressed).toBe(true);
+    expect(lifePressed(pressed), "a second press changes nothing").toBe(pressed);
+    expect(lifePressed(noLife("pj-lead")).pressed, "no dialog: nothing to mark").toBe(false);
+    const blink = lifeStep(pressed, read(row("working", undefined)));
+    const back = lifeStep(blink, read(at("question", 104, "q1")));
+    expect(back.key, "precondition: the same dialog").toBe(first.key);
+    expect(back.pressed, "kept with the same key").toBe(true);
+    const next = lifeStep(back, read(at("question", 200, "q2")));
+    expect(next.key, "precondition: the next dialog").toBe("pj-lead q q2");
+    expect(next.pressed, "the next dialog starts clean").toBe(false);
+  });
+
   test("a closing action answered done ends it at once; its stale blocked row is not taken; another dialog is", () => {
     const r = at("question", 100);
     const first = step(read(r));
@@ -243,7 +147,7 @@ describe("lifeStep: the panel's dialog, one owner", () => {
     (_, id) => {
       const r = at("question", 100, id);
       const first = step(read(r));
-      const stale = lifeStep(first, read(r, { stale: true, sending: !!id, form: id ? newForm(questionOf(r)!) : null }));
+      const stale = lifeStep(first, read(r, { stale: true }));
       expect(stale, "precondition: the stale read alone changes nothing").toBe(first);
       const ended = lifeStep(stale, read(r, { stale: true, closed: first.key }));
       expect(ended.key, "ended at once").toBe("");
@@ -301,47 +205,27 @@ describe("statusEnds and closes", () => {
 
 describe("status lines", () => {
   const at = new Date(2026, 11, 6, 14, 3).getTime();
-  const f = (over: Partial<Form>): Form => ({ ...newForm(rq(single)), ...over });
   test("each line says the time", () => {
-    expect(answeredLine(1, at)).toBe("Answered · 14:03");
-    expect(answeredLine(2, at)).toBe("Answered 2 questions · 14:03");
+    expect(submittedLine(at)).toBe("Submitted · 14:03");
     expect(closedLine(at)).toBe("Closed in the terminal · 14:03");
     expect(otherPageLine(at)).toBe("Answered from another page · 14:03");
     expect(endedLine(at)).toBe("Closed · 14:03");
   });
-  test("a form refused gone or busy: answered from another page when the row says so, else closed in the terminal", () => {
-    expect(refusedLine({ id: "toolu_1", how: "web" }, at)).toBe("Answered from another page · 14:03");
-    expect(refusedLine({ id: "toolu_1", how: "terminal" }, at)).toBe("Closed in the terminal · 14:03");
-    expect(refusedLine(null, at)).toBe("Closed in the terminal · 14:03");
-  });
-  test("the form's head: who asks, and how many when more than one", () => {
-    expect(formHead("ob-lead", 1)).toBe("ob-lead asks you");
-    expect(formHead("ob-lead", 2)).toBe("ob-lead asks you · 2 questions");
-  });
   const terminal: Asked = { id: "toolu_1", how: "terminal" };
   const web: Asked = { id: "toolu_1", how: "web" };
   test.each([
-    ["sent from here: answered", f({ sent: true }), 2, false, web, "Answered 2 questions · 14:03"],
-    ["a send that may still land: nothing", f({}), 1, true, terminal, ""],
-    ["closed in the terminal", f({}), 1, false, terminal, "Closed in the terminal · 14:03"],
-    ["closed in the terminal after the owner chose Keys", f({ keys: true }), 1, false, terminal, "Closed in the terminal · 14:03"],
-    ["answered from the web, nothing sent here: another page", f({}), 1, false, web, "Answered from another page · 14:03"],
-    ["answered from the web after a gone or busy here: another page", f({ fallen: "closed" }), 1, false, web, "Answered from another page · 14:03"],
-    ["answered from the web, never touched here: another page", null, 1, false, web, "Answered from another page · 14:03"],
-    ["answered from the web after a key from here: nothing", pressedOn(f({})), 1, false, web, ""],
-    ["no word, its form showed: closed", f({}), 1, false, null, "Closed · 14:03"],
-    ["no word, fallen closed: closed", f({ fallen: "closed" }), 1, false, null, "Closed · 14:03"],
-    ["no word, the owner chose Keys: closed", f({ keys: true }), 1, false, null, "Closed · 14:03"],
-    ["no word, fallen with a reason: closed", f({ fallen: "partial" }), 1, false, null, "Closed · 14:03"],
-  ] as [string, Form | null, number, boolean, Asked | null, string][])("left: %s", (_, form, n, pending, asked, want) => {
-    expect(leftLine(form, n, pending, asked, at, false)).toBe(want);
-  });
-  test.each([
-    ["a closing action from here answered done: submitted", f({}), false, web, "Submitted · 14:03"],
-    ["submitted, with no word", f({}), false, null, "Submitted · 14:03"],
-    ["submitted, but a send may still land: nothing", f({}), true, null, ""],
-    ["submitted, its form went in: answered", f({ sent: true }), false, null, "Answered · 14:03"],
-  ] as [string, Form, boolean, Asked | null, string][])("left, closed from here: %s", (_, form, pending, asked, want) => {
-    expect(leftLine(form, 1, pending, asked, at, true)).toBe(want);
+    // [name, pressed, pending, asked, closed, line]
+    ["a send that may still land: nothing", false, true, terminal, false, ""],
+    ["a send that may still land, closed from here: nothing", true, true, null, true, ""],
+    ["a closing action from here answered done: submitted", true, false, web, true, "Submitted · 14:03"],
+    ["submitted, with no word", false, false, null, true, "Submitted · 14:03"],
+    ["closed in the terminal", false, false, terminal, false, "Closed in the terminal · 14:03"],
+    ["closed in the terminal after a key from here", true, false, terminal, false, "Closed in the terminal · 14:03"],
+    ["answered from the web, no key from here: another page", false, false, web, false, "Answered from another page · 14:03"],
+    ["answered from the web after a key from here: nothing", true, false, web, false, ""],
+    ["no word: closed", false, false, null, false, "Closed · 14:03"],
+    ["no word after a key from here: closed", true, false, null, false, "Closed · 14:03"],
+  ] as [string, boolean, boolean, Asked | null, boolean, string][])("left: %s", (_, pressed, pending, asked, closed, want) => {
+    expect(leftLine(pressed, pending, asked, at, closed)).toBe(want);
   });
 });

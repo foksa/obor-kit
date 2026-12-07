@@ -48,16 +48,14 @@
 </script>
 
 <script lang="ts">
-  // AnswerPanel answers the dialog an agent waits at from the page. It has two faces (faceOf): the form (QuestionForm)
-  // while the row carries the question the agent asked (question) at its start and its form (form, the slot's state
-  // for that question id) has not given way to the keys, and while its send runs or went in (formState); its choices,
-  // Keys and Submit go to onform and ask. Otherwise the keys face, top to bottom:
-  //   - the head: "Waiting at a question" (with the step of serve's read, "· 2 of 3") and Form at the right while the
-  //     question's form can come back (live at the dialog's start, held past it), or "Waiting at a dialog" and the
+  // AnswerPanel answers the dialog an agent waits at from the page, by keys and serve's actions, top to bottom:
+  //   - the head: "Waiting at a question" (with the step of serve's read, "· 2 of 3"), or "Waiting at a dialog" and the
   //     terminal's note;
+  //   - the question line: the shown step's question text from the posted question (question), by the same match that
+  //     gives the options their descriptions (keysViewOf); none without one;
   //   - the reason line: a closing action refused unanswered (the first step serve reads with no answer, and Go to it
-  //     while the read offers go), else an action's (refused mismatch, or stopped part way), else the open answer
-  //     box's (boxOpen), else the form's (a reply's, or the held form's);
+  //     while the read offers go and it is not the step shown: there the line alone), else an action's (refused
+  //     mismatch, or stopped part way), else the open answer box's (boxOpen);
   //   - the step strip (several steps): serve's steps, the answered ones ticked, "–" on one with no answer before the
   //     step shown or named by an unanswered refusal, the current one outlined; it never presses;
   //   - the choices (keysViewOf): serve's read of the step (read, the row's dialog.read: its words, ticks and free row),
@@ -88,7 +86,7 @@
   // by the key table (keyMove), Space and Enter only after the first screen event that follows an ↑ or ↓ pressed from
   // here, and ↑ ↓ Esc go to the dialog; on the page's read 1-9 press the choices (the free row's digit focuses its
   // field), and the arrows, Enter and Esc go to the dialog. Buttons draw in the page's tokens, never the terminal's
-  // colours. While the form shows, no key goes to the dialog from here.
+  // colours.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AnswerAction } from "../client/api";
@@ -98,12 +96,9 @@
     HOLD_MS, NO_MARKS, boxOpen, keyMove, keysViewOf, marksOf, sameStep, steadyTakes, stepLabel, styled, unansweredSteps,
     type Dialog, type FaceChoice, type KeysView, type Marks, type PageKey,
   } from "../lib/dialog";
-  import {
-    faceOf, formLive, formOffered, newForm, reasonOf, toForm, type Choice as Picked, type Form, type RowQuestion,
-  } from "../lib/question";
+  import type { RowQuestion } from "../lib/question";
   import type { Row } from "../lib/sgr";
   import type { Answer } from "../lib/writes";
-  import QuestionForm from "./QuestionForm.svelte";
   import TextField from "./TextField.svelte";
 
   interface Props {
@@ -122,21 +117,12 @@
     answer?: string;
     keysIn?: () => Element | null | undefined;
     question?: RowQuestion | null;
-    form?: Form | null;
-    formState?: "open" | "sending" | "unsure" | "sent";
-    agent: string;
-    onform?: (f: Form) => void;
-    ask?: (choices: Picked[]) => void;
   }
 
   let {
     note = "", rows, screens, dialog, read = null, digits, text, free = 0, typed = false, press, busy = false,
-    answer = $bindable(""), keysIn, question = null, form = null, formState = "open", agent, onform = () => {},
-    ask = () => {},
+    answer = $bindable(""), keysIn, question = null,
   }: Props = $props();
-
-  const face = $derived(faceOf(question, form, formState === "sending" || formState === "unsure"));
-  const shownForm = $derived(question ? form ?? newForm(question) : null);
 
   // the dialog as read now, and as the face draws it (steadyTakes): a frame that drops it is ignored for HOLD_MS
   const cur = $derived(keysViewOf(read, question, dialog, digits, text, free));
@@ -175,8 +161,8 @@
   const held = $derived(busy || sending);
 
   // the reason line: a closing action refused unanswered (refusal: the steps serve's read had with no answer then, until
-  // the next send; the line names those that still have none, Go to the first), else an action's reply (until the next
-  // send), else the open answer box's, else the form's
+  // the next send; the line names those that still have none, Go to the first unless it is shown), else an action's reply (until the next
+  // send), else the open answer box's
   let actionReason = $state("");
   let refusal = $state.raw<number[] | null>(null);
   const stillOpen = $derived(refusal && view ? refusal.filter((i) => view.steps[i]?.answered === false) : []);
@@ -185,7 +171,7 @@
     if (stillOpen.length) return unansweredLine(stepLabel(view, stillOpen[0]), stillOpen.length - 1);
     return refusal.length ? "" : unansweredLine("A question", 0);
   });
-  const reason = $derived(actionReason || (view && boxOpen(view) ? BOX_OPEN : "") || reasonOf(question, form));
+  const reason = $derived(actionReason || (view && boxOpen(view) ? BOX_OPEN : ""));
 
   // Space and Enter wait after an ↑ or ↓ pressed from here: arrowFrom is the screen event count at that press, and they
   // send nothing until the first screen event after it (the highlight they would act on is the old row's till then)
@@ -285,7 +271,6 @@
   // A key typed outside a box: on serve's read the key table's action (onRead), on the page's that key; Enter or Space
   // on a button or link is that control's own click.
   function keydown(e: KeyboardEvent) {
-    if (face === "form") return;
     if (e.defaultPrevented || e.isComposing || e.metaKey || e.ctrlKey || e.altKey) return;
     const target = e.target instanceof HTMLElement ? e.target : null;
     if (target?.closest("input, textarea, select, [contenteditable]:not([contenteditable='false'])")) return;
@@ -329,24 +314,16 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if face === "form" && question && shownForm}
-  <QuestionForm {question} choices={shownForm.choices} {agent} state={formState} at={shownForm.at} held={held}
-    onchoices={(choices) => onform({ ...shownForm, choices })} onkeys={() => onform({ ...shownForm, keys: true })}
-    onsubmit={() => ask(shownForm.choices)} />
-{:else}
 <section class="answer" aria-label="Answer the dialog" bind:this={section} style:min-height={minH ? `${minH}px` : undefined}>
   {#if question || view?.served}
-    <p class="head"><strong>Waiting at a question{headStep}</strong>
-      {#if question && formOffered(question, form) && shownForm}
-        <Button class="btn quiet toform" disabled={!formLive(question, form)} onclick={() => onform(toForm(shownForm))}>Form</Button>
-      {/if}
-    </p>
+    <p class="head"><strong>Waiting at a question{headStep}</strong></p>
   {:else}
     <p class="head"><strong>Waiting at a dialog</strong>{#if note}<span class="note">{note}</span>{/if}</p>
   {/if}
+  {#if view?.question}<p class="ask">{view.question}</p>{/if}
   {#if unanswered && view}
     <p class="reason">{unanswered}
-      {#if stillOpen.length && offers("go")}
+      {#if stillOpen.length && stillOpen[0] + 1 !== view.step && offers("go")}
         <Button class="btn quiet goto" disabled={held} onclick={() => act({ name: "go", step: stillOpen[0] + 1 })}>{goTo(stepLabel(view, stillOpen[0]))}</Button>
       {/if}
     </p>
@@ -428,13 +405,12 @@
 
   <p class="pressed" role="status">{saying}</p>
 </section>
-{/if}
 
 <style>
   .answer { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
   .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; margin: 0; color: var(--wait); font-size: 13px; }
   .note { color: var(--fg-2); overflow-wrap: anywhere; }
-  .answer :global(.btn.toform) { margin-left: auto; height: 32px; border-color: transparent; background: transparent; }
+  .ask { margin: 0; color: var(--fg); font-size: 13px; overflow-wrap: anywhere; }
   .reason { margin: 0; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
   .steps { display: flex; gap: 6px; height: 28px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
   .step {
