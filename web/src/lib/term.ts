@@ -354,6 +354,17 @@ export function boxScrolls(dy: number, box: { top: number; height: number; clien
   return dy > 0 ? box.top > 0 : box.top + box.client < box.height - 1;
 }
 
+// touchPan is the terminal's touch-action: the browser pans a drag on it only the ways the box itself can still move
+// (sideways always; up or down while the box can: boxScrolls), so a drag the view takes for the terminal's scroll is
+// the view's from its first move, and the browser starts no pan of its own with nothing to scroll (Android Chrome's
+// stretch of the box). A pinch stays the page's zoom. pan-up and pan-down are Chrome's: a browser without them drops
+// the value and pans as before.
+export function touchPan(box: { top: number; height: number; client: number }): string {
+  const up = boxScrolls(1, box), down = boxScrolls(-1, box);
+  const y = up && down ? " pan-y" : up ? " pan-up" : down ? " pan-down" : "";
+  return `pan-x${y} pinch-zoom`;
+}
+
 // wheelLines is a wheel event as its scroll: the wheel so far (acc px, carried between events) and this event's deltaY
 // in its deltaMode (0 pixels, 1 lines, 2 pages of rows) make whole rows of cellH px; lines is the scroll's rows (a
 // wheel up scrolls back: negative), acc what is left of a row.

@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
   ctrlV, flingSpeed, framePaste, isCtrlV, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame,
-  rowText, scrollFrame, Scroller, softInput, termURL,
+  rowText, scrollFrame, Scroller, softInput, termURL, touchPan,
   urlAt, waitsForRow, wheelFrame, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
@@ -61,6 +61,13 @@ describe("term", () => {
     expect(boxScrolls(10, { top: 0, height: 500, client: 300 }), "down, the box at its top: the terminal").toBe(false);
     expect(boxScrolls(-10, { top: 0, height: 500, client: 300 }), "up, room below: the box").toBe(true);
     expect(boxScrolls(-10, { top: 200, height: 500, client: 300 }), "up, at its bottom: the terminal").toBe(false);
+  });
+
+  test("the terminal's touch-action lets the browser pan only the ways the box can still move", () => {
+    expect(touchPan({ top: 0, height: 300, client: 300 }), "a box that fits: sideways only").toBe("pan-x pinch-zoom");
+    expect(touchPan({ top: 0, height: 500, client: 300 }), "at its top: the content moves down only").toBe("pan-x pan-down pinch-zoom");
+    expect(touchPan({ top: 200, height: 500, client: 300 }), "at its bottom: up only").toBe("pan-x pan-up pinch-zoom");
+    expect(touchPan({ top: 50, height: 500, client: 300 }), "in between: both ways").toBe("pan-x pan-y pinch-zoom");
   });
 
   test("a wheel scrolls by whole rows in pixels, lines or pages, the rest carried; up scrolls back", () => {

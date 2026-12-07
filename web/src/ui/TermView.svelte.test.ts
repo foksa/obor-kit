@@ -3,6 +3,7 @@ import { createRawSnippet, flushSync, mount, unmount, type Snippet } from "svelt
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { scrollback, type Row } from "../lib/term";
 import { flush, stubBrowser } from "./testkit";
+import viewSource from "./TermView.svelte?raw";
 
 // The terminal view in jsdom: ghostty-web replaced by a recording terminal (jsdom runs no wasm canvas) whose cells are
 // 8×17 px, the WebSocket by a fake the test plays the server on, and the resize observer by one the test fires; the
@@ -119,6 +120,17 @@ async function mountView(touch: boolean, init: Partial<Props> = {}) {
   for (let i = 0; i < 20 && !terms.length; i++) await flush();
   await flush();
   return { target, props };
+}
+
+// ownCSS is a component's own style, its :global() parts unwrapped; withCSS puts it on the page until the returned call
+function ownCSS(source: string): string {
+  const css = source.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "";
+  return css.replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+}
+function withCSS(css: string) {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = css;
+  return () => sheet.remove();
 }
 
 const step = async () => {
@@ -790,6 +802,74 @@ describe("TermView", () => {
     canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(100)], bubbles: true }));
     canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(100)], bubbles: true, cancelable: true }));
     expect(terms[0].did, "a tap is the terminal's own").toContain("focus by touch");
+  });
+
+  test("on a touch screen the box has no overscroll effect and the browser pans no way the box cannot move: a first swipe, a reversal and a reversed swipe scroll", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const done = withCSS(ownCSS(viewSource));
+    try {
+      const box = target.querySelector<HTMLElement>(".scroll")!;
+      const host = target.querySelector<HTMLElement>(".screen")!;
+      const canvas = target.querySelector("canvas")!;
+      const at = (y: number) => ({ clientX: 100, clientY: y }) as Touch;
+      const start = (y: number) => canvas.dispatchEvent(new TouchEvent("touchstart", { touches: [at(y)], bubbles: true }));
+      const end = (y: number) => canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at(y)], bubbles: true, cancelable: true }));
+      const move = (y: number) => {
+        const e = new TouchEvent("touchmove", { touches: [at(y)], bubbles: true, cancelable: true });
+        canvas.dispatchEvent(e);
+        return e.defaultPrevented;
+      };
+      // the rows each move sent at once, the gathered rest flushed (the interval's end)
+      const sentNow = () => {
+        const n = linesOf(socks[0].texts()).reduce((a, b) => a + b, 0);
+        socks[0].sent.length = 0;
+        return n;
+      };
+      expect(getComputedStyle(box).overflow, "precondition: the view's own style applies").toBe("auto");
+      expect(getComputedStyle(box).getPropertyValue("overscroll-behavior"), "no stretch or glow at the box's edge").toBe("none");
+      expect(host.style.getPropertyValue("touch-action"), "a box that fits: the browser pans sideways only").toBe("pan-x pinch-zoom");
+
+      // the first swipe down: its first move is the view's and scrolls the pane back
+      start(100);
+      expect(socks[0].texts(), "precondition: nothing scrolled yet").toEqual([]);
+      expect(move(140), "the first move is the view's, not the browser's").toBe(true);
+      expect(socks[0].texts(), "40 px at 17 px rows: 2 back at the first move").toEqual(['{"type":"scroll","lines":-2}']);
+      sentNow();
+      // reversed mid-swipe: still the view's, the pane scrolls forward
+      vi.advanceTimersByTime(100);
+      expect(move(90), "the reversal's first move is the view's").toBe(true);
+      expect(move(72), "and the next").toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(sentNow(), "68 px up from 140 (6 px carried from the swipe down): 3 rows forward").toBe(3);
+      end(72);
+      vi.advanceTimersByTime(1000); // any fling done
+      sentNow();
+      // a new swipe up, after the last ended: its first move is the view's too
+      start(200);
+      expect(move(160), "the reversed swipe's first move is the view's").toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(sentNow(), "40 px up: 2 rows forward").toBe(2);
+      end(160);
+
+      // the box taller than it shows, at its top: the browser may move it down (a drag up), not back; a swipe down
+      // there (the box's edge) is the view's from its first move
+      Object.defineProperty(box, "scrollHeight", { configurable: true, get: () => 600 });
+      Object.defineProperty(box, "clientHeight", { configurable: true, get: () => 300 });
+      box.dispatchEvent(new Event("scroll"));
+      flushSync();
+      expect(host.style.getPropertyValue("touch-action"), "at its top: the box's own way only").toBe("pan-x pan-down pinch-zoom");
+      vi.advanceTimersByTime(1000);
+      sentNow();
+      start(100);
+      expect(move(140), "a swipe down at the box's top: its first move is the view's").toBe(true);
+      vi.advanceTimersByTime(100);
+      expect(sentNow(), "2 rows back").toBe(-2);
+      end(140);
+    } finally {
+      done();
+    }
   });
 
   // linesOf is the rows of each scroll message the socket sent
