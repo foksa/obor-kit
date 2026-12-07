@@ -6,8 +6,8 @@ import { applyEvent, emptySession, lost, refusalText, statusStale } from "../cli
 import type { AgentRow } from "../client/types";
 import {
   answerDraftLabel, answerDraftOf, asking, begin, BLOCKED_MS, dismiss, DONE_MS, emptyWrites, endedLabel, finish, gone,
-  nextAsk, nextDeadline, noEvidence, observe, restoreWrites, sentTo, setDraft, settle, shownSend, targetKey, tooLong,
-  type Evidence, type Sent, type Target, type Writes,
+  nextAsk, nextDeadline, noEvidence, observe, restoreWrites, sendWrite, sentTo, setDraft, settle, shownSend, targetKey,
+  tooLong, writeTo, type Evidence, type Sent, type Target, type Writes,
 } from "./writes";
 
 const lead: AgentRow = {
@@ -414,6 +414,73 @@ describe("restoreWrites", () => {
     for (const bad of [{ name: "choose" }, { name: "choose", digit: 0 }, { name: "jump" }, "next"]) {
       expect(restoreWrites(saved(bad)).sent["answer pj-lead"]?.target, JSON.stringify(bad)).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
     }
+  });
+
+  describe("a go action's send", () => {
+    const goTarget = { kind: "answer", agent: "pj-lead", keys: [], action: { name: "go", step: 3 } };
+    const saved = (p: Record<string, unknown> = {}) => ({
+      sent: { "answer pj-lead": { target: goTarget, text: "", callId: "g", state: "pending", reply: "", code: "", why: "", at: 0, ...p } },
+    });
+    // retried is the restored send of p retried on the v1 routes, serve answering body: the bodies posted and the
+    // writes after the answer.
+    async function retried(p: Record<string, unknown>, body: unknown) {
+      const posted: unknown[] = [];
+      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
+        posted.push(JSON.parse(String(init.body)));
+        return new Response(JSON.stringify(body), { status: 200 });
+      }));
+      let w = restoreWrites(saved(p));
+      const s = w.sent["answer pj-lead"];
+      expect(s?.state, "precondition: it comes back indeterminate").toBe("indeterminate");
+      await sendWrite(() => w, (n) => (w = n), writeTo(createClient(), "pj"), s!.target, s!.text, s!.callId);
+      return { posted, w };
+    }
+
+    it("saved pending: comes back indeterminate with its action and step", () => {
+      const s = restoreWrites(saved()).sent["answer pj-lead"];
+      expect(s?.state).toBe("indeterminate");
+      expect(s?.target).toEqual(goTarget);
+    });
+
+    it("saved indeterminate: Ask again goes through answerAction with the step and the same call id", async () => {
+      const { posted, w } = await retried({ state: "indeterminate", code: "indeterminate" }, { state: "done", why: "" });
+      expect(posted).toEqual([{ project: "pj", agent: "pj-lead", call_id: "g", action: "go", step: 3 }]);
+      expect(w.sent["answer pj-lead"]?.state).toBe("done");
+      expect(w.sent["answer pj-lead"]?.target).toEqual(goTarget);
+    });
+
+    it("saved done: comes back done with its action and step", () => {
+      const s = restoreWrites(saved({ state: "done", at: 5000 })).sent["answer pj-lead"];
+      expect(s?.state).toBe("done");
+      expect(s?.at).toBe(5000);
+      expect(s?.target).toEqual(goTarget);
+    });
+
+    it("a partial reply after the retry keeps partial: serve's why as the reply, code partial, the action kept", async () => {
+      const { posted, w } = await retried({}, { state: "partial", why: "the dialog changed after 1 key" });
+      expect(posted, "precondition: the retry went as the go action").toEqual([{ project: "pj", agent: "pj-lead", call_id: "g", action: "go", step: 3 }]);
+      const s = w.sent["answer pj-lead"];
+      expect(s?.state).toBe("done");
+      expect(s?.code).toBe("partial");
+      expect(s?.reply).toBe("the dialog changed after 1 key");
+      expect(s?.target).toEqual(goTarget);
+    });
+
+    it("a step that is no positive integer: the send and its draft are dropped, never kept as keys alone", () => {
+      const keys = { target: { kind: "answer", agent: "pj-l1", keys: ["1"] }, text: "", callId: "k", state: "pending", reply: "", code: "", why: "", at: 0 };
+      for (const action of [{ name: "go" }, { name: "go", step: 0 }, { name: "go", step: -2 }, { name: "go", step: 1.5 }, { name: "go", step: "3" }]) {
+        const target = { ...goTarget, action };
+        const w = restoreWrites({
+          sent: { ...saved({ target }).sent, "answer pj-l1": keys },
+          drafts: { "answer pj-lead": { target, text: "mine" } },
+        });
+        expect(w.sent["answer pj-l1"], `precondition: a keys send beside it restores (${JSON.stringify(action)})`).toBeDefined();
+        expect(w.sent["answer pj-lead"], JSON.stringify(action)).toBeUndefined();
+        expect(w.drafts["answer pj-lead"], JSON.stringify(action)).toBeUndefined();
+      }
+      expect(restoreWrites(saved({ target: { ...goTarget, action: { name: "go", step: 1 } } })).sent["answer pj-lead"]?.target,
+        "step 1 is valid").toEqual({ ...goTarget, action: { name: "go", step: 1 } });
+    });
   });
 
   it("a value that is not saved writes is an empty set", () => {
