@@ -9,9 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/testkit"
 )
@@ -220,37 +218,118 @@ func TestQuestionAskedFromTheWeb(t *testing.T) {
 	}
 }
 
-// Serve keeps the questions it holds in its state file (mode 0600): a restarted serve holds the question again for the
-// pane still blocked at it. One the pane left while serve was down is dropped at the first sweep (it ended in the
-// terminal), and the file goes with the last question.
-func TestQuestionAcrossARestart(t *testing.T) {
+// Serve holds questions in memory only: a restarted serve holds none for the pane still blocked at it (the keys face
+// answers it), no stale question shows at a later dialog, nothing says it ended, and no state file is written.
+func TestQuestionNoneAcrossARestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := promptRig(t, nil)
 		q := colours("toolu_1")
 		r.mustHold(q)
 		r.revIs("blocked")
-		file := project.QuestionsFile(r.p.Root)
-		fi, err := os.Stat(file)
-		if err != nil || fi.Mode().Perm() != 0o600 {
-			t.Fatalf("the state file: %v, %v; want it, mode 0600", fi, err)
+		if got := r.revQuestion(); !reflect.DeepEqual(got, q) {
+			t.Fatalf("precondition: blocked, the entry carries %+v; want %+v", got, q)
+		}
+		file := filepath.Join(r.p.Root, ".obor", "state", "questions.json")
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Errorf("a question held: the state file %s: %v; want none", file, err)
 		}
 		r.stop()
 		r.start()
-		r.waitFor("the question held again", func() bool { return reflect.DeepEqual(r.revQuestion(), q) })
-		r.stop()
-		r.setPane("w1:p6", func(p *port.Pane) { p.Status = "idle" }) // answered in the terminal while serve was down
-		r.start()
-		r.waitFor("pj-rev idle", func() bool { a, _ := r.revEntry(); return a.Status == "idle" })
-		r.askedIs("toolu_1", wire.EndedTerminal)
-		r.revIs("blocked")
+		r.waitFor("pj-rev blocked", func() bool { a, ok := r.revEntry(); return ok && a.Status == "blocked" })
+		r.passes()
 		if got := r.revQuestion(); got != nil {
-			t.Errorf("a stale question after the restart: the entry carries %+v; want none", got)
+			t.Errorf("after the restart, the dialog still up: the entry carries %+v; want none", got)
+		}
+		r.revIs("idle")
+		r.revIs("blocked") // a later dialog
+		r.passes()
+		if got := r.revQuestion(); got != nil {
+			t.Errorf("a later dialog: the entry carries %+v; want none", got)
+		}
+		if a, _ := r.revEntry(); a.Asked != nil {
+			t.Errorf("a question serve did not hold across the restart: the entry says it ended: %+v", a.Asked)
 		}
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
-			t.Errorf("the state file with no question held: %v; want none", err)
+			t.Errorf("the state file %s: %v; want none", file, err)
 		}
 	})
+}
+
+// A lost terminal stream drops every held question and its proof: back on the stream with the pane blocked at another
+// question's last step (OpenCode's Submit page, which lists no texts: only a proof made before the loss would match it),
+// the entry carries no question and no proof, so the row offers none.
+func TestQuestionDroppedOnALostStream(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
+		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+		if got := r.revQuestion(); got == nil || got.ID != "call_1" {
+			t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
+		}
+		// While the stream is down, call_1 is answered and another question's dialog reaches its Submit page.
+		r.tt.SetFrames("w1:p6", probeFrame(t, "opencode-keys-7-tab.txt", ""))
+		n := strings.Count(r.out.String(), "subscribed again")
+		r.endStream()
+		r.waitFor("back on the stream", func() bool { return strings.Count(r.out.String(), "subscribed again") > n })
+		r.passes()
+		a, _ := r.revEntry()
+		if a.Status != "blocked" {
+			t.Fatalf("precondition: back on the stream, pj-rev reads %q; want blocked", a.Status)
+		}
+		if a.Question != nil || a.QuestionShown {
+			t.Errorf("back on the stream at another question's Submit page: the entry carries %+v, question_shown %v; "+
+				"want none, false", a.Question, a.QuestionShown)
+		}
+		if a.Asked != nil {
+			t.Errorf("a question dropped on the lost stream: the entry says it ended: %+v", a.Asked)
+		}
+	})
+}
+
+// The screen check reads again on each pass while the pane stays blocked and the proof is not yet made: a first read
+// with no question on the screen (the dialog not drawn yet) is "not yet", one log line; OpenCode's dialog drawn later is
+// proven on a later pass, and its Submit page keeps the proof (the row's). Claude's Review after the proof keeps the
+// question and the proof.
+func TestQuestionProofRetried(t *testing.T) {
+	t.Parallel()
+	const line = "question q_1 of pj-rev: pane w1:p6 is blocked, but its screen shows none of it"
+	for _, c := range []struct {
+		kind, first, open, last string
+		lines                   int
+	}{
+		{"opencode", "opencode-keys-8-enter2.txt", "opencode-keys-0-open.txt", "opencode-keys-7-tab.txt", 1},
+		{"claude", "claude-keys-0-open.txt", "claude-keys-0-open.txt", "claude-keys-6-enter.txt", 0},
+	} {
+		t.Run(c.kind, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, colourFruits("q_1"), probeFrame(t, c.first, ""))
+				r.passes()
+				r.passes()
+				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || a.QuestionShown != (c.first == c.open) {
+					t.Fatalf("precondition: the first read, the entry carries %+v, question_shown %v; want q_1, %v",
+						a.Question, a.QuestionShown, c.first == c.open)
+				}
+				r.tt.SetFrames("w1:p6", probeFrame(t, c.open, ""))
+				r.passes()
+				r.passes()
+				if a, _ := r.revEntry(); !a.QuestionShown {
+					t.Errorf("its dialog drawn: question_shown false; want true (proven on a later pass)")
+				}
+				r.tt.SetFrames("w1:p6", probeFrame(t, c.last, ""))
+				r.passes()
+				r.passes()
+				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || !a.QuestionShown {
+					t.Errorf("its last step: the entry carries %+v, question_shown %v; want q_1, true", a.Question,
+						a.QuestionShown)
+				}
+				if n := strings.Count(r.out.String(), line); n != c.lines {
+					t.Errorf("serve log has %d lines %q; want %d:\n%s", n, line, c.lines, r.out.String())
+				}
+			})
+		})
+	}
 }
 
 // A question serve holds for a blocked pane whose screen shows none of it is one line in serve's log naming what the
@@ -350,84 +429,6 @@ func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
 			})
 		})
 	}
-}
-
-// heldUnseen fails unless serve's state file holds pj-rev's question id with its pane not yet seen blocked.
-func (r *loopRig) heldUnseen(id string) {
-	r.t.Helper()
-	b, err := os.ReadFile(project.QuestionsFile(r.p.Root))
-	if err != nil || !strings.Contains(string(b), id) || strings.Contains(string(b), `"seen"`) {
-		r.t.Fatalf("precondition: the state file holds %s unseen: %s, %v", id, b, err)
-	}
-}
-
-// A question the state file kept unseen (its hook posted it, its pane never seen blocked) is restored only when the
-// first screen read of its pane after the restart shows one of its questions. Its pane idle (the dialog closed while
-// serve was down): it is dropped with one log line, and a later unrelated dialog shows no old question on the entry or
-// in the owner's toast, and nothing ended. Its dialog up: it is held and shown, proven on the screen.
-func TestQuestionRestoredUnseen(t *testing.T) {
-	t.Parallel()
-	const dropped = "question toolu_1 of pj-rev: serve's state file kept it unseen, and pane w1:p6's screen shows none " +
-		"of its questions: dropped"
-	permission, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs",
-		"claude-herdr-permission.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Run("its pane idle, then an unrelated dialog", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := promptRig(t, nil)
-			r.revIs("working")
-			r.mustHold(colourFruits("toolu_1"))
-			r.heldUnseen("toolu_1")
-			r.stop()
-			r.setPane("w1:p6", func(p *port.Pane) { p.Status = "idle" }) // dismissed while serve was down
-			r.start()
-			r.passes()
-			if n := strings.Count(r.out.String(), dropped); n != 1 {
-				t.Errorf("serve log has %d lines %q; want 1:\n%s", n, dropped, r.out.String())
-			}
-			r.tt.SetFrames("w1:p6", testkit.Frame{Screen: string(permission)})
-			r.revIs("blocked")
-			r.passes()
-			if got := r.revQuestion(); got != nil {
-				t.Errorf("an unrelated dialog: the entry carries %+v; want none", got)
-			}
-			for _, n := range r.notifications() {
-				if strings.Contains(n.Body, "Which colour") || strings.Contains(n.Title, "Which colour") {
-					t.Errorf("an unrelated dialog: the toast %+v carries the old question", n)
-				}
-			}
-			if a, _ := r.revEntry(); a.Asked != nil {
-				t.Errorf("a dropped question: the entry says it ended: %+v", a.Asked)
-			}
-			if _, err := os.Stat(project.QuestionsFile(r.p.Root)); !os.IsNotExist(err) {
-				t.Errorf("the state file with no question held: %v; want none", err)
-			}
-		})
-	})
-	t.Run("its dialog up", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := promptRig(t, nil)
-			r.revIs("working")
-			q := colourFruits("toolu_1")
-			r.mustHold(q)
-			r.heldUnseen("toolu_1")
-			r.stop()
-			r.tt.SetFrames("w1:p6", probeFrame(t, "claude-keys-0-open.txt", ""))
-			r.setPane("w1:p6", func(p *port.Pane) { p.Status = "blocked" }) // the dialog drew while serve was down
-			r.start()
-			r.waitFor("the question held again", func() bool { return reflect.DeepEqual(r.revQuestion(), q) })
-			if a, _ := r.revEntry(); !a.QuestionShown {
-				t.Errorf("restored by its screen: the entry's question_shown false; want true")
-			}
-			if strings.Contains(r.out.String(), dropped) {
-				t.Errorf("serve log drops it:\n%s", r.out.String())
-			}
-		})
-	})
 }
 
 // The entry's question_shown says serve's screen read showed one of the held question's question steps while the pane

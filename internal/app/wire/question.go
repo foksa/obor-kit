@@ -86,9 +86,9 @@ type QuestionEnd struct {
 
 // QuestionReq is an agent's question hook (obor hook question): the envelope's agent, in session Session (the CLI's
 // session id: serve holds the question only for the agent's current recorded session), is about to show Question.
-// Serve holds it for the agent (never in the event log; its state file keeps it across a restart), keyed by its id,
-// until the agent answers it, its turn begins or ends, its session starts, its pane goes or a newer question replaces
-// it; its status entry carries it while its pane is blocked (AgentStatus.Question), and how it ended for AskedFor after
+// Serve holds it for the agent in memory only (never in the event log), keyed by its id, until the agent answers it,
+// its turn begins or ends, its session starts, its pane goes, a newer question replaces it, serve restarts or its
+// terminal stream is lost (the last two keep no end); its status entry carries it while its pane is blocked (AgentStatus.Question), and how it ended for AskedFor after
 // (AgentStatus.Asked). Reply: HELD <agent> <id>; refused: no agent, no question, no served
 // project, a session that is not the agent's current one, an agent no pane proves.
 type QuestionReq struct {
