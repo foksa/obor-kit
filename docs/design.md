@@ -928,6 +928,12 @@ and tests have one split, not tiers.
   (`check_web`, `check_release`, `check_readers`), and `merge.by_path.guard` covers the rest. The
   Go-specific residue is the project's: `lanes.env`, `checks.output.failed_test`/`failed_package`, `merge.retest`,
   the Makefile.
+- **The page's own suites run in the gate** (obor-kit). `check_web` runs the page's Go tests and then `make web-test`
+  (svelte-check and Vitest) against `web/node_modules` linked from one machine-level copy per
+  `web/package-lock.json` (`scripts/web-deps`): `make web-deps` builds the copy with `npm ci --ignore-scripts` once per
+  lockfile (the network, outside the check), so a gate worktree links it instead of running npm ci. A lockfile with no
+  prepared copy is the script's SKIP line and runs no page suite: never a red. The nightly's non-gating `web_e2e`
+  command runs the page's browser suite (`make web-e2e`), from the same copy.
 
 ## Stable channel (owner 2026-10-30)
 Other projects never run obor from this repo's main checkout (every merge here would change their live tooling).

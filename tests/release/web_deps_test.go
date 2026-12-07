@@ -1,0 +1,269 @@
+//go:build release
+
+package release
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"obor/internal/testkit"
+)
+
+// scripts/web-deps gives a gate worktree the page's node_modules from one machine-level copy per
+// web/package-lock.json: check-web and web-e2e link it and never run npm ci, the copy is prepared once with it. A
+// lockfile with no copy is the script's SKIP line and exit 3, never a red. The tests below run the script and the two
+// make targets on a kit copy with a stub npm, whose argv they log.
+
+// webDepsKit makes dir a kit copy whose page targets can run (writeKit: the tree's Makefile, fake go, scripts/web-deps
+// and a web/ lockfile) and puts a stub npm first on PATH, whose argv goes to the returned log.
+func webDepsKit(t *testing.T, npmBody string) (dir, npmLog string) {
+	t.Helper()
+	dir = testkit.Dir(t)
+	writeKit(t, dir)
+	npmLog = filepath.Join(dir, "npm.log")
+	writeExec(t, filepath.Join(dir, "stub", "npm"),
+		"#!/bin/bash\nprintf '%s %s\\n' \"$PWD\" \"$*\" >> \""+npmLog+"\"\n"+npmBody)
+	return dir, npmLog
+}
+
+// npmRan is the stub npm's log, "" when it never ran.
+func npmRan(t *testing.T, log string) string {
+	t.Helper()
+	b, err := os.ReadFile(log)
+	if err != nil {
+		return ""
+	}
+	return string(b)
+}
+
+// webDepsHash is the lockfile's hash, the name scripts/web-deps keys the copy by.
+func webDepsHash(t *testing.T, dir string) string {
+	t.Helper()
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(readFile(t, filepath.Join(dir, "web", "package-lock.json")))))
+}
+
+// prepareCopy makes the machine's copy for hash by hand (no npm), under cache, and returns it.
+func prepareCopy(t *testing.T, cache, hash string) string {
+	t.Helper()
+	copy := filepath.Join(cache, "obor", "web-node_modules", hash)
+	writeFile(t, filepath.Join(copy, ".bin", "vitest"), "#!/bin/sh\n")
+	return copy
+}
+
+// webDepsEnv is the environment of a page command: the test process's make variables stripped, the stub npm first on
+// PATH, and the cache under the test's own dir (never the developer's).
+func webDepsEnv(dir, cache string) []string {
+	env := plainMakeEnv()
+	env = append(env, "PATH="+filepath.Join(dir, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"XDG_CACHE_HOME="+cache)
+	return env
+}
+
+// shWebDeps runs `sh scripts/web-deps <arg>` in dir; it returns the output and the exit code.
+func shWebDeps(t *testing.T, dir, cache, arg string) (string, int) {
+	t.Helper()
+	cmd := exec.Command("sh", "scripts/web-deps", arg)
+	cmd.Dir = dir
+	cmd.Env = webDepsEnv(dir, cache)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return string(out), 0
+	}
+	if e, ok := err.(*exec.ExitError); ok {
+		return string(out), e.ExitCode()
+	}
+	t.Fatalf("sh scripts/web-deps %s: %v\n%s", arg, err, out)
+	return "", 0
+}
+
+// webDepsMake runs `make -s -C dir <target> GO=dir/bin/go` with the stub npm first on PATH.
+func webDepsMake(t *testing.T, dir, cache, target string) (string, error) {
+	t.Helper()
+	cmd := exec.Command("make", "-s", "-C", dir, target, "GO="+filepath.Join(dir, "bin", "go"))
+	cmd.Env = webDepsEnv(dir, cache)
+	out, err := cmd.CombinedOutput()
+	return string(out), err
+}
+
+// prepare installs one copy per lockfile (npm ci --ignore-scripts) under the user cache dir and links it into the
+// worktree; a copy that exists runs no second npm, and a new lockfile makes the old link stale (link says there is no
+// copy for it, never runs the old one).
+func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
+	t.Parallel()
+	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
+	cache := filepath.Join(dir, "cache")
+	hash := webDepsHash(t, dir)
+	copy := filepath.Join(cache, "obor", "web-node_modules", hash)
+
+	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
+		t.Fatalf("prepare: exit %d\n%s", code, out)
+	}
+	if got := readFile(t, filepath.Join(copy, ".bin", "marker")); got != "" {
+		t.Errorf("the copy %s was not made from npm's node_modules: %q", copy, got)
+	}
+	if log := readFile(t, npmLog); !strings.Contains(log, "ci --ignore-scripts --no-audit --no-fund") {
+		t.Errorf("prepare ran npm %q, want npm ci --ignore-scripts", log)
+	}
+
+	// One prepare per lockfile: the copy is there, so no second npm ci.
+	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
+		t.Fatalf("a second prepare: exit %d\n%s", code, out)
+	}
+	if log := readFile(t, npmLog); strings.Count(log, "ci ") != 1 {
+		t.Errorf("a second prepare ran npm ci again: %q", log)
+	}
+
+	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, out)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Errorf("web/node_modules links to %q (%v), want %q", target, err, copy)
+	}
+
+	// A new lockfile has no copy: the stale link to the old copy gives way, and the line is a skip, not a red.
+	writeFile(t, filepath.Join(dir, "web", "package-lock.json"), "{\"lockfileVersion\": 3, \"changed\": true}\n")
+	newHash := fmt.Sprintf("%x", sha256.Sum256([]byte("{\"lockfileVersion\": 3, \"changed\": true}\n")))
+	out, code := shWebDeps(t, dir, cache, "link")
+	if code != 3 {
+		t.Fatalf("link for a lockfile with no copy: exit %d, want 3 (skip)\n%s", code, out)
+	}
+	if want := "SKIP web-deps: no prepared web/node_modules for lockfile " + newHash +
+		" (run make web-deps once, with the network)\n"; out != want {
+		t.Errorf("the skip line = %q, want %q", out, want)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "web", "node_modules")); !os.IsNotExist(err) {
+		t.Errorf("web/node_modules still links to the old lockfile's copy: %v", err)
+	}
+}
+
+// make web-deps is the one command a person runs for a lockfile with no copy: it prepares the machine's copy (npm ci)
+// and links it into the worktree.
+func TestMakeWebDepsPreparesAndLinks(t *testing.T) {
+	t.Parallel()
+	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
+	cache := filepath.Join(dir, "cache")
+
+	if out, err := webDepsMake(t, dir, cache, "web-deps"); err != nil {
+		t.Fatalf("make web-deps: %v\n%s", err, out)
+	}
+	copy := filepath.Join(cache, "obor", "web-node_modules", webDepsHash(t, dir))
+	if got := readFile(t, filepath.Join(copy, ".bin", "marker")); got != "" {
+		t.Errorf("make web-deps did not prepare the copy %s: %q", copy, got)
+	}
+	if log := readFile(t, npmLog); !strings.Contains(log, "ci --ignore-scripts") {
+		t.Errorf("make web-deps ran npm %q, want npm ci --ignore-scripts", log)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Errorf("web/node_modules links to %q (%v), want %q", target, err, copy)
+	}
+}
+
+// A gate worktree never runs npm ci: with no prepared copy for the lockfile, check-web prints the skip line and stays
+// green, and Vitest (npm) does not run at all.
+func TestCheckWebSkipsWithoutAPreparedCopy(t *testing.T) {
+	t.Parallel()
+	dir, npmLog := webDepsKit(t, "exit 1\n")
+	cache := filepath.Join(dir, "cache")
+	out, err := webDepsMake(t, dir, cache, "check-web")
+	if err != nil {
+		t.Fatalf("check-web with no prepared copy is red: %v\n%s", err, out)
+	}
+	if want := "SKIP web-deps: no prepared web/node_modules for lockfile " + webDepsHash(t, dir); !strings.Contains(out, want) {
+		t.Errorf("check-web printed no skip line %q:\n%s", want, out)
+	}
+	if log := npmRan(t, npmLog); log != "" {
+		t.Errorf("check-web ran npm with no prepared copy: %q", log)
+	}
+	if _, err := os.Lstat(filepath.Join(dir, "web", "node_modules")); !os.IsNotExist(err) {
+		t.Errorf("check-web left a web/node_modules with no prepared copy: %v", err)
+	}
+}
+
+// With a prepared copy, check-web links it into the worktree and runs the page's own suite (svelte-check, then
+// Vitest): a failing case reddens the check with its line.
+func TestCheckWebRunsThePageSuiteFromThePreparedCopy(t *testing.T) {
+	t.Parallel()
+	// svelte-check passes, Vitest finds the broken case.
+	dir, npmLog := webDepsKit(t, "case \"$*\" in test) echo 'FAIL web/src/lib/x.test.ts > x'; exit 1 ;; esac\n")
+	cache := filepath.Join(dir, "cache")
+	copy := prepareCopy(t, cache, webDepsHash(t, dir))
+
+	out, err := webDepsMake(t, dir, cache, "check-web")
+	if err == nil {
+		t.Fatalf("check-web is green while Vitest fails:\n%s", out)
+	}
+	if !strings.Contains(out, "FAIL web-test") {
+		t.Errorf("check-web's red names no failing suite:\n%s", out)
+	}
+	if log := readFile(t, npmLog); !strings.Contains(log, "run check") || !strings.Contains(log, "test") {
+		t.Errorf("check-web ran npm %q, want svelte-check then Vitest", log)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Errorf("web/node_modules links to %q (%v), want the prepared copy %q", target, err, copy)
+	}
+}
+
+// web-e2e (the nightly's web_e2e) runs the browser suite from the same copy, and a lockfile with no copy is its skip
+// line and exit 0, never a red.
+func TestWebE2ERunsFromThePreparedCopyOrSkips(t *testing.T) {
+	t.Parallel()
+	dir, npmLog := webDepsKit(t, "exit 0\n")
+	cache := filepath.Join(dir, "cache")
+
+	out, err := webDepsMake(t, dir, cache, "web-e2e")
+	if err != nil {
+		t.Fatalf("web-e2e with no prepared copy is red: %v\n%s", err, out)
+	}
+	if !strings.Contains(out, "SKIP web-deps: no prepared web/node_modules") {
+		t.Errorf("web-e2e printed no skip line:\n%s", out)
+	}
+	if log := npmRan(t, npmLog); log != "" {
+		t.Errorf("web-e2e ran npm with no prepared copy: %q", log)
+	}
+
+	prepareCopy(t, cache, webDepsHash(t, dir))
+	if out, err := webDepsMake(t, dir, cache, "web-e2e"); err != nil {
+		t.Fatalf("web-e2e with a prepared copy: %v\n%s", err, out)
+	}
+	if log := readFile(t, npmLog); !strings.Contains(log, "run e2e") {
+		t.Errorf("web-e2e ran npm %q, want npm run e2e", log)
+	}
+}
+
+// The kit's own nightly runs the page's browser suite: commands.web_e2e is the web-e2e target, and nightly.also_run
+// names it (validate refuses a name that is no command, never one the nightly does not run).
+func TestWebE2EIsANightlyCommand(t *testing.T) {
+	t.Parallel()
+	var cfg struct {
+		Nightly struct {
+			AlsoRun []string `json:"also_run"`
+		} `json:"nightly"`
+		Commands map[string]struct {
+			Cmd     string `json:"cmd"`
+			Timeout int    `json:"timeout"`
+		} `json:"commands"`
+	}
+	if err := json.Unmarshal(treeFile(t, ".obor/config.json"), &cfg); err != nil {
+		t.Fatalf(".obor/config.json: %v", err)
+	}
+	c, ok := cfg.Commands["web_e2e"]
+	if !ok {
+		t.Fatal("precondition: .obor/config.json defines commands.web_e2e")
+	}
+	if c.Cmd != "make -s web-e2e" {
+		t.Errorf("commands.web_e2e.cmd = %q, want make -s web-e2e", c.Cmd)
+	}
+	if c.Timeout <= 0 {
+		t.Errorf("commands.web_e2e has no timeout (a browser suite starts Chrome)")
+	}
+	if !slices.Contains(cfg.Nightly.AlsoRun, "web_e2e") {
+		t.Errorf("nightly.also_run = %q, want web_e2e in it", cfg.Nightly.AlsoRun)
+	}
+}

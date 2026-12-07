@@ -1,8 +1,8 @@
 # obor (Go). `make build` → dist/obor (OUT elsewhere), `make test` → go test ./..., `make check` → the merge gate (commands.check),
 # `make check-affected` → its per-merge tier (commands.check_affected), `make check-compile` → the merge slot's
 # compile tier (commands.compile), `make check-retest` → a red lane test's failing tests once more
-# (commands.retest), `make check-web` →
-# the page's Go side (merge.classes "web"), `make check-release` → the
+# (commands.retest), `make check-web` → the page's checks (merge.classes "web"), `make web-deps` → the page's
+# node_modules from one machine-level copy per lockfile, `make check-release` → the
 # kit's own release tooling (the Makefile, scripts/, install.sh; tests/release),
 # `make check-budget` → the nightly test budget (tests/budget),
 # `make check-race` → the nightly's non-gating race line (commands.race),
@@ -47,7 +47,7 @@ GOARCH_LIST := arm64 amd64
 # (plugin.Local), not shipped as their own binaries.
 RELEASE_BINARIES := obor
 
-.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release ship publish clean web web-dev web-test web-e2e web-skill
+.PHONY: build test conformance conformance-live trim-go-cache check check-affected check-compile check-retest check-race check-web check-release check-budget vulncheck deadcode deps upgrade-check release ship publish clean web web-dev web-deps web-test web-e2e web-skill
 
 # build writes OUT (obor; the kit's kinds are linked into it).
 build:
@@ -225,21 +225,27 @@ check-race:
 	f=$$(printf '%s\n' "$$out" | grep -c "^FAIL	" || true); \
 	echo "race: $$n data race report(s), $$f package(s) with failing tests under -race"; test "$$n" = 0
 
-# check-web: the Go side of the page (merge.classes "web"), with GO_CACHE as the other lane checks (the slot's
-# check-compile compiled the commit). `go test ./internal/web` is
-# TestDistFresh (the committed internal/web/dist was built from web/ as it is now), types_test (web/src/client/types.ts
-# against the JSON the page reads) and TestPageIsEmbedded (the embedded build). The page's own suite — make web-test:
-# svelte-check and Vitest — needs web/node_modules, which only `make web` (npm ci, network) creates and no gate worktree
-# has: a lane that touches web/ runs `make web` (that suite runs there, and dist is rebuilt) and the gate proves dist is
-# the build of web/ as committed.
+# check-web (merge.classes "web"): the page's checks, with GO_CACHE as the other lane checks (the slot's
+# check-compile compiled the commit). `go test ./internal/web` is the page's Go side: TestDistFresh (the committed
+# internal/web/dist was built from web/ as it is now), types_test (web/src/client/types.ts against the JSON the page
+# reads) and TestPageIsEmbedded (the embedded build). Then the page's own suite — make web-test: svelte-check and
+# Vitest — runs against web/node_modules linked from the machine's one prepared copy for web/package-lock.json
+# (scripts/web-deps; `make web-deps` builds the copy once per lockfile, with the network). A gate worktree never ran
+# npm ci, so a lockfile with no prepared copy is the script's SKIP line and the suite does not run: never a red.
 check-web:
 	@$(GO_CACHE); \
 	rc=0; out=$$($(GO) test -count=1 -tags integration $${CHECK_CPUS:+-p $$CHECK_CPUS} ./internal/web 2>&1) || rc=$$?; printf '%s\n' "$$out" >&2; \
 	n=$$(printf '%s\n' "$$out" | grep -c '^ok' || true); f=$$(printf '%s\n' "$$out" | grep -c '^FAIL[[:space:]]' || true); \
-	echo "go test: $$n pass, $$f fail"; test "$$rc" = 0 || exit "$$rc"
+	echo "go test: $$n pass, $$f fail"; test "$$rc" = 0 || exit "$$rc"; \
+	sh scripts/web-deps link; d=$$?; \
+	case $$d in \
+	  0) $(MAKE) -s web-test || { echo "FAIL web-test"; exit 1; }; echo "web-test: check and Vitest OK" ;; \
+	  3) ;; \
+	  *) echo "FAIL web-deps exited $$d"; exit "$$d" ;; \
+	esac
 
 # check-release: obor-kit's own release tooling (merge.classes "release"): the Makefile's check, release and publish
-# targets, scripts/release, scripts/ship, scripts/publish
+# targets and its page targets (scripts/web-deps), scripts/release, scripts/ship, scripts/publish
 # and install.sh, each against fixture repos in a temp dir (tests/release, beside tests/upgrade). A change to what they
 # test (merge.classes "release": Makefile, scripts/**, install.sh, RELEASING.md, .claude-plugin/marketplace.json,
 # tests/release/**) runs them; tests/release is behind `//go:build release`, so the merge's `go test ./...` leaves it out
@@ -350,25 +356,41 @@ clean:
 	rm -rf dist
 
 # web builds obor web's page (web/, Svelte) into internal/web/dist, which the binary embeds: run it before every
-# commit that touches web/ and commit dist/ with it (internal/web's TestDistFresh fails on a stale build). It needs
-# Node and the network for npm ci; make check and make release never call it (the gate has no network).
-web:
-	cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run check && npm test && npm run build
+# commit that touches web/ and commit dist/ with it (internal/web's TestDistFresh fails on a stale build). web-deps
+# prepares the machine's node_modules copy for this lockfile with npm ci --ignore-scripts (the one command that uses the
+# network; a warm npm cache needs none) and links it into web/.
+web: web-deps
+	cd web && npm run check && npm test && npm run build
 
 # web-dev serves the page from web/ with hot reload on http://127.0.0.1:5173, its /api proxied to a running obor web
-# (OBOR_WEB, default http://127.0.0.1:8787).
-web-dev:
-	cd web && npm ci --ignore-scripts --no-audit --no-fund && npm run dev
+# (OBOR_WEB, default http://127.0.0.1:8787). It needs web-deps as `make web` does.
+web-dev: web-deps
+	cd web && npm run dev
 
-# web-test is the page's own tests (Vitest) and type check.
+# web-deps prepares the machine's one web/node_modules copy for web/package-lock.json (scripts/web-deps prepare: npm ci
+# --ignore-scripts, the network once per lockfile) and links it into this worktree's web/. check-web and web-e2e link it
+# themselves; a lockfile with no prepared copy is a SKIP line, never a red.
+web-deps:
+	@sh scripts/web-deps prepare
+	@sh scripts/web-deps link
+
+# web-test is the page's own tests (Vitest) and type check, in a worktree whose web/node_modules is in place (check-web
+# links it; make web-deps prepares it).
 web-test:
 	cd web && npm run check && npm test
 
-# web-e2e is the page's browser tests (web/e2e, Playwright in the installed Chrome, after make web): the built page
-# (internal/web/dist) and obor web's handlers with serve and the terminal scripted (internal/web/e2e_test.go, built
-# behind the e2e tag by web/e2e/setup.ts). Not part of any gate.
+# web-e2e is the page's browser tests (web/e2e, Playwright in the installed Chrome, after the page is built): the built
+# page (internal/web/dist) and obor web's handlers with serve and the terminal scripted (internal/web/e2e_test.go, built
+# behind the e2e tag by web/e2e/setup.ts). web/node_modules comes from scripts/web-deps link; a lockfile with no
+# prepared copy is that script's SKIP line, not a red. The nightly runs it (commands.web_e2e, a non-gating
+# nightly.also_run command).
 web-e2e:
-	cd web && GO="$(GO)" npm run e2e
+	@sh scripts/web-deps link; d=$$?; \
+	case $$d in \
+	  0) cd web && GO="$(GO)" npm run e2e ;; \
+	  3) ;; \
+	  *) echo "FAIL web-deps exited $$d"; exit "$$d" ;; \
+	esac
 
 # web-skill copies the ui-sdk skill of the installed @ui-sdk/core (web/node_modules, after make web) into
 # .agents/skills/ui-sdk: run it after a version bump of the @ui-sdk pins and commit the skill with them.

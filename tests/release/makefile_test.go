@@ -52,11 +52,15 @@ esac
 
 // writeKit makes dir a kit copy for `make build`: the tree's Makefile, VERSION 1.2.3 and a fake go at dir/bin/go that
 // logs its argv to dir/go.log and answers the affected list (`go run ./tools/affected`) with one package. dir/bin goes
-// first on PATH, so a test can stub git there too.
+// first on PATH, so a test can stub git there too. The tree's scripts/web-deps and a web/ lockfile are there too, so
+// check-web reaches its link step (no copy under the test's cache: its skip line).
 func writeKit(t *testing.T, dir string) {
 	t.Helper()
 	writeFile(t, filepath.Join(dir, "Makefile"), string(treeFile(t, "Makefile")))
 	writeFile(t, filepath.Join(dir, "VERSION"), "1.2.3\n")
+	writeFile(t, filepath.Join(dir, "scripts", "web-deps"), string(treeFile(t, "scripts/web-deps")))
+	writeFile(t, filepath.Join(dir, "web", "package.json"), "{}\n")
+	writeFile(t, filepath.Join(dir, "web", "package-lock.json"), "{\"lockfileVersion\": 3}\n")
 	writeExec(t, filepath.Join(dir, "bin", "go"), "#!/bin/bash\necho \"$*\" >> \""+filepath.Join(dir, "go.log")+"\"\n"+
 		"case \"$1 $2\" in \"run ./tools/affected\") echo fx/a ;; esac\n")
 }
@@ -329,6 +333,9 @@ func makeCheckTier(t *testing.T, target string, env ...string) (string, []string
 	cmd := exec.Command("make", "-s", "-C", dir, target, "GO="+filepath.Join(dir, "bin", "go"))
 	cmd.Env = append(plainMakeEnv(), "PATH="+filepath.Join(dir, "stub")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	cmd.Env = append(cmd.Env, env...)
+	// The page's targets read the machine's prepared web/node_modules from the user cache dir: a test's cache is its
+	// own, never the developer's.
+	cmd.Env = append(cmd.Env, "XDG_CACHE_HOME="+filepath.Join(dir, "cache"))
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("make %s: %v\n%s", target, err, out)
