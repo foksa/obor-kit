@@ -27,6 +27,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- herdr: a project workspace obor creates keeps herdr's empty first tab ("1", a bare shell) beside the lead tab (seen on tunnel-game 12-07); obor should reuse or close it.
 - (lead live run 12-07) Keys face with no held record (a question open across a serve restart): the Fruit
   multi-select showed no tick boxes until one was ticked, and Submit answers appeared only on the Review step. The walk
   answered correctly (Red; Apple). Check the no-record reader's `multi` before a tick and `submit` from the last question.
