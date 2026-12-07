@@ -86,7 +86,7 @@ type RowQuestionItem struct {
 // chooses and confirms (digits), text with Enter reaches the free-text choice (text: the kind's fact where the screen
 // shows one, never for a lane worker, which takes keys only). With no type both are false: the page shows the keypad.
 // Read, on a stream's status row at a question dialog its kind's reader reads, is the keys face's read of it
-// (agents.DialogRead: steps, step, choices, the actions it takes now, exits; dialogOf); absent where the kind has no
+// (agents.DialogRead: steps, step, choices, multi, the actions it takes now, exits; dialogOf); absent where the kind has no
 // reader (Codex) or the dialog is no question.
 type RowDialog struct {
 	Type   string             `json:"type"`

@@ -246,7 +246,7 @@ func TestQuestionRead(t *testing.T) {
 			Steps: []agents.ReadStep{{}, {Answered: no}}, Step: 2, Choices: []agents.ReadChoice{
 				{Digit: 1, Label: "Apple", Row: agyFruits.Rows[0].Row}, {Digit: 2, Label: "Banana", Row: agyFruits.Rows[1].Row},
 				{Digit: 3, Label: "Cherry", Row: agyFruits.Rows[2].Row},
-				{Digit: 4, Label: "Write-in...", Free: true, Row: agyFruits.Rows[3].Row}},
+				{Digit: 4, Label: "Write-in...", Free: true, Row: agyFruits.Rows[3].Row}}, Multi: true,
 			Actions: []string{"choose", "text", "back", "submit", "go"}, Closing: []string{"text", "submit"}}},
 	} {
 		if got := agents.QuestionRead(c.f, c.seen, c.asked, true); !reflect.DeepEqual(got, c.want) {
@@ -256,6 +256,46 @@ func TestQuestionRead(t *testing.T) {
 	if len(review.Rows) != 2 || review.Rows[1].Label != "Cancel" {
 		t.Errorf("precondition: Claude's review rows %+v, want Submit answers and Cancel", review.Rows)
 	}
+}
+
+// A multi-select with no row ticked and no record (RV-354 #4): the read says multi for Claude's, OpenCode's and agy's,
+// though nothing on its rows tells it from a single choice; a single choice's read and the last step's do not.
+func TestQuestionReadMultiWithNoTickAndNoRecord(t *testing.T) {
+	for _, c := range []struct{ kind, capture string }{
+		{"claude", "claude-multione-0-open.txt"},
+		{"opencode", "opencode-keys-1-2.txt"},
+		{"agy", "agy-multifirst-0-open.txt"},
+	} {
+		seen := capturedRead(t, c.kind, c.capture)
+		if !seen.Multi || seen.Review || ticked(seen) || len(seen.Rows) == 0 {
+			t.Fatalf("precondition: %s reads a multi-select with rows and none ticked: %+v", c.capture, seen)
+		}
+		read := agents.QuestionRead(questionFacts(t, c.kind), seen, nil, true)
+		if !read.Multi {
+			t.Errorf("%s with no record: read multi false, want true", c.capture)
+		}
+		if slices.ContainsFunc(read.Choices, func(ch agents.ReadChoice) bool { return ch.Ticked }) {
+			t.Errorf("%s: the read ticks a choice: %+v", c.capture, read.Choices)
+		}
+	}
+	for _, c := range []struct{ kind, capture string }{
+		{"claude", "claude-keys-0-open.txt"},
+		{"opencode", "opencode-keys-0-open.txt"},
+		{"claude", "claude-keys-6-enter.txt"},
+	} {
+		seen := capturedRead(t, c.kind, c.capture)
+		if seen.Multi {
+			t.Fatalf("precondition: %s reads no multi-select: %+v", c.capture, seen)
+		}
+		if agents.QuestionRead(questionFacts(t, c.kind), seen, nil, true).Multi {
+			t.Errorf("%s with no record: read multi true, want false", c.capture)
+		}
+	}
+}
+
+// ticked: a row of seen is ticked.
+func ticked(seen agents.ScreenQuestion) bool {
+	return slices.ContainsFunc(seen.Rows, func(r agents.QuestionRow) bool { return r.Ticked })
 }
 
 // Every read of every capture places its rows: each numbered row's and exit row's Row is the screen row that draws its
