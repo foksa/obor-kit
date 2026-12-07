@@ -16,11 +16,10 @@ export interface Scripted {
   agent: string;
 }
 
-// Write is one write as serve got it: its method (answer, owner_prompt, ...), the request (an answer's keys, text or
-// action), the step it was taken at and when it arrived (unix ms); and an answer's body as the page posted it (a go
-// action's step).
+// Write is one write as serve got it: its method (answer, owner_prompt, ...; term: typed into the terminal view), the
+// request (an answer's keys, text or action with the step the panel showed; a term write's keys, or its text and
+// whether Enter followed), the step of the script it was taken at and when it arrived (unix ms).
 export interface Write {
-  body?: { action?: string; step?: number; digit?: number };
   method: string;
   req: {
     agent?: string;
@@ -28,7 +27,9 @@ export interface Write {
     text?: string;
     action?: string;
     digit?: number;
+    step?: number;
     source?: string;
+    submit?: boolean;
   };
   step: number;
   at: number;
@@ -41,9 +42,9 @@ export async function scripted(request: APIRequestContext, scenario: string): Pr
   return (await r.json()) as Scripted;
 }
 
-// open opens the agent's console of s in page, on its Screen view.
-export async function open(page: Page, s: Scripted): Promise<void> {
-  await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}/screen`);
+// open opens the agent's console of s in page, on its Screen view (term: its Terminal view).
+export async function open(page: Page, s: Scripted, view: "screen" | "term" = "screen"): Promise<void> {
+  await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}/${view}`);
 }
 
 // record is what s's serve got so far and the script's step.
