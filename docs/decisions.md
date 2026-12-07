@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (lead, reversible, on the deep-dive verdict row 1): **an existing `project.terminal` is read once as
+  the upgrade**: while a project has no recorded terminal kind, the key is its kind, and the first serve start or
+  `obor lead` records it; from then on the caller's terminal rule (owner 12-07) applies. Without it a Rex or hc
+  project upgraded from v0.50 would run on herdr.
 - 2026-12-07 (owner, against the recommendation to build pairing first): **obor web may listen on the Mac's
   Tailscale address, to test** ("Tailscale bind now to test"): `--listen` takes an address in Tailscale's range as
   well as loopback; no login, so every tailnet device gets the page's full control. LAN addresses stay refused.
