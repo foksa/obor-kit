@@ -1,13 +1,14 @@
 <script lang="ts">
   // The terminal view: the agent's pane in a real terminal emulator (ghostty's, compiled to wasm: ghostty-web), fed by
   // obor web's WebSocket of the pane (a first paint, then live bytes) at the pane's own size: on a narrow screen it
-  // scrolls sideways, never scaled. What is typed in it goes to the pane as the bytes a terminal sends; a toggle shows
-  // a key bar of the keys a phone's keyboard lacks (arrows, Tab, Enter, Esc, digits, Space, Ctrl-C). A lost connection
-  // connects again after a pause and starts with a fresh first paint. ghostty-web loads only when the view opens.
+  // scrolls sideways, never scaled. What is typed in it goes to the pane as the bytes a terminal sends, a paste as one
+  // bracketed paste (the pane gets it whole, its newlines no Enter); a toggle shows a key bar of the keys a phone's
+  // keyboard lacks (arrows, Tab, Enter, Esc, digits, Space, Ctrl-C). A lost connection connects again after a pause and
+  // starts with a fresh first paint. ghostty-web loads only when the view opens.
   import { onDestroy, onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
-  import { apply, keyBar, termURL } from "../lib/term";
+  import { apply, framePaste, keyBar, termURL } from "../lib/term";
 
   let { project, agent }: { project: string; agent: string } = $props();
 
@@ -71,6 +72,14 @@
         theme: { background: tok("--sunk"), foreground: tok("--fg"), cursor: tok("--accent") } }) as unknown as Term;
       t.open(host);
       t.onData(send);
+      // a paste goes framed (framePaste), taken before ghostty's own handler, which frames only in the mode the stream
+      // does not carry
+      host.addEventListener("paste", (e: ClipboardEvent) => {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        const text = e.clipboardData?.getData("text/plain") ?? "";
+        if (text) send(framePaste(text));
+      }, true);
       term = t;
       connect();
     } catch (err) {
