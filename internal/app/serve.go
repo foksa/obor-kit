@@ -148,6 +148,7 @@ func (a *App) Serve(ctx context.Context) error {
 		st.Close()
 		a.mu.Lock()
 		a.connected = false
+		a.dropQuestions() // fail closed: what the panes showed while the stream was down is unknown
 		a.mu.Unlock()
 		switch err := st.Err(); {
 		case ctx.Err() != nil || a.opt.Refresh(err):
@@ -224,14 +225,8 @@ func (a *App) loadProject() {
 		a.logf("project %s: %v", a.opt.Root, err)
 		return
 	}
-	held := a.loadQuestions(p.root) // the first sweep drops a stale one, the screen check a restored one it does not see
 	a.mu.Lock()
 	a.p = p
-	for agent, h := range held {
-		if a.questions[agent] == nil {
-			a.questions[agent] = h
-		}
-	}
 	a.reconcile(p) // its identity table from the panes known now (none before the first snapshot)
 	a.noteWoke(p)
 	a.mu.Unlock()
