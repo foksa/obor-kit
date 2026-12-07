@@ -245,7 +245,11 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			if ch.Repaint && c.fresh {
 				c.fresh = false
-				ch.Data = append(c.history(ctx, ch), ch.Data...)
+				// The whole scrollback goes first, never trimmed against the paint: line text cannot tell a repeated
+				// line from the same one (RV-358-verify), so lost history would be the cost. Known duplicate: lines
+				// the pane scrolls off its screen between this paint and the history read show twice (a burst at
+				// connect). The fix is a snapshot/continuation contract from the terminal (BACKLOG).
+				ch.Data = append(c.history(ctx, ch.Rows), ch.Data...)
 			}
 			if ch.Repaint || ch.Cols > 0 {
 				b, _ := json.Marshal(termMsg{Type: "paint", Repaint: ch.Repaint, Cols: ch.Cols, Rows: ch.Rows})
@@ -280,14 +284,11 @@ const termScrollback = 10000
 // termHistoryWait bounds the read of a pane's scrollback before a first paint.
 const termHistoryWait = 3 * time.Second
 
-// history is what goes before a stream's first paint (the page reset its terminal for it): the pane's scrollback
-// (TermPane.History) less its last lines the paint already shows (unpainted: read after the paint, it can hold rows
-// the paint drew), each line ended by CR LF, then the paint's rows-1 line feeds that scroll its last lines off the
-// screen into the terminal's scrollback, the style reset and the cursor home, so the paint draws on a blank screen as
-// on a reset one. Nothing when the terminal has no history read, the pane has none, the paint shows all of it or the
-// read fails.
-func (c *termConn) history(ctx context.Context, paint port.Chunk) []byte {
-	rows := paint.Rows
+// history is what goes before a stream's first paint of a screen rows high (the page reset its terminal for it): the
+// pane's scrollback (TermPane.History), each line ended by CR LF, then rows-1 line feeds that scroll its last lines
+// off the screen into the terminal's scrollback, the style reset and the cursor home, so the paint draws on a blank
+// screen as on a reset one. Nothing when the terminal has no history read, the pane has none or the read fails.
+func (c *termConn) history(ctx context.Context, rows int) []byte {
 	if c.tp.History == nil || rows < 1 {
 		return nil
 	}
@@ -297,12 +298,8 @@ func (c *termConn) history(ctx context.Context, paint port.Chunk) []byte {
 	if err != nil || h == "" {
 		return nil
 	}
-	lines := unpainted(strings.Split(strings.ReplaceAll(h, "\r\n", "\n"), "\n"), paintRows(paint.Data, paint.Cols, rows))
-	if len(lines) == 0 {
-		return nil
-	}
 	var b bytes.Buffer
-	for _, l := range lines {
+	for _, l := range strings.Split(strings.ReplaceAll(h, "\r\n", "\n"), "\n") {
 		b.WriteString(l)
 		b.WriteString("\r\n")
 	}
