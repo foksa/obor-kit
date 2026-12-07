@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (owner, against the recommendation to build pairing first): **obor web may listen on the Mac's
+  Tailscale address, to test** ("Tailscale bind now to test"): `--listen` takes an address in Tailscale's range as
+  well as loopback; no login, so every tailnet device gets the page's full control. LAN addresses stay refused.
+  Pairing (a credential for writes) stays the way to open it wider.
 - 2026-12-07 (trial default: owner took the recommendation, terminal spike): **a "Fit to this screen" toggle** in the
   Terminal view resizes that pane to the viewer's width while on, restoring it when turned off or the view closes
   ("having to scroll left and right is pain"). Narrows the 12-05 "no reflow by resizing the pane" to: never
