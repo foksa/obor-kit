@@ -998,3 +998,115 @@ describe("ControlSlot: the question form", () => {
     expect(outcomes(target)[0]).toMatch(/^Answered from another page · \d\d:\d\d$/);
   });
 });
+
+// keysAt is the lead blocked at a question dialog serve reads (read) since a time (epoch seconds), carrying question
+// id past its start ("": no question held).
+const keysAt = (id: string, read: NonNullable<AgentRow["dialog"]>["read"], since = 100): AgentRow => {
+  const row: AgentRow = { ...blockedLead({ type: "question", free: 0, digits: true, text: true, read }), since };
+  return id ? { ...row, question: asking(id, false).question } : row;
+};
+// fruits is serve's read at step 2 of 3, a multi-select of n rows with the first `ticked` ticked, offering actions.
+const fruits = (n: number, ticked: number, actions: ReadActions = ["choose", "back", "next"]) => ({
+  steps: [{ label: "Colour" }, { label: "Fruits" }, { label: "Submit" }], step: 2,
+  choices: ["Apple", "Banana", "Cherry", "Date"].slice(0, n).map((label, i) => ({ digit: i + 1, label, ticked: i < ticked })),
+  actions,
+});
+type ReadActions = NonNullable<NonNullable<NonNullable<AgentRow["dialog"]>["read"]>["actions"]>;
+const panel = (t: Element) => t.querySelector(".answer");
+const ticks = (t: Element) => t.querySelectorAll('button.choice[aria-pressed="true"]').length;
+const moreOpen = (t: Element) => button(t, "More keys")?.getAttribute("aria-expanded") === "true";
+const pressLine = (t: Element) => t.querySelector(".answer .pressed")?.textContent ?? "";
+const working = () => lead({ prompt: true, interrupt: true, answer: true }, "working");
+const idle = () => lead({ prompt: true, interrupt: true, answer: true }, "idle");
+
+describe("ControlSlot: when the dialog ends", () => {
+  test("a row going idle mid-dialog drops the panel and its ticks at once, with the line that it closed", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { target, props } = await render(keysAt("idle-1", fruits(4, 2)), dialogRows());
+    expect(panel(target), "precondition: the keys face").not.toBeNull();
+    expect(ticks(target), "precondition: two ticks").toBe(2);
+    await status(props, idle());
+    expect(panel(target), "gone at once, no hold").toBeNull();
+    expect(ticks(target), "its ticks with it").toBe(0);
+    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Closed · \d\d:\d\d$/);
+  });
+
+  test("a working blink with no word keeps the panel and its state; back blocked, the same panel", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { target, props } = await render(keysAt("blink-2", fruits(4, 2)), dialogRows());
+    await openMore(target);
+    expect(moreOpen(target), "precondition: More keys open").toBe(true);
+    await status(props, working());
+    expect(panel(target), "kept while working with no word").not.toBeNull();
+    expect(moreOpen(target), "its state kept").toBe(true);
+    await wait(KEPT_MS - 500);
+    await status(props, keysAt("blink-2", fruits(4, 2)));
+    expect(panel(target)).not.toBeNull();
+    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
+    expect(ticks(target)).toBe(2);
+  });
+
+  test("a second dialog after the first starts with no ticks, press line or More keys carried", async () => {
+    serve(() => json(200, { state: "done", why: "" }));
+    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
+    await click(choice(target, "Cherry"), "Cherry");
+    await openMore(target);
+    expect(ticks(target), "precondition: the first dialog's ticks").toBe(2);
+    expect(pressLine(target), "precondition: its press line").not.toBe("");
+    expect(moreOpen(target), "precondition: More keys open").toBe(true);
+    // the next dialog, at the same step with fewer rows (a frame the first one's steady view would hold)
+    await status(props, keysAt("", fruits(3, 0), 200));
+    expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
+    expect(ticks(target), "no ticks carried").toBe(0);
+    expect(pressLine(target), "no press line carried").toBe("");
+    expect(moreOpen(target), "More keys closed again").toBe(false);
+  });
+
+  test("a since a second off is the same dialog: its state stays", async () => {
+    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
+    await openMore(target);
+    await status(props, keysAt("", fruits(4, 2), 101));
+    expect(moreOpen(target), "the same panel").toBe(true);
+  });
+
+  test("a pending Submit answers with the row idle shows only the status line, then Submitted", async () => {
+    const reply = later();
+    serve(reply.answer);
+    const { target, props } = await render(keysAt("pend-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
+    await click(button(target, "Submit answers"), "Submit answers");
+    await status(props, idle());
+    expect(panel(target), "no keys face").toBeNull();
+    expect(target.querySelector(".out[data-state='left']"), "no line on how it ended").toBeNull();
+    expect(outcomes(target)).toEqual(["Answer pj-lead: sending…"]);
+    reply.release(json(200, { state: "done", why: "" }));
+    await flush();
+    expect(panel(target)).toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Answer pj-lead: Submitted · \d\d:\d\d$/);
+  });
+
+  test("a closing action from here answered done is a word: working after it, the panel goes at once and says Submitted", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    serve(() => json(200, { state: "done", why: "" }));
+    const { target, props } = await render(keysAt("sub-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
+    await click(button(target, "Submit answers"), "Submit answers");
+    expect(panel(target), "precondition: still blocked, the panel").not.toBeNull();
+    await status(props, working());
+    expect(panel(target), "gone at once").toBeNull();
+    expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
+  });
+
+  test("a stale status keeps the panel KEPT_MS, then says the status can't be read; a fresh status brings it back", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const row = keysAt("stale-1", fruits(4, 2));
+    const { target, props } = await render(row, dialogRows());
+    await status(props, row, "serve does not answer");
+    expect(panel(target), "kept a while").not.toBeNull();
+    await wait(KEPT_MS);
+    expect(panel(target), "the frozen row's panel goes").toBeNull();
+    expect(target.querySelector(".card-line")?.textContent).toBe(
+      "pj-lead's status can't be read now: the dialog may have ended. Its screen shows where it is.");
+    await status(props, row);
+    expect(panel(target), "a status read again: the panel").not.toBeNull();
+  });
+});

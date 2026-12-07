@@ -3,7 +3,7 @@
 // question, when the form is complete, the answer verb's body, the panel's state per question id (which face, what
 // serve's reply left), the Answered card's rows, and the panel's lines. Pure: the slot holds the state and the form
 // draws it.
-import type { AgentRow } from "../client/types";
+import type { AgentRow, DialogRead } from "../client/types";
 
 // QuestionOption is one option the agent offers: its label and its description ("" for agy).
 export interface QuestionOption {
@@ -275,10 +275,22 @@ export const carriesOn = (agent: string): string => `${agent} has your answers a
 export const ANSWERED_MS = 2000;
 export const KEPT_MS = 3000;
 
+// statusEnds is whether a row's status ends the dialog it waited at: idle, or stopped (no status: no pane). working
+// does not: a terminal may read an open dialog as working for a moment.
+export const statusEnds = (status: string | undefined): boolean => !status || status === "idle" || status === "stopped";
+
+// closes is whether the keys face's action named name ends the dialog read shows: one of the read's closing actions
+// when it lists them, else submit.
+export function closes(read: DialogRead | null, name: string): boolean {
+  const c = (read as { closing?: unknown } | null)?.closing;
+  return Array.isArray(c) ? c.includes(name) : name === "submit";
+}
+
 // keptFor is how long (ms) a question that just left the row stays on the panel, its form f (null: none) at now (ms):
 // while its form's send has no answer (sending: the dialog closes on the walk's last key, before serve's reply),
-// until that answer (Infinity); with a word on how it ended (word), only what is left of the Answered card's
-// ANSWERED_MS once its form went in; with none, KEPT_MS (it may come back with its id: a torn poll).
+// until that answer (Infinity); with a word on how it ended (word: asked for it, a closing action from this page
+// answered done, or a status that ends it), only what is left of the Answered card's ANSWERED_MS once its form went
+// in; with none, KEPT_MS (it may come back with its id: a torn poll, a working blink).
 export function keptFor(f: Form | null, word: boolean, sending: boolean, now: number): number {
   if (sending) return Infinity;
   if (!word) return KEPT_MS;
@@ -304,11 +316,13 @@ export const otherPageLine = (at: number): string => `Answered from another page
 export const endedLine = (at: number): string => `Closed · ${hhmm(at)}`;
 
 // leftLine is the status line when question id leaves the panel (at: ms; "": none): answered once its form went in;
-// nothing while a send from here may still land (pending); else by how it ended (asked for that id; null: no word):
-// closed in the terminal; answered from another page unless a key went from here (then nothing); with no word, closed.
-export function leftLine(f: Form | null, n: number, pending: boolean, asked: Asked | null, at: number): string {
+// nothing while a send from here may still land (pending); submitted once a closing action from here was answered
+// done (closed); else by how it ended (asked for that id; null: no word): closed in the terminal; answered from another
+// page unless a key went from here (then nothing); with no word, closed.
+export function leftLine(f: Form | null, n: number, pending: boolean, asked: Asked | null, at: number, closed: boolean): string {
   if (f?.sent) return answeredLine(n, at);
   if (pending) return "";
+  if (closed) return submittedLine(at);
   if (asked?.how === "terminal") return closedLine(at);
   if (asked?.how === "web") return f?.pressed ? "" : otherPageLine(at);
   return endedLine(at);
