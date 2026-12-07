@@ -663,20 +663,52 @@ var actSeq = []agents.QuestionAct{{Name: agents.ActionNext}, {Name: agents.Actio
 	{Name: agents.ActionChoose, Digit: 3}, {Name: agents.ActionBack}, {Name: agents.ActionText, Text: "Purple"},
 	{Name: agents.ActionSubmit}}
 
-// actRows are the action walks, one per kind.
+// actTyped names a step of an action walk that is no action: its Text typed bare into the dialog, as the owner types in
+// the terminal (the rule is not asked).
+const actTyped = "typed"
+
+// actRows are the action walks, one per kind, then Claude's with an own text typed in the terminal's row (the keys
+// face's open question 2, docs/research/answer-rebuild-advice.md revision 2026-12-07 b):
+//   - uptext: Ki typed in the colour's row, next (Up, then Right: the step moves, Ki stays, the colour's tab reads
+//     `☐`), Apple, back (Ki still in the colour's row), Green, back to the answered colour (the cursor's row on
+//     return), next, Cherry, submit. A Right that does nothing stops the walk; one that edits the text makes Apple Red;
+//   - upback: Green, Apple, Kiwi typed in the fruits' row (its tab's mark before it is left), back (Up, then Left), next
+//     to the fruits (the row holds Kiwi, the cursor off it: choose presses its digit), Cherry, submit;
+//   - addtext: Pur typed in the colour's row, then text ple (typed after it, with Enter: the colour is Purple and the
+//     dialog on the fruits), Apple, Ki typed in the fruits' row, then text wi (typed after it, then Down to `Submit` and
+//     Enter: the review), submit.
 var actRows = []actRow{
 	{id: "QST-claude-act", kind: "claude", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
+	{id: "QST-claude-uptext", kind: "claude", probe: "uptext", asked: colourFruits, want: "GREEN-APPLE+CHERRY",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		acts: []agents.QuestionAct{{Name: actTyped, Text: "Ki"}, {Name: agents.ActionNext},
+			{Name: agents.ActionChoose, Digit: 1}, {Name: agents.ActionBack}, {Name: agents.ActionChoose, Digit: 2},
+			{Name: agents.ActionBack}, {Name: agents.ActionNext}, {Name: agents.ActionChoose, Digit: 3},
+			{Name: agents.ActionSubmit}}},
+	{id: "QST-claude-upback", kind: "claude", probe: "upback", asked: colourFruits, want: "GREEN-APPLE+CHERRY+KIWI",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		acts: []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 2}, {Name: agents.ActionChoose, Digit: 1},
+			{Name: actTyped, Text: "Kiwi"}, {Name: agents.ActionBack}, {Name: agents.ActionNext},
+			{Name: agents.ActionChoose, Digit: 3}, {Name: agents.ActionSubmit}}},
+	{id: "QST-claude-addtext", kind: "claude", probe: "addtext", asked: colourFruits, want: "PURPLE-APPLE+KIWI",
+		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
+		acts: []agents.QuestionAct{{Name: actTyped, Text: "Pur"}, {Name: agents.ActionText, Text: "ple"},
+			{Name: agents.ActionChoose, Digit: 1}, {Name: actTyped, Text: "Ki"}, {Name: agents.ActionText, Text: "wi"},
+			{Name: agents.ActionSubmit}}},
 	{id: "QST-opencode-act", kind: "opencode", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
 	{id: "QST-agy-act", kind: "agy", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) }},
 }
 
-// actLabel is an action as a step's label: its name, with its digit (choose).
+// actLabel is an action as a step's label: its name, with its digit (choose) or its text (a step typed raw).
 func actLabel(a agents.QuestionAct) string {
-	if a.Name == agents.ActionChoose {
+	switch a.Name {
+	case agents.ActionChoose:
 		return fmt.Sprintf("%s%d", a.Name, a.Digit)
+	case actTyped:
+		return a.Name + a.Text
 	}
 	return a.Name
 }
@@ -686,7 +718,9 @@ func actLabel(a agents.QuestionAct) string {
 // last read (agents.ActionKey; a text with Enter on hc, which types text only with it), sent, then reads every 150 ms
 // until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog closed; the action ends at its own
 // end (agents.ActionEnd; submit halting at a question is a rule fact) or with the dialog. Screens are saved as
-// <kind>-<probe>-<n>-<action>-<key>.txt. The facts and the walkSeen as walk's (Steps: the actions).
+// <kind>-<probe>-<n>-<action>-<key>.txt. A text carries the row's own text at its start (QuestionAct.Typed). A step
+// typed raw (actTyped) is typed bare, then read until it took, its screen saved as <kind>-<probe>-<n>-typed<text>.txt.
+// The facts and the walkSeen as walk's (Steps: the actions).
 func (q *qrun) actWalk(r actRow, n int) ([]string, walkSeen) {
 	var seen walkSeen
 	for _, a := range r.acts {
@@ -725,6 +759,29 @@ walk:
 			break
 		}
 		label := actLabel(act)
+		if act.Name == actTyped {
+			if err := q.pt.c.Write(q.ctx(), q.pane, act.Text, false); err != nil {
+				fact := fmt.Sprintf("%s: refused: %v", label, err)
+				seen.SendErrs, facts = append(seen.SendErrs, fact), append(facts, fact)
+				break
+			}
+			was := cur
+			poll(5*time.Second, func() bool {
+				next, ok := read()
+				if ok && agents.ActionTook(was, next, r.asked, agents.KeyAction{Text: act.Text}) {
+					cur = next
+					return true
+				}
+				return false
+			})
+			shot++
+			facts = append(facts, fmt.Sprintf("%s: the row holds %q (%s)", label, cur.Typed,
+				q.shot(r.probe, fmt.Sprintf("%d-%s", shot, label), q.screen())))
+			continue
+		}
+		if act.Name == agents.ActionText {
+			act.Typed = cur.Typed // what text sends goes after the row's own text, as serve's walk carries it
+		}
 		if offered := agents.QuestionRead(f, cur, r.asked, true).Actions; !slices.Contains(offered, act.Name) {
 			why := fmt.Sprintf("%s: the read offers %v", label, offered)
 			seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)

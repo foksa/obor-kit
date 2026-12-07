@@ -3,8 +3,14 @@
 // only the actions the read offers (Back, Next, Submit answers); "Chat about this" and the raw keys sit under More
 // keys, closed while choices are read. A permission dialog and Codex's, which serve does not read, keep the page's
 // read: a tap is one digit, no action bar. Nothing jumps: up and down move the highlight, a tick toggles, a frame
-// with no dialog for under 2 s is ignored, and the panel and the screen keep their boxes.
-import { clock, expect, moreKeys, open, panelOf, record, scripted, step, test, writesWhen, type Scripted } from "./kit";
+// with no dialog for under 2 s is ignored, and the panel and the screen keep their boxes. The page's keys on serve's
+// read are its actions by the key table (→ ←, Enter by the step's kind and answer, Space on a multi-select, digits
+// nothing on the last step, Space and Enter only after the screen that follows an ↓); a closing action refused
+// unanswered names the step with Go to it; Send reads "Send and submit" where the own answer ends the dialog; the
+// strip's "–" only before the step shown or on a refused step.
+import {
+  clock, expect, moreKeys, open, panelOf, record, scripted, step, test, writesWhen, type Scripted, type Write,
+} from "./kit";
 import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 const screenOf = (page: Page, s: Scripted) => page.getByRole("region", { name: `Screen of ${s.agent}` });
@@ -267,4 +273,157 @@ for (const c of [
   expect(w.req.keys).toEqual(["1"]);
   expect(w.req.action).toBeUndefined();
   expect((await record(request, s)).writes).toHaveLength(1);
+});
+
+// The page's keys on serve's read (design "Keys on the page"): each is an action write, never a raw key.
+
+// keyed presses key on the page (the focus on no control), waits until serve got write n and the panel takes a press
+// again, and is that write: an action, with no keys.
+async function keyed(page: Page, request: APIRequestContext, s: Scripted, key: string, n: number): Promise<Write> {
+  await page.keyboard.press(key);
+  const writes = await writesWhen(request, s, n);
+  await expect(page.locator(".out[data-state=pending]"), "serve answered it").toHaveCount(0);
+  const w = writes[n - 1];
+  expect(w.req.keys ?? [], `${key} is no raw key`).toEqual([]);
+  return w;
+}
+
+// nothingSent presses key and checks serve got no new write (it had n).
+async function nothingSent(page: Page, request: APIRequestContext, s: Scripted, key: string, n: number) {
+  await page.keyboard.press(key);
+  await page.waitForTimeout(300);
+  expect((await record(request, s)).writes, `${key} sends nothing`).toHaveLength(n);
+}
+
+const current = (panel: Locator) => strip(panel).locator("[aria-current=step]");
+
+test("→ and ← are the next and back actions", async ({ page, request }) => {
+  const s = await scripted(request, "keytable");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(current(panel)).toHaveText("Colour");
+  expect((await keyed(page, request, s, "ArrowRight", 1)).req).toMatchObject({ action: "next" });
+  await expect(current(panel)).toHaveText("Fruits");
+  expect((await keyed(page, request, s, "ArrowLeft", 2)).req).toMatchObject({ action: "back" });
+  await expect(current(panel)).toHaveText("Colour");
+});
+
+test("single choice with no answer yet: Enter chooses the highlighted row", async ({ page, request }) => {
+  const s = await scripted(request, "keytable");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(current(panel)).toHaveText("Colour");
+  await expect(button(panel, /^1 Red.*highlighted$/)).toBeVisible();
+  await expect(strip(panel).locator("[data-answered]"), "precondition: Colour has no answer").toHaveCount(0);
+  expect((await keyed(page, request, s, "Enter", 1)).req).toMatchObject({ action: "choose", digit: 1 });
+});
+
+test("single choice with an answer: Enter is next, not the highlighted row", async ({ page, request }) => {
+  const s = await scripted(request, "answered");
+  await open(page, s);
+  await step(request, s);
+  await step(request, s);
+  const panel = panelOf(page);
+  await expect(screenOf(page, s)).toContainText("☒ Colour");
+  await expect(current(panel)).toHaveText(/Colour/);
+  await expect(current(panel), "Colour reads answered").toHaveAttribute("data-answered", "");
+  await expect(button(panel, /^1 Red.*highlighted$/)).toBeVisible();
+  const w = await keyed(page, request, s, "Enter", 1);
+  expect(w.req).toMatchObject({ action: "next" });
+  expect(w.req.digit).toBeUndefined();
+});
+
+test("multi-select: Space chooses the highlighted row (a toggle)", async ({ page, request }) => {
+  const s = await scripted(request, "flicker");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(button(panel, /^1 Apple.*highlighted$/)).toHaveAttribute("aria-pressed", "false");
+  expect((await keyed(page, request, s, "Space", 1)).req).toMatchObject({ action: "choose", digit: 1 });
+});
+
+test("multi-select: Enter is next", async ({ page, request }) => {
+  const s = await scripted(request, "flicker");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(button(panel, /^1 Apple.*highlighted$/)).toHaveAttribute("aria-pressed", "false");
+  const w = await keyed(page, request, s, "Enter", 1);
+  expect(w.req).toMatchObject({ action: "next" });
+  expect(w.req.digit).toBeUndefined();
+});
+
+test("the last step: digits press nothing (not its Submit answers, not its Cancel); Enter is submit", async ({ page, request }) => {
+  const s = await scripted(request, "keytable");
+  await open(page, s);
+  const panel = panelOf(page);
+  await tapped(page, request, s, button(panel, "Next"), 1);
+  await expect(current(panel)).toHaveText("Fruits");
+  await tapped(page, request, s, button(panel, "Next"), 2);
+  await expect(current(panel)).toHaveText("Submit");
+  await expect(screenOf(page, s)).toContainText("❯ 1. Submit answers");
+  await nothingSent(page, request, s, "1", 2);
+  await nothingSent(page, request, s, "2", 2);
+  expect((await keyed(page, request, s, "Enter", 3)).req).toMatchObject({ action: "submit" });
+});
+
+test("Enter after ↓ waits for the screen: nothing until it shows, then the row it shows", async ({ page, request }) => {
+  const s = await scripted(request, "arrowwait");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(panel.getByText("Waiting at a question"), "precondition: serve reads the dialog").toBeVisible();
+  await expect(button(panel, /^1 Red.*highlighted$/)).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  const [down] = await writesWhen(request, s, 1);
+  expect(down.req.keys).toEqual(["down"]);
+  await expect(panel.getByText("Pressed ↓ · waiting for the screen"), "serve took ↓; its screen not here yet").toBeVisible();
+  await nothingSent(page, request, s, "Enter", 1);
+  await expect(screenOf(page, s)).toContainText("❯ 2. Green");
+  await expect(button(panel, /^2 Green.*highlighted$/)).toBeVisible();
+  expect((await keyed(page, request, s, "Enter", 2)).req).toMatchObject({ action: "choose", digit: 2 });
+});
+
+test("a closing action refused unanswered: the reason line from the read's steps, \"–\" on the steps it names, Go to is the go action; the status line says nothing", async ({ page, request }) => {
+  const s = await scripted(request, "unanswered");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(current(panel)).toHaveText(/Fruits/);
+  const none = strip(panel).locator("[data-unanswered]");
+  await expect(none, "before the refusal: only Colour, before the step shown").toHaveText(["–Colour"]);
+  await button(panel, "Submit answers").click();
+  const [submit] = await writesWhen(request, s, 1);
+  expect(submit.req).toMatchObject({ action: "submit" });
+  await expect(panel.locator(".reason")).toContainText(
+    "Colour and 1 more have no answer yet: answer them, or press Enter under More keys to send it as it is.");
+  await expect(none, "the refusal names Fruits too").toHaveText(["–Colour", "–Fruits"]);
+  await expect(page.locator(".out[data-state=refused]"), "no send happened: the status line says nothing").toHaveCount(0);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  const go = await tapped(page, request, s, button(panel, "Go to Colour"), 2);
+  expect(go.req).toMatchObject({ action: "go" });
+  expect(go.body, "the page posts the step").toMatchObject({ action: "go", step: 1 });
+  await expect(current(panel)).toHaveText(/Colour/);
+  await expect(panel.getByText(/no answer yet/), "the line goes with the next send").toHaveCount(0);
+});
+
+test("Send reads \"Send and submit\" where serve's read says the own answer ends the dialog", async ({ page, request }) => {
+  const s = await scripted(request, "sendsubmit");
+  await open(page, s);
+  const panel = panelOf(page);
+  const send = panel.locator("form.free button[type=submit]");
+  await expect(current(panel)).toHaveText(/colour/);
+  await expect(send, "its own answer moves on").toHaveText("Send");
+  await keyed(page, request, s, "ArrowRight", 1);
+  await expect(current(panel)).toHaveText(/fruits/);
+  await expect(send).toHaveText("Send and submit");
+});
+
+test("the strip's \"–\": only on a step with no answer before the one shown, never on the shown one or one ahead", async ({ page, request }) => {
+  const s = await scripted(request, "chips");
+  await open(page, s);
+  const panel = panelOf(page);
+  await expect(current(panel)).toHaveText("Colour");
+  await expect(strip(panel).getByRole("listitem")).toHaveText(["Colour", "Fruits", "Submit"]);
+  await expect(strip(panel).locator("[data-unanswered]"), "Colour shown, Fruits ahead: both plain").toHaveCount(0);
+  await tapped(page, request, s, button(panel, "Next"), 1);
+  await expect(current(panel)).toHaveText("Fruits");
+  await expect(strip(panel).locator("[data-unanswered]")).toHaveText(["–Colour"]);
 });

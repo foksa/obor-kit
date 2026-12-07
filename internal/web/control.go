@@ -83,7 +83,7 @@ type interruptBody struct {
 // answerBody is POST /api/v1/agent/answer's body: the project and the call id, the agent at a dialog, the keys in
 // order (serve's closed set) and the text typed with Enter after them ("": none); or, from the page's form, the question's
 // id and the answers, one per question (the chosen options, 0-based, and the own text); or, from the keys face, an
-// action (choose with its digit, text with its text, next, back, submit).
+// action (choose with its digit, text with its text, go with its step, next, back, submit).
 type answerBody struct {
 	v1Head
 	Agent    string                  `json:"agent"`
@@ -93,6 +93,7 @@ type answerBody struct {
 	Answers  []agents.QuestionAnswer `json:"answers"`
 	Action   string                  `json:"action"`
 	Digit    int                     `json:"digit"`
+	Step     int                     `json:"step"`
 }
 
 // startBody is POST /api/v1/agent/start's body: the project and the call id, the stopped agent to start and whether

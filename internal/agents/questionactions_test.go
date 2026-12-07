@@ -15,81 +15,116 @@ import (
 // none is an action the read does not take (ActionKey ok false).
 var none = agents.KeyAction{Key: "none"}
 
+// yes and no are a step's answered state as the read tells it (nil: it does not tell).
+var yes, no = func() *bool { b := true; return &b }(), func() *bool { b := false; return &b }()
+
 // The keys face's rule by table: each capture, read by its kind and placed by the question serve holds (or none), names
-// each action's next key (none: the read does not take it), and QuestionRead offers exactly the actions it names a key
-// for at the action's start.
+// each action's next key (none: the read does not take it; text carries the row's own text at its start, typed), and
+// QuestionRead offers exactly the actions it names a key for at the action's start (go where the kind has both step
+// keys and the step is known), closing those that end the dialog now.
 func TestActionKeyOnTheCaptures(t *testing.T) {
 	key := func(k string) agents.KeyAction { return agents.KeyAction{Key: k} }
 	enter, down, left, right, tab, up := key("enter"), key("down"), key("left"), key("right"), key("tab"), key("up")
 	kiwiEnter, kiwiBare := agents.KeyAction{Text: "Kiwi", Enter: true}, agents.KeyAction{Text: "Kiwi"}
+	all := []string{"choose", "text", "next", "back", "submit", "go"}
 	for _, c := range []struct {
 		kind, capture string
 		asked         []agents.AskedQuestion
-		choose        int // the option row choose picks
+		choose        int    // the option row choose picks
+		typed         string // the row's own text at text's start (a read mid-walk: the start's, "")
 		// the next key of choose, text (Kiwi), next, back, submit
-		keys    [5]agents.KeyAction
-		actions []string // QuestionRead's actions (own true)
+		keys             [5]agents.KeyAction
+		actions, closing []string // QuestionRead's (own true)
 	}{
-		// Claude: the colour (first of two), the fruits (last), Kiwi typed in its row, the cursor on Submit, the review;
-		// a single question with the cursor on its free row (Up first, no next: no review tab); the colour with no record
-		{"claude", "claude-keys-0-open.txt", colourFruits, 2, [5]agents.KeyAction{key("2"), kiwiEnter, right, none, none},
-			[]string{"choose", "text", "next"}},
-		{"claude", "claude-keys-1-2.txt", colourFruits, 1, [5]agents.KeyAction{key("1"), kiwiBare, down, left, down},
-			[]string{"choose", "text", "next", "back", "submit"}},
-		{"claude", "claude-keys-4-text.txt", colourFruits, 2, [5]agents.KeyAction{none, none, down, none, down},
-			[]string{"next", "submit"}},
-		{"claude", "claude-keys-5-down.txt", colourFruits, 2, [5]agents.KeyAction{none, none, enter, none, enter},
-			[]string{"next", "submit"}},
-		{"claude", "claude-keys-6-enter.txt", colourFruits, 1, [5]agents.KeyAction{none, none, none, left, enter},
-			[]string{"back", "submit"}},
-		{"claude", "claude-upfree-1-down3.txt", colourOnly, 2, [5]agents.KeyAction{up, kiwiEnter, none, none, none},
-			[]string{"choose", "text"}},
-		{"claude", "claude-upfree-2-up.txt", colourOnly, 2, [5]agents.KeyAction{key("2"), kiwiEnter, none, none, none},
-			[]string{"choose", "text"}},
-		{"claude", "claude-rightleft-1-right.txt", colourFruits, 1, [5]agents.KeyAction{key("1"), kiwiBare, down, left, down},
-			[]string{"choose", "text", "next", "back", "submit"}},
-		{"claude", "claude-keys-0-open.txt", nil, 2, [5]agents.KeyAction{key("2"), kiwiEnter, right, none, none},
-			[]string{"choose", "text", "next"}},
-		// OpenCode: the colour, the fruits (last), the free row's box open empty, then holding Kiwi, the Submit page; a
-		// single question (no tabs: no Submit page, no next)
-		{"opencode", "opencode-keys-0-open.txt", colourFruits, 2, [5]agents.KeyAction{key("2"), key("4"), tab, none, none},
-			[]string{"choose", "text", "next"}},
-		{"opencode", "opencode-keys-1-2.txt", colourFruits, 1, [5]agents.KeyAction{key("1"), key("4"), tab, left, tab},
-			[]string{"choose", "text", "next", "back", "submit"}},
-		{"opencode", "opencode-keys-4-4.txt", colourFruits, 1, [5]agents.KeyAction{none, kiwiBare, none, none, none},
-			[]string{"text"}},
-		{"opencode", "opencode-keys-5-text.txt", colourFruits, 1, [5]agents.KeyAction{none, enter, none, none, none}, nil},
-		{"opencode", "opencode-keys-7-tab.txt", colourFruits, 1, [5]agents.KeyAction{none, none, none, left, enter},
-			[]string{"back", "submit"}},
-		{"opencode", "opencode-tableft-3-left.txt", colourFruits, 2, [5]agents.KeyAction{key("2"), key("4"), tab, none, none},
-			[]string{"choose", "text", "next"}},
-		{"opencode", "opencode-textone-0-open.txt", colourOnly, 2, [5]agents.KeyAction{key("2"), key("4"), none, none, none},
-			[]string{"choose", "text"}},
-		// agy: the colour (1/2), the fruits (2/2: Enter submits, no next), the fruits asked first (1/2: no own text
-		// before the last question), a single question, the colour again after Back with Red chosen, the fruits' box
-		// open; the fruits with no record (agy numbers its steps)
-		{"agy", "agy-multi-0-open.txt", colourFruits, 2, [5]agents.KeyAction{key("2"), key("4"), right, none, none},
-			[]string{"choose", "text", "next"}},
-		{"agy", "agy-multi-1-2.txt", colourFruits, 1, [5]agents.KeyAction{key("1"), key("4"), none, left, enter},
-			[]string{"choose", "text", "back", "submit"}},
-		{"agy", "agy-multifirst-2-3.txt", fruitsColour, 2, [5]agents.KeyAction{key("2"), none, right, none, none},
-			[]string{"choose", "next"}},
-		{"agy", "agy-writein-0-open.txt", colourOnly, 2, [5]agents.KeyAction{key("2"), key("4"), none, none, none},
-			[]string{"choose", "text"}},
-		{"agy", "agy-left-2-left.txt", colourFruits, 2, [5]agents.KeyAction{key("2"), key("4"), right, none, none},
-			[]string{"choose", "text", "next"}},
-		{"agy", "agy-multiwritein-3-4.txt", colourFruits, 1, [5]agents.KeyAction{none, kiwiBare, none, none, none},
-			[]string{"text"}},
-		{"agy", "agy-multi-1-2.txt", nil, 1, [5]agents.KeyAction{key("1"), key("4"), none, left, enter},
-			[]string{"choose", "text", "back", "submit"}},
+		// Claude: the colour (first of two), the fruits (last), Kiwi typed in its row (text moves on: Down to Submit,
+		// Enter; choose and back lift the cursor off the row first), the cursor on Submit, the review; a single question
+		// with the cursor on its free row (Up first, no next: no review tab; its choice and text close the dialog); the
+		// colour with no record (its step not known: no go)
+		{"claude", "claude-keys-0-open.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), kiwiEnter, right, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"claude", "claude-keys-1-2.txt", colourFruits, 1, "", [5]agents.KeyAction{key("1"), kiwiBare, down, left, down},
+			all, []string{"submit"}},
+		{"claude", "claude-keys-4-text.txt", colourFruits, 2, "", [5]agents.KeyAction{up, down, down, up, down},
+			all, []string{"submit"}},
+		{"claude", "claude-keys-5-down.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), enter, enter, left, enter},
+			all, []string{"submit"}},
+		{"claude", "claude-keys-6-enter.txt", colourFruits, 1, "", [5]agents.KeyAction{none, none, none, left, enter},
+			[]string{"back", "submit", "go"}, []string{"submit"}},
+		{"claude", "claude-upfree-1-down3.txt", colourOnly, 2, "", [5]agents.KeyAction{up, kiwiEnter, none, none, none},
+			[]string{"choose", "text"}, []string{"choose", "text"}},
+		{"claude", "claude-upfree-2-up.txt", colourOnly, 2, "", [5]agents.KeyAction{key("2"), kiwiEnter, none, none, none},
+			[]string{"choose", "text"}, []string{"choose", "text"}},
+		{"claude", "claude-rightleft-1-right.txt", colourFruits, 1, "", [5]agents.KeyAction{key("1"), kiwiBare, down, left, down},
+			all, []string{"submit"}},
+		{"claude", "claude-keys-0-open.txt", nil, 2, "", [5]agents.KeyAction{key("2"), kiwiEnter, right, none, none},
+			[]string{"choose", "text", "next"}, nil},
+		// Claude with an own text typed in the terminal's row (live QST-claude-uptext, -upback): Ki in the colour's row,
+		// the cursor on it (choose and next Up first; text typed after Ki), then on Blue (the digit, Right); Kiwi in the
+		// fruits' row, the cursor on it (choose and back Up first), then on Cherry; back on the fruits with Kiwi in the row
+		// and the cursor on Apple (choose and back press their keys); back on the colour answered Green, Ki in its row
+		{"claude", "claude-uptext-1-typedKi.txt", colourFruits, 2, "Ki", [5]agents.KeyAction{up, kiwiEnter, up, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"claude", "claude-uptext-2-next-up.txt", colourFruits, 2, "Ki", [5]agents.KeyAction{key("2"), kiwiEnter, right, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"claude", "claude-upback-3-typedKiwi.txt", colourFruits, 3, "Kiwi", [5]agents.KeyAction{up, kiwiBare, down, up, down},
+			all, []string{"submit"}},
+		{"claude", "claude-upback-4-back-up.txt", colourFruits, 3, "Kiwi", [5]agents.KeyAction{key("3"), kiwiBare, down, left, down},
+			all, []string{"submit"}},
+		{"claude", "claude-upback-6-next-right.txt", colourFruits, 3, "Kiwi", [5]agents.KeyAction{key("3"), kiwiBare, down, left, down},
+			all, []string{"submit"}},
+		{"claude", "claude-uptext-7-back-left.txt", colourFruits, 1, "Ki", [5]agents.KeyAction{key("1"), kiwiEnter, right, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		// OpenCode: the colour, the fruits (last), the free row's box open empty, then holding Kiwi (Send stays: text goes
+		// after it), Kiwi entered with the box closed (text moves on by Tab; no new text into the closed row), the
+		// Submit page; a single question (no tabs: no Submit page, no next; its choice and text close the dialog)
+		{"opencode", "opencode-keys-0-open.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), key("4"), tab, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"opencode", "opencode-keys-1-2.txt", colourFruits, 1, "", [5]agents.KeyAction{key("1"), key("4"), tab, left, tab},
+			all, []string{"submit"}},
+		{"opencode", "opencode-keys-4-4.txt", colourFruits, 1, "", [5]agents.KeyAction{none, kiwiBare, none, none, none},
+			[]string{"text"}, nil},
+		{"opencode", "opencode-keys-5-text.txt", colourFruits, 1, "", [5]agents.KeyAction{none, enter, none, none, none},
+			[]string{"text"}, nil},
+		{"opencode", "opencode-keys-6-enter.txt", colourFruits, 1, "", [5]agents.KeyAction{key("1"), tab, tab, left, tab},
+			[]string{"choose", "next", "back", "submit", "go"}, []string{"submit"}},
+		{"opencode", "opencode-keys-7-tab.txt", colourFruits, 1, "", [5]agents.KeyAction{none, none, none, left, enter},
+			[]string{"back", "submit", "go"}, []string{"submit"}},
+		{"opencode", "opencode-tableft-3-left.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), key("4"), tab, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"opencode", "opencode-textone-0-open.txt", colourOnly, 2, "", [5]agents.KeyAction{key("2"), key("4"), none, none, none},
+			[]string{"choose", "text"}, []string{"choose", "text"}},
+		// agy: the colour (1/2), the fruits (2/2: Enter submits, no next; text and submit close the dialog), the fruits
+		// asked first (1/2: no own text before the last question), then the colour as the last question (a single choice
+		// with no last step: choose and text close the dialog), a single question, the colour again after Back with Red
+		// chosen, the fruits' box open; the fruits with no record (agy numbers its steps)
+		{"agy", "agy-multi-0-open.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), key("4"), right, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"agy", "agy-multi-1-2.txt", colourFruits, 1, "", [5]agents.KeyAction{key("1"), key("4"), none, left, enter},
+			[]string{"choose", "text", "back", "submit", "go"}, []string{"text", "submit"}},
+		{"agy", "agy-multifirst-2-3.txt", fruitsColour, 2, "", [5]agents.KeyAction{key("2"), none, right, none, none},
+			[]string{"choose", "next", "go"}, nil},
+		{"agy", "agy-multifirst-3-right.txt", fruitsColour, 2, "", [5]agents.KeyAction{key("2"), key("4"), none, left, none},
+			[]string{"choose", "text", "back", "go"}, []string{"choose", "text"}},
+		{"agy", "agy-writein-0-open.txt", colourOnly, 2, "", [5]agents.KeyAction{key("2"), key("4"), none, none, none},
+			[]string{"choose", "text"}, []string{"choose", "text"}},
+		{"agy", "agy-left-2-left.txt", colourFruits, 2, "", [5]agents.KeyAction{key("2"), key("4"), right, none, none},
+			[]string{"choose", "text", "next", "go"}, nil},
+		{"agy", "agy-multiwritein-3-4.txt", colourFruits, 1, "", [5]agents.KeyAction{none, kiwiBare, none, none, none},
+			[]string{"text"}, []string{"text"}},
+		{"agy", "agy-multi-1-2.txt", nil, 1, "", [5]agents.KeyAction{key("1"), key("4"), none, left, enter},
+			[]string{"choose", "text", "back", "submit", "go"}, []string{"text", "submit"}},
 	} {
 		f, seen := questionFacts(t, c.kind), capturedRead(t, c.kind, c.capture)
 		name := c.capture
 		if c.asked == nil {
 			name += " (no record)"
 		}
-		for i, act := range []agents.QuestionAct{{Name: agents.ActionChoose, Digit: c.choose}, {Name: agents.ActionText, Text: "Kiwi"},
-			{Name: agents.ActionNext}, {Name: agents.ActionBack}, {Name: agents.ActionSubmit}} {
+		if c.typed != "" && seen.Typed != c.typed {
+			t.Fatalf("precondition: %s's free row holds %q, want %q", name, seen.Typed, c.typed)
+		}
+		for i, act := range []agents.QuestionAct{{Name: agents.ActionChoose, Digit: c.choose},
+			{Name: agents.ActionText, Text: "Kiwi", Typed: c.typed}, {Name: agents.ActionNext}, {Name: agents.ActionBack},
+			{Name: agents.ActionSubmit}} {
 			got, ok := agents.ActionKey(f, seen, c.asked, act)
 			if !ok {
 				got = none
@@ -98,15 +133,20 @@ func TestActionKeyOnTheCaptures(t *testing.T) {
 				t.Errorf("%s: %s's next key %v, want %v", name, act.Name, got, c.keys[i])
 			}
 		}
-		if got := agents.QuestionRead(f, seen, c.asked, true).Actions; !slices.Equal(got, c.actions) {
-			t.Errorf("%s: QuestionRead's actions %v, want %v", name, got, c.actions)
+		r := agents.QuestionRead(f, seen, c.asked, true)
+		if !slices.Equal(r.Actions, c.actions) {
+			t.Errorf("%s: QuestionRead's actions %v, want %v", name, r.Actions, c.actions)
+		}
+		if !slices.Equal(r.Closing, c.closing) {
+			t.Errorf("%s: QuestionRead's closing %v, want %v", name, r.Closing, c.closing)
 		}
 	}
 }
 
 // choose never presses the free row's digit nor a digit the read has no row for; an own answer is offered only where the
 // owner may type one (own) and the kind takes typed text or opens its free row; and a kind with no Next or Back key (its
-// live row failed) is offered neither, a multi-select still left by its way out.
+// live row failed) is offered neither, a multi-select still left by its way out; on Claude, with the cursor's row not
+// read, choose and next take none.
 func TestActionKeyRefusals(t *testing.T) {
 	claude := questionFacts(t, "claude")
 	open := capturedRead(t, "claude", "claude-keys-0-open.txt")
@@ -147,6 +187,16 @@ func TestActionKeyRefusals(t *testing.T) {
 	if got, ok := agents.ActionKey(noSteps, second, colourFruits, agents.QuestionAct{Name: agents.ActionNext}); !ok || got.Key != "down" {
 		t.Errorf("no Next key: next on a multi-select %v, %v; want its way out, down", got, ok)
 	}
+	unread := open // Claude's colour with the cursor on no numbered row: a digit or an arrow might land in the free row
+	unread.Cursor = 0
+	for _, act := range []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 2}, {Name: agents.ActionNext}} {
+		if got, ok := agents.ActionKey(claude, open, colourFruits, act); !ok {
+			t.Fatalf("precondition: %s on Claude's colour names %v", act.Name, got)
+		}
+		if got, ok := agents.ActionKey(claude, unread, colourFruits, act); ok {
+			t.Errorf("the cursor's row not read: %s names %v, want none", act.Name, got)
+		}
+	}
 }
 
 // QuestionRead's words: from the record while the read shows one of its questions (each step its header, else its text;
@@ -180,23 +230,24 @@ func TestQuestionRead(t *testing.T) {
 		want  agents.DialogRead
 	}{
 		{"Claude's colour by the record", claude, open, headed, agents.DialogRead{
-			Steps: []agents.ReadStep{{Label: "Colour"}, {Label: "Which fruits do you like?"}, {Label: "Submit"}}, Step: 1,
+			Steps: []agents.ReadStep{{Label: "Colour", Answered: no}, {Label: "Which fruits do you like?", Answered: no},
+				{Label: "Submit"}}, Step: 1,
 			Choices: choices("Red wine", "Green tea", "Blue sky", "Type something."),
-			Actions: []string{"choose", "text", "next"}, Exits: chat}},
+			Actions: []string{"choose", "text", "next", "go"}, Exits: chat}},
 		{"Claude's colour by the read", claude, open, nil, agents.DialogRead{
-			Steps:   []agents.ReadStep{{Label: "Colour"}, {Label: "Fruits"}, {Label: "Submit"}},
+			Steps:   []agents.ReadStep{{Label: "Colour", Answered: no}, {Label: "Fruits", Answered: no}, {Label: "Submit"}},
 			Choices: choices("Red", "Green", "Blue", "Type something."),
 			Actions: []string{"choose", "text", "next"}, Exits: chat}},
 		{"Claude's review by the record", claude, review, colourFruits, agents.DialogRead{
-			Steps: []agents.ReadStep{{Label: "Which colour do you prefer?", Answered: true},
-				{Label: "Which fruits do you like?", Answered: true}, {Label: "Submit"}}, Step: 3,
-			Actions: []string{"back", "submit"}, Exits: review.Rows[1:]}},
+			Steps: []agents.ReadStep{{Label: "Which colour do you prefer?", Answered: yes},
+				{Label: "Which fruits do you like?", Answered: yes}, {Label: "Submit"}}, Step: 3,
+			Actions: []string{"back", "submit", "go"}, Closing: []string{"submit"}, Exits: review.Rows[1:]}},
 		{"agy's fruits by the read", agy, agyFruits, nil, agents.DialogRead{
-			Steps: []agents.ReadStep{{}, {}}, Step: 2, Choices: []agents.ReadChoice{
+			Steps: []agents.ReadStep{{}, {Answered: no}}, Step: 2, Choices: []agents.ReadChoice{
 				{Digit: 1, Label: "Apple", Row: agyFruits.Rows[0].Row}, {Digit: 2, Label: "Banana", Row: agyFruits.Rows[1].Row},
 				{Digit: 3, Label: "Cherry", Row: agyFruits.Rows[2].Row},
 				{Digit: 4, Label: "Write-in...", Free: true, Row: agyFruits.Rows[3].Row}},
-			Actions: []string{"choose", "text", "back", "submit"}}},
+			Actions: []string{"choose", "text", "back", "submit", "go"}, Closing: []string{"text", "submit"}}},
 	} {
 		if got := agents.QuestionRead(c.f, c.seen, c.asked, true); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: QuestionRead =\n%+v\nwant\n%+v", c.name, got, c.want)
@@ -253,9 +304,9 @@ func TestQuestionRowsPlaced(t *testing.T) {
 
 // An action's end by table, on pairs of captures (the read it began on, a read after a key), placed by the question
 // serve holds or by none: next and back end when another step shows (with no record, by the frame's title), choose when
-// the step moves on or the chosen row's tick changes (not when only the cursor moved off the free row), text when a
-// multi-select holds the text with no box open or the step moves on (not with the box open, nor with a single choice's
-// text typed and its Enter not yet in), submit never on a read; submit halts at a question other than its own, naming
+// the step moves on or the chosen row's tick changes (not when only the cursor moved off the free row), text only when
+// the step moves on (an own answer moves on: not with the box open, nor a multi-select holding the text, nor a single
+// choice's text typed and its Enter not yet in), go when the read shows its step, submit never on a read; submit halts at a question other than its own, naming
 // it, never at the last step.
 func TestActionEnd(t *testing.T) {
 	type end struct {
@@ -284,12 +335,38 @@ func TestActionEnd(t *testing.T) {
 			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}, end{}},
 		{"claude", "claude-rightleft-3-left.txt", "claude-rightleft-4-2.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}, end{ended: true}},
+		// text moves on: Claude's multi-select holding Kiwi, then its review; Claude's single choice (Purple, and ple typed
+		// after Pur) on the fruits; OpenCode's multi-select with the box open, then closed holding Kiwi, then its Submit
+		// page; OpenCode's and agy's single choice with Purple in the open box, then on the fruits
 		{"claude", "claude-keys-3-3.txt", "claude-keys-4-text.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{}},
+		{"claude", "claude-keys-3-3.txt", "claude-keys-6-enter.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{ended: true}},
+		{"claude", "claude-act-4-back-left.txt", "claude-act-5-text-text6-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, end{ended: true}},
+		{"claude", "claude-addtext-1-typedPur.txt", "claude-addtext-2-text-text3-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "ple", Typed: "Pur"}, end{ended: true}},
 		{"opencode", "opencode-keys-3-3.txt", "opencode-keys-5-text.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{}},
 		{"opencode", "opencode-keys-3-3.txt", "opencode-keys-6-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{}},
+		{"opencode", "opencode-keys-3-3.txt", "opencode-keys-7-tab.txt", colourFruits,
 			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, end{ended: true}},
+		{"opencode", "opencode-act-4-back-left.txt", "opencode-act-6-text-text6.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, end{}},
+		{"opencode", "opencode-act-4-back-left.txt", "opencode-act-7-text-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, end{ended: true}},
+		{"agy", "agy-act-4-back-left.txt", "agy-act-6-text-text6.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, end{}},
+		{"agy", "agy-act-4-back-left.txt", "agy-act-7-text-enter.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Purple"}, end{ended: true}},
+		// go: to the fruits from the colour (ended there), to the review (not yet at the fruits), back to the colour
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionGo, Step: 2}, end{ended: true}},
+		{"claude", "claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionGo, Step: 3}, end{}},
+		{"claude", "claude-rightleft-2-1.txt", "claude-rightleft-3-left.txt", colourFruits,
+			agents.QuestionAct{Name: agents.ActionGo, Step: 1}, end{ended: true}},
 		{"opencode", "opencode-textone-0-open.txt", "opencode-textone-2-text.txt", colourOnly,
 			agents.QuestionAct{Name: agents.ActionText, Text: "jade"}, end{}},
 		{"claude", "claude-keys-4-text.txt", "claude-keys-5-down.txt", colourFruits,
@@ -338,6 +415,15 @@ func TestActionTook(t *testing.T) {
 	if !agents.ActionTook(open, typed, colourFruits, agents.KeyAction{Text: "Purple"}) {
 		t.Error("ActionTook: a bare text typed did not take")
 	}
+	pur := capturedRead(t, "claude", "claude-addtext-1-typedPur.txt") // ple typed after Pur, its Enter not yet in
+	purple := pur
+	purple.Typed = "Purple"
+	if pur.Typed != "Pur" {
+		t.Fatalf("precondition: the colour's row holds Pur, not %q", pur.Typed)
+	}
+	if agents.ActionTook(pur, purple, colourFruits, agents.KeyAction{Text: "ple", Enter: true}) {
+		t.Error("ActionTook: a text typed after the row's own text, its Enter not yet in, took the text with Enter")
+	}
 	lower := open
 	lower.Rows = append([]agents.QuestionRow(nil), open.Rows...)
 	for i := range lower.Rows {
@@ -357,8 +443,11 @@ func TestQuestionReadAtTheReviewWithNoRecord(t *testing.T) {
 		t.Fatalf("precondition: claude-keys-6-enter is the review with three tabs: %+v", seen)
 	}
 	got := agents.QuestionRead(f, seen, nil, true)
-	want := []agents.ReadStep{{Label: seen.Tabs[0].Label, Answered: seen.Tabs[0].Answered},
-		{Label: seen.Tabs[1].Label, Answered: seen.Tabs[1].Answered}, {Label: seen.Tabs[2].Label}}
+	if !seen.Tabs[0].Answered || !seen.Tabs[1].Answered {
+		t.Fatalf("precondition: both question tabs read answered (☒): %+v", seen.Tabs)
+	}
+	want := []agents.ReadStep{{Label: seen.Tabs[0].Label, Answered: yes}, {Label: seen.Tabs[1].Label, Answered: yes},
+		{Label: seen.Tabs[2].Label}}
 	if !reflect.DeepEqual(got.Steps, want) || got.Step != 3 {
 		t.Errorf("no record: steps %+v, step %d; want the tab row's %+v, step 3", got.Steps, got.Step, want)
 	}
@@ -479,4 +568,138 @@ func TestCustomAnswersOffMultiAndTwoQuestions(t *testing.T) {
 	if got := agents.QuestionShown(ordinary, both); got != -1 {
 		t.Errorf("the ordinary frame, a record with no own answer: QuestionShown = %d, want -1", got)
 	}
+}
+
+// go by table: Back's key while the read shows a later step, Next's while it shows an earlier one (each by the cursor
+// rule: Up first off Claude's free row), none at its own step, past the dialog's steps, at no step, with the step not
+// known, or on a kind missing a step key.
+func TestActionKeyGo(t *testing.T) {
+	claude := questionFacts(t, "claude")
+	noBack := claude
+	noBack.Back = ""
+	for _, c := range []struct {
+		kind, capture string
+		f             *agents.DialogFacts
+		asked         []agents.AskedQuestion
+		step          int
+		want          agents.KeyAction
+	}{
+		{"claude", "claude-keys-6-enter.txt", nil, colourFruits, 1, agents.KeyAction{Key: "left"}},
+		{"claude", "claude-keys-6-enter.txt", nil, colourFruits, 2, agents.KeyAction{Key: "left"}},
+		{"claude", "claude-keys-6-enter.txt", nil, colourFruits, 3, none},
+		{"claude", "claude-keys-0-open.txt", nil, colourFruits, 3, agents.KeyAction{Key: "right"}},
+		{"claude", "claude-keys-0-open.txt", nil, colourFruits, 4, none},
+		{"claude", "claude-keys-0-open.txt", nil, colourFruits, 0, none},
+		{"claude", "claude-keys-0-open.txt", nil, nil, 2, none}, // no record: Claude's frame numbers no step
+		{"claude", "claude-uptext-1-typedKi.txt", nil, colourFruits, 2, agents.KeyAction{Key: "up"}},
+		{"claude", "claude-upback-3-typedKiwi.txt", nil, colourFruits, 1, agents.KeyAction{Key: "up"}},
+		{"claude", "claude-upback-3-typedKiwi.txt", nil, colourFruits, 3, agents.KeyAction{Key: "down"}},
+		{"claude", "claude-keys-6-enter.txt", &noBack, colourFruits, 1, none},
+		{"opencode", "opencode-keys-0-open.txt", nil, colourFruits, 3, agents.KeyAction{Key: "tab"}},
+		{"opencode", "opencode-keys-4-4.txt", nil, colourFruits, 1, none}, // its box open: no Back
+		{"agy", "agy-multi-1-2.txt", nil, nil, 1, agents.KeyAction{Key: "left"}},
+	} {
+		f := questionFacts(t, c.kind)
+		if c.f != nil {
+			f = *c.f
+		}
+		got, ok := agents.ActionKey(f, capturedRead(t, c.kind, c.capture), c.asked, agents.QuestionAct{Name: agents.ActionGo, Step: c.step})
+		if !ok {
+			got = none
+		}
+		if got != c.want {
+			t.Errorf("%s: go %d (record %v) names %v, want %v", c.capture, c.step, c.asked != nil, got, c.want)
+		}
+	}
+	if got := agents.QuestionRead(noBack, capturedRead(t, "claude", "claude-keys-1-2.txt"), colourFruits, true).Actions; slices.Contains(got, agents.ActionGo) {
+		t.Errorf("a kind with no Back key: QuestionRead's actions %v carry go", got)
+	}
+}
+
+// A text sent into a row that holds text (live QST-claude-addtext) is typed after it, then moves on: on Claude's
+// single choice ple after Pur with its Enter; on its multi-select wi after Ki, bare, then (the row holding Kiwi) Down to
+// Submit and Enter there. A row that holds neither the start's text nor the whole takes none.
+func TestActionKeyTextAfterTheRowsText(t *testing.T) {
+	f := questionFacts(t, "claude")
+	ple := agents.QuestionAct{Name: agents.ActionText, Text: "ple", Typed: "Pur"}
+	wi := agents.QuestionAct{Name: agents.ActionText, Text: "wi", Typed: "Ki"}
+	for _, c := range []struct {
+		capture string
+		act     agents.QuestionAct
+		want    agents.KeyAction
+	}{
+		{"claude-addtext-1-typedPur.txt", ple, agents.KeyAction{Text: "ple", Enter: true}},
+		{"claude-addtext-4-typedKi.txt", wi, agents.KeyAction{Text: "wi"}},
+		{"claude-addtext-5-text-text2.txt", wi, agents.KeyAction{Key: "down"}},
+		{"claude-addtext-6-text-down.txt", wi, agents.KeyAction{Key: "enter"}},
+		{"claude-addtext-4-typedKi.txt", agents.QuestionAct{Name: agents.ActionText, Text: "wi", Typed: "Ba"}, none},
+		{"claude-addtext-4-typedKi.txt", agents.QuestionAct{Name: agents.ActionText, Text: "wi"}, none},
+	} {
+		got, ok := agents.ActionKey(f, capturedRead(t, "claude", c.capture), colourFruits, c.act)
+		if !ok {
+			got = none
+		}
+		if got != c.want {
+			t.Errorf("%s: text %q after %q names %v, want %v", c.capture, c.act.Text, c.act.Typed, got, c.want)
+		}
+	}
+	if seen := capturedRead(t, "claude", "claude-addtext-5-text-text2.txt"); seen.Typed != "Kiwi" {
+		t.Errorf("precondition: wi typed after Ki holds Kiwi, not %q", seen.Typed)
+	}
+}
+
+// The read's answered state per step, three-valued, by kind: Claude's by its tab marks (false on a fresh dialog, true
+// on the review), the step shown by its own rows (a tick counts though its tab still read `☐`; the answered colour's
+// chosen row; a single choice's own text in the terminal's row is no answer); OpenCode's and agy's frames mark no step,
+// so every step but the shown one is absent, the shown one by its rows (a multi-select's ticks, none ticked false; a
+// single choice not known); the last step always absent.
+func TestQuestionReadAnswered(t *testing.T) {
+	ticked := capturedRead(t, "claude", "claude-keys-3-3.txt")
+	if !ticked.Rows[0].Ticked || len(ticked.Tabs) != 3 {
+		t.Fatalf("precondition: Claude's fruits with Apple ticked and three tabs: %+v", ticked)
+	}
+	ticked.Tabs[1].Answered = false // its tab still `☐`
+	for _, c := range []struct {
+		name, kind string
+		seen       agents.ScreenQuestion
+		want       []*bool
+	}{
+		{"Claude's fresh colour", "claude", capturedRead(t, "claude", "claude-keys-0-open.txt"), []*bool{no, no, nil}},
+		{"Claude's review", "claude", capturedRead(t, "claude", "claude-keys-6-enter.txt"), []*bool{yes, yes, nil}},
+		{"Claude's fruits ticked, its tab `☐`", "claude", ticked, []*bool{yes, yes, nil}},
+		{"Claude's colour answered Green", "claude", capturedRead(t, "claude", "claude-uptext-7-back-left.txt"),
+			[]*bool{yes, yes, nil}},
+		{"Claude's colour holding Ki", "claude", capturedRead(t, "claude", "claude-uptext-5-back-left.txt"),
+			[]*bool{no, yes, nil}},
+		{"OpenCode's fruits untouched", "opencode", capturedRead(t, "opencode", "opencode-keys-1-2.txt"),
+			[]*bool{nil, no, nil}},
+		{"OpenCode's fruits ticked", "opencode", capturedRead(t, "opencode", "opencode-keys-3-3.txt"),
+			[]*bool{nil, yes, nil}},
+		{"OpenCode's colour", "opencode", capturedRead(t, "opencode", "opencode-keys-0-open.txt"), []*bool{nil, nil, nil}},
+		{"agy's colour", "agy", capturedRead(t, "agy", "agy-multi-0-open.txt"), []*bool{nil, nil}},
+		{"agy's fruits ticked", "agy", capturedRead(t, "agy", "agy-act-7-text-enter.txt"), []*bool{nil, yes}},
+	} {
+		steps := agents.QuestionRead(questionFacts(t, c.kind), c.seen, colourFruits, true).Steps
+		got := make([]*bool, len(steps))
+		for i, s := range steps {
+			got[i] = s.Answered
+		}
+		if !reflect.DeepEqual(got, c.want) {
+			t.Errorf("%s: answered %s, want %s", c.name, answeredOf(got), answeredOf(c.want))
+		}
+	}
+}
+
+// answeredOf is a list of answered states as a test names it (true, false, absent).
+func answeredOf(states []*bool) string {
+	var out []string
+	for _, s := range states {
+		switch {
+		case s == nil:
+			out = append(out, "absent")
+		default:
+			out = append(out, strconv.FormatBool(*s))
+		}
+	}
+	return "[" + strings.Join(out, " ") + "]"
 }

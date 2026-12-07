@@ -1,0 +1,30 @@
+  the options Apple, Banana and Cherry). Do not answer them yourself. After my answers, reply with only the letters
+  Q1A, then the colour in capitals, a hyphen, and every fruit I chose or typed in capitals joined by a plus sign, with
+  no spaces.
+
+
+
+
+
+
+
+
+
+
+
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+←  ☒ Colour  ☒ Fruits  ✔ Submit  →
+
+Which colour do you prefer?
+
+  1. Red
+     Red
+❯ 2. Green ✔
+     Green
+  3. Blue
+     Blue
+  4. Ki
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+  5. Chat about this
+
+Enter to select · Tab/Arrow keys to navigate · Esc to cancel

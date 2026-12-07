@@ -4,11 +4,13 @@ import type {
   ProjectsEntry, ProjectView, ReadAction, ScreenText, Setup, TaskDetail, TaskRow,
 } from "./types";
 
-// AnswerAction is one keys-face action as the page sends it on the answer verb (its {action} body): its name and, for
-// choose, the option row's digit (a text action's text goes as the write's text).
+// AnswerAction is one keys-face action as the page sends it on the answer verb (its {action} body): its name, for
+// choose the option row's digit, for go the step (1-based) serve walks to (a text action's text goes as the write's
+// text).
 export interface AnswerAction {
   name: ReadAction;
   digit?: number;
+  step?: number;
 }
 
 export interface ClientOptions {
@@ -211,12 +213,13 @@ export function createClient(opts: ClientOptions = {}) {
     answerQuestion: (p: string, agent: string, question: string, answers: { options: number[]; text: string }[], call_id: string) =>
       write("/api/v1/agent/answer", { project: p, agent, call_id, question, answers }),
     // answerAction asks serve for one keys-face action at the dialog agent waits at (choose with its digit, text with
-    // text, next, back, submit): serve picks the kind's keys on the screen it reads. Its reply's state is done or
-    // partial.
+    // text, go with its step, next, back, submit): serve picks the kind's keys on the screen it reads. Its reply's state
+    // is done or partial.
     answerAction: (p: string, agent: string, action: AnswerAction, text: string, call_id: string) =>
       write("/api/v1/agent/answer", {
         project: p, agent, call_id, action: action.name,
         ...(action.name === "choose" ? { digit: action.digit } : {}), ...(action.name === "text" ? { text } : {}),
+        ...(action.name === "go" ? { step: action.step } : {}),
       }),
     // start starts a stopped lead or role agent: its recorded session resumed, or a new one with its role's first
     // prompt (fresh).

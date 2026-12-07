@@ -8,7 +8,7 @@ import type { AgentRow } from "../client/types";
 import { dialogChoices } from "../lib/dialog";
 import { rows as sgrRows, type Row } from "../lib/sgr";
 import { submit } from "../lib/console";
-import { ANSWERED_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, SENDING } from "../lib/question";
+import { ANSWERED_MS, DIALOG_MS, HELD, KEPT_MS, KEYED, MISMATCH, PARTIAL, SENDING } from "../lib/question";
 import { refusalText } from "../client/session";
 import ControlSlot from "./ControlSlot.svelte";
 import {
@@ -1085,16 +1085,123 @@ describe("ControlSlot: when the dialog ends", () => {
     expect(outcomes(target)[0]).toMatch(/^Answer pj-lead: Submitted · \d\d:\d\d$/);
   });
 
-  test("a closing action from here answered done is a word: working after it, the panel goes at once and says Submitted", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+  test.each([["a held question", "sub-1"], ["an unrecorded question", ""]])(
+    "a closing action from here answered done ends %s at once while its row still reads blocked: the stale row is not shown, the next dialog shows",
+    async (_, id) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+      const reply = later();
+      serve(reply.answer);
+      const row = keysAt(id, fruits(4, 2, ["choose", "back", "submit"]));
+      const { target, props } = await render(row, dialogRows());
+      await click(button(target, "Submit answers"), "Submit answers");
+      expect(panel(target), "precondition: its reply not in, the panel").not.toBeNull();
+      reply.release(json(200, { state: "done", why: "" }));
+      await flush();
+      expect(panel(target), "gone at once on the done reply").toBeNull();
+      expect(outcomes(target)[0], "the status line says it went").toMatch(/^Submitted · \d\d:\d\d$/);
+      await status(props, { ...row }); // the stale blocked row, read again
+      expect(panel(target), "the stale row is not shown").toBeNull();
+      expect(target.querySelector(".card-line"), "nor the terminal's line").toBeNull();
+      await status(props, working());
+      expect(panel(target)).toBeNull();
+      // the line on how it ended is a held question's (leftLine); an unrecorded dialog's done line settles away
+      if (id) expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
+      await status(props, keysAt(id ? "sub-2" : "", fruits(3, 0), 300));
+      expect(panel(target), "the next dialog shows").not.toBeNull();
+      expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
+      expect(ticks(target), "and starts clean").toBe(0);
+    });
+
+  test("a closing action answered done ends the panel even when the next dialog follows without a status between", async () => {
     serve(() => json(200, { state: "done", why: "" }));
-    const { target, props } = await render(keysAt("sub-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
+    const { target, props } = await render(keysAt("", fruits(4, 2, ["choose", "back", "submit"]), 100), dialogRows());
     await click(button(target, "Submit answers"), "Submit answers");
-    expect(panel(target), "precondition: still blocked, the panel").not.toBeNull();
-    await status(props, working());
-    expect(panel(target), "gone at once").toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
+    expect(panel(target), "precondition: ended").toBeNull();
+    await status(props, keysAt("", fruits(3, 0), 200));
+    expect(panel(target), "another spell of the same type is another dialog").not.toBeNull();
+    expect(ticks(target)).toBe(0);
   });
+
+  test.each([
+    ["pending", () => new Promise<Response>(() => {})],
+    ["refused", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" })],
+    ["partial", () => json(200, { state: "partial", why: "the dialog changed after 1 key" })],
+  ] as [string, () => Response | Promise<Response>][])("a closing action's %s reply is no word: the panel stays with its state", async (_, answer) => {
+    serve(answer as () => Response);
+    const { target } = await render(keysAt("stay-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
+    await openMore(target);
+    await click(button(target, "Submit answers"), "Submit answers");
+    expect(panel(target), "the panel stays").not.toBeNull();
+    expect(moreOpen(target), "the same panel").toBe(true);
+  });
+
+  test.each([
+    ["idle", () => idle()],
+    ["stopped", () => ({ ...idle(), status: "stopped" })],
+    ["asked for it (closed in the terminal)", () => ended("end-1", "terminal")],
+    ["asked for it (another page)", () => ended("end-1", "web")],
+  ] as [string, () => AgentRow][])("%s ends the panel at once, no hold", async (_, next) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { target, props } = await render(keysAt("end-1", fruits(4, 2)), dialogRows());
+    expect(panel(target), "precondition: the panel").not.toBeNull();
+    await status(props, next());
+    expect(panel(target), "gone at once").toBeNull();
+  });
+
+  test("an unrecorded question through a working blink: kept, back blocked (its since anew) the same panel; gone after KEPT_MS", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
+    await openMore(target);
+    expect(moreOpen(target), "precondition: More keys open").toBe(true);
+    await status(props, working());
+    expect(panel(target), "kept while working with no word").not.toBeNull();
+    expect(moreOpen(target), "its state kept").toBe(true);
+    expect(ticks(target), "drawn from its last read").toBe(2);
+    await wait(KEPT_MS - 500);
+    await status(props, keysAt("", fruits(4, 2), 103));
+    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
+    await status(props, working());
+    await wait(KEPT_MS);
+    expect(panel(target), "gone after the hold").toBeNull();
+    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
+  });
+
+  test("a permission dialog through a working blink: kept, back blocked the same panel; gone after DIALOG_MS", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
+    const permission = (since: number): AgentRow =>
+      ({ ...blockedLead({ type: "permission", digits: true, text: false }), note: "permission: Bash", since });
+    const { target, props } = await render(permission(100), dialogRows());
+    await openMore(target);
+    expect(moreOpen(target), "precondition: More keys open").toBe(true);
+    await status(props, working());
+    expect(panel(target), "kept while working with no word").not.toBeNull();
+    expect(target.querySelector(".answer .note")?.textContent, "its last row's note").toBe("permission: Bash");
+    await wait(DIALOG_MS - 500);
+    await status(props, permission(102));
+    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
+    await status(props, working());
+    await wait(DIALOG_MS);
+    expect(panel(target), "gone after the dialog hold").toBeNull();
+  });
+});
+
+describe("RV-353 probes", () => {
+  test("no-record dialog survives a working blink", async () => {
+    const { target, props } = await render(keysAt("", fruits(4, 2)), dialogRows());
+    await openMore(target);
+    await status(props, working());
+    expect(panel(target)).not.toBeNull();
+    expect(moreOpen(target)).toBe(true);
+  });
+  test("done closing action ends the still-blocked panel", async () => {
+    serve(() => json(200, { state: "done", why: "" }));
+    const { target } = await render(keysAt("probe-close", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
+    await click(button(target, "Submit answers"), "Submit answers");
+    expect(panel(target)).toBeNull();
+  });
+});
+
+describe("ControlSlot: a stale status", () => {
 
   test("a stale status keeps the panel KEPT_MS, then says the status can't be read; a fresh status brings it back", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });

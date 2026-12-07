@@ -215,6 +215,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 			"reads: nothing is sent (obor read %s shows it)", c.Agent, Dash(pane.Agent), c.Agent))
 	}
 	enterOnly := terminalEnterOnly(fx)
+	act.Typed = seen.Typed // a text goes after the row's own text at the start
 	_, takes := agents.ActionKey(facts, seen, asked, act)
 	// the own rule read as at the last question: ActionKey already takes no text on a multi-select before it
 	switch {
