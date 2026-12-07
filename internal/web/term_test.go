@@ -631,6 +631,55 @@ func TestTermScroll(t *testing.T) {
 	}
 }
 
+// The scroll messages that come while a scroll is in the terminal reach it as one scroll after it, their rows summed
+// (a burst of a drag's messages is one terminal call); a bottom among them drops the rows before it and goes first;
+// the reader is not held meanwhile (typed bytes are answered while the terminal scrolls).
+func TestTermScrollMerges(t *testing.T) {
+	var mu sync.Mutex
+	var scrolled []int
+	started, release := make(chan struct{}, 4), make(chan struct{})
+	_, _, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", func(s *Server) {
+		term := s.Term
+		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
+			tp, err := term(ctx, root, agent)
+			tp.Scroll = func(_ context.Context, lines int) (int, error) {
+				mu.Lock()
+				first := len(scrolled) == 0
+				scrolled = append(scrolled, lines)
+				mu.Unlock()
+				started <- struct{}{}
+				if first {
+					<-release // the terminal takes its time over the first scroll
+				}
+				return 0, nil
+			}
+			return tp, err
+		}
+	})
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-1}`))
+	<-started
+	for _, m := range []string{`{"type":"scroll","lines":-2}`, `{"type":"scroll","lines":-3}`, `{"type":"bottom"}`,
+		`{"type":"scroll","lines":-4}`, `{"type":"scroll","lines":-5}`} {
+		ws.send(t, true, wsText, []byte(m))
+	}
+	ws.send(t, true, wsBinary, []byte("x")) // typed: a lane worker takes none, and the refusal comes while the scroll holds
+	if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"error"`) {
+		t.Fatalf("%d %s, want the typed bytes' refusal while the first scroll is in the terminal", op, b)
+	}
+	close(release)
+	for range 3 {
+		if m := ws.scrollOf(t); m.Error != "" {
+			t.Fatalf("a scroll's answer: %+v", m)
+		}
+	}
+	mu.Lock()
+	got := slices.Clone(scrolled)
+	mu.Unlock()
+	if want := []int{-1, port.ScrollBottom, -9}; !reflect.DeepEqual(got, want) {
+		t.Errorf("scrolled %v, want %v: the first, then the bottom, then the rows after it in one", got, want)
+	}
+}
+
 // A terminal that cannot scroll (no TermPane.Scroll) answers a scroll with the scroll message's error, and says
 // nothing of where the view is.
 func TestTermScrollUnavailable(t *testing.T) {

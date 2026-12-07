@@ -121,20 +121,19 @@ export function fitSize(boxW: number, boxH: number, cellW: number, cellH: number
   return { cols: Math.max(2, Math.floor((boxW - fitScrollbar) / cellW)), rows: Math.max(1, Math.floor(boxH / cellH)) };
 }
 
-// fitArea is the room Fit sizes the pane to, in pixels: the box's width and the view's height with no dock and no
-// keyboard, whatever is up now. A dock beside the box gives its width back (region: the box and the dock together),
-// a dock under it its height; a phone's keyboard gives back the height it took (the console follows the visual
-// viewport), and a key bar the open dock hides takes its row back from the height. The box then scrolls to the
-// cursor's row, and wide the rows under the dock's column scroll sideways.
+// fitArea is the room Fit sizes the pane to, in pixels: the box's width and the view's height with no dock, whatever
+// dock is up now; a phone's keyboard keeps the room it takes (the console is the screen above it). A dock beside the
+// box gives its width back (region: the box and the dock together), a dock under it its height, and a key bar the open
+// dock hides takes its row back from the height. The box then scrolls to the cursor's row, and wide the rows under the
+// dock's column scroll sideways.
 export function fitArea(a: {
   box: { w: number; h: number };
   region: { w: number; h: number };
   dock: "beside" | "under" | null;
-  keyboard: number;
   keybar: number;
 }): { w: number; h: number } {
   const w = a.dock === "beside" ? a.region.w : a.box.w;
-  const h = (a.dock === "under" ? a.region.h : a.box.h) + a.keyboard - a.keybar;
+  const h = (a.dock === "under" ? a.region.h : a.box.h) - a.keybar;
   return { w, h };
 }
 
@@ -360,14 +359,26 @@ export function scrollFrame(lines: number): string {
 }
 export const bottomFrame = JSON.stringify({ type: "bottom" });
 
+// scrollEvery is the least time between two scroll messages (ms); flingSteps and flingDecay shape a fling: its most
+// steps, and what each step leaves of the speed.
+export const scrollEvery = 50, flingSteps = 10, flingDecay = 0.85;
+
 // Scroller gathers a wheel's or a drag's rows and sends them as one scroll message at most every "every" ms (a wheel
-// fires many events, each a round trip to the terminal otherwise): the first rows go at once, the rest of the
-// interval's at its end.
+// or a finger fires an event per frame, each a round trip to the terminal otherwise): the first rows go at once, the
+// rest of the interval's at its end. While the socket has not sent what it holds (busy: a slow link), the rows wait in
+// the one unsent step and go together once it has: a drag never queues more than one step. fling continues a drag
+// released at speed with a few decaying steps; a touch (stopFling) or stop ends it.
 export class Scroller {
   private rows = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private last = -Infinity;
-  constructor(private send: (msg: string) => void, private every = 80, private now = () => Date.now()) {}
+  private flinger: ReturnType<typeof setTimeout> | undefined;
+  constructor(
+    private send: (msg: string) => void,
+    private every = scrollEvery,
+    private now = () => Date.now(),
+    private busy = () => false,
+  ) {}
 
   add(lines: number): void {
     if (!lines) return;
@@ -385,15 +396,57 @@ export class Scroller {
     clearTimeout(this.timer);
     this.timer = undefined;
     if (!this.rows) return;
+    if (this.busy()) {
+      this.timer = setTimeout(() => this.flush(), this.every);
+      return;
+    }
     this.last = this.now();
     const n = this.rows;
     this.rows = 0;
     this.send(scrollFrame(n));
   }
 
+  // fling continues the scroll at speed rows per ms (the finger's at its release, flingSpeed): a step every "every"
+  // ms of the rows the speed covers in it, the speed cut by flingDecay after each, until a step would be under half a
+  // row or after flingSteps steps
+  fling(speed: number): void {
+    this.stopFling();
+    let v = speed, acc = 0, n = 0;
+    const step = () => {
+      this.flinger = undefined;
+      if (n++ >= flingSteps || Math.abs(v * this.every) < 0.5) return;
+      acc += v * this.every;
+      const rows = Math.trunc(acc);
+      acc -= rows;
+      v *= flingDecay;
+      this.add(rows);
+      this.flinger = setTimeout(step, this.every);
+    };
+    step();
+  }
+
+  stopFling(): void {
+    clearTimeout(this.flinger);
+    this.flinger = undefined;
+  }
+
   stop(): void {
+    this.stopFling();
     clearTimeout(this.timer);
     this.timer = undefined;
     this.rows = 0;
   }
+}
+
+export const flingWindow = 100, flingMin = 0.3;
+
+// flingSpeed is a drag's speed at the finger's release, in rows per ms toward the bottom (a finger moving down scrolls
+// back: negative), from its moves (t ms, y px) of the last flingWindow ms before the release at lift: 0 (no fling)
+// when they span under 16 ms, the finger rested before the release, or it moved slower than flingMin px per ms.
+export function flingSpeed(moves: { t: number; y: number }[], lift: number, cellH: number): number {
+  const recent = moves.filter((m) => lift - m.t <= flingWindow);
+  const first = recent[0], last = recent.at(-1);
+  if (!first || !last || last.t - first.t < 16 || lift - last.t > 50) return 0;
+  const v = (last.y - first.y) / (last.t - first.t);
+  return Math.abs(v) < flingMin ? 0 : -v / cellH;
 }

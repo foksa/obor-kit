@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
-  framePaste, isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, softInput, termURL, urlAt,
-  waitsForRow, wheelLines, type Cells, type Size, type TermScreen,
+  flingSpeed, framePaste, isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, softInput, termURL,
+  urlAt, waitsForRow, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
 // A screen that records what the messages did to it.
@@ -103,6 +103,84 @@ describe("term", () => {
     }
   });
 
+  // rows is the rows each scroll message sent carries
+  const rowsOf = (sent: string[]) => sent.map((m) => (JSON.parse(m) as { lines: number }).lines);
+
+  test("a 60 Hz drag for 1 s sends one scroll message per 50 ms at most, carrying all its rows; while the socket holds the last, they wait in one step", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      let busy = false;
+      const s = new Scroller((m) => sent.push(m), undefined, () => Date.now(), () => busy);
+      let acc = 0, total = 0;
+      for (let i = 0; i < 60; i++) {
+        vi.advanceTimersByTime(1000 / 60);
+        const r = dragLines(acc, 8, 15); // 8 px a frame at 15 px rows: 32 rows in the second
+        acc = r.acc;
+        total += r.lines;
+        s.add(r.lines);
+      }
+      vi.advanceTimersByTime(100);
+      expect(total, "the drag's rows").toBe(-32);
+      expect(sent.length, "messages for the second").toBeGreaterThan(1);
+      expect(sent.length, "one per 50 ms at most: 20 in the second, the last rows' just after it").toBeLessThanOrEqual(21);
+      expect(rowsOf(sent).reduce((a, b) => a + b, 0), "all the rows, none lost or doubled").toBe(total);
+
+      sent.length = 0;
+      busy = true; // the socket has not sent the last message yet
+      for (let i = 0; i < 30; i++) {
+        vi.advanceTimersByTime(1000 / 60);
+        s.add(-1);
+      }
+      expect(sent, "nothing sent while the socket holds the last").toEqual([]);
+      busy = false;
+      vi.advanceTimersByTime(50);
+      expect(sent, "then the held rows as one step").toEqual([scrollFrame(-30)]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a fling continues the scroll with decaying steps and stops; a touch stops it at once", () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const s = new Scroller((m) => sent.push(m), undefined, () => Date.now());
+      s.fling(-0.2); // 10 rows back in the first 50 ms
+      vi.advanceTimersByTime(5000);
+      const steps = rowsOf(sent);
+      expect(steps[0], "the first step at the release's speed").toBe(-10);
+      expect(steps.length, "a few steps after it").toBeGreaterThan(3);
+      expect(steps.every((n) => n < 0), "all the same way").toBe(true);
+      expect(steps.every((n, i) => i === 0 || Math.abs(n) <= Math.abs(steps[i - 1])), "each no larger than the last").toBe(true);
+      expect(Math.abs(steps.at(-1)!), "slowing down at the end").toBeLessThan(10);
+      const n = sent.length;
+      vi.advanceTimersByTime(5000);
+      expect(sent, "stopped: nothing more").toHaveLength(n);
+
+      sent.length = 0;
+      s.fling(0.2);
+      vi.advanceTimersByTime(50);
+      expect(sent.length, "a new fling goes on").toBeGreaterThan(0);
+      const at = sent.length;
+      s.stopFling();
+      vi.advanceTimersByTime(5000);
+      expect(sent, "a touch stopped it").toHaveLength(at);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("a drag's speed at the release, in rows toward the bottom, from its last 100 ms; none when slow, short or rested", () => {
+    const moves = (dy: number, every: number, n: number) => Array.from({ length: n }, (_, i) => ({ t: i * every, y: 100 + i * dy }));
+    expect(flingSpeed(moves(8, 16, 10), 150, 16), "8 px down per 16 ms at 16 px rows: back").toBeCloseTo(-1 / 32);
+    expect(flingSpeed(moves(-8, 16, 10), 150, 16), "up: toward the bottom").toBeCloseTo(1 / 32);
+    expect(flingSpeed(moves(2, 16, 10), 150, 16), "slower than 0.3 px per ms").toBe(0);
+    expect(flingSpeed(moves(8, 16, 10), 300, 16), "the finger rested before the release").toBe(0);
+    expect(flingSpeed(moves(8, 0, 10), 0, 16), "moves with no time between them").toBe(0);
+    expect(flingSpeed([], 0, 16), "no moves").toBe(0);
+  });
+
   test("web.control off and no such agent wait for the row; every other end connects again", () => {
     expect(waitsForRow("disabled")).toBe(true);
     expect(waitsForRow("no_agent")).toBe(true);
@@ -179,19 +257,18 @@ describe("term", () => {
     expect(sent.at(-1), "the view's default on: the first paint fits").toBe('{"type":"fit","cols":30,"rows":10}');
   });
 
-  test("Fit sizes the room with no dock and no keyboard: a dock or the keyboard gives its room back", () => {
+  test("Fit sizes the room with no dock: a dock gives its room back, the box above a phone's keyboard is the room", () => {
     const box = { w: 600, h: 300 };
     const region = { w: 990, h: 520 };
     for (const [name, a, want] of [
-      ["nothing up", { box, region: box, dock: null, keyboard: 0, keybar: 0 }, { w: 600, h: 300 }],
-      ["a dock beside: its column's width", { box, region, dock: "beside", keyboard: 0, keybar: 0 }, { w: 990, h: 300 }],
-      ["a dock under: its height", { box, region, dock: "under", keyboard: 0, keybar: 0 }, { w: 600, h: 520 }],
-      ["the keyboard: its height", { box, region: box, dock: null, keyboard: 260, keybar: 0 }, { w: 600, h: 560 }],
-      ["a dock under hiding the key bar: the bar's row taken back", { box, region, dock: "under", keyboard: 0, keybar: 56 }, { w: 600, h: 464 }],
+      ["nothing up (or the box above the keyboard)", { box, region: box, dock: null, keybar: 0 }, { w: 600, h: 300 }],
+      ["a dock beside: its column's width", { box, region, dock: "beside", keybar: 0 }, { w: 990, h: 300 }],
+      ["a dock under: its height", { box, region, dock: "under", keybar: 0 }, { w: 600, h: 520 }],
+      ["a dock under hiding the key bar: the bar's row taken back", { box, region, dock: "under", keybar: 56 }, { w: 600, h: 464 }],
     ] as const) {
       expect(fitArea(a), name).toEqual(want);
     }
-    const under = fitArea({ box: { w: 375, h: 200 }, region: { w: 375, h: 500 }, dock: "under", keyboard: 0, keybar: 0 });
+    const under = fitArea({ box: { w: 375, h: 200 }, region: { w: 375, h: 500 }, dock: "under", keybar: 0 });
     expect(fitSize(under.w, under.h, 8, 17), "a phone with the dock under: the rows of the whole view").toEqual({ cols: 45, rows: 29 });
   });
 
