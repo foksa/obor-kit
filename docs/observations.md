@@ -5,6 +5,10 @@ each handoff merge, update or delete items (an item goes when its cause is fixed
 live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working rules in its memory.
 
 ## Where we go in circles
+- **We rebuilt in the page what the terminal already does** (12-04..12-07: a text Screen with reflow, a form walk,
+  a scrollback replay, a text-matching trim; two days and most review findings). The real terminal (ghostty-web +
+  the terminal's stream, scroll and input) replaced it in a day. Before building a page-side imitation, check what
+  the terminal, ghostty or the agent CLI already offers, across all three terminals (12-05 checked only herdr).
 - **An accepted recommendation became a constraint** (12-05: "no PTY stream"). Record such picks as trial defaults;
   name one when it blocks a request. Owner answers that go against the recommendation are owner decisions.
 - **The owner trims UI on sight** (12-05/06: the rail, the sidebar's agent list, fit-to-width all cut after one look at
@@ -35,13 +39,17 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
 - **Only obor-kit and axis-alies count for compat** (owner 11-10).
 
 ## Local traps
-- **The handoff reminder never fires** (500k threshold vs ~400k window): hand off by your own count at a wave end.
+- **The handoff reminder fires at 500k** (the window is larger since 12-07's /config: 700k auto-compact); hand off at
+  the reminder's next break.
 - **Agents may not drive terminals**: live probes go in `tests/conformance` through obor's adapters.
 - **The lead cannot kill processes**: give the owner the exact `! kill <pid>` (pid checked by port or cwd).
 - **Every `web/src` task rewrites `internal/web/dist`**: page tasks merge one at a time; chain them with `--after`.
 - A temporary role-model switch (the second deep dive on sol): edit config, brief, wait for the agent to start, then
   `git checkout -- .obor/config.json`; never leave the main checkout's config dirty during merges.
-- `obor web` does not follow a new binary: rebuild (`make -s build`) and restart the dev web after console merges.
+- `obor web` does not follow a new binary: rebuild (`make -s build`) and restart the dev web after console merges;
+  the dev web is not launchd: a reboot leaves it down.
+- **Specs leaked `Model: opus`** onto backend work (12-07, the 5 h limit hit): only UI specs name a model.
+- **A tooling task must test the real use, not the script alone** (T-1972's dependency link broke every page gate).
 - Serve fires waiting work on its old binary for ~30 s after a merge, before its self-restart.
 - `cmd | tail` hides a failed exit; SSE filters in shell: use a small python filter, not awk tricks.
 - External CLIs change under us (Codex auto-upgrades; Gatekeeper per binary per version).

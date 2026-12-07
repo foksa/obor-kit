@@ -7,37 +7,32 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-06 night (lead; previous Handoff: `git show e6c2d917:BACKLOG.md`). v0.50.2 shipped 12-04. **No release yet:**
-  the agent console ships complete after the owner's **trial 2** (the gate, `docs/research/agent-console-plan.md` §4).
-- **Done this session:** the whole console plan (W4-W13, S3-S5, S13, S14 and fixes; reviews RV-334..RV-338 closed),
-  the owner's trial-1 changes (row-kind Screen layout + one scroller, no rail, Lead-only sidebar + Lead button on the
-  project page, Chat view, quiet console through serve restarts), two deep dives (opus + sol) with the advisor's verdict
-  `docs/research/console-deep-dive-verdict.md`, and its fix wave T-1876..T-1886 (all merged). Decisions of 12-05/12-06
-  at the top of `docs/decisions.md` (owner vs trial default vs lead's reversible call, e.g. D-1: the page answers a
-  blocked integrator; no font scaling; no resize reflow; 1 s poll).
-- **In flight:** a review of T-1879, T-1882, T-1883, T-1884 (`obor review start` 12-06; triage per review-brief §3).
-- **Dev web:** `dist/obor` rebuilt at the wave's end (3bba92a+); the owner runs `! kill 92126`, then the lead starts
-  `nohup ./dist/obor web --listen 127.0.0.1:8788 > <scratch>/devweb.log 2>&1 &`. The owner checks trial 2 on 12-06
-  (phone through `ssh -L`); bring the list of trial defaults the console rests on (decisions top) for keep/drop.
-- **Next:** close the review (fix tasks if any); trial 2 findings → fix tasks; then release prep: `docs/UPGRADE-v0.51.md`,
-  `docs/releases/v0.51.0.md`, Codex smoke (`docs/agents/lead.md` Releases), `make release V=0.51.0`, owner `! make ship`.
-  After the tag: verdict section 3 (receipt leaf, store owning writes, normalized styled wire, ...).
-- **Open, owner:** the handoff threshold (`agents.handoff_tokens` 500k vs Claude's ~400k window; no reminder came
-  again: this handoff was by the lead's own count).
-
-- **12-07 (owner): when the form-removal wave is done, run the two deep dives** as `docs/agents/lead.md` has them:
-  agy first, then opus, neither seeing the other's file; then fable (the advisor) validates both and plans.
-
-- **Terminal spike T-1949 (12-07), what a real build must change if the owner keeps it:** typing gated by the role
-  table (text only where Can.Prompt, keys where Can.Answer); Rex streamed instead of polled every 250 ms (needs
-  `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1); ghostty-web as one lazy chunk (the
-  inlined bundle grows every page load from 231 KB to 418 KB gzip).
-
-- **Terminal wave (owner 12-07: Terminal replaces Screen, keys face docked)**: `docs/research/answer-rebuild-advice.md`
-  revision d (c). Tasks 1-6 dispatched (T-1959..T-1964). **Before 7-9: the owner tries the terminal alone with its
-  key bar on the phone** (advisor's concern): if answering by typing is enough, the verdict's T2 deletion wave
-  replaces 7-9 and most of 3; else 7 (keys face on the read), 8 (panel lifetime), 9 (the console, dock), then 10-11
-  (deletions). Designer's text fixes listed under "For the designer" there.
+- 2026-12-07 night (lead; previous Handoff: `git show 01a1d617:BACKLOG.md`). **v0.51.0 still held** (owner) until the
+  console's answering and the Terminal view are settled. Decisions of 12-07 at the top of `docs/decisions.md`.
+- **Done 12-07:** the keys face rebuilt (Enter/Space/arrows as actions, unanswered refusal, Go to, panel lifetime),
+  the all-at-once form deleted (owner: one way), sidebar needs-you agents, terminal follows the caller (T-1938,
+  T-1955 upgrade read), two blind deep dives (agy, opus) + fable's verdict `docs/research/answer-deep-dive-verdict.md`,
+  then the owner's turn to a **real terminal**: ghostty-web Terminal view (owner: replaces the Screen tab), Fit (off by
+  default, per browser; `obor fit [off]`), key bar, phone keyboard bridge (Android IME), full screen, scrolling and
+  clicks passed to the terminal/app (T-1970, T-1977), Tailscale listen for obor web (T-1954, owner, no login), page
+  suites in the gate (T-1972/T-1974/T-1976, `make web-deps`). Reviews RV-353..RV-360 all closed.
+- **In flight:** T-1977 (clicks and taps reach a mouse-mode app; live check of Claude's "Jump to bottom" and a question
+  dialog's option click). A watch says: rebuild dev web, click it myself, tell the owner.
+- **Dev web:** `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &` (Tailscale IP; not
+  launchd: restart it after a reboot and after console merges with `make -s build`). Owner's link
+  `http://100.67.51.2:8788/#/a/obor-kit/ob-lead/term`. Owner's phone: Galaxy S25 Ultra, Chrome.
+- **Open, owner:** (1) retry the phone build (scrolling latency is the network round trip, ~580 ms/step on slow 4G;
+  the keyboard now `interactive-widget=resizes-content`); if scrolling still feels slow, offer Chat for reading or a
+  local transcript view. (2) **keys face: docked (revision d tasks 7-9, UI, opus) or deleted (verdict T2 wave,
+  mostly deepseek)**, after the phone check. (3) `agents.handoff_tokens` 500k vs ~400k window (still open).
+- **Next:** T-1977's merge → check → tell the owner; then the owner's keys-face decision → that wave; then the
+  Screen tab's deletion (revision d tasks 10-11), the designer's text fixes ("For the designer" in revision d), then
+  v0.51.0 release prep (`docs/UPGRADE-v0.51.md`, `docs/releases/v0.51.0.md`, the two deep dives agy then opus +
+  fable, Codex smoke, `make release V=0.51.0`, owner `! make ship`; release note: Claude plugin hooks reach running
+  sessions only after restart).
+- **Owner rules from 12-07 (memory too):** deepseek is the workhorse (`Model: opus` only on UI specs); the Terminal
+  view passes through to ghostty/terminal/CLI with a minimal obor layer; two blind deep dives agy then opus, fable
+  validates (`docs/agents/lead.md`).
 
 ## Owner decisions pending
 ## Later candidates
