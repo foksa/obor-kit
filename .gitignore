@@ -10,6 +10,7 @@ dist/
 .obor/drafts/
 docs/reviews/
 
-# obor web's page (T-760): node_modules is npm ci's; internal/web/dist is the committed build (dist/ above is make build's)
-web/node_modules/
+# obor web's page (T-760): node_modules is npm ci's, or scripts/web-deps' link (no trailing slash, so the link is
+# ignored too); internal/web/dist is the committed build (dist/ above is make build's)
+web/node_modules
 !/internal/web/dist/

@@ -6,6 +6,8 @@
 #            (a warm npm cache needs none); an existing copy for the lockfile is kept.
 #   link     points web/node_modules at this lockfile's copy (replacing a link to another lockfile's copy); a worktree
 #            with its own install keeps it when there is no copy.
+# The copy is <cache>/<hash>/node_modules: node resolves a package's own dependencies by walking up from the package's
+# realpath to a folder named node_modules, so the installed tree lives in one.
 # A lockfile with no prepared copy is exit 3 and a SKIP line, never a red: nothing to run, not a failure. Any other
 # failure is exit 1. The copy sits under the user cache dir (os.UserCacheDir's default: $XDG_CACHE_HOME, else
 # ~/Library/Caches on macOS and ~/.cache elsewhere). Run from the worktree root. POSIX sh.
@@ -33,7 +35,7 @@ if [ -z "${XDG_CACHE_HOME:-}" ]; then
 fi
 hash=$(shasum -a 256 "$lock" | cut -d ' ' -f 1) || exit 1
 root=$XDG_CACHE_HOME/obor/web-node_modules
-copy=$root/$hash
+copy=$root/$hash/node_modules
 link=web/node_modules
 
 if [ "$mode" = prepare ]; then
@@ -61,7 +63,16 @@ if [ "$mode" = prepare ]; then
     echo "FAIL web-deps: npm ci failed for lockfile $hash" >&2
     exit 1
   fi
-  if [ -d "$copy" ] || ! mv "$tmp/node_modules" "$copy"; then
+  if [ -d "$copy" ]; then
+    rm -rf "$tmp"
+    echo "web-deps: another prepare made the copy for lockfile $hash ($copy)"
+    exit 0
+  fi
+  # A <hash> that already holds an installed tree rather than a node_modules folder is not a copy node resolves
+  # through (a package there finds no siblings): it goes, and the fresh tree moves into <hash>/node_modules.
+  rm -rf "$root/$hash" || exit 1
+  mkdir -p "$root/$hash" || exit 1
+  if ! mv "$tmp/node_modules" "$copy"; then
     rm -rf "$tmp"
     if [ ! -d "$copy" ]; then
       echo "FAIL web-deps: could not put the copy at $copy" >&2

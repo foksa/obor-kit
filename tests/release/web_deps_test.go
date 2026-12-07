@@ -17,9 +17,9 @@ import (
 )
 
 // scripts/web-deps gives a gate worktree the page's node_modules from one machine-level copy per
-// web/package-lock.json: check-web and web-e2e link it and never run npm ci, the copy is prepared once with it. A
-// lockfile with no copy is the script's SKIP line and exit 3, never a red. The tests below run the script and the two
-// make targets on a kit copy with a stub npm, whose argv they log.
+// web/package-lock.json (the installed tree in <cache>/<hash>/node_modules): check-web and web-e2e link it and never
+// run npm ci, the copy is prepared once with it. A lockfile with no copy is the script's SKIP line and exit 3, never a
+// red. The tests below run the script and the two make targets on a kit copy with a stub npm, whose argv they log.
 
 // webDepsKit makes dir a kit copy whose page targets can run (writeKit: the tree's Makefile, fake go, scripts/web-deps
 // and a web/ lockfile) and puts a stub npm first on PATH, whose argv goes to the returned log.
@@ -49,10 +49,16 @@ func webDepsHash(t *testing.T, dir string) string {
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(readFile(t, filepath.Join(dir, "web", "package-lock.json")))))
 }
 
-// prepareCopy makes the machine's copy for hash by hand (no npm), under cache, and returns it.
+// webDepsCopy is the copy scripts/web-deps prepares for hash: the installed tree, in a folder named node_modules so a
+// package inside it resolves its siblings by walking up.
+func webDepsCopy(cache, hash string) string {
+	return filepath.Join(cache, "obor", "web-node_modules", hash, "node_modules")
+}
+
+// prepareCopy makes the machine's copy for hash by hand (no npm), under cache, and returns its node_modules.
 func prepareCopy(t *testing.T, cache, hash string) string {
 	t.Helper()
-	copy := filepath.Join(cache, "obor", "web-node_modules", hash)
+	copy := webDepsCopy(cache, hash)
 	writeFile(t, filepath.Join(copy, ".bin", "vitest"), "#!/bin/sh\n")
 	return copy
 }
@@ -100,7 +106,7 @@ func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
 	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
 	cache := filepath.Join(dir, "cache")
 	hash := webDepsHash(t, dir)
-	copy := filepath.Join(cache, "obor", "web-node_modules", hash)
+	copy := webDepsCopy(cache, hash)
 
 	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
 		t.Fatalf("prepare: exit %d\n%s", code, out)
@@ -143,6 +149,111 @@ func TestWebDepsPreparesOneCopyPerLockfileAndLinksIt(t *testing.T) {
 	}
 }
 
+// A package in the prepared copy finds its own dependency through the link: node walks up from the package's realpath
+// to a folder named node_modules, which is the copy's own.
+func TestWebDepsCopyResolvesAPackagesDependencyThroughTheLink(t *testing.T) {
+	t.Parallel()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skipf("no node to resolve a package's dependency through the link: %v", err)
+	}
+	dir, _ := webDepsKit(t, "mkdir -p node_modules/dep-use node_modules/dep-once\n"+
+		"echo \"module.exports = require.resolve('dep-once')\" > node_modules/dep-use/index.js\n"+
+		"echo '' > node_modules/dep-once/index.js\n")
+	cache := filepath.Join(dir, "cache")
+	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
+		t.Fatalf("prepare: exit %d\n%s", code, out)
+	}
+	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, out)
+	}
+	copy := webDepsCopy(cache, webDepsHash(t, dir))
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Fatalf("precondition: web/node_modules links to %q (%v), want %q", target, err, copy)
+	}
+
+	// Require dep-use through web/node_modules, as a page command does; its index.js requires its sibling dep-once.
+	cmd := exec.Command(node, "-e", "console.log(require(process.argv[1]))",
+		filepath.Join(dir, "web", "node_modules", "dep-use"))
+	cmd.Env = webDepsEnv(dir, cache)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("dep-use's require of dep-once through web/node_modules: %v\n%s", err, out)
+	}
+	want := filepath.Join(copy, "dep-once", "index.js")
+	if got := strings.TrimSpace(string(out)); got != want {
+		t.Errorf("dep-use resolved dep-once at %q, want %q", got, want)
+	}
+}
+
+// A cache <hash> that holds an installed tree rather than a copy's node_modules is prepared again: prepare runs npm ci,
+// discards the tree and puts the fresh copy in <hash>/node_modules, which is what link then names.
+func TestWebDepsPreparesAgainOverATreeAtTheCacheRoot(t *testing.T) {
+	t.Parallel()
+	dir, npmLog := webDepsKit(t, "mkdir -p node_modules/.bin && touch node_modules/.bin/marker\n")
+	cache := filepath.Join(dir, "cache")
+	hash := webDepsHash(t, dir)
+	hashDir := filepath.Join(cache, "obor", "web-node_modules", hash)
+	writeFile(t, filepath.Join(hashDir, "vite", "marker"), "the installed tree\n")
+
+	if out, code := shWebDeps(t, dir, cache, "prepare"); code != 0 {
+		t.Fatalf("prepare over a tree at <hash>: exit %d\n%s", code, out)
+	}
+	if log := readFile(t, npmLog); strings.Count(log, "ci ") != 1 {
+		t.Errorf("prepare over a tree at <hash> ran npm %q, want one npm ci", log)
+	}
+	copy := webDepsCopy(cache, hash)
+	if got := readFile(t, filepath.Join(copy, ".bin", "marker")); got != "" {
+		t.Errorf("the copy %s was not made from npm's node_modules: %q", copy, got)
+	}
+	if _, err := os.Stat(filepath.Join(hashDir, "vite")); !os.IsNotExist(err) {
+		t.Errorf("the installed tree at %s is still beside the copy: %v", hashDir, err)
+	}
+
+	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, out)
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "web", "node_modules")); err != nil || target != copy {
+		t.Errorf("web/node_modules links to %q (%v), want %q", target, err, copy)
+	}
+}
+
+// The link can never be committed: .gitignore names web/node_modules without a trailing slash, which covers the
+// symlink (a trailing slash matches a directory only).
+func TestWebDepsLinkIsIgnoredByGit(t *testing.T) {
+	t.Parallel()
+	dir, _ := webDepsKit(t, "")
+	writeFile(t, filepath.Join(dir, ".gitignore"), string(treeFile(t, ".gitignore")))
+	cache := filepath.Join(dir, "cache")
+	prepareCopy(t, cache, webDepsHash(t, dir))
+	if out, code := shWebDeps(t, dir, cache, "link"); code != 0 {
+		t.Fatalf("link: exit %d\n%s", code, out)
+	}
+	link := filepath.Join(dir, "web", "node_modules")
+	if fi, err := os.Lstat(link); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("precondition: web/node_modules is a link: %v", err)
+	}
+
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = webDepsEnv(dir, cache)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	git("init", "-q")
+	writeFile(t, filepath.Join(dir, "web", "untracked.txt"), "")
+	status := git("status", "--porcelain", "--untracked-files=all")
+	if !strings.Contains(status, "?? web/untracked.txt") {
+		t.Fatalf("precondition: git reports web/untracked.txt: %q", status)
+	}
+	if strings.Contains(status, "web/node_modules") {
+		t.Errorf("git does not ignore the link:\n%s", status)
+	}
+}
+
 // make web-deps is the one command a person runs for a lockfile with no copy: it prepares the machine's copy (npm ci)
 // and links it into the worktree.
 func TestMakeWebDepsPreparesAndLinks(t *testing.T) {
@@ -153,7 +264,7 @@ func TestMakeWebDepsPreparesAndLinks(t *testing.T) {
 	if out, err := webDepsMake(t, dir, cache, "web-deps"); err != nil {
 		t.Fatalf("make web-deps: %v\n%s", err, out)
 	}
-	copy := filepath.Join(cache, "obor", "web-node_modules", webDepsHash(t, dir))
+	copy := webDepsCopy(cache, webDepsHash(t, dir))
 	if got := readFile(t, filepath.Join(copy, ".bin", "marker")); got != "" {
 		t.Errorf("make web-deps did not prepare the copy %s: %q", copy, got)
 	}
