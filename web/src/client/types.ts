@@ -728,19 +728,22 @@ export interface RowDialog {
 
 // DialogRead is serve's read of a question dialog for the keys face: its steps in order (its questions, then its last
 // step where it has one), the step shown (1-based; absent: not known), the step's numbered rows, the actions it takes
-// now (each one the answer verb's {action}), and the rows that leave the dialog (pressed as their digit).
+// now (each one the answer verb's {action}), those of them that end the dialog now (closing: serve checks every
+// question before one), and the rows that leave the dialog (pressed as their digit).
 export interface DialogRead {
   steps?: ReadStep[];
   step?: number;
   choices?: ReadChoice[];
   actions?: ReadAction[];
+  closing?: ReadAction[];
   exits?: QuestionRow[];
 }
 
 // ReadAction is one action of the answer verb's {action} that a DialogRead may offer.
-export type ReadAction = "choose" | "text" | "next" | "back" | "submit";
+export type ReadAction = "choose" | "text" | "next" | "back" | "submit" | "go";
 
-// ReadStep is one step of a DialogRead: its label ("": none known) and whether the frame marks it answered.
+// ReadStep is one step of a DialogRead: its label ("": none known) and whether it has an answer (true, false; absent:
+// serve cannot tell).
 export interface ReadStep {
   label: string;
   answered?: boolean;
