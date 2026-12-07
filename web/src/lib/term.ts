@@ -1,5 +1,5 @@
 // The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
-// do to the terminal, and the key bar's keys as the bytes a terminal sends for them.
+// do to the terminal, a paste's framing, and the key bar's keys as the bytes a terminal sends for them.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -43,6 +43,13 @@ export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | nul
     return null;
   }
   return m;
+}
+
+// framePaste is what the view sends for a paste: the text between bracketed paste's marks (marks inside it dropped), so
+// obor web types it into the pane as one text with its newlines, never a newline as Enter. The view frames every paste
+// itself: the pane's stream does not carry the pane's bracketed paste mode to the page's terminal.
+export function framePaste(text: string): string {
+  return "\x1b[200~" + text.replace(/\x1b\[20[01]~/g, "") + "\x1b[201~";
 }
 
 // Key is a key bar's button: its label and the bytes a terminal sends for it.

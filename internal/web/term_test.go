@@ -12,6 +12,8 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -19,7 +21,9 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/herdr/herdrtest"
 	"obor/internal/launch"
+	"obor/internal/rex"
 	"obor/internal/testkit"
 )
 
@@ -260,20 +264,189 @@ func TestStrokes(t *testing.T) {
 		{"hé llo\r", []stroke{{Text: "hé llo"}, {Keys: []string{"enter"}}}},
 		{"\x1b[?1;2cok", []stroke{{Text: "ok"}}},
 		{"\x1b[1;2D\x1b[Z", []stroke{{Keys: []string{"shift+left", "shift+tab"}}}},
+		{"\x1b[200~a\r\nb\rc\x1b[201~", []stroke{{Text: "a\nb\nc", Paste: true}}},
+		{"x\x1b[200~p\x1b[201~y\x1b[200~\x1b[201~", []stroke{{Text: "x"}, {Text: "p", Paste: true}, {Text: "y"}}},
 	} {
-		if got := strokes([]byte(c.in)); !reflect.DeepEqual(got, c.want) {
-			t.Errorf("strokes(%q) = %+v, want %+v", c.in, got, c.want)
+		got, rest := strokes([]byte(c.in))
+		if !reflect.DeepEqual(got, c.want) || rest != nil {
+			t.Errorf("strokes(%q) = %+v, rest %q; want %+v, no rest", c.in, got, rest, c.want)
 		}
+	}
+	if got, rest := strokes([]byte("a\x1b[200~fir\nst")); !reflect.DeepEqual(got, []stroke{{Text: "a"}}) ||
+		string(rest) != "\x1b[200~fir\nst" {
+		t.Errorf("a paste with no end: %+v, rest %q; want the text before it, the paste from its start as rest", got, rest)
 	}
 }
 
-// A terminal that takes no text without Enter (hc) gets the text's characters as keys.
-func TestTypeIntoTextAsKeys(t *testing.T) {
+// A terminal that takes no text without Enter (hc) gets a typed text's characters as keys.
+func TestTypeTextAsKeys(t *testing.T) {
 	ctl := &typedControl{noTxt: true}
-	if err := typeInto(context.Background(), ctl, "t1", []byte("a b")); err != nil {
+	if err := (&termInput{c: ctl, pane: "t1"}).typeMsg(context.Background(), []byte("a b"), 0); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := ctl.all(), []string{"t1 keys a,space,b"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("typed %q, want %q", got, want)
+	}
+}
+
+// CR or LF typed outside a paste is Enter, after the text typed before it.
+func TestTypedNewlineIsEnter(t *testing.T) {
+	ctl := &typedControl{}
+	in := &termInput{c: ctl, pane: "t1"}
+	for _, msg := range []string{"ls\r", "\n"} {
+		if err := in.typeMsg(context.Background(), []byte(msg), 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, want := ctl.all(), []string{"t1 text ls", "t1 keys enter", "t1 keys enter"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("typed %q, want %q", got, want)
+	}
+}
+
+// A paste goes whole or not at all: one split across messages is one write once its end comes; one the terminal
+// takes no text without Enter for (hc), or one over the terminal's paste limit, is refused with nothing typed, never
+// typed as keys.
+func TestPasteWholeOrRefused(t *testing.T) {
+	ctx := context.Background()
+	ctl := &typedControl{}
+	in := &termInput{c: ctl, pane: "t1"}
+	if err := in.typeMsg(ctx, []byte("\x1b[200~first\n"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got := ctl.all(); len(got) != 0 {
+		t.Fatalf("a paste's first half typed %q, want nothing yet", got)
+	}
+	if err := in.typeMsg(ctx, []byte("second\x1b[201~\r"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := ctl.all(), []string{"t1 text first\nsecond", "t1 keys enter"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a split paste, then Enter: typed %q, want %q", got, want)
+	}
+
+	hc := &typedControl{noTxt: true}
+	err := (&termInput{c: hc, pane: "t1"}).typeMsg(ctx, []byte("\x1b[200~first\nsecond\x1b[201~"), 0)
+	if err == nil || !strings.Contains(err.Error(), "the paste was refused") {
+		t.Errorf("a paste into hc: %v, want the refusal", err)
+	}
+	if got := hc.all(); len(got) != 0 {
+		t.Errorf("a paste into hc typed %q, want nothing", got)
+	}
+
+	long := &typedControl{}
+	err = (&termInput{c: long, pane: "t1"}).typeMsg(ctx, []byte("\x1b[200~123456\x1b[201~"), 5)
+	if err == nil || !strings.Contains(err.Error(), "at most 5") {
+		t.Errorf("a paste over the limit: %v, want the refusal naming it", err)
+	}
+	if got := long.all(); len(got) != 0 {
+		t.Errorf("a paste over the limit typed %q, want nothing", got)
+	}
+}
+
+// A bracketed paste of two lines reaches herdr as one pane.send_input of the text with its newline and no Enter: it
+// waits in the pane, nothing run.
+func TestPasteIntoHerdr(t *testing.T) {
+	f := herdrtest.New()
+	f.Shell("w1:p1", "", "")
+	srv := herdrtest.ServeMem(t, f)
+	in := &termInput{c: srv.Client(), pane: "w1:p1"}
+	if err := in.typeMsg(context.Background(), []byte("\x1b[200~first\nsecond\x1b[201~"), 0); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	for _, r := range srv.Requests() {
+		if strings.HasPrefix(r.Method, "pane.send") {
+			sent = append(sent, r.Method+" "+string(r.Params))
+		}
+	}
+	if want := []string{`pane.send_input {"pane_id":"w1:p1","text":"first\nsecond"}`}; !reflect.DeepEqual(sent, want) {
+		t.Errorf("herdr got %q, want %q", sent, want)
+	}
+	if p := f.Pane("w1:p1"); p.Pending != "first\nsecond" {
+		t.Errorf("the pane's pending input %q, want the paste unsent", p.Pending)
+	}
+}
+
+// rexTyping is a pane control that types through a Rex client (its Write and SendKeys) and does nothing else.
+type rexTyping struct {
+	port.PaneControl
+	cl *rex.Client
+}
+
+func (r rexTyping) Write(ctx context.Context, pane, text string, submit bool) error {
+	return r.cl.Write(ctx, pane, text, submit)
+}
+
+func (r rexTyping) SendKeys(ctx context.Context, pane string, keys ...string) error {
+	return r.cl.SendKeys(ctx, pane, keys...)
+}
+
+// A bracketed paste of two lines reaches Rex as one paste event of the text with its newline, and no Enter key.
+func TestPasteIntoRex(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	stub := "#!/bin/sh\nprintf '%s %s %s\\n' \"$1\" \"$3\" \"$4\" >> '" + log + "'\n" +
+		"case \"$3\" in target.resolve) printf '%s\\n' " +
+		`'{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;; esac` + "\n"
+	bin := filepath.Join(dir, "rex")
+	if err := os.WriteFile(bin, []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	in := &termInput{c: rexTyping{cl: &rex.Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}}, pane: "block:b1"}
+	if err := in.typeMsg(context.Background(), []byte("\x1b[200~first\nsecond\x1b[201~"), 0); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []string
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if !strings.HasPrefix(l, "api target.resolve ") {
+			calls = append(calls, l)
+		}
+	}
+	want := []string{`api block.event {"block_id":"block:b1","event":{"type":"paste","payload":{"text":"first\nsecond"}},"session_id":"s1"}`}
+	if !reflect.DeepEqual(calls, want) {
+		t.Errorf("rex got %q, want %q", calls, want)
+	}
+}
+
+// web.control turned off while the terminal is open: the next message is refused, nothing of it typed, with an end
+// message that says why and the close.
+func TestTermControlOffMidConnection(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	ctl := &typedControl{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
+			Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, "pj-l1", srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	ws.send(t, true, wsText, []byte("a"))
+	deadline := time.Now().Add(5 * time.Second)
+	for len(ctl.all()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("with web.control on: typed %q, want %q", got, want)
+	}
+
+	p.Config(testkit.Set("web.control", "off"))
+	ws.send(t, true, wsText, []byte("hello"))
+	op, b := ws.recv(t)
+	var m termMsg
+	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "end" || !strings.Contains(m.Error, "web.control is off") {
+		t.Fatalf("after web.control off: %d %s, want the end message saying web.control is off", op, b)
+	}
+	if op, _ = ws.recv(t); op != wsClose {
+		t.Errorf("after the end message: opcode %d, want close", op)
+	}
+	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("after web.control off: typed %q, want nothing more than %q", got, want)
 	}
 }

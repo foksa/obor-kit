@@ -3,29 +3,33 @@ package web
 // term.go: the terminal view's WebSocket, GET /api/v1/agent/term?project=<name>&agent=<name>. It relays the agent's
 // pane as the terminal draws it (the terminal's raw stream, port.PaneStreamer: a first paint, then live bytes) and
 // types what the page sends into the pane through the terminal's own send path (SendKeys and Write: the keys a
-// terminal emulator's input encodes, and the text between them). It is a write, so it is taken as the other agent
-// writes are: only from the page itself (sameOrigin's Origin check; a page on another origin can open a WebSocket) and
-// only while the project's web.control is on (disabled, 403). Each connection is one stream: a page that lost it
-// connects again and gets a fresh first paint.
+// terminal emulator's input encodes, the text between them, and a paste as one text with its newlines). It is a
+// write, so it is taken as the other agent writes are: only from the page itself (sameOrigin's Origin check; a page
+// on another origin can open a WebSocket) and only while the project's web.control is on (disabled, 403). Each
+// connection is one stream: a page that lost it connects again and gets a fresh first paint.
 //
 // The server's messages: a text message {"type":"paint","repaint":bool,"cols":n,"rows":n} before bytes that redraw the
 // whole screen (repaint: the page resets its terminal first) or come with a new size (0: unchanged), a binary message
 // of the pane's bytes, and {"type":"end","error":"..."} when the stream ended, before the close. The page's messages,
-// text or binary, are the bytes its terminal emulator encoded for what was typed; a refused write is
-// {"type":"error","error":"..."}, and the connection stays.
+// text or binary, are the bytes its terminal emulator encoded for what was typed or pasted; a refused write is
+// {"type":"error","error":"..."}, and the connection stays. web.control is read again before each message: off, or a
+// config that does not load, and the message is refused, nothing typed, with an end message and the close.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"unicode/utf8"
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/terminal"
 )
 
 // termPath is the terminal view's WebSocket: gzipHandler never wraps it (the connection is hijacked).
@@ -98,12 +102,19 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	go func() {
 		defer cancel()
+		in := &termInput{c: tp.Control, pane: tp.Pane}
 		for {
 			_, msg, err := ws.read()
 			if err != nil {
 				return
 			}
-			if err := typeInto(ctx, tp.Control, tp.Pane, msg); err != nil {
+			pasteMax, refused := termControl(p.Root, p.Name, agent)
+			if refused != "" {
+				b, _ := json.Marshal(termMsg{Type: "end", Error: refused})
+				_ = ws.write(wsText, b)
+				return
+			}
+			if err := in.typeMsg(ctx, msg, pasteMax); err != nil {
 				b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
 				_ = ws.write(wsText, b)
 			}
@@ -138,10 +149,34 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// stroke is one piece of typed input: keys (port.Keys' names, a digit or a ctrl+ letter) or a text.
+// termControl is the project's config at root, read now, on typing into agent's pane: the longest paste its terminal
+// takes whole (terminal.Descriptor.PromptMax; 0: none known), or why nothing may be typed (web.control off, or a
+// config that does not load).
+func termControl(root, name, agent string) (pasteMax int, refused string) {
+	cfg, err := config.Load(root)
+	if err != nil {
+		return 0, fmt.Sprintf("%s: %v: nothing typed, the terminal is closed", name, err)
+	}
+	if !cfg.WebControlOn() {
+		return 0, fmt.Sprintf("web.control is off: obor web may not type into %s; nothing typed, the terminal is "+
+			"closed", agent)
+	}
+	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
+		pasteMax = t.PromptMax
+	}
+	return pasteMax, ""
+}
+
+// pasteStart and pasteEnd frame a bracketed paste: what a terminal emulator sends for a paste while the program in the
+// pane has bracketed paste mode on.
+const pasteStart, pasteEnd = "\x1b[200~", "\x1b[201~"
+
+// stroke is one piece of typed input: keys (port.Keys' names, a digit or a ctrl+ letter), a text, or a paste (Paste:
+// the text pasted, its newlines in it).
 type stroke struct {
-	Keys []string
-	Text string
+	Keys  []string
+	Text  string
+	Paste bool
 }
 
 // csiKeys are the escape sequences a terminal emulator sends for the keys obor names (normal and application cursor
@@ -153,12 +188,13 @@ var csiKeys = map[string]string{
 	"\x1b[H": "home", "\x1b[F": "end", "\x1b[5~": "pageup", "\x1b[6~": "pagedown",
 }
 
-// strokes is what one message of the page's typed bytes is, in order: each key a terminal emulator encodes (Enter,
-// Tab, Backspace, Esc, an arrow, a ctrl+ letter: csiKeys and the control bytes) a key, a digit or a space typed alone a
-// key (the dialog keys every terminal types alike: port.AnswerKey), and any other run of text a text. An escape
-// sequence obor has no name for (a terminal's reply to a query, a focus report) is dropped: it is no keystroke.
-func strokes(b []byte) []stroke {
-	var out []stroke
+// strokes is what the page's typed bytes are, in order: a bracketed paste a paste (its CR LF and CR as LF; an empty
+// one nothing), each key a terminal emulator encodes (Enter, Tab, Backspace, Esc, an arrow, a ctrl+ letter: csiKeys
+// and the control bytes) a key, a digit or a space typed alone a key (the dialog keys every terminal types alike:
+// port.AnswerKey), and any other run of text a text. An escape sequence obor has no name for (a terminal's reply to a
+// query, a focus report) is dropped: it is no keystroke. rest is a paste whose end is not in b, from its start: the
+// page's next message carries the rest of it.
+func strokes(b []byte) (out []stroke, rest []byte) {
 	key := func(k string) {
 		if n := len(out); n > 0 && out[n-1].Text == "" {
 			out[n-1].Keys = append(out[n-1].Keys, k)
@@ -167,7 +203,7 @@ func strokes(b []byte) []stroke {
 		out = append(out, stroke{Keys: []string{k}})
 	}
 	text := func(t string) {
-		if n := len(out); n > 0 && len(out[n-1].Keys) == 0 {
+		if n := len(out); n > 0 && len(out[n-1].Keys) == 0 && !out[n-1].Paste {
 			out[n-1].Text += t
 			return
 		}
@@ -177,6 +213,16 @@ func strokes(b []byte) []stroke {
 	for i := 0; i < len(b); {
 		c := b[i]
 		switch {
+		case bytes.HasPrefix(b[i:], []byte(pasteStart)):
+			body := b[i+len(pasteStart):]
+			n := bytes.Index(body, []byte(pasteEnd))
+			if n < 0 {
+				return out, b[i:]
+			}
+			if t := strings.ReplaceAll(strings.ReplaceAll(string(body[:n]), "\r\n", "\n"), "\r", "\n"); t != "" {
+				out = append(out, stroke{Text: t, Paste: true})
+			}
+			i += len(pasteStart) + n + len(pasteEnd)
 		case c == 0x1b && i+1 < len(b) && (b[i+1] == '[' || b[i+1] == 'O'):
 			j := i + 2
 			for j < len(b) && (b[j] < 0x40 || b[j] > 0x7e) {
@@ -221,32 +267,65 @@ func strokes(b []byte) []stroke {
 			i += n
 		}
 	}
-	return out
+	return out, nil
 }
 
-// typeInto types one message of the page's bytes into pane, stroke by stroke (strokes): keys through SendKeys, a text
-// through Write without Enter; a terminal that takes no text without Enter (hc) gets its characters as keys instead.
-func typeInto(ctx context.Context, c port.PaneControl, pane string, b []byte) error {
-	for _, s := range strokes(b) {
-		if len(s.Keys) > 0 {
-			if err := c.SendKeys(ctx, pane, s.Keys...); err != nil {
-				return err
-			}
-			continue
+// termInput is one connection's typing into its pane. A paste whose end has not come yet waits in pending.
+type termInput struct {
+	c       port.PaneControl
+	pane    string
+	pending []byte
+}
+
+// typeMsg types one message of the page's bytes into the pane, stroke by stroke (strokes): keys through SendKeys, a
+// text through Write without Enter (a terminal that takes no text without Enter, hc, gets its characters as keys
+// instead), and a paste through one Write without Enter, its newlines in it. A paste is never typed as keys (each
+// newline an Enter would send the lines before it): one longer than pasteMax (0: no limit known), or one the
+// terminal does not take without Enter, is refused, nothing of it typed. A paste whose end does not come within
+// wsMaxMessage bytes is refused too.
+func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error {
+	ss, rest := strokes(append(in.pending, b...))
+	in.pending = rest
+	for _, s := range ss {
+		if err := typeStroke(ctx, in.c, in.pane, s, pasteMax); err != nil {
+			return err
 		}
+	}
+	if len(in.pending) > wsMaxMessage {
+		in.pending = nil
+		return fmt.Errorf("a paste over %d bytes: nothing pasted", wsMaxMessage)
+	}
+	return nil
+}
+
+// typeStroke types s into pane (termInput.typeMsg).
+func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, pasteMax int) error {
+	switch {
+	case len(s.Keys) > 0:
+		return c.SendKeys(ctx, pane, s.Keys...)
+	case s.Paste && pasteMax > 0 && len(s.Text) > pasteMax:
+		return fmt.Errorf("a paste of %d bytes; this terminal takes at most %d whole: nothing pasted", len(s.Text),
+			pasteMax)
+	case s.Paste:
 		if err := c.Write(ctx, pane, s.Text, false); err != nil {
-			var keys []string
-			for _, r := range s.Text {
-				if r == ' ' {
-					keys = append(keys, port.KeySpace)
-				} else {
-					keys = append(keys, string(r))
-				}
-			}
-			if kerr := c.SendKeys(ctx, pane, keys...); kerr != nil {
-				return errors.Join(err, kerr)
-			}
+			return fmt.Errorf("the paste was refused, nothing of it typed (a paste goes whole, never as keys): %w", err)
 		}
+		return nil
+	}
+	err := c.Write(ctx, pane, s.Text, false)
+	if err == nil {
+		return nil
+	}
+	var keys []string
+	for _, r := range s.Text {
+		if r == ' ' {
+			keys = append(keys, port.KeySpace)
+		} else {
+			keys = append(keys, string(r))
+		}
+	}
+	if kerr := c.SendKeys(ctx, pane, keys...); kerr != nil {
+		return errors.Join(err, kerr)
 	}
 	return nil
 }

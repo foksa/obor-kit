@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { apply, keyBar, termURL, type TermScreen } from "./term";
+import { apply, framePaste, keyBar, termURL, type TermScreen } from "./term";
 
 // A screen that records what the messages did to it.
 function recorder() {
@@ -17,6 +17,11 @@ describe("term", () => {
     expect(termURL({ protocol: "http:", host: "127.0.0.1:8787" }, "p j", "pj-lead"))
       .toBe("ws://127.0.0.1:8787/api/v1/agent/term?project=p%20j&agent=pj-lead");
     expect(termURL({ protocol: "https:", host: "x.example" }, "pj", "a")).toMatch(/^wss:\/\/x\.example\//);
+  });
+
+  test("a paste goes between bracketed paste's marks with its newlines, marks inside it dropped", () => {
+    expect(framePaste("first\nsecond")).toBe("\x1b[200~first\nsecond\x1b[201~");
+    expect(framePaste("a\x1b[201~\rb\x1b[200~")).toBe("\x1b[200~a\rb\x1b[201~");
   });
 
   test("a repaint resets and resizes before its bytes; an increment is written alone; end comes back", () => {
