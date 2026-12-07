@@ -218,7 +218,7 @@ AgentRow (the stream's status row)
 POST /api/v1/agent/answer   { project, agent, call_id } and one of
   { question, answers: [{ options, text }] }     done, partial, mismatch, gone, busy, no_text
   { action: "choose", digit } | { action: "text", text } | { action: "back" | "next" | "submit" }
-                                                 done, partial, gone, busy, no_text
+                                                 done, partial, gone, busy, no_text, mismatch
   { keys }                                       as today; refused busy while a walk runs
 CLI: obor answer <agent> <key>… as today, and a twin for each action (docs/design.md:429-430)
 ```
@@ -596,7 +596,7 @@ POST /api/v1/agent/answer   { project, agent, call_id } and one of
   { question, answers: [{ options, text }] }     hook: done, gone.  keys: done, partial, mismatch, gone, busy
   { question, release: true }                    done, gone         twin: obor answer <agent> --terminal
   { action: "choose", digit } | { action: "text", text } | { action: "back" | "next" | "submit" }
-                                                 done, partial, gone, busy, no_text
+                                                 done, partial, gone, busy, no_text, mismatch
   { keys }                                       as today; refused held (a hook holds it) or busy (a walk runs)
 ```
 

@@ -812,7 +812,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   read must be at the start, else nothing is sent. Replies `done`, `partial` (with the index of the question it
   stopped at), `mismatch`, `gone`, `busy`, `no_text`.
 - **N15 The dialog as serve reads it.** The kinds' screen reader (built for the walk) on the stream poll's screen:
-  `AgentRow.dialog` gains `read: {steps: [{label, answered}], step (0-based), choices: [{digit, label, ticked, free,
+  `AgentRow.dialog` gains `read: {steps: [{label, answered}], step (1-based), choices: [{digit, label, ticked, free,
   row}], actions, exits: [{digit, label}]}`, where the kind has a reader (Claude, OpenCode, agy). `row` is the screen
   row, so the page can read the highlight; `actions` is the set this read takes (`choose`, `text`, `back`, `next`,
   `submit`), from one pure rule in `internal/agents` per kind's facts, each only for a kind whose live row passed;
@@ -822,7 +822,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   "back" | "next" | "submit"}`. Serve picks the kind's keys on the screen it reads, one walk at a time (the walk's
   rules: read, one key, wait for the screen; never the same key twice), from the read as it is, until the action's own
   end (the step changed, the tick changed, the text went in, the dialog closed), with or without a held record; it
-  replies `done`, `partial`, `gone`, `busy` or `no_text`. `choose` on Claude with the cursor on the free row presses
+  replies `done`, `partial`, `gone`, `busy`, `no_text`, or `mismatch` when the read does not take the action now or the kind has no question reader (the page shows the dialog as serve reads it). `choose` on Claude with the cursor on the free row presses
   Up first; `text` opens the free row first where the kind needs it; `submit` goes forward from the last question or
   step and confirms, and stops `partial` at a question it cannot see answered. A CLI twin per action.
 - **N17 How a question ended.** `AgentRow.asked: {id, how: "web" | "terminal", at}` for 30 s after a posted question's
