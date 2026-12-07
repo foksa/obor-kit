@@ -1,1 +1,0 @@
-{"type":"user","uuid":"u0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_5","content":"Exit code 1\nboom","is_error":true}]},"toolUseResult":"Error: Exit code 1\nboom"}

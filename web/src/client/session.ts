@@ -183,7 +183,6 @@ export function refusalText(code: string, error: string): string {
     case "no_project": return "No such project here: " + error;
     case "bad_request": return "obor web cannot take this request: " + error;
     case "unreadable": return "obor cannot read this now: " + error;
-    case "no_messages": return "No chat to read for this agent: " + error;
     case "not_blocked": return "The agent is not at a dialog now: nothing was pressed.";
     case "bad_key": return "That key is not one this dialog takes: nothing was pressed.";
     case "no_text": return "This dialog takes no typed answer: tap a choice or a key.";

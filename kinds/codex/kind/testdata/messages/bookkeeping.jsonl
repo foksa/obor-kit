@@ -1,7 +1,0 @@
-{"timestamp":"2026-12-05T10:00:00.250Z","type":"session_meta","payload":{"id":"cx-1","cwd":"/w","source":"cli"}}
-{"timestamp":"2026-12-05T10:00:01.250Z","type":"turn_context","payload":{"cwd":"/w","model":"gpt"}}
-{"timestamp":"2026-12-05T10:00:02.250Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
-{"timestamp":"2026-12-05T10:00:03.250Z","type":"event_msg","payload":{"type":"token_count","info":null}}
-{"timestamp":"2026-12-05T10:00:04.250Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t1"}}
-{"timestamp":"2026-12-05T10:00:05.250Z","type":"token_usage_record","payload":{}}
-{"timestamp":"2026-12-05T10:00:06.250Z","type":"world_state","payload":{}}

@@ -1,4 +1,0 @@
-{"type":"api-request","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","requestId":"r1"}
-{"type":"attachment","uuid":"t1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","attachment":{"type":"queued_command","prompt":"a prompt typed while working","origin":{"kind":"human"}}}
-{"type":"system","subtype":"turn_duration","uuid":"y2","sessionId":"s1","timestamp":"2026-12-05T10:00:02.250Z","durationMs":1200,"messageCount":4}
-{"type":"last-prompt","sessionId":"s1","lastPrompt":"hello there"}

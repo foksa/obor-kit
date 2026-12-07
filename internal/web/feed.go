@@ -74,7 +74,7 @@ func (s *Server) feedRead(ctx context.Context, now int64) feed {
 			f.down = append(f.down, feedDown{project: p.Name, code: codeUnreadable, why: err.Error()})
 			continue
 		}
-		rows := s.withMessages(read, agentRows(read, now))
+		rows := agentRows(read, now)
 		for i := range rows {
 			rows[i].Project = p.Name
 		}

@@ -15,3 +15,7 @@
 - docs/design.md (terminal port): the start paragraph says the terminal starts the agent through `port.AgentStarter`,
   asked of its `PaneControl`. It should say `port.PaneOps.Start`: the start is part of the pane operations every
   terminal implements, and `port.Control` builds the `PaneControl` in front of `Prompt`.
+- docs/design.md (the web's agent-session API): the reads paragraph still describes `/api/v1/agent/messages`, the
+  stream's `messages` read and its `messages_from`/`messages_session` values, the `message` event, `can.messages` and
+  the `no_messages` code; the stream's `want` is `status` and `screen`. Their kind-protocol half is gone from
+  `docs/agents/kind-protocol.md`.

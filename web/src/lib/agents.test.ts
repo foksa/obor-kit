@@ -6,7 +6,7 @@ import { agentWords } from "./agents";
 describe("agentWords", () => {
   const NOW = 1000;
   const row = (status: string | undefined, over: Partial<AgentRow> = {}): AgentRow =>
-    ({ name: "pj-l1", role: "worker", status, can: { screen: true, prompt: false, interrupt: false, resume: false, answer: false, start: false, messages: false }, ...over });
+    ({ name: "pj-l1", role: "worker", status, can: { screen: true, prompt: false, interrupt: false, resume: false, answer: false, start: false }, ...over });
   test.each<[string, AgentRow | null, string]>([
     ["no row", null, "no session"],
     ["stopped", row("stopped", { since: 880 }), "not running"],

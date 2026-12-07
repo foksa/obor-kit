@@ -241,7 +241,7 @@ describe("the shell's way to an agent", () => {
 // others 404, and every other request (the two streams, and any request the page holds open) stays open until aborted.
 // A browser keeps six connections per host: a page holds at most two, and leaving it ends them all.
 
-const READS = ["/api/projects", "/api/agent?", "/api/view?", "/api/v1/agents?", "/api/v1/agent/messages?"];
+const READS = ["/api/projects", "/api/agent?", "/api/view?", "/api/v1/agents?"];
 
 interface Request { url: string; signal: AbortSignal; open: boolean }
 

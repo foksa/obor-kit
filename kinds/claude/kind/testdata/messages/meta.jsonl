@@ -1,2 +1,0 @@
-{"type":"user","uuid":"u0","sessionId":"s1","timestamp":"2026-12-05T10:00:00.250Z","isMeta":true,"message":{"role":"user","content":"a skill's body"}}
-{"type":"user","uuid":"u1","sessionId":"s1","timestamp":"2026-12-05T10:00:01.250Z","isMeta":true,"message":{"role":"user","content":[{"type":"text","text":"a caveat"}]},"origin":{"kind":"peer"},"promptSource":"system"}

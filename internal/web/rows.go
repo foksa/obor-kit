@@ -99,17 +99,14 @@ type RowDialog struct {
 // waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
 const waitOwner = "owner"
 
-// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer, start and messages. Prompt, interrupt and resume are
+// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and start. Prompt, interrupt and resume are
 // the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
 // with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
 // resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
 // a resume box, never a typed side prompt); answer (/api/v1/agent/answer) is that rule's own: every class, the
 // integrator included (a lane's worker keys only: serve refuses a worker's text, and its row's dialog offers none),
 // and none while web.control is off; start (/api/v1/agent/start) is that rule's
-// too: the lead and a role agent, while web.control is on (the page offers it while the agent is stopped); messages is
-// the transcript's
-// (Server.withMessages: the agent's kind reads chat rows, serve's status names its transcript and the file's last page
-// is of the kind's format).
+// too: the lead and a role agent, while web.control is on (the page offers it while the agent is stopped).
 type Can struct {
 	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
@@ -117,7 +114,6 @@ type Can struct {
 	Resume    bool `json:"resume"`
 	Answer    bool `json:"answer"`
 	Start     bool `json:"start"`
-	Messages  bool `json:"messages"`
 }
 
 // rowsRead is the agent rows' narrow read: Server.Rows when a caller supplies it, view.LoadRows otherwise.
@@ -218,9 +214,8 @@ func agentRow(name, role, task, status, note string, age, now int64, cfg *config
 	return row
 }
 
-// canOf is the verbs of a role class with cfg's web.control: screen for every agent, prompt, interrupt, resume,
-// answer and start from the one web rule (wire.WebControls), and messages is set from the transcript after
-// (Server.withMessages).
+// canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt, resume,
+// answer and start from the one web rule (wire.WebControls).
 func canOf(role string, cfg *config.Config) Can {
 	web := wire.WebControls(role, cfg)
 	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume, Answer: web.Answer,

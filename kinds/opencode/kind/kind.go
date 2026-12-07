@@ -4,8 +4,8 @@
 // transport, which acts on the hooks' answers, and its session inbox: InboxVar) in each start's generated config
 // (OPENCODE_CONFIG: obor's entries, a lane's start disabling the user's own MCP servers too and clearing the shell's
 // inline config, ConfigContentVar; config.go), lines
-// posted to the session's inbox (deliver), the session's context size and chat rows from the plugin's token file
-// (TranscriptGlob; messages.go). Handle is one request; the binary runs it on its stdin, a test binary in
+// posted to the session's inbox (deliver), the session's context size from the plugin's token file
+// (TranscriptGlob). Handle is one request; the binary runs it on its stdin, a test binary in
 // process (testkit).
 package kind
 
@@ -101,7 +101,6 @@ type request struct {
 	At        string   `json:"at"`
 	Text      string   `json:"text"`
 	Record    string   `json:"record"`
-	Chunk     string   `json:"chunk"`
 	Rows      []string `json:"rows"`
 }
 
@@ -162,7 +161,7 @@ func Handle(call string, req []byte) ([]byte, error) {
 // first, "esc again to interrupt", and interrupts on the second within 5 s; live 2026-12-04). Headless: `opencode run` (as the subcommand or a later word),
 // `opencode acp`, `opencode serve` and `opencode api` (a request to the running server, a session's prompt included;
 // ValueOpts: opencode --help). Transcript: the plugin's per-session token file (TranscriptGlob), whose last line is a
-// session's context size, and its message lines the session's chat rows (messages: Messages). Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
+// session's context size. Inbox: the plugin's per-session socket, recorded from InboxVar (inbox_record); lines are
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
@@ -181,7 +180,6 @@ func describe() map[string]any {
 			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true, "free_opens": true,
 				"multi_leave": "tab", "last_step": true, "next": "tab", "back": "left"}}},
 		"efforts_call": true,
-		"messages":     true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
 		"env":          []string{"HOME", "XDG_CONFIG_HOME"},
 		"stop": map[string]any{"quit": "/exit", "second_enter": true, "clear_input": []string{"esc", "ctrl+u"},
@@ -291,8 +289,8 @@ func splitModel(args []string) (rest []string, model string) {
 // pluginEntry is the plugins entry of the kit's plugin package dir.
 func pluginEntry(kit string) string { return "file://" + filepath.Join(kit, Name) }
 
-// turn: a session's context size from its token file's tail (Context) and its chat rows from a part of that file
-// (Messages, messages.go); no turn and no session are read (status terminal). Reset: the plugin maps a provider quota failure with a retry time to rate_limit and writes its reset in
+// turn: a session's context size from its token file's tail (Context); no turn and no session are read (status
+// terminal). Reset: the plugin maps a provider quota failure with a retry time to rate_limit and writes its reset in
 // error_details; billing/auth/server errors are not limits.
 func turn(in request) map[string]any {
 	switch in.What {
@@ -313,18 +311,6 @@ func turn(in request) map[string]any {
 		}
 		return map[string]any{"ok": true, "context": map[string]any{"tokens": c.Tokens,
 			"at": c.At.UTC().Format(time.RFC3339), "ttl": ""}}
-	case "messages":
-		msgs, known := Messages([]byte(in.Chunk))
-		rows := make([]map[string]any, 0, len(msgs))
-		for _, m := range msgs {
-			at := ""
-			if !m.At.IsZero() {
-				at = m.At.Format(time.RFC3339Nano)
-			}
-			rows = append(rows, map[string]any{"role": m.Role, "text": m.Text, "at": at, "off": m.Off,
-				"id": m.ID, "name": m.Name, "error": m.Error})
-		}
-		return map[string]any{"ok": known, "messages": rows}
 	case "last", "session":
 		return map[string]any{"ok": false}
 	}

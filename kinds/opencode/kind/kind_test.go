@@ -36,7 +36,7 @@ func opencode(t *testing.T, stateDir string) agents.Kind {
 
 // OpenCode's start argv (--prompt, a resume with --session, no registration on the command line), /exit with the
 // popup's second Enter and the clear keys, `opencode run`/`acp`/`serve`/`api`, registered per start (nothing
-// user-global), the plugin's token file as its transcript and its chat rows (TestMessages), the plugin hook transport, which acts on the hooks'
+// user-global), the plugin's token file as its transcript, the plugin hook transport, which acts on the hooks'
 // answers, and its inbox (TestDeliver).
 func TestKind(t *testing.T) {
 	k := opencode(t, t.TempDir())
@@ -128,7 +128,7 @@ func TestKind(t *testing.T) {
 	}
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty,
 		WhileWorking: agents.WhileWorkingSteers, Inbox: true,
-		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Messages: true, Chrome: true, DialogCall: true, QuestionCall: true,
+		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Chrome: true, DialogCall: true, QuestionCall: true,
 		ModelArg: true, VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal,
 		Dialog: agents.Dialogs{Question: agents.DialogFacts{Digits: true, Text: true, FreeOpens: true,
 			MultiLeave: agents.MultiLeaveTab, LastStep: true, Next: "tab", Back: "left"}}}) {

@@ -4,7 +4,7 @@
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
 // web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention, screen and a stream;
-// messages.go: an agent's chat rows; feed.go: every project's feed) are the contract a later app shares with the page.
+// feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Loopback, or the Mac's Tailscale address (ListenAddr), no auth: other remote access is an
 // SSH tunnel.
@@ -126,9 +126,8 @@ type Server struct {
 	fits fitBoard
 	recs recorded
 
-	known    messagesKnown // can.messages' file reads, per transcript and size
-	answered answerNudge   // the agent streams' read at once after an answer this server took (answerNudge)
-	walks    walkMark      // the agents a keys-face walk this server sent holds: their terminals take no typed bytes
+	answered answerNudge // the agent streams' read at once after an answer this server took (answerNudge)
+	walks    walkMark    // the agents a keys-face walk this server sent holds: their terminals take no typed bytes
 	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
 	pingEvery, pongWait time.Duration
 	// writeWait bounds each of the terminal socket's frame writes (0: wsWriteWait): a test shortens it.
@@ -156,7 +155,7 @@ func callWait(c wire.Req) time.Duration {
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
-// /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/messages, /api/v1/agent/stream and
+// /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/stream and
 // /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits
 // (fitoff.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
 // page itself reads).
@@ -178,7 +177,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
 	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
-	mux.HandleFunc("/api/v1/agent/messages", s.messagesAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
 	mux.HandleFunc(termPath, s.termAPI)

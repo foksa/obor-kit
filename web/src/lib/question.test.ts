@@ -16,7 +16,7 @@ const single: Question = {
 const rq = (...questions: Question[]): RowQuestion => ({ id: "toolu_1", questions });
 
 const row = (status: string, question: unknown, asked?: unknown): AgentRow =>
-  ({ name: "pj-lead", role: "lead", status, can: { screen: true, prompt: true, interrupt: true, resume: false, answer: true, start: false, messages: false }, question, asked } as AgentRow);
+  ({ name: "pj-lead", role: "lead", status, can: { screen: true, prompt: true, interrupt: true, resume: false, answer: true, start: false }, question, asked } as AgentRow);
 const wire = { id: "toolu_1", questions: [{ header: "Release", question: "Which release?", options: [{ label: "v0.51.0", description: "Inside the cap" }, { label: "v0.52.0", description: "" }], multi: false }] };
 const nine = Array.from({ length: 9 }, (_, i) => ({ label: `o${i}`, description: "" }));
 

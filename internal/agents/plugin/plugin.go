@@ -66,8 +66,6 @@ type Manifest struct {
 	MCPLane     MCPLane      `json:"mcp_lane"`
 	// ProjectWarnings: the kind answers project-warnings (obor config validate's notes on the project's CLI files).
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
-	// Messages: the kind answers turn's what: messages, the chat rows of a transcript part (agents.Caps.Messages).
-	Messages bool `json:"messages,omitempty"`
 	// Chrome: the kind answers chrome, its TUI's input area on a screen's rows (agents.Caps.Chrome).
 	Chrome bool `json:"chrome,omitempty"`
 	// DialogCall: the kind answers dialog, the type of the dialog on a screen's rows (agents.Caps.DialogCall).
@@ -518,8 +516,8 @@ func (k *Kind) Uncached() error {
 	return k.missing
 }
 
-// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, Messages its messages,
-// Chrome its chrome, DialogCall its dialog_call, QuestionCall its question_call.
+// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, Chrome its chrome,
+// DialogCall its dialog_call, QuestionCall its question_call.
 func (k *Kind) Caps() agents.Caps {
 	m := k.cached()
 	if m == nil {
@@ -536,7 +534,7 @@ func (k *Kind) Caps() agents.Caps {
 	}
 	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Dialog: c.Dialog.facts(), Inbox: c.Inbox,
 		HookAnswers: c.HookAnswers, TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills,
-		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions, Messages: m.Messages,
+		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions,
 		Chrome: m.Chrome, DialogCall: m.DialogCall, QuestionCall: m.QuestionCall, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin,
 		ModelArg: c.ModelArg, VersionVar: c.VersionVar, App: c.App}
 }

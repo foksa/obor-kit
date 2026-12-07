@@ -1,2 +1,0 @@
-{"type":"custom_message","id":"c1","parentId":"u1","timestamp":"2026-12-05T10:00:00.250Z","customType":"obor-wake","content":"[obor job T-1/1/work] call job_next","display":false}
-{"type":"custom_message","id":"c2","parentId":"c1","timestamp":"2026-12-05T10:00:01.250Z","customType":"obor","content":"shown in the terminal","display":true}

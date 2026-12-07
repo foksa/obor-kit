@@ -1,3 +1,0 @@
-{"timestamp":"2026-12-05T10:00:00.250Z","ordinal":1,"type":"event_msg","payload":{"type":"item_completed","item":{"type":"UserMessage","content":[{"type":"text","text":"a codex prompt"}]}}}
-{"type":"message","id":"e1","parentId":null,"timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"user","content":"a pi prompt"}}
-{"type":"user","timestamp":"2026-12-05T10:00:02.250Z","message":{"role":"user","content":"a user line with no session"}}

@@ -115,7 +115,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
-| `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: messages` + `chunk`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; messages: `ok` (a line of the chunk is of the kind's format), `messages: [{role, text, at, off, id, name, error}]`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Messages`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, obor web's messages route (`what: messages`, only when the manifest says `messages: true`), a stop on an error |
+| `turn` | `what: last` + `tail`; `what: session` + `first`; `what: context` + `tail`; `what: reset` + `error`, `details`, `at` | last: `ok`, `turn: {id, error, details, ended, reset}`; session: `ok`, `session: {id, cwd, started}`; context: `ok`, `context: {tokens, at, ttl}`; reset: `limited`, `reset` | `LastTurn`, `Session`, `Context`, `Reset` | per transcript poll (status `transcript`), a launch finding a session, the handoff reminder, a stop on an error |
 | `deliver` | `text`, `record` | `ok`, `why` (ok false: why the record is no inbox), `delivery: {typed, socket, lines, sent}` | `Deliver` | per line delivered, unless the manifest says `typed: true`; `sent`: the kind delivered the text itself (agy's `agentapi send-message`), no socket; a send it tried and was refused answers `error` (the reason: nothing delivered); an empty `text` checks the record and sends nothing |
 | `chrome` | `rows` (a screen's text split at `\n`, a `\r` dropped: row i is the page's row i) | `ok` (a frame of the kind's found), `chrome: {from, to, draft}` | `Chrome` (`agents.ChromeOf`) | obor web, on each screen it sends of an agent the status read lists as the kind, when the manifest says `chrome: true` |
 | `dialog` | `rows` (as `chrome`'s) | `ok` (a dialog of the kind's found), `dialog` (`permission`, `question` or `trust`), `free` (a question's free-text choice's digit, 1-9; 0 or absent: none), `typed` (that choice holds text typed in the terminal) | `Dialog` (`agents.DialogOnScreen`) | serve's answer with a text and obor web's stream status rows, for an agent blocked at a dialog, under any note (the note may name the type, never the free-text choice), when the manifest says `dialog_call: true` |
@@ -144,17 +144,6 @@ Times are RFC 3339 strings ("" none).
 time and the cache TTL the line names (`"1h"`, `"5m"`, `"30m"`; `""` none). obor reads a session's context this way
 (`project.ContextOf`): the file's last 400 lines go to the kind the session is recorded as, that kind alone (a kind
 that keeps no transcript is not asked); a kind whose format the tail is not answers `ok: false`.
-
-`turn` `what: messages` reads a part of the session's transcript as chat rows: `chunk` is whole lines (a partial last
-line is not read), and each row is `role` (`user`, `assistant`, `tool`, `result`), `text`, `at` (its line's time),
-`off` (the byte offset of its line in `chunk`, so the caller pages by file offset), and for a `tool` row `id` and
-`name`, for a `result` row `id` and `error`. A tool call and its result are two rows linked by `id`, each from its own
-line; a pair may straddle two chunks. A `tool` row's `text` is a one-line summary of its input (a shell's command, a
-file tool's path, else the input's JSON), a `result`'s its text. `ok` false: no line of the chunk is of the kind's
-format; a chunk of only bookkeeping lines is `ok` with no rows; a line that does not parse is skipped. obor cuts the
-`text` of every `tool` and `result` row to 4 KiB (`agents.MessageCut`, at a UTF-8 boundary) whatever the kind returns
-(`agents.MessagesOf`); user and assistant text is not cut. A kind whose manifest does not say `messages: true` is never
-asked; one asked that reads none answers `ok: false`.
 
 `chrome` finds the TUI's input area on a screen, from text and from the bottom up, by the kind's own rule (its frame
 changes with its CLI): `from`..`to` are rows of `rows` (0-based, `to` exclusive), from the area's top to the screen's
@@ -285,7 +274,6 @@ What the CLI has no switch for stays visible.
   "inbox_socket": {"socket": "MYKIND_SOCKET", "token": "MYKIND_TOKEN"},
   "mcp_lane": {"how": "MYKIND_CONFIG (the start's generated config: {kit}/bin/obor mcp)", "registered": true, "static": false, "call": false},
   "project_warnings": false,
-  "messages": false,
   "chrome": false,
   "dialog_call": false,
   "question_call": false,
@@ -318,7 +306,6 @@ What the CLI has no switch for stays visible.
 | `typed` | every line is typed into the pane: `deliver` is never called |
 | `mcp_lane` | `obor setup mcp --model`'s answer for a lane's start: how (`{kit}` the kit install names), registered, static (served by an installed file setup checks); `call: true`: run `mcp-lane` with the start's argv instead |
 | `project_warnings` | the kind answers `project-warnings` |
-| `messages` | the kind answers `turn` `what: messages`, its transcript's chat rows (`Caps.Messages`); absent: false, and it is never asked (every kit kind but agy says true) |
 | `chrome` | the kind answers `chrome`, its TUI's input area on a screen (`Caps.Chrome`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and pi kinds say true) |
 | `dialog_call` | the kind answers `dialog`, the type of the dialog on a screen (`Caps.DialogCall`); absent: false, and it is never asked (the kit's Claude, Codex, OpenCode and agy kinds say true; pi has no dialogs) |
 | `question_call` | the kind answers `question`, a question dialog on a screen read whole (`Caps.QuestionCall`); absent: false, and it is never asked (the kit's Claude, OpenCode and agy kinds say true) |

@@ -139,7 +139,7 @@ obor's hook in process; agy's event → `obor hook <name>` → agy's answer). `k
 way: package `kinds/pi/kind` is the manifest, `start` (`--approve`, `-e <kit>/pi/obor.js`, `--model <provider/id>`,
 `--thinking`, `--session` on a resume, then `--` and the prompt; `OBOR_PI_RESUME`), `install`
 (`where: start`: the extension registers obor's MCP server), `turn` (`last`, `session` and `context` from the session
-JSONL, a limit's reset and its chat rows; `turn.go`, `messages.go`), `deliver` (one line to the session's inbox socket,
+JSONL, a limit's reset; `turn.go`), `deliver` (one line to the session's inbox socket,
 recorded from `OBOR_PI_INBOX`
 by the extension's session-start hook), and the hooks through the extension `pi/obor.js`. `kinds/codex`
 (`obor-kind-codex`), linked the same way: package `kinds/codex/kind` is the manifest, `start` (`start.go`: `resume
@@ -468,9 +468,8 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes and the reads' refusal codes;
   `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
   the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
-  lines over the viewport; SSE polled while a client stays), `/api/v1/agent/messages` (`messages.go`: an agent's
-  transcript as chat rows, paged and followed), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`: every
-  project's rows, what needs the owner and each project's newest seq, one stream), and the writes `/api/v1/agent/prompt`,
+  lines over the viewport; SSE polled while a client stays), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`:
+  every project's rows, what needs the owner and each project's newest seq, one stream), and the writes `/api/v1/agent/prompt`,
   `/api/v1/agent/interrupt`, `/api/v1/agent/answer`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
   the owner's text typed into an agent's pane, an agent's turn ended, the owner's keys and text at an agent's dialog, a
   stopped agent started, and the owner's word to a lane worker's task, with serve's refusal codes and their statuses,

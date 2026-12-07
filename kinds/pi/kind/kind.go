@@ -9,8 +9,7 @@
 // levels, any other suffix being part of the id. The extension registers
 // obor's MCP server at each start and carries the hooks and the session's inbox (pi/obor.js). /quit with one Enter;
 // -p/--print, --mode and the subcommands that write the user's pi config denied; lines posted to the session's inbox;
-// the turn, its context and a limit's reset read from the session JSONL (turn.go), and so are its chat rows
-// (messages.go). Handle is one request; the binary
+// the turn, its context and a limit's reset read from the session JSONL (turn.go). Handle is one request; the binary
 // runs it on its stdin, a test binary in process (testkit).
 package kind
 
@@ -79,7 +78,6 @@ type request struct {
 	What    string            `json:"what"`
 	Tail    string            `json:"tail"`
 	First   string            `json:"first"`
-	Chunk   string            `json:"chunk"`
 	Rows    []string          `json:"rows"`
 	Error   string            `json:"error"`
 	Details string            `json:"details"`
@@ -157,8 +155,7 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 // rpc, the subcommands that write the user's config, and the multi-letter short options (-np, -ne, …) still deny after
 // such an argument as the forms agents type. JobNote: the extension, not a sandbox, enforces the role text's denials.
 // Transcript: the session JSONL under pi's default session dir
-// ({HOME}/.pi/agent/sessions, one dir per cwd), named <timestamp>_<session id>.jsonl, whose message, tool result and
-// shell lines are the chat rows (Messages). MCP: the extension registers
+// ({HOME}/.pi/agent/sessions, one dir per cwd), named <timestamp>_<session id>.jsonl. MCP: the extension registers
 // obor's server at each start (install's lane is per start); no file is written. Project warnings: a server of the
 // project's .pi/mcp.json that the project's committed MCP config does not declare, which a lane's guard denies
 // (project.go). Chrome: the input area on a screen's rows (Chrome).
@@ -178,7 +175,6 @@ func describe() map[string]any {
 			"always":      true,
 			"except":      []string{"--help", "-h", "--version", "-v", "--list-models", "--export", "list"}},
 		"transcript":       TranscriptGlob,
-		"messages":         true,
 		"chrome":           true,
 		"inbox_record":     []string{InboxVar},
 		"project_warnings": true,
@@ -356,7 +352,7 @@ func splitArgs(args []string) (rest []string, model, effort string) {
 	return rest, model, effort
 }
 
-// turn answers what: last, session, context, messages or reset.
+// turn answers what: last, session, context or reset.
 func turn(in request) map[string]any {
 	switch in.What {
 	case "last":
@@ -387,18 +383,6 @@ func turn(in request) map[string]any {
 		}
 		return map[string]any{"ok": true, "context": map[string]any{"tokens": c.Tokens,
 			"at": c.At.UTC().Format(time.RFC3339), "ttl": ""}}
-	case "messages":
-		msgs, known := Messages([]byte(in.Chunk))
-		rows := make([]map[string]any, 0, len(msgs))
-		for _, m := range msgs {
-			at := ""
-			if !m.At.IsZero() {
-				at = m.At.Format(time.RFC3339Nano)
-			}
-			rows = append(rows, map[string]any{"role": m.Role, "text": m.Text, "at": at, "off": m.Off,
-				"id": m.ID, "name": m.Name, "error": m.Error})
-		}
-		return map[string]any{"ok": known, "messages": rows}
 	case "reset":
 		at, _ := time.Parse(time.RFC3339, in.At)
 		reset, limited := Reset(in.Error, in.Details, at)

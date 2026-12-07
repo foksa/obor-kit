@@ -119,7 +119,7 @@ func TestAgentsAPI(t *testing.T) {
 			t.Errorf("%s can %+v while web.control is off, want only screen", w.name, got.Can)
 		}
 	}
-	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its seven verbs.
+	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its six verbs.
 	var maps []map[string]any
 	decode(t, r, &maps)
 	if got, want := jsonKeys(maps[3]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
@@ -129,7 +129,7 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker row can %T, want an object", maps[3]["can"])
 	}
-	if got, want := jsonKeys(can), []string{"answer", "interrupt", "messages", "prompt", "resume", "screen", "start"}; !slices.Equal(got, want) {
+	if got, want := jsonKeys(can), []string{"answer", "interrupt", "prompt", "resume", "screen", "start"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
 	}
 	// web.control on: each row's can is the one rule's for its class.
@@ -665,7 +665,7 @@ func TestAgentRowAsked(t *testing.T) {
 // answer to another agent, send nothing.
 func TestStreamAtOnceAfterAnAnswer(t *testing.T) {
 	t.Parallel()
-	s, a, _, _, _, screens := messagesServer(t)
+	s, a, _, screens := sessionRig(t)
 	s.StreamPoll = time.Hour // only the first poll and the answers' reads: no poll brings a screen in this test
 	rows := s.Rows
 	s.Rows = func(ctx context.Context, root string) (view.Rows, error) { // the lead's age grows with the clock, as serve's
@@ -1587,7 +1587,7 @@ func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
 	return streamQuery(t, s, agent, "")
 }
 
-// streamQuery is streamEvents with query added to the stream's URL ("&want=messages").
+// streamQuery is streamEvents with query added to the stream's URL ("&want=screen").
 func streamQuery(t *testing.T, s *Server, agent, query string) <-chan sseEvent {
 	t.Helper()
 	srv := httptest.NewServer(s.Handler())
@@ -1694,4 +1694,265 @@ func refusal(t *testing.T, r *httptest.ResponseRecorder) (int, string, string) {
 	}
 	decode(t, r, &body)
 	return r.Code, body.Code, body.Error
+}
+
+// nextEvent is the stream's next event, or the test fails after d.
+func nextEvent(t *testing.T, ch <-chan sseEvent, d time.Duration) sseEvent {
+	t.Helper()
+	select {
+	case e, ok := <-ch:
+		if !ok {
+			t.Fatal("the stream ended")
+		}
+		return e
+	case <-time.After(d):
+		t.Fatalf("no event in %v", d)
+	}
+	return sseEvent{}
+}
+
+// quiet fails when the stream sends any event within d.
+func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
+	t.Helper()
+	select {
+	case e := <-ch:
+		t.Fatalf("event %s %s, want none", e.name, e.data)
+	case <-time.After(d):
+	}
+}
+
+// rigAgents is the four agents the stream flow tests read: the lead (Claude), the reviewer (Claude), the integrator
+// (agy, a kind with no chrome call) and the worker (Claude in lane L-01).
+type rigAgents struct{ lead, reviewer, integrator, worker string }
+
+// sessionRig is the stream flow tests' server: a project whose read lists the four agents, its rows read counted
+// (reads) and its screen read counted (screens, the plain text read).
+func sessionRig(t *testing.T) (s *Server, a rigAgents, reads, screens *atomic.Int64) {
+	t.Helper()
+	p := testkit.NewPlain(t)
+	p.PlainLane("L-01", "task/T-01")
+	p.Config()
+	cfg := p.Cfg()
+	a = rigAgents{cfg.AgentName("lead", ""), cfg.AgentName("reviewer", ""), cfg.AgentName("integrator", ""),
+		cfg.AgentName("worker", "L-01")}
+	reads, screens = new(atomic.Int64), new(atomic.Int64)
+	s = &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
+		StreamPoll: 20 * time.Millisecond,
+		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
+			screens.Add(1)
+			return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
+		},
+		Rows: func(context.Context, string) (view.Rows, error) {
+			reads.Add(1)
+			cfg, err := config.Load(p.Root)
+			if err != nil {
+				return view.Rows{}, err
+			}
+			v := view.Project{Serve: view.Serve{Up: true, Project: true},
+				Lead:  &view.Role{Role: "lead", Agent: a.lead, Status: "idle"},
+				Roles: []view.Role{{Role: "reviewer", Agent: a.reviewer, Status: "idle"}, {Role: "integrator", Agent: a.integrator, Status: "idle"}},
+				Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: a.worker}, AgentStatus: "working"}},
+				Agents: []wire.AgentStatus{
+					{Name: a.lead, Agent: "claude", Status: "idle"},
+					{Name: a.reviewer, Agent: "claude", Status: "idle"},
+					{Name: a.integrator, Agent: "agy", Status: "idle"},
+					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working"}}}
+			return view.Rows{Project: v, Config: cfg}, nil
+		}}
+	return s, a, reads, screens
+}
+
+// TestStreamRefusesMessagesAsUnknownWant: a stream asked for a read it has not got, messages among them, is refused
+// 400 bad_request, its prose naming the want and the reads the stream sends.
+func TestStreamRefusesMessagesAsUnknownWant(t *testing.T) {
+	t.Parallel()
+	s, a, _, _ := sessionRig(t)
+	for _, want := range []string{"messages", "messages,status"} {
+		status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+a.lead+"&want="+want))
+		if status != http.StatusBadRequest || code != codeBadRequest || !strings.Contains(msg, `"messages"`) ||
+			!strings.Contains(msg, "(status, screen)") {
+			t.Errorf("want=%s: %d %s %q, want 400 bad_request naming the want and the stream's reads", want, status, code, msg)
+		}
+	}
+}
+
+// TestStreamFollowsTheStyledScreen: the stream sends the first status and screen with its text, styled form and format,
+// sends a screen when only the styled form changed (a selection's colour), never the same read again, and stops
+// polling when the client goes.
+func TestStreamFollowsTheStyledScreen(t *testing.T) {
+	s, a, _, _ := sessionRig(t)
+	var mu sync.Mutex
+	screen := launch.Screen{Text: "first", Styled: "\x1b[1mfirst\x1b[0m", Format: port.FormatANSI}
+	calls := 0
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		calls++
+		return screen, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+a.lead, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("stream: %d %s", resp.StatusCode, body)
+	}
+	events := scanSSE(resp.Body)
+	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead || row.Role != wire.RoleLead {
+		t.Errorf("status %+v, want the lead's row", row)
+	}
+	first := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if first.Agent != a.lead || first.Text != "first" || first.Styled != "\x1b[1mfirst\x1b[0m" ||
+		first.Format != port.FormatANSI {
+		t.Errorf("first screen %+v, want the lead's first read with its text, styled form and format", first)
+	}
+	// Only the colour moves: the same text, another styled form, and the stream sends it.
+	mu.Lock()
+	screen.Styled = "\x1b[7mfirst\x1b[0m"
+	mu.Unlock()
+	second := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if second.Text != "first" || second.Styled != "\x1b[7mfirst\x1b[0m" {
+		t.Errorf("second screen %+v, want the colour-only change with the same text", second)
+	}
+	// Only a change is sent: a few more polls bring no screen event at all.
+	noEvent(t, events, "screen", 5*s.StreamPoll)
+	cancel()
+	time.Sleep(3 * s.StreamPoll) // in-flight reads finish
+	mu.Lock()
+	stopped := calls
+	mu.Unlock()
+	time.Sleep(5 * s.StreamPoll)
+	mu.Lock()
+	after := calls
+	mu.Unlock()
+	if after != stopped {
+		t.Errorf("the screen read ran %d times, then %d after the client left: the stream still polls", stopped, after)
+	}
+}
+
+// TestStreamScreenWithoutAStyledForm: the session rig's terminal has no styled read, so its screen is the text alone,
+// format text; a change of that text still sends the next screen.
+func TestStreamScreenWithoutAStyledForm(t *testing.T) {
+	s, a, _, _ := sessionRig(t)
+	var mu sync.Mutex
+	text := "first"
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		// The adapter answers its text in the styled slot too; web sends the text alone.
+		return launch.Screen{Text: text, Styled: text, Format: port.FormatText}, nil
+	}
+	events := streamEvents(t, s, a.lead)
+	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead {
+		t.Fatalf("status %+v, want the lead's row", row)
+	}
+	got := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
+	if got.Text != "first" || got.Styled != "" || got.Format != port.FormatText {
+		t.Errorf("screen %+v, want the text alone in format %q", got, port.FormatText)
+	}
+	mu.Lock()
+	text = "second"
+	mu.Unlock()
+	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "second" || got.Format != port.FormatText {
+		t.Errorf("screen after a text change %+v, want the new text in format %q", got, port.FormatText)
+	}
+}
+
+// TestScreenChrome: on the same Claude screen, the stream's screen event and the screen route carry chrome for an agent
+// the status read lists as Claude (its rule's area), and the event has no chrome key for one listed as a kind without
+// the call (agy).
+func TestScreenChrome(t *testing.T) {
+	s, a, _, _ := sessionRig(t)
+	b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "screens", "herdr-claude-idle.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		return launch.Screen{Text: string(b), Format: port.FormatText}, nil
+	}
+	cfg, err := config.Load(s.Projects()[0].Root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if k, ok := cfg.Kind("agy"); !ok || k.Caps().Chrome {
+		t.Fatalf("precondition: the config's agy kind has no Chrome call: %v", ok)
+	}
+	want := agents.Chrome{From: 35, To: 41}
+	got := screenText(t, waitEvent(t, streamEvents(t, s, a.lead), "screen", 3*time.Second))
+	if got.Text != string(b) || got.Chrome == nil || *got.Chrome != want {
+		t.Errorf("the Claude lead's screen chrome %+v, want %+v", got.Chrome, want)
+	}
+	e := waitEvent(t, streamEvents(t, s, a.integrator), "screen", 3*time.Second)
+	var keys map[string]any
+	if err := json.Unmarshal(e.data, &keys); err != nil || keys["text"] != string(b) {
+		t.Fatalf("the agy integrator's screen %s (%v), want the same text", e.data, err)
+	}
+	if _, ok := keys["chrome"]; ok {
+		t.Errorf("the agy integrator's screen carries chrome: %s", keys["chrome"])
+	}
+	r := get(t, s.Handler(), "/api/v1/agent/screen?project=pj&agent="+a.lead)
+	var route ScreenText
+	decode(t, r, &route)
+	if r.Code != http.StatusOK || route.Chrome == nil || *route.Chrome != want {
+		t.Errorf("the screen route for the lead: %d, chrome %+v; want %+v", r.Code, route.Chrome, want)
+	}
+}
+
+// TestStreamChromeOnlyOnAChangedText: the stream finds the screen's input area again only when the text changed: polls
+// over the same text call the chrome rule once, while the screen event still carries the rule's area, and a new text
+// calls it again.
+func TestStreamChromeOnlyOnAChangedText(t *testing.T) {
+	t.Parallel()
+	s, a, _, screens := sessionRig(t)
+	var mu sync.Mutex
+	text := "first"
+	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
+		screens.Add(1)
+		mu.Lock()
+		defer mu.Unlock()
+		return launch.Screen{Text: text, Format: port.FormatText}, nil
+	}
+	var calls atomic.Int64
+	area := agents.Chrome{From: 1, To: 2}
+	s.chrome = func(view.Rows, string, string) *agents.Chrome {
+		calls.Add(1)
+		c := area
+		return &c
+	}
+	ch := streamQuery(t, s, a.lead, "&want=screen")
+	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "first" || got.Chrome == nil ||
+		*got.Chrome != area {
+		t.Fatalf("first screen %+v, want the text with the rule's area", got)
+	}
+	start := screens.Load()
+	deadline := time.Now().Add(3 * time.Second)
+	for screens.Load() < start+3 && time.Now().Before(deadline) {
+		time.Sleep(s.StreamPoll)
+	}
+	if n := screens.Load(); n < start+3 {
+		t.Fatalf("precondition: the stream read the same screen again: %d reads", n)
+	}
+	if n := calls.Load(); n != 1 {
+		t.Errorf("%d chrome rule calls over %d reads of one text, want 1", n, screens.Load())
+	}
+	mu.Lock()
+	text = "second"
+	mu.Unlock()
+	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "second" || got.Chrome == nil {
+		t.Errorf("screen after a text change %+v, want the new text with the rule's area", got)
+	}
+	if n := calls.Load(); n != 2 {
+		t.Errorf("%d chrome rule calls after a text change, want 2", n)
+	}
 }

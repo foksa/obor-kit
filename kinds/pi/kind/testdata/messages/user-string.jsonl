@@ -1,3 +1,0 @@
-{"type":"session","version":3,"id":"s1","timestamp":"2026-12-05T10:00:00.250Z","cwd":"/w"}
-{"type":"message","id":"u1","parentId":null,"timestamp":"2026-12-05T10:00:01.250Z","message":{"role":"user","content":"hello there","timestamp":1795940401000}}
-{"type":"message","id":"u2","parentId":"u1","timestamp":"2026-12-05T10:00:02.250Z","message":{"role":"user","content":"[obor job T-1/1/work] call job_next","timestamp":1795940402000}}
