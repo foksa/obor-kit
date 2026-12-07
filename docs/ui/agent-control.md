@@ -8,12 +8,10 @@ desktop console; row 4 is the styled screen: Claude on herdr with its input box 
 drawing rules: colours, styles, wrap, links, each kind's input area, the light theme and hc (14)).
 
 Answer panel: https://claude.ai/artifact/LKRFQ4qUBd2BBgNpCbtyZn (a private Design canvas with 5 boards). The design is
-on these: A2 sending and A3 answered on a phone; B the keys face (B1 a several-question dialog, B2 a permission dialog,
-B3 Codex's question); C the form on the keys path, drawn on agy and the same for Claude and OpenCode (C1 form, C2
-started in the terminal, C3 partial); D the desktop form with three questions; E3-E6 the question closed in the
-terminal, answered from another page, the free-text row and a dialog with nothing read, and the height rule. A1, E1
-and E2 draw a hook that holds the question away from the terminal, which the design does not have. Where a board's
-words differ from the section "Answer panel" below (board A's sending line, D's head button), the section wins.
+on B, the keys face (B1 a several-question dialog, B2 a permission dialog, B3 Codex's question), and E3-E6 (the
+question closed in the terminal, answered from another page, the free-text row, a dialog with nothing read, the height
+rule). Boards A, C, D, E1 and E2 draw an all-at-once form and a hook that holds the question away from the terminal;
+the design has neither. Where a board's words differ from the section "Answer panel" below, the section wins.
 
 ## Why the Answer panel is rebuilt (owner trial 4, 12-06)
 
@@ -30,19 +28,18 @@ What the owner hit on the trial build:
 
 What the design changes:
 
-1. **The terminal always shows the question, and every kind answers by keys.** Claude, OpenCode and agy post their
-   question to serve and draw their dialog; the form's answer is typed into that dialog by serve's walk. The row keeps
-   the question while the screen shows any of its questions, with a flag for the dialog's start: a press in the
-   terminal puts the form aside (held, never dropped), and it comes back when the dialog is at its start again. Codex,
-   permission and trust dialogs take the keys face.
+1. **The terminal always shows the question, and every kind answers by keys, on one panel.** The Answer panel is the
+   keys face for every agent and every dialog (owner 12-07). Claude, OpenCode and agy post their question to serve and
+   draw their dialog; the keys face shows the posted descriptions and headers on its choices and steps.
 2. **The keys face answers a whole dialog**: Back, Next and **Submit answers** are actions serve turns into each kind's
    keys; the free-text row is a field that never presses its digit; "Chat about this" and the raw keys sit under More
    keys.
 3. **Nothing jumps**: the panel keeps its height for the dialog's life, its choices are keyed by step and digit and
    take their words from the posted question (or serve's first read of the step), a repaint changes only ticks and the
    highlight, and a frame that loses the dialog is ignored for 2 s.
-4. **The owner sees the answer land**: one sending line, then an Answered card in the same box listing what went in,
-   then the prompt box. A question that ends in the terminal or on another page says which in the status line.
+4. **The owner sees the answer land**: the press line while the keys go in, the dialog moving on the screen, then the
+   prompt box and a status line that says how the dialog ended ("Submitted", "Closed in the terminal", "Answered from
+   another page").
 
 ## Why the keys face moves on by Enter (owner trial 5, 12-07)
 
@@ -105,11 +102,10 @@ What the design changes:
    the Resume box (worker), the Answer panel (any agent at a dialog), or a state card (stopped, control off,
    integrator). Above it a single 18 px line shows the latest outcome; it never stacks. Each outcome either clears itself
    when its cause ends or waits for the owner, by a rule per state (board 8).
-3. **Answer a dialog from the page** (board 3; Answer panel boards A-E): the dialog's lines are marked on the screen. A
-   question the agent asked through its own tool is one form: every question at once, its options with their
-   descriptions, one Submit. The question stays in the terminal, and the form's answer goes into its dialog as keys,
-   typed by serve, on Claude, OpenCode and agy alike. Any other dialog shows the keys face: the choices as big buttons, Back, Next and Submit answers, and the raw keys under More
-   keys.
+3. **Answer a dialog from the page** (board 3; Answer panel boards B, E3-E6): the dialog's lines are marked on the
+   screen and the slot shows the keys face, for every dialog: the choices as big buttons (with the descriptions of a
+   question the agent posted), Back, Next and Submit answers, and the raw keys under More keys. The question stays in
+   the terminal; each action goes into its dialog as keys, typed by serve.
 4. **The screen holds still while you read it**: scrolled up, it stops taking repaints and counts them ("Live ↓ · 4
    updates"); at the end it follows. On a phone it wraps lines by default.
 5. **Agents are one tap away**: an Agents group in the sidebar, a "Needs you" row and an Agents strip on the project
@@ -179,7 +175,7 @@ component; the view is a part of the route, never a remount of the console's sta
   - **Order**: under Lead, longest waiting first (`since`), then by name, so a new one joins at the end and the
     others never move.
   - **Click**: the agent's console (`href.agent`), where the control slot shows its Answer panel because it is
-    blocked (form or keys face by the face rule). The item is `on` while that console shows; on a phone the drawer
+    blocked (the keys face). The item is `on` while that console shows; on a phone the drawer
     closes as for any item.
   - **Several projects**: each project lists its own under its own row, in the sidebar's project order. The shown
     project lists them in its Agents group as above. A project that is not shown lists only its needs-you agents,
@@ -226,7 +222,7 @@ agent's facts are in the header, the rest in History.
 | Agent | State | Control |
 |---|---|---|
 | lead, role, drive | idle, working | prompt box, placeholder "Prompt ob-lead — typed into its pane as yours" |
-| any | blocked (waiting at a dialog) | Answer panel: the form or the keys face; the prompt draft is kept and comes back after |
+| any | blocked (waiting at a dialog) | Answer panel (the keys face); the prompt draft is kept and comes back after |
 | worker | working | "Resume T-1795…" button; opens the Resume box |
 | worker | waits on the owner (N2, or interrupted from this page) | Resume box open, primary |
 | integrator | any | one line: takes its work from serve, `obor resume` its task |
@@ -238,105 +234,41 @@ Send is a 44 px icon button at the thumb on a phone, a labelled button on deskto
 shows only past 80 % of `prompt_max` (and then in the status line). While a send is pending the box is read-only and
 keeps its text.
 
-**Answer panel** (the Answer panel boards) has two faces, the **form** and the **keys face**, and shows one at a time.
-The slot holds it while the status is `blocked`. The terminal always shows the agent's question: the agent's hook or
-plugin posts the question to serve and the dialog draws in the pane, so the pane reads `blocked` on every terminal,
-and the page's answer goes into that dialog as keys, typed by serve. The face rules are the same for every kind that
-posts its question (Claude, OpenCode, agy).
+**Answer panel** (the Answer panel boards B, E3-E6) is the **keys face**, the one way to answer on the web, for every
+agent and every dialog. The slot holds it while the status is `blocked`. The terminal always shows the agent's
+question: Claude, OpenCode and agy post their question to serve and draw their dialog in the pane, so the pane reads
+`blocked` on every terminal, and each action of the page goes into that dialog as keys, typed by serve.
 
-| The agent waits at | Kinds | Face |
+| The agent waits at | Kinds | The keys face reads |
 |---|---|---|
-| a question it posted, its dialog at its start | claude, opencode, agy | form (C1, D); **Keys** turns to the keys face |
-| the same, past its start (something ticked, typed or answered in the terminal, or its last step) | claude, opencode, agy | keys face, Form held (C2); the form comes back when the dialog is at its start again |
-| a question whose post serve does not hold (a session started before the hook, a post lost) | claude, opencode, agy | keys face, its words from serve's read of each step, no descriptions (B1) |
-| a question | codex | keys face from the page's read of the screen, no action bar (B3) |
-| a permission or trust dialog, or anything with no structured question | any | keys face (B2); nothing read: the keypad alone (E6) |
+| a question it posted, serve holds the post | claude, opencode, agy | serve's read of each step (N15), the posted options' descriptions under its choices and the posted headers on its steps (N12) (B1) |
+| a question whose post serve does not hold (a session started before the hook, a post lost) | claude, opencode, agy | serve's read alone: labels, no descriptions (B1) |
+| a question | codex | the page's read of the screen, no action bar (B3) |
+| a permission or trust dialog, or anything with no structured question | any | the page's read (B2); nothing read: the keypad alone (E6) |
 | nothing: pi draws no dialog | pi | (none) |
 
-Every answer goes in as keys: serve's walk for the form and for the keys face's actions (N13, N16), single keys for
-More keys (N1). The header's status is the blocked one ("waiting for you 40s") in every row, and Needs you, the
-project badge, the tab title and the attention feed count it as they count any blocked agent.
+Every answer goes in as keys: the keys face's actions (N16), single keys under More keys (N1). The header's status is
+the blocked one ("waiting for you 40s") in every row, and Needs you, the project badge, the tab title and the attention
+feed count it as they count any blocked agent.
 
-#### When the form is offered
-
-- **The row's question** (N12): the row carries the question while serve holds the agent's post, the pane is
-  `blocked`, the kind's reader can walk it, and the screen shows one of its questions or its last step. A screen that
-  shows another dialog carries no question (a permission dialog that follows the question is not it). `start` says
-  the dialog is **at its start**: its first question showing, nothing ticked, no own text, not the last step. Moving
-  the highlight with ↑ ↓ is still the start.
-- **The page's rule**: the form while `start`, unless the owner chose Keys or pressed a key from this page for this
-  question; else the keys face, its Form button live while `start` and held while not. Held, the keys face's reason
-  line reads "You started this in its terminal. Finish here by keys or there; the form comes back if the dialog goes
-  back to its start." (C2). Back at the start, Form turns live, and the panel returns to the form by itself with the
-  choices made before. Submit is enabled only while `start`.
-- The panel's state (choices, face, sending, reply) is held per question id for the page's life; a question that
-  vanishes for a poll and comes back finds its form as it was. Another id is a new form.
-
-What brings a dialog back to its start, as the readers read it:
-
-| In the terminal | Claude | OpenCode, agy |
-|---|---|---|
-| ↑ ↓ | still the start | still the start |
-| a tick, then the same tick off | held, then back | held, then back |
-| an own text typed, then erased | held, then back | held, then back once the box is closed and empty |
-| a single choice answered, then Back to question 1 | held for good: its tab keeps `☒`, and the keys face finishes the dialog | back (not probed live) |
-| the last step (Review, the Submit page) | held | held |
-
-#### The form (C1, D)
-
-- **Head**: "ob-lead asks you · 2 questions" (one question: "ob-lead asks you") in `--wait`. Right, a quiet button:
-  **Keys**.
-- **The line under it**, 12 px `--muted`: "Submit types your answers into its dialog."
-- **Questions** as the trial defaults have them: one `fieldset` per question in the agent's order; the `header` over
-  the legend only with two or more questions; options as whole-row radios or checkboxes with their description;
-  nothing preselected; the own-answer row last, typing selects it, absent where `own` is false (a lane worker; a case
-  serve cannot type); Enter in its field never submits. A tap only selects; Submit waits for every question, the line
-  before it naming the first without an answer.
-- **Foot**: Keys at the left, Submit (primary) at the right; ⌘/Ctrl+Enter on desktop.
-- **Layout**: a phone's slot grows to the form, at most 70 % of the console (the whole console while a field has focus
-  with the keyboard up); sections scroll inside, the foot stays. Desktop: one column per question (CSS grid,
-  `auto-fit, minmax(260px, 1fr)`), at most 60 %.
-
-#### Sending and after (A2, A3, C3)
-
-Submit sends `{question, answers}` (N13). The sections stay as chosen at 55 % in the same box, the head's button goes,
-and the foot is one line with a spinner: "Typing your answers into its dialog…" (a few seconds). No cancel. The
-dialog in the terminal moves as the keys go in.
-
-| serve's reply | The panel |
-|---|---|
-| done | the **Answered card** in the form's box (A3): a `--ok` check, "Answered · 14:43", each question's header (or text) and its answer, an own answer marked "(your own)", and "ob-lead has your answers and carries on." It stays until the question is gone from the row, and at least 2 s; then the slot goes to the prompt box with its draft. The status line says "Answered 2 questions · 14:43" ("Answered · 14:43" for one) until the next status; History's "Sent from this page" keeps the answers |
-| gone, busy | the question ended before this send: as "Ended elsewhere" below |
-| mismatch | nothing was sent (the dialog moved before the first key): the keys face, Form held, its line "The dialog changed before the first key: answer by keys." The form comes back if the dialog returns to its start |
-| partial | the keys face on the dialog as it is (C3), its line from the reply: "Question 1 went in; question 2 is still open in its dialog." and the status line "Not all answers went in · 14:51" in `--bad`. Keys went in from this page, so the form does not come back for this question: the keys face finishes it |
-| no answer, serve down | the prompt's rules (re-ask with the same call id; serve never sends twice; Ask again / Discard) |
-
-#### Ended elsewhere (E3, E4)
-
-Serve says how a question ended (`asked`, N17).
-
-| What happened | The panel |
-|---|---|
-| the dialog answered or closed in the terminal (E3; `asked.how` is `terminal`) | the panel goes at once, the prompt box comes back with its draft, the status line says "Closed in the terminal · 14:43" (the page cannot tell an answer from Esc) |
-| another page answered it (E4; `asked.how` is `web` and this page sent nothing) | "Answered from another page · 14:43"; unsent choices are dropped. A Submit of this page that raced it gets `gone` or `busy` and the same line |
-| the question leaves the row with no `asked` (a torn poll, a serve restart) | the panel stays 3 s as it is; the question back with its id changes nothing; else the panel goes and the status line says "Closed · 14:43" |
-
-#### The keys face (B1-B3, C2, C3, E5, E6)
+#### The keys face (B1-B3, E5, E6)
 
 Top to bottom, each region at a fixed height (E, the height rule):
 
 1. **Head** (24-32 px): "Waiting at a question · 2 of 2" (the step from serve's read; no "of" for one step) or
-   "Waiting at a dialog" with the terminal's note ("permission · Bash: make test"). Right: **Form** while the row
-   carries the question; disabled while it is held (C2); absent on a dialog with no posted question.
-2. **Reason line**, only with a reason (C2, C3, mismatch), in `--fg-2`.
-3. **Step strip** (28 px, several questions only): a chip per step from serve's read, "✓" on answered ones, "–" in
+   "Waiting at a dialog" with the terminal's note ("permission · Bash: make test"). No other control.
+2. **Reason line**, only with a reason (a refusal such as `unanswered`, a `partial` or `mismatch` reply, a box open in
+   the terminal), in `--fg-2`.
+3. **Step strip** (28 px, several questions only): a chip per step from serve's read, its label the dialog's tab label,
+   else the posted question's `header` where serve holds the post, else "Question 2"; "✓" on answered ones, "–" in
    `--wait` on a step known to have no answer (N15 `answered: false`) only when it lies before the step shown or an
    `unanswered` refusal named it (a fresh dialog's steps ahead stay plain), plain where serve cannot tell, the current
    one outlined in `--accent`, the last step as the dialog names it ("Submit", "Review"). It shows, never presses.
 4. **Choices**, one column, a 48 px row per numbered choice of the current step:
-   - **Words**: the posted question's labels and descriptions while serve holds it and the step is one of its
-     questions; otherwise serve's read of the step (`dialog.read`, N15), taken once per step; for Codex and permission
-     dialogs the page's read, taken once per step. A repaint never rewrites them.
+   - **Words**: the label from serve's read of the step (`dialog.read`, N15), taken once per step; under it, in
+     `--muted`, the posted option's `description` while serve holds the post and the step's labels are that question's
+     options (none when they differ, none for agy's empty descriptions). For Codex and permission dialogs the page's
+     read, taken once per step, its second line where the screen has one. A repaint never rewrites them.
    - **Marks**: the tick box on a multi-select row (from the screen); "highlighted" in `--info` on the terminal's
      cursor row, in a slot kept on every row (the glyph, else style, else none; where none can be read, the
      "can't be seen" line).
@@ -366,6 +298,16 @@ Top to bottom, each region at a fixed height (E, the height rule):
    3 s).
 
 Presses go one at a time (a press with no reply holds the others; serve refuses a key `busy` while a walk runs).
+
+**At a fresh question** (a posted question of three, its first question showing, nothing touched), the panel shows:
+
+- the head "Waiting at a question · 1 of 3"; no reason line;
+- the step strip: "Season", "Toppings", "Submit" (the headers, then the dialog's last step), the first outlined, all
+  plain (nothing known yet);
+- the first question's choices, each a 48 px row with its label and its description under it, nothing ticked,
+  "highlighted" on row 1 (the terminal's cursor), the free row last as an empty field with its Send;
+- the action bar: Back disabled (the first question), Next live, Submit answers not drawn (not the last question);
+- More keys closed; the press line empty.
 
 These rules hold for every kind with a question reader (N15): Claude, OpenCode and agy today. pi draws no dialog and
 has no reader; if its kind gains one, it takes these rules as they are. Codex and permission dialogs keep the keys
@@ -462,15 +404,24 @@ the question's id, else the dialog's type and the blocked spell's `since`), so i
 highlight, press and reason lines, More keys, min height) ends with it; a later dialog starts clean.
 
 - **At once only on a word**: `asked` for this question, a `done` reply to a closing action from this page, or the
-  status idle or stopped. The prompt box comes back with its draft, and the status line says how it ended
-  ("Submitted · 14:52", "Closed in the terminal · 14:52", "Closed · 14:52").
+  status idle or stopped. The prompt box comes back with its draft, and the status line says how it ended (below).
 - **`working` with no word** (herdr reads agy's open dialog as `working` for a moment), a frame with no dialog, a
   question that leaves with no `asked`: the bounded hold (2 s; 3 s for a question), then the panel goes unless the
   dialog is back.
 - A send of this page with no reply yet (pending, or indeterminate) does not keep the keys face up; it stays in the
-  status line ("No answer yet: it may have landed."). The form's sending state and Answered card keep their own rules.
+  status line ("No answer yet: it may have landed.").
 - The stale "2 of 5" of trial 5 has no known cause: its task reproduces it first and records whether the row stayed
   `blocked` with a `dialog.read` (then the fix is serve's) or the page held a frozen row.
+
+How it ended is said only in the status line, until the next status; no card stays in the slot, and History's "Sent
+from this page" keeps the actions sent:
+
+| What happened | The status line |
+|---|---|
+| a closing action from this page answered `done` (Submit answers, agy's closing digit or own answer) | "Submitted · 14:52" |
+| the dialog answered or closed in the terminal (`asked.how` is `terminal`, E3) | "Closed in the terminal · 14:52" (the page cannot tell an answer from Esc) |
+| another page answered it (`asked.how` is `web` and this page sent nothing, E4) | "Answered from another page · 14:52" |
+| the question left with no `asked` and did not come back in 3 s, or the status went idle or stopped with no word | "Closed · 14:52" |
 
 #### The height rule (E)
 
@@ -478,32 +429,26 @@ highlight, press and reason lines, More keys, min height) ends with it; a later 
    keys or a later step has more rows; it never shrinks while the same dialog is up. A repaint never changes it.
 2. Choices are keyed by step and digit; a repaint changes only the ticks and the "highlighted" mark.
 3. A frame that shows no dialog, or fewer choices, while the agent still waits is ignored for 2 s.
-4. Every line that comes and goes (status, reason, press) has its own row; the form's sending and Answered states use
-   the form's box.
+4. Every line that comes and goes (status, reason, press) has its own row.
 5. The screen follows its end, so the dialog's rows stay in view above the slot. The slot's height changes only on the
-   owner's action (Keys ⇄ Form, More keys) or when the question ends.
+   owner's action (More keys) or when the dialog ends.
 
 #### Easy to change after a trial
 
 | Choice | Where it lives |
 |---|---|
-| The Answered card's dwell (until the question leaves, at least 2 s) | `ControlSlot.svelte`, one rule |
-| The form returning by itself at the dialog's start | `question.ts`, `faceOf` |
-| Moving the highlight not counting as a start | serve's start rule (`agents`), one condition |
-| A single choice answered in the terminal ending the start on Claude | serve's start rule (`agents`), one condition, after a live probe of a digit on an answered single choice per kind |
 | More keys closed by default; "Chat about this" only there | `AnswerPanel.svelte` |
 | The step strip showing, never pressing | `AnswerPanel.svelte` (a tap could ask serve to walk there) |
-| Submit always, Submit waits for every question (trial defaults) | `question.ts` |
 | Enter on an unanswered single choice picking the highlighted row (else: `next`, moving on unanswered) | `AnswerPanel.svelte`, the key table |
 | Next moving on from a question with no answer (else: refused, "Season has no answer yet") | serve's `next` (`agents.ActionKey`), one condition |
 | A closing action refused while a question is known unanswered (else: `partial` after the dialog's own submit) | serve's check on `ActionCloses`, one condition |
 | The keys face going at once only on a word, a `working` blink held | `ControlSlot.svelte`, one rule |
 | agy's own answer before the last question not offered | serve's `actions` rule (`agents`), one condition, after a live probe |
-| Desktop columns | CSS only |
+| The descriptions shown only when the step's labels match the posted options | `dialog.ts`, `keysViewOf` |
 | Every sentence above | the constants in `question.ts` and `AnswerPanel.svelte` |
 
-Not easy to change: the keys path as the way every kind is answered (the terminal always shows the question), the
-panel's state per question id, the height rule, and the keys face reading its words, steps and actions from serve
+Not easy to change: the keys face as the one way every kind and dialog is answered (the terminal always shows the
+question), the panel's state per dialog, the height rule, and the keys face reading its words, steps and actions from serve
 (N15) instead of the page's per-frame parse.
 
 **Resume box** (board 4): "Resume T-1795 — your word goes on the task (obor resume)"; the line under it says a worker
@@ -780,10 +725,8 @@ this page's life.
 | `too_long` | live in the status line while typing | the text is under the limit (never sent) |
 | refused `worker`, `integrator`, `no_agent` | the status line, with Dismiss | Dismiss (these come only from a race: the page shows the right control by role) |
 | interrupt | two taps on a phone ("Tap again to interrupt", 3 s), one click on desktop; "Turn ended · 14:45" | the next status |
-| form sending | the form disabled in its box, "Typing your answers into its dialog…" in its foot | serve answers (the table under "Sending and after") |
-| form answered | the Answered card in the form's box; "Answered 2 questions · 14:43" in the status line | the card: the question leaves the row and 2 s pass; the line: the next status |
-| question ended elsewhere | "Closed in the terminal · 14:43", "Answered from another page · 14:43", or "Closed · 14:43" (the question left with no word for 3 s) | the next status |
-| partial | the keys face with the reply's line; "Not all answers went in · 14:51" | the dialog closes |
+| dialog ended | "Submitted · 14:43", "Closed in the terminal · 14:43", "Answered from another page · 14:43" or "Closed · 14:43" ("When the dialog ends") | the next status |
+| partial, mismatch (an action) | the keys face's reason line from the reply ("Question 2 is still open") | the next action, or the dialog ends |
 | an answer key or action | "Pressed 1 · waiting for the screen" when no screen event came since the press; after 3 s from the reply with none "Pressed 1 · sent; the screen has not changed" | the first screen event after the press |
 | stale status / screen | chips (header status line, screen) | that read's next event |
 
@@ -811,10 +754,9 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | LinkSheet (new) | `web/src/ui/LinkSheet.svelte` | the phone's link sheet: its text, the URL, Open, Copy, Cancel | the tapped run's link |
 | ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control | `AgentRow`, the page's Writes |
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
-| AnswerPanel | `web/src/ui/AnswerPanel.svelte` | which face; the keys face: head (step, or the dialog's note), Form (live or held), reason line, step strip, choices (words, ticks, highlighted, the free row's field), action bar, More keys, press line; the height rule | `AgentRow.status/note/can.answer`, `AgentRow.question` (N12), `AgentRow.dialog.read` (N15), the screen's rows for the highlight; writes N1, N16 |
-| QuestionForm | `web/src/ui/QuestionForm.svelte` | the form: head (Keys), the line under it, a fieldset per question, the foot (Keys, Submit, the unanswered line), sending, the Answered card | `AgentRow.question` (N12); writes N13 |
-| question | `web/src/lib/question.ts` | the form's answers per question, whether each has one, the N13 body, the panel's state per question id (face, held, sending, reply), the panel's sentences | `AgentRow.question` (pure functions, table-tested) |
-| dialogChoices | `web/src/lib/dialog.ts` | the highlighted choice from the screen's rows (glyph, else style, else none) for the rows N15 names; the whole dialog only when the row has no N15 read | the rows from `sgr.ts` (pure function, table-tested) |
+| AnswerPanel | `web/src/ui/AnswerPanel.svelte` | the keys face: head (step, or the dialog's note), reason line, step strip, choices (words, descriptions, ticks, highlighted, the free row's field), action bar, More keys, press line; the height rule | `AgentRow.status/note/can.answer`, `AgentRow.dialog.read` (N15), `AgentRow.question` (N12, its words only), the screen's rows for the highlight; writes N1, N16 |
+| question | `web/src/lib/question.ts` | the posted question as words for the keys face (headers, descriptions), the dialog's key, the end rule, the status line's and reason line's sentences | `AgentRow.question`, `AgentRow.asked` (pure functions, table-tested) |
+| dialogChoices | `web/src/lib/dialog.ts` | the keys face's view (`keysViewOf`: serve's read with the posted descriptions where the labels match); the highlighted choice from the screen's rows (glyph, else style, else none) for the rows N15 names; the whole dialog only when the row has no N15 read | N15, N12, the rows from `sgr.ts` (pure functions, table-tested) |
 | Writes store | `web/src/lib/writes.ts` (the rules) + `web/src/lib/writes.svelte.ts` (the store) | drafts, sends, settle rules, re-ask | v1 writes |
 | History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent from this page | `/api/agent`; N4 for sends across reloads |
 | Sidebar Lead item | `web/src/App.svelte` | the shown project's lead | `/api/v1/agents?project=` |
@@ -868,7 +810,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   `row.dialog.read.choices` (N15) with the posted question's words, ticks and a kept "highlighted" slot, the free row
   as a field that sends its text (N16 `text`) and never its digit, a tap as N16 `choose`, the action bar drawn from
   `row.dialog.read.actions` (Back, Next, Submit answers: N16 actions), More keys (the keypad plus the exits from
-  `row.dialog.read.exits`, each a digit, closed unless nothing was read), Form live or held, the reason line; the
+  `row.dialog.read.exits`, each a digit, closed unless nothing was read), the reason line; the
   height rule (the panel's min-height grows to the largest seen for the dialog, kept until it ends; a frame with fewer
   choices ignored for 2 s); desktop digits skip the free row (focus its field). Keeps: presses one at a time, the
   press line's screen-event rules, the highlight rules and their "can't be seen" lines. Goes: re-reading the choices
@@ -895,28 +837,32 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   OpenCode and agy answered record on the held question; the wire's action and code; the CLI twin. Tests: one rig row
   per new reply and the record's rows; live, the act rows for claude, opencode and agy with an own answer on the
   multi-select, a `go` and one `unanswered` refusal.
-- `web/src/ui/QuestionForm.svelte`: the head ("<agent> asks you · N questions") with Keys, the line under the head,
-  Keys again in the foot, the sending sentence, the Answered card in the form's box; Submit enabled only while
-  `start`. Keeps: fieldsets, rows, own answer, Submit's rules, the height rules, ⌘/Ctrl+Enter.
-- `web/src/lib/question.ts`: `start` and `asked` from the row; the face rule (the form while `start`, unless the owner
-  chose Keys or pressed a key here for this question id; else the keys face, Form live while `start`, held while not);
-  the replies (mismatch: Form held, the form back at the start; partial: the reply's line, no form again); the
-  ended-elsewhere lines, a question that leaves with no `asked` kept 3 s; the Answered card's rows. Goes: the form
-  dropped on `partial` and `mismatch`. Tests by table: each row of "When the form is offered", each reply, each ended
-  case.
+- One way to answer (owner 12-07), what goes:
+  - `web/src/ui/QuestionForm.svelte` and its test: gone.
+  - `web/src/lib/question.ts`: the form's state goes (`faceOf`, `newForm`, `toForm`, the held and start rules, the
+    `{question, answers}` body, `answeredRows`, `answeredLine`, `PARTIAL`, the form's sentences); it keeps the posted
+    question as words, the dialog's key, the end rule and the status line's words of "When the dialog ends". Tests by table: each row of
+    that table.
+  - `web/src/ui/AnswerPanel.svelte`: the face switch and the Form button go; the keys face is the whole panel.
+    Keeps: `keysViewOf`'s descriptions, now also the posted `header` on a step chip with no label.
+  - `web/src/ui/ControlSlot.svelte`: the form's state per question id, its sending state and the Answered card's
+    dwell go; a blocked row gets the keys face, its end gives the prompt box and the status line.
+  - `web/src/client/types.ts`: `RowQuestion` loses `start`.
+  - serve: `internal/app/answerquestion.go` loses the `{question, answers}` request and its walk (`agents.NextKey` in
+    `internal/agents/questionkeys.go` and what only it uses), keeping the action walks;
+    `internal/web/rows.go` and serve's start rule lose `start`; the wire and `obor answer`'s CLI lose the answers
+    form. Tests: the form's rig and walk rows go; the action rows stay.
+  - `web/e2e/form.spec.ts`: gone; `partial.spec.ts` and `question.spec.ts` keep only their keys face cases.
 - `web/src/lib/console.ts`: `controlOf` gives the Answer panel on `blocked`, as for any dialog; the free row as a
   button that opens a box and presses its digit goes; KEYPAD gains Tab.
-- `web/src/ui/ControlSlot.svelte`: the Answered card's dwell, then the prompt box; the status line's words for answered,
-  closed in the terminal, answered from another page, closed, partial.
-- `web/src/client/types.ts`: `RowQuestion` gains `start`; `RowDialog` gains `read: {steps, step, choices, actions,
+- `web/src/client/types.ts`: `RowDialog` gains `read: {steps, step, choices, actions,
   exits}` (N15); `AgentRow.asked` (N17). `web/src/client/session.ts`: the answer verb's `action` writes (`choose`,
   `text`, `back`, `next`, `submit`), each re-asked with its call id like a prompt.
 - `web/src/lib/dialog.ts`: the highlight read for N15's rows; the whole parse stays as the reader of Codex and
   permission dialogs and the fallback when a row has no N15 read. Its sample table stays.
-- `web/e2e/`: each board's flow as a browser test on frames of Claude, OpenCode and agy. The form: submitted and
-  answered, the own answer, put aside by a tick and back with its choices, held for good on Claude's `☒`, partial and
-  mismatch with their lines, gone and busy, closed in the terminal, a second page, a question that blinks for one
-  poll, boxes still across repaints. The keys face: Back, Next and Submit answers as action writes on a
+- `web/e2e/`: each board's flow as a browser test on frames of Claude, OpenCode and agy. The keys face: a fresh
+  posted question with its descriptions and headers, the status line's four endings, a question that blinks for one
+  poll, Back, Next and Submit answers as action writes on a
   several-question dialog, the free row sending text (never a digit), a choice tapped with the highlight on Claude's
   free row, More keys and "Chat about this", only the row's actions drawn, permission and Codex dialogs, bounding
   boxes stable across ↑ ↓, a tick and a mid-repaint frame.
@@ -984,21 +930,16 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 - **N8 Prompt while working.** Per kind, what a typed prompt does while the agent works (queued for after the turn,
   typed into the live input, refused), from probe P1, as a row field, so the box's placeholder can say it.
 - **N9 Start a stopped agent** from the page: a start/restart verb with the CLI twin `obor restart`.
-- **N12 The agent's question.** Serve holds the question an agent asked through its own tool, as its hook or plugin
-  posts it (`docs/research/question-hooks.md`: Claude `PreToolUse` on `AskUserQuestion`, OpenCode's `execute.before`
-  on `question`, agy's `ask_question`), keyed by agent and the CLI's call id. The hook posts and exits; the dialog
-  draws in the terminal. Serve keeps its held questions in one state file (mode 0600, written at each hold and clear,
-  read at start), so a serve restart does not lose a question that is still up. `AgentRow` gains `question: {id,
-  start, questions: [{header, question, options: [{label, description}], multi, own}]}`:
-  - on the row while serve holds the record, the pane is `blocked`, the kind's reader can walk it, and the screen
-    shows one of its questions or its last step; a screen that shows another dialog carries none;
-  - `start` true when the dialog is at its start (first question, nothing ticked, no own text, not the last step; the
-    highlight does not count; on Claude a question answered in the terminal keeps its `☒`, so no start).
-- **N13 Answer the question.** N1's verb takes `{question: <id>, answers: [{options: [0-based indices], text}]}`, for
-  every kind that posts its question. Serve's walk (`agents.NextKey`) types the answers into the dialog; its first
-  read must be at the start, else nothing is sent. Replies `done`, `partial` (with the index of the question it
-  stopped at), `mismatch`, `gone`, `busy`, `no_text`.
-- **N15 The dialog as serve reads it.** The kinds' screen reader (built for the walk) on the stream poll's screen:
+- **N12 The agent's question, as words for the keys face.** Serve holds the question an agent asked through its own
+  tool, as its hook or plugin posts it (`docs/research/question-hooks.md`: Claude `PreToolUse` on `AskUserQuestion`,
+  OpenCode's `execute.before` on `question`, agy's `ask_question`), keyed by agent and the CLI's call id. The hook
+  posts and exits; the dialog draws in the terminal. Serve keeps its held questions in one state file (mode 0600,
+  written at each hold and clear, read at start), so a serve restart does not lose a question that is still up.
+  `AgentRow` gains `question: {id, questions: [{header, question, options: [{label, description}], multi, own}]}`, on
+  the row while serve holds the record, the pane is `blocked`, and the screen shows one of its questions or its last
+  step (a screen that shows another dialog carries none). The page reads it only for words: the descriptions under
+  the keys face's choices, the headers on its steps, and its id as the dialog's key. Nothing is sent from it.
+- **N15 The dialog as serve reads it.** The kinds' screen reader (the actions' reader) on the stream poll's screen:
   `AgentRow.dialog` gains `read: {steps: [{label, answered}], step (1-based), choices: [{digit, label, ticked, free,
   row}], actions, exits: [{digit, label}]}`, where the kind has a reader (Claude, OpenCode, agy). `row` is the screen
   row, so the page can read the highlight; `actions` is the set this read takes (`choose`, `text`, `back`, `next`,
@@ -1008,17 +949,17 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 - **N16 Actions on a dialog.** The verb takes `{action: "choose", digit}`, `{action: "text", text}` or `{action:
   "back" | "next" | "submit"}`. Serve picks the kind's keys on the screen it reads, one walk at a time (the walk's
   rules: read, one key, wait for the screen; never the same key twice), from the read as it is, until the action's own
-  end (the step changed, the tick changed, the text went in, the dialog closed), with or without a held record; it
+  end (the step changed, the tick changed, the text went in, the dialog closed), with or without a held record (N12); it
   replies `done`, `partial`, `gone`, `busy`, `no_text`, or `mismatch` when the read does not take the action now or the kind has no question reader (the page shows the dialog as serve reads it). `choose` on Claude with the cursor on the free row presses
   Up first; `text` opens the free row first where the kind needs it; `submit` goes forward from the last question or
   step and confirms, and stops `partial` at a question it cannot see answered. A CLI twin per action.
-  Owner trial 5: `text` ends at the next question (or the last step), as "An own answer, then on" walks it; the
+  `text` ends at the next question (or the last step), as "An own answer, then on" walks it; the
   cursor rule ("The cursor on a free row") for `choose`, `back` and a single choice's `next`; `{action: "go", step}`
   walks back or next until that step shows (CLI `obor answer <agent> go <n>`); every closing action is refused
   `unanswered` (the code only) before any key while a step reads `answered: false`. N15's `steps[].answered` is
   three-valued: `true`, `false`, absent, as "A closing action with a question unanswered" reads it.
 - **N17 How a question ended.** `AgentRow.asked: {id, how: "web" | "terminal", at}` for 30 s after a posted question's
-  record clears. `how` is `web` when serve sent an answer into that pane (a walk, an action or keys) in the 10 s before
+  record clears. `how` is `web` when serve sent an answer into that pane (an action or keys) in the 10 s before
   the pane left `blocked`, else `terminal`. The status line says "Closed in the terminal" or "Answered from another
   page" from it.
 - **N18 What a blocked agent waits at.** `/api/projects`' `waiting` entries gain `at: "question" | "permission" |
@@ -1030,10 +971,7 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 
 ## Open questions for the owner
 
-1. **On Claude, does a single choice answered in the terminal bring the form back?** Claude's tab keeps `☒` on an
-   answered question, so the dialog is no longer at its start and the form stays held; the keys face finishes it with
-   every action. The walk could answer over it (a digit chooses again) after a live probe per kind. Recommendation:
-   keep it held for trial 5.
+None.
 
 Answered (trial defaults): the live probes are step 0 of serve's task ("The cursor on a free row"); Enter on an
 unanswered single choice keeps the terminal's meaning and is `next` on an answered one; needs-you agents of projects
@@ -1044,11 +982,11 @@ that are not shown are listed under their own project row.
 - Tools: the Design canvas and a browser were available. Chrome's window would not go narrower than 500 px, so the
   375 px layout was not seen live; the boards draw it at 390 × 844. Boards 10-14 are drawn from the probe's samples
   (`web/src/lib/testdata/screens/`), their colours as the reads carry them.
-- The Answer panel boards (A-E) were drawn with the Design canvas from `AnswerPanel.svelte`, `QuestionForm.svelte`,
-  `question.ts`, the research's captures and the owner's trial-4 report. No agent waited at a question on the live
+- The Answer panel boards (A-E) were drawn with the Design canvas from `AnswerPanel.svelte`, `question.ts`, the
+  research's captures and the owner's trial-4 report. No agent waited at a question on the live
   page (http://127.0.0.1:8788) while they were drawn.
-- Concern: the form and the keys face both read each kind's dialog from the screen (serve's reader, N15). A CLI release
-  that redraws the dialog blinds both at once; More keys and the terminal are the fallback, and the `QST` live rows
+- Concern: the keys face reads each kind's dialog from the screen (serve's reader, N15). A CLI release that redraws
+  the dialog blinds it; More keys and the terminal are the fallback, and the `QST` live rows
   are the alarm: they should run on each CLI release.
 - Concern: the screen keeps asking for per-TUI knowledge (each kind's frame, its selection glyph or colour, its
   placeholder), and every CLI release can move it. The live rows (N6) catch a change; the fallback (show everything,
