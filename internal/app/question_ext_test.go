@@ -287,6 +287,85 @@ func TestQuestionDroppedOnALostStream(t *testing.T) {
 	})
 }
 
+// A layout refresh of the terminal's stream (herdr's on a workspace created or renamed, a pane moved) keeps the held
+// question and resets its proof: back on the stream with Claude's dialog unchanged on the screen, the screen check
+// reads it again and proves it, and the entry carries the question and the proof.
+func TestQuestionKeptOnARefresh(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		q := colourFruits("toolu_1")
+		r := questionRig(t, "claude", q, probeFrame(t, "claude-keys-0-open.txt", ""))
+		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+		r.passes()
+		reads := r.screenReads("w1:p6")
+		r.passes()
+		if got := r.screenReads("w1:p6"); got != reads {
+			t.Fatalf("precondition: proven, the screen check read w1:p6 %d more times; want none", got-reads)
+		}
+		if got := r.revQuestion(); !reflect.DeepEqual(got, q) {
+			t.Fatalf("precondition: proven, the entry carries %+v; want %+v", got, q)
+		}
+		r.connectedAgain() // ends serve's stream as a refresh and waits for the next one
+		r.passes()
+		a, _ := r.revEntry()
+		if a.Status != "blocked" {
+			t.Fatalf("precondition: after the refresh, pj-rev reads %q; want blocked", a.Status)
+		}
+		if !reflect.DeepEqual(a.Question, q) {
+			t.Errorf("after the refresh: the entry carries %+v; want %+v (the record kept)", a.Question, q)
+		}
+		if !a.QuestionShown {
+			t.Errorf("after the refresh, the dialog unchanged: question_shown false; want true (proven again)")
+		}
+		if got := r.screenReads("w1:p6"); got <= reads {
+			t.Errorf("after the refresh: no new screen read of w1:p6; want the proof made again from a read")
+		}
+		if a.Asked != nil {
+			t.Errorf("a question kept across a refresh: the entry says it ended: %+v", a.Asked)
+		}
+		if s := r.out.String(); strings.Contains(s, "held question(s) dropped") {
+			t.Errorf("a refresh logged a drop:\n%s", s)
+		}
+	})
+}
+
+// A layout refresh resets the proof: back on the stream with the pane blocked at another question's last step
+// (OpenCode's Submit page, which lists no texts), no read proves the held question again, so the entry carries no
+// proof and the row offers no question (the row's rule: a last step takes the question only on a proof or texts it
+// names).
+func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
+		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+		if got := r.revQuestion(); got == nil || got.ID != "call_1" {
+			t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
+		}
+		// Around the refresh, call_1 is answered and another question's dialog reaches its Submit page.
+		r.tt.SetFrames("w1:p6", probeFrame(t, "opencode-keys-7-tab.txt", ""))
+		reads := r.screenReads("w1:p6")
+		r.connectedAgain()
+		r.passes()
+		r.passes()
+		a, _ := r.revEntry()
+		if a.Status != "blocked" {
+			t.Fatalf("precondition: after the refresh, pj-rev reads %q; want blocked", a.Status)
+		}
+		if a.Question == nil || a.Question.ID != "call_1" {
+			t.Errorf("after the refresh: the entry carries %+v; want call_1 (the record kept, a refresh is no loss)",
+				a.Question)
+		}
+		if a.QuestionShown {
+			t.Errorf("after the refresh at another question's Submit page: question_shown true; want false (the " +
+				"proof reset, so the row offers no question)")
+		}
+		if got := r.screenReads("w1:p6"); got <= reads {
+			t.Errorf("after the refresh, no screen read of w1:p6; want the screen check to read it (a proof not made " +
+				"on a read, not for want of one)")
+		}
+	})
+}
+
 // The screen check reads again on each pass while the pane stays blocked and the proof is not yet made: a first read
 // with no question on the screen (the dialog not drawn yet) is "not yet", one log line; OpenCode's dialog drawn later is
 // proven on a later pass, and its Submit page keeps the proof (the row's). Claude's Review after the proof keeps the

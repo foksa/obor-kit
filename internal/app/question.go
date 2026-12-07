@@ -22,8 +22,11 @@ import (
 // and when serve took it (UnixNano). Also:
 //   - shown: a screen read showed one of its question steps while its pane is blocked this time (a proven match: the
 //     row takes it on the dialog's last step on that alone, wire.AgentStatus.QuestionShown); cleared when the pane is
-//     not blocked. The screen check reads again on each pass until it is made (questionShownRule);
-//   - logged: the screen check's one diagnostic line for it went to serve's log.
+//     not blocked and on a layout refresh (unproveQuestions). The screen check reads again on each pass until it is
+//     made (questionShownRule);
+//   - logged: the screen check's one diagnostic line for it went to serve's log;
+//   - round: how many layout refreshes reset its proof (unproveQuestions): a screen check picked before one does not
+//     mark it shown after it.
 type heldQuestion struct {
 	Q      wire.Question
 	Pane   string
@@ -31,6 +34,7 @@ type heldQuestion struct {
 	Held   int64
 	shown  bool
 	logged bool
+	round  int
 }
 
 // questionCall answers the socket's question request (wire.QuestionReq; an agent's question hook): the question is held
@@ -70,8 +74,8 @@ func (a *App) questionCall(c wire.QuestionReq) (string, error) {
 // is current): a question whose pane is gone, or no longer proves its agent, ends; one
 // whose pane is blocked is seen; one seen whose pane is no longer blocked ends (answered or dismissed) at the moment the
 // pane left blocked. A pane not blocked clears the shown mark. Ends older than wire.AskedFor and send marks older than
-// wire.AnsweredWithin are dropped. Not connected: nothing (no observation says anything; the lost stream dropped every
-// record already, dropQuestions).
+// wire.AnsweredWithin are dropped. Not connected: nothing (no observation says anything; a lost stream dropped every
+// record already, dropQuestions, and a refresh reset each one's proof, unproveQuestions).
 func (a *App) sweepQuestions(p *proj) {
 	if !a.connected {
 		return
@@ -120,6 +124,17 @@ func (a *App) dropQuestions() {
 			len(a.questions))
 	}
 	clear(a.questions)
+}
+
+// unproveQuestions resets the proof of every held question (under mu): the terminal ended its stream as a refresh
+// (port.Refreshed: a layout change the subscription cannot follow, herdr's workspace created or renamed, a pane moved),
+// not a lost connection, so the records stay; the screen check proves each again from a question step on the next
+// passes (questionShownRule), and until then a last step that names none of its texts carries no question on the row.
+func (a *App) unproveQuestions() {
+	for _, h := range a.questions {
+		h.shown = false
+		h.round++
+	}
 }
 
 // endQuestion drops agent's held question (under mu) and keeps how it ended for wire.AskedFor (App.asked): web when
@@ -256,7 +271,7 @@ func (a *App) checkQuestion(ctx context.Context, p *proj, agent, kind string, h 
 	step := at >= 0 && at < len(asked)
 	a.mu.Lock()
 	cur := a.questions[agent]
-	if cur == nil || cur.Held != h.Held {
+	if cur == nil || cur.Held != h.Held || cur.round != h.round {
 		a.mu.Unlock()
 		return
 	}

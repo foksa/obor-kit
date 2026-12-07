@@ -146,12 +146,18 @@ func (a *App) Serve(ctx context.Context) error {
 		first, lost = false, false
 		a.run(ctx, &wg, st, tick.C)
 		st.Close()
+		err = st.Err()
+		refresh := a.opt.Refresh(err)
 		a.mu.Lock()
 		a.connected = false
-		a.dropQuestions() // fail closed: what the panes showed while the stream was down is unknown
+		if refresh {
+			a.unproveQuestions() // a layout refresh: the records stay, each proven again from the screen
+		} else {
+			a.dropQuestions() // fail closed: what the panes showed while the stream was down is unknown
+		}
 		a.mu.Unlock()
-		switch err := st.Err(); {
-		case ctx.Err() != nil || a.opt.Refresh(err):
+		switch {
+		case ctx.Err() != nil || refresh:
 		case port.Answered(err): // the terminal ended it with an answer (events_lost): it is there, say so now
 			a.logf("terminal stream ended: %v; subscribing again", err)
 		case err == nil:
