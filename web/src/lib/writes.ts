@@ -341,15 +341,19 @@ export function tooLong(text: string, limit: number): boolean {
 // one takes the target of its newest send by time), and a send saved as pending or indeterminate comes back
 // indeterminate with its re-ask window over, because no request is behind it any more: it may have landed, so it waits
 // for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. An answer saved with a
-// question (a body the answer route does not take) is dropped. A value that is not saved writes is an empty set.
+// question (a body the answer route does not take), or with a go action whose step is no positive integer, is dropped. A value that is not saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
 
-// restoredAction is a saved keys-face action (null: none, or not that shape: choose needs its digit).
+// restoredAction is a saved keys-face action (null: none, or not that shape: choose needs its digit, go its step).
 function restoredAction(v: unknown): AnswerAction | null {
   if (!isRecord(v)) return null;
   if (v.name === "choose") return Number.isInteger(v.digit) && (v.digit as number) > 0 ? { name: "choose", digit: v.digit as number } : null;
+  if (v.name === "go") return Number.isInteger(v.step) && (v.step as number) > 0 ? { name: "go", step: v.step as number } : null;
   return v.name === "text" || v.name === "next" || v.name === "back" || v.name === "submit" ? { name: v.name } : null;
 }
+
+// badGo is whether v is a saved go action without a positive integer step: its send is dropped, never retried as keys.
+const badGo = (v: unknown): boolean => isRecord(v) && v.name === "go" && restoredAction(v) === null;
 
 function restoredTarget(v: unknown): Target | null {
   if (!isRecord(v)) return null;
@@ -359,7 +363,7 @@ function restoredTarget(v: unknown): Target | null {
   if (v.kind === "interrupt" && typeof v.agent === "string" && v.agent) return { kind: "interrupt", agent: v.agent };
   if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
     v.keys.every((k) => typeof k === "string")) {
-    if (v.question !== undefined) return null;
+    if (v.question !== undefined || badGo(v.action)) return null;
     const action = restoredAction(v.action);
     return action
       ? { kind: "answer", agent: v.agent, keys: [], action }
