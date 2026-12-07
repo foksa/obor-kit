@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import {
-  apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
+  apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitScrollbar, fitSize, Fitter,
   ctrlV, flingSpeed, framePaste, isCtrlV, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame,
   rowText, scrollFrame, Scroller, softInput, termURL,
   urlAt, waitsForRow, wheelFrame, wheelLines, type Cells, type Size, type TermScreen,
@@ -259,8 +259,8 @@ describe("term", () => {
   });
 
   test("Fit sizes the room with no dock: a dock gives its room back, the box above a phone's keyboard is the room", () => {
-    const box = { w: 600, h: 300 };
-    const region = { w: 990, h: 520 };
+    const box = { w: 600, h: 300, x: 0, y: 0 };
+    const region = { w: 990, h: 520, x: 0, y: 0 };
     for (const [name, a, want] of [
       ["nothing up (or the box above the keyboard)", { box, region: box, dock: null, keybar: 0 }, { w: 600, h: 300 }],
       ["a dock beside: its column's width", { box, region, dock: "beside", keybar: 0 }, { w: 990, h: 300 }],
@@ -269,8 +269,25 @@ describe("term", () => {
     ] as const) {
       expect(fitArea(a), name).toEqual(want);
     }
-    const under = fitArea({ box: { w: 375, h: 200 }, region: { w: 375, h: 500 }, dock: "under", keybar: 0 });
+    const under = fitArea({ box: { w: 375, h: 200, x: 0, y: 0 }, region: { w: 375, h: 500, x: 0, y: 0 }, dock: "under", keybar: 0 });
     expect(fitSize(under.w, under.h, 8, 17), "a phone with the dock under: the rows of the whole view").toEqual({ cols: 45, rows: 29 });
+  });
+
+  test("Fit's rows fit inside the box's padding and border, whole cells of a fractional height, never more than the room", () => {
+    for (const [name, box, cellH, want] of [
+      ["no padding, a laid-out height a fraction under 46 rows of 15", { w: 1544, h: 689.6, x: 0, y: 0 }, 15, { cols: 191, rows: 45 }],
+      ["no padding, a height a fraction over 46 rows of 15", { w: 1544, h: 701.61, x: 0, y: 0 }, 15, { cols: 191, rows: 46 }],
+      ["padding and border taken off both ways", { w: 1544, h: 701.61, x: 2 * 8 + 2 * 1, y: 2 * 8 + 2 * 1 }, 15, { cols: 188, rows: 45 }],
+      ["a fractional cell, 40 rows exactly", { w: 400, h: 700, x: 0, y: 0 }, 17.5, { cols: 48, rows: 40 }],
+      ["a fractional cell, a pixel short of 40 rows", { w: 400, h: 699, x: 0, y: 0 }, 17.5, { cols: 48, rows: 39 }],
+      ["a fractional cell inside padding", { w: 400, h: 735, x: 10, y: 35 }, 17.5, { cols: 46, rows: 40 }],
+    ] as const) {
+      const room = fitArea({ box, region: box, dock: null, keybar: 0 });
+      const got = fitSize(room.w, room.h, 8, cellH);
+      expect(got, name).toEqual(want);
+      expect(got!.rows * cellH, name + ": the rows within the room").toBeLessThanOrEqual(box.h - box.y);
+      expect(got!.cols * 8 + fitScrollbar, name + ": the columns and the scrollbar within the room").toBeLessThanOrEqual(box.w - box.x);
+    }
   });
 
   test("a Fit message comes back for the view", () => {

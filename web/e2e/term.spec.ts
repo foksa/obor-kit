@@ -36,6 +36,31 @@ test("Terminal: the step's frame is painted; Down on the key bar is serve's term
   expect((await record(request, s)).step, "the script moved by the key").toBe(1);
 });
 
+test("Terminal with Fit off on a desktop window tall enough: the box holds the pane's rows with no scrollbar, the view all the height below the view switch", async ({ page, request }) => {
+  const s = await scripted(request, "keys");
+  await open(page, s);
+  const view = page.locator(".term-view");
+  await expect(view).toHaveAttribute("data-state", "live");
+  await expect(page.getByRole("button", { name: "Fit", exact: true })).toHaveAttribute("aria-pressed", "false");
+  const box = view.locator(".scroll");
+  await expect.poll(() => box.evaluate((el) => el.querySelector("canvas")!.getBoundingClientRect().height),
+    { message: "the pane's rows painted" }).toBeGreaterThan(17 * 5);
+  const m = await page.evaluate(() => {
+    const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+    const box = document.querySelector<HTMLElement>(".term-view .scroll")!;
+    const body = document.querySelector(".agent-console .body")!;
+    return {
+      pane: at(".term-view canvas").height, client: box.clientHeight, overflow: box.scrollHeight - box.clientHeight,
+      boxBottom: at(".term-view .scroll").bottom, viewBottom: at(".term-view").bottom, viewTop: at(".term-view").top,
+      bodyTop: at(".agent-console .body").top + parseFloat(getComputedStyle(body).paddingTop),
+    };
+  });
+  expect(m.pane, "the pane's rows fit the box").toBeLessThanOrEqual(m.client);
+  expect(m.overflow, "no vertical scroll in the box").toBe(0);
+  expect(m.boxBottom, "no row under the box without the key bar").toBe(m.viewBottom);
+  expect(m.viewTop, "the view starts where the body's content does").toBe(m.bodyTop);
+});
+
 test("Terminal with Fit off (a fresh browser): a box smaller than the pane scrolls inside, both ways, and the page does not", async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 560 });
   const s = await scripted(request, "follow");

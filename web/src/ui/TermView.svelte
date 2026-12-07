@@ -22,7 +22,8 @@
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
   // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
   // (the window's resize where the keyboard resizes the page, Android's interactive-widget=resizes-content; the visual
-  // viewport's where it does not, iOS) refits once it has settled, to the box above the keyboard; a dock does not (the
+  // viewport's where it does not, iOS) refits once it has settled, to the box above the keyboard, and so does a row above
+  // the box changing its height; Fit measures the box as laid out, with its own line already above it; a dock does not (the
   // box scrolls to the cursor's row instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
   // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
   // released it meanwhile; a Fit ended elsewhere also turns this browser's choice off, so the next view does not fit
@@ -52,7 +53,7 @@
   // program takes (at the connect and after each click). While it takes them a click is the program's: no selection of
   // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
   // keeps the view's own: a Shift+click or drag selects and sends nothing.
-  import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { flushSync, onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import { href } from "../lib/route";
@@ -62,7 +63,7 @@
     wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
     wheelFrame,
   } from "../lib/term";
-  import type { Cell, Cells, Row, Size } from "../lib/term";
+  import type { Cell, Cells, Laid, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
   let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false, full = $bindable(false) }: {
@@ -175,17 +176,36 @@
     else if (msg === newlineFrame) note = "Not typed: reconnecting.";
   }
 
-  // measure is the size in cells that fits the room the view has with no dock, above a phone's keyboard (fitArea)
+  // measure is the size in cells that fits the room the view has with no dock, above a phone's keyboard (fitArea), from
+  // the box as laid out: the scrollbars the pane's size shows now take none of it, and a fractional height is not
+  // rounded up
   function measure() {
     const m = term?.renderer?.getMetrics();
     if (!m) return null;
-    const a = fitArea({
-      box: { w: box.clientWidth, h: box.clientHeight },
-      region: { w: region.clientWidth, h: region.clientHeight },
-      dock: dockSide,
-      keybar: keys && !keyBarShown ? keybarH : 0,
-    });
+    const a = fitArea({ box: laid(box), region: laid(region), dock: dockSide, keybar: keys && !keyBarShown ? keybarH : 0 });
     return fitSize(a.w, a.h, m.width, m.height);
+  }
+
+  // laid is el's border box and what its padding and border take (Laid)
+  function laid(el: HTMLElement): Laid {
+    const r = el.getBoundingClientRect();
+    const s = getComputedStyle(el);
+    const px = (...sides: string[]) => sides.reduce((n, p) => n + (parseFloat(s.getPropertyValue(p)) || 0), 0);
+    return {
+      w: r.width, h: r.height,
+      x: px("padding-left", "padding-right", "border-left-width", "border-right-width"),
+      y: px("padding-top", "padding-bottom", "border-top-width", "border-bottom-width"),
+    };
+  }
+
+  // fitNow turns this view's Fit on through on (start, or resume after a first paint) with its row in the bar (the
+  // toggle pressed, Fit's line) already on the page, so the room measured is the box under that row and the first size
+  // sent is the one that fits
+  function fitNow(on: () => void) {
+    fit = true;
+    flushSync();
+    on();
+    fit = fitter.on;
   }
 
   // fitKey keeps the owner's Fit in this browser: "on" once the owner turned it on, "off" once turned off again; Fit
@@ -223,7 +243,7 @@
 
   function toggleFit() {
     if (fitter.on) fitter.stop();
-    else fitter.start();
+    else fitNow(() => fitter.start());
     fit = fitter.on;
     fitSave(fitter.want);
   }
@@ -306,7 +326,7 @@
         // the connection's first paint: the Fit the owner left on comes back, unless another view holds the pane
         fresh = false;
         wait = 1000;
-        if (fitCan && !held) fitter.resume();
+        if (fitCan && !held && fitter.want) fitNow(() => fitter.resume());
         fit = fitter.on;
       }
       if (m.type === "end") {
@@ -595,10 +615,13 @@
   onMount(async () => {
     full = fullSaved();
     // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; the window or the visual viewport
-    // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled
+    // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled, and so does the box's own
+    // size changing (a row above it: Fit's line, a strip) while no phone's keyboard is open (that one refits at the
+    // viewport's resize); a dock leaves the room Fit measures as it was (fitArea), so it refits nothing
     watch = new ResizeObserver((entries) => {
       for (const e of entries) if (e.target === root) wide = root.clientWidth >= besideAt;
       keepCursor();
+      if (!keyboard) resized();
     });
     watch.observe(box);
     watch.observe(root);
@@ -755,7 +778,8 @@
 <LinkSheet link={tapped} onclose={() => (tapped = null)} />
 
 <style>
-  .term-view { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; min-height: 0; gap: 6px; }
+  /* the bar, the box's region, and the key bar's row only while it shows (no gap under the box without it) */
+  .term-view { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; height: 100%; min-height: 0; gap: 6px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 0 12px; }
   .reason { overflow-wrap: anywhere; }
   .status { color: var(--fg); overflow-wrap: anywhere; }
