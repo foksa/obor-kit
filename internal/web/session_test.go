@@ -623,8 +623,11 @@ func TestQuestionOwn(t *testing.T) {
 		}
 		return out
 	}
-	hc := *cfg
-	hc.Data.Project.Terminal = "hc"
+	p.Write(".obor/state/terminal-kind", "hc\n")
+	hc := p.Cfg()
+	if hc.TerminalKind() != "hc" || cfg.TerminalKind() != "herdr" {
+		t.Fatalf("precondition: one config on hc, one on herdr: %s, %s", hc.TerminalKind(), cfg.TerminalKind())
+	}
 	for _, c := range []struct {
 		name, agent, class string
 		v                  func(status, note string) view.Project
@@ -633,7 +636,7 @@ func TestQuestionOwn(t *testing.T) {
 	}{
 		{"the lead on herdr", lead, wire.RoleLead, leadAt(lead), cfg, []bool{true, true}},
 		{"a lane worker", worker, wire.RoleWorker, workerAt(worker), cfg, []bool{false, false}},
-		{"the lead on hc", lead, wire.RoleLead, leadAt(lead), &hc, []bool{true, false}},
+		{"the lead on hc", lead, wire.RoleLead, leadAt(lead), hc, []bool{true, false}},
 	} {
 		v := c.v("blocked", "")
 		v.Agents[0].Question = held

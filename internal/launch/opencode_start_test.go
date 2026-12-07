@@ -17,10 +17,10 @@ func TestOpenCodeStartCarriesItsFixedFlags(t *testing.T) {
 		for _, extra := range []string{`["--auto","--log-level","DEBUG"]`, `["--standalone","--auto","--log-level","DEBUG"]`} {
 			t.Run(terminal+" "+extra, func(t *testing.T) {
 				t.Parallel()
-				x := setup(t, testkit.Set("project.terminal", terminal),
-					testkit.AddModels(`{"oc":{"kind":"opencode","id":"go/ds"}}`),
+				x := setup(t, testkit.AddModels(`{"oc":{"kind":"opencode","id":"go/ds"}}`),
 					testkit.Set("agents.kinds", `{"opencode":{"args":`+extra+`}}`),
 					testkit.Set("agents.roles", `{"reviewer":"oc"}`))
+				x.p.Write(".obor/state/terminal-kind", terminal+"\n")
 				x.shell("w1:p7", "pj-rev", "")
 				out, ok := x.restart(launch.Request{Agent: "pj-rev", Fresh: true, Prompt: "go"})
 				if !ok {
