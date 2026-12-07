@@ -46,6 +46,7 @@ type DialogRead struct {
 	Step    int           `json:"step,omitempty"`
 	Choices []ReadChoice  `json:"choices,omitempty"`
 	Actions []string      `json:"actions,omitempty"`
+	Closing []string      `json:"closing,omitempty"`
 	Exits   []QuestionRow `json:"exits,omitempty"`
 }
 
