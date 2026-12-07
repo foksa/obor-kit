@@ -42,9 +42,10 @@ type Core struct {
 	conns      []*conn
 	subs       []*conn
 	requests   []string
-	shell                    // shell.go: what typing reaches
-	pending    []event       // the events an answer made, sent once the answer went out (flush)
-	attached   []*attachment // attach.go: the viewers on framed connections
+	shell                          // shell.go: what typing reaches
+	pending    []event             // the events an answer made, sent once the answer went out (flush)
+	attached   []*attachment       // attach.go: the viewers on framed connections
+	sizes      map[string][]string // attach.go: what the sizing viewers did to each terminal's size (Sized)
 
 	env map[string]string // exec.go: the core's environment machine.exec runs with
 }

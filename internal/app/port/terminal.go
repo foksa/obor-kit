@@ -417,6 +417,13 @@ func NotRunning(err error) bool {
 	return errors.As(err, &e) && e.Unavailable()
 }
 
+// Unsent: err is a refusal the terminal made before sending anything (an error in the chain with Unsent() true): hc's
+// Write without Enter. Any other Write error may come after the text reached the pane.
+func Unsent(err error) bool {
+	var e interface{ Unsent() bool }
+	return errors.As(err, &e) && e.Unsent()
+}
+
 // NeedsForce: err is a stop without force that refused an agent only a forced stop ends: still working after Escape,
 // or its exit dialog names background tasks (launch's Stop; an error in the chain with NeedsForce() true).
 func NeedsForce(err error) bool {

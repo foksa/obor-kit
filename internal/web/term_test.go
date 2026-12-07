@@ -32,7 +32,8 @@ type typedControl struct {
 	port.PaneControl
 	mu    sync.Mutex
 	typed []string
-	noTxt bool // Write refuses a text without Enter, as hc does
+	noTxt bool  // Write refuses a text without Enter before sending it, as hc does (port.Unsent)
+	lost  error // Write types the text, then fails with lost: its answer lost after the request went
 }
 
 func (c *typedControl) SendKeys(_ context.Context, pane string, keys ...string) error {
@@ -44,13 +45,19 @@ func (c *typedControl) SendKeys(_ context.Context, pane string, keys ...string) 
 
 func (c *typedControl) Write(_ context.Context, pane, text string, submit bool) error {
 	if c.noTxt && !submit {
-		return errors.New("no text without Enter")
+		return unsentErr{}
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.typed = append(c.typed, pane+" text "+text)
-	return nil
+	return c.lost
 }
+
+// unsentErr is a refusal before sending (port.Unsent), as hc's Write without Enter.
+type unsentErr struct{}
+
+func (unsentErr) Error() string { return "no text without Enter" }
+func (unsentErr) Unsent() bool  { return true }
 
 func (c *typedControl) all() []string {
 	c.mu.Lock()
@@ -58,14 +65,16 @@ func (c *typedControl) all() []string {
 	return append([]string(nil), c.typed...)
 }
 
-// wsClient is the test's end of a WebSocket: it masks what it sends.
+// wsClient is the test's end of a WebSocket: it masks what it sends. hello is the server's first message, its Fit
+// message.
 type wsClient struct {
-	c net.Conn
-	r *bufio.Reader
+	c     net.Conn
+	r     *bufio.Reader
+	hello fitMsg
 }
 
 // dialTerm opens the terminal WebSocket of agent on srv with origin; the response's status line and, on 101, the
-// client.
+// client, its first message (the Fit message) read into hello.
 func dialTerm(t *testing.T, srv *httptest.Server, agent, origin string) (string, *wsClient) {
 	t.Helper()
 	host := strings.TrimPrefix(srv.URL, "http://")
@@ -94,7 +103,11 @@ func dialTerm(t *testing.T, srv *httptest.Server, agent, origin string) (string,
 	if got, want := resp.Header.Get("Sec-WebSocket-Accept"), base64.StdEncoding.EncodeToString(sum[:]); got != want {
 		t.Fatalf("Sec-WebSocket-Accept %q, want %q", got, want)
 	}
-	return resp.Status, &wsClient{c: c, r: r}
+	ws := &wsClient{c: c, r: r}
+	if op, b := ws.recv(t); op != wsText || json.Unmarshal(b, &ws.hello) != nil || ws.hello.Type != "fit" {
+		t.Fatalf("first message %d %s, want the Fit message", op, b)
+	}
+	return resp.Status, ws
 }
 
 // send writes one masked frame.
@@ -339,6 +352,30 @@ func TestPasteWholeOrRefused(t *testing.T) {
 	}
 	if got := long.all(); len(got) != 0 {
 		t.Errorf("a paste over the limit typed %q, want nothing", got)
+	}
+}
+
+// RV-356 #4: a Write that fails after its request went (herdr, Rex: the answer lost) may have typed the text, so the
+// error says so neutrally, never "not typed", and a text is not typed again as keys (it would be there twice); a
+// refusal before sending (hc) stays "nothing of it typed".
+func TestWriteErrorAfterSendIsNeutral(t *testing.T) {
+	ctx := context.Background()
+	lost := errors.New("herdr pane.send_input: no answer")
+	for _, msg := range []string{"\x1b[200~first\nsecond\x1b[201~", "ls"} {
+		ctl := &typedControl{lost: lost}
+		err := (&termInput{c: ctl, pane: "t1"}).typeMsg(ctx, []byte(msg), 0)
+		if err == nil || !strings.HasPrefix(err.Error(), mayHaveSent) || !errors.Is(err, lost) ||
+			strings.Contains(err.Error(), "not typed") || strings.Contains(err.Error(), "nothing of it typed") {
+			t.Errorf("%q, its answer lost: %v, want %q with the cause", msg, err, mayHaveSent)
+		}
+		if got := ctl.all(); len(got) != 1 || strings.Contains(got[0], " keys ") {
+			t.Errorf("%q, its answer lost: typed %q, want the one write, no keys after it", msg, got)
+		}
+	}
+	err := (&termInput{c: &typedControl{noTxt: true}, pane: "t1"}).typeMsg(ctx,
+		[]byte("\x1b[200~first\x1b[201~"), 0)
+	if err == nil || !strings.Contains(err.Error(), "nothing of it typed") {
+		t.Errorf("a paste hc refused before sending: %v, want nothing of it typed", err)
 	}
 }
 

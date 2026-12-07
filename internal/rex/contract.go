@@ -29,12 +29,21 @@ var Sent = map[string][]string{
 	Terminal + ".size":           {"session_id", "block_id", "args"},
 }
 
+// Lua is every method the owner script (fit.go's ownerLua) calls with rex.call and, for each, the params it puts in
+// the call, as Sent's. TestSchemaHasSent checks it against the same copy, whose entries for these two methods come
+// from Rex 1.0.1 (API revision 31), and TestLuaCoversScript keeps it in step with the script.
+var Lua = map[string][]string{
+	"session.own_block":  {"session_id", "block_ids", "mode"},
+	Terminal + ".resize": {"session_id", "block_id", "args"},
+}
+
 // Args is each block method's own args obor sends (a method not here gets {}); Options the shell flavor's options
 // obor gives a block it makes (shellOptions: session.new_block's options, a layout's block options), checked against
 // the flavor's options_schema in the same copy (block_creator.list); Event the fields of block.event's event
 // (inputEvent: a paste).
 var (
-	Args    = map[string][]string{Terminal + ".format": {"format", "trim", "unwrap", "extra_cursor", "extra_modes", "extra_style"}}
+	Args = map[string][]string{Terminal + ".format": {"format", "trim", "unwrap", "extra_cursor", "extra_modes", "extra_style"},
+		Terminal + ".resize": {"columns", "rows"}}
 	Options = []string{"shell", "command", "cwd", "exit", "exit.on_completion"}
 	Event   = []string{"type", "payload"}
 )
@@ -42,8 +51,9 @@ var (
 // CLI is every rex command line obor runs besides `rex api call <method> '<json>'`, after the global options (-S,
 // --autostart=false): the stream (stream.go) and the keys (control.go: `rex send-key` presses keys by Rex's key
 // binding names, which block.event's key events would need as physical key codes). No schema has them; the live tier
-// runs both.
-var CLI = []string{"events --all --json", "send-key -s <session> -b <block> <key>..."}
+// runs both, and the owner script of a Fit (fit.go: `rex do`, a client that stays attached to the session).
+var CLI = []string{"events --all --json", "send-key -s <session> -b <block> <key>...",
+	"do -s <session> --for <duration> -e <lua> --args <json>"}
 
 // Read is every result field the client reads, by method and the path to the object that holds it ("" the result
 // itself; "records[]" each element of records). TestSchemaHasRead checks it against the same copy; Session, Block,

@@ -61,6 +61,8 @@ type Error struct {
 	refresh bool
 	// sent: the request went out whole before its answer failed to come: hc may have acted on it (a send typed).
 	sent bool
+	// unsent: refused before anything was sent (Write without Enter; port.Unsent).
+	unsent bool
 }
 
 // NotFound, Unavailable, Refreshed and Answered let the core read an *Error without importing hc (port.NotFound,
@@ -70,6 +72,7 @@ func (e *Error) NotFound() bool    { return e.Kind == "not_found" || e.Kind == "
 func (e *Error) Unavailable() bool { return e.down }
 func (e *Error) Refreshed() bool   { return e.refresh }
 func (e *Error) Answered() bool    { return e.Kind != "" }
+func (e *Error) Unsent() bool      { return e.unsent }
 
 // Blocked: hc refused a send because the agent in the pane waits at a dialog (kind blocked): typing would answer it
 // (port.Blocked).

@@ -3,6 +3,7 @@ package hctest
 import (
 	"encoding/binary"
 	"encoding/json"
+	"fmt"
 	"io"
 	"slices"
 
@@ -28,6 +29,22 @@ type attachment struct {
 	terminal string
 	observe  bool
 	credited int
+}
+
+// sized logs a viewer's size of terminal (Sized): its attach of a size, its RESIZE, its CLOSE.
+func (c *Core) sized(terminal, line string) {
+	if c.sizes == nil {
+		c.sizes = map[string][]string{}
+	}
+	c.sizes[terminal] = append(c.sizes[terminal], line)
+}
+
+// Sized is what the sizing viewers (attaches without observe) did to terminal's size, in order: "attach 44x20",
+// "resize 50x20", "close".
+func (c *Core) Sized(terminal string) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.sizes[terminal]...)
 }
 
 // frame writes one frame on k under its lock.
@@ -95,6 +112,8 @@ func (c *Core) attach(k *conn, ch uint32, id int, raw json.RawMessage) {
 	var p struct {
 		Terminal string `json:"terminal"`
 		Observe  bool   `json:"observe"`
+		Cols     int    `json:"cols"`
+		Rows     int    `json:"rows"`
 	}
 	_ = json.Unmarshal(raw, &p)
 	c.mu.Lock()
@@ -112,6 +131,9 @@ func (c *Core) attach(k *conn, ch uint32, id int, raw json.RawMessage) {
 	}
 	rec, screen := c.recs[i], c.screens[p.Terminal]
 	c.attached = append(c.attached, &attachment{k: k, ch: ch, terminal: p.Terminal, observe: p.Observe})
+	if !p.Observe {
+		c.sized(p.Terminal, fmt.Sprintf("attach %dx%d", p.Cols, p.Rows))
+	}
 	c.mu.Unlock()
 	_ = k.frame(0, kindData, reply(id, map[string]any{"channel": ch, "terminal": rec, "resize_notifications": true,
 		"automatic_input": false}, "", ""))
@@ -133,7 +155,16 @@ func (c *Core) channelFrame(k *conn, ch uint32, kind byte, payload []byte) {
 			a.credited += int(binary.LittleEndian.Uint32(payload))
 		}
 		c.mu.Unlock()
+	case kindResize:
+		if !a.observe && len(payload) == 4 {
+			c.sized(a.terminal, fmt.Sprintf("resize %dx%d", binary.LittleEndian.Uint16(payload[0:]),
+				binary.LittleEndian.Uint16(payload[2:])))
+		}
+		c.mu.Unlock()
 	case kindClose:
+		if !a.observe {
+			c.sized(a.terminal, "close")
+		}
 		c.attached = slices.Delete(c.attached, i, i+1)
 		c.mu.Unlock()
 		_ = k.frame(ch, kindClose, nil)

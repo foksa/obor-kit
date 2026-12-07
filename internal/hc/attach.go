@@ -21,7 +21,7 @@ var _ port.PaneStreamer = (*Client)(nil)
 
 // The kinds of a frame on a framed connection (hc's schema/README.md): DATA (on channel 0 one JSON-RPC message, on a
 // stream's channel its bytes), CREDIT (u32 LE: bytes the receiver consumed), CLOSE (the channel is over; from the core
-// a JSON reason) and RESIZE (u16 LE cols, u16 LE rows; core → observer).
+// a JSON reason) and RESIZE (u16 LE cols, u16 LE rows; core → observer the new size, viewer → core the viewer's).
 const (
 	frameData   byte = 0
 	frameCredit byte = 1
@@ -82,7 +82,8 @@ func (cl *Client) Attach(ctx context.Context, pane string) (*port.PaneStream, er
 	context.AfterFunc(ctx, func() { c.Close() })
 	_ = c.SetDeadline(time.Now().Add(shellpane.Timeout(cl.Timeout)))
 	r := bufio.NewReaderSize(c, 1<<20)
-	ch, err := attachFramed(ctx, c, r, rec)
+	ch, err := attachFramed(ctx, c, r, map[string]any{"terminal": rec.Address, "cols": rec.Cols, "rows": rec.Rows,
+		"observe": true, "resize_notifications": true})
 	if err != nil {
 		return fail(err)
 	}
@@ -101,9 +102,9 @@ func (cl *Client) Attach(ctx context.Context, pane string) (*port.PaneStream, er
 	return &port.PaneStream{C: ls.C(), Err: ls.Err, Close: detach}, nil
 }
 
-// attachFramed is the attach's handshake on c: hello with framed, then terminal.attach as DATA on channel 0; the
-// stream's channel.
-func attachFramed(ctx context.Context, c net.Conn, r *bufio.Reader, rec Record) (uint32, error) {
+// attachFramed is the attach's handshake on c: hello with framed, then terminal.attach with params as DATA on channel
+// 0; the stream's channel.
+func attachFramed(ctx context.Context, c net.Conn, r *bufio.Reader, params map[string]any) (uint32, error) {
 	s := &session{c: c, r: r}
 	if err := s.call(ctx, "hello", map[string]any{"generation": Generation, "framed": true}, &s.hello); err != nil {
 		return 0, err
@@ -111,8 +112,7 @@ func attachFramed(ctx context.Context, c net.Conn, r *bufio.Reader, rec Record) 
 	if err := checkHello(s.hello); err != nil {
 		return 0, err
 	}
-	req, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "terminal.attach", "params": map[string]any{
-		"terminal": rec.Address, "cols": rec.Cols, "rows": rec.Rows, "observe": true, "resize_notifications": true}})
+	req, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "terminal.attach", "params": params})
 	if err := writeFrame(c, 0, frameData, req); err != nil {
 		return 0, connError(ctx, "terminal.attach", err)
 	}

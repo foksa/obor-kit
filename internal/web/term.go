@@ -14,6 +14,12 @@ package web
 // text or binary, are the bytes its terminal emulator encoded for what was typed or pasted; a refused write is
 // {"type":"error","error":"..."}, and the connection stays. web.control is read again before each message: off, or a
 // config that does not load, and the message is refused, nothing typed, with an end message and the close.
+//
+// Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
+// {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
+// pane alone, whether this view's Fit is on, the size the pane is held at, the toggle's line, and why the Fit ended or
+// was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size and
+// {"type":"unfit"} gives it its size back; the page sends typed bytes as binary messages.
 
 import (
 	"bytes"
@@ -24,6 +30,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"obor/internal/app/port"
@@ -35,11 +42,18 @@ import (
 // termPath is the terminal view's WebSocket: gzipHandler never wraps it (the connection is hijacked).
 const termPath = "/api/v1/agent/term"
 
-// TermPane is an agent's pane as the terminal view holds it: its raw stream, and the control that types into it.
+// TermPane is an agent's pane as the terminal view holds it: its raw stream, and the control that types into it. Size
+// holds the pane at a size for Fit (nil: the terminal cannot size one pane alone) and Fit is the toggle's line, what a
+// Fit moves beyond the pane (terminal.Descriptor.Fit). AttachAt opens the pane's stream again drawn at cols×rows (0, 0:
+// the pane's own size), for a stream drawn at a size of its own (port.SizedStreamer; nil: the stream follows the
+// pane's size itself and is kept).
 type TermPane struct {
-	Pane    string
-	Stream  *port.PaneStream
-	Control port.PaneControl
+	Pane     string
+	Stream   *port.PaneStream
+	Control  port.PaneControl
+	Size     port.PaneSizer
+	Fit      string
+	AttachAt func(ctx context.Context, cols, rows int) (*port.PaneStream, error)
 }
 
 // termMsg is a text message the server sends.
@@ -94,17 +108,26 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		refuseScreen(w, err)
 		return
 	}
-	defer tp.Stream.Close()
 	ws, err := wsAccept(w, r)
 	if err != nil {
+		tp.Stream.Close()
 		refuseV1(w, http.StatusBadRequest, codeBadRequest, err.Error())
 		return
 	}
+	key := fitKey(p.Root, tp.Pane)
+	v, held := s.fits.join(key)
+	defer s.fits.leave(key, v)
+	c := &termConn{ws: ws, tp: tp, stream: tp.Stream}
+	defer func() { c.stream.Close() }()
+	if held != ([2]int{}) && !c.reattach(ctx, held) {
+		return
+	}
+	c.sendFit(fitEvent{})
 	go func() {
 		defer cancel()
 		in := &termInput{c: tp.Control, pane: tp.Pane}
 		for {
-			_, msg, err := ws.read()
+			op, msg, err := ws.read()
 			if err != nil {
 				return
 			}
@@ -113,6 +136,14 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				b, _ := json.Marshal(termMsg{Type: "end", Error: refused})
 				_ = ws.write(wsText, b)
 				return
+			}
+			if f, ok := fitOf(op, msg); ok {
+				if err := s.termFit(key, v, c, f); err != nil {
+					e := s.fits.state(key, v)
+					e.Why = err.Error()
+					c.sendFit(e)
+				}
+				continue
 			}
 			if err := in.typeMsg(ctx, msg, pasteMax); err != nil {
 				b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
@@ -125,10 +156,15 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		case <-ctx.Done():
 			ws.close(1000, "")
 			return
-		case c, ok := <-tp.Stream.C:
+		case e := <-v.ev:
+			c.sendFit(e)
+			if !c.reattach(ctx, [2]int{e.Cols, e.Rows}) {
+				return
+			}
+		case ch, ok := <-c.stream.C:
 			if !ok {
 				why := "the stream ended"
-				if err := tp.Stream.Err(); err != nil {
+				if err := c.stream.Err(); err != nil {
 					why = err.Error()
 				}
 				b, _ := json.Marshal(termMsg{Type: "end", Error: why})
@@ -136,17 +172,126 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				ws.close(1000, "")
 				return
 			}
-			if c.Repaint || c.Cols > 0 {
-				b, _ := json.Marshal(termMsg{Type: "paint", Repaint: c.Repaint, Cols: c.Cols, Rows: c.Rows})
+			if ch.Cols > 0 {
+				c.setSize(ch.Cols, ch.Rows)
+			}
+			if ch.Repaint || ch.Cols > 0 {
+				b, _ := json.Marshal(termMsg{Type: "paint", Repaint: ch.Repaint, Cols: ch.Cols, Rows: ch.Rows})
 				if ws.write(wsText, b) != nil {
 					return
 				}
 			}
-			if len(c.Data) > 0 && ws.write(wsBinary, c.Data) != nil {
+			if len(ch.Data) > 0 && ws.write(wsBinary, ch.Data) != nil {
 				return
 			}
 		}
 	}
+}
+
+// termConn is one terminal view's connection: its WebSocket, its pane, the stream it relays now (opened again when
+// the held size changes, TermPane.AttachAt), the size that stream drew at and the size the stream says the pane has.
+type termConn struct {
+	ws     *wsConn
+	tp     TermPane
+	stream *port.PaneStream
+	drawn  [2]int
+	mu     sync.Mutex
+	size   [2]int
+}
+
+// setSize records the pane's size as the stream says it.
+func (c *termConn) setSize(cols, rows int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.size = [2]int{cols, rows}
+}
+
+// paneSize is the pane's size as the stream last said it.
+func (c *termConn) paneSize() [2]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.size
+}
+
+// reattach opens the pane's stream again drawn at held (0, 0: the pane's own size) when the stream draws at a size of
+// its own (AttachAt) and held is not the size it draws at; false when that fails, after the end message and the
+// close.
+func (c *termConn) reattach(ctx context.Context, held [2]int) bool {
+	if c.tp.AttachAt == nil || held == c.drawn {
+		return true
+	}
+	st, err := c.tp.AttachAt(ctx, held[0], held[1])
+	if err != nil {
+		b, _ := json.Marshal(termMsg{Type: "end", Error: "the stream did not open again at the new size: " + err.Error()})
+		_ = c.ws.write(wsText, b)
+		c.ws.close(1000, "")
+		return false
+	}
+	c.stream.Close()
+	c.stream, c.drawn = st, held
+	return true
+}
+
+// fitMsg is the server's Fit message: whether the terminal can size the pane alone (Can) and the toggle's line
+// (Note), whether this view's Fit is on, the size the pane is held at (0: none), and why this view's Fit ended or was
+// refused (Error).
+type fitMsg struct {
+	Type  string `json:"type"`
+	Can   bool   `json:"can"`
+	On    bool   `json:"on"`
+	Cols  int    `json:"cols,omitempty"`
+	Rows  int    `json:"rows,omitempty"`
+	Note  string `json:"note,omitempty"`
+	Error string `json:"error,omitempty"`
+}
+
+// fitCannot is the toggle's line for a terminal that cannot size one pane alone.
+const fitCannot = "This terminal cannot size one pane alone: Fit is off."
+
+// sendFit sends e as the view's Fit message.
+func (c *termConn) sendFit(e fitEvent) {
+	m := fitMsg{Type: "fit", Can: c.tp.Size != nil, On: e.On, Cols: e.Cols, Rows: e.Rows, Note: c.tp.Fit, Error: e.Why}
+	if !m.Can {
+		m.Note = fitCannot
+	}
+	b, _ := json.Marshal(m)
+	_ = c.ws.write(wsText, b)
+}
+
+// fitReq is a page's Fit message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"} gives
+// it its size back.
+type fitReq struct {
+	Type       string `json:"type"`
+	Cols, Rows int
+}
+
+// fitMax is the largest size a Fit asks for, either way.
+const fitMax = 1000
+
+// fitOf is msg as a page's Fit message: a text message that is a fitReq. Typed bytes the page sends as binary; a text
+// message that is no Fit message is typed bytes too.
+func fitOf(op byte, msg []byte) (fitReq, bool) {
+	var f fitReq
+	if op != wsText || len(msg) == 0 || msg[0] != '{' || json.Unmarshal(msg, &f) != nil {
+		return fitReq{}, false
+	}
+	return f, f.Type == "fit" || f.Type == "unfit"
+}
+
+// termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, fit holds it at f's size (the
+// pane's size now kept for the release when no Fit holds it yet). A terminal that cannot size one pane alone, or a
+// size out of range, is refused.
+func (s *Server) termFit(key string, v *viewer, c *termConn, f fitReq) error {
+	if f.Type == "unfit" {
+		return s.fits.unfit(key, v)
+	}
+	if c.tp.Size == nil {
+		return errors.New(fitCannot)
+	}
+	if f.Cols < 1 || f.Rows < 1 || f.Cols > fitMax || f.Rows > fitMax {
+		return fmt.Errorf("a Fit of %dx%d: the size is 1 to %d either way", f.Cols, f.Rows, fitMax)
+	}
+	return s.fits.fit(key, v, c.tp.Size, c.tp.Pane, c.paneSize(), f.Cols, f.Rows)
 }
 
 // termControl is the project's config at root, read now, on typing into agent's pane: the longest paste its terminal
@@ -298,7 +443,20 @@ func (in *termInput) typeMsg(ctx context.Context, b []byte, pasteMax int) error 
 	return nil
 }
 
-// typeStroke types s into pane (termInput.typeMsg).
+// mayHaveSent is the line of a Write error that may come after the text reached the pane (every one but a refusal
+// before sending, port.Unsent): the owner checks the pane before typing it again.
+const mayHaveSent = "The paste may or may not have reached the pane: check it before retrying"
+
+// mayHave is err (nil: nil) as mayHaveSent says it.
+func mayHave(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s (%w)", mayHaveSent, err)
+}
+
+// typeStroke types s into pane (termInput.typeMsg). A text the terminal refused before sending (hc: no text without
+// Enter) goes as its characters' keys; any other Write error is mayHaveSent, never typed again.
 func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, pasteMax int) error {
 	switch {
 	case len(s.Keys) > 0:
@@ -307,14 +465,18 @@ func typeStroke(ctx context.Context, c port.PaneControl, pane string, s stroke, 
 		return fmt.Errorf("a paste of %d bytes; this terminal takes at most %d whole: nothing pasted", len(s.Text),
 			pasteMax)
 	case s.Paste:
-		if err := c.Write(ctx, pane, s.Text, false); err != nil {
+		err := c.Write(ctx, pane, s.Text, false)
+		if err != nil && port.Unsent(err) {
 			return fmt.Errorf("the paste was refused, nothing of it typed (a paste goes whole, never as keys): %w", err)
 		}
-		return nil
+		return mayHave(err)
 	}
 	err := c.Write(ctx, pane, s.Text, false)
 	if err == nil {
 		return nil
+	}
+	if !port.Unsent(err) {
+		return mayHave(err) // typed again as keys, it could be there twice
 	}
 	var keys []string
 	for _, r := range s.Text {

@@ -37,6 +37,9 @@ type Descriptor struct {
 	// EnterOnly: it types text only with Enter after it (hc's terminal.send), so an answer whose text must go in
 	// without Enter (a Claude multi-select's own text, agents.DialogFacts.MultiTextBare) cannot be sent through it.
 	EnterOnly bool
+	// Fit is the Terminal view's Fit toggle's line: how this terminal holds one pane at the page's size, and what else
+	// that moves while Fit is on.
+	Fit string
 }
 
 // CLI is one command that drives a terminal. Outside the lead the guard allows only its reads (Read): every other
@@ -72,6 +75,7 @@ var Herdr = Descriptor{
 	Group:     "workspace",
 	PromptMax: 16384,
 	SendBound: HerdrSendBound,
+	Fit:       "herdr sizes this pane alone: its window keeps the layout and draws the pane at this size inside its box.",
 	CLIs: []CLI{{
 		Program:   "herdr",
 		ValueOpts: []string{"--session", "--machine", "--remote", "--remote-keybindings"},
@@ -99,6 +103,7 @@ var HC = Descriptor{
 	PromptMax: 16000,
 	SendBound: HCSendBound,
 	EnterOnly: true,
+	Fit:       "hc sizes the terminal for every viewer: the herdr-app window shows it at this size too.",
 	CLIs: []CLI{{
 		Program: "hc",
 		Reads: map[string][]string{"ls": nil, "get": nil, "read": nil, "wait": nil, "schema": nil, "events": nil,
@@ -121,6 +126,7 @@ var Rex = Descriptor{
 	Manual:    "rex skill show",
 	Group:     "session",
 	SendBound: RexSendBound,
+	Fit:       "Rex gives the block to this view: the Rex window shows it at this size too.",
 	CLIs: []CLI{{
 		Program: "rex",
 		ValueOpts: []string{"-S", "--server", "-C", "--client", "--color", "--timeout", "-s", "--session", "-b",

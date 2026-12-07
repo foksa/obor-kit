@@ -150,6 +150,10 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		rfShell(port.Control(cl), t, pane, rfHCExtra(port.Control(cl), hl, t, pane))
 		rfPushShell(port.Control(cl), t, pane)
 	}
+	if fitProbe() {
+		fitShell(port.Control(cl), cl, cl, "hc", rfHC(hl, pane), pane)
+		return
+	}
 
 	where1 := at("internal/hc/start.go", "func (cl *Client) Start") + ", " + hcTermPlan
 	t0 := time.Now()
