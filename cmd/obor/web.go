@@ -197,11 +197,11 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 				return ss.AttachAt(ctx, pane, cols, rows)
 			}
 		}
-		// the adapter whose stream it is scrolls the pane: a scroll of its own scrollback is viewing, one that reaches
-		// the program is input (mayInput, the page's rule)
+		// the adapter whose stream it is scrolls the pane: a scroll of its own scrollback is viewing, and so is the
+		// wheel it hands a program that takes the mouse; PageUp/PageDown are input (rule, the page's answer)
 		if sc, ok := t.Stream.(port.PaneScroller); ok {
-			tp.Scroll = func(ctx context.Context, lines int, mayInput bool) (int, error) {
-				return sc.Scroll(ctx, pane, lines, mayInput)
+			tp.Scroll = func(ctx context.Context, lines int, rule port.ScrollRule) (int, error) {
+				return sc.Scroll(ctx, pane, lines, rule)
 			}
 		}
 		// and hands the pane's program the mouse, where it asked for it, as the wheel goes

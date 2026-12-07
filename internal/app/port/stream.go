@@ -47,15 +47,40 @@ type SizedStreamer interface {
 // is refused before anything is sent, with a line that says scrolling is not available there. A pane that is gone is
 // NotFound.
 //
-// A scroll the terminal sends the program reaches it as input (the wheel, or PageUp/PageDown): mayInput is false
-// where obor web may send no input to the pane (web.control off, or its role rule refuses), and Scroll then refuses
-// that branch before anything is sent (InputRefused) while a scroll of the terminal's own scrollback still goes.
+// A scroll whose terminal branch reaches the program is one of two: the wheel's mouse reports to a program that asked
+// for them, which is view (it scrolls, it cannot press anything), or the PageUp/PageDown keys, which are input. Rule
+// says what obor web may send now, and Scroll refuses the branch before anything is sent (InputRefused) while a scroll
+// of the terminal's own scrollback still goes.
 type PaneScroller interface {
-	Scroll(ctx context.Context, pane string, lines int, mayInput bool) (back int, err error)
+	Scroll(ctx context.Context, pane string, lines int, rule ScrollRule) (back int, err error)
 }
 
-// InputRefused is a PaneScroller's refusal of a scroll that would reach the program while mayInput was false: nothing
-// was sent. The caller says why in its own words.
+// ScrollRule is what obor web lets a scroll of a pane send now: Control (web.control is on; off, nothing reaches the
+// program) and Input (the role rule takes input). The branch a scroll would take says which permission it needs, so
+// the adapter applies the rule where it knows what it would send: a wheel report is view and needs Control alone, the
+// PageUp/PageDown keys are input and need Control and Input.
+type ScrollRule struct{ Control, Input bool }
+
+// Wheel is why a scroll that sends the program the wheel may not go (nil: it may): a wheel is view, so only web.control
+// holds it.
+func (r ScrollRule) Wheel() error {
+	if !r.Control {
+		return InputRefused
+	}
+	return nil
+}
+
+// Keys is why a scroll that sends the program PageUp/PageDown may not go (nil: it may): the keys are input, under the
+// role rule too.
+func (r ScrollRule) Keys() error {
+	if !r.Control || !r.Input {
+		return InputRefused
+	}
+	return nil
+}
+
+// InputRefused is a PaneScroller's refusal of a scroll branch that may not reach the program: nothing was sent. The
+// caller says why in its own words.
 var InputRefused = errors.New("the scroll would type into the program")
 
 // ScrollBottom is Scroll's lines that bring the pane's view back to the bottom: the live screen.

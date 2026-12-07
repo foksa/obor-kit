@@ -572,7 +572,7 @@ func (m scrollMsg) back() int {
 
 // The page's scroll messages scroll the pane in the terminal (TermPane.Scroll: a wheel's rows, bottom as
 // ScrollBottom), into a lane worker that takes no input and while a keys-face walk holds it: a scroll of the
-// terminal's own scrollback is viewing, so it goes with input refused (mayInput false), nothing typed, each answered
+// terminal's own scrollback is viewing, so it goes with no input, nothing typed, each answered
 // with where the pane's view is ({"type":"scroll","back":n}); the watch's (TermPane.
 // WatchScroll) comes at the upgrade and on each change it reports; a scroll the terminal refuses is the scroll
 // message's error, and the connection stays.
@@ -584,7 +584,7 @@ func TestTermScroll(t *testing.T) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
-			tp.Scroll = func(_ context.Context, lines int, _ bool) (int, error) {
+			tp.Scroll = func(_ context.Context, lines int, _ port.ScrollRule) (int, error) {
 				mu.Lock()
 				defer mu.Unlock()
 				scrolled = append(scrolled, lines)
@@ -644,7 +644,7 @@ func TestTermScrollMerges(t *testing.T) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
-			tp.Scroll = func(_ context.Context, lines int, _ bool) (int, error) {
+			tp.Scroll = func(_ context.Context, lines int, _ port.ScrollRule) (int, error) {
 				mu.Lock()
 				first := len(scrolled) == 0
 				scrolled = append(scrolled, lines)
@@ -845,28 +845,37 @@ func TestTermFirstPaintCarriesNoHistory(t *testing.T) {
 	}
 }
 
-// fakeInput is a pane's mouse and scroll adapters for the view's tests: they record what the view sent and, when the
-// scroll's branch would reach the program (inject: the terminal sends the wheel or the pages, as hc, Rex and herdr's
-// full-screen branch do), refuse it as port.InputRefused where the view may send no input.
+// fakeInput is a pane's mouse and scroll adapters for the view's tests: they record what the view sent and, where the
+// scroll's branch reaches the program (branch "wheel" or "keys": the terminal's branch, as hc's, Rex's and herdr's
+// full-screen one), apply the rule to it and refuse it where it may not reach the program.
 type fakeInput struct {
 	mu      sync.Mutex
 	scrolls []scrollCall
 	mice    [][]port.MouseEvent
-	inject  bool
+	branch  string // "wheel" or "keys": the scroll reaches the program; "": the terminal's own scrollback
 }
 
-// scrollCall is one Scroll the view asked for: its rows and whether they may reach the program.
+// scrollCall is one Scroll the view asked for: its rows, the rule it carried and the branch it took.
 type scrollCall struct {
-	lines    int
-	mayInput bool
+	lines  int
+	rule   port.ScrollRule
+	branch string
 }
 
-func (f *fakeInput) scroll(_ context.Context, lines int, mayInput bool) (int, error) {
+func (f *fakeInput) scroll(_ context.Context, lines int, rule port.ScrollRule) (int, error) {
 	f.mu.Lock()
-	f.scrolls = append(f.scrolls, scrollCall{lines, mayInput})
+	branch := f.branch
+	f.scrolls = append(f.scrolls, scrollCall{lines, rule, branch})
 	f.mu.Unlock()
-	if f.inject && !mayInput {
-		return 0, port.InputRefused
+	var err error
+	switch branch {
+	case "wheel":
+		err = rule.Wheel()
+	case "keys":
+		err = rule.Keys()
+	}
+	if err != nil {
+		return 0, err
 	}
 	return max(0, -lines), nil
 }
@@ -897,10 +906,10 @@ func (f *fakeInput) eventsOf() []port.MouseEvent {
 }
 
 // termInputSocket is a terminal socket of the named agent ("lead", "integrator" or "worker") in a project with
-// web.control on and termRows' rows (the worker at workerStatus), whose pane's mouse and scroll go to in (inject: the
-// scroll branch reaches the program); the server, in, the open client, the control that records typing and the agent's
-// name.
-func termInputSocket(t *testing.T, who, workerStatus string, inject bool) (*Server, *fakeInput, *wsClient, *typedControl, string) {
+// web.control on and termRows' rows (the worker at workerStatus), whose pane's mouse and scroll go to in (branch: the
+// scroll's branch, "wheel" or "keys" where it reaches the program); the server, in, the open client, the control that
+// records typing and the agent's name.
+func termInputSocket(t *testing.T, who, workerStatus, branch string) (*Server, *fakeInput, *wsClient, *typedControl, string) {
 	t.Helper()
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
@@ -915,7 +924,7 @@ func termInputSocket(t *testing.T, who, workerStatus string, inject bool) (*Serv
 		name = "pj-l1"
 	}
 	ctl := &typedControl{}
-	in := &fakeInput{inject: inject}
+	in := &fakeInput{branch: branch}
 	s.Term = func(context.Context, string, string) (TermPane, error) {
 		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse, Scroll: in.scroll,
 			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
@@ -1020,16 +1029,18 @@ func TestTermControlOffScroll(t *testing.T) {
 	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
 		t.Errorf("a scrollback scroll with web.control off: %+v, want back 3", m)
 	}
-	if got := in.scrollsOf(); len(got) != 1 || got[0].mayInput {
-		t.Errorf("the terminal got %+v, want the scroll with input refused", got)
+	if got := in.scrollsOf(); len(got) != 1 || got[0].rule.Control {
+		t.Errorf("the terminal got %+v, want the scroll with nothing written", got)
 	}
 
-	in.mu.Lock()
-	in.inject = true // the same terminal's branch now reaches the program: the wheel or a page
-	in.mu.Unlock()
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m := ws.scrollOf(t); m.Error != controlOff || m.Back != nil {
-		t.Errorf("a page into the program with web.control off: %+v, want %q alone", m, controlOff)
+	for _, branch := range []string{"wheel", "keys"} {
+		in.mu.Lock()
+		in.branch = branch // the same terminal's branch now reaches the program: the wheel or a page
+		in.mu.Unlock()
+		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+		if m := ws.scrollOf(t); m.Error != controlOff || m.Back != nil {
+			t.Errorf("a %s into the program with web.control off: %+v, want %q alone", branch, m, controlOff)
+		}
 	}
 }
 
@@ -1075,6 +1086,45 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	}
 }
 
+// web.control turned on while the terminal is open: the next typed message is typed, the role's Can read again with
+// each decision (a lead's text and a blocked worker's dialog key go with no reconnect).
+func TestTermControlOnMidConnection(t *testing.T) {
+	for _, c := range []struct{ name, who, key, typed string }{
+		{"the lead", "lead", "hi", "w1:p1 text hi"},
+		{"a blocked worker", "worker", "2", "w1:p1 keys 2"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			p, _, s := fixture(t)
+			if p.Cfg().WebControlOn() {
+				t.Fatal("precondition: web.control is off")
+			}
+			lead := termRows(t, p, s, "blocked")
+			name := lead
+			if c.who == "worker" {
+				name = "pj-l1"
+			}
+			ctl := &typedControl{}
+			s.Term = func(context.Context, string, string) (TermPane, error) {
+				return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
+					Err: func() error { return nil }, Close: func() {}}}, nil
+			}
+			srv := httptest.NewServer(s.Handler())
+			defer srv.Close()
+			status, ws := dialTerm(t, srv, name, srv.URL)
+			if ws == nil {
+				t.Fatalf("handshake: %s, want 101", status)
+			}
+			ws.send(t, true, wsBinary, []byte(c.key))
+			if got := ws.errorOf(t); got != controlOff {
+				t.Fatalf("before web.control on: %q, want %q", got, controlOff)
+			}
+			p.Config(testkit.Set("web.control", "on"))
+			ws.send(t, true, wsBinary, []byte(c.key))
+			waitTyped(t, ctl, []string{c.typed})
+		})
+	}
+}
+
 // With web.control on the role rule decides what input reaches the pane: a click and a drag are refused on the
 // integrator's view-only pane while a wheel report goes there; a working worker's click is refused and a blocked one's
 // goes (a click is a dialog's key); the lead takes every one.
@@ -1092,7 +1142,7 @@ func TestTermRoleInput(t *testing.T) {
 		{"the lead", "lead", "working", []string{"", ""}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, true)
+			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, "wheel")
 			sent := [][]byte{click, drag}[:len(c.clicks)]
 			for i, msg := range sent {
 				ws.send(t, true, wsText, msg)
@@ -1124,30 +1174,61 @@ func TestTermRoleInput(t *testing.T) {
 	}
 }
 
-// A scroll whose terminal branch reaches the program is input under the role rule: refused on the integrator's
-// view-only pane (the refusal line, nothing sent), where a scroll of the terminal's own scrollback still goes; the
-// lead's scroll reaches the program.
+// A scroll's branch decides the role rule: the wheel it sends a mouse-mode program is viewing, so the integrator's and
+// a working worker's swipes scroll their full-screen agent; PageUp/PageDown are input, refused on the integrator's
+// view-only pane (the refusal line, nothing sent); a scroll of the terminal's own scrollback still goes. The lead takes
+// both.
 func TestTermRoleScroll(t *testing.T) {
-	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", true)
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m, want := ws.scrollOf(t), name+" is view only: obor web types nothing into its pane"; m.Error != want || m.Back != nil {
-		t.Errorf("a page into the integrator's program: %+v, want the view-only line %q alone", m, want)
-	}
-	in.mu.Lock()
-	in.inject = false // the terminal's own scrollback: viewing
-	in.mu.Unlock()
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m := ws.scrollOf(t); m.back() != 3 {
-		t.Errorf("a scrollback scroll of the integrator's pane: %+v, want back 3", m)
+	for _, who := range []string{"integrator", "worker"} {
+		_, in, ws, _, name := termInputSocket(t, who, "working", "wheel")
+		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+		if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
+			t.Errorf("a swipe over the %s's mouse-mode program: %+v, want back 3", name, m)
+		}
+		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-2}`)) // its fling's next step
+		if m := ws.scrollOf(t); m.back() != 2 || m.Error != "" {
+			t.Errorf("the %s's fling: %+v, want back 2", name, m)
+		}
+		if got := in.scrollsOf(); len(got) != 2 || !got[0].rule.Control || got[0].rule.Input ||
+			!got[1].rule.Control || got[1].rule.Input {
+			t.Errorf("the terminal got %+v, want the swipe and fling with web.control alone", got)
+		}
+		in.mu.Lock()
+		in.branch = "keys" // PageUp/PageDown: input
+		in.mu.Unlock()
+		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+		if m := ws.scrollOf(t); m.Error == "" || m.Back != nil {
+			t.Errorf("a page into the %s's program: %+v, want the role's refusal alone", name, m)
+		}
+		in.mu.Lock()
+		in.branch = "" // the terminal's own scrollback: viewing
+		in.mu.Unlock()
+		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+		if m := ws.scrollOf(t); m.back() != 3 {
+			t.Errorf("a scrollback scroll of the %s's pane: %+v, want back 3", name, m)
+		}
 	}
 
-	_, in, ws, _, _ = termInputSocket(t, "lead", "working", true)
+	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", "keys")
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m, want := ws.scrollOf(t), name+" is view only: obor web types nothing into its pane"; m.Error != want || m.Back != nil {
+		t.Errorf("PageUp on the integrator: %+v, want the view-only line %q alone", m, want)
+	}
+
+	_, in, ws, _, _ = termInputSocket(t, "lead", "working", "wheel")
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
+		t.Errorf("the lead's wheel into its program: %+v, want back 3", m)
+	}
+	in.mu.Lock()
+	in.branch = "keys"
+	in.mu.Unlock()
 	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
 	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
 		t.Errorf("the lead's page into its program: %+v, want back 3", m)
 	}
-	if got := in.scrollsOf(); len(got) != 1 || !got[0].mayInput {
-		t.Errorf("the terminal got %+v, want the scroll with input", got)
+	if got := in.scrollsOf(); len(got) != 2 || !got[0].rule.Input || !got[1].rule.Input {
+		t.Errorf("the terminal got %+v, want both scrolls with input", got)
 	}
 }
 
@@ -1229,49 +1310,52 @@ func TestMayTake(t *testing.T) {
 	}
 }
 
-// The role read of a connection: the class is the first read's (a later read changes the status only); a lane
-// worker's status is read again when the last read is over a second old, never while it is fresher, and a lead's is
-// not read again; a read that fails refuses, nothing guessed.
+// The role read of a connection: the identity (the name and class) is the first read's, kept; each decision reads the
+// row again, so its status and its class's Can are the new read's (web.control can be turned on while the socket is
+// open); a read that fails refuses, nothing guessed.
 func TestTermRoleRead(t *testing.T) {
-	now := time.Unix(1000, 0)
 	reads := 0
 	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked", Can: controlsOn(wire.RoleWorker)}
 	var fail *Unavailable
-	r := &termRole{agent: "pj-l1", now: func() time.Time { return now },
-		read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
+	r := &termRole{agent: "pj-l1", read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
 	key := []stroke{{Keys: []string{"1"}}}
 	ctx := context.Background()
 	if why := r.check(ctx, key); why != "" || reads != 1 {
 		t.Fatalf("the first key to a blocked worker: %q after %d reads, want it typed after one read", why, reads)
 	}
-	next.Status, next.Role = "working", wire.RoleLead // a later read: its status counts, its class does not
-	now = now.Add(time.Second)
-	if why := r.check(ctx, key); why != "" || reads != 1 {
-		t.Errorf("a key a second after the read: %q after %d reads, want typed on that read", why, reads)
-	}
-	now = now.Add(time.Millisecond)
+	next.Status, next.Role, next.Can = "working", wire.RoleLead, controlsOn(wire.RoleLead) // its class does not count
 	if why := r.check(ctx, key); !strings.Contains(why, "not at a dialog") || reads != 2 {
-		t.Errorf("a key over a second after the read: %q after %d reads, want a new read that says working", why, reads)
+		t.Errorf("a key after the worker started working: %q after %d reads, want a new read that says working", why, reads)
 	}
 	if r.row.Role != wire.RoleWorker {
 		t.Errorf("after a later read the class is %q, want the first read's worker", r.row.Role)
 	}
-	now = now.Add(2 * time.Second)
+	next.Status, next.Role, next.Can = "blocked", wire.RoleWorker, Can{Screen: true} // web.control off: no answer
+	if why := r.check(ctx, key); !strings.Contains(why, "view only") || reads != 3 {
+		t.Errorf("a key with web.control off: %q after %d reads, want the view-only line from the new read", why, reads)
+	}
+	next.Can = controlsOn(wire.RoleWorker) // turned on while the socket is open
+	if why := r.check(ctx, key); why != "" || reads != 4 {
+		t.Errorf("a key after web.control came back on: %q after %d reads, want it typed", why, reads)
+	}
 	fail = &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
 	if why := r.check(ctx, key); why != "pj-l1's role or status is not read (obor serve is not running): nothing typed" {
 		t.Errorf("a key when the read fails: %q, want the refusal naming why", why)
 	}
 
-	lead := &termRole{agent: "pj-lead", now: func() time.Time { return now },
-		read: func(context.Context) (AgentRow, *Unavailable) {
-			reads++
-			return AgentRow{Name: "pj-lead", Role: wire.RoleLead, Can: controlsOn(wire.RoleLead)}, nil
-		}}
-	reads = 0
-	lead.check(ctx, key)
-	now = now.Add(time.Hour)
-	if why := lead.check(ctx, []stroke{{Text: "hi"}}); why != "" || reads != 1 {
-		t.Errorf("the lead an hour on: %q after %d reads, want typed on the first read", why, reads)
+	leadReads := 0
+	lead := &termRole{agent: "pj-lead", read: func(context.Context) (AgentRow, *Unavailable) {
+		leadReads++
+		return AgentRow{Name: "pj-lead", Role: wire.RoleLead, Can: controlsOn(wire.RoleLead)}, nil
+	}}
+	if why := lead.check(ctx, key); why != "" {
+		t.Fatalf("the lead's key: %q, want it typed", why)
+	}
+	if why := lead.check(ctx, []stroke{{Text: "hi"}}); why != "" {
+		t.Errorf("the lead's text: %q, want it typed", why)
+	}
+	if leadReads != 2 {
+		t.Errorf("the lead: %d reads, want each decision to read the row again", leadReads)
 	}
 }
 

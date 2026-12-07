@@ -102,9 +102,9 @@ var _ port.PaneScroller = (*Client)(nil)
 // reports (1006, with 1000, 1002 or 1003) gets the wheel (shellpane.Wheel, at the middle of its rows); a program on
 // the alternate screen without them PageUp or PageDown, the keys a full-screen program pages with. A program on the
 // primary screen (a shell) has its history in hc's read only: refused, nothing sent (port.Unsent). ScrollBottom sends
-// nothing: the program keeps its own place. The wheel and the pages are input: mayInput false refuses them before
-// anything is sent (port.InputRefused).
-func (cl *Client) Scroll(ctx context.Context, pane string, lines int, mayInput bool) (int, error) {
+// nothing: the program keeps its own place. The wheel is view: rule.Wheel refuses it before anything is sent
+// (port.InputRefused) with web.control off; the pages are input: rule.Keys refuses them under the role rule too.
+func (cl *Client) Scroll(ctx context.Context, pane string, lines int, rule port.ScrollRule) (int, error) {
 	if lines == port.ScrollBottom {
 		return 0, nil
 	}
@@ -113,8 +113,14 @@ func (cl *Client) Scroll(ctx context.Context, pane string, lines int, mayInput b
 		var data []byte
 		switch {
 		case shellpane.MouseModeOf(paintModes(paint)).On:
+			if err := rule.Wheel(); err != nil {
+				return nil, err
+			}
 			data = []byte(shellpane.Wheel(lines, rows))
 		case modeOn(paint, 1049) || modeOn(paint, 1047) || modeOn(paint, 47):
+			if err := rule.Keys(); err != nil {
+				return nil, err
+			}
 			if up {
 				data = []byte("\x1b[5~")
 			} else {
@@ -123,9 +129,6 @@ func (cl *Client) Scroll(ctx context.Context, pane string, lines int, mayInput b
 		default:
 			return nil, &Error{Op: "terminal.attach", Msg: "scrolling is not available on hc for a program on the " +
 				"primary screen (hc keeps no view a viewer can scroll): nothing sent", unsent: true}
-		}
-		if !mayInput {
-			return nil, port.InputRefused
 		}
 		return data, nil
 	})
