@@ -757,3 +757,135 @@ a task of their own before A.
 Each owner trial adds states times three kinds times a live probe to the keys face. S1 and S2 hold that to one fact
 per kind (where the cursor is, what closes the dialog); a new walk that needs its own probe per state is the signal
 to say "finish this one in the terminal" in the reason line instead.
+
+## Revision 2026-12-07 c: the form goes, the keys face is the one way
+
+Asked by the lead after the owner's decision (`docs/decisions.md` 12-07, top): one way to answer on the web, for every
+kind and dialog. **This section supersedes R3 (the row's screen check aside), R6's task 4 table, task 4 of R7 and
+rows 3-5 of R7's defaults table** (a tap only selects, the form set aside, the form held for good), and "no form again
+after `partial`" of row 8. R4, R5 and revision b stand. Read at HEAD 00f956e9:
+`internal/agents/{question,questionkeys,questionactions}.go`, `internal/app/{answer,answerquestion,question}.go`,
+`internal/app/wire/{request,question}.go`, `internal/web/{rows,control,e2e_test}.go`,
+`web/src/ui/{AnswerPanel,ControlSlot,QuestionForm}.svelte`,
+`web/src/lib/{question,dialog,writes}.ts`, `web/e2e/*`, `tests/conformance/live_question.go`, the design's change list
+(`docs/ui/agent-control.md:840-855`). Not done: nothing was run (read-only role).
+
+### Verdict
+
+1. **The deletion is clean**: the form is a second goal on the one engine and a second face on the one panel.
+   Roughly 400 lines of Go and 550 of the page go, with about 1,500 lines of their tests. No rule of the keys face
+   changes.
+2. **One thing the form gave is worth keeping**: the question's own text on the panel (K1). The rest is cut, each by
+   the owner's words or because the form did not have it either.
+3. **Coverage must move before it is deleted** (K6): six browser cases, nine rig rows and two live facts are the
+   panel's or the engine's but are tested only through the form today.
+4. **Four tasks.** Two on the page start now; two in Go follow T-1944, in order.
+
+### (a) What goes, and what replaces it
+
+| Goes | Where | Replaced by |
+|---|---|---|
+| The form component | `web/src/ui/QuestionForm.svelte` and its test | nothing |
+| The face switch, the Form button, the form's props and reason lines | `AnswerPanel.svelte:102-106,124-129,138-139,188,288,332-336,340-342` | the keys face is the whole panel; the reason line is an action's refusal or an open box |
+| The form's state per question id, its send and reply, the Answered card's dwell | `ControlSlot.svelte:1-8,174,181-193,209,212-232,240-242,291-298` | none. One flag stays, on the panel's `life`: a key went from this page (`leftLine` reads it for "Answered from another page") |
+| The form's rules: choices, `bodyOf`, `answeredRows`, `Form`, `faceOf`, `formOffered`, `formLive`, `afterReply`, `reasonOf`, the four sentences, `ANSWERED_MS`, `answeredLine`, `refusedLine` | `web/src/lib/question.ts:89-271,275,428-430,454-457` | none. `keptFor` is `word ? 0 : KEPT_MS`; `LifeRead` loses `form` and `sending` |
+| The request from the page | `web/src/client/api.ts:211-214`, `writes.ts:25,349-359,376-379,464` | none. A saved send that carries `question` is dropped at restore |
+| `start` and `own` on the row | `web/src/client/types.ts:701-719`, `internal/web/rows.go:308,323,328` | none: `dialog.read.actions` holds `text` |
+| The record's `multi` over the read's | `web/src/lib/dialog.ts:220` | `read.multi` (T-1943) |
+| `{question, answers}` on the verb | `wire/request.go` (`AnswerReq.Question`, `.Answers`, the doc's second paragraph), `internal/web/control.go:92-93,164-165,209`, `internal/app/answer.go:59-61,74,94-95,141,166-167` | keys and actions only |
+| The form's walk | `internal/app/answerquestion.go:40-163` (`answerQuestion`, `questionAnswers`), `:337-374` (`formGoal`) | `answerAction` |
+| The form's replies and fact fields | `wire/question.go:127-135`, `event/data.go:62-63,72-76` | `ActionAnswered`, `ActionPartial`. Old log records still read: the fact is decoded leniently and only `Call` and `Reply` are folded |
+| The form's key rule: `NextKey`, `singleKey`, `multiKey`, `ownKey`, `digitKey`, `KeyTook`, `QuestionWalkable`, `QuestionAnswer` | `internal/agents/questionkeys.go:29-34,95-229,231-245` | `ActionKey`, `liftKey`, `ActionTook` |
+| The start rule | `internal/agents/question.go:123-147` (`QuestionAgrees`) | none |
+| Go tests | `questionkeys_test.go` (`TestNextKey*`, `TestKeyTook`, `TestQuestionWalkable`), `question_test.go` (`TestQuestionAgrees`), `answerquestion_ext_test.go` (all 15) | K6 |
+| Browser tests | `web/e2e/{form,question,partial}.spec.ts` (18 cases, every one a form case), the Keys click of `keys.spec.ts:22,110-111,144`, the `Start` flag and the `question` walk of `internal/web/e2e_test.go` | K6 |
+| Live rows | `tests/conformance/live_question.go:477-…` (`ruleRow`, the nine `QST-*-rule*` rows, `ruleWalk`), and the captures no test reads after it | the nine action rows (`QST-*-act`, `-actgo`, `-uptext`, `-upback`, `-addtext`) |
+
+Two lines of the design's change list do not match HEAD: there is **no CLI form** (`cmd/obor/answer.go` takes keys and
+actions only), and `partial.spec.ts` and `question.spec.ts` hold no keys-face case to keep.
+
+**What the keys face still needs from the record.** Through `dialog.read`, as today: each step's header as its label,
+the options' labels, `answered` where the screen does not tell (serve's `AnswerRecord`), `multi` from the reader.
+Through the row's `question`, which stays as `{id, questions: [{header, question, options: [{label, description}]}]}`:
+the id (the panel's key, and the match for `asked`), the descriptions, and the question's text (K1). The row's rule
+keeps its screen check (`QuestionShown`, the last step's rule) and loses `QuestionWalkable`.
+
+**What becomes simpler**
+
+- `start` is gone from the row, the walk's first read, the live rows and `docs/agents/kind-protocol.md:196`.
+- The page keeps no state that outlives the panel: no held or set-aside form, no `fallen`, no face rule.
+- The panel's life has two holds (a word: at once; none: `KEPT_MS`), no wait for a form's reply.
+- The status line loses "Answered · hh:mm" and its refusal twin. "Submitted", "Closed in the terminal", "Answered from
+  another page" and "Closed" stay.
+- `mismatch` has one meaning (the read does not take this action now), `gone` one.
+- `wire.OwnAnswer` loses `last`: both callers left pass `true` (`answerquestion.go:240`, `rows.go:276`), and its
+  third clause is `ActionKey`'s already (`questionactions.go:261`).
+- The `goal` interface has one implementation: fold `actionGoal` into the walk (`closed` and `at` are constants).
+- The toast's and needs-you's words need no change: `heldText` and `FirstText` never named the form.
+
+**What must stay**
+
+- The one engine: `walk.run`, `took`, `blockedAgain`, the check at each key (`SameDecision` and the same key named
+  again), its bounds, and `busy` for keys during a walk.
+- The proof gate: `heldQuestion.proven`, `unprove`, `questionShownRule`, `checkQuestion`, `ReviewNames`,
+  `showsQuestion`. The status entry and `answerAction` take the record only while proven (`answerquestion.go:191`).
+- The record: the hook's post, `sweepQuestions`, `asked`, `AnswerRecord` with `keepRecord` after an action.
+- The `unanswered` refusal and `ActionCloses` (T-1934, T-1944).
+- In `questionkeys.go`: `KeyAction`, `QuestionShown`, `shownAs`, `readMoved`, `SameDecision`, `typedIs`, the
+  `MultiLeave` and key constants. The file is not moved into `questionactions.go` while T-1944 is in it.
+
+### (b) Risks: what the form gave
+
+| # | The form gave | The keys face today | Keep or cut |
+|---|---|---|---|
+| K1 | Every question's text | The step's label is the header, the text only where there is none (`questionactions.go:104-107`), and the strip draws only for several steps (`AnswerPanel.svelte:355`). So the text is on the panel only for agy with several questions; else on the terminal frame alone | **Keep**: one line under the head, the shown step's `question` from the record, by the join the descriptions use (`dialog.ts:211-214`). Page only. Its height and wrap are the designer's |
+| K2 | Nothing typed until Submit; a change of mind was free | Each tap is typed at once. Where the dialog has no last step (agy's last single choice, a lone single choice) the tap ends it | **Cut**: the owner's line supersedes "a tap only selects" |
+| K3 | An own answer on agy's multi-select before the last question | Not offered | **Not a loss**: the form refused it too (`wire/question.go:166`, `questionkeys.go:186`). Revision b's S4 stands |
+| K4 | One record of the whole answer: the Answered card, one `owner.answer` fact with every choice | One fact per action; the line says "Submitted" | **Cut**: the agent's own line in the terminal lists the answers |
+| K5 | All questions on one page | One step at a time, the strip with the answered marks, Go to | **Cut** |
+| K6 | Tests of the panel and the engine that run only through the form | See below | **Keep**: move, then delete |
+| K7 | An answer that needed no highlight | Enter and Space need it; taps and digits do not (the "can't be seen" line) | **Cut** |
+
+K6, what moves:
+
+- **Browser**, onto the keys face: closed in the terminal (the panel goes at once, the line, the draft back);
+  answered from another page; a blink (the question leaves for one poll and returns with its id); an action's
+  `partial` with serve's why; an action refused `gone`; one refused `busy`.
+- **Rig**, onto an action's walk where no action row has it: the pane briefly not blocked waits and a lasting one is
+  `partial`; a closed dialog does not wait; a first action on a pane not blocked is `gone`; no progress is `partial`;
+  a repeated call id sends nothing; an Enter-only terminal; `busy`; a text to a lane worker.
+- **Live**: an own text whose first character is a digit (`QST-*-ruledigit`; the act rows type "Purple" and "Kiwi",
+  `live_question.go:666,723`): one act row per kind types a digit-first text. agy's multi-select asked first, left by
+  Right (`QST-agy-rulefirst`): the worker checks an act row covers it, else adds one.
+
+Two smaller ones. An open page with the old bundle gets 400 for its Submit (`readBody` refuses unknown fields,
+`internal/web/web.go:783-790`): nothing is sent, and a reload fixes it. `ActionKey`'s `choose` does not read the
+kind's `Digits` fact, which only `QuestionWalkable` checked; all three kinds have it, so nothing changes now.
+
+### (c) Tasks, by files
+
+T-1944 holds `internal/agents/questionactions.go` and `internal/app/answerquestion.go`. Nothing below touches the
+first. Only task 3 touches the second.
+
+| Task | What | Files | When |
+|---|---|---|---|
+| **1** | K6's six browser cases on the keys face, on frames past the start, so they pass on today's page and after task 2 | `web/e2e/ends.spec.ts` (new), `internal/web/e2e_test.go` (new scenarios only) | now |
+| **2** | The page: the form goes, K1's line, the `pressed` flag on the life | `web/src/ui/{QuestionForm,AnswerPanel,ControlSlot}.svelte` and tests, `web/src/lib/{question,dialog,writes}.ts` and tests, `web/src/client/{api,types}.ts`, `web/e2e/{form,question,partial}.spec.ts` (deleted), `web/e2e/{keys.spec,kit}.ts`, the build | now, beside 1 |
+| **3** | Serve: the request and its walk go; the row loses `start` and `own`; `OwnAnswer` loses `last`; the goal folds; K6's rig rows move first | `internal/app/{answerquestion,answer,question}.go`, `internal/app/wire/{request,question}.go`, `internal/app/event/data.go`, `internal/web/{control,rows}.go`, `internal/web/e2e_test.go` (the `Start` flag, the `question` walk, the form's scenarios), their tests | after T-1944, 1 and 2 |
+| **4** | The rule and the live rows: the form's key rule and `QuestionAgrees` go; `ruleRows` go; K6's two live facts on the act rows, run on herdr, hc and Rex | `internal/agents/{questionkeys,question}.go` and tests, `tests/conformance/live_question.go`, the captures | after 3 |
+
+Why this order. Task 2 before 3 keeps staging answering at every merge: the page stops sending the request before
+serve stops taking it, and the page ignores `start` and `own` whether the row has them or not. Task 4 after 3 because
+the rule's callers (`formGoal`, `questionOf`, `AnswerReq`) go in 3, and `ruleWalk` compiles against the rule. Task 1
+owns `e2e_test.go` until it merges; task 3 takes it then. If T-1944's "no Go to on the shown step" lands in
+`AnswerPanel.svelte` (`:349-351`), task 2 starts from it.
+
+Tests. Task 2: `question.test.ts` by table for the life's two holds and `leftLine`; the panel shows no Form button
+and K1's line with and without a record; a restored send with `question` is dropped. Task 3: the moved rig rows; the
+row with a record carries `question` with no `start`; the verb refuses a body with `question`. Task 4: the remaining
+tables pass with the rule gone; the live rows before `task_done`.
+
+Texts that are the lead's or the designer's: `docs/design.md:480` and the row's rule, `docs/ui/agent-control.md:745,
+828, 927-928` (N13) and the two lines named above, N12's `multi, own` and its state file (the code keeps the record in
+memory only, `internal/app/question.go:1-4`), `docs/module-map.md:169`, `docs/agents/kind-protocol.md:196`,
+`docs/agents/worker.md:20`, `docs/research/question-hooks.md:331,432`, `BACKLOG.md:37-43,62`.
