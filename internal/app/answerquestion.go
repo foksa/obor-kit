@@ -172,10 +172,10 @@ func questionAnswers(q wire.Question, answers []agents.QuestionAnswer) error {
 // a pane not blocked at the first read or a screen that shows no question dialog its kind reads (gone), a kind with no
 // question reader (mismatch), a text the owner cannot type there (no_text: the row's own rule, wire.OwnAnswer, or a read
 // that takes no text now), any other action the read does not take now (mismatch: agents.ActionKey), an action that
-// ends the dialog (agents.ActionCloses) while a step other than the one shown reads answered false (unanswered:
-// agents.DialogRead.Unanswered, the shown step judged by its own rows). Then the walk; its reply ActionAnswered or
-// ActionPartial, its fact owner.answer (the action, its digit and its text's length, never the text), and the answer
-// record after it.
+// ends the dialog (agents.ActionCloses) while a step it does not answer reads answered false (unanswered:
+// agents.DialogRead.Unanswered: the shown step, judged by its own rows, counts for submit, not for a closing choose or
+// text that answers it). Then the walk; its reply ActionAnswered or ActionPartial, its fact owner.answer (the action,
+// its digit and its text's length, never the text), and the answer record after it.
 func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCall, w Where, r port.Answerer,
 	c wire.AnswerReq) (string, error) {
 	rd, ok := fx.Prompter.(paneReader)
@@ -245,7 +245,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 			"nothing is sent (obor read %s shows it)", c.Agent, act.Name, c.Agent))
 	}
 	if agents.ActionCloses(facts, seen, asked, act.Name) {
-		if step := agents.QuestionRead(facts, seen, asked, false).Unanswered(); step > 0 {
+		if step := agents.QuestionRead(facts, seen, asked, false).Unanswered(act.Name); step > 0 {
 			return "", refusal(wire.AnswerUnanswered, fmt.Sprintf("answer: %s's dialog has no answer at step %d, and %s "+
 				"would send it without one: nothing is sent", c.Agent, step, act.Name))
 		}

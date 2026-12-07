@@ -56,8 +56,9 @@
   //     question's form can come back (live at the dialog's start, held past it), or "Waiting at a dialog" and the
   //     terminal's note;
   //   - the reason line: a closing action refused unanswered (the first step serve reads with no answer, and Go to it
-  //     while the read offers go), else an action's (refused mismatch, or stopped part way), else the open answer
-  //     box's (boxOpen), else the form's (a reply's, or the held form's);
+  //     while the read offers go and it is not the step shown: there the line alone), else an action's (refused
+  //     mismatch, or stopped part way), else the open answer box's (boxOpen), else the form's (a reply's, or the held
+  //     form's);
   //   - the step strip (several steps): serve's steps, the answered ones ticked, "–" on one with no answer before the
   //     step shown or named by an unanswered refusal, the current one outlined; it never presses;
   //   - the choices (keysViewOf): serve's read of the step (read, the row's dialog.read: its words, ticks and free row),
@@ -175,7 +176,7 @@
   const held = $derived(busy || sending);
 
   // the reason line: a closing action refused unanswered (refusal: the steps serve's read had with no answer then, until
-  // the next send; the line names those that still have none, Go to the first), else an action's reply (until the next
+  // the next send; the line names those that still have none, Go to the first unless it is shown), else an action's reply (until the next
   // send), else the open answer box's, else the form's
   let actionReason = $state("");
   let refusal = $state.raw<number[] | null>(null);
@@ -346,7 +347,7 @@
   {/if}
   {#if unanswered && view}
     <p class="reason">{unanswered}
-      {#if stillOpen.length && offers("go")}
+      {#if stillOpen.length && stillOpen[0] + 1 !== view.step && offers("go")}
         <Button class="btn quiet goto" disabled={held} onclick={() => act({ name: "go", step: stillOpen[0] + 1 })}>{goTo(stepLabel(view, stillOpen[0]))}</Button>
       {/if}
     </p>

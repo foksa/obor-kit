@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -546,6 +547,78 @@ func TestAnswerActionUnanswered(t *testing.T) {
 				}
 				if f := r.ownerAnswers(); len(f) != facts {
 					t.Errorf("owner.answer facts %+v; want none for the refused action", f)
+				}
+			})
+		})
+	}
+}
+
+// The step shown is judged by what the closing action does: submit gives it no answer, so a shown step that reads none
+// refuses it unanswered at that step, nothing sent by it (agy's empty last multi-select after the colour chosen: its
+// Enter is Submit All; Claude's and OpenCode's empty fruits, a forward walk to their last step); a closing choose
+// answers it (agy's last single choice after the fruits ticked: its digit submits); submit on a shown step with a tick
+// goes (OpenCode's fruits ticked: Tab to its Submit page, Enter).
+func TestAnswerActionShownUnanswered(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, kind string
+		held       *wire.Question
+		frames     []string
+		before     []agents.QuestionAct // actions walked first, each answered
+		record     string               // serve's record after them (revRecord)
+		act        agents.QuestionAct
+		refused    int    // the step the refusal names (0: the action goes)
+		reply      string // the action's reply where it goes
+		sent       string // every key sent into the pane
+	}{
+		{"agy's submit on its empty last multi-select", "agy", agyAsked(false), []string{"agy-left-0-open.txt",
+			"agy-left-1-1.txt"}, []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 1}}, "[true absent]",
+			agents.QuestionAct{Name: agents.ActionSubmit}, 2, "", "keys 1"},
+		{"agy's choose on its last single choice", "agy", agyAsked(true), []string{"agy-rulefirst-0-open.txt",
+			"agy-rulefirst-1-1.txt", "agy-rulefirst-3-right.txt", "agy-rulefirst-4-2.txt=working"},
+			[]agents.QuestionAct{{Name: agents.ActionChoose, Digit: 1}, {Name: agents.ActionNext}}, "[true absent]",
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}, 0, "ANSWERED pj-rev (choose: 1 keys)",
+			"keys 1 | keys right | keys 2"},
+		{"Claude's submit from its empty last question", "claude", colourFruits("toolu_q"),
+			[]string{"claude-keys-1-2.txt"}, nil, "none", agents.QuestionAct{Name: agents.ActionSubmit}, 2, "", ""},
+		{"OpenCode's submit from its empty last question", "opencode", colourFruits("call_1"),
+			[]string{"opencode-keys-1-2.txt"}, nil, "none", agents.QuestionAct{Name: agents.ActionSubmit}, 2, "", ""},
+		{"OpenCode's submit from its ticked last question", "opencode", colourFruits("call_1"),
+			[]string{"opencode-act-3-choose3-3.txt", "opencode-act-8-submit-tab.txt",
+				"opencode-act-9-submit-enter.txt=working"}, nil, "none", agents.QuestionAct{Name: agents.ActionSubmit}, 0,
+			"ANSWERED pj-rev (submit: 2 keys)", "keys tab | keys enter"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, c.held, probeFrames(t, c.frames...)...)
+				r.waitProven(c.held.ID)
+				for i, b := range c.before {
+					if _, err := r.answerAction(fmt.Sprintf("b%d", i), "pj-rev", b); err != nil {
+						t.Fatalf("precondition: %s: %v", b.Name, err)
+					}
+				}
+				if got := r.revRecord(); got != c.record {
+					t.Fatalf("precondition: the record reads %s; want %s", got, c.record)
+				}
+				facts := len(r.ownerAnswers())
+				reply, err := r.answerAction("a1", "pj-rev", c.act)
+				switch {
+				case c.refused > 0:
+					want := fmt.Sprintf("answer: pj-rev's dialog has no answer at step %d, and %s would send it without "+
+						"one: nothing is sent", c.refused, c.act.Name)
+					if refusalCode(err) != wire.AnswerUnanswered || err.Error() != want {
+						t.Fatalf("%s: %q, %v (code %q); want %q with %q", c.act.Name, reply, err, refusalCode(err),
+							wire.AnswerUnanswered, want)
+					}
+					if f := r.ownerAnswers(); len(f) != facts {
+						t.Errorf("owner.answer facts %+v; want none for the refused action", f[facts:])
+					}
+				case err != nil || reply != c.reply:
+					t.Fatalf("%s: %q, %v; want %q", c.act.Name, reply, err, c.reply)
+				}
+				if s := strings.Join(r.sentInto("w1:p6"), " | "); s != c.sent {
+					t.Errorf("sent into w1:p6: %q; want %q", s, c.sent)
 				}
 			})
 		})

@@ -7,7 +7,7 @@ import { rows, type Row, type ScreenFormat } from "../lib/sgr";
 import type { Answer } from "../lib/writes";
 import AnswerPanel, {
   ACTION_MISMATCH, ACTION_PARTIAL, EXITS_LINE, NOT_SENT, SCREEN_WAIT_MS, UNCHANGED, UNSEEN_STYLED, UNSEEN_TEXT, WAITING,
-  inTerminal,
+  goTo, inTerminal, unansweredLine,
 } from "./AnswerPanel.svelte";
 import { click, flush, stubBrowser } from "./testkit";
 
@@ -268,6 +268,25 @@ describe("AnswerPanel: serve's read", () => {
     expect(presses).toEqual([[["5"]], [["tab"]]]);
     await click(more(target), "More keys");
     expect(target.querySelector(".keypad"), "closed again").toBeNull();
+  });
+
+  test("a submit refused unanswered: Go to the first step with no answer, none when that step is the one shown", async () => {
+    const steps = (colour: boolean) => [{ label: "Colour", answered: colour }, { label: "Fruits", answered: false }, { label: "Submit" }];
+    const emptyFruits = (colour: boolean): DialogRead => ({
+      ...fruitsRead, steps: steps(colour), choices: fruitsRead.choices!.map((c) => ({ ...c, ticked: false })),
+      actions: ["choose", "text", "next", "back", "submit", "go"],
+    });
+    const goButtons = (t: Element) => t.querySelectorAll(".reason button.goto");
+    for (const [colour, want, go] of [[true, unansweredLine("Fruits", 0), null], [false, unansweredLine("Colour", 1), goTo("Colour")]] as const) {
+      const { target } = await render({ rows: capture("claude-act-2-choose1-1.txt"), read: emptyFruits(colour), question: act },
+        [Promise.resolve(refused("unanswered"))]);
+      expect(goButtons(target), "precondition: no reason line before the refusal").toHaveLength(0);
+      await click(named(target, "Submit answers"), "Submit answers");
+      expect(line(target, "reason")?.startsWith(want), `colour answered ${colour}: ${line(target, "reason")}`).toBe(true);
+      expect([...goButtons(target)].map((b) => b.textContent?.trim()), `colour answered ${colour}`).toEqual(go ? [go] : []);
+      cleanup?.();
+      cleanup = undefined;
+    }
   });
 
   test("an action refused mismatch, or that stopped part way, gives the reason line until the next send", async () => {
