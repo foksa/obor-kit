@@ -6,7 +6,9 @@
   // way) asks obor web to scroll the pane in the terminal (Scroller: the rows gathered, one message at most every
   // 50 ms and none while the socket still holds the last; a drag released at speed flings on a few decaying steps),
   // for every viewer of it, the herdr app too, and the stream shows the scrolled view; a full-screen program
-  // that takes the wheel scrolls its own content. While the terminal says the pane is scrolled back, "↓ Live" at the
+  // that takes the wheel scrolls its own content. On a touch screen the browser pans the terminal only the ways the box
+  // can still move (touchPan), so a drag the view takes is its own from its first move, and the box has no overscroll
+  // effect (no stretch at its edge). While the terminal says the pane is scrolled back, "↓ Live" at the
   // box's foot brings it back to the live screen. Without Fit the pane keeps its own size: the box is the scroll area,
   // both ways, never scaled, and the page never scrolls.
   //
@@ -60,7 +62,7 @@
     apply, bufferRow, closedLine, ctrlV, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isCtrlV, isNewline,
     keysShown, newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
     wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
-    wheelFrame,
+    wheelFrame, touchPan,
   } from "../lib/term";
   import type { Cell, Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -106,6 +108,9 @@
   let wide = $state(false);
   let focused = $state(false);
   let scrolled = $state(false);
+  // the terminal's touch-action (touchPan): kept as the box scrolls or it or the terminal resizes
+  let pan = $state(touchPan({ top: 0, height: 0, client: 0 }));
+  const panNow = () => (pan = touchPan({ top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight }));
   let tapped = $state<Tapped | null>(null);
   // which mouse reports the pane's program takes, as obor web last said; the press a release or a drag belongs to
   let mouseOn = false;
@@ -597,10 +602,13 @@
     // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; the window or the visual viewport
     // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled
     watch = new ResizeObserver((entries) => {
+      panNow();
+      if (entries.length && entries.every((e) => e.target === host)) return; // the terminal's own size: its touch-action only
       for (const e of entries) if (e.target === root) wide = root.clientWidth >= besideAt;
       keepCursor();
     });
     watch.observe(box);
+    watch.observe(host);
     watch.observe(root);
     wide = root.clientWidth >= besideAt;
     window.addEventListener("resize", resized);
@@ -728,8 +736,8 @@
   <div class="region" data-dock={dockSide ?? undefined} bind:this={region}>
     <div class="boxwrap">
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click focuses the terminal, which takes the keys, or opens the link under it) -->
-      <div class="scroll" bind:this={box} onclick={click} onmousemove={hover} hidden={phase === "closed"}>
-        <div class="screen" bind:this={host} aria-label="Terminal of {agent}"
+      <div class="scroll" bind:this={box} onclick={click} onmousemove={hover} onscroll={panNow} hidden={phase === "closed"}>
+        <div class="screen" bind:this={host} aria-label="Terminal of {agent}" style:touch-action={pan}
           onfocusin={() => (focused = true)} onfocusout={() => (focused = false)}></div>
       </div>
       {#if phase === "closed"}
@@ -774,7 +782,7 @@
   .boxwrap { position: relative; display: grid; min-height: 0; min-width: 0; }
   /* the pane's own size: a narrow screen scrolls sideways, never scales (Fit makes the pane's size the room's) */
   .scroll {
-    min-height: 0; overflow: auto; overscroll-behavior: contain; background: var(--sunk); border-radius: 8px;
+    min-height: 0; overflow: auto; overscroll-behavior: none; background: var(--sunk); border-radius: 8px;
     outline: 1px solid transparent; outline-offset: -1px;
   }
   .scroll:focus-within { outline-color: var(--accent); }
