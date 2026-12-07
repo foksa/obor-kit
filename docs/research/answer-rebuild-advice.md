@@ -889,3 +889,129 @@ Texts that are the lead's or the designer's: `docs/design.md:480` and the row's 
 828, 927-928` (N13) and the two lines named above, N12's `multi, own` and its state file (the code keeps the record in
 memory only, `internal/app/question.go:1-4`), `docs/module-map.md:169`, `docs/agents/kind-protocol.md:196`,
 `docs/agents/worker.md:20`, `docs/research/question-hooks.md:331,432`, `BACKLOG.md:37-43,62`.
+
+## Revision 2026-12-07 d: the Terminal is the view, the keys face docks to it
+
+Asked by the lead after the owner's decision (`docs/decisions.md` 12-07, top). This section orders the work; it
+replaces the T1 order of `docs/research/answer-deep-dive-verdict.md` (c) and keeps its tasks C-F by name ("verdict
+C"). Read at HEAD a272dac4: `docs/ui/agent-control.md`, `internal/web/{term,fit,ws,session,rows,control}.go`,
+`cmd/obor/web.go`, `internal/app/{answer,answerquestion}.go`, `web/src/pages/Agent.svelte`,
+`web/src/ui/{TermView,ControlSlot,AnswerPanel,AgentHeader}.svelte`, `web/src/lib/{term,dialog,console,screen}.ts`,
+`web/src/client/session.ts`, `web/e2e/*`, `web/vite.config.ts`. Not done: nothing was run; T-1958's diff,
+ghostty-web's link hit test and the readers under 80 columns were not looked at.
+
+### Verdict
+
+1. **The design holds.** Fourteen holes need a change before tasks (D1-D14). Three change a rule of the design: Fit
+   never follows the dock or the keyboard (D6), an action carries the step it was pressed on (D4), and OpenCode's
+   colour-only highlight is cut (b).
+2. **The deletion is large and clean**: about 1,400 lines of the page and 1,800 of its tests, and in Go the input-area
+   rules (about 350 lines in five files), the stream's screen event and the styled read.
+3. **Eleven tasks, in three steps: add, switch, delete.** The Screen tab stays the default and works until the one
+   task that makes the Terminal the view; the stream's screen event is the last thing to go.
+
+### (a) Holes
+
+| # | What goes wrong | Where | Change |
+|---|---|---|---|
+| D1 | **Stuck: a refused terminal has no reason and no other input.** A browser gives the page no status or body for a refused WebSocket handshake, so web.control off, a pane not found and a dead network are one guessed line, retried for ever; on this view the slot is hidden, so there is no prompt box either. The design's bar promises the reason | `term.go:85-114`, `TermView.svelte:104-112`, `Agent.svelte:269`, design :163 | After the Origin check the server accepts, sends `{"type":"end","code","error"}` and closes. The page says the reason; `disabled` and `no_agent` wait for the row to change, the rest retry. Stopped and control-off come from the row, with no socket opened |
+| D2 | **Stuck: Space and Enter wait for a read that never comes.** The press line and the ↑ ↓ wait end on "the first read of the row", but a status goes only when the row changed. An ↑ on the top row changes nothing. Today the forced screen event ends the wait | `session.go:403-408,415`, `AnswerPanel.svelte:179,215-246` | The poll after an answer sends the status even unchanged; the page counts status events. This merges before the screen event goes |
+| D3 | **Stuck: a worker whose dialog reads `working`** (agy on herdr, `BACKLOG.md:78-79`) gets no dock, and N21 refuses its keys | design N21 | Accepted gap, said: "Not typed: ob-l-03 is not at a dialog as serve reads it: answer in its terminal." No new read |
+| D4 | **Two inputs: a tap answers the wrong question.** The keys face is up to one poll (1 s) behind a key typed in the terminal. Type `1` there (the dialog moves on), tap a choice on the old step: `choose` carries no step, and serve walks it on the new one | `answer.go:135` (a step on `choose` is refused), `session.go:419-426` | `choose`, `text`, `next`, `back` and `submit` carry the step the panel showed; serve's first read on another step is `mismatch`, nothing sent. And `term.go` wakes the agent's streams (`answered.nudge`) on a dialog key typed alone (Enter, Esc, Tab, Space, a digit, an arrow), at most once per 250 ms |
+| D5 | **Two inputs: N21's "typing refused while a walk runs" has nothing to read.** obor web types through the terminal's own control; the walk runs in serve, another process | `term.go:132-157`, `cmd/obor/web.go:186`, `answer.go:89-93` | The mark is obor web's own: `Server.control` holds (project, agent) from sending an action until its reply, and `term.go` refuses bytes while held. No wire change. A walk from `obor answer` or another obor web is not seen: its per-key check stops it `partial` (`answerquestion.go:277`), as for a key in the terminal app |
+| D6 | **Fit: the pane's rows follow the dock and the keyboard.** Fit measures the box, and the box shrinks under the dock (55 %) and the keyboard. Each open, collapse and focus resizes the real pane: the dialog redraws in the terminal app too, during the proof read and the walk; and a short pane pushes the dialog's top off screen, where the full reader reads nothing (`BACKLOG.md:103-107`): the dock can blind itself | `term.ts:72-75`, `TermView.svelte:55-58,118-122`, design :152-156, :490-493, :841-843 | Fit holds the columns of the box's width and the rows of the view's height with no dock and no keyboard. Under them the box scrolls to the cursor's row (`keepCursor`). Only a rotation or a window resize refits. Wide, with Fit on, the rows under the 380 px column scroll sideways while the dialog is up. The "refit once after the dock settles" rule goes |
+| D7 | **Fit: no reader is known to read at a phone's width** (about 44 columns), and the page joins descriptions by exact label (`dialog.ts:214`), so a label cut with `…` loses them | `questionkeys.go:124-135` (the walk's compare takes a cut), captures not checked | Step 0 of task 3: one live row per kind at 44 columns. The join moves into the read with `sameShown` (verdict C). A kind that reads nothing there gets the keypad (E6) |
+| D8 | **Fit ends at every reconnect**, and a phone drops the socket at each lock | `TermView.svelte:104-108`, `term.go:122-123` | The page keeps the owner's choice and fits again after the reconnect's first paint, unless another view took the Fit or `obor fit off` released it (T-1958) |
+| D9 | **Keyboard: a tap on the terminal hides the buttons.** A tap focuses it, the keyboard opens, the dock collapses | `TermView.svelte:178`, design :497-499 | On a touch screen, while the dock is open, a tap on the terminal does not focus it; the dock's bar has "Type" (focus, collapse). No dialog: a tap focuses as today |
+| D10 | **Keyboard: the key bar takes the room.** 19 keys of 44 px wrap to three rows (about 146 px at 375 px); with the keyboard, the bar and the dock's bar, about 100 px of terminal is left on a 667 px phone | `term.ts:137-149`, `TermView.svelte:202-203` | One row that scrolls sideways. While the keyboard is open the digits and Space hide |
+| D11 | **Keyboard: the free row's field is off screen.** The dock is capped at 55 % of a view the keyboard halved, and its fixed regions (146 px) leave the choices about one line | design :487-489 | While a field of the dock has focus on a touch screen, the dock shows its head, that field and Send only |
+| D12 | **Lost stream: keys typed while not live vanish**, no line | `TermView.svelte:45-47` | The bar says "Not typed: reconnecting"; the key bar is disabled |
+| D13 | **Lost stream: a dead socket reads "Live" and keeps its Fit.** The server answers pings and sends none, so a phone back from sleep types into nothing, and the pane stays narrow on the desktop until TCP gives up | `ws.go:166-180` | The server pings every 20 s and closes (releasing the Fit) on no pong in 10 s. The page connects again when it becomes visible after 5 s hidden |
+| D14 | **Lost stream: every repaint clears the scrollback and the selection** (`reset`): a reconnect, a Fit, and on Rex every changed 250 ms read. And the scrollback holds only what streamed since the view opened. So "more" and "Copy screen" have no replacement on Rex, and none for what came before on any terminal | `term.ts:47`, `term.go:171`, `internal/rex/attach.go:14-35`, design :544-546 | ⋯ gets "Copy last 200 lines": the text read that exists (`/api/v1/agent/screen?lines=`, `api.ts:184`). The route stays, as text |
+
+The dock lives on the status stream, not the WebSocket: it stays drawn and answers while the terminal says
+"Reconnecting…". An answer typed in the web terminal ends as "Closed in the terminal" (`term.go` marks no send,
+`question.go:221`): true as worded, no change.
+
+### (b) What goes, and what the keys face reads instead
+
+| Goes | Where | Replaced by |
+|---|---|---|
+| The Screen view and its tests | `web/src/ui/ScreenView.svelte` (315) and its test (941) | `TermView` |
+| The page's drawing of a text frame | `web/src/lib/{sgr,reflow,screen}.ts` (923) and their tests (692); the `.term` scope and `--term-*` in `app.css:116-…` | ghostty; Fit |
+| The page's screen parsing | `dialog.ts:15-157` (`dialogChoices`, `styleOf`, `oddStyle`, `rangeOf`, `styled`), `:229-244` (the `page` arm of `keysViewOf`), `:316-331` (`Marks`, `marksOf`); `screen.ts:49` (`markOf`); `console.ts:36-45` (`freeChoiceOf`, `answerBoxOf`'s second arm) | `row.dialog.read` (below) |
+| The Screen's state on the page | `Agent.svelte:78-95,121-122,126,139-142,239`; the slot's and panel's `rows`, `screens`, `dialog`, `digits`, `text`, `free`, `typed` props (`ControlSlot.svelte:54-56,277-278`, `AnswerPanel.svelte:106-108,123-154`) | the read; a count of status events (D2) |
+| The header's screen items | `AgentHeader.svelte:22,35,103-111,122` (the "Screen: …" line, Copy screen, Reflow, Show its input box) | "Copy last 200 lines" (D14) |
+| The input-box and status-row hiding | `session.go:60-108` (`Chrome`, `chromeRule`, `chromeOf`), `internal/agents/chrome.go`, `kinds/{claude,codex,opencode,pi}/kind/chrome.go`, the plugin's `chrome` call (`internal/agents/plugin/calls.go:600`), `Caps.Chrome` | none: the TUI's input box is where the owner types |
+| The text frames in the agent stream | `session.go:283-321,414-418` (the `screen` event, its force), `want=screen`; `session.ts:39-47,58-67,90,170`; `types.ts:790-806` | the WebSocket; the status sent again after an answer |
+| The styled read | `port/terminal.go:33-64`, `herdr/socket.go:570`, `hc/client.go:370`, `rex/control.go:145`, `launch/screen.go:43`, `shellpane/styled.go`, `cmd/obor/web.go:157-161` | the text read (only with the cut below) |
+| Link taps | `LinkSheet.svelte` stays only if ghostty-web has a link hit test (task 6 checks first); else it goes and links are text | |
+| The samples | `web/src/lib/testdata/screens/` once `AnswerPanel.svelte.test.ts:26` and `ControlSlot.svelte.test.ts:69` stop reading it; `testdata/dialogs/` moves to Go as the numbered reader's samples | |
+| Browser tests | `web/e2e/follow.spec.ts` (both cases); `keys.spec.ts:141,369` re-based on the read | the dock's cases (task 9) |
+| Old row fields, last | `dialog.free`, `typed`, `digits`, `text`; `question`'s words; `question_shown` (`rows.go:240,295,312-316`) | the read |
+
+**What the keys face reads: `row.dialog.read`, nothing else** (verdict C with N19):
+
+```
+dialog.read  + cursor: the highlighted row's digit (0: not told)
+             + question, choices[].description, open, typed, review        (verdict C: the words and facts the page derives today)
+             + for Codex, permission and trust dialogs: their numbered choices (digit, label, second), actions: []
+status       sent again, unchanged, on the poll after an answer or a dialog key typed in the terminal
+POST answer  choose | text | next | back | submit  + step        mismatch when serve's first read shows another step
+```
+
+- The numbered choices are `dialogChoices`' run rule ported once to `internal/agents` (kind-free: `N.` rows, a second
+  line, a glyph mark), with `testdata/dialogs/` as its table. The page rule: a tap is `choose` when `actions` holds
+  it, else the choice's digit as a key. No `served` flag.
+- `cursor` comes from the readers' `Cursor` (`internal/agents/question.go:40`: Claude and agy have it) and the glyph
+  for Codex.
+- **Cut: OpenCode's highlight** (drawn in colour only, `question.go:22`). Reading it needs the styled read on every
+  poll and `sgr.ts`'s parse again in Go. Without it the whole styled chain goes, and OpenCode's panel says "Press a
+  choice's number: the highlight can't be seen" (the line hc has today). This takes Enter and Space on the page from
+  OpenCode on herdr and Rex; Enter in the docked terminal picks the row. Lead's call, reversible. If kept: N11 stays
+  and task 11 leaves the styled chain.
+
+### (c) Tasks, by files
+
+T-1958 holds `internal/web/fit.go`, a write route and `cmd/obor`; tasks 4 and 6 start when it merges.
+
+| Task | What | Files | When |
+|---|---|---|---|
+| **1** | ghostty-web as one lazy chunk | `web/vite.config.ts` (`codeSplitting: false` today), `internal/web/dist_test.go`, the static route if it needs one | now |
+| **2** | hc types a text without Enter, so a paste goes whole (today its characters go as keys and a paste is refused, `term.go:477-502`). Only if hc's `terminal.send` can; else the bar says why and this stays in BACKLOG | `internal/hc`, `internal/terminal` (`EnterOnly`), then `term.go`'s fallback | now, gates nothing |
+| **3** | The read, added: step 0 (D7's live rows); verdict C's Go half; the numbered reader and `cursor`; the step on an action (D4); the status after an answer (D2). Every field is added, none removed | `internal/agents/{questionactions,question,dialog}.go` and the new reader, `internal/web/{rows,session}.go`, `internal/app/{answer,answerquestion}.go`, `internal/app/wire`, `cmd/obor/answer.go`, `web/src/client/types.ts` (new fields) | now |
+| **4** | The socket: N21's role table (the class at the upgrade; a worker's `blocked` from a read at most 1 s old), D1, D3's line, D5, D4's nudge, D13's ping | `internal/web/{term,ws,control}.go`, `web.go` (the mark) | after T-1958; beside 3 |
+| **5** | Browser tests on obor web's own row (verdict F), and a scripted `Server.Term` (the step's frame as a paint, typed bytes recorded) | `internal/web/e2e_test.go`, `web/e2e/{kit,setup}.ts`, the specs it breaks | after 3 |
+| **6** | TermView: first the link hit test, live; the dock region; the status line in the bar; D1, D6, D8, D9, D10, D12, D13, D14's page halves; "↓ Live" | `web/src/ui/TermView.svelte`, `web/src/lib/term.ts` and tests | after T-1958; merges after 4 |
+| **7** | The keys face on the read: verdict C's page half; the page's parse goes; the status count; the step on each action | `web/src/ui/AnswerPanel.svelte`, `web/src/lib/{dialog,console,question}.ts`, `ControlSlot.svelte` and `Agent.svelte` (the props only), `web/src/client/{session,api}.ts`, tests | after 3 |
+| **8** | Panel lifetime (verdict E) | as the verdict lists | after 7; may wait |
+| **9** | The console: Terminal the default and first tab, `…/screen` and `…/term` its route; the slot docked (beside from 1000 px, else under), collapse, D11; the header's menu; Chat's Answer opens it. e2e: the dock beside and under, collapse, a walk refusing typing, a key typed in the terminal moving the keys face, a stale tap refused | `web/src/pages/Agent.svelte`, `web/src/ui/{ControlSlot,AgentHeader,ChatView}.svelte`, `web/src/lib/route.ts`, `web/e2e/dock.spec.ts` (new) | after 6, 7 (and 8 if taken) |
+| **10** | The page's deletion: (b)'s page rows; the stream asked for `status` (and `messages`) only | the files of (b), `web/src/client/{session,types}.ts`, `web/src/app.css`, `web/e2e/follow.spec.ts` | after 9 |
+| **11** | Go's deletion: the screen event, the input-area rules and the plugin's `chrome` call, the styled chain (with the cut), the old row fields. Verdict D runs beside it (`kinds/*/kind/dialog.go`, other files) | (b)'s Go rows, `internal/web/e2e_test.go`, `docs/agents/kind-protocol.md`; the lead's: `docs/design.md` | after 10 |
+
+Rex streamed (N20) is no task: rex 1.0.1 has no stream to read. When Rex ships one it is `internal/rex/attach.go`
+alone, and D14's Rex half ends with it.
+
+**Why this order.** 1-4 add and change nothing the page reads. After 7 the keys face under the Screen tab draws from
+the read; the Screen itself still draws the stream's frames. Task 9 is the one merge the owner sees: the Screen leaves
+the page, its files stay, unused. 10 stops the page asking for frames before 11 stops serve sending them. A page left
+open on an old bundle reloads on the build header (`web.go:221`). Shared files: `Agent.svelte` and
+`ControlSlot.svelte` (7, then 9, then 10); `e2e_test.go` (5, then 11); `term.go` (T-1958, then 4, then 2's last step).
+
+**Tests.** 3: the numbered reader by table on `testdata/dialogs/`; `QuestionRead` rows for `cursor`; one rig row for
+a step that differs; the stream sends an unchanged status after a nudge. 4: `strokes` by role (a text to a worker, a
+key to the integrator, a key to a working worker), bytes refused while the mark is held, a refusal as an `end`
+message. 6: `term.ts` by table (the Fit size with a dock and a keyboard, Fit after a reconnect, the key bar's row).
+7: `keysViewOf` loses its `page` rows; a choice with `actions: []` is a key. 10 and 11 delete their tests with them.
+Live before `task_done`: 3, the question rows per kind; 4, a lead typed to, a worker refused, on herdr and Rex.
+
+**For the designer** (text against HEAD): :148 "hc gives text" (hc streams, `internal/hc/attach.go:68`; its gap is
+task 2); :152-156 and :490-493 (D6); :163 (D1); :497-499 (D9); the key bar (D10); :544-546 (D14); N11 and N19's
+OpenCode colour (the cut); N21 (D5: the mark is obor web's, and only for its own actions).
+
+### Concern
+
+The dock exists to keep two ways into one dialog in step, and D4, D5, D9 and D11 are all costs of having both.
+Tasks 4 and 6 give the owner the terminal alone with its key bar on a phone. A phone check there, before 7-9, would
+show whether the dock is wanted: if the owner answers by typing, the verdict's T2 wave replaces tasks 7-9 and most
+of 3.
