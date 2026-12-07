@@ -336,11 +336,6 @@ test("setup: the guard, the context, the prompt and the session events through i
     "session.execution.succeeded",
     "session.inbox.enqueued",
     "session.step.ended",
-    "session.text.ended",
-    "session.tool.called",
-    "session.tool.failed",
-    "session.tool.input.started",
-    "session.tool.success",
   ]);
 });
 
@@ -679,66 +674,6 @@ test("session steps: a root session's tokens append one line to its token file",
   assert.equal(fs.existsSync(token("s9")), false, "another directory's session writes none");
 });
 
-// A root session's message events append one message line each to its token file (kinds/opencode/kind.Messages reads
-// them), at the event's time: the prompt's payload text (user), a text block whole (assistant), a tool call with the
-// name its input.started gave and its input's JSON (tool), and its result's text, a failure's with its error message
-// (result, error). They run no hook; a child's or another directory's session's write nothing.
-const msgEvents = (dir, id) => {
-  const at = (type, data, n, loc) => ({ ...oc(type, { sessionID: id, ...data }, loc), created: CREATED + n * 1000 });
-  return [
-    at("session.inbox.enqueued", { inboxID: "msg_1", item: { type: "user", payload: { text: wake }, delivery: "steer" } }, 0, dir),
-    at("session.text.ended", { assistantMessageID: "msg_2", ordinal: 0, text: "Listing them.\nThen reading." }, 1),
-    at("session.tool.input.started", { assistantMessageID: "msg_2", id: "call_1", name: "shell" }, 2),
-    at("session.tool.called", { assistantMessageID: "msg_2", id: "call_1", input: { command: "ls -la" }, executed: true }, 3),
-    at("session.tool.success", { assistantMessageID: "msg_2", id: "call_1", content: [{ type: "text", text: "a.go\nb.go" }, { type: "image" }], metadata: {} }, 4),
-    at("session.tool.input.started", { assistantMessageID: "msg_2", id: "call_2", name: "read" }, 5),
-    at("session.tool.called", { assistantMessageID: "msg_2", id: "call_2", input: { path: "/w/a.go" }, executed: true }, 6),
-    at("session.tool.failed", { assistantMessageID: "msg_2", id: "call_2", error: { type: "internal", message: "File not found: /w/a.go" } }, 7),
-  ];
-};
-const iso = (n) => new Date(CREATED + n * 1000).toISOString();
-
-test("session messages: a root session's prompt, text block, tool call and result append message lines to its token file; no hook", async (t) => {
-  const { emit, names, dir, token } = await stubPlugin(t);
-  await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
-  await emit(...msgEvents(dir, "s1"));
-  const file = token("s1");
-  assert.ok(fs.existsSync(file), "precondition: the events wrote the session's token file " + file);
-  const lines = fs.readFileSync(file, "utf8").trim().split("\n").map((l) => JSON.parse(l));
-  assert.deepEqual(lines, [
-    { obor: "msg", role: "user", text: wake, at: iso(0) },
-    { obor: "msg", role: "assistant", text: "Listing them.\nThen reading.", at: iso(1) },
-    { obor: "msg", role: "tool", text: '{"command":"ls -la"}', id: "call_1", name: "shell", at: iso(3) },
-    { obor: "msg", role: "result", text: "a.go\nb.go\n[image]", id: "call_1", error: false, at: iso(4) },
-    { obor: "msg", role: "tool", text: '{"path":"/w/a.go"}', id: "call_2", name: "read", at: iso(6) },
-    { obor: "msg", role: "result", text: "File not found: /w/a.go", id: "call_2", error: true, at: iso(7) },
-  ]);
-  assert.deepEqual(names(), [], "a message runs no hook");
-  await emit(oc("session.created", { sessionID: "c1", parentID: "s1", slug: "x", version: "2.2.0" }, dir));
-  await emit(...msgEvents(dir, "c1"));
-  const other = path.join(path.dirname(dir), "elsewhere");
-  await emit(oc("session.created", { sessionID: "s9", slug: "x", version: "2.2.0" }, other));
-  await emit(...msgEvents(other, "s9"));
-  assert.equal(fs.existsSync(token("c1")), false, "a child writes none");
-  assert.equal(fs.existsSync(token("s9")), false, "another directory's session writes none");
-  assert.equal(fs.readFileSync(file, "utf8").trim().split("\n").length, 6, "the root session's file keeps its six lines");
-});
-
-// A message line that cannot be written warns once per session and throws nothing into opencode: the next events of
-// the session and of another one are handled.
-test("session messages: a failed write warns once and the events go on", async (t) => {
-  const { emit, dir, token } = await stubPlugin(t);
-  const warned = t.mock.method(console, "error", () => {});
-  fs.mkdirSync(token("s2"), { recursive: true }); // a directory where the file goes: every append fails
-  await emit(oc("session.created", { sessionID: "s2", slug: "x", version: "2.2.0" }, dir), oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
-  await emit(...msgEvents(dir, "s2"));
-  const warnings = warned.mock.calls.map((c) => String(c.arguments[0])).filter((l) => l.includes("message line not written"));
-  assert.equal(warnings.length, 1, "one warning for the session's failed writes: " + JSON.stringify(warnings));
-  assert.match(warnings[0], /^obor: session s2's message line not written \(/);
-  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_9", ordinal: 0, text: "Still here." }));
-  assert.deepEqual(JSON.parse(fs.readFileSync(token("s1"), "utf8")), { obor: "msg", role: "assistant", text: "Still here.", at: new Date(CREATED).toISOString() }, "a later event is handled");
-});
-
 // A turn's end dates its root session's token file to now, its content unchanged, whatever the outcome: obor reads the
 // agent's done time from that mtime, and a turn whose last step wrote nothing would otherwise look idle. A session with
 // no token file yet gets one, empty (a first turn that failed before any model step still ended), and a child's
@@ -914,17 +849,17 @@ test("tokensPath: a session's token file under the HOME the kind's transcript gl
   assert.equal(tokensPath("s1", {}), "", "no HOME: no file to name");
 });
 
-// The session files hold full prompts, assistant text and tool output: the directory is 0700 and each file 0600. Under
-// the runner's 022 umask a default create would leave 0755/0644, so these fail without the writer's own modes.
+// The session files hold the session's context lines: the directory is 0700 and each file 0600. Under the runner's
+// 022 umask a default create would leave 0755/0644, so these fail without the writer's own modes.
 test("session files: under umask 022 a fresh file is 0600 and its directory 0700", async (t) => {
   const was = process.umask(0o022);
   t.after(() => process.umask(was));
   assert.equal(process.umask(), 0o022, "precondition: a default file here would be 0644");
   const { emit, dir, token } = await stubPlugin(t);
   await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
-  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "hi" }));
+  await emit(oc("session.step.ended", { sessionID: "s1", tokens: { input: 10 } }));
   const file = token("s1");
-  assert.ok(fs.existsSync(file), "precondition: the event wrote the session's file " + file);
+  assert.ok(fs.existsSync(file), "precondition: the step wrote the session's file " + file);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600, "the session file is owner-only");
   assert.equal(fs.statSync(path.dirname(file)).mode & 0o777, 0o700, "the session directory is owner-only");
 });
@@ -939,14 +874,14 @@ test("session files: an existing 0644 file becomes 0600 before the append, its l
   fs.chmodSync(file, 0o644);
   assert.equal(fs.statSync(file).mode & 0o777, 0o644, "precondition: the earlier version's file is public");
   await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
-  await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "new" }));
+  await emit(oc("session.step.ended", { sessionID: "s1", tokens: { input: 10 } }));
   assert.equal(fs.statSync(file).mode & 0o777, 0o600, "the file is narrowed");
-  assert.match(fs.readFileSync(file, "utf8"), /^old\n(.*\n)*.*"role":"assistant"/, "the old line is kept and the new one appended");
+  assert.match(fs.readFileSync(file, "utf8"), /^old\n(.*\n)*.*"type":"context"/, "the old line is kept and the new one appended");
 });
 
-// A directory or file the process cannot narrow fails closed: the write is skipped and the message warns once, as the
-// plugin reports any failed message write; nothing throws into opencode.
-test("session files: a failed chmod on the directory or the file skips the write and warns", async (t) => {
+// A directory or file the process cannot narrow fails closed: the step's write is skipped and nothing throws into
+// opencode.
+test("session files: a failed chmod on the directory or the file skips the step's write", async (t) => {
   for (const what of ["directory", "file"]) {
     const { emit, dir, token } = await stubPlugin(t);
     const file = token("s1");
@@ -964,19 +899,14 @@ test("session files: a failed chmod on the directory or the file skips the write
       if (p === target) throw new Error("EPERM: cannot narrow");
       return real(p, mode);
     });
-    const errs = [];
-    const orig = console.error;
-    console.error = (line) => errs.push(String(line));
     try {
       await emit(oc("session.created", { sessionID: "s1", slug: "x", version: "2.2.0" }, dir));
-      await emit(oc("session.text.ended", { sessionID: "s1", assistantMessageID: "msg_1", ordinal: 0, text: "private" }));
+      await emit(oc("session.step.ended", { sessionID: "s1", tokens: { input: 10 } }));
     } finally {
-      console.error = orig;
       mocked.mock.restore();
     }
     const kept = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
     assert.equal(kept, what === "file" ? "old\n" : "", `${what}: the write was skipped`);
-    assert.equal(errs.filter((line) => line.includes("message line not written")).length, 1, `${what}: warned once`);
   }
 });
 

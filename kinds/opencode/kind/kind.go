@@ -76,8 +76,7 @@ func LaneConfigFile(dir string) string {
 }
 
 // TranscriptGlob is the manifest's transcript glob: obor's own state dir for a session's token file, which the plugin
-// (opencode/obor.js, tokensPath) appends one line to per root session's step and one per message (Messages), and
-// reports as transcript_path.
+// (opencode/obor.js, tokensPath) appends one line to per root session's step, and reports as transcript_path.
 const TranscriptGlob = "${HOME}/.obor/opencode/{sid}.jsonl"
 
 // request is one call's request: the fields of every call (docs/agents/kind-protocol.md "The calls").
