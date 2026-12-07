@@ -27,6 +27,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (lead live run 12-07) Keys face with no held record (a question open across a serve restart): the Fruit
+  multi-select showed no tick boxes until one was ticked, and Submit answers appeared only on the Review step. The walk
+  answered correctly (Red; Apple). Check the no-record reader's `multi` before a tick and `submit` from the last question.
 - (T-1923 worker) Each live action-probe set commits ~35 captures per kind and terminal (~104 from T-1923): keep only
   the captures a test reads.
 - (owner 12-07) Answer by hook works for Claude (T-1918) but is not used: the terminal always shows the question.
