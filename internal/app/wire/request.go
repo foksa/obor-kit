@@ -537,12 +537,12 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 //
 // With Action (obor answer <agent> choose|text|next|back|submit|go, the keys face's actions; no keys), serve walks
 // the one action (agents.QuestionAct: choose Digit, an option row 1-9; text Text, one line, the own answer; go Step,
-// the step to show, 1-based; next, back and submit alone) into the question dialog the agent's screen shows, from the
-// read as it is, with or without a question serve holds, until the action's own end or the dialog closing,
+// the step to show, 1-based; next, back and submit alone; every action but go may carry Step, the step the keys face
+// showed when it was pressed, 0: none said) into the question dialog the agent's screen shows, from the read as it is, with or without a question serve holds, until the action's own end or the dialog closing,
 // within AnswerWalkBound. Reply: ActionAnswered or ActionPartial, both stored. Refused, nothing sent: AnswerBusy
 // (another walk runs), AnswerGone (the pane is not blocked, or its screen shows no question dialog its kind reads),
 // AnswerNoText (a text the screen or the row's own rule takes none of), AnswerMismatch (a kind with no question reader,
-// or another action the read does not take now), AnswerUnanswered (an action that ends the dialog while another step
+// a first read on another step than the action's Step, or another action the read does not take now), AnswerUnanswered (an action that ends the dialog while another step
 // reads answered false), PromptWorker (a text to a lane worker), besides the codes above. Keys while a walk runs are refused
 // AnswerBusy; a text with no key before it goes only to a kind with no question reader (Codex): the text action types
 // the others'.

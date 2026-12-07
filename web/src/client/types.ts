@@ -727,13 +727,18 @@ export interface RowDialog {
   digits: boolean;
   text: boolean;
   read?: DialogRead; // a question dialog its kind's reader reads, on a stream's status row; absent: no reader (Codex)
+  // with no read, while the dialog takes a digit (Codex's question, a permission or trust dialog), on a stream's status
+  // row: its numbered choices as the screen draws them (digit, label, second line, the free row, the cursor), no actions
+  numbered?: DialogRead;
 }
 
 // DialogRead is serve's read of a question dialog for the keys face: its steps in order (its questions, then its last
 // step where it has one), the step shown (1-based; absent: not known), the step's numbered rows, whether the step is a
 // multi-select as the kind's reader reads it (absent: an older serve that does not say), the actions it takes now (each
 // one the answer verb's {action}), those of them that end the dialog now (closing), and the rows that leave the dialog
-// (pressed as their digit).
+// (pressed as their digit); the digit of the choice the terminal's cursor is on (cursor; absent: not told), the shown
+// step's question text (the posted one's while the read shows it, else the frame's title), whether the read is the
+// dialog's last step (review), the free row's own text (typed) and whether its box is open (open).
 export interface DialogRead {
   steps?: ReadStep[];
   step?: number;
@@ -742,6 +747,11 @@ export interface DialogRead {
   actions?: ReadAction[];
   closing?: ReadAction[];
   exits?: QuestionRow[];
+  cursor?: number;
+  question?: string;
+  review?: boolean;
+  typed?: string;
+  open?: boolean;
 }
 
 // ReadAction is one action of the answer verb's {action} that a DialogRead may offer.
@@ -755,13 +765,17 @@ export interface ReadStep {
 }
 
 // ReadChoice is one numbered row of a DialogRead: its digit, its label (the posted question's while serve holds it),
-// whether it is ticked, whether it is the free row, and its screen row (the highlight's place).
+// whether it is ticked, whether it is the free row, and its screen row (the highlight's place); the posted option's
+// description while the read shows its question, and the indented rows the screen draws under it (second: a numbered
+// read's).
 export interface ReadChoice {
   digit: number;
   label: string;
   ticked?: boolean;
   free?: boolean;
   row?: number;
+  description?: string;
+  second?: string;
 }
 
 // QuestionRow is one numbered row as the reader read it: its digit, its label, whether it is ticked and its screen row.

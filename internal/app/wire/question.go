@@ -38,7 +38,8 @@ type QuestionOption struct {
 }
 
 // Asked is q's questions as the question match compares them with a screen's read (agents.QuestionShown): each one's text,
-// its options' labels, Multi and NoOwn, and its header (the keys face's step label); nil for a nil q.
+// its options' labels, Multi and NoOwn, and its header (the keys face's step label) and options' descriptions (the
+// words under its choices); nil for a nil q.
 func (q *Question) Asked() []agents.AskedQuestion {
 	if q == nil {
 		return nil
@@ -48,6 +49,7 @@ func (q *Question) Asked() []agents.AskedQuestion {
 		a := agents.AskedQuestion{Header: item.Header, Question: item.Question, Multi: item.Multi, NoOwn: item.NoOwn}
 		for _, o := range item.Options {
 			a.Labels = append(a.Labels, o.Label)
+			a.Descriptions = append(a.Descriptions, o.Description)
 		}
 		out = append(out, a)
 	}

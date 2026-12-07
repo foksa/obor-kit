@@ -39,9 +39,9 @@ func TestAnswerRequest(t *testing.T) {
 	}
 }
 
-// obor answer <agent> choose <digit> | text "<t>" | next | back | submit | go <step> is one answer request per action:
-// the target, the action with its digit, text or step and no keys, source cli; serve's reply is printed. A malformed
-// action is a usage error that sends nothing.
+// obor answer <agent> choose <digit> | text "<t>" | next | back | submit [--step <n>] | go <step> is one answer request
+// per action: the target, the action with its digit, text or step (go's to walk to, --step the one an action is meant
+// for) and no keys, source cli; serve's reply is printed. A malformed action is a usage error that sends nothing.
 func TestAnswerActionRequest(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -51,7 +51,8 @@ func TestAnswerActionRequest(t *testing.T) {
 	for _, args := range [][]string{{"answer", "pj-lead", "choose"}, {"answer", "pj-lead", "choose", "0"},
 		{"answer", "pj-lead", "choose", "two"}, {"answer", "pj-lead", "text"}, {"answer", "pj-lead", "text", " "},
 		{"answer", "pj-lead", "next", "1"}, {"answer", "pj-lead", "submit", "--force"}, {"answer", "pj-lead", "go"},
-		{"answer", "pj-lead", "go", "0"}, {"answer", "pj-lead", "go", "two"}} {
+		{"answer", "pj-lead", "go", "0"}, {"answer", "pj-lead", "go", "two"}, {"answer", "pj-lead", "next", "--step", "0"},
+		{"answer", "pj-lead", "go", "2", "--step", "1"}, {"answer", "pj-lead", "choose", "--step", "1"}} {
 		if rc, stdout, _ := run(t, p.Root, env, args...); rc != 1 || !strings.HasPrefix(stdout, "FAIL usage: obor answer") {
 			t.Errorf("obor %q: exit %d, %q; want 1, FAIL usage", args, rc, stdout)
 		}
@@ -70,6 +71,8 @@ func TestAnswerActionRequest(t *testing.T) {
 		{[]string{"back"}, "back", "", 0, 0},
 		{[]string{"submit"}, "submit", "", 0, 0},
 		{[]string{"go", "2"}, "go", "", 0, 2},
+		{[]string{"choose", "2", "--step", "1"}, "choose", "", 2, 1},
+		{[]string{"next", "--step", "2"}, "next", "", 0, 2},
 	} {
 		rc, stdout, _ := run(t, p.Root, env, append([]string{"answer", "pj-lead"}, c.args...)...)
 		if rc != 0 || stdout != "ANSWERED pj-lead (next: 1 keys)\n" {

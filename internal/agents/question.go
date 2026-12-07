@@ -108,16 +108,18 @@ func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
 
 // AskedQuestion is one question as the agent's hook posted it, the words the question match compares: its text, its
 // options' labels in order and whether several may be chosen; its header, the step's label the keys face reads
-// (QuestionRead; "": none, as agy's); and NoOwn, it allows no own answer (OpenCode's custom answers off): its dialog
+// (QuestionRead; "": none, as agy's), and its options' descriptions in order, the words the keys face draws under them
+// (none, or "", as agy's); and NoOwn, it allows no own answer (OpenCode's custom answers off): its dialog
 // draws its options alone, with no free row after them. Answered is serve's record of whether it has an answer (nil:
 // none), read by QuestionRead only where the screen does not tell (OpenCode's and agy's frames mark no step answered).
 type AskedQuestion struct {
-	Header   string
-	Question string
-	Labels   []string
-	Multi    bool
-	NoOwn    bool
-	Answered *bool
+	Header       string
+	Question     string
+	Labels       []string
+	Descriptions []string
+	Multi        bool
+	NoOwn        bool
+	Answered     *bool
 }
 
 // ReviewNames: the read is the dialog's last step and its review lines name asked's question texts, each in its place

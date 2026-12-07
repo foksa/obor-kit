@@ -213,7 +213,8 @@ func TestActionKeyRefusals(t *testing.T) {
 func TestQuestionRead(t *testing.T) {
 	claude, agy := questionFacts(t, "claude"), questionFacts(t, "agy")
 	headed := []agents.AskedQuestion{
-		{Header: "Colour", Question: "Which colour do you prefer?", Labels: []string{"Red wine", "Green tea", "Blue sky"}},
+		{Header: "Colour", Question: "Which colour do you prefer?", Labels: []string{"Red wine", "Green tea", "Blue sky"},
+			Descriptions: []string{"Warm", "", "Clear"}},
 		colourFruits[1]}
 	open := capturedRead(t, "claude", "claude-keys-0-open.txt")
 	chat := []agents.QuestionRow{{Digit: 5, Label: "Chat about this", Row: open.Exits[0].Row}}
@@ -224,6 +225,8 @@ func TestQuestionRead(t *testing.T) {
 		}
 		return out
 	}
+	described := choices("Red wine", "Green tea", "Blue sky", "Type something.")
+	described[0].Description, described[2].Description = "Warm", "Clear"
 	if open.Rows[0].Row == 0 || open.Exits[0].Row <= open.Rows[3].Row {
 		t.Fatalf("precondition: the read places its rows (%+v) and its chat row under them (%+v)", open.Rows, open.Exits)
 	}
@@ -238,23 +241,23 @@ func TestQuestionRead(t *testing.T) {
 	}{
 		{"Claude's colour by the record", claude, open, headed, agents.DialogRead{
 			Steps: []agents.ReadStep{{Label: "Colour", Answered: no}, {Label: "Which fruits do you like?", Answered: no},
-				{Label: "Submit"}}, Step: 1,
-			Choices: choices("Red wine", "Green tea", "Blue sky", "Type something."),
+				{Label: "Submit"}}, Step: 1, Choices: described, Cursor: 1, Question: "Which colour do you prefer?",
 			Actions: []string{"choose", "text", "next", "go"}, Exits: chat}},
 		{"Claude's colour by the read", claude, open, nil, agents.DialogRead{
 			Steps:   []agents.ReadStep{{Label: "Colour", Answered: no}, {Label: "Fruits", Answered: no}, {Label: "Submit"}},
-			Choices: choices("Red", "Green", "Blue", "Type something."),
+			Choices: choices("Red", "Green", "Blue", "Type something."), Cursor: 1, Question: "Which colour do you prefer?",
 			Actions: []string{"choose", "text", "next"}, Exits: chat}},
 		{"Claude's review by the record", claude, review, colourFruits, agents.DialogRead{
 			Steps: []agents.ReadStep{{Label: "Which colour do you prefer?", Answered: yes},
-				{Label: "Which fruits do you like?", Answered: yes}, {Label: "Submit"}}, Step: 3,
+				{Label: "Which fruits do you like?", Answered: yes}, {Label: "Submit"}}, Step: 3, Cursor: 1, Review: true,
 			Actions: []string{"back", "submit", "go"}, Closing: []string{"submit"}, Exits: review.Rows[1:]}},
 		{"agy's fruits by the read", agy, agyFruits, nil, agents.DialogRead{
 			Steps: []agents.ReadStep{{}, {Answered: no}}, Step: 2, Choices: []agents.ReadChoice{
 				{Digit: 1, Label: "Apple", Row: agyFruits.Rows[0].Row}, {Digit: 2, Label: "Banana", Row: agyFruits.Rows[1].Row},
 				{Digit: 3, Label: "Cherry", Row: agyFruits.Rows[2].Row},
-				{Digit: 4, Label: "Write-in...", Free: true, Row: agyFruits.Rows[3].Row}}, Multi: true,
-			Actions: []string{"choose", "text", "back", "submit", "go"}, Closing: []string{"text", "submit"}}},
+				{Digit: 4, Label: "Write-in...", Free: true, Row: agyFruits.Rows[3].Row}}, Multi: true, Cursor: 1,
+			Question: "Which fruits do you like?",
+			Actions:  []string{"choose", "text", "back", "submit", "go"}, Closing: []string{"text", "submit"}}},
 	} {
 		if got := agents.QuestionRead(c.f, c.seen, c.asked, true); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: QuestionRead =\n%+v\nwant\n%+v", c.name, got, c.want)
@@ -262,6 +265,35 @@ func TestQuestionRead(t *testing.T) {
 	}
 	if len(review.Rows) != 2 || review.Rows[1].Label != "Cancel" {
 		t.Errorf("precondition: Claude's review rows %+v, want Submit answers and Cancel", review.Rows)
+	}
+}
+
+// The read's cursor and own text by table on captures: the cursor is the digit of the numbered row the kind's glyph
+// marks (Claude's ❯, agy's >), none where the mark is on no numbered row (Claude's `Submit`) or the kind draws it in
+// colour alone (OpenCode); typed is the free row's own text and open whether its box is open (agy's `Your answer:`).
+func TestQuestionReadCursor(t *testing.T) {
+	for _, c := range []struct {
+		kind, capture string
+		cursor        int
+		typed         string
+		open          bool
+	}{
+		{"claude", "claude-keys-0-open.txt", 1, "", false},
+		{"claude", "claude-actnext-3-next-down.txt", 2, "", false},
+		{"claude", "claude-addtext-4-typedKi.txt", 4, "Ki", false},
+		{"claude", "claude-digitmulti-3-down.txt", 0, "3Kiwi", false},
+		{"agy", "agy-writein-2-text.txt", 4, "Purple", true},
+		{"opencode", "opencode-keys-0-open.txt", 0, "", false},
+	} {
+		seen := capturedRead(t, c.kind, c.capture)
+		if len(seen.Rows) == 0 || seen.Review {
+			t.Fatalf("precondition: %s reads a question step with rows: %+v", c.capture, seen)
+		}
+		r := agents.QuestionRead(questionFacts(t, c.kind), seen, nil, true)
+		if r.Cursor != c.cursor || r.Typed != c.typed || r.Open != c.open {
+			t.Errorf("%s: read cursor %d typed %q open %v, want %d %q %v", c.capture, r.Cursor, r.Typed, r.Open, c.cursor,
+				c.typed, c.open)
+		}
 	}
 }
 

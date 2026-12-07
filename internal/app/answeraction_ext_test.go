@@ -49,7 +49,8 @@ func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 // choose when the step moves on (a single choice) or the row's tick changes (a multi-select; Up first off Claude's free
 // row), text when the step moves on (Claude's multi-select: the text, Down to Submit, Enter; agy's box: its digit, the
 // text, Enter), submit when the dialog closes (Claude: Down to Submit, Enter, Enter at the review), go when the step it
-// names shows (Left twice from Claude's review to the colour). A held record is proven on the screen before the action
+// names shows (Left twice from Claude's review to the colour). An action that carries the step it was pressed on walks
+// as one with none while the read shows that step. A held record is proven on the screen before the action
 // (the action takes it only then). OpenCode with custom answers off (a record that allows no own answer): the proof
 // places the frame with no free row, and choose 3 presses the last option's digit, a single question's and a
 // two-question call's multi-select alike.
@@ -72,8 +73,8 @@ func TestAnswerActionWalks(t *testing.T) {
 		reply      string
 		sent       string
 	}{
-		{"next, held", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-0-open.txt",
-			"claude-rightleft-1-right.txt"}, agents.QuestionAct{Name: agents.ActionNext},
+		{"next, held, pressed on the step shown", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-0-open.txt",
+			"claude-rightleft-1-right.txt"}, agents.QuestionAct{Name: agents.ActionNext, Step: 1},
 			"ANSWERED pj-rev (next: 1 keys)", "keys right"},
 		{"next, no record", "claude", nil, []string{"claude-rightleft-0-open.txt", "claude-rightleft-1-right.txt"},
 			agents.QuestionAct{Name: agents.ActionNext}, "ANSWERED pj-rev (next: 1 keys)", "keys right"},
@@ -172,8 +173,8 @@ func TestAnswerActionFact(t *testing.T) {
 // An action is refused before any key, nothing sent and nothing recorded: gone (the pane not blocked; a screen with
 // no question dialog its kind reads), no_text (a text where the screen takes none: Claude's review; the row's own rule:
 // a multi-select's bare text on hc), mismatch (an action the read does not take: back on the first question, go to the
-// step shown; a kind with no question reader; with no record, OpenCode's last option where custom answers are off, read
-// as its free row), worker (a text to a lane worker).
+// step shown; a choose pressed on another step than the read shows; a kind with no question reader; with no record,
+// OpenCode's last option where custom answers are off, read as its free row), worker (a text to a lane worker).
 func TestAnswerActionRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -197,6 +198,10 @@ func TestAnswerActionRefused(t *testing.T) {
 			frames: []string{"claude-rightleft-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionBack},
 			code: wire.AnswerMismatch, why: "answer: pj-rev's dialog does not take back on its screen now: nothing is " +
 				"sent (obor read pj-rev shows it)"},
+		{name: "pressed on another step", kind: "agy", agent: "pj-rev", frames: []string{"agy-multi-1-2.txt"},
+			act: agents.QuestionAct{Name: agents.ActionChoose, Digit: 1, Step: 1}, code: wire.AnswerMismatch,
+			why: "answer: pj-rev's dialog shows step 2, not step 1 where choose was pressed: nothing is sent " +
+				"(obor read pj-rev shows it)"},
 		{name: "a kind with no reader", kind: "codex", agent: "pj-rev", screen: "codex-hc-question.txt",
 			act: agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}, code: wire.AnswerMismatch,
 			why: "answer: pj-rev's kind (codex) reads no question dialog: nothing is sent (obor answer pj-rev <key>… " +

@@ -125,28 +125,32 @@ func walkBusy(agent string) error {
 }
 
 // actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys); choose with an option
-// row's digit 1-9; text with a text of one line (a newline would submit the dialog early); go with a step, 1 or more;
-// next, back and submit with none of them. Only go takes a step.
+// row's digit 1-9; text with a text of one line (a newline would submit the dialog early); go with a step, 1 or more,
+// the step to walk to; next, back and submit with no digit and no text. Choose, text, next, back and submit may carry
+// the step the keys face showed when pressed (0: none said), never a negative one.
 func actionArgs(c wire.AnswerReq) error {
 	switch {
 	case len(c.Keys) > 0:
 		return errors.New("answer: an action goes alone, with no keys")
 	case c.Action == agents.ActionChoose:
-		if c.Digit < 1 || c.Digit > 9 || c.Text != "" || c.Step != 0 {
-			return errors.New("answer: choose takes an option's digit, 1-9, and no text and no step")
+		if c.Digit < 1 || c.Digit > 9 || c.Text != "" || c.Step < 0 {
+			return errors.New("answer: choose takes an option's digit, 1-9, no text, and the step it was pressed on " +
+				"(1 or more) or none")
 		}
 	case c.Action == agents.ActionText:
-		if c.Digit != 0 || c.Step != 0 || strings.TrimSpace(c.Text) == "" ||
+		if c.Digit != 0 || c.Step < 0 || strings.TrimSpace(c.Text) == "" ||
 			strings.IndexFunc(c.Text, unicode.IsControl) >= 0 {
-			return errors.New("answer: text takes one line of text, no digit and no step")
+			return errors.New("answer: text takes one line of text, no digit, and the step it was pressed on " +
+				"(1 or more) or none")
 		}
 	case c.Action == agents.ActionGo:
 		if c.Step < 1 || c.Digit != 0 || c.Text != "" {
 			return errors.New("answer: go takes a step, 1 or more, and no digit and no text")
 		}
 	case c.Action == agents.ActionNext || c.Action == agents.ActionBack || c.Action == agents.ActionSubmit:
-		if c.Digit != 0 || c.Text != "" || c.Step != 0 {
-			return fmt.Errorf("answer: %s takes no digit, no text and no step", c.Action)
+		if c.Digit != 0 || c.Text != "" || c.Step < 0 {
+			return fmt.Errorf("answer: %s takes no digit, no text, and the step it was pressed on (1 or more) or none",
+				c.Action)
 		}
 	default:
 		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit, go)", c.Action)
@@ -173,19 +177,19 @@ func answerKeys(keys []string, text string) error {
 // dialog's type, the one its note names or else the one its kind's rule finds on its screen, must take a text by its
 // kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
 // under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why. A text
-// with no key before it (bare) goes only to a kind with no question reader (Codex): a kind that reads its question
-// dialog takes its own answer as the text action, which opens the free row where the kind needs it.
+// with no key before it (bare) goes only where wire.BareText allows it (a kind with no question reader, Codex), refused
+// first with the text action's words.
 func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane port.Pane,
 	screen func() (string, error)) error {
 	var k agents.Kind
 	if found, ok := cfg.Kinds().Lookup(pane.Agent); ok {
 		k = found
 	}
-	if bare && k != nil && k.Caps().QuestionCall {
+	if bare && !wire.BareText(k) {
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: an own answer "+
 			"goes as the text action (obor answer %s text \"<text>\"); nothing is sent", agent, Dash(pane.Agent), agent))
 	}
-	d, facts := wire.DialogAnswer(class, k, pane.Note, screen)
+	d, facts := wire.DialogAnswer(class, k, pane.Note, screen, bare)
 	switch {
 	case d.Type == "":
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's terminal names no dialog type (note %q) and its "+

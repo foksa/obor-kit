@@ -362,7 +362,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		failingStatus = true
 		return true
 	}
-	nudged := false // this poll follows an answer to the agent: its screen goes even unchanged
+	nudged := false // this poll follows an answer to the agent: its status and its screen go even unchanged
 	for {
 		// Taken before the poll's reads: an answer during them nudges the next poll at once.
 		answered := s.answered.after(p.Root, agent)
@@ -400,7 +400,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 					// serve's question, when the same frame shows one of its questions
 					row.Question = questionOf(read, row.Name, answerScreen)
 				}
-				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
+				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus || nudged) {
 					if !writeEvent(w, fl, "status", row) {
 						return
 					}
@@ -429,9 +429,9 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 
 // answerNudge is the agent streams' read at once after an answer obor web took (Server.control): a stream takes
 // after's channel before each poll, and nudge closes the channels of the answered agent's streams, so each polls
-// again at once and sends its screen even unchanged. The forced screen may reach the page before or after serve's
-// reply; the page's Answer panel counts screen events from the press, so a press waits for this screen and not for one
-// after the reply; the poll interval stays the stream's own.
+// again at once and sends its status and its screen even unchanged. The forced events may reach the page before or
+// after serve's reply; the page's Answer panel counts events from the press, so a press waits for this poll's and not
+// for one after the reply; the poll interval stays the stream's own.
 type answerNudge struct {
 	mu   sync.Mutex
 	wait map[string]chan struct{} // by project root and agent: closed at the next answer to that agent
