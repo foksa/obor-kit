@@ -35,3 +35,30 @@ test("Terminal: the step's frame is painted; Down on the key bar is serve's term
   await expect.poll(() => got.at(-1) ?? "", { message: "the repaint: the highlight on Green" }).toContain("❯ 2. Green");
   expect((await record(request, s)).step, "the script moved by the key").toBe(1);
 });
+
+test("Terminal with Fit off (a fresh browser): a box smaller than the pane scrolls inside, both ways, and the page does not", async ({ page, request }) => {
+  await page.setViewportSize({ width: 320, height: 560 });
+  const s = await scripted(request, "follow");
+  await open(page, s, "term");
+  const view = page.locator(".term-view");
+  await expect(view).toHaveAttribute("data-state", "live");
+  await expect(page.getByRole("button", { name: "Fit", exact: true })).toHaveAttribute("aria-pressed", "false");
+  const box = view.locator(".scroll");
+  await expect.poll(() => box.evaluate((el) => ({ down: el.scrollHeight > el.clientHeight, across: el.scrollWidth > el.clientWidth })),
+    { message: "the pane's own rows and columns overflow the box both ways" }).toEqual({ down: true, across: true });
+
+  await box.evaluate((el) => {
+    el.scrollTop = 120;
+    el.scrollLeft = 120;
+  });
+  const inside = await box.evaluate((el) => ({ top: el.scrollTop, left: el.scrollLeft }));
+  expect(inside.top, "the box scrolls down").toBeGreaterThan(0);
+  expect(inside.left, "the box scrolls sideways").toBeGreaterThan(0);
+
+  await page.evaluate(() => window.scrollTo(200, 200));
+  const pageScroll = await page.evaluate(() => {
+    const d = document.scrollingElement!;
+    return { overflowDown: d.scrollHeight - d.clientHeight, overflowAcross: d.scrollWidth - d.clientWidth, x: scrollX, y: scrollY };
+  });
+  expect(pageScroll, "the page never scrolls").toEqual({ overflowDown: 0, overflowAcross: 0, x: 0, y: 0 });
+});

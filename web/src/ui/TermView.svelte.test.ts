@@ -158,8 +158,13 @@ async function fitView(touch = false, init: Partial<Props> = {}) {
   return { target, props, box, sock: socks[0], resize, rotate, fit: () => button(target, "Fit")! };
 }
 
-// fitOn is fitView with obor web saying the terminal can and the first paint served: Fit, on by default, at 44×20.
+// fitKey is where the view keeps the owner's Fit in this browser ("on" or "off"; none: off).
+const fitKey = "obor.term.fit";
+
+// fitOn is fitView in a browser whose owner turned Fit on before, with obor web saying the terminal can and the first
+// paint served: Fit on at 44×20.
 async function fitOn() {
+  localStorage.setItem(fitKey, "on");
   const v = await fitView();
   v.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
   firstPaint(v.sock);
@@ -167,6 +172,16 @@ async function fitOn() {
   expect(v.sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
   expect(v.fit().getAttribute("aria-pressed")).toBe("true");
   return v;
+}
+
+// reopen closes the mounted view and opens a new one in the same browser (its storage kept): fitView again.
+async function reopen() {
+  cleanup?.();
+  cleanup = undefined;
+  terms.length = 0;
+  socks.length = 0;
+  observers.length = 0;
+  return fitView();
 }
 
 describe("TermView", () => {
@@ -476,15 +491,43 @@ describe("TermView", () => {
     expect(fit().getAttribute("aria-pressed")).toBe("false");
   });
 
-  test("Fit is on by default: the first paint fits the pane to the box; turned off, this browser keeps it off", async () => {
+  test("a fresh browser opens with Fit off and sends no fit, not at the first paint nor on a rotation", async () => {
+    expect(localStorage.getItem(fitKey), "a browser that never turned Fit on").toBeNull();
+    const { sock, fit, rotate } = await fitView();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    firstPaint(sock);
+    await step();
+    expect(fit().disabled, "the terminal can: Fit is the owner's to turn on").toBe(false);
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+    rotate(30, 40);
+    await new Promise((r) => setTimeout(r, 300));
+    expect(sock.texts(), "no fit sent").toEqual([]);
+  });
+
+  test("Fit turned on is kept in this browser: the next view fits the pane at its first paint", async () => {
+    const { sock, fit } = await fitView();
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    firstPaint(sock);
+    await step();
+    expect(sock.texts(), "off before the owner's toggle").toEqual([]);
+    fit().click();
+    await step();
+    expect(sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}']);
+    const again = await reopen();
+    again.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
+    expect(again.sock.texts(), "not before the first paint").toEqual([]);
+    firstPaint(again.sock);
+    await step();
+    expect(again.sock.texts(), "the owner's on is restored").toEqual(['{"type":"fit","cols":44,"rows":20}']);
+    expect(again.fit().getAttribute("aria-pressed")).toBe("true");
+  });
+
+  test("Fit turned off is kept in this browser: the next view sends no fit", async () => {
     const { sock, fit } = await fitOn();
     fit().click();
     await step();
     expect(sock.texts().at(-1)).toBe('{"type":"unfit"}');
-    cleanup?.();
-    cleanup = undefined;
-    socks.length = 0;
-    const again = await fitView();
+    const again = await reopen();
     again.sock.serve(JSON.stringify({ type: "fit", can: true, on: false, note: "line" }));
     firstPaint(again.sock);
     await step();
@@ -563,12 +606,13 @@ describe("TermView", () => {
   });
 
   test("a view opened on a pane another screen already fitted shows Restore from its first message and fits nothing", async () => {
+    localStorage.setItem(fitKey, "on");
     const { target, sock, fit } = await fitView();
     expect(target.querySelector(".fit-held"), "before obor web's first message").toBeNull();
     sock.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 44, rows: 30, note: "line" }));
     firstPaint(sock);
     await step();
-    expect(sock.texts(), "the owner's default Fit does not take the pane over").toEqual([]);
+    expect(sock.texts(), "the Fit the owner left on does not take the pane over").toEqual([]);
     expect(fit().getAttribute("aria-pressed")).toBe("false");
     expect(target.querySelector(".fit-held .muted")?.textContent).toBe("Fitted to another screen (44×30)");
     button(target, "Restore")!.click();
