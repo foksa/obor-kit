@@ -282,9 +282,8 @@ func enterOnlyOf(read view.Rows) bool {
 
 // questionOf is the question a stream's blocked row carries (nil: none): the one serve holds for agent (its status
 // entry's, wire.AgentStatus.Question, set only while the pane is blocked and serve's screen read proved it), when the
-// kind serve names for agent can walk
-// it (agents.QuestionWalkable: a case its facts do not cover is not offered) and reads the screen screen reads (read
-// only then, nil: none is read) as one of its questions (agents.QuestionShown), or as its last step when that step's
+// kind serve names for agent reads the screen screen reads (read only then, nil: none is read) as one of its
+// questions (agents.QuestionShown), or as its last step when that step's
 // review lines name its question texts (agents.ReviewNames) or serve proved one of its question steps on the screen
 // while the pane is blocked this time (wire.AgentStatus.QuestionShown): a read that shows another dialog, none, or a
 // last step nothing ties to it carries no question (a stale record stays off the page).
@@ -297,7 +296,7 @@ func questionOf(read view.Rows, agent string, screen func() (string, error)) *Ro
 		}
 	}
 	k, ok := kindOf(read, agent)
-	if held == nil || !ok || screen == nil || !agents.QuestionWalkable(k.Caps().Dialog.Question, held.Asked()) {
+	if held == nil || !ok || screen == nil {
 		return nil
 	}
 	text, err := screen()

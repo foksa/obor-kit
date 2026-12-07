@@ -299,7 +299,7 @@ func ticked(seen agents.ScreenQuestion) bool {
 }
 
 // Every read of every capture places its rows: each numbered row's and exit row's Row is the screen row that draws its
-// number and label; a dialog drawn a row lower is the same read for the walk (KeyTook), its places aside.
+// number and label.
 func TestQuestionRowsPlaced(t *testing.T) {
 	dir := filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
 	files, err := filepath.Glob(filepath.Join(dir, "*.txt"))
@@ -330,15 +330,6 @@ func TestQuestionRowsPlaced(t *testing.T) {
 	}
 	if reads < 150 {
 		t.Fatalf("precondition: %d captures read as a question, want the probes' 150 or more", reads)
-	}
-	open := capturedRead(t, "claude", "claude-keys-0-open.txt")
-	lower := open
-	lower.Rows = append([]agents.QuestionRow(nil), open.Rows...)
-	for i := range lower.Rows {
-		lower.Rows[i].Row++
-	}
-	if agents.KeyTook(open, lower, colourFruits, 0, agents.KeyAction{Key: "2"}) {
-		t.Error("KeyTook: the same read drawn a row lower took the key")
 	}
 }
 
@@ -530,18 +521,18 @@ func noOwn(asked []agents.AskedQuestion) []agents.AskedQuestion {
 }
 
 // OpenCode with custom answers off, a single question: the reader reads the last option, Blue, as the free row holding
-// its label. With a record that allows no own answer, the one match places it (the proof's QuestionShown, the agree
-// rule) and every consumer reads it alike: the row's read lists Blue as a choice (no free row) and offers no text,
-// choose 3 and the form's third option press 3, an own text names nothing. A record that allows an own answer does not
-// match the frame; with no record the read stays as read and choose refuses the reader's free row.
+// its label. With a record that allows no own answer, the one match places it (the proof's QuestionShown) and every
+// consumer reads it alike: the row's read lists Blue as a choice (no free row) and offers no text, choose 3 presses 3,
+// an own text names nothing. A record that allows an own answer does not match the frame; with no record the read
+// stays as read and choose refuses the reader's free row.
 func TestCustomAnswersOffSingle(t *testing.T) {
 	f, seen := questionFacts(t, "opencode"), ownOff(t, "opencode-textone-0-open.txt")
 	if len(seen.Rows) != 3 || seen.Free != 3 || seen.Typed != "Blue" {
 		t.Fatalf("precondition: the reader reads Blue as the free row holding its label: %+v", seen)
 	}
 	one := noOwn(colourOnly)
-	if got := agents.QuestionShown(seen, one); got != 0 || !agents.QuestionAgrees(seen, one) {
-		t.Errorf("proof: QuestionShown = %d, agrees %v; want 0, true", got, agents.QuestionAgrees(seen, one))
+	if got := agents.QuestionShown(seen, one); got != 0 {
+		t.Errorf("proof: QuestionShown = %d, want 0", got)
 	}
 	if got := agents.QuestionShown(seen, colourOnly); got != -1 {
 		t.Errorf("a record with an own answer: QuestionShown = %d, want -1 (its frame has a free row)", got)
@@ -558,21 +549,15 @@ func TestCustomAnswersOffSingle(t *testing.T) {
 	if key, ok := agents.ActionKey(f, seen, one, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}); ok {
 		t.Errorf("action: text names %v, want none (no own answer)", key)
 	}
-	if key, ok := agents.NextKey(f, seen, one, []agents.QuestionAnswer{{Options: []int{2}}}, 0); !ok || key.Key != "3" {
-		t.Errorf("form: Blue names %v (ok %v), want 3", key, ok)
-	}
-	if key, ok := agents.NextKey(f, seen, one, []agents.QuestionAnswer{{Text: "Kiwi"}}, 0); ok {
-		t.Errorf("form: an own text names %v, want none", key)
-	}
 	if key, ok := agents.ActionKey(f, seen, nil, choose3); ok {
 		t.Errorf("no record: choose 3 names %v, want none (the reader's free row)", key)
 	}
 }
 
 // OpenCode with custom answers off, a two-question call (a single choice, then a multi-select): the one match places
-// each step by the record that allows no own answer. The first question agrees untouched; on the multi-select the row's
-// read lists Cherry as a ticked choice (no free row), choose 3 presses 3, and the form with its ticks right leaves by
-// Tab (no free row to check). The ordinary frame with its free row is placed as before by a record with an own answer,
+// each step by the record that allows no own answer, the first question and the multi-select; on the multi-select the
+// row's read lists Cherry as a ticked choice (no free row), choose 3 presses 3, and next leaves by Tab (no free row to
+// check). The ordinary frame with its free row is placed as before by a record with an own answer,
 // and not by one without (fail closed).
 func TestCustomAnswersOffMultiAndTwoQuestions(t *testing.T) {
 	f, both := questionFacts(t, "opencode"), noOwn(colourFruits)
@@ -581,8 +566,9 @@ func TestCustomAnswersOffMultiAndTwoQuestions(t *testing.T) {
 	if len(fruits.Rows) != 3 || !fruits.Multi || len(ticked.Rows) != 3 || !ticked.Rows[0].Ticked || !ticked.Rows[2].Ticked {
 		t.Fatalf("precondition: the fruits' three boxes, Apple and Cherry ticked on the third: %+v / %+v", fruits, ticked)
 	}
-	if !agents.QuestionAgrees(open, both) || agents.QuestionShown(fruits, both) != 1 || agents.QuestionShown(ticked, both) != 1 {
-		t.Errorf("proof: agrees %v on the colour, fruits at %d and %d; want true, 1, 1", agents.QuestionAgrees(open, both),
+	if agents.QuestionShown(open, both) != 0 || agents.QuestionShown(fruits, both) != 1 ||
+		agents.QuestionShown(ticked, both) != 1 {
+		t.Errorf("proof: the colour at %d, fruits at %d and %d; want 0, 1, 1", agents.QuestionShown(open, both),
 			agents.QuestionShown(fruits, both), agents.QuestionShown(ticked, both))
 	}
 	r := agents.QuestionRead(f, ticked, both, true)
@@ -594,12 +580,8 @@ func TestCustomAnswersOffMultiAndTwoQuestions(t *testing.T) {
 		key.Key != "3" {
 		t.Errorf("action: choose 3 names %v (ok %v), want 3", key, ok)
 	}
-	answers := []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}}}
-	if key, ok := agents.NextKey(f, open, both, answers, 0); !ok || key.Key != "2" {
-		t.Errorf("form: Green names %v (ok %v), want 2", key, ok)
-	}
-	if key, ok := agents.NextKey(f, ticked, both, answers, 1); !ok || key.Key != "tab" {
-		t.Errorf("form: the ticks right names %v (ok %v), want tab", key, ok)
+	if key, ok := agents.ActionKey(f, ticked, both, agents.QuestionAct{Name: agents.ActionNext}); !ok || key.Key != "tab" {
+		t.Errorf("action: next with the ticks right names %v (ok %v), want tab", key, ok)
 	}
 	ordinary := capturedRead(t, "opencode", "opencode-act-0-open.txt")
 	if got := agents.QuestionShown(ordinary, colourFruits); got != 0 || !agents.QuestionRead(f, ordinary, colourFruits, true).Choices[3].Free {

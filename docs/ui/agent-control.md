@@ -850,9 +850,11 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
   - `web/src/client/types.ts`: `RowQuestion` loses `start`.
   - serve: `internal/app/answerquestion.go` loses the `{question, answers}` request and its walk (`agents.NextKey` in
     `internal/agents/questionkeys.go` and what only it uses), keeping the action walks;
-    `internal/web/rows.go` and serve's start rule lose `start`; the wire and `obor answer`'s CLI lose the answers
-    form. Tests: the form's rig and walk rows go; the action rows stay.
-  - `web/e2e/form.spec.ts`: gone; `partial.spec.ts` and `question.spec.ts` keep only their keys face cases.
+    `internal/web/rows.go` loses `start` and the walkable check, and the start rule (`agents.QuestionAgrees`) goes;
+    the wire loses the answers form (`obor answer` takes keys and actions only). Tests: the form's rig and walk rows
+    go, and the live rule rows; the action rows stay, with a digit-first own text per kind and agy's multi-select
+    asked first.
+  - `web/e2e/form.spec.ts`, `partial.spec.ts` and `question.spec.ts`: gone (every case a form case).
 - `web/src/lib/console.ts`: `controlOf` gives the Answer panel on `blocked`, as for any dialog; the free row as a
   button that opens a box and presses its digit goes; KEYPAD gains Tab.
 - `web/src/client/types.ts`: `RowDialog` gains `read: {steps, step, choices, actions,
@@ -933,9 +935,9 @@ No new page colour: amber is `--wait`, the selected choice `--accent`; one size 
 - **N12 The agent's question, as words for the keys face.** Serve holds the question an agent asked through its own
   tool, as its hook or plugin posts it (`docs/research/question-hooks.md`: Claude `PreToolUse` on `AskUserQuestion`,
   OpenCode's `execute.before` on `question`, agy's `ask_question`), keyed by agent and the CLI's call id. The hook
-  posts and exits; the dialog draws in the terminal. Serve keeps its held questions in one state file (mode 0600,
-  written at each hold and clear, read at start), so a serve restart does not lose a question that is still up.
-  `AgentRow` gains `question: {id, questions: [{header, question, options: [{label, description}], multi, own}]}`, on
+  posts and exits; the dialog draws in the terminal. Serve keeps its held questions in memory only (no state file): a
+  restarted serve holds none, and the keys face still answers a question that is up from the screen's read.
+  `AgentRow` gains `question: {id, questions: [{header, question, options: [{label, description}], multi}]}`, on
   the row while serve holds the record, the pane is `blocked`, and the screen shows one of its questions or its last
   step (a screen that shows another dialog carries none). The page reads it only for words: the descriptions under
   the keys face's choices, the headers on its steps, and its id as the dialog's key. Nothing is sent from it.

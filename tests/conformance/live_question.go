@@ -221,12 +221,14 @@ func (q *qrun) open(prompt string) (seen, bool, error) {
 
 // replyRE is the reply's mark Q<n>A and the answer token after it (its parts joined by hyphens).
 func replyRE(n int) *regexp.Regexp {
-	return regexp.MustCompile(fmt.Sprintf(`Q%dA[- ]?([A-Z0-9]{3,}(?:-[A-Z0-9+]+)*)`, n))
+	return regexp.MustCompile(fmt.Sprintf(`Q%dA[-,\s]*([A-Z0-9]{3,}(?:-[A-Z0-9+]+)*)`, n))
 }
 
 // replied is the answer the turn's reply names (the text after Q<n>A) and the fact saying so, read off the whole visible
 // screen (a tall pane, hc's, holds it above the last 30 lines) for up to 30 s: the answer token, or "" when no reply
-// named one. A hyphen or a space after the mark (a model's Q1A-GREEN, OpenCode's Q2A PURPLE) is let through.
+// named one. A hyphen, a comma, spaces or a line break after the mark (a model's Q1A-GREEN or Q1A,GREEN, OpenCode's
+// Q2A PURPLE, Claude's Q1A with the answer on the next row) are let through; the prompt's own `Q1A, then` is no
+// answer (the token is capitals).
 func (q *qrun) replied(n int) (string, string) {
 	re := replyRE(n)
 	var m [][]string
@@ -401,24 +403,6 @@ func (q *qrun) runRows(prefix string) {
 		}
 		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
 	}
-	for _, r := range ruleRows {
-		if r.kind != q.kind || !rowNamed(r.id) {
-			continue
-		}
-		f := q.k.Caps().Dialog.Question
-		if r.bare && f.MultiTextBare && q.pt.name == "hc" {
-			report("SKIP", r.id, prefix+"hc types text only with Enter: a multi-select's own text goes in bare", qstPlan)
-			continue
-		}
-		n := q.next()
-		r.probe = q.capName(r.probe)
-		facts, seen := q.ruleWalk(r, n)
-		status, why := walkVerdict(seen, r.want)
-		if why != "" {
-			facts = append(facts, why)
-		}
-		report(status, r.id, prefix+strings.Join(facts, "; "), qstPlan)
-	}
 	for _, r := range actRows {
 		if r.kind != q.kind || !rowNamed(r.id) {
 			continue
@@ -443,15 +427,9 @@ func (q *qrun) capName(probe string) string {
 	return probe + "-" + q.pt.name
 }
 
-// rowsNamed: QUESTION_ROWS names a key walk, a rule walk or an action walk of q's kind (their agent starts with the
-// recording hook).
+// rowsNamed: QUESTION_ROWS names a key walk or an action walk of q's kind (their agent starts with the recording hook).
 func (q *qrun) rowsNamed() bool {
 	for _, r := range walkRows {
-		if r.kind == q.kind && rowNamed(r.id) {
-			return true
-		}
-	}
-	for _, r := range ruleRows {
 		if r.kind == q.kind && rowNamed(r.id) {
 			return true
 		}
@@ -474,176 +452,10 @@ func rowNamed(id string) bool {
 var actAsked = map[string][]agents.AskedQuestion{"upfree": colourFruits[:1], "rightleft": colourFruits, "tableft": colourFruits,
 	"left": colourFruits}
 
-// ruleRow is one walk by the answer rule (agents.NextKey) rather than fixed steps: the check id, the kind and probe
-// (captures <kind>-<probe>-…), the prompt for reply number n, the questions it asks and the answers to give, whether a
-// multi-select's own text is among them (bare: Claude types it without Enter, which hc cannot), and the answer the reply
-// must name.
-type ruleRow struct {
-	id, kind, probe string
-	prompt          func(n int) string
-	asked           []agents.AskedQuestion
-	answers         []agents.QuestionAnswer
-	bare            bool
-	want            string
-}
-
-// colourFruits are twoQuestions' questions as the agree rule compares them.
+// colourFruits are twoQuestions' questions as the question match compares them (agents.QuestionShown).
 var colourFruits = []agents.AskedQuestion{
 	{Question: "Which colour do you prefer?", Labels: []string{"Red", "Green", "Blue"}},
 	{Question: "Which fruits do you like?", Labels: []string{"Apple", "Banana", "Cherry"}, Multi: true},
-}
-
-// ruleRows are the walks by the rule, per kind: two questions, an own text in the multi-select where the kind takes one
-// there and in the single choice (the one an Enter-only terminal can send for Claude), and agy's multi-select asked first
-// (left by Right).
-var ruleRows = []ruleRow{
-	{id: "QST-claude-rule", kind: "claude", probe: "rule", asked: colourFruits, bare: true,
-		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
-		answers: []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}},
-		want:    "GREEN-APPLE+CHERRY+KIWI"},
-	{id: "QST-claude-ruletext", kind: "claude", probe: "ruletext", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
-		want:    "PURPLE-APPLE+CHERRY"},
-	{id: "QST-opencode-rule", kind: "opencode", probe: "rule", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
-		answers: []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}, Text: "Kiwi"}},
-		want:    "GREEN-APPLE+CHERRY+KIWI"},
-	{id: "QST-opencode-ruletext", kind: "opencode", probe: "ruletext", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
-		want:    "PURPLE-APPLE+CHERRY"},
-	{id: "QST-agy-rule", kind: "agy", probe: "rule", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "Purple"}, {Options: []int{0, 2}}},
-		want:    "PURPLE-APPLE+CHERRY"},
-	// an own text whose first character is a digit, per kind: it lands whole (a digit typed alone chooses)
-	{id: "QST-claude-ruledigit", kind: "claude", probe: "ruledigit", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
-		want:    "2TONE-APPLE+CHERRY"},
-	{id: "QST-opencode-ruledigit", kind: "opencode", probe: "ruledigit", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("question", "multiple: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
-		want:    "2TONE-APPLE+CHERRY"},
-	{id: "QST-agy-ruledigit", kind: "agy", probe: "ruledigit", asked: colourFruits,
-		prompt:  func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) },
-		answers: []agents.QuestionAnswer{{Text: "2Tone"}, {Options: []int{0, 2}}},
-		want:    "2TONE-APPLE+CHERRY"},
-	{id: "QST-agy-rulefirst", kind: "agy", probe: "rulefirst", asked: []agents.AskedQuestion{colourFruits[1], colourFruits[0]},
-		prompt:  func(n int) string { return fruitsFirst("ask_question", "is_multi_select: true", n) },
-		answers: []agents.QuestionAnswer{{Options: []int{0, 2}}, {Options: []int{1}}},
-		want:    "GREEN-APPLE+CHERRY"},
-}
-
-// ruleWalk opens r's dialog with its prompt and answers it by the rule as serve's walk does: the screen must show the
-// first question untouched (agents.QuestionAgrees); then per action, the rule on the last read (agents.NextKey), the
-// action sent, and reads every 150 ms until it took (agents.KeyTook; up to 5 s, serve's bound is 2 s: each fact names
-// the time it took) or the dialog closed. Never the same action twice on one read. Screens are saved as
-// <kind>-<probe>-<n>-<action>.txt, and the screen at the end as <kind>-<probe>-end.txt when no reply names an
-// answer. The facts and the walkSeen as walk's (Steps: the actions sent).
-func (q *qrun) ruleWalk(r ruleRow, n int) ([]string, walkSeen) {
-	var seen walkSeen
-	s, up, err := q.open(r.prompt(n))
-	if err != nil {
-		seen.Refused = err.Error()
-		return []string{"the prompt was refused: " + err.Error()}, seen
-	}
-	if !up {
-		q.turnEnd(60 * time.Second)
-		kept, valid := q.keep(r.probe)
-		seen.Payloads = valid
-		return []string{"no dialog came up (" + tail(q.screen(), 4) + ")", "payloads: " + orNone(strings.Join(kept, ", "))}, seen
-	}
-	seen.Dialog = true
-	facts := []string{fmt.Sprintf("dialog up, %s (%s)", s, q.shot(r.probe, "0-open", s.screen))}
-	f := q.k.Caps().Dialog.Question
-	read := func() (agents.ScreenQuestion, bool) {
-		text, err := q.pt.c.Screen(q.ctx(), q.pane, port.AnswerScreen)
-		if err != nil {
-			return agents.ScreenQuestion{}, false
-		}
-		return agents.QuestionOnScreen(q.k, text)
-	}
-	var cur agents.ScreenQuestion
-	agree := poll(5*time.Second, func() bool {
-		var ok bool
-		cur, ok = read()
-		return ok && agents.QuestionAgrees(cur, r.asked)
-	})
-	if !agree {
-		facts = append(facts, fmt.Sprintf("the screen does not show the first question untouched (read %+v)", cur))
-	}
-	for i, k := 0, 0; agree && k < 40; k++ {
-		act, ok := agents.NextKey(f, cur, r.asked, r.answers, i)
-		if q.pt.name == "hc" && act.Text != "" {
-			act.Enter = true // hc types text only with Enter, as serve's walk sends it there
-		}
-		if !ok {
-			facts = append(facts, fmt.Sprintf("no action at question %d on the read %+v", i, cur))
-			break
-		}
-		label := fmt.Sprintf("%d-%s", k+1, strings.NewReplacer("(", "", ")", "", "+", "-").Replace(act.String()))
-		if act.Key != "" {
-			err = q.pt.c.SendKeys(q.ctx(), q.pane, act.Key)
-		} else {
-			err = q.pt.c.Write(q.ctx(), q.pane, act.Text, act.Enter)
-		}
-		if err != nil {
-			fact := fmt.Sprintf("%s: refused: %v", label, err)
-			seen.SendErrs = append(seen.SendErrs, fact)
-			facts = append(facts, fact)
-			break
-		}
-		seen.Steps = append(seen.Steps, act.String())
-		start := time.Now()
-		took, closed := false, false
-		for time.Since(start) < 5*time.Second && !took && !closed {
-			time.Sleep(150 * time.Millisecond)
-			next, ok := read()
-			switch {
-			case ok && agents.KeyTook(cur, next, r.asked, i, act):
-				if j := agents.QuestionShown(next, r.asked); j > i {
-					i = j
-				}
-				cur, took = next, true
-			case !ok && q.now().Status != "blocked":
-				closed = true
-			}
-		}
-		ms := time.Since(start).Milliseconds()
-		name := q.shot(r.probe, label, q.screen())
-		switch {
-		case closed:
-			facts = append(facts, fmt.Sprintf("%s: the dialog closed in %d ms (%s)", label, ms, name))
-			seen.ClosedAt = len(seen.Steps)
-		case took:
-			facts = append(facts, fmt.Sprintf("%s: took in %d ms, at question %d (%s)", label, ms, i, name))
-		default:
-			facts = append(facts, fmt.Sprintf("%s: no progress in 5 s (%s)", label, name))
-		}
-		if !took {
-			break
-		}
-	}
-	if seen.ClosedAt == 0 {
-		if err := q.pt.c.SendKeys(q.ctx(), q.pane, port.KeyEsc); err != nil {
-			facts = append(facts, "Escape refused: "+err.Error())
-		}
-		facts = append(facts, "dismissed with Escape")
-	}
-	q.turnEnd(120 * time.Second)
-	answer, said := q.replied(n)
-	if answer == "" {
-		said += " (" + q.shot(r.probe, "end", q.screen()) + ")"
-		if a, ok := q.transcriptReply(n); ok {
-			answer, said = a, said+"; the transcript's reply says "+a
-		}
-	}
-	seen.Answer = answer
-	kept, valid := q.keep(r.probe)
-	seen.Payloads = valid
-	return append(facts, said, "payloads: "+orNone(strings.Join(kept, ", "))), seen
 }
 
 // actRow is one walk by the keys face's actions as serve's engine runs them (agents.ActionKey, ActionTook, ActionEnd):
@@ -680,6 +492,10 @@ const actTyped = "typed"
 //   - addtext: Pur typed in the colour's row, then text ple (typed after it, with Enter: the colour is Purple and the
 //     dialog on the fruits), Apple, Ki typed in the fruits' row, then text wi (typed after it, then Down to `Submit` and
 //     Enter: the review), submit.
+//
+// Then each kind's own text whose first character is a digit (it lands whole: a digit typed alone chooses): Claude's
+// and OpenCode's actdigit (actDigitSeq); agy's actfirst, its multi-select asked first and left by next (Right), then
+// 2Tone as the last single choice's own text (its Enter submits the dialog).
 var actRows = []actRow{
 	{id: "QST-claude-act", kind: "claude", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
@@ -711,7 +527,20 @@ var actRows = []actRow{
 		want: "PURPLE-APPLE+KIWI", prompt: func(n int) string {
 			return twoQuestions("ask_question", "is_multi_select: true", n)
 		}},
+	{id: "QST-claude-actdigit", kind: "claude", probe: "actdigit", asked: colourFruits, acts: actDigitSeq,
+		want: "2TONE-APPLE+CHERRY", prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
+	{id: "QST-opencode-actdigit", kind: "opencode", probe: "actdigit", asked: colourFruits, acts: actDigitSeq,
+		want: "2TONE-APPLE+CHERRY", prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
+	{id: "QST-agy-actfirst", kind: "agy", probe: "actfirst", asked: []agents.AskedQuestion{colourFruits[1], colourFruits[0]},
+		acts: []agents.QuestionAct{{Name: agents.ActionChoose, Digit: 1}, {Name: agents.ActionChoose, Digit: 3},
+			{Name: agents.ActionNext}, {Name: agents.ActionText, Text: "2Tone"}},
+		want: "2TONE-APPLE+CHERRY", prompt: func(n int) string { return fruitsFirst("ask_question", "is_multi_select: true", n) }},
 }
+
+// actDigitSeq is the walk of twoQuestions with a digit-first own text: 2Tone as the colour's own answer (it moves on),
+// Apple and Cherry, then submit from the last question.
+var actDigitSeq = []agents.QuestionAct{{Name: agents.ActionText, Text: "2Tone"}, {Name: agents.ActionChoose, Digit: 1},
+	{Name: agents.ActionChoose, Digit: 3}, {Name: agents.ActionSubmit}}
 
 // actGoSeq is every kind's walk of twoQuestions with an own answer on the multi-select, a go and an unanswered refusal:
 // next past the colour unanswered, Apple, submit (refused unanswered: the colour reads no answer, Claude's by its tab,

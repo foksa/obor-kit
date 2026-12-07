@@ -37,7 +37,7 @@ type QuestionOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Asked is q's questions as the agree rule compares them with a screen's read (agents.QuestionAgrees): each one's text,
+// Asked is q's questions as the question match compares them with a screen's read (agents.QuestionShown): each one's text,
 // its options' labels, Multi and NoOwn, and its header (the keys face's step label); nil for a nil q.
 func (q *Question) Asked() []agents.AskedQuestion {
 	if q == nil {

@@ -20,7 +20,7 @@ const ownPlaceholder = "Type your own answer"
 // `Questions` sits the tab row when there are several (Tabs; its current tab drawn in colour alone: Step stays unknown), then
 // the title rows, then the numbered rows at the first one's indent (descriptions sit deeper), tick boxes `[ ]`/`[✓]` on
 // a multi-select. The free row is the last numbered row (OpenCode adds it last; a question that allows no own answer
-// has its last option there, and the agree rule's count tells that read apart), Typed its text unless it is the
+// has its last option there, and the question match's count tells that read apart), Typed its text unless it is the
 // placeholder `Type your own answer`. OpenCode draws its cursor in colour alone: Cursor stays 0.
 //
 // ok false for any other bottom, and for a question frame with no numbered row.

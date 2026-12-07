@@ -18,20 +18,13 @@ const (
 	MultiLeaveSubmit = "submit"
 )
 
-// The keys the answer rule names, as the terminals' send takes them (port's key names: port imports no kind).
+// The keys the action rule names, as the terminals' send takes them (port's key names: port imports no kind).
 const (
 	keyEnter = "enter"
 	keyTab   = "tab"
 	keyDown  = "down"
 	keyRight = "right"
 )
-
-// QuestionAnswer is the owner's answer to one asked question: the chosen options (0-based, in the asked order) and the
-// own answer's text ("": none). A single choice has one option or a text, a multi-select any options and a text.
-type QuestionAnswer struct {
-	Options []int  `json:"options"`
-	Text    string `json:"text"`
-}
 
 // KeyAction is one action of an answer walk: one key (Key, a port key name or a digit), or a text (Text) typed with
 // Enter after it when Enter is set. The zero action is none.
@@ -90,158 +83,6 @@ func shownAs(seen ScreenQuestion, asked []AskedQuestion) (int, ScreenQuestion) {
 		}
 	}
 	return found, as
-}
-
-// NextKey is the one answer rule, pure: on the kind's read of the screen (seen), the question the agent asked, the
-// owner's answers (one per question) and the index of the question being answered (len(asked): the dialog's last step,
-// every question done), the next action, by the kind's question facts f (FreeOpens, MultiLeave, LastStep,
-// MultiTextBare); ok false: none (the read is not question i, or shows a state the rule does not know, such as a text
-// the owner typed). Question i, as QuestionShown finds it and read as its dialog (a question that allows no own answer
-// has no free row and takes no own text):
-//   - a single choice with an option: that option's digit (and a multi-select's tick below), Up first on a kind whose
-//     free row takes typed text (not FreeOpens) while the cursor is on that row;
-//   - an own text (a single choice's, or a multi-select's once its ticks are right): where the free row opens by its
-//     digit (FreeOpens) the free row's digit while its box is closed and empty, the text into the open empty box
-//     (bare: Enter is the next action, once the screen shows the text; on herdr, text and Enter in one send let OpenCode
-//     carry the text into the next question), Enter while the open box holds the text; else the text typed (with Enter on a single choice, without on a
-//     multi-select whose own text goes in bare, MultiTextBare);
-//   - a multi-select: the lowest option row whose tick differs from the answer, then the own text as above, then left
-//     by MultiLeave: Tab; Enter on the last question and Right before it (where Enter submits the dialog, which then
-//     takes no own text before the last question); or Down until the cursor is on `Submit` and Enter there;
-//   - the last step (Review, i len(asked), a kind with LastStep): Enter, with the cursor on its first row when it draws
-//     rows (Claude's `1. Submit answers`).
-func NextKey(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, answers []QuestionAnswer, i int) (KeyAction, bool) {
-	j, seen := shownAs(seen, asked)
-	if len(answers) != len(asked) || i < 0 || i > len(asked) || j != i {
-		return KeyAction{}, false
-	}
-	if i == len(asked) {
-		if !f.LastStep || (len(seen.Rows) > 0 && seen.Cursor != 1) {
-			return KeyAction{}, false
-		}
-		return KeyAction{Key: keyEnter}, true
-	}
-	q, a := asked[i], answers[i]
-	if !q.Multi {
-		return singleKey(f, seen, q, a)
-	}
-	return multiKey(f, seen, q, a, i == len(asked)-1)
-}
-
-// QuestionWalkable: the kind's question facts f let NextKey answer asked: its options go in by digit (Digits), and every
-// multi-select has a way out (MultiLeave). A question it is not obor web's to answer: its row carries none.
-func QuestionWalkable(f DialogFacts, asked []AskedQuestion) bool {
-	if !f.Digits {
-		return false
-	}
-	for _, q := range asked {
-		if q.Multi && f.MultiLeave == "" {
-			return false
-		}
-	}
-	return true
-}
-
-// singleKey is NextKey on a single choice: its option's digit on an untouched read, or the own text's action.
-func singleKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAnswer) (KeyAction, bool) {
-	if a.Text != "" {
-		if len(a.Options) != 0 {
-			return KeyAction{}, false
-		}
-		return ownKey(f, seen, a.Text, true)
-	}
-	if len(a.Options) != 1 || a.Options[0] < 0 || a.Options[0] >= len(q.Labels) || seen.Typed != "" || seen.Open {
-		return KeyAction{}, false
-	}
-	return digitKey(f, seen, a.Options[0]+1), true
-}
-
-// digitKey is the key toward option row digit on seen: the digit, or Up first on a kind whose free row takes typed text
-// (not FreeOpens) while the cursor is on that row (a digit there is typed as text; live: QST-claude-upfree).
-func digitKey(f DialogFacts, seen ScreenQuestion, digit int) KeyAction {
-	if !f.FreeOpens && seen.Free != 0 && seen.Cursor == seen.Free {
-		return KeyAction{Key: keyUp}
-	}
-	return KeyAction{Key: strconv.Itoa(digit)}
-}
-
-// multiKey is NextKey on a multi-select: a tick to change, the own text, then the way out; last: it is the last question.
-func multiKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAnswer, last bool) (KeyAction, bool) {
-	want := map[int]bool{}
-	for _, o := range a.Options {
-		if o < 0 || o >= len(q.Labels) {
-			return KeyAction{}, false
-		}
-		want[o+1] = true
-	}
-	if !seen.Open {
-		for _, r := range seen.Rows[:len(q.Labels)] {
-			if r.Ticked != want[r.Digit] {
-				return digitKey(f, seen, r.Digit), true
-			}
-		}
-	}
-	freeTicked := len(seen.Rows) > len(q.Labels) && seen.Rows[len(q.Labels)].Ticked
-	switch {
-	case a.Text != "" && f.MultiLeave == MultiLeaveEnter && !last:
-		return KeyAction{}, false
-	case a.Text != "" && !typedIs(seen.Typed, a.Text):
-		return ownKey(f, seen, a.Text, false)
-	case a.Text != "" && seen.Open:
-		return KeyAction{Key: keyEnter}, true
-	case a.Text == "" && (seen.Typed != "" || seen.Open || freeTicked):
-		return KeyAction{}, false
-	}
-	switch f.MultiLeave {
-	case MultiLeaveTab:
-		return KeyAction{Key: keyTab}, true
-	case MultiLeaveEnter:
-		if !last {
-			return KeyAction{Key: keyRight}, true
-		}
-		return KeyAction{Key: keyEnter}, true
-	case MultiLeaveSubmit:
-		if seen.AtSubmit {
-			return KeyAction{Key: keyEnter}, true
-		}
-		if seen.Cursor > 0 {
-			return KeyAction{Key: keyDown}, true
-		}
-	}
-	return KeyAction{}, false
-}
-
-// ownKey is the action toward the own text on question i's read: the free row's digit, the text, or Enter (NextKey).
-// single: the question is a single choice (its text goes with Enter; a multi-select's bare when the kind's does).
-func ownKey(f DialogFacts, seen ScreenQuestion, text string, single bool) (KeyAction, bool) {
-	switch {
-	case seen.Free == 0:
-	case f.FreeOpens && !seen.Open && seen.Typed == "":
-		return KeyAction{Key: strconv.Itoa(seen.Free)}, true
-	case f.FreeOpens && seen.Open && seen.Typed == "":
-		return KeyAction{Text: text}, true
-	case f.FreeOpens && seen.Open && typedIs(seen.Typed, text):
-		return KeyAction{Key: keyEnter}, true
-	case !f.FreeOpens && seen.Typed == "" && !seen.Open:
-		return KeyAction{Text: text, Enter: single || !f.MultiTextBare}, true
-	}
-	return KeyAction{}, false
-}
-
-// KeyTook: the read cur, after act went out on the read prev of question i, shows that act took: the read shows
-// another question or the last step, or question i read otherwise than prev (the rows' screen places aside: a dialog
-// drawn a row lower took nothing), except, after a text with Enter, a read
-// that holds that text in the box state prev had (the text landed, its Enter not yet: an answer walk waits for more, so
-// it never names that Enter a second time). A read that shows no asked question (QuestionShown -1: a frame mid-draw,
-// or no dialog) took nothing: the walk asks the pane whether the dialog ended.
-func KeyTook(prev, cur ScreenQuestion, asked []AskedQuestion, i int, act KeyAction) bool {
-	switch j := QuestionShown(cur, asked); {
-	case j < 0:
-		return false
-	case j != i:
-		return true
-	}
-	return readMoved(prev, cur, act)
 }
 
 // readMoved: cur, a read of the same step as prev after act went out on prev, reads otherwise than prev (the rows'
