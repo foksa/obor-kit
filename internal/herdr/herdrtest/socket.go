@@ -26,7 +26,8 @@ import (
 // answers ping, session.snapshot, agent.list, agent.get, agent.wait, pane.list, pane.get, pane.process_info,
 // pane.wait_for_output, pane.layout and pane.read from F's panes, plays agent.prompt and agent.send_keys on them
 // (Pane.OnPrompt, Prompts, Draft, Submitted, OnEnter; a "fail-typed" prompt is typed, then its connection drops
-// unanswered; OnEnter "fail" refuses an Enter), pane.send_input, pane.send_keys, pane.rename, agent.rename,
+// unanswered; OnEnter "fail" refuses an Enter), pane.send_input, pane.send_text (Pane.Raw), pane.send_keys,
+// pane.scroll (Pane.Offset; no pane.scroll_changed, as herdr), pane.rename, agent.rename,
 // agent.start, pane.split, tab.create, tab.list and notification.show, and takes events.subscribe (a pane_id that F
 // has not is pane_not_found); every other method answers what Reply, Fail or Once scripted (a scripted failure comes
 // first, then a scripted answer).
@@ -841,9 +842,10 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 			}
 			time.Sleep(time.Millisecond)
 		}
-	case "pane.layout", "pane.read", "pane.send_input", "pane.send_keys", "pane.rename":
+	case "pane.layout", "pane.read", "pane.send_input", "pane.send_text", "pane.send_keys", "pane.rename", "pane.scroll":
 		var p struct {
 			Pane   string   `json:"pane_id"`
+			Offset int      `json:"offset_from_bottom"`
 			Text   string   `json:"text"`
 			Keys   []string `json:"keys"`
 			Label  *string  `json:"label"`
@@ -876,8 +878,12 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 				}
 				pane.sendKeys([]string{k})
 			}
+		case "pane.send_text":
+			pane.Raw = append(pane.Raw, p.Text)
 		case "pane.send_keys":
 			pane.sendKeys(p.Keys)
+		case "pane.scroll":
+			pane.Offset = p.Offset // herdr pushes no pane.scroll_changed for it
 		case "pane.rename":
 			pane.Label = ""
 			if p.Label != nil {

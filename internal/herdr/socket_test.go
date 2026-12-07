@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/herdr"
 	"obor/internal/herdr/herdrtest"
 	"obor/internal/project"
@@ -1260,78 +1261,115 @@ func TestSocketStyled(t *testing.T) {
 	}
 }
 
-// History is the recent read (with its ANSI codes) less the visible screen it ends with, cut to its last lines; the
-// recent read asks for those lines and the screen's. A long scrollback within the lines asked comes whole.
-func TestSocketHistory(t *testing.T) {
+// Scroll moves a pane with scrollback by pane.scroll (offset_from_bottom further back for a scroll up, nearer for one
+// down, kept within the scrollback, ScrollBottom to 0, nothing sent where it already is), and answers the offset; a full-screen agent (no
+// scrollback, an agent in the pane) gets the wheel (shellpane.Wheel at its middle row) by pane.send_text, and nothing
+// at ScrollBottom; a shell with no scrollback gets nothing.
+func TestSocketScroll(t *testing.T) {
 	t.Parallel()
 	f := fixture()
-	f.Pane("w1:p1").Scrollback = "\x1b[1mh1\x1b[0m\nh2\nh3\n"
-	f.Pane("w1:p1").Screen = "s1\ns2"
-	long := make([]string, 5000)
-	for i := range long {
-		long[i] = fmt.Sprintf("line %d", i)
+	for _, id := range []string{"w1:p1", "w1:p2", "w1:p3"} {
+		f.Pane(id).Rows = 20
 	}
-	f.Pane("w1:p3").Scrollback = strings.Join(long, "\n") + "\n"
-	f.Pane("w1:p3").Screen = "s1"
+	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 30)
+	f.Pane("w1:p1").Alt = true
+	f.Pane("w1:p1").Scrollback = "said 1\n"
 	srv := herdrtest.Serve(t, f)
 	c := srv.Client()
-
-	if h, err := c.History(ctx, "w1:p1", 2); err != nil || h != "h2\nh3" {
-		t.Errorf("History(2) = %q, %v; want the last 2 lines above the screen", h, err)
+	if f.Pane("w1:p1").Kind == "" || f.Pane("w1:p2").Kind != "" {
+		t.Fatal("the precondition: an agent in w1:p1, a shell in w1:p2")
 	}
-	var reads []string
-	for _, r := range srv.Requests() {
-		if r.Method == "pane.read" {
-			var v any
-			_ = json.Unmarshal(r.Params, &v)
-			b, _ := json.Marshal(v)
-			reads = append(reads, string(b))
+	scrolls := func() (out []int) {
+		for _, r := range srv.Requests() {
+			if r.Method == "pane.scroll" {
+				var p struct {
+					Offset int `json:"offset_from_bottom"`
+				}
+				_ = json.Unmarshal(r.Params, &p)
+				out = append(out, p.Offset)
+			}
+		}
+		return out
+	}
+	var backs []int
+	for _, lines := range []int{-5, 2, -100, 40, port.ScrollBottom} {
+		back, err := c.Scroll(ctx, "w1:p3", lines)
+		if err != nil {
+			t.Fatalf("Scroll(%d) = %v", lines, err)
+		}
+		backs = append(backs, back)
+	}
+	if want := []int{5, 3, 30, 0, 0}; !reflect.DeepEqual(backs, want) {
+		t.Errorf("Scroll's answers %v, want %v", backs, want)
+	}
+	// 40 down from 30 back is the bottom (0); ScrollBottom there sends nothing
+	if got, want := scrolls(), []int{5, 3, 30, 0}; !reflect.DeepEqual(got, want) {
+		t.Errorf("pane.scroll offsets = %v, want %v", got, want)
+	}
+	if _, err := c.Scroll(ctx, "w1:p3", -4); err != nil || f.Pane("w1:p3").Offset != 4 {
+		t.Fatalf("Scroll(-4) = %v, offset %d; want 4", err, f.Pane("w1:p3").Offset)
+	}
+	if _, err := c.Scroll(ctx, "w1:p3", port.ScrollBottom); err != nil || f.Pane("w1:p3").Offset != 0 {
+		t.Errorf("ScrollBottom = %v, offset %d; want 0", err, f.Pane("w1:p3").Offset)
+	}
+
+	for _, lines := range []int{-6, 2, port.ScrollBottom} {
+		if back, err := c.Scroll(ctx, "w1:p1", lines); err != nil || back != 0 {
+			t.Fatalf("Scroll(%d) of the full-screen agent = %d, %v; want 0: the agent keeps its own place", lines, back, err)
 		}
 	}
-	if len(reads) != 2 || reads[0] != `{"format":"ansi","pane_id":"w1:p1","source":"visible","strip_ansi":false}` ||
-		reads[1] != `{"format":"ansi","lines":4,"pane_id":"w1:p1","source":"recent","strip_ansi":false}` {
-		t.Errorf("History's pane.read params = %q, want the whole visible screen (no lines), then recent for 2 + its 2 lines", reads)
+	want := []string{shellpane.Wheel(-6, 20), shellpane.Wheel(2, 20)}
+	if got := f.Pane("w1:p1").Raw; !reflect.DeepEqual(got, want) {
+		t.Errorf("the full-screen agent got %q, want %q (nothing for ScrollBottom)", got, want)
 	}
-	if h, err := c.History(ctx, "w1:p1", 100); err != nil || h != "\x1b[1mh1\x1b[0m\nh2\nh3" {
-		t.Errorf("History(100) = %q, %v; want every line above the screen, its codes kept", h, err)
+	if _, err := c.Scroll(ctx, "w1:p2", -3); err != nil || len(f.Pane("w1:p2").Raw) != 0 || len(scrolls()) != 6 {
+		t.Errorf("Scroll of a shell with no scrollback = %v, sent %q and %d pane.scroll; want nothing", err,
+			f.Pane("w1:p2").Raw, len(scrolls())-6)
 	}
-	if h, err := c.History(ctx, "w1:p2", 100); err != nil || h != "" {
-		t.Errorf("History of a pane with no scrollback = %q, %v; want none", h, err)
-	}
-	if h, err := c.History(ctx, "w1:p3", 10000); err != nil || h != strings.Join(long, "\n") {
-		t.Errorf("History(10000) of a 5,000-line scrollback = %d lines, %v; want every line", strings.Count(h, "\n")+1, err)
-	}
-	_, err := c.History(ctx, "w9:x", 100)
-	notFound(t, err, "pane.read", "pane_not_found")
+	_, err := c.Scroll(ctx, "w9:x", -1)
+	notFound(t, err, "pane.get", "pane_not_found")
 }
 
-// A program in the alternate screen (Claude Code's fullscreen mode): herdr's ANSI reads hold its screen alone, so
-// History is the text reads' lines above the screen, after the ANSI pair found none.
-func TestSocketHistoryAlternateScreen(t *testing.T) {
+// WatchScroll sends the pane's offset now, then each pane.scroll_changed of it (herdr's app scrolled it), and closes
+// with its ctx.
+func TestSocketWatchScroll(t *testing.T) {
 	t.Parallel()
 	f := fixture()
-	f.Pane("w1:p1").Alt = true
-	f.Pane("w1:p1").Scrollback = "said 1\nsaid 2\nsaid 3\n"
-	f.Pane("w1:p1").Screen = "s1\ns2"
+	f.Pane("w1:p2").Rows = 20
+	f.Pane("w1:p2").Scrollback = strings.Repeat("old\n", 30)
+	f.Pane("w1:p2").Offset = 7
 	srv := herdrtest.Serve(t, f)
 	c := srv.Client()
-
-	if r, err := c.Recent(ctx, "w1:p1", 100); err != nil || !strings.HasPrefix(r, "said 1\n") {
-		t.Fatalf("the fake's text read = %q, %v; want the lines above the screen in it (the precondition)", r, err)
+	wctx, cancel := context.WithCancel(ctx)
+	w, err := c.WatchScroll(wctx, "w1:p2")
+	if err != nil {
+		t.Fatal(err)
 	}
-	before := len(srv.Requests())
-	if h, err := c.History(ctx, "w1:p1", 100); err != nil || h != "said 1\nsaid 2\nsaid 3" {
-		t.Errorf("History = %q, %v; want the text read's lines above the screen", h, err)
+	next := func() (int, bool) {
+		select {
+		case n, ok := <-w:
+			return n, ok
+		case <-time.After(5 * time.Second):
+			t.Fatal("no scroll within 5 s")
+			return 0, false
+		}
 	}
-	var formats []string
-	for _, r := range srv.Requests()[before:] {
-		var p struct{ Source, Format string }
-		_ = json.Unmarshal(r.Params, &p)
-		formats = append(formats, p.Format+" "+p.Source)
+	if n, ok := next(); !ok || n != 7 {
+		t.Fatalf("first = %d, %v; want the offset now, 7", n, ok)
 	}
-	if want := []string{"ansi visible", "ansi recent", "text visible", "text recent"}; !reflect.DeepEqual(formats, want) {
-		t.Errorf("History's reads = %q, want %q", formats, want)
+	srv.Push("pane.scroll_changed", map[string]any{"pane_id": "w1:p2", "workspace_id": "w1",
+		"scroll": map[string]int{"offset_from_bottom": 4, "max_offset_from_bottom": 30, "viewport_rows": 20}})
+	if n, ok := next(); !ok || n != 4 {
+		t.Errorf("after herdr's app scrolled it = %d, %v; want 4", n, ok)
 	}
+	cancel()
+	for {
+		if _, ok := next(); !ok {
+			break
+		}
+	}
+	_, err = c.WatchScroll(ctx, "w9:x")
+	notFound(t, err, "events.subscribe", "pane_not_found")
 }
 
 func TestSocketPaneInput(t *testing.T) {

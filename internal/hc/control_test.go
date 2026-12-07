@@ -4,11 +4,13 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"obor/internal/app/port"
+	"obor/internal/app/shellpane"
 	"obor/internal/hc"
 	"obor/internal/hc/hctest"
 )
@@ -164,6 +166,47 @@ func TestWriteBarePaste(t *testing.T) {
 	}
 	if got := core.Typed("t1"); len(got) != 1 {
 		t.Errorf("typed %q after the refusals, want the first paste alone", got)
+	}
+}
+
+// Scroll goes to the program by the modes the first paint leaves on: SGR mouse reports on, the wheel (shellpane.Wheel
+// at the middle of its rows) in one DATA of an attach at the terminal's own size; the alternate screen
+// without them, PageUp or PageDown; the primary screen (a shell), refused before sending. ScrollBottom sends nothing.
+func TestScroll(t *testing.T) {
+	const reset = "\x1b[?1049l\x1b[?1000l\x1b[?1006l\x1b[H\x1b[2J"
+	core := agentCore(&hc.Status{State: "idle", App: "claude-code"})
+	core.Update("t1", func(r *hc.Record) { r.Cols, r.Rows = 120, 40 })
+	c := core.Client()
+	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1000h\x1b[?1006h> ")
+	if _, err := c.Scroll(ctx, "t1", -6); err != nil {
+		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
+	}
+	if _, err := c.Scroll(ctx, "t1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Scroll(ctx, "t1", port.ScrollBottom); err != nil {
+		t.Fatal(err)
+	}
+	core.SetScreen("t1", reset+"\x1b[?1049h> ")
+	if _, err := c.Scroll(ctx, "t1", -3); err != nil {
+		t.Fatalf("Scroll up of a full-screen program with no mouse reports = %v", err)
+	}
+	if _, err := c.Scroll(ctx, "t1", 3); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{shellpane.Wheel(-6, 40), shellpane.Wheel(1, 40), "\x1b[5~", "\x1b[6~"}
+	if got := core.Typed("t1"); !slices.Equal(got, want) {
+		t.Errorf("typed %q, want %q (nothing for ScrollBottom)", got, want)
+	}
+	if got := core.Sized("t1"); len(got) != 8 || got[0] != "attach 120x40" || got[1] != "close" {
+		t.Errorf("sizing viewers did %q; want an attach at the terminal's own size and its close per scroll", got)
+	}
+	core.SetScreen("t1", reset+"$ ")
+	if _, err := c.Scroll(ctx, "t1", -1); !port.Unsent(err) || !strings.Contains(err.Error(), "not available") {
+		t.Errorf("Scroll of a shell = %v, want a refusal before sending that says scrolling is not available", err)
+	}
+	if got := core.Typed("t1"); len(got) != len(want) {
+		t.Errorf("typed %q after the refusal, want nothing more", got[len(want):])
 	}
 }
 

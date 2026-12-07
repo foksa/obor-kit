@@ -225,17 +225,18 @@ func TestLastLines(t *testing.T) {
 	}
 }
 
-// Above is the read before the screen it ends with; a screen that changed between the reads takes as many last lines.
-func TestAbove(t *testing.T) {
-	for _, c := range []struct{ read, screen, want string }{
-		{"h1\nh2\ns1\ns2", "s1\ns2", "h1\nh2"},
-		{"s1\ns2", "s1\ns2", ""},
-		{"h1\nh2\ns1\nX", "s1\ns2", "h1\nh2"},
-		{"s1", "s1\ns2\ns3", ""},
-		{"h1\nh2\n", "", "h1\nh2"},
+// Wheel is one SGR report per 3 rows, at least one and at most 50, up 64 and down 65, at the screen's middle row.
+func TestWheel(t *testing.T) {
+	up, down := "\x1b[<64;1;20M", "\x1b[<65;1;20M"
+	for _, c := range []struct {
+		lines, rows int
+		want        string
+	}{
+		{-1, 40, up}, {-3, 40, up}, {-4, 40, up + up}, {6, 40, down + down}, {0, 40, ""},
+		{-1000, 40, strings.Repeat(up, 50)}, {1, 1, "\x1b[<65;1;1M"},
 	} {
-		if got := shellpane.Above(c.read, c.screen); got != c.want {
-			t.Errorf("Above(%q, %q) = %q, want %q", c.read, c.screen, got, c.want)
+		if got := shellpane.Wheel(c.lines, c.rows); got != c.want {
+			t.Errorf("Wheel(%d, %d) = %q, want %q", c.lines, c.rows, got, c.want)
 		}
 	}
 }

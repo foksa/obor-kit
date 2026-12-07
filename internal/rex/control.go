@@ -286,6 +286,71 @@ func keyArgs(session, block string, keys []string) []string {
 	return append([]string{"send-key", "-s", session, "-b", block}, rexKeys(keys)...)
 }
 
+var _ port.PaneScroller = (*Client)(nil)
+
+// Scroll scrolls what the program in pane shows (port.PaneScroller). Each Rex client scrolls its own copy of a block's
+// scrollback (the server keeps no view for every client) and Rex's API has no scroll, so the scroll goes to the
+// program, by the modes it set (the modes method): a program that asked for SGR mouse reports (1006, with 1000, 1002
+// or 1003) gets the wheel as a terminal sends it (shellpane.Wheel, at the middle of the size method's rows), typed
+// by the write method; a program on the alternate screen without them PageUp or PageDown (`rex send-key`), the keys a
+// full-screen program pages with. A program on the primary screen (a shell) is refused, nothing sent. ScrollBottom
+// sends nothing: the program keeps its own place.
+func (cl *Client) Scroll(ctx context.Context, pane string, lines int) (int, error) {
+	if lines == port.ScrollBottom {
+		return 0, nil
+	}
+	return 0, cl.scroll(ctx, pane, lines)
+}
+
+// scroll is Scroll of lines rows (none: ScrollBottom) in pane.
+func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
+	a, err := cl.find(ctx, pane)
+	if err != nil {
+		return err
+	}
+	var m struct {
+		Screen string `json:"screen"`
+		Modes  []struct {
+			Number int  `json:"number"`
+			ANSI   bool `json:"ansi"`
+			Set    bool `json:"set"`
+		} `json:"modes"`
+	}
+	if err := cl.call(ctx, &m, Terminal+".modes", blockParams(a.Session, pane, nil)); err != nil {
+		return err
+	}
+	on := map[int]bool{}
+	for _, x := range m.Modes {
+		if !x.ANSI {
+			on[x.Number] = x.Set
+		}
+	}
+	switch {
+	case on[1006] && (on[1000] || on[1002] || on[1003]):
+		var sz struct {
+			Rows int `json:"rows"`
+		}
+		if err := cl.call(ctx, &sz, Terminal+".size", blockParams(a.Session, pane, nil)); err != nil {
+			return err
+		}
+		data := shellpane.Wheel(lines, sz.Rows)
+		return cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
+	case m.Screen == "alternate":
+		key := "pagedown"
+		if lines < 0 {
+			key = "pageup"
+		}
+		return cl.keys(ctx, a.Session, pane, key)
+	}
+	return &Error{Op: Terminal + ".modes", Msg: "scrolling is not available on Rex for a program on the primary " +
+		"screen (each Rex client scrolls its own copy of the scrollback): nothing sent"}
+}
+
+// writeArgs are the write method's own args: the bytes it types.
+type writeArgs struct {
+	Data string `json:"data"`
+}
+
 // Prompt types text to the agent in pane (port.Prompter): with clear ctrl+u first, then the paste and Enter. Rex
 // refuses no input, so this is only the typing behind obor's guard (port.Control, where the terminal is built),
 // which read the pane first: an agent that opens a dialog, or exits, between that read and this paste gets the text.

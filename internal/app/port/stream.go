@@ -34,12 +34,28 @@ type SizedStreamer interface {
 	AttachAt(ctx context.Context, pane string, cols, rows int) (*PaneStream, error)
 }
 
-// PaneHistory is a PaneStreamer that reads what scrolled off a pane's screen (its scrollback), for the first paint of
-// obor web's terminal view: History is the pane's last lines above its screen, at most lines of them, oldest first and
-// one per LF, as text or the escape sequences a terminal replays ("": none). A terminal whose first paint already
-// carries the scrollback (Rex's vt read) has none.
-type PaneHistory interface {
-	History(ctx context.Context, pane string, lines int) (string, error)
+// PaneScroller is a terminal's way to scroll what a pane shows, for obor web's terminal view, which keeps no history
+// of its own: the terminal scrolls the pane for every viewer (its own window too), and the pane's stream shows it.
+// Scroll moves the pane's view lines rows (lines < 0: back, up into what scrolled off the screen; lines > 0: toward
+// the bottom; ScrollBottom: back to the bottom), and says how many rows above the bottom the view is after it. Where
+// the pane's program takes the wheel (a full-screen program that asked for mouse reports) the terminal sends it the
+// wheel, as the terminal's own window does, and the program scrolls its own content: the view stays at 0 (the terminal
+// does not know where the program is), and ScrollBottom sends nothing. A pane the terminal can scroll in neither way
+// is refused before anything is sent, with a line that says scrolling is not available there. A pane that is gone is
+// NotFound.
+type PaneScroller interface {
+	Scroll(ctx context.Context, pane string, lines int) (back int, err error)
+}
+
+// ScrollBottom is Scroll's lines that bring the pane's view back to the bottom: the live screen.
+const ScrollBottom = 0
+
+// ScrollWatcher is a PaneScroller that says where the pane's view is: WatchScroll sends how many rows above the bottom
+// it shows now (0: the live screen), then each change the terminal reports (herdr's for a scroll in its own window;
+// none for a Scroll, whose answer says it), until ctx ends or the watch is lost (the channel then closes). A program
+// that scrolls its own content is always at 0: the terminal does not know where it is.
+type ScrollWatcher interface {
+	WatchScroll(ctx context.Context, pane string) (<-chan int, error)
 }
 
 // PaneSizer is a terminal's way to set one pane's size (Terminal.Size), obor web's Fit: the pane's program sees the

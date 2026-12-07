@@ -1,12 +1,13 @@
 <script lang="ts">
   // The terminal view: the agent's pane in a real terminal emulator (ghostty's, compiled to wasm: ghostty-web), fed by
-  // obor web's WebSocket of the pane (the pane's scrollback where its terminal reads it, a first paint, then live
-  // bytes) at the pane's size, which Fit makes the visible box's. Scrolling is ghostty-web's own (its scrollback of
-  // 10,000 lines of a 200-column pane, the wheel); the view adds what it lacks (ghostty-web has no touch scrolling: a
-  // tap only focuses it): a one-finger drag scrolls it on a touch screen (where the
-  // box itself has nowhere left to move), the viewport holds while output comes (ghostty-web jumps to the bottom on
-  // every write), and "↓ Live" at the box's foot goes back to the bottom. Without Fit the pane keeps its own size: the
-  // box is the scroll area, both ways, never scaled, and the page never scrolls.
+  // obor web's WebSocket of the pane (a first paint, then live bytes) at the pane's size, which Fit makes the visible
+  // box's. The view keeps no history of its own (its terminal keeps no scrollback): the terminal owns scrolling. A
+  // wheel, or a one-finger drag on a touch screen, on the terminal (where the box itself has nowhere left to move that
+  // way) asks obor web to scroll the pane in the terminal (Scroller: the rows gathered, one message at most every
+  // 80 ms), for every viewer of it, the herdr app too, and the stream shows the scrolled view; a full-screen program
+  // that takes the wheel scrolls its own content. While the terminal says the pane is scrolled back, "↓ Live" at the
+  // box's foot brings it back to the live screen. Without Fit the pane keeps its own size: the box is the scroll area,
+  // both ways, never scaled, and the page never scrolls.
   //
   // The bar: the connection ("Live", "Connecting…", "Reconnecting…" with the reason the server's end message gave),
   // the status line the page gives (status), Fit and Keys. A lost connection connects again after a pause (1 s,
@@ -20,8 +21,8 @@
   // a rotation or a window resize refits, a dock or a phone's keyboard does not (the box scrolls to the cursor's row
   // instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
   // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
-  // released it meanwhile. Its line says what else a Fit moves in the terminal's own window, or why this terminal
-  // cannot. A pane another screen's Fit holds shows that size with Restore, which releases that Fit.
+  // released it meanwhile; a Fit ended elsewhere also turns this browser's choice off, so the next view does not fit
+  // again. Its line says what else a Fit moves in the terminal's own window, or why this terminal cannot. A pane another screen's Fit holds shows that size with Restore, which releases that Fit.
   //
   // What is typed goes to the pane as the bytes a terminal sends, a paste as one bracketed paste (its newlines no
   // Enter), Shift+Enter as a new line in the agent's input (never a submit); the key bar (one row that scrolls
@@ -40,7 +41,8 @@
   import { href } from "../lib/route";
   import {
     apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
-    newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollbackBytes,
+    newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
+    wheelLines, bottomFrame,
   } from "../lib/term";
   import type { Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
@@ -58,9 +60,7 @@
   type Term = { write(d: string | Uint8Array): void; resize(c: number, r: number): void;
     open(el: HTMLElement): void; focus(): void; dispose(): void; onData(cb: (d: string) => void): unknown;
     attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void; rows?: number;
-    onScroll?: (cb: (y: number) => void) => unknown; onCursorMove?: (cb: () => void) => unknown;
-    getViewportY?(): number; getScrollbackLength?(): number; scrollLines?(n: number): void; scrollToBottom?(): void;
-    hasSelection?(): boolean;
+    onCursorMove?: (cb: () => void) => unknown; getViewportY?(): number; hasSelection?(): boolean;
     renderer?: { getMetrics(): { width: number; height: number } };
     buffer?: { active: { cursorY: number; length?: number; getLine?(y: number): Line | undefined } } };
 
@@ -160,6 +160,9 @@
 
   const fitter = new Fitter(control, measure, fitSaved());
 
+  // the wheel's and the drag's rows go to the terminal as scroll messages (Scroller)
+  const scroller = new Scroller(control);
+
   // keepCursor scrolls the box to the cursor's row while the terminal has focus or a dock is there (a phone's keyboard
   // or the dock took the room below; the pane keeps its rows)
   function keepCursor() {
@@ -184,8 +187,10 @@
     ws = null;
     sock?.close();
     fitter.dropped();
+    scroller.stop();
     fit = false;
     held = null;
+    scrolled = false;
   }
 
   function connect() {
@@ -213,7 +218,6 @@
       if (!term || ws !== sock) return;
       const m = apply(term, e.data as ArrayBuffer | string);
       if (!m) return;
-      if (m.type === "paint" && m.repaint) scrolled = false; // the terminal was reset: at the bottom
       if (m.type === "paint" && m.repaint && fresh) {
         // the connection's first paint: the Fit the owner left on comes back, unless another view holds the pane
         fresh = false;
@@ -232,19 +236,30 @@
         fitCan = !!m.can;
         fitNote = m.note || "";
         const h = heldElsewhere(m);
-        // ended elsewhere: this view's Fit was on, or the owner's choice finds another view holding the pane
-        if (!m.on && (fitter.on || (fitter.want && h))) fitter.ended();
+        // ended elsewhere: this view's Fit was on, or the owner's choice finds another view holding the pane; this
+        // browser's choice ends with it
+        if (!m.on && (fitter.on || (fitter.want && h))) {
+          fitter.ended();
+          fitSave(false);
+        }
         fit = fitter.on;
         held = h;
         if (m.error) note = "Fit: " + m.error;
+      }
+      // where the pane's view is in the terminal, or why a scroll was refused
+      if (m.type === "scroll") {
+        if (m.error) note = "Scroll: " + m.error;
+        else scrolled = (m.back ?? 0) > 0;
       }
     };
     sock.onclose = () => {
       if (gone || ws !== sock) return;
       ws = null;
       fitter.dropped(); // obor web gave the pane its size back when the connection dropped
+      scroller.stop();
       fit = false;
       held = null;
+      scrolled = false;
       if (!opened && !ended) reason = "obor web did not answer";
       if (waitsForRow(endCode)) {
         phase = "waiting";
@@ -305,7 +320,7 @@
   }
 
   // a touch on the terminal: a one-finger drag scrolls (the box's own scroll while it can move that way, sideways
-  // too; else ghostty's scrollback, row by row) and never focuses; a tap on a link opens LinkSheet (no focus); with an
+  // too; else the pane in the terminal, row by row: Scroller) and never focuses; a tap on a link opens LinkSheet (no focus); with an
   // open dock a tap does nothing (no keyboard); any other tap is the terminal's own (it focuses)
   let touchAt: { x: number; y: number; lastY: number; acc: number; mode: "" | "box" | "term" } | null = null;
   function touchstart(e: TouchEvent) {
@@ -328,7 +343,22 @@
     const r = dragLines(touchAt.acc, t.clientY - touchAt.lastY, m.height);
     touchAt.acc = r.acc;
     touchAt.lastY = t.clientY;
-    if (r.lines) term?.scrollLines?.(r.lines);
+    scroller.add(r.lines);
+  }
+
+  // a wheel on the terminal scrolls the pane in the terminal (Scroller); sideways, a pinch (Ctrl), or while the box can
+  // still move that way, it is the box's own scroll. ghostty's own handler never sees it (it would scroll its empty
+  // scrollback, or send the wheel as typed bytes): taken on the box, before the terminal's element
+  let wheelAcc = 0;
+  function wheel(e: WheelEvent) {
+    e.stopPropagation();
+    const m = term?.renderer?.getMetrics();
+    if (!m || e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    if (boxScrolls(-e.deltaY, { top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight })) return;
+    e.preventDefault();
+    const r = wheelLines(wheelAcc, e.deltaY, e.deltaMode, m.height, term?.rows ?? 24);
+    wheelAcc = r.acc;
+    scroller.add(r.lines);
   }
   function touchend(e: TouchEvent) {
     const t = e.changedTouches[0];
@@ -368,9 +398,9 @@
     else host.removeAttribute("title");
   }
 
+  // ↓ Live: the pane back to the live screen in the terminal (the terminal's next scroll message hides it)
   function live() {
-    term?.scrollToBottom?.();
-    scrolled = false;
+    control(bottomFrame);
   }
 
   onMount(async () => {
@@ -391,11 +421,10 @@
       if (gone) return;
       const css = getComputedStyle(document.documentElement);
       const tok = (n: string) => css.getPropertyValue(n).trim() || undefined;
-      const t = new g.Terminal({ cols: 80, rows: 24, fontSize: 13, fontFamily: tok("--mono"), scrollback: scrollbackBytes,
+      const t = new g.Terminal({ cols: 80, rows: 24, fontSize: 13, fontFamily: tok("--mono"), scrollback,
         theme: { background: tok("--sunk"), foreground: tok("--fg"), cursor: tok("--accent") } }) as unknown as Term;
       t.open(host);
       t.onData(send);
-      t.onScroll?.(() => (scrolled = (t.getViewportY?.() ?? 0) > 0));
       t.onCursorMove?.(() => {
         if (dock) keepCursor();
       });
@@ -417,6 +446,7 @@
       host.addEventListener("touchstart", touchstart, { capture: true, passive: true });
       host.addEventListener("touchmove", touchmove, { capture: true, passive: false });
       host.addEventListener("touchend", touchend, { capture: true });
+      box.addEventListener("wheel", wheel, { capture: true, passive: false });
       term = t;
       connect();
     } catch (err) {
@@ -439,6 +469,7 @@
     gone = true;
     clearTimeout(timer);
     clearTimeout(refitTimer);
+    scroller.stop();
     watch?.disconnect();
     window.removeEventListener("resize", resized);
     document.removeEventListener("visibilitychange", visibility);
