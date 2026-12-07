@@ -25,8 +25,8 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Open, owner:** the handoff threshold (`agents.handoff_tokens` 500k vs Claude's ~400k window; no reminder came
   again: this handoff was by the lead's own count).
 
-- **12-07 (owner): when the form-removal wave is done, run a deep dive on agy** (config `agents.roles.deep_dive`
-  is `gemini:high` since e1d2d327; brief it on the answer flow after the keys-face-only change).
+- **12-07 (owner): when the form-removal wave is done, run the two deep dives** as `docs/agents/lead.md` has them:
+  agy first, then opus, neither seeing the other's file; then fable (the advisor) validates both and plans.
 
 ## Owner decisions pending
 ## Later candidates

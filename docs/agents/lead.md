@@ -15,10 +15,11 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
 - A spec that changes behaviour `docs/design.md` describes names those design.md lines (as it names its test change),
   and the lead updates them at merge. A `deny` a hook transport writes that is not "the guard said so" or "the guard did
   not answer" is a review finding by default (rules live in the guard).
-- Before each release, two deep dives on the same brief (owner 11-22, until the new kinds settle): the deep dive on
-  `opus:high` first; move its file out of the project; set `agents.roles.deep_dive` to `sol` (Codex) and brief it fresh;
-  set the role back; then the advisor verifies both against the code and says what to fix before the tag. The brief
-  asks for a probe wherever one is cheap.
+- Before each release, and when the owner asks for one, two deep dives on the same brief that never see each other
+  (owner 12-07): the deep dive on agy (`agents.roles.deep_dive` is `gemini:high`) first; move its file out of the
+  project; set the role to `opus:high` for the second and brief it fresh; set the role back once it started; then the
+  advisor (fable) gets both, verifies them against the code and plans what to fix. The brief asks for a probe wherever
+  one is cheap.
 - A new agent kind is released only after a feature-by-feature comparison with the existing kinds (manifest, calls,
   hooks, what the lead and roles need): its gaps are closed, or named in the release notes and README (owner 11-29).
 - A deep-dive finding that blocks a whole use (a kind as the lead or a role, say) is fixed before the release, never
