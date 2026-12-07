@@ -47,7 +47,7 @@ const fontPx = (el: Locator) => el.evaluate((e) => parseFloat(getComputedStyle(e
 
 // openTerm opens s's Terminal view, live with its first paint, and is the terminal's input box.
 async function openTerm(page: Page, s: Awaited<ReturnType<typeof scripted>>) {
-  await open(page, s, "term");
+  await open(page, s);
   await expect(page.locator(".term-view")).toHaveAttribute("data-state", "live");
   await expect(page.locator(".term-view canvas")).toBeVisible();
   return page.locator(".term-view .screen textarea");
@@ -126,7 +126,7 @@ test("Terminal's Full screen: the header and the bars go and the terminal fills 
   await page.getByRole("button", { name: "Full screen", exact: true }).tap();
   await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
   await expect.poll(() => heights(page), { message: "the header and the page's bar are gone" }).toEqual({ bar: 0, header: 0 });
-  await expect(page.getByRole("tab", { name: "Screen" }), "the view switch is gone").toBeHidden();
+  await expect(page.getByRole("tab", { name: "Terminal" }), "the view switch is gone").toBeHidden();
   await expect.poll(fills, { message: "the terminal fills the screen" }).toBe(true);
 
   await page.reload();
@@ -143,31 +143,29 @@ test("Terminal's Full screen: the header and the bars go and the terminal fills 
   await page.setViewportSize({ width: page.viewportSize()!.width, height: page.viewportSize()!.height + keyboard });
   await page.getByRole("button", { name: "Exit full screen" }).tap();
   await expect(page.getByRole("button", { name: "Full screen", exact: true })).toBeVisible();
-  await expect(page.getByRole("tab", { name: "Screen" }), "the view switch is back").toBeVisible();
+  await expect(page.getByRole("tab", { name: "Terminal" }), "the view switch is back").toBeVisible();
   await expect.poll(async () => (await heights(page)).header, { message: "the header is back" }).toBeGreaterThan(0);
   expect(await fills(), "the terminal no longer fills the screen").toBe(false);
 });
 
-for (const view of ["screen", "chat"] as const) {
-  test(`${view === "screen" ? "Screen" : "Chat"}: the prompt box is on screen at its foot and takes a tap (16 px: no zoom), and stays at the foot above the keyboard`, async ({ page, request }) => {
-    const s = await scripted(request, "chat");
-    await open(page, s, view);
-    await expect(page.getByRole("tab", { name: view === "screen" ? "Screen" : "Chat" })).toHaveAttribute("aria-selected", "true");
-    const box = page.getByRole("textbox", { name: "Prompt " + s.agent });
-    await expect(box).toBeVisible();
-    expect(await onScreen(box), "the prompt box is on screen").toBe(true);
-    expect(await atFoot(box), "the prompt box is at the screen's foot").toBeLessThanOrEqual(24);
-    expect(await tappable(box), "a tap on the prompt box lands on it").toBe(true);
-    expect(await fontPx(box), "the prompt box's font is 16 px or more").toBeGreaterThanOrEqual(16);
+test("History: the prompt box is on screen at its foot and takes a tap (16 px: no zoom), and stays at the foot above the keyboard", async ({ page, request }) => {
+  const s = await scripted(request, "chat");
+  await open(page, s, "history");
+  await expect(page.getByRole("tab", { name: /^History/ })).toHaveAttribute("aria-selected", "true");
+  const box = page.getByRole("textbox", { name: "Prompt " + s.agent });
+  await expect(box).toBeVisible();
+  expect(await onScreen(box), "the prompt box is on screen").toBe(true);
+  expect(await atFoot(box), "the prompt box is at the screen's foot").toBeLessThanOrEqual(24);
+  expect(await tappable(box), "a tap on the prompt box lands on it").toBe(true);
+  expect(await fontPx(box), "the prompt box's font is 16 px or more").toBeGreaterThanOrEqual(16);
 
-    await box.tap();
-    await expect(box, "the tap focused the prompt box").toBeFocused();
-    await openKeyboard(page);
-    await expect.poll(() => onScreen(box), { message: "the prompt box is on screen above the keyboard" }).toBe(true);
-    expect(await atFoot(box), "the prompt box stays at the foot, right above the keyboard").toBeLessThanOrEqual(24);
-    expect(await tappable(box), "the prompt box still takes a tap").toBe(true);
-  });
-}
+  await box.tap();
+  await expect(box, "the tap focused the prompt box").toBeFocused();
+  await openKeyboard(page);
+  await expect.poll(() => onScreen(box), { message: "the prompt box is on screen above the keyboard" }).toBe(true);
+  expect(await atFoot(box), "the prompt box stays at the foot, right above the keyboard").toBeLessThanOrEqual(24);
+  expect(await tappable(box), "the prompt box still takes a tap").toBe(true);
+});
 
 test("Terminal: a repaint of the pane reads the terminal's cells a few times, not once per row", async ({ page, request }) => {
   // every read of the terminal's cells (the wasm's viewport copy), counted on the page

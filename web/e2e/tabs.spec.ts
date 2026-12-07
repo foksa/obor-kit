@@ -23,7 +23,7 @@ test("two tabs hidden past the grace: a write from the third goes out within 1 s
   const tabs: Page[] = [];
   for (let i = 0; i < 3; i++) {
     const tab = await context.newPage();
-    await open(tab, s);
+    await open(tab, s, "history");
     await expect(tab.getByRole("region", { name: "Answer the dialog" })).toBeVisible();
     tabs.push(tab);
   }

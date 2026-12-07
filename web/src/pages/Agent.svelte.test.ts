@@ -13,8 +13,11 @@ import { writesKey } from "../lib/writes.svelte";
 import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
-// order with only the view scrolling, the route's view selecting the panel without a remount, the header's Interrupt
-// and the slot sharing one status line, a refused stream as a strip, and a resume draft whose task ended in History.
+// order with only the view scrolling, the route's view selecting the panel without a remount, the slot under the
+// Terminal only for Start and a needs-you Resume, the header's Interrupt and the slot sharing one status line, a
+// refused stream as a strip, and a resume draft whose task ended in History. jsdom runs no wasm terminal: the
+// Terminal's emulator fails to load, and the view shows that in its box.
+vi.mock("ghostty-web", () => ({ init: async () => { throw new Error("no terminal in jsdom"); } }));
 
 beforeAll(() => stubBrowser());
 
@@ -61,7 +64,6 @@ function countViewport() {
 // and the writes in order; push sends one more stream event.
 function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
   const sent: { url: string; body: Record<string, string> }[] = [];
-  const pages: string[] = [];
   const answers = [...(opts.writes || [])];
   let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
   const enc = new TextEncoder();
@@ -73,10 +75,6 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
       return a();
     }
     if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
-    if (url.startsWith("/api/v1/agent/messages")) {
-      pages.push(url);
-      return json(200, { session: "s1", messages: [{ role: "user", text: "hello lead", off: 0 }], start: 0, end: 100 });
-    }
     if (url.startsWith("/api/v1/agent/stream")) {
       if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
       const body = new ReadableStream<Uint8Array>({
@@ -94,7 +92,7 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
     ctl?.enqueue(enc.encode(sse([{ event, data }])));
     await settled();
   };
-  return { sent, push, pages };
+  return { sent, push };
 }
 
 // claudeDialog is Claude's question dialog as a text screen: digits and a free-text choice ("Type something.").
@@ -109,9 +107,6 @@ const codexDialog = Object.values(
 const answerTo: Target = { kind: "answer", agent: "pj-lead", keys: [] };
 // keptLabel is History's line for a kept answer with no send that may still land.
 const keptLabel = answerDraftLabel(emptyWrites(), { target: answerTo, text: "teal" }) + ".";
-
-// messages is the stream's first message event: the transcript's end, from which the page reads back.
-const firstMessage = { agent: "pj-lead", session: "s1", messages: [], end: 100 };
 
 // settled waits for the stream's and the detail's reads to reach the page.
 async function settled() {
@@ -136,6 +131,8 @@ async function render(id: string, view?: AgentView, project = "pj") {
 const panel = (t: Element, name: string) =>
   [...t.querySelectorAll<HTMLElement>("[data-slot='tabs-panel']")].find((p) => p.classList.contains(name + "-pane"));
 const visible = (el: HTMLElement | undefined) => !!el && !el.hidden && el.childElementCount > 0;
+const tabs = (t: Element) => [...t.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")];
+const slot = (t: Element) => t.querySelector<HTMLElement>(".agent-console > .slot")!;
 
 describe("the agent console", () => {
   test("the page never scrolls: one grid of header, view switch, strips, the view and the docked slot, History inside the view", async () => {
@@ -152,77 +149,62 @@ describe("the agent console", () => {
     expect(grid!.querySelector(".slot textarea"), "the box is in the docked slot").not.toBeNull();
   });
 
-  test("routes select the view: none is the screen (its rows), history its panel, chat the screen until the agent has messages", async () => {
+  test("two tabs, Terminal first: with no view in the route the Terminal is selected; history selects History; no remount", async () => {
     web(lead({ prompt: true }));
     const { target, props } = await render("pj-lead");
-    expect(visible(panel(target, "screen"))).toBe(true);
-    expect(target.querySelector(".screen-rows")?.textContent).toBe("$ screen");
+    expect(tabs(target).map((t) => t.textContent?.trim())).toEqual(["Terminal", "History1"]);
+    expect(tabs(target)[0].getAttribute("aria-selected"), "the Terminal is selected").toBe("true");
+    expect(visible(panel(target, "term")), "the Terminal's view is on").toBe(true);
+    expect(panel(target, "term")!.querySelector("[aria-label='Terminal of pj-lead']"), "the terminal view is in its panel").not.toBeNull();
     expect(visible(panel(target, "history"))).toBe(false);
+    const grid = target.querySelector(".agent-console");
 
     props.view = "history";
     await settled();
+    expect(tabs(target)[1].getAttribute("aria-selected")).toBe("true");
     expect(visible(panel(target, "history"))).toBe(true);
-    expect(visible(panel(target, "screen"))).toBe(false);
+    expect(visible(panel(target, "term")), "the Terminal's view goes").toBe(false);
+    expect(target.querySelector(".agent-console"), "the same console").toBe(grid);
+  });
 
-    props.view = "chat";
+  test("under the Terminal a stopped agent shows Start", async () => {
+    web(lead({ start: true }, "stopped"));
+    const { target } = await render("pj-lead");
+    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    expect(slot(target).getAttribute("data-control")).toBe("stopped");
+    expect(slot(target).hidden, "the slot shows").toBe(false);
+    expect(button(slot(target), "Start pj-lead")).toBeDefined();
+  });
+
+  test("under the Terminal a worker its task needs (it waits on the owner) shows Resume", async () => {
+    web({ ...workerOn("T-01"), status: "idle", waits: "interrupted", waits_why: "waits for your word on T-01" },
+      { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
+    const { target } = await render("pj-l1");
+    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    expect(slot(target).hidden, "the slot shows").toBe(false);
+    await click(button(slot(target), "Resume T-01…"), "Resume T-01…");
+    expect(area(slot(target), "Resume T-01"), "its Resume box").toBeDefined();
+  });
+
+  test.each([
+    ["a working lead (its prompt box)", lead({ prompt: true, interrupt: true }, "working"), "prompt"],
+    ["a working worker on its task (no wait on the owner)", workerOn("T-01"), "resume"],
+    ["a lead at a dialog (the Answer panel)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } }, "answer"],
+  ] as [string, AgentRow, string][])("under the Terminal %s shows no slot", async (_, row, control) => {
+    web(row, { detail: detail({ agent: row.name }) });
+    const { target, props } = await render(row.name);
+    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    expect(slot(target).getAttribute("data-control"), "precondition: the slot holds its control").toBe(control);
+    expect(slot(target).hidden, "hidden").toBe(true);
+    props.view = "history";
     await settled();
-    expect(visible(panel(target, "screen"))).toBe(true);
-    expect(button(target, "Chat"), "no Chat tab while the agent has no messages").toBeUndefined();
-  });
-
-  test("with can.messages a Chat tab shows: the route's chat selects it, its rows read back and then streamed; a desktop opens on the Screen", async () => {
-    const { push, pages } = web(lead({ prompt: true, messages: true }));
-    const { target, props } = await render("pj-lead");
-    expect(visible(panel(target, "screen")), "a desktop's default view").toBe(true);
-    const tabs = () => [...target.querySelectorAll("[data-slot='tabs-tab']")].map((t) => t.textContent?.trim());
-    expect(tabs()).toEqual(["Screen", "Chat", "History1", "Terminal"]);
-    await push("message", firstMessage);
-    expect(pages, "the page back from the stream's end").toEqual(["/api/v1/agent/messages?project=pj&agent=pj-lead&before=100"]);
-    await push("message", { agent: "pj-lead", session: "s1", messages: [{ role: "assistant", text: "on it", off: 100 }], end: 160 });
-    props.view = "chat";
-    await settled();
-    expect(visible(panel(target, "chat"))).toBe(true);
-    expect(visible(panel(target, "screen"))).toBe(false);
-    const rows = [...panel(target, "chat")!.querySelectorAll(".rows > li")].map((li) => li.textContent?.trim());
-    expect(rows).toEqual(["hello lead", "on it"]);
-    expect(target.querySelector(".slot textarea"), "the prompt box stays below the view").not.toBeNull();
-    await push("status", lead({ prompt: true }));
-    expect(button(target, "Chat"), "the tab goes when the agent has no messages to read").toBeUndefined();
-    expect(visible(panel(target, "screen")), "and its route shows the screen").toBe(true);
-  });
-
-  test("on a phone Chat is the default view when the agent has messages, else the Screen; picking Screen puts it in the route", async () => {
-    stubBrowser((q) => q.includes("max-width: 700px"));
-    try {
-      const { push } = web(lead({ prompt: true }));
-      const { target } = await render("pj-lead");
-      expect(visible(panel(target, "screen")), "no messages: the Screen").toBe(true);
-      await push("status", lead({ prompt: true, messages: true }));
-      expect(visible(panel(target, "chat")), "messages: Chat").toBe(true);
-      expect(visible(panel(target, "screen"))).toBe(false);
-      await click([...target.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")].find((t) => t.textContent?.trim() === "Screen"), "Screen");
-      expect(location.hash).toBe("#/a/pj/pj-lead/screen");
-    } finally {
-      stubBrowser();
-    }
-  });
-
-  test("blocked, Chat's line takes the owner to the Screen, the Answer panel in the slot below", async () => {
-    const { push } = web(lead({ prompt: true, answer: true, messages: true }));
-    const { target } = await render("pj-lead", "chat");
-    await push("message", firstMessage);
-    expect(visible(panel(target, "chat")), "precondition: on Chat").toBe(true);
-    await push("status", { ...lead({ prompt: true, answer: true, messages: true }, "blocked"), dialog: { type: "", digits: false, text: false } });
-    expect(target.querySelector(".slot .answer"), "the Answer panel is in the slot").not.toBeNull();
-    expect(panel(target, "chat")!.querySelector(".answer"), "not in Chat").toBeNull();
-    await click(button(target, "Waiting at a dialog — answer it"), "the blocked line");
-    expect(location.hash, "the Screen: a desktop's default view").toBe("#/a/pj/pj-lead");
+    expect(slot(target).hidden, "History shows it").toBe(false);
   });
 
   test("two presses in a row: the second goes once the first has its reply, with no screen event between", async () => {
     const atDialog = { ...lead({ answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } };
     const { sent } = web(atDialog, { writes: [ok("ANSWERED pj-lead (down)"), ok("ANSWERED pj-lead (down)")] });
-    const { target } = await render("pj-lead", undefined, "pj-twice");
+    const { target } = await render("pj-lead", "history", "pj-twice");
     const down = () => target.querySelector<HTMLButtonElement>(".answer .keypad button[aria-label='Down']")!;
     expect(down()?.disabled, "precondition: the keypad is live").toBe(false);
     await click(down(), "Down");
@@ -233,103 +215,19 @@ describe("the agent console", () => {
     expect(sent.map((w) => w.body.keys)).toEqual([["down"], ["down"]]);
   });
 
-  test("a press while the Screen is held (scrolled up): the Answer panel's line ends on the newest screen event", async () => {
-    const atDialog = { ...lead({ answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } };
-    const { push } = web(atDialog, { writes: [ok("ANSWERED pj-lead (down)")] });
-    const { target } = await render("pj-lead", undefined, "pj-held");
-    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent).join("\n");
-    const pressed = () => target.querySelector(".answer .pressed")?.textContent;
-    const old = "out 1\nout 2\n❯ 1. Red\n  2. Green";
-    await push("screen", { agent: "pj-lead", text: old, styled: "", format: "text" });
-    // the reader, at the end, scrolls up (jsdom has no layout: the viewport's heights are set by hand)
-    const viewport = target.querySelector<HTMLElement>(".screen-viewport")!;
-    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 600 });
-    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 50 });
-    viewport.scrollTop = 550;
-    viewport.dispatchEvent(new Event("scroll"));
-    await settled();
-    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
-    viewport.scrollTop = 0;
-    viewport.dispatchEvent(new Event("scroll"));
-    await settled();
-    await click(target.querySelector<HTMLButtonElement>(".answer .keypad button[aria-label='Down']")!, "Down");
-    expect(pressed()).toBe("Pressed ↓ · waiting for the screen");
-    await push("screen", { agent: "pj-lead", text: "out 1\nout 2\n  1. Red\n❯ 2. Green", styled: "", format: "text" });
-    expect(rows(), "precondition: the Screen is held on the old screen").toBe(old);
-    expect(pressed(), "the newest screen event ends the line").toBe("");
-  });
-
-  test("the screen's Show and the ⋯ menu's Show its input box are one switch; at a dialog every row shows", async () => {
-    const { push } = web(lead({ prompt: true }));
-    const { target } = await render("pj-lead");
-    await push("screen", { agent: "pj-lead", text: "out\n───\n❯ hi\n───\nstatus", styled: "", format: "text", chrome: { from: 1, to: 5, draft: "hi" } });
-    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent);
-    expect(rows(), "the input area hidden").toEqual(["out"]);
-    expect(target.querySelector(".foot .foot-text")?.textContent).toBe("its input box: “hi” ·");
-    await push("status", lead({ prompt: true }, "blocked"));
-    expect(rows(), "blocked: every row").toEqual(["out", "───", "❯ hi", "───", "status"]);
-    expect(target.querySelector(".foot")).toBeNull();
-    await push("status", lead({ prompt: true }));
-    expect(rows(), "precondition: hidden again").toEqual(["out"]);
-    await click(button(target.querySelector<HTMLElement>(".foot")!, "Show"), "Show");
-    expect(rows()).toEqual(["out", "───", "❯ hi", "───", "status"]);
-    await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
-    const item = [...document.querySelectorAll<HTMLElement>("[data-slot='menu-checkbox-item']")].find((e) => e.textContent?.includes("Show its input box"));
-    expect(item?.getAttribute("aria-checked"), "the menu's switch says so").toBe("true");
-    await click(item, "Show its input box");
-    expect(rows(), "the switch hides it again").toEqual(["out"]);
-  });
-
-  test("Copy screen copies the screen on view: scrolled up, the held one, not a newer screen; at the end the newest; off on History", async () => {
-    const writeText = vi.fn(async (_: string) => {});
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    const { push } = web(lead({ prompt: true }));
-    const { target, props } = await render("pj-lead");
-    const rows = () => [...target.querySelectorAll(".screen-rows > .row")].map((r) => r.textContent).join("\n");
-    const copy = async () => {
-      await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
-      const item = [...document.querySelectorAll<HTMLElement>("[data-slot='menu-item']")].find((e) => e.textContent?.trim() === "Copy screen");
-      expect(item, "precondition: the menu is open").toBeDefined();
-      if (item?.getAttribute("aria-disabled") === "true") {
-        await click(target.querySelector<HTMLElement>("[aria-label='More for pj-lead']") ?? undefined, "the ⋯ trigger");
-        return null;
-      }
-      await click(item, "Copy screen");
-      return writeText.mock.lastCall?.[0] as string;
-    };
-    const old = "out 1\nout 2\nout 3";
-    await push("screen", { agent: "pj-lead", text: old, styled: "", format: "text" });
-    expect(await copy(), "at the end: the newest").toBe(old);
-    // the reader, at the end, scrolls up (jsdom has no layout: the viewport's heights are set by hand)
-    const viewport = target.querySelector<HTMLElement>(".screen-viewport")!;
-    Object.defineProperty(viewport, "scrollHeight", { configurable: true, get: () => 600 });
-    Object.defineProperty(viewport, "clientHeight", { configurable: true, get: () => 50 });
-    viewport.scrollTop = 550;
-    viewport.dispatchEvent(new Event("scroll"));
-    await settled();
-    viewport.dispatchEvent(new WheelEvent("wheel", { deltaY: -120, bubbles: true }));
-    viewport.scrollTop = 0;
-    viewport.dispatchEvent(new Event("scroll"));
-    await settled();
-    await push("screen", { agent: "pj-lead", text: "newer 1\nnewer 2", styled: "", format: "text" });
-    expect(rows(), "precondition: held").toBe(old);
-    const got = await copy();
-    expect(got).toBe(old);
-    expect(got).not.toContain("newer");
-    props.view = "history";
-    await settled();
-    expect(await copy(), "History: no screen on view to copy").toBeNull();
-  });
-
-  test("picking a tab puts its view in the route, and the console keeps its draft across views", async () => {
+  test("picking a tab puts its view in the route (the Terminal none), and the console keeps its draft across views", async () => {
     web(lead({ prompt: true }));
-    const { target, props } = await render("pj-lead");
+    const { target, props } = await render("pj-lead", "history");
     const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
     box.value = "kept";
     box.dispatchEvent(new InputEvent("input", { bubbles: true, data: "kept", inputType: "insertText" }));
     await flush();
-    const tab = [...target.querySelectorAll<HTMLElement>("[data-slot='tabs-tab']")].find((t) => t.textContent?.startsWith("History"));
-    await click(tab, "History");
+    await click(tabs(target)[0], "Terminal");
+    expect(location.hash, "the default view: no view in the route").toBe("#/a/pj/pj-lead");
+    props.view = undefined;
+    await settled();
+    expect(slot(target).hidden, "precondition: the slot is hidden under the Terminal").toBe(true);
+    await click(tabs(target)[1], "History");
     expect(location.hash).toBe("#/a/pj/pj-lead/history");
     props.view = "history";
     await settled();
@@ -340,7 +238,7 @@ describe("the agent console", () => {
     const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), {
       writes: [lost, ok("INTERRUPTED pj-lead"), lost, ok("PROMPTED pj-lead")],
     });
-    const { target } = await render("pj-lead");
+    const { target } = await render("pj-lead", "history");
     await click(button(target, "Interrupt"), "Interrupt");
     expect(target.querySelector(".slot [data-state='indeterminate']"), "on the slot's status line").not.toBeNull();
     expect(button(target, "Interrupt").disabled, "held while it may have landed").toBe(true);
@@ -373,7 +271,7 @@ describe("the agent console", () => {
 
   test("a resume draft whose task ended moves to History, worded neutrally, with Discard", async () => {
     const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
-    const { target, props } = await render("pj-l1");
+    const { target, props } = await render("pj-l1", "history");
     await click(button(target, "Resume T-01…"), "Resume T-01…");
     const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;
     box.value = "for T-01";
@@ -399,7 +297,7 @@ describe("the agent console", () => {
     const { push } = web(blockedLead, {
       writes: [() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" })],
     });
-    const { target, props } = await render("pj-lead", undefined, project);
+    const { target, props } = await render("pj-lead", "history", project);
     await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
     const input = target.querySelector<HTMLInputElement>("form.free input")!;
     expect(input, "precondition: the free-text field").not.toBeNull();
@@ -426,15 +324,13 @@ describe("the agent console", () => {
     expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts["answer pj-lead"], "gone from the store").toBeUndefined();
   });
 
-  test("at a dialog the Answer panel, History and the Screen's mark go by the one dialog of the current screen", async () => {
+  test("at a dialog the Answer panel and History go by the one dialog of the current screen", async () => {
     const project = "pj-one";
     sessionStorage.setItem(writesKey(project), JSON.stringify({
       drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [] }, text: "teal" } }, sent: {}, settled: [],
     }));
     const { push } = web({ ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "question", free: 4, digits: true, text: true } });
-    const { target, props } = await render("pj-lead", undefined, project);
-    const screenRows = () => [...panel(target, "screen")!.querySelectorAll<HTMLElement>(".screen-rows > .row")];
-    const marked = () => screenRows().filter((r) => r.hasAttribute("data-mark")).map((r) => r.textContent);
+    const { target } = await render("pj-lead", "history", project);
     const labels = () => [...target.querySelectorAll(".slot button.choice .label")].map((l) => l.textContent);
     const kept = () => panel(target, "history")!.querySelector(".ended");
 
@@ -442,22 +338,13 @@ describe("the agent console", () => {
     await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
     expect(labels(), "the free-text choice is the field").toEqual(["Red", "Green", "Blue", "Chat about this"]);
     expect(target.querySelector<HTMLInputElement>(".slot form.free input")?.value, "the panel's field holds it").toBe("teal");
-    expect(marked(), "the Screen marks the dialog's rows").toEqual(screenRows().map((r) => r.textContent).slice(27));
-    expect(marked().slice(0, 3)).toEqual(["Which colour do you want?", "", "❯ 1. Red"]);
-    props.view = "history";
-    await settled();
     expect(kept(), "not in History").toBeNull();
 
     // Codex's permission: no free-text choice, so History shows it and the panel has no box
-    props.view = undefined;
-    await settled();
     await push("screen", { agent: "pj-lead", text: codexDialog, styled: "", format: "text" });
     expect(labels()).toEqual(["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `touch sc-probe-file` (p)",
       "No, and tell Codex what to do differently (esc)"]);
     expect(target.querySelector(".slot form.free"), "no box").toBeNull();
-    expect(marked(), "the Screen marks the new dialog's rows").toEqual(screenRows().map((r) => r.textContent).slice(32));
-    props.view = "history";
-    await settled();
     expect(kept()?.querySelector("p")?.textContent).toBe(keptLabel);
   });
 
@@ -581,15 +468,15 @@ describe("the agent console", () => {
       sent: {},
       settled: [],
     }));
-    const first = await render("pj-lead", undefined, project);
+    const first = await render("pj-lead", "history", project);
     expect(area(first.target, "Prompt pj-lead").value, "restored from this tab's sessionStorage").toBe("half typed");
     await type(first.target, "Prompt pj-lead", "half typed, edited");
     cleanup?.();
-    const other = await render("pj-l2", undefined, project);
+    const other = await render("pj-l2", "history", project);
     expect(area(other.target, "Prompt pj-l2").value, "the other agent's box is empty").toBe("");
     await type(other.target, "Prompt pj-l2", "for the other");
     cleanup?.();
-    const back = await render("pj-lead", undefined, project);
+    const back = await render("pj-lead", "history", project);
     expect(area(back.target, "Prompt pj-lead").value, "the first agent's draft is back, as edited").toBe("half typed, edited");
     const saved = JSON.parse(sessionStorage.getItem(writesKey(project)) || "{}");
     expect(saved.drafts?.["prompt pj-l2"]?.text, "the switch saved the other draft too").toBe("for the other");
@@ -598,7 +485,7 @@ describe("the agent console", () => {
 
   test("a done line clears when the row turns working", async () => {
     const { push } = web(lead({ prompt: true }), { writes: [ok("PROMPTED pj-lead")] });
-    const { target } = await render("pj-lead", undefined, "pj-done");
+    const { target } = await render("pj-lead", "history", "pj-done");
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target)).toEqual(["PROMPTED pj-lead"]);
     await push("status", lead({ prompt: true }, "working"));
@@ -609,7 +496,7 @@ describe("the agent console", () => {
     const { push } = web(lead({ prompt: true }, "working"), {
       writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
     });
-    const { target } = await render("pj-lead", undefined, "pj-blocked");
+    const { target } = await render("pj-lead", "history", "pj-blocked");
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target)).toEqual([BLOCKED]);
     await push("status", lead({ prompt: true }, "blocked"));
@@ -628,7 +515,7 @@ describe("the agent console", () => {
     const { push } = web(lead({ prompt: true }, "working"), {
       writes: [() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" })],
     });
-    const { target } = await render("pj-lead", undefined, "pj-lag");
+    const { target } = await render("pj-lead", "history", "pj-lag");
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target)).toEqual(blocked);
     // the stream's status read still lags at working: a screen repaint and another working status keep the line
@@ -650,13 +537,13 @@ describe("the agent console", () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const project = "pj-reask-switch";
     const first = web(lead({ prompt: true }), { writes: [lost] });
-    const a = await render("pj-lead", undefined, project);
+    const a = await render("pj-lead", "history", project);
     await typeAndSend(a.target, "Prompt pj-lead", "Send", "hi");
     expect(a.target.querySelector(".slot [data-state='indeterminate']"), "precondition: indeterminate").not.toBeNull();
     cleanup?.();
     cleanup = undefined;
     const other = web({ ...lead({ prompt: true }), name: "pj-l2" }, { writes: [ok("PROMPTED pj-lead")] });
-    const b = await render("pj-l2", undefined, project);
+    const b = await render("pj-l2", "history", project);
     await vi.advanceTimersByTimeAsync(REASK_EVERY_MS);
     await settled();
     expect(other.sent.map((w) => [w.url, w.body.call_id]), "asked again with its own call id")
@@ -678,7 +565,7 @@ describe("the agent console", () => {
       settled: [],
       last: "prompt pj-lead",
     }));
-    const { target } = await render("pj-lead", undefined, project);
+    const { target } = await render("pj-lead", "history", project);
     expect(outcomes(target)).toEqual([why]);
     await click(button(target, "Dismiss"), "Dismiss");
     expect(outcomes(target)).toEqual([]);
@@ -687,7 +574,7 @@ describe("the agent console", () => {
   test("unmount removes the resize listener it registered on the visual viewport", async () => {
     const vv = countViewport();
     web(lead({ prompt: true }));
-    await render("pj-lead");
+    await render("pj-lead", "history");
     expect(vv.adds, "registered on mount").toBe(1);
     cleanup?.();
     cleanup = undefined;
@@ -697,7 +584,7 @@ describe("the agent console", () => {
   test("after unmount a focus elsewhere leaves the viewport height unset", async () => {
     const vv = countViewport();
     web(lead({ prompt: true }));
-    await render("pj-lead");
+    await render("pj-lead", "history");
     cleanup?.();
     cleanup = undefined;
     expect(document.documentElement.style.getPropertyValue("--vvh"), "cleared with the console").toBe("");
@@ -734,19 +621,18 @@ const WIDE = "(min-width: 1100px)";
 const long = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word} ${i + 1}`).join("\n");
 
 describe("the console's scroll areas: one per region", () => {
-  test("on a desktop width there is no rail: the screen is the body's one column, spanning the console", async () => {
+  test("on a desktop width there is no rail: the Terminal is the body's one column, spanning the console", async () => {
     web(lead({ prompt: true }), { detail: detail({ background: [{ pid: 100, command: "make watch", background: true, age: 60 }] } as Partial<AgentDetail>) });
     const { target } = await render("pj-lead");
     const done = withCSS(ownCSS(agentSource, WIDE));
     try {
       const body = target.querySelector<HTMLElement>(".agent-console > .body")!;
-      const screen = panel(target, "screen")!;
-      expect(visible(screen), "precondition: the screen view is on").toBe(true);
-      expect(target.querySelector(".screen-rows")?.textContent, "precondition: the screen is drawn").toBe("$ screen");
+      const term = panel(target, "term")!;
+      expect(visible(term), "precondition: the Terminal's view is on").toBe(true);
       expect(target.querySelector("aside, .rail, [data-rail]"), "no rail").toBeNull();
       expect(getComputedStyle(body).gridTemplateColumns, "one column at the desktop width").toBe("minmax(0px, 1fr)");
       const shown = [...body.children].filter((c) => getComputedStyle(c).display !== "none");
-      expect(shown, "the screen is the body's only shown child: it spans the console").toEqual([screen]);
+      expect(shown, "the Terminal is the body's only shown child: it spans the console").toEqual([term]);
     } finally {
       done();
     }
@@ -807,7 +693,7 @@ describe("the console's scroll areas: one per region", () => {
 
   test("a long unsent draft in History shows whole: no height cap, no scroll of its own", async () => {
     const { push } = web(workerOn("T-01"), { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
-    const { target, props } = await render("pj-l1");
+    const { target, props } = await render("pj-l1", "history");
     await click(button(target, "Resume T-01…"), "Resume T-01…");
     const text = long(60, "draft line");
     const box = target.querySelector<HTMLTextAreaElement>(".slot textarea")!;

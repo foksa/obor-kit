@@ -7,8 +7,13 @@
 import type { AnswerAction } from "../client/api";
 import type { DialogRead, ReadAction } from "../client/types";
 import type { RowQuestion } from "./question";
-import type { Range } from "./reflow";
 import type { Row } from "./sgr";
+
+/** A range of the screen's rows, [from, to), 0-based. */
+export interface Range {
+  from: number;
+  to: number;
+}
 
 /** A numbered choice: the digit that picks it, its label, its second line (the indented rows under it, joined),
  *  and its row. Which one is the free-text choice is serve's word (the row's dialog.free, console.ts freeChoiceOf). */

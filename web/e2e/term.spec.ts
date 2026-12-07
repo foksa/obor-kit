@@ -20,7 +20,7 @@ function paints(page: Page): string[] {
 test("Terminal: the step's frame is painted; Down on the key bar is serve's term write {keys: [down]}, and the next step's frame is painted", async ({ page, request }) => {
   const s = await scripted(request, "keys");
   const got = paints(page);
-  await open(page, s, "term");
+  await open(page, s);
   const view = page.locator(".term-view");
   await expect(view).toHaveAttribute("data-state", "live");
   await expect.poll(() => got.at(-1) ?? "", { message: "the first paint: the highlight on Red" }).toContain("❯ 1. Red");
@@ -39,7 +39,7 @@ test("Terminal: the step's frame is painted; Down on the key bar is serve's term
 test("Terminal with Fit off (a fresh browser): a box smaller than the pane scrolls inside, both ways, and the page does not", async ({ page, request }) => {
   await page.setViewportSize({ width: 320, height: 560 });
   const s = await scripted(request, "follow");
-  await open(page, s, "term");
+  await open(page, s);
   const view = page.locator(".term-view");
   await expect(view).toHaveAttribute("data-state", "live");
   await expect(page.getByRole("button", { name: "Fit", exact: true })).toHaveAttribute("aria-pressed", "false");

@@ -1,12 +1,11 @@
 // An agent's session as the client follows it: the stream's events into status and screen with their stale marks, the
-// stream read off the wire and opened again (with a chat reader too), and each refusal code's prose.
+// stream read off the wire and opened again, and each refusal code's prose.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createClient, type StreamEvent } from "./api";
-import { chatReader, type Chat } from "./chat";
 import {
   applyEvent, emptySession, followAgent, lost, nextWarning, refusalText, shown, statusStale, WARN_MS, type Session,
 } from "./session";
-import type { AgentRow, MessageRow } from "./types";
+import type { AgentRow } from "./types";
 
 const lead: AgentRow = {
   name: "pj-lead", role: "lead", status: "working",
@@ -119,7 +118,7 @@ describe("followAgent", () => {
     const done = followAgent(createClient(), "my pj", "pj-lead", ctl.signal, (s) => {
       seen.push(s);
       if (seen.length === 4) ctl.abort();
-    }, 1, undefined, 0);
+    }, 1, 0);
     await done;
     expect(urls[0]).toBe("/api/v1/agent/stream?project=my%20pj&agent=pj-lead");
     expect(seen[0].row).toEqual(lead);
@@ -151,7 +150,7 @@ describe("followAgent", () => {
         shownAt = Date.now();
         ctl.abort();
       }
-    }, 1, undefined, 40);
+    }, 1, 40);
     await done;
     expect(seen[0].row, "precondition: the first stream's status").toEqual(lead);
     expect(seen[1].stale, "the stream ended: no warning yet").toEqual({ status: "", screen: "" });
@@ -190,7 +189,7 @@ describe("followAgent while the page is hidden", () => {
       seen.push({ row: s.row?.status, stale: statusStale(s), shown: s.stale.status });
       if (s.row?.status === "working" && !seen.some((x) => x.stale)) hold1.abort();
       if (s.row?.status === "idle") ctl.abort();
-    }, 1, undefined, 60_000);
+    }, 1, 60_000);
     await done;
     expect(seen[0], "precondition: a fresh status reads current").toEqual({ row: "working", stale: "", shown: "" });
     const held = seen[1];
@@ -198,50 +197,6 @@ describe("followAgent while the page is hidden", () => {
     expect(held.row, "the last row stays").toBe("working");
     expect(held.shown, "no warning shown while held").toBe("");
     expect(seen[2], "the first status after reopening clears it").toEqual({ row: "idle", stale: "", shown: "" });
-  });
-});
-
-// row is a transcript row at line offset off.
-const row = (off: number, text: string, role = "assistant"): MessageRow => ({ role, text, off });
-
-describe("followAgent with a chat reader", () => {
-  it("wants messages, hands the reader its events, pages back from the end and opens again from the reader's end", async () => {
-    const urls: string[] = [];
-    let streams = 0;
-    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
-      urls.push(url);
-      if (url.startsWith("/api/v1/agent/messages")) {
-        return new Response(JSON.stringify({ session: "s1", messages: [row(0, "hello", "user")], start: 0, end: 120 }), { status: 200 });
-      }
-      streams++;
-      if (streams === 1) {
-        return sse(["status", lead], ["message", { agent: "pj-lead", session: "s1", messages: [], end: 120 }],
-          ["message", { agent: "pj-lead", session: "s1", messages: [row(120, "hi there")], end: 200 }],
-          ["unavailable", { code: "disabled", read: "messages", error: "transcript gone" }]);
-      }
-      return sse(["status", lead]);
-    }));
-    const ctl = new AbortController();
-    const chats: Chat[] = [];
-    const seen: Session[] = [];
-    const reader = chatReader(createClient(), "pj", "pj-lead", ctl.signal, (c) => chats.push(c));
-    let staleAtReopen: string | null = null;
-    await followAgent(createClient(), "pj", "pj-lead", ctl.signal, (s) => {
-      seen.push(s);
-      if (streams === 2 && s.row && !s.stale.status) {
-        staleAtReopen = reader.chat.stale;
-        ctl.abort();
-      }
-    }, 1, reader, 0);
-    expect(urls[0]).toBe("/api/v1/agent/stream?project=pj&agent=pj-lead&want=status,screen,messages");
-    expect(urls[1], "the reader pages back from the stream's end").toBe("/api/v1/agent/messages?project=pj&agent=pj-lead&before=120");
-    expect(urls[2], "opened again from the reader's end and session")
-      .toBe("/api/v1/agent/stream?project=pj&agent=pj-lead&want=status,screen,messages&messages_from=200&messages_session=s1");
-    expect(reader.chat.rows.map((r) => r.text)).toEqual(["hello", "hi there"]);
-    expect(chats.some((c) => c.stale === "transcript gone"), "the messages read's unavailable is the chat's").toBe(true);
-    expect(seen.every((s) => s.stale.screen !== "transcript gone"), "and never the screen's").toBe(true);
-    expect(chats.some((c) => c.stale === "the stream ended"), "stale while the stream is gone").toBe(true);
-    expect(staleAtReopen, "the next stream's first event makes the rows current").toBe("");
   });
 });
 

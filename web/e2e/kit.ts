@@ -42,9 +42,10 @@ export async function scripted(request: APIRequestContext, scenario: string): Pr
   return (await r.json()) as Scripted;
 }
 
-// open opens the agent's console of s in page, on its Screen view (term: its Terminal view; chat: its Chat).
-export async function open(page: Page, s: Scripted, view: "screen" | "term" | "chat" = "screen"): Promise<void> {
-  await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}/${view}`);
+// open opens the agent's console of s in page, on its Terminal view (history: its History, where the slot shows the
+// prompt box and the keys face).
+export async function open(page: Page, s: Scripted, view?: "history"): Promise<void> {
+  await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}${view ? "/" + view : ""}`);
 }
 
 // record is what s's serve got so far and the script's step.

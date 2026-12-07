@@ -18,7 +18,7 @@ const ACTION_MISMATCH = "The dialog was not where that goes: nothing was sent. I
 
 // keysOf opens s's console at its question and is the Answer panel.
 async function keysOf(page: Page, s: Scripted) {
-  await open(page, s);
+  await open(page, s, "history");
   await expect(panelOf(page)).toBeVisible();
   return panelOf(page);
 }
@@ -88,9 +88,11 @@ test("free row: a tap focuses the field and sends nothing; Send is {action: text
   await expect(button(panel, /^4 /), "the free row is no button").toHaveCount(0);
 });
 
-test("freerow: a choice tapped with the highlight on the free row is {action: choose} and ends at → Green, never 4. 2", async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+test.skip("freerow: a choice tapped with the highlight on the free row is {action: choose} and ends at → Green, never 4. 2", async ({ page, request }) => {
   const s = await scripted(request, "freerow");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   const screen = screenOf(page, s);
   await expect(screen).toContainText("❯ 4. Type something.");
@@ -137,12 +139,14 @@ function boxesOf(panel: Locator, screen: Locator, first: Locator) {
   });
 }
 
-for (const c of jumps) test(`up and down move the highlight, not the panel or the screen (${c.name})`, async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+for (const c of jumps) test.skip(`up and down move the highlight, not the panel or the screen (${c.name})`, async ({ page, request }) => {
   await page.setViewportSize(c.viewport);
   await watchShifts(page);
   const s = await scripted(request, c.scenario);
   if (c.scenario === "keysq") await keysOf(page, s);
-  else await open(page, s);
+  else await open(page, s, "history");
   const panel = await moreKeys(page);
   const screen = screenOf(page, s);
   await expect(screen).toContainText("❯ 1. Red");
@@ -168,10 +172,12 @@ for (const c of jumps) test(`up and down move the highlight, not the panel or th
   expect(await shifts(page), "layout shifts while pressing up and down").toEqual([]);
 });
 
-test("a tick that toggles and a frame with no dialog for under 2 s: the boxes stay equal, no shift", async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+test.skip("a tick that toggles and a frame with no dialog for under 2 s: the boxes stay equal, no shift", async ({ page, request }) => {
   await watchShifts(page);
   const s = await scripted(request, "flicker");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   const screen = screenOf(page, s);
   const apple = button(panel, /^1 Apple/);
@@ -220,7 +226,7 @@ test("More keys: closed by default; Chat about this only there; a dialog with no
   expect(w.req.action).toBeUndefined();
 
   const none = await scripted(request, "nothing");
-  await open(page, none);
+  await open(page, none, "history");
   await expect(panelOf(page).getByText("Waiting at a dialog")).toBeVisible();
   await expect(button(panelOf(page), "More keys")).toHaveAttribute("aria-expanded", "true");
   await expect(button(panelOf(page), "Down")).toBeVisible();
@@ -247,7 +253,7 @@ for (const kind of ["agy", "opencode"]) test(`actions offered: only the row's ac
 
 test("an action refused mismatch: the dialog as serve reads it now, with the reason line", async ({ page, request }) => {
   const s = await scripted(request, "actmismatch");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(strip(panel).locator("[aria-current=step]")).toHaveText("Fruits");
   await button(panel, "Next").click();
@@ -263,7 +269,7 @@ for (const c of [
   { name: "Codex", scenario: "codex", first: /^1 Yes, proceed \(y\)/ },
 ]) test(`${c.name}: choices as buttons, a digit is one write, no action bar`, async ({ page, request }) => {
   const s = await scripted(request, c.scenario);
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(panel.getByText("Waiting at a dialog")).toBeVisible();
   await expect(button(panel, c.first)).toBeVisible();
@@ -299,7 +305,7 @@ const current = (panel: Locator) => strip(panel).locator("[aria-current=step]");
 
 test("→ and ← are the next and back actions", async ({ page, request }) => {
   const s = await scripted(request, "keytable");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(current(panel)).toHaveText("Colour");
   expect((await keyed(page, request, s, "ArrowRight", 1)).req).toMatchObject({ action: "next" });
@@ -310,7 +316,7 @@ test("→ and ← are the next and back actions", async ({ page, request }) => {
 
 test("single choice with no answer yet: Enter chooses the highlighted row", async ({ page, request }) => {
   const s = await scripted(request, "keytable");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(current(panel)).toHaveText("Colour");
   await expect(button(panel, /^1 Red.*highlighted$/)).toBeVisible();
@@ -318,9 +324,11 @@ test("single choice with no answer yet: Enter chooses the highlighted row", asyn
   expect((await keyed(page, request, s, "Enter", 1)).req).toMatchObject({ action: "choose", digit: 1 });
 });
 
-test("single choice with an answer: Enter is next, not the highlighted row", async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+test.skip("single choice with an answer: Enter is next, not the highlighted row", async ({ page, request }) => {
   const s = await scripted(request, "answered");
-  await open(page, s);
+  await open(page, s, "history");
   await step(request, s);
   await step(request, s);
   const panel = panelOf(page);
@@ -335,7 +343,7 @@ test("single choice with an answer: Enter is next, not the highlighted row", asy
 
 test("multi-select: Space chooses the highlighted row (a toggle)", async ({ page, request }) => {
   const s = await scripted(request, "flicker");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(button(panel, /^1 Apple.*highlighted$/)).toHaveAttribute("aria-pressed", "false");
   expect((await keyed(page, request, s, "Space", 1)).req).toMatchObject({ action: "choose", digit: 1 });
@@ -343,7 +351,7 @@ test("multi-select: Space chooses the highlighted row (a toggle)", async ({ page
 
 test("multi-select: Enter is next", async ({ page, request }) => {
   const s = await scripted(request, "flicker");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(button(panel, /^1 Apple.*highlighted$/)).toHaveAttribute("aria-pressed", "false");
   const w = await keyed(page, request, s, "Enter", 1);
@@ -351,9 +359,11 @@ test("multi-select: Enter is next", async ({ page, request }) => {
   expect(w.req.digit).toBeUndefined();
 });
 
-test("the last step: digits press nothing (not its Submit answers, not its Cancel); Enter is submit", async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+test.skip("the last step: digits press nothing (not its Submit answers, not its Cancel); Enter is submit", async ({ page, request }) => {
   const s = await scripted(request, "keytable");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await tapped(page, request, s, button(panel, "Next"), 1);
   await expect(current(panel)).toHaveText("Fruits");
@@ -365,9 +375,11 @@ test("the last step: digits press nothing (not its Submit answers, not its Cance
   expect((await keyed(page, request, s, "Enter", 3)).req).toMatchObject({ action: "submit" });
 });
 
-test("Enter after ↓ waits for the screen: nothing until it shows, then the row it shows", async ({ page, request }) => {
+// Skipped until the owner decides the keys face's fate after a phone check (docked to the terminal, or deleted): it
+// reads the drawn screen, which the console does not have.
+test.skip("Enter after ↓ waits for the screen: nothing until it shows, then the row it shows", async ({ page, request }) => {
   const s = await scripted(request, "arrowwait");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(panel.getByText("Waiting at a question"), "precondition: serve reads the dialog").toBeVisible();
   await expect(button(panel, /^1 Red.*highlighted$/)).toBeVisible();
@@ -383,7 +395,7 @@ test("Enter after ↓ waits for the screen: nothing until it shows, then the row
 
 test("a closing action refused unanswered: the reason line from the read's steps, \"–\" on the steps it names, Go to is the go action; the status line says nothing", async ({ page, request }) => {
   const s = await scripted(request, "unanswered");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(current(panel)).toHaveText(/Fruits/);
   const none = strip(panel).locator("[data-unanswered]");
@@ -405,7 +417,7 @@ test("a closing action refused unanswered: the reason line from the read's steps
 
 test("Send reads \"Send and submit\" where serve's read says the own answer ends the dialog", async ({ page, request }) => {
   const s = await scripted(request, "sendsubmit");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   const send = panel.locator("form.free button[type=submit]");
   await expect(current(panel)).toHaveText(/colour/);
@@ -417,7 +429,7 @@ test("Send reads \"Send and submit\" where serve's read says the own answer ends
 
 test("the strip's \"–\": only on a step with no answer before the one shown, never on the shown one or one ahead", async ({ page, request }) => {
   const s = await scripted(request, "chips");
-  await open(page, s);
+  await open(page, s, "history");
   const panel = panelOf(page);
   await expect(current(panel)).toHaveText("Colour");
   await expect(strip(panel).getByRole("listitem")).toHaveText(["Colour", "Fruits", "Submit"]);

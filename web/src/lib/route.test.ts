@@ -45,16 +45,14 @@ describe("routes", () => {
     // a section belongs to a doc: anywhere else it is not part of the route
     expect(parseRoute("#/t/pj/T-12#h-x")).toEqual({ kind: "t", project: "pj", id: "T-12", section: "" });
   });
-  it("parses an agent's console with its optional view, an unknown view as the default, and links to each", () => {
+  it("parses an agent's console with its optional view: history its History, a bookmarked screen, chat or term the default (the Terminal)", () => {
     expect(parseRoute("#/a/pj/pj-lead/history")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "history" });
-    expect(parseRoute("#/a/pj/pj-lead/term")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "term" });
-    expect(parseRoute("#/a/pj/pj-lead/screen")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "screen" });
-    expect(parseRoute("#/a/pj/pj-lead/chat")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "chat" });
-    expect(parseRoute("#/a/pj/pj-lead/x").view, "an unknown view is the default").toBeUndefined();
-    expect(parseRoute("#/a/pj/pj-lead/x").id).toBe("pj-lead");
+    for (const old of ["screen", "chat", "term", "x"]) {
+      expect(parseRoute(`#/a/pj/pj-lead/${old}`), `${old}: the default view`).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "" });
+    }
     expect(href.agent("a b", "pj-lead", "history")).toBe("#/a/a%20b/pj-lead/history");
     expect(href.agent("pj", "pj-lead")).toBe("#/a/pj/pj-lead");
-    expect(parseRoute(href.agent("a b", "x", "chat"))).toEqual({ kind: "a", project: "a b", id: "x", section: "", view: "chat" });
+    expect(parseRoute(href.agent("a b", "x", "history"))).toEqual({ kind: "a", project: "a b", id: "x", section: "", view: "history" });
   });
   it("links every kind the router handles, and back", () => {
     const links = [href.project("a b"), href.setup("pj"), href.task("pj", "T-1"), href.agent("pj", "x"), href.job("pj", "T-1/1/work")];
@@ -75,7 +73,7 @@ describe("the routed page's key (T-1306)", () => {
   it("keeps an agent's console mounted from view to view and on a navigation, remounting it for another agent", () => {
     const a = pageKey(parseRoute(href.agent("pj", "x")), 1);
     expect(a).toBe(pageKey(parseRoute(href.agent("pj", "x", "history")), 2));
-    expect(a).toBe(pageKey(parseRoute(href.agent("pj", "x", "chat")), 3));
+    expect(a).toBe(pageKey(parseRoute("#/a/pj/x/chat"), 3));
     expect(a).not.toBe(pageKey(parseRoute(href.agent("pj", "y")), 1));
     expect(a).not.toBe(pageKey(parseRoute(href.agent("other", "x")), 1));
   });

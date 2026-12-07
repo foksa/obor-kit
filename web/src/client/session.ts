@@ -1,8 +1,7 @@
 // An agent's session as a client follows it (/api/v1): the stream's status and screen, each marked stale while its read
-// is unavailable, and the prose a refusal's code shows. The chat the stream also carries is the chat reader's
-// (chat.ts); the page's writes are lib/writes.ts's. No framework: a page keeps the state it is handed.
+// is unavailable, and the prose a refusal's code shows. The page's writes are lib/writes.ts's. No framework: a page
+// keeps the state it is handed.
 import { ApiError, type Client, type StreamEvent } from "./api";
-import { resumeFrom, type ChatReader } from "./chat";
 import type { AgentRow, ScreenText, Unavailable } from "./types";
 
 // WARN_MS is how long a read may fail before its view says so: a serve restart or a short hiccup heals within it, and
@@ -62,7 +61,6 @@ export function applyEvent(s: Session, e: StreamEvent, now: number): Session {
       const why = u.error || u.code || "unavailable";
       if (u.read === "status") return { ...s, failed: { ...failed, status: failing(s.failed.status, u.code, why, now) } };
       if (u.read === "screen") return { ...s, failed: { ...failed, screen: failing(s.failed.screen, u.code, why, now) } };
-      if (u.read === "messages") return { ...s, failed }; // the chat reader's (chatReader)
       return { ...s, failed: {
         ...failed, status: failing(s.failed.status, u.code, why, now), screen: failing(s.failed.screen, u.code, why, now),
       } };
@@ -117,15 +115,12 @@ const RETRY_MS = 3000; // a stream that ended or was refused is opened again aft
 
 // followAgent keeps an agent's stream open until signal aborts, handing each new Session to onChange (shown, and again
 // when a failure has lasted warnMs); a stream that ends, breaks or is refused fails both values (a refusal also
-// shows as refused) and is opened again after retryMs. With a chat reader the stream wants messages too, from the
-// reader's end and session once it has them, and hands the reader its events: its rows are stale while the stream's
-// failure shows, current again with the next stream's first event.
+// shows as refused) and is opened again after retryMs.
 export async function followAgent(
   client: Client, project: string, agent: string, signal: AbortSignal, onChange: (s: Session) => void,
-  retryMs = RETRY_MS, chat?: ChatReader, warnMs = WARN_MS,
+  retryMs = RETRY_MS, warnMs = WARN_MS,
 ) {
   let s = emptySession();
-  let chatStale = "";
   let timer: ReturnType<typeof setTimeout> | undefined;
   const show = () => {
     clearTimeout(timer);
@@ -133,11 +128,6 @@ export async function followAgent(
     if (signal.aborted) return;
     const now = Date.now();
     s = shown(s, now, warnMs);
-    const why = warning(s.failed.stream, now, warnMs);
-    if (chat && why !== chatStale) {
-      chatStale = why;
-      chat.stale(why);
-    }
     onChange(s);
     const wait = nextWarning(s, now, warnMs);
     if (wait !== null) timer = setTimeout(show, wait);
@@ -147,29 +137,12 @@ export async function followAgent(
     // A hidden page lets the stream go: it waits here, the session as it was, until the page is visible again.
     const hold = await client.held(signal);
     if (signal.aborted) return;
-    let first = true;
     const on = (e: StreamEvent) => {
-      if (chat && first) {
-        chatStale = "";
-        chat.stale("");
-      }
-      first = false;
-      if (chat?.event(e)) {
-        if (s.failed.stream) {
-          s = { ...s, failed: { ...s.failed, stream: null } };
-          show();
-        }
-        return;
-      }
       s = applyEvent(s, e, Date.now());
       show();
     };
-    const from = chat ? resumeFrom(chat.chat) : {};
     try {
-      await client.stream(
-        project, agent, on, AbortSignal.any([signal, hold]), chat ? ["status", "screen", "messages"] : undefined, from.from,
-        from.session,
-      );
+      await client.stream(project, agent, on, AbortSignal.any([signal, hold]));
       if (!hold.aborted) s = lost(s, "the stream ended", "", Date.now());
     } catch (e) {
       if (signal.aborted) return;

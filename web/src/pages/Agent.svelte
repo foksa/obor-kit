@@ -1,32 +1,27 @@
 <script lang="ts">
   // An agent's console: a viewport-tall grid of its header, the view switch, strips (only while true), the view and
-  // the docked control slot; the page never scrolls, only the screen, Chat and History scroll inside. The view comes
-  // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
+  // the docked control slot; the page never scrolls, only the views scroll inside. The view comes from the route:
+  // the Terminal (the default: the pane in a terminal emulator, typed into directly) or History (what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
   // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended and a kept
-  // free-text answer the Answer panel does not show, each with Copy and Discard; or Terminal: the pane in a terminal
-  // emulator, typed into directly, the docked slot out of sight) and switching it never remounts the console. With no view in the route a phone shows Chat
-  // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
-  // width on every screen size. The Terminal's Full screen shows that view alone (data-full: no header, view switch or
-  // strips, nor App's bars). On a phone, while a box has the focus (its keyboard is open), the header is one line (the
-  // agent's name and status) and the view switch hides.
+  // free-text answer the Answer panel does not show, each with Copy and Discard), and switching it never remounts the
+  // console. On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a needs-you
+  // task's Resume. The Terminal's Full screen shows that view alone (data-full: no header, view switch, strips or slot,
+  // nor App's bars). On a phone, while a box has the focus (its keyboard is open), the header is one line (the agent's name
+  // and status) and the view switch hides.
   import { onDestroy, onMount } from "svelte";
-  import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
-  import { chatReader, type Chat } from "../client/chat";
   import { emptySession, followAgent, statusStale, type Session } from "../client/session";
   import { answerBoxOf } from "../lib/console";
-  import { reflowSaved, screenRows } from "../lib/screen";
+  import { screenRows } from "../lib/screen";
   import {
     answerDraftLabel, answerDraftOf, endedLabel, otherResumeDrafts, setDraft, targetKey,
   } from "../lib/writes";
   import { dialogChoices } from "../lib/dialog";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
-  import ChatView from "../ui/ChatView.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
-  import ScreenView from "../ui/ScreenView.svelte";
   import TermView from "../ui/TermView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
@@ -57,15 +52,11 @@
   // subscribes its agent's evidence while it lives: the last page of an agent makes that evidence stale.
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   const page = pageWrites(project);
-  // the agent's transcript as chat: the stream's message events and the pages read back before them
-  // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
-  const reader = chatReader(api, project, id, stream.signal, (c) => (chat = c));
-  let chat = $state.raw<Chat>(reader.chat);
   // svelte-ignore state_referenced_locally (the page is keyed by its project and agent)
   void followAgent(api, project, id, stream.signal, (s) => {
     session = s;
     page.observe(id, s.row, statusStale(s));
-  }, undefined, reader);
+  });
   onMount(() => {
     page.subscribe(id);
     return followViewport();
@@ -77,30 +68,16 @@
   });
 
   const row = $derived(session.row);
-  // the ⋯ menu's "Reflow paragraphs": on unless this browser kept it off
-  let reflow = $state(reflowSaved());
-  // the screen's input box shown (its foot bar's Show and the ⋯ menu's switch) for this page's life; nothing is hidden
-  // at a dialog
-  let showChrome = $state(false);
   // the Terminal view's full screen (its Full screen button; each browser keeps it): the console shows the view alone
   let termFull = $state(false);
-  // the screen on view as ScreenView draws it, as text (null while the screen view is not there): Copy screen copies it
-  let copyScreen: (() => string) | null = $state(null);
   const blocked = $derived(row?.status === "blocked");
   // the screen's current rows, read only at a dialog, and the dialog read from them once: the Answer panel's choices
   // and History's kept answer go by it
   const dialogRows = $derived(blocked && session.screen ? screenRows(session.screen) : []);
   const dialog = $derived(dialogChoices(dialogRows));
-  // Chat shows once the agent has messages to read (until then its route shows the screen), and is a phone's default
-  // view then (the design's 700 px breakpoint); a pick of the default view leaves the view out of the route
-  const phone = new MediaQuery("max-width: 700px");
-  const chatOn = $derived(!!row?.can.messages);
-  const home = $derived(phone.current && chatOn ? "chat" : "screen");
-  const tab = $derived(view === "history" || view === "term" ? view : view === "screen" ? "screen" : view === "chat" && chatOn ? "chat" : home);
-  const pick = (v: string | null) => {
-    const to = v === "history" || v === "chat" || v === "term" ? v : "screen";
-    go(href.agent(project, id, to === home ? undefined : to));
-  };
+  // the Terminal is the default view: its pick leaves the view out of the route
+  const tab = $derived(view === "history" ? "history" : "term");
+  const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
   // "Sent from this page": this page's settled sends to this agent, newest first: a prompt, interrupt or answer to it,
   // or a resume of the task it is on now or that serve says reached it (the detail's sends name its call id)
@@ -122,15 +99,13 @@
 </script>
 
 <Tabs class="agent-console" data-view={tab} data-full={tab === "term" && termFull ? "" : undefined} value={tab} onValueChange={pick}>
-  <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
-    view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} copy={copyScreen} />
+  <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status}
+    bind:writes={page.writes} />
 
   <div class="switch">
     <TabsList class="tabs" aria-label="View">
-      <TabsTab value="screen">Screen</TabsTab>
-      {#if chatOn}<TabsTab value="chat">Chat</TabsTab>{/if}
-      <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
       <TabsTab value="term">Terminal</TabsTab>
+      <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
     </TabsList>
     {#if row?.role === "worker" && row.task}<a class="small spec" href={href.task(project, row.task)}>{row.task} spec →</a>{/if}
   </div>
@@ -140,15 +115,9 @@
   </div>
 
   <div class="body">
-    <TabsPanel value="screen" class="pane screen-pane">
-      <ScreenView screen={session.screen} label="Screen of {id}" stale={session.stale.screen} {reflow}
-        bind:show={showChrome} {blocked} bind:copy={copyScreen} />
+    <TabsPanel value="term" class="pane term-pane">
+      {#if tab === "term"}<TermView {project} agent={id} {row} bind:full={termFull} />{/if}
     </TabsPanel>
-    {#if chatOn}
-      <TabsPanel value="chat" class="pane chat-pane">
-        <ChatView {chat} {project} label="Chat of {id}" more={reader.more} {blocked} answer={() => pick("screen")} />
-      </TabsPanel>
-    {/if}
     <TabsPanel value="history" class="pane history-pane">
       {#if unsent.length}
         <Section title="Kept drafts" count={unsent.length}>
@@ -235,12 +204,10 @@
         {/if}
       {/if}
     </TabsPanel>
-    <TabsPanel value="term" class="pane term-pane">
-      {#if tab === "term"}<TermView {project} agent={id} {row} bind:full={termFull} />{/if}
-    </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} screens={session.screens} {dialog} write={page.write} bind:writes={page.writes} />
+  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} screens={session.screens} {dialog} write={page.write} bind:writes={page.writes}
+    terminal={tab === "term"} />
 </Tabs>
 
 <style>
@@ -271,11 +238,9 @@
   .body :global(.history-pane) {
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }
-  /* the terminal view types into the pane itself: the slot stays mounted (its drafts), out of sight */
-  :global(.agent-console[data-view="term"] > .slot) { display: none; }
   /* the Terminal's full screen: the view alone, edge to edge (App's shell hides its bars) */
   :global(.agent-console[data-full]) { max-width: none; padding: 0; }
-  :global(.agent-console[data-full] > .ahead), :global(.agent-console[data-full]) :is(.switch, .strips) { display: none; }
+  :global(.agent-console[data-full] > :is(.ahead, .slot)), :global(.agent-console[data-full]) :is(.switch, .strips) { display: none; }
   :global(.agent-console[data-full]) .body, :global(.agent-console[data-full] .term-pane) { padding: 0; }
   .pad { padding: 12px 16px; }
   .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; }

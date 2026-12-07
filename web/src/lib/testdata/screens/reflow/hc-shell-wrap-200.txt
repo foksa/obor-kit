@@ -1,6 +1,0 @@
-djordjeradakovic@Djordjes-Mac-mini L-01 % cd '/tmp/obt-1122736657/pi/proj-wt/L-01' && export OBOR_LANE='L-01' OBOR_PANE='t1' OBOR_PI_RESUME='' OBOR_ROLE='worker'
-djordjeradakovic@Djordjes-Mac-mini L-01 % echo "RFSZ1-$(stty size | tr ' ' x)"
-RFSZ1-120x200
-djordjeradakovic@Djordjes-Mac-mini L-01 % for i in $(seq 1 40); do printf 'rfw%03d ' $i; done; echo RFW$((40+2))
-rfw001 rfw002 rfw003 rfw004 rfw005 rfw006 rfw007 rfw008 rfw009 rfw010 rfw011 rfw012 rfw013 rfw014 rfw015 rfw016 rfw017 rfw018 rfw019 rfw020 rfw021 rfw022 rfw023 rfw024 rfw025 rfw026 rfw027 rfw028 rfw029 rfw030 rfw031 rfw032 rfw033 rfw034 rfw035 rfw036 rfw037 rfw038 rfw039 rfw040 RFW42
-djordjeradakovic@Djordjes-Mac-mini L-01 %

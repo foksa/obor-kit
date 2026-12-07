@@ -194,10 +194,11 @@ The lead's full playbook is `skills/lead/SKILL.md`; the role texts are in `templ
 
 ### The agent console in obor web
 
-Each agent has a page in obor web: **Screen** (the terminal's screen), **Chat** (what the agent and you said, for a kind
-with a transcript reader) and **History** (its jobs, briefs, the lines obor sent it, what you sent it, drafts not sent). From it you prompt the lead, a role agent or a
-drive agent, send a lane worker a resume, interrupt, answer a dialog the terminal reports, and start a stopped lead or
-role agent. The **Lead** link in the sidebar and on the project page opens the lead's page. The controls are the
+Each agent has a page in obor web with two tabs: **Terminal** (the agent's pane in a terminal emulator, typed into
+directly; the default) and **History** (its jobs, briefs, the lines obor sent it, what you sent it, drafts not sent).
+From it you type to the agent in its terminal (copy by selecting there), prompt the lead, a role agent or a drive
+agent from History, send a lane worker a resume, interrupt, answer a dialog, and start a stopped lead or role agent
+(Start and a needs-you task's Resume show under the terminal). The **Lead** link in the sidebar and on the project page opens the lead's page. The controls are the
 project's `web.control` switch (Setup → Web → Control), off by default.
 
 **On a phone: an SSH tunnel only.** obor web listens on loopback (`127.0.0.1:8787`) and trusts every process of your OS
@@ -215,7 +216,7 @@ then open `http://127.0.0.1:8787` in the phone's browser.
 - a Codex question on hc or Rex: the terminal reports it as working, so the page shows no Answer panel;
 - dialogs no terminal reports at all.
 
-pi shows no dialogs. agy has no Chat (obor has no reader for its transcript): its page shows the Screen.
+pi shows no dialogs.
 
 ## Repository layout
 

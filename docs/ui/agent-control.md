@@ -3,10 +3,10 @@
 Design: https://claude.ai/artifact/GbakVTebp1xTJBcJePRiwW (a private Design canvas with 14 boards: five phone screens
 in row 1 (lead working, keyboard open while sending, answering a dialog, a lane worker after an interrupt, switching
 agents), then the project page as the way in, the chat view (new data), every state of the control slot, and the
-desktop console; row 4 draws the Screen's drawing rules (10-14)). The console has no Screen view: its view is the
-Terminal ("The terminal" below). Boards 1-3 and 9 hold for the header, the switcher, the slot and the layout, with the
-Terminal where they draw the Screen; boards 10-14 draw nothing the console has. Where a board differs from the text,
-the text wins.
+desktop console; row 4 draws the Screen's drawing rules (10-14)). The console has two views: the Terminal ("The
+terminal" below), its default, and History. Boards 1-3 and 9 hold for the header, the switcher, the slot and the
+layout, with the Terminal where they draw the Screen; board 7 (chat) and boards 10-14 draw nothing the console has.
+Where a board differs from the text, the text wins.
 
 Answer panel: https://claude.ai/artifact/LKRFQ4qUBd2BBgNpCbtyZn (a private Design canvas with 5 boards). The design is
 on B, the keys face (B1 a several-question dialog, B2 a permission dialog, B3 Codex's question), and E3-E6 (the
@@ -23,15 +23,17 @@ directly, with Fit to make the program redraw at a phone's width. The owner test
 
 What the design does:
 
-1. **The Terminal is the console's view** on every width, the default tab; Chat and History stay.
+1. **The Terminal is the console's view** on every width, the first tab and the default; History is the other.
 2. **The Screen view goes** with everything the page did to a text frame; what still matters comes from the terminal
    itself or from the keys face ("The Screen view's jobs, in the Terminal").
-3. **The keys face docks to the terminal while an agent waits**: beside it on a wide console, under it on a phone, so
-   the real dialog and the big buttons show together. It collapses to one bar, and gives its room to the phone keyboard
-   while the owner types in the terminal.
+3. **The keys face docks to the terminal while an agent waits** (the owner decides it after a phone check: docked, or
+   deleted; until then the Terminal shows no keys face and a dialog is answered in the terminal): beside it on a wide
+   console, under it on a phone, so the real dialog and the big buttons show together. It collapses to one bar, and
+   gives its room to the phone keyboard while the owner types in the terminal.
 4. **One dialog, two inputs**: the terminal and the keys face type into the same pane, one writer at a time, and the
    keys face reads the pane after every key from either side.
-5. **No prompt box on the Terminal view**: the terminal is the input. Chat and History keep the docked slot with the
+5. **No prompt box on the Terminal view**: the terminal is the input. Under the terminal the slot shows only what the
+   terminal cannot do: a stopped agent's Start and a needs-you task's Resume. History keeps the docked slot with the
    prompt box.
 
 ## Why the Answer panel is rebuilt (owner trial 4, 12-06)
@@ -118,7 +120,7 @@ What the design changes:
 
 1. **The agent page is a console**: a full-height terminal with a fixed header, a view switch and a docked control
    slot. The page itself never scrolls; only the terminal (and the box, past five lines) scroll inside. An input is
-   always on screen, on every width: the terminal on its view, the prompt box on Chat and History.
+   always on screen, on every width: the terminal on its view, the prompt box on History.
 2. **One control slot, one status line.** The slot holds what the agent takes now: the prompt box (lead, role, drive),
    the Resume box (worker), the Answer panel (any agent at a dialog), or a state card (stopped, control off,
    integrator). Above it a single 18 px line shows the latest outcome; it never stacks. Each outcome either clears itself
@@ -133,8 +135,7 @@ What the design changes:
    page, and a switcher on the agent's name in the console (board 5). Drafts and unresolved sends survive the switch.
 6. **History moves to its own view** (Jobs, Briefs, Lines sent, Sessions, Long-running processes, Sent from this page);
    the Terminal takes the console's full width on every screen size.
-7. **Chat view** (board 7) from each kind's transcript, as new data: a view beside the Terminal.
-8. **The page draws no screen**: no text frames, reflow, marks or hidden rows ("The Screen view's jobs, in the
+7. **The page draws no screen**: no text frames, reflow, marks or hidden rows ("The Screen view's jobs, in the
    Terminal").
 
 Everything except the items in "New data and API" is built from what `/api/v1/agents`, the v1 stream, the v1 writes,
@@ -171,9 +172,9 @@ input, never a submit.
 
 ### Routes
 
-`#/a/<project>/<agent>` is the console on its default view, the Terminal. `#/a/<project>/<agent>/chat` and
-`…/history` select the other views, so "full brief on ob-designer →" links land in History; `…/term` and `…/screen`
-open the Terminal. One page component; the view is a part of the route, never a remount of the console's state.
+`#/a/<project>/<agent>` is the console on its default view, the Terminal. `#/a/<project>/<agent>/history` selects
+History, so "full brief on ob-designer →" links land there; any other view word (`…/term`, `…/screen`, `…/chat`)
+opens the Terminal. One page component; the view is a part of the route, never a remount of the console's state.
 
 ### Getting there (board 6, sidebar on board 9)
 
@@ -216,7 +217,7 @@ open the Terminal. One page component; the view is a part of the route, never a 
 ### The console (boards 1, 2, 9, with the Terminal where they draw the Screen)
 
 The page never scrolls: on the Terminal view the terminal's box is the scroll area (both ways while Fit is off), on
-Chat the chat, on History the History pane (plus the sidebar's and the prompt box's own scroll when their content
+History the History pane (plus the sidebar's and the prompt box's own scroll when their content
 overflows).
 
 Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewport` when the keyboard opens):
@@ -224,33 +225,33 @@ Regions, top to bottom, filling the viewport (`100dvh`, following `visualViewpor
 1. **Header** (phone 60 px, the global top bar hidden on this route under 700 px): back to the project, the agent's
    name as a button with a status dot (opens the switcher; a badge counts other agents waiting), and one status line
    under it: role class, task chip for a lane agent, the status in words with its age ("working 2m", "waiting for you
-   40s", "idle", "not running"). Right: **Interrupt** while it can (`can.interrupt` and the agent works or waits) and
-   ⋯ (History). Desktop: crumbs and jump box stay; the console head is the name, status, view switch and Interrupt.
-2. **View switch**: **Terminal** · Chat (only when `can.messages`) · History (count). Terminal is the default on every
-   width. The switch hides while the phone keyboard is open. A dialog changes no view: on the Terminal the keys face
-   docks to it, on Chat and History the slot shows it.
-3. **The view**: the Terminal (its bar, the box, the key bar) fills the rest, with the keys face docked while the agent
-   waits ("The keys face with the terminal"). Chat (board 7). History: today's sections, unchanged in content.
+   40s", "idle", "not running"). Right: **Interrupt** while it can (`can.interrupt` and the agent works or waits); no
+   ⋯ menu. Desktop: crumbs and jump box stay; the console head is the name, status, view switch and Interrupt.
+2. **View switch**: **Terminal** · History (count). Terminal is the default on every width. The switch hides while the
+   phone keyboard is open. A dialog changes no view: on the Terminal it is answered in the terminal, on History the
+   slot shows the keys face.
+3. **The view**: the Terminal (its bar, the box, the key bar) fills the rest. History: the agent's sections.
 4. **Strips** that sit between header and view only while true: serve down, "You interrupted it 3m ago: it waits for
    your word" (worker, N2).
-5. **Control slot**: on Chat and History, docked at the bottom: the status line (fixed 18 px) and one control (below).
-   On the Terminal view the slot has no row of its own: the status line is the terminal's bar, and a control other
-   than the prompt box docks to the terminal (the table below).
+5. **Control slot**: on History, docked at the bottom: the status line (fixed 18 px) and one control (below). On the
+   Terminal view the slot is hidden except for a stopped agent's Start and a needs-you task's Resume, which show under
+   the terminal with their status line (the table below).
 
 Desktop (board 9): sidebar · console; the Terminal spans the console's full width, the keys face a column at its right
 while the agent waits. The agent's facts are in the header, the rest in History.
 
 ### The control slot: which control
 
-| Agent | State | Control (Chat, History) | On the Terminal view |
+| Agent | State | Control (History) | On the Terminal view |
 |---|---|---|---|
 | lead, role, drive | idle, working | prompt box, placeholder "Prompt ob-lead — typed into its pane as yours" | none: the terminal is the input |
-| any | blocked (waiting at a dialog) | Answer panel (the keys face); the prompt draft is kept and comes back after | the keys face docked to the terminal |
-| worker | working | "Resume T-1795…" button; opens the Resume box | the same, a 44 px row under the terminal |
-| worker | waits on the owner (N2, or interrupted from this page) | Resume box open, primary | the same, under the terminal |
-| integrator | any | one line: takes its work from serve, `obor resume` its task | the same line under the terminal (view only) |
-| any | stopped, no pane | "ob-advisor is not running" and its CLI twin (`obor restart ob-advisor`); a Start button needs N9 | the same card, in the terminal's place |
-| any | `can.*` all false, web.control off | one line, link to Setup → Web | the same line, in the terminal's place (the WebSocket refuses) |
+| any | blocked (waiting at a dialog) | Answer panel (the keys face); the prompt draft is kept and comes back after | none: answered in the terminal (the keys face's dock waits on the owner's decision) |
+| worker | working | "Resume T-1795…" button; opens the Resume box | none |
+| worker | waits on the owner (N2, or interrupted from this page: the row's `waits`) | "Resume T-1795…" button; opens the Resume box | the same, under the terminal |
+| integrator | any | one line: takes its work from serve, `obor resume` its task | none |
+| lead, role | stopped, no pane | "ob-advisor is not running" and its CLI twin (`obor restart ob-advisor`), Start (Start fresh after a `no_session` refusal) | the same card with Start, under the terminal; the terminal's own line in its box |
+| worker, integrator | stopped, no pane | one line: serve starts it (a worker's `obor resume` its task) | none: the terminal's own line in its box |
+| any | `can.*` all false, web.control off | one line, link to Setup → Web | none: the terminal's own line in its box (the WebSocket refuses) |
 
 **Prompt box** (board 1, 2): one line tall at rest, grows to five lines, then scrolls inside; nothing sits under it.
 Send is a 44 px icon button at the thumb on a phone, a labelled button on desktop; ⌘/Ctrl+Enter sends. The byte count
@@ -528,7 +529,7 @@ The terminal and the keys face write into the same pane. What keeps them one dia
 
 The Terminal view has no prompt box: the terminal is the input (typed text, a bracketed paste, Shift+Enter for a new
 line, Enter to send), and a box under a terminal you can type into would be a second input for the same prompt line.
-On Chat and History the slot keeps the prompt box as "The control slot" has it, with its draft, call ids and
+On History the slot keeps the prompt box as "The control slot" has it, with its draft, call ids and
 outcomes; its draft stays in the store while the owner is on the Terminal. History's "Sent from this page" lists what
 the prompt box, Interrupt, Resume and the keys face sent; what is typed in the terminal is keys, as in the terminal
 app, and is not listed.
@@ -537,18 +538,17 @@ app, and is not listed.
 
 | The Screen view | In the Terminal |
 |---|---|
-| text frames: the stream's `screen`, one a second, drawn by `ScreenView` and `sgr.ts` | the pane's byte stream drawn by ghostty: the colours, styles and cursor the terminal app shows |
-| reflow and wrap (`reflow.ts`, the ⋯ menu's Reflow paragraphs) | Fit: the program redraws at the box's width; off, the box scrolls sideways |
-| the dialog's amber line mark | the keys face docked to the terminal; the dialog as the agent drew it |
+| text frames: the stream's `screen`, one a second, drawn from its rows | the pane's byte stream drawn by ghostty: the colours, styles and cursor the terminal app shows |
+| reflow and wrap | Fit: the program redraws at the box's width; off, the box scrolls sideways |
+| the dialog's amber line mark | the dialog as the agent drew it |
 | the input box and status rows hidden (`chrome`), the foot bar and its draft quote | nothing hidden: the TUI's input box is where the owner types |
 | links: the phone's link sheet, the desktop's new tab | ghostty-web's link hit test, where it has one (OSC 8 and printed `http`/`https` URLs): a click opens a new tab, a tap on a phone opens `LinkSheet` first; without one, links are text, copied by selecting |
 | "Live ↓ · 4 updates": hold while scrolled up | the scrollback holds while scrolled up; "↓ Live" goes back |
 | "more" (200 lines as text) | the scrollback |
-| Copy screen (⋯) | selecting in the terminal |
+| copying the screen | selecting in the terminal (the screen route's `?lines=` text read stays for the CLI) |
 | the stale chip, "Nothing read yet" | the bar's connection line |
 | stopped: the last read, dimmed, under the card | the stopped card in the terminal's place (no pane, no stream) |
-| "Screen: styled" / "Screen: text (hc gives no colours)" (⋯) | none |
-| the keys face's highlight and the Codex and permission choices read from the screen's rows (`dialog.ts`) | serve's read (N19): the page reads no screen |
+| the keys face's highlight and the Codex and permission choices read from the screen's rows (`dialog.ts`) | serve's read (N19); until it lands the page reads the stream's screen text for the keys face, never drawn |
 
 ### Switching agents (board 5)
 
@@ -587,7 +587,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 
 ## Worker versus lead, role and drive
 
-- **Lead, role, drive**: the terminal (text and keys), the prompt box on Chat and History, Interrupt, Answer. The drive agent's status line reads "drive · L-02".
+- **Lead, role, drive**: the terminal (text and keys), the prompt box on History, Interrupt, Answer. The drive agent's status line reads "drive · L-02".
 - **Lane worker**: the terminal (keys only, while it waits at a dialog), Interrupt, Resume, Answer (a worker can wait
   at a permission dialog too; answering it is a key into its pane, never typed text). Header shows the task
   chip and lane; a link to the task's spec sits on the view switch row.
@@ -598,12 +598,12 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | Component | File | Shows | Reads |
 |---|---|---|---|
 | Console page | `web/src/pages/Agent.svelte` | header, view switch, view, slot | v1 stream (`followAgent`), `/api/agent` (History) |
-| AgentHeader (new) | `web/src/ui/AgentHeader.svelte` | name + switcher button, status line, Interrupt (two-tap), ⋯ | stream `status` (`AgentRow`: role, task, status, note, since, can) |
+| AgentHeader (new) | `web/src/ui/AgentHeader.svelte` | name + switcher button, status line, Interrupt (two-tap) | stream `status` (`AgentRow`: role, task, status, note, since, can) |
 | AgentPicker (new) | `web/src/ui/AgentPicker.svelte` | grouped agents, filter, other projects | `/api/v1/agents?project=` (polled while open; N3 for a stream), `/api/projects` (`waiting`, `needs_you`) |
 | TermView | `web/src/ui/TermView.svelte` | the terminal: bar (connection, status line, Fit, Keys), the box (ghostty-web, scrollback, "↓ Live"), the key bar; the keys face's dock beside or under it | the terminal's WebSocket (`/api/v1/agent/term`: paint, bytes, fit, end, error) |
 | term | `web/src/lib/term.ts` | the WebSocket's messages, Fit's size and refit, the key bar, a paste's frame, the cursor's scroll | (pure functions, table-tested) |
 | LinkSheet | `web/src/ui/LinkSheet.svelte` | the phone's link sheet: its text, the URL, Open, Copy, Cancel | the tapped link, from ghostty-web's link hit test |
-| ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control (Chat, History); on the Terminal view the control without the prompt box, docked to the terminal, its status line given to the terminal's bar | `AgentRow`, the page's Writes |
+| ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control (History); on the Terminal view only Start and a needs-you task's Resume, under the terminal | `AgentRow`, the page's Writes |
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
 | AnswerPanel | `web/src/ui/AnswerPanel.svelte` | the keys face: head (step, or the dialog's note), reason line, step strip, choices (words, descriptions, ticks, highlighted, the free row's field), action bar, More keys, press line; the height rule | `AgentRow.status/note/can.answer`, `AgentRow.dialog.read` (N15), `AgentRow.question` (N12, its words only), the read's highlighted row (N19); writes N1, N16 |
 | question | `web/src/lib/question.ts` | the posted question as words for the keys face (headers, descriptions), the dialog's key, the end rule, the status line's and reason line's sentences | `AgentRow.question`, `AgentRow.asked` (pure functions, table-tested) |
@@ -613,8 +613,8 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | Sidebar Lead item | `web/src/App.svelte` | the shown project's lead | `/api/v1/agents?project=` |
 | Needs you rows, Agents strip | `web/src/pages/Project.svelte` | waiting agents, running agents | `/api/projects` `waiting`, `/api/v1/agents` |
 
-UI SDK parts, styled over `web.css` from `data-slot` and state attributes: Tabs (view switch), Drawer (phone switcher,
-⋯ menu), Popover (desktop switcher), Textarea (box), Button (all buttons, the Fit and Keys toggles, the key bar),
+UI SDK parts, styled over `web.css` from `data-slot` and state attributes: Tabs (view switch), Drawer (phone switcher),
+Popover (desktop switcher), Textarea (box), Button (all buttons, the Fit and Keys toggles, the key bar),
 Drawer (phone link sheet), Toast not used (the status line is the one place).
 No new page colour: amber is `--wait`, the selected choice `--accent`; one size token, `--ui-touch: 44px`, in
 `app.css`'s map. The terminal's theme comes from the page's tokens (`--sunk`, `--fg`, `--accent`); the programs'
@@ -629,11 +629,11 @@ colours are their own.
 - `web/src/ui/AgentSession.svelte`: split into `AgentHeader.svelte` and `ControlSlot.svelte`; the stacked `outcome`
   snippet, `others` and `ended` go (status line + History). Keeps: the role rules (`SWITCHED`, worker → resume), the
   held/pending logic.
-- `web/src/pages/Agent.svelte` (the Terminal): the view switch is Terminal · Chat · History, Terminal the default on
-  every width (`home` is always the Terminal; `…/term` and `…/screen` map to it); the Screen panel, `ScreenView`, the
-  `reflow`, `showChrome` and `copyScreen` state, and the page's `dialogRows` from `screenRows` go. On the Terminal view
-  the slot's control docks to `TermView` (beside from 1000 px of console, else under) and has no prompt box; Chat and
-  History keep the slot at the bottom. Chat's Answer opens the Terminal.
+- `web/src/pages/Agent.svelte` (the Terminal): the view switch is Terminal · History, Terminal the default on every
+  width (any other view word in the route opens it). On the Terminal view the slot shows only Start and a needs-you
+  Resume, under the terminal; the keys face's dock (the slot's control docked to `TermView`, beside from 1000 px of
+  console, else under, with no prompt box) waits on the owner's decision. History keeps the slot at the bottom. The
+  page's `dialogRows` from `screenRows` feed the keys face until N19 lands.
 - `web/src/ui/TermView.svelte`: a dock region (beside or under the box) the page fills with the slot's control; the
   status line in the bar; the key bar hidden while an open keys face is docked; the refit once after the dock's size
   settles (the ResizeObserver's 150 ms already does it); the "↓ Live" chip while scrolled up in the scrollback; the
@@ -645,11 +645,10 @@ colours are their own.
   (it hands the line to the bar), the keys face with its collapse (the head as the toggle, the 44 px bar, kept per
   dialog), collapsed while the terminal has focus on a touch screen and opened again on blur unless the owner
   collapsed it. The press line ends on the first read of the row after the press (no `screens` count).
-- `web/src/ui/AgentHeader.svelte`: the ⋯ menu keeps History; Copy screen, Reflow paragraphs, Show its input box and the
-  "Screen: …" line go.
+- `web/src/ui/AgentHeader.svelte`: no ⋯ menu; copying is the terminal's own selection.
 - `web/vite.config.ts`: ghostty-web as its own chunk, fetched only by the Terminal view (BACKLOG: the inlined bundle
   grows every page load from 231 KB to 418 KB gzip).
-- Goes, with their tests: `web/src/ui/ScreenView.svelte`, `web/src/lib/sgr.ts`, `web/src/lib/reflow.ts`,
+- Goes, with their tests, once the keys face no longer reads the screen: `web/src/lib/sgr.ts`,
   `web/src/lib/screen.ts`, the `.term` scope and `--term-*` tokens in `app.css`, and `web/src/lib/testdata/screens/`
   once no test reads it. `web/src/lib/dialog.ts`'s screen parse (the highlight, Codex and permission dialogs) goes
   when N19 lands; until then it reads the stream's screen text, never drawn. The e2e cases of the Screen (marks,
@@ -726,7 +725,7 @@ colours are their own.
   `refusalText("blocked")` points at the Answer panel. Keeps: `Target`, `begin`/`finish`/`dismiss`, call ids.
 - `web/src/lib/writes.svelte.ts` (new): the Writes held per project above the page (switching agents keeps drafts and
   unresolved sends), mirrored to `sessionStorage` for a reload (read and write in try/catch; the page works without it).
-- `web/src/lib/route.ts`: the agent route's optional view (`history`, `chat`); `href.agent(p, a, view?)`.
+- `web/src/lib/route.ts`: the agent route's optional view (`history`; any other word is the Terminal); `href.agent(p, a, view?)`.
 - `web/src/App.svelte`: the sidebar's Lead item under the shown project, then its needs-you agents (from the projects
   list's `blockedOf`, the lead left out), and under any other project row its needs-you agents alone, lead included,
   as "Needs-you agents in the sidebar" has them (order by `since`, at most 5 and "+N more", the why word, the title
@@ -760,7 +759,7 @@ colours are their own.
   page" across reloads and devices. The text is not in the fact (length only), so History shows a send's length and
   time on other devices.
 - **N5 Messages.** A kind call `Messages(tail)` → neutral `{role, text, at, tool}`, a stream `message` event, and
-  `can.messages`; per kind, OpenCode's source unknown (probe P4). Drives the Chat view.
+  `can.messages`; per kind, OpenCode's source unknown (probe P4). No view of the page reads it.
 - **N11 Styled screen.** serve's styled read (herdr `pane.read` with `format: "ansi"`, Rex `vt`) is serve's own input
   from here on: OpenCode's highlighted row is told by colour alone (N19). The page draws no screen.
 - **N7 Attention feed.** `GET /api/v1/attention` (+ stream): needs-you items and waiting agents across projects, with
@@ -820,9 +819,7 @@ colours are their own.
 
 ## Open questions for the owner
 
-1. **A phone's default view**: the Terminal on every width (as designed), or Chat when the agent has messages ? Chat is
-   append-only and reflows; the Terminal needs Fit on a phone.
-2. **A prompt box on the Terminal view**: none, the terminal being the input (as designed), or a one-line box under
+1. **A prompt box on the Terminal view**: none, the terminal being the input (as designed), or a one-line box under
    the terminal for long prompts and the phone's dictation? Two inputs for one prompt line is the cost.
 
 Answered (trial defaults): the live probes are step 0 of serve's task ("The cursor on a free row"); Enter on an
