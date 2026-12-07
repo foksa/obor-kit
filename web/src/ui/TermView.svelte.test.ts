@@ -13,6 +13,7 @@ class FakeTerm {
   did: string[] = [];
   data: ((d: string) => void) | null = null;
   keys: ((e: KeyboardEvent) => boolean) | null = null;
+  cols = 80;
   rows = 3;
   viewportY = 0;
   textarea?: HTMLTextAreaElement;
@@ -33,12 +34,15 @@ class FakeTerm {
   };
   constructor(public opts: { cols: number; rows: number; scrollback: number }) { terms.push(this); }
   // open takes its keys on a textarea inside the element (its textarea) and draws on a canvas, as ghostty-web does: the
-  // wheel on the element (its capture) scrolls its viewport, a touch's end on the canvas focuses it, every edit that
-  // reaches the element is cancelled, and it ends by focusing itself
+  // wheel on the element (its capture) scrolls its viewport, a touch's end on the canvas focuses it, a left press on
+  // the canvas starts its selection, every edit that reaches the element is cancelled, and it ends by focusing itself
   open(el: HTMLElement) {
     this.did.push("open");
     const canvas = document.createElement("canvas");
     canvas.addEventListener("touchend", () => this.did.push("focus by touch"));
+    canvas.addEventListener("mousedown", (e) => {
+      if (e.button === 0) this.did.push("select");
+    });
     this.textarea = document.createElement("textarea");
     el.append(canvas, this.textarea);
     el.addEventListener("beforeinput", (e) => e.preventDefault());
@@ -431,6 +435,102 @@ describe("TermView", () => {
     } finally {
       open.mockRestore();
     }
+  });
+
+  // mouseView is a mounted view, its connection open, whose pane's program takes the mouse as obor web says (mode: the
+  // mouse message's), and its canvas; mice is the mouse messages sent
+  async function mouseView(mode: { on: boolean; motion?: boolean }, touch = false) {
+    const { target } = await mountView(touch);
+    socks[0].open();
+    socks[0].serve(JSON.stringify({ type: "mouse", ...mode }));
+    await step();
+    const canvas = target.querySelector("canvas")!;
+    canvas.getBoundingClientRect = () => ({ left: 0, top: 0 }) as DOMRect;
+    const mice = () => socks[0].texts().filter((t) => t.includes('"mouse"')).map((t) => JSON.parse(t));
+    return { target, canvas, mice };
+  }
+  const press = (el: Element, x: number, y: number, init: MouseEventInit = {}) => {
+    el.dispatchEvent(new MouseEvent("mousedown", { clientX: x, clientY: y, bubbles: true, cancelable: true, ...init }));
+    el.dispatchEvent(new MouseEvent("mouseup", { clientX: x, clientY: y, bubbles: true, cancelable: true, ...init }));
+    el.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true, cancelable: true, ...init }));
+  };
+
+  test("a click on a pane whose program takes the mouse sends its press and release at the cell: no selection, no link opened, the input box focused", async () => {
+    const { canvas, mice } = await mouseView({ on: true });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      // row 1 is "see https://example.com/x.": the URL from column 5 (1-based); x 8*10+1 is column 11
+      press(canvas, 8 * 10 + 1, 2);
+      expect(mice()).toEqual([
+        { type: "mouse", button: 0, action: "press", col: 11, row: 1 },
+        { type: "mouse", button: 0, action: "release", col: 11, row: 1 },
+      ]);
+      expect(open, "the click on the link was the program's").not.toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
+    expect(terms[0].did, "no selection of the view's own").not.toContain("select");
+    expect(document.activeElement, "the input box takes the focus").toBe(terms[0].textarea);
+    press(canvas, 8 * 2 + 1, 17 * 2 + 3, { button: 2 });
+    expect(mice().slice(2), "a right click at row 3, column 3").toEqual([
+      { type: "mouse", button: 2, action: "press", col: 3, row: 3 },
+      { type: "mouse", button: 2, action: "release", col: 3, row: 3 },
+    ]);
+  });
+
+  test("a drag on a pane whose program takes motion sends its moves at each new cell; without motion only its press and release", async () => {
+    const { canvas, mice } = await mouseView({ on: true, motion: true });
+    const drag = () => {
+      canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 1, clientY: 2, bubbles: true, cancelable: true }));
+      for (const x of [3, 9, 12, 8 * 5]) document.dispatchEvent(new MouseEvent("mousemove", { clientX: x, clientY: 2 }));
+      document.dispatchEvent(new MouseEvent("mouseup", { clientX: 8 * 5, clientY: 2 }));
+    };
+    drag();
+    expect(mice().map((m) => `${m.action} ${m.col}`)).toEqual(["press 1", "motion 2", "motion 6", "release 6"]);
+    socks[0].serve(JSON.stringify({ type: "mouse", on: true, motion: false }));
+    drag();
+    expect(mice().slice(4).map((m) => `${m.action} ${m.col}`)).toEqual(["press 1", "release 6"]);
+  });
+
+  test("a tap on a pane whose program takes the mouse sends a press and release at the tapped cell, no link sheet; the terminal still takes the focus", async () => {
+    const { target, mice } = await mouseView({ on: true });
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    const canvas = target.querySelector("canvas")!;
+    const at = { clientX: 8 * 6 + 1, clientY: 2 } as Touch; // on the URL
+    screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+    const end = new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true });
+    canvas.dispatchEvent(end);
+    await flush();
+    expect(mice()).toEqual([
+      { type: "mouse", button: 0, action: "press", col: 7, row: 1 },
+      { type: "mouse", button: 0, action: "release", col: 7, row: 1 },
+    ]);
+    expect(document.querySelector(".link-sheet [data-url]"), "no link sheet").toBeNull();
+    expect(terms[0].did, "the terminal's own tap handler focuses it").toContain("focus by touch");
+    // the touch's own mouse events after it are no second click
+    press(canvas, 8 * 6 + 1, 2);
+    expect(mice()).toHaveLength(2);
+  });
+
+  test("Shift+click keeps the view's own selection and sends nothing", async () => {
+    const { canvas, mice } = await mouseView({ on: true });
+    press(canvas, 9, 2, { shiftKey: true });
+    expect(terms[0].did, "the terminal's selection starts").toContain("select");
+    expect(mice()).toEqual([]);
+  });
+
+  test("on a pane whose program takes no mouse reports a click keeps the view's selection and opens the link", async () => {
+    const { canvas, mice } = await mouseView({ on: false });
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    try {
+      press(canvas, 8 * 10 + 1, 2);
+      expect(open).toHaveBeenCalledWith("https://example.com/x", "_blank", "noopener,noreferrer");
+    } finally {
+      open.mockRestore();
+    }
+    expect(terms[0].did, "the terminal's selection starts").toContain("select");
+    // obor web hands the press on only where the program asked for it: here it drops it
+    expect(mice().map((m) => m.action)).toEqual(["press", "release"]);
   });
 
   test("while the terminal says the pane is scrolled back, ↓ Live shows and sends bottom; back at the bottom it hides", async () => {

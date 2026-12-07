@@ -210,6 +210,32 @@ func TestScroll(t *testing.T) {
 	}
 }
 
+// Mouse goes to the program by the modes the first paint leaves on: SGR mouse reports with button-event tracking, a
+// click and a drag as SGR reports at their cells in one DATA, answered on with motion; with normal tracking alone the
+// motion left out; without SGR reports, nothing sent (the attach closed with no DATA), answered off.
+func TestMouse(t *testing.T) {
+	const reset = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1006l\x1b[H\x1b[2J"
+	core := agentCore(&hc.Status{State: "idle", App: "claude-code"})
+	c := core.Client()
+	drag := []port.MouseEvent{{Press: true, Col: 4, Row: 9}, {Motion: true, Col: 6, Row: 9}, {Col: 6, Row: 9}}
+	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1002h\x1b[?1006h> ")
+	if mode, err := c.Mouse(ctx, "t1", drag); err != nil || mode != (port.MouseMode{On: true, Motion: true}) {
+		t.Fatalf("Mouse of a program with SGR button-event reports = %+v, %v; want on with motion", mode, err)
+	}
+	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1000h\x1b[?1006h> ")
+	if mode, err := c.Mouse(ctx, "t1", drag); err != nil || mode != (port.MouseMode{On: true}) {
+		t.Fatalf("Mouse of a program with SGR normal reports = %+v, %v; want on, no motion", mode, err)
+	}
+	core.SetScreen("t1", reset+"\x1b[?1049h\x1b[?1000h> ")
+	if mode, err := c.Mouse(ctx, "t1", drag); err != nil || mode.On {
+		t.Errorf("Mouse of a program with no SGR reports = %+v, %v; want off", mode, err)
+	}
+	want := []string{"\x1b[<0;4;9M\x1b[<32;6;9M\x1b[<0;6;9m", "\x1b[<0;4;9M\x1b[<0;6;9m"}
+	if got := core.Typed("t1"); !slices.Equal(got, want) {
+		t.Errorf("typed %q, want %q (nothing without SGR reports)", got, want)
+	}
+}
+
 // SendKeys sends hc's names: obor's mapped (newline as ctrl+j), others lowercased (hc reads names without case: no key depends on it).
 func TestSendKeysNames(t *testing.T) {
 	core := shellCore()

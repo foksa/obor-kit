@@ -110,7 +110,7 @@ func (cl *Client) Scroll(ctx context.Context, pane string, lines int) (int, erro
 	return 0, cl.typeData(ctx, pane, func(paint []byte, rows int) ([]byte, error) {
 		up := lines < 0
 		switch {
-		case modeOn(paint, 1006) && (modeOn(paint, 1000) || modeOn(paint, 1002) || modeOn(paint, 1003)):
+		case shellpane.MouseModeOf(paintModes(paint)).On:
 			return []byte(shellpane.Wheel(lines, rows)), nil
 		case modeOn(paint, 1049) || modeOn(paint, 1047) || modeOn(paint, 47):
 			if up {
@@ -121,6 +121,34 @@ func (cl *Client) Scroll(ctx context.Context, pane string, lines int) (int, erro
 		return nil, &Error{Op: "terminal.attach", Msg: "scrolling is not available on hc for a program on the " +
 			"primary screen (hc keeps no view a viewer can scroll): nothing sent", unsent: true}
 	})
+}
+
+var _ port.PaneMouser = (*Client)(nil)
+
+// Mouse hands the program in pane the mouse (port.PaneMouser), by the modes the attach's first paint sets
+// (typeData, shellpane.MouseModeOf): evs as SGR mouse reports in one DATA of an attach at the terminal's own size; a
+// program that asked for no mouse reports, or evs that make none, nothing (the attach closed with no DATA).
+func (cl *Client) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	var mode port.MouseMode
+	err := cl.typeData(ctx, pane, func(paint []byte, _ int) ([]byte, error) {
+		mode = shellpane.MouseModeOf(paintModes(paint))
+		if r := shellpane.MouseReports(evs, mode); r != "" {
+			return []byte(r), nil
+		}
+		return nil, errNoReports
+	})
+	if errors.Is(err, errNoReports) {
+		err = nil
+	}
+	return mode, err
+}
+
+// errNoReports ends Mouse's attach before its DATA: nothing to send.
+var errNoReports = errors.New("no mouse reports to send")
+
+// paintModes is modeOn of paint, as shellpane.MouseModeOf reads modes.
+func paintModes(paint []byte) func(int) bool {
+	return func(n int) bool { return modeOn(paint, n) }
 }
 
 // modeOn: the DEC private mode n is on as paint leaves it (its last set after its last reset; a first paint resets

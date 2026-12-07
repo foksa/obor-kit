@@ -44,6 +44,17 @@ package web
 // the upgrade and on each change it reports; a scroll refused, or a terminal that cannot scroll, is
 // {"type":"scroll","error":"..."}.
 //
+// Mouse: as a terminal emulator does, the server hands a click to a pane's program that asked for mouse reports. The
+// page's text message {"type":"mouse","button":b,"action":"press"|"release"|"motion","col":c,"row":r} (b: 0 left, 1
+// middle, 2 right; the cell under the pointer, 1-based) goes to the pane through the terminal (TermPane.Mouse,
+// port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a motion where it asked for
+// motion) and nothing elsewhere. It takes the wheel's path and rule: gathered with the scroll messages and carried out
+// by the same goroutine, in order, a motion that follows a motion replacing it (termScrolls), taken by every row of the
+// role table and not held by a keys-face walk. At the upgrade and after each mouse message the terminal carried out the
+// server sends {"type":"mouse","on":bool,"motion":bool}, which reports the program takes (the page keeps its own
+// selection and links where it takes none); a message out of range, or one the terminal refused, is
+// {"type":"mouse","error":"..."}.
+//
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
 // pane alone, whether this view's Fit is on, the size the pane is held at, the toggle's line, and why the Fit ended or
@@ -84,7 +95,8 @@ const termPath = "/api/v1/agent/term"
 // Fit moves beyond the pane (terminal.Descriptor.Fit). AttachAt opens the pane's stream again drawn at cols×rows (0, 0:
 // the pane's own size), for a stream drawn at a size of its own (port.SizedStreamer; nil: the stream follows the
 // pane's size itself and is kept). Scroll scrolls the pane in the terminal (port.PaneScroller; nil: the terminal cannot)
-// and WatchScroll says where its view is (port.ScrollWatcher; nil: the terminal does not say).
+// and WatchScroll says where its view is (port.ScrollWatcher; nil: the terminal does not say). Mouse hands the pane's
+// program the mouse (port.PaneMouser; nil: the terminal cannot, and no program takes it).
 type TermPane struct {
 	Pane        string
 	Stream      *port.PaneStream
@@ -94,6 +106,7 @@ type TermPane struct {
 	AttachAt    func(ctx context.Context, cols, rows int) (*port.PaneStream, error)
 	Scroll      func(ctx context.Context, lines int) (int, error)
 	WatchScroll func(ctx context.Context) (<-chan int, error)
+	Mouse       func(ctx context.Context, evs []port.MouseEvent) (port.MouseMode, error)
 }
 
 // termMsg is a text message the server sends.
@@ -119,6 +132,25 @@ func sendScroll(ws *wsConn, m scrollMsg) bool {
 	m.Type = "scroll"
 	b, _ := json.Marshal(m)
 	return ws.write(wsText, b) == nil
+}
+
+// mouseMsg is the server's mouse message: which mouse reports the pane's program takes, or why a mouse message was
+// refused (Error, the rest left out).
+type mouseMsg struct {
+	Type   string `json:"type"`
+	On     *bool  `json:"on,omitempty"`
+	Motion *bool  `json:"motion,omitempty"`
+	Error  string `json:"error,omitempty"`
+}
+
+// sendMouse sends the mouse message of mode, or of why (not ""), a refusal.
+func sendMouse(ws *wsConn, mode port.MouseMode, why string) {
+	m := mouseMsg{Type: "mouse", Error: why}
+	if why == "" {
+		m.On, m.Motion = &mode.On, &mode.Motion
+	}
+	b, _ := json.Marshal(m)
+	_ = ws.write(wsText, b)
 }
 
 // termEnd is why the terminal view's socket closes: the end message's code ("": the stream ended) and line.
@@ -185,6 +217,9 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.sendFit(first)
+	if tp.Mouse != nil {
+		c.scrolls.readMouse() // which mouse reports the program takes, for the page's first click (after the Fit message)
+	}
 	role := &termRole{agent: agent, now: time.Now, read: func(ctx context.Context) (AgentRow, *Unavailable) {
 		read, err := s.rowsRead(ctx, p.Root)
 		return agentState(read, err, agent, time.Now().Unix())
@@ -207,6 +242,14 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			f, ctl := ctlOf(op, msg)
 			if ctl && (f.Type == "scroll" || f.Type == "bottom") {
 				c.scrolls.add(f)
+				continue
+			}
+			if ctl && f.Type == "mouse" {
+				if ev, why := mouseOf(f); why != "" {
+					sendMouse(ws, port.MouseMode{}, why)
+				} else {
+					c.scrolls.addMouse(ev)
+				}
 				continue
 			}
 			if ctl && f.Type != "newline" {
@@ -312,16 +355,20 @@ type termConn struct {
 	scrolls termScrolls
 }
 
-// termScrolls are the page's scroll messages the terminal has not been asked for yet: the rows of the scroll messages
-// since the last scroll began, and whether a bottom came among them (the rows before it dropped: the view goes back to
-// the live screen, then by the rows after it). One goroutine carries them out (runScrolls), off the reader, so the
+// termScrolls are the page's scroll and mouse messages the terminal has not been asked for yet: the rows of the scroll
+// messages since the last scroll began, whether a bottom came among them (the rows before it dropped: the view goes
+// back to the live screen, then by the rows after it), the mouse events in order (a motion after a motion replaces it)
+// and whether the mouse mode is to be read. One goroutine carries them out (runScrolls), off the reader, so the
 // messages that come while a scroll is in the terminal make one scroll after it: a burst of a wheel's or a drag's
-// messages is one terminal call with their rows, never a queue of calls, and typing never waits behind a scroll.
+// messages is one terminal call with their rows, never a queue of calls, the mouse events one call too, and typing
+// never waits behind either.
 type termScrolls struct {
-	mu     sync.Mutex
-	lines  int
-	bottom bool
-	wake   chan struct{}
+	mu        sync.Mutex
+	lines     int
+	bottom    bool
+	mice      []port.MouseEvent
+	mouseRead bool
+	wake      chan struct{}
 }
 
 // add gathers the scroll message f and wakes runScrolls.
@@ -333,22 +380,48 @@ func (q *termScrolls) add(f ctlReq) {
 		q.lines += f.Lines
 	}
 	q.mu.Unlock()
+	q.poke()
+}
+
+// addMouse gathers the mouse event ev (a motion after a motion replaces it) and wakes runScrolls.
+func (q *termScrolls) addMouse(ev port.MouseEvent) {
+	q.mu.Lock()
+	if n := len(q.mice); n > 0 && ev.Motion && q.mice[n-1].Motion {
+		q.mice[n-1] = ev
+	} else {
+		q.mice = append(q.mice, ev)
+	}
+	q.mu.Unlock()
+	q.poke()
+}
+
+// readMouse asks runScrolls for the mouse mode alone, and wakes it.
+func (q *termScrolls) readMouse() {
+	q.mu.Lock()
+	q.mouseRead = true
+	q.mu.Unlock()
+	q.poke()
+}
+
+func (q *termScrolls) poke() {
 	select {
 	case q.wake <- struct{}{}:
 	default:
 	}
 }
 
-// take is what add gathered, and empties it.
-func (q *termScrolls) take() (lines int, bottom bool) {
+// take is what add, addMouse and readMouse gathered (mouse: the mode to be read, with or without events), and
+// empties it.
+func (q *termScrolls) take() (lines int, bottom bool, mice []port.MouseEvent, mouse bool) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	lines, bottom = q.lines, q.bottom
-	q.lines, q.bottom = 0, false
-	return lines, bottom
+	lines, bottom, mice, mouse = q.lines, q.bottom, q.mice, q.mouseRead || len(q.mice) > 0
+	q.lines, q.bottom, q.mice, q.mouseRead = 0, false, nil, false
+	return lines, bottom, mice, mouse
 }
 
-// runScrolls carries out the gathered scrolls in the terminal until ctx ends: bottom first, then the rows.
+// runScrolls carries out the gathered scrolls and mouse events in the terminal until ctx ends: bottom first, then the
+// rows, then the mouse.
 func (c *termConn) runScrolls(ctx context.Context) {
 	for {
 		select {
@@ -356,17 +429,37 @@ func (c *termConn) runScrolls(ctx context.Context) {
 			return
 		case <-c.scrolls.wake:
 		}
-		lines, bottom := c.scrolls.take()
+		lines, bottom, mice, mouse := c.scrolls.take()
 		if bottom {
 			c.scroll(ctx, port.ScrollBottom)
 		}
 		if lines != 0 {
 			c.scroll(ctx, lines)
 		}
+		if mouse {
+			c.mouse(ctx, mice)
+		}
 	}
 }
 
-// termScrollWait bounds one scroll of the pane.
+// mouse hands evs to the pane's program in the terminal (none: the mode read alone), then sends which mouse reports
+// it takes; a terminal that cannot hand it the mouse takes none, and a call it refused is the mouse message's error.
+func (c *termConn) mouse(ctx context.Context, evs []port.MouseEvent) {
+	if c.tp.Mouse == nil {
+		sendMouse(c.ws, port.MouseMode{}, "")
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, termScrollWait)
+	defer cancel()
+	mode, err := c.tp.Mouse(ctx, evs)
+	if err != nil {
+		sendMouse(c.ws, port.MouseMode{}, err.Error())
+		return
+	}
+	sendMouse(c.ws, mode, "")
+}
+
+// termScrollWait bounds one scroll of the pane, and one mouse call.
 const termScrollWait = 5 * time.Second
 
 // scroll scrolls the pane lines rows in the terminal (port.ScrollBottom: back to the live screen), then sends where
@@ -446,11 +539,30 @@ func (c *termConn) sendFit(e fitEvent) {
 // ctlReq is a page's control message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"}
 // gives it its size back (Fit), {"type":"restore"} releases another view's Fit of the pane, {"type":"newline"} types
 // a new line that sends nothing (port.KeyNewline: Shift+Enter), {"type":"scroll","lines":n} scrolls the pane n rows
-// and {"type":"bottom"} back to the live screen (Scroll).
+// and {"type":"bottom"} back to the live screen (Scroll), and {"type":"mouse",...} is a mouse event on a cell (Mouse,
+// mouseOf).
 type ctlReq struct {
 	Type       string `json:"type"`
 	Cols, Rows int
 	Lines      int
+	Button     int
+	Action     string
+	Col, Row   int
+}
+
+// mouseOf is the mouse message f as its event, or why it is out of range: a button 0 to 2, an action press, release
+// or motion, a cell 1 to fitMax either way.
+func mouseOf(f ctlReq) (port.MouseEvent, string) {
+	ev := port.MouseEvent{Button: f.Button, Press: f.Action == "press", Motion: f.Action == "motion", Col: f.Col, Row: f.Row}
+	switch {
+	case f.Button < 0 || f.Button > 2:
+		return ev, fmt.Sprintf("a mouse button %d: the buttons are 0 to 2", f.Button)
+	case f.Action != "press" && f.Action != "release" && f.Action != "motion":
+		return ev, fmt.Sprintf("a mouse action %q: the actions are press, release and motion", f.Action)
+	case f.Col < 1 || f.Row < 1 || f.Col > fitMax || f.Row > fitMax:
+		return ev, fmt.Sprintf("a mouse cell %d,%d: a cell is 1 to %d either way", f.Col, f.Row, fitMax)
+	}
+	return ev, ""
 }
 
 // fitMax is the largest size a Fit asks for, either way.
@@ -464,7 +576,7 @@ func ctlOf(op byte, msg []byte) (ctlReq, bool) {
 		return ctlReq{}, false
 	}
 	switch f.Type {
-	case "fit", "unfit", "restore", "newline", "scroll", "bottom":
+	case "fit", "unfit", "restore", "newline", "scroll", "bottom", "mouse":
 		return f, true
 	}
 	return ctlReq{}, false

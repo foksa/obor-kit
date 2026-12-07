@@ -1,7 +1,8 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
-  flingSpeed, framePaste, isNewline, keyBar, keysShown, newlineFrame, rowText, scrollFrame, Scroller, softInput, termURL,
+  flingSpeed, framePaste, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame, rowText,
+  scrollFrame, Scroller, softInput, termURL,
   urlAt, waitsForRow, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
@@ -397,5 +398,16 @@ describe("the terminal's cells read once per task (cacheCells)", () => {
     await Promise.resolve();
     rowOf(t, 0);
     expect(t.reads, "the next task reads again").toBe(4);
+  });
+});
+
+describe("the mouse as the view sends it", () => {
+  test("the cell under a point is 1-based, a point past an edge the edge's cell; the buttons are left, middle and right", () => {
+    expect(mouseCell(0, 0, 8, 17, 80, 24)).toEqual({ col: 1, row: 1 });
+    expect(mouseCell(8 * 11 + 7, 17 * 2, 8, 17, 80, 24)).toEqual({ col: 12, row: 3 });
+    expect(mouseCell(-5, 17 * 30, 8, 17, 80, 24), "a release past the left and the bottom").toEqual({ col: 1, row: 24 });
+    expect(mouseCell(8 * 90, -1, 8, 17, 80, 24), "past the right and the top").toEqual({ col: 80, row: 1 });
+    expect([0, 1, 2, 3, 4].map(mouseButton)).toEqual([0, 1, 2, null, null]);
+    expect(JSON.parse(mouseFrame(2, "motion", { col: 3, row: 4 }))).toEqual({ type: "mouse", button: 2, action: "motion", col: 3, row: 4 });
   });
 });

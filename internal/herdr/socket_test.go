@@ -1334,6 +1334,43 @@ func TestSocketScroll(t *testing.T) {
 	notFound(t, err, "pane.get", "pane_not_found")
 }
 
+// Mouse hands a full-screen agent (no scrollback, an agent in the pane) a click as SGR reports at its cell, press and
+// release in one pane.send_text, a motion left out (herdr names no motion mode), and answers on; a shell and a pane
+// with scrollback get nothing and answer off; no events reads the mode alone.
+func TestSocketMouse(t *testing.T) {
+	t.Parallel()
+	f := fixture()
+	for _, id := range []string{"w1:p1", "w1:p2", "w1:p3"} {
+		f.Pane(id).Rows = 20
+	}
+	f.Pane("w1:p1").Alt = true
+	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 30)
+	srv := herdrtest.Serve(t, f)
+	c := srv.Client()
+	if f.Pane("w1:p1").Kind == "" || f.Pane("w1:p2").Kind != "" {
+		t.Fatal("the precondition: an agent in w1:p1, a shell in w1:p2")
+	}
+	click := []port.MouseEvent{{Press: true, Col: 30, Row: 18}, {Motion: true, Col: 31, Row: 18}, {Col: 31, Row: 18}}
+	mode, err := c.Mouse(ctx, "w1:p1", click)
+	if err != nil || mode != (port.MouseMode{On: true}) {
+		t.Fatalf("Mouse of the full-screen agent = %+v, %v; want on, no motion", mode, err)
+	}
+	if got, want := f.Pane("w1:p1").Raw, []string{"\x1b[<0;30;18M\x1b[<0;31;18m"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the full-screen agent got %q, want %q", got, want)
+	}
+	if mode, err := c.Mouse(ctx, "w1:p1", nil); err != nil || !mode.On || len(f.Pane("w1:p1").Raw) != 1 {
+		t.Errorf("a read of the mode = %+v, %v, sent %q; want on and nothing more sent", mode, err, f.Pane("w1:p1").Raw)
+	}
+	for _, id := range []string{"w1:p2", "w1:p3"} {
+		mode, err := c.Mouse(ctx, id, click)
+		if err != nil || mode.On || len(f.Pane(id).Raw) != 0 {
+			t.Errorf("Mouse of %s = %+v, %v, sent %q; want off and nothing sent", id, mode, err, f.Pane(id).Raw)
+		}
+	}
+	_, err = c.Mouse(ctx, "w9:x", click)
+	notFound(t, err, "pane.get", "pane_not_found")
+}
+
 // WatchScroll sends the pane's offset now, then each pane.scroll_changed of it (herdr's app scrolled it), and closes
 // with its ctx.
 func TestSocketWatchScroll(t *testing.T) {

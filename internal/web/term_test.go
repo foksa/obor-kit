@@ -690,6 +690,116 @@ func TestTermScrollUnavailable(t *testing.T) {
 	}
 }
 
+// mouseOf reads the server's next message as a mouse message.
+func (w *wsClient) mouseOf(t *testing.T) mouseMsg {
+	t.Helper()
+	op, b := w.recv(t)
+	var m mouseMsg
+	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "mouse" {
+		t.Fatalf("message %d %s, want the mouse message", op, b)
+	}
+	return m
+}
+
+// takes is a mouse message's mode as "on", "on+motion" or "off" ("none": no mode in it).
+func (m mouseMsg) takes() string {
+	switch {
+	case m.On == nil || m.Motion == nil:
+		return "none"
+	case *m.On && *m.Motion:
+		return "on+motion"
+	case *m.On:
+		return "on"
+	}
+	return "off"
+}
+
+// The page's mouse messages reach the pane through the terminal (TermPane.Mouse) as the wheel's do: into a lane
+// worker that takes no typed text and while a keys-face walk holds it, at the cell and button they name, in order, a
+// press and its release in one call; at the upgrade the mode is read alone (no events); each call is answered with the
+// mode the terminal says ({"type":"mouse","on":..,"motion":..}); a message out of range, or a call the terminal
+// refuses, is the mouse message's error, nothing typed.
+func TestTermMouse(t *testing.T) {
+	var mu sync.Mutex
+	var calls [][]port.MouseEvent
+	s, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", func(s *Server) {
+		term := s.Term
+		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
+			tp, err := term(ctx, root, agent)
+			tp.Mouse = func(_ context.Context, evs []port.MouseEvent) (port.MouseMode, error) {
+				mu.Lock()
+				defer mu.Unlock()
+				calls = append(calls, evs)
+				if len(evs) > 0 && evs[0].Button == 2 {
+					return port.MouseMode{}, errors.New("pane gone")
+				}
+				return port.MouseMode{On: true}, nil
+			}
+			return tp, err
+		}
+	})
+	if m := ws.mouseOf(t); m.takes() != "on" || m.Error != "" {
+		t.Fatalf("at the upgrade: %+v, want the mode, on", m)
+	}
+	release := s.walks.hold(s.projects()[0].Root, "pj-l1")
+	defer release()
+	// the press and release go in one frame each, back to back: the call after the first holds the rest
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7}`))
+	got := 0
+	for got < 2 {
+		if m := ws.mouseOf(t); m.takes() != "on" {
+			t.Fatalf("a click's answer: %+v, want on", m)
+		}
+		mu.Lock()
+		got = 0
+		for _, c := range calls[1:] {
+			got += len(c)
+		}
+		mu.Unlock()
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
+	if m := ws.mouseOf(t); m.Error != "a mouse button 3: the buttons are 0 to 2" || m.takes() != "none" {
+		t.Errorf("a button out of range: %+v, want its error alone", m)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":2,"action":"press","col":1,"row":1}`))
+	if m := ws.mouseOf(t); m.Error != "pane gone" || m.takes() != "none" {
+		t.Errorf("a refused call: %+v, want its error alone", m)
+	}
+	mu.Lock()
+	var evs []port.MouseEvent
+	for _, c := range calls[1:] {
+		evs = append(evs, c...)
+	}
+	read := calls[0]
+	mu.Unlock()
+	if len(read) != 0 {
+		t.Errorf("the upgrade's read sent %+v, want no events", read)
+	}
+	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7}, {Col: 12, Row: 7}, {Button: 2, Press: true, Col: 1, Row: 1}}
+	if !reflect.DeepEqual(evs, want) {
+		t.Errorf("the terminal got %+v, want %+v", evs, want)
+	}
+	if typed := ctl.all(); len(typed) != 0 {
+		t.Errorf("typed %q, want nothing: a click is no typing", typed)
+	}
+}
+
+// A motion gathered after a motion replaces it (a drag's burst is its last cell); a press or release is never dropped.
+func TestTermMouseMotionMerges(t *testing.T) {
+	q := termScrolls{wake: make(chan struct{}, 1)}
+	for _, ev := range []port.MouseEvent{{Press: true, Col: 1, Row: 1}, {Motion: true, Col: 2, Row: 1},
+		{Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1}, {Motion: true, Col: 4, Row: 1}} {
+		q.addMouse(ev)
+	}
+	_, _, mice, mouse := q.take()
+	want := []port.MouseEvent{{Press: true, Col: 1, Row: 1}, {Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1},
+		{Motion: true, Col: 4, Row: 1}}
+	if !mouse || !reflect.DeepEqual(mice, want) {
+		t.Errorf("gathered %+v (call %v), want %+v", mice, mouse, want)
+	}
+}
+
 // The first paint is the stream's own bytes: the view keeps no history, so nothing goes before it.
 func TestTermFirstPaintCarriesNoHistory(t *testing.T) {
 	p, _, s := fixture(t)

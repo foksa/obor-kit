@@ -201,6 +201,12 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 		if sc, ok := t.Stream.(port.PaneScroller); ok {
 			tp.Scroll = func(ctx context.Context, lines int) (int, error) { return sc.Scroll(ctx, pane, lines) }
 		}
+		// and hands the pane's program the mouse, where it asked for it, as the wheel goes
+		if m, ok := t.Stream.(port.PaneMouser); ok {
+			tp.Mouse = func(ctx context.Context, evs []port.MouseEvent) (port.MouseMode, error) {
+				return m.Mouse(ctx, pane, evs)
+			}
+		}
 		if w, ok := t.Stream.(port.ScrollWatcher); ok {
 			tp.WatchScroll = func(ctx context.Context) (<-chan int, error) { return w.WatchScroll(ctx, pane) }
 		}

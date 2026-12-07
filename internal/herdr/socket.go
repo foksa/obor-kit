@@ -645,6 +645,26 @@ func (s *Socket) wheel(ctx context.Context, pane string, lines, rows int) error 
 	return s.call(ctx, 0, nil, "pane.send_text", map[string]any{"pane_id": pane, "text": text})
 }
 
+var _ port.PaneMouser = (*Socket)(nil)
+
+// Mouse hands the program in pane the mouse (port.PaneMouser), pane.get first. herdr names no mouse mode, so the
+// program takes the mouse where Scroll sends it the wheel: an agent's pane with no scrollback (a full-screen agent on
+// the alternate screen, Claude Code's fullscreen mode, which takes mouse reports), presses and releases only (a
+// motion goes where a program asked for it, which herdr does not say). It gets evs as SGR mouse reports by
+// pane.send_text, which writes them as they are; any other pane gets nothing.
+func (s *Socket) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	agent, sc, err := s.scrollOf(ctx, pane)
+	if err != nil {
+		return port.MouseMode{}, err
+	}
+	mode := port.MouseMode{On: sc.Max == 0 && agent != ""}
+	text := shellpane.MouseReports(evs, mode)
+	if text == "" {
+		return mode, nil
+	}
+	return mode, s.call(ctx, 0, nil, "pane.send_text", map[string]any{"pane_id": pane, "text": text})
+}
+
 // eventScroll is herdr's event of a pane's view scrolled (WatchScroll's own subscription, no Stream's).
 const eventScroll = "pane.scroll_changed"
 
