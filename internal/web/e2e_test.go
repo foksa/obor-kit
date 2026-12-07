@@ -5,16 +5,17 @@ package web
 // The browser tests' backend (web/e2e, `make web-e2e`): obor web's own handlers (Server.Handler) serving the embedded
 // page and /api, with serve and the terminal replaced by a script. Each test makes a scripted project of a named
 // scenario (POST /e2e/new): one lead of the scenario's kind (claude, opencode or agy) whose status, note, screen frame
-// and held question are the script's current step. The step also says what the stream's status row carries of serve's
-// question rule: the question, and how a question ended (asked); the agent stream's status events
-// are rewritten to say so (e2eRowWriter), so the page's tests do not hang on serve's screen reading. Every write the
-// page sends reaches Server.Call, which records it (GET /e2e/writes: the request serve gets, with its arrival time)
-// and answers it as the step says: a reply, a refusal, and the step its keys, text or action walk to. A step
-// may also script fields of serve's read of its dialog (the row's dialog.read: answered, closing, go), and hold its
-// screen's first read for a while (a press's reply then reaches the page well before its screen does).
-// POST /e2e/step moves the script one step on by hand (a new frame with no write), and GET /e2e/streams counts the
-// stream connections open now (the agent's and the list feed's). The frames are the conformance suite's captures
-// (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
+// and held question are the script's current step. serve's status says of the step what serve itself says: the held
+// question once a read of the step's frame proved it in this blocked spell (and whether a question step proved it),
+// and how the scenario's question ended (asked); obor web builds the stream's row from that and the frame, as it does
+// on serve's answer. Every write the page sends reaches Server.Call, which records it (GET /e2e/writes: the request
+// serve gets, with its arrival time) and answers it as the step says: a reply, a refusal, and the step its keys, text
+// or action walk to. The terminal view's socket (Server.Term) paints the step's frame as the pane's screen, again at
+// each step, and records what is typed into it (a write of method term: its keys or its text), walking the script by
+// it as an answer's keys do. A step may hold its screen's first read for a while (a press's reply then reaches the
+// page well before its screen does). POST /e2e/step moves the script one step on by hand (a new frame with no write),
+// and GET /e2e/streams counts the stream connections open now (the agent's and the list feed's). The frames are the
+// conformance suite's captures (tests/conformance/testdata/question), some with the highlight moved or a mark changed.
 //
 // It runs only when asked: `go test -c -tags e2e` builds it, and the binary run with -test.run '^TestE2EBackend$'
 // serves on WEB_E2E_LISTEN (default 127.0.0.1:0), writes its URL to WEB_E2E_ADDR_FILE, and stops on SIGTERM or
@@ -26,7 +27,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -39,7 +39,9 @@ import (
 	"syscall"
 	"testing"
 	"time"
+	"unicode/utf8"
 
+	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
@@ -57,13 +59,13 @@ var (
 )
 
 // e2eStep is one state of a scripted agent and what a write taken in it gets. Status and Note are its pane's status,
-// Frame its screen, Question the question serve holds (only while blocked); the status row carries it, and Asked
-// ("web" or "terminal"; "": none) as how the scenario's question ended. A write's reply is Reply ("": serve's own words
-// for it) unless Refuse names a refusal code (Text its prose); the write then walks On key by key: each key of a keys
-// answer, "text" for its text, "action:<name>" for an action ("action:choose:<digit>" for a choice), "prompt" for a
-// prompt; a key On does not name leaves the step as it is. A refused write moves to On["refused"] when it names one. Read's fields replace those of the status row's dialog.read while the step lasts
-// (serve's contract ahead of its reader: steps with answered, closing, actions with go). Hold keeps every screen read
-// waiting until the step has lasted that long.
+// Frame its screen, Question the question serve holds (only while blocked: serve's status carries it once proven,
+// e2eProject.prove), and Asked ("web" or "terminal"; "": none) how the scenario's question ended. A write's reply is
+// Reply ("": serve's own words for it) unless Refuse names a refusal code (Text its prose); the write then walks On key
+// by key: each key of a keys answer or typed in the terminal, "text" for its text, "action:<name>" for an action
+// ("action:choose:<digit>" for a choice), "prompt" for a prompt; a key On does not name leaves the step as it is. A
+// refused write moves to On["refused"] when it names one. Hold keeps every screen read waiting until the step has
+// lasted that long.
 type e2eStep struct {
 	Status, Note, Frame string
 	Question            *wire.Question
@@ -71,7 +73,6 @@ type e2eStep struct {
 	Reply               string
 	Refuse, Text        string
 	On                  map[string]int
-	Read                map[string]any
 	Hold                time.Duration
 }
 
@@ -82,42 +83,68 @@ type e2eScript struct {
 	steps    []e2eStep
 }
 
-// e2eWrite is one write as serve got it: its method, the request, the step it was taken at and when it arrived (unix
-// ms); and an answer's body as the page posted it to obor web (fields serve's request does not carry yet show there).
+// e2eWrite is one write as serve got it: its method (term: typed into the terminal view), the request (a term write's
+// keys or text), the step it was taken at and when it arrived (unix ms).
 type e2eWrite struct {
 	Method string          `json:"method"`
 	Req    json.RawMessage `json:"req"`
 	Step   int             `json:"step"`
 	At     int64           `json:"at"`
-	Body   json.RawMessage `json:"body,omitempty"`
 }
 
-// e2eBodyKey is the context key of the answer body the page posted (bodied).
-type e2eBodyKey struct{}
-
 // e2eProject is one scripted project: its name, root and agent, its script and the step it is at, since when its
-// agent has its status (the status's age) and since when it is at its step, and the writes it took.
+// agent has its status (the status's age) and since when it is at its step, the writes it took, serve's proof of the
+// held question in this blocked spell (shown: a read showed one of its question steps; named: its last step named
+// them; prove), and moved, closed at the next move (the terminal view repaints).
 type e2eProject struct {
 	name, root, agent string
 	e2eScript
 	at             int
 	since, entered time.Time
 	writes         []e2eWrite
+	shown, named   bool
+	moved          chan struct{}
 }
 
-// move puts the script at step next; a new status starts its age anew.
+// move puts the script at step next; a new status starts its age anew, and one that is not blocked ends serve's proof
+// (sweepQuestions).
 func (p *e2eProject) move(next int) {
 	if p.steps[next].Status != p.steps[p.at].Status {
 		p.since = time.Now()
 	}
+	if p.steps[next].Status != "blocked" {
+		p.shown, p.named = false, false
+	}
 	p.at, p.entered = next, time.Now()
+	close(p.moved)
+	p.moved = make(chan struct{})
 }
 
-// e2eBackend is the script behind Server: the projects by name, the config every project reads, and the open
-// stream connections.
+// prove is serve's screen check of the held question on the current step's frame (questionShownRule), latched for
+// the blocked spell: whether serve's status carries the question now, and whether a question step proved it.
+func (p *e2eProject) prove(cfg *config.Config) (proven, shown bool) {
+	st := p.steps[p.at]
+	if st.Status != "blocked" || st.Question == nil {
+		return false, false
+	}
+	if k, ok := cfg.Kind(p.kind); ok {
+		if seen, ok := agents.QuestionOnScreen(k, answerRows(st.Frame)); ok {
+			asked := st.Question.Asked()
+			at := agents.QuestionShown(seen, asked)
+			p.shown = p.shown || at >= 0 && at < len(asked)
+			p.named = p.named || at == len(asked) && agents.ReviewNames(seen, asked)
+		}
+	}
+	return p.shown || p.named, p.shown
+}
+
+// e2eBackend is the script behind Server: the projects by name, the config every project reads (cfgFile its
+// .obor/config.json, copied into each project's root for the reads that load it there: the terminal view's), and the
+// open stream connections.
 type e2eBackend struct {
 	base    string
 	cfg     *config.Config
+	cfgFile string
 	agent   string
 	mu      sync.Mutex
 	order   []*e2eProject
@@ -134,9 +161,9 @@ func TestE2EBackend(t *testing.T) {
 	if lead == "" {
 		t.Fatal("the config names no lead")
 	}
-	b := &e2eBackend{base: t.TempDir(), cfg: cfg, agent: lead}
+	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead}
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
-		Screen: b.screen, StreamPoll: 250 * time.Millisecond}
+		Screen: b.screen, Term: b.term, StreamPoll: 250 * time.Millisecond}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)
@@ -144,7 +171,7 @@ func TestE2EBackend(t *testing.T) {
 	mux.HandleFunc("/e2e/streams", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]int64{"open": b.streams.Load()})
 	})
-	mux.Handle("/", b.counted(b.rowed(bodied(s.Handler()))))
+	mux.Handle("/", b.counted(s.Handler()))
 	listen := os.Getenv("WEB_E2E_LISTEN")
 	if listen == "" {
 		listen = "127.0.0.1:0"
@@ -176,23 +203,6 @@ func (b *e2eBackend) counted(h http.Handler) http.Handler {
 			defer b.streams.Add(-1)
 		}
 		h.ServeHTTP(w, r)
-	})
-}
-
-// bodied hands each answer's body, as the page posted it, to the call through the request's context (e2eBodyKey).
-func bodied(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/agent/answer" {
-			h.ServeHTTP(w, r)
-			return
-		}
-		raw, err := io.ReadAll(r.Body)
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		r.Body = io.NopCloser(bytes.NewReader(raw))
-		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), e2eBodyKey{}, raw)))
 	})
 }
 
@@ -228,7 +238,8 @@ func (b *e2eBackend) list() []project.Project {
 	return out
 }
 
-// viewOf is the project's view at its current step: serve up, the lead at the step's status, note and question.
+// viewOf is the project's view at its current step as serve answers it: serve up, the lead at the step's status and
+// note, its question while serve's proof holds (prove), and how the scenario's question ended (asked).
 func (b *e2eBackend) viewOf(root string) (view.Project, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -239,8 +250,11 @@ func (b *e2eBackend) viewOf(root string) (view.Project, error) {
 	st := p.steps[p.at]
 	age := int64(time.Since(p.since).Seconds())
 	a := wire.AgentStatus{Name: p.agent, Agent: p.kind, Pane: "w1:p1", Status: st.Status, Note: st.Note, Age: age}
-	if st.Status == "blocked" {
-		a.Question = st.Question
+	if proven, shown := p.prove(b.cfg); proven {
+		a.Question, a.QuestionShown = st.Question, shown
+	}
+	if st.Asked != "" {
+		a.Asked = &wire.QuestionEnd{ID: p.question.ID, How: st.Asked, At: p.entered.Unix()}
 	}
 	return view.Project{Serve: view.Serve{Up: true, Project: true},
 		Lead:   &view.Role{Role: "lead", Agent: p.agent, Status: st.Status, Note: st.Note, Age: age},
@@ -288,20 +302,96 @@ func (b *e2eBackend) screen(ctx context.Context, root, agent string, lines int, 
 	return launch.Screen{Text: strings.Join(rows, "\n") + "\n", Format: port.FormatText}, nil
 }
 
+// term is the agent's pane for the terminal view: a stream that paints the current step's frame as the whole screen,
+// and again at each move of the script, at a size every frame of the script fits (the first paint carries it); and a
+// control that records what is typed (e2eTermControl). The pane cannot be sized alone (no Fit).
+func (b *e2eBackend) term(ctx context.Context, root, agent string) (TermPane, error) {
+	b.mu.Lock()
+	p := b.byRoot(root)
+	if p == nil || agent != p.agent {
+		b.mu.Unlock()
+		return TermPane{}, launch.ErrUnknownAgent
+	}
+	cols, rows := 0, 0
+	for _, st := range p.steps {
+		lines := strings.Split(strings.TrimRight(st.Frame, "\n"), "\n")
+		rows = max(rows, len(lines))
+		for _, l := range lines {
+			cols = max(cols, utf8.RuneCountInString(l))
+		}
+	}
+	b.mu.Unlock()
+	ctx, cancel := context.WithCancel(ctx)
+	ch := make(chan port.Chunk)
+	go func() {
+		defer close(ch)
+		first := true
+		for {
+			b.mu.Lock()
+			frame, moved := p.steps[p.at].Frame, p.moved
+			b.mu.Unlock()
+			c := port.Chunk{Data: []byte(strings.ReplaceAll(strings.TrimRight(frame, "\n"), "\n", "\r\n")), Repaint: true}
+			if first {
+				c.Cols, c.Rows, first = cols, rows, false
+			}
+			select {
+			case ch <- c:
+			case <-ctx.Done():
+				return
+			}
+			select {
+			case <-moved:
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+	return TermPane{Pane: "w1:p1", Stream: &port.PaneStream{C: ch, Err: func() error { return nil }, Close: cancel},
+		Control: &e2eTermControl{b: b, p: p}}, nil
+}
+
+// e2eTermControl types into a scripted pane: each SendKeys and Write is a write of method term (its keys, or its text
+// and whether Enter followed), and walks the script by its keys ("text" for a text) as an answer's do.
+type e2eTermControl struct {
+	port.PaneControl
+	b *e2eBackend
+	p *e2eProject
+}
+
+func (c *e2eTermControl) SendKeys(_ context.Context, _ string, keys ...string) error {
+	return c.typed(map[string]any{"keys": keys}, keys)
+}
+
+func (c *e2eTermControl) Write(_ context.Context, _, text string, submit bool) error {
+	walk := []string{"text"}
+	if submit {
+		walk = append(walk, port.KeyEnter)
+	}
+	return c.typed(map[string]any{"text": text, "submit": submit}, walk)
+}
+
+// typed records req as a term write and walks the script by walk.
+func (c *e2eTermControl) typed(req map[string]any, walk []string) error {
+	c.b.mu.Lock()
+	defer c.b.mu.Unlock()
+	if err := c.p.record("term", req); err != nil {
+		return err
+	}
+	c.p.walk(walk)
+	return nil
+}
+
 // call is serve: the write recorded, answered by the current step, and the script walked on by its keys.
-func (b *e2eBackend) call(ctx context.Context, root string, r wire.Req) (string, error) {
+func (b *e2eBackend) call(_ context.Context, root string, r wire.Req) (string, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	p := b.byRoot(root)
 	if p == nil {
 		return "", errServeDown
 	}
-	raw, err := json.Marshal(r)
-	if err != nil {
+	if err := p.record(r.Method(), r); err != nil {
 		return "", err
 	}
-	body, _ := ctx.Value(e2eBodyKey{}).([]byte)
-	p.writes = append(p.writes, e2eWrite{Method: r.Method(), Req: raw, Step: p.at, At: time.Now().UnixMilli(), Body: body})
 	st := p.steps[p.at]
 	if st.Refuse != "" {
 		if next, ok := st.On["refused"]; ok {
@@ -314,8 +404,8 @@ func (b *e2eBackend) call(ctx context.Context, root string, r wire.Req) (string,
 	switch c := r.(type) {
 	case *wire.AnswerReq:
 		switch {
-		case e2eAction(raw) != "":
-			walk = []string{"action:" + e2eAction(raw)}
+		case c.Action != "":
+			walk = []string{"action:" + c.Action}
 			if c.Action == "choose" {
 				walk[0] += ":" + strconv.Itoa(c.Digit)
 			}
@@ -339,12 +429,27 @@ func (b *e2eBackend) call(ctx context.Context, root string, r wire.Req) (string,
 	default:
 		return "", fmt.Errorf("the script takes no %s", r.Method())
 	}
-	for _, key := range walk {
+	p.walk(walk)
+	return reply, nil
+}
+
+// record keeps a write serve got (under mu): its method, req as JSON, the step it was taken at and now.
+func (p *e2eProject) record(method string, req any) error {
+	raw, err := json.Marshal(req)
+	if err != nil {
+		return err
+	}
+	p.writes = append(p.writes, e2eWrite{Method: method, Req: raw, Step: p.at, At: time.Now().UnixMilli()})
+	return nil
+}
+
+// walk moves the script by keys in order (under mu): each to the step the step it is at names for it in On.
+func (p *e2eProject) walk(keys []string) {
+	for _, key := range keys {
 		if next, ok := p.steps[p.at].On[key]; ok {
 			p.move(next)
 		}
 	}
-	return reply, nil
 }
 
 // newAPI is POST /e2e/new {"scenario": name}: a new scripted project of that scenario, {project, agent}.
@@ -365,12 +470,19 @@ func (b *e2eBackend) newAPI(w http.ResponseWriter, r *http.Request) {
 	defer b.mu.Unlock()
 	name := fmt.Sprintf("e2e-%d-%s", len(b.order)+1, body.Scenario)
 	root := filepath.Join(b.base, name)
-	if err := os.MkdirAll(root, 0o755); err != nil {
+	cfg, err := os.ReadFile(b.cfgFile)
+	if err == nil {
+		err = os.MkdirAll(filepath.Join(root, ".obor"), 0o755)
+	}
+	if err == nil {
+		err = os.WriteFile(filepath.Join(root, ".obor", "config.json"), cfg, 0o644)
+	}
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	b.order = append(b.order, &e2eProject{name: name, root: root, agent: b.agent, e2eScript: script, since: time.Now(),
-		entered: time.Now()})
+		entered: time.Now(), moved: make(chan struct{})})
 	writeJSON(w, http.StatusOK, map[string]string{"project": name, "agent": b.agent})
 }
 
@@ -430,153 +542,6 @@ func e2eNoDialog(frame string) string {
 		}
 	}
 	return strings.Join(lines, "\n")
-}
-
-// e2eAction is the action a write's request names ("": none): the answer verb's {action} body, read from the request
-// as serve gets it.
-func e2eAction(raw json.RawMessage) string {
-	var a struct {
-		Action string `json:"action"`
-	}
-	_ = json.Unmarshal(raw, &a)
-	return a.Action
-}
-
-// rowed rewrites the agent streams through h (e2eRowWriter).
-func (b *e2eBackend) rowed(h http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != streamPath {
-			h.ServeHTTP(w, r)
-			return
-		}
-		b.mu.Lock()
-		var p *e2eProject
-		for _, q := range b.order {
-			if q.name == r.URL.Query().Get("project") {
-				p = q
-			}
-		}
-		b.mu.Unlock()
-		if p == nil {
-			h.ServeHTTP(w, r)
-			return
-		}
-		h.ServeHTTP(&e2eRowWriter{ResponseWriter: w, b: b, p: p, step: -1}, r)
-	})
-}
-
-// e2eRowWriter is an agent stream of project p as the page gets it: each status event's question and asked are the
-// step's (e2eBackend.rowOf), and when the script moved on since the last status event, the next event of any kind
-// (a new frame's screen) goes after that status again with the new step's. The stream sends a status only when its
-// row changed, and a step can change only what the script says of the row.
-type e2eRowWriter struct {
-	http.ResponseWriter
-	b    *e2eBackend
-	p    *e2eProject
-	row  []byte // the last status row the stream wrote
-	step int    // the step the last status event said
-}
-
-const e2eStatusHead = "event: status\ndata: "
-
-func (w *e2eRowWriter) Write(buf []byte) (int, error) {
-	if bytes.HasPrefix(buf, []byte(e2eStatusHead)) {
-		w.row = bytes.Clone(bytes.TrimSuffix(buf[len(e2eStatusHead):], []byte("\n\n")))
-		if err := w.status(); err != nil {
-			return 0, err
-		}
-		return len(buf), nil
-	}
-	if w.row != nil && w.b.stepOf(w.p) != w.step {
-		if err := w.status(); err != nil {
-			return 0, err
-		}
-	}
-	return w.ResponseWriter.Write(buf)
-}
-
-func (w *e2eRowWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-// status writes the last status row with the current step's question and asked.
-func (w *e2eRowWriter) status() error {
-	row, step, err := w.b.rowOf(w.p, w.row)
-	if err != nil {
-		return err
-	}
-	w.step = step
-	_, err = fmt.Fprintf(w.ResponseWriter, "%s%s\n\n", e2eStatusHead, row)
-	return err
-}
-
-func (b *e2eBackend) stepOf(p *e2eProject) int {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return p.at
-}
-
-// rowOf is the status row raw with p's current step's question (only while the row is blocked, as serve's RowQuestion)
-// and its asked, and that step.
-func (b *e2eBackend) rowOf(p *e2eProject, raw []byte) ([]byte, int, error) {
-	b.mu.Lock()
-	st, step, asked, entered := p.steps[p.at], p.at, p.question, p.entered
-	b.mu.Unlock()
-	var row map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &row); err != nil {
-		return nil, 0, err
-	}
-	delete(row, "question")
-	delete(row, "asked")
-	var status string
-	_ = json.Unmarshal(row["status"], &status)
-	if status == "blocked" && st.Question != nil {
-		q := RowQuestion{ID: st.Question.ID, Questions: []RowQuestionItem{}}
-		for _, item := range st.Question.Questions {
-			q.Questions = append(q.Questions, RowQuestionItem{Header: item.Header, Question: item.Question,
-				Options: item.Options, Multi: item.Multi})
-		}
-		row["question"], _ = json.Marshal(q)
-	}
-	if st.Asked != "" {
-		row["asked"], _ = json.Marshal(map[string]any{"id": asked.ID, "how": st.Asked, "at": entered.Unix()})
-	}
-	if st.Read != nil {
-		read, err := e2eRead(row["dialog"], st.Read)
-		if err != nil {
-			return nil, 0, err
-		}
-		row["dialog"] = read
-	}
-	out, err := json.Marshal(row)
-	return out, step, err
-}
-
-// e2eRead is a status row's dialog with the fields of its read that over names replaced (a dialog or read the row
-// lacks starts empty).
-func e2eRead(dialog json.RawMessage, over map[string]any) (json.RawMessage, error) {
-	d := map[string]json.RawMessage{}
-	if len(dialog) > 0 && string(dialog) != "null" {
-		if err := json.Unmarshal(dialog, &d); err != nil {
-			return nil, err
-		}
-	}
-	read := map[string]any{}
-	if raw := d["read"]; len(raw) > 0 && string(raw) != "null" {
-		if err := json.Unmarshal(raw, &read); err != nil {
-			return nil, err
-		}
-	}
-	for k, v := range over {
-		read[k] = v
-	}
-	var err error
-	if d["read"], err = json.Marshal(read); err != nil {
-		return nil, err
-	}
-	return json.Marshal(d)
 }
 
 // e2eQuestion is the question a capture's question event asks, as serve holds it: Claude's PreToolUse
@@ -793,7 +758,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		return e2eScript{kind: "claude", question: act, steps: []e2eStep{fruits,
 			{Status: "blocked", Frame: frames["claude-act-4-back-left.txt"], Question: act}}}, nil
 	case "keytable":
-		// Claude's two questions past their start on the keys face (the claude-act captures), for the page's keys:
+		// Claude's two questions on the keys face (the claude-act captures), for the page's keys:
 		// Colour; Next to Fruits, Next to the Submit tab, Back each way; Submit answers from the Submit tab closes the
 		// dialog.
 		act := questions["act"]
@@ -811,38 +776,33 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		return claude(e2eStep{Status: "blocked", Frame: e2eHighlight(open, 1), On: map[string]int{"down": 1}},
 			e2eStep{Status: "blocked", Frame: e2eHighlight(open, 2), Hold: 1500 * time.Millisecond})
 	case "chips", "unanswered":
-		// Claude's two questions past their start, serve's read saying Colour and Fruits have no answer. chips: Colour,
+		// Claude's two questions, their tab row reading Colour and Fruits with no answer. chips: Colour,
 		// Next to Fruits. unanswered: Fruits (the read offers go), where an action is refused unanswered (nothing is
 		// sent), then go walks to Colour.
 		act := questions["act"]
-		none := []map[string]any{{"label": "Colour", "answered": false}, {"label": "Fruits", "answered": false},
-			{"label": "Submit"}}
-		at := func(file string, on map[string]int, read map[string]any) e2eStep {
-			return e2eStep{Status: "blocked", Frame: frames[file], Question: act, On: on, Read: read}
+		at := func(file string, on map[string]int) e2eStep {
+			return e2eStep{Status: "blocked", Frame: frames[file], Question: act, On: on}
 		}
 		if name == "chips" {
-			read := map[string]any{"steps": none}
 			return e2eScript{kind: "claude", question: act, steps: []e2eStep{
-				at("claude-act-0-open.txt", map[string]int{"action:next": 1}, read),
-				at("claude-act-1-next-right.txt", nil, read)}}, nil
+				at("claude-act-0-open.txt", map[string]int{"action:next": 1}),
+				at("claude-act-1-next-right.txt", nil)}}, nil
 		}
-		read := map[string]any{"steps": none, "actions": []string{"choose", "text", "next", "back", "submit", "go"}}
-		refused := at("claude-act-1-next-right.txt", map[string]int{"refused": 1}, read)
+		refused := at("claude-act-1-next-right.txt", map[string]int{"refused": 1})
 		refused.Refuse, refused.Text = "unanswered", fmt.Sprintf("answer: %s's dialog has a question with no answer: "+
 			"nothing is sent", agent)
 		return e2eScript{kind: "claude", question: act, steps: []e2eStep{refused,
-			at("claude-act-1-next-right.txt", map[string]int{"action:go": 2}, read),
-			at("claude-act-0-open.txt", nil, map[string]any{"steps": none})}}, nil
+			at("claude-act-1-next-right.txt", map[string]int{"action:go": 2}),
+			at("claude-act-0-open.txt", nil)}}, nil
 	case "sendsubmit":
-		// agy's two questions past their start: Colour; Next to Fruits, the last question, where serve's read says its
-		// own answer ends the dialog (closing: text).
+		// agy's two questions: Colour; Next to Fruits, the last question, where its own answer ends the
+		// dialog (the read's closing: text).
 		q := questions["agyact"]
 		return e2eScript{kind: "agy", question: q, steps: []e2eStep{
 			{Status: "blocked", Frame: frames["agy-act-0-open.txt"], Question: q, On: map[string]int{"action:next": 1}},
-			{Status: "blocked", Frame: frames["agy-act-1-next-right.txt"], Question: q,
-				Read: map[string]any{"closing": []string{"text", "submit"}}}}}, nil
+			{Status: "blocked", Frame: frames["agy-act-1-next-right.txt"], Question: q}}}, nil
 	case "flicker":
-		// Claude's Fruits past its start (the keys face); by hand: Apple ticked, a frame read mid-repaint (no dialog),
+		// Claude's Fruits on the keys face; by hand: Apple ticked, a frame read mid-repaint (no dialog),
 		// Apple ticked again, the tick off.
 		act := questions["act"]
 		plain, ticked := frames["claude-act-1-next-right.txt"], frames["claude-act-2-choose1-1.txt"]
@@ -888,7 +848,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 }
 
 // e2eEnds is a scenario of how a question ends, or how an action of the keys face falls, on Claude's two questions
-// past their start (the claude-act captures: Fruits showing, so the panel is its keys face) with act held.
+// (the claude-act captures, Fruits showing) with act held.
 func e2eEnds(name, agent string, act *wire.Question, frames map[string]string) e2eScript {
 	shown := frames["claude-act-1-next-right.txt"]
 	at := func(frame string, on map[string]int) e2eStep {

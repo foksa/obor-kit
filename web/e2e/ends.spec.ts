@@ -1,5 +1,5 @@
-// Flow 6, how a question ends on the keys face: Claude's two questions past their start (Fruits showing), so the
-// Answer panel is its keys face. Closed in the terminal, the panel goes at once with the line and the prompt box comes
+// Flow 6, how a question ends on the keys face: Claude's two questions with Fruits showing on the
+// Answer panel. Closed in the terminal, the panel goes at once with the line and the prompt box comes
 // back with its draft; one page's Submit answers closes the dialog and the other page says it was answered from
 // another page; a question that leaves for one poll with no word and comes back with its id never leaves the panel.
 // An action's partial reply shows serve's why and the panel stays at the dialog as serve reads it; an action refused
@@ -12,12 +12,11 @@ const screenOf = (page: Page, s: Scripted) => page.getByRole("region", { name: `
 const button = (panel: Locator, name: string) => panel.getByRole("button", { name, exact: true });
 const current = (panel: Locator) => panel.getByRole("list", { name: "Steps" }).locator("[aria-current=step]");
 
-// keysFace waits for the panel's keys face at Fruits (past the dialog's start: no form), and is the face.
+// keysFace waits for the panel's keys face at Fruits, and is the face.
 async function keysFace(page: Page) {
   const panel = panelOf(page);
   await expect(panel).toBeVisible();
   await expect(current(panel)).toHaveText("Fruits");
-  await expect(page.getByRole("region", { name: "Answer the questions" }), "past its start: no form").toHaveCount(0);
   return panel;
 }
 

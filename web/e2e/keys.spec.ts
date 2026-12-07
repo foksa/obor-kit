@@ -39,7 +39,6 @@ test("several questions: the step strip with the record's words; Next and Back a
   const panel = await keysOf(page, s);
   await expect(panel.getByText("Waiting at a question · 1 of 3")).toBeVisible();
   await expect(panel.locator(".ask"), "the step's question text from the record").toHaveText("Which colour do you prefer?");
-  await expect(panel.getByRole("button", { name: "Form" }), "one face: no Form button").toHaveCount(0);
   await expect(strip(panel).getByRole("listitem")).toHaveText(["Colour", "Fruits", "Submit"]);
   await expect(strip(panel).locator("[aria-current=step]")).toHaveText("Colour");
   await expect(button(panel, /^1 Red/)).toBeVisible();
@@ -399,8 +398,7 @@ test("a closing action refused unanswered: the reason line from the read's steps
   await expect(page.getByRole("alert")).toHaveCount(0);
 
   const go = await tapped(page, request, s, button(panel, "Go to Colour"), 2);
-  expect(go.req).toMatchObject({ action: "go" });
-  expect(go.body, "the page posts the step").toMatchObject({ action: "go", step: 1 });
+  expect(go.req, "the page posts the step").toMatchObject({ action: "go", step: 1 });
   await expect(current(panel)).toHaveText(/Colour/);
   await expect(panel.getByText(/no answer yet/), "the line goes with the next send").toHaveCount(0);
 });
