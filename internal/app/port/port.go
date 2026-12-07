@@ -115,6 +115,8 @@ type Terminal struct {
 	// Notify shows the owner a notification: the adapter's own when it has one, else the OS notification osnotify
 	// shows (Toast).
 	Notify func(ctx context.Context, title, body string) error
+	// Stream is a pane's raw stream, obor web's terminal view (nil: the terminal offers none).
+	Stream PaneStreamer
 }
 
 // Panes is a terminal's panes and events, as an adapter implements it.

@@ -1,0 +1,67 @@
+// The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
+// do to the terminal, and the key bar's keys as the bytes a terminal sends for them.
+
+// termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
+export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
+  const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
+  return `${scheme}//${loc.host}/api/v1/agent/term?project=${encodeURIComponent(project)}&agent=${encodeURIComponent(agent)}`;
+}
+
+// TermScreen is what the view's messages act on: the terminal emulator.
+export interface TermScreen {
+  write(data: string | Uint8Array): void;
+  reset(): void;
+  resize(cols: number, rows: number): void;
+}
+
+// Msg is a text message of the server: paint before bytes that redraw the screen (repaint) or come with a new size
+// (0: unchanged), end when the stream ended (its error), error when a typed write was refused.
+export interface Msg {
+  type: "paint" | "end" | "error";
+  repaint?: boolean;
+  cols?: number;
+  rows?: number;
+  error?: string;
+}
+
+// apply is one server message on screen: a binary one is the pane's bytes, a paint resets the screen for a repaint
+// and resizes it to a new size; end and error come back for the view to say.
+export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | null {
+  if (typeof data !== "string") {
+    screen.write(new Uint8Array(data));
+    return null;
+  }
+  let m: Msg;
+  try {
+    m = JSON.parse(data) as Msg;
+  } catch {
+    return null;
+  }
+  if (m.type === "paint") {
+    if (m.repaint) screen.reset();
+    if (m.cols && m.rows) screen.resize(m.cols, m.rows);
+    return null;
+  }
+  return m;
+}
+
+// Key is a key bar's button: its label and the bytes a terminal sends for it.
+export interface Key {
+  label: string;
+  name: string; // its accessible name
+  bytes: string;
+}
+
+// keyBar is the touch screen's key bar: the arrows, Tab, Enter, Esc, the digits 1-9, Space and Ctrl-C.
+export const keyBar: Key[] = [
+  { label: "↑", name: "Up", bytes: "\x1b[A" },
+  { label: "↓", name: "Down", bytes: "\x1b[B" },
+  { label: "←", name: "Left", bytes: "\x1b[D" },
+  { label: "→", name: "Right", bytes: "\x1b[C" },
+  { label: "Tab", name: "Tab", bytes: "\t" },
+  { label: "Enter", name: "Enter", bytes: "\r" },
+  { label: "Esc", name: "Esc", bytes: "\x1b" },
+  ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({ label: d, name: d, bytes: d })),
+  { label: "Space", name: "Space", bytes: " " },
+  { label: "^C", name: "Ctrl-C", bytes: "\x03" },
+];

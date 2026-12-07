@@ -47,6 +47,7 @@ describe("routes", () => {
   });
   it("parses an agent's console with its optional view, an unknown view as the default, and links to each", () => {
     expect(parseRoute("#/a/pj/pj-lead/history")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "history" });
+    expect(parseRoute("#/a/pj/pj-lead/term")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "term" });
     expect(parseRoute("#/a/pj/pj-lead/screen")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "screen" });
     expect(parseRoute("#/a/pj/pj-lead/chat")).toEqual({ kind: "a", project: "pj", id: "pj-lead", section: "", view: "chat" });
     expect(parseRoute("#/a/pj/pj-lead/x").view, "an unknown view is the default").toBeUndefined();

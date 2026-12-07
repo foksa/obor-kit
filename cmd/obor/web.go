@@ -60,7 +60,7 @@ func webCmd(args []string) int {
 		return 1
 	}
 	srv := &http.Server{Handler: (&web.Server{Events: statusEvents, Process: webProcess(project.OSEnv),
-		Screen: webScreen(project.OSEnv)}).Handler(), ReadHeaderTimeout: 5 * time.Second}
+		Screen: webScreen(project.OSEnv), Term: webTerm(project.OSEnv)}).Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintf(out, "obor web: http://%s/ (localhost; Ctrl-C ends it)\n", ln.Addr())
 	out.Flush() // said before the first request, not when the process ends
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -140,6 +140,30 @@ func webScreen(env project.Env) func(ctx context.Context, root, agent string, li
 			return launch.Screen{Text: text, Format: port.FormatText}, err
 		}
 		return l.Styled(ctx, agent, lines)
+	}
+}
+
+// webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream) and
+// the terminal's control to type into it, through the project's terminal as its config names it now.
+func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web.TermPane, error) {
+	return func(ctx context.Context, root, agent string) (web.TermPane, error) {
+		cfg, err := config.Load(root)
+		if err != nil {
+			return web.TermPane{}, err
+		}
+		t, err := terminal(cfg, env)
+		if err != nil {
+			return web.TermPane{}, err
+		}
+		if t.Stream == nil {
+			return web.TermPane{}, fmt.Errorf("terminal %s has no stream of a pane", cfg.TerminalKind())
+		}
+		l := &launch.Launcher{Cfg: cfg, H: t.Control, Out: io.Discard}
+		pane, st, err := l.Attach(ctx, agent, t.Stream)
+		if err != nil {
+			return web.TermPane{}, err
+		}
+		return web.TermPane{Pane: pane, Stream: st, Control: t.Control}, nil
 	}
 }
 

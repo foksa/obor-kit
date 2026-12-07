@@ -42,8 +42,9 @@ type Core struct {
 	conns      []*conn
 	subs       []*conn
 	requests   []string
-	shell              // shell.go: what typing reaches
-	pending    []event // the events an answer made, sent once the answer went out (flush)
+	shell                    // shell.go: what typing reaches
+	pending    []event       // the events an answer made, sent once the answer went out (flush)
+	attached   []*attachment // attach.go: the viewers on framed connections
 
 	env map[string]string // exec.go: the core's environment machine.exec runs with
 }
@@ -354,7 +355,21 @@ func (c *Core) serve(k *conn) {
 			c.drop(k)
 			return
 		}
+		if req.Method == "hello" && kind == "" && framed(req.Params) {
+			c.serveFramed(k, r)
+			c.drop(k)
+			return
+		}
 	}
+}
+
+// framed is whether a hello's params ask for framed mode.
+func framed(raw json.RawMessage) bool {
+	var p struct {
+		Framed bool `json:"framed"`
+	}
+	_ = json.Unmarshal(raw, &p)
+	return p.Framed
 }
 
 func (c *Core) drop(k *conn) {
@@ -390,7 +405,7 @@ func (c *Core) answer(k *conn, method string, raw json.RawMessage) (any, string,
 		if p.Generation != c.generation {
 			return nil, "unsupported_generation", "unsupported_generation"
 		}
-		return map[string]any{"generation": c.generation, "version": c.version, "methods": c.methods, "framed": false,
+		return map[string]any{"generation": c.generation, "version": c.version, "methods": c.methods, "framed": framed(raw),
 			"features": []string{"events", "status"}, "core": map[string]any{"id": c.id, "name": "hctest"}}, "", ""
 	case "server.status":
 		var hs []map[string]any

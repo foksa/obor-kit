@@ -4,7 +4,8 @@
   // from the route (Screen; Chat, the agent's transcript, while it has messages to read; or History: what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
   // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended and a kept
-  // free-text answer the Answer panel does not show, each with Copy and Discard) and switching it never remounts the console. With no view in the route a phone shows Chat
+  // free-text answer the Answer panel does not show, each with Copy and Discard; or Terminal: the pane in a terminal
+  // emulator, typed into directly, the docked slot out of sight) and switching it never remounts the console. With no view in the route a phone shows Chat
   // when the agent has messages, otherwise (and on a desktop) the Screen. The Screen view takes the console's full
   // width on every screen size.
   import { onDestroy, onMount } from "svelte";
@@ -24,6 +25,7 @@
   import ChatView from "../ui/ChatView.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
   import ScreenView from "../ui/ScreenView.svelte";
+  import TermView from "../ui/TermView.svelte";
   import { Live } from "../lib/live.svelte";
   import Stale from "../ui/Stale.svelte";
   import { api } from "../lib/client";
@@ -90,9 +92,9 @@
   const phone = new MediaQuery("max-width: 700px");
   const chatOn = $derived(!!row?.can.messages);
   const home = $derived(phone.current && chatOn ? "chat" : "screen");
-  const tab = $derived(view === "history" ? "history" : view === "screen" ? "screen" : view === "chat" && chatOn ? "chat" : home);
+  const tab = $derived(view === "history" || view === "term" ? view : view === "screen" ? "screen" : view === "chat" && chatOn ? "chat" : home);
   const pick = (v: string | null) => {
-    const to = v === "history" || v === "chat" ? v : "screen";
+    const to = v === "history" || v === "chat" || v === "term" ? v : "screen";
     go(href.agent(project, id, to === home ? undefined : to));
   };
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
@@ -115,7 +117,7 @@
   ]);
 </script>
 
-<Tabs class="agent-console" value={tab} onValueChange={pick}>
+<Tabs class="agent-console" data-view={tab} value={tab} onValueChange={pick}>
   <AgentHeader {project} agent={id} {row} write={page.write} lane={a?.lane || ""} stale={session.stale.status} screen={session.screen}
     view={view === "history" ? "history" : undefined} bind:writes={page.writes} bind:reflow bind:show={showChrome} copy={copyScreen} />
 
@@ -124,6 +126,7 @@
       <TabsTab value="screen">Screen</TabsTab>
       {#if chatOn}<TabsTab value="chat">Chat</TabsTab>{/if}
       <TabsTab value="history">History{#if count}<span class="count">{count}</span>{/if}</TabsTab>
+      <TabsTab value="term">Terminal</TabsTab>
     </TabsList>
     {#if row?.role === "worker" && row.task}<a class="small spec" href={href.task(project, row.task)}>{row.task} spec →</a>{/if}
   </div>
@@ -228,6 +231,9 @@
         {/if}
       {/if}
     </TabsPanel>
+    <TabsPanel value="term" class="pane term-pane">
+      {#if tab === "term"}<TermView {project} agent={id} />{/if}
+    </TabsPanel>
   </div>
 
   <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} screens={session.screens} {dialog} write={page.write} bind:writes={page.writes} />
@@ -259,6 +265,8 @@
   .body :global(.history-pane) {
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }
+  /* the terminal view types into the pane itself: the slot stays mounted (its drafts), out of sight */
+  :global(.agent-console[data-view="term"] > .slot) { display: none; }
   .pad { padding: 12px 16px; }
   .ended { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 10px 16px; }
   .ended p { margin: 0; }

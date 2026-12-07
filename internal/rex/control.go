@@ -171,7 +171,7 @@ func (cl *Client) format(ctx context.Context, session, block string, lines int, 
 }
 
 // content is one call of the format method of block in session with args: the content it answers.
-func (cl *Client) content(ctx context.Context, session, block string, args formatArgs) (string, error) {
+func (cl *Client) content(ctx context.Context, session, block string, args any) (string, error) {
 	var r struct {
 		Content *string `json:"content"`
 	}

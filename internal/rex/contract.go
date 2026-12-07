@@ -26,6 +26,7 @@ var Sent = map[string][]string{
 	Terminal + ".process":        {"session_id", "block_id", "args"},
 	Terminal + ".program_status": {"session_id", "block_id", "args"},
 	Terminal + ".format":         {"session_id", "block_id", "args"},
+	Terminal + ".size":           {"session_id", "block_id", "args"},
 }
 
 // Args is each block method's own args obor sends (a method not here gets {}); Options the shell flavor's options
@@ -33,7 +34,7 @@ var Sent = map[string][]string{
 // the flavor's options_schema in the same copy (block_creator.list); Event the fields of block.event's event
 // (inputEvent: a paste).
 var (
-	Args    = map[string][]string{Terminal + ".format": {"format", "trim", "unwrap"}}
+	Args    = map[string][]string{Terminal + ".format": {"format", "trim", "unwrap", "extra_cursor", "extra_modes", "extra_style"}}
 	Options = []string{"shell", "command", "cwd", "exit", "exit.on_completion"}
 	Event   = []string{"type", "payload"}
 )
@@ -66,6 +67,7 @@ var Read = map[string]map[string][]string{
 	Terminal + ".program_status": {"": {"records"}, "records[]": {"id", "state", "kind", "msg", "app", "owner"},
 		"records[].owner": {"pid"}},
 	Terminal + ".format": {"": {"content"}},
+	Terminal + ".size":   {"": {"columns", "rows"}},
 }
 
 // The stream's delivery. Rex numbers a connection's events with a seq that has no gaps and says it closes a connection

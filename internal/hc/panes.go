@@ -25,6 +25,8 @@ type Record struct {
 	Reported   bool        `json:"reported"`
 	Status     *Status     `json:"status"` // nil: the program never reported, or it exited
 	Foreground *Foreground `json:"foreground,omitempty"`
+	Cols       int         `json:"cols,omitempty"` // its size in cells (Attach's)
+	Rows       int         `json:"rows,omitempty"`
 }
 
 // Status is one OSC 7501 record: the program's own word (idle, working, done, blocked, error), the blocked kind

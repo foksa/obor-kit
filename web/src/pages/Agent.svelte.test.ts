@@ -175,7 +175,7 @@ describe("the agent console", () => {
     const { target, props } = await render("pj-lead");
     expect(visible(panel(target, "screen")), "a desktop's default view").toBe(true);
     const tabs = () => [...target.querySelectorAll("[data-slot='tabs-tab']")].map((t) => t.textContent?.trim());
-    expect(tabs()).toEqual(["Screen", "Chat", "History1"]);
+    expect(tabs()).toEqual(["Screen", "Chat", "History1", "Terminal"]);
     await push("message", firstMessage);
     expect(pages, "the page back from the stream's end").toEqual(["/api/v1/agent/messages?project=pj&agent=pj-lead&before=100"]);
     await push("message", { agent: "pj-lead", session: "s1", messages: [{ role: "assistant", text: "on it", off: 100 }], end: 160 });
