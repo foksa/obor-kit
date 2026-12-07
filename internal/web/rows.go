@@ -65,8 +65,9 @@ type RowQuestion struct {
 }
 
 // RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options (label and
-// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own,
-// wire.OwnAnswer: never to a lane worker, which takes keys only, nor where the walk cannot type the kind's own text: a
+// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own:
+// never to a question that allows none, wire.QuestionItem.NoOwn; by wire.OwnAnswer never to a lane worker, which takes
+// keys only, nor where the walk cannot type the kind's own text: a
 // multi-select whose own text goes in without Enter on a terminal that types text only with Enter, or one before the
 // last question where Enter in a multi-select submits the whole dialog).
 type RowQuestionItem struct {
@@ -323,7 +324,7 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 	for i, q := range held.Questions {
 		row.Questions = append(row.Questions, RowQuestionItem{Header: q.Header, Question: q.Question,
 			Options: q.Options, Multi: q.Multi,
-			Own: wire.OwnAnswer(class, facts, q.Multi, i == len(held.Questions)-1, enterOnly)})
+			Own: !q.NoOwn && wire.OwnAnswer(class, facts, q.Multi, i == len(held.Questions)-1, enterOnly)})
 	}
 	return row
 }

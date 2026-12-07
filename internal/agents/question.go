@@ -103,37 +103,37 @@ func QuestionOnScreen(k Kind, text string) (ScreenQuestion, bool) {
 }
 
 // AskedQuestion is one question as the agent's hook posted it, the words the agree rule compares: its text, its
-// options' labels in order and whether several may be chosen; and its header, the step's label the keys face reads
-// (QuestionRead; "": none, as agy's).
+// options' labels in order and whether several may be chosen; its header, the step's label the keys face reads
+// (QuestionRead; "": none, as agy's); and NoOwn, it allows no own answer (OpenCode's custom answers off): its dialog
+// draws its options alone, with no free row after them.
 type AskedQuestion struct {
 	Header   string
 	Question string
 	Labels   []string
 	Multi    bool
+	NoOwn    bool
 }
 
 // QuestionAgrees is the one agree rule (the stream's row and the answer's walk alike): the screen's read shows asked's
 // first question untouched. The read is no review step, marks no question answered, numbers no step but the first nor
-// a count of steps other than asked's, ticks no row, holds no own text and has no box open; it shows a free row (the
-// form always offers an own answer); and it shows the first question's words: its title a non-empty prefix of the asked
-// text, as many option rows (the rows before the free row, numbered from 1, the free row next) as the asked labels,
-// each shown label a non-empty prefix of its asked label (a narrow pane cuts a label; a trailing `…` aside), and the same
-// Multi. A later question whose words the read matches as well makes it no (two questions the screen cannot tell apart).
+// a count of steps other than asked's; it shows the first question (showsQuestion: its words, and its free row where it
+// allows an own answer); and, read as that question's dialog, it ticks no row, holds no own text and has no box open.
+// A later question the read shows as well makes it no (two questions the screen cannot tell apart).
 func QuestionAgrees(seen ScreenQuestion, asked []AskedQuestion) bool {
-	if len(asked) == 0 || seen.Review || seen.Answered || seen.Step > 1 || seen.Typed != "" || seen.Open ||
-		seen.Free == 0 || (seen.Steps > 0 && seen.Steps != len(asked)) {
+	if len(asked) == 0 || seen.Review || seen.Answered || seen.Step > 1 || (seen.Steps > 0 && seen.Steps != len(asked)) {
 		return false
 	}
-	for _, r := range seen.Rows {
+	read, ok := showsQuestion(seen, asked[0])
+	if !ok || read.Typed != "" || read.Open {
+		return false
+	}
+	for _, r := range read.Rows {
 		if r.Ticked {
 			return false
 		}
 	}
-	if !showsQuestion(seen, asked[0]) {
-		return false
-	}
 	for _, other := range asked[1:] {
-		if showsQuestion(seen, other) {
+		if _, ok := showsQuestion(seen, other); ok {
 			return false
 		}
 	}
@@ -155,23 +155,35 @@ func ReviewNames(seen ScreenQuestion, asked []AskedQuestion) bool {
 	return true
 }
 
-// showsQuestion: the read shows a's words: its title, its option labels before the free row and its Multi.
-func showsQuestion(seen ScreenQuestion, a AskedQuestion) bool {
-	if seen.Multi != a.Multi || !shownPrefix(seen.Title, a.Question) || len(seen.Rows) != len(a.Labels)+1 {
-		return false
+// showsQuestion is the one question match (the proof, the row's read and the action's admission all place a read by
+// it, through QuestionShown): the read shows a's step, and the read as a's dialog. The read shows a's words (its title
+// a non-empty prefix of a's text, a narrow pane's cut and a trailing `…` aside, and the same Multi) and a's options in
+// order (numbered from 1, each shown label a non-empty prefix of its asked label); then:
+//   - a question with an own answer: one more row, the free row (the read's Free), and the read is a's dialog as read;
+//   - one that allows none (NoOwn): no more rows and no box open. The reader, which cannot tell the two apart on the
+//     screen, reads the last option as the free row holding its label as text (OpenCode); as a's dialog the read has no
+//     free row and no own text, its last option chosen as any other.
+func showsQuestion(seen ScreenQuestion, a AskedQuestion) (ScreenQuestion, bool) {
+	n := len(a.Labels)
+	if seen.Multi != a.Multi || !shownPrefix(seen.Title, a.Question) {
+		return ScreenQuestion{}, false
+	}
+	if a.NoOwn {
+		if len(seen.Rows) != n || seen.Open || (seen.Free != 0 && seen.Free != n) {
+			return ScreenQuestion{}, false
+		}
+	} else if len(seen.Rows) != n+1 || seen.Free != n+1 {
+		return ScreenQuestion{}, false
 	}
 	for i, r := range seen.Rows {
-		if r.Digit != i+1 {
-			return false
-		}
-		if i == len(a.Labels) {
-			return r.Digit == seen.Free
-		}
-		if !shownPrefix(r.Label, a.Labels[i]) {
-			return false
+		if r.Digit != i+1 || (i < n && !shownPrefix(r.Label, a.Labels[i])) {
+			return ScreenQuestion{}, false
 		}
 	}
-	return false
+	if a.NoOwn {
+		seen.Free, seen.Typed = 0, ""
+	}
+	return seen, true
 }
 
 // shownPrefix: shown, as a screen draws it (its spaces collapsed, a trailing `…` aside), is a non-empty prefix of asked

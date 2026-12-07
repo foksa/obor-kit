@@ -169,12 +169,14 @@ export interface Question {
   questions: QuestionItem[];
 }
 
-// QuestionItem is one question: its header ("" for agy), its text, its options and whether several may be chosen.
+// QuestionItem is one question: its header ("" for agy), its text, its options, whether several may be chosen and
+// whether it allows no own answer (no_own: OpenCode's custom answers off).
 export interface QuestionItem {
   header?: string;
   question: string;
   options: QuestionOption[];
   multi?: boolean;
+  no_own?: boolean;
 }
 
 // QuestionOption is one option: its label and description ("" for agy).

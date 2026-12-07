@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
-import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot } from "./obor.js";
+import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot, questionEvent } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "opencode", tool_name, tool_input });
@@ -491,6 +491,15 @@ test("question: a root session's question call posts it through obor hook questi
       ],
     },
   });
+});
+
+test("question: a question with custom answers off keeps custom false; one with custom on or absent carries none", () => {
+  const qs = probedQuestion.input.questions;
+  const call = { ...probedQuestion, input: { questions: [{ ...qs[0], custom: false }, { ...qs[1], custom: true }] } };
+  const got = questionEvent(call, "/w", () => "").event.tool_input.questions;
+  assert.equal(got[0].custom, false);
+  assert.ok(!("custom" in got[1]), JSON.stringify(got[1]));
+  assert.ok(!("custom" in questionEvent(probedQuestion, "/w", () => "").event.tool_input.questions[0]));
 });
 
 test("question: a child session's question call runs no hook", async (t) => {

@@ -493,8 +493,10 @@ func TestQuestionOfPerCapture(t *testing.T) {
 
 // TestDialogReadConstructedCases (RV-350): the row's read of Claude's last step with no record has the tab row's steps
 // and the last one shown (no record places it at step 1 with no tabs), the same last step with the record; OpenCode's
-// question with custom answers off (its last option drawn where the free row would be) read with the record lists that
-// option as a choice and offers no text, read with none keeps the reader's free row and offers no choose to its digit.
+// question with custom answers off (its last option drawn where the free row would be) read with its record (no own
+// answer) lists that option as a choice and offers no text, a two-question call's multi-select alike (Cherry a ticked
+// choice), and the row's form carries the question at its start with no own answer to any question; read with no record
+// it keeps the reader's free row and offers no choose to its digit.
 func TestDialogReadConstructedCases(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -511,19 +513,25 @@ func TestDialogReadConstructedCases(t *testing.T) {
 		}
 		return string(b)
 	}
-	var lines []string
-	for _, l := range strings.Split(capture("opencode-textone-0-open.txt"), "\n") {
-		if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
-			lines = append(lines, l)
+	ownOffOf := func(file string) string {
+		var lines []string
+		for _, l := range strings.Split(capture(file), "\n") {
+			if !strings.HasSuffix(strings.TrimSpace(l), " Type your own answer") {
+				lines = append(lines, l)
+			}
 		}
+		return strings.Join(lines, "\n")
 	}
-	ownOff := strings.Join(lines, "\n")
+	ownOff := ownOffOf("opencode-textone-0-open.txt")
 	colour := wire.QuestionItem{Header: "Colour", Question: "Which colour do you prefer?",
 		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}
 	fruits := wire.QuestionItem{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
 		Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}
 	both := &wire.Question{ID: "toolu_keys", Questions: []wire.QuestionItem{colour, fruits}}
-	one := &wire.Question{ID: "que_one", Questions: []wire.QuestionItem{colour}}
+	colourOff, fruitsOff := colour, fruits
+	colourOff.NoOwn, fruitsOff.NoOwn = true, true
+	one := &wire.Question{ID: "que_one", Questions: []wire.QuestionItem{colourOff}}
+	bothOff := &wire.Question{ID: "que_both", Questions: []wire.QuestionItem{colourOff, fruitsOff}}
 	readAt := func(kind, screen string, held *wire.Question) *agents.DialogRead {
 		t.Helper()
 		v := leadAt(lead)("blocked", "")
@@ -550,6 +558,19 @@ func TestDialogReadConstructedCases(t *testing.T) {
 	bare := readAt("opencode", ownOff, nil)
 	if len(bare.Choices) != 3 || !bare.Choices[2].Free {
 		t.Errorf("OpenCode custom answers off, no record: %+v; want the reader's free row kept", bare)
+	}
+	multi := readAt("opencode", ownOffOf("opencode-act-3-choose3-3.txt"), bothOff)
+	if len(multi.Choices) != 3 || multi.Choices[2].Free || !multi.Choices[2].Ticked || multi.Step != 2 ||
+		slices.Contains(multi.Actions, agents.ActionText) {
+		t.Errorf("OpenCode custom answers off, two questions, the multi-select: %+v; want Cherry a ticked third "+
+			"choice at step 2, no free row, no text", multi)
+	}
+	v := leadAt(lead)("blocked", "")
+	v.Agents[0].Agent, v.Agents[0].Question, v.Agents[0].QuestionShown = "opencode", bothOff, true
+	form := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead,
+		func() (string, error) { return ownOffOf("opencode-act-0-open.txt"), nil })
+	if form == nil || !form.Start || len(form.Questions) != 2 || form.Questions[0].Own || form.Questions[1].Own {
+		t.Errorf("OpenCode custom answers off, the form: %+v; want the two questions at the start, no own answer", form)
 	}
 }
 

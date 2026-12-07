@@ -21,12 +21,14 @@ type Question struct {
 }
 
 // QuestionItem is one question of a Question: its header (the tab's label: "" for agy), its text, its options in the
-// dialog's order and whether more than one may be chosen (Multi).
+// dialog's order, whether more than one may be chosen (Multi) and whether it allows no own answer (NoOwn: OpenCode's
+// custom answers off; its dialog draws no free row).
 type QuestionItem struct {
 	Header   string           `json:"header,omitempty"`
 	Question string           `json:"question"`
 	Options  []QuestionOption `json:"options"`
 	Multi    bool             `json:"multi,omitempty"`
+	NoOwn    bool             `json:"no_own,omitempty"`
 }
 
 // QuestionOption is one option of a QuestionItem: its label and description ("" for agy).
@@ -36,14 +38,14 @@ type QuestionOption struct {
 }
 
 // Asked is q's questions as the agree rule compares them with a screen's read (agents.QuestionAgrees): each one's text,
-// its options' labels and Multi, and its header (the keys face's step label); nil for a nil q.
+// its options' labels, Multi and NoOwn, and its header (the keys face's step label); nil for a nil q.
 func (q *Question) Asked() []agents.AskedQuestion {
 	if q == nil {
 		return nil
 	}
 	out := make([]agents.AskedQuestion, 0, len(q.Questions))
 	for _, item := range q.Questions {
-		a := agents.AskedQuestion{Header: item.Header, Question: item.Question, Multi: item.Multi}
+		a := agents.AskedQuestion{Header: item.Header, Question: item.Question, Multi: item.Multi, NoOwn: item.NoOwn}
 		for _, o := range item.Options {
 			a.Labels = append(a.Labels, o.Label)
 		}
