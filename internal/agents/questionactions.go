@@ -82,7 +82,8 @@ type ReadChoice struct {
 // owner may type an own answer into it (the row's own rule: not a lane worker, not a bare text on a terminal that types
 // text only with Enter). The words come from asked while the read shows one of its questions or its last step
 // (QuestionShown): each step's label is its question's header (else its text), each option row's label its asked label;
-// else from the read: the tab row's labels, the rows as shown. Each question step's answered state is stepAnswered's.
+// else from the read: the tab row's labels, the rows as shown. Each question step's answered state is stepAnswered's,
+// else, where the read shows one of asked's steps, serve's record of it (AskedQuestion.Answered).
 // The actions are those ActionKey names a key for now (text with own only, sent after the row's own text), then go
 // where the kind has both step keys, the step shown is known and the read takes back or next; closing those of them
 // ActionCloses names. A question that allows no own answer is read as its dialog (showsQuestion): no free row, its last
@@ -112,7 +113,9 @@ func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own
 		}
 	}
 	for i := range r.Steps {
-		r.Steps[i].Answered = stepAnswered(seen, at, len(r.Steps), i+1)
+		if r.Steps[i].Answered = stepAnswered(seen, at, len(r.Steps), i+1); r.Steps[i].Answered == nil && j >= 0 {
+			r.Steps[i].Answered = asked[i].Answered
+		}
 	}
 	if label := lastLabel(seen.Tabs); at.hasLast && (j >= 0 || label != "") {
 		r.Steps = append(r.Steps, ReadStep{Label: label})
@@ -174,6 +177,18 @@ func stepAnswered(seen ScreenQuestion, at place, steps, step int) *bool {
 		return nil
 	}
 	return flag(tabs[step-1].Answered)
+}
+
+// Unanswered is the first step of r (1-based) other than the one shown that reads answered false (0: none): a closing
+// action (ActionCloses) would send the dialog with that question skipped. The step shown is judged by its own rows
+// (stepAnswered), so it never stops it.
+func (r DialogRead) Unanswered() int {
+	for i, s := range r.Steps {
+		if i+1 != r.Step && s.Answered != nil && !*s.Answered {
+			return i + 1
+		}
+	}
+	return 0
 }
 
 // flag is a pointer to b (a three-valued answer: nil is not known).
@@ -487,4 +502,64 @@ func tickOf(seen ScreenQuestion, digit int) bool {
 		}
 	}
 	return false
+}
+
+// MarksSteps: seen's tab row marks its steps answered or not (Claude's `☐` and `☒`): the screen tells each step's
+// answer, and serve keeps no answer record of its own (AnswerRecord).
+func MarksSteps(seen ScreenQuestion) bool {
+	return slices.ContainsFunc(seen.Tabs, func(t QuestionTab) bool { return t.Marked })
+}
+
+// AnswerRecord is serve's record of a held question's answers after a keys-face action's walk, for a kind whose tab
+// row marks no step answered (not MarksSteps: OpenCode, agy): rec, the record before it (one entry per question of
+// asked, nil: none), changed along reads, the walk's reads in order (its first, then the one each key left), for the
+// action act, done when the walk reached the action's own end. Per question:
+//   - true where choose or text, done, began on it and the walk moved on from it (a single choice's choose, a text);
+//     a multi-select's choose that stays on it sets true while a row is ticked, and clears it when none is;
+//   - false where next, back or go left it (a read of it, then a read of another step) with no row ticked, no own text
+//     in a multi-select's closed row and no true.
+//
+// QuestionRead reads the record where the screen tells nothing (AskedQuestion.Answered).
+func AnswerRecord(rec []*bool, asked []AskedQuestion, act string, reads []ScreenQuestion, done bool) []*bool {
+	out := make([]*bool, len(asked))
+	copy(out, rec)
+	if len(reads) == 0 {
+		return out
+	}
+	last := reads[len(reads)-1]
+	switch act {
+	case ActionChoose, ActionText:
+		j := QuestionShown(reads[0], asked)
+		if !done || j < 0 || j >= len(asked) {
+			break
+		}
+		switch {
+		case QuestionShown(last, asked) != j, ticked(last):
+			out[j] = flag(true)
+		default:
+			out[j] = nil
+		}
+	case ActionNext, ActionBack, ActionGo:
+		for i := 1; i < len(reads); i++ {
+			j := QuestionShown(reads[i-1], asked)
+			if j < 0 || j >= len(asked) || QuestionShown(reads[i], asked) == j {
+				continue
+			}
+			if !answeredOn(reads[i-1]) && (out[j] == nil || !*out[j]) {
+				out[j] = flag(false)
+			}
+		}
+	}
+	return out
+}
+
+// answeredOn: the question seen shows has an answer on screen: a row ticked, or a multi-select's own text in its closed
+// row (a single choice's own text is no answer until sent; stepAnswered's rule).
+func answeredOn(seen ScreenQuestion) bool {
+	return ticked(seen) || seen.Multi && seen.Typed != "" && !seen.Open
+}
+
+// ticked: a row of seen is ticked.
+func ticked(seen ScreenQuestion) bool {
+	return slices.ContainsFunc(seen.Rows, func(r QuestionRow) bool { return r.Ticked })
 }

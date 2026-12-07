@@ -135,25 +135,30 @@ func walkBusy(agent string) error {
 
 // actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys, no question, no
 // answers); choose with an option row's digit 1-9; text with a text of one line (a newline would submit the dialog
-// early); next, back and submit with neither.
+// early); go with a step, 1 or more; next, back and submit with none of them. Only go takes a step.
 func actionArgs(c wire.AnswerReq) error {
 	switch {
 	case len(c.Keys) > 0 || c.Question != "" || len(c.Answers) > 0:
 		return errors.New("answer: an action goes alone, with no keys and no question")
 	case c.Action == agents.ActionChoose:
-		if c.Digit < 1 || c.Digit > 9 || c.Text != "" {
-			return errors.New("answer: choose takes an option's digit, 1-9, and no text")
+		if c.Digit < 1 || c.Digit > 9 || c.Text != "" || c.Step != 0 {
+			return errors.New("answer: choose takes an option's digit, 1-9, and no text and no step")
 		}
 	case c.Action == agents.ActionText:
-		if c.Digit != 0 || strings.TrimSpace(c.Text) == "" || strings.IndexFunc(c.Text, unicode.IsControl) >= 0 {
-			return errors.New("answer: text takes one line of text and no digit")
+		if c.Digit != 0 || c.Step != 0 || strings.TrimSpace(c.Text) == "" ||
+			strings.IndexFunc(c.Text, unicode.IsControl) >= 0 {
+			return errors.New("answer: text takes one line of text, no digit and no step")
+		}
+	case c.Action == agents.ActionGo:
+		if c.Step < 1 || c.Digit != 0 || c.Text != "" {
+			return errors.New("answer: go takes a step, 1 or more, and no digit and no text")
 		}
 	case c.Action == agents.ActionNext || c.Action == agents.ActionBack || c.Action == agents.ActionSubmit:
-		if c.Digit != 0 || c.Text != "" {
-			return fmt.Errorf("answer: %s takes no digit and no text", c.Action)
+		if c.Digit != 0 || c.Text != "" || c.Step != 0 {
+			return fmt.Errorf("answer: %s takes no digit, no text and no step", c.Action)
 		}
 	default:
-		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit)", c.Action)
+		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit, go)", c.Action)
 	}
 	return nil
 }

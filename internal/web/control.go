@@ -113,10 +113,11 @@ type resumeBody struct {
 }
 
 // refusalStatus is the HTTP status of each of serve's refusal codes for the writes: blocked, stopped, not_identified,
-// an answer's not_blocked, no_text, gone, mismatch and busy, and a start's running and no_session (the agent's state, or
-// its dialog's, refuses the request now) are 409, no_agent (an unknown agent) is 404, worker, integrator, a start's lane and
-// disabled are 403, too_long is 413, an answer's bad_key (a key outside its set) is 400, a start's no_type (the
-// config lacks the role's type) is 422, a start the launcher failed is 502, and serve_down is 503.
+// an answer's not_blocked, no_text, gone, mismatch, busy and unanswered, and a start's running and no_session (the
+// agent's state, or its dialog's, refuses the request now) are 409, no_agent (an unknown agent) is 404, worker,
+// integrator, a start's lane and disabled are 403, too_long is 413, an answer's bad_key (a key outside its set) is
+// 400, a start's no_type (the config lacks the role's type) is 422, a start the launcher failed is 502, and serve_down
+// is 503.
 var refusalStatus = map[string]int{
 	wire.StartRunning:        http.StatusConflict,
 	wire.StartNoSession:      http.StatusConflict,
@@ -130,6 +131,7 @@ var refusalStatus = map[string]int{
 	wire.AnswerGone:          http.StatusConflict,
 	wire.AnswerMismatch:      http.StatusConflict,
 	wire.AnswerBusy:          http.StatusConflict,
+	wire.AnswerUnanswered:    http.StatusConflict,
 	wire.PromptNoAgent:       http.StatusNotFound,
 	wire.PromptStopped:       http.StatusConflict,
 	wire.PromptNotIdentified: http.StatusConflict,
@@ -160,7 +162,7 @@ func interruptReq(b *interruptBody) (wire.Req, error) {
 // a question only while it is up and its screen agrees); a refusal is serve's, its code unchanged.
 func answerReq(b *answerBody) (wire.Req, error) {
 	return &wire.AnswerReq{Envelope: wire.Envelope{Agent: b.Agent}, Keys: b.Keys, Text: b.Text, Question: b.Question,
-		Answers: b.Answers, Action: b.Action, Digit: b.Digit, Source: wire.PromptWeb}, nil
+		Answers: b.Answers, Action: b.Action, Digit: b.Digit, Step: b.Step, Source: wire.PromptWeb}, nil
 }
 
 // startReq is POST /api/v1/agent/start: the named stopped agent, the lead or a role agent, started by the project's

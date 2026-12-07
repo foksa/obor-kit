@@ -648,12 +648,15 @@ func (q *qrun) ruleWalk(r ruleRow, n int) ([]string, walkSeen) {
 
 // actRow is one walk by the keys face's actions as serve's engine runs them (agents.ActionKey, ActionTook, ActionEnd):
 // the check id, the kind and probe (captures <kind>-<probe>-…), the prompt for reply number n, the questions it asks
-// (the record serve holds, placing each read), the actions in order, and the answer the reply must name.
+// (the record serve holds, placing each read), the actions in order, the one serve refuses unanswered (1-based; 0:
+// none: a closing action, agents.ActionCloses, while another step reads no answer, nothing sent) and the answer the
+// reply must name.
 type actRow struct {
 	id, kind, probe string
 	prompt          func(n int) string
 	asked           []agents.AskedQuestion
 	acts            []agents.QuestionAct
+	refused         int
 	want            string
 }
 
@@ -700,27 +703,56 @@ var actRows = []actRow{
 		prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
 	{id: "QST-agy-act", kind: "agy", probe: "act", asked: colourFruits, acts: actSeq, want: "PURPLE-APPLE+CHERRY",
 		prompt: func(n int) string { return twoQuestions("ask_question", "is_multi_select: true", n) }},
+	{id: "QST-claude-actgo", kind: "claude", probe: "actgo", asked: colourFruits, acts: actGoSeq(true), refused: 3,
+		want: "PURPLE-APPLE+KIWI", prompt: func(n int) string { return twoQuestions("AskUserQuestion", "multiSelect: true", n) }},
+	{id: "QST-opencode-actgo", kind: "opencode", probe: "actgo", asked: colourFruits, acts: actGoSeq(true), refused: 3,
+		want: "PURPLE-APPLE+KIWI", prompt: func(n int) string { return twoQuestions("question", "multiple: true", n) }},
+	{id: "QST-agy-actgo", kind: "agy", probe: "actgo", asked: colourFruits, acts: actGoSeq(false), refused: 3,
+		want: "PURPLE-APPLE+KIWI", prompt: func(n int) string {
+			return twoQuestions("ask_question", "is_multi_select: true", n)
+		}},
 }
 
-// actLabel is an action as a step's label: its name, with its digit (choose) or its text (a step typed raw).
+// actGoSeq is every kind's walk of twoQuestions with an own answer on the multi-select, a go and an unanswered refusal:
+// next past the colour unanswered, Apple, submit (refused unanswered: the colour reads no answer, Claude's by its tab,
+// OpenCode's and agy's by serve's record; nothing sent), go back to the colour, Purple as its own answer (it moves on),
+// Kiwi as the fruits' own answer, then submit where a step follows it (submit false: agy, whose last question has no
+// last step, so that own answer's Enter submits the dialog).
+func actGoSeq(submit bool) []agents.QuestionAct {
+	seq := []agents.QuestionAct{{Name: agents.ActionNext}, {Name: agents.ActionChoose, Digit: 1},
+		{Name: agents.ActionSubmit}, {Name: agents.ActionGo, Step: 1}, {Name: agents.ActionText, Text: "Purple"},
+		{Name: agents.ActionText, Text: "Kiwi"}}
+	if submit {
+		seq = append(seq, agents.QuestionAct{Name: agents.ActionSubmit})
+	}
+	return seq
+}
+
+// actLabel is an action as a step's label: its name, with its digit (choose), its step (go) or its text (a step typed
+// raw).
 func actLabel(a agents.QuestionAct) string {
 	switch a.Name {
 	case agents.ActionChoose:
 		return fmt.Sprintf("%s%d", a.Name, a.Digit)
 	case actTyped:
 		return a.Name + a.Text
+	case agents.ActionGo:
+		return fmt.Sprintf("%s%d", a.Name, a.Step)
 	}
 	return a.Name
 }
 
 // actWalk opens r's dialog with its prompt and walks r's actions as serve's engine does, each from the read as it is:
-// the read must offer the action (agents.QuestionRead, else a rule fact and the walk stops); per key, the rule on the
-// last read (agents.ActionKey; a text with Enter on hc, which types text only with it), sent, then reads every 150 ms
-// until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog closed; the action ends at its own
-// end (agents.ActionEnd; submit halting at a question is a rule fact) or with the dialog. Screens are saved as
-// <kind>-<probe>-<n>-<action>-<key>.txt. A text carries the row's own text at its start (QuestionAct.Typed). A step
-// typed raw (actTyped) is typed bare, then read until it took, its screen saved as <kind>-<probe>-<n>-typed<text>.txt.
-// The facts and the walkSeen as walk's (Steps: the actions).
+// the read must offer the action (agents.QuestionRead, else a rule fact and the walk stops); a closing action
+// (agents.ActionCloses) while another step reads no answer (DialogRead.Unanswered: the tab marks, else serve's answer
+// record, agents.AnswerRecord, kept after each action that ended where the tab row marks none) sends nothing: a fact
+// when it is r's refused action, a rule fact (the walk stops) otherwise, and r's refused action that is not refused is
+// one too; per key, the rule on the last read (agents.ActionKey; a text with Enter on hc, which types text only with
+// it), sent, then reads every 150 ms until it took (agents.ActionTook; up to 5 s, serve's bound is 2 s) or the dialog
+// closed; the action ends at its own end (agents.ActionEnd; submit halting at a question is a rule fact) or with the
+// dialog. Screens are saved as <kind>-<probe>-<n>-<action>-<key>.txt. A text carries the row's own text at its start
+// (QuestionAct.Typed). A step typed raw (actTyped) is typed bare, then read until it took, its screen saved as
+// <kind>-<probe>-<n>-typed<text>.txt. The facts and the walkSeen as walk's (Steps: the actions).
 func (q *qrun) actWalk(r actRow, n int) ([]string, walkSeen) {
 	var seen walkSeen
 	for _, a := range r.acts {
@@ -753,6 +785,7 @@ func (q *qrun) actWalk(r actRow, n int) ([]string, walkSeen) {
 		seen.RuleErrs = append(seen.RuleErrs, "no question read")
 	}
 	shot := 0
+	var rec []*bool // serve's answer record (agents.AnswerRecord), kept as its walk keeps it
 walk:
 	for i, act := range r.acts {
 		if len(seen.RuleErrs) > 0 {
@@ -782,14 +815,40 @@ walk:
 		if act.Name == agents.ActionText {
 			act.Typed = cur.Typed // what text sends goes after the row's own text, as serve's walk carries it
 		}
-		if offered := agents.QuestionRead(f, cur, r.asked, true).Actions; !slices.Contains(offered, act.Name) {
-			why := fmt.Sprintf("%s: the read offers %v", label, offered)
+		keeps := !agents.MarksSteps(cur) // serve's answer record, where the tab row marks no step answered
+		asked := slices.Clone(r.asked)
+		for j := range asked {
+			if keeps && j < len(rec) {
+				asked[j].Answered = rec[j]
+			}
+		}
+		dr := agents.QuestionRead(f, cur, asked, true)
+		if !slices.Contains(dr.Actions, act.Name) {
+			why := fmt.Sprintf("%s: the read offers %v", label, dr.Actions)
 			seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
 			break
 		}
-		from, keys := cur, []string{}
+		step := 0
+		if agents.ActionCloses(f, cur, asked, act.Name) {
+			step = dr.Unanswered()
+		}
+		switch {
+		case step > 0 && i+1 == r.refused:
+			facts = append(facts, fmt.Sprintf("%s: refused unanswered (step %d reads no answer), nothing sent", label,
+				step))
+			continue
+		case step > 0:
+			why := fmt.Sprintf("%s: refused unanswered (step %d reads no answer)", label, step)
+			seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
+			break walk
+		case i+1 == r.refused:
+			why := fmt.Sprintf("%s: not refused unanswered (steps %+v)", label, dr.Steps)
+			seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
+			break walk
+		}
+		from, keys, reads := cur, []string{}, []agents.ScreenQuestion{cur}
 		for k := 0; ; k++ {
-			key, ok := agents.ActionKey(f, cur, r.asked, act)
+			key, ok := agents.ActionKey(f, cur, asked, act)
 			if q.pt.name == "hc" && key.Text != "" {
 				key.Enter = true
 			}
@@ -815,8 +874,9 @@ walk:
 				time.Sleep(150 * time.Millisecond)
 				next, ok := read()
 				switch {
-				case ok && agents.ActionTook(cur, next, r.asked, key):
+				case ok && agents.ActionTook(cur, next, asked, key):
 					cur, took = next, true
+					reads = append(reads, next)
 				case !ok && q.now().Status != "blocked":
 					closed = true
 				}
@@ -834,7 +894,7 @@ walk:
 				facts = append(facts, fmt.Sprintf("%s: %v, no progress in 5 s (%s)", label, keys, name))
 				break walk
 			}
-			ended, halt, open := agents.ActionEnd(f, from, cur, r.asked, act)
+			ended, halt, open := agents.ActionEnd(f, from, cur, asked, act)
 			if halt {
 				why := fmt.Sprintf("%s: halted at question %d (%s)", label, open, name)
 				seen.RuleErrs, facts = append(seen.RuleErrs, why), append(facts, why)
@@ -845,6 +905,9 @@ walk:
 					time.Since(start).Milliseconds(), name))
 				break
 			}
+		}
+		if keeps {
+			rec = agents.AnswerRecord(rec, asked, act.Name, reads, true)
 		}
 	}
 	if seen.ClosedAt == 0 {

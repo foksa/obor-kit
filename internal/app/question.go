@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -32,17 +33,31 @@ import (
 // (questionShownRule). Also:
 //   - logged: the screen check's one diagnostic line for it went to serve's log;
 //   - round: how many resets of its proof there were (unprove): a screen check picked before one does not prove it
-//     after it.
+//     after it;
+//   - answered, ended: serve's record of its answers (agents.AnswerRecord), each question's (nil: none), and the
+//     step its last walk ended on (1-based; 0: none).
 type heldQuestion struct {
-	Q      wire.Question
-	Pane   string
-	Kind   string
-	Seen   bool
-	Held   int64
-	shown  bool
-	named  bool
-	logged bool
-	round  int
+	Q        wire.Question
+	Pane     string
+	Kind     string
+	Seen     bool
+	Held     int64
+	shown    bool
+	named    bool
+	logged   bool
+	round    int
+	answered []*bool
+	ended    int
+}
+
+// record is h's answer record for the status entry (nil: no entry set).
+func (h *heldQuestion) record() []*bool {
+	for _, b := range h.answered {
+		if b != nil {
+			return slices.Clone(h.answered)
+		}
+	}
+	return nil
 }
 
 // proven: a screen read in this blocked spell showed one of its question steps or its review naming its texts.
@@ -168,16 +183,17 @@ func (a *App) clearQuestion(agent string) {
 	a.endQuestion(agent, a.opt.Now())
 }
 
-// questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry and whether a
-// screen read showed one of its question steps while the pane is blocked this time (heldQuestion.shown); nil when it
-// holds none, the pane is another, the pane is not blocked or the record is not proven for this blocked spell.
-func (a *App) questionOf(agent string, o *seen) (*wire.Question, bool) {
+// questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry, whether a
+// screen read showed one of its question steps while the pane is blocked this time (heldQuestion.shown) and serve's
+// record of its answers (heldQuestion.record); nil when it holds none, the pane is another, the pane is not blocked or
+// the record is not proven for this blocked spell.
+func (a *App) questionOf(agent string, o *seen) (*wire.Question, bool, []*bool) {
 	h := a.questions[agent]
 	if h == nil || o.pane.Status != "blocked" || h.Pane != o.pane.ID || !h.proven() {
-		return nil, false
+		return nil, false, nil
 	}
 	q := h.Q
-	return &q, h.shown
+	return &q, h.shown, h.record()
 }
 
 // askedOf is how agent's last posted question ended, for the status entry (under mu): nil when none ended in the last

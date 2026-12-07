@@ -15,7 +15,7 @@ import (
 // answerAction is a keys-face action on agent's dialog (obor web's {action}, obor answer <agent> <action>).
 func (r *loopRig) answerAction(callID, agent string, act agents.QuestionAct) (string, error) {
 	return r.ask(&wire.AnswerReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: agent, CallID: callID}, Action: act.Name,
-		Digit: act.Digit, Text: act.Text, Source: wire.PromptWeb})
+		Digit: act.Digit, Text: act.Text, Step: act.Step, Source: wire.PromptWeb})
 }
 
 // probeFrames are question probe captures as frames, each status "" (kept) but a name's after a `=` (name=idle); a
@@ -47,10 +47,11 @@ func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 // key decided on the screen the last one left, until the action's own end: next and back when another step shows,
 // choose when the step moves on (a single choice) or the row's tick changes (a multi-select; Up first off Claude's free
 // row), text when the step moves on (Claude's multi-select: the text, Down to Submit, Enter; agy's box: its digit, the
-// text, Enter), submit when the dialog closes (Claude: Down to Submit, Enter, Enter at the review). A held record is
-// proven on the screen before the action (the action takes it only then). OpenCode with custom answers off (a record
-// that allows no own answer): the proof places the frame with no free row, and choose 3 presses the last option's
-// digit, a single question's and a two-question call's multi-select alike.
+// text, Enter), submit when the dialog closes (Claude: Down to Submit, Enter, Enter at the review), go when the step it
+// names shows (Left twice from Claude's review to the colour). A held record is proven on the screen before the action
+// (the action takes it only then). OpenCode with custom answers off (a record that allows no own answer): the proof
+// places the frame with no free row, and choose 3 presses the last option's digit, a single question's and a
+// two-question call's multi-select alike.
 func TestAnswerActionWalks(t *testing.T) {
 	t.Parallel()
 	colourOne := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
@@ -114,6 +115,9 @@ func TestAnswerActionWalks(t *testing.T) {
 		{"choose the last box, custom answers off, two questions, held", "opencode", bothNoOwn, []string{
 			"ownoff:opencode-act-2-choose1-1.txt", "ownoff:opencode-act-3-choose3-3.txt"},
 			agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}, "ANSWERED pj-rev (choose: 1 keys)", "keys 3"},
+		{"go back from the review to the colour", "claude", colourFruits("toolu_q"), []string{"claude-keys-6-enter.txt",
+			"claude-keys-5-down.txt", "claude-rightleft-3-left.txt"}, agents.QuestionAct{Name: agents.ActionGo, Step: 1},
+			"ANSWERED pj-rev (go: 2 keys)", "keys left | keys left"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -166,9 +170,9 @@ func TestAnswerActionFact(t *testing.T) {
 
 // An action is refused before any key, nothing sent and nothing recorded: gone (the pane not blocked; a screen with
 // no question dialog its kind reads), no_text (a text where the screen takes none: Claude's review; the row's own rule:
-// a multi-select's bare text on hc), mismatch (an action the read does not take: back on the first question; a kind
-// with no question reader; with no record, OpenCode's last option where custom answers are off, read as its free row),
-// worker (a text to a lane worker).
+// a multi-select's bare text on hc), mismatch (an action the read does not take: back on the first question, go to the
+// step shown; a kind with no question reader; with no record, OpenCode's last option where custom answers are off, read
+// as its free row), worker (a text to a lane worker).
 func TestAnswerActionRefused(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -203,6 +207,9 @@ func TestAnswerActionRefused(t *testing.T) {
 				"answers it)"},
 		{name: "a text to a worker", kind: "claude", agent: "pj-l-01", frames: []string{"claude-keys-3-3.txt"},
 			act: agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}, code: wire.PromptWorker},
+		{name: "go to the step shown", kind: "claude", agent: "pj-rev", frames: []string{"claude-rightleft-0-open.txt"},
+			act: agents.QuestionAct{Name: agents.ActionGo, Step: 1}, code: wire.AnswerMismatch,
+			why: "answer: pj-rev's dialog does not take go on its screen now: nothing is sent (obor read pj-rev shows it)"},
 		{name: "the last option, custom answers off, no record", kind: "opencode", agent: "pj-rev", noRecord: true,
 			frames: []string{"ownoff:opencode-textone-0-open.txt"}, act: agents.QuestionAct{Name: agents.ActionChoose,
 				Digit: 3}, code: wire.AnswerMismatch, why: "answer: pj-rev's dialog does not take choose on its screen " +
@@ -278,8 +285,8 @@ func TestAnswerActionUnprovenRecord(t *testing.T) {
 	})
 }
 
-// An action stops partial once keys went out: a key that does not take (no progress in walkWait), and submit that
-// reaches a question other than the one it began on (it never walks past a question it cannot see answered); the
+// An action stops partial once keys went out: a key that does not take (no progress in walkWait: next, go), and submit
+// that reaches a question other than the one it began on (it never walks past a question it cannot see answered); the
 // reply is recorded with outcome partial.
 func TestAnswerActionPartial(t *testing.T) {
 	t.Parallel()
@@ -296,6 +303,9 @@ func TestAnswerActionPartial(t *testing.T) {
 		{"submit at a question still open", []string{"claude-keys-3-3.txt", "claude-rightleft-3-left.txt"},
 			agents.QuestionAct{Name: agents.ActionSubmit},
 			"PARTIAL pj-rev (submit): submit stopped: question 1 is still open", "keys down"},
+		{"go with no progress", []string{"claude-rightleft-1-right.txt"}, agents.QuestionAct{Name: agents.ActionGo,
+			Step: 1}, "PARTIAL pj-rev (go): go stopped: the screen showed no progress in 2s after action 1 (left)",
+			"keys left"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -445,4 +455,189 @@ func TestAnswerEditBetweenKeysIsPartial(t *testing.T) {
 			})
 		})
 	}
+}
+
+// agyAsked is a two-question call as agy's hook posts it (no headers): the colour and the fruits in order, or the
+// fruits first (fruitsFirst).
+func agyAsked(fruitsFirst bool) *wire.Question {
+	q := colourFruits("call_9")
+	q.Questions[0].Header, q.Questions[1].Header = "", ""
+	if fruitsFirst {
+		q.Questions[0], q.Questions[1] = q.Questions[1], q.Questions[0]
+	}
+	return q
+}
+
+// revRecord is serve's answer record on pj-rev's status entry, as a test names it (answeredOf's words).
+func (r *loopRig) revRecord() string {
+	a, _ := r.revEntry()
+	if a.QuestionAnswered == nil {
+		return "none"
+	}
+	var out []string
+	for _, b := range a.QuestionAnswered {
+		switch {
+		case b == nil:
+			out = append(out, "absent")
+		case *b:
+			out = append(out, "true")
+		default:
+			out = append(out, "false")
+		}
+	}
+	return "[" + strings.Join(out, " ") + "]"
+}
+
+// agyNext walks next from agy's first question (its first frame) to the second, as serve's action: the record reads
+// the first question false (left with no answer).
+func agyNext(t *testing.T, r *loopRig) {
+	t.Helper()
+	if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionNext}); err != nil ||
+		reply != "ANSWERED pj-rev (next: 1 keys)" {
+		t.Fatalf("next: %q, %v; want one key", reply, err)
+	}
+	if got := r.revRecord(); got != "[false absent]" {
+		t.Fatalf("precondition: the record after next reads %s; want [false absent]", got)
+	}
+}
+
+// An action that ends the dialog is refused unanswered, nothing sent by it, while a question other than the one shown
+// reads answered false: Claude's submit from the fruits with the colour's tab `☐`; on agy, whose frames mark no
+// question answered, by serve's record (serve's next left the first question with no answer, its key the one sent): a
+// choice on its last question when that is a single choice (its digit submits), an own text on its last question (its
+// box's Enter submits).
+func TestAnswerActionUnanswered(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name, kind string
+		held       *wire.Question
+		frames     []string
+		next       bool // serve's next first (agyNext)
+		act        agents.QuestionAct
+	}{
+		{"Claude's submit", "claude", colourFruits("toolu_q"), []string{"claude-rightleft-1-right.txt"}, false,
+			agents.QuestionAct{Name: agents.ActionSubmit}},
+		{"agy's choice on the last single choice", "agy", agyAsked(true), []string{"agy-rulefirst-0-open.txt",
+			"agy-rulefirst-3-right.txt", "agy-rulefirst-4-2.txt=working"}, true,
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 2}},
+		{"agy's own text on the last question", "agy", agyAsked(false), []string{"agy-act-0-open.txt",
+			"agy-act-1-next-right.txt", "agy-act-5-text-4.txt"}, true,
+			agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			bubble(t, func(t *testing.T) {
+				r := questionRig(t, c.kind, c.held, probeFrames(t, c.frames...)...)
+				r.waitProven(c.held.ID)
+				sent, facts := "", 0
+				if c.next {
+					agyNext(t, r)
+					sent, facts = "keys right", 1
+				}
+				_, err := r.answerAction("a2", "pj-rev", c.act)
+				want := "answer: pj-rev's dialog has no answer at step 1, and " + c.act.Name + " would send it without " +
+					"one: nothing is sent"
+				if refusalCode(err) != wire.AnswerUnanswered || err.Error() != want {
+					t.Fatalf("%s: %v (code %q); want %q with %q", c.act.Name, err, refusalCode(err),
+						wire.AnswerUnanswered, want)
+				}
+				if s := strings.Join(r.sentInto("w1:p6"), " | "); s != sent {
+					t.Errorf("sent into w1:p6: %q; want %q", s, sent)
+				}
+				if f := r.ownerAnswers(); len(f) != facts {
+					t.Errorf("owner.answer facts %+v; want none for the refused action", f)
+				}
+			})
+		})
+	}
+}
+
+// Serve's answer record of a held question on agy (memory only, on the status entry while the record is proven): a
+// choice on a single choice that moved on sets it true; next leaving a question with no answer sets it false; a
+// walk's first read that shows another step than serve's last walk ended on clears it (the terminal moved the
+// dialog), though that action is then refused; it ends with the record (the agent's turn ended it, and a new hold
+// of the same question starts with none). Claude, whose tabs mark each question, keeps none.
+func TestAnswerRecord(t *testing.T) {
+	t.Parallel()
+	t.Run("set true", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			q := agyAsked(false)
+			r := questionRig(t, "agy", q, probeFrames(t, "agy-left-0-open.txt", "agy-left-1-1.txt")...)
+			r.waitProven(q.ID)
+			if got := r.revRecord(); got != "none" {
+				t.Fatalf("precondition: a record %s before any action", got)
+			}
+			if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionChoose, Digit: 1}); err != nil ||
+				reply != "ANSWERED pj-rev (choose: 1 keys)" {
+				t.Fatalf("choose 1: %q, %v; want one key", reply, err)
+			}
+			if got := r.revRecord(); got != "[true absent]" {
+				t.Errorf("the record after choose reads %s; want [true absent]", got)
+			}
+		})
+	})
+	t.Run("set false", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			q := agyAsked(false)
+			r := questionRig(t, "agy", q, probeFrames(t, "agy-act-0-open.txt", "agy-act-1-next-right.txt")...)
+			r.waitProven(q.ID)
+			agyNext(t, r)
+		})
+	})
+	t.Run("cleared by a terminal move", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			q := agyAsked(false)
+			r := questionRig(t, "agy", q, probeFrames(t, "agy-act-0-open.txt", "agy-act-1-next-right.txt")...)
+			r.waitProven(q.ID)
+			agyNext(t, r)
+			r.setScreen("w1:p6", probeFrame(t, "agy-act-4-back-left.txt", "").Screen) // Left pressed in the terminal
+			if _, err := r.answerAction("a2", "pj-rev", agents.QuestionAct{Name: agents.ActionBack}); refusalCode(err) !=
+				wire.AnswerMismatch {
+				t.Fatalf("back on the first question: %v; want mismatch", err)
+			}
+			if got := r.revRecord(); got != "none" {
+				t.Errorf("the record after the terminal moved reads %s; want none", got)
+			}
+		})
+	})
+	t.Run("dropped with the record", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			q := agyAsked(false)
+			r := questionRig(t, "agy", q, probeFrames(t, "agy-act-0-open.txt", "agy-act-1-next-right.txt")...)
+			r.waitProven(q.ID)
+			agyNext(t, r)
+			if _, err := r.ask(&wire.TurnReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-rev", Role: "reviewer"},
+				Ended: true}); err != nil {
+				t.Fatalf("turn: %v", err)
+			}
+			if a, _ := r.revEntry(); a.Question != nil || a.Asked == nil || a.Asked.ID != q.ID {
+				t.Fatalf("precondition: after the turn the entry carries %+v, asked %+v; want no question, %s ended",
+					a.Question, a.Asked, q.ID)
+			}
+			r.mustHold(q)
+			r.waitProven(q.ID)
+			if got := r.revRecord(); got != "none" {
+				t.Errorf("the record of the new hold reads %s; want none", got)
+			}
+		})
+	})
+	t.Run("Claude keeps none", func(t *testing.T) {
+		t.Parallel()
+		bubble(t, func(t *testing.T) {
+			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-rightleft-0-open.txt",
+				"claude-rightleft-1-right.txt")...)
+			r.waitProven("toolu_q")
+			if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionNext}); err != nil ||
+				reply != "ANSWERED pj-rev (next: 1 keys)" {
+				t.Fatalf("next: %q, %v; want one key", reply, err)
+			}
+			if got := r.revRecord(); got != "none" {
+				t.Errorf("Claude's record after next reads %s; want none", got)
+			}
+		})
+	})
 }

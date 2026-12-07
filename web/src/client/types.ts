@@ -146,6 +146,9 @@ export interface AgentStatus {
   // QuestionShown: with question, a screen read of serve's showed one of its question steps (not the dialog's last
   // step) while the pane is blocked this time (the row takes the question at the last step on that alone).
   question_shown?: boolean;
+  // QuestionAnswered: with question, serve's record of each question's answer in its order (null: none), kept only for
+  // a kind whose tab row marks no step answered (OpenCode, agy); the row's dialog.read already carries it.
+  question_answered?: (boolean | null)[];
   // Asked is how the agent's last posted question ended, for 30 s after serve cleared it.
   asked?: QuestionEnd;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
