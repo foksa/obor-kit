@@ -17,6 +17,8 @@ const DEV_PORT = 5173;
 const devOrigins = new Set([`http://${DEV_HOST}:${DEV_PORT}`, `http://localhost:${DEV_PORT}`]);
 // The obor web the dev server proxies to (OBOR_WEB overrides it).
 const target = process.env.OBOR_WEB || "http://127.0.0.1:8787";
+// ghostty-web's modules (its entry and the empty node shim it imports), the page's one lazy chunk.
+const ghosttyWeb = /[\\/]node_modules[\\/]ghostty-web[\\/]/;
 
 // stamp writes source.sha256 next to the bundle (stamp.ts; internal/web's TestDistFresh checks it).
 function stamp(): Plugin {
@@ -36,9 +38,20 @@ export default defineConfig({
     emptyOutDir: true,
     assetsDir: "assets",
     chunkSizeWarningLimit: 1024,
-    // one script, loaded by index.html (internal/web's TestPageIsEmbedded): ui-sdk's lazy parts (a select's sheet)
-    // go into it instead of a chunk of their own
-    rolldownOptions: { output: { codeSplitting: false } },
+    // two scripts (internal/web's TestPageIsEmbedded): index.html loads the page's, which holds every module but
+    // ghostty-web's (ui-sdk's lazy parts, a select's sheet, and Vite's preload helper too: the first group takes them
+    // before the second could pull them in as ghostty-web's dependencies); ghostty-web (its wasm inlined) is one chunk
+    // of its own, fetched by the Terminal view's import() alone
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "index", test: (id) => !ghosttyWeb.test(id), priority: 2 },
+            { name: "ghostty-web", test: ghosttyWeb, priority: 1 },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: DEV_HOST,
