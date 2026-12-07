@@ -347,8 +347,9 @@ type LaneDot struct {
 // whether its pane is blocked at a prompt, since when its wait began (epoch seconds; 0: unknown), its note (what it
 // waits for, shown as text; "": none): at a prompt, the first text of the question serve holds for it while proven
 // (wire.AgentStatus.Question), else its pane's note (wire.AgentStatus.Note, as the terminal says), and, when serve's
-// status says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. An agent that
-// is both blocked and waiting on the owner is one entry.
+// status says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. At is what a
+// blocked agent waits at (waitingAt; "": not blocked). An agent that is both blocked and waiting on the owner is one
+// entry.
 type Waiting struct {
 	Agent   string `json:"agent"`
 	Role    string `json:"role"`
@@ -356,6 +357,7 @@ type Waiting struct {
 	Blocked bool   `json:"blocked,omitempty"`
 	Since   int64  `json:"since,omitempty"`
 	Note    string `json:"note,omitempty"`
+	At      string `json:"at,omitempty"`
 	// Waits, WaitsSince, WaitsWhy: why it waits on the owner ("owner"; "": not a wait of serve's), since when (epoch
 	// seconds) and the line the page shows as is.
 	Waits      string `json:"waits,omitempty"`
@@ -378,7 +380,7 @@ func waitingOf(v view.Project, now int64) []Waiting {
 		}
 		w := Waiting{Agent: agent, Role: role, Lane: lane}
 		if blocked {
-			w.Blocked, w.Since, w.Note = true, since(age), cmp.Or(heldWords(v, agent), note)
+			w.Blocked, w.Since, w.Note, w.At = true, since(age), cmp.Or(heldWords(v, agent), note), waitingAt(v, agent, note)
 		}
 		if waits != "" {
 			if !blocked {
@@ -398,6 +400,32 @@ func waitingOf(v view.Project, now int64) []Waiting {
 		add(l.Agent, "worker", l.Name, l.AgentStatus, l.AgentNote, laneAge(v, l))
 	}
 	return out
+}
+
+// What a blocked agent waits at (Waiting.At): a question serve holds for it, a permission or trust dialog, any other
+// dialog.
+const (
+	atQuestion   = "question"
+	atPermission = agents.DialogPermission
+	atTrust      = agents.DialogTrust
+	atDialog     = "dialog"
+)
+
+// waitingAt is what blocked agent waits at, from what serve's status already holds (no screen read): question while
+// its status entry carries a question (serve sends one only while the record is proven), else the type its pane's note
+// names when that is a permission or a trust dialog (agents.DialogOf; a note's "question" without a held question is
+// not proof of one), else dialog.
+func waitingAt(v view.Project, agent, note string) string {
+	for _, a := range v.Agents {
+		if a.Name == agent && a.Question != nil {
+			return atQuestion
+		}
+	}
+	switch d := agents.DialogOf(note); d {
+	case atPermission, atTrust:
+		return d
+	}
+	return atDialog
 }
 
 // heldWords is the first question's text of the question serve's status carries for agent, which it does only while the

@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The shell: the sidebar (the fleet's projects; the shown project's pages and its lead), the top bar (where
+  // The shell: the sidebar (the fleet's projects; the shown project's pages and its lead; each project's agents blocked
+  // at a dialog, from the projects list), the top bar (where
   // you are, a jump box, the live mark, the theme), and the routed page. An agent's console is viewport-tall and the shell does not scroll
   // around it; on a narrow screen the console's own header stands in for the top bar.
   import { onDestroy } from "svelte";
@@ -9,9 +10,9 @@
   import { mark } from "./lib/live.svelte";
   import { projects, holdProjects } from "./lib/projects.svelte";
   import { build, reload } from "./lib/build.svelte";
-  import { needsYouOf, ownerWaitsOf, projectState } from "./lib/fleet";
+  import { needsYouOf, ownerWaitsOf, projectState, sidebarNeeds, waitingTitle, whyWord } from "./lib/fleet";
   import { feed, holdFeed } from "./lib/feed.svelte";
-  import type { AgentRow } from "./client/types";
+  import type { AgentRow, Waiting } from "./client/types";
   import Fleet from "./pages/Fleet.svelte";
   import Project from "./pages/Project.svelte";
   import Task from "./pages/Task.svelte";
@@ -32,7 +33,8 @@
   // The projects list feeds the sidebar on every page (the fleet page shows the same read).
   onDestroy(holdProjects());
   // The list feed feeds the shown project's Lead item (whatever the lead's status; the other agents are reached from the
-  // project page, the console's switcher and the jump box), the console's switcher and the jump box's agent names.
+  // project page, the console's switcher and the jump box, and while blocked at a dialog from the sidebar, which reads
+  // them from the projects list), the console's switcher and the jump box's agent names.
   const shown = $derived(route.project !== "");
   $effect(() => {
     if (shown) return holdFeed();
@@ -101,6 +103,20 @@
 
 <svelte:window onkeydown={onKey} />
 
+<!-- A project's needs-you agents in the sidebar (sidebarNeeds): each opens its console; past the cap, "+N more" opens the
+     project page, whose Needs you lists them all. -->
+{#snippet needsYou(project: string, shown: Waiting[], more: number)}
+  {#each shown as w (w.agent)}
+    <a class="item sub need" class:on={route.kind === "a" && route.project === project && route.id === w.agent}
+      href={href.agent(project, w.agent)} title={waitingTitle(w)}>
+      <Dot state="needs-you" />
+      {#if w.role === "lead"}<span class="ell nm">Lead</span>{:else}<span class="ell nm mono">{w.agent}</span>{/if}
+      <span class="why">· {whyWord(w)}</span>
+    </a>
+  {/each}
+  {#if more}<a class="item sub more-needs" href={href.project(project)} title="every agent that needs you, on the project page">+{more} more</a>{/if}
+{/snippet}
+
 <div class="shell" data-console={onConsole ? "" : undefined}>
   <nav class="side" class:open={navOpen} aria-label="obor">
     <div class="brand">
@@ -150,15 +166,20 @@
             Docs
           </a>
           {@const lead = agentsOf(feed.rows, p.name).find((r) => r.role === "lead")}
+          {@const needs = sidebarNeeds(p, false)}
+          {#if lead || needs.shown.length}<h3 class="lbl sublbl">Agents</h3>{/if}
           {#if lead}
             {@const word = waitWord(lead, agentsWaiting)}
-            <h3 class="lbl sublbl">Agents</h3>
             <a class="item sub" class:on={route.kind === "a" && route.id === lead.name} href={href.agent(p.name, lead.name)} title={lead.name}>
               <Dot state={dotState(lead, agentsWaiting)} />
               <span class="ell nm">Lead</span>
               {#if word}<span class="word">{word}</span>{/if}
             </a>
           {/if}
+          {@render needsYou(p.name, needs.shown, needs.more)}
+        {:else}
+          {@const needs = sidebarNeeds(p, true)}
+          {@render needsYou(p.name, needs.shown, needs.more)}
         {/if}
       {:else}
         {#if projects.error}<p class="note">{projects.error}</p>{/if}
@@ -233,6 +254,10 @@
   .badge.wait { color: var(--wait); background: color-mix(in srgb, var(--wait) var(--tint), transparent); }
   .sublbl { margin: 6px 0 2px; padding: 0 10px 0 28px; }
   .word { margin-left: auto; font-size: 11px; color: var(--wait); }
+  .need { gap: 8px; }
+  .need .nm.mono { font-size: 12px; }
+  .why { flex: none; font-size: 12px; color: var(--muted); }
+  .more-needs { color: var(--muted); font-size: 12px; }
   .note { margin: 0; padding: 0 10px; font-size: 12px; color: var(--bad); }
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }

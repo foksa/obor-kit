@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import Note from "../ui/Note.svelte";
-import { fleetRoles, needsYouOf, ownerWaitsOf, projectState, waitingState, waitingText, waitingTitle } from "./fleet";
-import type { ProjectsEntry } from "../client/types";
+import { SIDEBAR_NEEDS, fleetRoles, needsYouOf, sidebarNeeds, whyWord, ownerWaitsOf, projectState, waitingState, waitingText, waitingTitle } from "./fleet";
+import type { ProjectsEntry, Waiting } from "../client/types";
 
 // project is one /api/projects row: up, free and quiet unless a test says otherwise.
 const project = (over: Partial<ProjectsEntry> = {}): ProjectsEntry => ({
@@ -112,4 +112,44 @@ describe("the fleet page's agents at work", () => {
     expect(rows[0].role.agent).toBe("pj-lead");
     expect(rows[0].role.age).toBe(90);
   });
+});
+
+describe("the sidebar's needs-you agents", () => {
+  const w = (agent: string, since: number | undefined, more: Partial<Waiting> = {}): Waiting =>
+    ({ agent, role: "worker", blocked: true, ...(since ? { since } : {}), ...more });
+  const lead = w("pj-lead", 50, { role: "lead", at: "question" });
+  const ownerWait: Waiting = { agent: "pj-adv", role: "advisor", waits: "owner", since: 10 };
+  const names = (p: ProjectsEntry, withLead: boolean) => sidebarNeeds(p, withLead).shown.map((x) => x.agent);
+  const cases: { name: string; waiting: Waiting[]; withLead: boolean; want: string[]; more: number }[] = [
+    { name: "none: no agent waits", waiting: [], withLead: false, want: [], more: 0 },
+    { name: "none: a recorded wait without a dialog is not listed", waiting: [ownerWait], withLead: true, want: [], more: 0 },
+    { name: "longest waiting first, then by name, an unknown since last",
+      waiting: [w("pj-l3", 300), w("pj-l9", undefined), w("pj-l2", 100), w("pj-l1", 300)], withLead: false,
+      want: ["pj-l2", "pj-l1", "pj-l3", "pj-l9"], more: 0 },
+    { name: "the shown project leaves its blocked lead out", waiting: [lead, w("pj-l1", 100)], withLead: false,
+      want: ["pj-l1"], more: 0 },
+    { name: "a project not shown keeps its blocked lead, in since order", waiting: [w("pj-l1", 100), lead], withLead: true,
+      want: ["pj-lead", "pj-l1"], more: 0 },
+    { name: "at most five, then the count of the rest",
+      waiting: [7, 6, 5, 4, 3, 2, 1].map((i) => w("pj-l" + i, i * 10)), withLead: false,
+      want: ["pj-l1", "pj-l2", "pj-l3", "pj-l4", "pj-l5"], more: 2 },
+    { name: "exactly five: no more", waiting: [1, 2, 3, 4, 5].map((i) => w("pj-l" + i, i)), withLead: false,
+      want: ["pj-l1", "pj-l2", "pj-l3", "pj-l4", "pj-l5"], more: 0 },
+    { name: "the lead left out does not count toward the more", waiting: [lead, ...[1, 2, 3, 4, 5].map((i) => w("pj-l" + i, i))],
+      withLead: false, want: ["pj-l1", "pj-l2", "pj-l3", "pj-l4", "pj-l5"], more: 0 },
+  ];
+  for (const c of cases) {
+    it(c.name, () => {
+      const p = project({ waiting: c.waiting });
+      expect(names(p, c.withLead)).toEqual(c.want);
+      expect(sidebarNeeds(p, c.withLead).more).toBe(c.more);
+    });
+  }
+  it("caps at SIDEBAR_NEEDS, five", () => expect(SIDEBAR_NEEDS).toBe(5));
+
+  const words: [Waiting["at"], string][] = [["question", "question"], ["permission", "permission"], ["trust", "trust"],
+    ["dialog", "dialog"], [undefined, "dialog"]];
+  for (const [at, want] of words) {
+    it(`the why word for at ${at ?? "absent"} is ${want}`, () => expect(whyWord(w("pj-l1", 1, at ? { at } : {}))).toBe(want));
+  }
 });

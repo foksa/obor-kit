@@ -109,6 +109,33 @@ func TestWaitingNoteIsTheHeldQuestion(t *testing.T) {
 	}
 }
 
+// TestWaitingAtPerSource: a blocked agent's at is question while serve's status carries its held question (over a
+// permission note), else the type its pane's note names when that is permission or trust, else dialog (a note's
+// question without a held one, an unknown note, no note); an agent that only waits on the owner has none.
+func TestWaitingAtPerSource(t *testing.T) {
+	t.Parallel()
+	asked := &wire.Question{ID: "q1", Questions: []wire.QuestionItem{{Question: "Which colour?"}}}
+	v := view.Project{Serve: view.Serve{Up: true},
+		Lead: &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Note: "permission: approve Bash: ls"},
+		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "blocked", Note: "permission: approve Bash: ls"},
+			{Role: "advisor", Agent: "pj-adv", Status: "blocked", Note: "Trust: this folder?"},
+			{Role: "researcher", Agent: "pj-res", Status: "blocked", Note: "question: answer: Which colour?"},
+			{Role: "designer", Agent: "pj-des", Status: "blocked", Note: "something odd"},
+			{Role: "deep_dive", Agent: "pj-dd", Status: "blocked"},
+			{Role: "drive", Agent: "pj-drv", Status: "idle"}},
+		Agents: []wire.AgentStatus{{Name: "pj-lead", Status: "blocked", Question: asked},
+			{Name: "pj-drv", Status: "idle", Waits: &wire.WaitStatus{Why: "the API key", Since: 100}}}}
+	got := map[string]string{}
+	for _, w := range overviewOf(t, v).Waiting {
+		got[w.Agent] = w.At
+	}
+	want := map[string]string{"pj-lead": "question", "pj-rev": "permission", "pj-adv": "trust", "pj-res": "dialog",
+		"pj-des": "dialog", "pj-dd": "dialog", "pj-drv": ""}
+	if !maps.Equal(got, want) {
+		t.Errorf("waiting at %q, want %q", got, want)
+	}
+}
+
 // TestRowsListTheOwnerWait: an agent row copies serve's wait on the owner (why, since, why line) and the waiting list
 // lists an agent that waits without a dialog once, an agent that is both blocked and waiting once with both on its
 // entry, and a blocked one once; /api/projects' waiting list counts each agent once.
