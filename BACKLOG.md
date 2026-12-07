@@ -41,6 +41,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- Integrator commits pick up untracked files in a lane (T-1973's candidate tracked the web-deps symlink while the
+  branch's .gitignore did not match it). Commit only the worker's tracked changes plus new files under paths the
+  task's diff names, or refuse a candidate that adds a symlink out of the tree.
 - Terminal view: a burst of output while the view connects can show a few lines twice in the scrollback (RV-358;
   text matching cannot fix it, T-1967 reverted by T-1968). Fix needs a history+screen snapshot with a continuation from
   the terminal (herdr pane.read and observe at one boundary).
