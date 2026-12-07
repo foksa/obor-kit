@@ -149,6 +149,11 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		rfShell(control, t, pane, rfRexExtra(control, rl, t, pane))
 		rfPushShell(control, t, pane)
 	}
+	if fitProbe() {
+		fitShell(control, cl, cl, "rex", rfRex(rl, pane), pane)
+		fitWeb("rex", l.main, cl, cl, control, pane)
+		return
+	}
 
 	where1 := at("internal/rex/control.go", "func (cl *Client) Start") + ", internal/app/shellpane (Start), " + rexPlan
 	t0 := time.Now()

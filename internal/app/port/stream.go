@@ -27,3 +27,24 @@ type Chunk struct {
 	Cols, Rows int
 	Repaint    bool
 }
+
+// SizedStreamer is a PaneStreamer whose stream is drawn at a size of its own, not at the pane's (herdr's observer):
+// AttachAt draws it at cols×rows, the size a PaneFit holds (0, 0: the pane's size as the terminal's layout gives it).
+type SizedStreamer interface {
+	AttachAt(ctx context.Context, pane string, cols, rows int) (*PaneStream, error)
+}
+
+// PaneSizer is a terminal's way to set one pane's size (Terminal.Size), obor web's Fit: the pane's program sees the
+// new size and redraws at it. Fit sets pane to cols×rows and holds it there until the hold's Release; the hold
+// outlives ctx, which bounds only the call. A pane that is gone is NotFound.
+type PaneSizer interface {
+	Fit(ctx context.Context, pane string, cols, rows int) (PaneFit, error)
+}
+
+// PaneFit is one held size of a pane (PaneSizer.Fit). Resize sets a new size and holds it; Release sets the pane to
+// cols×rows (its size before the first Fit) and ends the hold, after which the terminal's own sizing (the owner's
+// window) applies again. Each call is bounded by its ctx.
+type PaneFit interface {
+	Resize(ctx context.Context, cols, rows int) error
+	Release(ctx context.Context, cols, rows int) error
+}

@@ -15,13 +15,18 @@ export interface TermScreen {
 }
 
 // Msg is a text message of the server: paint before bytes that redraw the screen (repaint) or come with a new size
-// (0: unchanged), end when the stream ended (its error), error when a typed write was refused.
+// (0: unchanged), end when the stream ended (its error), error when a typed write was refused, fit when the view's Fit
+// changed (can: the terminal can size the pane alone; note: the toggle's line; on: this view's Fit; cols and rows: the
+// size the pane is held at; error: why the Fit ended or was refused).
 export interface Msg {
-  type: "paint" | "end" | "error";
+  type: "paint" | "end" | "error" | "fit";
   repaint?: boolean;
   cols?: number;
   rows?: number;
   error?: string;
+  can?: boolean;
+  on?: boolean;
+  note?: string;
 }
 
 // apply is one server message on screen: a binary one is the pane's bytes, a paint resets the screen for a repaint
@@ -50,6 +55,58 @@ export function apply(screen: TermScreen, data: ArrayBuffer | string): Msg | nul
 // itself: the pane's stream does not carry the pane's bracketed paste mode to the page's terminal.
 export function framePaste(text: string): string {
   return "\x1b[200~" + text.replace(/\x1b\[20[01]~/g, "") + "\x1b[201~";
+}
+
+// Size is a terminal's size in cells.
+export interface Size {
+  cols: number;
+  rows: number;
+}
+
+// fitScrollbar is the width the terminal's own scrollbar takes at the right (ghostty-web's FitAddon reserves the same).
+export const fitScrollbar = 15;
+
+// fitSize is how many cells of cellW×cellH fit a box of boxW×boxH pixels, the scrollbar's width left free: at least 2
+// columns and 1 row; null while the cell or the box has no size (nothing laid out yet).
+export function fitSize(boxW: number, boxH: number, cellW: number, cellH: number): Size | null {
+  if (cellW <= 0 || cellH <= 0 || boxW <= 0 || boxH <= 0) return null;
+  return { cols: Math.max(2, Math.floor((boxW - fitScrollbar) / cellW)), rows: Math.max(1, Math.floor(boxH / cellH)) };
+}
+
+// Fitter is the view's Fit: on, it sends the size measure gives ({"type":"fit","cols":n,"rows":n}) and sends it again
+// when refit finds the box holds another size (a rotation, a resize); off, it sends {"type":"unfit"}. ended is the Fit
+// ended elsewhere (the server said so, or the connection dropped): nothing is sent.
+export class Fitter {
+  on = false;
+  private sent = "";
+  constructor(private send: (msg: string) => void, private measure: () => Size | null) {}
+
+  start(): void {
+    this.on = true;
+    this.sent = "";
+    this.refit();
+  }
+
+  stop(): void {
+    if (!this.on) return;
+    this.ended();
+    this.send(JSON.stringify({ type: "unfit" }));
+  }
+
+  ended(): void {
+    this.on = false;
+    this.sent = "";
+  }
+
+  refit(): void {
+    if (!this.on) return;
+    const s = this.measure();
+    if (!s) return;
+    const key = `${s.cols}x${s.rows}`;
+    if (key === this.sent) return;
+    this.sent = key;
+    this.send(JSON.stringify({ type: "fit", cols: s.cols, rows: s.rows }));
+  }
 }
 
 // Key is a key bar's button: its label and the bytes a terminal sends for it.

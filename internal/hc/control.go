@@ -56,7 +56,8 @@ func (cl *Client) send(ctx context.Context, pane, text string, force bool) error
 // it. hc has no call that types without Enter, so submit false is refused (no caller types without it).
 func (cl *Client) Write(ctx context.Context, pane, text string, submit bool) error {
 	if !submit {
-		return &Error{Op: "terminal.send", Msg: "hc types text only with Enter after it: " + project.FirstLine(text)}
+		return &Error{Op: "terminal.send", Msg: "hc types text only with Enter after it: " + project.FirstLine(text),
+			unsent: true}
 	}
 	return cl.send(ctx, pane, text, true)
 }

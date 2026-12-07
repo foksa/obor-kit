@@ -28,9 +28,20 @@ var _ port.PaneStreamer = (*Socket)(nil)
 // so it starts with a full frame. A pane pane.layout does not know is NotFound before any observer; the stream ends at
 // terminal.closed or when the observer exits (its stderr's line).
 func (s *Socket) Attach(ctx context.Context, pane string) (*port.PaneStream, error) {
-	cols, rows, err := s.paneSize(ctx, pane)
+	return s.AttachAt(ctx, pane, 0, 0)
+}
+
+var _ port.SizedStreamer = (*Socket)(nil)
+
+// AttachAt is Attach with the observer drawn at cols×rows (port.SizedStreamer): the size a control session holds the
+// pane at (Fit), which the layout's rect does not show. 0, 0: the pane's size from its rect, as Attach.
+func (s *Socket) AttachAt(ctx context.Context, pane string, cols, rows int) (*port.PaneStream, error) {
+	pc, pr, err := s.paneSize(ctx, pane)
 	if err != nil {
 		return nil, err
+	}
+	if cols <= 0 || rows <= 0 {
+		cols, rows = pc, pr
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	src, err := s.observe(ctx, pane, cols, rows)

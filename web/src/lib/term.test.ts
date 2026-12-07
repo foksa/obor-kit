@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { apply, framePaste, keyBar, termURL, type TermScreen } from "./term";
+import { apply, fitSize, Fitter, framePaste, keyBar, termURL, type Size, type TermScreen } from "./term";
 
 // A screen that records what the messages did to it.
 function recorder() {
@@ -32,6 +32,47 @@ describe("term", () => {
     expect(apply(screen, new TextEncoder().encode("more").buffer)).toBeNull();
     expect(did).toEqual(["reset", "resize 80x24", "write hello", "resize 100x30", "write more"]);
     expect(apply(screen, JSON.stringify({ type: "end", error: "gone" }))).toEqual({ type: "end", error: "gone" });
+  });
+
+  test("a box fits the cells it holds whole, the scrollbar's width left free; nothing before it is laid out", () => {
+    expect(fitSize(15 + 8 * 44.9, 17 * 20.5, 8, 17)).toEqual({ cols: 44, rows: 20 });
+    expect(fitSize(16, 5, 8, 17)).toEqual({ cols: 2, rows: 1 });
+    expect(fitSize(400, 300, 0, 0)).toBeNull();
+    expect(fitSize(0, 300, 8, 17)).toBeNull();
+  });
+
+  test("Fit sends the measured size, again only when a refit measures another, unfit when turned off", () => {
+    const sent: string[] = [];
+    let size: Size | null = { cols: 44, rows: 20 };
+    const f = new Fitter((m) => sent.push(m), () => size);
+    f.refit();
+    expect(sent).toEqual([]);
+    f.start();
+    f.refit();
+    size = { cols: 80, rows: 20 };
+    f.refit();
+    size = null;
+    f.refit();
+    f.stop();
+    f.stop();
+    expect(sent).toEqual([
+      '{"type":"fit","cols":44,"rows":20}', '{"type":"fit","cols":80,"rows":20}', '{"type":"unfit"}',
+    ]);
+    size = { cols: 80, rows: 20 };
+    f.start();
+    f.ended();
+    size = { cols: 50, rows: 20 };
+    f.refit();
+    f.stop();
+    expect(sent.slice(3)).toEqual(['{"type":"fit","cols":80,"rows":20}']);
+    expect(f.on).toBe(false);
+  });
+
+  test("a Fit message comes back for the view", () => {
+    const { did, screen } = recorder();
+    const m = { type: "fit", can: true, on: true, cols: 44, rows: 20, note: "line" };
+    expect(apply(screen, JSON.stringify(m))).toEqual(m);
+    expect(did).toEqual([]);
   });
 
   test("the key bar sends a terminal's bytes for each key", () => {

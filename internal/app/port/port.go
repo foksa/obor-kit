@@ -117,6 +117,8 @@ type Terminal struct {
 	Notify func(ctx context.Context, title, body string) error
 	// Stream is a pane's raw stream, obor web's terminal view (nil: the terminal offers none).
 	Stream PaneStreamer
+	// Size sets one pane's size, obor web's Fit (nil: the terminal cannot size one pane alone).
+	Size PaneSizer
 }
 
 // Panes is a terminal's panes and events, as an adapter implements it.

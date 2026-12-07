@@ -174,6 +174,9 @@ type Socket struct {
 	// Observe, when set, is a pane's observer output in place of `herdr terminal session observe` (Attach), given the
 	// size it is asked to draw at (0, 0: herdr's own): a test's records. Production leaves it nil.
 	Observe func(ctx context.Context, pane string, cols, rows int) (io.Reader, error)
+	// Control, when set, is a control session's output in place of `herdr terminal session control` (Fit), given its
+	// size and whether it takes over; ending ctx ends it: a test's records. Production leaves it nil.
+	Control func(ctx context.Context, pane string, cols, rows int, takeover bool) (io.Reader, error)
 }
 
 // Dial is the socket client for path once herdr answers ping with this client's Protocol or a newer one.

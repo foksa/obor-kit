@@ -1,0 +1,243 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+
+	"obor/internal/app/port"
+	"obor/internal/testkit"
+)
+
+// fakeSizer is a terminal's Fit that records each call: a Fit of a pane at a size, a hold's resize and release.
+type fakeSizer struct {
+	mu  sync.Mutex
+	log []string
+}
+
+func (z *fakeSizer) add(line string) {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	z.log = append(z.log, line)
+}
+
+func (z *fakeSizer) all() []string {
+	z.mu.Lock()
+	defer z.mu.Unlock()
+	return append([]string(nil), z.log...)
+}
+
+func (z *fakeSizer) Fit(_ context.Context, pane string, cols, rows int) (port.PaneFit, error) {
+	z.add(fmt.Sprintf("fit %s %dx%d", pane, cols, rows))
+	return fakeHold{z}, nil
+}
+
+type fakeHold struct{ z *fakeSizer }
+
+func (h fakeHold) Resize(_ context.Context, cols, rows int) error {
+	h.z.add(fmt.Sprintf("resize %dx%d", cols, rows))
+	return nil
+}
+
+func (h fakeHold) Release(_ context.Context, cols, rows int) error {
+	h.z.add(fmt.Sprintf("release %dx%d", cols, rows))
+	return nil
+}
+
+// fitRig is obor web with web.control on whose terminal view opens pane w1:p1 with z as its Fit (nil: none): each
+// view's stream is a channel of its own (streams, in the order opened), and each open again at a size goes to the
+// sizer's log as "attach CxR".
+type fitRig struct {
+	srv     *httptest.Server
+	s       *Server
+	mu      sync.Mutex
+	streams []chan port.Chunk
+}
+
+func newFitRig(t *testing.T, z *fakeSizer) *fitRig {
+	t.Helper()
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	g := &fitRig{s: s}
+	open := func() *port.PaneStream {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		c := make(chan port.Chunk, 4)
+		g.streams = append(g.streams, c)
+		return &port.PaneStream{C: c, Err: func() error { return nil }, Close: func() {}}
+	}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		tp := TermPane{Pane: "w1:p1", Control: &typedControl{}, Stream: open(), Fit: "the line"}
+		if z != nil {
+			tp.Size = z
+			tp.AttachAt = func(_ context.Context, cols, rows int) (*port.PaneStream, error) {
+				z.add(fmt.Sprintf("attach %dx%d", cols, rows))
+				return open(), nil
+			}
+		}
+		return tp, nil
+	}
+	g.srv = httptest.NewServer(s.Handler())
+	t.Cleanup(g.srv.Close)
+	return g
+}
+
+// view opens a terminal view and paints it at 80x24, its stream's first paint.
+func (g *fitRig) view(t *testing.T) *wsClient {
+	t.Helper()
+	status, ws := dialTerm(t, g.srv, "pj-l1", g.srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	g.mu.Lock()
+	c := g.streams[len(g.streams)-1]
+	g.mu.Unlock()
+	c <- port.Chunk{Data: []byte("x"), Repaint: true, Cols: 80, Rows: 24}
+	if op, _ := ws.recv(t); op != wsText {
+		t.Fatalf("after the first paint: opcode %d, want its paint message", op)
+	}
+	if op, _ := ws.recv(t); op != wsBinary {
+		t.Fatalf("after the paint message: opcode %d, want its bytes", op)
+	}
+	return ws
+}
+
+// fitMsgOf is the next message on ws, which must be a Fit message.
+func fitMsgOf(t *testing.T, ws *wsClient) fitMsg {
+	t.Helper()
+	op, b := ws.recv(t)
+	var m fitMsg
+	if op != wsText || json.Unmarshal(b, &m) != nil || m.Type != "fit" {
+		t.Fatalf("message %d %s, want a Fit message", op, b)
+	}
+	return m
+}
+
+// waitLog waits until z's log is want.
+func waitLog(t *testing.T, z *fakeSizer, want []string) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for !reflect.DeepEqual(z.all(), want) && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := z.all(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("calls %q, want %q", got, want)
+	}
+}
+
+// A view's Fit holds the pane at the size the page sends, and the view's stream opens again drawn at it; unfit gives
+// the pane the size its stream showed before the first Fit and opens the stream at the pane's own size; a view that
+// closes with its Fit on gives the size back too.
+func TestTermFitUnfitAndCloseRestore(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	ws := g.view(t)
+	if ws.hello != (fitMsg{Type: "fit", Can: true, Note: "the line"}) {
+		t.Fatalf("the first Fit message %+v, want can, off, with the terminal's line", ws.hello)
+	}
+
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	if m := fitMsgOf(t, ws); m != (fitMsg{Type: "fit", Can: true, On: true, Cols: 44, Rows: 20, Note: "the line"}) {
+		t.Fatalf("after fit: %+v, want on at 44x20", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20"})
+
+	ws.send(t, true, wsText, []byte(`{"type":"unfit"}`))
+	if m := fitMsgOf(t, ws); m.On || m.Cols != 0 || m.Error != "" {
+		t.Fatalf("after unfit: %+v, want off, no size held", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "release 80x24", "attach 0x0"})
+
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":40,"rows":18}`))
+	if m := fitMsgOf(t, ws); !m.On || m.Cols != 40 {
+		t.Fatalf("after a second fit: %+v, want on at 40x18", m)
+	}
+	ws.c.Close()
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "release 80x24", "attach 0x0", "fit w1:p1 40x18",
+		"attach 40x18", "release 80x24"})
+}
+
+// A second view's Fit takes the hold over: the hold is resized, never a second one; the first view is told its Fit
+// ended and the size now held; the first view's close then gives nothing back, and the second view's unfit gives the
+// pane the size from before the first Fit.
+func TestTermFitTwoViewers(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	a, b := g.view(t), g.view(t)
+
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	if m := fitMsgOf(t, a); !m.On || m.Cols != 44 || m.Rows != 20 {
+		t.Fatalf("A after its fit: %+v, want on at 44x20", m)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 44 || m.Rows != 20 || m.Error != "" {
+		t.Fatalf("B after A's fit: %+v, want off, told the 44x20 held", m)
+	}
+	b.send(t, true, wsText, []byte(`{"type":"fit","cols":50,"rows":22}`))
+	if m := fitMsgOf(t, b); !m.On || m.Cols != 50 {
+		t.Fatalf("B after its fit: %+v, want on at 50x22", m)
+	}
+	if m := fitMsgOf(t, a); m.On || m.Cols != 50 || m.Error != fitTaken {
+		t.Fatalf("A after B's fit: %+v, want off at 50x22 with %q", m, fitTaken)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "attach 44x20", "resize 50x22", "attach 50x22",
+		"attach 50x22"})
+
+	a.c.Close()
+	time.Sleep(100 * time.Millisecond) // A's view ends on its own goroutine
+	if got := z.all(); len(got) != 6 {
+		t.Fatalf("after A closed: calls %q, want nothing given back", got)
+	}
+	b.send(t, true, wsText, []byte(`{"type":"unfit"}`))
+	if m := fitMsgOf(t, b); m.On {
+		t.Fatalf("B after its unfit: %+v, want off", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "attach 44x20", "resize 50x22", "attach 50x22",
+		"attach 50x22", "release 80x24", "attach 0x0"})
+}
+
+// A terminal that cannot size one pane alone says so in the first Fit message, and a Fit is refused with that line;
+// a size out of range is refused before the terminal is asked.
+func TestTermFitRefusals(t *testing.T) {
+	g := newFitRig(t, nil)
+	ws := g.view(t)
+	if ws.hello.Can || ws.hello.Note != fitCannot {
+		t.Fatalf("the first Fit message %+v, want cannot, with %q", ws.hello, fitCannot)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	if m := fitMsgOf(t, ws); m.On || m.Error != fitCannot {
+		t.Fatalf("a Fit on that terminal: %+v, want off with %q", m, fitCannot)
+	}
+
+	z := &fakeSizer{}
+	ws = newFitRig(t, z).view(t)
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":0,"rows":20}`))
+	if m := fitMsgOf(t, ws); m.On || m.Error != "a Fit of 0x20: the size is 1 to 1000 either way" {
+		t.Fatalf("a Fit of 0 columns: %+v, want refused", m)
+	}
+	if got := z.all(); len(got) != 0 {
+		t.Errorf("calls %q for a size out of range, want none", got)
+	}
+}
+
+// obor web's shutdown gives every held pane its size back, and its view is told the Fit is off.
+func TestReleaseFitsAtShutdown(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	ws := g.view(t)
+	ws.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":20}`))
+	if m := fitMsgOf(t, ws); !m.On {
+		t.Fatalf("after fit: %+v, want on", m)
+	}
+	if err := g.s.ReleaseFits(); err != nil {
+		t.Fatal(err)
+	}
+	if m := fitMsgOf(t, ws); m.On {
+		t.Fatalf("after ReleaseFits: %+v, want off", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x20", "attach 44x20", "release 80x24", "attach 0x0"})
+}

@@ -26,6 +26,7 @@ import (
 	"obor/internal/help"
 	"obor/internal/launch"
 	"obor/internal/project"
+	terminals "obor/internal/terminal"
 	"obor/internal/web"
 )
 
@@ -62,9 +63,9 @@ func webCmd(args []string) int {
 		errf("obor web: %v%s", err, heldBy(project.OSEnv, addr))
 		return 1
 	}
-	srv := &http.Server{Handler: (&web.Server{Events: statusEvents, Process: webProcess(project.OSEnv),
-		Screen: webScreen(project.OSEnv), Term: webTerm(project.OSEnv), Listen: ln.Addr().String()}).Handler(),
-		ReadHeaderTimeout: 5 * time.Second}
+	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Screen: webScreen(project.OSEnv),
+		Term: webTerm(project.OSEnv), Listen: ln.Addr().String()}
+	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(out, webBanner(ln.Addr().String()))
 	out.Flush() // said before the first request, not when the process ends
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,7 +81,12 @@ func webCmd(args []string) int {
 		changed := func() bool { _, ok := next(); return ok }
 		go watchBinary(ctx, changed, func() { followed.Store(true); _ = srv.Close() })
 	}
-	if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+	err = srv.Serve(ln)
+	// the panes a Fit holds get their size back before this process ends (a crash leaves them at the held size)
+	if ferr := ws.ReleaseFits(); ferr != nil {
+		errf("obor web: %v", ferr)
+	}
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
 		errf("obor web: %v", err)
 		return 1
 	}
@@ -156,8 +162,9 @@ func webScreen(env project.Env) func(ctx context.Context, root, agent string, li
 	}
 }
 
-// webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream) and
-// the terminal's control to type into it, through the project's terminal as its config names it now.
+// webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream), the
+// terminal's control to type into it and its Fit (the terminal's Size, its descriptor's line, and the stream opened
+// again at a held size where it draws at a size of its own), through the project's terminal as its config names it now.
 func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web.TermPane, error) {
 	return func(ctx context.Context, root, agent string) (web.TermPane, error) {
 		cfg, err := config.Load(root)
@@ -176,7 +183,16 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 		if err != nil {
 			return web.TermPane{}, err
 		}
-		return web.TermPane{Pane: pane, Stream: st, Control: t.Control}, nil
+		tp := web.TermPane{Pane: pane, Stream: st, Control: t.Control, Size: t.Size}
+		if d, ok := terminals.Of(cfg.TerminalKind()); ok {
+			tp.Fit = d.Fit
+		}
+		if ss, ok := t.Stream.(port.SizedStreamer); ok {
+			tp.AttachAt = func(ctx context.Context, cols, rows int) (*port.PaneStream, error) {
+				return ss.AttachAt(ctx, pane, cols, rows)
+			}
+		}
+		return tp, nil
 	}
 }
 

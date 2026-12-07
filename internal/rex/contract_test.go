@@ -6,6 +6,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -51,9 +52,9 @@ func readDescribe(t *testing.T) map[string][2]*schemaNode {
 		}
 		out[m.Invoke.Method] = [2]*schemaNode{in, m.Output}
 	}
-	if d.APIRevision != APIRevision || len(out) != len(Sent)+1 {
-		t.Fatalf("precondition: the copy is API revision %d with %d methods, want revision %d with Sent's %d and block.method",
-			d.APIRevision, len(out), APIRevision, len(Sent))
+	if d.APIRevision != APIRevision || len(out) != len(Sent)+len(Lua)+1 {
+		t.Fatalf("precondition: the copy is API revision %d with %d methods, want revision %d with Sent's %d, Lua's %d and block.method",
+			d.APIRevision, len(out), APIRevision, len(Sent), len(Lua))
 	}
 	return out
 }
@@ -82,12 +83,14 @@ func schemaHas(node *schemaNode, field string) bool {
 	return node != nil
 }
 
-// Every method obor calls is in the copy, with every param obor puts in it: a block method's session_id, block_id
-// and args are block.method's, and its own args (Args) are in its args schema; the shell flavor's options obor sets
-// (Options) and block.event's event fields (Event) are in theirs.
+// Every method obor calls (Sent, and Lua: the owner script's) is in the copy, with every param obor puts in it: a
+// block method's session_id, block_id and args are block.method's, and its own args (Args) are in its args schema;
+// the shell flavor's options obor sets (Options) and block.event's event fields (Event) are in theirs.
 func TestSchemaHasSent(t *testing.T) {
 	d := readDescribe(t)
-	for method, params := range Sent {
+	sent := maps.Clone(Sent)
+	maps.Copy(sent, Lua)
+	for method, params := range sent {
 		s, ok := d[method]
 		if !ok {
 			t.Errorf("Rex %d has no method %s", APIRevision, method)

@@ -121,6 +121,8 @@ type Server struct {
 	clock func() time.Time
 	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
 	chrome func(read view.Rows, agent, text string) *agents.Chrome
+	// fits is the terminal view's Fit per pane (fit.go).
+	fits fitBoard
 
 	known    messagesKnown // can.messages' file reads, per transcript and size
 	answered answerNudge   // the agent streams' read at once after an answer this server took (answerNudge)
