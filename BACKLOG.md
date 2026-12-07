@@ -36,6 +36,14 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
+  non-fullscreen Claude whose output fits one screen gets SGR bytes typed as text on a click. herdr keeps a per-pane
+  `InputState` (mouse mode, bracketed paste, focus reporting) but its socket API (protocol 22) exposes none of it:
+  herdr upstream ask (pane.get or the observer frame's modes), then drop the guess. Also not passed: hover moves
+  with no button (mode 1003), OSC 52 to the browser clipboard (ghostty-web 0.4 lacks it; on the Mac the clipboard
+  gets Claude's copy anyway), keys obor has no name for (F-keys, Ctrl/Alt+arrow) are dropped by `strokes`.
+- (T-1980, owner to decide) An image copied on the phone cannot reach Claude by Ctrl+V (it reads the Mac's
+  clipboard): it needs an upload (the paste event's file → obor web → the Mac's clipboard or a path typed in).
 - Integrator commits pick up untracked files in a lane (T-1973's candidate tracked the web-deps symlink while the
   branch's .gitignore did not match it). Commit only the worker's tracked changes plus new files under paths the
   task's diff names, or refuse a candidate that adds a symlink out of the tree.
