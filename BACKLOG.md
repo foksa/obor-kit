@@ -7,7 +7,7 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-07 night (lead; previous Handoff: `git show 01a1d617:BACKLOG.md`). **v0.51.0 still held** (owner) until the
+- 2026-12-07 night (lead; previous Handoff: `git show 8228c658~1:BACKLOG.md`). **v0.51.0 still held** (owner) until the
   console's answering and the Terminal view are settled. Decisions of 12-07 at the top of `docs/decisions.md`.
 - **Done 12-07:** the keys face rebuilt (Enter/Space/arrows as actions, unanswered refusal, Go to, panel lifetime),
   the all-at-once form deleted (owner: one way), sidebar needs-you agents, terminal follows the caller (T-1938,
