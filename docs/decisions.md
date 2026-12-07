@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-07 (trial default: owner took the recommendation, terminal spike): **a "Fit to this screen" toggle** in the
+  Terminal view resizes that pane to the viewer's width while on, restoring it when turned off or the view closes
+  ("having to scroll left and right is pain"). Narrows the 12-05 "no reflow by resizing the pane" to: never
+  without the owner's toggle.
 - 2026-12-07 (owner): **spike a real terminal in the agent console** (ghostty wasm streaming the pane from herdr,
   hc or Rex; typing goes to the pane; a toggle for navigation keys on the phone) before deciding anything: "Spike
   first, let me test it on mobile... might decide to keep also current impl if it is lot easier to use". The keys
