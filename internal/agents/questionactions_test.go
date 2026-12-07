@@ -369,7 +369,8 @@ func TestQuestionReadAtTheReviewWithNoRecord(t *testing.T) {
 }
 
 // ownOff is an OpenCode capture with its free row's line left out: a question that allows no own answer (custom answers
-// off), its last option where the free row would be.
+// off), its last option where the free row would be (a single choice's `4. Type your own answer`, a multi-select's
+// `4. [ ] Type your own answer`).
 func ownOff(t *testing.T, name string) agents.ScreenQuestion {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", name))
@@ -378,7 +379,7 @@ func ownOff(t *testing.T, name string) agents.ScreenQuestion {
 	}
 	var lines []string
 	for _, l := range strings.Split(string(b), "\n") {
-		if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
+		if !strings.HasSuffix(strings.TrimSpace(l), " Type your own answer") {
 			lines = append(lines, l)
 		}
 	}
@@ -390,28 +391,92 @@ func ownOff(t *testing.T, name string) agents.ScreenQuestion {
 	return q
 }
 
-// OpenCode with custom answers off: the reader reads the last option, Blue, as the free row holding its label. With the
-// question serve holds, the rule knows it is an option: choose takes its digit, the read lists it as a choice (no free
-// row) and offers no own answer; with no record the read stays as read, and choose refuses it (no digit for a free row,
-// nothing typed over its text).
-func TestActionsWithCustomAnswersOff(t *testing.T) {
+// noOwn is asked with every question allowing no own answer (OpenCode's custom answers off).
+func noOwn(asked []agents.AskedQuestion) []agents.AskedQuestion {
+	out := slices.Clone(asked)
+	for i := range out {
+		out[i].NoOwn = true
+	}
+	return out
+}
+
+// OpenCode with custom answers off, a single question: the reader reads the last option, Blue, as the free row holding
+// its label. With a record that allows no own answer, the one match places it (the proof's QuestionShown, the agree
+// rule) and every consumer reads it alike: the row's read lists Blue as a choice (no free row) and offers no text,
+// choose 3 and the form's third option press 3, an own text names nothing. A record that allows an own answer does not
+// match the frame; with no record the read stays as read and choose refuses the reader's free row.
+func TestCustomAnswersOffSingle(t *testing.T) {
 	f, seen := questionFacts(t, "opencode"), ownOff(t, "opencode-textone-0-open.txt")
 	if len(seen.Rows) != 3 || seen.Free != 3 || seen.Typed != "Blue" {
 		t.Fatalf("precondition: the reader reads Blue as the free row holding its label: %+v", seen)
 	}
-	choose3 := agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}
-	if key, ok := agents.ActionKey(f, seen, colourOnly, choose3); !ok || key.Key != "3" {
-		t.Errorf("held: choose 3 names %v (ok %v), want 3", key, ok)
+	one := noOwn(colourOnly)
+	if got := agents.QuestionShown(seen, one); got != 0 || !agents.QuestionAgrees(seen, one) {
+		t.Errorf("proof: QuestionShown = %d, agrees %v; want 0, true", got, agents.QuestionAgrees(seen, one))
 	}
-	r := agents.QuestionRead(f, seen, colourOnly, true)
-	if len(r.Choices) != 3 || r.Choices[2].Free || r.Choices[2].Label != "Blue" || slices.Contains(r.Actions, agents.ActionText) ||
-		!slices.Contains(r.Actions, agents.ActionChoose) {
-		t.Errorf("held: the read %+v; want three choices, Blue no free row, choose and no text", r)
+	if got := agents.QuestionShown(seen, colourOnly); got != -1 {
+		t.Errorf("a record with an own answer: QuestionShown = %d, want -1 (its frame has a free row)", got)
+	}
+	r := agents.QuestionRead(f, seen, one, true)
+	if len(r.Choices) != 3 || r.Choices[2].Free || r.Choices[2].Label != "Blue" ||
+		slices.Contains(r.Actions, agents.ActionText) || !slices.Contains(r.Actions, agents.ActionChoose) {
+		t.Errorf("row: the read %+v; want three choices, Blue no free row, choose and no text", r)
+	}
+	choose3 := agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}
+	if key, ok := agents.ActionKey(f, seen, one, choose3); !ok || key.Key != "3" {
+		t.Errorf("action: choose 3 names %v (ok %v), want 3", key, ok)
+	}
+	if key, ok := agents.ActionKey(f, seen, one, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}); ok {
+		t.Errorf("action: text names %v, want none (no own answer)", key)
+	}
+	if key, ok := agents.NextKey(f, seen, one, []agents.QuestionAnswer{{Options: []int{2}}}, 0); !ok || key.Key != "3" {
+		t.Errorf("form: Blue names %v (ok %v), want 3", key, ok)
+	}
+	if key, ok := agents.NextKey(f, seen, one, []agents.QuestionAnswer{{Text: "Kiwi"}}, 0); ok {
+		t.Errorf("form: an own text names %v, want none", key)
 	}
 	if key, ok := agents.ActionKey(f, seen, nil, choose3); ok {
 		t.Errorf("no record: choose 3 names %v, want none (the reader's free row)", key)
 	}
-	if key, ok := agents.ActionKey(f, seen, nil, agents.QuestionAct{Name: agents.ActionText, Text: "Kiwi"}); ok {
-		t.Errorf("no record: text names %v, want none (the row holds a text)", key)
+}
+
+// OpenCode with custom answers off, a two-question call (a single choice, then a multi-select): the one match places
+// each step by the record that allows no own answer. The first question agrees untouched; on the multi-select the row's
+// read lists Cherry as a ticked choice (no free row), choose 3 presses 3, and the form with its ticks right leaves by
+// Tab (no free row to check). The ordinary frame with its free row is placed as before by a record with an own answer,
+// and not by one without (fail closed).
+func TestCustomAnswersOffMultiAndTwoQuestions(t *testing.T) {
+	f, both := questionFacts(t, "opencode"), noOwn(colourFruits)
+	open, fruits := ownOff(t, "opencode-act-0-open.txt"), ownOff(t, "opencode-act-1-next-tab.txt")
+	ticked := ownOff(t, "opencode-act-3-choose3-3.txt")
+	if len(fruits.Rows) != 3 || !fruits.Multi || len(ticked.Rows) != 3 || !ticked.Rows[0].Ticked || !ticked.Rows[2].Ticked {
+		t.Fatalf("precondition: the fruits' three boxes, Apple and Cherry ticked on the third: %+v / %+v", fruits, ticked)
+	}
+	if !agents.QuestionAgrees(open, both) || agents.QuestionShown(fruits, both) != 1 || agents.QuestionShown(ticked, both) != 1 {
+		t.Errorf("proof: agrees %v on the colour, fruits at %d and %d; want true, 1, 1", agents.QuestionAgrees(open, both),
+			agents.QuestionShown(fruits, both), agents.QuestionShown(ticked, both))
+	}
+	r := agents.QuestionRead(f, ticked, both, true)
+	if len(r.Choices) != 3 || r.Choices[2].Free || !r.Choices[2].Ticked || r.Choices[2].Label != "Cherry" || r.Step != 2 ||
+		slices.Contains(r.Actions, agents.ActionText) {
+		t.Errorf("row: the read %+v; want three choices at step 2, Cherry ticked and no free row, no text", r)
+	}
+	if key, ok := agents.ActionKey(f, fruits, both, agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}); !ok ||
+		key.Key != "3" {
+		t.Errorf("action: choose 3 names %v (ok %v), want 3", key, ok)
+	}
+	answers := []agents.QuestionAnswer{{Options: []int{1}}, {Options: []int{0, 2}}}
+	if key, ok := agents.NextKey(f, open, both, answers, 0); !ok || key.Key != "2" {
+		t.Errorf("form: Green names %v (ok %v), want 2", key, ok)
+	}
+	if key, ok := agents.NextKey(f, ticked, both, answers, 1); !ok || key.Key != "tab" {
+		t.Errorf("form: the ticks right names %v (ok %v), want tab", key, ok)
+	}
+	ordinary := capturedRead(t, "opencode", "opencode-act-0-open.txt")
+	if got := agents.QuestionShown(ordinary, colourFruits); got != 0 || !agents.QuestionRead(f, ordinary, colourFruits, true).Choices[3].Free {
+		t.Errorf("the ordinary frame: QuestionShown = %d, want 0 with its fourth row free", got)
+	}
+	if got := agents.QuestionShown(ordinary, both); got != -1 {
+		t.Errorf("the ordinary frame, a record with no own answer: QuestionShown = %d, want -1", got)
 	}
 }

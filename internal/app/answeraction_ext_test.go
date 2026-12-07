@@ -20,7 +20,8 @@ func (r *loopRig) answerAction(callID, agent string, act agents.QuestionAct) (st
 
 // probeFrames are question probe captures as frames, each status "" (kept) but a name's after a `=` (name=idle); a
 // name after `ownoff:` is an OpenCode capture with its free row's line left out (custom answers off: a question that
-// allows no own answer, its last option where the free row would be).
+// allows no own answer, its last option where the free row would be; a single choice's `4. Type your own answer`, a
+// multi-select's `4. [ ] Type your own answer`).
 func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 	t.Helper()
 	var fs []testkit.Frame
@@ -31,7 +32,7 @@ func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 		if ownOff {
 			var lines []string
 			for _, l := range strings.Split(f.Screen, "\n") {
-				if !strings.HasSuffix(strings.TrimSpace(l), "4. Type your own answer") {
+				if !strings.HasSuffix(strings.TrimSpace(l), " Type your own answer") {
 					lines = append(lines, l)
 				}
 			}
@@ -46,12 +47,21 @@ func probeFrames(t *testing.T, names ...string) []testkit.Frame {
 // key decided on the screen the last one left, until the action's own end: next and back when another step shows,
 // choose when the step moves on (a single choice) or the row's tick changes (a multi-select; Up first off Claude's free
 // row), text once a multi-select holds it or the step moves on (agy's box: its digit, the text, Enter), submit when the
-// dialog closes (Claude: Down to Submit, Enter, Enter at the review).
+// dialog closes (Claude: Down to Submit, Enter, Enter at the review). A held record is proven on the screen before the
+// action (the action takes it only then). OpenCode with custom answers off (a record that allows no own answer): the
+// proof places the frame with no free row, and choose 3 presses the last option's digit, a single question's and a
+// two-question call's multi-select alike.
 func TestAnswerActionWalks(t *testing.T) {
 	t.Parallel()
 	colourOne := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
 		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
 	claudeOne := &wire.Question{ID: "toolu_q", Questions: colourFruits("toolu_q").Questions[:1]}
+	colourNoOwn := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{colourOne.Questions[0]}}
+	colourNoOwn.Questions[0].NoOwn = true
+	bothNoOwn := colourFruits("call_2")
+	for i := range bothNoOwn.Questions {
+		bothNoOwn.Questions[i].NoOwn = true
+	}
 	for _, c := range []struct {
 		name, kind string
 		held       *wire.Question
@@ -97,14 +107,20 @@ func TestAnswerActionWalks(t *testing.T) {
 		{"submit at the review, no record", "claude", nil, []string{"claude-keys-6-enter.txt",
 			"claude-keys-7-enter2.txt=idle"}, agents.QuestionAct{Name: agents.ActionSubmit},
 			"ANSWERED pj-rev (submit: 1 keys)", "keys enter"},
-		{"choose the last option, custom answers off, held", "opencode", colourOne, []string{
+		{"choose the last option, custom answers off, held", "opencode", colourNoOwn, []string{
 			"ownoff:opencode-textone-0-open.txt", "opencode-textone-3-enter.txt=working"},
+			agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}, "ANSWERED pj-rev (choose: 1 keys)", "keys 3"},
+		{"choose the last box, custom answers off, two questions, held", "opencode", bothNoOwn, []string{
+			"ownoff:opencode-act-2-choose1-1.txt", "ownoff:opencode-act-3-choose3-3.txt"},
 			agents.QuestionAct{Name: agents.ActionChoose, Digit: 3}, "ANSWERED pj-rev (choose: 1 keys)", "keys 3"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := questionRig(t, c.kind, c.held, probeFrames(t, c.frames...)...)
+				if c.held != nil {
+					r.waitProven(c.held.ID)
+				}
 				if reply, err := r.answerAction("a1", "pj-rev", c.act); err != nil || reply != c.reply {
 					t.Fatalf("%s: %q, %v; want %q", c.act.Name, reply, err, c.reply)
 				}
@@ -222,6 +238,45 @@ func TestAnswerActionRefused(t *testing.T) {
 	}
 }
 
+// An action takes the held record only while it is proven: OpenCode with custom answers off, its record (no own answer)
+// held while serve sees the pane working, so no screen check proves it, and the terminal's own read blocked at the
+// dialog. The status entry carries no question, and choose 3 goes the no-record way: the reader's free row is no option
+// to choose (mismatch), nothing sent, nothing recorded; the proven record presses 3 (TestAnswerActionWalks).
+func TestAnswerActionUnprovenRecord(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t, noCheck(), withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("web.control", "on")))
+		r.guarded = true
+		r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
+		r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
+		r.start()
+		r.setPane("w1:p6", func(p *port.Pane) { p.Agent = "opencode" })
+		r.tt.SetFrames("w1:p6", probeFrames(t, "ownoff:opencode-textone-0-open.txt")...)
+		r.statusEvent("w1:p6", "working", "opencode")
+		r.waitFor("pj-rev working", func() bool { a, ok := r.revEntry(); return ok && a.Status == "working" })
+		q := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+			Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}, NoOwn: true}}}
+		r.mustHold(q)
+		r.setPane("w1:p6", func(p *port.Pane) { p.Status = "blocked" })
+		r.passes()
+		if got := r.revQuestion(); got != nil {
+			t.Fatalf("precondition: the entry carries %+v; want none (the record is not proven)", got)
+		}
+		_, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionChoose, Digit: 3})
+		const why = "answer: pj-rev's dialog does not take choose on its screen now: nothing is sent (obor read pj-rev " +
+			"shows it)"
+		if refusalCode(err) != wire.AnswerMismatch || err.Error() != why {
+			t.Fatalf("choose 3: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerMismatch, why)
+		}
+		if s := r.sentInto("w1:p6"); len(s) != 0 {
+			t.Errorf("an unproven record's action sent into w1:p6: %q", s)
+		}
+		if f := r.ownerAnswers(); len(f) != 0 {
+			t.Errorf("a refused action recorded %+v", f)
+		}
+	})
+}
+
 // An action stops partial once keys went out: a key that does not take (no progress in walkWait), and submit that
 // reaches a question other than the one it began on (it never walks past a question it cannot see answered); the
 // reply is recorded with outcome partial.
@@ -245,6 +300,7 @@ func TestAnswerActionPartial(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, c.frames...)...)
+				r.waitProven("toolu_q")
 				if reply, err := r.answerAction("a1", "pj-rev", c.act); err != nil || reply != c.reply {
 					t.Fatalf("%s: %q, %v; want %q", c.act.Name, reply, err, c.reply)
 				}
@@ -300,6 +356,7 @@ func TestAnswerPressBetweenKeysIsPartial(t *testing.T) {
 		bubble(t, func(t *testing.T) {
 			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-4-text.txt",
 				"claude-keys-5-down.txt", "claude-keys-6-enter.txt")...)
+			r.waitProven("toolu_q")
 			pressBetween(r, probeFrame(t, "claude-keys-4-text.txt", ""))
 			const want = "PARTIAL pj-rev (submit): submit stopped: action 2 (enter) was not sent: the dialog moved " +
 				"since the screen was read"

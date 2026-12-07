@@ -8,7 +8,7 @@
 //	                                     namespaced tool passes when its namespace is an MCP server the runtime reports
 //	                                     connected, and a tool neither knows goes as unguarded, which the guard decides
 //	  … a question call                → question first, for the agent's own (root) session (its question as Claude's
-//	                                     AskUserQuestion, multiple → multiSelect), inside a try: never a throw, the
+//	                                     AskUserQuestion, multiple → multiSelect, custom false kept), inside a try: never a throw, the
 //	                                     question always shows; question is in PASS, so no guard event follows
 //	a session's first event           → session-start (its context lines, appended to the system prompt by the
 //	                                     session hook context)
@@ -329,8 +329,8 @@ export async function toolEvents(tool, args, cwd, sessionID, isMCPServer = () =>
 
 // questionEvent is a question call (execute.before's {tool: "question", id, sessionID, input: {questions}}) as the
 // `obor hook question` call: Claude Code's PreToolUse event on AskUserQuestion, the hook's one shape (tool_use_id the
-// call's id; each question's header, text and options, multiple → multiSelect). transcriptOf(id) is the session's
-// token file (tokensPath).
+// call's id; each question's header, text and options, multiple → multiSelect, and custom false where the question
+// allows no own answer: its dialog draws no free row). transcriptOf(id) is the session's token file (tokensPath).
 export function questionEvent(call, cwd, transcriptOf) {
   const id = call?.sessionID ?? "";
   const questions = (Array.isArray(call?.input?.questions) ? call.input.questions : []).map((q) => ({
@@ -338,6 +338,7 @@ export function questionEvent(call, cwd, transcriptOf) {
     question: q?.question ?? "",
     options: (Array.isArray(q?.options) ? q.options : []).map((o) => ({ label: o?.label ?? "", description: o?.description ?? "" })),
     multiSelect: q?.multiple === true,
+    ...(q?.custom === false ? { custom: false } : {}),
   }));
   return {
     name: "question",

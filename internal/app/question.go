@@ -21,8 +21,9 @@ import (
 // agent: sweepQuestions follows it to another pane id), the agent's kind when it came, whether the pane was seen
 // blocked since (the hook fires before the dialog draws, so leaving blocked clears it only after a blocked sighting)
 // and when serve took it (UnixNano). Its proof for the current blocked spell (proven) is the one gate on using it:
-// every consumer (the status entry, questionOf; the toast and a worker's needs-you, heldText) takes it only while it
-// is proven, and falls back to the pane's note and screen as with no record. The proof is:
+// every consumer (the status entry, questionOf; the toast and a worker's needs-you, heldText; a keys-face action,
+// answerAction) takes it only while it is proven, and falls back to the pane's note and screen as with no record. The
+// proof is:
 //   - shown: a screen read showed one of its question steps (wire.AgentStatus.QuestionShown), or
 //   - named: a screen read showed the dialog's last step naming its question texts (agents.ReviewNames).
 //

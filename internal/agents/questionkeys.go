@@ -55,39 +55,48 @@ func (a KeyAction) String() string {
 }
 
 // QuestionShown is the index of the asked question the read shows: len(asked) for the dialog's last step (Review), the
-// question its step numbers when the frame numbers one and shows its words, else the one question whose words it shows
-// (its title, its option labels before the free row, its Multi: the agree rule's comparison); -1 for none, two
-// questions it cannot tell apart, or nothing asked (no record places even the last step).
+// question its step numbers when the frame numbers one and shows it, else the one question it shows (showsQuestion, the
+// one match); -1 for none, two questions it cannot tell apart, or nothing asked (no record places even the last step).
 func QuestionShown(seen ScreenQuestion, asked []AskedQuestion) int {
+	j, _ := shownAs(seen, asked)
+	return j
+}
+
+// shownAs is QuestionShown's index with the read as that question's dialog (showsQuestion: a question that allows no
+// own answer has no free row); the read as read for the last step, none or two.
+func shownAs(seen ScreenQuestion, asked []AskedQuestion) (int, ScreenQuestion) {
 	if len(asked) == 0 {
-		return -1
+		return -1, seen
 	}
 	if seen.Review {
-		return len(asked)
+		return len(asked), seen
 	}
 	if seen.Step > 0 {
-		if j := seen.Step - 1; j < len(asked) && showsQuestion(seen, asked[j]) {
-			return j
-		}
-		return -1
-	}
-	found := -1
-	for j, a := range asked {
-		if showsQuestion(seen, a) {
-			if found >= 0 {
-				return -1
+		if j := seen.Step - 1; j < len(asked) {
+			if read, ok := showsQuestion(seen, asked[j]); ok {
+				return j, read
 			}
-			found = j
+		}
+		return -1, seen
+	}
+	found, as := -1, seen
+	for j, a := range asked {
+		if read, ok := showsQuestion(seen, a); ok {
+			if found >= 0 {
+				return -1, seen
+			}
+			found, as = j, read
 		}
 	}
-	return found
+	return found, as
 }
 
 // NextKey is the one answer rule, pure: on the kind's read of the screen (seen), the question the agent asked, the
 // owner's answers (one per question) and the index of the question being answered (len(asked): the dialog's last step,
 // every question done), the next action, by the kind's question facts f (FreeOpens, MultiLeave, LastStep,
 // MultiTextBare); ok false: none (the read is not question i, or shows a state the rule does not know, such as a text
-// the owner typed). Question i, as QuestionShown finds it:
+// the owner typed). Question i, as QuestionShown finds it and read as its dialog (a question that allows no own answer
+// has no free row and takes no own text):
 //   - a single choice with an option: that option's digit (and a multi-select's tick below), Up first on a kind whose
 //     free row takes typed text (not FreeOpens) while the cursor is on that row;
 //   - an own text (a single choice's, or a multi-select's once its ticks are right): where the free row opens by its
@@ -101,7 +110,8 @@ func QuestionShown(seen ScreenQuestion, asked []AskedQuestion) int {
 //   - the last step (Review, i len(asked), a kind with LastStep): Enter, with the cursor on its first row when it draws
 //     rows (Claude's `1. Submit answers`).
 func NextKey(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, answers []QuestionAnswer, i int) (KeyAction, bool) {
-	if len(answers) != len(asked) || i < 0 || i > len(asked) || QuestionShown(seen, asked) != i {
+	j, seen := shownAs(seen, asked)
+	if len(answers) != len(asked) || i < 0 || i > len(asked) || j != i {
 		return KeyAction{}, false
 	}
 	if i == len(asked) {
@@ -170,7 +180,7 @@ func multiKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAns
 			}
 		}
 	}
-	free := seen.Rows[len(q.Labels)]
+	freeTicked := len(seen.Rows) > len(q.Labels) && seen.Rows[len(q.Labels)].Ticked
 	switch {
 	case a.Text != "" && f.MultiLeave == MultiLeaveEnter && !last:
 		return KeyAction{}, false
@@ -178,7 +188,7 @@ func multiKey(f DialogFacts, seen ScreenQuestion, q AskedQuestion, a QuestionAns
 		return ownKey(f, seen, a.Text, false)
 	case a.Text != "" && seen.Open:
 		return KeyAction{Key: keyEnter}, true
-	case a.Text == "" && (seen.Typed != "" || seen.Open || free.Ticked):
+	case a.Text == "" && (seen.Typed != "" || seen.Open || freeTicked):
 		return KeyAction{}, false
 	}
 	switch f.MultiLeave {

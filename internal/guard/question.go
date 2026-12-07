@@ -2,8 +2,8 @@ package guard
 
 // The question hook (`obor hook question`): the agent's CLI is about to show its own structured question in a
 // dialog. One shape at the door, Claude Code's PreToolUse event on AskUserQuestion (tool_use_id, tool_input.questions[]
-// with header, question, options[{label, description}] and multiSelect); OpenCode's plugin and agy's transport
-// rewrite theirs to it. cmd/obor posts what Question reads to the project's serve (wire.QuestionReq) and prints nothing:
+// with header, question, options[{label, description}] and multiSelect, and custom false where a question allows no
+// own answer); OpenCode's plugin and agy's transport rewrite theirs to it. cmd/obor posts what Question reads to the project's serve (wire.QuestionReq) and prints nothing:
 // the hook never blocks or fails the agent's call.
 
 import (
@@ -45,6 +45,9 @@ type questionEvent struct {
 				Description string `json:"description"`
 			} `json:"options"`
 			MultiSelect bool `json:"multiSelect"`
+			// Custom false: the question allows no own answer (OpenCode's custom answers off, as its plugin passes
+			// it); absent: it allows one (Claude's and agy's always do).
+			Custom *bool `json:"custom"`
 		} `json:"questions"`
 	} `json:"tool_input"`
 }
@@ -85,7 +88,8 @@ func parseQuestion(input []byte) (wire.Question, questionEvent, error) {
 		case len(in.Options) > maxOptions:
 			return wire.Question{}, ev, fmt.Errorf("question %d has %d options, over %d", n, len(in.Options), maxOptions)
 		}
-		item := wire.QuestionItem{Header: in.Header, Question: in.Question, Multi: in.MultiSelect}
+		item := wire.QuestionItem{Header: in.Header, Question: in.Question, Multi: in.MultiSelect,
+			NoOwn: in.Custom != nil && !*in.Custom}
 		for j, o := range in.Options {
 			switch {
 			case o.Label == "":

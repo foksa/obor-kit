@@ -118,6 +118,29 @@ func TestParseQuestionOnTheCaptures(t *testing.T) {
 	}
 }
 
+// A question with custom false (OpenCode's custom answers off, as its plugin passes it) allows no own answer; custom
+// true or absent allows one.
+func TestParseQuestionNoOwn(t *testing.T) {
+	t.Parallel()
+	q := func(text string, custom any) map[string]any {
+		m := map[string]any{"question": text, "options": []any{map[string]any{"label": "a"}}}
+		if custom != nil {
+			m["custom"] = custom
+		}
+		return m
+	}
+	b, _ := json.Marshal(map[string]any{"session_id": "s1", "tool_use_id": "call_1",
+		"tool_input": map[string]any{"questions": []any{q("off", false), q("on", true), q("absent", nil)}}})
+	got, _, err := parseQuestion(b)
+	if err != nil || len(got.Questions) != 3 {
+		t.Fatalf("parse: %+v, %v; want three questions", got, err)
+	}
+	if no := []bool{got.Questions[0].NoOwn, got.Questions[1].NoOwn, got.Questions[2].NoOwn}; !reflect.DeepEqual(no,
+		[]bool{true, false, false}) {
+		t.Errorf("NoOwn %v; want custom false only: [true false false]", no)
+	}
+}
+
 // A question set over a cap is not posted, nor one with no call id, no question, a question or an option with no
 // text, two questions equal in text and options, or a subagent's call; the error names why. At the caps it is posted.
 func TestParseQuestionCaps(t *testing.T) {

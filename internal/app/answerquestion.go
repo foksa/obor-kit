@@ -41,7 +41,8 @@ var errMoved = errors.New("the dialog moved since the screen was read")
 // answers): the question serve holds for the agent by that id, answered by c.Answers, one per question. Refused, nothing
 // sent: no such question held (gone), another walk into the agent running (busy), answers that do not fit the question,
 // a pane not blocked at the first read (gone), a kind whose facts cannot walk the question (mismatch:
-// agents.QuestionWalkable), an own text where the row offers none (no_text: wire.OwnAnswer), a screen that does not
+// agents.QuestionWalkable), an own text where the row offers none (no_text: wire.OwnAnswer, or a question that allows
+// no own answer), a screen that does not
 // show the first question untouched (mismatch: agents.QuestionAgrees). Then walkQuestion.
 func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerCall, w Where, r port.Answerer,
 	c wire.AnswerReq) (string, error) {
@@ -90,7 +91,8 @@ func (a *App) answerQuestion(ctx context.Context, p *proj, fx *Loop, call ownerC
 	}
 	enterOnly := terminalEnterOnly(fx)
 	for i, item := range q.Questions {
-		if c.Answers[i].Text != "" && !wire.OwnAnswer(call.class, facts, item.Multi, i == len(q.Questions)-1, enterOnly) {
+		if c.Answers[i].Text != "" && (item.NoOwn ||
+			!wire.OwnAnswer(call.class, facts, item.Multi, i == len(q.Questions)-1, enterOnly)) {
 			return "", refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's question %d takes no own answer here (%s on "+
 				"%s): nothing is sent", c.Agent, i+1, Dash(pane.Agent), fx.Cfg.TerminalKind()))
 		}
@@ -160,8 +162,9 @@ func questionAnswers(q wire.Question, answers []agents.QuestionAnswer) error {
 
 // answerAction is answer's call with a keys-face action (c.Action, its digit or text; admitted, its pane proven as w,
 // r the terminal that answers): the action walked into the question dialog the agent's screen shows, from the read as
-// it is (no start asked of it), with the question serve holds for the agent when it holds one (its words place the
-// read; none: the read's own), until the action's own end or the dialog closing. Refused, nothing sent: another walk
+// it is (no start asked of it), with the question serve holds for the agent while that record is proven for the pane
+// (heldQuestion: the status entry's gate; its words place the read), else none (the read's own), until the action's own
+// end or the dialog closing. Refused, nothing sent: another walk
 // into the agent running (busy), a pane not blocked at the first read or a screen that shows no question dialog its
 // kind reads (gone), a kind with no question reader (mismatch), a text the owner cannot type there (no_text: the row's
 // own rule, wire.OwnAnswer, or a read that takes no text now), any other action the read does not take now (mismatch:
@@ -179,7 +182,7 @@ func (a *App) answerAction(ctx context.Context, p *proj, fx *Loop, call ownerCal
 		a.walks[c.Agent] = true
 	}
 	var asked []agents.AskedQuestion
-	if h != nil {
+	if h != nil && h.Pane == w.Pane.ID && h.proven() {
 		asked = h.Q.Asked()
 	}
 	a.mu.Unlock()
