@@ -40,6 +40,10 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (verdict 12-08 R1, optional) Rex's stream resends the whole scrollback 4×/s (`internal/rex/attach.go:53-54`): cut
+  the vt read to the block's rows (`shellpane.CutVT`), 5-10 lines. Take it when the owner opens Rex agents in the web.
+- (verdict 12-08 V23, owner) **herdr modes ask**: the one item that deletes ~1,000 lines of key/mouse re-encoding
+  (the page's ghostty would encode natively). Owner's message to herdr upstream; plan the reshape on its answer.
 - (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
   non-fullscreen Claude whose output fits one screen gets SGR bytes typed as text on a click. herdr keeps a per-pane
   `InputState` (mouse mode, bracketed paste, focus reporting) but its socket API (protocol 22) exposes none of it:

@@ -9,6 +9,11 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-08 (trial default, lead at night on the terminal deep-dive verdict V4): **a blocked integrator takes a
+  dialog's keys from its web terminal**, as a blocked worker does (the terminal follows the role table; T-1986). The
+  other way: keep it view-only and take `Answer` from the integrator in `wire.Controls`. Keep or drop at the owner's
+  next look. Also: the raw input path and the port reshape (verdict V23) wait on herdr exposing the pane's modes
+  (owner's ask to herdr upstream); a refused click is dropped silently, a refused key still says why (V1).
 - 2026-12-07 (owner, evening): **the Screen and Chat tabs go** ("we can remove screen and chat tabs from web, we
   don't need them anymore with terminal on web"): the agent page has Terminal (default) and History. Lead's reading
   (reversible): the slot shows under the terminal only for what the terminal cannot do (a stopped agent's Start, a
