@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { DialogRead } from "../client/types";
 import {
-  NO_MARKS, dialogChoices, keysViewOf, marksOf, sameStep, steadyTakes, styled, type Dialog, type KeysView, type Marks,
+  NO_MARKS, dialogChoices, keyMove, keysViewOf, marksOf, sameStep, steadyTakes, styled, type Dialog, type KeysView,
+  type Marks,
 } from "./dialog";
 import type { RowQuestion } from "./question";
 import { rows, type Row, type ScreenFormat } from "./sgr";
@@ -256,6 +257,46 @@ describe("keysViewOf", () => {
     expect(keysViewOf(null, null, page, true, false, 3)?.choices.some((c) => c.free), "no text: no free row").toBe(false);
     expect(keysViewOf(null, null, page, false, true, 3), "no digits: nothing read").toBeNull();
     expect(keysViewOf(null, null, null, true, true, 3), "no parse: nothing read").toBeNull();
+  });
+});
+
+// RV-354 #4: a multi-select with no tick and no posted question reads as one by the read's multi, so Enter moves on
+// and Space toggles; a single choice's keys are unchanged.
+describe("keyMove on serve's read with no question", () => {
+  const read = (multi: boolean): DialogRead => ({
+    steps: [{ label: "Colour" }, { label: "Fruits" }, { label: "Submit" }], step: 2, multi,
+    choices: [{ digit: 1, label: "Apple", row: 18 }, { digit: 2, label: "Banana", row: 20 },
+      { digit: 3, label: "Type something", free: true, row: 24 }],
+    actions: ["choose", "text", "next", "back", "submit"],
+  });
+  const viewOf = (r: DialogRead) => {
+    const v = keysViewOf(r, null, null, true, true, 3);
+    if (!v) throw new Error("no view of a read");
+    expect(v.choices.some((c) => c.ticked), "precondition: no row ticked").toBe(false);
+    return v;
+  };
+
+  it("an empty multi-select: Enter is next, Space toggles the highlighted row", () => {
+    const v = viewOf(read(true));
+    expect(v.multi).toBe(true);
+    expect(keyMove(v, "enter", 2)).toEqual({ do: "act", action: { name: "next" } });
+    expect(keyMove(v, "space", 2)).toEqual({ do: "act", action: { name: "choose", digit: 2 } });
+  });
+
+  it("a single choice: Enter chooses the highlighted row, Space does nothing", () => {
+    const v = viewOf(read(false));
+    expect(v.multi).toBe(false);
+    expect(keyMove(v, "enter", 2)).toEqual({ do: "act", action: { name: "choose", digit: 2 } });
+    expect(keyMove(v, "space", 2)).toEqual({ do: "none" });
+  });
+
+  it("a read that says no multi beats a tick; one that does not say falls back to the tick", () => {
+    const ticked = (r: DialogRead): DialogRead => ({ ...r, choices: r.choices?.map((c) => ({ ...c, ticked: c.digit === 1 })) });
+    expect(keysViewOf(ticked(read(false)), null, null, true, true, 3)?.multi).toBe(false);
+    const { multi: _, ...older } = ticked(read(true));
+    expect(keysViewOf(older, null, null, true, true, 3)?.multi).toBe(true);
+    const { multi: __, ...olderEmpty } = read(true);
+    expect(keysViewOf(olderEmpty, null, null, true, true, 3)?.multi).toBe(false);
   });
 });
 

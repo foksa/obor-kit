@@ -50,11 +50,14 @@ type QuestionAct struct {
 // (its questions, then its last step where it has one), Step the one shown (1-based; 0: not known), Choices the step's
 // numbered rows, Actions those the step takes now (ActionKey names a key for each; go where the kind has both step keys,
 // the step is known and the read takes back or next), Closing those of them that end the dialog now (ActionCloses),
-// Exits the rows that leave the dialog (Claude's `Chat about this`, its review's `Cancel`), pressed as their digit.
+// Exits the rows that leave the dialog (Claude's `Chat about this`, its review's `Cancel`), pressed as their digit;
+// Multi, the step is a multi-select as the kind's reader reads it (ScreenQuestion.Multi; with no row ticked, as with
+// no record, the page has no other way to tell it from a single choice).
 type DialogRead struct {
 	Steps   []ReadStep    `json:"steps,omitempty"`
 	Step    int           `json:"step,omitempty"`
 	Choices []ReadChoice  `json:"choices,omitempty"`
+	Multi   bool          `json:"multi"`
 	Actions []string      `json:"actions,omitempty"`
 	Closing []string      `json:"closing,omitempty"`
 	Exits   []QuestionRow `json:"exits,omitempty"`
@@ -91,7 +94,7 @@ type ReadChoice struct {
 func QuestionRead(f DialogFacts, seen ScreenQuestion, asked []AskedQuestion, own bool) DialogRead {
 	j, seen := shownAs(seen, asked)
 	at := placeOf(f, seen, asked)
-	r := DialogRead{Step: at.step}
+	r := DialogRead{Step: at.step, Multi: seen.Multi && !seen.Review}
 	var labels []string
 	if j >= 0 && j < len(asked) {
 		labels = asked[j].Labels

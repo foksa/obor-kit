@@ -194,9 +194,10 @@ export interface KeysView {
 /**
  * keysViewOf is the keys face's view (null: nothing is read, so the panel is the keypad): serve's read when the row
  * has one, its words as serve gives them (the posted question's labels while the step is one of its questions), each
- * option's second line the posted question's description when the step's labels are that question's; else the page's
- * parse of the screen (page) while the dialog takes a digit (digits), its free row the choice serve names free (free)
- * while the dialog takes text (text).
+ * option's second line the posted question's description when the step's labels are that question's, multi the posted
+ * question's then, else the read's (a multi-select with no tick reads as one), else (a read that does not say) a tick's;
+ * else the page's parse of the screen (page) while the dialog takes a digit (digits), its free row the choice serve
+ * names free (free) while the dialog takes text (text).
  */
 export function keysViewOf(
   read: DialogRead | null | undefined, question: RowQuestion | null, page: Dialog | null, digits: boolean, text: boolean,
@@ -216,7 +217,7 @@ export function keysViewOf(
       steps: (read.steps ?? []).map((s) => ({ label: s.label, answered: s.answered })),
       step,
       choices,
-      multi: ours ? asked.multi : choices.some((c) => c.ticked),
+      multi: ours ? asked.multi : (read.multi ?? choices.some((c) => c.ticked)),
       actions: read.actions ?? [],
       closing: read.closing ?? [],
       exits: (read.exits ?? []).map((e) => ({ digit: e.digit, label: e.label })),
