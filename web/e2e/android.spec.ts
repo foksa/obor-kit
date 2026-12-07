@@ -6,7 +6,7 @@ import { expect, open, scripted, test, writesWhen } from "./kit";
 
 test("Terminal: a composing keyboard's words and spaces are typed once each, and the input box is emptied after each word", async ({ page, request }) => {
   const s = await scripted(request, "keys");
-  await open(page, s, "term");
+  await open(page, s);
   await expect(page.locator(".term-view")).toHaveAttribute("data-state", "live");
   await expect(page.locator(".term-view canvas")).toBeVisible();
   const input = page.locator(".term-view .screen textarea");

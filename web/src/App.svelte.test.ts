@@ -8,7 +8,9 @@ import { projects as projectsList } from "./lib/projects.svelte";
 import { can, flush, stubBrowser } from "./ui/testkit";
 
 // The shell in jsdom, every read left unanswered: on an agent's console the shell is held to the viewport (it does not
-// scroll), and under 700 px the console's header stands in for the top bar; every other page keeps it.
+// scroll), and under 700 px the console's header stands in for the top bar; every other page keeps it. jsdom runs no
+// wasm terminal: the Terminal's emulator fails to load, and the view shows that in its box.
+vi.mock("ghostty-web", () => ({ init: async () => { throw new Error("no terminal in jsdom"); } }));
 
 let cleanup: (() => void) | undefined;
 afterEach(() => {
@@ -47,6 +49,16 @@ describe("the shell on an agent's console", () => {
     const t = await at("#/p/pj", true);
     expect(t.querySelector("header.top")).not.toBeNull();
     expect(t.querySelector(".shell")?.hasAttribute("data-console")).toBe(false);
+  });
+
+  test("a bookmarked …/chat or …/screen route opens the console on the Terminal", async () => {
+    for (const old of ["chat", "screen"]) {
+      const t = await at(`#/a/pj/pj-lead/${old}`, false);
+      const selected = t.querySelector(".agent-console [data-slot='tabs-tab'][aria-selected='true']");
+      expect(selected?.textContent?.trim(), old).toBe("Terminal");
+      cleanup?.();
+      cleanup = undefined;
+    }
   });
 
   test("wider, the agent route keeps the top bar (crumbs and the jump box), its shell still held", async () => {

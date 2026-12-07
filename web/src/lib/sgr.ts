@@ -340,17 +340,6 @@ function resolve(cell: Cell): Run[] {
     .map((part) => base(part, /^[─-▟]/u.test(part) ? fg : lifted));
 }
 
-/** Runs put together from rows (a reflowed paragraph) with their printed URLs found again on the whole text, so a URL
- *  the TUI broke across rows links whole; OSC 8 links stay as sent. */
-export function relink(runs: Run[]): Run[] {
-  const bare = runs.map((r) => {
-    if (!r.link || r.link.terminal) return r;
-    const { link: _, ...rest } = r;
-    return rest;
-  });
-  return merge(linkify(merge(bare)));
-}
-
 /** Printed http(s) URLs in a row's text linked, outside OSC 8 links. A URL runs to whitespace, less trailing
  *  . , ; : ! ? and an unmatched ) ] > ' ". It may span runs; they are split at its ends. */
 function linkify(runs: Run[]): Run[] {

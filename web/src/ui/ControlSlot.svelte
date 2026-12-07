@@ -26,6 +26,9 @@
   // closed in the terminal, answered from another page unless a key went from here, closed), until the next status.
   // The panel is keyed by its dialog (the question's id, else the dialog's type and its blocked spell): a later dialog
   // starts clean. A stale status keeps the panel only KEPT_MS.
+  // Under the Terminal (terminal) the slot shows only what the terminal cannot do: a stopped agent's Start and the
+  // Resume of a worker that waits on the owner's word (the row's waits: its task needs you); otherwise it stays mounted
+  // (its record of the agent) and hidden.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AnswerAction } from "../client/api";
@@ -58,10 +61,12 @@
     write: Write;
     writes?: Writes;
     newId?: () => string;
+    terminal?: boolean;
   }
 
   let {
     project, agent, row, rows = [], screens = 0, dialog = null, stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
+    terminal = false,
   }: Props = $props();
 
   const get = () => writes;
@@ -83,6 +88,8 @@
     return !!s && (s.code === "no_session" || (s.target.kind === "start" && s.target.fresh));
   });
   let slotEl: HTMLElement | undefined = $state();
+  // what the slot shows under the Terminal: Start, or a needs-you task's Resume
+  const onTerminal = $derived(starting || (control === "resume" && !!row?.waits));
 
   // the Resume box opens on its button, and stays open while its task has a draft or a send that may still land
   let opened = $state("");
@@ -255,7 +262,7 @@
   });
 </script>
 
-<div class="slot" data-control={control || undefined} bind:this={slotEl}>
+<div class="slot" data-control={control || undefined} hidden={terminal && !onTerminal} bind:this={slotEl}>
   {#if leftShown && !(shown && (shown.state === "pending" || shown.state === "indeterminate"))}
     <p class="out" role="status" data-state="left"><span class="otext">{leftShown}</span></p>
   {:else if shown}
@@ -334,6 +341,7 @@
     display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 12px 10px;
     border-top: 1px solid var(--line); background: var(--surface);
   }
+  .slot[hidden] { display: none; }
   /* the status line: one fixed line, newest wins, so nothing under it moves */
   .out {
     display: flex; align-items: center; gap: 8px; height: 18px; margin: 0; overflow: hidden; font-size: 12px;

@@ -1,11 +1,11 @@
 // Routes: a hash as a page and the hash of every page a link points to. Help ("h") is the one page of no project;
 // "tasks" is a project's list of every task, "docs" its tracked markdown (the id: a doc's path, "" the list; the
 // section: a heading id in that doc, "" its top). An agent's console takes an optional view after the agent's name:
-// none is its default view (the screen; on a phone Chat when the agent has messages), "screen", "chat", "history" or
-// "term" (the pane in a terminal emulator) that view.
+// "history" is its History; none, or any other word (a bookmarked "screen", "chat" or "term"), is its default view,
+// the Terminal.
 
 export type Kind = "" | "p" | "s" | "tasks" | "docs" | "t" | "a" | "j" | "h";
-export type AgentView = "screen" | "chat" | "history" | "term";
+export type AgentView = "history";
 export interface Route {
   kind: Kind;
   project: string;
@@ -13,8 +13,6 @@ export interface Route {
   section: string;
   view?: AgentView; // the agent route's view (absent: the console's default view)
 }
-
-const VIEWS = new Set<string>(["screen", "chat", "history", "term"]);
 
 const KINDS = new Set(["", "p", "s", "tasks", "docs", "t", "a", "j"]); // the kinds parseRoute splits ("h", help, is matched whole)
 
@@ -40,7 +38,7 @@ export function parseRoute(hash: string): Route {
     return { kind: "", project: "", id: "", section: "" };
   }
   const r: Route = { kind, project, id, section: kind === "docs" ? section : "" };
-  if (kind === "a" && VIEWS.has(parts[3] || "")) r.view = parts[3] as AgentView;
+  if (kind === "a" && parts[3] === "history") r.view = "history";
   return r;
 }
 
