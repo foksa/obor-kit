@@ -240,3 +240,46 @@ func TestWheel(t *testing.T) {
 		}
 	}
 }
+
+// MouseModeOf takes SGR reports (1006) with a tracking mode (1000, 1002, 1003), motion with 1002 or 1003; nothing
+// without 1006 or without tracking.
+func TestMouseModeOf(t *testing.T) {
+	for _, c := range []struct {
+		modes []int
+		want  port.MouseMode
+	}{
+		{[]int{1006, 1000}, port.MouseMode{On: true}},
+		{[]int{1006, 1002}, port.MouseMode{On: true, Motion: true}},
+		{[]int{1006, 1000, 1003}, port.MouseMode{On: true, Motion: true}},
+		{[]int{1000, 1002}, port.MouseMode{}},
+		{[]int{1006}, port.MouseMode{}},
+		{nil, port.MouseMode{}},
+	} {
+		if got := shellpane.MouseModeOf(func(n int) bool { return slices.Contains(c.modes, n) }); got != c.want {
+			t.Errorf("MouseModeOf(%v) = %+v, want %+v", c.modes, got, c.want)
+		}
+	}
+}
+
+// MouseReports is CSI < b ; col ; row M for a press, m for a release of the same button, M with b + 32 for a motion
+// (dropped where the program takes no motion); nothing where it takes no mouse reports.
+func TestMouseReports(t *testing.T) {
+	click := []port.MouseEvent{{Button: 0, Press: true, Col: 12, Row: 7}, {Button: 0, Col: 12, Row: 7}}
+	drag := []port.MouseEvent{{Button: 2, Press: true, Col: 1, Row: 1}, {Button: 2, Motion: true, Col: 3, Row: 2},
+		{Button: 2, Col: 3, Row: 2}}
+	for _, c := range []struct {
+		evs  []port.MouseEvent
+		mode port.MouseMode
+		want string
+	}{
+		{click, port.MouseMode{On: true}, "\x1b[<0;12;7M\x1b[<0;12;7m"},
+		{drag, port.MouseMode{On: true, Motion: true}, "\x1b[<2;1;1M\x1b[<34;3;2M\x1b[<2;3;2m"},
+		{drag, port.MouseMode{On: true}, "\x1b[<2;1;1M\x1b[<2;3;2m"},
+		{click, port.MouseMode{}, ""},
+		{nil, port.MouseMode{On: true}, ""},
+	} {
+		if got := shellpane.MouseReports(c.evs, c.mode); got != c.want {
+			t.Errorf("MouseReports(%+v, %+v) = %q, want %q", c.evs, c.mode, got, c.want)
+		}
+	}
+}

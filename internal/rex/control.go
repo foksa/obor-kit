@@ -308,25 +308,12 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
 	if err != nil {
 		return err
 	}
-	var m struct {
-		Screen string `json:"screen"`
-		Modes  []struct {
-			Number int  `json:"number"`
-			ANSI   bool `json:"ansi"`
-			Set    bool `json:"set"`
-		} `json:"modes"`
-	}
-	if err := cl.call(ctx, &m, Terminal+".modes", blockParams(a.Session, pane, nil)); err != nil {
+	screen, on, err := cl.modes(ctx, a.Session, pane)
+	if err != nil {
 		return err
 	}
-	on := map[int]bool{}
-	for _, x := range m.Modes {
-		if !x.ANSI {
-			on[x.Number] = x.Set
-		}
-	}
 	switch {
-	case on[1006] && (on[1000] || on[1002] || on[1003]):
+	case shellpane.MouseModeOf(on).On:
 		var sz struct {
 			Rows int `json:"rows"`
 		}
@@ -335,7 +322,7 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
 		}
 		data := shellpane.Wheel(lines, sz.Rows)
 		return cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
-	case m.Screen == "alternate":
+	case screen == "alternate":
 		key := "pagedown"
 		if lines < 0 {
 			key = "pageup"
@@ -344,6 +331,51 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int) error {
 	}
 	return &Error{Op: Terminal + ".modes", Msg: "scrolling is not available on Rex for a program on the primary " +
 		"screen (each Rex client scrolls its own copy of the scrollback): nothing sent"}
+}
+
+var _ port.PaneMouser = (*Client)(nil)
+
+// Mouse hands the program in pane the mouse (port.PaneMouser), by the modes it set (the modes method,
+// shellpane.MouseModeOf): evs as SGR mouse reports typed by the write method; a program that asked for no mouse
+// reports, or evs that make none, nothing past the modes read.
+func (cl *Client) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	a, err := cl.find(ctx, pane)
+	if err != nil {
+		return port.MouseMode{}, err
+	}
+	_, on, err := cl.modes(ctx, a.Session, pane)
+	if err != nil {
+		return port.MouseMode{}, err
+	}
+	mode := shellpane.MouseModeOf(on)
+	data := shellpane.MouseReports(evs, mode)
+	if data == "" {
+		return mode, nil
+	}
+	return mode, cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
+}
+
+// modes is the modes method of block: its screen ("primary", "alternate") and whether each DEC private mode is set
+// (ANSI modes of the same number left out).
+func (cl *Client) modes(ctx context.Context, session, block string) (string, func(int) bool, error) {
+	var m struct {
+		Screen string `json:"screen"`
+		Modes  []struct {
+			Number int  `json:"number"`
+			ANSI   bool `json:"ansi"`
+			Set    bool `json:"set"`
+		} `json:"modes"`
+	}
+	if err := cl.call(ctx, &m, Terminal+".modes", blockParams(session, block, nil)); err != nil {
+		return "", nil, err
+	}
+	on := map[int]bool{}
+	for _, x := range m.Modes {
+		if !x.ANSI {
+			on[x.Number] = x.Set
+		}
+	}
+	return m.Screen, func(n int) bool { return on[n] }, nil
 }
 
 // writeArgs are the write method's own args: the bytes it types.

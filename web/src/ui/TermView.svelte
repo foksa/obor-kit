@@ -43,6 +43,13 @@
   // the dock's Type calls focus. A printed http(s) URL is a link: a click opens it in a new tab (its URL the title on
   // hover), a tap on a touch screen opens LinkSheet first. ghostty-web loads only when the view opens; its renderer
   // reads the terminal's cells once per drawn frame (cacheCells), not once per row.
+  //
+  // The mouse, as a terminal emulator hands it on: a press and its release (a tap: both, at the tapped cell) go to obor
+  // web as mouse messages at the cell under the pointer, and a drag's moves too while the pane's program takes motion;
+  // obor web hands them to a program that asked for mouse reports and drops them elsewhere, and says which reports the
+  // program takes (at the connect and after each click). While it takes them a click is the program's: no selection of
+  // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
+  // keeps the view's own: a Shift+click or drag selects and sends nothing.
   import { onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
@@ -50,9 +57,9 @@
   import {
     apply, bufferRow, closedLine, cursorScroll, fitArea, fitSize, Fitter, framePaste, heldElsewhere, isNewline, keysShown,
     newlineFrame, restoreFrame, rowText, termURL, urlAt, waitsForRow, dragLines, boxScrolls, scrollback, Scroller,
-    wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow,
+    wheelLines, bottomFrame, cacheCells, softInput, scrollEvery, flingSpeed, flingWindow, mouseButton, mouseCell, mouseFrame,
   } from "../lib/term";
-  import type { Cells, Row, Size } from "../lib/term";
+  import type { Cell, Cells, Row, Size } from "../lib/term";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
   let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false, full = $bindable(false) }: {
@@ -68,7 +75,7 @@
   type Line = { length: number; getCell(x: number): { getCode(): number } | undefined };
   type Term = { write(d: string | Uint8Array): void; resize(c: number, r: number): void;
     open(el: HTMLElement): void; focus(): void; dispose(): void; onData(cb: (d: string) => void): unknown;
-    attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void; rows?: number;
+    attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void; cols?: number; rows?: number;
     onCursorMove?: (cb: () => void) => unknown; getViewportY?(): number; hasSelection?(): boolean;
     renderer?: { getMetrics(): { width: number; height: number } }; textarea?: HTMLTextAreaElement;
     wasmTerm?: Cells<object>;
@@ -97,6 +104,11 @@
   let focused = $state(false);
   let scrolled = $state(false);
   let tapped = $state<Tapped | null>(null);
+  // which mouse reports the pane's program takes, as obor web last said; the press a release or a drag belongs to
+  let mouseOn = false;
+  let mouseMotion = false;
+  let pressed: (Cell & { button: number }) | null = null;
+  let touchedAt = 0;
   let keybarH = 0;
   let term: Term | null = null;
   let input: HTMLTextAreaElement | null = null;
@@ -255,6 +267,7 @@
     fit = false;
     held = null;
     scrolled = false;
+    mouseOff();
   }
 
   function connect() {
@@ -318,6 +331,14 @@
         if (m.error) note = "Scroll: " + m.error;
         else scrolled = (m.back ?? 0) > 0;
       }
+      // which mouse reports the pane's program takes, or why a mouse message was refused
+      if (m.type === "mouse") {
+        if (m.error) note = "Mouse: " + m.error;
+        else {
+          mouseOn = !!m.on;
+          mouseMotion = !!m.motion;
+        }
+      }
     };
     sock.onclose = () => {
       if (gone || ws !== sock) return;
@@ -327,6 +348,7 @@
       fit = false;
       held = null;
       scrolled = false;
+      mouseOff();
       if (!opened && !ended) reason = "obor web did not answer";
       if (waitsForRow(endCode)) {
         phase = "waiting";
@@ -448,7 +470,15 @@
       e.stopPropagation(); // a drag scrolled: the terminal's handler would focus it (and open the keyboard)
       return;
     }
-    const url = linkAt(t.clientX, t.clientY);
+    touchedAt = Date.now();
+    // a tap is a press and its release at the tapped cell; a link's tap opens the link sheet while the program takes no
+    // mouse reports
+    const url = mouseOn ? null : linkAt(t.clientX, t.clientY);
+    const at = url ? null : cellAt(t.clientX, t.clientY, false);
+    if (at) {
+      control(mouseFrame(0, "press", at));
+      control(mouseFrame(0, "release", at));
+    }
     if (url || (dock && dockOpen)) {
       e.preventDefault();
       e.stopPropagation();
@@ -456,11 +486,72 @@
     if (url) tapped = { text: url, href: url, terminal: false };
   }
 
+  // cellAt is the cell under a point of the screen (client coordinates); off the screen null, or with edge the edge's
+  // cell (a drag or a release outside it)
+  function cellAt(x: number, y: number, edge: boolean): Cell | null {
+    const m = term?.renderer?.getMetrics();
+    const canvas = host.querySelector("canvas");
+    if (!term || !m || !canvas) return null;
+    const r = canvas.getBoundingClientRect();
+    const cols = term.cols ?? 80, rows = term.rows ?? 24;
+    const px = x - r.left, py = y - r.top;
+    if (!edge && (px < 0 || py < 0 || px >= cols * m.width || py >= rows * m.height)) return null;
+    return mouseCell(px, py, m.width, m.height, cols, rows);
+  }
+
+  // a press with a mouse on the screen goes to obor web at its cell, its moves (while the program takes motion) and
+  // its release after it; while the program takes the mouse the press is the program's alone (no selection of the
+  // view's own, the input box focused), taken before the terminal's own handler. Shift keeps the view's selection, and
+  // a touch's own mouse events (after a tap, which sent its click) are no press.
+  function mousedown(e: MouseEvent) {
+    const button = mouseButton(e.button);
+    if (e.shiftKey || button === null || pressed || ws?.readyState !== WebSocket.OPEN) return;
+    if (Date.now() - touchedAt < 800) return;
+    const at = cellAt(e.clientX, e.clientY, false);
+    if (!at) return;
+    pressed = { button, ...at };
+    control(mouseFrame(button, "press", at));
+    document.addEventListener("mousemove", mousemove, true);
+    document.addEventListener("mouseup", mouseup, true);
+    if (!mouseOn) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!(touch.current && dock && dockOpen)) focus();
+  }
+  function mousemove(e: MouseEvent) {
+    if (!pressed || !mouseMotion) return;
+    const at = cellAt(e.clientX, e.clientY, true);
+    if (!at || (at.col === pressed.col && at.row === pressed.row)) return;
+    pressed = { ...pressed, ...at };
+    control(mouseFrame(pressed.button, "motion", at));
+  }
+  function mouseup(e: MouseEvent) {
+    if (!pressed || mouseButton(e.button) !== pressed.button) return;
+    const at = cellAt(e.clientX, e.clientY, true) ?? pressed;
+    control(mouseFrame(pressed.button, "release", at));
+    mouseOff(true);
+  }
+  // mouseOff ends a press (its listeners gone); keep: the mode obor web said stays (a connection's end drops it too)
+  function mouseOff(keep = false) {
+    pressed = null;
+    document.removeEventListener("mousemove", mousemove, true);
+    document.removeEventListener("mouseup", mouseup, true);
+    if (keep) return;
+    mouseOn = false;
+    mouseMotion = false;
+  }
+  // a right click the program takes opens no menu of the page's
+  function contextmenu(e: MouseEvent) {
+    if (!mouseOn || e.shiftKey) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   // a click with a mouse on a link opens it in a new tab (with Ctrl or ⌘ ghostty opens it itself; not after a drag
-  // that selected)
+  // that selected, nor while the program takes the mouse: the click was its)
   function click(e: MouseEvent) {
     if (e.ctrlKey || e.metaKey || term?.hasSelection?.()) return;
-    const url = linkAt(e.clientX, e.clientY);
+    const url = mouseOn && !e.shiftKey ? null : linkAt(e.clientX, e.clientY);
     if (url) {
       window.open(url, "_blank", "noopener,noreferrer");
       return;
@@ -545,6 +636,8 @@
       host.addEventListener("touchmove", touchmove, { capture: true, passive: false });
       host.addEventListener("touchend", touchend, { capture: true });
       box.addEventListener("wheel", wheel, { capture: true, passive: false });
+      host.addEventListener("mousedown", mousedown, true);
+      host.addEventListener("contextmenu", contextmenu, true);
       term = t;
       placeInput();
       connect();
@@ -569,6 +662,7 @@
     clearTimeout(timer);
     clearTimeout(refitTimer);
     scroller.stop();
+    mouseOff();
     watch?.disconnect();
     window.removeEventListener("resize", resized);
     window.visualViewport?.removeEventListener("resize", resized);

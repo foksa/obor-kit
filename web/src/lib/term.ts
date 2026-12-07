@@ -2,7 +2,7 @@
 // do to the terminal and which end waits for the agent's row, a paste's framing, Shift+Enter's message, Fit's size and
 // its toggle across reconnects, the cursor kept in view, the key bar's keys and a soft keyboard's edits as the bytes a
 // terminal sends for them, the link under a tap or a click, a wheel or a drag as the scroll the view asks the terminal
-// for, and the terminal's cells read once per drawn frame.
+// for, a click or a tap as the mouse message the view sends, and the terminal's cells read once per drawn frame.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -21,9 +21,10 @@ export interface TermScreen {
 // error), error when a typed write was refused, fit when the view's Fit changed (can: the terminal can size the pane
 // alone; note: the toggle's line; on: this view's Fit; cols and rows: the size the pane is held at; error: why the Fit
 // ended or was refused), scroll where the pane's view is in the terminal (back: rows above the bottom) or why a scroll
-// was refused (error).
+// was refused (error), mouse which mouse reports the pane's program takes (on: presses and releases; motion: moves with
+// a button held too) or why a mouse message was refused (error).
 export interface Msg {
-  type: "paint" | "end" | "error" | "fit" | "scroll";
+  type: "paint" | "end" | "error" | "fit" | "scroll" | "mouse";
   repaint?: boolean;
   cols?: number;
   rows?: number;
@@ -33,6 +34,7 @@ export interface Msg {
   on?: boolean;
   note?: string;
   back?: number;
+  motion?: boolean;
 }
 
 // apply is one server message on screen: a binary one is the pane's bytes, written, then eraseSaved (what they
@@ -449,4 +451,26 @@ export function flingSpeed(moves: { t: number; y: number }[], lift: number, cell
   if (!first || !last || last.t - first.t < 16 || lift - last.t > 50) return 0;
   const v = (last.y - first.y) / (last.t - first.t);
   return Math.abs(v) < flingMin ? 0 : -v / cellH;
+}
+
+// Cell is a cell of the terminal's screen, 1-based, as a terminal's mouse reports name it.
+export type Cell = { col: number; row: number };
+
+// mouseCell is the cell under a point px, py pixels from the screen's top left, in cells of cellW×cellH on a screen of
+// cols×rows; a point past an edge is the edge's cell (a drag or a release outside the screen, as a terminal reports
+// it).
+export function mouseCell(px: number, py: number, cellW: number, cellH: number, cols: number, rows: number): Cell {
+  const clamp = (v: number, n: number) => Math.min(n, Math.max(1, v));
+  return { col: clamp(Math.floor(px / cellW) + 1, cols), row: clamp(Math.floor(py / cellH) + 1, rows) };
+}
+
+// mouseButton is a mouse event's button as a terminal reports it (0 left, 1 middle, 2 right), null for any other.
+export function mouseButton(button: number): number | null {
+  return button >= 0 && button <= 2 ? button : null;
+}
+
+// mouseFrame is what the view sends for a mouse event on a cell (a text message): obor web hands it to the pane's
+// program where the program asked for mouse reports, and drops it elsewhere.
+export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell): string {
+  return JSON.stringify({ type: "mouse", button, action, col: at.col, row: at.row });
 }

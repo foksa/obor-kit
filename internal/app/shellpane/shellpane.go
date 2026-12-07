@@ -78,6 +78,37 @@ func Wheel(lines, rows int) string {
 	return strings.Repeat("\x1b[<"+button+";1;"+fmt.Sprint(max(1, rows/2))+"M", n)
 }
 
+// MouseModeOf is the mouse reports a program takes by the DEC private modes it set (on): SGR's (1006) with normal
+// (1000), button-event (1002) or any-event (1003) tracking, and motion with the last two.
+func MouseModeOf(on func(mode int) bool) port.MouseMode {
+	motion := on(1002) || on(1003)
+	return port.MouseMode{On: on(1006) && (on(1000) || motion), Motion: on(1006) && motion}
+}
+
+// MouseReports is the SGR mouse reports a terminal emulator sends for evs to a program that takes m: CSI < b ; col ;
+// row M for a press (b the button) or a motion (b the button + 32), m for a release; a motion only with m.Motion, and
+// nothing without m.On.
+func MouseReports(evs []port.MouseEvent, m port.MouseMode) string {
+	if !m.On {
+		return ""
+	}
+	var b strings.Builder
+	for _, e := range evs {
+		if e.Motion && !m.Motion {
+			continue
+		}
+		button, final := e.Button, "m"
+		if e.Motion {
+			button += 32
+		}
+		if e.Press || e.Motion {
+			final = "M"
+		}
+		fmt.Fprintf(&b, "\x1b[<%d;%d;%d%s", button, e.Col, e.Row, final)
+	}
+	return b.String()
+}
+
 // Look is a pane as a start reads it: the pane as the terminal reports it (Group not set), whether its shell is up
 // (something holds its foreground), the program other than the pane's shell that holds the foreground ("" at the
 // shell), and whether the pane's status is a program's report that counts (hc: a status; Rex: a root record whose

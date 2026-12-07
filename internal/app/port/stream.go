@@ -50,6 +50,26 @@ type PaneScroller interface {
 // ScrollBottom is Scroll's lines that bring the pane's view back to the bottom: the live screen.
 const ScrollBottom = 0
 
+// PaneMouser is a terminal's way to hand the mouse to a pane's program, for obor web's terminal view, as a terminal
+// emulator does: Mouse reads which mouse reports the program asked for (MouseMode) and, where it asked for them, sends
+// it evs as SGR mouse reports (shellpane.MouseReports: a motion only where it asked for motion), in one write. A
+// program that asked for none gets nothing; evs empty reads the mode alone. A pane that is gone is NotFound.
+type PaneMouser interface {
+	Mouse(ctx context.Context, pane string, evs []MouseEvent) (MouseMode, error)
+}
+
+// MouseEvent is one mouse event on a pane's cell (Col, Row: 1-based): Button 0 (left), 1 (middle) or 2 (right)
+// pressed (Press), released, or moved while held (Motion).
+type MouseEvent struct {
+	Button        int
+	Press, Motion bool
+	Col, Row      int
+}
+
+// MouseMode is which mouse reports a pane's program takes: On, SGR mouse reports of presses and releases; Motion,
+// moves with a button held too.
+type MouseMode struct{ On, Motion bool }
+
 // ScrollWatcher is a PaneScroller that says where the pane's view is: WatchScroll sends how many rows above the bottom
 // it shows now (0: the live screen), then each change the terminal reports (herdr's for a scroll in its own window;
 // none for a Scroll, whose answer says it), until ctx ends or the watch is lost (the channel then closes). A program
