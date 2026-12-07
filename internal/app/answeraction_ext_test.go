@@ -347,43 +347,24 @@ func pressAfter(r *loopRig, sends int, frame testkit.Frame) {
 	})
 }
 
-// A press in the terminal between two of the walk's keys ends it partial, the second key never sent: the form's walk
-// (the owner ticks Apple after the colour's digit went in) and an action's (the owner moves the cursor back up after
-// submit's Down) alike.
+// A press in the terminal between two of the walk's keys ends it partial, the second key never sent: the owner moves
+// the cursor back up after submit's Down.
 func TestAnswerPressBetweenKeysIsPartial(t *testing.T) {
 	t.Parallel()
-	t.Run("form", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := questionRig(t, "claude", colourFruits("toolu_q"), claudeWalk(t)...)
-			pressBetween(r, probeFrame(t, "claude-keys-2-1.txt", ""))
-			const want = "PARTIAL pj-rev (question toolu_q): not all answers went in: action 2 (1) at question 2 was " +
-				"not sent: the dialog moved since the screen was read"
-			if reply, err := r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi); err != nil || reply != want {
-				t.Fatalf("answer: %q, %v; want %q", reply, err, want)
-			}
-			if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys 2" {
-				t.Errorf("sent into w1:p6: %q; want the first key alone", s)
-			}
-		})
-	})
-	t.Run("action", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-4-text.txt",
-				"claude-keys-5-down.txt", "claude-keys-6-enter.txt")...)
-			r.waitProven("toolu_q")
-			pressBetween(r, probeFrame(t, "claude-keys-4-text.txt", ""))
-			const want = "PARTIAL pj-rev (submit): submit stopped: action 2 (enter) was not sent: the dialog moved " +
-				"since the screen was read"
-			if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit}); err != nil ||
-				reply != want {
-				t.Fatalf("submit: %q, %v; want %q", reply, err, want)
-			}
-			if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys down" {
-				t.Errorf("sent into w1:p6: %q; want the first key alone", s)
-			}
-		})
+	bubble(t, func(t *testing.T) {
+		r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-4-text.txt",
+			"claude-keys-5-down.txt", "claude-keys-6-enter.txt")...)
+		r.waitProven("toolu_q")
+		pressBetween(r, probeFrame(t, "claude-keys-4-text.txt", ""))
+		const want = "PARTIAL pj-rev (submit): submit stopped: action 2 (enter) was not sent: the dialog moved " +
+			"since the screen was read"
+		if reply, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit}); err != nil ||
+			reply != want {
+			t.Fatalf("submit: %q, %v; want %q", reply, err, want)
+		}
+		if s := strings.Join(r.sentInto("w1:p6"), " | "); s != "keys down" {
+			t.Errorf("sent into w1:p6: %q; want the first key alone", s)
+		}
 	})
 }
 
@@ -400,7 +381,7 @@ func edited(t *testing.T, name, old, new string) testkit.Frame {
 
 // An edit in the terminal between two of the walk's keys ends it partial, the next key never sent, though that key is
 // the one the walk would send anyway: a tick toggled between two Downs of Claude's submit (RV-352's probe), an own text
-// typed between two Downs of next, and the own text's tick taken off between the form's write and its Down.
+// typed between two Downs of next.
 func TestAnswerEditBetweenKeysIsPartial(t *testing.T) {
 	t.Parallel()
 	steps := []string{"claude-act-5-text-text6-enter.txt", "claude-act-6-submit-down.txt",
@@ -431,12 +412,6 @@ func TestAnswerEditBetweenKeysIsPartial(t *testing.T) {
 			return r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionNext})
 		}, "PARTIAL pj-rev (next): next stopped: action 2 (down) was not sent: the dialog moved since the screen was read",
 			"keys down"},
-		{"the form: a tick changed on the second question", claudeWalk, 4, func(t *testing.T) testkit.Frame {
-			return edited(t, "claude-keys-4-text.txt", "❯ 4. [✔] Kiwi", "❯ 4. [ ] Kiwi")
-		}, func(r *loopRig) (string, error) {
-			return r.answerQuestion("q1", "pj-rev", "toolu_q", greenApplesCherriesKiwi)
-		}, "PARTIAL pj-rev (question toolu_q): not all answers went in: action 5 (down) at question 2 was not sent: the " +
-			"dialog moved since the screen was read", "keys 2 | keys 1 | keys 3 | write Kiwi"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()

@@ -336,10 +336,10 @@ func TestStreamDialogFromThePollsScreen(t *testing.T) {
 }
 
 // TestStreamQuestionFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr), whose question
-// serve holds (the probe's two questions), takes start from each poll's own screen read: the terminal's frames
+// serve holds (the probe's two questions), carries it from each poll's own screen read: the terminal's frames
 // alternate between the first question open and the multi-select tab after the colour was chosen, and each poll's
-// status has the question (both own answers offered to the lead on herdr) with start exactly when the screen event
-// that follows it is the first question; the list row of the same read has none.
+// status has the question (its id and its questions: header, text, options, multi; no start, no own) on both; the
+// list row of the same read has none.
 func TestStreamQuestionFromThePollsScreen(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -363,12 +363,10 @@ func TestStreamQuestionFromThePollsScreen(t *testing.T) {
 		{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
 			Options: []wire.QuestionOption{{Label: "Apple", Description: "Apple"}, {Label: "Banana", Description: "Banana"}, {Label: "Cherry", Description: "Cherry"}}},
 	}}
-	want := &RowQuestion{ID: "toolu_01", Start: true, Questions: []RowQuestionItem{
-		{Header: "Colour", Question: held.Questions[0].Question, Options: held.Questions[0].Options, Own: true},
-		{Header: "Fruits", Question: held.Questions[1].Question, Options: held.Questions[1].Options, Multi: true, Own: true},
+	want := &RowQuestion{ID: "toolu_01", Questions: []RowQuestionItem{
+		{Header: "Colour", Question: held.Questions[0].Question, Options: held.Questions[0].Options},
+		{Header: "Fruits", Question: held.Questions[1].Question, Options: held.Questions[1].Options, Multi: true},
 	}}
-	aside := *want
-	aside.Start = false
 	v := leadAt(lead)("blocked", "")
 	v.Agents[0].Question = held
 	v.Serve = view.Serve{Up: true, Project: true}
@@ -397,12 +395,27 @@ func TestStreamQuestionFromThePollsScreen(t *testing.T) {
 		}
 		row, first := statusRow(t, st), screenText(t, sc).Text == frames[0]
 		seen[first] = true
-		switch {
-		case first && !reflect.DeepEqual(row.Question, want):
-			t.Errorf("poll %d, the first question's frame: status question %+v, want %+v", poll, row.Question, want)
-		case !first && !reflect.DeepEqual(row.Question, &aside):
-			t.Errorf("poll %d, the multi-select's frame: status question %+v, want %+v (not at its start)", poll,
-				row.Question, &aside)
+		if !reflect.DeepEqual(row.Question, want) {
+			t.Errorf("poll %d (first frame %v): status question %+v, want %+v", poll, first, row.Question, want)
+		}
+		var raw struct {
+			Question struct {
+				Questions []map[string]any `json:"questions"`
+			} `json:"question"`
+		}
+		var keys struct {
+			Question map[string]any `json:"question"`
+		}
+		if json.Unmarshal(st.data, &raw) != nil || json.Unmarshal(st.data, &keys) != nil {
+			t.Fatalf("poll %d: status data %s", poll, st.data)
+		}
+		if got := jsonKeys(keys.Question); !slices.Equal(got, []string{"id", "questions"}) {
+			t.Errorf("poll %d: the question's keys %v, want id and questions (no start)", poll, got)
+		}
+		for i, item := range raw.Question.Questions {
+			if got := jsonKeys(item); !slices.Equal(got, []string{"header", "multi", "options", "question"}) {
+				t.Errorf("poll %d: question %d's keys %v, want header, multi, options, question (no own)", poll, i+1, got)
+			}
 		}
 	}
 	if !seen[true] || !seen[false] {
@@ -411,13 +424,12 @@ func TestStreamQuestionFromThePollsScreen(t *testing.T) {
 }
 
 // TestQuestionOfPerCapture: the row of the lead's blocked Claude pane carries the question serve holds while the
-// screen (Claude's probe captures) shows one of its questions or its last step, with start only at the dialog's start:
-// the first question untouched; a tick, an own text typed, a question answered in the terminal (its tab's `☒`, the next
-// question shown) and the Review step carry it held (start false). The Review step carries it only when its lines name
-// the record's question texts (Claude's) or serve proved one of its question steps on the screen in this blocked spell
-// (OpenCode's Submit page lists no texts). Another dialog on the screen (a permission), a stale record (the screen shows
-// another question), Claude's Review of another record's texts, OpenCode's Submit page with no proof, no record, and a
-// pane not blocked carry none.
+// screen (Claude's probe captures) shows one of its questions or its last step: the first question untouched, a tick,
+// an own text typed, a question answered in the terminal (its tab's `☒`, the next question shown) and the Review step
+// alike. The Review step carries it only when its lines name the record's question texts (Claude's) or serve proved one
+// of its question steps on the screen in this blocked spell (OpenCode's Submit page lists no texts). Another dialog on
+// the screen (a permission), a stale record (the screen shows another question), Claude's Review of another record's
+// texts, OpenCode's Submit page with no proof, no record, a pane not blocked and a failed screen read carry none.
 func TestQuestionOfPerCapture(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -449,44 +461,46 @@ func TestQuestionOfPerCapture(t *testing.T) {
 	herbs := wire.QuestionItem{Header: "Herbs", Question: "Which herbs do you grow?", Multi: true,
 		Options: []wire.QuestionOption{{Label: "Mint"}, {Label: "Sage"}}}
 	other := &wire.Question{ID: "toolu_other", Questions: []wire.QuestionItem{tea, herbs}}
+	failed := errors.New("no screen")
 	for _, c := range []struct {
 		name, status, screen string
 		held                 *wire.Question
 		kind                 string // the pane's kind ("": claude)
 		proven               bool   // serve's QuestionShown
-		want, start          bool
+		err                  error  // the screen read's
+		want                 bool
 	}{
-		{"at its start", "blocked", capture("claude-keys-0-open.txt"), both, "", false, true, true},
-		{"a tick", "blocked", capture("claude-multione-1-1.txt"), multi, "", false, true, false},
-		{"an own text typed", "blocked", capture("claude-digitone-1-text.txt"), one, "", false, true, false},
-		{"a question answered (☒), the next shown", "blocked", capture("claude-keys-1-2.txt"), both, "", false, true, false},
-		{"its last step", "blocked", capture("claude-keys-6-enter.txt"), both, "", false, true, false},
-		{"another record's last step", "blocked", capture("claude-keys-6-enter.txt"), other, "", false, false, false},
-		{"OpenCode's last step, proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", true, true,
+		{"at its start", "blocked", capture("claude-keys-0-open.txt"), both, "", false, nil, true},
+		{"a tick", "blocked", capture("claude-multione-1-1.txt"), multi, "", false, nil, true},
+		{"an own text typed", "blocked", capture("claude-digitone-1-text.txt"), one, "", false, nil, true},
+		{"a question answered (☒), the next shown", "blocked", capture("claude-keys-1-2.txt"), both, "", false, nil, true},
+		{"its last step", "blocked", capture("claude-keys-6-enter.txt"), both, "", false, nil, true},
+		{"another record's last step", "blocked", capture("claude-keys-6-enter.txt"), other, "", false, nil, false},
+		{"OpenCode's last step, proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", true, nil, true},
+		{"OpenCode's last step, not proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", false, nil,
 			false},
-		{"OpenCode's last step, not proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", false,
-			false, false},
 		{"another dialog", "blocked", frame(filepath.Join("web", "src", "lib", "testdata", "dialogs"),
-			"claude-herdr-permission.txt"), both, "", false, false, false},
-		{"a stale record", "blocked", capture("claude-keys-0-open.txt"), multi, "", false, false, false},
-		{"no record", "blocked", capture("claude-keys-0-open.txt"), nil, "", false, false, false},
-		{"not blocked", "working", capture("claude-keys-0-open.txt"), both, "", false, false, false},
+			"claude-herdr-permission.txt"), both, "", false, nil, false},
+		{"a stale record", "blocked", capture("claude-keys-0-open.txt"), multi, "", false, nil, false},
+		{"no record", "blocked", capture("claude-keys-0-open.txt"), nil, "", false, nil, false},
+		{"not blocked", "working", capture("claude-keys-0-open.txt"), both, "", false, nil, false},
+		{"a failed screen read", "blocked", capture("claude-keys-0-open.txt"), both, "", false, failed, false},
 	} {
 		v := leadAt(lead)(c.status, "")
 		v.Agents[0].Question, v.Agents[0].QuestionShown = c.held, c.proven
 		if c.kind != "" {
 			v.Agents[0].Agent = c.kind
 		}
-		screen := func() (string, error) { return c.screen, nil }
-		got := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, screen)
+		screen := func() (string, error) { return c.screen, c.err }
+		got := questionOf(view.Rows{Project: v, Config: cfg}, lead, screen)
 		switch {
 		case !c.want && got != nil:
 			t.Errorf("%s: question %+v, want none", c.name, got)
 		case c.want && got == nil:
 			t.Errorf("%s: no question, want %s", c.name, c.held.ID)
-		case c.want && (got.ID != c.held.ID || got.Start != c.start || len(got.Questions) != len(c.held.Questions)):
-			t.Errorf("%s: question %s start %v with %d questions, want %s start %v with %d", c.name, got.ID, got.Start,
-				len(got.Questions), c.held.ID, c.start, len(c.held.Questions))
+		case c.want && (got.ID != c.held.ID || len(got.Questions) != len(c.held.Questions)):
+			t.Errorf("%s: question %s with %d questions, want %s with %d", c.name, got.ID, len(got.Questions),
+				c.held.ID, len(c.held.Questions))
 		}
 	}
 }
@@ -495,8 +509,8 @@ func TestQuestionOfPerCapture(t *testing.T) {
 // and the last one shown (no record places it at step 1 with no tabs), the same last step with the record; OpenCode's
 // question with custom answers off (its last option drawn where the free row would be) read with its record (no own
 // answer) lists that option as a choice and offers no text, a two-question call's multi-select alike (Cherry a ticked
-// choice), and the row's form carries the question at its start with no own answer to any question; read with no record
-// it keeps the reader's free row and offers no choose to its digit.
+// choice), and the row carries the question with its two questions; read with no record it keeps the reader's free row
+// and offers no choose to its digit.
 func TestDialogReadConstructedCases(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -567,10 +581,10 @@ func TestDialogReadConstructedCases(t *testing.T) {
 	}
 	v := leadAt(lead)("blocked", "")
 	v.Agents[0].Agent, v.Agents[0].Question, v.Agents[0].QuestionShown = "opencode", bothOff, true
-	form := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead,
+	row := questionOf(view.Rows{Project: v, Config: cfg}, lead,
 		func() (string, error) { return ownOffOf("opencode-act-0-open.txt"), nil })
-	if form == nil || !form.Start || len(form.Questions) != 2 || form.Questions[0].Own || form.Questions[1].Own {
-		t.Errorf("OpenCode custom answers off, the form: %+v; want the two questions at the start, no own answer", form)
+	if row == nil || row.ID != bothOff.ID || len(row.Questions) != 2 {
+		t.Errorf("OpenCode custom answers off, the row: %+v; want its question with the two questions", row)
 	}
 }
 
@@ -633,68 +647,6 @@ func TestAgentRowAsked(t *testing.T) {
 	if rows := agentRows(view.Rows{Project: v, Config: p.Cfg()}, time.Now().Unix()); len(rows) != 1 ||
 		!reflect.DeepEqual(rows[0].Asked, end) {
 		t.Errorf("rows %+v, want the lead's with asked %+v", rows, end)
-	}
-}
-
-// TestQuestionOwn: the question a blocked Claude agent's row carries at its first question's frame offers an own answer
-// to each question for the lead on herdr; to none for a lane worker (keys only); on hc (text only with Enter) to the
-// single choice but not to the multi-select (Claude types its own text there without Enter). No question held, or a
-// failed screen read, is none.
-func TestQuestionOwn(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg := p.Cfg()
-	lead, worker := cfg.AgentName("lead", ""), cfg.AgentName("worker", "L-01")
-	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", "claude-keys-0-open.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	screen := func() (string, error) { return string(b), nil }
-	held := &wire.Question{ID: "toolu_01", Questions: []wire.QuestionItem{
-		{Question: "Which colour do you prefer?", Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}},
-		{Question: "Which fruits do you like?", Multi: true,
-			Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}},
-	}}
-	own := func(q *RowQuestion) []bool {
-		if q == nil {
-			return nil
-		}
-		out := []bool{}
-		for _, item := range q.Questions {
-			out = append(out, item.Own)
-		}
-		return out
-	}
-	p.Write(".obor/state/terminal-kind", "hc\n")
-	hc := p.Cfg()
-	if hc.TerminalKind() != "hc" || cfg.TerminalKind() != "herdr" {
-		t.Fatalf("precondition: one config on hc, one on herdr: %s, %s", hc.TerminalKind(), cfg.TerminalKind())
-	}
-	for _, c := range []struct {
-		name, agent, class string
-		v                  func(status, note string) view.Project
-		cfg                *config.Config
-		want               []bool
-	}{
-		{"the lead on herdr", lead, wire.RoleLead, leadAt(lead), cfg, []bool{true, true}},
-		{"a lane worker", worker, wire.RoleWorker, workerAt(worker), cfg, []bool{false, false}},
-		{"the lead on hc", lead, wire.RoleLead, leadAt(lead), hc, []bool{true, false}},
-	} {
-		v := c.v("blocked", "")
-		v.Agents[0].Question = held
-		if got := own(questionOf(view.Rows{Project: v, Config: c.cfg}, c.agent, c.class, screen)); !slices.Equal(got, c.want) {
-			t.Errorf("%s: own %v, want %v", c.name, got, c.want)
-		}
-	}
-	v := leadAt(lead)("blocked", "")
-	if q := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, screen); q != nil {
-		t.Errorf("no question held: %+v, want none", q)
-	}
-	v.Agents[0].Question = held
-	failed := func() (string, error) { return "", errors.New("no screen") }
-	if q := questionOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, failed); q != nil {
-		t.Errorf("a failed screen read: %+v, want none", q)
 	}
 }
 

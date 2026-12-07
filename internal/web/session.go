@@ -397,8 +397,8 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 						return answerRows(sc.Text), err
 					}
 					row.Dialog = dialogOf(read, row.Name, row.Role, row.Status, row.Note, answerScreen)
-					// serve's question, when the same frame shows one of its questions (start: its first, untouched)
-					row.Question = questionOf(read, row.Name, row.Role, answerScreen)
+					// serve's question, when the same frame shows one of its questions
+					row.Question = questionOf(read, row.Name, answerScreen)
 				}
 				if b, e := json.Marshal(row); e == nil && (string(b) != lastStatus || !sentStatus) {
 					if !writeEvent(w, fl, "status", row) {

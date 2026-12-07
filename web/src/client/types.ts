@@ -699,21 +699,19 @@ export interface AgentRow {
 }
 
 // RowQuestion is a blocked agent's question for the Answer panel: the CLI's call id (the panel's key, and the match
-// for asked) and its questions in the dialog's order. start is serve's; the page does not read it.
+// for asked) and its questions in the dialog's order.
 export interface RowQuestion {
   id: string;
-  start?: boolean;
   questions: RowQuestionItem[];
 }
 
 // RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options and whether several
-// may be chosen (multi; the panel takes the read's). own is serve's; the page does not read it.
+// may be chosen (multi; the panel takes the read's).
 export interface RowQuestionItem {
   header: string;
   question: string;
   options: QuestionOption[];
   multi: boolean;
-  own?: boolean;
 }
 
 // RowDialog is a blocked agent's dialog: its type as the terminal's note names it, else as the kind's rule finds it on

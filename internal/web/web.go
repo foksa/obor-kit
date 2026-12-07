@@ -122,7 +122,7 @@ var errServeDown = errors.New("obor serve is not running")
 
 // callWait bounds a POST's request to serve: 12 s; an owner prompt's own deadline, above every terminal's send bound;
 // a start's wire.StartDeadline, the deadline wire gives the call too (past serve's own minute on a request's effect);
-// an answer's past wire.AnswerWalkBound, so a question's walk that runs to its bound still answers (and under the
+// an answer's past wire.AnswerWalkBound, so an action's walk that runs to its bound still answers (and under the
 // socket's own 15 s for the verb).
 func callWait(c wire.Req) time.Duration {
 	switch c.(type) {

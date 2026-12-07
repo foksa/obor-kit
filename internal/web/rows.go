@@ -55,27 +55,21 @@ type AgentRow struct {
 	Asked *wire.QuestionEnd `json:"asked,omitempty"`
 }
 
-// RowQuestion is a blocked agent's question for the page's form: the CLI's call id, whether the screen shows the dialog
-// at its start (start: its first question untouched, agents.QuestionAgrees; the form answers only from there) and its
-// questions in the dialog's order.
+// RowQuestion is a blocked agent's question for the page's Answer panel: the CLI's call id (the panel's key, and the
+// match for the row's asked) and its questions in the dialog's order (their texts and the options' descriptions, which
+// the dialog's read does not carry).
 type RowQuestion struct {
 	ID        string            `json:"id"`
-	Start     bool              `json:"start"`
 	Questions []RowQuestionItem `json:"questions"`
 }
 
 // RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options (label and
-// description, "" for agy), whether several may be chosen (multi) and whether an own answer can be sent to it (own:
-// never to a question that allows none, wire.QuestionItem.NoOwn; by wire.OwnAnswer never to a lane worker, which takes
-// keys only, nor where the walk cannot type the kind's own text: a
-// multi-select whose own text goes in without Enter on a terminal that types text only with Enter, or one before the
-// last question where Enter in a multi-select submits the whole dialog).
+// description, "" for agy) and whether several may be chosen (multi).
 type RowQuestionItem struct {
 	Header   string                `json:"header"`
 	Question string                `json:"question"`
 	Options  []wire.QuestionOption `json:"options"`
 	Multi    bool                  `json:"multi"`
-	Own      bool                  `json:"own"`
 }
 
 // RowDialog is a blocked agent's dialog by serve's answer rule (wire.DialogAnswer): its type as the terminal's note
@@ -255,8 +249,8 @@ func dialogOf(read view.Rows, agent, class, status, note string, screen func() (
 // its exits, those of them that end the dialog (closing) and each step's answered state, by k's question facts, with the
 // question serve holds for agent when it holds one (its words while the screen shows one of its questions or its last
 // step; serve's answer record, wire.AgentStatus.QuestionAnswered, where the screen tells nothing), and an own answer
-// as the row's role class and the project's terminal allow one (wire.OwnAnswer, read as at the last question: the key
-// rule keeps a text off a multi-select before it).
+// as the row's role class and the project's terminal allow one (wire.OwnAnswer; the key rule keeps a text off a
+// multi-select before the last question).
 func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (string, error)) *agents.DialogRead {
 	text, err := screen()
 	if err != nil {
@@ -273,7 +267,7 @@ func readOf(read view.Rows, agent, class string, k agents.Kind, screen func() (s
 		}
 	}
 	facts := k.Caps().Dialog.Question
-	r := agents.QuestionRead(facts, seen, asked, wire.OwnAnswer(class, facts, seen.Multi, true, enterOnlyOf(read)))
+	r := agents.QuestionRead(facts, seen, asked, wire.OwnAnswer(class, facts, seen.Multi, enterOnlyOf(read)))
 	return &r
 }
 
@@ -293,10 +287,8 @@ func enterOnlyOf(read view.Rows) bool {
 // only then, nil: none is read) as one of its questions (agents.QuestionShown), or as its last step when that step's
 // review lines name its question texts (agents.ReviewNames) or serve proved one of its question steps on the screen
 // while the pane is blocked this time (wire.AgentStatus.QuestionShown): a read that shows another dialog, none, or a
-// last step nothing ties to it carries no question (a stale record stays off the page). Start is that same read showing
-// its first question untouched (agents.QuestionAgrees); each question's own answer by the row's role class, the kind's
-// question facts and the project's terminal (RowQuestionItem.Own).
-func questionOf(read view.Rows, agent, class string, screen func() (string, error)) *RowQuestion {
+// last step nothing ties to it carries no question (a stale record stays off the page).
+func questionOf(read view.Rows, agent string, screen func() (string, error)) *RowQuestion {
 	var held *wire.Question
 	proven := false
 	for _, a := range read.Project.Agents {
@@ -318,14 +310,10 @@ func questionOf(read view.Rows, agent, class string, screen func() (string, erro
 	if !ok || at < 0 || at == len(asked) && !proven && !agents.ReviewNames(seen, asked) {
 		return nil
 	}
-	enterOnly := enterOnlyOf(read)
-	facts := k.Caps().Dialog.Question
-	row := &RowQuestion{ID: held.ID, Start: agents.QuestionAgrees(seen, held.Asked()),
-		Questions: make([]RowQuestionItem, 0, len(held.Questions))}
-	for i, q := range held.Questions {
+	row := &RowQuestion{ID: held.ID, Questions: make([]RowQuestionItem, 0, len(held.Questions))}
+	for _, q := range held.Questions {
 		row.Questions = append(row.Questions, RowQuestionItem{Header: q.Header, Question: q.Question,
-			Options: q.Options, Multi: q.Multi,
-			Own: !q.NoOwn && wire.OwnAnswer(class, facts, q.Multi, i == len(held.Questions)-1, enterOnly)})
+			Options: q.Options, Multi: q.Multi})
 	}
 	return row
 }
