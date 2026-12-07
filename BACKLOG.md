@@ -33,6 +33,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1); ghostty-web as one lazy chunk (the
   inlined bundle grows every page load from 231 KB to 418 KB gzip).
 
+- **After the owner's terminal decision** (keys face stays or goes): `docs/research/answer-deep-dive-verdict.md` (c)
+  T1 tasks C-F if it stays, the T2 deletion wave if it goes (and the question whether `obor answer` stays CLI-only).
+
 ## Owner decisions pending
 ## Later candidates
 - Lanes keep a stale `web/node_modules` after a web dependency change (ghostty-web, 12-07: T-1951 could not build
