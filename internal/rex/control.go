@@ -255,7 +255,8 @@ type pastePayload struct {
 
 // keyNames is obor's key names (port.Keys) as Rex's key binding syntax; any other (a digit, a kind's own key) is
 // passed as it is.
-var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "escape", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u"}
+var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "escape", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u",
+	port.KeyNewline: "ctrl+j"}
 
 // rexKeys is keys in Rex's names.
 func rexKeys(keys []string) []string {

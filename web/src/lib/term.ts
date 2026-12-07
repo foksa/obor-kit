@@ -1,5 +1,6 @@
 // The terminal view's pure parts: the WebSocket of an agent's pane (obor web's /api/v1/agent/term), what its messages
-// do to the terminal, a paste's framing, and the key bar's keys as the bytes a terminal sends for them.
+// do to the terminal, a paste's framing, Shift+Enter's message, the cursor kept in view, and the key bar's keys as the
+// bytes a terminal sends for them.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -109,14 +110,30 @@ export class Fitter {
   }
 }
 
-// Key is a key bar's button: its label and the bytes a terminal sends for it.
-export interface Key {
-  label: string;
-  name: string; // its accessible name
-  bytes: string;
+// newlineFrame is what the view sends for Shift+Enter (a text message): a new line in the agent's input that sends
+// nothing. A terminal's Enter, shifted or not, is a CR (a submit) in the legacy keyboard mode, so obor web types
+// the key each terminal maps a new line to instead.
+export const newlineFrame = JSON.stringify({ type: "newline" });
+
+// isNewline is a keydown that is Shift+Enter (no other modifier).
+export function isNewline(e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+  return e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
 }
 
-// keyBar is the touch screen's key bar: the arrows, Tab, Enter, Esc, the digits 1-9, Space and Ctrl-C.
+// cursorScroll is the box's scrollTop that shows the cursor's row (rowTop, rowH px down the terminal) in a box of viewH
+// px scrolled to top: top itself when the row is in view, else the least scroll that brings it in.
+export function cursorScroll(top: number, viewH: number, rowTop: number, rowH: number): number {
+  if (rowTop < top) return rowTop;
+  if (rowTop + rowH > top + viewH) return Math.max(0, rowTop + rowH - viewH);
+  return top;
+}
+
+// Key is a key bar's button: its label, and the bytes a terminal sends for it or the text message the view sends
+// (frame: the newline key).
+export type Key = { label: string; name: string } & ({ bytes: string } | { frame: string });
+
+// keyBar is the touch screen's key bar: the arrows, Tab, Enter, a new line (as Shift+Enter), Esc, the digits 1-9,
+// Space and Ctrl-C.
 export const keyBar: Key[] = [
   { label: "↑", name: "Up", bytes: "\x1b[A" },
   { label: "↓", name: "Down", bytes: "\x1b[B" },
@@ -124,6 +141,7 @@ export const keyBar: Key[] = [
   { label: "→", name: "Right", bytes: "\x1b[C" },
   { label: "Tab", name: "Tab", bytes: "\t" },
   { label: "Enter", name: "Enter", bytes: "\r" },
+  { label: "⏎ newline", name: "Newline", frame: newlineFrame },
   { label: "Esc", name: "Esc", bytes: "\x1b" },
   ...["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => ({ label: d, name: d, bytes: d })),
   { label: "Space", name: "Space", bytes: " " },

@@ -154,6 +154,10 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		fitWeb("rex", l.main, cl, cl, control, pane)
 		return
 	}
+	if newlineProbe() {
+		nlShell(control, "rex", pane)
+		return
+	}
 
 	where1 := at("internal/rex/control.go", "func (cl *Client) Start") + ", internal/app/shellpane (Start), " + rexPlan
 	t0 := time.Now()

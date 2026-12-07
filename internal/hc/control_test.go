@@ -112,13 +112,13 @@ func TestWrite(t *testing.T) {
 	}
 }
 
-// SendKeys sends hc's names: obor's mapped, others lowercased (hc reads names without case: no key depends on it).
+// SendKeys sends hc's names: obor's mapped (newline as ctrl+j), others lowercased (hc reads names without case: no key depends on it).
 func TestSendKeysNames(t *testing.T) {
 	core := shellCore()
-	if err := core.Client().SendKeys(ctx, "t1", port.KeyEsc, port.KeyCtrlU, "1", "Enter"); err != nil {
+	if err := core.Client().SendKeys(ctx, "t1", port.KeyEsc, port.KeyCtrlU, port.KeyNewline, "1", "Enter"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := core.Keys("t1"), []string{"esc", "ctrl+u", "1", "enter"}; !slices.Equal(got, want) {
+	if got, want := core.Keys("t1"), []string{"esc", "ctrl+u", "ctrl+j", "1", "enter"}; !slices.Equal(got, want) {
 		t.Errorf("keys %q, want %q", got, want)
 	}
 }

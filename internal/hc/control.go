@@ -63,7 +63,8 @@ func (cl *Client) Write(ctx context.Context, pane, text string, submit bool) err
 }
 
 // keyNames is obor's key names (port.Keys) as hc's.
-var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "esc", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u"}
+var keyNames = map[string]string{port.KeyEnter: "enter", port.KeyEsc: "esc", port.KeyCtrlC: "ctrl+c", port.KeyCtrlU: "ctrl+u",
+	port.KeyNewline: "ctrl+j"}
 
 // hcKeys is keys in hc's names: obor's names mapped (keyNames), any other (a digit, a kind's own key) lowercased. hc
 // reads a key name without its case (`L` presses l), so no key is told from another by case.

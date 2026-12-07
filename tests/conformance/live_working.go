@@ -213,7 +213,7 @@ func liveOnHerdr(kinds []string, turn bool) {
 		case kind == "herdr":
 			report("SKIP", "WW-L1", "herdr is a terminal, not an agent kind: TERMINAL=herdr runs claude, codex, opencode, agy and pi", wwPlan)
 			continue
-		case !turn && !screenProbe() && !reflowProbe() && !fitProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex; the Fit row only the shell
+		case !turn && !screenProbe() && !reflowProbe() && !fitProbe() && !newlineProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex; the Fit and newline rows only the shell
 			report("SKIP", "WW-L1", kind+" on herdr: needs TURN=1 (model calls)", wwPlan)
 			continue
 		}
@@ -287,6 +287,10 @@ func herdrTermKind(l *lab, kind string, turn bool) {
 		hs := &herdr.Socket{Path: l.sock, Timeout: 25 * time.Second}
 		fitShell(ctl, hs, hs, "herdr", rfHerdr(l, pane), pane)
 		fitWeb("herdr", l.main, hs, hs, ctl, pane)
+		return
+	}
+	if newlineProbe() {
+		nlShell(ctl, "herdr", pane)
 		return
 	}
 	p, _, err := startPastDialog(context.Background(), ctl, port.AgentStart{Pane: pane, Label: "cf-l-01", Kind: kind,

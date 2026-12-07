@@ -20,6 +20,10 @@ package web
 // pane alone, whether this view's Fit is on, the size the pane is held at, the toggle's line, and why the Fit ended or
 // was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size and
 // {"type":"unfit"} gives it its size back; the page sends typed bytes as binary messages.
+//
+// Shift+Enter: a terminal emulator's Enter, shifted or not, is a CR in the legacy keyboard mode, a submit. The page
+// sends Shift+Enter (and its key bar's newline key) as the text message {"type":"newline"}, typed as port.KeyNewline:
+// the key each terminal adapter maps to the new line an agent's input takes without sending it.
 
 import (
 	"bytes"
@@ -137,15 +141,21 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				_ = ws.write(wsText, b)
 				return
 			}
-			if f, ok := fitOf(op, msg); ok {
+			f, ctl := ctlOf(op, msg)
+			switch {
+			case ctl && f.Type == "newline":
+				err = tp.Control.SendKeys(ctx, tp.Pane, port.KeyNewline)
+			case ctl:
 				if err := s.termFit(key, v, c, f); err != nil {
 					e := s.fits.state(key, v)
 					e.Why = err.Error()
 					c.sendFit(e)
 				}
 				continue
+			default:
+				err = in.typeMsg(ctx, msg, pasteMax)
 			}
-			if err := in.typeMsg(ctx, msg, pasteMax); err != nil {
+			if err != nil {
 				b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
 				_ = ws.write(wsText, b)
 			}
@@ -258,9 +268,9 @@ func (c *termConn) sendFit(e fitEvent) {
 	_ = c.ws.write(wsText, b)
 }
 
-// fitReq is a page's Fit message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"} gives
-// it its size back.
-type fitReq struct {
+// ctlReq is a page's control message: {"type":"fit","cols":n,"rows":n} holds the pane at that size, {"type":"unfit"}
+// gives it its size back (Fit), {"type":"newline"} types a new line that sends nothing (port.KeyNewline: Shift+Enter).
+type ctlReq struct {
 	Type       string `json:"type"`
 	Cols, Rows int
 }
@@ -268,20 +278,20 @@ type fitReq struct {
 // fitMax is the largest size a Fit asks for, either way.
 const fitMax = 1000
 
-// fitOf is msg as a page's Fit message: a text message that is a fitReq. Typed bytes the page sends as binary; a text
-// message that is no Fit message is typed bytes too.
-func fitOf(op byte, msg []byte) (fitReq, bool) {
-	var f fitReq
+// ctlOf is msg as a page's control message: a text message that is a ctlReq. Typed bytes the page sends as binary; a
+// text message that is no control message is typed bytes too.
+func ctlOf(op byte, msg []byte) (ctlReq, bool) {
+	var f ctlReq
 	if op != wsText || len(msg) == 0 || msg[0] != '{' || json.Unmarshal(msg, &f) != nil {
-		return fitReq{}, false
+		return ctlReq{}, false
 	}
-	return f, f.Type == "fit" || f.Type == "unfit"
+	return f, f.Type == "fit" || f.Type == "unfit" || f.Type == "newline"
 }
 
 // termFit carries out v's Fit message f on its pane: unfit gives the pane its size back, fit holds it at f's size (the
 // pane's size now kept for the release when no Fit holds it yet). A terminal that cannot size one pane alone, or a
 // size out of range, is refused.
-func (s *Server) termFit(key string, v *viewer, c *termConn, f fitReq) error {
+func (s *Server) termFit(key string, v *viewer, c *termConn, f ctlReq) error {
 	if f.Type == "unfit" {
 		return s.fits.unfit(key, v)
 	}

@@ -43,6 +43,21 @@ describe("followViewport", () => {
     expect(vvh(), "the keyboard grew").toBe("380px");
   });
 
+  it("follows the keyboard while an editable element (the Terminal view's terminal) has focus", () => {
+    const { vv, btn } = setup();
+    const term = document.body.appendChild(document.createElement("div"));
+    term.setAttribute("contenteditable", "true");
+    term.tabIndex = 0;
+    vv.height = 800;
+    btn.focus();
+    expect(vvh(), "a button has focus").toBe("");
+    term.focus();
+    expect(document.activeElement).toBe(term);
+    vv.height = 430;
+    vv.dispatchEvent(new Event("resize"));
+    expect(vvh(), "the keyboard opened").toBe("430px");
+  });
+
   it("clears both once focus leaves the box for something else, and on stop", () => {
     const { vv, box, btn } = setup();
     vv.height = 420;

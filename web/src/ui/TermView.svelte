@@ -5,19 +5,22 @@
   // at the terminal's font (the program redraws at it), and again when the box changes (a rotation); off, a lost
   // connection or another view's Fit ends it and the pane gets its size back. Its line says what else a Fit moves in
   // the terminal's own window, or why this terminal cannot. What is typed in it goes to the pane as the bytes a
-  // terminal sends, a paste as one bracketed paste (the pane gets it whole, its newlines no Enter); a toggle shows a key
-  // bar of the keys a phone's keyboard lacks (arrows, Tab, Enter, Esc, digits, Space, Ctrl-C). A lost connection
+  // terminal sends, a paste as one bracketed paste (the pane gets it whole, its newlines no Enter), Shift+Enter as a new
+  // line in the agent's input (never a submit); a toggle shows a key bar of the keys a phone's keyboard lacks (arrows,
+  // Tab, Enter, a new line, Esc, digits, Space, Ctrl-C). A phone's keyboard shrinks the box to the screen above it (the
+  // console follows the visual viewport while the terminal has focus) with the cursor's row in view. A lost connection
   // connects again after a pause and starts with a fresh first paint. ghostty-web loads only when the view opens.
   import { onDestroy, onMount } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
-  import { apply, fitSize, Fitter, framePaste, keyBar, termURL } from "../lib/term";
+  import { apply, cursorScroll, fitSize, Fitter, framePaste, isNewline, keyBar, newlineFrame, termURL } from "../lib/term";
 
   let { project, agent }: { project: string; agent: string } = $props();
 
   type Term = { write(d: string | Uint8Array): void; reset(): void; resize(c: number, r: number): void;
     open(el: HTMLElement): void; focus(): void; dispose(): void; onData(cb: (d: string) => void): unknown;
-    renderer?: { getMetrics(): { width: number; height: number } } };
+    attachCustomKeyEventHandler(h: (e: KeyboardEvent) => boolean): void;
+    renderer?: { getMetrics(): { width: number; height: number } }; buffer?: { active: { cursorY: number } } };
 
   let host: HTMLDivElement;
   let box: HTMLDivElement;
@@ -43,7 +46,7 @@
     if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(data));
   }
 
-  // control sends a Fit message (a text message), while the connection is open
+  // control sends a control message (a text message: Fit, a new line), while the connection is open
   function control(msg: string) {
     if (ws?.readyState === WebSocket.OPEN) ws.send(msg);
   }
@@ -55,6 +58,14 @@
   }
 
   const fitter = new Fitter(control, measure);
+
+  // keepCursor scrolls the box to the cursor's row while the terminal has focus (a phone's keyboard took the room below)
+  function keepCursor() {
+    const m = term?.renderer?.getMetrics();
+    const y = term?.buffer?.active.cursorY;
+    if (!m || y === undefined || !host.contains(document.activeElement)) return;
+    box.scrollTop = cursorScroll(box.scrollTop, box.clientHeight, y * m.height, m.height);
+  }
 
   function toggleFit() {
     if (fitter.on) fitter.stop();
@@ -102,8 +113,10 @@
   }
 
   onMount(async () => {
-    // a rotation or a resize of the box refits a Fit that is on, once the box has settled
+    // a rotation, a resize or a phone's keyboard (the console follows the visual viewport) resizes the box: the cursor's
+    // row stays in view, and a Fit that is on refits once the box has settled, not at each frame of the keyboard
     watch = new ResizeObserver(() => {
+      keepCursor();
       clearTimeout(refitTimer);
       refitTimer = setTimeout(() => fitter.refit(), 150);
     });
@@ -118,6 +131,12 @@
         theme: { background: tok("--sunk"), foreground: tok("--fg"), cursor: tok("--accent") } }) as unknown as Term;
       t.open(host);
       t.onData(send);
+      // Shift+Enter goes as a new line (newlineFrame), taken before ghostty's own handler, which sends it as Enter
+      t.attachCustomKeyEventHandler((e) => {
+        if (!isNewline(e)) return false;
+        control(newlineFrame);
+        return true;
+      });
       // a paste goes framed (framePaste), taken before ghostty's own handler, which frames only in the mode the stream
       // does not carry
       host.addEventListener("paste", (e: ClipboardEvent) => {
@@ -164,7 +183,7 @@
       {#each keyBar as k (k.name)}
         <!-- the pointerdown keeps the focus (and a phone's keyboard) where it is -->
         <Button class="btn sm key" aria-label={k.name} onpointerdown={(e: PointerEvent) => e.preventDefault()}
-          onclick={() => send(k.bytes)}>{k.label}</Button>
+          onclick={() => ("frame" in k ? control(k.frame) : send(k.bytes))}>{k.label}</Button>
       {/each}
     </div>
   {/if}

@@ -1324,11 +1324,11 @@ func TestSocketPaneInput(t *testing.T) {
 	}
 	notFound(t, c.SendKeys(ctx, "w9:x", "esc"), "pane.send_keys", "pane_not_found")
 
-	// obor's key names go out as herdr's; a digit and a key obor has no name for go as they are.
-	if err := c.SendKeys(ctx, "w1:p2", port.KeyEnter, port.KeyEsc, port.KeyCtrlC, port.KeyCtrlU, "2", "f5"); err != nil {
+	// obor's key names go out as herdr's (newline as ctrl+j); a digit and a key obor has no name for go as they are.
+	if err := c.SendKeys(ctx, "w1:p2", port.KeyEnter, port.KeyEsc, port.KeyCtrlC, port.KeyCtrlU, port.KeyNewline, "2", "f5"); err != nil {
 		t.Fatal(err)
 	}
-	if got := lastParams(t, srv, "pane.send_keys"); got != `{"keys":["enter","esc","ctrl+c","ctrl+u","2","f5"],"pane_id":"w1:p2"}` {
+	if got := lastParams(t, srv, "pane.send_keys"); got != `{"keys":["enter","esc","ctrl+c","ctrl+u","ctrl+j","2","f5"],"pane_id":"w1:p2"}` {
 		t.Errorf("pane.send_keys params of obor's key names = %s", got)
 	}
 	// The dialog keys are herdr's own names: they reach the call as they are.
