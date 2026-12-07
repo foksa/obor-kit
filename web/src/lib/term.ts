@@ -2,7 +2,8 @@
 // do to the terminal and which end waits for the agent's row, a paste's framing, Shift+Enter's message, Fit's size and
 // its toggle across reconnects, the cursor kept in view, the key bar's keys and a soft keyboard's edits as the bytes a
 // terminal sends for them, the link under a tap or a click, a wheel or a drag as the scroll the view asks the terminal
-// for, a click or a tap as the mouse message the view sends, and the terminal's cells read once per drawn frame.
+// for, a click or a tap (and a wheel over a program that takes the mouse) as the mouse message the view sends, and
+// the terminal's cells read once per drawn frame.
 
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
@@ -208,6 +209,15 @@ export function isNewline(e: { key: string; shiftKey: boolean; ctrlKey: boolean;
   return e.key === "Enter" && e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey;
 }
 
+// ctrlV is the byte a terminal sends for Ctrl+V. isCtrlV is a keydown that is Ctrl+V alone (by its key's place, so on
+// any layout): ghostty-web leaves it to the browser as a paste, which a Mac's browser never makes of Ctrl+V (⌘V is
+// its paste), so the view sends the byte itself, as ghostty does; a program reads its own clipboard on it (Claude
+// Code an image). Ctrl+Shift+V stays the browser's paste.
+export const ctrlV = "\x16";
+export function isCtrlV(e: { code: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
+  return e.code === "KeyV" && e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey;
+}
+
 // softInput is the bytes a terminal sends for an edit a phone's soft keyboard makes in the terminal's input box (a
 // beforeinput event's inputType and data), null for one the terminal takes another way. A soft keyboard sends no key
 // event per letter (or one with keyCode 229, which the terminal skips): its text, Return and Backspace arrive as
@@ -369,7 +379,8 @@ export const scrollEvery = 50, flingSteps = 10, flingDecay = 0.85;
 // or a finger fires an event per frame, each a round trip to the terminal otherwise): the first rows go at once, the
 // rest of the interval's at its end. While the socket has not sent what it holds (busy: a slow link), the rows wait in
 // the one unsent step and go together once it has: a drag never queues more than one step. fling continues a drag
-// released at speed with a few decaying steps; a touch (stopFling) or stop ends it.
+// released at speed with a few decaying steps; a touch (stopFling) or stop ends it. frame is the message of a step's
+// rows (scrollFrame; the wheel over a program that takes the mouse: its wheelFrame).
 export class Scroller {
   private rows = 0;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -380,6 +391,7 @@ export class Scroller {
     private every = scrollEvery,
     private now = () => Date.now(),
     private busy = () => false,
+    private frame: (lines: number) => string = scrollFrame,
   ) {}
 
   add(lines: number): void {
@@ -405,7 +417,7 @@ export class Scroller {
     this.last = this.now();
     const n = this.rows;
     this.rows = 0;
-    this.send(scrollFrame(n));
+    this.send(this.frame(n));
   }
 
   // fling continues the scroll at speed rows per ms (the finger's at its release, flingSpeed): a step every "every"
@@ -469,8 +481,22 @@ export function mouseButton(button: number): number | null {
   return button >= 0 && button <= 2 ? button : null;
 }
 
-// mouseFrame is what the view sends for a mouse event on a cell (a text message): obor web hands it to the pane's
-// program where the program asked for mouse reports, and drops it elsewhere.
-export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell): string {
-  return JSON.stringify({ type: "mouse", button, action, col: at.col, row: at.row });
+// Mods are the modifiers a terminal's mouse report carries (Shift is the view's own: it keeps the view's selection).
+export type Mods = { altKey: boolean; ctrlKey: boolean };
+
+// modsOf is the modifiers of a mouse or wheel event, only those held (none: an empty object).
+function modsOf(m?: Mods): { alt?: true; ctrl?: true } {
+  return { ...(m?.altKey ? { alt: true } : {}), ...(m?.ctrlKey ? { ctrl: true } : {}) };
+}
+
+// mouseFrame is what the view sends for a mouse event on a cell with the modifiers held (a text message): obor web
+// hands it to the pane's program where the program asked for mouse reports, and drops it elsewhere.
+export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell, mods?: Mods): string {
+  return JSON.stringify({ type: "mouse", button, action, col: at.col, row: at.row, ...modsOf(mods) });
+}
+
+// wheelFrame is what the view sends for a wheel of lines rows (up: negative) over a cell, while the pane's program
+// takes the mouse (a text message): obor web hands it the wheel's reports at that cell, as a terminal emulator does.
+export function wheelFrame(lines: number, at: Cell, mods?: Mods): string {
+  return JSON.stringify({ type: "mouse", action: "wheel", lines, col: at.col, row: at.row, ...modsOf(mods) });
 }

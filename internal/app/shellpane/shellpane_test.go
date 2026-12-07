@@ -262,11 +262,16 @@ func TestMouseModeOf(t *testing.T) {
 }
 
 // MouseReports is CSI < b ; col ; row M for a press, m for a release of the same button, M with b + 32 for a motion
-// (dropped where the program takes no motion); nothing where it takes no mouse reports.
+// (dropped where the program takes no motion), a wheel's reports at its own cell (64 up, 65 down, one per 3 rows,
+// sent with or without motion), b + 8 with Alt and + 16 with Ctrl; nothing where it takes no mouse reports.
 func TestMouseReports(t *testing.T) {
 	click := []port.MouseEvent{{Button: 0, Press: true, Col: 12, Row: 7}, {Button: 0, Col: 12, Row: 7}}
 	drag := []port.MouseEvent{{Button: 2, Press: true, Col: 1, Row: 1}, {Button: 2, Motion: true, Col: 3, Row: 2},
 		{Button: 2, Col: 3, Row: 2}}
+	held := []port.MouseEvent{{Press: true, Col: 5, Row: 9, Alt: true}, {Motion: true, Col: 6, Row: 9, Ctrl: true},
+		{Col: 6, Row: 9, Alt: true, Ctrl: true}}
+	wheel := []port.MouseEvent{{Press: true, Col: 4, Row: 2}, {Wheel: -6, Col: 40, Row: 11},
+		{Wheel: 1, Col: 40, Row: 12, Ctrl: true}}
 	for _, c := range []struct {
 		evs  []port.MouseEvent
 		mode port.MouseMode
@@ -275,6 +280,9 @@ func TestMouseReports(t *testing.T) {
 		{click, port.MouseMode{On: true}, "\x1b[<0;12;7M\x1b[<0;12;7m"},
 		{drag, port.MouseMode{On: true, Motion: true}, "\x1b[<2;1;1M\x1b[<34;3;2M\x1b[<2;3;2m"},
 		{drag, port.MouseMode{On: true}, "\x1b[<2;1;1M\x1b[<2;3;2m"},
+		{held, port.MouseMode{On: true, Motion: true}, "\x1b[<8;5;9M\x1b[<48;6;9M\x1b[<24;6;9m"},
+		{wheel, port.MouseMode{On: true}, "\x1b[<0;4;2M\x1b[<64;40;11M\x1b[<64;40;11M\x1b[<81;40;12M"},
+		{wheel, port.MouseMode{}, ""},
 		{click, port.MouseMode{}, ""},
 		{nil, port.MouseMode{On: true}, ""},
 	} {

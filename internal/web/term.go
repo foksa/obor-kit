@@ -45,12 +45,15 @@ package web
 // {"type":"scroll","error":"..."}.
 //
 // Mouse: as a terminal emulator does, the server hands a click to a pane's program that asked for mouse reports. The
-// page's text message {"type":"mouse","button":b,"action":"press"|"release"|"motion","col":c,"row":r} (b: 0 left, 1
-// middle, 2 right; the cell under the pointer, 1-based) goes to the pane through the terminal (TermPane.Mouse,
-// port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a motion where it asked for
-// motion) and nothing elsewhere. It takes the wheel's path and rule: gathered with the scroll messages and carried out
-// by the same goroutine, in order, a motion that follows a motion replacing it (termScrolls), taken by every row of the
-// role table and not held by a keys-face walk. At the upgrade and after each mouse message the terminal carried out the
+// page's text message {"type":"mouse","button":b,"action":"press"|"release"|"motion","col":c,"row":r,"alt":bool,
+// "ctrl":bool} (b: 0 left, 1 middle, 2 right; the cell under the pointer, 1-based; the modifiers held), or
+// {"type":"mouse","action":"wheel","lines":n,"col":c,"row":r,...} (the wheel turned n rows over that cell: the page
+// sends the wheel so while the program takes the mouse, the scroll message otherwise) goes to the pane through the
+// terminal (TermPane.Mouse, port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a
+// motion where it asked for motion) and nothing elsewhere. It takes the scroll's path and rule: gathered with the
+// scroll messages and carried out by the same goroutine, in order, a motion that follows a motion replacing it
+// (termScrolls), taken by every row of the role table and not held by a keys-face walk. At the upgrade and after each
+// mouse message the terminal carried out the
 // server sends {"type":"mouse","on":bool,"motion":bool}, which reports the program takes (the page keeps its own
 // selection and links where it takes none); a message out of range, or one the terminal refused, is
 // {"type":"mouse","error":"..."}.
@@ -548,17 +551,24 @@ type ctlReq struct {
 	Button     int
 	Action     string
 	Col, Row   int
+	Alt, Ctrl  bool
 }
 
-// mouseOf is the mouse message f as its event, or why it is out of range: a button 0 to 2, an action press, release
-// or motion, a cell 1 to fitMax either way.
+// mouseOf is the mouse message f as its event, or why it is out of range: a button 0 to 2, an action press, release,
+// motion or wheel (its rows, Lines, not 0), a cell 1 to fitMax either way; Alt and Ctrl are carried as they come.
 func mouseOf(f ctlReq) (port.MouseEvent, string) {
-	ev := port.MouseEvent{Button: f.Button, Press: f.Action == "press", Motion: f.Action == "motion", Col: f.Col, Row: f.Row}
+	ev := port.MouseEvent{Button: f.Button, Press: f.Action == "press", Motion: f.Action == "motion", Col: f.Col, Row: f.Row,
+		Alt: f.Alt, Ctrl: f.Ctrl}
+	if f.Action == "wheel" {
+		ev = port.MouseEvent{Wheel: f.Lines, Col: f.Col, Row: f.Row, Alt: f.Alt, Ctrl: f.Ctrl}
+	}
 	switch {
 	case f.Button < 0 || f.Button > 2:
 		return ev, fmt.Sprintf("a mouse button %d: the buttons are 0 to 2", f.Button)
-	case f.Action != "press" && f.Action != "release" && f.Action != "motion":
-		return ev, fmt.Sprintf("a mouse action %q: the actions are press, release and motion", f.Action)
+	case f.Action != "press" && f.Action != "release" && f.Action != "motion" && f.Action != "wheel":
+		return ev, fmt.Sprintf("a mouse action %q: the actions are press, release, motion and wheel", f.Action)
+	case f.Action == "wheel" && f.Lines == 0:
+		return ev, "a mouse wheel of no rows"
 	case f.Col < 1 || f.Row < 1 || f.Col > fitMax || f.Row > fitMax:
 		return ev, fmt.Sprintf("a mouse cell %d,%d: a cell is 1 to %d either way", f.Col, f.Row, fitMax)
 	}
@@ -793,10 +803,11 @@ var csiKeys = map[string]string{
 
 // strokes is what the page's typed bytes are, in order: a bracketed paste a paste (its CR LF and CR as LF; an empty
 // one nothing), each key a terminal emulator encodes (Enter, Tab, Backspace, Esc, an arrow, a ctrl+ letter: csiKeys
-// and the control bytes) a key, a digit or a space typed alone a key (the dialog keys every terminal types alike:
-// port.AnswerKey), and any other run of text a text. An escape sequence obor has no name for (a terminal's reply to a
-// query, a focus report) is dropped: it is no keystroke. rest is a paste whose end is not in b, from its start: the
-// page's next message carries the rest of it.
+// and the control bytes; Alt with a key, which the legacy keyboard sends as Esc before it: one alt+ key, never an Esc
+// and a text the program may read apart) a key, a digit or a space typed alone a key (the dialog keys every terminal
+// types alike: port.AnswerKey), and any other run of text a text. An escape sequence obor has no name for (a
+// terminal's reply to a query, a focus report) and a control string (OSC, DCS: a reply too) are dropped: no
+// keystroke. rest is a paste whose end is not in b, from its start: the page's next message carries the rest of it.
 func strokes(b []byte) (out []stroke, rest []byte) {
 	key := func(k string) {
 		if n := len(out); n > 0 && out[n-1].Text == "" {
@@ -838,6 +849,22 @@ func strokes(b []byte) (out []stroke, rest []byte) {
 				key(k)
 			}
 			i = j
+		case c == 0x1b && i+1 < len(b) && bytes.IndexByte([]byte("]P_^"), b[i+1]) >= 0:
+			// a control string (OSC, DCS, APC, PM): a terminal's reply, up to its BEL or ST, dropped
+			j := i + 2
+			for j < len(b) && b[j] != 0x07 && !(b[j] == 0x1b && j+1 < len(b) && b[j+1] == '\\') {
+				j++
+			}
+			i = min(len(b), j+1)
+			if j < len(b) && b[j] == 0x1b {
+				i = j + 2
+			}
+		case c == 0x1b && i+1 < len(b) && b[i+1] == 0x7f:
+			key("alt+backspace")
+			i += 2
+		case c == 0x1b && i+1 < len(b) && b[i+1] > ' ' && b[i+1] < 0x7f:
+			key("alt+" + string(b[i+1]))
+			i += 2
 		case c == 0x1b:
 			key(port.KeyEsc)
 			i++

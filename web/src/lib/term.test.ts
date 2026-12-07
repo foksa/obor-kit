@@ -1,9 +1,9 @@
 import { describe, expect, test, vi } from "vitest";
 import {
   apply, bottomFrame, boxScrolls, bufferRow, cacheCells, closedLine, cursorScroll, dragLines, fitArea, fitSize, Fitter,
-  flingSpeed, framePaste, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame, rowText,
-  scrollFrame, Scroller, softInput, termURL,
-  urlAt, waitsForRow, wheelLines, type Cells, type Size, type TermScreen,
+  ctrlV, flingSpeed, framePaste, isCtrlV, isNewline, keyBar, keysShown, mouseButton, mouseCell, mouseFrame, newlineFrame,
+  rowText, scrollFrame, Scroller, softInput, termURL,
+  urlAt, waitsForRow, wheelFrame, wheelLines, type Cells, type Size, type TermScreen,
 } from "./term";
 
 // A screen that records what the messages did to it.
@@ -314,6 +314,17 @@ describe("term", () => {
     expect(bufferRow(5, 100, 30.6), "mid smooth scroll").toBe(75);
   });
 
+  test("Ctrl+V alone is the view's (its byte), on any layout; Ctrl+Shift+V, ⌘V and Ctrl with another key are not", () => {
+    const k = (code: string, mods: Partial<Record<"shiftKey" | "ctrlKey" | "altKey" | "metaKey", boolean>>) =>
+      isCtrlV({ code, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
+    expect(ctrlV).toBe("\x16");
+    expect(k("KeyV", { ctrlKey: true })).toBe(true);
+    expect(k("KeyV", { ctrlKey: true, shiftKey: true }), "the browser's paste").toBe(false);
+    expect(k("KeyV", { metaKey: true }), "⌘V: the Mac's paste").toBe(false);
+    expect(k("KeyV", { ctrlKey: true, altKey: true })).toBe(false);
+    expect(k("KeyC", { ctrlKey: true })).toBe(false);
+  });
+
   test("Shift+Enter alone is a new line; Enter, or Shift+Enter with another modifier, is not", () => {
     const k = (key: string, mods: Partial<Record<"shiftKey" | "ctrlKey" | "altKey" | "metaKey", boolean>>) =>
       isNewline({ key, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false, ...mods });
@@ -409,5 +420,22 @@ describe("the mouse as the view sends it", () => {
     expect(mouseCell(8 * 90, -1, 8, 17, 80, 24), "past the right and the top").toEqual({ col: 80, row: 1 });
     expect([0, 1, 2, 3, 4].map(mouseButton)).toEqual([0, 1, 2, null, null]);
     expect(JSON.parse(mouseFrame(2, "motion", { col: 3, row: 4 }))).toEqual({ type: "mouse", button: 2, action: "motion", col: 3, row: 4 });
+  });
+
+  test("a mouse message carries Alt and Ctrl as held (Shift is the view's own); a wheel's message its rows at its cell", () => {
+    const none = { altKey: false, ctrlKey: false };
+    expect(JSON.parse(mouseFrame(0, "press", { col: 3, row: 4 }, { altKey: true, ctrlKey: true }))).toEqual(
+      { type: "mouse", button: 0, action: "press", col: 3, row: 4, alt: true, ctrl: true });
+    expect(JSON.parse(mouseFrame(0, "release", { col: 3, row: 4 }, none)), "no modifier held: none named").toEqual(
+      { type: "mouse", button: 0, action: "release", col: 3, row: 4 });
+    expect(JSON.parse(wheelFrame(-6, { col: 40, row: 11 }, { altKey: false, ctrlKey: true }))).toEqual(
+      { type: "mouse", action: "wheel", lines: -6, col: 40, row: 11, ctrl: true });
+  });
+
+  test("a Scroller with a frame of its own sends each step's rows in it", () => {
+    const sent: string[] = [];
+    const s = new Scroller((m) => sent.push(m), 50, () => 0, () => false, (n) => `rows ${n}`);
+    s.add(-4);
+    expect(sent).toEqual(["rows -4"]);
   });
 });
