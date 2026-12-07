@@ -4,7 +4,6 @@
 import { ApiError, INDETERMINATE, type AnswerAction, type Client, type Reply } from "../client/api";
 import { refusalText } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
-import type { QuestionAnswers } from "./question";
 
 // callId is a fresh call id: one per send, so serve tells a new send from a retry of the same one.
 export function callId(): string {
@@ -13,16 +12,15 @@ export function callId(): string {
 
 // Target is what a write goes to: a prompt (clear: its input line replaced first) or an interrupt to an agent, a resume
 // to a task, an answer's keys to the
-// dialog an agent waits at, the question form's answers to the question it asked (question), or one keys-face action
-// at that dialog (action; a text action's text is the send's text) (keyed by its agent alone: one answer at a time,
-// whichever keys it pressed, question it answered or action it asked for; its draft is the free-text answer typed for
-// that dialog), a start of a
+// dialog an agent waits at, or one keys-face action at that dialog (action; a text action's text is the send's text)
+// (keyed by its agent alone: one answer at a time, whichever keys it pressed or action it asked for; its draft is the
+// free-text answer typed for that dialog), a start of a
 // stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
 // belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string; clear?: boolean }
   | { kind: "interrupt"; agent: string }
-  | { kind: "answer"; agent: string; keys: string[]; question?: QuestionAnswers; action?: AnswerAction }
+  | { kind: "answer"; agent: string; keys: string[]; action?: AnswerAction }
   | { kind: "start"; agent: string; fresh: boolean }
   | { kind: "resume"; task: string };
 
@@ -342,21 +340,9 @@ export function tooLong(text: string, limit: number): boolean {
 // restoreWrites is saved writes as a page can use them: its drafts, sends and newest target come back (a save without
 // one takes the target of its newest send by time), and a send saved as pending or indeterminate comes back
 // indeterminate with its re-ask window over, because no request is behind it any more: it may have landed, so it waits
-// for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. A value that is not
-// saved writes is an empty set.
+// for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. An answer saved with a
+// question (a body the answer route does not take) is dropped. A value that is not saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
-
-// restoredQuestion is a saved question form's answers (null: none, or not that shape).
-function restoredQuestion(v: unknown): QuestionAnswers | null {
-  if (!isRecord(v) || typeof v.id !== "string" || !v.id || !Array.isArray(v.answers)) return null;
-  const answers: QuestionAnswers["answers"] = [];
-  for (const a of v.answers) {
-    if (!isRecord(a) || typeof a.text !== "string" || !Array.isArray(a.options)) return null;
-    if (!a.options.every((o) => Number.isInteger(o) && o >= 0)) return null;
-    answers.push({ options: a.options as number[], text: a.text });
-  }
-  return { id: v.id, answers };
-}
 
 // restoredAction is a saved keys-face action (null: none, or not that shape: choose needs its digit).
 function restoredAction(v: unknown): AnswerAction | null {
@@ -373,13 +359,11 @@ function restoredTarget(v: unknown): Target | null {
   if (v.kind === "interrupt" && typeof v.agent === "string" && v.agent) return { kind: "interrupt", agent: v.agent };
   if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
     v.keys.every((k) => typeof k === "string")) {
-    const question = restoredQuestion(v.question);
+    if (v.question !== undefined) return null;
     const action = restoredAction(v.action);
-    return question
-      ? { kind: "answer", agent: v.agent, keys: v.keys as string[], question }
-      : action
-        ? { kind: "answer", agent: v.agent, keys: [], action }
-        : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
+    return action
+      ? { kind: "answer", agent: v.agent, keys: [], action }
+      : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
   }
   if (v.kind === "start" && typeof v.agent === "string" && v.agent) return { kind: "start", agent: v.agent, fresh: v.fresh === true };
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
@@ -435,7 +419,7 @@ export function restoreWrites(data: unknown): Writes {
   return w;
 }
 
-// answerOf is a write's answer as a send's state: serve's reply is done (a question form's or an action's partial reply too, its code
+// answerOf is a write's answer as a send's state: serve's reply is done (an action's partial reply too, its code
 // partial: keys went in, so it is serve's stored answer, never a refusal); the indeterminate code, an answer that never
 // came (network) or a failure that is no ApiError is indeterminate; any other refusal is refused, with its code's prose.
 export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
@@ -449,8 +433,8 @@ export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   }
 }
 
-// Write sends text to t with call id (an answer: t's keys, then text when not ""; its question's answers alone; or its
-// action, with text for a text action): serve's reply, or the ApiError of a
+// Write sends text to t with call id (an answer: t's keys, then text when not ""; or its action, with text for a text
+// action): serve's reply, or the ApiError of a
 // refusal or of an answer that never came.
 export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 
@@ -461,7 +445,6 @@ export function writeTo(client: Client, project: string): Write {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id, ...(t.clear ? { clear: true } : {}) });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
       case "answer":
-        if (t.question) return client.answerQuestion(project, t.agent, t.question.id, t.question.answers, call_id);
         if (t.action) return client.answerAction(project, t.agent, t.action, text, call_id);
         return client.answer(project, t.agent, t.keys, text, call_id);
       case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });

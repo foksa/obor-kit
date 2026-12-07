@@ -16,10 +16,9 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 const screenOf = (page: Page, s: Scripted) => page.getByRole("region", { name: `Screen of ${s.agent}` });
 const ACTION_MISMATCH = "The dialog was not where that goes: nothing was sent. It shows here as serve reads it now.";
 
-// keysOf opens s's console on its form and turns to the keys face (Keys), and is the face.
+// keysOf opens s's console at its question and is the Answer panel.
 async function keysOf(page: Page, s: Scripted) {
   await open(page, s);
-  await page.getByRole("region", { name: "Answer the questions" }).getByRole("button", { name: "Keys" }).click();
   await expect(panelOf(page)).toBeVisible();
   return panelOf(page);
 }
@@ -39,6 +38,8 @@ test("several questions: the step strip with the record's words; Next and Back a
   const s = await scripted(request, "act");
   const panel = await keysOf(page, s);
   await expect(panel.getByText("Waiting at a question · 1 of 3")).toBeVisible();
+  await expect(panel.locator(".ask"), "the step's question text from the record").toHaveText("Which colour do you prefer?");
+  await expect(panel.getByRole("button", { name: "Form" }), "one face: no Form button").toHaveCount(0);
   await expect(strip(panel).getByRole("listitem")).toHaveText(["Colour", "Fruits", "Submit"]);
   await expect(strip(panel).locator("[aria-current=step]")).toHaveText("Colour");
   await expect(button(panel, /^1 Red/)).toBeVisible();
@@ -107,8 +108,8 @@ const desktop = { width: 1280, height: 800 };
 const phone = { width: 390, height: 844 };
 const jumps = [
   { name: "no question, desktop", scenario: "keys", viewport: desktop },
-  { name: "a question held, the owner on Keys, desktop", scenario: "keysq", viewport: desktop },
-  { name: "a question held, the owner on Keys, phone", scenario: "keysq", viewport: phone },
+  { name: "a question held, desktop", scenario: "keysq", viewport: desktop },
+  { name: "a question held, phone", scenario: "keysq", viewport: phone },
 ];
 
 // watchShifts records the page's layout shifts from its first load (window.shifts); clearShifts empties the record.

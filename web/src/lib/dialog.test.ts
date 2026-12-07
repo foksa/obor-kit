@@ -204,10 +204,10 @@ describe("keysViewOf", () => {
     actions: ["choose", "text", "next", "back", "submit"], exits: [{ digit: 5, label: "Chat about this", row: 27 }],
   };
   const question: RowQuestion = {
-    id: "q", start: false,
+    id: "q",
     questions: [
-      { header: "Colour", question: "Which colour?", multi: false, own: true, options: [{ label: "Red", description: "Warm" }] },
-      { header: "Fruits", question: "Which fruits?", multi: true, own: true,
+      { header: "Colour", question: "Which colour?", options: [{ label: "Red", description: "Warm" }] },
+      { header: "Fruits", question: "Which fruits?",
         options: [{ label: "Apple", description: "Crisp" }, { label: "Banana", description: "Soft" }] },
     ],
   };
@@ -218,29 +218,36 @@ describe("keysViewOf", () => {
   };
 
   it.each([
-    ["serve's read with the posted question: its descriptions, its multi", read, question, {
-      served: true, step: 2, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+    ["serve's read with the posted question: its descriptions and its text, multi from a tick", read, question, {
+      served: true, step: 2, question: "Which fruits?", multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
       steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "Crisp", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "Soft", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
-    ["serve's read with no question: no descriptions, multi from a tick", read, null, {
-      served: true, step: 2, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+    ["serve's read with the posted question: multi the read's", { ...read, multi: false }, question, {
+      served: true, step: 2, question: "Which fruits?", multi: false, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+      steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
+      choices: [{ digit: 1, label: "Apple", second: "Crisp", ticked: true, free: false },
+        { digit: 2, label: "Banana", second: "Soft", ticked: false, free: false },
+        { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
+    }],
+    ["serve's read with no question: no descriptions, no text, multi from a tick", read, null, {
+      served: true, step: 2, question: "", multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
       steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
-    ["serve's read whose labels are not the question's step: no descriptions", { ...read, step: 1 }, question, {
-      served: true, step: 1, multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
+    ["serve's read whose labels are not the question's step: no descriptions, no text", { ...read, step: 1 }, question, {
+      served: true, step: 1, question: "", multi: true, actions: read.actions, closing: [], exits: [{ digit: 5, label: "Chat about this" }],
       steps: [{ label: "Colour", answered: undefined }, { label: "Fruits", answered: true }, { label: "Submit", answered: undefined }],
       choices: [{ digit: 1, label: "Apple", second: "", ticked: true, free: false },
         { digit: 2, label: "Banana", second: "", ticked: false, free: false },
         { digit: 3, label: "Type something", second: "", ticked: false, free: true }],
     }],
     ["a bare read (the Submit tab): no choices, no actions", { step: 3 }, null, {
-      served: true, step: 3, multi: false, actions: [], closing: [], exits: [], steps: [], choices: [],
+      served: true, step: 3, question: "", multi: false, actions: [], closing: [], exits: [], steps: [], choices: [],
     }],
   ] as [string, DialogRead, RowQuestion | null, KeysView][])("%s", (_, r, q, want) => {
     expect(keysViewOf(r, q, page, true, true, 3)).toEqual(want);
@@ -249,7 +256,7 @@ describe("keysViewOf", () => {
   it("no read: the page's parse while the dialog takes a digit, its free row the one serve names while it takes text", () => {
     const view = keysViewOf(null, null, page, true, true, 3);
     expect(view).toEqual({
-      served: false, step: 0, multi: false, actions: [], closing: [], exits: [], steps: [],
+      served: false, step: 0, question: "", multi: false, actions: [], closing: [], exits: [], steps: [],
       choices: [{ digit: 1, label: "Yes", second: "", ticked: false, free: false },
         { digit: 2, label: "No", second: "and say why", ticked: false, free: false },
         { digit: 3, label: "Other", second: "", ticked: false, free: true }],
@@ -302,7 +309,7 @@ describe("keyMove on serve's read with no question", () => {
 
 describe("steadyTakes, sameStep", () => {
   const view = (over: Partial<KeysView>): KeysView => ({
-    served: true, steps: [], step: 1, multi: false, actions: [], closing: [], exits: [],
+    served: true, steps: [], step: 1, question: "", multi: false, actions: [], closing: [], exits: [],
     choices: [1, 2, 3].map((d) => ({ digit: d, label: `c${d}`, second: "", ticked: false, free: false })), ...over,
   });
   const fewer = view({ choices: view({}).choices.slice(0, 2) });

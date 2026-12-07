@@ -177,13 +177,15 @@ export interface FaceStep {
  * The keys face's view of a dialog. served: serve read it (the row's dialog.read): a choice goes as the choose
  * action, the free row's text as the text action, and only the actions it lists are offered; else the page parsed the
  * screen (Codex, a permission dialog): a choice is its digit, the free row's text goes bare, and there are no actions.
- * steps and step (1-based; 0: not known) draw the strip; multi says the choices take ticks; closing is the actions that
- * end the dialog now; exits are the rows that leave the dialog (More keys presses each as its digit).
+ * steps and step (1-based; 0: not known) draw the strip; question is the shown step's question text from the posted
+ * question ("": none matched); multi says the choices take ticks; closing is the actions that end the dialog now; exits
+ * are the rows that leave the dialog (More keys presses each as its digit).
  */
 export interface KeysView {
   served: boolean;
   steps: FaceStep[];
   step: number;
+  question: string;
   choices: FaceChoice[];
   multi: boolean;
   actions: ReadAction[];
@@ -193,10 +195,10 @@ export interface KeysView {
 
 /**
  * keysViewOf is the keys face's view (null: nothing is read, so the panel is the keypad): serve's read when the row
- * has one, its words as serve gives them (the posted question's labels while the step is one of its questions), each
- * option's second line the posted question's description when the step's labels are that question's, multi the posted
- * question's then, else the read's (a multi-select with no tick reads as one), else (a read that does not say) a tick's;
- * else the page's parse of the screen (page) while the dialog takes a digit (digits), its free row the choice serve
+ * has one, its words as serve gives them (the posted question's labels while the step is one of its questions); when
+ * the step's labels are the posted question's of the same number, each option's second line is that question's
+ * description and question its text; multi the read's (a multi-select with no tick reads as one), else (a read that
+ * does not say) a tick's; else the page's parse of the screen (page) while the dialog takes a digit (digits), its free row the choice serve
  * names free (free) while the dialog takes text (text).
  */
 export function keysViewOf(
@@ -216,8 +218,9 @@ export function keysViewOf(
       served: true,
       steps: (read.steps ?? []).map((s) => ({ label: s.label, answered: s.answered })),
       step,
+      question: ours ? asked.question : "",
       choices,
-      multi: ours ? asked.multi : (read.multi ?? choices.some((c) => c.ticked)),
+      multi: read.multi ?? choices.some((c) => c.ticked),
       actions: read.actions ?? [],
       closing: read.closing ?? [],
       exits: (read.exits ?? []).map((e) => ({ digit: e.digit, label: e.label })),
@@ -228,6 +231,7 @@ export function keysViewOf(
     served: false,
     steps: [],
     step: 0,
+    question: "",
     choices: page.choices.map((c) => ({
       digit: c.digit, label: c.label, second: c.second, ticked: false, free: text && free > 0 && c.digit === free,
     })),
