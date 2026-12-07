@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -113,8 +114,51 @@ func bundle(t *testing.T) string {
 	return b.String()
 }
 
-// TestPageIsEmbedded: "/" (and any other page path) is the built index.html, which loads its hashed assets; an asset
-// is served with its type and cached for good; an unknown asset is 404; and the page calls every read route.
+// lazyChunkOnly: of the assets index.html does not load (lazy), there is exactly one, ghostty-web's chunk: the page's
+// script fetches it with import() alone (no static import, no modulepreload), and ghostty-web's code (its inlined
+// wasm) is in that chunk, never in a script every page load fetches.
+func lazyChunkOnly(t *testing.T, index string, lazy []string) {
+	t.Helper()
+	if len(lazy) != 1 || !strings.HasPrefix(lazy[0], "ghostty-web-") || !strings.HasSuffix(lazy[0], ".js") {
+		t.Fatalf("assets index.html does not load: %q, want ghostty-web's chunk alone", lazy)
+	}
+	chunk := lazy[0]
+	var loaded strings.Builder
+	scripts := 0
+	for _, m := range regexp.MustCompile(`/assets/([^"]+\.js)"`).FindAllStringSubmatch(index, -1) {
+		data, err := fs.ReadFile(distFS, "assets/"+m[1])
+		if err != nil {
+			t.Fatalf("index.html loads %s: %v", m[1], err)
+		}
+		loaded.Write(data)
+		scripts++
+	}
+	if scripts != 1 {
+		t.Errorf("index.html loads %d scripts, want the page's one", scripts)
+	}
+	page := loaded.String()
+	if !strings.Contains(page, "import(`./"+chunk+"`)") && !strings.Contains(page, `import("./`+chunk+`")`) {
+		t.Errorf("the page's script never imports %s with import()", chunk)
+	}
+	if regexp.MustCompile(`from\s*["'` + "`" + `]\./` + regexp.QuoteMeta(chunk)).MatchString(page) {
+		t.Errorf("the page's script imports %s statically: every page load fetches it", chunk)
+	}
+	lazyJS, err := fs.ReadFile(distFS, "assets/"+chunk)
+	if err != nil {
+		t.Fatalf("%s: %v", chunk, err)
+	}
+	const wasm = "data:application/wasm;base64,"
+	if !strings.Contains(string(lazyJS), wasm) {
+		t.Errorf("%s holds no inlined wasm: ghostty-web is not in it", chunk)
+	}
+	if strings.Contains(page, wasm) {
+		t.Errorf("the page's script holds ghostty-web's wasm: every page load fetches it")
+	}
+}
+
+// TestPageIsEmbedded: "/" (and any other page path) is the built index.html, which loads its hashed assets but
+// ghostty-web's lazy chunk; an asset is served with its type and cached for good; an unknown asset is 404; and the page
+// calls every read route.
 func TestPageIsEmbedded(t *testing.T) {
 	_, _, s := fixture(t)
 	h := s.Handler()
@@ -136,9 +180,10 @@ func TestPageIsEmbedded(t *testing.T) {
 	if err != nil || len(entries) == 0 {
 		t.Fatalf("dist/assets: %v", err)
 	}
+	var lazy []string
 	for _, e := range entries {
 		if !strings.Contains(index, "/assets/"+e.Name()) {
-			t.Errorf("index.html does not load %s", e.Name())
+			lazy = append(lazy, e.Name())
 		}
 		r := get(t, h, "/assets/"+e.Name())
 		if r.Code != http.StatusOK {
@@ -155,6 +200,7 @@ func TestPageIsEmbedded(t *testing.T) {
 	if r := get(t, h, "/assets/nope.js"); r.Code != http.StatusNotFound {
 		t.Errorf("/assets/nope.js: %d, want 404", r.Code)
 	}
+	lazyChunkOnly(t, index, lazy)
 	js := bundle(t)
 	for _, route := range []string{"/api/projects", "/api/view", "/api/setup", "/api/cursor", "/api/task", "/api/tasks",
 		"/api/agent", "/api/job", "/api/config", "/api/pause", "/api/docs", "/api/doc?"} {
