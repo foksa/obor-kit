@@ -1,7 +1,7 @@
 // The page's writes apart from the stream, as rules: drafts and sends keyed by their target, with the client's call ids,
 // the rules that settle them on the status the page has read, their storage form, and one send on a v1 write route.
 // Pure but for the send: the store (writes.svelte.ts) holds the writes and runs these rules.
-import { ApiError, INDETERMINATE, type Client, type Reply } from "../client/api";
+import { ApiError, INDETERMINATE, type AnswerAction, type Client, type Reply } from "../client/api";
 import { refusalText } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
 import type { QuestionAnswers } from "./question";
@@ -13,15 +13,16 @@ export function callId(): string {
 
 // Target is what a write goes to: a prompt (clear: its input line replaced first) or an interrupt to an agent, a resume
 // to a task, an answer's keys to the
-// dialog an agent waits at, or the question form's answers to the question it asked (question; keyed by its agent
-// alone: one answer at a time, whichever keys it pressed or question it answered; its draft is
-// the free-text answer typed for that dialog), a start of a
+// dialog an agent waits at, the question form's answers to the question it asked (question), or one keys-face action
+// at that dialog (action; a text action's text is the send's text) (keyed by its agent alone: one answer at a time,
+// whichever keys it pressed, question it answered or action it asked for; its draft is the free-text answer typed for
+// that dialog), a start of a
 // stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
 // belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string; clear?: boolean }
   | { kind: "interrupt"; agent: string }
-  | { kind: "answer"; agent: string; keys: string[]; question?: QuestionAnswers }
+  | { kind: "answer"; agent: string; keys: string[]; question?: QuestionAnswers; action?: AnswerAction }
   | { kind: "start"; agent: string; fresh: boolean }
   | { kind: "resume"; task: string };
 
@@ -353,6 +354,13 @@ function restoredQuestion(v: unknown): QuestionAnswers | null {
   return { id: v.id, answers };
 }
 
+// restoredAction is a saved keys-face action (null: none, or not that shape: choose needs its digit).
+function restoredAction(v: unknown): AnswerAction | null {
+  if (!isRecord(v)) return null;
+  if (v.name === "choose") return Number.isInteger(v.digit) && (v.digit as number) > 0 ? { name: "choose", digit: v.digit as number } : null;
+  return v.name === "text" || v.name === "next" || v.name === "back" || v.name === "submit" ? { name: v.name } : null;
+}
+
 function restoredTarget(v: unknown): Target | null {
   if (!isRecord(v)) return null;
   if (v.kind === "prompt" && typeof v.agent === "string" && v.agent) {
@@ -362,9 +370,12 @@ function restoredTarget(v: unknown): Target | null {
   if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
     v.keys.every((k) => typeof k === "string")) {
     const question = restoredQuestion(v.question);
+    const action = restoredAction(v.action);
     return question
       ? { kind: "answer", agent: v.agent, keys: v.keys as string[], question }
-      : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
+      : action
+        ? { kind: "answer", agent: v.agent, keys: [], action }
+        : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
   }
   if (v.kind === "start" && typeof v.agent === "string" && v.agent) return { kind: "start", agent: v.agent, fresh: v.fresh === true };
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
@@ -420,7 +431,7 @@ export function restoreWrites(data: unknown): Writes {
   return w;
 }
 
-// answerOf is a write's answer as a send's state: serve's reply is done (a question form's partial reply too, its code
+// answerOf is a write's answer as a send's state: serve's reply is done (a question form's or an action's partial reply too, its code
 // partial: keys went in, so it is serve's stored answer, never a refusal); the indeterminate code, an answer that never
 // came (network) or a failure that is no ApiError is indeterminate; any other refusal is refused, with its code's prose.
 export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
@@ -434,7 +445,8 @@ export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   }
 }
 
-// Write sends text to t with call id (an answer: t's keys, then text when not ""; or its question's answers alone): serve's reply, or the ApiError of a
+// Write sends text to t with call id (an answer: t's keys, then text when not ""; its question's answers alone; or its
+// action, with text for a text action): serve's reply, or the ApiError of a
 // refusal or of an answer that never came.
 export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 
@@ -445,9 +457,9 @@ export function writeTo(client: Client, project: string): Write {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id, ...(t.clear ? { clear: true } : {}) });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
       case "answer":
-        return t.question
-          ? client.answerQuestion(project, t.agent, t.question.id, t.question.answers, call_id)
-          : client.answer(project, t.agent, t.keys, text, call_id);
+        if (t.question) return client.answerQuestion(project, t.agent, t.question.id, t.question.answers, call_id);
+        if (t.action) return client.answerAction(project, t.agent, t.action, text, call_id);
+        return client.answer(project, t.agent, t.keys, text, call_id);
       case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });
       case "resume": return client.resume({ project, task: t.task, text, call_id });
     }

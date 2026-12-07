@@ -1,8 +1,15 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
   AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, MessagesPage, Prompt,
-  ProjectsEntry, ProjectView, ScreenText, Setup, TaskDetail, TaskRow,
+  ProjectsEntry, ProjectView, ReadAction, ScreenText, Setup, TaskDetail, TaskRow,
 } from "./types";
+
+// AnswerAction is one keys-face action as the page sends it on the answer verb (its {action} body): its name and, for
+// choose, the option row's digit (a text action's text goes as the write's text).
+export interface AnswerAction {
+  name: ReadAction;
+  digit?: number;
+}
 
 export interface ClientOptions {
   // base is the obor web the routes are read from ("": the page's own origin).
@@ -203,6 +210,14 @@ export function createClient(opts: ClientOptions = {}) {
     // the dialog key by key. Its reply's state is done or partial.
     answerQuestion: (p: string, agent: string, question: string, answers: { options: number[]; text: string }[], call_id: string) =>
       write("/api/v1/agent/answer", { project: p, agent, call_id, question, answers }),
+    // answerAction asks serve for one keys-face action at the dialog agent waits at (choose with its digit, text with
+    // text, next, back, submit): serve picks the kind's keys on the screen it reads. Its reply's state is done or
+    // partial.
+    answerAction: (p: string, agent: string, action: AnswerAction, text: string, call_id: string) =>
+      write("/api/v1/agent/answer", {
+        project: p, agent, call_id, action: action.name,
+        ...(action.name === "choose" ? { digit: action.digit } : {}), ...(action.name === "text" ? { text } : {}),
+      }),
     // start starts a stopped lead or role agent: its recorded session resumed, or a new one with its role's first
     // prompt (fresh).
     start: (b: { project: string; agent: string; fresh?: boolean; call_id: string }) => write("/api/v1/agent/start", b),

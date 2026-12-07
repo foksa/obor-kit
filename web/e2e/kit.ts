@@ -74,5 +74,16 @@ export async function streams(request: APIRequestContext): Promise<number> {
   return ((await r.json()) as { open: number }).open;
 }
 
+// panelOf is the Answer panel's keys face on page.
+export const panelOf = (page: Page) => page.getByRole("region", { name: "Answer the dialog" });
+
+// moreKeys opens the keys face's More keys (the keypad and the dialog's exits) when it is closed, and is the face.
+export async function moreKeys(page: Page) {
+  const toggle = panelOf(page).getByRole("button", { name: "More keys" });
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  return panelOf(page);
+}
+
 // clock is an "HH:MM" time as the page writes it.
 export const clock = String.raw`\d\d:\d\d`;

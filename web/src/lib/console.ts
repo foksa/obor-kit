@@ -1,6 +1,7 @@
 // The console's control rules: which control the slot holds for a row, the words it shows with it (the prompt box's
-// placeholder, the "off" line's verbs), when the header offers Interrupt, the Answer panel's text box and keypad, and a
-// send from the console onto the page's writes.
+// placeholder, the "off" line's verbs), when the header offers Interrupt, the Answer panel's free-text field, keypad
+// and action words, and a send from the console onto the page's writes.
+import type { AnswerAction } from "../client/api";
 import type { AgentRow } from "../client/types";
 import type { Choice, Dialog } from "./dialog";
 import {
@@ -28,26 +29,43 @@ export function controlOf(row: AgentRow | null): Control {
 // answering is whether the slot holds the Answer panel for row: at a dialog, with can.answer.
 export const answering = (row: AgentRow | null) => controlOf(row) === "answer" && !!row?.can.answer;
 
-// freeChoiceOf is the choice of dialog the Answer panel opens its free-text box on: the one whose digit is free (the
-// row's dialog.free: serve's read of the screen), while the kind's dialog takes a digit and text; null when it takes
-// neither, serve read no free-text choice, or the frame shows no choice with that digit (an older frame).
+// freeChoiceOf is the choice of a dialog the page parsed (no read of serve's) that the Answer panel draws as its
+// free-text field: the one whose digit is free (the row's dialog.free: serve's read of the screen), while the kind's
+// dialog takes a digit and text; null when it takes neither, serve read no free-text choice, or the frame shows no
+// choice with that digit (an older frame).
 export const freeChoiceOf = (dialog: Dialog | null, digits: boolean, text: boolean, free: number): Choice | null =>
   (digits && text && free > 0 && dialog?.choices.find((c) => c.digit === free)) || null;
 
-// answerBoxOf is whether the Answer panel can show the agent's kept free-text answer in its box: the slot holds the
-// panel and the panel has a free-text choice on dialog (freeChoiceOf, from the row's dialog.digits, text and free).
+// answerBoxOf is whether the Answer panel can show the agent's kept free-text answer in its field: the slot holds the
+// panel and its dialog has a free row: in serve's read (the row's dialog.read), else on dialog (freeChoiceOf, from the
+// row's dialog.digits, text and free).
 export const answerBoxOf = (row: AgentRow | null, dialog: Dialog | null): boolean =>
-  answering(row) && !!freeChoiceOf(dialog, !!row?.dialog?.digits, !!row?.dialog?.text, row?.dialog?.free ?? 0);
+  answering(row) && (row?.dialog?.read
+    ? !!row.dialog.read.choices?.some((c) => c.free)
+    : !!freeChoiceOf(dialog, !!row?.dialog?.digits, !!row?.dialog?.text, row?.dialog?.free ?? 0));
 
-// The Answer panel's keypad keys, as the answer verb names them, with what the buttons and the pressed line show.
+// The Answer panel's keypad keys (under More keys), as the answer verb names them, with what the buttons and the
+// pressed line show.
 export const KEYPAD = [
   { key: "up", label: "↑", name: "Up" },
   { key: "down", label: "↓", name: "Down" },
   { key: "left", label: "←", name: "Left" },
   { key: "right", label: "→", name: "Right" },
+  { key: "tab", label: "Tab", name: "Tab" },
   { key: "enter", label: "Enter", name: "Enter" },
   { key: "esc", label: "Esc", name: "Esc" },
 ] as const;
+
+// actionWords is what the Answer panel's press line says of a keys-face action once serve took it.
+export function actionWords(a: AnswerAction): string {
+  switch (a.name) {
+    case "choose": return `Chose ${a.digit ?? ""}`.trimEnd();
+    case "text": return "Sent your answer";
+    case "next": return "Next";
+    case "back": return "Back";
+    case "submit": return "Submitting";
+  }
+}
 
 // offVerbs is what web control lets the page do to an agent of role class role: the words of the "off" line.
 export const offVerbs = (role: string) =>

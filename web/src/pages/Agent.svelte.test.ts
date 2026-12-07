@@ -401,10 +401,8 @@ describe("the agent console", () => {
     });
     const { target, props } = await render("pj-lead", undefined, project);
     await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
-    const free = [...target.querySelectorAll<HTMLButtonElement>("button.choice")].find((b) => b.textContent?.includes("Type something."));
-    await click(free, "Type something.");
     const input = target.querySelector<HTMLInputElement>("form.free input")!;
-    expect(input, "precondition: the free-text box opened").not.toBeNull();
+    expect(input, "precondition: the free-text field").not.toBeNull();
     input.value = "teal";
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await flush();
@@ -442,8 +440,8 @@ describe("the agent console", () => {
 
     // Claude's question: a free-text choice, so the panel holds the kept answer in its box and History does not
     await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
-    expect(labels()).toEqual(["Red", "Green", "Blue", "Type something.", "Chat about this"]);
-    expect(target.querySelector<HTMLInputElement>(".slot form.free input")?.value, "the panel's box holds it").toBe("teal");
+    expect(labels(), "the free-text choice is the field").toEqual(["Red", "Green", "Blue", "Chat about this"]);
+    expect(target.querySelector<HTMLInputElement>(".slot form.free input")?.value, "the panel's field holds it").toBe("teal");
     expect(marked(), "the Screen marks the dialog's rows").toEqual(screenRows().map((r) => r.textContent).slice(27));
     expect(marked().slice(0, 3)).toEqual(["Which colour do you want?", "", "❯ 1. Red"]);
     props.view = "history";

@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  /** The line under the choices when no rule finds the selected one: a text screen, and a styled one. */
+  /** The line under the choices when no rule finds the highlighted one: a text screen, and a styled one. */
   export const UNSEEN_TEXT =
     "This terminal's screen has no colours, so the highlighted choice can't be seen. Tap a number: Enter would pick whichever is highlighted.";
   export const UNSEEN_STYLED =
@@ -14,8 +14,16 @@
   export const WAITING = " · waiting for the screen";
   export const UNCHANGED = " · sent; the screen has not changed";
 
-  /** The line in the free-text box when the terminal's free-text choice already holds text: it stays, a send adds to it. */
-  export const inTerminal = (text: string) => `In the terminal: ${text} — a text you send is added after it.`;
+  /** The line under the free row when the terminal's free row already holds text: it stays, a send adds to it. */
+  export const inTerminal = (text: string) => `In the terminal: “${text}”. What you send is added after it.`;
+
+  /** The reason line after an action serve refused mismatch: the read did not take it; the face shows serve's read now. */
+  export const ACTION_MISMATCH = "The dialog was not where that goes: nothing was sent. It shows here as serve reads it now.";
+  /** The reason line after an action that stopped part way, when serve's reply gives no why. */
+  export const ACTION_PARTIAL = "That went in only in part: check the screen and go on by keys.";
+
+  /** The line under the dialog's exits (More keys). */
+  export const EXITS_LINE = "These leave the questions: you write the agent a reply yourself.";
 
   // A desktop key's name for the answer verb: 1-9, the arrows, Enter and Esc ("" for any other key).
   const DESKTOP: Record<string, string> = {
@@ -28,39 +36,57 @@
 </script>
 
 <script lang="ts">
-  // AnswerPanel answers the dialog an agent waits at from the page: its head ("Waiting at a dialog" and the terminal's
-  // note), the numbered choices of dialog (read once from the screen's rows, dialog.ts) as 48 px buttons that press their digit, each
-  // with its second line, the selected one marked (or the line saying it can't be seen), and a keypad (↑ ↓ ← → Enter
-  // Esc) that is always there. digits (the row's dialog.digits) says the kind's dialog takes a digit: without it the
-  // panel is the keypad alone. text and free (dialog.text and dialog.free, the server's word: free is the digit of the
-  // free-text choice it read on the screen) let that choice, its button or its digit key, open a one-line box, sent as
-  // the answer's text; a frame with no choice of that digit has no box. The box stays open while it holds text. typed
-  // (dialog.typed) says the terminal's free-text choice already holds text: the box says so, and that a sent text is
-  // added after it; nothing here clears it. answer is bindable and never emptied here: its owner
-  // empties it once serve took it. Presses go one at a time: while one has no answer from press (or busy says the
-  // last answer may still land) the keys and Send are disabled, and a desktop key sends nothing and says so. Once
-  // press says serve took it, the panel says what was pressed until the first screen event after the press started
-  // (screens, the page's count of its stream's screen events, taken before press: one with the same text counts, and
-  // one that came before the reply clears the line at the reply), whether or not the screen changed; with none in
-  // SCREEN_WAIT_MS from the reply it says the press was sent and the screen has not changed, until the next screen event.
-  // On desktop, with the focus
-  // outside a box (and inside keysIn's element when given, or on no element at all), the keys 1-9, the arrows, Enter
-  // and Esc press too, but the free-text choice's digit, which opens its box. Buttons draw in the page's tokens, never the terminal's colours.
-  // The choices stack in one column on every width.
-  // The panel has two faces (faceOf): the form face (QuestionForm) while the row carries the question the agent asked
-  // (question) with its dialog at its start and its form (form, the slot's state for that question id) has not given
-  // way to the keys, and while its send runs or went in (formState); its choices, Keys and Submit go to onform and ask.
-  // Otherwise the keys face above, headed "Waiting at a question" with Form at the right while the question's form
-  // can come back: live while the dialog is at its start, held while it is past it; the reason line says why the keys
-  // face shows (a reply's reason, or the held form's line); with no question, "Waiting at a dialog" and the terminal's
-  // note. While the form shows, no key goes to the dialog from here.
+  // AnswerPanel answers the dialog an agent waits at from the page. It has two faces (faceOf): the form (QuestionForm)
+  // while the row carries the question the agent asked (question) at its start and its form (form, the slot's state
+  // for that question id) has not given way to the keys, and while its send runs or went in (formState); its choices,
+  // Keys and Submit go to onform and ask. Otherwise the keys face, top to bottom:
+  //   - the head: "Waiting at a question" (with the step of serve's read, "· 2 of 3") and Form at the right while the
+  //     question's form can come back (live at the dialog's start, held past it), or "Waiting at a dialog" and the
+  //     terminal's note;
+  //   - the reason line: an action's (refused mismatch, or stopped part way), else the form's (a reply's, or the held
+  //     form's);
+  //   - the step strip (several steps): serve's steps, the answered ones ticked, the current one outlined; it never
+  //     presses;
+  //   - the choices (keysViewOf): serve's read of the step (read, the row's dialog.read: its words, ticks and free row),
+  //     else the page's parse of the screen (dialog, while digits says the dialog takes one: Codex, a permission
+  //     dialog). A tap is the choose action on serve's read, the choice's digit on the page's. The free row is a field
+  //     with Send: a tap only puts the caret in it; Send (or Enter) sends the text as the text action on serve's read,
+  //     bare on the page's (where text and free say the dialog takes one); typed says the terminal's row holds text.
+  //     The terminal's highlight (the page's read of rows: a glyph, else a style; marksOf keeps it while a frame on the
+  //     same step shows none) is marked on its row, in a slot every row keeps; where none can be read, a line says so;
+  //   - the action bar on serve's read: Back and Next (on a dialog of several steps, live only while the read offers
+  //     them: disabled at the ends) and Submit answers (only while offered);
+  //   - More keys, a disclosure: the keypad (↑ ↓ ← → Tab Enter Esc) and the dialog's exits (Claude's "Chat about this"),
+  //     each pressed as one key; closed while choices are read, open when nothing is.
+  //   - the press line.
+  // The height rule: the face's height only grows while the same dialog is up (its question id), until the owner
+  // closes More keys; a frame that drops the dialog, one serve no longer reads, or one with fewer choices on the same
+  // step is ignored for HOLD_MS (steadyTakes), so a repaint changes only the ticks and the highlight. Choices are keyed
+  // by step and digit.
+  // Presses go one at a time: while one has no answer from press (or busy says the last answer may still land) the
+  // keys, choices, actions and Send are disabled, and a desktop key sends nothing and says so. Once press says serve
+  // took it, the panel says what was pressed until the first screen event after the press started (screens, the
+  // page's count of its stream's screen events, taken before press: one with the same text counts, and one that came
+  // before the reply clears the line at the reply); with none in SCREEN_WAIT_MS from the reply it says the press was
+  // sent and the screen has not changed, until the next screen event. answer is the free row's text: bindable and
+  // never emptied here (its owner empties it once serve took it). On desktop, with the focus outside a box (and inside
+  // keysIn's element when given, or on no element at all), 1-9 press the choices (the free row's digit focuses its
+  // field), and the arrows, Enter and Esc go to the dialog. Buttons draw in the page's tokens, never the terminal's
+  // colours. While the form shows, no key goes to the dialog from here.
+  import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
-  import { KEYPAD, freeChoiceOf } from "../lib/console";
-  import { styled, type Choice, type Dialog } from "../lib/dialog";
+  import type { AnswerAction } from "../client/api";
+  import type { DialogRead, ReadAction } from "../client/types";
+  import { KEYPAD, actionWords } from "../lib/console";
+  import {
+    HOLD_MS, NO_MARKS, keysViewOf, marksOf, sameStep, steadyTakes, styled, type Dialog, type FaceChoice, type KeysView,
+    type Marks,
+  } from "../lib/dialog";
   import {
     faceOf, formLive, formOffered, newForm, reasonOf, toForm, type Choice as Picked, type Form, type RowQuestion,
   } from "../lib/question";
   import type { Row } from "../lib/sgr";
+  import type { Answer } from "../lib/writes";
   import QuestionForm from "./QuestionForm.svelte";
   import TextField from "./TextField.svelte";
 
@@ -69,12 +95,13 @@
     rows: Row[];
     screens: number;
     dialog: Dialog | null;
+    read?: DialogRead | null;
     digits: boolean;
     text: boolean;
     free?: number;
     typed?: boolean;
-    // press sends keys (then text): true once serve took it
-    press: (keys: string[], text?: string) => Promise<boolean>;
+    // press sends keys (then text), or an action (a text action with its text): serve's answer (null: not sent)
+    press: (keys: string[], text?: string, action?: AnswerAction) => Promise<Answer | null>;
     busy?: boolean;
     answer?: string;
     keysIn?: () => Element | null | undefined;
@@ -87,27 +114,86 @@
   }
 
   let {
-    note = "", rows, screens, dialog, digits, text, free = 0, typed = false, press, busy = false, answer = $bindable(""), keysIn,
-    question = null, form = null, formState = "open", agent, onform = () => {}, ask = () => {},
+    note = "", rows, screens, dialog, read = null, digits, text, free = 0, typed = false, press, busy = false,
+    answer = $bindable(""), keysIn, question = null, form = null, formState = "open", agent, onform = () => {},
+    ask = () => {},
   }: Props = $props();
 
   const face = $derived(faceOf(question, form, formState === "sending" || formState === "unsure"));
   const shownForm = $derived(question ? form ?? newForm(question) : null);
-  const reason = $derived(reasonOf(question, form));
 
-  const choices = $derived(digits && dialog ? dialog.choices : []);
-  const unseen = $derived(choices.length && dialog?.selected === null ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
-
-  // the free-text box: opened on its choice (by digit, 0: closed), and open while it holds text
-  const freeChoice = $derived(freeChoiceOf(dialog, digits, text, free));
-  let typing = $state(0);
-  const boxOpen = $derived(!!freeChoice && (answer !== "" || freeChoice.digit === typing));
+  // the dialog as read now, and as the face draws it (steadyTakes): a frame that drops it is ignored for HOLD_MS
+  const cur = $derived(keysViewOf(read, question, dialog, digits, text, free));
+  let shown = $state.raw<{ view: KeysView | null; marks: Marks }>({ view: null, marks: NO_MARKS });
+  let droppedAt = $state<number | null>(null);
+  const take = (v: KeysView | null, page: Dialog | null) => {
+    const same = !!v && !!shown.view && sameStep(v, shown.view);
+    shown = { view: v, marks: marksOf(shown.marks, same, page) };
+    droppedAt = null;
+  };
+  $effect.pre(() => {
+    const v = cur;
+    const page = dialog;
+    untrack(() => {
+      if (steadyTakes(shown.view, v)) take(v, page);
+      else if (droppedAt === null) droppedAt = Date.now();
+    });
+  });
+  $effect(() => {
+    const at = droppedAt;
+    if (at === null) return;
+    const t = setTimeout(() => take(cur, dialog), Math.max(0, at + HOLD_MS - Date.now()));
+    return () => clearTimeout(t);
+  });
+  const view = $derived(shown.view);
+  const offers = (a: ReadAction) => !!view?.served && view.actions.includes(a);
+  const choices = $derived(view?.choices ?? []);
+  const freeRow = $derived(choices.find((c) => c.free) ?? null);
+  const unseen = $derived(choices.length && shown.marks.blind ? (styled(rows) ? UNSEEN_STYLED : UNSEEN_TEXT) : "");
+  const several = $derived((view?.steps.length ?? 0) > 1);
+  const headStep = $derived(view?.served && several && view.step > 0 ? ` · ${view.step} of ${view.steps.length}` : "");
+  const bar = $derived(!!view?.served && (several || offers("next") || offers("back") || offers("submit")));
 
   // a press is in flight from here (sending), or the last answer may still land (busy): nothing else goes
   let sending = $state(false);
   const held = $derived(busy || sending);
 
-  // said is the line under the keypad and the screen event count it was said at: shown until the next screen event;
+  // the reason line: an action's reply (until the next send), else the form's
+  let actionReason = $state("");
+  const reason = $derived(actionReason || reasonOf(question, form));
+
+  // More keys: open by the owner's choice, else while nothing is read
+  let more = $state<boolean | null>(null);
+  const moreOpen = $derived(more ?? !view);
+
+  // the height rule: the face's height only grows while the same dialog (question id) is up; the owner closing More
+  // keys starts it again
+  let section: HTMLElement | undefined = $state();
+  let minH = $state(0);
+  const dialogKey = $derived(question?.id ?? "");
+  $effect.pre(() => {
+    void dialogKey;
+    untrack(() => {
+      minH = 0;
+      more = null;
+    });
+  });
+  $effect(() => {
+    const el = section;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      const h = el.offsetHeight;
+      if (h > minH) minH = h;
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  });
+  function toggleMore() {
+    if (moreOpen) minH = 0;
+    more = !moreOpen;
+  }
+
+  // said is the line under the keys and the screen event count it was said at: shown until the next screen event;
   // late is its line once SCREEN_WAIT_MS passed with no screen event ("": it stays as it is)
   let said = $state.raw<{ what: string; on: number; late: string } | null>(null);
   const saying = $derived(said && said.on === screens ? said.what : "");
@@ -118,19 +204,25 @@
     return () => clearTimeout(t);
   });
 
-  // send is one press: nothing while held; "what" is said once serve took it.
-  async function send(keys: string[], what: string, typed?: string): Promise<boolean> {
+  // send is one press (keys, a bare text, or an action): nothing while held; "what" is said once serve took it.
+  async function send(keys: string[], what: string, typedText?: string, action?: AnswerAction): Promise<boolean> {
     if (held) {
       said = { what: NOT_SENT, on: screens, late: "" };
       return false;
     }
     sending = true;
+    actionReason = "";
     const from = screens; // counted at the press's start: a screen event may reach the page before the reply does
-    let ok = false;
+    let a: Answer | null = null;
     try {
-      ok = typed === undefined ? await press(keys) : await press(keys, typed);
+      a = action ? await press(keys, typedText, action) : typedText === undefined ? await press(keys) : await press(keys, typedText);
     } finally {
       sending = false;
+    }
+    const ok = a?.state === "done";
+    if (action && a) {
+      if (a.state === "refused" && a.code === "mismatch") actionReason = ACTION_MISMATCH;
+      else if (ok && a.code === "partial") actionReason = a.reply || ACTION_PARTIAL;
     }
     said = ok && screens === from ? { what: what + WAITING, on: screens, late: what + UNCHANGED } : null;
     return ok;
@@ -138,21 +230,24 @@
 
   const labelOf = (key: string) => KEYPAD.find((k) => k.key === key)?.label ?? key;
   const pressKey = (key: string) => send([key], `Pressed ${labelOf(key)}`);
-  const opens = (c: Choice) => freeChoice?.digit === c.digit;
+  const act = (a: AnswerAction) => send([], actionWords(a), undefined, a);
 
-  function choose(c: Choice) {
-    if (opens(c)) {
-      typing = typing === c.digit ? 0 : c.digit;
+  function choose(c: FaceChoice) {
+    if (!view?.served) {
+      void pressKey(String(c.digit));
       return;
     }
-    void pressKey(String(c.digit));
+    if (offers("choose")) void act({ name: "choose", digit: c.digit });
   }
 
-  async function submit(e: SubmitEvent) {
+  const textOffered = $derived(view?.served ? offers("text") : !!freeRow);
+  async function sendText(e: SubmitEvent) {
     e.preventDefault();
-    if (!answer.trim()) return;
-    if (await send([], "Sent your answer", answer)) typing = 0;
+    if (!answer.trim() || !textOffered) return;
+    if (view?.served) await send([], actionWords({ name: "text" }), answer, { name: "text" });
+    else await send([], "Sent your answer", answer);
   }
+  const focusFree = () => section?.querySelector<HTMLInputElement>("form.free input")?.focus();
 
   // A key typed outside a box presses that key; Enter on a button or link is that control's own click.
   function keydown(e: KeyboardEvent) {
@@ -165,12 +260,15 @@
     const key = desktopKey(e.key);
     if (!key) return;
     if (key === "enter" && target?.closest("button, a")) return;
-    if (/^[1-9]$/.test(key) && !choices.some((c) => String(c.digit) === key)) return;
-    e.preventDefault();
-    if (freeChoice && key === String(freeChoice.digit)) {
-      typing = freeChoice.digit; // the free-text choice's digit opens its box: it sends nothing
+    if (/^[1-9]$/.test(key)) {
+      const c = choices.find((x) => String(x.digit) === key);
+      if (!c) return;
+      e.preventDefault();
+      if (c.free) focusFree(); // the free row's digit focuses its field: it sends nothing
+      else choose(c);
       return;
     }
+    e.preventDefault();
     void pressKey(key);
   }
 </script>
@@ -182,48 +280,88 @@
     onchoices={(choices) => onform({ ...shownForm, choices })} onkeys={() => onform({ ...shownForm, keys: true })}
     onsubmit={() => ask(shownForm.choices)} />
 {:else}
-<section class="answer" aria-label="Answer the dialog">
-  {#if question}
-    <p class="head"><strong>Waiting at a question</strong>
-      {#if formOffered(question, form) && shownForm}
+<section class="answer" aria-label="Answer the dialog" bind:this={section} style:min-height={minH ? `${minH}px` : undefined}>
+  {#if question || view?.served}
+    <p class="head"><strong>Waiting at a question{headStep}</strong>
+      {#if question && formOffered(question, form) && shownForm}
         <Button class="btn quiet toform" disabled={!formLive(question, form)} onclick={() => onform(toForm(shownForm))}>Form</Button>
       {/if}
     </p>
-    {#if reason}<p class="reason">{reason}</p>{/if}
   {:else}
     <p class="head"><strong>Waiting at a dialog</strong>{#if note}<span class="note">{note}</span>{/if}</p>
   {/if}
+  {#if reason}<p class="reason">{reason}</p>{/if}
 
-  {#if choices.length}
-    <div class="choices">
-      {#each choices as c (c.digit)}
-        {@const selected = dialog?.selected === c.digit}
-        <Button class="btn choice" data-selected={selected ? "" : undefined} aria-expanded={opens(c) ? boxOpen : undefined}
-          disabled={held && !opens(c)} onclick={() => choose(c)}>
-          <span class="num">{c.digit}</span>
-          <span class="words">
-            <span class="label">{c.label}</span>
-            {#if c.second}<span class="second">{c.second}</span>{/if}
-          </span>
-          {#if selected}<span class="sel">selected</span>{/if}
-        </Button>
+  {#if view && several}
+    <ol class="steps" aria-label="Steps">
+      {#each view.steps as s, i (i)}
+        <li class="step" aria-current={i + 1 === view.step ? "step" : undefined} data-answered={s.answered ? "" : undefined}>
+          <span class="done" aria-label={s.answered ? "answered" : undefined}>{s.answered ? "✓" : ""}</span>{s.label || `Question ${i + 1}`}
+        </li>
       {/each}
-    </div>
-    {#if boxOpen}
-      <form class="free" onsubmit={submit}>
-        <TextField bind:value={answer} label="Your answer" placeholder="Your answer" class="freebox" />
-        <Button class="btn primary" type="submit" disabled={held || !answer.trim()}>Send</Button>
-      </form>
-      {#if typed && freeChoice}<p class="typed">{inTerminal(freeChoice.label)}</p>{/if}
-    {/if}
-    {#if unseen}<p class="unseen">{unseen}</p>{/if}
-    <p class="hint">The choices are read from the screen: a tap presses that key, nothing else.</p>
+    </ol>
   {/if}
 
-  <div class="keypad" role="group" aria-label="Keys">
-    {#each KEYPAD as k (k.key)}
-      <Button class="btn key" aria-label={k.name} disabled={held} onclick={() => pressKey(k.key)}>{k.label}</Button>
-    {/each}
+  {#if view && choices.length}
+    <div class="choices">
+      {#each choices as c (`${view.step}:${c.digit}`)}
+        {@const lit = shown.marks.lit === c.digit}
+        {#if c.free}
+          <form class="free" data-highlighted={lit ? "" : undefined} onsubmit={sendText}>
+            <span class="num">{c.digit}</span>
+            <TextField bind:value={answer} label="Your answer" placeholder={c.label || "Your answer"} class="freebox" />
+            <Button class="btn primary send" type="submit" disabled={held || !textOffered || !answer.trim()}>Send</Button>
+            <span class="sel">{lit ? "highlighted" : ""}</span>
+          </form>
+        {:else}
+          <Button class="btn choice" data-highlighted={lit ? "" : undefined} aria-pressed={view.multi ? c.ticked : undefined}
+            disabled={held || (view.served && !offers("choose"))} onclick={() => choose(c)}>
+            {#if view.multi}<span class="tick" aria-hidden="true">{c.ticked ? "☑" : "☐"}</span>{/if}
+            <span class="num">{c.digit}</span>
+            <span class="words">
+              <span class="label">{c.label}</span>
+              {#if c.second}<span class="second">{c.second}</span>{/if}
+            </span>
+            <span class="sel">{lit ? "highlighted" : ""}</span>
+          </Button>
+        {/if}
+      {/each}
+    </div>
+    {#if typed && freeRow}<p class="typed">{inTerminal(freeRow.label)}</p>{/if}
+    {#if unseen}<p class="unseen">{unseen}</p>{/if}
+  {/if}
+
+  {#if bar}
+    <div class="actions" role="group" aria-label="Actions">
+      {#if several || offers("back")}
+        <Button class="btn act" aria-label="Back" disabled={held || !offers("back")} onclick={() => act({ name: "back" })}>‹ Back</Button>
+      {/if}
+      {#if several || offers("next")}
+        <Button class="btn act" aria-label="Next" disabled={held || !offers("next")} onclick={() => act({ name: "next" })}>Next ›</Button>
+      {/if}
+      {#if offers("submit")}
+        <Button class="btn primary act submit" disabled={held} onclick={() => act({ name: "submit" })}>Submit answers</Button>
+      {/if}
+    </div>
+  {/if}
+
+  <div class="more">
+    <Button class="btn quiet moretoggle" aria-expanded={moreOpen} onclick={toggleMore}>More keys</Button>
+    {#if moreOpen}
+      <div class="keypad" role="group" aria-label="Keys">
+        {#each KEYPAD as k (k.key)}
+          <Button class="btn key" aria-label={k.name} disabled={held} onclick={() => pressKey(k.key)}>{k.label}</Button>
+        {/each}
+      </div>
+      {#if view?.exits.length}
+        <div class="exits" role="group" aria-label="Leave the questions">
+          {#each view.exits as x (x.digit)}
+            <Button class="btn exit" disabled={held} onclick={() => pressKey(String(x.digit))}><span class="num">{x.digit}</span>{x.label}</Button>
+          {/each}
+        </div>
+        <p class="hint">{EXITS_LINE}</p>
+      {/if}
+    {/if}
   </div>
 
   <p class="pressed" role="status">{saying}</p>
@@ -236,28 +374,48 @@
   .note { color: var(--fg-2); overflow-wrap: anywhere; }
   .answer :global(.btn.toform) { margin-left: auto; height: 32px; border-color: transparent; background: transparent; }
   .reason { margin: 0; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
+  .steps { display: flex; gap: 6px; height: 28px; margin: 0; padding: 0; overflow: hidden; list-style: none; }
+  .step {
+    display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 0 10px; border: 1px solid var(--line);
+    border-radius: 14px; color: var(--fg-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .step[aria-current] { border-color: var(--accent); color: var(--fg); }
+  /* the answered mark's slot is kept on every step, so a step answered moves nothing */
+  .done { flex: none; width: 10px; color: var(--ok); }
   .choices { display: flex; flex-direction: column; gap: 6px; }
   .answer :global(.btn.choice) {
     display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--ui-touch-lg); height: auto;
     padding: 6px 12px; text-align: start; white-space: normal;
   }
-  .answer :global(.btn.choice[data-selected]) { border-color: var(--accent); }
+  .answer :global(.btn.choice[data-highlighted]) { border-color: var(--info); }
+  .tick { flex: none; width: 16px; color: var(--fg); font-size: 14px; }
   .num {
     display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--line-strong);
     border-radius: 50%; font-family: var(--mono); font-size: 12px;
   }
-  .answer :global(.btn.choice[data-selected] .num) { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
   .words { display: flex; flex-direction: column; min-width: 0; flex: 1; }
   .label { color: var(--fg); overflow-wrap: anywhere; }
   .second { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  .sel { flex: none; color: var(--accent); font-size: 12px; }
-  .free { display: flex; gap: 6px; align-items: center; }
-  .free :global(.freebox) { flex: 1; width: auto; max-width: none; height: var(--ui-touch); }
-  .free :global(.btn) { height: var(--ui-touch); }
+  .sel { flex: none; width: 72px; color: var(--info); font-size: 12px; text-align: end; }
+  .free {
+    display: flex; align-items: center; gap: 10px; min-height: var(--ui-touch-lg); padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 8px;
+  }
+  .free[data-highlighted] { border-color: var(--info); }
+  .free :global(.freebox) { flex: 1; width: auto; min-width: 0; max-width: none; height: 36px; }
+  .free :global(.btn.send) { flex: none; height: 36px; }
   .typed { margin: 0; color: var(--fg-2); font-size: 12px; overflow-wrap: anywhere; }
   .unseen { margin: 0; color: var(--fg-2); font-size: 12px; }
-  .hint { margin: 0; color: var(--faint); font-size: 12px; }
-  .keypad { display: flex; flex-wrap: wrap; gap: 6px; }
+  .actions { display: flex; align-items: center; gap: 6px; height: var(--ui-touch); }
+  .answer :global(.btn.act) { height: var(--ui-touch); }
+  .answer :global(.btn.act.submit) { margin-left: auto; }
+  .more { display: flex; flex-direction: column; gap: 6px; }
+  .answer :global(.btn.moretoggle) {
+    align-self: flex-start; height: 28px; padding: 0 6px; border-color: transparent; background: transparent; font-size: 12px;
+  }
+  .keypad, .exits { display: flex; flex-wrap: wrap; gap: 6px; }
   .answer :global(.btn.key) { min-width: var(--ui-touch); height: var(--ui-touch); justify-content: center; }
+  .answer :global(.btn.exit) { display: inline-flex; align-items: center; gap: 8px; height: var(--ui-touch); }
+  .hint { margin: 0; color: var(--faint); font-size: 12px; }
   .pressed { height: 18px; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; }
 </style>

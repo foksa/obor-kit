@@ -76,6 +76,12 @@ const blockedLead = (dialog: AgentRow["dialog"] = { type: "question", free: 4, d
 const choiceLabels = (t: Element) => [...t.querySelectorAll("button.choice .label")].map((l) => l.textContent);
 const choice = (t: Element, label: string) =>
   [...t.querySelectorAll<HTMLButtonElement>("button.choice")].find((b) => b.querySelector(".label")?.textContent === label);
+// openMore opens the keys face's More keys (the keypad), closed while choices are read.
+async function openMore(t: Element) {
+  const toggle = [...t.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "More keys");
+  if (toggle?.getAttribute("aria-expanded") !== "true") await click(toggle, "More keys");
+}
+const freeInput = (t: Element) => t.querySelector<HTMLInputElement>("form.free input");
 async function keydown(el: Element, k: string) {
   el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
   await flush();
@@ -167,16 +173,12 @@ describe("ControlSlot: the control per row", () => {
     expect(target.querySelector("textarea"), "no box while blocked").toBeNull();
     expect(target.querySelector(".card-line"), "no interim line").toBeNull();
     expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
-    expect(choiceLabels(target), "digits: the screen's choices").toEqual(["Red", "Green", "Blue", "Type something.", "Chat about this"]);
-    expect(choice(target, "Type something.")?.getAttribute("aria-expanded"), "text: the free choice opens a box").toBe("false");
+    expect(choiceLabels(target), "digits: the screen's choices").toEqual(["Red", "Green", "Blue", "Chat about this"]);
+    expect(freeInput(target)?.placeholder, "text: the free choice is a field").toBe("Type something.");
     props.row = blockedLead({ type: "question", digits: true, text: true });
     await flush();
-    expect(choice(target, "Type something.")?.hasAttribute("aria-expanded"), "no free choice in the row: none opens a box")
-      .toBe(false);
-    props.row = blockedLead({ type: "question", digits: false, text: false });
-    await flush();
-    expect(choiceLabels(target), "no digits: the keypad alone").toEqual([]);
-    expect(target.querySelectorAll(".keypad button")).toHaveLength(6);
+    expect(freeInput(target), "no free choice in the row: no field").toBeNull();
+    expect(choiceLabels(target)).toContain("Type something.");
     props.row = lead({ prompt: true, interrupt: true, answer: true });
     await flush();
     expect(target.querySelector(".answer"), "the panel goes with blocked").toBeNull();
@@ -384,9 +386,8 @@ describe("ControlSlot: the Answer panel's presses", () => {
     await click(choice(target, "Green"), "Green");
     expect(sent).toEqual([{ url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", keys: ["2"], text: "", call_id: "id-1" } }]);
     expect(outcomes(target)).toEqual(["ANSWERED pj-lead: 2"]);
-    await click(choice(target, "Type something."), "Type something.");
-    const input = target.querySelector<HTMLInputElement>("form.free input")!;
-    expect(input, "the free-text box opened").not.toBeNull();
+    const input = freeInput(target)!;
+    expect(input, "the free-text field").not.toBeNull();
     input.value = "teal";
     input.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await flush();
@@ -398,6 +399,7 @@ describe("ControlSlot: the Answer panel's presses", () => {
   test("a refusal shows on the status line; not_blocked goes once a fresh status is not blocked", async () => {
     serve(() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" }));
     const { target, props } = await render(blockedLead(), dialogRows());
+    await openMore(target);
     await click(button(target, "Esc"), "Esc");
     expect(outcomes(target)).toEqual(["The agent is not at a dialog now: nothing was pressed."]);
     expect(target.querySelector(".out")?.getAttribute("data-code")).toBe("not_blocked");
@@ -414,6 +416,7 @@ describe("ControlSlot: the Answer panel's presses", () => {
     const { target } = await render(blockedLead(), dialogRows());
     const key = (name: string) => target.querySelector<HTMLButtonElement>(`.keypad button[aria-label="${name}"]`)!;
     const pressed = () => target.querySelector(".answer .pressed")?.textContent;
+    await openMore(target);
     await click(key("Right"), "Right");
     expect(sent.map((w) => w.body), "the first went").toEqual([{ project: "pj", agent: "pj-lead", keys: ["right"], text: "", call_id: "id-1" }]);
     expect(key("Enter").disabled, "the keys are held").toBe(true);
@@ -435,12 +438,11 @@ describe("ControlSlot: the Answer panel's presses", () => {
     expect(sent.map((w) => (w.body as { keys?: string[] }).keys)).toEqual([["right"], ["enter"], ["enter"], ["esc"]]);
   });
 
-  test("a refused free-text answer is back in the box with the refusal; one serve took empties and closes it", async () => {
+  test("a refused free-text answer is back in the field with the refusal; one serve took empties it", async () => {
     const sent = serve(() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" }),
       ok("ANSWERED pj-lead: text"));
     const { target, props } = await render(blockedLead(), dialogRows());
-    await click(choice(target, "Type something."), "Type something.");
-    const input = () => target.querySelector<HTMLInputElement>("form.free input");
+    const input = () => freeInput(target);
     input()!.value = "teal";
     input()!.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await flush();
@@ -453,7 +455,7 @@ describe("ControlSlot: the Answer panel's presses", () => {
     expect(sent.map((w) => w.body.text)).toEqual(["teal", "teal"]);
     expect(outcomes(target)).toEqual(["ANSWERED pj-lead: text"]);
     expect(props.writes.drafts["answer pj-lead"], "taken: the draft is gone").toBeUndefined();
-    expect(input(), "and the box closed").toBeNull();
+    expect(input()?.value, "and the field is empty").toBe("");
   });
 
   test("a row whose dialog takes no text (a lane worker's): no text box, the free-text choice presses its digit", async () => {
@@ -465,6 +467,30 @@ describe("ControlSlot: the Answer panel's presses", () => {
     await click(choice(target, "Type something."), "Type something.");
     expect(target.querySelector("form.free"), "no text box").toBeNull();
     expect(sent.map((w) => w.body)).toEqual([{ project: "pj", agent: "pj-l1", keys: ["4"], text: "", call_id: "id-1" }]);
+  });
+
+  test("serve's read: a tap is the choose action, the free row's Send the text action, Submit answers the submit action; its done says Submitted", async () => {
+    const done = () => json(200, { state: "done", why: "" });
+    const sent = serve(done, done, done);
+    const read: NonNullable<AgentRow["dialog"]>["read"] = {
+      steps: [{ label: "Size" }, { label: "Colour" }, { label: "Submit" }], step: 2,
+      choices: [{ digit: 1, label: "Red" }, { digit: 2, label: "Green" }, { digit: 3, label: "Blue" },
+        { digit: 4, label: "Type something.", free: true }],
+      actions: ["choose", "text", "back", "submit"],
+    };
+    const { target } = await render(blockedLead({ type: "question", free: 4, digits: true, text: true, read }), dialogRows());
+    await click(choice(target, "Green"), "Green");
+    freeInput(target)!.value = "teal";
+    freeInput(target)!.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await flush();
+    await click(button(target, "Send"), "Send");
+    await click(button(target, "Submit answers"), "Submit answers");
+    expect(sent).toEqual([
+      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-1", action: "choose", digit: 2 } },
+      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-2", action: "text", text: "teal" } },
+      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-3", action: "submit" } },
+    ]);
+    expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
   });
 
   test("desktop keys press from inside the console the slot docks in, never from outside it", async () => {
