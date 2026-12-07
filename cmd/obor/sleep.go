@@ -424,12 +424,7 @@ func (s *sleeper) stopAgents(ctx context.Context) error {
 	ownAgent := project.Self(repo, s.Cfg, s.Env) // derived
 	stopped := 0
 	for _, p := range panes {
-		if p.Label == "" || p.Agent == "" || p.ID == ownPane || ownAgent != "" && p.Label == ownAgent {
-			continue
-		}
-		info, ok := s.Cfg.AgentLookup(p.Label, "")
-		if !ok || !project.LabelOurs(s.Cfg, p.Label, p.Cwd, "") &&
-			(info.Cwd == "" || !project.LabelOurs(s.Cfg, p.Label, p.Cwd, info.Cwd)) {
+		if p.ID == ownPane || ownAgent != "" && p.Label == ownAgent || !projectAgent(s.Cfg, p) {
 			continue
 		}
 		line, err := s.stopOne(ctx, p.Label, p.ID)
@@ -446,6 +441,17 @@ func (s *sleeper) stopAgents(ctx context.Context) error {
 		s.say("agents: none running (already)")
 	}
 	return nil
+}
+
+// projectAgent: p runs an agent of cfg's project in a pane labelled with its name (a lane's worker, a role agent, an
+// agents entry), the pane's cwd the project's or the agent's own.
+func projectAgent(cfg *config.Config, p port.Pane) bool {
+	if p.Label == "" || p.Agent == "" {
+		return false
+	}
+	info, ok := cfg.AgentLookup(p.Label, "")
+	return ok && (project.LabelOurs(cfg, p.Label, p.Cwd, "") ||
+		info.Cwd != "" && project.LabelOurs(cfg, p.Label, p.Cwd, info.Cwd))
 }
 
 // stopServe ends the project's running serve and confirms it down: launchd's agent is uninstalled first, loaded or

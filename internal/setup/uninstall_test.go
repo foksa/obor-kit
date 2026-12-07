@@ -2,7 +2,6 @@ package setup
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -763,16 +762,10 @@ func TestUninstallOfAnUninstalledProjectNeedsNoServe(t *testing.T) {
 	}
 }
 
-// setTerminal is project.terminal of the kept config.
+// setTerminal is the kept project's terminal kind (its terminal-kind).
 func (u *uninstallFx) setTerminal(t *testing.T, kind string) {
 	t.Helper()
-	var cfg map[string]any
-	if err := json.Unmarshal([]byte(u.Read(".obor/config.json")), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	cfg["project"].(map[string]any)["terminal"] = kind
-	b, _ := json.Marshal(cfg)
-	u.Write(".obor/config.json", string(b))
+	u.Write(".obor/state/terminal-kind", kind+"\n")
 }
 
 // The caller's pane is the terminal kind's own: on an hc project a shell with only HC_TERMINAL_ID is spared (the dry run

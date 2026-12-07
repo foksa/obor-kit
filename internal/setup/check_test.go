@@ -5,15 +5,14 @@ import (
 	"errors"
 	"strings"
 	"testing"
-
-	"obor/internal/testkit"
 )
 
 // obor setup check runs the terminal's own check: its line after OK; its refusal (hc's env guard) is the FAIL line,
 // exit 1; a terminal with none (herdr) says so. It is read-only and takes no argument.
 func TestSetupCheck(t *testing.T) {
 	t.Parallel()
-	x := newFx(t, testkit.Set("project.terminal", "hc"))
+	x := newFx(t)
+	x.Write(".obor/state/terminal-kind", "hc\n")
 	before := x.Read(".obor/config.json")
 	run := func(check func(context.Context) (string, error), args ...string) (string, int) {
 		s, out := x.newSetup(t)

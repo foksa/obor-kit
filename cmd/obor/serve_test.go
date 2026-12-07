@@ -232,7 +232,7 @@ func TestServeTerminalKindsFollowTheLastPass(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
 	kinds := &kindCache{}
-	hcCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminals.HC.Name}}}
+	hcCfg := config.OnTerminal(terminals.HC.Name)
 	term, err := terminalOn(hcCfg, p.Env(), kinds.now)
 	if err != nil {
 		t.Fatal(err)

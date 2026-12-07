@@ -27,7 +27,8 @@ func setupCmd(args []string) int {
 		cfg, _, _ = config.LoadReader(root)
 	}
 	if len(args) > 0 && args[0] == "obor-init" {
-		// obor init decides its terminal first (an existing config's, else the caller's, else the one that answers)
+		// obor init decides its terminal first (the --terminal given, else the caller's, else serve's for a project set
+		// up before and the one that answers for a new one)
 		kind, line, rest, err := initTerminalKind(context.Background(), project.OSEnv, root, cfg, args[1:],
 			realProbes(project.OSEnv))
 		if err != nil {
@@ -37,8 +38,16 @@ func setupCmd(args []string) int {
 		if line != "" {
 			fmt.Fprintln(out, line)
 		}
+		// a project set up before, typed in another terminal than serve's: it moves there before init's steps
+		if cfg != nil && kind != cfg.TerminalKind() {
+			m := kindSwitch{env: project.OSEnv, out: out}
+			if _, err := m.run(context.Background(), cfg, kind); err != nil {
+				fmt.Fprintf(out, "FAIL %s\n", err)
+				return 1
+			}
+		}
 		args = append([]string{"obor-init"}, rest...)
-		cfg = &config.Config{Data: config.Data{Project: config.Project{Terminal: kind}}}
+		cfg = config.OnTerminal(kind)
 	}
 	t, err := terminal(cfg, project.OSEnv)
 	if err != nil {

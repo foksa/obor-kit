@@ -6,7 +6,7 @@ package setup
 //
 //	terminal   the terminal's own check, first, on a terminal that has one (hc: the core's environment holds no other
 //	           terminal's identity, else FAIL with hc.LeakLine, before any write); the kind is --terminal's (cmd/obor
-//	           passes the one it detected, else herdr) and a new config's project.terminal.
+//	           passes the one it decided, else herdr), recorded in .obor/state/terminal-kind for a new config.
 //	herdr      herdr unreachable → FAIL, before any write (nothing later works without it); no claude on PATH →
 //	           FAIL (the lead runs it).
 //	socket     the serve socket path (<root>/.obor/state/serve.sock) is checked before any write

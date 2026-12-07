@@ -312,11 +312,14 @@ func TestValidate(t *testing.T) {
 		{name: "workflow scratch-ff", edits: []edit{set("merge.workflow", "scratch-ff")}},
 		{name: "workflow unknown kind", edits: []edit{set("merge.workflow", "x")},
 			want: []string{`FAIL .merge.workflow: must be one of scratch-ff, got "x"`}},
-		{name: "terminal herdr", edits: []edit{set("project.terminal", "herdr")}},
-		{name: "terminal hc", edits: []edit{set("project.terminal", "hc")}},
-		{name: "terminal rex", edits: []edit{set("project.terminal", "rex")}},
-		{name: "terminal unknown kind", edits: []edit{set("project.terminal", "x")},
-			want: []string{`FAIL .project.terminal: must be one of herdr, hc, rex, got "x"`}},
+		// project.terminal is not read (the caller's terminal is the project's): one WARN naming the rule, whatever
+		// it holds, and the config is otherwise valid.
+		{name: "terminal rex is not read", edits: []edit{set("project.terminal", "rex")},
+			want: []string{`WARN project.terminal ("rex") is not read: a project runs in the terminal obor lead is ` +
+				`called from (the kind serve runs: .obor/state/terminal-kind); delete the key`}},
+		{name: "terminal unknown kind is not read", edits: []edit{set("project.terminal", "x")},
+			want: []string{`WARN project.terminal ("x") is not read: a project runs in the terminal obor lead is ` +
+				`called from (the kind serve runs: .obor/state/terminal-kind); delete the key`}},
 		{name: "slots.lane_cpus fine", edits: []edit{set("lanes.cpus", 1)}},
 		{name: "slots.lane_cpus zero", edits: []edit{set("lanes.cpus", 0)},
 			want: []string{"FAIL .lanes.cpus: must be a positive integer, got 0"}},

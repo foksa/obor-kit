@@ -81,7 +81,8 @@ type Project struct {
 	AgentPrefix string `json:"agent_prefix,omitempty"`
 	// TaskIDPattern is what a task id looks like (Go RE2). Default T-[0-9]+[a-z]?.
 	TaskIDPattern string `json:"task_id_pattern"`
-	// Terminal is the terminal obor drives panes through: one of terminal.All's names; absent: herdr.
+	// Terminal is not read: a project runs in the terminal obor lead (or obor init) is called from, and the kind serve
+	// runs is state (KindFile, Config.TerminalKind). A config holding it gets one warning (TerminalKeyWarning).
 	Terminal string `json:"terminal,omitempty"`
 }
 
@@ -253,12 +254,44 @@ func (c *Config) WorkflowKind() string {
 	return DefaultWorkflow
 }
 
-// TerminalKind is project.terminal, else the default terminal's (terminal.Default).
+// KindFile is where the project's terminal kind is kept: <root>/.obor/state/terminal-kind, one line, the one source of
+// the kind serve runs. obor lead and obor init write it (the caller's terminal); none: the default terminal's.
+func KindFile(root string) string {
+	return filepath.Join(root, ".obor", "state", "terminal-kind")
+}
+
+// readKind is the kind KindFile at root names ("": none, or root "").
+func readKind(root string) string {
+	if root == "" {
+		return ""
+	}
+	b, err := os.ReadFile(KindFile(root))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(b))
+}
+
+// TerminalKind is the terminal kind serve runs: KindFile's, read at the config's load, else the default terminal's
+// (terminal.Default).
 func (c *Config) TerminalKind() string {
-	if c != nil && c.Data.Project.Terminal != "" {
-		return c.Data.Project.Terminal
+	if c != nil && c.terminal != "" {
+		return c.terminal
 	}
 	return terminal.Default.Name
+}
+
+// OnTerminal is a config of no project with kind as its terminal kind: what obor init builds its terminal from before
+// the project has a config.
+func OnTerminal(kind string) *Config { return &Config{terminal: kind} }
+
+// TerminalKeyWarning is the warning a config holding project.terminal gets ("": it holds none): the key is not read.
+func (c *Config) TerminalKeyWarning() string {
+	if c == nil || c.Data.Project.Terminal == "" {
+		return ""
+	}
+	return fmt.Sprintf("WARN project.terminal (%s) is not read: a project runs in the terminal obor lead is called "+
+		"from (the kind serve runs: .obor/state/terminal-kind); delete the key", Compact(c.Data.Project.Terminal))
 }
 
 // WebControl is web.control: "off" (the default) or "on". A value validate refuses reads as off.
@@ -455,6 +488,7 @@ type Config struct {
 	unknownErr error    // LoadReader's warning when read dropped an unknown key
 	unknownIn  []string // the unknown keys config.json itself has (the others are local.json's), for LoadForValidate
 	kinds      agents.Kinds
+	terminal   string // the terminal kind serve runs (KindFile at load; "": the default's)
 }
 
 // Load builds the effective config of the project whose main checkout is root (absolute, physical): config.json and
@@ -599,7 +633,7 @@ func readWithLocal(root string, doc []byte, withLocal bool) (*Config, []string, 
 	if files[1] != nil {
 		merged = merge(files[0], files[1])
 	}
-	c := &Config{Root: root, Data: Defaults(), local: files[1]}
+	c := &Config{Root: root, Data: Defaults(), local: files[1], terminal: readKind(root)}
 	merged, unknown := dropUnknown(merged, reflect.TypeOf(c.Data), "")
 	if err := strict(merged, &c.Data); err != nil {
 		// Name the file at fault: config.json when it fails alone, else local.json.

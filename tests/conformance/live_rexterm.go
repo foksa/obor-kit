@@ -275,7 +275,7 @@ func rexTermIdentity(l *lab, kind, pane string) {
 	}
 	r := rs[len(rs)-1]
 	herdr := envNames(r.Env, "^HERDR_")
-	rexCfg := &config.Config{Data: config.Data{Project: config.Project{Terminal: terminal.Rex.Name}}}
+	rexCfg := config.OnTerminal(terminal.Rex.Name)
 	recEnv := project.Env(func(k string) (string, bool) { v, ok := r.Env[k]; return v, ok })
 	got, perr := project.PaneOf(rexCfg, recEnv)
 	noObor := project.Env(func(k string) (string, bool) { // the fallback alone: the pane variable Rex sets

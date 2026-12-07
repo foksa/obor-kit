@@ -5,6 +5,7 @@ package main
 // descriptor there and a build here.
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -96,7 +97,7 @@ func unknownTerminal(cfg *config.Config) error {
 }
 
 // terminal is the project's terminal: one value for its panes and events, launch's pane operations with the wakes
-// serve types, and setup's placements. cfg names the kind (project.terminal; nil: the default terminal), env finds its
+// serve types, and setup's placements. cfg names the kind (config.TerminalKind; nil: the default terminal), env finds its
 // socket. A kind obor does not know is an error naming the ones it does.
 func terminal(cfg *config.Config, env project.Env) (port.Terminal, error) {
 	kinds := cfg.Kinds() // a command's terminal lives as long as the command: the kinds of the config it ran with
@@ -222,9 +223,10 @@ func detectTerminal(ctx context.Context, env project.Env, flag string, p termina
 }
 
 // initTerminalKind is the terminal obor init runs on, with init's arguments carrying it as --terminal (the --terminal
-// given, if any, replaced): an existing .obor/config.json at root names it (cfg: its load, nil when it does not
-// load: herdr) and wins, with line saying so when the caller sits in the other terminal or asked for the other;
-// with none, detectTerminal decides, before anything is written.
+// given, if any, replaced): for a project with a .obor/config.json at root (cfg: its load, nil when it does not load)
+// the --terminal given, else the caller's (callerTerminal), else the kind serve runs (cfg.TerminalKind), a kind
+// other than serve's being a switch init makes first (kindSwitch); with no config, detectTerminal decides, before
+// anything is written.
 func initTerminalKind(ctx context.Context, env project.Env, root string, cfg *config.Config, args []string,
 	p terminalProbes) (kind, line string, rest []string, err error) {
 	flag := ""
@@ -241,12 +243,8 @@ func initTerminalKind(ctx context.Context, env project.Env, root string, cfg *co
 	}
 	if root != "" {
 		if _, serr := os.Stat(filepath.Join(root, ".obor", "config.json")); serr == nil {
-			kind = cfg.TerminalKind()
-			if other := callerTerminal(env); flag != "" && flag != kind || flag == "" && other != "" && other != kind {
-				line = fmt.Sprintf("terminal %s (from .obor/config.json; the config wins, change project.terminal to "+
-					"switch)", kind)
-			}
-			return kind, line, append(rest, "--terminal", kind), nil
+			kind = cmp.Or(flag, callerTerminal(env), cfg.TerminalKind())
+			return kind, "", append(rest, "--terminal", kind), nil
 		}
 	}
 	if kind, line, err = detectTerminal(ctx, env, flag, p); err != nil {

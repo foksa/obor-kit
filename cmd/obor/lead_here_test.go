@@ -3,12 +3,14 @@ package main
 import (
 	"bytes"
 	"context"
+	"os"
 	"slices"
 	"strings"
 	"syscall"
 	"testing"
 
 	"obor/internal/app/port"
+	"obor/internal/config"
 	"obor/internal/hc"
 	"obor/internal/hc/hctest"
 	"obor/internal/herdr"
@@ -115,11 +117,13 @@ type hcCaller struct {
 	app  *herdrapptest.App
 	cl   *hc.Client
 	addr string
+	move kindSwitch // obor lead's move to the caller's terminal (its fakes; none: a move fails the test)
 }
 
 func newHCCaller(t *testing.T) *hcCaller {
 	t.Helper()
-	x := newLeadFx(t, testkit.Set("project.terminal", "hc"))
+	x := newLeadFx(t)
+	x.p.Write(".obor/state/terminal-kind", "hc\n")
 	k := &hcCaller{leadFx: x, core: hctest.New(), app: herdrapptest.New()}
 	k.app.StartTerminals(k.core.AppTerminals(false))
 	k.cl = k.core.Client()
@@ -128,14 +132,92 @@ func newHCCaller(t *testing.T) *hcCaller {
 	k.addr = k.core.AppTerminals(false)("sp1", "tb1", x.p.Root)
 	k.core.SetForeground(k.addr, hc.Foreground{PID: syscall.Getpgrp(), Name: "obor", Argv: []string{"obor", "lead"}, Cwd: x.p.Root})
 	x.env = []string{"HC_TERMINAL_ID=" + k.addr}
+	k.move = kindSwitch{
+		live: func(context.Context, *config.Config) ([]port.Pane, error) {
+			t.Error("the caller's terminal is serve's: no move, no read of another terminal's panes")
+			return nil, nil
+		},
+		serve: func(context.Context, *config.Config, func() error) error {
+			t.Error("the caller's terminal is serve's: no move, serve untouched")
+			return nil
+		},
+	}
 	return k
+}
+
+// The project ran in herdr (no terminal-kind), no agent of it live there: obor lead typed in an hc terminal moves it
+// to hc (terminal-kind hc, the old terminal's records dropped) with serve down and started again around the switch,
+// then takes the caller's terminal for the lead as on a project already on hc.
+func TestLeadMovesTheProjectToTheCallersTerminal(t *testing.T) {
+	t.Parallel()
+	k := newHCCaller(t)
+	if err := os.Remove(config.KindFile(k.p.Root)); err != nil {
+		t.Fatal(err)
+	}
+	k.p.Write(".obor/state/terminal-runs", `{"w1:p1":"100"}`)
+	if cfg, err := config.Load(k.p.Root); err != nil || cfg.TerminalKind() != "herdr" {
+		t.Fatalf("precondition: the project runs in herdr: %v", err)
+	}
+	read, served := 0, 0
+	k.move = kindSwitch{
+		live: func(_ context.Context, cfg *config.Config) ([]port.Pane, error) {
+			if read++; cfg.TerminalKind() != "herdr" {
+				t.Errorf("live agents read in %s, want serve's herdr", cfg.TerminalKind())
+			}
+			return nil, nil
+		},
+		serve: func(_ context.Context, _ *config.Config, apply func() error) error {
+			served++
+			if b, _ := os.ReadFile(config.KindFile(k.p.Root)); len(b) != 0 {
+				t.Errorf("terminal-kind %q before serve went down, want none", b)
+			}
+			return apply()
+		},
+	}
+	out, rc := k.run(t)
+	want := "STARTING pj-lead in this pane (" + k.addr + ") once obor lead exits"
+	if rc != 0 || lastLine(out) != want {
+		t.Fatalf("exit %d, want %q:\n%s", rc, want, out)
+	}
+	if read != 1 || served != 1 {
+		t.Errorf("live agents read %d times, serve restarted %d times; want once each", read, served)
+	}
+	if got := k.p.Read(".obor/state/terminal-kind"); got != "hc\n" {
+		t.Errorf("terminal-kind %q, want hc", got)
+	}
+	if k.p.Exists(".obor/state/terminal-runs") {
+		t.Error("herdr's panes' runs kept, want them dropped")
+	}
+	if !strings.Contains(out, "terminal: proj runs in hc (it ran in herdr)\n") {
+		t.Errorf("no line saying the project moved:\n%s", out)
+	}
+	if l := k.core.Labels(k.addr); l[hc.LabelAgent] != "pj-lead" {
+		t.Errorf("terminal %s labels %v, want the lead's", k.addr, l)
+	}
+}
+
+// A config that still holds project.terminal: one WARN naming the rule, and the key decides nothing (it names herdr,
+// the project runs in hc where the caller sits: no move, the lead takes the caller's terminal).
+func TestLeadWarnsOfAConfigsTerminalKey(t *testing.T) {
+	t.Parallel()
+	k := newHCCaller(t)
+	k.p.Config(testkit.Set("agents.roles.lead", "opus"), testkit.Set("project.terminal", "herdr"))
+	out, rc := k.run(t)
+	if want := "STARTING pj-lead in this pane (" + k.addr + ") once obor lead exits"; rc != 0 || lastLine(out) != want {
+		t.Fatalf("exit %d, want %q:\n%s", rc, want, out)
+	}
+	warn := `WARN project.terminal ("herdr") is not read: a project runs in the terminal obor lead is called from ` +
+		`(the kind serve runs: .obor/state/terminal-kind); delete the key`
+	if n := strings.Count(out, warn+"\n"); n != 1 {
+		t.Errorf("the WARN %d times, want once:\n%s", n, out)
+	}
 }
 
 func (k *hcCaller) run(t *testing.T) (string, int) {
 	t.Helper()
 	var out bytes.Buffer
 	r := leadRun{dir: k.p.Root, kit: k.p.Base, env: k.p.Env(k.env...), out: &out, tune: k.launcher,
-		t: port.Terminal{Panes: hc.Panes{C: k.cl}, Control: port.Control(k.cl), Setup: k.cl}}
+		t: port.Terminal{Panes: hc.Panes{C: k.cl}, Control: port.Control(k.cl), Setup: k.cl}, move: k.move}
 	rc := r.run(context.Background(), nil)
 	return out.String(), rc
 }

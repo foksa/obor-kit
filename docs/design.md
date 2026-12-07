@@ -94,7 +94,7 @@ or reviewed task, a merge-loop needs-you's regate, reprompt or retry; a flag onl
 (`config.Load`). Defaults live in the loader so most projects omit most fields. The reference for each key is the
 field comments of `config.Data` (`internal/config/config.go`); `obor config validate` checks it (`validate.go`), and
 a load warns on every key it does not know. Serve reads the file at each pass, so a change counts at its next pass with
-no restart; it reads `project.name`, `project.agent_prefix`, `project.terminal`, whether `agents.roles.integrator` is
+no restart; it reads `project.name`, `project.agent_prefix`, whether `agents.roles.integrator` is
 set, `agents.roles.lead` (the lead's name) and the kind its outbox routes to (`agents.models.<the lead's model>.kind`)
 once, at its start, so a change to one needs `obor serve` restarted (`obor config validate`'s OK line says so).
 The file is **shape 2**: ten top-level keys — nine groups by what they are about, and `version` — in this order.
@@ -342,9 +342,11 @@ row 53.
 
 ## Setup (`obor init`, `obor setup`; Go `internal/setup`)
 `obor init [--name] [--prefix] [--terminal herdr|hc|rex]` sets a project up with no questions and ends by starting
-the lead. The terminal: an existing config's `project.terminal`; else the one the caller is typed in (`REX_BLOCK` → rex, `HC_TERMINAL_ID`
-→ hc, `HERDR_PANE_ID` → herdr, both → herdr), else the one that answers (both → herdr, with a line); `--terminal`
-overrides; the choice is written into the new config. On hc the core's env check is the first step (a leaked core:
+the lead. The terminal: the one the caller is typed in (`REX_BLOCK` → rex, `HC_TERMINAL_ID` → hc, `HERDR_PANE_ID` →
+herdr, both → herdr); else, for a project set up before, the kind serve runs, and for a new one the one that answers
+(both → herdr, with a line); `--terminal` overrides. The choice is state, `.obor/state/terminal-kind`, never config;
+a project set up before that is typed in another terminal moves there first, as `obor lead` does ("The terminal is the
+project's"). On hc the core's env check is the first step (a leaked core:
 FAIL before any write). Then the terminal reachable (else FAIL first), config with the detected commands, lanes for
 the CLIs on PATH, the git hooks layer, the plugin (`claude plugin marketplace add <kit>` + `install obor@<kit
 marketplace> --scope project`); in a directory with no commit, one "obor init" commit holding init's own paths (the
@@ -933,14 +935,20 @@ obor should be as simple and as integrated as possible: the terminal's own statu
 `obor status` line, a blocked pane's needs-you and the web, never decided on); obor does no
 Claude/Codex screen parsing of its own beyond what exists, and removes it as the terminal grows the API. obor ships no
 herdr plugin: serve restores its panes itself ("After a herdr restart" above).
-- **The terminal is the project's** (`project.terminal`, read at serve's start): herdr, the default, hc
+- **The terminal is the project's**: the one `obor lead` (or `obor init`) is called from, kept in
+  `.obor/state/terminal-kind` (the one source of the kind, read at serve's start; a config's `project.terminal` is
+  not read, one WARN says so): herdr, the default, hc
   (herdr-core, experimental: hc ≥ 0.1.21, its live tier does not gate) or rex (Rex, experimental: the `rex` CLI on
   `PATH`, never guessed in the app bundle; a status counts only while its reporting process holds the block's
   foreground; its live tier does not gate). The pane variable is the kind's own (`HERDR_PANE_ID`, `HC_TERMINAL_ID`,
   `REX_BLOCK`), never another kind's; a block inherits the Rex server's environment, so `REX_BLOCK` wins over any
-  inherited name; an empty `OBOR_`/`HERDR_` name reads as unset. A kind
-  change drops serve's records of the old terminal (`terminal-instance`, `terminal-runs`; `terminal-kind` names the
-  kind they belong to), so the new terminal's panes are identified afresh.
+  inherited name; an empty `OBOR_`/`HERDR_` name reads as unset. Called from another terminal than serve's (no
+  terminal: serve's stays), obor lead moves the project there: while an agent of the project (lead, lane worker, role
+  agent) is live in the old terminal it refuses, naming each and its pane ("<name> runs in herdr: <agent> at <pane>.
+  Use it there, or `obor restart <agent> --stop` and run obor lead here again"), and nothing changes; else serve goes
+  down (launchd's agent uninstalled; a serve launchd does not run refuses the move), the kind is recorded and serve's
+  records of the old terminal are dropped (`terminal-instance`, `terminal-runs`), serve is installed again on the new
+  terminal, its panes are identified afresh, and the lead starts in the caller's pane.
 - **hc's core** gives every terminal its own environment, and any `hc` call starts a core with its caller's: serve
   starts a core that is down from a scrubbed environment (no other terminal's identity name) and never restarts
   or stops one that runs; serve's connect and `obor setup check` refuse a core whose environment holds another

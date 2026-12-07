@@ -52,15 +52,15 @@ func claudeWalk(t *testing.T) []testkit.Frame {
 // (the observed row told), holding q when q is not nil.
 func questionRig(t *testing.T, kind string, q *wire.Question, frames ...testkit.Frame) *loopRig {
 	t.Helper()
-	return questionRigOn(t, nil, kind, q, frames...)
+	return questionRigOn(t, "", kind, q, frames...)
 }
 
-// questionRigOn is questionRig with the config's edits (a project's terminal) beside web.control on.
-func questionRigOn(t *testing.T, edits []func(map[string]any), kind string, q *wire.Question,
+// questionRigOn is questionRig on the project's terminal kind terminal ("": herdr's) with web.control on.
+func questionRigOn(t *testing.T, terminal, kind string, q *wire.Question,
 	frames ...testkit.Frame) *loopRig {
 	t.Helper()
-	edits = append(edits, testkit.Set("agents.roles.reviewer", ""), testkit.Set("web.control", "on"))
-	r := newLoopRig(t, noCheck(), withConfig(edits...))
+	r := newLoopRig(t, noCheck(), onTerminal(terminal),
+		withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("web.control", "on")))
 	r.guarded = true
 	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
 	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
@@ -163,7 +163,7 @@ func TestAnswerQuestionEnterOnlyTerminal(t *testing.T) {
 	bubble(t, func(t *testing.T) {
 		colour := &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
 			Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
-		r := questionRigOn(t, []func(map[string]any){testkit.Set("project.terminal", "hc")}, "agy", colour,
+		r := questionRigOn(t, "hc", "agy", colour,
 			probeFrame(t, "agy-writein-0-open.txt", ""), probeFrame(t, "agy-writein-1-4.txt", ""),
 			probeFrame(t, "agy-writein-3-enter.txt", "working"))
 		reply, err := r.answerQuestion("q1", "pj-rev", "call_1", []agents.QuestionAnswer{{Text: "Purple"}})

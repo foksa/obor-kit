@@ -291,15 +291,17 @@ func TestOborInitNamesThePiModelToAdd(t *testing.T) {
 	}
 }
 
-// A new config carries the terminal init was told (--terminal): hc's when it says hc, herdr's written out when it
-// says nothing or herdr; one that is not a terminal obor knows is the usage line, nothing written.
-func TestOborInitWritesTheTerminalKindIntoANewConfig(t *testing.T) {
+// The terminal init was told (--terminal: the caller's, obor init decides it) is state, never config: a new config
+// holds no project.terminal in any terminal, and .obor/state/terminal-kind names the kind (herdr's written out when
+// init says nothing); one that is not a terminal obor knows is the usage line, nothing written.
+func TestOborInitRecordsTheTerminalKindNotInTheConfig(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
 		args []string
 		want string
 	}{
 		{[]string{"--terminal", "hc"}, "hc"},
+		{[]string{"--terminal", "rex"}, "rex"},
 		{[]string{"--terminal", "herdr"}, "herdr"},
 		{nil, "herdr"},
 	} {
@@ -312,8 +314,11 @@ func TestOborInitWritesTheTerminalKindIntoANewConfig(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%v: %v", c.args, err)
 		}
-		if got := cfg.Data.Project.Terminal; got != c.want || cfg.TerminalKind() != c.want {
-			t.Errorf("init %v: project.terminal %q, want %q written", c.args, got, c.want)
+		if got := cfg.Data.Project.Terminal; got != "" || strings.Contains(x.Read(".obor/config.json"), `"terminal"`) {
+			t.Errorf("init %v: project.terminal %q written, want none", c.args, got)
+		}
+		if got := x.Read(".obor/state/terminal-kind"); got != c.want+"\n" || cfg.TerminalKind() != c.want {
+			t.Errorf("init %v: terminal-kind %q (kind %s), want %s", c.args, got, cfg.TerminalKind(), c.want)
 		}
 	}
 	x := newFakeGitInitFx(t, true)

@@ -22,7 +22,7 @@ otherwise.
 - An abandoned task (or a finished review / smoke test) leaves its lane `done` / `working`, so dispatch refuses it
   (2026-10-11) → `obor drop <T-xx> "<why>"` (lead only; `--discard` for a dirty lane or unmerged commits), not by hand.
 
-## hc (herdr-core, `project.terminal: "hc"`)
+## hc (herdr-core: a project whose `obor lead` runs in an hc terminal)
 - Any `hc` call that needs a core starts one with the caller's environment, and every terminal gets the core's: one
   call from an obor pane while no core runs gives every later terminal that pane's `HERDR_`/`OBOR_` names (2026-11-20)
   → serve and `obor setup check` refuse such a core; run `hc server restart --fresh` from a shell outside any pane.
@@ -35,7 +35,7 @@ otherwise.
 - Codex's trust and update prompts report no status in hc (2026-11-20) → the start reads the screen for the trust
   dialog as on herdr; answer an update prompt in the pane.
 
-## Rex (`project.terminal: "rex"`)
+## Rex (a project whose `obor lead` runs in a Rex block)
 - `rex` inside any block reaches the default server, the one obor drives (no address variable is set; 2026-11-25) →
   `rex` commands that make, end, type into or relabel sessions, windows and blocks, a write method's `api call` and
   `server …` changes are denied in every agent's pane but the lead's; reads (`rex ls`, `capture`, `events`, `wait`,
