@@ -6,6 +6,22 @@ import { expect, vi } from "vitest";
 import { applyEvent, emptySession, refusalText, type Session } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
 
+// jsdom loads no css: ownCSS is a component's own rules from its source, to put in by hand (:global() unwrapped; an
+// @media block dropped, or its rules kept when media names its query), and withCSS puts css on the page until the
+// returned call.
+export function ownCSS(source: string, media = ""): string {
+  const css = source.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "";
+  return css
+    .replace(/@media([^{]*)\{((?:[^{}]*\{[^}]*\})*[^}]*)\}/g, (_, q: string, body: string) => (q.trim() === media ? body : ""))
+    .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
+}
+
+export function withCSS(css: string) {
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = css;
+  return () => sheet.remove();
+}
+
 // stubBrowser fills in what jsdom lacks for ui-sdk's parts and svelte's MediaQuery; matches answers a media query
 // (none matches by default: a wide screen with a mouse).
 export function stubBrowser(matches: (query: string) => boolean = () => false) {

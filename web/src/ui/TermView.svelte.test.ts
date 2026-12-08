@@ -2,7 +2,7 @@ import { settle } from "@ui-sdk/core/testing";
 import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { scrollback, type Row } from "../lib/term";
-import { flush, stubBrowser } from "./testkit";
+import { flush, ownCSS, stubBrowser, withCSS } from "./testkit";
 import viewSource from "./TermView.svelte?raw";
 
 // The terminal view in jsdom: ghostty-web replaced by a recording terminal (jsdom runs no wasm canvas) whose cells are
@@ -120,17 +120,6 @@ async function mountView(touch: boolean, init: Partial<Props> = {}) {
   for (let i = 0; i < 20 && !terms.length; i++) await flush();
   await flush();
   return { target, props };
-}
-
-// ownCSS is a component's own style, its :global() parts unwrapped; withCSS puts it on the page until the returned call
-function ownCSS(source: string): string {
-  const css = source.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "";
-  return css.replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
-}
-function withCSS(css: string) {
-  const sheet = document.head.appendChild(document.createElement("style"));
-  sheet.textContent = css;
-  return () => sheet.remove();
 }
 
 const step = async () => {

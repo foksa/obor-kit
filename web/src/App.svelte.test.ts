@@ -1,11 +1,12 @@
 import { mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import App from "./App.svelte";
+import appSource from "./App.svelte?raw";
 import type { AgentRow, Attention, ProjectsEntry, Waiting } from "./client/types";
 import { HIDDEN_GRACE_MS } from "./lib/client";
 import { feed } from "./lib/feed.svelte";
 import { projects as projectsList } from "./lib/projects.svelte";
-import { can, flush, stubBrowser } from "./ui/testkit";
+import { can, flush, ownCSS, stubBrowser, withCSS } from "./ui/testkit";
 
 // The shell in jsdom, every read left unanswered: on an agent's console the shell is held to the viewport (it does not
 // scroll), and under 700 px the console's header stands in for the top bar; every other page keeps it. jsdom runs no
@@ -58,6 +59,26 @@ describe("the shell on an agent's console", () => {
       expect(selected?.textContent?.trim(), old).toBe("Terminal");
       cleanup?.();
       cleanup = undefined;
+    }
+  });
+
+  // jsdom resolves vh and dvh alike to its window's height: the minimum is what tells them apart here (a 100vh minimum
+  // is Android's large viewport, its URL bar's room counted while the bar shows)
+  test("on a phone the console's shell is the screen's height (the dynamic viewport's, --vvh while a box has focus) with no minimum taller than it", async () => {
+    const t = await at("#/a/pj/pj-lead", true);
+    const done = withCSS(ownCSS(appSource));
+    const root = document.documentElement.style;
+    try {
+      const shell = t.querySelector<HTMLElement>(".shell")!;
+      expect(getComputedStyle(shell).position, "precondition: the console's own rule applies").toBe("fixed");
+      expect(getComputedStyle(shell).height, "no box focused: the dynamic viewport's height").toBe(`${innerHeight}px`);
+      expect(getComputedStyle(shell).minHeight, "no minimum: not 100vh").toBe("0px");
+      root.setProperty("--vvh", "500px");
+      expect(getComputedStyle(shell).height, "a box focused: the visual viewport's height").toBe("500px");
+      expect(getComputedStyle(shell).minHeight, "still no minimum above it").toBe("0px");
+    } finally {
+      root.removeProperty("--vvh");
+      done();
     }
   });
 
