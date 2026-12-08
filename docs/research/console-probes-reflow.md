@@ -235,8 +235,8 @@ So at 44 columns a table runs 6-7 rows (Claude, Codex) or 27-29 rows (OpenCode, 
 
 ## The rows
 
-With `REFLOW=1` a terminal tier (`liveOnHerdr`, `liveOnHC`, `liveOnRex`) runs, in its scratch session and project
-with the kind's worker started through obor's adapter:
+At tag `v0.51.0`, with `REFLOW=1`, a terminal tier (`liveOnHerdr`, `liveOnHC`, `liveOnRex`) ran, in its scratch session
+and project with the kind's worker started through obor's adapter:
 
 1. **RF-L0**, once per terminal, at the pane's shell: the API surface a reflow could use, from the scratch server's
    own description (herdr `api schema`, hc `rpc.discover` and `hc attach --help`, Rex `api list`, `api describe`, and
@@ -248,15 +248,15 @@ with the kind's worker started through obor's adapter:
    two viewers, `terminal.run` with a size; Rex: per-call resize and a second owner beside a stand-in owner).
 3. **RF-L3** (`TURN=1`): a client standing in for the owner's desktop attached at 100×40, the turn (three parts
    between marks), the answer read at that width, a 44×50 client by the terminal's path, read again after 4 s, that
-   client gone (timed), read again. Each read in each form is saved (a sample's first save in a run is kept).
+   client gone (timed), read again. Each read in each form was saved (a sample's first save in a run was kept).
 4. **RF-L4**: at the shell, a watch-only stream (herdr `terminal session observe`, hc `attach --observe`), its first
    paint, 10 quiet seconds, the size, and a printed line's latency against a 50 ms text poll. With `TURN=1`, on the
    agent: the stream and the 1 s styled poll side by side, 20 s idle and 15 s working.
 
-Clients of a size run in a pty of that size (`script -q /dev/null sh -c 'stty cols C rows R; exec …'`), their stdin a
-pipe held open; each is stopped by its PID. The Rex owner is a Lua script run by `rex do -s <session> --for 10m -e`.
+Clients of a size ran in a pty of that size (`script -q /dev/null sh -c 'stty cols C rows R; exec …'`), their stdin a
+pipe held open; each was stopped by its PID. The Rex owner was a Lua script run by `rex do -s <session> --for 10m -e`.
 
-Run on this tree, one line per terminal and kind:
+That run at `v0.51.0`, one line per terminal and kind:
 
 | | claude | codex | opencode | pi |
 |---|---|---|---|---|
