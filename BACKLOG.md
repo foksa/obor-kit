@@ -15,8 +15,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   RV-366..RV-370 closed. Nothing in flight. Decisions of 12-08 at the top of `docs/decisions.md`.
 - **Dev web:** `make -s build`, then `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &`
   (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
-- **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); agy role settings so the deep
-  dive writes obor's probe dir without a prompt per file (agent settings: owner's OK); list B and A4 (BACKLOG
+- **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); list B and A4 (BACKLOG
   "Cleanup candidates").
 - **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
   at the next release: delete the `obor hook question` no-op and the `project.terminal` upgrade read once
@@ -41,9 +40,6 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Later candidates
-- (lead 12-08) agy 1.5.26 at its own permission dialog ("Allow creation of this file? … outside workspace") read as
-  `done`: serve told the lead the deep dive finished while it waited. Same family as agy's dialog read as `working`
-  (Open, T-1903). A role agent's status at a dialog should be blocked on every kind.
 - (verdict 12-08 R1, optional) Rex's stream resends the whole scrollback 4×/s (`internal/rex/attach.go:53-54`): cut
   the vt read to the block's rows (`shellpane.CutVT`), 5-10 lines. Take it when the owner opens Rex agents in the web.
 - (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
@@ -54,9 +50,6 @@ with the owner; nothing is removed until he says so.
   gets Claude's copy anyway), keys obor has no name for (F-keys, Ctrl/Alt+arrow) are dropped by `strokes`.
 - (T-1980, owner to decide) An image copied on the phone cannot reach Claude by Ctrl+V (it reads the Mac's
   clipboard): it needs an upload (the paste event's file → obor web → the Mac's clipboard or a path typed in).
-- Integrator commits pick up untracked files in a lane (T-1973's candidate tracked the web-deps symlink while the
-  branch's .gitignore did not match it). Commit only the worker's tracked changes plus new files under paths the
-  task's diff names, or refuse a candidate that adds a symlink out of the tree.
 - Terminal view: a burst of output while the view connects can show a few lines twice in the scrollback (RV-358;
   text matching cannot fix it, T-1967 reverted by T-1968). Fix needs a history+screen snapshot with a continuation from
   the terminal (herdr pane.read and observe at one boundary).
