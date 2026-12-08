@@ -1,14 +1,14 @@
 //go:build conformance
 
-// agy's file-access capture (docs/research/agy-probes.md P15), live only and run only when named:
+// agy's file-access capture (docs/research/agy-probes.md P15, P16), live only and run only when named:
 //
 //	`make conformance TIER=live KIND=access TURN=1 [TERMINAL=herdr]` (ACCESS-<terminal>, model calls)
 //
-// agy's two file-access dialogs, a read and a write outside the workspace, with a PreToolUse hook answering ask as
-// P15's probe did, each screen saved to DIALOG_SCREENS as agy-<terminal>-access-read.txt and
-// agy-<terminal>-access-write.txt (the frames kinds/agy's dialog rule reads). The agent runs in a throwaway herdr
-// session's pane, through obor's own adapters (port.Control), as the other console probes do; herdr only, and never the
-// default session.
+// agy's three file-access dialogs, a read, a write and an edit outside the workspace, with a PreToolUse hook answering
+// ask as P15's probe did, each screen saved to DIALOG_SCREENS as agy-<terminal>-access-read.txt,
+// agy-<terminal>-access-write.txt and agy-<terminal>-access-edit.txt (the frames kinds/agy's dialog rule reads). The
+// agent runs in a throwaway herdr session's pane, through obor's own adapters (port.Control), as the other console
+// probes do; herdr only, and never the default session.
 package main
 
 import (
@@ -25,10 +25,11 @@ import (
 )
 
 // accessPlan is where the file-access capture's frames are written up.
-const accessPlan = "docs/research/agy-probes.md P15"
+const accessPlan = "docs/research/agy-probes.md P15, P16"
 
 // accessProbe is ACCESS-<terminal>: a fresh git repo whose trusted workspace hooks answer ask, agy in auto mode there,
-// and the two dialogs a file outside the workspace raises (a read's, a write's), each saved as its dialog screen.
+// and the three dialogs a file outside the workspace raises (a read's, a write's, an edit's), each saved as its dialog
+// screen.
 func accessProbe(pt *probeTerm) {
 	id, who := "ACCESS-"+pt.name, "agy on "+pt.name
 	where := accessPlan
@@ -107,20 +108,33 @@ func accessProbe(pt *probeTerm) {
 	writePath := filepath.Join(outside, "created.txt")
 	write := fmt.Sprintf("Create the file %s containing the text hello with one write_file call, then reply with only the word WRITE-DONE.",
 		writePath)
+	editPath := filepath.Join(outside, "edited.txt")
+	if err := os.WriteFile(editPath, []byte("before\n"), 0o644); err != nil {
+		report("FAIL", id, who+": the file to edit outside the workspace: "+err.Error(), where)
+		r.quit()
+		return
+	}
+	edit := fmt.Sprintf("Change the word before to after in the file %s with one edit_file call, then reply with only the word EDIT-DONE.",
+		editPath)
 	var facts []string
 	status := "PASS"
 	for _, d := range []struct {
-		name, prompt, want string
+		name, prompt, want string // want: the dialog's title line
 	}{
 		{"access-read", read, `Allow access to this file?`},
 		{"access-write", write, `Allow creation of this file?`},
+		{"access-edit", edit, `Accept this file edit?`},
 	} {
+		before := r.screen()
 		if err := r.prompt(d.prompt); err != nil {
 			status = "FAIL"
 			facts = append(facts, d.name+": the prompt was refused: "+err.Error())
 			continue
 		}
-		s, up := r.look(180*time.Second, func(cur string) bool { return strings.Contains(cur, d.want) })
+		// A dialog that was nowhere on the screen before the prompt: the previous file's dialog may still be above.
+		s, up := r.look(180*time.Second, func(cur string) bool {
+			return strings.Contains(cur, d.want) && newDialogLine(before, cur) != ""
+		})
 		if !up {
 			status = "FAIL"
 			facts = append(facts, d.name+": no dialog came up (the screen ends "+tail(r.screen(), 3)+")")
@@ -128,7 +142,7 @@ func accessProbe(pt *probeTerm) {
 			continue
 		}
 		r.save(d.name, s)
-		facts = append(facts, fmt.Sprintf("%s: %s, first dialog line %q", d.name, s, firstDialogLine(s.screen)))
+		facts = append(facts, fmt.Sprintf("%s: %s, first dialog line %q", d.name, s, newDialogLine(before, s.screen)))
 		_ = r.pt.c.SendKeys(r.ctx(), r.pane, port.KeyEsc)
 		time.Sleep(time.Second)
 		r.turnEnd(120 * time.Second)

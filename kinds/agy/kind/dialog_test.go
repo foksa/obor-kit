@@ -31,14 +31,15 @@ func TestDialog(t *testing.T) {
 		"agy-herdr-permission.txt":   perm,
 		"agy-herdr-access-read.txt":  perm,
 		"agy-herdr-access-write.txt": perm,
+		"agy-herdr-access-edit.txt":  perm,
 		"agy-herdr-question.txt":     q(0),
 		"agy-herdr-trust.txt":        trust,
 		"agy-hc-trust.txt":           trust,
 		"agy-rex-trust.txt":          trust,
 	}
 	files, err := filepath.Glob(filepath.Join(dialogs, "*.txt"))
-	if err != nil || len(files) != 32 {
-		t.Fatalf("precondition: %d dialog samples in %s (%v), want 32", len(files), dialogs, err)
+	if err != nil || len(files) != 33 {
+		t.Fatalf("precondition: %d dialog samples in %s (%v), want 33", len(files), dialogs, err)
 	}
 	for _, path := range files {
 		name := filepath.Base(path)
