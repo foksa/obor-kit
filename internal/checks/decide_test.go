@@ -1,9 +1,11 @@
 package checks
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -50,7 +52,7 @@ var fakeSteps = []fakeStep{
 		name:  "submit",
 		setup: func(k *fk) cutIn { return cutIn{} },
 		call: func(k *fk, _ cutIn) (string, any, error) {
-			sha, _, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+			sha, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 			return sha, sha, err
 		},
 		end: func(k *fk, _ cutIn, out any) {
@@ -315,7 +317,7 @@ func TestSubmitDecisions(t *testing.T) {
 		late := k.laneCommit("late")
 		k.eq(k.submit(), first, "the replay returns the pinned sha")
 		k.eq(k.g.refs[submittedRefs+"T-05/1"], first, "the pin unchanged")
-		next, _, err := k.s.Submit(ctx, "T-05", "2", "L-01", "feature")
+		next, err := k.s.Submit(ctx, "T-05", "2", "L-01", "feature")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -364,13 +366,98 @@ func TestSubmitDecisions(t *testing.T) {
 			t.Parallel()
 			k := newFk(t)
 			c.state(k)
-			_, _, err := k.s.Submit(ctx, "T-05", "1", c.lane, "x")
+			_, err := k.s.Submit(ctx, "T-05", "1", c.lane, "x")
 			var ref port.Refused
 			if !errors.As(err, &ref) {
 				t.Fatalf("submit: %v; want Refused", err)
 			}
 			k.eq(k.norm(ref.Line), c.want, "the refusal")
 			k.eq(strings.Join(k.g.writeCalls(), "|"), "", "nothing written")
+		})
+	}
+}
+
+// A lane whose uncommitted paths stage no change (git's add stages nothing for them, as on a dirty gitlink): submitted
+// as it is, the add pins nothing, so Submit refuses with its line instead of leaving an empty commit to git.
+func TestSubmitRefusesNothingStaged(t *testing.T) {
+	t.Parallel()
+	k := newFk(t)
+	k.g.stageNothing[k.lane] = true
+	_, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+	var ref port.Refused
+	if !errors.As(err, &ref) {
+		t.Fatalf("submit: %v; want Refused", err)
+	}
+	k.eq(k.norm(ref.Line), "FAIL nothing to commit in $BASE/proj-wt/L-01: the lane's uncommitted files stage no change",
+		"the refusal")
+	k.eq(strings.Join(k.g.writeCalls(), "|"), "AddAll "+k.lane, "nothing committed or pinned")
+}
+
+// Strays is the rule over git's answers (the untracked list, obor's links) and the files on disk: an out-of-tree
+// symlink, a file over 5 MB and an executable binary are strays with why; an in-tree link, a text file and obor's own
+// links are not.
+func TestStraysDecisions(t *testing.T) {
+	t.Parallel()
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name      string
+		untracked []string
+		links     []string
+		make      func(t *testing.T, lane string)
+		want      string
+	}{
+		{name: "an out-of-tree link", untracked: []string{"tool"}, make: func(t *testing.T, lane string) {
+			if err := os.Symlink(outside, filepath.Join(lane, "tool")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "tool (symlink pointing outside the worktree)"},
+		{name: "an in-tree link", untracked: []string{"inside"}, make: func(t *testing.T, lane string) {
+			if err := os.Symlink("shared.txt", filepath.Join(lane, "inside")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: ""},
+		{name: "a file over 5 MB", untracked: []string{"build/artifact.bin"}, make: func(t *testing.T, lane string) {
+			if err := os.WriteFile(filepath.Join(lane, "build", "artifact.bin"), bytes.Repeat([]byte("x"), 6_000_000), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "build/artifact.bin (over 5 MB)"},
+		{name: "an executable binary", untracked: []string{"tool.bin"}, make: func(t *testing.T, lane string) {
+			if err := os.WriteFile(filepath.Join(lane, "tool.bin"), []byte("\x7fELF\x02\x01\x01\x00"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "tool.bin (executable binary)"},
+		{name: "a text file", untracked: []string{"notes.txt"}, make: func(t *testing.T, lane string) {
+			if err := os.WriteFile(filepath.Join(lane, "notes.txt"), []byte("notes\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}, want: ""},
+		{name: "obor's own link", untracked: []string{"local.env"}, links: []string{"local.env"}, make: func(t *testing.T, lane string) {
+			if err := os.Symlink(outside, filepath.Join(lane, "local.env")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			k := newFk(t)
+			if err := os.MkdirAll(filepath.Join(k.lane, "build"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			c.make(t, k.lane)
+			k.g.untracked[k.lane], k.g.links[k.lane] = c.untracked, c.links
+
+			st, err := k.s.Strays(ctx, "L-01")
+			if err != nil {
+				t.Fatal(err)
+			}
+			named := make([]string, len(st))
+			for i, s := range st {
+				named[i] = s.Path + " (" + s.Why + ")"
+			}
+			k.eq(strings.Join(named, ", "), c.want, "the strays")
 		})
 	}
 }

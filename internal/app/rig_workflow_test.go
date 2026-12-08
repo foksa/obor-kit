@@ -64,7 +64,7 @@ func (s *FakeWorkflow) SetPreview(lane string, p port.Preview) {
 //
 // The knobs a test scripts it with: Arm (a method's error), Cut (a lane prepare that holds), Script (an outcome),
 // OnTest (a hook in each lane test), OnPrepare (a hook after a lane prepare), SetAhead (Target's ahead with no lane),
-// SetHead, SetFiles, SetDetachErr, SetPreview; it keeps what each call was given and made (inputs, gated, resolved,
+// SetHead, SetFiles, SetDetachErr, SetPreview, SetStrays; it keeps what each call was given and made (inputs, gated, resolved,
 // prepares, frees, syncs, subjects, pins, merges, detached, closes, headReads, closedRead), which a test reads under its
 // lock or through Prepares, Frees, Syncs, Inputs, Subjects, Pins, Merges, Detached, Called, Hit.
 type FakeWorkflow struct {
@@ -78,9 +78,10 @@ type FakeWorkflow struct {
 	history    map[string]bool       // every sha the target held (a published candidate's is "already")
 	commits    map[string]fakeCommit // what the fake made: lane commits, merges, resolutions
 	lanes      map[string]*fakeLane
-	pins       map[string]string // "submitted/<task>/<id>", "candidate/<task>", "resolved/<task>" → sha
-	landed     map[string]bool   // the target holds merge evidence of the task
-	merges     []string          // the tasks merged onto the target, in order (a publish, or Land)
+	pins       map[string]string       // "submitted/<task>/<id>", "candidate/<task>", "resolved/<task>" → sha
+	strays     map[string][]port.Stray // a lane's strays as a test scripted them (SetStrays)
+	landed     map[string]bool         // the target holds merge evidence of the task
+	merges     []string                // the tasks merged onto the target, in order (a publish, or Land)
 	published  map[string]port.Candidate
 	script     map[string]string // "<call> <task>" → its outcome (Script)
 	fail       map[string]func(ctx context.Context) error
@@ -153,8 +154,9 @@ type fakeLane struct {
 // NewFakeWorkflow is a scratch whose target and head are at head ("": a made-up sha).
 func NewFakeWorkflow(head string) *FakeWorkflow {
 	s := &FakeWorkflow{history: map[string]bool{}, commits: map[string]fakeCommit{}, lanes: map[string]*fakeLane{},
-		pins: map[string]string{}, landed: map[string]bool{}, published: map[string]port.Candidate{},
-		script: map[string]string{}, fail: map[string]func(context.Context) error{}, afterRuns: map[string]int{},
+		pins: map[string]string{}, strays: map[string][]port.Stray{}, landed: map[string]bool{},
+		published: map[string]port.Candidate{},
+		script:    map[string]string{}, fail: map[string]func(context.Context) error{}, afterRuns: map[string]int{},
 		cut: map[string]string{}, hit: map[string]bool{}, calls: map[string]int{},
 		gates: map[string]int{}, tests: map[string]int{}, pubs: map[string]int{}}
 	if head == "" {
@@ -464,26 +466,44 @@ func (s *FakeWorkflow) waitOn(ctx context.Context, ch chan struct{}) error {
 // Submit commits the lane's changes ("<task>: <summary>") and pins its head under id; a pin id has is returned as it
 // is. A lane with nothing beyond its fork point is refused, as checks.Scratch refuses a branch already in the target.
 // An unknown lane's sha is "submitted".
-func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary string) (string, []port.LeftOut, error) {
+func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary string) (string, error) {
 	s.Submits.Add(1)
 	if err := s.failing(ctx, "Submit"); err != nil {
-		return "", nil, err
+		return "", err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.subjects = append(s.subjects, task+": "+summary)
 	pin := "submitted/" + task + "/" + id
 	if sha, ok := s.pins[pin]; ok {
-		return sha, nil, nil
+		return sha, nil
 	}
 	sha := "submitted"
 	if l := s.lanes[lane]; l != nil {
 		if sha = s.commit(l, task); sha == l.base {
-			return "", nil, port.Refused{Line: "FAIL " + l.branch + " is already in the target"}
+			return "", port.Refused{Line: "FAIL " + l.branch + " is already in the target"}
 		}
 	}
 	s.pins[pin] = sha
-	return sha, nil, nil
+	return sha, nil
+}
+
+// Strays is lane's scripted strays (SetStrays): the untracked files a commit must not take, and why.
+func (s *FakeWorkflow) Strays(ctx context.Context, lane string) ([]port.Stray, error) {
+	s.countCall("Strays")
+	if err := s.failing(ctx, "Strays"); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.strays[lane]), nil
+}
+
+// SetStrays scripts lane's strays: task_done refuses while the lane holds any; none clears them.
+func (s *FakeWorkflow) SetStrays(lane string, st ...port.Stray) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.strays[lane] = st
 }
 
 // Gate merges in.Input onto the target (a resolved input is taken as committed) and pins the candidate, unless

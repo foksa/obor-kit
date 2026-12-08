@@ -51,37 +51,6 @@ func TestReviewTextDiff(t *testing.T) {
 	}
 }
 
-// The review job names the untracked paths the lane commit left out and why, each once, so the integrator sees why a
-// file the worker meant to add is missing and that a build binary never entered history; a submission that left none
-// adds no line.
-func TestReviewTextNamesLeftOutLinks(t *testing.T) {
-	t.Parallel()
-	r := newConcRig(t)
-	p := r.proj("pj")
-	r.add("pj", "T-1", "submit.2", event.KindResult, event.SubmitOut{SHA: "s1", LeftOut: []port.LeftOut{
-		{Path: "tool", Why: "symlink pointing outside the worktree"},
-		{Path: "cmd/obor/obor", Why: "over 5 MB"},
-	}})
-	mt := *p.folded.loop["T-1"]
-	mt.cand = port.Candidate{Task: "T-1", SHA: "c1", Target: "b", Patch: "p1", Stat: "stat-line"}
-	text, err := r.a.reviewText(p, mt, loadCfg(t, p.root), r.kit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const line = "Left out of the lane commit: tool (symlink pointing outside the worktree), cmd/obor/obor (over 5 MB)\n"
-	if !strings.Contains(text, line) {
-		t.Errorf("the review job lacks %q:\n%s", line, text)
-	}
-	mt.leftOut = nil
-	text, err = r.a.reviewText(p, mt, loadCfg(t, p.root), r.kit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(text, "Left out of the lane commit") {
-		t.Errorf("a submission that left nothing out names left-out links:\n%s", text)
-	}
-}
-
 // The replay mismatch reaches the resolve job with the reason, the checked resolution and the file.
 func TestResolveJobNamesReplayMismatch(t *testing.T) {
 	m := &port.Mismatch{Checked: "0123456789abcdef", Tree: "t", Files: []string{"b/b.go"}, Dir: "/scratch"}

@@ -218,7 +218,6 @@ type attemptVars struct {
 	resolves, pubs int
 	submits        int
 	input          string             // submit's sha, the lane gate's and the moved gate's input ("": submit first)
-	leftOut        []port.LeftOut     // the untracked paths that submit's commit left out, and why
 	cand           port.Candidate     // the attempt's last green candidate
 	tests          int                // the attempt's last test step's N
 	tested         string             // the attempt's last green lane test's checks (the review job names them; "": none)

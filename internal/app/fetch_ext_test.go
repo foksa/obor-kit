@@ -172,6 +172,49 @@ func TestFetchFixAndTaskDone(t *testing.T) {
 	})
 }
 
+// task_done refuses while the lane holds an untracked file a commit must not take, naming each with why and what the
+// worker can do; the worker clears the lane and its next task_done submits. The three kinds are the checks adapter's
+// (TestStraysNameAnUntrackedLinkOutOfTheTree, …LargeFile, …Executable), scripted here.
+func TestTaskDoneRefusesStrays(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := fetchRig(t)
+		r.start()
+		r.mustDispatch("d1")
+		r.waitStep("1 result work")
+		r.workerNext("n1")
+		r.waitFor("working", func() bool { return r.taskState() == "working" })
+		r.workerIs("working")
+		const report = "Summary: done.\nSelf-check: ok.\nSkipped: none.\nOpen questions: none."
+		const advice = "delete them, ignore them in .gitignore if they belong to the build, or ask the lead with a Blocked " +
+			"report if the task must add them"
+		for _, c := range []struct {
+			name, call string
+			stray      port.Stray
+			named      string
+		}{
+			{"an out-of-tree symlink", "s1", port.Stray{Path: "tool", Why: "symlink pointing outside the worktree"},
+				"lane L-01 holds untracked files a commit must not take: tool (symlink pointing outside the worktree); "},
+			{"a 6 MB file", "s2", port.Stray{Path: "build/artifact.bin", Why: "over 5 MB"},
+				"build/artifact.bin (over 5 MB)"},
+			{"an executable", "s3", port.Stray{Path: "tool.bin", Why: "executable binary"}, "tool.bin (executable binary)"},
+		} {
+			r.scratch.SetStrays("L-01", c.stray)
+			if _, err := r.callDone("pj-l-01", "worker", c.call, report); err == nil || !strings.Contains(err.Error(), c.named) ||
+				!strings.Contains(err.Error(), advice) {
+				t.Errorf("%s: task_done %v; want the stray refusal naming %q and what to do", c.name, err, c.named)
+			}
+			if r.hasPrefix("1 fact submitted") {
+				t.Fatalf("%s: a refused task_done recorded: %q", c.name, r.steps())
+			}
+		}
+		r.scratch.SetStrays("L-01")
+		if reply, err := r.callDone("pj-l-01", "worker", "t1", report); err != nil || reply != "submitted" {
+			t.Errorf("task_done of a lane with no strays: %q, %v", reply, err)
+		}
+	})
+}
+
 // A Blocked: report submits nothing: it records needs-you{asks: <what it needs>} (the task stays working) and notifies
 // the owner (the reply telling the worker to wait is ask's: TestAskRowErrorNotAcknowledged); no stall is added while the worker waits, and its activity does not clear it
 // (the Stop hook's turn after the report is no answer): obor answer (answer_test.go) or its submission does. A

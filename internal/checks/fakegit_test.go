@@ -30,18 +30,24 @@ type fakeGit struct {
 	head      map[string]string   // a detached worktree's HEAD
 	branch    map[string]string   // the worktree's branch: its HEAD is refs/heads/<branch>
 	status    map[string][]string // status --porcelain lines
-	merging   map[string]string   // MERGE_HEAD
-	unmerged  map[string][]string
-	parents   map[string][]string // a commit's parents (a sha absent here is a root commit)
-	msgs      map[string]string
-	dates     map[string]int64
-	answers   map[string]string
-	conflicts map[string][]string // a merge of this sha stops with these paths unmerged (merge-tree's too)
-	snapshots map[string][]string // a Snapshot's commit → the paths it took (Dirt's)
-	failing   map[string]error    // a method that fails (before any effect)
-	before    map[string]func()   // run as a method is called (another process moving main meanwhile, say)
-	calls     []string
-	cut       int
+	staged    map[string][]string // a worktree's staged paths (AddAll's, until a commit)
+	untracked map[string][]string // ls-files --others --exclude-standard paths
+	links     map[string][]string // obor's own links in a worktree (Links)
+	// stageNothing marks a worktree whose AddAll stages nothing (git's add on a dirty gitlink, say): status lists
+	// the path, the index keeps no change.
+	stageNothing map[string]bool
+	merging      map[string]string // MERGE_HEAD
+	unmerged     map[string][]string
+	parents      map[string][]string // a commit's parents (a sha absent here is a root commit)
+	msgs         map[string]string
+	dates        map[string]int64
+	answers      map[string]string
+	conflicts    map[string][]string // a merge of this sha stops with these paths unmerged (merge-tree's too)
+	snapshots    map[string][]string // a Snapshot's commit → the paths it took (Dirt's)
+	failing      map[string]error    // a method that fails (before any effect)
+	before       map[string]func()   // run as a method is called (another process moving main meanwhile, say)
+	calls        []string
+	cut          int
 }
 
 var (
@@ -60,9 +66,11 @@ var writes = []string{"AddAll", "Commit", "Amend", "Merge", "WriteTree", "Update
 // dir on task/T-05 forked there with its uncommitted feature.txt.
 func newFakeGit(root, lane string) *fakeGit {
 	f := &fakeGit{root: root, refs: map[string]string{}, head: map[string]string{}, branch: map[string]string{},
-		status: map[string][]string{}, merging: map[string]string{}, unmerged: map[string][]string{},
-		parents: map[string][]string{}, msgs: map[string]string{}, dates: map[string]int64{}, answers: map[string]string{},
-		conflicts: map[string][]string{}, snapshots: map[string][]string{}, failing: map[string]error{}, before: map[string]func(){}}
+		status: map[string][]string{}, staged: map[string][]string{}, untracked: map[string][]string{},
+		links: map[string][]string{}, stageNothing: map[string]bool{}, merging: map[string]string{},
+		unmerged: map[string][]string{}, parents: map[string][]string{}, msgs: map[string]string{},
+		dates: map[string]int64{}, answers: map[string]string{}, conflicts: map[string][]string{},
+		snapshots: map[string][]string{}, failing: map[string]error{}, before: map[string]func(){}}
 	f.refs["refs/heads/main"], f.branch[root], f.dates["main0"] = "main0", "main", 100
 	f.refs["refs/heads/task/T-05"], f.branch[lane] = "main0", "task/T-05"
 	f.status[lane] = []string{"?? feature.txt"}
@@ -74,6 +82,8 @@ func (f *fakeGit) clone() *fakeGit {
 	g := *f
 	g.refs, g.head, g.branch, g.merging = maps.Clone(f.refs), maps.Clone(f.head), maps.Clone(f.branch), maps.Clone(f.merging)
 	g.status, g.unmerged, g.parents = maps.Clone(f.status), maps.Clone(f.unmerged), maps.Clone(f.parents)
+	g.staged, g.untracked, g.links = maps.Clone(f.staged), maps.Clone(f.untracked), maps.Clone(f.links)
+	g.stageNothing = maps.Clone(f.stageNothing)
 	g.msgs, g.dates, g.answers, g.conflicts = maps.Clone(f.msgs), maps.Clone(f.dates), maps.Clone(f.answers), maps.Clone(f.conflicts)
 	g.snapshots = maps.Clone(f.snapshots)
 	g.failing, g.before = maps.Clone(f.failing), maps.Clone(f.before)
@@ -166,6 +176,7 @@ func (f *fakeGit) commitOn(dir, msg string, date int64) string {
 	f.parents[sha], f.msgs[sha], f.dates[sha] = parents, msg, date
 	f.setHead(dir, sha)
 	delete(f.status, dir)
+	delete(f.staged, dir)
 	delete(f.merging, dir)
 	delete(f.unmerged, dir)
 	return sha
@@ -340,7 +351,20 @@ func (f *fakeGit) Unmerged(dir string) ([]string, error) {
 	return f.unmerged[dir], f.call("Unmerged", dir)
 }
 
-func (f *fakeGit) Staged(dir, rev string) (string, error) { return f.answer("Staged", dir, rev) }
+// Staged is the scripted answer (a gate's replay), else the index's change against rev: the paths an AddAll staged,
+// "" when it staged none.
+func (f *fakeGit) Staged(dir, rev string) (string, error) {
+	if err := f.call("Staged", dir, rev); err != nil {
+		return "", err
+	}
+	if a, ok := f.answers["Staged "+dir+" "+rev]; ok {
+		return a, nil
+	}
+	if rev == "HEAD" {
+		return strings.Join(f.staged[dir], "\n"), nil
+	}
+	return "", nil
+}
 func (f *fakeGit) Patch(dir, from, to string) (string, error) {
 	return f.answer("Patch", dir, f.resolve(dir, from), f.resolve(dir, to))
 }
@@ -364,7 +388,24 @@ func (f *fakeGit) Refs(prefix string) ([]string, error) {
 	return out, nil
 }
 
-func (f *fakeGit) AddAll(dir string) ([]port.LeftOut, error) { return nil, f.call("AddAll", dir) }
+func (f *fakeGit) Links(dir string) ([]string, error) {
+	return f.links[dir], f.call("Links", dir)
+}
+
+func (f *fakeGit) Untracked(dir string) ([]string, error) {
+	return f.untracked[dir], f.call("Untracked", dir)
+}
+
+// AddAll stages the worktree's status paths (nothing for a worktree in stageNothing).
+func (f *fakeGit) AddAll(dir string) error {
+	if err := f.call("AddAll", dir); err != nil {
+		return err
+	}
+	if !f.stageNothing[dir] {
+		f.staged[dir] = slices.Clone(f.status[dir])
+	}
+	return nil
+}
 
 func (f *fakeGit) Commit(dir, msg, d string) error {
 	if err := f.call("Commit", dir, msg, d); err != nil {
@@ -576,7 +617,7 @@ func (k *fk) laneCommit(msg string) string { return k.g.commitOn(k.lane, msg, 50
 
 func (k *fk) submit() string {
 	k.t.Helper()
-	sha, _, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+	sha, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 	if err != nil {
 		k.t.Fatalf("submit: %v", err)
 	}

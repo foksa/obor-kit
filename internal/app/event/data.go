@@ -264,12 +264,10 @@ type GateIn struct {
 	Input string `json:"input,omitempty"` // the sha the gate merges (resolved: checks)
 }
 
-// SubmitOut is a submission's result: the lane's commit pinned, the untracked paths it left out of that commit and
-// why, or its final refusal.
+// SubmitOut is a submission's result: the lane's commit pinned, or its final refusal.
 type SubmitOut struct {
-	SHA     string         `json:"sha,omitempty"`
-	LeftOut []port.LeftOut `json:"left_out,omitempty"` // the untracked paths the commit left out (a link outside, size, binary)
-	Refused string         `json:"refused,omitempty"`  // Scratch.Submit's final refusal
+	SHA     string `json:"sha,omitempty"`
+	Refused string `json:"refused,omitempty"` // Scratch.Submit's final refusal
 }
 
 // GateOut is a gate's or a publish's result: the outcome, its line, the candidate it made, the spec rev in its

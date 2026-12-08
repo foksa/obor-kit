@@ -184,7 +184,7 @@ func (a *App) submit(ctx context.Context, p *proj, fx *Loop, mt mtask) bool {
 		if err != nil {
 			return nil, err
 		}
-		sha, left, err := fx.Workflow.Submit(ctx, mt.task, submitID(mt.attempt, in.Step), mt.lane,
+		sha, err := fx.Workflow.Submit(ctx, mt.task, submitID(mt.attempt, in.Step), mt.lane,
 			subjectOf(title, mt.report))
 		var refused port.Refused
 		if errors.As(err, &refused) { // final: the owner decides
@@ -193,7 +193,7 @@ func (a *App) submit(ctx context.Context, p *proj, fx *Loop, mt mtask) bool {
 		if err != nil {
 			return nil, err
 		}
-		return event.SubmitOut{SHA: sha, LeftOut: left}, nil
+		return event.SubmitOut{SHA: sha}, nil
 	}); err != nil {
 		return a.failed(ctx, p, mt, in.Step, err)
 	}

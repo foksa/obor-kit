@@ -13,8 +13,8 @@ import (
 )
 
 // MergePreview is the lane's work merged onto the target as it is now (the worker's merge_preview tool): the lane's
-// working tree as a commit on its HEAD (gitReader.Snapshot: its changed and untracked files, the ignored ones, obor's
-// links and the paths a lane commit leaves out left out; a lane without uncommitted work is its HEAD), then git
+// working tree as a commit on its HEAD (gitReader.Snapshot: its changed and untracked files, the ignored ones and
+// obor's links left out; a lane without uncommitted work is its HEAD), then git
 // merge-tree of the target's head and that commit. Read-only for the lane and every ref: no ref, index, worktree or
 // serve's worktree is touched, only loose objects are written (git's gc prunes them). A lane with no dir is a Refused
 // error.
@@ -94,8 +94,8 @@ func namesPath(line, path string) bool {
 
 // Snapshot builds dir's working tree as a commit on head in a temporary index (GIT_INDEX_FILE in a temp dir): read
 // from head (a copy of dir's index first, for its stat info), then every change git add -A stages there (obor's links
-// and the untracked paths a lane commit leaves out left out, addAllArgs; git's ignore rules keep the ignored files
-// out), write-tree, commit-tree on head. The lane's own index, its refs and its worktree are not touched.
+// left out, addArgs; git's ignore rules keep the ignored files out), write-tree, commit-tree on head. The lane's own
+// index, its refs and its worktree are not touched.
 //
 // internal/run's tree is the other temporary-index builder (the changed-file list of `obor run`): it leaves the run
 // marker (.task-run) out instead of obor's links, copies no index first, and writes a tree only, no commit.
@@ -122,7 +122,7 @@ func (g realGit) Snapshot(dir, head string) (string, error) {
 	if _, err := run("read-tree", "--reset", head); err != nil {
 		return "", err
 	}
-	add, _, err := g.addAllArgs(dir)
+	add, err := g.addArgs(dir)
 	if err != nil {
 		return "", err
 	}

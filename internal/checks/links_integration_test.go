@@ -64,6 +64,9 @@ func TestPreexistingLinkKeepsTheLaneClean(t *testing.T) {
 	}
 	cfg := y.s.Cfg
 
+	if got := strayText(y.strays()); got != "" {
+		t.Errorf("the lane's strays %q; want obor's own link unnamed, so the submission is not refused", got)
+	}
 	sha := y.submit()
 	if out := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha); strings.Contains(out, path) {
 		t.Errorf("the submission committed the link: %q", out)
@@ -105,8 +108,8 @@ func TestPreexistingLinkKeepsTheLaneClean(t *testing.T) {
 }
 
 // A lane with three links, two gitignored (one named with a non-ASCII character, which git quotes in its answers) and
-// one untracked and not ignored: the submission's git add stages the worker's work and no link. An exclude pathspec
-// that names an ignored path fails git add, so an ignored link needs no exclude.
+// one untracked and not ignored: no link is a stray, and the submission's git add stages the worker's work and no
+// link. An exclude pathspec that names an ignored path fails git add, so an ignored link needs no exclude.
 func TestAddAllLeavesIgnoredAndPlainLinksOut(t *testing.T) {
 	t.Parallel()
 	const (
@@ -140,12 +143,11 @@ func TestAddAllLeavesIgnoredAndPlainLinksOut(t *testing.T) {
 		}
 	}
 
-	left, err := y.s.gio().AddAll(y.lane)
-	if err != nil {
-		t.Fatalf("AddAll: %v; want every link left out, the ignored ones without an exclude", err)
+	if got := strayText(y.strays()); got != "" {
+		t.Errorf("the lane's strays %q; want obor's own links unnamed", got)
 	}
-	if len(left) > 0 {
-		t.Errorf("AddAll named %q as left out; want obor's own links unnamed", left)
+	if err := y.s.gio().AddAll(y.lane); err != nil {
+		t.Fatalf("AddAll: %v; want every link left out, the ignored ones without an exclude", err)
 	}
 	if staged := y.Git(y.lane, "diff", "--cached", "--name-only"); staged != "feature.txt" {
 		t.Errorf("staged %q; want only the worker's feature.txt, no link", staged)
@@ -173,9 +175,9 @@ func outsideFile(t *testing.T) string {
 	return p
 }
 
-// An untracked symlink whose target resolves outside the lane's worktree is left out of the lane commit and named by
-// the submission, each such path once.
-func TestSubmitLeavesOutAnUntrackedLinkOutOfTheTree(t *testing.T) {
+// Untracked symlinks whose target resolves outside the lane's worktree are strays, each named once with why:
+// task_done refuses the submission until the worker deletes them or asks for them.
+func TestStraysNameAnUntrackedLinkOutOfTheTree(t *testing.T) {
 	t.Parallel()
 	y := newSx(t)
 	out := outsideFile(t)
@@ -190,24 +192,14 @@ func TestSubmitLeavesOutAnUntrackedLinkOutOfTheTree(t *testing.T) {
 		}
 	}
 
-	sha, left := y.submitLeft()
-	if got := leftText(left); got != "tool (symlink pointing outside the worktree), vendor/lib (symlink pointing outside the worktree)" {
-		t.Errorf("the submission left out %q; want each out-of-tree link once with why", got)
-	}
-	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
-	for _, path := range []string{"tool", "vendor/lib"} {
-		if slices.Contains(lines(tree), path) {
-			t.Errorf("the lane commit holds the out-of-tree link %s: %q", path, tree)
-		}
-	}
-	if !slices.Contains(lines(tree), "feature.txt") {
-		t.Errorf("the lane commit lacks the worker's feature.txt: %q", tree)
+	if got := strayText(y.strays()); got != "tool (symlink pointing outside the worktree), vendor/lib (symlink pointing outside the worktree)" {
+		t.Errorf("the lane's strays %q; want each out-of-tree link once with why", got)
 	}
 }
 
-// An untracked symlink whose target resolves inside the lane's worktree is committed as it is, and the submission names
-// nothing left out.
-func TestSubmitKeepsAnUntrackedLinkInsideTheTree(t *testing.T) {
+// An untracked symlink whose target resolves inside the lane's worktree is the task's own: no stray, and the submission
+// commits it.
+func TestAnUntrackedLinkInsideTheTreeIsNoStray(t *testing.T) {
 	t.Parallel()
 	y := newSx(t)
 	link(t, filepath.Join(y.lane, "inside"), "shared.txt")
@@ -215,10 +207,10 @@ func TestSubmitKeepsAnUntrackedLinkInsideTheTree(t *testing.T) {
 		t.Fatalf("precondition: git status of inside %q; want it untracked", st)
 	}
 
-	sha, left := y.submitLeft()
-	if len(left) > 0 {
-		t.Errorf("the submission left out %q; want the in-tree link staged and nothing named", left)
+	if got := strayText(y.strays()); got != "" {
+		t.Errorf("the lane's strays %q; want the in-tree link no stray", got)
 	}
+	sha := y.submit()
 	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
 	if !slices.Contains(lines(tree), "inside") {
 		t.Errorf("the lane commit lacks the in-tree link: %q", tree)
@@ -228,9 +220,9 @@ func TestSubmitKeepsAnUntrackedLinkInsideTheTree(t *testing.T) {
 	}
 }
 
-// A tracked symlink's change is committed even when its new target is outside the worktree, and the submission names
-// nothing left out.
-func TestSubmitKeepsATrackedLinkChange(t *testing.T) {
+// A tracked symlink's change is no stray: the strays read only the untracked, and the submission commits the change
+// even when its new target is outside the worktree.
+func TestATrackedLinkChangeIsNoStray(t *testing.T) {
 	t.Parallel()
 	y := newSx(t)
 	path := filepath.Join(y.lane, "tracked")
@@ -249,18 +241,18 @@ func TestSubmitKeepsATrackedLinkChange(t *testing.T) {
 		t.Fatalf("precondition: git status of tracked %q; want its change", st)
 	}
 
-	sha, left := y.submitLeft()
-	if len(left) > 0 {
-		t.Errorf("the submission left out %q; want the tracked link's change staged and nothing named", left)
+	if got := strayText(y.strays()); got != "" {
+		t.Errorf("the lane's strays %q; want the tracked link no stray", got)
 	}
+	sha := y.submit()
 	if got := y.Git(y.lane, "show", sha+":tracked"); got != out {
 		t.Errorf("the lane commit's tracked link points at %q; want %q", got, out)
 	}
 }
 
-// A gitignored symlink stays out of the lane commit as git's ignore rules keep it out: it gets no exclude pathspec
-// (one naming an ignored path fails git add) and the submission names nothing left out.
-func TestSubmitLeavesAnIgnoredLinkUntouched(t *testing.T) {
+// A gitignored symlink is no stray (the untracked read leaves the ignored ones out) and stays out of the lane commit as
+// git's ignore rules keep it out: it gets no exclude pathspec (one naming an ignored path fails git add).
+func TestAnIgnoredLinkIsNoStray(t *testing.T) {
 	t.Parallel()
 	const ignored = "ignored-link"
 	y := newSx(t)
@@ -273,10 +265,10 @@ func TestSubmitLeavesAnIgnoredLinkUntouched(t *testing.T) {
 		t.Fatalf("precondition: %s is not ignored: %v", ignored, err)
 	}
 
-	sha, left := y.submitLeft()
-	if len(left) > 0 {
-		t.Errorf("the submission left out %q; want the ignored link as git leaves it and nothing named", left)
+	if got := strayText(y.strays()); got != "" {
+		t.Errorf("the lane's strays %q; want the ignored link no stray", got)
 	}
+	sha := y.submit()
 	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
 	if strings.Contains(tree, ignored) {
 		t.Errorf("the lane commit holds the ignored link: %q", tree)
