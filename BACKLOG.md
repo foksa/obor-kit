@@ -7,29 +7,16 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-08 morning (lead; previous Handoff: `git show fdfd54cd:BACKLOG.md`). **v0.51.0 still held** (owner) until
-  the console's answering and the Terminal view are settled. Decisions of 12-07/12-08 at the top of
-  `docs/decisions.md`.
-- **Done overnight:** Screen and Chat tabs and the ⋯ menu gone (T-1978/T-1979, owner); clicks to mouse-mode apps
-  (T-1977), ghostty parity by pass-through incl. Ctrl+V as ^V for image paste (T-1980); read-only terminal with
-  control off + one input rule (T-1981, T-1984, T-1992 case table); desktop box height and Fit refit (T-1982,
-  T-1985); phone swipe stretch (T-1983); two blind deep dives (agy, opus) + fable's verdict
-  `docs/research/terminal-deep-dive-verdict.md`, its wave T-1986..T-1991 (chrome rule deleted, ~1,000 lines).
-  RV-361, RV-362, RV-363 closed. Nothing in flight.
-- **Dev web:** `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &` after `make -s build`
-  (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's link
-  `http://100.67.51.2:8788/#/a/obor-kit/ob-lead/term`; phone Galaxy S25 Ultra, Chrome.
-- **Open, owner:** (1) phone check: scrolling, the first-swipe/direction-change stretch (T-1983), tapping answers in
-  the terminal; desktop: Ctrl+V image paste in the Mac browser, select + wheel, a dialog tab click vs native ghostty.
-  (2) **keys face: docked or deleted** (verdict section 4: K1-K7; deleted ≈ 3,000 lines with tests, docked = K2/K3/K5/K7).
-  (3) V4 trial default (a blocked integrator takes dialog keys from its web terminal): keep or drop. (4) herdr modes
-  ask (owner's message upstream; deletes the key/mouse re-encoding layer, verdict V23). (5) phone image paste needs an
-  upload (owner decides).
-- **Next:** the owner's answers → the keys-face wave; then v0.51.0 release prep (`docs/UPGRADE-v0.51.md`,
-  `docs/releases/v0.51.0.md` incl. "a third-party kind's `chrome: true` is ignored" (T-1989), the two deep dives
-  agy then opus + fable, Codex smoke, `make release V=0.51.0`, owner `! make ship`; release note: Claude plugin hooks
-  reach running sessions only after restart). Deep-dive files `docs/reviews/DD-terminal-{agy,opus}.md` can be deleted
-  (verdict in docs/research).
+- 2026-12-08 evening (lead; previous Handoff: `git show 24588541:BACKLOG.md`). **v0.51.0 shipped** (tag, GitHub
+  release, kit installed, the four leads told). Decisions of 12-08 at the top of `docs/decisions.md` (keys face
+  deleted; stay on herdr, no herdr asks; integrator dialog keys kept; tailnet full control documented).
+- **After the tag:** T-2010 (dead row fields, verdict C1) in flight. G1 (stray detectors' `MZ`/class-file cases) only
+  if a lane is refused wrongly. city-defender (Rex) and multiply-game (hc) delete `project.terminal` per
+  `docs/UPGRADE-v0.51.md` (their leads were told by ship).
+- **Dev web:** `make -s build`, then `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &`
+  (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
+- **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); agy role settings: let the deep
+  dive write obor's probe dir without a prompt per file (needs the owner's OK: agent settings).
 
 ## Owner decisions pending
 ## Later candidates
