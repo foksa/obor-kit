@@ -143,18 +143,25 @@ func (w *wsClient) endOf(t *testing.T) termMsg {
 // role table's read of the terminal socket. It returns the lead's name.
 func termRows(t *testing.T, p *testkit.Project, s *Server, workerStatus string) string {
 	t.Helper()
+	v, lead := termView(t, p, workerStatus)
+	s.Rows = rowsOf(p, v)
+	return lead
+}
+
+// termView is termRows' view of p: the lead (idle), the integrator (idle) and the worker pj-l1 at workerStatus, with
+// the lead's name.
+func termView(t *testing.T, p *testkit.Project, workerStatus string) (view.Project, string) {
+	t.Helper()
 	cfg := p.Cfg()
 	lead, integrator := cfg.AgentName("lead", ""), cfg.AgentName("integrator", "")
 	if lead == "" || integrator == "" {
 		t.Fatalf("precondition: the config names a lead and an integrator: %q %q", lead, integrator)
 	}
-	v := view.Project{Serve: view.Serve{Up: true, Project: true},
+	return view.Project{Serve: view.Serve{Up: true, Project: true},
 		Lead:   &view.Role{Role: "lead", Agent: lead, Status: "idle"},
 		Roles:  []view.Role{{Role: "integrator", Agent: integrator, Status: "idle"}},
 		Lanes:  []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: workerStatus}},
-		Agents: []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Task: "T-01", Status: workerStatus}}}
-	s.Rows = rowsOf(p, v)
-	return lead
+		Agents: []wire.AgentStatus{{Name: "pj-l1", Lane: "L-01", Task: "T-01", Status: workerStatus}}}, lead
 }
 
 // waitTyped waits up to 5 s for ctl to have typed want, and fails the test when it has not.
@@ -678,8 +685,8 @@ func TestTermMouse(t *testing.T) {
 	}
 	// the press and release go in one frame each, back to back: the call after the first holds the rest; then a wheel
 	// over a cell with Ctrl
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"alt":true}`))
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7,"alt":true}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"alt":true,"mode":"on"}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"release","col":12,"row":7,"alt":true,"mode":"on"}`))
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":-6,"col":30,"row":4,"ctrl":true}`))
 	got := 0
 	for got < 3 {
@@ -700,7 +707,7 @@ func TestTermMouse(t *testing.T) {
 	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
 		t.Errorf("a wheel while the walk holds the lead: %+v, want it to go, the mode off", m)
 	}
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"mode":"on"}`))
 	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
 		t.Errorf("a click while the walk holds the lead: %+v, want it dropped, the mode off, no line", m)
 	}
@@ -713,7 +720,7 @@ func TestTermMouse(t *testing.T) {
 	if m := ws.mouseOf(t); m.Error != "a mouse wheel of no rows" || m.takes() != "none" {
 		t.Errorf("a wheel of no rows: %+v, want its error alone", m)
 	}
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":2,"action":"press","col":1,"row":1}`))
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":2,"action":"press","col":1,"row":1,"mode":"on"}`))
 	if m := ws.mouseOf(t); m.Error != "pane gone" || m.takes() != "none" {
 		t.Errorf("a refused call: %+v, want its error alone", m)
 	}
@@ -974,7 +981,10 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	if got := ws.errorOf(t); got != controlOff {
 		t.Fatalf("after web.control off: %q, want %q", got, controlOff)
 	}
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":1,"row":1}`))
+	if m := ws.mouseOf(t); m.Error != "" || m.takes() != "off" {
+		t.Errorf("after the refusal: %+v, want the mode off on its own", m)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":1,"row":1,"mode":"on"}`))
 	if m := ws.mouseOf(t); m.Error != "" || m.takes() != "off" {
 		t.Errorf("a click after web.control off: %+v, want it dropped, the mode off, no line", m)
 	}
@@ -987,48 +997,36 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	}
 }
 
-// web.control turned on while the terminal is open: the next typed message is typed, the role's Can read again with
-// each decision (a lead's text and a blocked worker's dialog key go with no reconnect).
+// web.control turned on while the terminal is open: the next typed message is typed, the config read again with each
+// message (a blocked worker's dialog key goes with no reconnect).
 func TestTermControlOnMidConnection(t *testing.T) {
-	for _, c := range []struct{ name, who, key, typed string }{
-		{"the lead", "lead", "hi", "w1:p1 text hi"},
-		{"a blocked worker", "worker", "2", "w1:p1 keys 2"},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			p, _, s := fixture(t)
-			if p.Cfg().WebControlOn() {
-				t.Fatal("precondition: web.control is off")
-			}
-			lead := termRows(t, p, s, "blocked")
-			name := lead
-			if c.who == "worker" {
-				name = "pj-l1"
-			}
-			ctl := &typedControl{}
-			s.Term = func(context.Context, string, string) (TermPane, error) {
-				return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
-					Err: func() error { return nil }, Close: func() {}}}, nil
-			}
-			srv := httptest.NewServer(s.Handler())
-			defer srv.Close()
-			status, ws := dialTerm(t, srv, name, srv.URL)
-			if ws == nil {
-				t.Fatalf("handshake: %s, want 101", status)
-			}
-			ws.send(t, true, wsBinary, []byte(c.key))
-			if got := ws.errorOf(t); got != controlOff {
-				t.Fatalf("before web.control on: %q, want %q", got, controlOff)
-			}
-			p.Config(testkit.Set("web.control", "on"))
-			ws.send(t, true, wsBinary, []byte(c.key))
-			waitTyped(t, ctl, []string{c.typed})
-		})
+	p, _, s := fixture(t)
+	if p.Cfg().WebControlOn() {
+		t.Fatal("precondition: web.control is off")
 	}
+	termRows(t, p, s, "blocked")
+	ctl := &typedControl{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Stream: &port.PaneStream{C: make(chan port.Chunk),
+			Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, "pj-l1", srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	ws.send(t, true, wsBinary, []byte("2"))
+	if got := ws.errorOf(t); got != controlOff {
+		t.Fatalf("before web.control on: %q, want %q", got, controlOff)
+	}
+	p.Config(testkit.Set("web.control", "on"))
+	ws.send(t, true, wsBinary, []byte("2"))
+	waitTyped(t, ctl, []string{"w1:p1 keys 2"})
 }
 
-// A burst of typed keys reads the project's config once per message and the agent's row at most once a second: the
-// class's Can comes from the class kept at the upgrade and that config, so only a decision that needs the status (a
-// dialog key a worker or the integrator sends) reads the row. TestTermRoleRead holds the second's window.
+// A burst of dialog keys to a blocked worker reads the project's config once per message and the agent's row once per
+// key: each decision reads the status it needs again, none is kept.
 func TestTermReadsOncePerMessage(t *testing.T) {
 	var mu sync.Mutex
 	configs, rows := 0, 0
@@ -1048,9 +1046,12 @@ func TestTermReadsOncePerMessage(t *testing.T) {
 			return config.Load(root)
 		}
 	})
+	// the first key after the upgrade's reads: the counts start from it
+	ws.send(t, true, wsBinary, []byte("1"))
+	want := []string{"w1:p1 keys 1"}
+	waitTyped(t, ctl, want)
 	cfgBase, rowBase := count()
 	const keys = 6
-	var want []string
 	for range keys {
 		ws.send(t, true, wsBinary, []byte("1"))
 		want = append(want, "w1:p1 keys 1")
@@ -1060,8 +1061,70 @@ func TestTermReadsOncePerMessage(t *testing.T) {
 	if got := cfgBurst - cfgBase; got != keys {
 		t.Errorf("%d keys read the config %d times, want once per message (%d)", keys, got, keys)
 	}
-	if got := rowBurst - rowBase; got > 1 {
-		t.Errorf("%d keys read the agent's row %d times, want at most one, the second's", keys, got)
+	if got := rowBurst - rowBase; got != keys {
+		t.Errorf("%d keys read the agent's row %d times, want once per key (%d): no status kept", keys, got, keys)
+	}
+}
+
+// The socket carries out the decision's mode (decideInput): a worker working at the upgrade is told off; once serve
+// reads it blocked, a press the page sent under the mode off is handed to no program and answered with the mode on,
+// and the next press and release under the mode on are handed on; when a dialog key's read finds the worker working
+// again, the key is refused and the mode off follows on its own.
+func TestTermModeFollowsDecision(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	working, _ := termView(t, p, "working")
+	blocked, _ := termView(t, p, "blocked")
+	var mu sync.Mutex
+	v := working
+	set := func(to view.Project) { mu.Lock(); v = to; mu.Unlock() }
+	s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
+		mu.Lock()
+		now := v
+		mu.Unlock()
+		return rowsOf(p, now)(ctx, root)
+	}
+	ctl, in := &typedControl{}, &fakeInput{}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse,
+			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, "pj-l1", srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	if m := ws.mouseOf(t); m.takes() != "off" {
+		t.Fatalf("at the upgrade, the worker working: %+v, want the mode off", m)
+	}
+	set(blocked)
+	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":2,"row":2,"mode":"off"}`))
+	if m := ws.mouseOf(t); m.takes() != "on+motion" || m.Error != "" {
+		t.Errorf("a press under the mode off, the worker blocked: %+v, want the mode on", m)
+	}
+	if evs := in.eventsOf(); len(evs) != 0 {
+		t.Errorf("the program got %+v, want nothing from a press under the mode off", evs)
+	}
+	for _, action := range []string{"press", "release"} {
+		ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"`+action+`","col":3,"row":2,"mode":"on"}`))
+		if m := ws.mouseOf(t); m.takes() != "on+motion" {
+			t.Errorf("a %s under the mode on: %+v, want it handed on, the mode on", action, m)
+		}
+	}
+	if got, want := in.eventsOf(), []port.MouseEvent{{Press: true, Col: 3, Row: 2}, {Col: 3, Row: 2}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("the program got %+v, want %+v", got, want)
+	}
+	set(working)
+	ws.send(t, true, wsBinary, []byte("\r"))
+	if got, want := ws.errorOf(t), "pj-l1 is not at a dialog as serve reads it: answer in its terminal"; got != want {
+		t.Errorf("Enter, the worker working again: %q, want %q", got, want)
+	}
+	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
+		t.Errorf("after the refusal: %+v, want the mode off on its own", m)
+	}
+	if typed := ctl.all(); len(typed) != 0 {
+		t.Errorf("typed %q, want nothing", typed)
 	}
 }
 
@@ -1146,11 +1209,51 @@ func TestMayTake(t *testing.T) {
 	}
 }
 
-// The role read of a connection: the agent's class is the first read's, kept; its Can is that class's with the
-// decision's config (wire.WebControls), so web.control turned on while the socket is open reaches the next decision;
-// the row is read only where the decision needs its status (a dialog key a worker or the integrator sends), at most
-// once a second; a read that fails refuses, nothing guessed.
-func TestTermRoleRead(t *testing.T) {
+// The role read of a connection: the class is the first read's that lists the agent, kept (a later read naming another
+// class does not change it); an upgrade's read that fails leaves the class to the next decision's read; each status is
+// a read of its own, never kept; a read that fails is the refusal naming why.
+func TestTermRole(t *testing.T) {
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("web.control", "on"))
+	on := p.Cfg()
+	if !on.WebControlOn() {
+		t.Fatal("precondition: web.control is on")
+	}
+	reads := 0
+	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked"}
+	fail := &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
+	r := &termRole{agent: "pj-l1", read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
+	ctx := context.Background()
+	const unread = "pj-l1's role or status is not read (obor serve is not running): nothing typed"
+	if why := r.load(ctx); why != unread || reads != 1 {
+		t.Fatalf("the upgrade's read failing: %q after %d reads, want %q", why, reads, unread)
+	}
+	if _, why := r.can(ctx, on); why != unread || reads != 2 {
+		t.Errorf("a decision while the read fails: %q after %d reads, want the class read again and %q", why, reads, unread)
+	}
+	fail = nil
+	if can, why := r.can(ctx, on); why != "" || !can.Answer || can.Prompt || reads != 3 {
+		t.Errorf("a decision once the read works: %+v %q after %d reads, want a worker's verbs", can, why, reads)
+	}
+	if _, why := r.can(ctx, on); why != "" || reads != 3 {
+		t.Errorf("the next decision's class: %q after %d reads, want it kept, no read", why, reads)
+	}
+	next.Role, next.Status = wire.RoleLead, "working"
+	if st, why := r.status(ctx); st != "working" || why != "" || reads != 4 {
+		t.Errorf("a status: %q %q after %d reads, want the read's working", st, why, reads)
+	}
+	if st, _ := r.status(ctx); st != "working" || reads != 5 {
+		t.Errorf("the next status: %q after %d reads, want a read of its own", st, reads)
+	}
+	if r.class != wire.RoleWorker {
+		t.Errorf("after a read naming the lead the class is %q, want the first read's worker", r.class)
+	}
+}
+
+// The one input decision, one row per case of the role table's input rule: the class kept at the upgrade, web.control
+// read with the message, the status read for the decision where the class's rule depends on it (reads: the status
+// reads the step made), and a press's page mode. A row of several steps decides them in order on one connection.
+func TestDecideInput(t *testing.T) {
 	p := testkit.NewPlain(t)
 	p.Config(testkit.Set("web.control", "on"))
 	on := p.Cfg()
@@ -1159,88 +1262,76 @@ func TestTermRoleRead(t *testing.T) {
 	if !on.WebControlOn() || off.WebControlOn() {
 		t.Fatal("precondition: the two configs say web.control on and off")
 	}
-	reads := 0
-	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked"}
-	var fail *Unavailable
-	r := &termRole{agent: "pj-l1", read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
-	key, text := []stroke{{Keys: []string{"2"}}}, []stroke{{Text: "hi"}}
-	ctx := context.Background()
-	if why := r.load(ctx); why != "" || reads != 1 {
-		t.Fatalf("the upgrade's read: %q after %d reads, want the agent's identity", why, reads)
+	key := func(k string) inputMsg { return inputMsg{kind: inputTyped, ss: []stroke{{Keys: []string{k}}}} }
+	text := inputMsg{kind: inputTyped, ss: []stroke{{Text: "hi"}}}
+	press := func(pageOn bool) inputMsg { return inputMsg{kind: inputButton, pageOn: pageOn} }
+	wheel, scroll := inputMsg{kind: inputWheel, pageOn: true}, inputMsg{kind: inputScroll}
+	type step struct {
+		cfg    *config.Config
+		status string
+		m      inputMsg
+		act    inputAct
+		press  pressRead
+		why    string
+		reads  int
+		rule   port.ScrollRule
 	}
-	// a text to a worker gets the rule's line alone: its status is not read
-	if why := r.check(ctx, on, text); why != "pj-l1 takes no typed text (Resume its task)" || reads != 1 {
-		t.Errorf("a text to the worker: %q after %d reads, want the rule's line and no read", why, reads)
-	}
-	// a dialog key needs the status: the upgrade's read is the second's
-	if why := r.check(ctx, on, key); why != "" || reads != 1 {
-		t.Errorf("a key to the blocked worker: %q after %d reads, want it typed from the upgrade's read", why, reads)
-	}
-	if why := r.check(ctx, on, key); why != "" || reads != 1 {
-		t.Errorf("a second key within the second: %q after %d reads, want the cached status", why, reads)
-	}
-	// the next second reads it again
-	next.Status = "working"
-	r.at = time.Now().Add(-2 * time.Second)
-	if why := r.check(ctx, on, key); !strings.Contains(why, "not at a dialog") || reads != 2 {
-		t.Errorf("a key after a second, the worker working: %q after %d reads, want the new status", why, reads)
-	}
-	// the class is kept: a later read naming another does not change the rule
-	next.Role = wire.RoleLead
-	r.at = time.Now().Add(-2 * time.Second)
-	if why := r.check(ctx, on, key); !strings.Contains(why, "not at a dialog") || reads != 3 {
-		t.Errorf("a key after a read named another class: %q after %d reads, want the worker's rule", why, reads)
-	}
-	if r.row.Role != wire.RoleWorker {
-		t.Errorf("after a later read the class is %q, want the first read's worker", r.row.Role)
-	}
-	// web.control off: the class's Can is none, whatever the row says, and no read
-	if why := r.check(ctx, off, key); !strings.Contains(why, "view only") || reads != 3 {
-		t.Errorf("a key with web.control off: %q after %d reads, want the view-only line", why, reads)
-	}
-	// and on again, a blocked worker's key goes
-	next.Status = "blocked"
-	r.at = time.Now().Add(-2 * time.Second)
-	if why := r.check(ctx, on, key); why != "" || reads != 4 {
-		t.Errorf("a key after web.control came back on: %q after %d reads, want it typed", why, reads)
-	}
-
-	// the integrator takes a dialog's key too: its status is read for the key, never for a text
-	integReads := 0
-	integ := &termRole{agent: "pj-integrator", read: func(context.Context) (AgentRow, *Unavailable) {
-		integReads++
-		return AgentRow{Name: "pj-integrator", Role: wire.RoleIntegrator, Status: "blocked"}, nil
-	}}
-	if why := integ.load(ctx); why != "" {
-		t.Fatalf("the integrator's upgrade read: %q", why)
-	}
-	if why := integ.check(ctx, on, text); !strings.Contains(why, "takes no typed text") {
-		t.Errorf("a text to the integrator: %q, want its refusal", why)
-	}
-	if why := integ.check(ctx, on, key); why != "" || integReads != 1 {
-		t.Errorf("a key to the blocked integrator: %q after %d reads, want it typed", why, integReads)
-	}
-
-	// a read that fails refuses the decisions that need the row, and names why
-	fail = &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
-	r.at = time.Now().Add(-2 * time.Second)
-	if why := r.check(ctx, on, key); why != "pj-l1's role or status is not read (obor serve is not running): nothing typed" {
-		t.Errorf("a key when the read fails: %q, want the refusal naming why", why)
-	}
-	// a promptable class's decisions need no row at all
-	leadReads := 0
-	lead := &termRole{agent: "pj-lead", read: func(context.Context) (AgentRow, *Unavailable) {
-		leadReads++
-		return AgentRow{Name: "pj-lead", Role: wire.RoleLead}, nil
-	}}
-	if why := lead.load(ctx); why != "" {
-		t.Fatalf("the lead's upgrade read: %q", why)
-	}
-	if why := lead.check(ctx, on, text); why != "" {
-		t.Errorf("the lead's text: %q, want it typed", why)
-	}
-	if why := lead.check(ctx, on, key); why != "" || leadReads != 1 {
-		t.Errorf("the lead's key: %q after %d reads, want it typed from the upgrade's read", why, leadReads)
+	const notAt = " is not at a dialog as serve reads it: answer in its terminal"
+	for _, c := range []struct {
+		name, agent, class string
+		steps              []step
+	}{
+		{"a worker blocked: a dialog key is typed", "pj-l1", wire.RoleWorker, []step{
+			{cfg: on, status: "blocked", m: key("2"), act: actGo, press: pressYes, reads: 1}}},
+		{"a worker blocked, then working between two keys: the Enter is refused", "pj-l1", wire.RoleWorker, []step{
+			{cfg: on, status: "blocked", m: key(port.KeyEnter), act: actGo, press: pressYes, reads: 1},
+			{cfg: on, status: "working", m: key(port.KeyEnter), act: actRefuse, press: pressNo, why: "pj-l1" + notAt, reads: 1}}},
+		{"a worker working: a press under the mode on is dropped, the mode off", "pj-l1", wire.RoleWorker, []step{
+			{cfg: on, status: "working", m: press(true), act: actMode, press: pressNo, why: "pj-l1" + notAt, reads: 1}}},
+		{"a worker blocked: a press under the mode off is not handed on, the mode on", "pj-l1", wire.RoleWorker, []step{
+			{cfg: on, status: "blocked", m: press(false), act: actMode, press: pressYes, why: pageOff, reads: 1}}},
+		{"a worker blocked: a press under the mode on is handed on", "pj-l1", wire.RoleWorker, []step{
+			{cfg: on, status: "blocked", m: press(true), act: actGo, press: pressYes, reads: 1}}},
+		{"the integrator blocked: a dialog key is typed", "pj-integrator", wire.RoleIntegrator, []step{
+			{cfg: on, status: "blocked", m: key("1"), act: actGo, press: pressYes, reads: 1}}},
+		{"the integrator working: a wheel is handed on (viewing), no status read", "pj-integrator", wire.RoleIntegrator, []step{
+			{cfg: on, status: "working", m: wheel, act: actGo, press: pressUnread}}},
+		{"the integrator working: a click is dropped", "pj-integrator", wire.RoleIntegrator, []step{
+			{cfg: on, status: "working", m: press(true), act: actMode, press: pressNo, why: "pj-integrator" + notAt, reads: 1}}},
+		{"the lead: a text is typed, no status read", "pj-lead", wire.RoleLead, []step{
+			{cfg: on, status: "working", m: text, act: actGo, press: pressYes}}},
+		{"web.control off: every input refused, a scroll of the scrollback goes", "pj-l1", wire.RoleWorker, []step{
+			{cfg: off, status: "blocked", m: key("2"), act: actRefuse, press: pressNo, why: controlOff},
+			{cfg: off, status: "blocked", m: text, act: actRefuse, press: pressNo, why: controlOff},
+			{cfg: off, status: "blocked", m: press(true), act: actMode, press: pressNo, why: controlOff},
+			{cfg: off, status: "blocked", m: wheel, act: actRefuse, press: pressNo, why: controlOff},
+			{cfg: off, status: "blocked", m: scroll, act: actGo, press: pressNo, why: controlOff}}},
+		{"web.control off for the lead too", "pj-lead", wire.RoleLead, []step{
+			{cfg: off, status: "idle", m: text, act: actRefuse, press: pressNo, why: controlOff},
+			{cfg: off, status: "idle", m: press(true), act: actMode, press: pressNo, why: controlOff}}},
+		{"web.control off, then on with the socket open: a blocked worker's dialog key is typed", "pj-l1", wire.RoleWorker, []step{
+			{cfg: off, status: "blocked", m: key("2"), act: actRefuse, press: pressNo, why: controlOff},
+			{cfg: on, status: "blocked", m: key("2"), act: actGo, press: pressYes, reads: 1}}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, reads := "", 0
+			role := &termRole{agent: c.agent, read: func(context.Context) (AgentRow, *Unavailable) {
+				reads++
+				return AgentRow{Name: c.agent, Role: c.class, Status: status}, nil
+			}}
+			if why := role.load(context.Background()); why != "" || role.class != c.class {
+				t.Fatalf("precondition: the upgrade's read gives the class %q: %q %q", c.class, role.class, why)
+			}
+			s := &Server{}
+			for i, st := range c.steps {
+				status, reads = st.status, 0
+				d := s.decideInput(context.Background(), role, "/pj", st.cfg, st.m)
+				want := inputDecision{act: st.act, why: st.why, rule: st.rule, press: st.press}
+				if d != want || reads != st.reads {
+					t.Errorf("step %d: %+v after %d status reads, want %+v after %d", i+1, d, reads, want, st.reads)
+				}
+			}
+		})
 	}
 }
 

@@ -55,7 +55,10 @@
   // program takes motion, and the wheel while it takes the mouse (at the pointer's cell, so the program's own selection
   // grows with its scroll);
   // obor web hands them to a program that asked for mouse reports and drops them elsewhere, and says which reports the
-  // program takes (at the connect and after each click). While it takes them a click is the program's: no selection of
+  // program takes (at the connect, after each click, and on its own when that changes). Each press goes with the mode
+  // the view believed (its drag's moves and its release with the press's): one sent under the mode off is the view's own
+  // selection (or a tap), which obor web hands to no program; it answers with the mode, and the next press goes by
+  // it. While the program takes them a click is the program's: no selection of
   // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
   // keeps the view's own: a Shift+click or drag selects and sends nothing. A press whose release will not come (the
   // window loses the focus, a menu of the page's opens) ends with a release at its last cell.
@@ -118,10 +121,11 @@
   let pan = $state(touchPan({ top: 0, height: 0, client: 0 }));
   const panNow = () => (pan = touchPan({ top: box.scrollTop, height: box.scrollHeight, client: box.clientHeight }));
   let tapped = $state<Tapped | null>(null);
-  // which mouse reports the pane's program takes, as obor web last said; the press a release or a drag belongs to
+  // which mouse reports the pane's program takes, as obor web last said (at the connect, after each mouse message, and
+  // on its own when that changes); the press a release or a drag belongs to, with the mode it went under
   let mouseOn = false;
   let mouseMotion = false;
-  let pressed: (Cell & { button: number }) | null = null;
+  let pressed: (Cell & { button: number; on: boolean }) | null = null;
   let touchedAt = 0;
   let keybarH = 0;
   let term: Term | null = null;
@@ -499,7 +503,7 @@
   let wheelAt: Cell = { col: 1, row: 1 };
   let wheelMods = { altKey: false, ctrlKey: false };
   const wheeler = new Scroller(control, scrollEvery, () => Date.now(), () => (ws?.bufferedAmount ?? 0) > 0,
-    (n) => wheelFrame(n, wheelAt, wheelMods));
+    (n) => wheelFrame(n, wheelAt, mouseOn, wheelMods));
   function wheel(e: WheelEvent) {
     e.stopPropagation();
     const m = term?.renderer?.getMetrics();
@@ -538,8 +542,8 @@
     const url = mouseOn ? null : linkAt(t.clientX, t.clientY);
     const at = url ? null : cellAt(t.clientX, t.clientY, false);
     if (at) {
-      control(mouseFrame(0, "press", at));
-      control(mouseFrame(0, "release", at));
+      control(mouseFrame(0, "press", at, mouseOn));
+      control(mouseFrame(0, "release", at, mouseOn));
     }
     if (url || (dock && dockOpen)) {
       e.preventDefault();
@@ -571,8 +575,8 @@
     if (Date.now() - touchedAt < 800) return;
     const at = cellAt(e.clientX, e.clientY, false);
     if (!at) return;
-    pressed = { button, ...at };
-    control(mouseFrame(button, "press", at, e));
+    pressed = { button, ...at, on: mouseOn };
+    control(mouseFrame(button, "press", at, mouseOn, e));
     document.addEventListener("mousemove", mousemove, true);
     document.addEventListener("mouseup", mouseup, true);
     if (!mouseOn) return;
@@ -585,19 +589,19 @@
     const at = cellAt(e.clientX, e.clientY, true);
     if (!at || (at.col === pressed.col && at.row === pressed.row)) return;
     pressed = { ...pressed, ...at };
-    control(mouseFrame(pressed.button, "motion", at, e));
+    control(mouseFrame(pressed.button, "motion", at, pressed.on, e));
   }
   function mouseup(e: MouseEvent) {
     if (!pressed || mouseButton(e.button) !== pressed.button) return;
     const at = cellAt(e.clientX, e.clientY, true) ?? pressed;
-    control(mouseFrame(pressed.button, "release", at, e));
+    control(mouseFrame(pressed.button, "release", at, pressed.on, e));
     mouseOff(true);
   }
   // endPress ends a press whose release will not come (the window lost the focus, or a menu of the page's opened and
   // takes the release): its release goes at the press's last cell, so later presses are not blocked
   function endPress() {
     if (!pressed) return;
-    control(mouseFrame(pressed.button, "release", pressed));
+    control(mouseFrame(pressed.button, "release", pressed, pressed.on));
     mouseOff(true);
   }
   // mouseOff ends a press (its listeners gone); keep: the mode obor web said stays (a connection's end drops it too)

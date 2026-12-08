@@ -504,14 +504,17 @@ function modsOf(m?: Mods): { alt?: true; ctrl?: true } {
   return { ...(m?.altKey ? { alt: true } : {}), ...(m?.ctrlKey ? { ctrl: true } : {}) };
 }
 
-// mouseFrame is what the view sends for a mouse event on a cell with the modifiers held (a text message): obor web
-// hands it to the pane's program where the program asked for mouse reports, and drops it elsewhere.
-export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell, mods?: Mods): string {
-  return ctlFrame({ type: "mouse", button, action, col: at.col, row: at.row, ...modsOf(mods) });
+// mouseFrame is what the view sends for a mouse event on a cell with the modifiers held (a text message), on: the mode
+// the view believed when its press went (the program takes the mouse from it). obor web hands it to the pane's program
+// where the program asked for mouse reports and drops it elsewhere; one sent under the mode off (the view's own
+// selection) it hands to no program, and answers with the mode.
+export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell, on: boolean, mods?: Mods): string {
+  return ctlFrame({ type: "mouse", button, action, col: at.col, row: at.row, ...modsOf(mods), mode: on ? "on" : "off" });
 }
 
 // wheelFrame is what the view sends for a wheel of lines rows (up: negative) over a cell, while the pane's program
-// takes the mouse (a text message): obor web hands it the wheel's reports at that cell, as a terminal emulator does.
-export function wheelFrame(lines: number, at: Cell, mods?: Mods): string {
-  return ctlFrame({ type: "mouse", action: "wheel", lines, col: at.col, row: at.row, ...modsOf(mods) });
+// takes the mouse (a text message), on: the mode the view believes: obor web hands it the wheel's reports at that cell,
+// as a terminal emulator does (a wheel is viewing: the mode does not gate it).
+export function wheelFrame(lines: number, at: Cell, on: boolean, mods?: Mods): string {
+  return ctlFrame({ type: "mouse", action: "wheel", lines, col: at.col, row: at.row, ...modsOf(mods), mode: on ? "on" : "off" });
 }
