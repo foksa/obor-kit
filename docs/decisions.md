@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-08 (owner took the recommendation, release verdict R9): **no gate on the tailnet**: with `--listen`, every
+  tailnet device has full control, Setup's `web.control` switch and the pause included; the release notes, the
+  upgrade guide and README say so. Lead's reading (reversible, T-2005): a worker's Resume shows under the Terminal
+  whenever the row has one.
 - 2026-12-08 (owner kept the trial default): **a blocked integrator takes a dialog's keys and clicks from its web
   terminal**, as a blocked worker does; while working its terminal is view only ("keep it"). Also: multiply-game keeps
   web.control off until v0.51.0 reaches it ("can wait for update").
