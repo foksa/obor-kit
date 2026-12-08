@@ -9,6 +9,12 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-08 (owner): **the keys face is deleted** ("delete keys-face, it is not worth that complexity"): the web
+  answers a dialog only through the Terminal (keys and clicks typed into the pane). Goes: the Answer panel and its page
+  parse, the stream's screen event, the screen route, the walk mark, the answer route and serve's action walk with
+  `obor answer`'s action forms (verdict section 4, K1-K7). Lead's reading (reversible, trial default): `obor answer
+  <agent> <keys>` (the plain keys form) stays; the question record and what the sidebar's needs-you and the owner's
+  notices read stay. Supersedes the 12-07 "keys face stays for now".
 - 2026-12-08 (trial default, lead at night on the terminal deep-dive verdict V4): **a blocked integrator takes a
   dialog's keys from its web terminal**, as a blocked worker does (the terminal follows the role table; T-1986). The
   other way: keep it view-only and take `Answer` from the integrator in `wire.Controls`. Keep or drop at the owner's
