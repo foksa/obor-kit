@@ -68,9 +68,9 @@ type Kind interface {
 	// rule does not know). Callers use DialogOnScreen, which asks only a kind with Caps.DialogCall.
 	Dialog(rows []string) (d ScreenDialog, ok bool)
 	// Question is the question dialog at the bottom of a screen's rows (ScreenRows), read whole by the kind's own reader
-	// (ScreenQuestion: its step, title, numbered rows with their ticks, free row, own text, box and cursor); ok false:
-	// no question dialog of the kind's that its reader knows is there. Callers use QuestionOnScreen, which asks only a
-	// kind with Caps.QuestionCall.
+	// (ScreenQuestion: its step, title, numbered rows, free row, own text and box); ok false: no question dialog of the
+	// kind's that its reader knows is there. Callers use QuestionOnScreen, which asks only a kind with
+	// Caps.QuestionCall.
 	Question(rows []string) (q ScreenQuestion, ok bool)
 	// Session is the session a transcript's first line names (launch finds a new session's transcript by it);
 	// ok false: this kind's transcripts name none there, or the line is not such a record.

@@ -56,7 +56,7 @@ func New(opt Options, panes port.Panes, lanes port.Lanes) *App {
 	a := &App{opt: opt, panes: panes, lanes: lanes, activity: activityOf(opt.Activity),
 		obs: map[string]*seen{}, blocked: map[string]int64{}, toasts: map[[2]string]bool{},
 		questions: map[string]*heldQuestion{}, asked: map[string]wire.QuestionEnd{}, sent: map[string]time.Time{},
-		walks: map[string]bool{}, kick: make(chan struct{}, 1), rescan: make(chan struct{}, 1),
+		kick: make(chan struct{}, 1), rescan: make(chan struct{}, 1),
 		scanned: make(chan struct{}, 1), loaded: make(chan struct{})}
 	a.life, a.stop = context.WithCancel(context.Background())
 	a.since = opt.Now()

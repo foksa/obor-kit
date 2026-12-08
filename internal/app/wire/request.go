@@ -533,26 +533,12 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // Source where (PromptCLI, PromptWeb). Serve reads the agent's pane once and sends every key of the call behind that
 // read; it records fact owner.answer (the keys and the text's length, never the text). Reply: ANSWERED <agent>
 // (<keys>). A refusal carries its code (Refusal: AnswerBadKey, AnswerNotBlocked, AnswerNoText, Disabled, PromptWorker,
-// PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent.
-//
-// With Action (obor answer <agent> choose|text|next|back|submit|go, the keys face's actions; no keys), serve walks
-// the one action (agents.QuestionAct: choose Digit, an option row 1-9; text Text, one line, the own answer; go Step,
-// the step to show, 1-based; next, back and submit alone; every action but go may carry Step, the step the keys face
-// showed when it was pressed, 0: none said) into the question dialog the agent's screen shows, from the read as it is, with or without a question serve holds, until the action's own end or the dialog closing,
-// within AnswerWalkBound. Reply: ActionAnswered or ActionPartial, both stored. Refused, nothing sent: AnswerBusy
-// (another walk runs), AnswerGone (the pane is not blocked, or its screen shows no question dialog its kind reads),
-// AnswerNoText (a text the screen or the row's own rule takes none of), AnswerMismatch (a kind with no question reader,
-// a first read on another step than the action's Step, or another action the read does not take now), AnswerUnanswered (an action that ends the dialog while another step
-// reads answered false), PromptWorker (a text to a lane worker), besides the codes above. Keys while a walk runs are refused
-// AnswerBusy; a text with no key before it goes only to a kind with no question reader (Codex): the text action types
-// the others'.
+// PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent. A text with no key before it
+// goes only to a kind with no question reader (BareText).
 type AnswerReq struct {
 	Envelope
 	Keys   []string `json:"keys,omitempty"`
 	Text   string   `json:"text,omitempty"`
-	Action string   `json:"action,omitempty"`
-	Digit  int      `json:"digit,omitempty"`
-	Step   int      `json:"step,omitempty"`
 	Source string   `json:"source"`
 }
 
@@ -595,17 +581,6 @@ const (
 	AnswerBadKey     = "bad_key"
 	AnswerNotBlocked = "not_blocked"
 	AnswerNoText     = "no_text"
-)
-
-// The codes of an action walk's refusal (AnswerReq with Action), nothing sent: the question is not up (its pane is not
-// blocked, or its screen shows no question dialog its kind reads), the read does not take the action now, or another
-// walk into the agent runs; and one that ends the dialog (agents.ActionCloses) while a step other than the one shown
-// reads answered false (agents.DialogRead.Unanswered: the code alone, the page names the step from its read).
-const (
-	AnswerGone       = "gone"
-	AnswerMismatch   = "mismatch"
-	AnswerBusy       = "busy"
-	AnswerUnanswered = "unanswered"
 )
 
 // WhereReq is anyone's, as status is (launch's start decision): which pane runs agent Name in the envelope's Root's

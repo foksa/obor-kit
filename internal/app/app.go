@@ -134,8 +134,6 @@ type App struct {
 	// serve last sent an answer into it (markSent): an end within wire.AnsweredWithin after it is the web's.
 	asked map[string]wire.QuestionEnd
 	sent  map[string]time.Time
-	// walks: by agent, a question walk into its pane is running (answerquestion.go): a second is refused busy.
-	walks map[string]bool
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).

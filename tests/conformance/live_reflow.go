@@ -1082,8 +1082,7 @@ func (s *rfSink) count() (int, int) {
 
 // rfPushShell is RF-L4 on term's pane at its shell: a watch-only stream started (t.stream), its first paint, its bytes
 // over 10 quiet seconds, whether it changed the pane's size, and the latency of a line the shell prints 2 s after it
-// was typed: when the stream carried it against a text read polled every 50 ms (today's styled poll runs once a
-// second).
+// was typed: when the stream carried it against a text read polled every 50 ms.
 func rfPushShell(ctl port.PaneControl, t rfTerm, pane string) {
 	if t.stream == nil {
 		report("PASS", "RF-L4", t.name+" shell: no watch-only stream to measure: "+t.noStream, rfPlan)
@@ -1134,9 +1133,9 @@ func rfPushShell(ctl port.PaneControl, t rfTerm, pane string) {
 		"poll at %dms%s", t.name, how, paint, precs, quiet-paint, qrecs-precs, before, during, tty, streamed, polled.Milliseconds(), first), rfPlan)
 }
 
-// rfPushWindow is one RF-L4 window on the agent: over d, the stream's bytes and records (nil sink: none), and today's
-// poll beside it: the adapter's styled read (60 lines) once a second, the reads that changed and their bytes (what
-// obor web sends: a read only when it changed).
+// rfPushWindow is one RF-L4 window on the agent: over d, the stream's bytes and records (nil sink: none), and a poll
+// beside it: the adapter's screen read (60 lines) once a second, the reads that changed and their bytes (a read sent
+// only when it changed).
 func rfPushWindow(ctl port.PaneControl, pane string, sink *rfSink, d time.Duration) string {
 	b0, r0 := 0, 0
 	if sink != nil {
@@ -1144,7 +1143,7 @@ func rfPushWindow(ctl port.PaneControl, pane string, sink *rfSink, d time.Durati
 	}
 	reads, changed, sent, last := 0, 0, 0, ""
 	for t0 := time.Now(); time.Since(t0) < d; time.Sleep(time.Second) {
-		s, _, err := ctl.Styled(context.Background(), pane, 60)
+		s, err := ctl.Screen(context.Background(), pane, 60)
 		if err != nil {
 			continue
 		}
@@ -1156,7 +1155,7 @@ func rfPushWindow(ctl port.PaneControl, pane string, sink *rfSink, d time.Durati
 		}
 	}
 	per := float64(time.Minute) / float64(d)
-	fact := fmt.Sprintf("the 1 s styled poll: %d reads, %d changed, %.0f bytes a minute sent", reads, changed, float64(sent)*per)
+	fact := fmt.Sprintf("the 1 s screen poll: %d reads, %d changed, %.0f bytes a minute sent", reads, changed, float64(sent)*per)
 	if sink != nil {
 		b, r := sink.count()
 		fact = fmt.Sprintf("the stream: %.0f bytes in %.0f records a minute; ", float64(b-b0)*per, float64(r-r0)*per) + fact
@@ -1164,7 +1163,7 @@ func rfPushWindow(ctl port.PaneControl, pane string, sink *rfSink, d time.Durati
 	return fact
 }
 
-// rfPushAgent is RF-L4 on the agent (TURN=1): the stream (where the terminal has one) and today's styled poll side by
+// rfPushAgent is RF-L4 on the agent (TURN=1): the stream (where the terminal has one) and a 1 s screen poll side by
 // side over 20 s idle and 15 s working (a turn that runs `sleep 20`), and whether the stream changed the pane's size.
 func rfPushAgent(ctl port.PaneControl, kind, term, pane string, t rfTerm, turn bool) {
 	if !turn {

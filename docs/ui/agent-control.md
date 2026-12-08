@@ -401,7 +401,7 @@ colours are their own.
 - **N21 Typing by the role table, one writer at a time.** The terminal's WebSocket (`internal/web/term.go`) takes
   typed text only where the row has `can.prompt`, keys (Enter, Esc, arrows, Tab, digits, Space) only where it has
   `can.answer` and the agent waits at a dialog; a refusal is the existing `{"type":"error"}` message with the words the
-  bar shows. While a walk of serve's runs on that pane (an `obor answer` action), typed bytes are refused, not queued.
+  bar shows.
 
 ## Open questions for the owner
 

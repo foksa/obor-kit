@@ -1225,42 +1225,6 @@ func TestSocketPanesLayoutTabs(t *testing.T) {
 	}
 }
 
-// Styled reads the visible screen with both of herdr's switches (format ansi, strip_ansi false) and says ansi; a failed
-// read answers the text read of the same source, format text; a gone pane is not found, with no second read.
-func TestSocketStyled(t *testing.T) {
-	t.Parallel()
-	f := fixture()
-	f.Pane("w1:p1").Screen = "\x1b[0m\x1b[1mbold\x1b[0m\r\nrow 2"
-	srv := herdrtest.Serve(t, f)
-	c := srv.Client()
-
-	if s, format, err := c.Styled(ctx, "w1:p1", 60); err != nil || s != "\x1b[0m\x1b[1mbold\x1b[0m\r\nrow 2" || format != port.FormatANSI {
-		t.Errorf("Styled = %q, %q, %v; want the read as herdr answered it, ansi", s, format, err)
-	}
-	if got := lastParams(t, srv, "pane.read"); got != `{"format":"ansi","lines":60,"pane_id":"w1:p1","source":"visible","strip_ansi":false}` {
-		t.Errorf("pane.read params of Styled = %s", got)
-	}
-
-	srv.Once("pane.read", herdrtest.Failure{Code: "internal_error", Message: "no ansi"})
-	before := len(srv.Requests())
-	if _, format, err := c.Styled(ctx, "w1:p1", 60); err != nil || format != port.FormatText {
-		t.Errorf("Styled after a failed read = format %q, %v; want the text read", format, err)
-	}
-	if got := lastParams(t, srv, "pane.read"); got != `{"lines":60,"pane_id":"w1:p1","source":"visible","strip_ansi":true}` {
-		t.Errorf("the fallback's pane.read params = %s, want the text read of the visible screen", got)
-	}
-	if n := len(srv.Requests()) - before; n != 2 {
-		t.Errorf("a failed styled read made %d requests, want 2 (the styled read, then the text read)", n)
-	}
-
-	before = len(srv.Requests())
-	_, _, err := c.Styled(ctx, "w9:x", 60)
-	notFound(t, err, "pane.read", "pane_not_found")
-	if n := len(srv.Requests()) - before; n != 1 {
-		t.Errorf("a gone pane's styled read made %d requests, want 1", n)
-	}
-}
-
 // Scroll moves a pane with scrollback by pane.scroll (offset_from_bottom further back for a scroll up, nearer for one
 // down, kept within the scrollback, ScrollBottom to 0, nothing sent where it already is), and answers the offset; a full-screen agent (no
 // scrollback, an agent in the pane) gets the wheel (shellpane.Wheel at its middle row) by pane.send_text, a scroll of

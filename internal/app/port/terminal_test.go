@@ -49,8 +49,7 @@ func (c *fakeOps) Screen(_ context.Context, _ string, lines int) (string, error)
 	c.sent = append(c.sent, fmt.Sprintf("screen %d", lines))
 	return c.screen, nil
 }
-func (c *fakeOps) Recent(context.Context, string, int) (string, error)         { return "", nil }
-func (c *fakeOps) Styled(context.Context, string, int) (string, string, error) { return "", "", nil }
+func (c *fakeOps) Recent(context.Context, string, int) (string, error) { return "", nil }
 func (c *fakeOps) WaitStatus(context.Context, string, []string, time.Duration) error {
 	return nil
 }
@@ -283,12 +282,6 @@ func TestControlAnswer(t *testing.T) {
 	if sent, err := Control(textOnly).(Answerer).Answer(ctx, "t1", AnswerSend{Text: "Purple"}, nil); !sent || err != nil ||
 		strings.Join(textOnly.sent, " | ") != "read | write Purple +enter" {
 		t.Errorf("text alone: sent %v, %v, calls %q; want read, the text with enter", sent, err, textOnly.sent)
-	}
-	// A bare text goes without Enter.
-	bare := &fakeOps{pane: blocked}
-	if sent, err := Control(bare).(Answerer).Answer(ctx, "t1", AnswerSend{Text: "Kiwi", Bare: true}, nil); !sent || err != nil ||
-		strings.Join(bare.sent, " | ") != "read | write Kiwi" {
-		t.Errorf("a bare text: sent %v, %v, calls %q; want read, the text without enter", sent, err, bare.sent)
 	}
 }
 

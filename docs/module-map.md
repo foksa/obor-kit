@@ -165,8 +165,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 |---|---|---|
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
 | `agentstart.go` | the owner's start of a stopped lead or role agent (`obor web`'s Start): the launcher's one start under NoStop, in its pane or one `Loop.PlaceAgent` places, resumed or fresh; fact `owner.start`, and the refusal codes | `App.agentStartCall` |
-| `answer.go` | the owner's answer at an agent's dialog (`obor answer`): keys from a closed set (busy while a walk runs), and a question's text (alone only to a kind with no question reader), behind the port's one read of a blocked pane; the text rule, an action's shape, fact `owner.answer`, and the refusal codes | `App.answerCall` |
-| `answerquestion.go` | the owner's answer to an agent's question dialog: one keys-face action (`obor answer <agent> <action>`) walked by one engine from the read as it is, with or without a record, one key at a time by `agents.ActionKey`, the screen read after each; done, partial (stored), and the refusals gone, mismatch, busy, no_text, unanswered | `App.answerAction` |
+| `answer.go` | the owner's answer at an agent's dialog (`obor answer`): keys from a closed set, and a question's text (alone only to a kind with no question reader), behind the port's one read of a blocked pane; the text rule, fact `owner.answer`, and the refusal codes | `App.answerCall` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |
@@ -214,7 +213,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `prompt.go` | the send of a prompt to an agent and its delivery | `App.send` |
 | `prompts.go` | the `prompts` table's writes and prune | `App.prompt` |
 | `prune.go` | serve's side of the backup, and the nightly prune of ended tasks' records and old sessions, 30 days on (`mtask.ended` is the end both it and the logs' removal read) | `App.backup` |
-| `question.go` | the agent's structured question its question hook posts before the dialog draws: held in memory per agent (never the event log), cleared by its rule (blocked then not, turn, session start, pane gone, a newer one), on the status entry while blocked | `App.questionCall` |
+| `question.go` | the agent's structured question its question hook posts before the dialog draws: held in memory per agent (never the event log), cleared by its rule (blocked then not, turn, session start, pane gone, a newer one), proven by a read of its pane's screen (`agents.QuestionShown`, `agents.ReviewNames`), on the status entry while blocked and proven, and the words of the blocked toast and a worker's needs-you | `App.questionCall` |
 | `registry.go` | agent identity: a start's result folded into the `app/identity` table; `reconcile` collects the proofs the table accepts; `whereIs` and the table's `WhoIs` the only lookups, never herdr's name | `App.whereIs` |
 | `report.go` | a worker's report as its readers parse it: its sections, what a missing one refuses, an open question, a `Blocked:` report's ask | `reportRefusal` |
 | `restore.go` | the restore of the project's panes after a lost terminal connection came back, through the `Restorer` port, and at serve's first connect when herdr restarted while serve was down | `App.restoreWhy` |
@@ -271,9 +270,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   predicates) over a `Terminal` each adapter gives (`Look`: a pane's facts; `Mark`; `Type`), and `WaitStatus` (a wait
   for an agent's status on the terminal's own `port.Panes` subscription, a refresh subscribed again), and the parts
   both clients answer the same way: `Agents` (the panes whose status names an agent), `Kinds`, `Timeout` and
-  `LastLines`; `styled.go`, the styled read's rules (`port.PaneOps.Styled`), pure: `Strip` (a styled read's escapes
-  removed, its rows trimmed as the terminal's text read trims them: launch's text of the read) and `CutVT` (Rex's vt
-  read cut to its last rows, the open SGR and OSC 8 link carried into the cut). It imports `app/port`, `progstatus`,
+  `LastLines`. It imports `app/port`, `progstatus`,
   `project` and `agents` only.
 - `app/event` (core, a leaf below `app`): the event log's vocabulary and its store: `Record`, `Key`, `Intent`,
   `FactData`, the `Kind*`/`Class*` constants, every exported `Step*` and the task keys (`MsgTask` …), the data type of

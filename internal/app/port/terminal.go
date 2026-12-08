@@ -30,15 +30,6 @@ const (
 	KeyNewline = "newline"
 )
 
-// The formats of a styled read (PaneOps.Styled): herdr's ansi (SGR escapes), Rex's vt (SGR escapes, OSC 8 links, runs
-// of spaces as cursor-forward), and text (no escapes: hc's only read, and a styled read that failed or ran over its
-// budget).
-const (
-	FormatANSI = "ansi"
-	FormatVT   = "vt"
-	FormatText = "text"
-)
-
 // PaneOps is the pane operations a terminal adapter implements: read panes, look at one, type into it, start an agent.
 // Every terminal implements it; its own name registry (Namer) is optional, and Control adds a label scan when the
 // adapter has none. A pane is named by its id, an agent by its pane's label. A "not found" error matches NotFound;
@@ -57,11 +48,6 @@ type PaneOps interface {
 	// printed reads (the env line's mark). The visible screen can lag behind what the shell printed after an agent
 	// exits, while recent output carries the mark; a terminal without that distinction serves Screen's text.
 	Recent(ctx context.Context, pane string, lines int) (string, error)
-	// Styled is the pane's screen as the terminal draws it, its last lines, in one read: styled in format FormatANSI
-	// (herdr's viewport), FormatVT (Rex's screen and scrollback, cut to its last lines with what the cut left open
-	// carried into its first) or FormatText (hc, which has no styled read). A styled read that fails, or Rex's over its
-	// byte budget, answers the text read of the same screen, FormatText; a pane that is gone is NotFound.
-	Styled(ctx context.Context, pane string, lines int) (styled, format string, err error)
 	// WaitStatus waits (up to timeout) for the agent in pane to be in one of until (idle, done): the error matches
 	// TimedOut when it is not; any other error says no agent is there to wait for (none ran, or it left the pane).
 	WaitStatus(ctx context.Context, pane string, until []string, timeout time.Duration) error
@@ -140,22 +126,21 @@ func AnswerKey(name string) bool {
 // Answerer answers the dialog an agent waits at (Control's PaneControl has it): the owner's keys, and a text, behind
 // one read of the pane.
 type Answerer interface {
-	// Answer is one read of pane, then send's keys (AnswerKey names) in order, then its text typed with Enter, or
-	// without it when Bare ("": none). Refused before any key: a pane that runs no agent (NotFound), an agent that is
+	// Answer is one read of pane, then send's keys (AnswerKey names) in order, then its text typed with Enter ("":
+	// none). Refused before any key: a pane that runs no agent (NotFound), an agent that is
 	// not blocked at that read (NotBlocked: a key into an idle pane types into its input or submits a draft), or
 	// check's refusal of the pane as read (nil: no check). check gets the pane and screen, one read of the pane's
 	// screen (its last AnswerScreen lines) for a check that needs it (the dialog's type when the pane's note names
-	// none; a question walk's rule), made only when called, before any key. sent: the keys went out (a text alone: it
+	// none), made only when called, before any key. sent: the keys went out (a text alone: it
 	// did); an error with sent true is the text's, after the keys.
 	Answer(ctx context.Context, pane string, send AnswerSend, check AnswerCheck) (sent bool, err error)
 }
 
-// AnswerSend is what one Answer sends: keys (AnswerKey names) in order, then a text typed with Enter after it, or
-// without it when Bare (a multi-select's own text in a kind whose Enter there acts on the row; "": no text).
+// AnswerSend is what one Answer sends: keys (AnswerKey names) in order, then a text typed with Enter after it ("": no
+// text).
 type AnswerSend struct {
 	Keys []string
 	Text string
-	Bare bool
 }
 
 // AnswerCheck is an answer's check of the pane as its read found it (Answerer): screen reads the pane's screen once,
@@ -253,8 +238,8 @@ func (g guarded) ReplaceInput(ctx context.Context, pane string, keys []string, t
 
 // Answer is the answer's rule, the reverse of Prompt's: one read of the pane, which must run an agent blocked at a
 // dialog and pass check (with a read of its screen, when check asks for it: the read the status was corrected by,
-// when it was); then c's own SendKeys of send's keys and Write of its text, with Enter unless Bare (Answerer). The one
-// read covers every key of the call.
+// when it was); then c's own SendKeys of send's keys and Write of its text with Enter (Answerer). The one read covers
+// every key of the call.
 func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check AnswerCheck) (bool, error) {
 	p, screen, err := g.look(ctx, pane)
 	switch {
@@ -276,7 +261,7 @@ func (g guarded) Answer(ctx context.Context, pane string, send AnswerSend, check
 		}
 	}
 	if send.Text != "" {
-		if err := g.PaneOps.Write(ctx, pane, send.Text, !send.Bare); err != nil {
+		if err := g.PaneOps.Write(ctx, pane, send.Text, true); err != nil {
 			return len(send.Keys) > 0, err
 		}
 	}

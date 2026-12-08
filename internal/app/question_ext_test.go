@@ -9,12 +9,71 @@ import (
 	"testing/synctest"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/store"
 	"obor/internal/testkit"
 )
+
+// colourFruits is the probes' two-question call as pj-rev's hook posts it: a single choice, then a multi-select.
+func colourFruits(id string) *wire.Question {
+	return &wire.Question{ID: id, Questions: []wire.QuestionItem{
+		{Header: "Colour", Question: "Which colour do you prefer?",
+			Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}},
+		{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
+			Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}}}
+}
+
+// probeFrame is a question probe's capture (tests/conformance/testdata/question) as a frame of pj-rev's pane; status:
+// the pane's status from that frame on ("" kept).
+func probeFrame(t *testing.T, name, status string) testkit.Frame {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testkit.Frame{Screen: string(b), Status: status}
+}
+
+// probeFrames are probeFrame's frames of names, each "<capture>" or "<capture>=<status>".
+func probeFrames(t *testing.T, names ...string) []testkit.Frame {
+	t.Helper()
+	var fs []testkit.Frame
+	for _, n := range names {
+		name, status, _ := strings.Cut(n, "=")
+		fs = append(fs, probeFrame(t, name, status))
+	}
+	return fs
+}
+
+// questionRig is promptRig with web.control on and pj-rev (w1:p6, kind) blocked at a question whose screens are frames
+// (the observed row told), holding q when q is not nil.
+func questionRig(t *testing.T, kind string, q *wire.Question, frames ...testkit.Frame) *loopRig {
+	t.Helper()
+	r := newLoopRig(t, noCheck(),
+		withConfig(testkit.Set("agents.roles.reviewer", ""), testkit.Set("web.control", "on")))
+	r.guarded = true
+	r.addPane(agentPane("w1:p5", "pj-lead", r.p.Root))
+	r.addPane(agentPane("w1:p6", "pj-rev", r.p.Root))
+	r.start()
+	r.setPane("w1:p6", func(p *port.Pane) { p.Agent = kind })
+	r.tt.SetFrames("w1:p6", frames...)
+	r.statusEvent("w1:p6", "blocked", kind)
+	r.waitFor("pj-rev blocked", func() bool { a, ok := r.revEntry(); return ok && a.Status == "blocked" })
+	if q != nil {
+		r.mustHold(q)
+	}
+	if s := r.sentInto("w1:p6"); len(s) != 0 {
+		t.Fatalf("precondition: sent into w1:p6 before the answer: %q", s)
+	}
+	return r
+}
+
+// agyColour is agy's one-question write-in call.
+func agyColour() *wire.Question {
+	return &wire.Question{ID: "call_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
+		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}}}
+}
 
 // colours is a question pj-rev's CLI shows: one single choice, call id id.
 func colours(id string) *wire.Question {
@@ -198,28 +257,11 @@ func (r *loopRig) askedIs(id, how string) {
 	}
 }
 
-// A question that ends within wire.AnsweredWithin after serve sent an answer into its pane ended from the web: an
-// action's walk, and keys. Keys sent longer before the pane left blocked do not count: it ended in the terminal. The
-// entry says so for wire.AskedFor, then no more.
+// A question that ends within wire.AnsweredWithin after serve sent an answer's keys into its pane ended from the web;
+// keys sent longer before the pane left blocked do not count: it ended in the terminal. The entry says so for
+// wire.AskedFor, then no more.
 func TestQuestionAskedFromTheWeb(t *testing.T) {
 	t.Parallel()
-	t.Run("a walk", func(t *testing.T) {
-		t.Parallel()
-		bubble(t, func(t *testing.T) {
-			r := questionRig(t, "claude", colourFruits("toolu_q"), probeFrames(t, "claude-keys-6-enter.txt",
-				"claude-keys-7-enter2.txt=idle")...)
-			r.waitProven("toolu_q")
-			if _, err := r.answerAction("a1", "pj-rev", agents.QuestionAct{Name: agents.ActionSubmit}); err != nil {
-				t.Fatalf("submit: %v", err)
-			}
-			r.waitFor("pj-rev idle", func() bool { a, _ := r.revEntry(); return a.Status == "idle" })
-			r.askedIs("toolu_q", wire.EndedWeb)
-			r.clock.Add(wire.AskedFor + time.Second)
-			if a, _ := r.revEntry(); a.Asked != nil {
-				t.Errorf("after %s: the entry's asked %+v; want none", wire.AskedFor, a.Asked)
-			}
-		})
-	})
 	for _, c := range []struct {
 		name  string
 		after time.Duration // from the keys to the pane leaving blocked
@@ -243,13 +285,17 @@ func TestQuestionAskedFromTheWeb(t *testing.T) {
 				r.clock.Add(c.after)
 				r.revIs("idle")
 				r.askedIs("toolu_k", c.how)
+				r.clock.Add(wire.AskedFor + time.Second)
+				if a, _ := r.revEntry(); a.Asked != nil {
+					t.Errorf("after %s: the entry's asked %+v; want none", wire.AskedFor, a.Asked)
+				}
 			})
 		})
 	}
 }
 
-// Serve holds questions in memory only: a restarted serve holds none for the pane still blocked at it (the keys face
-// answers it), no stale question shows at a later dialog, nothing says it ended, and no state file is written.
+// Serve holds questions in memory only: a restarted serve holds none for the pane still blocked at it, no stale question
+// shows at a later dialog, nothing says it ended, and no state file is written.
 func TestQuestionNoneAcrossARestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -312,7 +358,7 @@ func TestQuestionKeptOnAStreamEnd(t *testing.T) {
 			bubble(t, func(t *testing.T) {
 				q := colourFruits("toolu_1")
 				r := questionRig(t, "claude", q, probeFrame(t, "claude-keys-0-open.txt", ""))
-				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.Question != nil })
 				r.passes()
 				reads := r.screenReads("w1:p6")
 				r.passes()
@@ -327,9 +373,6 @@ func TestQuestionKeptOnAStreamEnd(t *testing.T) {
 				}
 				if !reflect.DeepEqual(a.Question, q) {
 					t.Errorf("after %s: the entry carries %+v; want %+v (the record kept)", c.name, a.Question, q)
-				}
-				if !a.QuestionShown {
-					t.Errorf("after %s, the dialog unchanged: question_shown false; want true (proven again)", c.name)
 				}
 				if got := r.screenReads("w1:p6"); got <= reads {
 					t.Errorf("after %s: no new screen read of w1:p6; want the proof made again from a read", c.name)
@@ -355,7 +398,7 @@ func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
 			t.Parallel()
 			bubble(t, func(t *testing.T) {
 				r := questionRig(t, "opencode", colourFruits("call_1"), probeFrame(t, "opencode-keys-0-open.txt", ""))
-				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+				r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.Question != nil })
 				if got := r.revQuestion(); got == nil || got.ID != "call_1" {
 					t.Fatalf("precondition: proven, the entry carries %+v; want call_1", got)
 				}
@@ -372,9 +415,9 @@ func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
 				if a.Status != "blocked" {
 					t.Fatalf("precondition: after %s, pj-rev reads %q; want blocked", c.name, a.Status)
 				}
-				if a.Question != nil || a.QuestionShown {
-					t.Errorf("after %s at another question's Submit page: the entry carries %+v, question_shown %v; "+
-						"want none, false (an unproven record is not used)", c.name, a.Question, a.QuestionShown)
+				if a.Question != nil {
+					t.Errorf("after %s at another question's Submit page: the entry carries %+v; want none (an "+
+						"unproven record is not used)", c.name, a.Question)
 				}
 				if !strings.Contains(r.out.String(), line) {
 					t.Errorf("after %s: serve logged no %q; want the screen check reading for the record kept:\n%s",
@@ -405,7 +448,7 @@ func TestQuestionFollowsAMovedPane(t *testing.T) {
 			t.Fatal("precondition: pane w1:p6 missing")
 		}
 		r.connectedAgain()
-		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.QuestionShown })
+		r.waitFor("the proof made", func() bool { a, _ := r.revEntry(); return a.Question != nil })
 		if !r.setPane("w1:p6", func(p *port.Pane) { p.ID = "w1:p9" }) {
 			t.Fatal("precondition: pane w1:p6 missing")
 		}
@@ -419,9 +462,8 @@ func TestQuestionFollowsAMovedPane(t *testing.T) {
 			t.Fatalf("precondition: after the move, pj-rev's entry %v reads pane %s %q; want w1:p9 blocked", ok, a.Pane,
 				a.Status)
 		}
-		if !reflect.DeepEqual(a.Question, q) || !a.QuestionShown {
-			t.Errorf("after the move: the entry carries %+v, question_shown %v; want %+v, true (kept, proven again)",
-				a.Question, a.QuestionShown, q)
+		if !reflect.DeepEqual(a.Question, q) {
+			t.Errorf("after the move: the entry carries %+v; want %+v (kept, proven again)", a.Question, q)
 		}
 		if got := r.screenReads("w1:p9"); got <= reads {
 			t.Errorf("after the move: no screen read of w1:p9; want the proof made again from the new pane's screen")
@@ -453,23 +495,20 @@ func TestQuestionProofRetried(t *testing.T) {
 				r.passes()
 				r.passes()
 				proven := c.first == c.open
-				if a, _ := r.revEntry(); (a.Question != nil) != proven || a.QuestionShown != proven {
-					t.Fatalf("precondition: the first read, the entry carries %+v, question_shown %v; want q_1 %v, %v",
-						a.Question, a.QuestionShown, proven, proven)
+				if a, _ := r.revEntry(); (a.Question != nil) != proven {
+					t.Fatalf("precondition: the first read, the entry carries %+v; want q_1 %v", a.Question, proven)
 				}
 				r.tt.SetFrames("w1:p6", probeFrame(t, c.open, ""))
 				r.passes()
 				r.passes()
-				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || !a.QuestionShown {
-					t.Errorf("its dialog drawn: the entry carries %+v, question_shown %v; want q_1, true (proven on a "+
-						"later pass)", a.Question, a.QuestionShown)
+				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" {
+					t.Errorf("its dialog drawn: the entry carries %+v; want q_1 (proven on a later pass)", a.Question)
 				}
 				r.tt.SetFrames("w1:p6", probeFrame(t, c.last, ""))
 				r.passes()
 				r.passes()
-				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" || !a.QuestionShown {
-					t.Errorf("its last step: the entry carries %+v, question_shown %v; want q_1, true", a.Question,
-						a.QuestionShown)
+				if a, _ := r.revEntry(); a.Question == nil || a.Question.ID != "q_1" {
+					t.Errorf("its last step: the entry carries %+v; want q_1", a.Question)
 				}
 				if n := strings.Count(r.out.String(), line); n != c.lines {
 					t.Errorf("serve log has %d lines %q; want %d:\n%s", n, line, c.lines, r.out.String())
@@ -578,22 +617,21 @@ func TestQuestionHeldWhileTerminalReadsIdleAtDialog(t *testing.T) {
 	}
 }
 
-// The entry carries the held question once a screen read proves it while the pane is blocked, and its question_shown
-// says the read showed one of its question steps: the dialog at its first question, carried and shown; first read at
-// the dialog's last step: Claude's review names its texts (carried, not shown, no log line), OpenCode's Submit page
-// lists none (not carried: one line).
-func TestQuestionShownMark(t *testing.T) {
+// The entry carries the held question once a screen read proves it while the pane is blocked: the dialog at its first
+// question, carried; first read at the dialog's last step: Claude's review names its texts (carried, no log line),
+// OpenCode's Submit page lists none (not carried: one line).
+func TestQuestionProvenAtTheFirstRead(t *testing.T) {
 	t.Parallel()
 	const line = "question toolu_q of pj-rev: pane w1:p6 is blocked, but its screen shows none of it"
 	for _, c := range []struct {
 		name, kind, capture string
-		carried, shown      bool
+		carried             bool
 		lines               int
 	}{
-		{"Claude's first question", "claude", "claude-keys-0-open.txt", true, true, 0},
-		{"Claude's review first", "claude", "claude-keys-6-enter.txt", true, false, 0},
-		{"OpenCode's first question", "opencode", "opencode-keys-0-open.txt", true, true, 0},
-		{"OpenCode's Submit page first", "opencode", "opencode-keys-7-tab.txt", false, false, 1},
+		{"Claude's first question", "claude", "claude-keys-0-open.txt", true, 0},
+		{"Claude's review first", "claude", "claude-keys-6-enter.txt", true, 0},
+		{"OpenCode's first question", "opencode", "opencode-keys-0-open.txt", true, 0},
+		{"OpenCode's Submit page first", "opencode", "opencode-keys-7-tab.txt", false, 1},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
@@ -607,9 +645,6 @@ func TestQuestionShownMark(t *testing.T) {
 				}
 				if got := a.Question != nil && a.Question.ID == "toolu_q"; got != c.carried {
 					t.Errorf("the entry carries %+v; want toolu_q %v", a.Question, c.carried)
-				}
-				if a.QuestionShown != c.shown {
-					t.Errorf("the entry's question_shown %v; want %v", a.QuestionShown, c.shown)
 				}
 				if n := strings.Count(r.out.String(), line); n != c.lines {
 					t.Errorf("serve log has %d lines %q; want %d:\n%s", n, line, c.lines, r.out.String())

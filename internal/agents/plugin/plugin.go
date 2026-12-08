@@ -117,36 +117,21 @@ type Caps struct {
 	App           string  `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
 }
 
-// Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text,
-// multi_text_bare, free_opens, multi_leave, last_step, next, back}.
+// Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text}.
 type Dialogs struct {
 	Permission DialogFacts `json:"permission,omitzero"`
 	Question   DialogFacts `json:"question,omitzero"`
 	Trust      DialogFacts `json:"trust,omitzero"`
 }
 
-// DialogFacts are agents.DialogFacts; multi_leave is tab, enter or submit (any other value: the answer rule leaves no
-// multi-select); next and back are a step key, left, right or tab (any other value: the action is not offered).
+// DialogFacts are agents.DialogFacts.
 type DialogFacts struct {
-	Digits        bool   `json:"digits,omitempty"`
-	Text          bool   `json:"text,omitempty"`
-	MultiTextBare bool   `json:"multi_text_bare,omitempty"`
-	FreeOpens     bool   `json:"free_opens,omitempty"`
-	MultiLeave    string `json:"multi_leave,omitempty"`
-	LastStep      bool   `json:"last_step,omitempty"`
-	Next          string `json:"next,omitempty"`
-	Back          string `json:"back,omitempty"`
+	Digits bool `json:"digits,omitempty"`
+	Text   bool `json:"text,omitempty"`
 }
 
 func (d Dialogs) facts() agents.Dialogs {
-	of := func(f DialogFacts) agents.DialogFacts {
-		leave := f.MultiLeave
-		if leave != agents.MultiLeaveTab && leave != agents.MultiLeaveEnter && leave != agents.MultiLeaveSubmit {
-			leave = ""
-		}
-		return agents.DialogFacts{Digits: f.Digits, Text: f.Text, MultiTextBare: f.MultiTextBare, FreeOpens: f.FreeOpens,
-			MultiLeave: leave, LastStep: f.LastStep, Next: agents.StepKey(f.Next), Back: agents.StepKey(f.Back)}
-	}
+	of := func(f DialogFacts) agents.DialogFacts { return agents.DialogFacts{Digits: f.Digits, Text: f.Text} }
 	return agents.Dialogs{Permission: of(d.Permission), Question: of(d.Question), Trust: of(d.Trust)}
 }
 
