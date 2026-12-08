@@ -124,6 +124,20 @@
   --sal: env(safe-area-inset-left, 0px);
 }
 
+/* the Home Screen app's top edge (index.html's .edge, docs/research/ipad-home-screen-edge.md): on an iPad, iOS blurs the
+   page under the status bar unless WebKit finds an opaque fixed element across the top edge, and it looks only until
+   the first tap after a load. This band is that element from the first frame, on every route: fixed, full width,
+   taller than WebKit's 10px, with an opaque background colour that WebKit reads from the style but that is never
+   painted (clipped to text it has none), above everything and never taking a tap. Only in the Home Screen app
+   (display-mode: standalone): Safari with its bars keeps its own top, and elsewhere nothing reads it */
+.edge { display: none; }
+@media (display-mode: standalone) {
+  .edge {
+    display: block; position: fixed; top: 0; left: 0; right: 0; height: 12px; z-index: 2147483647; pointer-events: none;
+    background-color: var(--bg); -webkit-background-clip: text; background-clip: text;
+  }
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body { font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
