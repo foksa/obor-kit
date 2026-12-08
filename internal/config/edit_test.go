@@ -249,7 +249,7 @@ func TestEditRefuses(t *testing.T) {
 		{"roles.deep_dive.type", `"kimi:high"`, "is not an editable key"},
 		{"lanes", `2`, "is not an editable key"},
 		{"kinds.claude.args", `["--x"]`, "is not an editable key"},
-		{"merge.nightly_at", `"03:00"`, "is not an editable key"},
+		{"nightly.also_run", `["x"]`, "is not an editable key"},
 	} {
 		ch, err := cfg.Edit([]byte(editDoc), c.key, json.RawMessage(c.val))
 		if err == nil || !strings.Contains(err.Error(), c.want) {

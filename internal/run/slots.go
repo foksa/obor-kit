@@ -45,9 +45,10 @@ type Slots struct {
 // DefaultBlockMax is how long a live merge marker blocks a check.
 const DefaultBlockMax = 900 * time.Second
 
-// SlotsFor reads the slot settings: env CHECK_SLOT_DIR / CHECK_SLOTS / CHECK_PROJECT, else slots.dir / slots.max /
-// the project's name (ProjectName: project.name, else the main checkout's base name), else /tmp/obor-check-slots, 2,
-// "default" (a project name with / or white space is "default" too). The merge marker's cap is 900 s.
+// SlotsFor reads the slot settings: env CHECK_SLOT_DIR / CHECK_SLOTS / CHECK_PROJECT, else checks.slot_dir /
+// checks.heavy_at_once / the project's name (ProjectName: project.name, else the main checkout's base name), else
+// /tmp/obor-check-slots, 2, "default" (a project name with / or white space is "default" too). The merge marker's cap
+// is 900 s.
 func SlotsFor(cfg *config.Config, env project.Env) Slots {
 	heavy, heavySet := cfg.HeavyAtOnce()
 	maxSetting := ""
@@ -261,8 +262,8 @@ func Release(path string, pid int) {
 	}
 }
 
-// CPUs is CHECK_CPUS: slots.cpus when set, else cores / slots.max (CHECK_SLOTS), at least 1. Two checks at Go's default
-// parallelism put twice the cores' jobs on the machine; the project maps it (go test -p).
+// CPUs is CHECK_CPUS: checks.cpus_per_check when set, else cores / checks.heavy_at_once (CHECK_SLOTS), at least 1. Two
+// checks at Go's default parallelism put twice the cores' jobs on the machine; the project maps it (go test -p).
 func CPUs(cfg *config.Config, env project.Env, cores int) int {
 	if n, ok := cfg.CPUsPerCheck(); ok {
 		return n

@@ -297,7 +297,7 @@ func (kc *kindCache) refresh(cfg *config.Config, log io.Writer) (wrote bool) {
 	return wrote
 }
 
-// workflowOf is the git workflow workflow.kind selects (obor config validate refuses another kind): scratch-ff,
+// workflowOf is the git workflow merge.workflow selects (obor config validate refuses another kind): scratch-ff,
 // serve's scratch on o's config, its lanes, and the review git on the main checkout.
 func workflowOf(o checks.Options) (port.Workflow, error) {
 	switch k := o.Cfg.WorkflowKind(); k {
@@ -305,7 +305,7 @@ func workflowOf(o checks.Options) (port.Workflow, error) {
 		scratch := checks.Scratch{Options: o}
 		return checks.NewScratchFF(scratch, reviewGit{root: o.Cfg.Root, cfg: o.Cfg, locked: scratch.Locked, out: scratch.Out}), nil
 	default:
-		return nil, fmt.Errorf("workflow.kind %q: serve knows %s", k, strings.Join(config.WorkflowKinds, ", "))
+		return nil, fmt.Errorf("merge.workflow %q: serve knows %s", k, strings.Join(config.WorkflowKinds, ", "))
 	}
 }
 
@@ -336,7 +336,7 @@ func watchKinds(cfg *config.Config) []string {
 }
 
 // nightly is the merge loop's nightly full check of o's project: what obor nightly runs, cut off when ctx ends (as by
-// a signal). At "" (merge.nightly_at unset) is off: the pass starts no run, but still settles one.
+// a signal). At "" (nightly.at unset) is off: the pass starts no run, but still settles one.
 func nightly(o checks.Options) *app.Nightly {
 	root := o.Cfg.Root
 	return &app.Nightly{At: o.Cfg.NightlyAt(),

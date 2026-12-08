@@ -4,8 +4,8 @@
 // merge-running-<project> check slot (internal/run) with CHECK_PRIORITY=merge and CHECK_SLOT_HELD=<its path>. A failed
 // command's full output goes to .obor/state/logs/<log name>-<name>.log, the log name the task (after_merge's runs
 // included) or nightly; a command that passes writes no log (and removes an earlier one of its name). A failing check
-// names that log and its failing tests (merge.fail_grep matches) in the result line; a failed after_merge names it in
-// its WARN line.
+// names that log and its failing tests (checks.output.failure matches) in the result line; a failed after_merge names
+// it in its WARN line.
 //
 // nightly runs in its own worktree, <lanes.dir>/merge-nightly, one at a time per project
 // (.obor/state/nightly.flock). Result line (printed last) and exit code: NIGHTLY GREEN 0 | RED 3 | FAIL 1. A signal

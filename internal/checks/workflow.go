@@ -12,7 +12,7 @@ import (
 	"obor/internal/project"
 )
 
-// ScratchFF is port.Workflow "scratch-ff" (workflow.kind, the default): the merge slot in serve's own worktree
+// ScratchFF is port.Workflow "scratch-ff" (merge.workflow, the default): the merge slot in serve's own worktree
 // (Scratch: submit, gate, the lane test, the fast-forward publish), the lanes as worktrees on task branches (lane: Lane
 // over Scratch's config, the one *config.Config the workflow holds), the target merge.target_branch, and the review's
 // git on the main checkout (Review: cmd/obor's, obor's own commits there).

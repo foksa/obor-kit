@@ -94,7 +94,7 @@ func TestRunChecksFullWithFull(t *testing.T) {
 			[]string{"check", "", "check_release", ""}},
 		{"web and an unmatched path", "web/src/x.ts go.mod", "full:unmatched go.mod", "1 pass, check_web 1 pass",
 			[]string{"check", "", "check_web", ""}},
-		{"go and an unmatched path (go has no with_full)", "internal/app/x.go go.mod", "full:unmatched go.mod", "1 pass",
+		{"go and an unmatched path (go has no also_on_full)", "internal/app/x.go go.mod", "full:unmatched go.mod", "1 pass",
 			[]string{"check", ""}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 type Class struct {
 	Partial bool
 	// Names are every matched class, in config order (one name per class; ["neutral"]: only neutral files; full: those
-	// whose with_full checks run after check).
+	// whose also_on_full checks run after check).
 	Names  []string
 	Reason string // full: forced, no-guard, no-changes, unmatched <f>, full-class <name> (<f>)
 }
@@ -37,9 +37,9 @@ func (c Class) Mode() string {
 // names of every matched class, config order, are the partial's (a class matched by several entries once, by name);
 // only neutral files → partial neutral. A class named neutral never counts as partial (it would read as guard-only).
 //
-// Full keeps the matched class names too: runChecks runs the checks of those marked with_full after check. A
+// Full keeps the matched class names too: runChecks runs the checks of those marked also_on_full after check. A
 // forced or no-guard merge records its reason first and scans the files anyway: its matched classes keep their
-// with_full checks.
+// also_on_full checks.
 func Classify(m config.ByPath, files []string, forced bool) Class {
 	reason := "" // the full reason: forced or no-guard before any file, else the first file that decides full
 	switch {
@@ -116,7 +116,7 @@ func classChecks(m config.ByPath, name string) ([]string, bool) {
 }
 
 // withFullChecks are the checks a full merge runs after check for the class name: exactly one class of that name, marked
-// with_full and not full (obor config validate refuses that pair); nil otherwise.
+// also_on_full and not full (obor config validate refuses that pair); nil otherwise.
 func withFullChecks(m config.ByPath, name string) []string {
 	var found []config.PathRule
 	for _, c := range m.Rules {

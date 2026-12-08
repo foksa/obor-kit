@@ -20,7 +20,7 @@ import (
 // scripts/release's own rerun and by a lane test's one retest (commands.retest).
 type Flake struct {
 	Time          int64  `json:"time"`            // epoch seconds
-	Test          string `json:"test"`            // the fail_grep line's name: the test, else the package (merge.flake_regex)
+	Test          string `json:"test"`            // the checks.output.failure line's name: the test, else the package
 	Check         string `json:"check"`           // commands.<name>
 	Task          string `json:"task"`            // the run's task (nightly, milestone for those)
 	SHA           string `json:"sha"`             // the commit the checks ran on
@@ -36,8 +36,9 @@ const flakeWindow = project.FlakeKeep
 // older runs logged.
 const raceCheck = "race"
 
-// flakeRegexp compiles merge.flake_regex: the failed-test line and the failed-package line. A nil entry is
-// no regex configured, or one that does not compile (validate refuses that): that line is not parsed.
+// flakeRegexp compiles checks.output.failed_test and failed_package: the failed-test line and the failed-package
+// line. A nil entry is no regex configured, or one that does not compile (validate refuses that): that line is not
+// parsed.
 func (opt *Options) flakeRegexp() (test, pkg *regexp.Regexp) {
 	if pair := opt.Cfg.MergeFlakeRegex(); len(pair) == 2 {
 		test, _ = regexp.Compile(pair[0])
@@ -58,11 +59,11 @@ func flakeGroup(re *regexp.Regexp, name, l string) string {
 	return ""
 }
 
-// flakeParse reads outs' fail_grep lines with merge.flake_regex. names is the flake log's list, in line order:
-// a failed-test line's test, and a failed-package line's package unless a test line since the previous package line
-// covers it (a build failure or a panic has no test line of its own). tests is every test line's name, pkgs every
-// package line's package — the retest reruns the tests in all of them. One entry per name, in order; no regex: nothing,
-// no error.
+// flakeParse reads outs' checks.output.failure lines with checks.output.failed_test and failed_package. names is the
+// flake log's list, in line order: a failed-test line's test, and a failed-package line's package unless a test line
+// since the previous package line covers it (a build failure or a panic has no test line of its own). tests is every
+// test line's name, pkgs every package line's package — the retest reruns the tests in all of them. One entry per
+// name, in order; no regex: nothing, no error.
 func (opt *Options) flakeParse(outs ...output) (names, tests, pkgs []string) {
 	testRe, pkgRe := opt.flakeRegexp()
 	if testRe == nil && pkgRe == nil {

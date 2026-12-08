@@ -267,8 +267,8 @@ func gateResult(task string, o port.GateOutcome) event.GateOut {
 
 // laneStep starts effect, mt's lane test (key step), in its own goroutine outside the scratch token (see
 // docs/state-model.md "Concurrency"): one per task and so one per lane (a lane holds one task), in parallel with the
-// other lanes' and with the slot's steps; the pool slot it takes bounds how many run at once (slots.max). The task
-// waits until the effect's records are folded, then the goroutine wakes the loop. False: the task waits.
+// other lanes' and with the slot's steps; the pool slot it takes bounds how many run at once (checks.heavy_at_once).
+// The task waits until the effect's records are folded, then the goroutine wakes the loop. False: the task waits.
 func (a *App) laneStep(ctx context.Context, p *proj, mt mtask, step string, effect func(context.Context)) bool {
 	key := event.Key{Task: mt.task, Attempt: mt.attempt, Step: step}
 	a.mu.Lock()

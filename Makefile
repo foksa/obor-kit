@@ -1,7 +1,7 @@
 # obor (Go). `make build` → dist/obor (OUT elsewhere), `make test` → go test ./..., `make check` → the merge gate (commands.check),
 # `make check-affected` → its per-merge tier (commands.check_affected), `make check-compile` → the merge slot's
 # compile tier (commands.compile), `make check-retest` → a red lane test's failing tests once more
-# (commands.retest), `make check-web` → the page's checks (merge.classes "web"), `make web-deps` → the page's
+# (commands.retest), `make check-web` → the page's checks (merge.by_path.rules "web"), `make web-deps` → the page's
 # node_modules from one machine-level copy per lockfile, `make check-release` → the
 # kit's own release tooling (the Makefile, scripts/, install.sh; tests/release),
 # `make check-budget` → the nightly test budget (tests/budget),
@@ -105,9 +105,9 @@ trim-go-cache:
 # A lane runs the full class check, importers included.
 # Serve's lane step runs the class's tier in the task's lane. check-compile (commands.compile) is
 # what serve's merge slot runs on each merge: build, gofmt, vet and deadcode, no go test. CHECK_CPUS (obor run and the
-# gates export it: cores / slots.max) is go test -p. check and check-release start with GO_GATE: GOCACHE falls back to
+# gates export it: cores / checks.heavy_at_once) is go test -p. check and check-release start with GO_GATE: GOCACHE falls back to
 # $TMPDIR when the default is not writable (a Codex sandbox), then build, gofmt and vet; every failure prints a
-# line fail_grep matches (^FAIL). GO_CACHE is that GOCACHE selection alone (shared with check-retest and check-affected);
+# line checks.output.failure matches (^FAIL). GO_CACHE is that GOCACHE selection alone (shared with check-retest and check-affected);
 # check-web starts with GO_CACHE only; neither it nor check-affected runs gofmt, go vet or deadcode: the
 # slot compiled the commit.
 # The integration tag (owner 11-08): tests that need real I/O (real git, herdr's fake socket, a built binary) go
@@ -153,7 +153,7 @@ check:
 #                    (scratch_integration_test.go: the kit's chain hooks in a scratch repo)
 #   opencode/**      cmd/obor (plugin_test.go: the plugin's package dir and its package.json)
 #   pi/**            cmd/obor (plugin_test.go: the extension's file)
-# tests/conformance reads hooks/hooks.json too, but that suite is `make conformance`, nightly. docs/** is merge.neutral
+# tests/conformance reads hooks/hooks.json too, but that suite is `make conformance`, nightly. docs/** is merge.by_path.no_check
 # (guard only): docs/agents/*.md, read by cmd/obor (skills_test.go) and internal/app (worktext_test.go), run no test.
 # In .obor/config.json the web class must stay before go (internal/web/dist/** lies under internal/**) and the release
 # class before readers (.claude-plugin/marketplace.json lies under readers' .claude-plugin/**), since the first class
@@ -225,7 +225,7 @@ check-race:
 	f=$$(printf '%s\n' "$$out" | grep -c "^FAIL	" || true); \
 	echo "race: $$n data race report(s), $$f package(s) with failing tests under -race"; test "$$n" = 0
 
-# check-web (merge.classes "web"): the page's checks, with GO_CACHE as the other lane checks (the slot's
+# check-web (merge.by_path.rules "web"): the page's checks, with GO_CACHE as the other lane checks (the slot's
 # check-compile compiled the commit). `go test ./internal/web` is the page's Go side: TestDistFresh (the committed
 # internal/web/dist was built from web/ as it is now), types_test (web/src/client/types.ts against the JSON the page
 # reads) and TestPageIsEmbedded (the embedded build). Then the page's own suite — make web-test: svelte-check and
@@ -244,10 +244,10 @@ check-web:
 	  *) echo "FAIL web-deps exited $$d"; exit "$$d" ;; \
 	esac
 
-# check-release: obor-kit's own release tooling (merge.classes "release"): the Makefile's check, release and publish
+# check-release: obor-kit's own release tooling (merge.by_path.rules "release"): the Makefile's check, release and publish
 # targets and its page targets (scripts/web-deps), scripts/release, scripts/ship, scripts/publish
 # and install.sh, each against fixture repos in a temp dir (tests/release, beside tests/upgrade). A change to what they
-# test (merge.classes "release": Makefile, scripts/**, install.sh, RELEASING.md, .claude-plugin/marketplace.json,
+# test (merge.by_path.rules "release": Makefile, scripts/**, install.sh, RELEASING.md, .claude-plugin/marketplace.json,
 # tests/release/**) runs them; tests/release is behind `//go:build release`, so the merge's `go test ./...` leaves it out
 # and this target, scripts/release and the nightly's check_release command are where it runs; integration is the
 # gate's tag. No deadcode step: its fixture scripts are the tree's, not a package's API.

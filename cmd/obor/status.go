@@ -373,7 +373,7 @@ func queueSection(st view.Project, now time.Time) []string {
 	if n := q.Nightly; n != nil {
 		out = append(out, fmt.Sprintf("nightly check at %s (in %s)", n.At, describe.Age(time.Unix(n.Next, 0).Sub(now))))
 	} else {
-		out = append(out, "nightly: off (obor nightly on HH:MM)") // merge.nightly_at unset
+		out = append(out, "nightly: off (obor nightly on HH:MM)") // nightly.at unset
 	}
 	return out
 }

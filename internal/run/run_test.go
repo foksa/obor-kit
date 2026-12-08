@@ -228,7 +228,8 @@ func TestRunWarnsMarkerNotIgnored(t *testing.T) {
 }
 
 // a heavy command holds slot-0 while it runs (and gets CHECK_SLOT_HELD = it), released after; not heavy: no slot, no
-// CHECK_SLOT_HELD. A heavy command gets CHECK_CPUS (slots.cpus here, else cores / slots.max), a light one does not.
+// CHECK_SLOT_HELD. A heavy command gets CHECK_CPUS (checks.cpus_per_check here, else cores / checks.heavy_at_once), a
+// light one does not.
 func TestRunHeavyHoldsSlot(t *testing.T) {
 	t.Parallel()
 	f := setup(t, `{"heavy": {"cmd": "ls \"$SLOTS\" > seen.txt; echo \"held=$CHECK_SLOT_HELD cpus=$CHECK_CPUS\" >> seen.txt", "heavy": true},
@@ -248,15 +249,16 @@ func TestRunHeavyHoldsSlot(t *testing.T) {
 	*f.cfg.Data.Checks.CPUsPerCheck = 3
 	if r := f.run(t, f.lane, env, nil, "heavy"); r.rc != 0 ||
 		!strings.Contains(f.p.Read(filepath.Join(f.lane, "seen.txt")), "cpus=3\n") {
-		t.Errorf("heavy, slots.cpus 3: %+v %q", r, f.p.Read(filepath.Join(f.lane, "seen.txt")))
+		t.Errorf("heavy, checks.cpus_per_check 3: %+v %q", r, f.p.Read(filepath.Join(f.lane, "seen.txt")))
 	}
 	if r := f.run(t, f.lane, env, nil, "light"); r.rc != 0 || f.p.Read(filepath.Join(f.lane, "seen.txt")) != "held= cpus=\n" {
 		t.Errorf("not heavy: %+v %q", r, f.p.Read(filepath.Join(f.lane, "seen.txt")))
 	}
 }
 
-// a full machine (slots.max live holders) or a young live merge marker of the project → a wait line, then the run once
-// it frees; under CHECK_PRIORITY=merge the project's merge marker is claimed (another live one waited for).
+// a full machine (checks.heavy_at_once live holders) or a young live merge marker of the project → a wait line, then
+// the run once it frees; under CHECK_PRIORITY=merge the project's merge marker is claimed (another live one waited
+// for).
 func TestRunHeavyWaits(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {

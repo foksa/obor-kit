@@ -101,7 +101,7 @@ func TestLaneTestRed(t *testing.T) {
 }
 
 // a red lane test reruns the tests and packages it named once (commands.retest, its {tests} joined by
-// merge.retest_join and OBOR_FAILED_PKGS) in the lane at the candidate. Green then is the step's green and the flake
+// merge.retest.join and OBOR_FAILED_PKGS) in the lane at the candidate. Green then is the step's green and the flake
 // is logged retried and passed; still red is the original red; a red that named no test (a build failure) and a
 // project without commands.retest rerun nothing.
 func TestLaneTestRetests(t *testing.T) {

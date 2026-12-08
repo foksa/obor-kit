@@ -198,7 +198,7 @@ func TestServeAcceptsNewerHerdrProtocol(t *testing.T) {
 	}
 }
 
-// serve's merge loop gets the workflow workflow.kind selects (scratch-ff, the default) and the dispatch's spec
+// serve's merge loop gets the workflow merge.workflow selects (scratch-ff, the default) and the dispatch's spec
 // reader and kit; a kind serve has no implementation of fails the loop's construction.
 func TestMergeLoopWorkflowWiring(t *testing.T) {
 	t.Parallel()

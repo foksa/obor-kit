@@ -1,6 +1,6 @@
 // Command budget is the nightly test budget (the test-suite rework): it measures every test package and
 // compares it with tests/budget.json. Run it with `make check-budget` (commands.check_budget, in
-// merge.nightly_commands as a non-gating line, like conformance).
+// nightly.also_run as a non-gating line, like conformance).
 //
 // It measures each package with tests once at GOMAXPROCS=2, with -tags integration (the whole suite is
 // measured, so there is one measurement). A counting

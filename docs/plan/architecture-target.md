@@ -271,7 +271,7 @@ Opinion: both hold at once if the config is a **selector and parameters** and th
 ```json
 "workflow": {
   "kind": "scratch-ff",                       // or "branch-pr"
-  "target": "staging", "promote": "main",     // scratch-ff (today's branches.main/promote)
+  "target": "staging", "promote": "main",     // scratch-ff (today's merge.target_branch/promote)
   "pr": { "remote": "origin", "base": "main", "approvals": 1, "checks": ["ci"] }   // branch-pr
 }
 ```
@@ -308,19 +308,20 @@ Risk: 168 test files use `"L-0N"` literals (inventory axis 4), none of which cha
 
 ## 5. The gate
 
-**Fact.** The gate is already config: `commands.*` (11 named commands), `merge.classes` globs, `merge.guard`,
-`neutral`, `affected_full`, `summary_regex`, `fail_grep`, `nightly_commands` (inventory axis 5). The Go-specific
-residue in the kit (inventory §5 table): `obor affected go` (219 production lines, called only from `Makefile:112`),
+**Fact.** The gate is already config: `commands.*` (11 named commands), `merge.by_path.rules` globs,
+`merge.by_path.guard`, `merge.by_path.no_check`, `checks.output.summary`, `checks.output.failure`,
+`nightly.also_run` (inventory axis 5). The Go-specific residue in the kit (inventory §5 table): `obor affected go`
+(219 production lines, called only from `Makefile:112`),
 `CHECK_SHORT=1`/`CHECK_DIRECT=1` exported when `branches.promote` is set (`checks/lanetest.go:84-87`), `LaneEnv`
 (`GOMAXPROCS`, `GOFLAGS=-p`; `config/config.go:874-890`), `flakes` (439 lines reading `go test` output), `testRegexp`
-(`go test -run '^(A|B)$'`, `runner.go:551`), `go.mod` detection at `obor init`, `slots.cpus` → `go test -p`. About
+(`go test -run '^(A|B)$'`, `runner.go:551`), `go.mod` detection at `obor init`, `checks.cpus_per_check` → `go test -p`. About
 700 to 1,000 lines, none in the merge loop's decisions.
 
 **What stays generic config (opinion):** classes and their commands; the lane tier vs. full tier as two commands per
 class (`lane_cmd`, `full_cmd`) instead of an env pair; a generic env the lane test exports as *facts*, not policy
 (`OBOR_LANE_CPUS`, `OBOR_TARGET`, `OBOR_SHA`, `OBOR_PROMOTION=1`); an env map per role or lane in config, templated
 with `{cpus}`; the retest command with a `{tests}` placeholder; the flake parser as a regex pair beside
-`summary_regex`/`fail_grep`; heavy-command slots; the nightly list.
+`checks.output.summary`/`checks.output.failure`; heavy-command slots; the nightly list.
 
 **How obor-kit's Go policy leaves the kit:**
 
@@ -329,7 +330,7 @@ with `{cpus}`; the retest command with a `{tests}` placeholder; the flake parser
 | `CHECK_SHORT=1 CHECK_DIRECT=1` from `lanetest.go:84-87` | serve exports `OBOR_PROMOTION=1` (a fact); the Makefile maps it | `.obor/config.json` + `Makefile` of obor-kit |
 | `LaneEnv` → `GOMAXPROCS`, `GOFLAGS` | `slots.lane_env: {"GOMAXPROCS": "{cpus}", "GOFLAGS": "-p={cpus}"}`; serve always exports `OBOR_LANE_CPUS` | obor-kit's config carries the Go lines |
 | `obor affected go` (`internal/affected`, `cmd/obor/affected.go`) | a kit tool (`tools/affected`, `go run` from the Makefile), or a shell `go list` pipeline | out of the product |
-| `flakes` parser (`--- FAIL:`, `FAIL <pkg>`) | the log and `obor flakes` stay (decision 11-05); the parser reads `merge.flake_regex` with the Go default in obor-kit's config | config |
+| `flakes` parser (`--- FAIL:`, `FAIL <pkg>`) | the log and `obor flakes` stay (decision 11-05); the parser reads `checks.output.failed_test` and `failed_package` with the Go default in obor-kit's config | config |
 | `testRegexp` | `commands.retest` with `{tests}` joined by the config's separator | config |
 | `go.mod` → `go test ./...` at init | an init template per detected ecosystem (a suggestion, not policy) | `templates/` |
 
@@ -460,7 +461,7 @@ owner picks, the lead writes them.
 | 4 | **Lane free in one place**: `Lane.Free(row, landed, dirty)`; `landed` projected into the lanes table; `LaneTable` stops reading the main checkout's HEAD | 4 of the 5 deciders; the `p.Root` ancestry read; `view`/`web`/`cmd` tests' per-call git | one function, one column | `landed` for tasks merged by hand (today's merge evidence read, kept as the workflow's `Landed`) | `rg` finds one decider; `cmd/obor` code-under-test git 651 → ≈0; `web` 108 → 0 |
 | 5 | **Review state from the log**: `review.closed` carries covered tasks and head; `unreviewed` reads the fold; the close commit and BACKLOG line are rendered; `Loop.Checkout` pause goes | `CloseCommitGrep` parsing, `ReviewGit.Last/Closes/Merges`, `promote.go`'s git read, the checkout pause | an import of old `Covered:` lines at upgrade (or a named compat branch) | stores whose closes are only in git | `promote.go` runs no git for coverage; `cmd/obor/reviewcycle.go` under 100 lines |
 | 6 | **Spec parsed once**, `Ref:` added | 24 free-function parse sites → field reads | `spec.Parse`, fields on `SpecRow`, `Ref` on `TaskStatus` | parse errors readers ignored today surface once at set | `spec.` call sites outside `internal/spec` = 1 (the set) |
-| 7 | **`port.Workflow`**: `Scratch` + `LaneSetup` + `Specs.Target` + `ReviewGit.Head/Detach/Close` + `Promote` under one interface; `scratch-ff` implements it; `Publish` gains `pending`; config `workflow.kind` | 6 `Loop` fields → 1; `branches.promote` moves under `workflow` | the interface, the config key, a `branch-pr` stub that compiles | `Promote` is woven with coverage (needs 5) | `Loop` has ≤ 6 fields; a stub second implementation passes the contract table's non-git rows |
+| 7 | **`port.Workflow`**: `Scratch` + `LaneSetup` + `Specs.Target` + `ReviewGit.Head/Detach/Close` + `Promote` under one interface; `scratch-ff` implements it; `Publish` gains `pending`; config `merge.workflow` | 6 `Loop` fields → 1; `branches.promote` moves under `workflow` | the interface, the config key, a `branch-pr` stub that compiles | `Promote` is woven with coverage (needs 5) | `Loop` has ≤ 6 fields; a stub second implementation passes the contract table's non-git rows |
 | 8 | **Lane entity + keep mode**: `Mode`, `Queue`; `after_merge` without `agent.stop` for keep lanes; a named-lane dispatch queues; the handoff-tokens restart as a rule | stored `LaneRow.Agent`, the two `laneAgent`s, the "dispatched to" refusal for named lanes | `lanes[].keep_agent`, the queue | `checkout -B` under a live idle agent (the lane must be clean: `Prepare` already requires it) | an e2e runs three tasks on one keep lane in one session; `rg LaneRow.Agent` = projection writer only |
 | 9 | **Kind plugin protocol** (owner's first axis): `describe`/`start`/`install`/`turn`/`deliver`; the three closures become data; `Caps.Status` source; a `plugin` kind implementing `agents.Kind`; manifest cached at setup; registration `kinds.<name>.command` | nothing at first; then one compiled kind (opinion: OpenCode, 188 lines, its JS already lives in the CLI) moves out as the reference plugin and its package goes | ~500 lines (opinion) | hook time if anything reads the plugin instead of the manifest | static conformance passes for a shell-script kind; live conformance for the moved kind; `obor hook` start unchanged (≤ 10 ms) |
 | 10 | **Terminal port cleanup** (second axis): herdr shapes out of `port`; `OBOR_PANE` identity; a contract table against `herdrtest` and the live probe; restore on reconnect | 9 `HERDR_PANE_ID` readers → 1; `Rect/Plugin/Workspace/Tab` from `port` | `OBOR_PANE`, the table | the registry's proof ranks assume terminal-reported session ids (`registry.go:45-55`) | `rg HERDR_PANE_ID internal cmd` = adapter only; a herdr-core spike compiles against the port |
