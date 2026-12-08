@@ -5,6 +5,9 @@ each handoff merge, update or delete items (an item goes when its cause is fixed
 live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working rules in its memory.
 
 ## Where we go in circles
+- **Coverage-based test cuts lose assertions** (12-03 RV-303; 12-08 four of ~140 cut tests in T-2021..T-2031 had
+  keepers on another path: restart replay, a fold from a gate result). A "kept elsewhere" claim that combines tests or
+  crosses a fold/restart needs a mutation probe; the reviewer's probes caught every one. Test cuts stopped 12-08.
 - **We rebuilt in the page what the terminal already does** (12-04..12-07: a text Screen with reflow, a form walk,
   a scrollback replay, a text-matching trim; two days and most review findings). The real terminal (ghostty-web +
   the terminal's stream, scroll and input) replaced it in a day. Before building a page-side imitation, check what
