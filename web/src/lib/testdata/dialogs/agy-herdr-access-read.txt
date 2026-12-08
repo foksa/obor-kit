@@ -1,0 +1,28 @@
+user@host agy-1 % agy --model gemini-4-neon-low --mode auto --settings ~
+/.obor-access-2475647976/settings.json
+
+      ▄▀▀▄        Antigravity CLI 1.5.26
+     ▀▀▀▀▀▀       user@example.com (Google AI Pro)
+    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (Low)
+   ▄▀▀    ▀▀▄     /tmp/obc-dlg-2825192039/w/agy-1
+  ▄▀▀      ▀▀▄
+
+────────────────────────────────────────────────────────────
+> Read the file ~/.obor-access-2475647976/read-me.txt with one read_file call, then reply with
+  only the word READ-DONE.
+
+● Explored 1 file (read-me.txt) (ctrl+o to expand)
+
+File access
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Read: ~/.obor-access-2475647976/read-me.txt
+Reason: outside workspace
+
+Allow access to this file?
+> 1. Yes, allow access
+  2. Yes, and always allow non-workspace access
+  3. No, deny access
+
+  ↑/↓ Navigate
+esc to cancel                                                                                auto · Gemini 4 Neon · low
