@@ -9,6 +9,9 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-08 (owner kept the trial default): **a blocked integrator takes a dialog's keys and clicks from its web
+  terminal**, as a blocked worker does; while working its terminal is view only ("keep it"). Also: multiply-game keeps
+  web.control off until v0.51.0 reaches it ("can wait for update").
 - 2026-12-08 (owner): **no requests to herdr's makers**: "Their focus is hc, herdr now only gets security updates".
   herdr's gaps (no input modes, no instance id, no env on agent.start) are worked around in obor or left; the mouse
   guess stays (one function after T-1999), herdr's control session is the reserve. Asked whether to plan a move to hc: **stay on herdr** (owner).
