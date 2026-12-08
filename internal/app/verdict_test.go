@@ -617,7 +617,7 @@ func (f *dropFx) Publish(ctx context.Context, c port.Candidate) (port.PublishOut
 	return f.concFakes.Publish(ctx, c)
 }
 
-func (f *dropFx) Submit(ctx context.Context, task, id, lane, summary string) (string, []port.LeftOut, error) {
+func (f *dropFx) Submit(ctx context.Context, task, id, lane, summary string) (string, error) {
 	f.note("submit")
 	return f.concFakes.Submit(ctx, task, id, lane, summary)
 }

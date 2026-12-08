@@ -49,63 +49,90 @@ const (
 // staging the resolved paths.
 var rerere = []string{"-c", "rerere.enabled=true", "-c", "rerere.autoupdate=true"}
 
-// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links, untracked
-// symlinks resolving outside the lane, a file over 5 MB and an executable binary stay out, the latter three returned
-// with why) and pins the lane's HEAD at
+// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links stay out; the
+// lane's strays are the worker's to clear before task_done) and pins the lane's HEAD at
 // refs/obor/submitted/<task>/<id>. A pin there is this submit's result already: it is returned,
 // nothing touched (a later worker commit stays out). A cut between the commit and the pin reads HEAD again (a residual
 // race). The commit passes --no-verify: the project's checking step is merge.check, not its commit hooks
-// (prepare-commit-msg still runs).
-func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sha string, left []port.LeftOut, err error) {
+// (prepare-commit-msg still runs). A lane whose uncommitted paths stage no change is refused, not left to a git error.
+func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sha string, err error) {
 	s.gitCtx = ctx
 	g := s.gio()
 	pin := submittedRefs + task + "/" + id
 	if pinned, ok, err := g.Verify(s.Cfg.Root, pin); err != nil || ok {
-		return pinned, nil, err
+		return pinned, err
 	}
 	dir := s.laneDir(lane)
 	if dir == "" {
-		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL no lane %s", lane)}
+		return "", port.Refused{Line: fmt.Sprintf("FAIL no lane %s", lane)}
 	}
 	branch, err := g.Branch(dir)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if branch == "" {
-		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL %s is not on a branch", dir)}
+		return "", port.Refused{Line: fmt.Sprintf("FAIL %s is not on a branch", dir)}
 	}
 	st, err := g.Dirt(dir)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if len(st) > 0 {
-		if left, err = g.AddAll(dir); err != nil {
-			return "", nil, err
+		if err := g.AddAll(dir); err != nil {
+			return "", err
+		}
+		staged, err := g.Staged(dir, "HEAD")
+		if err != nil {
+			return "", err
+		}
+		if staged == "" {
+			return "", port.Refused{Line: fmt.Sprintf("FAIL nothing to commit in %s: the lane's uncommitted files "+
+				"stage no change", dir)}
 		}
 		if err := g.Commit(dir, submitMessage(task, summary), ""); err != nil {
-			return "", nil, err
+			return "", err
 		}
 	}
 	_, target, err := s.target(g)
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	head, err := g.Rev(dir, "HEAD")
 	if err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if in, err := g.Ancestor(dir, head, target); err != nil {
-		return "", nil, err
+		return "", err
 	} else if in {
-		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL %s is already in the target", branch)}
+		return "", port.Refused{Line: fmt.Sprintf("FAIL %s is already in the target", branch)}
 	}
 	if err := s.dropFlatPin(g, task); err != nil {
-		return "", nil, err
+		return "", err
 	}
 	if err := g.UpdateRef(pin, head); err != nil {
-		return "", nil, err
+		return "", err
 	}
-	return head, left, nil
+	return head, nil
+}
+
+// Strays is lane's untracked files a commit must not take, each with why (strays): task_done refuses while the lane
+// holds one. No lane dir is an error.
+func (s Scratch) Strays(ctx context.Context, lane string) ([]port.Stray, error) {
+	s.gitCtx = ctx
+	g := s.gio()
+	dir := s.laneDir(lane)
+	if dir == "" {
+		return nil, fmt.Errorf("lane %s has no worktree", lane)
+	}
+	links, err := g.Links(dir)
+	if err != nil {
+		return nil, err
+	}
+	untracked, err := g.Untracked(dir)
+	if err != nil {
+		return nil, err
+	}
+	return strays(dir, untracked, links), nil
 }
 
 // submitMessage is the lane commit's message: "<task>: <summary>" and nothing else (no agent or model names

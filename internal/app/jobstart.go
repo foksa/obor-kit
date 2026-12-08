@@ -202,27 +202,12 @@ func (a *App) reviewText(p *proj, mt mtask, cfg *config.Config, kit string) (str
 		spec = fmt.Sprintf("The gate merged no spec; the current one:%s\n", specText(row))
 	}
 	text := fmt.Sprintf("Review %s for obor serve (attempt %d, lane %s): %s.\n%s"+
-		"Candidate: %s, the lane merged onto the target %s, pinned at refs/obor/candidate/%s; %s%s\nPatch hash: %s\n"+
+		"Candidate: %s, the lane merged onto the target %s, pinned at refs/obor/candidate/%s; %s\nPatch hash: %s\n"+
 		"The worker's report:\n%s\n"+
 		"%s%s",
-		mt.task, mt.attempt, mt.lane, greenText(mt), spec, c.SHA, c.Target, mt.task, diffText(c, mt.input),
-		leftOutText(mt.leftOut), c.Patch,
+		mt.task, mt.attempt, mt.lane, greenText(mt), spec, c.SHA, c.Target, mt.task, diffText(c, mt.input), c.Patch,
 		mt.report, questionsText(mt.report), decisionText(mt))
 	return integratorRoles(cfg, text, kit)
-}
-
-// leftOutText is the review job's line for the untracked paths the lane commit left out, each with why ("" when it
-// left none): the integrator sees why a file the worker meant to add is missing, and that a build binary or a stray
-// archive never entered history.
-func leftOutText(left []port.LeftOut) string {
-	if len(left) == 0 {
-		return ""
-	}
-	named := make([]string, len(left))
-	for i, l := range left {
-		named[i] = l.Path + " (" + l.Why + ")"
-	}
-	return "Left out of the lane commit: " + strings.Join(named, ", ") + "\n"
 }
 
 // integratorRoles is the integrator job's text with the integrator's role texts after it (one fresh session

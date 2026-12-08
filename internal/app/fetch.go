@@ -398,6 +398,24 @@ func (a *App) taskDone(c wire.TaskDoneReq) (string, error) {
 	case blocked:
 		return a.ask(p, c.Task, l, asks)
 	}
+	// One policy at the worker's step: the lane must hold no untracked file a commit must not take (a symlink pointing
+	// outside the worktree, a file over 5 MB, an executable binary). The worker fixes its lane before it submits, so a
+	// stray never reaches the commit and never keeps the lane test from running.
+	fx, err := a.loopOf(p)
+	if err != nil {
+		return "", fmt.Errorf("task_done: %v", err)
+	}
+	if fx.Workflow != nil {
+		ctx, cancel := context.WithTimeout(a.life, requestTimeout)
+		strays, serr := fx.Workflow.Strays(ctx, mt.lane)
+		cancel()
+		switch {
+		case serr != nil:
+			return "", fmt.Errorf("task_done: strays of lane %s: %v", mt.lane, serr)
+		case len(strays) > 0:
+			return "", errors.New(strayRefusal(mt.lane, strays))
+		}
+	}
 	// A job carried at an older spec rev than the store's: the lead changed the spec under the worker. The
 	// refusal shows the newer rev (and what the set changed), nothing is submitted, and the fact marks it seen for
 	// this attempt, so the worker's next task_done submits. The fact keeps the call id and the refusal: the
@@ -441,6 +459,18 @@ func (a *App) receipt(p *proj, task, method, callID string) (bool, string) {
 	}
 	_, ok := p.folded.calls[verdictStep(method, callID)]
 	return ok, state
+}
+
+// strayRefusal is task_done's refusal while lane holds untracked files a commit must not take, each with why, and what
+// the worker can do about them.
+func strayRefusal(lane string, strays []port.Stray) string {
+	named := make([]string, len(strays))
+	for i, s := range strays {
+		named[i] = s.Path + " (" + s.Why + ")"
+	}
+	return fmt.Sprintf("task_done: lane %s holds untracked files a commit must not take: %s; delete them, ignore them in "+
+		".gitignore if they belong to the build, or ask the lead with a Blocked report if the task must add them", lane,
+		strings.Join(named, ", "))
 }
 
 // taskDoneReply is task_done's answer once the task is submitted.

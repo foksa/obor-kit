@@ -66,25 +66,28 @@ var kitDir = func() string { d, _ := filepath.Abs("../.."); return d }()
 
 func (y *sx) submit() string {
 	y.t.Helper()
-	sha, _ := y.submitLeft()
-	return sha
-}
-
-// submitLeft is submit with the paths it left out of the lane commit, and why.
-func (y *sx) submitLeft() (string, []port.LeftOut) {
-	y.t.Helper()
-	sha, left, err := y.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+	sha, err := y.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 	if err != nil {
 		y.t.Fatalf("submit: %v", err)
 	}
-	return sha, left
+	return sha
 }
 
-// leftText is left as the review job names it: "path (why), path (why)".
-func leftText(left []port.LeftOut) string {
-	named := make([]string, len(left))
-	for i, l := range left {
-		named[i] = l.Path + " (" + l.Why + ")"
+// strays is the lane's untracked files a commit must not take, and why.
+func (y *sx) strays() []port.Stray {
+	y.t.Helper()
+	st, err := y.s.Strays(ctx, "L-01")
+	if err != nil {
+		y.t.Fatalf("strays: %v", err)
+	}
+	return st
+}
+
+// strayText is st as the task_done refusal names it: "path (why), path (why)".
+func strayText(st []port.Stray) string {
+	named := make([]string, len(st))
+	for i, s := range st {
+		named[i] = s.Path + " (" + s.Why + ")"
 	}
 	return strings.Join(named, ", ")
 }

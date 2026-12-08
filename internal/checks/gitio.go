@@ -29,6 +29,11 @@ type gitReader interface {
 	Status(dir string, paths ...string) ([]string, error)
 	// Dirt is the uncommitted work in the worktree dir, obor's own links left out (project.LaneDirt): its paths.
 	Dirt(dir string) ([]string, error)
+	// Links is obor's own links in dir, the ignored ones left out (project.LinksIn): what a commit and a stray read
+	// skip.
+	Links(dir string) ([]string, error)
+	// Untracked is dir's untracked, non-ignored paths (ls-files --others --exclude-standard).
+	Untracked(dir string) ([]string, error)
 	// Ancestor reports whether a is an ancestor of b (or b itself).
 	Ancestor(dir, a, b string) (bool, error)
 	// MergeBase is merge-base(a, b) in the main checkout.
@@ -66,11 +71,10 @@ type gitReader interface {
 
 // gitWriter is the git Scratch writes: each method one change to the repository or a worktree.
 type gitWriter interface {
-	// AddAll stages every change in dir but obor's links and the untracked paths the lane commit leaves out (leftOut:
-	// a symlink resolving outside dir, a file over 5 MB, an executable binary), the ignored ones left to git, and
-	// returns the latter's paths and why. Commit commits the index (an open merge included) with msg, --no-verify;
-	// date ("" now) is its author and committer date; Amend amends HEAD with msg, date its committer date.
-	AddAll(dir string) (left []port.LeftOut, err error)
+	// AddAll stages every change in dir but obor's links, the ignored ones left to git. Commit commits the index (an
+	// open merge included) with msg, --no-verify; date ("" now) is its author and committer date; Amend amends HEAD
+	// with msg, date its committer date.
+	AddAll(dir string) error
 	Commit(dir, msg, date string) error
 	Amend(dir, msg, date string) error
 	// Merge merges input into dir's HEAD with rerere, --no-commit --no-ff: an error when it stopped (a conflict
@@ -142,6 +146,15 @@ func (g realGit) Status(dir string, paths ...string) ([]string, error) {
 
 func (g realGit) Dirt(dir string) ([]string, error) { return project.LaneDirt(g.s.Cfg, dir, g.s.call) }
 
+func (g realGit) Links(dir string) ([]string, error) {
+	return g.notIgnored(dir, project.LinksIn(g.s.Cfg, dir, g.s.call))
+}
+
+func (g realGit) Untracked(dir string) ([]string, error) {
+	out, err := g.s.call(dir, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard")
+	return lines(out), err
+}
+
 func (g realGit) Ancestor(dir, a, b string) (bool, error) { return g.s.ancestor(dir, a, b) }
 
 func (g realGit) MergeBase(a, b string) (string, error) {
@@ -196,49 +209,39 @@ func (g realGit) Refs(prefix string) ([]string, error) {
 
 func (g realGit) Log(args ...string) (string, error) { return g.s.call(g.root(), args...) }
 
-func (g realGit) AddAll(dir string) ([]port.LeftOut, error) {
-	args, left, err := g.addAllArgs(dir)
+func (g realGit) AddAll(dir string) error {
+	args, err := g.addArgs(dir)
+	if err != nil {
+		return err
+	}
+	_, err = g.s.call(dir, args...)
+	return err
+}
+
+// addArgs is git add -A in dir with obor's links out, the ignored ones left to git: AddAll's call, and Snapshot's in
+// its temporary index.
+func (g realGit) addArgs(dir string) ([]string, error) {
+	links, err := g.Links(dir)
 	if err != nil {
 		return nil, err
 	}
-	_, err = g.s.call(dir, args...)
-	return left, err
-}
-
-// addAllArgs is git add -A in dir with obor's links and the untracked paths leftOut excludes (a symlink resolving
-// outside dir, a file over 5 MB, an executable binary) out, the ignored ones left to git: AddAll's call, and
-// Snapshot's in its temporary index. left is what the caller's commit leaves out, with why.
-func (g realGit) addAllArgs(dir string) (args []string, left []port.LeftOut, err error) {
-	links, err := g.notIgnored(dir, project.LinksIn(g.s.Cfg, dir, g.s.call))
-	if err != nil {
-		return nil, nil, err
-	}
-	out, err := g.s.call(dir, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard")
-	if err != nil {
-		return nil, nil, err
-	}
-	left = leftOut(dir, lines(out), links)
-	excluded := slices.Clone(links)
-	for _, l := range left {
-		excluded = append(excluded, l.Path)
-	}
-	args = []string{"add", "-A"}
-	if len(excluded) > 0 {
+	args := []string{"add", "-A"}
+	if len(links) > 0 {
 		args = append(args, "--", ".")
-		for _, path := range excluded {
-			args = append(args, ":(top,exclude,literal)"+path)
+		for _, link := range links {
+			args = append(args, ":(top,exclude,literal)"+link)
 		}
 	}
-	return args, left, nil
+	return args, nil
 }
 
-// leftOut is the untracked paths in dir a lane commit leaves out and why: a symlink whose target resolves outside dir
-// (a link to a file elsewhere is no file of the task), a file over strayMax, an executable binary (Mach-O, ELF or PE
-// magic in its first bytes: a build in the tree is no source of the task). skip is obor's own links, which git keeps
-// out itself. Every other untracked file stages as today.
-func leftOut(dir string, untracked, skip []string) []port.LeftOut {
+// strays is the untracked paths in dir a commit must not take, and why: a symlink whose target resolves outside dir (a
+// link to a file elsewhere is no file of the task), a file over strayMax, an executable binary (Mach-O, ELF or PE magic
+// in its first bytes: a build in the tree is no source of the task). skip is obor's own links, which git keeps out
+// itself. Every other untracked file is the task's own.
+func strays(dir string, untracked, skip []string) []port.Stray {
 	root := resolvedPath(dir)
-	var out []port.LeftOut
+	var out []port.Stray
 	for _, path := range untracked {
 		if slices.Contains(skip, path) {
 			continue
@@ -246,12 +249,12 @@ func leftOut(dir string, untracked, skip []string) []port.LeftOut {
 		full := filepath.Join(dir, filepath.FromSlash(path))
 		if target, err := os.Readlink(full); err == nil {
 			if linkTargetOutside(root, full, target) {
-				out = append(out, port.LeftOut{Path: path, Why: "symlink pointing outside the worktree"})
+				out = append(out, port.Stray{Path: path, Why: "symlink pointing outside the worktree"})
 			}
 			continue
 		}
 		if why := strayWhy(full); why != "" {
-			out = append(out, port.LeftOut{Path: path, Why: why})
+			out = append(out, port.Stray{Path: path, Why: why})
 		}
 	}
 	return out
@@ -266,12 +269,12 @@ func linkTargetOutside(root, full, target string) bool {
 	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
-// strayMax is the size past which a lane commit leaves an untracked file out: a build's binary or a stray archive is
-// no file of the task.
+// strayMax is the size past which an untracked file is a stray: a build's binary or a stray archive is no file of the
+// task.
 const strayMax = 5_000_000
 
-// strayWhy is why the lane commit leaves the untracked file full out: "over 5 MB", "executable binary", or "" (it
-// stages). A symlink is leftOut's and a special file never stages: git decides those.
+// strayWhy is why the untracked file full is a stray: "over 5 MB", "executable binary", or "" (it is the task's own).
+// A symlink is strays' and a special file never stages: git decides those.
 func strayWhy(full string) string {
 	fi, err := os.Lstat(full)
 	if err != nil || !fi.Mode().IsRegular() {

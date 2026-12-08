@@ -196,8 +196,8 @@ func (o Options) changedFiles(top, tree string) ([]string, error) {
 // the caller's ctx: a canceled run's Tree ends with it), so dir's index and history are not touched.
 //
 // internal/checks' realGit.Snapshot is the other temporary-index builder (merge_preview): it leaves obor's links out
-// (addAllArgs) instead of the run marker, copies dir's index first for its stat info, and writes a commit on head (a
-// tree only here: the changed-file list diffs the base against it).
+// (addArgs) instead of the run marker, copies dir's index first for its stat info, and writes a commit on head (a tree
+// only here: the changed-file list diffs the base against it).
 func tree(ctx context.Context, git GitFunc, dir string, environ []string) (string, error) {
 	tmp, err := os.MkdirTemp("", "obor-tree-")
 	if err != nil {
