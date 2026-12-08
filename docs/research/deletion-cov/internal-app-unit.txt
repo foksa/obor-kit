@@ -1,7 +1,7 @@
-# Measured 2026-12-08 at 77fd1d588 (v0.51.0's deletions in): internal/app's unit tests (not rig_*, not *_ext_test.go; 561, of which 559 measured: the meta-tests TestCoreDoesNotImportActivity and TestConfigReadAtEntries read source as data and are left out), each top-level test run alone from one go test -c -tags integration -cover -coverpkg=obor/... binary with its own profile (set coverage, every block of obor's non-test code), three times: a block counts for a test only when all three runs covered it (25 tests cover a different set run to run). 324 tests cover no block alone; a greedy set cover over the unit tests alone (most new blocks first, ties by name) keeps 271 and covers the 7,420 blocks they reach; the 288 it never needs are coverage-redundant together (8,290 test-function lines). Listed: those 288 less the 36 cut tests (13 registry_test.go, 2 states_test.go, 3 brief_test.go, 2 fetch_test.go, 5 deliver_test.go, 4 status_test.go, 4 resume_test.go, 3 jobstart_test.go), 252 tests, 7,536 lines. Line numbers are of the current tree. A task that cuts a redundant test updates this list in the same diff.
+# Measured 2026-12-08 at 77fd1d588 (v0.51.0's deletions in): internal/app's unit tests (not rig_*, not *_ext_test.go; 561, of which 559 measured: the meta-tests TestCoreDoesNotImportActivity and TestConfigReadAtEntries read source as data and are left out), each top-level test run alone from one go test -c -tags integration -cover -coverpkg=obor/... binary with its own profile (set coverage, every block of obor's non-test code), three times: a block counts for a test only when all three runs covered it (25 tests cover a different set run to run). 324 tests cover no block alone; a greedy set cover over the unit tests alone (most new blocks first, ties by name) keeps 271 and covers the 7,420 blocks they reach; the 288 it never needs are coverage-redundant together (8,290 test-function lines). Listed: those 288 less the 34 cut tests (13 registry_test.go, 2 states_test.go, 3 brief_test.go, 2 fetch_test.go, 4 deliver_test.go, 4 status_test.go, 4 resume_test.go, 2 jobstart_test.go), 254 tests, 7,571 lines. Line numbers are of the current tree. A task that cuts a redundant test updates this list in the same diff.
 # columns (tab-separated): test, file:first-last line, lines, kept tests that together cover every block it covers (greedy, most first), and on a checked row the verdict of the per-assertion check. Coverage-redundant means no covered block is lost when every listed test goes; it does not mean no assertion is lost: check each assertion against the tests that stay (same function, same branch, same expected value) before deleting. The groups cut so far are checked (registry, states, brief, fetch, deliver, status, resume, jobstart): each cut checked every assertion of its tests against the tests that stay; registry_test.go's and states_test.go's rows that stay name in the fifth column the assertion no staying test makes.
 TestResumeSerialisesWithTaskDone	internal/app/resume_test.go:256-372	117	TestRecordFoldsInLogOrder, TestAnswerPathEveryCause, TestNeedsYouBlockGoldenFolds, TestBusyRefusesEveryVerb, TestLeadSendback, +1 more
-TestStartJobIntegrator	internal/app/jobstart_test.go:287-396	110	TestEarlyVerdict, TestDeliveryKeepsTheStartOwned, TestJobNextNamedNotHeld
+TestStartJobIntegrator	internal/app/jobstart_test.go:298-407	110	TestEarlyVerdict, TestDeliveryKeepsTheStartOwned, TestJobNextNamedNotHeld
 TestStepTableGivesTheReadersTodaysAnswers	internal/app/states_test.go:497-596	100	TestHeldGateBlocksNothingElse, TestNeedsYouBlockGoldenFolds, TestBusyRefusesEveryVerb, TestPendingStepsWaitForTheirEffect	stays: each busy row's key (a lane step's open intent, submit) and afterSteps' order; no other test asserts them
 TestLaneRowsProjectTheLog	internal/app/lanerows_test.go:22-110	89	TestRecordFoldsInLogOrder, TestDropByTaskFreesItsLane, TestAdmissionDecidedAtPublishStart, TestAppendedReactions
 TestUnknownObservationResetsTheTimers	internal/app/lanescan_test.go:20-104	85	TestWatchdogTable, TestUnknownLaneKeepsItsTasksFacts, TestFailedScanKeepsFacts
@@ -20,7 +20,7 @@ TestBriefWorkDurableAtOnce	internal/app/brief_test.go:912-973	62	TestInterruptTu
 TestReviewCloseCrashBeforeFact	internal/app/reviewclose_test.go:265-326	62	TestReviewCloseSnapshotStands, TestReviewCloseRefusals, TestBriefSupersededEndsNeedsYou, TestBriefsSayTheMergeGatePassed
 TestPhaseOfEveryStateAndOverlay	internal/app/states_test.go:306-365	60	TestNeedsYouBlockGoldenFolds	stays: a published task's phase, and each state's phase under every live overlay
 TestBriefToStoppedRoleAgent	internal/app/rolestop_test.go:201-259	59	TestFreshBriefPerRole, TestBriefSupersedeSurvivesACrash
-TestIntegratorStartsOneAtATime	internal/app/jobstart_test.go:552-607	56	TestDropByTaskFreesItsLane, TestEarlyVerdict, TestActivityKeepsAnUnansweredAsk, TestDropRefusedWhilePendingThenSupersedesTheJob
+TestIntegratorStartsOneAtATime	internal/app/jobstart_test.go:563-618	56	TestDropByTaskFreesItsLane, TestEarlyVerdict, TestActivityKeepsAnUnansweredAsk, TestDropRefusedWhilePendingThenSupersedesTheJob
 TestIdleKeyIsTheRequestEnd	internal/app/idle_test.go:387-441	55	TestReviewRequest, TestDropNeedsYouTask, TestHeldGateBlocksNothingElse
 TestResumeRecordsItsSource	internal/app/resume_test.go:1061-1115	55	TestMergeLoopOffRefusesAllCalls, TestResumeWebControl, TestAnswerPathEveryCause, TestNeedsYouBlockGoldenFolds, TestLeadSendbackFromNeedsYou
 TestRoleDoneRule	internal/app/roledone_test.go:84-138	55	TestRoleDoneOpenCodeRecordedTranscript, TestDeliveryKeepsTheStartOwned, TestActivityKeepsAnUnansweredAsk
@@ -54,7 +54,7 @@ TestSendPostRefusedAndPartial	internal/app/messages_integration_test.go:15-58	44
 TestTaskDoneCannotReopenConcurrentOutsideMerge	internal/app/resume_test.go:376-419	44	TestRecordFoldsInLogOrder, TestDeliveryKeepsTheStartOwned
 TestVerifyReadFeedsTheRule	internal/app/reviewverify_test.go:139-182	44	TestIdleWaitsForTheVerifyBrief, TestReviewOpenStages
 TestFreshBriefRetryKeepsARunningAgent	internal/app/brief_test.go:310-352	43	TestFreshBriefStopFails, TestRestartedSessionReadsItsNewTranscript, TestFreshBriefOwnStartedReportKeepsItsProof
-TestRefusedLineReplay	internal/app/deliver_test.go:241-282	42	TestInterruptTurnCompletedNextTurn, TestFreshBriefRetriesAfterAnIndependentRestart, TestLeadLineRefusedPostFallsToHooks, TestRV90RefusedAndSettled, TestBriefRetiresARoutedLine
+TestRefusedLineReplay	internal/app/deliver_test.go:270-311	42	TestInterruptTurnCompletedNextTurn, TestFreshBriefRetriesAfterAnIndependentRestart, TestLeadLineRefusedPostFallsToHooks, TestRV90RefusedAndSettled, TestBriefRetiresARoutedLine
 TestSkewLoggedOncePerAgentAndVersion	internal/app/status_test.go:430-471	42	TestStatusSkewComparesReleases, TestDriveRefusedForAnotherVersion
 TestWorkJobSaysEachRuleOnce	internal/app/fetch_test.go:669-710	42	TestWorkTextDropsOnlyAnEmptyProjectSection, TestIntegratorJobNamesARoleTextTooLargeToCarry
 TestPausedScratchReleased	internal/app/serve_test.go:153-192	40	TestMergeLoopOffRefusesAllCalls, TestNeedsYouBlockGoldenFolds, TestDeliveryKeepsTheStartOwned
@@ -68,7 +68,7 @@ TestConfigSetSameCallWhileInFlight	internal/app/configset_test.go:351-386	36	Tes
 TestInterruptTurnStartOfAnotherTurn	internal/app/interruptwait_test.go:88-123	36	TestInterruptTurnNoIdentity, TestStatusCarriesTheWaitOnTheOwner, TestTurnClaudeStartThenStop
 TestKernelStepsHaveRows	internal/app/states_test.go:457-492	36	TestActivityKeepsAnUnansweredAsk	stays: every event.Step* constant is a step row or a listed non-kernel step
 TestLaneWithNoPaneGetsAPanePlaced	internal/app/panes_test.go:343-378	36	TestRereadSeesAPaneRelabelledToTheLanesAgent, TestWatchdogTable, TestRereadCanceledAfterItsAnswerRecordsNothing
-TestRV90RefusedReason	internal/app/deliver_test.go:575-610	36	TestSettledOpenDeliveryClosedUnsent, TestRV90RefusedAndSettled, TestUndeliverableLineSaysWhy, TestBriefStage, TestLeadLineRefusedPostFallsToHooks
+TestRV90RefusedReason	internal/app/deliver_test.go:604-639	36	TestSettledOpenDeliveryClosedUnsent, TestRV90RefusedAndSettled, TestUndeliverableLineSaysWhy, TestBriefStage, TestLeadLineRefusedPostFallsToHooks
 TestResolvedConflictKeepsPriorAcceptOnly	internal/app/mtask_test.go:49-84	36	TestNeedsYouBlockGoldenFolds, TestSampleIntegrationTicketToMerged, TestDropSelectedStep
 TestRoleStopNextJobStartsFresh	internal/app/rolestop_test.go:161-196	36	TestHeldGateBlocksNothingElse, TestOwnerWaitReminder, TestBriefReachesCustomRole, TestNeedsYouBlockGoldenFolds
 TestSessionFacts	internal/app/sessions_test.go:26-61	36	TestSessionOneOwner, TestSessionConfirmation
@@ -84,9 +84,9 @@ TestPruneIdleKeySuperseded	internal/app/prune_test.go:764-797	34	TestPrunedTasks
 TestPruneSparesLaterRecordsAndRunsOnce	internal/app/prune_test.go:566-599	34	TestPruneRunsOnlyAfterServesBackup, TestAppendedReactions
 TestReviewTextDiff	internal/app/jobstart_test.go:19-52	34	TestEarlyVerdict, TestSampleIntegrationTicketToMerged
 TestStageIgnoresTheWatchdogsNeedsYou	internal/app/states_test.go:642-675	34	TestNeedsYouBlockGoldenFolds	stays: a task whose gate is open under a watchdog's needs-you keeps the gating stage, not held
-TestRefusedLineKillChild	internal/app/deliver_test.go:353-385	33	TestActivityKeepsAnUnansweredAsk
+TestRefusedLineKillChild	internal/app/deliver_test.go:382-414	33	TestActivityKeepsAnUnansweredAsk
 TestSessionIdentityCrossCheck	internal/app/sessions_test.go:66-98	33	TestSettledOpenDeliveryClosedUnsent, TestBlockedRule, TestIdentEqualProofStartClaim
-TestSettledInFlightDeliveryLeftAlone	internal/app/deliver_test.go:757-789	33	TestSettledOpenDeliveryClosedUnsent, TestIdentInboxOfAnotherSession, TestFreshIntegratorPendingStart, TestIdentEqualProofStartClaim
+TestSettledInFlightDeliveryLeftAlone	internal/app/deliver_test.go:786-818	33	TestSettledOpenDeliveryClosedUnsent, TestIdentInboxOfAnotherSession, TestFreshIntegratorPendingStart, TestIdentEqualProofStartClaim
 TestDropAfterScratchStepStarted	internal/app/verdict_test.go:762-793	32	TestDropRefusedWhilePendingThenSupersedesTheJob, TestDropSelectedStep
 TestIdentOrderIndependent	internal/app/registry_test.go:396-427	32	TestWhere, TestPaneInRanksTheLabel	stays: one table over 40 shuffled snapshots (identity's own test checks two orders of Reconcile)
 TestOldNotifyRecordsReplay	internal/app/rules_test.go:732-763	32	TestNeedsRule, TestSampleIntegrationTicketToMerged, TestInterruptWaitEnds
@@ -105,7 +105,7 @@ TestBriefStatus	internal/app/brief_test.go:1015-1043	29	TestBriefStage, TestRevi
 TestJobNextOldestNotTheMapsFirst	internal/app/fetch_test.go:275-303	29	TestJobNextNamedNotHeld
 TestSessionIdentityWithoutHerdrSession	internal/app/sessions_test.go:103-131	29	TestLineStateTable, TestBlockedRule, TestIdentEqualProofStartClaim
 TestIdentHerdrRestartRestore	internal/app/registry_test.go:21-48	28	TestRoleDoneOpenCodeRecordedTranscript, TestWatchdogTable, TestIdentAtShell	stays: no exited fact after a restore gives the panes new ids (no other test)
-TestRV90Drop	internal/app/deliver_test.go:637-664	28	TestLineStateTable, TestBriefMovesAnIdleDeepDive, TestIdentEqualProofStartClaim
+TestRV90Drop	internal/app/deliver_test.go:666-693	28	TestLineStateTable, TestBriefMovesAnIdleDeepDive, TestIdentEqualProofStartClaim
 TestUndeliveredAnswerEndsWhenSettled	internal/app/resume_test.go:202-229	28	TestSettledOpenDeliveryClosedUnsent, TestNeedsYouBlockGoldenFolds, TestActivityKeepsAnUnansweredAsk, TestCutEndFact, TestIdentEqualProofStartClaim, +1 more
 TestVerifyBriefsOnceAtTheHead	internal/app/reviewverify_test.go:210-237	28	TestVerifyUsageLimitKeepsTheBrief
 TestWorkedNotNewerBrief	internal/app/brief_test.go:641-668	28	TestBriefSupersedeSurvivesACrash, TestBlockedRule
@@ -116,9 +116,10 @@ TestReportSectionKeepsARealSummary	internal/app/report_test.go:11-37	27	TestRepo
 TestEventBurstSharesOneScan	internal/app/lanescan_test.go:183-208	26	TestWatchdogTable
 TestFreshBriefStartsThreeTimes	internal/app/brief_test.go:377-402	26	TestFreshBriefHeldStaysHeldAfterAnIndependentRestart
 TestLaneRecordShapes	internal/app/lanerows_test.go:345-370	26	TestActivityKeepsAnUnansweredAsk
+TestLeadLateResultNewLineReplay	internal/app/deliver_test.go:184-209	26	TestLeadLinesFailedPost, TestLineStateTable, TestPromptIntegratorJob	stays: after a restart an open lead post keeps exactly its recorded member when a newer line to the same lead is queued (A alone, then B alone, one delivery result each)
 TestPruneDryRunListsAndDeletesNothing	internal/app/gitprune_test.go:152-177	26	TestPruneHandRunLogsEachDeletion, TestActivityKeepsAnUnansweredAsk
 TestReplayProbe	internal/app/loop_test.go:260-285	26	TestActivityKeepsAnUnansweredAsk
-TestStartJobOtherPatch	internal/app/jobstart_test.go:400-425	26	TestEarlyVerdict, TestCallerJobRefusals, TestStatusSkewComparesReleases
+TestStartJobOtherPatch	internal/app/jobstart_test.go:411-436	26	TestEarlyVerdict, TestCallerJobRefusals, TestStatusSkewComparesReleases
 TestStatusDoneRoleHint	internal/app/roledone_test.go:235-260	26	TestRoleDoneOpenCodeRecordedTranscript, TestDropNeedsYouTask, TestActivityKeepsAnUnansweredAsk
 TestTurnCodexAbortedAndNewError	internal/app/stopped_test.go:415-440	26	TestInterruptTurnCompletedNextTurn
 TestUnsettled	internal/app/app_test.go:26-51	26	TestDeliveryKeepsTheStartOwned
@@ -148,7 +149,7 @@ TestRereadOfAPaneRelabelledToAnotherAgentPlacesAPane	internal/app/panes_test.go:
 TestReviewOpenFixesIgnoresAnUnrelatedBrief	internal/app/review_test.go:606-627	22	TestReviewOpenStages, TestReviewerFinishedLineNamesReviewAndResult, TestHeldGateBlocksNothingElse
 TestReviewOpenVerifyingEndsWithTheVerifyBrief	internal/app/review_test.go:631-652	22	TestReviewOpenStages, TestReviewerFinishedLineNamesReviewAndResult, TestIdleClosedRoundStopsCounting, TestBriefMovesAnIdleDeepDive
 TestStatusFreeLanesFollowLaneHolds	internal/app/status_test.go:79-100	22	TestAnswerPathEveryCause, TestDropNeedsYouTask, TestAdmissionDecidedAtPublishStart
-TestSummarySection	internal/app/jobstart_test.go:636-657	22	TestSampleIntegrationTicketToMerged, TestReportSectionMissingSummaryAndInnerLabels
+TestSummarySection	internal/app/jobstart_test.go:647-668	22	TestSampleIntegrationTicketToMerged, TestReportSectionMissingSummaryAndInnerLabels
 TestTurnClaudeMissedStart	internal/app/stopped_test.go:364-385	22	TestTurnClaudeStartThenStop
 TestUnknownLaneIsNotJudged	internal/app/lanescan_test.go:397-418	22	TestActivityKeepsAnUnansweredAsk, TestIdentStopBecomesAmbiguous, TestUnknownLaneKeepsItsTasksFacts
 TestVerifyWaitsForTheReviewer	internal/app/reviewverify_test.go:240-261	22	TestReviewerFinishedLineNamesReviewAndResult, TestIdleWaitsForTheVerifyBrief
@@ -167,15 +168,15 @@ TestVerifyFinishedCovers	internal/app/reviewverify_test.go:384-404	21	TestReview
 TestEffectResultIdleEpochMatchesReplay	internal/app/idle_test.go:510-529	20	TestSampleIntegrationTicketToMerged, TestOwnerWaitReminder, TestHeldGateBlocksNothingElse
 TestIdentAmbiguityDuringWake	internal/app/registry_test.go:310-329	20	TestIdentQueuedBriefAmbiguousBeforeEffect, TestDropSelectedStep, TestIdentNotConnected	stays: no failed fact while ambiguous; the wake goes once the ambiguity ends
 TestIdentLeadTwoPanes	internal/app/registry_test.go:352-371	20	TestIdentQueuedBriefAmbiguousBeforeEffect, TestActivityKeepsAnUnansweredAsk	stays: the lead's line is posted while the lead is ambiguous
-TestLeadLinesOldTargetNoInbox	internal/app/deliver_test.go:206-225	20	TestInboxRegistration, TestIdentQueuedBriefAmbiguousBeforeEffect, TestDropByTaskFreesItsLane
-TestOpenQuestionsFirstWord	internal/app/jobstart_test.go:261-280	20	TestOpenQuestionsGoWithTheReviewJob
+TestLeadLinesOldTargetNoInbox	internal/app/deliver_test.go:235-254	20	TestInboxRegistration, TestIdentQueuedBriefAmbiguousBeforeEffect, TestDropByTaskFreesItsLane
+TestOpenQuestionsFirstWord	internal/app/jobstart_test.go:272-291	20	TestOpenQuestionsGoWithTheReviewJob
 TestPruneKeepsTheIdleKeysTask	internal/app/prune_test.go:741-760	20	TestPruneKeepsAStartThatDisplacedARow, TestOwnerWaitReminder, TestDeliveryKeepsTheStartOwned, TestMergeLoopOffRefusesAllCalls
-TestRefusedPostTypedOnlyWhenIdle	internal/app/deliver_test.go:614-633	20	TestRV90RefusedAndSettled, TestInterruptTurnNoIdentity, TestSettledOpenDeliveryClosedUnsent, TestBriefRetiresARoutedLine, TestIdentEqualProofStartClaim
+TestRefusedPostTypedOnlyWhenIdle	internal/app/deliver_test.go:643-662	20	TestRV90RefusedAndSettled, TestInterruptTurnNoIdentity, TestSettledOpenDeliveryClosedUnsent, TestBriefRetiresARoutedLine, TestIdentEqualProofStartClaim
 TestStatusCarriesThePaneNote	internal/app/status_test.go:769-788	20	TestSettledOpenDeliveryClosedUnsent, TestActivityKeepsAnUnansweredAsk
 TestVersionRefusedAppendIsReadAgain	internal/app/versions_test.go:320-339	20	TestVersionNotReadIsNoChange, TestBriefSupersedeSurvivesACrash
 TestIdentQueuedBriefMoveBeforeEffect	internal/app/registry_test.go:737-755	19	TestIdentQueuedBriefAmbiguousBeforeEffect, TestIdentStopWhileDisconnected, TestBriefReachesCustomRole	stays: a move during the lead's post: the brief is typed into the new id
 TestIdentReplayBriefWork	internal/app/registry_test.go:288-306	19	TestInterruptTurnCompletedNextTurn, TestLineStateTable, TestIdentEqualProofStartClaim	stays: brief work marked, one worked fact, on the first snapshot after a restart
-TestLeadLinesTwoTargets	internal/app/deliver_test.go:184-202	19	TestLeadLinesFailedPost, TestIdentQueuedBriefAmbiguousBeforeEffect
+TestLeadLinesTwoTargets	internal/app/deliver_test.go:213-231	19	TestLeadLinesFailedPost, TestIdentQueuedBriefAmbiguousBeforeEffect
 TestPromptFreshDelivered	internal/app/prompt_test.go:15-33	19	TestSampleIntegrationTicketToMerged, TestPromptRefusedBeforeTyping, TestAnswerPathEveryCause
 TestRV165UpgradeAfterFailedServeRestart	internal/app/restore_test.go:107-125	19	TestNeedsRule, TestServeFirstStartNothingRecorded, TestBriefSupersededEndsNeedsYou
 TestTurnCodexStartWhileIdle	internal/app/stopped_test.go:277-295	19	TestInterruptTurnCompletedNextTurn, TestStoppedCurrentTaskNotAnOldWatch
@@ -188,7 +189,7 @@ TestIdentTwoLabels	internal/app/registry_test.go:117-134	18	TestSettledOpenDeliv
 TestIntegratorJobsCarryBothRoleTexts	internal/app/fetch_test.go:843-860	18	TestEarlyVerdict, TestIntegratorJobNamesARoleTextTooLargeToCarry
 TestInterruptTurnStopInForce	internal/app/interruptwait_test.go:389-406	18	TestInterruptTurnCompletedNextTurn
 TestPruneIdleNoPing	internal/app/prune_test.go:801-818	18	TestPruneKeepsAStartThatDisplacedARow, TestOwnerWaitReminder, TestDeliveryKeepsTheStartOwned, TestMergeLoopOffRefusesAllCalls
-TestRefusedLineRetryKilled	internal/app/deliver_test.go:287-304	18	TestInterruptTurnCompletedNextTurn, TestRV90RefusedAndSettled, TestLeadLineRefusedPostFallsToHooks, TestBriefRetiresARoutedLine
+TestRefusedLineRetryKilled	internal/app/deliver_test.go:316-333	18	TestInterruptTurnCompletedNextTurn, TestRV90RefusedAndSettled, TestLeadLineRefusedPostFallsToHooks, TestBriefRetiresARoutedLine
 TestTrustGuidance	internal/app/trust_test.go:350-367	18	TestReviewStartHeldByTrustDialog
 TestTurnCodexWorkingFirst	internal/app/stopped_test.go:343-360	18	TestInterruptTurnCompletedNextTurn, TestStoppedCurrentTaskNotAnOldWatch
 TestVerifyAgainAfterAStop	internal/app/reviewverify_test.go:294-311	18	TestIdleClosedRoundStopsCounting, TestVerifyCrashBetweenDetachAndBrief, TestVerifyRule, TestBlockedRule, TestIdentQueuedBriefAmbiguousBeforeEffect
@@ -231,6 +232,7 @@ TestFixJobAsksForTaskDoneAgain	internal/app/fetch_test.go:802-812	11	TestFixJobC
 TestFixJobCarriesTheSyncLine	internal/app/lanesync_test.go:175-184	10	TestLeadSendbackFromNeedsYou, TestSyncLine
 TestLoopTasksSortedByName	internal/app/mtask_test.go:11-20	10	TestActivityKeepsAnUnansweredAsk
 TestStateDroppingRowT852	internal/app/states_test.go:204-213	10	TestNeedsYouBlockGoldenFolds, TestDropByTaskFreesItsLane, TestBlockDueRow22	stays: a dropping task's resume refusal with nothing to resume
+TestFetchedResolveJobForUnmergedPathsHasNoMismatchWording	internal/app/jobstart_test.go:141-149	9	TestSampleIntegrationTicketToMerged, TestLeadSendback, TestEarlyVerdict	stays: a folded ordinary conflict's scratch dir and file list reach the fetched resolve job's text without the replay-mismatch wording
 TestIdentDriveStartRowProves	internal/app/registry_test.go:276-284	9	TestWhere	stays: a drive agent's start row is a proof (flow tests identify it by label)
 TestStateRejectedRow29	internal/app/states_test.go:186-194	9	TestNeedsYouBlockGoldenFolds, TestAdmissionDecidedAtPublishStart	stays: a rejected task's step name, "a step (rejected)", in its refused reply
 TestInterruptedWorkerNeedsYouOnce	internal/app/interruptwait_test.go:474-481	8	TestInterruptWaitEnds, TestInterruptedWorkerNeedsYouEndsWithTheWait

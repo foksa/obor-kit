@@ -179,6 +179,35 @@ func TestLeadLateResultNewLine(t *testing.T) {
 	}
 }
 
+// TestLeadLateResultNewLineReplay: the same with a restart between: A's post (its intent pending, may have landed) goes
+// again with exactly its member, B on its own; each settled by one result, nothing queued, nothing posted again.
+func TestLeadLateResultNewLineReplay(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	a, p := lineApp(t, lineRoot(t), &now)
+	l := &FakeAgents{}
+	seqA := lostLeadResult(t, a, p, l)
+	b, q := lineReload(t, a, p, &now)
+	seqB := leadSend(t, b, q, "B")
+	for range 3 {
+		b.deliver(context.Background(), q, linerLoop(l))
+	}
+	if len(l.Lines()) != 3 || !postOf(l.Lines()[1], "pj-lead", "A") || !postOf(l.Lines()[2], "pj-lead", "B") {
+		t.Errorf("posted %q, want A, A again alone (its result never reached the log), then B alone", l.Lines())
+	}
+	if n := len(q.out.Queued()); n != 0 {
+		t.Errorf("%d lines still queued", n)
+	}
+	if got := deliveryResults(t, q); got[seqA] != 1 || got[seqB] != 1 || len(got) != 2 {
+		t.Errorf("delivery results %v, want one for A and one for B", got)
+	}
+	c, r := lineReload(t, b, q, &now)
+	c.deliver(context.Background(), r, linerLoop(l))
+	if n := len(r.out.Queued()); n != 0 || len(l.Lines()) != 3 {
+		t.Errorf("after a second replay: %d queued, posted %q", n, l.Lines())
+	}
+}
+
 // TestLeadLinesTwoTargets: a line queued for the old lead and one for the new: two posts, each to its own target with
 // its own line.
 func TestLeadLinesTwoTargets(t *testing.T) {
