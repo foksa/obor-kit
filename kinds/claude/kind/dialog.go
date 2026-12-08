@@ -1,6 +1,7 @@
 package kind
 
 import (
+	"slices"
 	"strings"
 
 	"obor/internal/agents"
@@ -46,11 +47,11 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	switch {
 	case reviewTab(bottom):
 		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
-	case strings.HasPrefix(hint, "Esc to cancel") && anyRow(above, func(r string) bool {
+	case strings.HasPrefix(hint, "Esc to cancel") && slices.ContainsFunc(above, func(r string) bool {
 		return strings.HasPrefix(r, "Do you want to ")
 	}):
 		return agents.ScreenDialog{Type: agents.DialogPermission}, true
-	case strings.HasPrefix(hint, "Enter to confirm · Esc to cancel") && anyRow(above, func(r string) bool {
+	case strings.HasPrefix(hint, "Enter to confirm · Esc to cancel") && slices.ContainsFunc(above, func(r string) bool {
 		return strings.HasSuffix(r, "Yes, I trust this folder")
 	}):
 		return agents.ScreenDialog{Type: agents.DialogTrust}, true
@@ -109,16 +110,6 @@ func numbered(r string) (int, string, bool) {
 		return 0, "", false
 	}
 	return n, strings.TrimSpace(r[i+2:]), true
-}
-
-// anyRow: some row of rows is one ok says.
-func anyRow(rows []string, ok func(string) bool) bool {
-	for _, r := range rows {
-		if ok(r) {
-			return true
-		}
-	}
-	return false
 }
 
 // questionFrame is Claude's question dialog (AskUserQuestion) on a screen's rows, read whole as a dialog
@@ -239,7 +230,7 @@ func reviewFrame(rows []string, from int) bool {
 		}
 	}
 	n := len(filled)
-	if n < 3 || !anyRow(rows[from:], func(r string) bool { return strings.TrimSpace(r) == "Review your answers" }) {
+	if n < 3 || !slices.ContainsFunc(rows[from:], func(r string) bool { return strings.TrimSpace(r) == "Review your answers" }) {
 		return false
 	}
 	submit, ok1 := agents.ParseChoice(rows[filled[n-2]], "❯")
