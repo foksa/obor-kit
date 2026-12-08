@@ -3,7 +3,8 @@ package main
 // obor web: a page for every obor project on the machine, in its own process (never inside serve: serve is the
 // one writer, and a handler there would share its restarts). It listens on localhost, or on the Mac's Tailscale address
 // (owner 12-07, to test: the phone over the tailnet, no SSH tunnel; no login, so every tailnet device has full
-// control; a LAN address stays refused), serves the read model's JSON
+// control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (read at start, so `tailscale
+// serve --bg 8787` can put Tailscale's HTTPS in front), serves the read model's JSON
 // (view.Build as obor status --json builds it) and one embedded HTML page. No auth; its two verbs, the Setup page's
 // edits, are requests to the project's serve, taken only from the page's own origin.
 
@@ -65,6 +66,12 @@ func webCmd(args []string) int {
 	}
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
 		Listen: ln.Addr().String()}
+	if name, err := tailscaleName(context.Background()); err != nil {
+		errf("obor web: no Tailscale name: %v", err)
+	} else {
+		ws.Tailscale = name
+		fmt.Fprintf(out, "obor web: https://%s/ (Tailscale serve; the certificate is Tailscale's)\n", name)
+	}
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(out, webBanner(ln.Addr().String()))
 	out.Flush() // said before the first request, not when the process ends
@@ -197,6 +204,10 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 
 // webFollowEvery is how often obor web asks whether a new obor binary is there; a test shortens it.
 var webFollowEvery = 30 * time.Second
+
+// tailscaleName is this Mac's Tailscale DNS name, read once at the start (web.TailscaleName writes no config): a test
+// stubs it, so no test runs the tailscale CLI.
+var tailscaleName = web.TailscaleName
 
 // heldBy is a refused bind's hint at the port's holder, when it is known: on the default listen, the machine's
 // obor.web agent when launchd runs it as another process. "" when the holder cannot be told.

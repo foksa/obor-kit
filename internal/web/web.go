@@ -6,8 +6,8 @@
 // web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention and a stream;
 // feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
-// would share its restarts. Loopback, or the Mac's Tailscale address (ListenAddr), no auth: other remote access is an
-// SSH tunnel.
+// would share its restarts. Loopback, the Mac's Tailscale address (ListenAddr) or, behind `tailscale serve`'s HTTPS
+// proxy, this Mac's Tailscale DNS name (Tailscale), no auth: other remote access is an SSH tunnel.
 //
 // Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
@@ -17,9 +17,10 @@
 // released, fitoff.go). None but the release writes anything itself: each is a request to the project's serve (its app
 // socket), the one writer; serve not running is 503. The release ends a hold this obor web keeps in memory. Every other
 // route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
-// name on any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), one of Server.Hosts,
-// or the listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing
-// (403). A POST is taken only on those seven routes and only when its Origin is the page's own origin and its
+// name on any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), this Mac's Tailscale
+// DNS name (Server.Tailscale, under `tailscale serve`), or the listen address itself (Server.Listen: the Mac's Tailscale
+// IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those seven routes and only when
+// its Origin is the page's own origin — http://<Host>, or https://<Tailscale> behind `tailscale serve` — and its
 // Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
@@ -38,6 +39,7 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -89,9 +91,10 @@ type Server struct {
 	// Git runs the git reads of the default setup read's lane table (nil: project.GitCtx): a test's lanes are files.
 	Git    func(ctx context.Context, dir string, args ...string) (string, error)
 	Events int // worded events in a view (0: 20)
-	// Hosts are the extra names obor web answers to (a tunnel's or a proxy's name), lower case, no port. A loopback
-	// name on any port is always one of its names.
-	Hosts []string
+	// Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot), read once at start by cmd/obor
+	// from `tailscale status --json`: obor web answers https://<name>/ behind `tailscale serve --bg 8787`, whose proxy
+	// keeps the page's Host. "" when there is no name (no CLI, no answer).
+	Tailscale string
 	// Listen is the address obor web listens on (cmd/obor sets it): a Host that is this address itself, IP and port
 	// (the Mac's Tailscale address, ListenAddr), is one of its names too ("": none).
 	Listen string
@@ -247,8 +250,8 @@ func (s *Server) methods(h http.Handler) http.Handler {
 			}
 		}
 		if !s.answersTo(r.Host) {
-			fail(w, http.StatusForbidden, "Host "+strconv.Quote(r.Host)+" is not a name obor web answers to "+
-				"(localhost, 127.0.0.1, [::1], its listen address)")
+			fail(w, http.StatusForbidden, "Host "+strconv.Quote(r.Host)+" is not a name obor web answers to ("+
+				s.hostNames()+")")
 			return
 		}
 		write := slices.ContainsFunc(writeRoutes, func(route writeRoute) bool { return route.path == r.URL.Path })
@@ -272,12 +275,23 @@ func (s *Server) methods(h http.Handler) http.Handler {
 	})
 }
 
-// originCheck is why a request is not the page's own ("": it is): its Origin is not http://<Host> (another page, or
-// another local port's page). Its Host was checked (methods, or termAPI's own upgrade). Every write route and the
-// terminal's WebSocket ask it.
-func originCheck(r *http.Request) string {
-	if o := r.Header.Get("Origin"); o != "http://"+r.Host {
-		return "Origin " + strconv.Quote(o) + " is not this page's (http://" + r.Host + ")"
+// originCheck is why a request is not the page's own ("": it is): its Origin is neither http://<Host> (another page, or
+// another local port's page) nor, with a Tailscale name, https://<Tailscale> (the page `tailscale serve`'s HTTPS proxy
+// serves, whatever Host the proxy sends). Its Host was checked (methods, or termAPI's own upgrade). Every write route
+// and the terminal's WebSocket ask it.
+func (s *Server) originCheck(r *http.Request) string {
+	o := r.Header.Get("Origin")
+	own := "http://" + r.Host
+	want := own
+	if s.Tailscale != "" {
+		https := "https://" + s.Tailscale
+		if o == https {
+			return ""
+		}
+		want += " or " + https
+	}
+	if o != own {
+		return "Origin " + strconv.Quote(o) + " is not this page's (" + want + ")"
 	}
 	return ""
 }
@@ -285,7 +299,7 @@ func originCheck(r *http.Request) string {
 // sameOrigin is why a POST is not the page's own ("": it is): its Origin is not this page's (originCheck), or its body
 // is not application/json (a form post another page could send).
 func (s *Server) sameOrigin(r *http.Request) string {
-	if why := originCheck(r); why != "" {
+	if why := s.originCheck(r); why != "" {
 		return why
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
@@ -308,12 +322,22 @@ func loopback(name string) bool {
 	return name == "localhost" || ip != nil && ip.IsLoopback()
 }
 
+// hostNames is obor web's names as a Host refusal lists them.
+func (s *Server) hostNames() string {
+	names := "localhost, 127.0.0.1, [::1], its listen address"
+	if s.Tailscale != "" {
+		names += ", " + s.Tailscale
+	}
+	return names
+}
+
 // answersTo is whether host (a request's Host) is one of obor web's names: a loopback name on any port (the page itself,
-// an SSH tunnel on any local port), one of Hosts, or the listen address itself (Listen: its IP and port). Any other
-// Host is a DNS rebinding name, or a proxy the owner did not name.
+// an SSH tunnel on any local port), the Tailscale name (Tailscale: the page `tailscale serve` proxies, any port), or the
+// listen address itself (Listen: its IP and port). Any other Host is a DNS rebinding name, or a proxy the owner did not
+// name.
 func (s *Server) answersTo(host string) bool {
 	name := hostName(host)
-	return name != "" && (loopback(name) || slices.Contains(s.Hosts, name) || s.isListen(host))
+	return name != "" && (loopback(name) || name == s.Tailscale || s.isListen(host))
 }
 
 // isListen is whether host (a request's Host) is Listen's IP and port.
@@ -1026,6 +1050,63 @@ func ListenAddr(listen string) (string, error) {
 		return "", fmt.Errorf("--listen %q: %q is no port", listen, port)
 	}
 	return net.JoinHostPort(host, port), nil
+}
+
+// tailscaleWait bounds the read of this Mac's Tailscale DNS name at obor web's start.
+const tailscaleWait = 2 * time.Second
+
+// tailscaleApp is Tailscale's Mac app's own CLI: the App Store and standalone apps put no `tailscale` on PATH unless
+// the owner installs it, so the app's binary is the fallback.
+var tailscaleApp = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"
+
+// tailscaleStatus is the part of `tailscale status --json` obor web reads: the machine's own DNS name.
+type tailscaleStatus struct {
+	Self struct {
+		DNSName string `json:"DNSName"`
+	} `json:"Self"`
+}
+
+// TailscaleName is this Mac's own Tailscale DNS name, lower case and with no trailing dot: the name `tailscale serve`'s
+// HTTPS proxy addresses the page under. It reads `tailscale status --json` once (the CLI on PATH, else Tailscale's Mac
+// app), within tailscaleWait. No CLI, no answer, no name or unreadable JSON is an error naming why (and "").
+func TailscaleName(ctx context.Context) (string, error) {
+	path, err := tailscaleCLI()
+	if err != nil {
+		return "", err
+	}
+	return tailscaleName(ctx, func(ctx context.Context) ([]byte, error) {
+		return exec.CommandContext(ctx, path, "status", "--json").Output()
+	})
+}
+
+// tailscaleCLI is the tailscale binary obor web asks: the one on PATH, else Tailscale's Mac app.
+func tailscaleCLI() (string, error) {
+	for _, bin := range []string{"tailscale", tailscaleApp} {
+		if path, err := exec.LookPath(bin); err == nil {
+			return path, nil
+		}
+	}
+	return "", fmt.Errorf("no tailscale CLI: neither tailscale on PATH nor %s", tailscaleApp)
+}
+
+// tailscaleName is TailscaleName's read: run (one `tailscale status --json`) bounded by tailscaleWait, and its output
+// parsed for the machine's own name.
+func tailscaleName(ctx context.Context, run func(context.Context) ([]byte, error)) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, tailscaleWait)
+	defer cancel()
+	out, err := run(ctx)
+	if err != nil {
+		return "", fmt.Errorf("tailscale status --json: %w", err)
+	}
+	var st tailscaleStatus
+	if err := json.Unmarshal(out, &st); err != nil {
+		return "", fmt.Errorf("tailscale status --json: %v", err)
+	}
+	name := strings.ToLower(strings.TrimSuffix(st.Self.DNSName, "."))
+	if name == "" {
+		return "", errors.New("tailscale status --json: no Self.DNSName (is Tailscale logged in?)")
+	}
+	return name, nil
 }
 
 // logf writes one of obor web's own lines to Server.Log (os.Stderr when nil).

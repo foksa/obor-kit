@@ -214,6 +214,12 @@ then open `http://127.0.0.1:8787` in the phone's browser. Or start it by hand on
 is no login, and every device of the tailnet has the owner's full control of every registered project, Setup's
 `web.control` switch included.
 
+**HTTPS over the tailnet: `tailscale serve`.** `tailscale serve --bg 8787` puts Tailscale's HTTPS proxy in front of
+obor web's loopback listen, at `https://<machine>.<tailnet>.ts.net`, with a certificate Tailscale issues; obor web
+answers under this Mac's Tailscale DNS name beside loopback, and takes the page's writes and the terminal's socket from
+it. Enable HTTPS certificates for the tailnet once in the Tailscale admin console's DNS page: the certificate's name
+goes to the public certificate transparency logs, so the machine's name is public.
+
 Trust dialogs: obor's start answers them; one it does not answer waits in the terminal. pi shows no dialogs.
 
 ## Repository layout

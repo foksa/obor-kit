@@ -195,7 +195,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusBadRequest, codeBadRequest, termPath+" is a WebSocket: open it with Upgrade: websocket")
 		return
 	}
-	if o := originCheck(r); o != "" {
+	if o := s.originCheck(r); o != "" {
 		fail(w, http.StatusForbidden, o)
 		return
 	}
