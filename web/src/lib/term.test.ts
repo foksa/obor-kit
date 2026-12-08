@@ -275,19 +275,9 @@ describe("term", () => {
     expect(sent.at(-1), "the view's default on: the first paint fits").toBe('{"type":"fit","cols":30,"rows":10}');
   });
 
-  test("Fit sizes the room with no dock: a dock gives its room back, the box above a phone's keyboard is the room", () => {
-    const box = { w: 600, h: 300, x: 0, y: 0 };
-    const region = { w: 990, h: 520, x: 0, y: 0 };
-    for (const [name, a, want] of [
-      ["nothing up (or the box above the keyboard)", { box, region: box, dock: null, keybar: 0 }, { w: 600, h: 300 }],
-      ["a dock beside: its column's width", { box, region, dock: "beside", keybar: 0 }, { w: 990, h: 300 }],
-      ["a dock under: its height", { box, region, dock: "under", keybar: 0 }, { w: 600, h: 520 }],
-      ["a dock under hiding the key bar: the bar's row taken back", { box, region, dock: "under", keybar: 56 }, { w: 600, h: 464 }],
-    ] as const) {
-      expect(fitArea(a), name).toEqual(want);
-    }
-    const under = fitArea({ box: { w: 375, h: 200, x: 0, y: 0 }, region: { w: 375, h: 500, x: 0, y: 0 }, dock: "under", keybar: 0 });
-    expect(fitSize(under.w, under.h, 8, 17), "a phone with the dock under: the rows of the whole view").toEqual({ cols: 45, rows: 29 });
+  test("Fit sizes the box inside its padding and border: the box above a phone's keyboard is the room", () => {
+    expect(fitArea({ w: 600, h: 300, x: 0, y: 0 }), "no padding: the box").toEqual({ w: 600, h: 300 });
+    expect(fitArea({ w: 600, h: 300, x: 18, y: 10 }), "padding and border taken off").toEqual({ w: 582, h: 290 });
   });
 
   test("Fit's rows fit inside the box's padding and border, whole cells of a fractional height, never more than the room", () => {
@@ -299,7 +289,7 @@ describe("term", () => {
       ["a fractional cell, a pixel short of 40 rows", { w: 400, h: 699, x: 0, y: 0 }, 17.5, { cols: 48, rows: 39 }],
       ["a fractional cell inside padding", { w: 400, h: 735, x: 10, y: 35 }, 17.5, { cols: 46, rows: 40 }],
     ] as const) {
-      const room = fitArea({ box, region: box, dock: null, keybar: 0 });
+      const room = fitArea(box);
       const got = fitSize(room.w, room.h, 8, cellH);
       expect(got, name).toEqual(want);
       expect(got!.rows * cellH, name + ": the rows within the room").toBeLessThanOrEqual(box.h - box.y);

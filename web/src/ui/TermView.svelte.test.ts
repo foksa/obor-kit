@@ -1,5 +1,5 @@
 import { settle } from "@ui-sdk/core/testing";
-import { createRawSnippet, flushSync, mount, unmount, type Snippet } from "svelte";
+import { flushSync, mount, unmount } from "svelte";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { scrollback, type Row } from "../lib/term";
 import { flush, stubBrowser } from "./testkit";
@@ -105,7 +105,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-type Props = { project: string; agent: string; row?: Row | null; status?: string; dock?: Snippet; dockOpen?: boolean; full?: boolean };
+type Props = { project: string; agent: string; row?: Row | null; full?: boolean };
 
 async function mountView(touch: boolean, init: Partial<Props> = {}) {
   stubBrowser((q) => (touch && q.includes("coarse")) || q.includes("reduce")); // reduced motion: the drawer does not animate
@@ -143,26 +143,20 @@ const key = (target: Element, name: string) => target.querySelector<HTMLButtonEl
 const bar = (target: Element) => target.querySelector(".bar")?.textContent?.replace(/\s+/g, " ").trim();
 const firstPaint = (s: FakeSocket) => s.serve(JSON.stringify({ type: "paint", repaint: true, cols: 80, rows: 24 }));
 
-// fitView is a mounted view, its connection open, whose box (and the region around it) is 44×20 cells of the fake
-// terminal (the scrollbar's 15 px beside them) as laid out, less line px while Fit's line shows in the bar; resize gives
-// the box another size in cells (the region too, unless boxOnly: a dock under the box takes the rest) and fires the
-// resize observer (a keyboard, a dock, a row above the box), rotate does that and fires the window's resize (a rotation).
+// fitView is a mounted view, its connection open, whose box is 44×20 cells of the fake terminal (the scrollbar's 15 px
+// beside them) as laid out, less line px while Fit's line shows in the bar; resize gives the box another size in cells
+// and fires the resize observer (a keyboard, a row above the box), rotate does that and fires the window's resize (a
+// rotation).
 async function fitView(touch = false, init: Partial<Props> = {}, line = 0) {
   const { target, props } = await mountView(touch, init);
   const box = target.querySelector<HTMLElement>(".scroll")!;
-  const region = target.querySelector<HTMLElement>(".region")!;
-  const sizes = new Map([box, region].map((el) => [el, { w: 15 + 8 * 44, h: 17 * 20 }]));
-  for (const [el, s] of sizes) {
-    const high = () => s.h - (target.querySelector(".fit-note") ? line : 0);
-    Object.defineProperty(el, "clientWidth", { configurable: true, get: () => s.w });
-    Object.defineProperty(el, "clientHeight", { configurable: true, get: high });
-    el.getBoundingClientRect = () => ({ width: s.w, height: high() }) as DOMRect;
-  }
-  const resize = (cols: number, rows: number, boxOnly = false) => {
-    for (const [el, s] of sizes) {
-      if (boxOnly && el === region) continue;
-      Object.assign(s, { w: 15 + 8 * cols, h: 17 * rows });
-    }
+  const size = { w: 15 + 8 * 44, h: 17 * 20 };
+  const high = () => size.h - (target.querySelector(".fit-note") ? line : 0);
+  Object.defineProperty(box, "clientWidth", { configurable: true, get: () => size.w });
+  Object.defineProperty(box, "clientHeight", { configurable: true, get: high });
+  box.getBoundingClientRect = () => ({ width: size.w, height: high() }) as DOMRect;
+  const resize = (cols: number, rows: number) => {
+    Object.assign(size, { w: 15 + 8 * cols, h: 17 * rows });
     for (const cb of observers) cb([], {} as ResizeObserver);
   };
   const rotate = (cols: number, rows: number) => {
@@ -414,57 +408,6 @@ describe("TermView", () => {
       now.mockRestore();
       Reflect.deleteProperty(document, "hidden");
     }
-  });
-
-  test("the status line the page gives is in the bar", async () => {
-    const { target, props } = await mountView(false, { status: "Typed into its pane · 14:43" });
-    expect(target.querySelector(".bar .status")?.textContent).toBe("Typed into its pane · 14:43");
-    props.status = "";
-    await step();
-    expect(target.querySelector(".bar .status")).toBeNull();
-  });
-
-  test("the dock goes under the box, beside it when open on a wide view; an open dock hides the key bar", async () => {
-    const dock = createRawSnippet(() => ({ render: () => "<p class=\"face\">keys face</p>" }));
-    const { target, props } = await mountView(true, { dock, dockOpen: true });
-    const region = target.querySelector<HTMLElement>(".region")!;
-    expect(region.dataset.dock).toBe("under");
-    expect(target.querySelector(".dock .face")?.textContent).toBe("keys face");
-    expect(target.querySelector('[role="toolbar"]'), "an open dock hides the key bar").toBeNull();
-    props.dockOpen = false;
-    await step();
-    expect(target.querySelector('[role="toolbar"]'), "collapsed: the key bar is back").not.toBeNull();
-    const root = target.querySelector<HTMLElement>(".term-view")!;
-    Object.defineProperty(root, "clientWidth", { configurable: true, get: () => 1200 });
-    for (const cb of observers) cb([{ target: root } as unknown as ResizeObserverEntry], {} as ResizeObserver);
-    await step();
-    expect(region.dataset.dock, "collapsed: under on every width").toBe("under");
-    props.dockOpen = true;
-    await step();
-    expect(region.dataset.dock).toBe("beside");
-    props.dock = undefined;
-    await step();
-    expect(region.dataset.dock).toBeUndefined();
-  });
-
-  test("on a touch screen, while the dock is open, a tap on the terminal does not focus it; focus() does", async () => {
-    const dock = createRawSnippet(() => ({ render: () => "<p>keys face</p>" }));
-    const { target, props } = await mountView(true, { dock, dockOpen: true });
-    const box = target.querySelector<HTMLElement>(".scroll")!;
-    box.click();
-    expect(document.activeElement, "a click on the box").not.toBe(terms[0].textarea);
-    expect(terms[0].did.filter((d) => d === "focus"), "nor ghostty's own focus").toEqual([]);
-    const screen = target.querySelector<HTMLElement>(".screen")!;
-    const at = { clientX: 300, clientY: 40 } as Touch;
-    screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
-    const end = new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true });
-    screen.dispatchEvent(end);
-    expect(end.defaultPrevented, "the tap's default (the focus) is taken").toBe(true);
-    props.dockOpen = false;
-    await step();
-    box.click();
-    expect(document.activeElement, "collapsed: a click focuses the terminal's input box").toBe(terms[0].textarea);
-    expect(terms[0].did.filter((d) => d === "focus"), "never ghostty's own focus (its host)").toEqual([]);
   });
 
   test("a tap on a printed URL opens the link sheet; a click opens a new tab; elsewhere a click focuses", async () => {
@@ -727,19 +670,6 @@ describe("TermView", () => {
     rotate(20, 40);
     await new Promise((r) => setTimeout(r, 300));
     expect(sock.texts(), "a Fit that ended elsewhere refits nothing").toHaveLength(2);
-  });
-
-  test("the box shrinking under a dock (no viewport resize) keeps the cursor's row in view and refits nothing", async () => {
-    const dock = createRawSnippet(() => ({ render: () => "<p>dock</p>" }));
-    const { target, sock, resize, box } = await fitOn(false, { dock, dockOpen: true });
-    let top = 0;
-    Object.defineProperty(box, "scrollTop", { configurable: true, get: () => top, set: (v: number) => { top = v; } });
-    terms[0].buffer.active.cursorY = 19; // the prompt on the last row of the 20
-    target.querySelector("textarea")!.focus();
-    for (const rows of [17, 14, 11, 10]) resize(44, rows, true); // the dock opening under the box, frame by frame
-    expect(top, "the cursor's row at the box's bottom").toBe(20 * 17 - 10 * 17);
-    await new Promise((r) => setTimeout(r, 300));
-    expect(sock.texts(), "no refit: the pane keeps the view's rows").toEqual(['{"type":"fit","cols":44,"rows":20}']);
   });
 
   test("a phone's keyboard keeps the cursor's row in view as keys are typed, and refits once to the box above it: at the window's resize (Android) or the visual viewport's (iOS)", async () => {

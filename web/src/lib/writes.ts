@@ -1,7 +1,7 @@
 // The page's writes apart from the stream, as rules: drafts and sends keyed by their target, with the client's call ids,
 // the rules that settle them on the status the page has read, their storage form, and one send on a v1 write route.
 // Pure but for the send: the store (writes.svelte.ts) holds the writes and runs these rules.
-import { ApiError, INDETERMINATE, type AnswerAction, type Client, type Reply } from "../client/api";
+import { ApiError, INDETERMINATE, type Client, type Reply } from "../client/api";
 import { refusalText } from "../client/session";
 import type { AgentRow, Can } from "../client/types";
 
@@ -11,26 +11,20 @@ export function callId(): string {
 }
 
 // Target is what a write goes to: a prompt (clear: its input line replaced first) or an interrupt to an agent, a resume
-// to a task, an answer's keys to the
-// dialog an agent waits at, or one keys-face action at that dialog (action; a text action's text is the send's text)
-// (keyed by its agent alone: one answer at a time, whichever keys it pressed or action it asked for; its draft is the
-// free-text answer typed for that dialog), a start of a
-// stopped agent (keyed by its agent alone too: a fresh start replaces a plain one's refusal). A draft and a send
-// belong to their target, never to the row the stream shows now.
+// to a task, a start of a stopped agent (keyed by its agent alone: a fresh start replaces a plain one's refusal). A
+// draft and a send belong to their target, never to the row the stream shows now.
 export type Target =
   | { kind: "prompt"; agent: string; clear?: boolean }
   | { kind: "interrupt"; agent: string }
-  | { kind: "answer"; agent: string; keys: string[]; action?: AnswerAction }
   | { kind: "start"; agent: string; fresh: boolean }
   | { kind: "resume"; task: string };
 
 export const targetKey = (t: Target): string => (t.kind === "resume" ? `resume ${t.task}` : `${t.kind} ${t.agent}`);
 
-// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Answer pj-lead", "Start
-// pj-lead", "Resume T-01".
+// targetLabel is a target as a person reads it: "Prompt pj-lead", "Interrupt pj-lead", "Start pj-lead", "Resume
+// T-01".
 export function targetLabel(t: Target): string {
   if (t.kind === "resume") return "Resume " + t.task;
-  if (t.kind === "answer") return "Answer " + t.agent;
   if (t.kind === "start") return "Start " + t.agent;
   return (t.kind === "prompt" ? "Prompt " : "Interrupt ") + t.agent;
 }
@@ -42,7 +36,7 @@ export type SendState = "pending" | "done" | "refused" | "indeterminate";
 
 // Sent is one send: its target, the text submitted ("" for an interrupt), its call id, its state, when its state began
 // (ms; 0 while pending), and serve's reply (done) or the code and the prose a person reads (refused, indeterminate).
-// blockedSeen marks a blocked refusal whose agent a fresh status has shown blocked: the Answer line speaks for it.
+// blockedSeen marks a blocked refusal whose agent a fresh status has shown blocked: the dialog's line speaks for it.
 export interface Sent {
   target: Target;
   text: string;
@@ -100,17 +94,6 @@ export function endedLabel(w: Writes, d: Draft): string {
   if (s?.state === "done" && d.text === s.text) return "";
   return `Draft for ${task}, which ended`;
 }
-
-// answerDraftOf is agent's kept free-text answer (null: none): the answer target's draft, emptied only by a send serve
-// took, so it outlasts the dialog it was typed for.
-export const answerDraftOf = (w: Writes, agent: string): Draft | null =>
-  w.drafts[targetKey({ kind: "answer", agent, keys: [] })] ?? null;
-
-// answerDraftLabel is what a kept answer the Answer panel does not show says of its delivery, from its target's last
-// send: "Answer may not have been sent" while that send may still land, otherwise the neutral "Answer kept from a
-// dialog" (a refusal, a dismissed receipt or an edit since then says nothing about whether an earlier send landed).
-export const answerDraftLabel = (w: Writes, d: Draft): string =>
-  unresolved(w, d.target) ? "Answer may not have been sent" : "Answer kept from a dialog";
 
 export const sentTo = (w: Writes, t: Target): Sent | null => w.sent[targetKey(t)] ?? null;
 
@@ -223,9 +206,6 @@ const interruptSeen = (s: Sent, row: AgentRow): boolean => row.since !== undefin
 
 export const isBlockedRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "blocked";
 
-// isUnansweredRefusal is whether s is a keys-face action serve refused because a question has no answer yet.
-const isUnansweredRefusal = (s: Sent): boolean => s.state === "refused" && s.code === "unanswered";
-
 // ownRow is whether row is the agent s went to: a prompt's or an interrupt's agent, a resume's task.
 const ownRow = (s: Sent, row: AgentRow): boolean =>
   s.target.kind === "resume" ? row.task === s.target.task : row.name === s.target.agent;
@@ -242,7 +222,7 @@ function ownSeen(ev: Evidence, s: Sent): Seen | null {
 }
 
 // afterBlocked is a blocked refusal after one settle (null: gone). Only its own agent's fresh row moves it, whenever
-// that row was read: a blocked row marks it blockedSeen (the Answer line takes over); a row that is not blocked drops
+// that row was read: a blocked row marks it blockedSeen (the dialog's line takes over); a row that is not blocked drops
 // it once the dialog was seen and ended, or once BLOCKED_MS has passed since the refusal without the stream reporting
 // the dialog. With no fresh row of its own (none read, or the status read stale) it stays as it is.
 export function afterBlocked(s: Sent, ev: Evidence, now = Date.now()): Sent | null {
@@ -252,16 +232,14 @@ export function afterBlocked(s: Sent, ev: Evidence, now = Date.now()): Sent | nu
   return s.blockedSeen || now - s.at >= BLOCKED_MS ? null : s;
 }
 
-// anyVerb is whether c holds a write verb (prompt, interrupt, resume, answer or start): none is web control off, the
-// one rule giving every role class a verb while it is on.
+// anyVerb is whether c holds a write verb (prompt, interrupt, resume, answer: keys typed into its terminal, or start):
+// none is web control off, the one rule giving every role class a verb while it is on.
 export const anyVerb = (c: Can): boolean => c.prompt || c.interrupt || c.resume || c.answer || c.start;
 
 // gone is whether a send's outcome has gone away by now, by the outcomes table, on its own target's fresh row read
 // since its answer: a done send once the agent works or after DONE_MS (an interrupt's on the next status); a refusal
-// once its cause ended (a blocked one by afterBlocked, an answer's not_blocked once the row is not blocked, a pane again,
-// web control on, a question's gone, busy and mismatch once the row is not blocked, and serve_down, project-wide, on
-// any fresh status of the project since); never a pending or
-// indeterminate one, nor a refusal that only Dismiss clears.
+// once its cause ended (a blocked one by afterBlocked, a pane again, web control on, and serve_down, project-wide, on
+// any fresh status of the project since); never a pending or indeterminate one, nor a refusal that only Dismiss clears.
 export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   const seen = ownSeen(ev, s);
   const row = seen && seen.at >= s.at ? seen.row : null;
@@ -272,10 +250,6 @@ export function gone(s: Sent, ev: Evidence, now = Date.now()): boolean {
   if (s.state !== "refused") return false;
   switch (s.code) {
     case "blocked": return afterBlocked(s, ev, now) === null;
-    case "not_blocked":
-    case "gone":
-    case "busy":
-    case "mismatch": return !!row && row.status !== "blocked";
     case "stopped":
     case "not_identified": return !!row?.status && row.status !== "stopped";
     case "disabled": return !!row && anyVerb(row.can);
@@ -320,11 +294,10 @@ const open = (s: Sent) => s.state === "pending" || s.state === "indeterminate";
 // shownSend is the one send the status line shows on the console of the agent whose row is row: the newest (w.last)
 // unless another may still land, which then waits in its place. Every target's send shows (the slot labels another
 // target's), except a blocked refusal to this agent (or its task) while the row is blocked or the dialog was seen:
-// the agent's Answer line speaks for it; and except an unanswered refusal (nothing was sent: the keys face's reason
-// line names the question).
+// the agent's dialog line speaks for it.
 export function shownSend(w: Writes, row: AgentRow | null): Sent | null {
   const answered = (s: Sent) => isBlockedRefusal(s) && !!row && ownRow(s, row) && (!!s.blockedSeen || row.status === "blocked");
-  const all = Object.values(w.sent).filter((s) => !answered(s) && !isUnansweredRefusal(s));
+  const all = Object.values(w.sent).filter((s) => !answered(s));
   const newest = w.last ? all.find((s) => targetKey(s.target) === w.last) ?? null : null;
   const waiting = all.filter(open);
   if (newest && (open(newest) || !waiting.length)) return newest;
@@ -340,20 +313,9 @@ export function tooLong(text: string, limit: number): boolean {
 // restoreWrites is saved writes as a page can use them: its drafts, sends and newest target come back (a save without
 // one takes the target of its newest send by time), and a send saved as pending or indeterminate comes back
 // indeterminate with its re-ask window over, because no request is behind it any more: it may have landed, so it waits
-// for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. An answer saved with a
-// question (a body the answer route does not take), or with a go action whose step is no positive integer, is dropped. A value that is not saved writes is an empty set.
+// for the owner: Ask again asks with its call id (serve's first answer) and Discard drops it. A saved target of
+// another kind is dropped. A value that is not saved writes is an empty set.
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object";
-
-// restoredAction is a saved keys-face action (null: none, or not that shape: choose needs its digit, go its step).
-function restoredAction(v: unknown): AnswerAction | null {
-  if (!isRecord(v)) return null;
-  if (v.name === "choose") return Number.isInteger(v.digit) && (v.digit as number) > 0 ? { name: "choose", digit: v.digit as number } : null;
-  if (v.name === "go") return Number.isInteger(v.step) && (v.step as number) > 0 ? { name: "go", step: v.step as number } : null;
-  return v.name === "text" || v.name === "next" || v.name === "back" || v.name === "submit" ? { name: v.name } : null;
-}
-
-// badGo is whether v is a saved go action without a positive integer step: its send is dropped, never retried as keys.
-const badGo = (v: unknown): boolean => isRecord(v) && v.name === "go" && restoredAction(v) === null;
 
 function restoredTarget(v: unknown): Target | null {
   if (!isRecord(v)) return null;
@@ -361,14 +323,6 @@ function restoredTarget(v: unknown): Target | null {
     return v.clear === true ? { kind: "prompt", agent: v.agent, clear: true } : { kind: "prompt", agent: v.agent };
   }
   if (v.kind === "interrupt" && typeof v.agent === "string" && v.agent) return { kind: "interrupt", agent: v.agent };
-  if (v.kind === "answer" && typeof v.agent === "string" && v.agent && Array.isArray(v.keys) &&
-    v.keys.every((k) => typeof k === "string")) {
-    if (v.question !== undefined || badGo(v.action)) return null;
-    const action = restoredAction(v.action);
-    return action
-      ? { kind: "answer", agent: v.agent, keys: [], action }
-      : { kind: "answer", agent: v.agent, keys: v.keys as string[] };
-  }
   if (v.kind === "start" && typeof v.agent === "string" && v.agent) return { kind: "start", agent: v.agent, fresh: v.fresh === true };
   if (v.kind === "resume" && typeof v.task === "string" && v.task) return { kind: "resume", task: v.task };
   return null;
@@ -423,13 +377,12 @@ export function restoreWrites(data: unknown): Writes {
   return w;
 }
 
-// answerOf is a write's answer as a send's state: serve's reply is done (an action's partial reply too, its code
-// partial: keys went in, so it is serve's stored answer, never a refusal); the indeterminate code, an answer that never
+// answerOf is a write's answer as a send's state: serve's reply is done; the indeterminate code, an answer that never
 // came (network) or a failure that is no ApiError is indeterminate; any other refusal is refused, with its code's prose.
 export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   try {
     const r = await reply;
-    return { state: "done", reply: r.reply, code: r.state === "partial" ? "partial" : "", why: "" };
+    return { state: "done", reply: r.reply, code: "", why: "" };
   } catch (e) {
     if (!(e instanceof ApiError)) return { state: "indeterminate", reply: "", code: "", why: (e as Error).message };
     const state = e.network || e.code === INDETERMINATE ? "indeterminate" : "refused";
@@ -437,9 +390,7 @@ export async function answerOf(reply: Promise<Reply>): Promise<Answer> {
   }
 }
 
-// Write sends text to t with call id (an answer: t's keys, then text when not ""; or its action, with text for a text
-// action): serve's reply, or the ApiError of a
-// refusal or of an answer that never came.
+// Write sends text to t with call id: serve's reply, or the ApiError of a refusal or of an answer that never came.
 export type Write = (t: Target, text: string, callId: string) => Promise<Reply>;
 
 // writeTo is the Write of project's v1 write routes on client.
@@ -448,9 +399,6 @@ export function writeTo(client: Client, project: string): Write {
     switch (t.kind) {
       case "prompt": return client.prompt({ project, agent: t.agent, text, call_id, ...(t.clear ? { clear: true } : {}) });
       case "interrupt": return client.interrupt({ project, agent: t.agent, call_id });
-      case "answer":
-        if (t.action) return client.answerAction(project, t.agent, t.action, text, call_id);
-        return client.answer(project, t.agent, t.keys, text, call_id);
       case "start": return client.start({ project, agent: t.agent, fresh: t.fresh, call_id });
       case "resume": return client.resume({ project, task: t.task, text, call_id });
     }

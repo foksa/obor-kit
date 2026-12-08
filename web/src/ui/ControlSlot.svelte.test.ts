@@ -5,10 +5,7 @@ import {
   BLOCKED_MS, emptyWrites, noEvidence, observe, restoreWrites, settle, writeTo, type Evidence, type Writes,
 } from "../lib/writes";
 import type { AgentRow } from "../client/types";
-import { dialogChoices } from "../lib/dialog";
-import { rows as sgrRows, type Row } from "../lib/sgr";
 import { submit } from "../lib/console";
-import { DIALOG_MS, KEPT_MS } from "../lib/question";
 import ControlSlot from "./ControlSlot.svelte";
 import {
   area, BLOCKED, button, can, click, flush, json, labels, later, lead, lost, offline, ok, outcomes, serve, stubBrowser, type,
@@ -17,8 +14,7 @@ import {
 
 // ControlSlot in jsdom, its writes through the real client on a stubbed fetch: the one control each row gets (the
 // design's table), the status line's one outcome, drafts kept by their target, and Ask again with the same call id
-// only for an indeterminate send; at a dialog the Answer panel on the screen's rows, its presses through the answer route;
-// at a question the agent asked, the same panel, and the line on how the question ended.
+// only for an indeterminate send; at a dialog the line saying to answer it in the terminal.
 
 beforeAll(() => stubBrowser());
 
@@ -31,14 +27,12 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function render(row: AgentRow | null, rows: Row[] = [], writes: Writes = emptyWrites()) {
+async function render(row: AgentRow | null, writes: Writes = emptyWrites()) {
   let ids = 0;
   const props = $state({
     project: "pj",
     agent: row?.name || "pj-lead",
     row,
-    rows,
-    dialog: dialogChoices(rows),
     stale: "",
     terminal: false,
     write: writeTo(createClient(), "pj"),
@@ -63,27 +57,6 @@ async function status(props: { row: AgentRow | null; stale: string; writes: Writ
   props.stale = stale;
   evidence = observe(evidence, row.name, row, stale, Date.now());
   props.writes = settle(props.writes, evidence, Date.now());
-  await flush();
-}
-
-const dialogSample = Object.values(
-  import.meta.glob("../lib/testdata/screens/herdr-claude-dialog.txt", { query: "?raw", import: "default", eager: true }),
-)[0] as string;
-const dialogRows = () => sgrRows(dialogSample, "text");
-// blockedLead is the lead at Claude's question dialog with can.answer (dialog: digits and text, the free-text choice 4).
-const blockedLead = (dialog: AgentRow["dialog"] = { type: "question", free: 4, digits: true, text: true }): AgentRow =>
-  ({ ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), note: "question: Colour", dialog });
-const choiceLabels = (t: Element) => [...t.querySelectorAll("button.choice .label")].map((l) => l.textContent);
-const choice = (t: Element, label: string) =>
-  [...t.querySelectorAll<HTMLButtonElement>("button.choice")].find((b) => b.querySelector(".label")?.textContent === label);
-// openMore opens the keys face's More keys (the keypad), closed while choices are read.
-async function openMore(t: Element) {
-  const toggle = [...t.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "More keys");
-  if (toggle?.getAttribute("aria-expanded") !== "true") await click(toggle, "More keys");
-}
-const freeInput = (t: Element) => t.querySelector<HTMLInputElement>("form.free input");
-async function keydown(el: Element, k: string) {
-  el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
   await flush();
 }
 
@@ -131,21 +104,19 @@ describe("ControlSlot: the control per row", () => {
   });
 
   test("blocked without can.answer: the line saying to answer in the terminal, with the dialog's note, replaces the box", async () => {
-    const { target } = await render({ ...lead({ prompt: true, interrupt: true }, "blocked"), note: "question: Layout" }, dialogRows());
+    const { target } = await render({ ...lead({ prompt: true, interrupt: true }, "blocked"), note: "question: Layout" });
     expect(control(target)).toBe("answer");
-    expect(target.querySelector(".answer"), "no Answer panel").toBeNull();
     expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toBe(
       "Waiting at a dialog (question: Layout): answer it in the terminal.");
     expect(target.querySelector(".card-line a"), "web control on: no Setup link").toBeNull();
   });
 
   test("blocked with web control off: the line saying to answer in the terminal, with the Setup link, not the off line", async () => {
-    const { target } = await render({ ...worker({}), status: "blocked", note: "question: Layout" }, dialogRows());
+    const { target } = await render({ ...worker({}), status: "blocked", note: "question: Layout" });
     expect(control(target)).toBe("answer");
-    expect(target.querySelector(".answer"), "no Answer panel").toBeNull();
     const line = target.querySelector(".card-line[data-tone='wait']");
     expect(line?.textContent).toBe("Waiting at a dialog (question: Layout): answer it in the terminal. " +
-      "Web control is off: turn web.control on under Setup → Web to answer it here.");
+      "Web control is off: turn web.control on under Setup → Web to answer it in this page's Terminal.");
     expect(line?.querySelector("a")?.getAttribute("href")).toBe("#/s/pj");
     expect(target.textContent, "not the off line").not.toContain("reads only");
   });
@@ -157,31 +128,25 @@ describe("ControlSlot: the control per row", () => {
     ["a drive agent", { ...role("drive", "blocked"), can: can({ prompt: true, interrupt: true, answer: true }) }],
     ["a lane worker", { ...worker({ interrupt: true, resume: true, answer: true }), status: "blocked" }],
     ["the integrator", integrator({ answer: true }, "blocked")],
-  ] as [string, AgentRow][])("%s at a dialog with can.answer gets the Answer panel", async (_, row) => {
-    const { target } = await render({ ...row, note: "question: Colour", dialog: { type: "question", digits: true, text: false } }, dialogRows());
+  ] as [string, AgentRow][])("%s at a dialog with can.answer gets the line to answer it in the terminal, no keys", async (_, row) => {
+    const { target } = await render({ ...row, note: "question: Colour", dialog: { type: "question", digits: true, text: false } });
     expect(control(target)).toBe("answer");
-    expect(target.querySelector(".card-line"), "no terminal line").toBeNull();
-    expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
-    expect(choiceLabels(target), "the screen's choices").toContain("Red");
+    expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toBe(
+      "Waiting at a dialog (question: Colour): answer it in the terminal.");
+    expect(target.querySelectorAll("button"), "no key or choice to press").toHaveLength(0);
+    expect(target.querySelector("textarea, input"), "no box").toBeNull();
   });
 
-  test("blocked with can.answer: the Answer panel with the row's note, digits, text and free replaces the box, and the draft comes back after", async () => {
-    const { target, props } = await render(lead({ prompt: true, interrupt: true, answer: true }), dialogRows());
+  test("blocked: the line replaces the prompt box, and the draft comes back after", async () => {
+    const { target, props } = await render(lead({ prompt: true, interrupt: true, answer: true }));
     await type(target, "Prompt pj-lead", "my draft");
-    props.row = blockedLead();
+    props.row = { ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), note: "question: Colour" };
     await flush();
     expect(target.querySelector("textarea"), "no box while blocked").toBeNull();
-    expect(target.querySelector(".card-line"), "no interim line").toBeNull();
-    expect(target.querySelector(".answer .note")?.textContent).toBe("question: Colour");
-    expect(choiceLabels(target), "digits: the screen's choices").toEqual(["Red", "Green", "Blue", "Chat about this"]);
-    expect(freeInput(target)?.placeholder, "text: the free choice is a field").toBe("Type something.");
-    props.row = blockedLead({ type: "question", digits: true, text: true });
-    await flush();
-    expect(freeInput(target), "no free choice in the row: no field").toBeNull();
-    expect(choiceLabels(target)).toContain("Type something.");
+    expect(target.querySelector(".card-line[data-tone='wait']"), "the line").not.toBeNull();
     props.row = lead({ prompt: true, interrupt: true, answer: true });
     await flush();
-    expect(target.querySelector(".answer"), "the panel goes with blocked").toBeNull();
+    expect(target.querySelector(".card-line"), "the line goes with blocked").toBeNull();
     expect(area(target, "Prompt pj-lead").value).toBe("my draft");
   });
 
@@ -236,7 +201,7 @@ describe("ControlSlot: the prompt box while it works and after an interrupt", ()
   async function reload(props: { row: AgentRow | null; writes: Writes }) {
     const saved = JSON.parse(JSON.stringify(props.writes));
     cleanup?.();
-    return render(props.row, [], restoreWrites(saved));
+    return render(props.row, restoreWrites(saved));
   }
 
   test.each([
@@ -379,158 +344,6 @@ describe("ControlSlot: Start a stopped agent", () => {
   });
 });
 
-describe("ControlSlot: the Answer panel's presses", () => {
-  test("a digit press sends the answer route with that key and a call id; the reply shows unlabelled", async () => {
-    const sent = serve(ok("ANSWERED pj-lead: 2"), ok("ANSWERED pj-lead: text"));
-    const { target } = await render(blockedLead(), dialogRows());
-    await click(choice(target, "Green"), "Green");
-    expect(sent).toEqual([{ url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", keys: ["2"], text: "", call_id: "id-1" } }]);
-    expect(outcomes(target)).toEqual(["ANSWERED pj-lead: 2"]);
-    const input = freeInput(target)!;
-    expect(input, "the free-text field").not.toBeNull();
-    input.value = "teal";
-    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    await flush();
-    await click(button(target, "Send"), "Send");
-    expect(sent[1]?.body, "the text goes with no keys, on its own call id").toEqual(
-      { project: "pj", agent: "pj-lead", keys: [], text: "teal", call_id: "id-2" });
-  });
-
-  test("a refusal shows on the status line; not_blocked goes once a fresh status is not blocked", async () => {
-    serve(() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" }));
-    const { target, props } = await render(blockedLead(), dialogRows());
-    await openMore(target);
-    await click(button(target, "Esc"), "Esc");
-    expect(outcomes(target)).toEqual(["The agent is not at a dialog now: nothing was pressed."]);
-    expect(target.querySelector(".out")?.getAttribute("data-code")).toBe("not_blocked");
-    await status(props, blockedLead());
-    expect(outcomes(target), "still blocked: it stays").toEqual(["The agent is not at a dialog now: nothing was pressed."]);
-    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "working"));
-    expect(props.writes.sent["answer pj-lead"], "the store dropped it").toBeUndefined();
-    expect(outcomes(target)).toEqual([]);
-  });
-
-  test("a press while the last has no answer is not sent or said; Pressed shows on the reply; an indeterminate one holds the keys until Ask again's reply", async () => {
-    const first = later();
-    const sent = serve(first.answer, lost, ok("ANSWERED pj-lead: enter"), ok("ANSWERED pj-lead: esc"));
-    const { target } = await render(blockedLead(), dialogRows());
-    const key = (name: string) => target.querySelector<HTMLButtonElement>(`.keypad button[aria-label="${name}"]`)!;
-    const pressed = () => target.querySelector(".answer .pressed")?.textContent;
-    await openMore(target);
-    await click(key("Right"), "Right");
-    expect(sent.map((w) => w.body), "the first went").toEqual([{ project: "pj", agent: "pj-lead", keys: ["right"], text: "", call_id: "id-1" }]);
-    expect(key("Enter").disabled, "the keys are held").toBe(true);
-    await keydown(target, "Enter");
-    expect(sent, "the second is not sent").toHaveLength(1);
-    expect(pressed(), "nothing said pressed").not.toContain("Pressed");
-    first.release(json(200, { reply: "ANSWERED pj-lead: right" }));
-    await flush();
-    expect(pressed()).toBe("Pressed → · waiting for the screen");
-    await click(key("Enter"), "Enter");
-    expect(sent.map((w) => w.body.call_id), "the next went after the first").toEqual(["id-1", "id-2"]);
-    expect(target.querySelector("[data-state='indeterminate']"), "precondition: no answer came").not.toBeNull();
-    expect(pressed(), "an answer that may have landed says nothing pressed").toBe("");
-    expect(key("Esc").disabled, "it may still land: the keys stay held").toBe(true);
-    await click(button(target, "Ask again"), "Ask again");
-    expect(sent.map((w) => w.body.call_id), "the same call asked again").toEqual(["id-1", "id-2", "id-2"]);
-    expect(outcomes(target)).toEqual(["ANSWERED pj-lead: enter"]);
-    await click(key("Esc"), "Esc");
-    expect(sent.map((w) => (w.body as { keys?: string[] }).keys)).toEqual([["right"], ["enter"], ["enter"], ["esc"]]);
-  });
-
-  test("a refused free-text answer is back in the field with the refusal; one serve took empties it", async () => {
-    const sent = serve(() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" }),
-      ok("ANSWERED pj-lead: text"));
-    const { target, props } = await render(blockedLead(), dialogRows());
-    const input = () => freeInput(target);
-    input()!.value = "teal";
-    input()!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    await flush();
-    expect(props.writes.drafts["answer pj-lead"]?.text, "the typed answer is the target's draft").toBe("teal");
-    await click(button(target, "Send"), "Send");
-    expect(sent[0]?.body.text).toBe("teal");
-    expect(outcomes(target)).toEqual(["The agent is not at a dialog now: nothing was pressed."]);
-    expect(input()?.value, "refused: the text is back in the box").toBe("teal");
-    await click(button(target, "Send"), "Send");
-    expect(sent.map((w) => w.body.text)).toEqual(["teal", "teal"]);
-    expect(outcomes(target)).toEqual(["ANSWERED pj-lead: text"]);
-    expect(props.writes.drafts["answer pj-lead"], "taken: the draft is gone").toBeUndefined();
-    expect(input()?.value, "and the field is empty").toBe("");
-  });
-
-  test("a row whose dialog takes no text (a lane worker's): no text box, the free-text choice presses its digit", async () => {
-    const sent = serve(ok("ANSWERED pj-l1: 4"));
-    const row: AgentRow = { ...worker({ interrupt: true, resume: true, answer: true }), status: "blocked",
-      dialog: { type: "question", free: 4, digits: true, text: false } };
-    const { target } = await render(row, dialogRows());
-    expect(choice(target, "Type something."), "precondition: the free-text choice is on screen").toBeDefined();
-    await click(choice(target, "Type something."), "Type something.");
-    expect(target.querySelector("form.free"), "no text box").toBeNull();
-    expect(sent.map((w) => w.body)).toEqual([{ project: "pj", agent: "pj-l1", keys: ["4"], text: "", call_id: "id-1" }]);
-  });
-
-  test("serve's read: a tap is the choose action, the free row's Send the text action, Submit answers the submit action; its done says Submitted", async () => {
-    const done = () => json(200, { state: "done", why: "" });
-    const sent = serve(done, done, done);
-    const read: NonNullable<AgentRow["dialog"]>["read"] = {
-      steps: [{ label: "Size" }, { label: "Colour" }, { label: "Submit" }], step: 2,
-      choices: [{ digit: 1, label: "Red" }, { digit: 2, label: "Green" }, { digit: 3, label: "Blue" },
-        { digit: 4, label: "Type something.", free: true }],
-      actions: ["choose", "text", "back", "submit"],
-    };
-    const { target } = await render(blockedLead({ type: "question", free: 4, digits: true, text: true, read }), dialogRows());
-    await click(choice(target, "Green"), "Green");
-    freeInput(target)!.value = "teal";
-    freeInput(target)!.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    await flush();
-    await click(button(target, "Send"), "Send");
-    await click(button(target, "Submit answers"), "Submit answers");
-    expect(sent).toEqual([
-      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-1", action: "choose", digit: 2 } },
-      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-2", action: "text", text: "teal" } },
-      { url: "/api/v1/agent/answer", body: { project: "pj", agent: "pj-lead", call_id: "id-3", action: "submit" } },
-    ]);
-    expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
-  });
-
-  test("desktop keys press from inside the console the slot docks in, never from outside it", async () => {
-    const sent = serve(ok("ANSWERED pj-lead: down"));
-    const { target } = await render(blockedLead(), dialogRows());
-    const outside = document.body.appendChild(document.createElement("button"));
-    try {
-      await keydown(outside, "ArrowDown");
-      await keydown(outside, "1");
-      expect(sent, "focus outside the console presses nothing").toEqual([]);
-      const inside = target.appendChild(document.createElement("div"));
-      await keydown(inside, "ArrowDown");
-      expect(sent.map((w) => w.body), "focus in the console presses").toEqual(
-        [{ project: "pj", agent: "pj-lead", keys: ["down"], text: "", call_id: "id-1" }]);
-    } finally {
-      outside.remove();
-    }
-  });
-
-  test("under the Terminal (the slot hidden) the Answer panel is not mounted, so a page key answers nothing; back, the panel and its keys return", async () => {
-    const sent = serve(ok("ANSWERED pj-lead: down"));
-    const { target, props } = await render(blockedLead(), dialogRows());
-    const inside = target.appendChild(document.createElement("div"));
-    expect(target.querySelector(".answer"), "precondition: the panel is on the slot").not.toBeNull();
-    props.terminal = true;
-    await flush();
-    expect(target.querySelector<HTMLElement>(".slot")!.hidden, "the slot is hidden").toBe(true);
-    expect(target.querySelector(".answer"), "the panel is not mounted").toBeNull();
-    await keydown(inside, "ArrowDown");
-    await keydown(inside, "1");
-    expect(sent, "a page key answers nothing").toEqual([]);
-    props.terminal = false;
-    await flush();
-    expect(target.querySelector(".answer"), "back: the panel").not.toBeNull();
-    await keydown(inside, "ArrowDown");
-    expect(sent.map((w) => w.body), "and its keys").toEqual(
-      [{ project: "pj", agent: "pj-lead", keys: ["down"], text: "", call_id: "id-1" }]);
-  });
-});
-
 describe("ControlSlot: the status line and the writes", () => {
   test("a disabled refusal shows its prose with a Setup link", async () => {
     serve(() => json(403, { error: "web.control is off", code: "disabled" }));
@@ -595,7 +408,7 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(sent.map((w) => w.body.call_id), "Discard sends nothing").toEqual(["id-1"]);
   });
 
-  test("a blocked refusal shows until the Answer line takes over: no Ask again, the text kept, Send live once the dialog ended", async () => {
+  test("a blocked refusal shows until the dialog's line takes over: no Ask again, the text kept, Send live once the dialog ended", async () => {
     const sent = serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }), ok("PROMPTED pj-lead"));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
@@ -603,7 +416,7 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(outcomes(target), "the waiting refusal shows").toEqual([BLOCKED]);
     expect(button(target, "Ask again"), "a refusal is not asked again").toBeUndefined();
     await status(props, lead({ prompt: true }, "blocked"));
-    expect(outcomes(target), "the Answer line says it while blocked").toEqual([]);
+    expect(outcomes(target), "the dialog's line says it while blocked").toEqual([]);
     expect(target.textContent).toContain(BLOCKED);
     await status(props, lead({ prompt: true }, "working"));
     expect(props.writes.sent["prompt pj-lead"], "the dialog ended: the store dropped it").toBeUndefined();
@@ -624,7 +437,7 @@ describe("ControlSlot: the status line and the writes", () => {
     expect(area(target, "Prompt pj-lead").value, "the draft stays").toBe("hi");
   });
 
-  test("the row's blocked status gives the Answer line the refusal's place, and blocked seen keeps it there while the status is unavailable", async () => {
+  test("the row's blocked status gives the dialog's line the refusal's place, and blocked seen keeps it there while the status is unavailable", async () => {
     serve(() => json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     const { target, props } = await render(lead({ prompt: true }, "working"));
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
@@ -786,7 +599,7 @@ describe("ControlSlot: the status line and the writes", () => {
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     props.agent = "pj-b";
     await status(props, { ...lead({ prompt: true }, "blocked"), name: "pj-b" });
-    expect(control(target), "precondition: B's Answer line").toBe("answer");
+    expect(control(target), "precondition: B's dialog line").toBe("answer");
     held.release(json(409, { error: "prompt: pj-lead is blocked", code: "blocked" }));
     await flush();
     expect(outcomes(target)).toEqual(["Prompt pj-lead: " + BLOCKED]);
@@ -806,361 +619,3 @@ describe("ControlSlot: the status line and the writes", () => {
 });
 
 // asking is the lead at a question it asked (id): Colour, a single choice, and Size, a multi-select.
-const asking = (id: string): AgentRow => ({
-  ...blockedLead(),
-  question: {
-    id,
-    questions: [
-      { header: "Colour", question: "Which colour?", multi: false, options: [{ label: "Red", description: "" }, { label: "Green", description: "" }] },
-      { header: "Size", question: "Which size?", multi: true, options: [{ label: "S", description: "" }, { label: "L", description: "" }] },
-    ],
-  },
-} as AgentRow);
-// ended is the lead working after question id ended, with the word how (none: no word).
-const ended = (id: string, how?: "web" | "terminal"): AgentRow =>
-  ({ ...lead({ prompt: true, interrupt: true, answer: true }, "working"), ...(how ? { asked: { id, how, at: 1 } } : {}) });
-// wait advances the faked clock and timers by ms and lets the slot draw
-async function wait(ms: number) {
-  vi.advanceTimersByTime(ms);
-  await flush();
-}
-
-describe("ControlSlot: a question the row carries", () => {
-  test("the keys face, no Form button; the same id again says nothing; a new id is a new panel, the first one's line says it closed", async () => {
-    const { target, props } = await render(asking("g1-a"), dialogRows());
-    expect(panel(target), "the keys face").not.toBeNull();
-    expect(target.querySelector(".answer .head strong")?.textContent).toBe("Waiting at a question");
-    expect(choiceLabels(target).length, "precondition: the screen's choices drawn").toBeGreaterThan(0);
-    expect(button(target, "Form"), "no Form button").toBeUndefined();
-    await status(props, asking("g1-a"));
-    expect(panel(target), "the same question: the same face").not.toBeNull();
-    expect(outcomes(target), "the same question: nothing said").toEqual([]);
-
-    await status(props, asking("g1-b"));
-    expect(panel(target), "another id: the keys face").not.toBeNull();
-    expect(outcomes(target)[0], "the first question closed with no word").toMatch(/^Closed · \d\d:\d\d$/);
-  });
-
-  test("a question that leaves with no word stays 3 s: back with its id, the same panel; gone for good, the line says it closed", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const { target, props } = await render(asking("blink-1"), dialogRows());
-    await click(button(target, "More keys"), "More keys");
-    expect(moreOpen(target), "precondition: More keys open").toBe(true);
-    await status(props, blockedLead()); // a poll with no question, still blocked
-    expect(panel(target), "kept").not.toBeNull();
-    await wait(KEPT_MS - 500);
-    await status(props, asking("blink-1"));
-    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
-
-    await status(props, ended("blink-1")); // working, no word
-    expect(panel(target), "kept while not blocked").not.toBeNull();
-    expect(outcomes(target), "nothing said yet").toEqual([]);
-    await wait(KEPT_MS);
-    expect(panel(target), "gone after 3 s").toBeNull();
-    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Closed · \d\d:\d\d$/);
-  });
-
-  test("how it ended: closed in the terminal goes at once with its line, kept until the status changes; answered from another page says so unless a key went from here", async () => {
-    const { target, props } = await render(asking("closed-1"), dialogRows());
-    await status(props, ended("closed-1", "terminal"));
-    expect(panel(target), "the panel goes at once").toBeNull();
-    expect(target.querySelector("textarea")).not.toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Closed in the terminal · \d\d:\d\d$/);
-    await status(props, { ...ended("closed-1", "terminal"), since: 99 });
-    expect(outcomes(target)[0], "the same status again keeps the line").toMatch(/^Closed in the terminal · /);
-    await status(props, lead({ prompt: true, interrupt: true, answer: true }, "idle"));
-    expect(outcomes(target), "the next status clears it").toEqual([]);
-
-    await status(props, asking("other-1"));
-    await status(props, ended("other-1", "web"));
-    expect(panel(target)).toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Answered from another page · \d\d:\d\d$/);
-
-    serve(ok("ANSWERED pj-lead (1)"));
-    await status(props, asking("keys-1"));
-    await click(target.querySelector<HTMLButtonElement>("button.choice") ?? undefined, "choice 1");
-    expect(outcomes(target), "precondition: the key went in").toEqual(["ANSWERED pj-lead (1)"]);
-    await status(props, ended("keys-1", "web"));
-    expect(panel(target)).toBeNull();
-    expect(outcomes(target).filter((o) => o?.startsWith("Answered from")), "a key from here: not another page").toEqual([]);
-  });
-});
-
-// keysAt is the lead blocked at a question dialog serve reads (read) since a time (epoch seconds), carrying question
-// id ("": no question held).
-const keysAt = (id: string, read: NonNullable<AgentRow["dialog"]>["read"], since = 100): AgentRow => {
-  const row: AgentRow = { ...blockedLead({ type: "question", free: 0, digits: true, text: true, read }), since };
-  return id ? { ...row, question: asking(id).question } : row;
-};
-// fruits is serve's read at step 2 of 3, a multi-select of n rows with the first `ticked` ticked, offering actions.
-const fruits = (n: number, ticked: number, actions: ReadActions = ["choose", "back", "next"]) => ({
-  steps: [{ label: "Colour" }, { label: "Fruits" }, { label: "Submit" }], step: 2,
-  choices: ["Apple", "Banana", "Cherry", "Date"].slice(0, n).map((label, i) => ({ digit: i + 1, label, ticked: i < ticked })),
-  actions,
-});
-type ReadActions = NonNullable<NonNullable<NonNullable<AgentRow["dialog"]>["read"]>["actions"]>;
-const panel = (t: Element) => t.querySelector(".answer");
-const ticks = (t: Element) => t.querySelectorAll('button.choice[aria-pressed="true"]').length;
-const moreOpen = (t: Element) => button(t, "More keys")?.getAttribute("aria-expanded") === "true";
-const pressLine = (t: Element) => t.querySelector(".answer .pressed")?.textContent ?? "";
-const working = () => lead({ prompt: true, interrupt: true, answer: true }, "working");
-const idle = () => lead({ prompt: true, interrupt: true, answer: true }, "idle");
-
-describe("ControlSlot: when the dialog ends", () => {
-  test("a row going idle mid-dialog drops the panel and its ticks at once, with the line that it closed", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const { target, props } = await render(keysAt("idle-1", fruits(4, 2)), dialogRows());
-    expect(panel(target), "precondition: the keys face").not.toBeNull();
-    expect(ticks(target), "precondition: two ticks").toBe(2);
-    await status(props, idle());
-    expect(panel(target), "gone at once, no hold").toBeNull();
-    expect(ticks(target), "its ticks with it").toBe(0);
-    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Closed · \d\d:\d\d$/);
-  });
-
-  test("a working blink with no word keeps the panel and its state; back blocked, the same panel", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const { target, props } = await render(keysAt("blink-2", fruits(4, 2)), dialogRows());
-    await openMore(target);
-    expect(moreOpen(target), "precondition: More keys open").toBe(true);
-    await status(props, working());
-    expect(panel(target), "kept while working with no word").not.toBeNull();
-    expect(moreOpen(target), "its state kept").toBe(true);
-    await wait(KEPT_MS - 500);
-    await status(props, keysAt("blink-2", fruits(4, 2)));
-    expect(panel(target)).not.toBeNull();
-    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
-    expect(ticks(target)).toBe(2);
-  });
-
-  test("a second dialog after the first starts with no ticks, press line or More keys carried", async () => {
-    serve(() => json(200, { state: "done", why: "" }));
-    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
-    await click(choice(target, "Cherry"), "Cherry");
-    await openMore(target);
-    expect(ticks(target), "precondition: the first dialog's ticks").toBe(2);
-    expect(pressLine(target), "precondition: its press line").not.toBe("");
-    expect(moreOpen(target), "precondition: More keys open").toBe(true);
-    // the next dialog, at the same step with fewer rows (a frame the first one's steady view would hold)
-    await status(props, keysAt("", fruits(3, 0), 200));
-    expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
-    expect(ticks(target), "no ticks carried").toBe(0);
-    expect(pressLine(target), "no press line carried").toBe("");
-    expect(moreOpen(target), "More keys closed again").toBe(false);
-  });
-
-  test("a since a second off is the same dialog: its state stays", async () => {
-    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
-    await openMore(target);
-    await status(props, keysAt("", fruits(4, 2), 101));
-    expect(moreOpen(target), "the same panel").toBe(true);
-  });
-
-  test("a pending Submit answers with the row idle shows only the status line, then Submitted", async () => {
-    const reply = later();
-    serve(reply.answer);
-    const { target, props } = await render(keysAt("pend-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
-    await click(button(target, "Submit answers"), "Submit answers");
-    await status(props, idle());
-    expect(panel(target), "no keys face").toBeNull();
-    expect(target.querySelector(".out[data-state='left']"), "no line on how it ended").toBeNull();
-    expect(outcomes(target)).toEqual(["Answer pj-lead: sending…"]);
-    reply.release(json(200, { state: "done", why: "" }));
-    await flush();
-    expect(panel(target)).toBeNull();
-    expect(outcomes(target)[0]).toMatch(/^Answer pj-lead: Submitted · \d\d:\d\d$/);
-  });
-
-  test.each([["a held question", "sub-1"], ["an unrecorded question", ""]])(
-    "a closing action from here answered done ends %s at once while its row still reads blocked: the stale row is not shown, the next dialog shows",
-    async (_, id) => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-      const reply = later();
-      serve(reply.answer);
-      const row = keysAt(id, fruits(4, 2, ["choose", "back", "submit"]));
-      const { target, props } = await render(row, dialogRows());
-      await click(button(target, "Submit answers"), "Submit answers");
-      expect(panel(target), "precondition: its reply not in, the panel").not.toBeNull();
-      reply.release(json(200, { state: "done", why: "" }));
-      await flush();
-      expect(panel(target), "gone at once on the done reply").toBeNull();
-      expect(outcomes(target)[0], "the status line says it went").toMatch(/^Submitted · \d\d:\d\d$/);
-      await status(props, { ...row }); // the stale blocked row, read again
-      expect(panel(target), "the stale row is not shown").toBeNull();
-      expect(target.querySelector(".card-line"), "nor the terminal's line").toBeNull();
-      await status(props, working());
-      expect(panel(target)).toBeNull();
-      // the line on how it ended is a held question's (leftLine); an unrecorded dialog's done line settles away
-      if (id) expect(outcomes(target)[0]).toMatch(/^Submitted · \d\d:\d\d$/);
-      await status(props, keysAt(id ? "sub-2" : "", fruits(3, 0), 300));
-      expect(panel(target), "the next dialog shows").not.toBeNull();
-      expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
-      expect(ticks(target), "and starts clean").toBe(0);
-    });
-
-  test("a closing action answered done ends the panel even when the next dialog follows without a status between", async () => {
-    serve(() => json(200, { state: "done", why: "" }));
-    const { target, props } = await render(keysAt("", fruits(4, 2, ["choose", "back", "submit"]), 100), dialogRows());
-    await click(button(target, "Submit answers"), "Submit answers");
-    expect(panel(target), "precondition: ended").toBeNull();
-    await status(props, keysAt("", fruits(3, 0), 200));
-    expect(panel(target), "another spell of the same type is another dialog").not.toBeNull();
-    expect(ticks(target)).toBe(0);
-  });
-
-  test.each([
-    ["pending", () => new Promise<Response>(() => {})],
-    ["refused", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" })],
-    ["partial", () => json(200, { state: "partial", why: "the dialog changed after 1 key" })],
-  ] as [string, () => Response | Promise<Response>][])("a closing action's %s reply is no word: the panel stays with its state", async (_, answer) => {
-    serve(answer as () => Response);
-    const { target } = await render(keysAt("stay-1", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
-    await openMore(target);
-    await click(button(target, "Submit answers"), "Submit answers");
-    expect(panel(target), "the panel stays").not.toBeNull();
-    expect(moreOpen(target), "the same panel").toBe(true);
-  });
-
-  test.each([
-    ["idle", () => idle()],
-    ["stopped", () => ({ ...idle(), status: "stopped" })],
-    ["asked for it (closed in the terminal)", () => ended("end-1", "terminal")],
-    ["asked for it (another page)", () => ended("end-1", "web")],
-  ] as [string, () => AgentRow][])("%s ends the panel at once, no hold", async (_, next) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const { target, props } = await render(keysAt("end-1", fruits(4, 2)), dialogRows());
-    expect(panel(target), "precondition: the panel").not.toBeNull();
-    await status(props, next());
-    expect(panel(target), "gone at once").toBeNull();
-  });
-
-  test("an unrecorded question through a working blink: kept, back blocked (its since anew) the same panel; gone after KEPT_MS", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const { target, props } = await render(keysAt("", fruits(4, 2), 100), dialogRows());
-    await openMore(target);
-    expect(moreOpen(target), "precondition: More keys open").toBe(true);
-    await status(props, working());
-    expect(panel(target), "kept while working with no word").not.toBeNull();
-    expect(moreOpen(target), "its state kept").toBe(true);
-    expect(ticks(target), "drawn from its last read").toBe(2);
-    await wait(KEPT_MS - 500);
-    await status(props, keysAt("", fruits(4, 2), 103));
-    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
-    await status(props, working());
-    await wait(KEPT_MS);
-    expect(panel(target), "gone after the hold").toBeNull();
-    expect(target.querySelector("textarea"), "the prompt box").not.toBeNull();
-  });
-
-  test("a permission dialog through a working blink: kept, back blocked the same panel; gone after DIALOG_MS", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const permission = (since: number): AgentRow =>
-      ({ ...blockedLead({ type: "permission", digits: true, text: false }), note: "permission: Bash", since });
-    const { target, props } = await render(permission(100), dialogRows());
-    await openMore(target);
-    expect(moreOpen(target), "precondition: More keys open").toBe(true);
-    await status(props, working());
-    expect(panel(target), "kept while working with no word").not.toBeNull();
-    expect(target.querySelector(".answer .note")?.textContent, "its last row's note").toBe("permission: Bash");
-    await wait(DIALOG_MS - 500);
-    await status(props, permission(102));
-    expect(moreOpen(target), "the same panel: More keys still open").toBe(true);
-    await status(props, working());
-    await wait(DIALOG_MS);
-    expect(panel(target), "gone after the dialog hold").toBeNull();
-  });
-});
-
-describe("RV-353 probes", () => {
-  test("no-record dialog survives a working blink", async () => {
-    const { target, props } = await render(keysAt("", fruits(4, 2)), dialogRows());
-    await openMore(target);
-    await status(props, working());
-    expect(panel(target)).not.toBeNull();
-    expect(moreOpen(target)).toBe(true);
-  });
-  test("done closing action ends the still-blocked panel", async () => {
-    serve(() => json(200, { state: "done", why: "" }));
-    const { target } = await render(keysAt("probe-close", fruits(4, 2, ["choose", "back", "submit"])), dialogRows());
-    await click(button(target, "Submit answers"), "Submit answers");
-    expect(panel(target)).toBeNull();
-  });
-});
-
-describe("ControlSlot: a stale status", () => {
-
-  test("a stale status keeps the panel KEPT_MS, then says the status can't be read; a fresh status brings it back", async () => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    const row = keysAt("stale-1", fruits(4, 2));
-    const { target, props } = await render(row, dialogRows());
-    await status(props, row, "serve does not answer");
-    expect(panel(target), "kept a while").not.toBeNull();
-    await wait(KEPT_MS);
-    expect(panel(target), "the frozen row's panel goes").toBeNull();
-    expect(target.querySelector(".card-line")?.textContent).toBe(
-      "pj-lead's status can't be read now: the dialog may have ended. Its screen shows where it is.");
-    await status(props, row);
-    expect(panel(target), "a status read again: the panel").not.toBeNull();
-  });
-
-  test.each([["a recorded question", "stale-sub-1"], ["an unrecorded question", ""]])(
-    "%s, Submit in flight, the status stale: a done reply ends the panel at once; the stale row stays hidden until a fresh status shows another dialog",
-    async (_, id) => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-      const reply = later();
-      serve(reply.answer);
-      const row = keysAt(id, fruits(4, 2, ["choose", "back", "submit"]));
-      const { target, props } = await render(row, dialogRows());
-      await click(button(target, "Submit answers"), "Submit answers");
-      await status(props, row, "status read unavailable");
-      expect(panel(target), "precondition: in flight, stale, the panel").not.toBeNull();
-      reply.release(json(200, { state: "done", why: "" }));
-      await flush();
-      expect(panel(target), "gone at once on the done reply").toBeNull();
-      expect(target.querySelector(".card-line"), "no line in its place").toBeNull();
-      await wait(KEPT_MS);
-      expect(target.querySelector(".card-line"), "past the stale hold: still nothing (it ended)").toBeNull();
-      await status(props, { ...row }); // a fresh status, the stale blocked row
-      expect(panel(target), "the stale row is not shown").toBeNull();
-      await status(props, keysAt(id ? "stale-sub-2" : "", fruits(3, 0), 300));
-      expect(panel(target), "a fresh status shows another dialog").not.toBeNull();
-      expect(choiceLabels(target)).toEqual(["Apple", "Banana", "Cherry"]);
-    });
-
-  test("a closing action started after the status went stale, answered done, ends the panel at once", async () => {
-    const reply = later();
-    serve(reply.answer);
-    const row = keysAt("stale-late-1", fruits(4, 2, ["choose", "back", "submit"]));
-    const { target, props } = await render(row, dialogRows());
-    await status(props, row, "status read unavailable");
-    expect(panel(target), "precondition: stale, the panel held").not.toBeNull();
-    await click(button(target, "Submit answers"), "Submit answers");
-    expect(panel(target), "precondition: its reply not in, the panel").not.toBeNull();
-    reply.release(json(200, { state: "done", why: "" }));
-    await flush();
-    expect(panel(target), "gone at once on the done reply").toBeNull();
-  });
-
-  test.each([
-    ["pending", () => new Promise<Response>(() => {})],
-    ["refused", () => json(409, { error: "answer: the screen disagrees", code: "mismatch" })],
-    ["partial", () => json(200, { state: "partial", why: "the dialog changed after 1 key" })],
-  ] as [string, () => Response | Promise<Response>][])("while the status is stale, a closing action's %s reply keeps the stale hold", async (_, answer) => {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], shouldAdvanceTime: true });
-    serve(answer as () => Response);
-    const row = keysAt("stale-stay-1", fruits(4, 2, ["choose", "back", "submit"]));
-    const { target, props } = await render(row, dialogRows());
-    await openMore(target);
-    await status(props, row, "status read unavailable");
-    await click(button(target, "Submit answers"), "Submit answers");
-    await flush();
-    expect(panel(target), "the panel stays").not.toBeNull();
-    expect(moreOpen(target), "the same panel").toBe(true);
-    await wait(KEPT_MS);
-    expect(panel(target), "the stale hold ends it").toBeNull();
-    expect(target.querySelector(".card-line")?.textContent).toBe(
-      "pj-lead's status can't be read now: the dialog may have ended. Its screen shows where it is.");
-  });
-});

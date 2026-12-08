@@ -1,62 +1,37 @@
 <script lang="ts">
   // ControlSlot is the console's docked bottom: one status line (the send shownSend picks from the project's writes,
   // labelled with its target unless that target's control is on screen) over the one control the agent takes now
-  // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a
-  // resume draft stays with its task, a prompt draft waits out a dialog; while a target's last send is unresolved its
-  // Send, Resume or answer sends nothing: ask again with its call id, or discard it to send anew. The prompt box's
-  // placeholder says what the agent does with a prompt typed now (placeholderOf); after an interrupt sent from this page
-  // to a kind that restores the interrupted prompt into its input line, it offers "Replace its input line" while
-  // replaceOffered says so (the page's own record: the status read when the interrupt settled done, the status reads
-  // since, row with stale as the page read it, and the prompts sent since; none of it survives a reload or a switch of
-  // agent). The option sends the prompt with clear; serve's line for a cleared input with nothing typed shows as its
-  // refusal, the draft kept. The Answer panel shows the dialog as serve reads it (the row's dialog.read), else dialog's
-  // choices (the page reads it once from rows, the screen's current rows, which give the highlight in both cases;
-  // screens counts the stream's screen events, which end the panel's line on a press) and sends each key or action as
-  // one send through the answer route (Submit answers' done says "Submitted"), its keys held while the agent's last
-  // answer may still land; its free-text answer is the answer target's draft, emptied
-  // only by a send serve took; its desktop keys press only with the focus in the console the slot docks in (its parent). A stopped agent the row may
-  // start (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the
-  // lead with none), Start fresh: a new session with its role's first prompt.
-  // The panel's dialog has one owner of its lifetime (life, lifeStep in question.ts): a dialog, recorded or not, that
-  // leaves the row with no word on how it ended stays on the panel a while, drawn from its last row (a torn poll, a
-  // working blink: it may come back, with the same key); a word (asked for it, a closing action from here answered
-  // done, even while the row still reads it blocked, which is then stale and not shown, the row idle or stopped) ends
-  // it at once. A key or action pressed from the panel marks its life (pressed). When a question leaves the panel (the
-  // row is not blocked, or carries another question) the status line says how it ended (leftLine: submitted from here,
-  // closed in the terminal, answered from another page unless a key went from here, closed), until the next status.
-  // The panel is keyed by its dialog (the question's id, else the dialog's type and its blocked spell): a later dialog
-  // starts clean. A stale status keeps the panel only KEPT_MS.
+  // (controlOf). Drafts and sends live in the page's Writes, keyed by their target: a resume draft stays with its task,
+  // a prompt draft waits out a dialog; while a target's last send is unresolved its Send, Resume or Start sends nothing:
+  // ask again with its call id, or discard it to send anew. The prompt box's placeholder says what the agent does with
+  // a prompt typed now (placeholderOf); after an interrupt sent from this page to a kind that restores the interrupted
+  // prompt into its input line, it offers "Replace its input line" while replaceOffered says so (the page's own record:
+  // the status read when the interrupt settled done, the status reads since, row with stale as the page read it, and
+  // the prompts sent since; none of it survives a reload or a switch of agent). The option sends the prompt with clear;
+  // serve's line for a cleared input with nothing typed shows as its refusal, the draft kept. At a dialog the slot says
+  // to answer it in the terminal (keys typed or clicked in the Terminal view). A stopped agent the row may start
+  // (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the lead with
+  // none), Start fresh: a new session with its role's first prompt.
   // Under the Terminal (terminal) the slot shows only what the terminal cannot do: a stopped agent's Start and the
   // Resume of a worker that waits on the owner's word (the row's waits: its task needs you); otherwise it stays mounted
-  // (its record of the agent) and hidden, the Answer panel not mounted (its keys would answer from a panel nobody sees).
+  // (its record of the agent) and hidden.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
-  import type { AnswerAction } from "../client/api";
   import type { AgentRow } from "../client/types";
   import { tick } from "../lib/clock.svelte";
   import { canInterruptNow, controlOf, offVerbs, placeholderOf, submit } from "../lib/console";
-  import {
-    KEPT_MS, askedOf, closes, leftLine, lifeExpire, lifePressed, lifeStaleOut, lifeStep, noLife, submittedLine, type Life,
-    type LifeRead,
-  } from "../lib/question";
-  import type { Dialog } from "../lib/dialog";
   import {
     anyVerb, asking, callId, dismiss, draftOf, emptyWrites, sentTo, setDraft, shownSend, targetKey, targetLabel,
     unresolved, type Sent, type Target, type Write, type Writes,
   } from "../lib/writes";
   import { replaceOffered, type StatusRead } from "../lib/replace";
   import { href } from "../lib/route";
-  import type { Row } from "../lib/sgr";
-  import AnswerPanel from "./AnswerPanel.svelte";
   import PromptBox from "./PromptBox.svelte";
 
   interface Props {
     project: string;
     agent: string;
     row: AgentRow | null;
-    rows?: Row[];
-    screens?: number;
-    dialog?: Dialog | null;
     stale?: string;
     write: Write;
     writes?: Writes;
@@ -65,8 +40,7 @@
   }
 
   let {
-    project, agent, row, rows = [], screens = 0, dialog = null, stale = "", write, writes = $bindable(emptyWrites()), newId = callId,
-    terminal = false,
+    project, agent, row, stale = "", write, writes = $bindable(emptyWrites()), newId = callId, terminal = false,
   }: Props = $props();
 
   const get = () => writes;
@@ -77,8 +51,6 @@
   const promptTo: Target = $derived({ kind: "prompt", agent });
   const resumeTo: Target = $derived({ kind: "resume", task });
   const interruptTo: Target = $derived({ kind: "interrupt", agent });
-  const answerTo: Target = $derived({ kind: "answer", agent, keys: [] });
-  const answerKey = $derived(targetKey(answerTo));
   const startTo: Target = $derived({ kind: "start", agent, fresh: false });
   // Start is the lead's or a role agent's: serve starts the integrator and a lane worker itself
   const starting = $derived(control === "stopped" && !!row?.can.start && row.role !== "integrator" && row.role !== "worker");
@@ -87,7 +59,6 @@
     const s = sentTo(writes, startTo);
     return !!s && (s.code === "no_session" || (s.target.kind === "start" && s.target.fresh));
   });
-  let slotEl: HTMLElement | undefined = $state();
   // what the slot shows under the Terminal: Start, or a needs-you task's Resume
   const onTerminal = $derived(starting || (control === "resume" && !!row?.waits));
   const slotHidden = $derived(terminal && !onTerminal);
@@ -157,84 +128,6 @@
     if (s.target.kind === "prompt" && s.target.agent === agent) prompts++;
     return submit(get, set, write, s.target, s.text, s.callId);
   }
-  // The panel's dialog has one record of its lifetime (life, by lifeStep): its key, its question, the last row read at
-  // it (the panel draws it) and how it ends. Its inputs: each status read, a press from here, a closing action from
-  // here answered done, and the timers of its hold and of a stale status.
-  let life = $state.raw<Life>(noLife(untrack(() => agent)));
-  // closedBy is the last action from here that closes its dialog (closes, on the read it was pressed on): its call id
-  // and the dialog's key. Its done reply is a word on how that dialog ended (closedKey).
-  let closedBy: { callId: string; key: string } | null = null;
-  const closedKey = (settled: Sent[]) =>
-    closedBy && settled.some((d) => d.callId === closedBy?.callId && d.code !== "partial") ? closedBy.key : "";
-  const press = (keys: string[], text?: string, action?: AnswerAction) => {
-    life = lifePressed(life);
-    const t: Target = action ? { kind: "answer", agent, keys: [], action } : { kind: "answer", agent, keys };
-    const id = newId();
-    if (action && closes(life.row?.dialog?.read ?? null, action.name)) closedBy = { callId: id, key: life.key };
-    return submit(get, set, write, t, text ?? "", id);
-  };
-
-  // the dialog's question: the row's, or held a while after it left the row
-  const question = $derived(life.q);
-  // A stale status (its read fails: the row is the last one read) is no word on the dialog: the panel keeps it for
-  // KEPT_MS of the page on view, then gives way to a line that says so, until a status is read again.
-  let visible = $state(typeof document === "undefined" || document.visibilityState !== "hidden");
-  $effect(() => {
-    const onView = () => (visible = document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onView);
-    return () => document.removeEventListener("visibilitychange", onView);
-  });
-  const isStale = $derived(!!stale);
-  $effect(() => {
-    if (!isStale || !visible || untrack(() => life.staleOut)) return;
-    const t = setTimeout(() => (life = lifeStaleOut(life)), KEPT_MS);
-    return () => clearTimeout(t);
-  });
-  const panelShown = $derived(!!row && !!life.key && !!life.row && !life.staleOut);
-  // The panel is keyed by its dialog, so all its state for that dialog ends with it.
-  const panelKey = $derived(life.key);
-  // what the life reads now
-  const lifeRead = (): LifeRead => ({ agent, row, stale: isStale, closed: closedKey(writes.settled), now: Date.now() });
-  // each read
-  $effect.pre(() => {
-    const i = lifeRead();
-    untrack(() => (life = lifeStep(life, i)));
-  });
-  // the hold's end
-  $effect(() => {
-    const until = life.key ? life.until : 0;
-    if (until === 0 || until === Infinity) return;
-    const t = setTimeout(() => (life = lifeExpire(life, lifeRead())), Math.max(0, until - Date.now()));
-    return () => clearTimeout(t);
-  });
-  // left is the status line for a question that left, and the agent and status it was said at: shown until the status
-  // changes (a repeat of the same status, its since a second off, keeps it)
-  let left = $state.raw<{ text: string; agent: string; status: string } | null>(null);
-  // lastQ is the question the panel held at the last read: its agent, id, life key and whether a key went to it from
-  // here (the life's own record ends with the life, before this effect reads it)
-  let lastQ: { agent: string; id: string; key: string; pressed: boolean } | null = null;
-  $effect.pre(() => {
-    const r = row;
-    const q = question;
-    const a = agent;
-    const pressed = life.pressed;
-    untrack(() => {
-      if (lastQ && lastQ.agent !== a) lastQ = null;
-      // the question left the panel: the row is not blocked, or carries another question
-      if (lastQ && q?.id !== lastQ.id && (r?.status !== "blocked" || q)) {
-        const s = sentTo(writes, { kind: "answer", agent: a, keys: [] });
-        // a key or action from here that may still land (its reply then says how it went)
-        const pending = !!s && unresolved(writes, s.target);
-        const word = askedOf(r);
-        const text = leftLine(lastQ.pressed, pending, word?.id === lastQ.id ? word : null, Date.now(),
-          closedKey(writes.settled) === lastQ.key);
-        left = text ? { text, agent: a, status: r?.status ?? "" } : null;
-        lastQ = null;
-      }
-      if (q) lastQ = { agent: a, id: q.id, key: life.key, pressed };
-    });
-  });
-  const leftShown = $derived(left && left.agent === agent && left.status === (row?.status ?? "") ? left.text : "");
 
   const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
@@ -242,8 +135,6 @@
   const shownText = $derived.by(() => {
     if (!shown) return "";
     if (shown.state === "pending") return "sending…";
-    const action = shown.target.kind === "answer" ? shown.target.action : undefined;
-    if (action?.name === "submit" && shown.state === "done" && shown.code !== "partial") return submittedLine(shown.at);
     if (shown.state === "done") return shown.reply || "sent";
     if (shown.target.kind === "start" && shown.code === "stopped") return "The project is stopped: serve starts no agent in it (obor start wakes it).";
     if (shown.state === "indeterminate") {
@@ -258,15 +149,13 @@
     if (!shown) return false;
     const k = targetKey(shown.target);
     const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
-      canInterruptNow(row) ? targetKey(interruptTo) : "", panelShown || life.ended ? answerKey : "", starting ? targetKey(startTo) : ""];
+      canInterruptNow(row) ? targetKey(interruptTo) : "", starting ? targetKey(startTo) : ""];
     return !here.includes(k);
   });
 </script>
 
-<div class="slot" data-control={control || undefined} hidden={slotHidden} bind:this={slotEl}>
-  {#if leftShown && !(shown && (shown.state === "pending" || shown.state === "indeterminate"))}
-    <p class="out" role="status" data-state="left"><span class="otext">{leftShown}</span></p>
-  {:else if shown}
+<div class="slot" data-control={control || undefined} hidden={slotHidden}>
+  {#if shown}
     {@const label = labelled ? targetLabel(shown.target) + ": " : ""}
     {@const bad = shown.state === "refused" || shown.state === "indeterminate"}
     <p class="out" class:bad role={bad ? "alert" : "status"} data-state={shown.state} data-code={shown.code || undefined}>
@@ -279,20 +168,7 @@
     <p class="out" role="status"></p>
   {/if}
 
-  {#if panelShown && life.row}
-    {@const at = life.row}
-    <!-- hidden (under the Terminal) the panel is not mounted: its keys would answer from a panel nobody sees -->
-    {#if !slotHidden}{#key panelKey}
-      <AnswerPanel note={at.note || ""} {rows} {screens} {dialog} read={at.dialog?.read ?? null} digits={!!at.dialog?.digits} text={!!at.dialog?.text}
-        free={at.dialog?.free ?? 0} typed={!!at.dialog?.typed} {press}
-        busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
-        keysIn={() => slotEl?.parentElement} {question} />
-    {/key}{/if}
-  {:else if control === "answer" && life.ended}
-    <!-- the dialog ended on this page's closing action: its blocked row, read before, is stale -->
-  {:else if control === "answer" && life.staleOut}
-    <p class="line card-line" data-tone="wait">{agent}'s status can't be read now: the dialog may have ended. Its screen shows where it is.</p>
-  {:else if control === "prompt" && row}
+  {#if control === "prompt" && row}
     <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
       bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
       placeholder={placeholderOf(row, agent)} option={offered ? "Replace its input line" : ""} bind:on={replace}
@@ -311,7 +187,7 @@
     {/if}
   {:else if control === "answer" && row}
     <p class="line card-line" data-tone="wait">
-      Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it here.{/if}
+      Waiting at a dialog{row.note ? ` (${row.note})` : ""}: answer it in the terminal.{#if !anyVerb(row.can)}{" "}Web control is off: turn web.control on under <a href={href.setup(project)}>Setup → Web</a> to answer it in this page's Terminal.{/if}
     </p>
   {:else if control === "stopped" && row?.role === "integrator"}
     <p class="line card-line">{agent} is stopped: serve starts it for its next job.</p>

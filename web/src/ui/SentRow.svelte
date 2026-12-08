@@ -2,16 +2,16 @@
   // SentRow is one of the owner's sends as History lists it: its time, its verb (and where it was sent from), its
   // outcome, then its text, a long one folded with "Show all" and never scrolling inside, or only its length in bytes
   // (as serve stores it: a fact keeps no text, so no character count) when the text is not kept. An answer is worded
-  // with its keys as the keypad shows them ("answered: ↓ Enter", below it only the free text typed with them, or that
-  // text's length), a start as "started" or "started fresh"; this page's sends and serve's are worded alike.
+  // with its keys, the named ones as arrows and words ("answered: ↓ Enter", below it only the free text typed with them,
+  // or that text's length), a start as "started" or "started fresh"; this page's sends and serve's are worded alike.
   import Rel from "./Rel.svelte";
   import Folded from "./Folded.svelte";
-  import { KEYPAD } from "../lib/console";
   let { verb, text = "", len = 0, outcome = "", at, source = "", call = "", keys = [], fresh = false }: {
     verb: string; text?: string; len?: number; outcome?: string; at: number; source?: string; call?: string;
     keys?: string[]; fresh?: boolean;
   } = $props();
-  const label = (k: string) => KEYPAD.find((p) => p.key === k)?.label ?? k;
+  const KEYS: Record<string, string> = { up: "↑", down: "↓", left: "←", right: "→", tab: "Tab", enter: "Enter", esc: "Esc" };
+  const label = (k: string) => KEYS[k] ?? k;
   const word = $derived(
     verb === "answer" ? (keys.length ? `answered: ${keys.map(label).join(" ")}` : "answered")
     : verb === "start" ? (fresh ? "started fresh" : "started")

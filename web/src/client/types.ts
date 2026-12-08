@@ -691,21 +691,21 @@ export interface AgentRow {
   while_working?: "steers" | "queued" | "unknown";
   dialog?: RowDialog;
   // question: the question the agent's CLI asks, on a stream's status row only, while that poll's screen shows one of
-  // its questions or its last step (lib/question.ts validates and reads it).
+  // its questions or its last step.
   question?: RowQuestion;
   // asked: how the agent's last posted question ended, for 30 s after serve cleared it (serve's, copied).
   asked?: QuestionEnd;
 }
 
-// RowQuestion is a blocked agent's question for the Answer panel: the CLI's call id (the panel's key, and the match
-// for asked) and its questions in the dialog's order.
+// RowQuestion is a blocked agent's question: the CLI's call id (the match for asked) and its questions in the dialog's
+// order.
 export interface RowQuestion {
   id: string;
   questions: RowQuestionItem[];
 }
 
 // RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options and whether several
-// may be chosen (multi; the panel takes the read's).
+// may be chosen (multi).
 export interface RowQuestionItem {
   header: string;
   question: string;
@@ -717,8 +717,7 @@ export interface RowQuestionItem {
 // the stream poll's screen ("" when neither names one); the digit of the free-text choice serve read on that screen
 // (free; 0 or absent: none, and on a list row, which reads no screen) and whether that choice holds text typed in the
 // terminal (typed); and what the owner's answer may send: a digit alone chooses and confirms (digits), text with Enter
-// reaches the free-text choice (text: only where the screen shows one). With no type both are false: the page shows
-// the keypad.
+// reaches the free-text choice (text: only where the screen shows one). With no type both are false.
 export interface RowDialog {
   type: "permission" | "question" | "trust" | "";
   free?: number;
@@ -731,7 +730,7 @@ export interface RowDialog {
   numbered?: DialogRead;
 }
 
-// DialogRead is serve's read of a question dialog for the keys face: its steps in order (its questions, then its last
+// DialogRead is serve's read of a question dialog: its steps in order (its questions, then its last
 // step where it has one), the step shown (1-based; absent: not known), the step's numbered rows, whether the step is a
 // multi-select as the kind's reader reads it (absent: an older serve that does not say), the actions it takes now (each
 // one the answer verb's {action}), those of them that end the dialog now (closing), and the rows that leave the dialog
