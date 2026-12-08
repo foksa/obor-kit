@@ -1,9 +1,0 @@
-{
-  "done": {
-    "state": "done"
-  },
-  "partial": {
-    "state": "partial",
-    "why": "submit stopped: question 1 is still open"
-  }
-}

@@ -18,7 +18,6 @@ import (
 	"strings"
 	"testing"
 
-	"obor/internal/agents"
 	"obor/internal/app/describe"
 	"obor/internal/app/wire"
 	"obor/internal/view"
@@ -98,14 +97,7 @@ var goStructs = map[string]reflect.Type{
 	"Can":              reflect.TypeOf(Can{}),
 	"AgentRow":         reflect.TypeOf(AgentRow{}),
 	"RowDialog":        reflect.TypeOf(RowDialog{}),
-	"DialogRead":       reflect.TypeOf(agents.DialogRead{}),
-	"ReadStep":         reflect.TypeOf(agents.ReadStep{}),
-	"ReadChoice":       reflect.TypeOf(agents.ReadChoice{}),
-	"QuestionRow":      reflect.TypeOf(agents.QuestionRow{}),
-	"RowQuestion":      reflect.TypeOf(RowQuestion{}),
-	"RowQuestionItem":  reflect.TypeOf(RowQuestionItem{}),
 	"Attention":        reflect.TypeOf(Attention{}),
-	"ScreenText":       reflect.TypeOf(ScreenText{}),
 	"Unavailable":      reflect.TypeOf(Unavailable{}),
 	"CtlReq":           reflect.TypeOf(ctlReq{}),
 	"TermMsg":          reflect.TypeOf(termMsg{}),
@@ -271,7 +263,7 @@ func TestTSStringSetsMatchGo(t *testing.T) {
 func TestRefusalTextHasEveryCode(t *testing.T) {
 	t.Parallel()
 	codes := serverCodes(t)
-	for _, anchor := range []string{wire.PromptBlocked, wire.PromptServeDown, wire.Disabled, wire.AnswerNotBlocked,
+	for _, anchor := range []string{wire.PromptBlocked, wire.PromptServeDown, wire.Disabled, wire.PromptNotIdentified,
 		wire.StartNoSession, wire.Indeterminate} {
 		if !slices.Contains(codes, anchor) {
 			t.Fatalf("precondition: the server's codes %v lack %q: the source reader broke", codes, anchor)

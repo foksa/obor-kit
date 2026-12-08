@@ -165,8 +165,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
 |---|---|---|
 | `activity.go` | the agents' own activity as the core reads it: the `AgentActivity` port (transcripts' last write and last turn, child processes under a pane's agent) the watchdogs take as evidence; the reader is the `activity` adapter | `AgentActivity` |
 | `agentstart.go` | the owner's start of a stopped lead or role agent (`obor web`'s Start): the launcher's one start under NoStop, in its pane or one `Loop.PlaceAgent` places, resumed or fresh; fact `owner.start`, and the refusal codes | `App.agentStartCall` |
-| `answer.go` | the owner's answer at an agent's dialog (`obor answer`, `obor web`): keys from a closed set (busy while a walk runs), and a question's text (alone only to a kind with no question reader), behind the port's one read of a blocked pane; the text rule, an action's shape, fact `owner.answer`, and the refusal codes | `App.answerCall` |
-| `answerquestion.go` | the owner's answer to an agent's question dialog: one keys-face action (`obor web`'s `{action}`, `obor answer <agent> <action>`) walked by one engine from the read as it is, with or without a record, one key at a time by `agents.ActionKey`, the screen read after each; done, partial (stored), and the refusals gone, mismatch, busy, no_text, unanswered | `App.answerAction` |
+| `answer.go` | the owner's answer at an agent's dialog (`obor answer`): keys from a closed set (busy while a walk runs), and a question's text (alone only to a kind with no question reader), behind the port's one read of a blocked pane; the text rule, an action's shape, fact `owner.answer`, and the refusal codes | `App.answerCall` |
+| `answerquestion.go` | the owner's answer to an agent's question dialog: one keys-face action (`obor answer <agent> <action>`) walked by one engine from the read as it is, with or without a record, one key at a time by `agents.ActionKey`, the screen read after each; done, partial (stored), and the refusals gone, mismatch, busy, no_text, unanswered | `App.answerAction` |
 | `app.go` | types, options | `Ready` |
 | `block.go` | the merge loop's needs-you as a block on a task's phase | `mtask.block` |
 | `blocked.go` | a blocked agent's toast rule: every agent pane obor resolves that the terminal reports blocked, once per wait | `blockedRule` |
@@ -206,7 +206,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `nightlygreen.go` | the lead's line for a GREEN full check's new or changed non-gating failure | `nightlyGreenRule` |
 | `openwork.go` | whether a role agent has work open, the restore's question before it restarts the agent's pane | `App.OpenWork` |
 | `ownerprompt.go` | the owner's own prompt (`obor prompt`, `obor web`) typed untagged into the lead's, a role agent's or a drive agent's pane, its own refusals' codes, its fact, the lead's owner-wait ended | `App.ownerPromptCall` |
-| `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
+| `ownerwrite.go` | the one admission rule of the owner's writes to an agent (prompt, interrupt, answer, start) from the CLI (`obor answer` among them) and obor web: the call's preamble, the agent's role class, the role table and the web's switch (`wire.Controls`, `wire.WebControls`), and the refusal of the agent as serve resolves its pane | `admit` |
 | `panes.go` | herdr events to projects, each pane's status as serve reads it (an idle or done agent at its kind's dialog on its screen is blocked, read again every 2 s while it lasts) | `App.connect` |
 | `pause.go` | the pause of a model or of all work, the rate-limit evidence | `proj.foldPause` |
 | `preview.go` | `obor merge preview`: whether a lane's work merges cleanly now | `App.mergePreview` |
@@ -464,15 +464,14 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   markdown files git's index tracks in the main checkout, `view.DocCache` per HEAD, index and each doc's file stat, a
   path outside that list or one the index no longer tracks refused; `/api/docsearch`: those files searched for the lines
   holding every word of `q` (`view.DocCache.Search`, at most `view.MaxDocHits`)), the agent-session API (v1; its
-  contract is `docs/design.md` "obor web's agent-session API (v1)"): the reads `/api/v1/meta`, `/api/v1/agents`,
-  `/api/v1/agent/screen` and `/api/v1/agent/stream` (`session.go`: the routes and the reads' refusal codes;
+  contract is `docs/design.md` "obor web's agent-session API (v1)"): the reads `/api/v1/meta`, `/api/v1/agents` and
+  `/api/v1/agent/stream` (`session.go`: the routes and the reads' refusal codes;
   `rows.go`: the agent rows and a stream's status, from `view.LoadRows`'s narrow read — serve's answer, the config and
-  the store's lane rows, no git and no ps; `launch.Styled`'s styled screen read with its text, or the text read for
-  lines over the viewport; SSE polled while a client stays), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`:
+  the store's lane rows, no git and no ps; SSE polled while a client stays), `/api/v1/attention` and `/api/v1/feed/stream` (`feed.go`:
   every project's rows, what needs the owner and each project's newest seq, one stream), and the writes `/api/v1/agent/prompt`,
-  `/api/v1/agent/interrupt`, `/api/v1/agent/answer`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
-  the owner's text typed into an agent's pane, an agent's turn ended, the owner's keys and text at an agent's dialog, a
-  stopped agent started, and the owner's word to a lane worker's task, with serve's refusal codes and their statuses,
+  `/api/v1/agent/interrupt`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
+  the owner's text typed into an agent's pane, an agent's turn ended, a stopped agent started, and the owner's word to a
+  lane worker's task, with serve's refusal codes and their statuses,
   and `indeterminate` (504) for a call its deadline ended unanswered), the terminal view's WebSocket
   `/api/v1/agent/term` (`term.go`: the pane's stream relayed byte for byte, and the page's input under web.control and
   the role table (`wire.WebControls`): text where a row can be prompted, a dialog's keys where it can answer and waits
@@ -482,9 +481,9 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `fitoff.go`: `GET /api/v1/fits` and the state record each obor web leaves, so `obor fit off` finds it), and the
   page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into `internal/web/dist`
   (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build). Loopback or the Mac's
-  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its eight write routes, one table
+  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its seven write routes, one table
   (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of changes and the config
-  revision they were made on, one commit), `POST /api/pause`, the five agent-session writes and
+  revision they were made on, one commit), `POST /api/pause`, the four agent-session writes and
   `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`), taken only from the page's own origin: all but
   the release are requests on the project's app socket (`wire`), where serve writes; the release ends a hold obor web
   keeps in memory.

@@ -3,24 +3,24 @@
 // (view.LoadTask, LoadAgent, LoadSetup, the v1 agent rows' view.LoadRows) and the drill-down pages of
 // view.Detail — plus the page itself: a Svelte app whose source is web/ at the repo's root, built by `make web`
 // into dist/ here, committed and embedded (the Go build needs no Node; TestDistFresh fails when dist/ is older than
-// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention, screen and a stream;
+// web/'s sources). The agent-session reads under /api/v1 (session.go: meta, agents, attention and a stream;
 // feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Loopback, or the Mac's Tailscale address (ListenAddr), no auth: other remote access is an
 // SSH tunnel.
 //
-// Eight verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
+// Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
 // /api/v1/agent/prompt (type the owner's text into an agent's pane), POST /api/v1/agent/interrupt (end an agent's
-// turn), POST /api/v1/agent/answer (keys, and a question's text, into an agent at a dialog), POST /api/v1/agent/start
-// (start a stopped agent) and POST /api/v1/task/resume (the owner's word to a lane worker's task, obor resume's
-// request), and POST /api/v1/fits/release (`obor fit off`: the terminal view's Fits released, fitoff.go). None but the
-// release writes anything itself: each is a request to the project's serve (its app socket), the one writer; serve not
-// running is 503. The release ends a hold this obor web keeps in memory. Every other route is
-// GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback name on
-// any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), one of Server.Hosts, or the
-// listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing (403). A POST is taken only on those eight routes and only when its Origin is the
-// page's own origin and its Content-Type application/json (403 otherwise): a page on another origin cannot send one.
+// turn), POST /api/v1/agent/start (start a stopped agent) and POST /api/v1/task/resume (the owner's word to a lane
+// worker's task, obor resume's request), and POST /api/v1/fits/release (`obor fit off`: the terminal view's Fits
+// released, fitoff.go). None but the release writes anything itself: each is a request to the project's serve (its app
+// socket), the one writer; serve not running is 503. The release ends a hold this obor web keeps in memory. Every other
+// route is GET or HEAD only (405). Every request, on every route, must arrive under one of obor web's names — a loopback
+// name on any port (localhost, 127.0.0.1, ::1: the page itself, an SSH tunnel on any local port), one of Server.Hosts,
+// or the listen address itself (Server.Listen: the Mac's Tailscale IP and port) — so a DNS rebinding page reads nothing
+// (403). A POST is taken only on those seven routes and only when its Origin is the page's own origin and its
+// Content-Type application/json (403 otherwise): a page on another origin cannot send one.
 package web
 
 import (
@@ -52,7 +52,6 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/config"
 	"obor/internal/help"
-	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/store"
 	"obor/internal/terminal"
@@ -105,13 +104,9 @@ type Server struct {
 	// Docs is each project's doc list, cached per HEAD, git index and each doc's file stat (zero value: real git), for
 	// /api/docs, /api/doc and /api/docsearch.
 	Docs view.DocCache
-	// Screen is one agent's screen read at lines: styled asks for the terminal's styled form (the stream's read), false
-	// for its plain text read (the screen route's, over the viewport), with launch's typed refusals (default: none;
-	// cmd/obor wires both reads through the project's terminal): /api/v1/agent/screen and the stream's screen.
-	Screen func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error)
 	// Term opens an agent's pane for the terminal view (/api/v1/agent/term): its raw stream, bound to ctx, and the
-	// control that types into it, with the screen read's refusals (nil: the route answers unreadable; cmd/obor wires it
-	// through the project's terminal).
+	// control that types into it, with launch's refusals (nil: the route answers unreadable; cmd/obor wires it through
+	// the project's terminal).
 	Term func(ctx context.Context, root, agent string) (TermPane, error)
 	// StreamPoll is how often /api/v1/agent/stream polls its reads (0: 1s).
 	StreamPoll time.Duration
@@ -128,8 +123,6 @@ type Server struct {
 	fits fitBoard
 	recs recorded
 
-	answered answerNudge // the agent streams' read at once after an answer this server took (answerNudge)
-	walks    walkMark    // the agents a keys-face walk this server sent holds: their terminals take no typed bytes
 	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
 	pingEvery, pongWait time.Duration
 	// writeWait bounds each of the terminal socket's frame writes (0: wsWriteWait): a test shortens it.
@@ -140,24 +133,20 @@ type Server struct {
 var errServeDown = errors.New("obor serve is not running")
 
 // callWait bounds a POST's request to serve: 12 s; an owner prompt's own deadline, above every terminal's send bound;
-// a start's wire.StartDeadline, the deadline wire gives the call too (past serve's own minute on a request's effect);
-// an answer's past wire.AnswerWalkBound, so an action's walk that runs to its bound still answers (and under the
-// socket's own 15 s for the verb).
+// a start's wire.StartDeadline, the deadline wire gives the call too (past serve's own minute on a request's effect).
 func callWait(c wire.Req) time.Duration {
 	switch c.(type) {
 	case *wire.OwnerPromptReq:
 		return terminal.OwnerPromptDeadline()
 	case *wire.AgentStartReq:
 		return wire.StartDeadline
-	case *wire.AnswerReq:
-		return wire.AnswerWalkBound + 3*time.Second
 	}
 	return 12 * time.Second
 }
 
 // Handler is the page and the API: /api/projects, /api/view, /api/setup, /api/task, /api/tasks, /api/agent, /api/job,
 // /api/cursor, /api/help, /api/docs, /api/doc and /api/docsearch, the agent-session reads /api/v1/meta,
-// /api/v1/agents, /api/v1/attention, /api/v1/agent/screen, /api/v1/agent/stream and
+// /api/v1/agents, /api/v1/attention, /api/v1/agent/stream and
 // /api/v1/feed/stream, the terminal view's WebSocket /api/v1/agent/term (term.go), the Fits' list /api/v1/fits
 // (fitoff.go), the write routes (writeRoutes), and the page for every other path ("/" plus the hash routes the
 // page itself reads).
@@ -178,7 +167,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/meta", s.metaAPI)
 	mux.HandleFunc("/api/v1/agents", s.agentsAPI)
 	mux.HandleFunc("/api/v1/attention", s.attentionAPI)
-	mux.HandleFunc("/api/v1/agent/screen", s.screenAPI)
 	mux.HandleFunc(streamPath, s.streamAPI)
 	mux.HandleFunc(feedStreamPath, s.feedStreamAPI)
 	mux.HandleFunc(termPath, s.termAPI)
@@ -206,7 +194,6 @@ var writeRoutes = []writeRoute{
 	{"/api/pause", (*Server).pauseAPI},
 	{"/api/v1/agent/prompt", v1Write(promptReq)},
 	{"/api/v1/agent/interrupt", v1Write(interruptReq)},
-	{"/api/v1/agent/answer", v1Write(answerReq)},
 	{"/api/v1/agent/start", v1Write(startReq)},
 	{"/api/v1/task/resume", v1Write(resumeReq)},
 	{FitsReleasePath, (*Server).fitsReleaseAPI},

@@ -144,10 +144,10 @@ export interface AgentStatus {
   // holds it in memory), only while status is blocked.
   question?: Question;
   // QuestionShown: with question, a screen read of serve's showed one of its question steps (not the dialog's last
-  // step) while the pane is blocked this time (the row takes the question at the last step on that alone).
+  // step) while the pane is blocked this time.
   question_shown?: boolean;
   // QuestionAnswered: with question, serve's record of each question's answer in its order (null: none), kept only for
-  // a kind whose tab row marks no step answered (OpenCode, agy); the row's dialog.read already carries it.
+  // a kind whose tab row marks no step answered (OpenCode, agy).
   question_answered?: (boolean | null)[];
   // Asked is how the agent's last posted question ended, for 30 s after serve cleared it.
   asked?: QuestionEnd;
@@ -662,7 +662,7 @@ export interface Can {
   prompt: boolean;
   interrupt: boolean;
   resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
-  answer: boolean; // keys at a dialog (/api/v1/agent/answer; a worker's are keys only), while web.control is on
+  answer: boolean; // its dialog's keys (a worker's are keys only), while web.control is on
   start: boolean; // the lead's or a role agent's start while stopped (/api/v1/agent/start), while web.control is on
 }
 
@@ -672,8 +672,8 @@ export interface Can {
 // its verbs, the longest prompt in bytes its terminal types whole when it can be prompted (absent: no prompt, or none
 // known), and what its kind leaves in the input after an interrupt (after_interrupt) and what it does with a prompt
 // typed while it works (while_working: set on a row that can be prompted; the slot offers "replace the input" only for
-// "restores" and tells what a typed prompt will do from "steers", "queued" and "unknown"), and the dialog it waits at
-// (set only while its status is blocked).
+// "restores" and tells what a typed prompt will do from "steers", "queued" and "unknown"), and the type of dialog it
+// waits at (set only while its status is blocked).
 export interface AgentRow {
   project?: string;
   name: string;
@@ -690,98 +690,13 @@ export interface AgentRow {
   after_interrupt?: "empty" | "restores" | "unknown";
   while_working?: "steers" | "queued" | "unknown";
   dialog?: RowDialog;
-  // question: the question the agent's CLI asks, on a stream's status row only, while that poll's screen shows one of
-  // its questions or its last step.
-  question?: RowQuestion;
   // asked: how the agent's last posted question ended, for 30 s after serve cleared it (serve's, copied).
   asked?: QuestionEnd;
 }
 
-// RowQuestion is a blocked agent's question: the CLI's call id (the match for asked) and its questions in the dialog's
-// order.
-export interface RowQuestion {
-  id: string;
-  questions: RowQuestionItem[];
-}
-
-// RowQuestionItem is one question of a RowQuestion: its header ("" for agy), its text, its options and whether several
-// may be chosen (multi).
-export interface RowQuestionItem {
-  header: string;
-  question: string;
-  options: QuestionOption[];
-  multi: boolean;
-}
-
-// RowDialog is a blocked agent's dialog: its type as the terminal's note names it, else as the kind's rule finds it on
-// the stream poll's screen ("" when neither names one); the digit of the free-text choice serve read on that screen
-// (free; 0 or absent: none, and on a list row, which reads no screen) and whether that choice holds text typed in the
-// terminal (typed); and what the owner's answer may send: a digit alone chooses and confirms (digits), text with Enter
-// reaches the free-text choice (text: only where the screen shows one). With no type both are false.
+// RowDialog is a blocked agent's dialog: its type as the terminal's note names it ("" when the note names none).
 export interface RowDialog {
   type: "permission" | "question" | "trust" | "";
-  free?: number;
-  typed?: boolean;
-  digits: boolean;
-  text: boolean;
-  read?: DialogRead; // a question dialog its kind's reader reads, on a stream's status row; absent: no reader (Codex)
-  // with no read, while the dialog takes a digit (Codex's question, a permission or trust dialog), on a stream's status
-  // row: its numbered choices as the screen draws them (digit, label, second line, the free row, the cursor), no actions
-  numbered?: DialogRead;
-}
-
-// DialogRead is serve's read of a question dialog: its steps in order (its questions, then its last
-// step where it has one), the step shown (1-based; absent: not known), the step's numbered rows, whether the step is a
-// multi-select as the kind's reader reads it (absent: an older serve that does not say), the actions it takes now (each
-// one the answer verb's {action}), those of them that end the dialog now (closing), and the rows that leave the dialog
-// (pressed as their digit); the digit of the choice the terminal's cursor is on (cursor; absent: not told), the shown
-// step's question text (the posted one's while the read shows it, else the frame's title), whether the read is the
-// dialog's last step (review), the free row's own text (typed) and whether its box is open (open).
-export interface DialogRead {
-  steps?: ReadStep[];
-  step?: number;
-  choices?: ReadChoice[];
-  multi?: boolean;
-  actions?: ReadAction[];
-  closing?: ReadAction[];
-  exits?: QuestionRow[];
-  cursor?: number;
-  question?: string;
-  review?: boolean;
-  typed?: string;
-  open?: boolean;
-}
-
-// ReadAction is one action of the answer verb's {action} that a DialogRead may offer.
-export type ReadAction = "choose" | "text" | "next" | "back" | "submit" | "go";
-
-// ReadStep is one step of a DialogRead: its label ("": none known) and whether it has an answer as far as the screen tells
-// (absent: it does not tell).
-export interface ReadStep {
-  label: string;
-  answered?: boolean;
-}
-
-// ReadChoice is one numbered row of a DialogRead: its digit, its label (the posted question's while serve holds it),
-// whether it is ticked, whether it is the free row, and its screen row (the highlight's place); the posted option's
-// description while the read shows its question, and the indented rows the screen draws under it (second: a numbered
-// read's).
-export interface ReadChoice {
-  digit: number;
-  label: string;
-  ticked?: boolean;
-  free?: boolean;
-  row?: number;
-  description?: string;
-  second?: string;
-}
-
-// QuestionRow is one numbered row as the reader read it: its digit, its label, whether it is ticked and its screen row.
-export interface QuestionRow {
-  digit: number;
-  label: string;
-  ticked?: boolean;
-  row?: number;
 }
 
 // Attention is one item of /api/v1/attention and the feed's attention event: its project, its kind (needs_you: serve's
@@ -799,16 +714,7 @@ export interface Attention {
   url: string;
 }
 
-// ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines as text, and the
-// styled form they were read from (empty when the terminal gives none) with its format (ansi, vt or text).
-export interface ScreenText {
-  agent: string;
-  text: string;
-  styled: string;
-  format: string;
-}
-
-// Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why;
+// Unavailable is a stream's unavailable event: the read (status) that failed now, its code and why;
 // the list feed's event also names the project whose read failed. It makes that read's shown value stale until its own
 // event arrives.
 export interface Unavailable {

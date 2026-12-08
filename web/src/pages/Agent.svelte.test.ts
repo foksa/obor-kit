@@ -181,7 +181,7 @@ describe("the agent console", () => {
   test.each([
     ["a working lead (its prompt box)", lead({ prompt: true, interrupt: true }, "working"), "prompt"],
     ["a working worker on its task (no wait on the owner)", workerOn("T-01"), "resume"],
-    ["a lead at a dialog (its line)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } }, "answer"],
+    ["a lead at a dialog (its line)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const } }, "answer"],
   ] as [string, AgentRow, string][])("under the Terminal %s shows no slot", async (_, row, control) => {
     web(row, { detail: detail({ agent: row.name }) });
     const { target, props } = await render(row.name);

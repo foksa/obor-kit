@@ -37,9 +37,7 @@ package web
 // press) and only while serve's status says it is blocked; the integrator takes a dialog's key too (its answer, the
 // role table) and no text. The PageUp/PageDown a scroll sends the program are input that is no dialog key: only a row
 // that can be prompted takes them. The wheel is viewing (it scrolls, it cannot press anything), so every row takes it
-// while web.control is on. While a keys-face walk this obor web sent holds the agent (walkMark) input is refused, not
-// queued: "the page is answering"; viewing, the wheel's reports included, is not held. A dialog key typed alone wakes
-// the agent's streams (answerNudge), at most once per 250 ms, so the keys face reads the step it moved to.
+// while web.control is on.
 //
 // Scroll: the terminal owns scrolling. The page's text message {"type":"scroll","lines":n} (a wheel or a drag: n < 0
 // back, n > 0 toward the bottom) scrolls the pane in the terminal (TermPane.Scroll, port.PaneScroller), for every
@@ -62,7 +60,7 @@ package web
 // sends the wheel so while the program takes the mouse, the scroll message otherwise) goes to the pane through the
 // terminal (TermPane.Mouse, port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a
 // motion where it asked for motion) and nothing elsewhere. A press, a release and a drag are input under the role
-// rule (a click is a dialog's key); a wheel is viewing, taken by every row and not held by a keys-face walk. Input
+// rule (a click is a dialog's key); a wheel is viewing, taken by every row. Input
 // takes the scroll's path from there: gathered with the scroll messages and carried out by the same goroutine, in
 // order, a motion that follows a motion replacing it (termScrolls). The mode the server sends at the upgrade, after
 // each mouse message, and on its own when a decision for any message reads another answer than the mode last sent (a
@@ -101,6 +99,7 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
+	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/terminal"
 )
@@ -250,7 +249,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// which mouse reports the view takes, for the page's first click (after the Fit message): a press's decision now
-		told = s.decideInput(ctx, role, p.Root, cfg, inputMsg{kind: inputButton, pageOn: true}).press == pressYes
+		told = s.decideInput(ctx, role, cfg, inputMsg{kind: inputButton, pageOn: true}).press == pressYes
 		c.scrolls.readMouse(told)
 	}
 	go func() {
@@ -260,7 +259,6 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			b, _ := json.Marshal(termMsg{Type: "error", Error: err.Error()})
 			_ = ws.write(wsText, b)
 		}
-		var nudged time.Time
 		for {
 			op, msg, err := ws.read()
 			if err != nil {
@@ -310,7 +308,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			default:
 				m.ss, over = in.take(msg)
 			}
-			d := s.decideInput(ctx, role, p.Root, cfg, m)
+			d := s.decideInput(ctx, role, cfg, m)
 			may := told // the mode the view takes now: the decision's, where it read one
 			if d.press != pressUnread {
 				may = d.press == pressYes
@@ -343,10 +341,6 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 					err = errors.New(d.why)
 				} else if err = in.typeAll(ctx, m.ss, pasteLimit(cfg)); err == nil {
 					err = over
-					if dialogKeyAlone(m.ss) && time.Since(nudged) >= termNudgeEvery {
-						s.answered.nudge(p.Root, agent)
-						nudged = time.Now()
-					}
 				}
 				if err != nil {
 					refuse(err)
@@ -781,6 +775,19 @@ func (s *Server) termOpen(ctx context.Context, name, agent string) (project.Proj
 	return p, tp, nil
 }
 
+// screenCode is the v1 code of a launch read's refusal: launch.ErrUnknownAgent is no_agent, its ErrNoPane
+// not_identified, and anything else (the terminal, a config that does not load) unreadable.
+func screenCode(err error) string {
+	switch {
+	case errors.Is(err, launch.ErrUnknownAgent):
+		return wire.PromptNoAgent
+	case errors.Is(err, launch.ErrNoPane):
+		return wire.PromptNotIdentified
+	default:
+		return codeUnreadable
+	}
+}
+
 // termPing is the socket's keepalive: a ping every termPingEvery, closed on no pong within termPongWait (a test's
 // Server sets shorter ones).
 func (s *Server) termPing() (every, wait time.Duration) {
@@ -793,12 +800,6 @@ func (s *Server) termPing() (every, wait time.Duration) {
 	}
 	return every, wait
 }
-
-// termNudgeEvery is how often a dialog key typed in the terminal wakes the agent's streams, at most.
-const termNudgeEvery = 250 * time.Millisecond
-
-// walkHeld is the refusal of input while a keys-face walk of this obor web holds the agent (walkMark).
-const walkHeld = "the page is answering"
 
 // pageOff is why a press, a release or a drag the page sent while it believed the program took no mouse from this
 // view goes nowhere: the page began its own selection (or a tap) with it, so it never reaches the program; the page is
@@ -850,21 +851,20 @@ type inputDecision struct {
 	press pressRead
 }
 
-// decideInput is the one input decision (the role table, N21) on the input message m to the connection's agent in the
-// project at root. It decides from the class kept at the upgrade (role), cfg's web.control (read with the message), the
-// agent's status read now for this decision where the class's rule depends on it (a dialog key, a press, a release or
-// a drag to a worker or the integrator; never for the lead, a role or a drive agent, nor for a text, a scroll or a
-// wheel, which the rule answers without it), this obor web's walk mark, and for a press, a release or a drag the mode
-// the page believed. No status is kept between decisions.
+// decideInput is the one input decision (the role table, N21) on the input message m to the connection's agent. It
+// decides from the class kept at the upgrade (role), cfg's web.control (read with the message), the agent's status read
+// now for this decision where the class's rule depends on it (a dialog key, a press, a release or a drag to a worker or
+// the integrator; never for the lead, a role or a drive agent, nor for a text, a scroll or a wheel, which the rule
+// answers without it), and for a press, a release or a drag the mode the page believed. No status is kept between
+// decisions.
 //
 // web.control off: every input refused (a press, a release or a drag answered with the mode off), a scroll only where
 // the terminal scrolls its own scrollback. On: the wheel is viewing, every row takes it; a text, a paste, a new line
 // and a scroll into the program only a row that can be prompted (mayType, mayTake); a dialog's key, a press, a release
-// and a drag a row that can be prompted, or one that answers while its status is blocked; a walk holding the agent
-// refuses input; and a press, a release or a drag the page sent under the mode off never reaches the program: it is
-// answered with the mode, so the page's next press goes by it. A class or status that could not be read refuses
-// (unread): nothing is guessed.
-func (s *Server) decideInput(ctx context.Context, role *termRole, root string, cfg *config.Config, m inputMsg) inputDecision {
+// and a drag a row that can be prompted, or one that answers while its status is blocked; and a press, a release or a
+// drag the page sent under the mode off never reaches the program: it is answered with the mode, so the page's next
+// press goes by it. A class or status that could not be read refuses (unread): nothing is guessed.
+func (s *Server) decideInput(ctx context.Context, role *termRole, cfg *config.Config, m inputMsg) inputDecision {
 	if !cfg.WebControlOn() {
 		d := inputDecision{act: actRefuse, why: controlOff, press: pressNo}
 		switch m.kind {
@@ -890,11 +890,10 @@ func (s *Server) decideInput(ctx context.Context, role *termRole, root string, c
 			return unread(m.kind, why)
 		}
 	}
-	held := s.walks.held(root, role.agent)
 	d := inputDecision{press: pressUnread}
 	if !byStatus || answer {
 		d.press = pressNo
-		if heldOr(mayTake(row, true), held) == "" {
+		if mayTake(row, true) == "" {
 			d.press = pressYes
 		}
 	}
@@ -902,13 +901,13 @@ func (s *Server) decideInput(ctx context.Context, role *termRole, root string, c
 	case inputWheel:
 		return d
 	case inputScroll:
-		d.why = heldOr(mayTake(row, false), held)
+		d.why = mayTake(row, false)
 		d.rule = port.ScrollRule{Control: true, Input: d.why == ""}
 		return d
 	case inputTyped:
-		d.why = heldOr(mayType(row, m.ss), held)
+		d.why = mayType(row, m.ss)
 	case inputButton:
-		if d.why = heldOr(mayTake(row, true), held); d.why == "" && !m.pageOn {
+		if d.why = mayTake(row, true); d.why == "" && !m.pageOn {
 			d.why = pageOff
 		}
 	}
@@ -920,14 +919,6 @@ func (s *Server) decideInput(ctx context.Context, role *termRole, root string, c
 		d.act = actRefuse
 	}
 	return d
-}
-
-// heldOr is the rule's line why, or walkHeld where the rule takes the input and a walk holds the agent.
-func heldOr(why string, held bool) string {
-	if why == "" && held {
-		return walkHeld
-	}
-	return why
 }
 
 // unread is the decision on an input of kind when the agent's class or status could not be read (why): no input goes,
@@ -1041,12 +1032,6 @@ func dialogKeys(s stroke) bool {
 		}
 	}
 	return true
-}
-
-// dialogKeyAlone: ss is one dialog key typed alone (Enter, Esc, Tab, Space, a digit, an arrow), a key that may move a
-// dialog the keys face shows.
-func dialogKeyAlone(ss []stroke) bool {
-	return len(ss) == 1 && len(ss[0].Keys) == 1 && dialogKeys(ss[0])
 }
 
 // pasteStart and pasteEnd frame a bracketed paste: what a terminal emulator sends for a paste while the program in the

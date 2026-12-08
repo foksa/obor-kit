@@ -15,15 +15,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 	"obor/internal/config"
-	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/roles"
 	"obor/internal/terminal"
@@ -209,10 +206,8 @@ func TestAgentRowKindFacts(t *testing.T) {
 	}
 }
 
-// TestAgentRowDialog: a blocked row carries its dialog by serve's answer rule: a question note on a list row (which reads
-// no screen, so it shows no free-text choice) is a question that takes a digit and no text, the lead's and a lane
-// worker's alike; a blocked row with no note (herdr) and no screen read has no type and takes neither (the
-// page shows the keypad); a row that is not blocked has no dialog in its JSON.
+// TestAgentRowDialog: a blocked row carries its dialog's type as the terminal's note names it, the lead's and a lane
+// worker's alike; a blocked row with no note (herdr) has no type; a row that is not blocked has no dialog in its JSON.
 func TestAgentRowDialog(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -222,18 +217,14 @@ func TestAgentRowDialog(t *testing.T) {
 	if lead == "" || worker == "" {
 		t.Fatal("precondition: the config names a lead and L-01's worker")
 	}
-	k, ok := cfg.Kind("claude")
-	if q := k.Caps().Dialog.Question; !ok || !q.Digits || !q.Text {
-		t.Fatalf("precondition: Claude's question dialog takes a digit and a text: %+v (kind known %v)", q, ok)
-	}
 	const question = "question: answer: Which colour?"
 	for _, c := range []struct {
 		name, note string
 		v          func(status, note string) view.Project
 		want       RowDialog
 	}{
-		{"the lead, question note", question, leadAt(lead), RowDialog{Type: "question", Digits: true}},
-		{"a worker, question note", question, workerAt(worker), RowDialog{Type: "question", Digits: true}},
+		{"the lead, question note", question, leadAt(lead), RowDialog{Type: "question"}},
+		{"a worker, question note", question, workerAt(worker), RowDialog{Type: "question"}},
 		{"the lead, no note", "", leadAt(lead), RowDialog{}},
 	} {
 		rows := agentRows(view.Rows{Project: c.v("blocked", c.note), Config: cfg}, time.Now().Unix())
@@ -254,395 +245,8 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 }
 
-// withoutRead is d without its keys-face reads (RowDialog.Read, RowDialog.Numbered): the fields a dialog's type and
-// free-text choice set.
-func withoutRead(d RowDialog) RowDialog {
-	d.Read, d.Numbered = nil, nil
-	return d
-}
-
-// dialogFrames is Claude's herdr screens at a question and at a permission dialog, by type, and the dialog each is
-// as a stream's status row of the lead carries it (no bare text: Claude reads its question, whose own answer goes as
-// the text action).
-func dialogFrames(t *testing.T) (frames map[string]string, want map[string]RowDialog) {
-	t.Helper()
-	frames = map[string]string{}
-	for typ, file := range map[string]string{"question": "claude-herdr-question.txt", "permission": "claude-herdr-permission.txt"} {
-		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "dialogs", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		frames[typ] = string(b)
-	}
-	return frames, map[string]RowDialog{"question": {Type: "question", Free: 4, Digits: true},
-		"permission": {Type: "permission", Digits: true}}
-}
-
-// TestStreamDialogFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr) takes the
-// dialog's type from the poll's own screen read: the terminal's frames alternate between a question and a permission
-// dialog, and each poll's status names the dialog of the screen event that follows it (one frame), the question's with
-// the keys face's read of that frame (dialog.read) and the permission's with none but its numbered choices from that
-// frame (dialog.numbered: the four choices, the cursor's glyph on the first), with a single terminal read per poll.
-func TestStreamDialogFromThePollsScreen(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	lead := p.Cfg().AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	frames, want := dialogFrames(t)
-	order := []string{"question", "permission"}
-	v := leadAt(lead)("blocked", "")
-	v.Serve = view.Serve{Up: true, Project: true}
-	rows := rowsOf(p, v)
-	var reads, screens atomic.Int64
-	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-		StreamPoll: 20 * time.Millisecond,
-		Rows: func(ctx context.Context, root string) (view.Rows, error) {
-			reads.Add(1)
-			return rows(ctx, root)
-		},
-		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
-			n := screens.Add(1)
-			return launch.Screen{Text: frames[order[(n-1)%2]], Format: port.FormatText}, nil
-		}}
-	ch := streamEvents(t, s, lead)
-	for poll := range 4 {
-		st := nextEvent(t, ch, 3*time.Second)
-		sc := nextEvent(t, ch, 3*time.Second)
-		if st.name != "status" || sc.name != "screen" {
-			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
-		}
-		row, text := statusRow(t, st), screenText(t, sc).Text
-		if row.Dialog == nil || frames[row.Dialog.Type] != text || withoutRead(*row.Dialog) != want[row.Dialog.Type] {
-			t.Errorf("poll %d: status dialog %+v, want the dialog of the screen sent after it (%q first)", poll,
-				row.Dialog, strings.SplitN(strings.TrimSpace(text), "\n", 2)[0])
-			continue
-		}
-		// the question's read from the same frame (choose and the lead's own answer among its actions); none at the
-		// permission dialog, which has no reader
-		switch read := row.Dialog.Read; {
-		case row.Dialog.Type == "question" && (read == nil || !slices.Contains(read.Actions, agents.ActionChoose) ||
-			!slices.Contains(read.Actions, agents.ActionText) || len(read.Choices) == 0):
-			t.Errorf("poll %d: the question's read %+v, want its choices with choose and text offered", poll, read)
-		case row.Dialog.Type == "permission" && read != nil:
-			t.Errorf("poll %d: the permission dialog's read %+v, want none", poll, read)
-		case row.Dialog.Type == "question" && row.Dialog.Numbered != nil:
-			t.Errorf("poll %d: the question's numbered read %+v, want none beside its read", poll, row.Dialog.Numbered)
-		}
-		if n := row.Dialog.Numbered; row.Dialog.Type == "permission" &&
-			(n == nil || len(n.Choices) != 4 || n.Choices[0].Label != "Yes" || n.Cursor != 1 || len(n.Actions) != 0) {
-			t.Errorf("poll %d: the permission dialog's numbered read %+v, want its four choices, Yes first, the cursor on "+
-				"1, no actions", poll, n)
-		}
-	}
-	// Each poll reads the rows before the screen, and the start's rows read has no screen: one terminal read a poll is
-	// at most one read fewer than the rows reads.
-	n := screens.Load()
-	if r := reads.Load(); n < 4 || n > r-1 {
-		t.Errorf("%d screen reads over %d rows reads (the start's included), want one per poll", n, r)
-	}
-}
-
-// TestStreamQuestionFromThePollsScreen: a stream of the lead's Claude row blocked with no note (herdr), whose question
-// serve holds (the probe's two questions), carries it from each poll's own screen read: the terminal's frames
-// alternate between the first question open and the multi-select tab after the colour was chosen, and each poll's
-// status has the question (its id and its questions: header, text, options, multi; no start, no own) on both; the
-// list row of the same read has none.
-func TestStreamQuestionFromThePollsScreen(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	lead := p.Cfg().AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	captures := filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
-	frames := []string{}
-	for _, file := range []string{"claude-keys-0-open.txt", "claude-keys-1-2.txt"} {
-		b, err := os.ReadFile(filepath.Join(captures, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		frames = append(frames, string(b))
-	}
-	held := &wire.Question{ID: "toolu_01", Questions: []wire.QuestionItem{
-		{Header: "Colour", Question: "Which colour do you prefer?",
-			Options: []wire.QuestionOption{{Label: "Red", Description: "Red"}, {Label: "Green", Description: "Green"}, {Label: "Blue", Description: "Blue"}}},
-		{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
-			Options: []wire.QuestionOption{{Label: "Apple", Description: "Apple"}, {Label: "Banana", Description: "Banana"}, {Label: "Cherry", Description: "Cherry"}}},
-	}}
-	want := &RowQuestion{ID: "toolu_01", Questions: []RowQuestionItem{
-		{Header: "Colour", Question: held.Questions[0].Question, Options: held.Questions[0].Options},
-		{Header: "Fruits", Question: held.Questions[1].Question, Options: held.Questions[1].Options, Multi: true},
-	}}
-	v := leadAt(lead)("blocked", "")
-	v.Agents[0].Question = held
-	v.Serve = view.Serve{Up: true, Project: true}
-	rows := rowsOf(p, v)
-	read, err := rows(context.Background(), p.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if list := agentRows(read, time.Now().Unix()); len(list) != 1 || list[0].Question != nil {
-		t.Fatalf("list rows %+v, want the lead's with no question (no screen read)", list)
-	}
-	var screens atomic.Int64
-	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-		StreamPoll: 20 * time.Millisecond, Rows: rows,
-		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
-			n := screens.Add(1)
-			return launch.Screen{Text: frames[(n-1)%2], Format: port.FormatText}, nil
-		}}
-	ch := streamEvents(t, s, lead)
-	seen := map[bool]bool{}
-	for poll := range 4 {
-		st := nextEvent(t, ch, 3*time.Second)
-		sc := nextEvent(t, ch, 3*time.Second)
-		if st.name != "status" || sc.name != "screen" {
-			t.Fatalf("poll %d: events %s, %s; want a status, then a screen", poll, st.name, sc.name)
-		}
-		row, first := statusRow(t, st), screenText(t, sc).Text == frames[0]
-		seen[first] = true
-		if !reflect.DeepEqual(row.Question, want) {
-			t.Errorf("poll %d (first frame %v): status question %+v, want %+v", poll, first, row.Question, want)
-		}
-		var raw struct {
-			Question struct {
-				Questions []map[string]any `json:"questions"`
-			} `json:"question"`
-		}
-		var keys struct {
-			Question map[string]any `json:"question"`
-		}
-		if json.Unmarshal(st.data, &raw) != nil || json.Unmarshal(st.data, &keys) != nil {
-			t.Fatalf("poll %d: status data %s", poll, st.data)
-		}
-		if got := jsonKeys(keys.Question); !slices.Equal(got, []string{"id", "questions"}) {
-			t.Errorf("poll %d: the question's keys %v, want id and questions (no start)", poll, got)
-		}
-		for i, item := range raw.Question.Questions {
-			if got := jsonKeys(item); !slices.Equal(got, []string{"header", "multi", "options", "question"}) {
-				t.Errorf("poll %d: question %d's keys %v, want header, multi, options, question (no own)", poll, i+1, got)
-			}
-		}
-	}
-	if !seen[true] || !seen[false] {
-		t.Errorf("frames seen %v, want both", seen)
-	}
-}
-
-// TestQuestionOfPerCapture: the row of the lead's blocked Claude pane carries the question serve holds while the
-// screen (Claude's probe captures) shows one of its questions or its last step: the first question untouched, a tick,
-// an own text typed, a question answered in the terminal (its tab's `☒`, the next question shown) and the Review step
-// alike. The Review step carries it only when its lines name the record's question texts (Claude's) or serve proved one
-// of its question steps on the screen in this blocked spell (OpenCode's Submit page lists no texts). Another dialog on
-// the screen (a permission), a stale record (the screen shows another question), Claude's Review of another record's
-// texts, OpenCode's Submit page with no proof, no record, a pane not blocked and a failed screen read carry none.
-func TestQuestionOfPerCapture(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg := p.Cfg()
-	lead := cfg.AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	frame := func(dir, file string) string {
-		b, err := os.ReadFile(filepath.Join("..", "..", dir, file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	capture := func(file string) string {
-		return frame(filepath.Join("tests", "conformance", "testdata", "question"), file)
-	}
-	colour := wire.QuestionItem{Header: "Colour", Question: "Which colour do you prefer?",
-		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}
-	fruits := wire.QuestionItem{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
-		Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}
-	both := &wire.Question{ID: "toolu_keys", Questions: []wire.QuestionItem{colour, fruits}}
-	one := &wire.Question{ID: "toolu_one", Questions: []wire.QuestionItem{colour}}
-	multi := &wire.Question{ID: "toolu_multi", Questions: []wire.QuestionItem{fruits}}
-	tea := wire.QuestionItem{Header: "Tea", Question: "Which tea do you drink?",
-		Options: []wire.QuestionOption{{Label: "Green"}, {Label: "Black"}}}
-	herbs := wire.QuestionItem{Header: "Herbs", Question: "Which herbs do you grow?", Multi: true,
-		Options: []wire.QuestionOption{{Label: "Mint"}, {Label: "Sage"}}}
-	other := &wire.Question{ID: "toolu_other", Questions: []wire.QuestionItem{tea, herbs}}
-	failed := errors.New("no screen")
-	for _, c := range []struct {
-		name, status, screen string
-		held                 *wire.Question
-		kind                 string // the pane's kind ("": claude)
-		proven               bool   // serve's QuestionShown
-		err                  error  // the screen read's
-		want                 bool
-	}{
-		{"at its start", "blocked", capture("claude-keys-0-open.txt"), both, "", false, nil, true},
-		{"a tick", "blocked", capture("claude-multione-1-1.txt"), multi, "", false, nil, true},
-		{"an own text typed", "blocked", capture("claude-digitone-1-text.txt"), one, "", false, nil, true},
-		{"a question answered (☒), the next shown", "blocked", capture("claude-keys-1-2.txt"), both, "", false, nil, true},
-		{"its last step", "blocked", capture("claude-keys-6-enter.txt"), both, "", false, nil, true},
-		{"another record's last step", "blocked", capture("claude-keys-6-enter.txt"), other, "", false, nil, false},
-		{"OpenCode's last step, proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", true, nil, true},
-		{"OpenCode's last step, not proven", "blocked", capture("opencode-keys-7-tab.txt"), both, "opencode", false, nil,
-			false},
-		{"another dialog", "blocked", frame(filepath.Join("web", "src", "lib", "testdata", "dialogs"),
-			"claude-herdr-permission.txt"), both, "", false, nil, false},
-		{"a stale record", "blocked", capture("claude-keys-0-open.txt"), multi, "", false, nil, false},
-		{"no record", "blocked", capture("claude-keys-0-open.txt"), nil, "", false, nil, false},
-		{"not blocked", "working", capture("claude-keys-0-open.txt"), both, "", false, nil, false},
-		{"a failed screen read", "blocked", capture("claude-keys-0-open.txt"), both, "", false, failed, false},
-	} {
-		v := leadAt(lead)(c.status, "")
-		v.Agents[0].Question, v.Agents[0].QuestionShown = c.held, c.proven
-		if c.kind != "" {
-			v.Agents[0].Agent = c.kind
-		}
-		screen := func() (string, error) { return c.screen, c.err }
-		got := questionOf(view.Rows{Project: v, Config: cfg}, lead, screen)
-		switch {
-		case !c.want && got != nil:
-			t.Errorf("%s: question %+v, want none", c.name, got)
-		case c.want && got == nil:
-			t.Errorf("%s: no question, want %s", c.name, c.held.ID)
-		case c.want && (got.ID != c.held.ID || len(got.Questions) != len(c.held.Questions)):
-			t.Errorf("%s: question %s with %d questions, want %s with %d", c.name, got.ID, len(got.Questions),
-				c.held.ID, len(c.held.Questions))
-		}
-	}
-}
-
-// TestDialogReadConstructedCases (RV-350): the row's read of Claude's last step with no record has the tab row's steps
-// and the last one shown (no record places it at step 1 with no tabs), the same last step with the record; OpenCode's
-// question with custom answers off (its last option drawn where the free row would be) read with its record (no own
-// answer) lists that option as a choice and offers no text, a two-question call's multi-select alike (Cherry a ticked
-// choice), and the row carries the question with its two questions; read with no record it keeps the reader's free row
-// and offers no choose to its digit.
-func TestDialogReadConstructedCases(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg := p.Cfg()
-	lead := cfg.AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	capture := func(file string) string {
-		b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return string(b)
-	}
-	ownOffOf := func(file string) string {
-		var lines []string
-		for _, l := range strings.Split(capture(file), "\n") {
-			if !strings.HasSuffix(strings.TrimSpace(l), " Type your own answer") {
-				lines = append(lines, l)
-			}
-		}
-		return strings.Join(lines, "\n")
-	}
-	ownOff := ownOffOf("opencode-textone-0-open.txt")
-	colour := wire.QuestionItem{Header: "Colour", Question: "Which colour do you prefer?",
-		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}, {Label: "Blue"}}}
-	fruits := wire.QuestionItem{Header: "Fruits", Question: "Which fruits do you like?", Multi: true,
-		Options: []wire.QuestionOption{{Label: "Apple"}, {Label: "Banana"}, {Label: "Cherry"}}}
-	both := &wire.Question{ID: "toolu_keys", Questions: []wire.QuestionItem{colour, fruits}}
-	colourOff, fruitsOff := colour, fruits
-	colourOff.NoOwn, fruitsOff.NoOwn = true, true
-	one := &wire.Question{ID: "que_one", Questions: []wire.QuestionItem{colourOff}}
-	bothOff := &wire.Question{ID: "que_both", Questions: []wire.QuestionItem{colourOff, fruitsOff}}
-	readAt := func(kind, screen string, held *wire.Question) *agents.DialogRead {
-		t.Helper()
-		v := leadAt(lead)("blocked", "")
-		v.Agents[0].Agent, v.Agents[0].Question = kind, held
-		d := dialogOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, "blocked", "",
-			func() (string, error) { return screen, nil })
-		if d == nil || d.Read == nil {
-			t.Fatalf("%s: dialog %+v, want a question's read", kind, d)
-		}
-		return d.Read
-	}
-	for _, held := range []*wire.Question{nil, both} {
-		r := readAt("claude", capture("claude-keys-6-enter.txt"), held)
-		if len(r.Steps) != 3 || r.Step != 3 || !slices.Contains(r.Actions, agents.ActionSubmit) {
-			t.Errorf("Claude's last step, record %v: steps %+v, step %d, actions %v; want three steps, the third "+
-				"shown, submit offered", held != nil, r.Steps, r.Step, r.Actions)
-		}
-	}
-	held := readAt("opencode", ownOff, one)
-	if len(held.Choices) != 3 || held.Choices[2].Free || held.Choices[2].Label != "Blue" ||
-		slices.Contains(held.Actions, agents.ActionText) {
-		t.Errorf("OpenCode custom answers off, held: %+v; want Blue as the third choice, no free row, no text", held)
-	}
-	bare := readAt("opencode", ownOff, nil)
-	if len(bare.Choices) != 3 || !bare.Choices[2].Free {
-		t.Errorf("OpenCode custom answers off, no record: %+v; want the reader's free row kept", bare)
-	}
-	multi := readAt("opencode", ownOffOf("opencode-act-3-choose3-3.txt"), bothOff)
-	if len(multi.Choices) != 3 || multi.Choices[2].Free || !multi.Choices[2].Ticked || multi.Step != 2 ||
-		slices.Contains(multi.Actions, agents.ActionText) {
-		t.Errorf("OpenCode custom answers off, two questions, the multi-select: %+v; want Cherry a ticked third "+
-			"choice at step 2, no free row, no text", multi)
-	}
-	v := leadAt(lead)("blocked", "")
-	v.Agents[0].Agent, v.Agents[0].Question, v.Agents[0].QuestionShown = "opencode", bothOff, true
-	row := questionOf(view.Rows{Project: v, Config: cfg}, lead,
-		func() (string, error) { return ownOffOf("opencode-act-0-open.txt"), nil })
-	if row == nil || row.ID != bothOff.ID || len(row.Questions) != 2 {
-		t.Errorf("OpenCode custom answers off, the row: %+v; want its question with the two questions", row)
-	}
-}
-
-// TestDialogReadTakesTheRecord: a stream row's keys-face read of agy's fruits (its frames mark no question answered)
-// takes serve's answer record from the status entry: the colour reads false with the record and absent without it;
-// the read's closing names the own text and submit (the last question of a dialog with no last step).
-func TestDialogReadTakesTheRecord(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg := p.Cfg()
-	lead := cfg.AgentName("lead", "")
-	b, err := os.ReadFile(filepath.Join("..", "..", "tests", "conformance", "testdata", "question",
-		"agy-act-1-next-right.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	held := &wire.Question{ID: "call_9", Questions: []wire.QuestionItem{
-		{Question: "Which colour do you prefer?", Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"},
-			{Label: "Blue"}}},
-		{Question: "Which fruits do you like?", Multi: true, Options: []wire.QuestionOption{{Label: "Apple"},
-			{Label: "Banana"}, {Label: "Cherry"}}}}}
-	readWith := func(record []*bool) *agents.DialogRead {
-		t.Helper()
-		v := leadAt(lead)("blocked", "")
-		v.Agents[0].Agent, v.Agents[0].Question, v.Agents[0].QuestionAnswered = "agy", held, record
-		d := dialogOf(view.Rows{Project: v, Config: cfg}, lead, wire.RoleLead, "blocked", "",
-			func() (string, error) { return string(b), nil })
-		if d == nil || d.Read == nil || len(d.Read.Steps) != 2 || d.Read.Step != 2 {
-			t.Fatalf("dialog %+v; want agy's read at its second of two steps", d)
-		}
-		return d.Read
-	}
-	if bare := readWith(nil); bare.Steps[0].Answered != nil {
-		t.Fatalf("precondition: with no record the colour reads %v; want absent", *bare.Steps[0].Answered)
-	}
-	no := false
-	r := readWith([]*bool{&no, nil})
-	if r.Steps[0].Answered == nil || *r.Steps[0].Answered {
-		t.Errorf("with the record the colour reads %v; want false", r.Steps[0].Answered)
-	}
-	if !slices.Equal(r.Closing, []string{agents.ActionText, agents.ActionSubmit}) {
-		t.Errorf("closing %v; want text and submit", r.Closing)
-	}
-}
-
-// TestAgentRowAsked: how an agent's posted question ended, as serve's status entry carries it, is on its list row (no
-// screen read needed); an entry with none gives a row with none.
+// TestAgentRowAsked: how an agent's posted question ended, as serve's status entry carries it, is on its row; an entry
+// with none gives a row with none.
 func TestAgentRowAsked(t *testing.T) {
 	t.Parallel()
 	p := testkit.NewPlain(t)
@@ -657,164 +261,6 @@ func TestAgentRowAsked(t *testing.T) {
 	if rows := agentRows(view.Rows{Project: v, Config: p.Cfg()}, time.Now().Unix()); len(rows) != 1 ||
 		!reflect.DeepEqual(rows[0].Asked, end) {
 		t.Errorf("rows %+v, want the lead's with asked %+v", rows, end)
-	}
-}
-
-// TestStreamAtOnceAfterAnAnswer: an answer serve took through obor web makes the answered agent's stream poll at once
-// and send its status and its screen, unchanged as they are, long before the next poll; a refused answer, and an
-// answer to another agent, send nothing.
-func TestStreamAtOnceAfterAnAnswer(t *testing.T) {
-	t.Parallel()
-	s, a, _, screens := sessionRig(t)
-	s.StreamPoll = time.Hour // only the first poll and the answers' reads: no poll brings a screen in this test
-	rows := s.Rows
-	s.Rows = func(ctx context.Context, root string) (view.Rows, error) { // the lead's age grows with the clock, as serve's
-		r, err := rows(ctx, root)
-		if r.Project.Lead != nil {
-			l := *r.Project.Lead
-			l.Age = time.Now().Unix() - 1700000000
-			r.Project.Lead = &l
-		}
-		return r, err
-	}
-	spy := &callSpy{reply: "ANSWERED " + a.lead + " (down)"}
-	s.Call = spy.call
-	answer := func(agent, call string, want int) {
-		t.Helper()
-		body := fmt.Sprintf(`{"project":"pj","agent":%q,"keys":["down"],"call_id":%q}`, agent, call)
-		if w := post(s.Handler(), "/api/v1/agent/answer", body, DefaultListen); w.Code != want {
-			t.Fatalf("answer %s: %d %s, want %d", call, w.Code, w.Body.String(), want)
-		}
-	}
-	ch := streamEvents(t, s, a.lead)
-	firstStatus := statusRow(t, waitEvent(t, ch, "status", 3*time.Second))
-	first := screenText(t, waitEvent(t, ch, "screen", 3*time.Second))
-	quiet(t, ch, 100*time.Millisecond)
-	before := screens.Load()
-
-	answer(a.reviewer, "c-other", http.StatusOK)
-	quiet(t, ch, 100*time.Millisecond)
-	spy.mu.Lock()
-	spy.err = &wire.Refusal{Code: wire.AnswerNotBlocked, Text: "answer: at no dialog"}
-	spy.mu.Unlock()
-	answer(a.lead, "c-refused", http.StatusConflict)
-	quiet(t, ch, 100*time.Millisecond)
-	if n := screens.Load(); n != before {
-		t.Fatalf("precondition: %d screen reads after an answer to another agent and a refused one, want none", n-before)
-	}
-
-	spy.mu.Lock()
-	spy.err = nil
-	spy.mu.Unlock()
-	at := time.Now()
-	answer(a.lead, "c-1", http.StatusOK)
-	st := nextEvent(t, ch, 2*time.Second)
-	if st.name != "status" {
-		t.Fatalf("first event after the answer %s, want the status", st.name)
-	}
-	got := screenText(t, waitEvent(t, ch, "screen", 2*time.Second))
-	took := time.Since(at)
-	t.Logf("answer reply → screen event: %v", took)
-	if row := statusRow(t, st); !reflect.DeepEqual(row, firstStatus) {
-		t.Errorf("status after the answer %+v, want the lead's status as it was (%+v): sent even unchanged", row, firstStatus)
-	}
-	if got.Text != first.Text || got.Agent != a.lead {
-		t.Errorf("screen after the answer %+v, want the lead's screen as it was (%q): sent even unchanged", got, first.Text)
-	}
-	if n := screens.Load(); n != before+1 {
-		t.Errorf("%d screen reads for the answer, want one", n-before)
-	}
-	quiet(t, ch, 100*time.Millisecond)
-}
-
-// TestStreamFreeChoiceUnderANote: a stream of the lead's Claude row blocked under a note that names the question (hc,
-// Rex) still reads the poll's screen for the free-text choice: Claude's question with typed text in its free choice 3
-// is free 3 and typed, and takes no bare text (Claude reads its question: its own answer goes as the text action); its
-// review tab shows none and takes digits only.
-func TestStreamFreeChoiceUnderANote(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	lead := p.Cfg().AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	for file, want := range map[string]RowDialog{
-		"claude-question-typing.txt": {Type: "question", Free: 3, Typed: true, Digits: true},
-		"claude-question-last.txt":   {Type: "question", Digits: true},
-	} {
-		b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "questions", file))
-		if err != nil {
-			t.Fatal(err)
-		}
-		v := leadAt(lead)("blocked", "question: answer: Apart from (3)…")
-		v.Serve = view.Serve{Up: true, Project: true}
-		s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-			StreamPoll: 20 * time.Millisecond, Rows: rowsOf(p, v),
-			Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
-				return launch.Screen{Text: string(b), Format: port.FormatText}, nil
-			}}
-		st := nextEvent(t, streamEvents(t, s, lead), 3*time.Second)
-		if st.name != "status" {
-			t.Fatalf("%s: first event %s, want status", file, st.name)
-		}
-		if row := statusRow(t, st); row.Dialog == nil || withoutRead(*row.Dialog) != want {
-			t.Errorf("%s: status dialog %+v, want %+v", file, row.Dialog, want)
-		}
-	}
-}
-
-// TestListRowsReadNoTerminal: the agents route (one project's and the machine's), the attention route and the feed's
-// agents event read no terminal: the lead's Claude row blocked with no note (herdr), at a screen Claude's rule reads as
-// a question, lists a dialog with no type (the keypad).
-func TestListRowsReadNoTerminal(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	cfg := p.Cfg()
-	lead := cfg.AgentName("lead", "")
-	if lead == "" {
-		t.Fatal("precondition: the config names a lead")
-	}
-	frames, _ := dialogFrames(t)
-	if k, ok := cfg.Kind("claude"); !ok || agents.DialogOnScreen(k, frames["question"]).Type != "question" {
-		t.Fatalf("precondition: Claude's rule reads the screen as a question (kind known %v)", ok)
-	}
-	v := leadAt(lead)("blocked", "")
-	v.Serve = view.Serve{Up: true, Project: true}
-	var screens atomic.Int64
-	s := &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
-		FeedPoll: 20 * time.Millisecond, Rows: rowsOf(p, v),
-		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
-			screens.Add(1)
-			return launch.Screen{Text: frames["question"], Format: port.FormatText}, nil
-		}}
-	keypad := func(where string, rows []AgentRow) {
-		t.Helper()
-		if len(rows) != 1 || rows[0].Status != "blocked" || rows[0].Dialog == nil || *rows[0].Dialog != (RowDialog{}) {
-			t.Errorf("%s: rows %+v, want the blocked lead with a dialog of no type", where, rows)
-		}
-	}
-	for _, path := range []string{"/api/v1/agents?project=pj", "/api/v1/agents"} {
-		r := get(t, s.Handler(), path)
-		if r.Code != http.StatusOK {
-			t.Fatalf("%s: %d %s", path, r.Code, r.Body.String())
-		}
-		var rows []AgentRow
-		decode(t, r, &rows)
-		keypad(path, rows)
-	}
-	r := get(t, s.Handler(), "/api/v1/attention")
-	var items []Attention
-	decode(t, r, &items)
-	if r.Code != http.StatusOK || len(items) != 1 || items[0].Agent != lead {
-		t.Errorf("/api/v1/attention: %d %+v, want the waiting lead", r.Code, items)
-	}
-	ch := feedStream(t, s)
-	keypad("the feed's agents event", feedRows(t, waitEvent(t, ch, "agents", 3*time.Second)))
-	waitEvent(t, ch, "attention", 3*time.Second)
-	if n := screens.Load(); n != 0 {
-		t.Errorf("%d screen reads by the list routes and the feed, want none", n)
 	}
 }
 
@@ -864,109 +310,11 @@ func TestAgentRowsAreTheViews(t *testing.T) {
 	var rows []AgentRow
 	decode(t, r, &rows)
 	same("/api/v1/agents", rows, full)
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	status := statusRow(t, waitEvent(t, streamEvents(t, s, "pj-l1"), "status", 3*time.Second))
 	same("the stream's status", []AgentRow{status}, slices.DeleteFunc(slices.Clone(full), func(r AgentRow) bool {
 		return r.Name != "pj-l1"
 	}))
-}
-
-// TestScreenAPI: /api/v1/agent/screen answers the stream's read (the styled form) at the request's lines, 60 without
-// one; lines over the viewport are answered by the text read (format text, no styled form). The read gets the project,
-// the agent, the lines and which form to read.
-func TestScreenAPI(t *testing.T) {
-	t.Parallel()
-	p, _, s := fixture(t)
-	var gotRoot, gotAgent string
-	var gotLines int
-	var gotStyled bool
-	s.Screen = func(_ context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
-		gotRoot, gotAgent, gotLines, gotStyled = root, agent, lines, styled
-		if styled {
-			return launch.Screen{Text: "line one\nline two", Styled: "\x1b[1mline one\x1b[0m\nline two", Format: port.FormatANSI}, nil
-		}
-		return launch.Screen{Text: "ten\nlines\nof\ntext", Format: port.FormatText}, nil
-	}
-	h := s.Handler()
-	var got ScreenText
-	r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=7")
-	if r.Code != http.StatusOK {
-		t.Fatalf("/api/v1/agent/screen: %d %s", r.Code, r.Body.String())
-	}
-	decode(t, r, &got)
-	if got.Agent != "pj-l1" || got.Text != "line one\nline two" || got.Styled != "\x1b[1mline one\x1b[0m\nline two" ||
-		got.Format != port.FormatANSI {
-		t.Errorf("screen %+v, want pj-l1's styled two lines", got)
-	}
-	if gotRoot != p.Root || gotAgent != "pj-l1" || gotLines != 7 || !gotStyled {
-		t.Errorf("the read got (%q, %q, %d, styled %v), want (%q, pj-l1, 7, styled true)", gotRoot, gotAgent, gotLines,
-			gotStyled, p.Root)
-	}
-	var keys map[string]any
-	decode(t, r, &keys)
-	if want := []string{"agent", "format", "styled", "text"}; !slices.Equal(jsonKeys(keys), want) {
-		t.Errorf("screen keys %v, want %v", jsonKeys(keys), want)
-	}
-	if r := get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1"); r.Code != http.StatusOK || gotLines != screenLines || !gotStyled {
-		t.Errorf("screen without lines: %d, read %d lines (styled %v); want 200 and the styled %d", r.Code, gotLines, gotStyled, screenLines)
-	}
-	r = get(t, h, "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=200")
-	if r.Code != http.StatusOK {
-		t.Fatalf("/api/v1/agent/screen?lines=200: %d %s", r.Code, r.Body.String())
-	}
-	decode(t, r, &got)
-	if got.Text != "ten\nlines\nof\ntext" || got.Styled != "" || got.Format != port.FormatText {
-		t.Errorf("screen over the viewport %+v, want the text read alone (format %q)", got, port.FormatText)
-	}
-	if gotLines != 200 || gotStyled {
-		t.Errorf("the read over the viewport got (%d lines, styled %v), want (200, styled false)", gotLines, gotStyled)
-	}
-}
-
-// TestScreenRefusalCodes: each v1 read refusal is {error, code} with its code from the closed set: the screen read's
-// typed refusals map to no_agent, not_identified and unreadable, a missing or unknown project is no_project, and a
-// missing agent (no_agent) or bad lines (bad_request) is refused before any read.
-func TestScreenRefusalCodes(t *testing.T) {
-	t.Parallel()
-	_, _, s := fixture(t)
-	h := s.Handler()
-	for _, c := range []struct {
-		name, url string
-		err       error
-		status    int
-		code      string
-	}{
-		{"the agent is unknown", "/api/v1/agent/screen?project=pj&agent=pj-nobody",
-			fmt.Errorf("%w pj-nobody (no lane, role or recorded session)", launch.ErrUnknownAgent), http.StatusNotFound, wire.PromptNoAgent},
-		{"the pane is not identified", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-			fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane), http.StatusNotFound, wire.PromptNotIdentified},
-		{"the terminal is unreachable", "/api/v1/agent/screen?project=pj&agent=pj-l1",
-			fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable), http.StatusServiceUnavailable, codeUnreadable},
-		{"the project is unknown", "/api/v1/agent/screen?project=nope&agent=pj-l1", nil,
-			http.StatusNotFound, codeNoProject},
-		{"the project is missing", "/api/v1/agent/screen?agent=pj-l1", nil, http.StatusBadRequest, codeNoProject},
-		{"the agent is missing", "/api/v1/agent/screen?project=pj", nil, http.StatusBadRequest, wire.PromptNoAgent},
-		{"lines is no number", "/api/v1/agent/screen?project=pj&agent=pj-l1&lines=x", nil, http.StatusBadRequest, codeBadRequest},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) { return launch.Screen{}, c.err }
-			r := get(t, h, c.url)
-			if r.Code != c.status {
-				t.Fatalf("%s: %d %s, want %d", c.name, r.Code, r.Body.String(), c.status)
-			}
-			var body struct {
-				Error string `json:"error"`
-				Code  string `json:"code"`
-			}
-			decode(t, r, &body)
-			if body.Code != c.code || body.Error == "" {
-				t.Errorf("%s: %+v, want code %q and its prose", c.name, body, c.code)
-			}
-		})
-	}
 }
 
 // TestStreamIsNeverCompressed: the stream keeps its body plain even when the client accepts gzip, and an event still
@@ -1008,72 +356,6 @@ func TestStreamRefusesAnUnknownAgent(t *testing.T) {
 	}
 }
 
-// TestStreamScreenNoPaneIsUnavailable: a screen read of a closed pane sends one unavailable (not_identified, read
-// screen, the screen refusal's code) with its prose, the stream keeps polling without a second one, and the same text
-// read again is sent as a screen event: a failed read never leaves the last screen current.
-func TestStreamScreenNoPaneIsUnavailable(t *testing.T) {
-	_, _, s := fixture(t)
-	var mu sync.Mutex
-	fail := false
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if fail {
-			return launch.Screen{}, fmt.Errorf("%w labelled pj-l1", launch.ErrNoPane)
-		}
-		return launch.Screen{Text: "the same screen", Format: port.FormatText}, nil
-	}
-	s.StreamPoll = 20 * time.Millisecond
-	events := streamEvents(t, s, "pj-l1")
-	waitEvent(t, events, "status", 3*time.Second)
-	first := waitEvent(t, events, "screen", 3*time.Second)
-	if got := screenText(t, first); got.Text != "the same screen" {
-		t.Fatalf("first screen %+v, want the pane's text", got)
-	}
-	mu.Lock()
-	fail = true
-	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != wire.PromptNotIdentified ||
-		read != readScreen || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the pane's prose", code, read, msg, wire.PromptNotIdentified, readScreen)
-	}
-	noEvent(t, events, "unavailable", 5*s.StreamPoll)
-	mu.Lock()
-	fail = false
-	mu.Unlock()
-	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "the same screen" {
-		t.Errorf("recovered screen %+v, want the same text sent again", got)
-	}
-}
-
-// TestStreamScreenTerminalUnreachableIsUnavailable: a terminal that cannot read the pane sends one unavailable with
-// the screen read's code (unreadable) and read (screen), not a stale screen, and not one per poll.
-func TestStreamScreenTerminalUnreachableIsUnavailable(t *testing.T) {
-	_, _, s := fixture(t)
-	var mu sync.Mutex
-	fail := false
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if fail {
-			return launch.Screen{}, fmt.Errorf("%w: herdr went away", launch.ErrTerminalUnreachable)
-		}
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
-	s.StreamPoll = 20 * time.Millisecond
-	events := streamEvents(t, s, "pj-l1")
-	waitEvent(t, events, "status", 3*time.Second)
-	waitEvent(t, events, "screen", 3*time.Second)
-	mu.Lock()
-	fail = true
-	mu.Unlock()
-	if code, read, msg := unavailableEvent(t, waitEvent(t, events, "unavailable", 3*time.Second)); code != codeUnreadable ||
-		read != readScreen || msg == "" {
-		t.Errorf("unavailable %q %q %q, want code %q, read %q and the terminal's prose", code, read, msg, codeUnreadable, readScreen)
-	}
-	noEvent(t, events, "unavailable", 5*s.StreamPoll)
-}
-
 // TestStreamStatusReadIsUnavailable: a failed status read sends one unavailable (unreadable, read status, its prose) and
 // one line on Log with that prose; the stream keeps polling without a second one, and the first successful read after
 // it sends the current status again even unchanged.
@@ -1092,16 +374,12 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 		}
 		return ok(ctx, root)
 	}
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
 	if first.Name != "pj-l1" {
 		t.Fatalf("first status %+v, want the lane's worker", first)
 	}
-	waitEvent(t, events, "screen", 3*time.Second)
 	mu.Lock()
 	fail = true
 	mu.Unlock()
@@ -1127,8 +405,7 @@ func TestStreamStatusReadIsUnavailable(t *testing.T) {
 }
 
 // TestStreamStatusReadFailsSeveralPolls: a status read that fails for several polls sends one unavailable and one line on
-// Log, never one per poll, while the screen read keeps sending its events; the first successful read after the spell
-// sends the status again.
+// Log, never one per poll; the first successful read after the spell sends the status again.
 func TestStreamStatusReadFailsSeveralPolls(t *testing.T) {
 	p, want, s := fixture(t)
 	ok := rowsOf(p, narrowView(want))
@@ -1145,20 +422,12 @@ func TestStreamStatusReadFailsSeveralPolls(t *testing.T) {
 		}
 		return ok(ctx, root)
 	}
-	screens := 0
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		screens++
-		return launch.Screen{Text: fmt.Sprintf("the pane, frame %d", screens), Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
 	if first.Name != "pj-l1" {
 		t.Fatalf("first status %+v, want the lane's worker", first)
 	}
-	waitEvent(t, events, "screen", 3*time.Second)
 	mu.Lock()
 	failing = true
 	mu.Unlock()
@@ -1166,8 +435,6 @@ func TestStreamStatusReadFailsSeveralPolls(t *testing.T) {
 		read != readStatus || !strings.Contains(msg, "cannot read the project") {
 		t.Errorf("unavailable %q %q %q, want code %q, read %q and the read's error", code, read, msg, codeUnreadable, readStatus)
 	}
-	// The screen read is no part of the spell: its events keep arriving (the text changes each read).
-	waitEvent(t, events, "screen", 3*time.Second)
 	noEvent(t, events, "unavailable", 10*s.StreamPoll)
 	mu.Lock()
 	fails := failed
@@ -1194,9 +461,6 @@ func TestStreamStatusReadFailsSeveralPolls(t *testing.T) {
 // one rule gives the row's class, and the answer beside them.
 func TestStreamStatusFollowsWebControl(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{Screen: true}) {
@@ -1216,13 +480,9 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 // unavailable {unreadable, status} with its prose, then the status again once the config loads.
 func TestStreamConfigFailureIsUnavailable(t *testing.T) {
 	p, _, s := fixture(t)
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
 	statusRow(t, waitEvent(t, events, "status", 3*time.Second))
-	waitEvent(t, events, "screen", 3*time.Second)
 	if err := os.WriteFile(filepath.Join(p.Root, ".obor", "config.json"), []byte("{"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -1265,16 +525,12 @@ func TestStreamRowLeftIsUnavailable(t *testing.T) {
 		}
 		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, lead)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
 	if first.Name != lead || first.Role != wire.RoleLead {
 		t.Fatalf("first status %+v, want the lead's row", first)
 	}
-	waitEvent(t, events, "screen", 3*time.Second)
 	mu.Lock()
 	gone = true
 	mu.Unlock()
@@ -1318,16 +574,12 @@ func TestStreamWorkerServeDownIsUnavailable(t *testing.T) {
 		}
 		return view.Rows{Project: narrowView(v), Config: cfg}, nil
 	}
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-	}
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, worker)
 	first := statusRow(t, waitEvent(t, events, "status", 3*time.Second))
 	if first.Name != worker || first.Role != wire.RoleWorker {
 		t.Fatalf("first status %+v, want L-01's worker", first)
 	}
-	waitEvent(t, events, "screen", 3*time.Second)
 	mu.Lock()
 	gone = true
 	mu.Unlock()
@@ -1382,9 +634,6 @@ func TestStreamStartingServeIsNotNoAgent(t *testing.T) {
 					return view.Rows{}, err
 				}
 				return view.Rows{Project: v, Config: cfg}, nil
-			}
-			s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-				return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
 			}
 			s.StreamPoll = 20 * time.Millisecond
 			events := streamEvents(t, s, lead)
@@ -1486,8 +735,7 @@ func TestV1RoutesShareTheChecks(t *testing.T) {
 	_, _, s := fixture(t)
 	h := s.Handler()
 	urls := []string{"/api/v1/meta", "/api/v1/agents?project=pj", "/api/v1/attention",
-		"/api/v1/agent/screen?project=pj&agent=pj-l1", "/api/v1/agent/stream?project=pj&agent=pj-l1",
-		"/api/v1/feed/stream"}
+		"/api/v1/agent/stream?project=pj&agent=pj-l1", "/api/v1/feed/stream"}
 	for _, url := range urls {
 		if w := at(h, http.MethodGet, url, "evil.example:8787"); w.Code != http.StatusForbidden {
 			t.Errorf("GET %s under a foreign Host: %d, want 403", url, w.Code)
@@ -1498,6 +746,24 @@ func TestV1RoutesShareTheChecks(t *testing.T) {
 	}
 	if r := get(t, h, "/api/v1/meta"); r.Code != http.StatusOK {
 		t.Errorf("GET /api/v1/meta: %d %s, want 200", r.Code, r.Body.String())
+	}
+}
+
+// TestDeletedRoutesAreGone: the screen read /api/v1/agent/screen and the answer write POST /api/v1/agent/answer have no
+// route: a GET on either is 404 no such route, and the answer path takes no POST (405: it is no write route).
+func TestDeletedRoutesAreGone(t *testing.T) {
+	t.Parallel()
+	_, _, s := fixture(t)
+	h := s.Handler()
+	for _, url := range []string{"/api/v1/agent/screen?project=pj&agent=pj-l1", "/api/v1/agent/answer?project=pj"} {
+		r := get(t, h, url)
+		if r.Code != http.StatusNotFound || !strings.Contains(r.Body.String(), "no such route") {
+			t.Errorf("GET %s: %d %s, want 404 no such route", url, r.Code, r.Body.String())
+		}
+	}
+	w := post(h, "/api/v1/agent/answer", `{"project":"pj","agent":"pj-l1","keys":["1"],"call_id":"c"}`, DefaultListen)
+	if w.Code != http.StatusMethodNotAllowed || strings.Contains(w.Body.String(), "/api/v1/agent/answer") {
+		t.Errorf("POST /api/v1/agent/answer: %d %s, want 405 and no route of that name", w.Code, w.Body.String())
 	}
 }
 
@@ -1581,21 +847,15 @@ func noEvent(t *testing.T, ch <-chan sseEvent, name string, d time.Duration) {
 	}
 }
 
-// streamEvents starts s's stream of agent and returns its events; the test's cleanup ends it.
+// streamEvents starts s's stream of agent (its status alone) and returns its events; the test's cleanup ends it.
 func streamEvents(t *testing.T, s *Server, agent string) <-chan sseEvent {
-	t.Helper()
-	return streamQuery(t, s, agent, "")
-}
-
-// streamQuery is streamEvents with query added to the stream's URL ("&want=screen").
-func streamQuery(t *testing.T, s *Server, agent, query string) <-chan sseEvent {
 	t.Helper()
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent+query, nil)
+		srv.URL+"/api/v1/agent/stream?project=pj&agent="+agent+"&want=status", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1675,16 +935,6 @@ func waitStatusCan(t *testing.T, ch <-chan sseEvent, want Can, timeout time.Dura
 	}
 }
 
-// screenText decodes a screen event's text.
-func screenText(t *testing.T, e sseEvent) ScreenText {
-	t.Helper()
-	var s ScreenText
-	if err := json.Unmarshal(e.data, &s); err != nil {
-		t.Fatalf("screen data %q: %v", e.data, err)
-	}
-	return s
-}
-
 // refusal is a v1 answer's refusal: its status, code and prose.
 func refusal(t *testing.T, r *httptest.ResponseRecorder) (int, string, string) {
 	t.Helper()
@@ -1696,38 +946,12 @@ func refusal(t *testing.T, r *httptest.ResponseRecorder) (int, string, string) {
 	return r.Code, body.Code, body.Error
 }
 
-// nextEvent is the stream's next event, or the test fails after d.
-func nextEvent(t *testing.T, ch <-chan sseEvent, d time.Duration) sseEvent {
-	t.Helper()
-	select {
-	case e, ok := <-ch:
-		if !ok {
-			t.Fatal("the stream ended")
-		}
-		return e
-	case <-time.After(d):
-		t.Fatalf("no event in %v", d)
-	}
-	return sseEvent{}
-}
-
-// quiet fails when the stream sends any event within d.
-func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
-	t.Helper()
-	select {
-	case e := <-ch:
-		t.Fatalf("event %s %s, want none", e.name, e.data)
-	case <-time.After(d):
-	}
-}
-
 // rigAgents is the four agents the stream flow tests read: the lead (Claude), the reviewer (Claude), the integrator
 // (agy) and the worker (Claude in lane L-01).
 type rigAgents struct{ lead, reviewer, integrator, worker string }
 
-// sessionRig is the stream flow tests' server: a project whose read lists the four agents, its rows read counted
-// (reads) and its screen read counted (screens, the plain text read).
-func sessionRig(t *testing.T) (s *Server, a rigAgents, reads, screens *atomic.Int64) {
+// sessionRig is the stream flow tests' server: a project whose read lists the four agents.
+func sessionRig(t *testing.T) (s *Server, a rigAgents) {
 	t.Helper()
 	p := testkit.NewPlain(t)
 	p.PlainLane("L-01", "task/T-01")
@@ -1735,15 +959,9 @@ func sessionRig(t *testing.T) (s *Server, a rigAgents, reads, screens *atomic.In
 	cfg := p.Cfg()
 	a = rigAgents{cfg.AgentName("lead", ""), cfg.AgentName("reviewer", ""), cfg.AgentName("integrator", ""),
 		cfg.AgentName("worker", "L-01")}
-	reads, screens = new(atomic.Int64), new(atomic.Int64)
 	s = &Server{Projects: func() []project.Project { return []project.Project{{Name: "pj", Root: p.Root}} },
 		StreamPoll: 20 * time.Millisecond,
-		Screen: func(context.Context, string, string, int, bool) (launch.Screen, error) {
-			screens.Add(1)
-			return launch.Screen{Text: "the pane", Format: port.FormatText}, nil
-		},
 		Rows: func(context.Context, string) (view.Rows, error) {
-			reads.Add(1)
 			cfg, err := config.Load(p.Root)
 			if err != nil {
 				return view.Rows{}, err
@@ -1759,112 +977,21 @@ func sessionRig(t *testing.T) (s *Server, a rigAgents, reads, screens *atomic.In
 					{Name: a.worker, Agent: "claude", Lane: "L-01", Task: "T-01", Status: "working"}}}
 			return view.Rows{Project: v, Config: cfg}, nil
 		}}
-	return s, a, reads, screens
+	return s, a
 }
 
-// TestStreamRefusesMessagesAsUnknownWant: a stream asked for a read it has not got, messages among them, is refused
-// 400 bad_request, its prose naming the want and the reads the stream sends.
-func TestStreamRefusesMessagesAsUnknownWant(t *testing.T) {
+// TestStreamRefusesUnknownWants: a stream asked for a read it has not got, screen and messages among them, is refused
+// 400 bad_request, its prose naming the want and the read the stream sends.
+func TestStreamRefusesUnknownWants(t *testing.T) {
 	t.Parallel()
-	s, a, _, _ := sessionRig(t)
-	for _, want := range []string{"messages", "messages,status"} {
+	s, a := sessionRig(t)
+	for _, want := range []string{"screen", "messages", "messages,status", "status,screen"} {
 		status, code, msg := refusal(t, get(t, s.Handler(), "/api/v1/agent/stream?project=pj&agent="+a.lead+"&want="+want))
-		if status != http.StatusBadRequest || code != codeBadRequest || !strings.Contains(msg, `"messages"`) ||
-			!strings.Contains(msg, "(status, screen)") {
-			t.Errorf("want=%s: %d %s %q, want 400 bad_request naming the want and the stream's reads", want, status, code, msg)
+		if status != http.StatusBadRequest || code != codeBadRequest || !strings.Contains(msg, "(status)") {
+			t.Errorf("want=%s: %d %s %q, want 400 bad_request naming the want and the stream's read", want, status, code, msg)
 		}
-	}
-}
-
-// TestStreamFollowsTheStyledScreen: the stream sends the first status and screen with its text, styled form and format,
-// sends a screen when only the styled form changed (a selection's colour), never the same read again, and stops
-// polling when the client goes.
-func TestStreamFollowsTheStyledScreen(t *testing.T) {
-	s, a, _, _ := sessionRig(t)
-	var mu sync.Mutex
-	screen := launch.Screen{Text: "first", Styled: "\x1b[1mfirst\x1b[0m", Format: port.FormatANSI}
-	calls := 0
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		calls++
-		return screen, nil
-	}
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		srv.URL+"/api/v1/agent/stream?project=pj&agent="+a.lead, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		t.Fatalf("stream: %d %s", resp.StatusCode, body)
-	}
-	events := scanSSE(resp.Body)
-	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead || row.Role != wire.RoleLead {
-		t.Errorf("status %+v, want the lead's row", row)
-	}
-	first := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
-	if first.Agent != a.lead || first.Text != "first" || first.Styled != "\x1b[1mfirst\x1b[0m" ||
-		first.Format != port.FormatANSI {
-		t.Errorf("first screen %+v, want the lead's first read with its text, styled form and format", first)
-	}
-	// Only the colour moves: the same text, another styled form, and the stream sends it.
-	mu.Lock()
-	screen.Styled = "\x1b[7mfirst\x1b[0m"
-	mu.Unlock()
-	second := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
-	if second.Text != "first" || second.Styled != "\x1b[7mfirst\x1b[0m" {
-		t.Errorf("second screen %+v, want the colour-only change with the same text", second)
-	}
-	// Only a change is sent: a few more polls bring no screen event at all.
-	noEvent(t, events, "screen", 5*s.StreamPoll)
-	cancel()
-	time.Sleep(3 * s.StreamPoll) // in-flight reads finish
-	mu.Lock()
-	stopped := calls
-	mu.Unlock()
-	time.Sleep(5 * s.StreamPoll)
-	mu.Lock()
-	after := calls
-	mu.Unlock()
-	if after != stopped {
-		t.Errorf("the screen read ran %d times, then %d after the client left: the stream still polls", stopped, after)
-	}
-}
-
-// TestStreamScreenWithoutAStyledForm: the session rig's terminal has no styled read, so its screen is the text alone,
-// format text; a change of that text still sends the next screen.
-func TestStreamScreenWithoutAStyledForm(t *testing.T) {
-	s, a, _, _ := sessionRig(t)
-	var mu sync.Mutex
-	text := "first"
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		mu.Lock()
-		defer mu.Unlock()
-		// The adapter answers its text in the styled slot too; web sends the text alone.
-		return launch.Screen{Text: text, Styled: text, Format: port.FormatText}, nil
-	}
-	events := streamEvents(t, s, a.lead)
-	if row := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); row.Name != a.lead {
-		t.Fatalf("status %+v, want the lead's row", row)
-	}
-	got := screenText(t, waitEvent(t, events, "screen", 3*time.Second))
-	if got.Text != "first" || got.Styled != "" || got.Format != port.FormatText {
-		t.Errorf("screen %+v, want the text alone in format %q", got, port.FormatText)
-	}
-	mu.Lock()
-	text = "second"
-	mu.Unlock()
-	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "second" || got.Format != port.FormatText {
-		t.Errorf("screen after a text change %+v, want the new text in format %q", got, port.FormatText)
+		if want != "status,screen" && !strings.Contains(msg, `"`+strings.SplitN(want, ",", 2)[0]+`"`) {
+			t.Errorf("want=%s: the refusal %q does not name the want", want, msg)
+		}
 	}
 }
