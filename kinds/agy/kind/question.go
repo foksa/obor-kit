@@ -21,9 +21,8 @@ const chosenMark = "✓ "
 // continue it). The hint is `↑/↓ Navigate · … esc Skip` (a choice list: `→ Next`, `← Back`, `space Toggle`, `enter
 // Select`, `enter Submit` or `enter Submit All` among its keys) or the free row's text box open (boxHint: Open, its
 // text the rows under `Your answer:`, Typed). The numbered rows are those at the first one's indent, the cursor `>`
-// before one (Cursor), tick boxes `[ ]`/`[x]` on a multi-select, a single choice chosen earlier marked `✓` (Ticked,
-// once Back returns to its question); each keeps its screen row (QuestionRow.Row); the free row is the one labelled
-// `Write-in...`.
+// before one, tick boxes `[ ]`/`[x]` on a multi-select, a single choice chosen earlier marked `✓` (once Back returns to
+// its question; its label without the mark); the free row is the one labelled `Write-in...`.
 //
 // ok false for any other bottom, and for a question frame with no numbered row.
 func Question(rows []string) (agents.ScreenQuestion, bool) {
@@ -50,7 +49,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	title := []string{text}
 	col, box, titled := -1, false, false
 	var typed []string
-	for j, r := range rows[top+1 : hint] {
+	for _, r := range rows[top+1 : hint] {
 		t := strings.TrimSpace(r)
 		c, ok := agents.ParseChoice(r, ">")
 		switch {
@@ -63,13 +62,10 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 		case ok && (col < 0 || c.Col == col):
 			col, titled = c.Col, true
 			if after, chosen := strings.CutPrefix(c.Label, chosenMark); chosen && !c.Boxed {
-				c.Label, c.Ticked = strings.TrimSpace(after), true
+				c.Label = strings.TrimSpace(after)
 			}
-			q.Rows = append(q.Rows, agents.QuestionRow{Digit: c.Digit, Label: c.Label, Ticked: c.Ticked, Row: top + 1 + j})
+			q.Rows = append(q.Rows, agents.QuestionRow{Digit: c.Digit, Label: c.Label})
 			q.Multi = q.Multi || c.Boxed
-			if c.Cursor {
-				q.Cursor = c.Digit
-			}
 			if c.Label == writeIn {
 				q.Free = c.Digit
 			}

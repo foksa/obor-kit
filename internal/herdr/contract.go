@@ -20,7 +20,7 @@ var Sent = map[string][]string{
 	"pane.send_input":   {"pane_id", "text", "keys"},
 	"pane.send_text":    {"pane_id", "text"},
 	"pane.scroll":       {"pane_id", "offset_from_bottom"},
-	"pane.read":         {"pane_id", "source", "lines", "format", "strip_ansi"},
+	"pane.read":         {"pane_id", "source", "lines", "strip_ansi"},
 	"pane.rename":       {"pane_id", "label"},
 	"pane.layout":       {"pane_id"},
 	"pane.split":        {"target_pane_id", "direction", "cwd", "env"},

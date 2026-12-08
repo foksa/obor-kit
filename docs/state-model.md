@@ -260,8 +260,9 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   needs-you). That quiet time starts at the newest of the job's `delivered` fact's time and its nudge's result time
   when that is older than the live timer's start, so the nudge comes at most Idle after delivery and the needs-you
   at most Idle after the nudge, whatever restarts happen.
-- **Blocked**: a `blocked` herdr status → needs-you at once, with the pane's question (its last lines) as the text:
-  a person answers it in the pane, where typing picks an option.
+- **Blocked**: a `blocked` herdr status → needs-you at once, its text the first text of the question serve holds for
+  the agent (its question hook posted it) once a read of the pane's screen proves it, else the pane's question (its
+  last lines): a person answers it in the pane, where typing picks an option, or with `obor answer <agent> <key>…`.
 - **Stall** (Idle = 10 min): a state machine over observed quiet time. Its state per open task is `quietSince`
   (zero = no baseline) and `seenWrite`, the newest transcript write already accounted for, with the `stalled{idle}`
   and `needs-you{stalled}` facts in force. The first sample (and the first after a reset event) only sets
@@ -300,8 +301,9 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   in-app-only or silent toast is visible too. Old `notify.*`/`alarm.*` records replay and fold as nothing.
 - Rule `blocked` (`blocked.go`): one toast per wait for each agent pane the identity table resolves whose terminal
   status is `blocked`, keyed by the agent and the moment the observation of its blocked status began (serve's live
-  observation of the pane, as its identity and timers are: not a record). The body is the pane's note or the first
-  line of the question the screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
+  observation of the pane, as its identity and timers are: not a record). The body is the first text of the question
+  serve holds for the agent once a read of its screen proves it, else the pane's note, else the first line of the
+  question the screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
   needs-you{blocked} toasts it already.
 
 ## Transitions

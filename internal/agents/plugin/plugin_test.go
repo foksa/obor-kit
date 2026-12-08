@@ -360,22 +360,18 @@ func TestDialog(t *testing.T) {
 }
 
 // Question is the question call: the request carries the rows, the reply's read comes back whole with ok; ok false is
-// no read. The manifest's question_call is Caps.QuestionCall (absent: false), and its question facts (multi_text_bare,
-// free_opens, multi_leave, last_step, next, back) are DialogFacts'; a multi_leave or a step key the rule does not know is none;
-// the read's tabs, exits and rows' screen rows come back too.
+// no read. The manifest's question_call is Caps.QuestionCall (absent: false), and its question facts (digits, text)
+// are DialogFacts'.
 func TestQuestion(t *testing.T) {
 	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"question":{"step":1,"steps":2,"title":"Which?",`+
-		`"multi":true,"rows":[{"digit":1,"label":"Red","ticked":true,"row":7},{"digit":2,"label":"Type something","row":8}],"free":2,`+
-		`"typed":"x","open":true,"cursor":1,"at_submit":true,"review":true,`+
-		`"tabs":[{"label":"Colour","answered":true},{"label":"Submit","review":true}],"exits":[{"digit":3,"label":"Chat about this","row":9}]}}`))
+		`"multi":true,"rows":[{"digit":1,"label":"Red"},{"digit":2,"label":"Type something"}],"free":2,`+
+		`"typed":"x","open":true,"review":true,"reviewed":["Which?"]}}`))
 	if k.Caps().QuestionCall {
 		t.Error("a manifest without question_call: Caps.QuestionCall true")
 	}
-	want := agents.ScreenQuestion{Step: 1, Steps: 2, Review: true, Title: "Which?", Multi: true,
-		Rows: []agents.QuestionRow{{Digit: 1, Label: "Red", Ticked: true, Row: 7}, {Digit: 2, Label: "Type something", Row: 8}},
-		Free: 2, Typed: "x", Open: true, Cursor: 1, AtSubmit: true,
-		Tabs:  []agents.QuestionTab{{Label: "Colour", Answered: true}, {Label: "Submit", Review: true}},
-		Exits: []agents.QuestionRow{{Digit: 3, Label: "Chat about this", Row: 9}}}
+	want := agents.ScreenQuestion{Step: 1, Steps: 2, Review: true, Reviewed: []string{"Which?"}, Title: "Which?",
+		Multi: true, Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"}, {Digit: 2, Label: "Type something"}},
+		Free: 2, Typed: "x", Open: true}
 	if q, ok := k.Question([]string{"Which?", "❯ 1. Red"}); !ok || !reflect.DeepEqual(q, want) {
 		t.Errorf("Question = %+v, %v; want %+v, ok", q, ok, want)
 	}
@@ -395,19 +391,11 @@ func TestQuestion(t *testing.T) {
 		t.Errorf("ok false: Question = %+v, %v; want none", q, ok)
 	}
 	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","question_call":true,`+
-		`"caps":{"dialog":{"question":{"digits":true,"text":true,"multi_text_bare":true,"free_opens":true,`+
-		`"multi_leave":"tab","last_step":true,"next":"tab","back":"left"}}}}`), "exit 1")
+		`"caps":{"dialog":{"question":{"digits":true,"text":true}}}}`), "exit 1")
 	k2, err := plugin.Cache("stub", stubCmd, t.TempDir())
-	wantFacts := agents.DialogFacts{Digits: true, Text: true, MultiTextBare: true, FreeOpens: true,
-		MultiLeave: agents.MultiLeaveTab, LastStep: true, Next: "tab", Back: "left"}
+	wantFacts := agents.DialogFacts{Digits: true, Text: true}
 	if err != nil || !k2.Caps().QuestionCall || k2.Caps().Dialog.Question != wantFacts {
 		t.Errorf("a manifest with question_call and the question facts: Caps %+v (%v), want them all", k2.Caps(), err)
-	}
-	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","caps":{"dialog":{"question":{"multi_leave":"space","next":"enter","back":"up"}}}}`),
-		"exit 1")
-	k3, err := plugin.Cache("stub", stubCmd, t.TempDir())
-	if q := k3.Caps().Dialog.Question; err != nil || q.MultiLeave != "" || q.Next != "" || q.Back != "" {
-		t.Errorf("multi_leave space, next enter, back up: %+v (%v), want none of them (no step key the rule knows)", q, err)
 	}
 }
 

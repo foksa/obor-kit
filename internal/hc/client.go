@@ -365,16 +365,6 @@ func (cl *Client) Recent(ctx context.Context, pane string, lines int) (string, e
 	return cl.read(ctx, pane, lines)
 }
 
-// Styled is Screen's read, port.FormatText: hc's terminal.read is text only (it ignores a format argument), and its one
-// styled form, terminal.attach's first paint, has an undocumented frame layout.
-func (cl *Client) Styled(ctx context.Context, pane string, lines int) (string, string, error) {
-	text, err := cl.read(ctx, pane, lines)
-	if err != nil {
-		return "", "", err
-	}
-	return text, port.FormatText, nil
-}
-
 // read is terminal.read's text of the screen (no history above it: lines 0), its last lines.
 func (cl *Client) read(ctx context.Context, pane string, lines int) (string, error) {
 	var r struct {

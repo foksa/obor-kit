@@ -565,22 +565,6 @@ func (s *Socket) Recent(ctx context.Context, pane string, lines int) (string, er
 	return s.paneRead(ctx, pane, "recent_unwrapped", lines)
 }
 
-// Styled is pane.read of the visible screen with format ansi and strip_ansi false (both sent: herdr 0.9.5 answers
-// escapes only with both): the viewport as herdr wrapped it, its last lines, port.FormatANSI. herdr drops OSC 8 links (their text
-// stays). A failed read answers Screen's text of the same source, port.FormatText; a gone pane is NotFound.
-func (s *Socket) Styled(ctx context.Context, pane string, lines int) (string, string, error) {
-	styled, err := s.read1(ctx, map[string]any{"pane_id": pane, "source": "visible", "lines": lines,
-		"format": port.FormatANSI, "strip_ansi": false})
-	switch {
-	case err == nil:
-		return styled, port.FormatANSI, nil
-	case port.NotFound(err):
-		return "", "", err
-	}
-	text, err := s.Screen(ctx, pane, lines)
-	return text, port.FormatText, err
-}
-
 var _ port.ScrollWatcher = (*Socket)(nil)
 
 // scrollInfo is pane.get's scroll of a pane: how many rows above the bottom its view is, how far back herdr's

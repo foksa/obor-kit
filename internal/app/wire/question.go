@@ -1,7 +1,6 @@
 package wire
 
 import (
-	"fmt"
 	"time"
 
 	"obor/internal/agents"
@@ -36,33 +35,19 @@ type QuestionOption struct {
 	Description string `json:"description,omitempty"`
 }
 
-// Asked is q's questions as the question match compares them with a screen's read (agents.QuestionShown): each one's text,
-// its options' labels, Multi and NoOwn, and its header (the keys face's step label) and options' descriptions (the
-// words under its choices); nil for a nil q.
+// Asked is q's questions as the question match compares them with a screen's read (agents.QuestionShown): each one's
+// text, its options' labels, Multi and NoOwn; nil for a nil q.
 func (q *Question) Asked() []agents.AskedQuestion {
 	if q == nil {
 		return nil
 	}
 	out := make([]agents.AskedQuestion, 0, len(q.Questions))
 	for _, item := range q.Questions {
-		a := agents.AskedQuestion{Header: item.Header, Question: item.Question, Multi: item.Multi, NoOwn: item.NoOwn}
+		a := agents.AskedQuestion{Question: item.Question, Multi: item.Multi, NoOwn: item.NoOwn}
 		for _, o := range item.Options {
 			a.Labels = append(a.Labels, o.Label)
-			a.Descriptions = append(a.Descriptions, o.Description)
 		}
 		out = append(out, a)
-	}
-	return out
-}
-
-// AskedAs is q's Asked with serve's record of each question's answer (AgentStatus.QuestionAnswered; a record of
-// another length is none), nil for a nil q.
-func (q *Question) AskedAs(answered []*bool) []agents.AskedQuestion {
-	out := q.Asked()
-	if len(answered) == len(out) {
-		for i := range out {
-			out[i].Answered = answered[i]
-		}
 	}
 	return out
 }
@@ -76,9 +61,9 @@ func (q *Question) FirstText() string {
 	return q.Questions[0].Question
 }
 
-// How a posted question ended (QuestionEnd.How): serve sent an answer into its pane (a walk, an action or keys) in the
-// AnsweredWithin before the pane left blocked, or anything else ended it (an answer or a dismissal in the terminal,
-// the agent's turn, its pane gone, a newer question).
+// How a posted question ended (QuestionEnd.How): serve sent an answer's keys into its pane in the AnsweredWithin
+// before the pane left blocked, or anything else ended it (an answer or a dismissal in the terminal, the agent's turn,
+// its pane gone, a newer question).
 const (
 	EndedWeb      = "web"
 	EndedTerminal = "terminal"
@@ -113,33 +98,3 @@ type QuestionReq struct {
 }
 
 func (QuestionReq) Method() string { return MethodQuestion }
-
-// AnswerWalkBound is how long serve's walk of a question's dialog may take (AnswerReq with Action): under the answer
-// verb's deadline.
-const AnswerWalkBound = 10 * time.Second
-
-// The states of an action walk's reply: the action reached its end or the dialog ended, or keys went out and the walk
-// stopped before that.
-const (
-	AnswerDone    = "done"
-	AnswerPartial = "partial"
-)
-
-// ActionAnswered is a done action walk's reply (AnswerReq with Action): the agent, the action and how many keys went out.
-func ActionAnswered(agent, action string, keys int) string {
-	return fmt.Sprintf("ANSWERED %s (%s: %d keys)", agent, action, keys)
-}
-
-// ActionPartial is a partial action walk's reply: the agent, the action and why it stopped (a sentence the answer's
-// output shows).
-func ActionPartial(agent, action, why string) string {
-	return fmt.Sprintf("PARTIAL %s (%s): %s", agent, action, why)
-}
-
-// OwnAnswer is whether an own answer (a typed text) can be sent to a question of an agent of class: never to a lane
-// worker (keys only). A multi-select before the last question of a kind where Enter in a multi-select submits the
-// whole dialog takes none either: the key rule keeps a text off it (agents.ActionKey). The row's read and serve's walk
-// read it alike.
-func OwnAnswer(class string) bool {
-	return class != RoleWorker
-}

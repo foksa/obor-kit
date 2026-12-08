@@ -121,13 +121,10 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // after the first poll submits it (never into the dialog). Headless: claude has no headless subcommand; its headless
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
-// obor's --mcp-config (mcp-lane reads the start's args). Dialog:
-// a digit answers its permission and question dialogs, and text
-// with Enter its question's "Type something." (in a multi-select the own text goes in without Enter: multi_text_bare; a
-// multi-select is left by Down to its `Submit` row (`Next` before the last question) and Enter: multi_leave submit; its review tab is a last step: last_step; Right moves a single choice on and Left goes back a
-// step: next right, back left, live QST-claude-rightleft);
-// its trust dialog is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a
-// screen's rows (Dialog); question_call: a question dialog read whole (Question).
+// obor's --mcp-config (mcp-lane reads the start's args). Dialog: a digit answers its permission and question dialogs,
+// and text with Enter its question's "Type something."; its trust dialog is unnumbered
+// (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows (Dialog);
+// question_call: a question dialog read whole (Question).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -136,8 +133,7 @@ func describe() map[string]any {
 			"typed_prompts": true, "resume": true, "skills": true, "named_session": true, "project_plugin": true,
 			"app": "claude-code",
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
-				"question": map[string]any{"digits": true, "text": true, "multi_text_bare": true,
-					"multi_leave": "submit", "last_step": true, "next": "right", "back": "left"}}},
+				"question": map[string]any{"digits": true, "text": true}}},
 		"efforts_call": true,
 		"env":          []string{"HOME", "CLAUDE_CONFIG_DIR"},
 		"env_defaults": map[string]string{"CLAUDE_CONFIG_DIR": "${HOME}/.claude"},

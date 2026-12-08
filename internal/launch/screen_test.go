@@ -4,11 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
-	"strings"
 	"testing"
 	"time"
 
-	"obor/internal/app/port"
 	"obor/internal/launch"
 	"obor/internal/store"
 )
@@ -85,30 +83,5 @@ func TestScreenRefusesAnUnreachableTerminal(t *testing.T) {
 				t.Errorf("Screen refusal %q, want %q", got, want)
 			}
 		})
-	}
-}
-
-// Styled is the terminal's one styled read of the agent's pane, as it answered, with its text the read stripped of its
-// escapes (no second read); its refusals are Screen's.
-func TestStyledTextIsTheReadStripped(t *testing.T) {
-	t.Parallel()
-	x := setup(t)
-	x.f.Agent("w1:p1", "pj-l-01", "idle", x.lane, func(p *mpane) {
-		p.Label, p.Screen = "pj-l-01", "another read"
-		p.Styled, p.Format = "\x1b[0m\x1b[1m❯\x1b[0m hi\r\n\x1b[38;5;1mred\x1b[0m", port.FormatANSI
-	})
-	s, err := x.launcher(io.Discard).Styled(context.Background(), "pj-l-01", 60)
-	want := launch.Screen{Text: "❯ hi\nred", Styled: "\x1b[0m\x1b[1m❯\x1b[0m hi\r\n\x1b[38;5;1mred\x1b[0m", Format: port.FormatANSI}
-	if err != nil || s != want {
-		t.Fatalf("Styled = %+v, %v; want %+v", s, err, want)
-	}
-	for _, c := range x.f.Calls() {
-		if strings.HasPrefix(c, "Screen") || strings.HasPrefix(c, "Recent") {
-			t.Errorf("Styled made a second read: %s", c)
-		}
-	}
-	x.f.Once("Styled", termError("styled", "not found", "pane w1:p1 not found"))
-	if _, err := x.launcher(io.Discard).Styled(context.Background(), "pj-l-01", 60); !errors.Is(err, launch.ErrNoPane) {
-		t.Errorf("Styled of a pane that went = %v, want ErrNoPane", err)
 	}
 }

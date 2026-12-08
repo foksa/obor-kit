@@ -15,24 +15,10 @@ const (
 )
 
 // DialogFacts are what a kind's dialog of one type takes: Digits, a digit alone chooses and confirms a numbered choice;
-// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves);
-// MultiTextBare, a question's: in a multi-select the own text is typed into the free row without Enter (Claude's: Enter
-// there acts on the row).
-// The action rule's three question facts (ActionKey): FreeOpens, the free row opens its text box by its digit (OpenCode,
-// agy); MultiLeave, how a multi-select is left once answered (MultiLeaveTab, MultiLeaveEnter, MultiLeaveSubmit; "":
-// the actions cannot leave one); LastStep, the dialog ends at a last step that a last Enter submits (Claude's review tab,
-// OpenCode's Submit page). The keys face's two step keys (ActionKey, docs/research/question-hooks.md's live rows):
-// Next, the key that moves a single choice on to the next step unanswered (Claude's and agy's right, OpenCode's tab);
-// Back, the key that returns to the step before (left); "": the action is not offered.
+// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves).
 type DialogFacts struct {
-	Digits        bool
-	Text          bool
-	MultiTextBare bool
-	FreeOpens     bool
-	MultiLeave    string
-	LastStep      bool
-	Next          string
-	Back          string
+	Digits bool
+	Text   bool
 }
 
 // Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.

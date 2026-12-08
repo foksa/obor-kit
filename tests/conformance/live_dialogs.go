@@ -340,11 +340,6 @@ type dlgRun struct {
 	pane string
 	n    int
 	dir  string // the agent's dir now
-	// A probe's own start (live_question.go): args in place of dialogArgs, env added to dialogEnv's, and setup run on
-	// each fresh dir after it is made.
-	args  []string
-	env   map[string]string
-	setup func(dir string) error
 }
 
 // seen is one dialog as the terminal showed it: the status and note while it was up, whether it ever said blocked,
@@ -411,11 +406,6 @@ func (r *dlgRun) fresh() (string, error) {
 			return "", err
 		}
 	}
-	if r.setup != nil {
-		if err := r.setup(d); err != nil {
-			return "", err
-		}
-	}
 	return d, nil
 }
 
@@ -427,11 +417,7 @@ func (r *dlgRun) start() (port.Pane, error) {
 		return port.Pane{}, err
 	}
 	r.dir = d
-	env := dialogEnv(r.kind)
-	for k, v := range r.env {
-		env[k] = v
-	}
-	if err := r.pt.c.Write(r.ctx(), r.pane, "cd "+shq(d)+" && "+exports(env)+" && clear", true); err != nil {
+	if err := r.pt.c.Write(r.ctx(), r.pane, "cd "+shq(d)+" && "+exports(dialogEnv(r.kind))+" && clear", true); err != nil {
 		return port.Pane{}, err
 	}
 	poll(10*time.Second, r.atShell)
@@ -439,9 +425,6 @@ func (r *dlgRun) start() (port.Pane, error) {
 	// A pane whose agent just exited reads busy until the terminal sees its shell again (PaneBusy): retried, as the
 	// lab's start does.
 	argv := dialogArgs(r.kind)
-	if r.args != nil {
-		argv = r.args
-	}
 	var p port.Pane
 	poll(30*time.Second, func() bool {
 		p, err = r.pt.c.Start(r.ctx(), port.AgentStart{Pane: r.pane, Label: fmt.Sprintf("dlg-%s-%d", r.kind, r.n), Kind: r.kind,

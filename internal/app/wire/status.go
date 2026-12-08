@@ -365,14 +365,6 @@ type AgentStatus struct {
 	// spell showed one of its question steps or its last step naming its texts. nil: none held, not blocked, or not
 	// proven.
 	Question *Question `json:"question,omitempty"`
-	// QuestionShown: with Question, a screen read of serve's showed one of its question steps (not the dialog's last
-	// step) while the pane is blocked this time: a proven match, on which alone the agent's row takes Question at the
-	// dialog's last step.
-	QuestionShown bool `json:"question_shown,omitempty"`
-	// QuestionAnswered: with Question, serve's record of each of its questions' answer, in its order (nil entry: none;
-	// absent: no entry set), kept only for a kind whose tab row marks no step answered (OpenCode, agy): true where
-	// serve's choose or text ended on it, false where serve's next, back or go left it with no answer the screen showed.
-	QuestionAnswered []*bool `json:"question_answered,omitempty"`
 	// Asked is how the agent's last posted question ended, for AskedFor after serve cleared it. nil: none ended in
 	// that time.
 	Asked *QuestionEnd `json:"asked,omitempty"`

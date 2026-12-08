@@ -50,7 +50,7 @@ func (cl *Client) Attach(ctx context.Context, pane string) (*port.PaneStream, er
 			}
 			p.cols, p.rows = sz.Columns, sz.Rows
 		}
-		vt, err := cl.content(ctx, a.Session, pane, vtArgs{formatArgs: formatArgs{Format: port.FormatVT}, Cursor: true,
+		vt, err := cl.content(ctx, a.Session, pane, vtArgs{formatArgs: formatArgs{Format: formatVT}, Cursor: true,
 			Modes: true, Style: true})
 		if err != nil {
 			return paint{}, err

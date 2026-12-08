@@ -27,8 +27,6 @@ import (
 	"time"
 
 	"obor/internal/app/port"
-	"obor/internal/app/shellpane"
-	"obor/internal/rex"
 )
 
 const scPlan = "docs/research/console-probes-screen.md"
@@ -144,7 +142,7 @@ const scLine = `printf '\033[1mBOLD\033[0m \033[3mITAL\033[0m \033[4mUNDER\033[0
 var scShellDone = map[string]bool{}
 
 // scShell is SC-L0 on term's pane at its shell: the line above typed, then every form read and saved as <term>-shell,
-// extra's facts read on that screen (nil: none), and the adapter's styled read.
+// and extra's facts read on that screen (nil: none).
 func scShell(ctl port.PaneControl, term, pane string, forms []scForm, extra func() string) {
 	if scShellDone[term] {
 		return
@@ -166,89 +164,6 @@ func scShell(ctl port.PaneControl, term, pane string, forms []scForm, extra func
 	if extra != nil {
 		report("PASS", "SC-L0", term+": "+extra(), where)
 	}
-	verdict, styled := scStyled(ctx, ctl, term, pane, forms[0])
-	report(verdict, "SC-L0", term+" shell, the adapter's "+styled, where)
-	if term == "rex" {
-		scLong(ctx, ctl, pane, forms)
-	}
-}
-
-// scFormats is the format each terminal's adapter answers a styled read in (port.PaneOps.Styled).
-var scFormats = map[string]string{"herdr": port.FormatANSI, "hc": port.FormatText, "rex": port.FormatVT}
-
-// scStyled is the adapter's styled read of pane (port.PaneOps.Styled, 60 lines): its format, size, rows and time,
-// whether it keeps escapes and OSC 8 links, and whether its text (shellpane.Strip) is the last rows of the terminal's
-// text read (text). PASS when the format is the terminal's (scFormats) and the rows match, else WARN.
-func scStyled(ctx context.Context, ctl port.PaneControl, term, pane string, text scForm) (string, string) {
-	t0 := time.Now()
-	s, format, err := ctl.Styled(ctx, pane, 60)
-	took := time.Since(t0)
-	if err != nil {
-		return "WARN", "Styled failed: " + err.Error()
-	}
-	plain, err := text.read()
-	if err != nil {
-		return "WARN", "Styled: the text read to compare failed: " + err.Error()
-	}
-	got := strings.TrimRight(shellpane.Strip(s, format), "\n")
-	want := shellpane.LastLines(strings.TrimRight(plain, "\n"), strings.Count(got, "\n")+1)
-	same := got == want
-	verdict := "PASS"
-	if format != scFormats[term] || !same {
-		verdict = "WARN"
-	}
-	line := fmt.Sprintf("Styled: format %s (want %s), %d bytes, %d rows, read %dms, escapes %v, OSC 8 %v; its text is the "+
-		"text read's last rows: %v", format, scFormats[term], len(s), strings.Count(got, "\n")+1, took.Milliseconds(),
-		strings.Contains(s, "\x1b["), strings.Contains(s, "\x1b]8;"), same)
-	if !same {
-		line += fmt.Sprintf("; its last row %s, the text read's %s", tail(got, 1), tail(want, 1))
-	}
-	return verdict, line
-}
-
-// scLongRows are the rows SC-L0's long session on Rex has printed at each measure, cumulative.
-var scLongRows = []int{1000, 4000, 20000}
-
-// scLong is Rex's long session at its shell: rows printed in colour up to each count of scLongRows, then the vt read
-// (the whole scrollback) and the text read measured, and the adapter's styled read (its format: vt under the budget,
-// text over it); the scrollback is cleared after, so SC-L1 reads a short one.
-func scLong(ctx context.Context, ctl port.PaneControl, pane string, forms []scForm) {
-	where := scPlan + ", internal/rex/control.go (VTBudget)"
-	text, vt := forms[0], forms[len(forms)-1]
-	printed := 0
-	for _, n := range scLongRows {
-		line := fmt.Sprintf(`i=%d; while [ $i -lt %d ]; do printf '\033[38;5;%%dmrow %%05d of a long session, in colour\033[0m\n' $((i%%256)) $i; i=$((i+1)); done; echo SCLONG$((%d+0))`, printed, n, n)
-		if err := ctl.Write(ctx, pane, line, true); err != nil {
-			report("WARN", "SC-L0", "rex long session: the rows could not be typed: "+err.Error(), where)
-			return
-		}
-		mark := fmt.Sprintf("SCLONG%d", n)
-		if !poll(60*time.Second, func() bool { s, _ := ctl.Screen(ctx, pane, 5); return strings.Contains(s, mark) }) {
-			report("WARN", "SC-L0", fmt.Sprintf("rex long session: %s did not show in 60 s", mark), where)
-			return
-		}
-		printed = n
-		measure := func(f scForm) string {
-			t0 := time.Now()
-			s, err := f.read()
-			if err != nil {
-				return fmt.Sprintf("%s read failed in %dms: %s", f.name, time.Since(t0).Milliseconds(), firstLine(err.Error()))
-			}
-			return fmt.Sprintf("%s %d bytes in %dms", f.name, len(s), time.Since(t0).Milliseconds())
-		}
-		t0 := time.Now()
-		s, format, err := ctl.Styled(ctx, pane, 60)
-		styled := fmt.Sprintf("Styled: format %s, %d bytes in %dms", format, len(s), time.Since(t0).Milliseconds())
-		if err != nil {
-			styled = "Styled failed: " + err.Error()
-		}
-		report("PASS", "SC-L0", fmt.Sprintf("rex long session, %d rows: %s, %s; %s (budget %d bytes)", n, measure(vt),
-			measure(text), styled, rex.VTBudget), where)
-	}
-	_ = ctl.Write(ctx, pane, `clear; printf '\033[3J'`, true)
-	time.Sleep(time.Second)
-	s, _ := text.read()
-	report("PASS", "SC-L0", fmt.Sprintf("rex long session: the scrollback cleared, the text read is %d bytes", len(s)), where)
 }
 
 // scRead reads form f once, saves it as <term>-<who>[-<state>].<ext> and returns the fact: its size raw and gzipped,

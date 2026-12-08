@@ -17,11 +17,11 @@ const ownPlaceholder = "Type your own answer"
 // done  esc close` (the free row's text box open, Open: every hint that ends `esc close`; a single question's box hint
 // is `enter submit  esc close`, a single choice's among several `⇆ tab  enter confirm  esc close`) or
 // `enter submit` alone (the Submit page: Review, no rows). Under
-// `Questions` sits the tab row when there are several (Tabs; its current tab drawn in colour alone: Step stays unknown), then
+// `Questions` sits the tab row when there are several (its current tab drawn in colour alone: Step stays unknown), then
 // the title rows, then the numbered rows at the first one's indent (descriptions sit deeper), tick boxes `[ ]`/`[✓]` on
 // a multi-select. The free row is the last numbered row (OpenCode adds it last; a question that allows no own answer
 // has its last option there, and the question match's count tells that read apart), Typed its text unless it is the
-// placeholder `Type your own answer`. OpenCode draws its cursor in colour alone: Cursor stays 0.
+// placeholder `Type your own answer`.
 //
 // ok false for any other bottom, and for a question frame with no numbered row.
 func Question(rows []string) (agents.ScreenQuestion, bool) {
@@ -55,16 +55,16 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	q := agents.ScreenQuestion{Open: strings.HasSuffix(h, "esc close")}
 	var title []string
 	col, tabSeen := -1, !tabbed
-	for j, r := range inner[top+1 : hint] {
+	for _, r := range inner[top+1 : hint] {
 		t := strings.TrimSpace(r)
 		c, ok := agents.ParseChoice(r, "")
 		switch {
 		case t == "":
 		case !tabSeen:
-			tabSeen, q.Tabs = true, tabs(t)
+			tabSeen = true
 		case ok && (col < 0 || c.Col == col):
 			col = c.Col
-			q.Rows = append(q.Rows, agents.QuestionRow{Digit: c.Digit, Label: c.Label, Ticked: c.Ticked, Row: top + 1 + j})
+			q.Rows = append(q.Rows, agents.QuestionRow{Digit: c.Digit, Label: c.Label})
 			q.Multi = q.Multi || c.Boxed
 		case col < 0:
 			title = append(title, t)
@@ -72,7 +72,7 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 	}
 	if len(q.Rows) == 0 {
 		if tabbed && strings.HasPrefix(h, "enter submit") {
-			return agents.ScreenQuestion{Review: true, Tabs: q.Tabs}, true
+			return agents.ScreenQuestion{Review: true}, true
 		}
 		return agents.ScreenQuestion{}, false
 	}
@@ -83,21 +83,6 @@ func Question(rows []string) (agents.ScreenQuestion, bool) {
 		q.Typed = last.Label
 	}
 	return q, true
-}
-
-// tabs are the tabs of the tab row t (`Colour  Fruits  Submit`): its labels, apart by two spaces or more, the last one
-// the Submit page (Review); OpenCode marks neither the current tab nor an answered one in text.
-func tabs(t string) []agents.QuestionTab {
-	var out []agents.QuestionTab
-	for _, l := range strings.Split(t, "  ") {
-		if l = strings.TrimSpace(l); l != "" {
-			out = append(out, agents.QuestionTab{Label: l})
-		}
-	}
-	if len(out) > 0 {
-		out[len(out)-1].Review = true
-	}
-	return out
 }
 
 // questionHint is the question dialog's hint row, `⇆ tab` aside: `↑↓ select …`, `enter done …`, `enter submit …` or

@@ -125,7 +125,8 @@ func TestAnswerRefusedAtNoDialog(t *testing.T) {
 	}
 }
 
-// Refusals before anything is sent, each with its code: a key outside the set (before any read of the pane), a text to
+// Refusals before anything is sent, each with its code: a key outside the set (before any read of the pane; a word of
+// another answer form, `obor answer <agent> choose 2`, is one), a text to
 // a lane worker (keys only), a text into a permission dialog (it would approve); the rule's refusals reach the answer,
 // one row each (admit's: a web answer while web.control is off; whereRefusal's: a name no pane proves; their texts are
 // pinned by their own tests). Each records nothing.
@@ -138,6 +139,8 @@ func TestAnswerRefusals(t *testing.T) {
 	}{
 		{"unknown key", "pj-rev", wire.PromptCLI, "", []string{"1", "ctrl+c"}, wire.AnswerBadKey,
 			`answer: "ctrl+c" is no key an answer sends (enter, esc, up, down, left, right, shift+left, tab, space, 1-9)`},
+		{"an action form", "pj-rev", wire.PromptCLI, "", []string{"choose", "2"}, wire.AnswerBadKey,
+			`answer: "choose" is no key an answer sends (enter, esc, up, down, left, right, shift+left, tab, space, 1-9)`},
 		{"text to a worker", "pj-l-01", wire.PromptCLI, "Purple", nil, wire.PromptWorker,
 			`answer: pj-l-01 is a lane worker: it takes keys only, never a text (obor resume <T-xx> "<text>" sends your word to its task)`},
 		{"text into a permission", "pj-rev", wire.PromptCLI, "No, do not", []string{port.KeyDown}, wire.AnswerNoText,
@@ -374,8 +377,8 @@ func TestAnswerTextNeedsAFreeChoice(t *testing.T) {
 }
 
 // A text with no key before it goes only to a kind with no question reader: Claude's (a reader) is refused no_text
-// before its screen is read, naming the text action, nothing sent and nothing recorded; Codex's question takes it, the
-// text with Enter.
+// before its screen is read, naming the key of the free-text choice, nothing sent and nothing recorded; Codex's
+// question takes it, the text with Enter.
 func TestAnswerTextAloneOnlyWithoutAReader(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -384,8 +387,8 @@ func TestAnswerTextAloneOnlyWithoutAReader(t *testing.T) {
 		r.setScreen("w1:p6", dialogSample(t, "claude-herdr-question.txt"))
 		base := r.screenReads("w1:p6")
 		_, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple")
-		const why = `answer: pj-rev's kind (claude) reads its question dialog: an own answer goes as the text action ` +
-			`(obor answer pj-rev text "<text>"); nothing is sent`
+		const why = `answer: pj-rev's kind (claude) reads its question dialog: an own answer goes after the key of its ` +
+			`free-text choice (obor answer pj-rev <digit> --text "<text>"); nothing is sent`
 		if refusalCode(err) != wire.AnswerNoText || err.Error() != why {
 			t.Fatalf("a text alone to Claude: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerNoText, why)
 		}

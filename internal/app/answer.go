@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 
 	"obor/internal/agents"
 	"obor/internal/app/event"
@@ -25,19 +24,16 @@ import (
 // read after the pane's, before any key: herdr's blocked status names none), takes one by the kind's facts
 // (agents.Caps.Dialog; wire.DialogAnswer) and whose screen shows a free-text choice: never a permission or trust
 // dialog, where Enter approves, never a question's tab without one (Claude's review tab, where Enter submits), and
-// never to a lane worker, which takes keys only. The fact owner.answer records the agent, its pane, the keys, the text's length (never
-// the text), the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
+// never to a lane worker, which takes keys only. The fact owner.answer records the agent, its pane, the keys, the
+// text's length (never the text), the source, the call and the reply. A repeated call id gets the stored reply, and one repeated while its
 // first request still runs waits for that request's reply or refusal (joinCall): the keys go out once.
 //
 // Refused, nothing sent: no call id or agent (ownerWrite), a caller with a role, no key and no text, a key outside
 // port.AnswerKey's set (bad_key, before any read); then what admit refuses, a text to a lane worker (worker), a project
 // that is stopped (stopped), what whereRefusal refuses, a terminal that cannot answer (serve_down); at the read, a pane
 // whose agent waits at no dialog (not_blocked: there is no force) or that runs none (stopped), and a text into a
-// dialog that takes none (no_text).
-//
-// A keys-face action (c.Action, alone: actionArgs; a text action to a lane worker refused as a text is) is admitted the
-// same way, then walked into the dialog by answerAction. Keys while a walk into the agent runs are refused (busy), and
-// a text with no key before it goes only to a kind with no question reader (textAnswerable).
+// dialog that takes none (no_text; a text with no key before it goes only to a kind with no question reader:
+// textAnswerable).
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
 	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
 		return a.answer(ctx, p, c)
@@ -50,12 +46,8 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 		// The envelope's agent is the target (InterruptReq's exception): a role names a caller that is an agent.
 		return "", fmt.Errorf("answer: an answer at a dialog is the owner's own (obor answer, obor web), not role %s's", c.Role)
 	}
-	args := answerKeys(c.Keys, c.Text)
-	if c.Action != "" {
-		args = actionArgs(c)
-	}
-	if args != nil {
-		return "", args
+	if err := answerKeys(c.Keys, c.Text); err != nil {
+		return "", err
 	}
 	fx, err := a.loopOf(p)
 	if err != nil {
@@ -81,15 +73,6 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	r, ok := fx.Prompter.(port.Answerer)
 	if !ok {
 		return "", refusal(wire.PromptServeDown, "answer: serve has no terminal that answers a dialog: nothing is sent")
-	}
-	if c.Action != "" {
-		return a.answerAction(ctx, p, fx, call, w, r, c)
-	}
-	a.mu.Lock()
-	busy := a.walks[c.Agent]
-	a.mu.Unlock()
-	if busy {
-		return "", walkBusy(c.Agent)
 	}
 	var check port.AnswerCheck
 	if c.Text != "" {
@@ -118,46 +101,6 @@ func (a *App) answer(ctx context.Context, p *proj, c wire.AnswerReq) (string, er
 	return reply, nil
 }
 
-// walkBusy is the refusal of an answer while a walk into agent's dialog runs (busy): its keys would land between the
-// walk's.
-func walkBusy(agent string) error {
-	return refusal(wire.AnswerBusy, fmt.Sprintf("answer: another answer is walking %s's dialog: nothing is sent", agent))
-}
-
-// actionArgs refuses a keys-face action that is not one (agents.QuestionAct): alone (no keys); choose with an option
-// row's digit 1-9; text with a text of one line (a newline would submit the dialog early); go with a step, 1 or more,
-// the step to walk to; next, back and submit with no digit and no text. Choose, text, next, back and submit may carry
-// the step the keys face showed when pressed (0: none said), never a negative one.
-func actionArgs(c wire.AnswerReq) error {
-	switch {
-	case len(c.Keys) > 0:
-		return errors.New("answer: an action goes alone, with no keys")
-	case c.Action == agents.ActionChoose:
-		if c.Digit < 1 || c.Digit > 9 || c.Text != "" || c.Step < 0 {
-			return errors.New("answer: choose takes an option's digit, 1-9, no text, and the step it was pressed on " +
-				"(1 or more) or none")
-		}
-	case c.Action == agents.ActionText:
-		if c.Digit != 0 || c.Step < 0 || strings.TrimSpace(c.Text) == "" ||
-			strings.IndexFunc(c.Text, unicode.IsControl) >= 0 {
-			return errors.New("answer: text takes one line of text, no digit, and the step it was pressed on " +
-				"(1 or more) or none")
-		}
-	case c.Action == agents.ActionGo:
-		if c.Step < 1 || c.Digit != 0 || c.Text != "" {
-			return errors.New("answer: go takes a step, 1 or more, and no digit and no text")
-		}
-	case c.Action == agents.ActionNext || c.Action == agents.ActionBack || c.Action == agents.ActionSubmit:
-		if c.Digit != 0 || c.Text != "" || c.Step < 0 {
-			return fmt.Errorf("answer: %s takes no digit, no text, and the step it was pressed on (1 or more) or none",
-				c.Action)
-		}
-	default:
-		return fmt.Errorf("answer: %q is no action (choose, text, next, back, submit, go)", c.Action)
-	}
-	return nil
-}
-
 // answerKeys refuses an answer of no key and no text, and any key outside port.AnswerKey's set (bad_key): before any
 // read of the pane.
 func answerKeys(keys []string, text string) error {
@@ -178,7 +121,7 @@ func answerKeys(keys []string, text string) error {
 // kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
 // under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why. A text
 // with no key before it (bare) goes only where wire.BareText allows it (a kind with no question reader, Codex), refused
-// first with the text action's words.
+// first, naming the key of the free-text choice.
 func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane port.Pane,
 	screen func() (string, error)) error {
 	var k agents.Kind
@@ -187,7 +130,8 @@ func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane por
 	}
 	if bare && !wire.BareText(k) {
 		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: an own answer "+
-			"goes as the text action (obor answer %s text \"<text>\"); nothing is sent", agent, Dash(pane.Agent), agent))
+			"goes after the key of its free-text choice (obor answer %s <digit> --text \"<text>\"); nothing is sent",
+			agent, Dash(pane.Agent), agent))
 	}
 	d, facts := wire.DialogAnswer(class, k, pane.Note, screen, bare)
 	switch {

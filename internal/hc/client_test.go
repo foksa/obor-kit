@@ -95,9 +95,9 @@ func TestErrors(t *testing.T) {
 	}
 }
 
-// PaneControl's reads: Pane and Panes carry no Group and leave a finished terminal out (NotFound for Pane), Screen,
-// Recent and Styled (format text) are terminal.read's text cut to its last lines, ProcessInfo is the shell's pid and
-// the foreground's leader (its argv0, not its process title).
+// PaneControl's reads: Pane and Panes carry no Group and leave a finished terminal out (NotFound for Pane), Screen
+// and Recent are terminal.read's text cut to its last lines, ProcessInfo is the shell's pid and the foreground's
+// leader (its argv0, not its process title).
 func TestReads(t *testing.T) {
 	ctx := context.Background()
 	core := hctest.New()
@@ -124,9 +124,6 @@ func TestReads(t *testing.T) {
 	}
 	if _, err := cl.Screen(ctx, "t9", 2); !port.NotFound(err) {
 		t.Errorf("Screen(t9) = %v, want NotFound", err)
-	}
-	if s, format, err := cl.Styled(ctx, "t1", 2); err != nil || s != "line b\nprompt %" || format != port.FormatText {
-		t.Errorf("Styled(t1, 2) = %q, %q, %v; want the text read, format text", s, format, err)
 	}
 	info, err := cl.ProcessInfo(ctx, "t1")
 	if err != nil || info.ShellPID != 34044 || !info.AtShell() || info.Foreground() != "zsh" {
