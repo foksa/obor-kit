@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,10 +140,148 @@ func TestAddAllLeavesIgnoredAndPlainLinksOut(t *testing.T) {
 		}
 	}
 
-	if err := y.s.gio().AddAll(y.lane); err != nil {
+	left, err := y.s.gio().AddAll(y.lane)
+	if err != nil {
 		t.Fatalf("AddAll: %v; want every link left out, the ignored ones without an exclude", err)
+	}
+	if len(left) > 0 {
+		t.Errorf("AddAll named %q as left out; want obor's own links unnamed", left)
 	}
 	if staged := y.Git(y.lane, "diff", "--cached", "--name-only"); staged != "feature.txt" {
 		t.Errorf("staged %q; want only the worker's feature.txt, no link", staged)
+	}
+}
+
+// link makes target the symlink path in the lane, creating its directories.
+func link(t *testing.T, path, target string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// outsideFile is a file outside the lane's worktree: its path, made now.
+func outsideFile(t *testing.T) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(p, []byte("outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// An untracked symlink whose target resolves outside the lane's worktree is left out of the lane commit and named by
+// the submission, each such path once.
+func TestSubmitLeavesOutAnUntrackedLinkOutOfTheTree(t *testing.T) {
+	t.Parallel()
+	y := newSx(t)
+	out := outsideFile(t)
+	link(t, filepath.Join(y.lane, "tool"), out)
+	link(t, filepath.Join(y.lane, "vendor", "lib"), out)
+	for _, path := range []string{"tool", "vendor/lib"} {
+		if st := y.Git(y.lane, "status", "--porcelain", "--untracked-files=all", "--", path); st != "?? "+path {
+			t.Fatalf("precondition: git status of %s %q; want it untracked", path, st)
+		}
+		if _, err := project.Git(y.lane, "check-ignore", "-q", path); err == nil {
+			t.Fatalf("precondition: %s is ignored", path)
+		}
+	}
+
+	sha, left := y.submitLeft()
+	if got := strings.Join(left, " "); got != "tool vendor/lib" {
+		t.Errorf("the submission left out %q; want each out-of-tree link once: tool vendor/lib", got)
+	}
+	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
+	for _, path := range []string{"tool", "vendor/lib"} {
+		if slices.Contains(lines(tree), path) {
+			t.Errorf("the lane commit holds the out-of-tree link %s: %q", path, tree)
+		}
+	}
+	if !slices.Contains(lines(tree), "feature.txt") {
+		t.Errorf("the lane commit lacks the worker's feature.txt: %q", tree)
+	}
+}
+
+// An untracked symlink whose target resolves inside the lane's worktree is committed as it is, and the submission names
+// nothing left out.
+func TestSubmitKeepsAnUntrackedLinkInsideTheTree(t *testing.T) {
+	t.Parallel()
+	y := newSx(t)
+	link(t, filepath.Join(y.lane, "inside"), "shared.txt")
+	if st := y.Git(y.lane, "status", "--porcelain", "--untracked-files=all", "--", "inside"); st != "?? inside" {
+		t.Fatalf("precondition: git status of inside %q; want it untracked", st)
+	}
+
+	sha, left := y.submitLeft()
+	if len(left) > 0 {
+		t.Errorf("the submission left out %q; want the in-tree link staged and nothing named", left)
+	}
+	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
+	if !slices.Contains(lines(tree), "inside") {
+		t.Errorf("the lane commit lacks the in-tree link: %q", tree)
+	}
+	if !slices.Contains(lines(tree), "feature.txt") {
+		t.Errorf("the lane commit lacks the worker's feature.txt: %q", tree)
+	}
+}
+
+// A tracked symlink's change is committed even when its new target is outside the worktree, and the submission names
+// nothing left out.
+func TestSubmitKeepsATrackedLinkChange(t *testing.T) {
+	t.Parallel()
+	y := newSx(t)
+	path := filepath.Join(y.lane, "tracked")
+	link(t, path, "shared.txt")
+	y.Git(y.lane, "add", "tracked")
+	y.Git(y.lane, "commit", "-qm", "tracked link")
+	out := outsideFile(t)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	link(t, path, out)
+	if tracked := y.Git(y.lane, "ls-files", "tracked"); tracked != "tracked" {
+		t.Fatalf("precondition: ls-files %q; want the link tracked", tracked)
+	}
+	if st := y.Git(y.lane, "status", "--porcelain", "--", "tracked"); st != "M tracked" {
+		t.Fatalf("precondition: git status of tracked %q; want its change", st)
+	}
+
+	sha, left := y.submitLeft()
+	if len(left) > 0 {
+		t.Errorf("the submission left out %q; want the tracked link's change staged and nothing named", left)
+	}
+	if got := y.Git(y.lane, "show", sha+":tracked"); got != out {
+		t.Errorf("the lane commit's tracked link points at %q; want %q", got, out)
+	}
+}
+
+// A gitignored symlink stays out of the lane commit as git's ignore rules keep it out: it gets no exclude pathspec
+// (one naming an ignored path fails git add) and the submission names nothing left out.
+func TestSubmitLeavesAnIgnoredLinkUntouched(t *testing.T) {
+	t.Parallel()
+	const ignored = "ignored-link"
+	y := newSx(t)
+	y.Write(filepath.Join(".git", "info", "exclude"), y.Read(".git/info/exclude")+"/"+ignored+"\n")
+	link(t, filepath.Join(y.lane, ignored), outsideFile(t))
+	if fi, err := os.Lstat(filepath.Join(y.lane, ignored)); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("precondition: %s is no link (%v)", ignored, err)
+	}
+	if _, err := project.Git(y.lane, "check-ignore", "-q", ignored); err != nil {
+		t.Fatalf("precondition: %s is not ignored: %v", ignored, err)
+	}
+
+	sha, left := y.submitLeft()
+	if len(left) > 0 {
+		t.Errorf("the submission left out %q; want the ignored link as git leaves it and nothing named", left)
+	}
+	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
+	if strings.Contains(tree, ignored) {
+		t.Errorf("the lane commit holds the ignored link: %q", tree)
+	}
+	if !slices.Contains(lines(tree), "feature.txt") {
+		t.Errorf("the lane commit lacks the worker's feature.txt: %q", tree)
 	}
 }

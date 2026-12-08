@@ -121,7 +121,7 @@ func (g realGit) Snapshot(dir, head string) (string, error) {
 	if _, err := run("read-tree", "--reset", head); err != nil {
 		return "", err
 	}
-	add, err := g.addAllArgs(dir)
+	add, _, err := g.addAllArgs(dir)
 	if err != nil {
 		return "", err
 	}

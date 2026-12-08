@@ -3,7 +3,9 @@ package checks
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -61,10 +63,11 @@ type gitReader interface {
 
 // gitWriter is the git Scratch writes: each method one change to the repository or a worktree.
 type gitWriter interface {
-	// AddAll stages every change in dir but obor's links (project.LinksIn), the ignored ones left to git; Commit
-	// commits the index (an open merge included) with msg, --no-verify; date
+	// AddAll stages every change in dir but obor's links and untracked symlinks whose target resolves outside dir
+	// (project.LinksIn), the ignored ones left to git, and returns the latter's paths: what the commit leaves out.
+	// Commit commits the index (an open merge included) with msg, --no-verify; date
 	// ("": now) is its author and committer date; Amend amends HEAD with msg, date its committer date.
-	AddAll(dir string) error
+	AddAll(dir string) (left []string, err error)
 	Commit(dir, msg, date string) error
 	Amend(dir, msg, date string) error
 	// Merge merges input into dir's HEAD with rerere, --no-commit --no-ff: an error when it stopped (a conflict
@@ -190,30 +193,81 @@ func (g realGit) Refs(prefix string) ([]string, error) {
 
 func (g realGit) Log(args ...string) (string, error) { return g.s.call(g.root(), args...) }
 
-func (g realGit) AddAll(dir string) error {
-	args, err := g.addAllArgs(dir)
-	if err != nil {
-		return err
-	}
-	_, err = g.s.call(dir, args...)
-	return err
-}
-
-// addAllArgs is git add -A in dir with obor's links (project.LinksIn, the ignored ones left to git) excluded: AddAll's
-// call, and Snapshot's in its temporary index.
-func (g realGit) addAllArgs(dir string) ([]string, error) {
-	links, err := g.notIgnored(dir, project.LinksIn(g.s.Cfg, dir, g.s.call))
+func (g realGit) AddAll(dir string) ([]string, error) {
+	args, left, err := g.addAllArgs(dir)
 	if err != nil {
 		return nil, err
 	}
-	args := []string{"add", "-A"}
-	if len(links) > 0 {
+	_, err = g.s.call(dir, args...)
+	return left, err
+}
+
+// addAllArgs is git add -A in dir with obor's links and every untracked symlink whose target resolves outside dir
+// (outsideLinks) excluded, the ignored ones left to git: AddAll's call, and Snapshot's in its temporary index. left is
+// the paths outsideLinks excludes (obor's own links excepted): what the caller's commit leaves out.
+func (g realGit) addAllArgs(dir string) (args, left []string, err error) {
+	links, err := g.notIgnored(dir, project.LinksIn(g.s.Cfg, dir, g.s.call))
+	if err != nil {
+		return nil, nil, err
+	}
+	out, err := g.s.call(dir, "-c", "core.quotePath=false", "ls-files", "--others", "--exclude-standard")
+	if err != nil {
+		return nil, nil, err
+	}
+	left = outsideLinks(dir, lines(out), links)
+	args = []string{"add", "-A"}
+	if excluded := slices.Concat(links, left); len(excluded) > 0 {
 		args = append(args, "--", ".")
-		for _, link := range links {
-			args = append(args, ":(top,exclude,literal)"+link)
+		for _, path := range excluded {
+			args = append(args, ":(top,exclude,literal)"+path)
 		}
 	}
-	return args, nil
+	return args, left, nil
+}
+
+// outsideLinks is the untracked symlinks among paths in dir whose target resolves outside dir, minus the ones in skip
+// (obor's links): a symlink the worktree has to a file elsewhere is no file of the task.
+func outsideLinks(dir string, paths, skip []string) []string {
+	root := resolvedPath(dir)
+	var out []string
+	for _, path := range paths {
+		if slices.Contains(skip, path) {
+			continue
+		}
+		full := filepath.Join(dir, filepath.FromSlash(path))
+		target, err := os.Readlink(full) // a regular file: no link
+		if err != nil {
+			continue
+		}
+		if !filepath.IsAbs(target) {
+			target = filepath.Join(filepath.Dir(full), target)
+		}
+		if rel, err := filepath.Rel(root, resolvedPath(target)); err != nil || rel == ".." ||
+			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			out = append(out, path)
+		}
+	}
+	return out
+}
+
+// resolvedPath is p with the symlinks among its existing components followed, and the components that are not there
+// yet appended as they are: a target that does not exist yet still resolves against a symlinked root (macOS's /var).
+func resolvedPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return p
+	}
+	rest := ""
+	for {
+		if real, err := filepath.EvalSymlinks(abs); err == nil {
+			return filepath.Join(real, rest)
+		}
+		parent := filepath.Dir(abs)
+		if parent == abs {
+			return filepath.Join(abs, rest)
+		}
+		rest, abs = filepath.Join(filepath.Base(abs), rest), parent
+	}
 }
 
 // notIgnored is paths in dir without the ones git ignores there: add -A never stages an ignored path, and an exclude

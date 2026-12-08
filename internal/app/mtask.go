@@ -174,7 +174,7 @@ func (p *proj) foldLoop(r event.Record) {
 		case event.StepSubmit:
 			var d event.SubmitOut
 			_ = json.Unmarshal(r.Data, &d)
-			mt.submits, mt.input = n, d.SHA
+			mt.submits, mt.input, mt.leftOut = n, d.SHA, d.LeftOut
 			if d.Refused != "" {
 				mt.block(block{cause: causeGate, why: "submit: " + d.Refused})
 			}

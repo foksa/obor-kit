@@ -147,7 +147,7 @@ next pass writes the result it had; after a restart its crash class settles it.
 
 | Step | Result (final) | Error (retry, counted) |
 |---|---|---|
-| `submit[.N]` | the lane's commit `{sha}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`; `Refused` (no lane dir, not on a branch, already in the target) → `needs-you{submit: …}` (regate submits again) | git I/O |
+| `submit[.N]` | the lane's commit `{sha, left_out}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`: `left_out` names the untracked symlinks out of the lane's tree the commit left out (the review job lists them); `Refused` (no lane dir, not on a branch, already in the target) → `needs-you{submit: …}` (regate submits again) | git I/O |
 | `gate[.N]` lane, `gate.N` resolved, moved | `Green{Candidate}`, `Red{line}` (compile), `Conflict{files, dir}`, `Fail{line}` (lane_setup) | the worktree's creation, git I/O, the stored spec's read (never "no spec"), the check slot, ctx |
 | `test[.N]` | `Green{line, checks}`, `Red{line}`, `Fail{line}` (no such lane, lane_setup, a missing command) | the lane dirty (uncommitted changes: the lane not touched), git I/O, the pool slot, ctx |
 | `publish[.N]` | `Merged`, `Already`, `Moved{head}`, `Hold{files}` (row 35: local changes in the main checkout to the merge's files; nothing merged) | git I/O, an ff refused with the target unchanged and no dirty paths |
@@ -166,7 +166,7 @@ next pass writes the result it had; after a restart its crash class settles it.
 
 | Intent | Class | Replay (crash before the effect, or after it with the result lost) |
 |---|---|---|
-| `submit[.N]` | G | Its pin `refs/obor/submitted/<task>/<attempt>[.N]` there → that sha, nothing touched (a crash after the pin: a worker commit since stays out). Else commits the lane's uncommitted work only while `status --porcelain` is dirty, then pins HEAD: a repeat commits nothing twice. Residual: a crash between the commit and the pin reads HEAD again, so a worker commit in that window is included (the worker is idle by then). The gate merges the pinned sha, never the live lane. |
+| `submit[.N]` | G | Its pin `refs/obor/submitted/<task>/<attempt>[.N]` there → that sha, nothing touched (a crash after the pin: a worker commit since stays out). Else commits the lane's uncommitted work only while `status --porcelain` is dirty (obor's links and untracked symlinks resolving outside the lane stay out of the commit, the symlinks named in its result), then pins HEAD: a repeat commits nothing twice. Residual: a crash between the commit and the pin reads HEAD again, so a worker commit in that window is included (the worker is idle by then). The gate merges the pinned sha, never the live lane. |
 | `gate[.N]` (lane, moved) | G | Reset the worktree to the target (any earlier partial state goes: an open merge, a dirty tree, a foreign `MERGE_HEAD`), merge the input sha again, compile, commit, pin: the same two shas give the same merge. Seconds. |
 | `gate.N` (resolved) | G | Reset to the verdict's pin `refs/obor/resolved/<task>` and compile it: a pure function of the commit; green, red and fail replay to the same outcome. |
 | `test[.N]` | G | Run again under its key (a serve cut it: not counted): the lane clean (else an error, tried again), `checkout --detach C` again (a lane the cut left detached at C: a no-op), the checks again, the branch restored (the one checked out, else the dispatch's). A function of (C, T, the lane's ignored files); minutes lost, the same outcome. A sendback's fix job never goes out while it is pending (the task is `candidate`). |

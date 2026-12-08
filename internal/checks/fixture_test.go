@@ -330,7 +330,7 @@ func (x *fx) gate(lane, task, summary string) Result {
 func (x *fx) gateCtx(ctx context.Context, lane, task, summary string) Result {
 	x.out.Reset()
 	s := Scratch{Options: x.opts()}
-	sha, err := s.Submit(context.Background(), task, "1", lane, summary)
+	sha, _, err := s.Submit(context.Background(), task, "1", lane, summary)
 	if err != nil {
 		return Result{Code: Fail, Line: err.Error()}
 	}

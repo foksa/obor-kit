@@ -66,11 +66,18 @@ var kitDir = func() string { d, _ := filepath.Abs("../.."); return d }()
 
 func (y *sx) submit() string {
 	y.t.Helper()
-	sha, err := y.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+	sha, _ := y.submitLeft()
+	return sha
+}
+
+// submitLeft is submit with the paths it left out of the lane commit.
+func (y *sx) submitLeft() (string, []string) {
+	y.t.Helper()
+	sha, left, err := y.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 	if err != nil {
 		y.t.Fatalf("submit: %v", err)
 	}
-	return sha
+	return sha, left
 }
 
 func (y *sx) gate(in port.GateInput) port.GateOutcome {
