@@ -1,7 +1,7 @@
 import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
-import { WARN_MS } from "../client/session";
+import { refusalText, WARN_MS } from "../client/session";
 import { BLOCKED_MS, REASK_EVERY_MS } from "../lib/writes";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
@@ -14,7 +14,7 @@ import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, own
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
 // order with only the view scrolling, the route's view selecting the panel without a remount, the stream asked for the
-// status alone, the slot under the Terminal only for Start and a needs-you Resume, the header's Interrupt and the slot sharing one status line, a
+// status alone, the slot under the Terminal only for Start, a worker's Resume and a send's line that is not done, the header's Interrupt and the slot sharing one status line, a
 // refused stream as a strip, and a resume draft whose task ended in History. jsdom runs no wasm terminal: the
 // Terminal's emulator fails to load, and the view shows that in its box.
 vi.mock("ghostty-web", () => ({ init: async () => { throw new Error("no terminal in jsdom"); } }));
@@ -165,11 +165,13 @@ describe("the agent console", () => {
     expect(button(slot(target), "Start pj-lead")).toBeDefined();
   });
 
-  test("a blocked worker (its task needs you): the Terminal and Resume, no panel", async () => {
-    web({ ...workerOn("T-01"), status: "idle", waits: "interrupted", waits_why: "waits for your word on T-01" },
-      { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
+  test("a worker on its task with no wait on the owner: the Terminal and Resume, no panel", async () => {
+    const row = { ...workerOn("T-01"), status: "idle" };
+    expect(row.waits, "precondition: no wait on the owner").toBeUndefined();
+    web(row, { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
     const { target } = await render("pj-l1");
     expect(visible(panel(target, "term")), "the Terminal").toBe(true);
+    expect(slot(target).getAttribute("data-control"), "precondition: its control is Resume").toBe("resume");
     expect(panel(target, "term")!.querySelector(".term-view"), "its view is mounted").not.toBeNull();
     expect(slot(target).hidden, "the slot shows").toBe(false);
     expect(target.querySelector('[aria-label="Answer the dialog"], .answer'), "no Answer panel").toBeNull();
@@ -180,7 +182,6 @@ describe("the agent console", () => {
 
   test.each([
     ["a working lead (its prompt box)", lead({ prompt: true, interrupt: true }, "working"), "prompt"],
-    ["a working worker on its task (no wait on the owner)", workerOn("T-01"), "resume"],
     ["a lead at a dialog (its line)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const } }, "answer"],
   ] as [string, AgentRow, string][])("under the Terminal %s shows no slot", async (_, row, control) => {
     web(row, { detail: detail({ agent: row.name }) });
@@ -191,6 +192,35 @@ describe("the agent console", () => {
     props.view = "history";
     await settled();
     expect(slot(target).hidden, "History shows it").toBe(false);
+  });
+
+  test("under the Terminal a refused Interrupt on a working lead shows its line, with Dismiss, and no prompt box", async () => {
+    const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), {
+      writes: [() => json(409, { error: "pj-lead: no pane", code: "not_identified" })],
+    });
+    const { target } = await render("pj-lead", undefined, "pj-term-refused");
+    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    expect(slot(target).hidden, "precondition: the slot is hidden").toBe(true);
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(sent.map((w) => w.url), "precondition: the interrupt was sent").toEqual(["/api/v1/agent/interrupt"]);
+    expect(slot(target).hidden, "the slot shows").toBe(false);
+    expect(outcomes(slot(target)), "its line").toEqual([refusalText("not_identified", "pj-lead: no pane")]);
+    expect(slot(target).querySelector(".out")?.getAttribute("data-state")).toBe("refused");
+    expect(slot(target).querySelector<HTMLElement>(".ctl")?.hidden, "the prompt box stays hidden").toBe(true);
+    await click(button(slot(target), "Dismiss"), "Dismiss");
+    expect(slot(target).hidden, "dismissed: hidden again").toBe(true);
+  });
+
+  test("under the Terminal a done send shows no line", async () => {
+    const { sent } = web(lead({ prompt: true, interrupt: true }, "working"), { writes: [ok("INTERRUPTED pj-lead")] });
+    const { target, props } = await render("pj-lead", undefined, "pj-term-done");
+    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    await click(button(target, "Interrupt"), "Interrupt");
+    expect(sent.map((w) => w.url), "precondition: the interrupt was sent").toEqual(["/api/v1/agent/interrupt"]);
+    expect(slot(target).hidden, "no line under the Terminal").toBe(true);
+    props.view = "history";
+    await settled();
+    expect(outcomes(slot(target)), "precondition: the done send is the slot's line").toEqual(["INTERRUPTED pj-lead"]);
   });
 
   test("the page asks the agent stream for its status alone (want=status)", async () => {
