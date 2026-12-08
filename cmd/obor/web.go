@@ -3,8 +3,8 @@ package main
 // obor web: a page for every obor project on the machine, in its own process (never inside serve: serve is the
 // one writer, and a handler there would share its restarts). It listens on localhost, or on the Mac's Tailscale address
 // (owner 12-07, to test: the phone over the tailnet, no SSH tunnel; no login, so every tailnet device has full
-// control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (read at start, so `tailscale
-// serve --bg 8787` can put Tailscale's HTTPS in front), serves the read model's JSON
+// control; a LAN address stays refused), answers under this Mac's Tailscale DNS name (read at start and retried until
+// Tailscale answers, so `tailscale serve --bg 8787` can put Tailscale's HTTPS in front), serves the read model's JSON
 // (view.Build as obor status --json builds it) and one embedded HTML page. No auth; its two verbs, the Setup page's
 // edits, are requests to the project's serve, taken only from the page's own origin.
 
@@ -66,17 +66,14 @@ func webCmd(args []string) int {
 	}
 	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
 		Listen: ln.Addr().String()}
-	if name, err := tailscaleName(context.Background()); err != nil {
-		errf("obor web: no Tailscale name: %v", err)
-	} else {
-		ws.Tailscale = name
-		fmt.Fprintf(out, "obor web: https://%s/ (Tailscale serve; the certificate is Tailscale's)\n", name)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if !tailscaleAtStart(ctx, ws, tailscaleName, flushWriter{}) {
+		go tailscaleRetry(ctx, ws, tailscaleName, flushWriter{})
 	}
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(out, webBanner(ln.Addr().String()))
 	out.Flush() // said before the first request, not when the process ends
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	go func() {
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -205,8 +202,53 @@ func webTerm(env project.Env) func(ctx context.Context, root, agent string) (web
 // webFollowEvery is how often obor web asks whether a new obor binary is there; a test shortens it.
 var webFollowEvery = 30 * time.Second
 
-// tailscaleName is this Mac's Tailscale DNS name, read once at the start (web.TailscaleName writes no config): a test
-// stubs it, so no test runs the tailscale CLI.
+// tailscaleEvery and tailscaleMax are how obor web waits to read its Tailscale name again after a failed read at
+// start: the first wait, and the cap each further wait doubles to. A test shortens them.
+var (
+	tailscaleEvery = 15 * time.Second
+	tailscaleMax   = 5 * time.Minute
+)
+
+// tailscaleAtStart reads this Mac's Tailscale DNS name once (web.TailscaleName writes no config) and says it, or why
+// there is none; false means webCmd retries in the background.
+func tailscaleAtStart(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) bool {
+	name, err := lookup(ctx)
+	if err != nil {
+		errf("obor web: no Tailscale name: %v", err)
+		return false
+	}
+	setTailscale(ws, name, w)
+	return true
+}
+
+// tailscaleRetry reads this Mac's Tailscale DNS name until Tailscale answers, after a failed read at start: first
+// after tailscaleEvery, doubling to tailscaleMax, until ctx ends. The success line is said once, by the read that
+// answers; a failed retry says nothing.
+func tailscaleRetry(ctx context.Context, ws *web.Server, lookup func(context.Context) (string, error), w io.Writer) {
+	for wait := tailscaleEvery; ; {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		if name, err := lookup(ctx); err == nil {
+			setTailscale(ws, name, w)
+			return
+		}
+		if wait *= 2; wait > tailscaleMax {
+			wait = tailscaleMax
+		}
+	}
+}
+
+// setTailscale sets the name obor web answers under and says its one line.
+func setTailscale(ws *web.Server, name string, w io.Writer) {
+	ws.SetTailscale(name)
+	fmt.Fprintf(w, "obor web: https://%s/ (Tailscale serve; the certificate is Tailscale's)\n", name)
+}
+
+// tailscaleName is this Mac's Tailscale DNS name, read at the start and retried until Tailscale answers
+// (web.TailscaleName writes no config): a test stubs it, so no test runs the tailscale CLI.
 var tailscaleName = web.TailscaleName
 
 // heldBy is a refused bind's hint at the port's holder, when it is known: on the default listen, the machine's

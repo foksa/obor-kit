@@ -7,7 +7,8 @@
 // feed.go: every project's feed) are the contract a later app shares with the page.
 // Its own process, never inside serve: serve is the one writer with a replayed state machine, and a handler in its process
 // would share its restarts. Loopback, the Mac's Tailscale address (ListenAddr) or, behind `tailscale serve`'s HTTPS
-// proxy, this Mac's Tailscale DNS name (Tailscale), no auth: other remote access is an SSH tunnel.
+// proxy, this Mac's Tailscale DNS name (Tailscale: read at start, retried until Tailscale answers), no auth: other
+// remote access is an SSH tunnel.
 //
 // Seven verbs, the write routes (writeRoutes): the owner's setup edits from the Setup page, POST /api/config (a list
 // of config changes, one commit) and POST /api/pause (set or clear the pause), the agent-session writes POST
@@ -45,6 +46,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -91,10 +93,6 @@ type Server struct {
 	// Git runs the git reads of the default setup read's lane table (nil: project.GitCtx): a test's lanes are files.
 	Git    func(ctx context.Context, dir string, args ...string) (string, error)
 	Events int // worded events in a view (0: 20)
-	// Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot), read once at start by cmd/obor
-	// from `tailscale status --json`: obor web answers https://<name>/ behind `tailscale serve --bg 8787`, whose proxy
-	// keeps the page's Host. "" when there is no name (no CLI, no answer).
-	Tailscale string
 	// Listen is the address obor web listens on (cmd/obor sets it): a Host that is this address itself, IP and port
 	// (the Mac's Tailscale address, ListenAddr), is one of its names too ("": none).
 	Listen string
@@ -124,11 +122,30 @@ type Server struct {
 	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
 	recs recorded
+	// tailscale is this Mac's Tailscale DNS name (Tailscale): an atomic, since a failed start read is retried while
+	// requests run.
+	tailscale atomic.Pointer[string]
 
 	// pingEvery and pongWait are the terminal socket's keepalive (0: termPingEvery, termPongWait): a test shortens them.
 	pingEvery, pongWait time.Duration
 	// writeWait bounds each of the terminal socket's frame writes (0: wsWriteWait): a test shortens it.
 	writeWait time.Duration
+}
+
+// Tailscale is this Mac's own Tailscale DNS name (lower case, no trailing dot), read at start by cmd/obor from
+// `tailscale status --json` and retried until Tailscale answers: obor web answers https://<name>/ behind `tailscale
+// serve --bg 8787`, whose proxy keeps the page's Host. "" when there is no name (no CLI, no answer). A name read
+// successfully is never re-read (a rename needs a restart).
+func (s *Server) Tailscale() string {
+	if name := s.tailscale.Load(); name != nil {
+		return *name
+	}
+	return ""
+}
+
+// SetTailscale sets the name Tailscale answers for, safe while requests run.
+func (s *Server) SetTailscale(name string) {
+	s.tailscale.Store(&name)
 }
 
 // errServeDown is a request the project's serve cannot take: it is not running (503).
@@ -283,8 +300,8 @@ func (s *Server) originCheck(r *http.Request) string {
 	o := r.Header.Get("Origin")
 	own := "http://" + r.Host
 	want := own
-	if s.Tailscale != "" {
-		https := "https://" + s.Tailscale
+	if ts := s.Tailscale(); ts != "" {
+		https := "https://" + ts
 		if o == https {
 			return ""
 		}
@@ -325,8 +342,8 @@ func loopback(name string) bool {
 // hostNames is obor web's names as a Host refusal lists them.
 func (s *Server) hostNames() string {
 	names := "localhost, 127.0.0.1, [::1], its listen address"
-	if s.Tailscale != "" {
-		names += ", " + s.Tailscale
+	if ts := s.Tailscale(); ts != "" {
+		names += ", " + ts
 	}
 	return names
 }
@@ -337,7 +354,7 @@ func (s *Server) hostNames() string {
 // name.
 func (s *Server) answersTo(host string) bool {
 	name := hostName(host)
-	return name != "" && (loopback(name) || name == s.Tailscale || s.isListen(host))
+	return name != "" && (loopback(name) || name == s.Tailscale() || s.isListen(host))
 }
 
 // isListen is whether host (a request's Host) is Listen's IP and port.
