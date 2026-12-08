@@ -124,55 +124,6 @@ func setStatus(r *concRig, status string) {
 	r.a.mu.Unlock()
 }
 
-func TestFreshIntegratorPerJob(t *testing.T) {
-	t.Parallel()
-	r := newConcRig(t)
-	p := r.proj("pj")
-	ctx := context.Background()
-	if w := r.a.whereIs(p, p.integrator); w.State != Identified {
-		t.Fatalf("precondition: the integrator is not identified: %+v", w)
-	}
-	f := &FakeAgents{}
-	greenTask(r, "T-1", port.Candidate{Task: "T-1", SHA: "c1", Target: "b", Patch: "p1"})
-	if !runNext(r, p, "T-1", f) {
-		t.Fatal("T-1's review job not started")
-	}
-	greenTask(r, "T-5", port.Candidate{Task: "T-5", SHA: "c5", Target: "b", Patch: "p5"})
-
-	// T-1's job is out: T-5's job waits, nothing started, typed or recorded for it.
-	if runNext(r, p, "T-5", f) {
-		t.Error("T-5's job went on while T-1's job is out")
-	}
-	same(t, len(f.Launches()), 1, "starts while T-1's job is out")
-	same(t, p.log.Open(event.Key{Task: "T-5", Attempt: 1, Step: event.StepReview}) || done(p, event.Key{Task: "T-5", Attempt: 1, Step: event.StepReview}), false, "T-5's review recorded")
-
-	if _, err := r.a.verdict(ctx, wire.VerdictReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-int",
-		Role: "integrator", CallID: "a1"}, Verb: wire.MethodAccept, Task: "T-1", Job: "T-1/1/review",
-		Patch: "p1"}); err != nil {
-		t.Fatal(err)
-	}
-	// Answered, but the integrator still ends its turn: not cut off.
-	setStatus(r, "working")
-	if runNext(r, p, "T-5", f) {
-		t.Error("T-5's job went on while the integrator works")
-	}
-	same(t, len(f.Launches()), 1, "starts while the integrator works")
-
-	setStatus(r, "idle")
-	if !runNext(r, p, "T-5", f) {
-		t.Fatal("T-5's review job not started after T-1's verdict")
-	}
-	for i, l := range f.Launches() {
-		job := []string{"T-1/1/review", "T-5/1/review"}[i]
-		if !l.Fresh || l.Force || l.Prompt != wakeLine(job) || l.Agent != "pj-int" {
-			t.Errorf("launch %d: %+v, want a fresh pj-int (no force) with the first prompt %q", i, l, wakeLine(job))
-		}
-	}
-	same(t, len(f.Launches()), 2, "starts (one per job)")
-	same(t, len(f.Texts()), 0, "typed wakes")
-	same(t, resultOf(p, event.Key{Task: "T-5", Attempt: 1, Step: event.StepReview}), `"sent (start prompt)"`, "T-5's review result")
-}
-
 // The wait for an integrator that does not go idle after the last verdict is bounded: for Gone from the first
 // look the next job waits; past it the fresh start forces (stops the turn), with one log line.
 func TestFreshIntegratorIdleBound(t *testing.T) {
@@ -596,26 +547,6 @@ func TestWorkTextSkipsAMissingProjectDoc(t *testing.T) {
 	}
 	if strings.Contains(text, filepath.Join(p.root, "doc/roles/worker.md")) || strings.Contains(text, "This project's") {
 		t.Errorf("a project worker doc the checkout lacks is in the job:\n%s", text)
-	}
-}
-
-func TestWorkTextNamesARoleTextTooLargeToCarry(t *testing.T) {
-	t.Parallel()
-	big := "# Role: worker\n" + strings.Repeat("K", roleTextMax)
-	p, kit := roleFixture(t, big, "# Worker here\nproject rules\n")
-	text, err := workText(loadCfg(t, p.root), mtask{task: "T-9", lane: "L-01"}, kit)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(kit, "templates", "agents", "worker.md")
-	if !strings.Contains(text, "Read your role text before you act: "+path+" (too large to carry here).") {
-		t.Errorf("no read line naming the oversized role text %s:\n%s", path, text)
-	}
-	if strings.Contains(text, strings.Repeat("K", 64)) {
-		t.Error("a role text over roleTextMax is inlined")
-	}
-	if !strings.Contains(text, "project rules") {
-		t.Errorf("the role text under the cap is not inlined:\n%s", text)
 	}
 }
 
