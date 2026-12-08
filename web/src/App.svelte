@@ -231,10 +231,12 @@
 </div>
 
 <style>
-  .shell { display: flex; min-height: 100vh; }
+  /* the screen's height is the dynamic viewport's (100dvh): Android Chrome's 100vh counts its URL bar's room even while
+     the bar shows */
+  .shell { display: flex; min-height: 100vh; min-height: 100dvh; }
   .side {
     width: 240px; flex: none; background: var(--side); border-right: 1px solid var(--line-soft); padding: 14px 12px;
-    display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
   }
   .brand { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px; }
   .logo { display: flex; align-items: center; gap: 10px; color: var(--fg); font-weight: 700; font-size: 15px; }
@@ -283,9 +285,10 @@
   .live.stale { color: var(--wait); }
   .live.stale .ld { background: var(--wait); }
   main { flex: 1; }
-  /* an agent's console: the shell is what the screen shows (the visual viewport's, while a box has focus) */
+  /* an agent's console: the shell is what the screen shows (the visual viewport's, while a box has focus), exactly:
+     no minimum makes it taller than that */
   .shell[data-console] {
-    position: fixed; inset: var(--vvt, 0px) 0 auto 0; height: 100vh; height: var(--vvh, 100dvh); overflow: hidden;
+    position: fixed; inset: var(--vvt, 0px) 0 auto 0; height: 100vh; height: var(--vvh, 100dvh); min-height: 0; overflow: hidden;
   }
   .shell[data-console] .side { height: 100%; }
   .shell[data-console] .main, .shell[data-console] main { min-height: 0; }

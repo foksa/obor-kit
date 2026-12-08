@@ -10,7 +10,7 @@ import promptSource from "../ui/Prompt.svelte?raw";
 import foldedSource from "../ui/Folded.svelte?raw";
 import sentRowSource from "../ui/SentRow.svelte?raw";
 import { writesKey } from "../lib/writes.svelte";
-import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
+import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, ownCSS, stubBrowser, type Answer, typeAndSend, type, withCSS, workerOn, area } from "../ui/testkit";
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
 // order with only the view scrolling, the route's view selecting the panel without a remount, the stream asked for the
@@ -499,21 +499,6 @@ describe("the agent console", () => {
     expect(document.documentElement.style.getPropertyValue("--vvh"), "another page's box is none of its business").toBe("");
   });
 });
-
-// jsdom loads no css: a component's own rules go in by hand (:global() unwrapped; an @media block dropped, or its
-// rules kept when media names its query).
-function ownCSS(source: string, media = ""): string {
-  const css = source.match(/<style>([\s\S]*)<\/style>/)?.[1] ?? "";
-  return css
-    .replace(/@media([^{]*)\{((?:[^{}]*\{[^}]*\})*[^}]*)\}/g, (_, q: string, body: string) => (q.trim() === media ? body : ""))
-    .replace(/:global\(((?:[^()]|\([^)]*\))*)\)/g, "$1");
-}
-
-function withCSS(css: string) {
-  const sheet = document.head.appendChild(document.createElement("style"));
-  sheet.textContent = css;
-  return () => sheet.remove();
-}
 
 // scrolls is whether an element is a scroll container a person can scroll (auto or scroll on either axis).
 const scrolls = (el: Element) => {

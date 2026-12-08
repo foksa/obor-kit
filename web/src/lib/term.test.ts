@@ -297,6 +297,24 @@ describe("term", () => {
     }
   });
 
+  // the boxes a 412 px wide phone lays out under the console's header, view switch and the view's bar (the box from
+  // 213.8 px down, 8×15 px cells): its foot is the key bar's top with the key bar on, the view's foot with it off
+  test("on a phone Fit's rows fill the box above the key bar, or down to the view's foot with it off, no row past the box", () => {
+    for (const [name, box, want, foot] of [
+      ["915 px tall, key bar on", { w: 396, h: 639.22, x: 0, y: 0 }, { cols: 47, rows: 42 }, 853],
+      ["915 px tall, key bar off", { w: 396, h: 695.22, x: 0, y: 0 }, { cols: 47, rows: 46 }, 909],
+      ["859 px tall (URL bar shown), key bar on", { w: 396, h: 583.22, x: 0, y: 0 }, { cols: 47, rows: 38 }, 797],
+      ["859 px tall (URL bar shown), key bar off", { w: 396, h: 639.22, x: 0, y: 0 }, { cols: 47, rows: 42 }, 853],
+    ] as const) {
+      const room = fitArea(box);
+      expect(room, name + ": the room is the box").toEqual({ w: box.w, h: box.h });
+      const got = fitSize(room.w, room.h, 8, 15);
+      expect(got, name).toEqual(want);
+      expect(213.8 + got!.rows * 15, name + ": the last row above the box's foot").toBeLessThanOrEqual(foot);
+      expect(213.8 + (got!.rows + 1) * 15, name + ": one more row would pass it (the rows fill the room)").toBeGreaterThan(foot);
+    }
+  });
+
   test("a Fit message comes back for the view", () => {
     const { did, screen } = recorder();
     const m = { type: "fit", can: true, on: true, cols: 44, rows: 20, note: "line" };
