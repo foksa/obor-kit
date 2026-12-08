@@ -13,7 +13,8 @@ import (
 // configCmd is `obor config [get <path> | validate]`: the effective config (config.json * local.json * defaults), one
 // value (a string raw, anything else as JSON, null → nothing; FAIL on stderr and exit 1 when there is no such key), or
 // the checks: WARN lines, then a FAIL line per problem (exit 1) or the OK line, which says when serve reads a change
-// (config.ReloadLine). Exit 3 without .obor/config.json. validate is
+// (config.ReloadLine). Exit 3 without .obor/config.json. validate checks the checkout it runs in (the merge guard runs
+// it in the candidate's worktree); every other form reads the main checkout's config. validate is
 // the one strict reader: a key this obor does not know is a FAIL line naming it (config.LoadForValidate),
 // where every other command ignores it with a warning.
 func configCmd(args []string) int {
@@ -25,7 +26,7 @@ func configCmd(args []string) int {
 			return loadWith(func(root string) (cfg *config.Config, err error) {
 				cfg, unknown, err = config.LoadForValidate(root)
 				return cfg, err
-			})
+			}, true)
 		}
 	}
 	_, cfg, rc := load()

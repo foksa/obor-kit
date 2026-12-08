@@ -1,6 +1,8 @@
 package main
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -59,6 +61,47 @@ func TestConfigValidateReloadLine(t *testing.T) {
 		if !strings.Contains(stdout, k) {
 			t.Errorf("the OK line does not name %s, a key serve reads at its start: %q", k, stdout)
 		}
+	}
+}
+
+// obor config validate reads the config of the checkout it runs in (the merge guard runs it in the candidate's
+// worktree), not the main checkout's: a worktree's unknown key fails there while main's valid config passes, and a
+// valid worktree passes beside main's unknown key.
+func TestConfigValidateChecksItsCheckout(t *testing.T) {
+	t.Parallel()
+	p := testkit.NewPlain(t)
+	lane := p.PlainLane("L-01", "")
+	p.Config(testkit.Set("agents.roles.integrator", ""))
+	valid := p.Read(".obor/config.json")
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(valid), &doc); err != nil {
+		t.Fatalf("precondition: the fixture config is a JSON object: %v", err)
+	}
+	doc["bogus_key"] = 1
+	b, err := json.Marshal(doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bogus := string(b)
+
+	// The worktree's config has the unknown key, main's is valid: validate fails in the worktree, passes in main.
+	p.Write(filepath.Join(lane, ".obor", "config.json"), bogus)
+	rc, stdout, stderr := run(t, lane, nil, "config", "validate")
+	if rc != 1 || !strings.Contains(stdout, "FAIL .bogus_key: unknown to this obor") {
+		t.Errorf("worktree with the unknown key: exit %d, %q (%s); want 1 and the FAIL line naming bogus_key", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, p.Root, nil, "config", "validate"); rc != 0 || stdout != config.ReloadLine()+"\n" {
+		t.Errorf("main with the valid config: exit %d, %q (%s); want 0 and the OK line", rc, stdout, stderr)
+	}
+
+	// Main's config has the unknown key, the worktree's is valid: validate passes in the worktree.
+	p.Write(filepath.Join(lane, ".obor", "config.json"), valid)
+	p.Write(".obor/config.json", bogus)
+	if rc, stdout, stderr := run(t, p.Root, nil, "config", "validate"); rc != 1 || !strings.Contains(stdout, "FAIL .bogus_key:") {
+		t.Fatalf("precondition: main's config with the unknown key fails: exit %d, %q (%s)", rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, lane, nil, "config", "validate"); rc != 0 || stdout != config.ReloadLine()+"\n" {
+		t.Errorf("worktree with the valid config: exit %d, %q (%s); want 0 and the OK line despite main's unknown key", rc, stdout, stderr)
 	}
 }
 
