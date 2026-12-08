@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-08 (owner took the recommendation): **the question hook goes** with serve's question record, its proof and
+  the per-kind question screen readers (T-2011): needs-you and the owner's notice still fire for a blocked agent,
+  worded from the dialog's type, without the question's text. The kind protocol's `question` call (added in v0.51.0,
+  optional) goes with it.
 - 2026-12-08 (owner took the recommendation, release verdict R9): **no gate on the tailnet**: with `--listen`, every
   tailnet device has full control, Setup's `web.control` switch and the pause included; the release notes, the
   upgrade guide and README say so. Lead's reading (reversible, T-2005): a worker's Resume shows under the Terminal
