@@ -276,12 +276,6 @@ func (f hfx) appendEvent(t *testing.T, task, step, kind string, data any) {
 	}
 }
 
-// appendFact is appendEvent of a fact.
-func (f hfx) appendFact(t *testing.T, task, step string, data any) {
-	t.Helper()
-	f.appendEvent(t, task, step, "fact", data)
-}
-
 // no task to finish → allow: no lane row (not a lane serve dispatched), or a row whose task_done is in
 // (finished); the lanes table unreadable → allow, saying so.
 func TestStopWorkerNoServeTaskAllows(t *testing.T) {
@@ -492,18 +486,6 @@ func TestStopInternalErrorAllowsWithStderr(t *testing.T) {
 		if out.Len()+errw.Len() != 0 {
 			t.Errorf("input %q: %q %q", in, out.String(), errw.String())
 		}
-	}
-}
-
-// unwritable makes dir read-only (skips as root, who ignores the mode).
-func unwritable(t *testing.T, dir string) {
-	t.Helper()
-	os.Chmod(dir, 0o555)
-	t.Cleanup(func() { os.Chmod(dir, 0o755) })
-	if f, err := os.Create(dir + "/.probe"); err == nil {
-		f.Close()
-		os.Remove(dir + "/.probe")
-		t.Skip("running as root: modes are not enforced")
 	}
 }
 

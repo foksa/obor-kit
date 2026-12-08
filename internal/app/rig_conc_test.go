@@ -607,8 +607,6 @@ func (r *concRig) dropCall(name, task, id string) (string, error) {
 		CallID: id}, Task: task, Why: "abandoned"})
 }
 
-func (r *concRig) entered2(name string) string { return r.entered(name) }
-
 // row is the task L-02's row holds.
 func (r *concRig) row(p *proj) string {
 	r.a.mu.Lock()

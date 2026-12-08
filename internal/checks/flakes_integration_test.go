@@ -3,9 +3,7 @@
 package checks
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,35 +11,6 @@ import (
 	"obor/internal/config"
 	"obor/internal/testkit"
 )
-
-// eqBool fails unless got is want.
-func (x *fx) eqBool(got, want bool, what string) {
-	x.t.Helper()
-	if got != want {
-		x.t.Errorf("%s: got %v, want %v", what, got, want)
-	}
-}
-
-// flakes reads the fixture's flake log, failing the test on a missing or malformed line.
-func (x *fx) flakes() []Flake {
-	x.t.Helper()
-	b, err := os.ReadFile(x.Path(".obor/state/flakes.jsonl"))
-	if err != nil {
-		x.t.Fatalf("flake log: %v", err)
-	}
-	var out []Flake
-	for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
-		if l == "" {
-			continue
-		}
-		var f Flake
-		if err := json.Unmarshal([]byte(l), &f); err != nil {
-			x.t.Fatalf("flake line %q: %v", l, err)
-		}
-		out = append(out, f)
-	}
-	return out
-}
 
 // flakeFx is a project whose internal/x/x_test.go defines TestLedger — the test a later merge can touch — and whose
 // store holds the specs and the merges the flakes rule reads.

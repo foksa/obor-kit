@@ -183,7 +183,6 @@ func TestOborKitConfig(t *testing.T) {
 			{"tools/affected/main.go"}, // the kit's Go tool is Go code the gate tests
 			// the kit's test trees that run through go test: class go, no full suite (tests/release is class release)
 			{"tests/budget.json"}, {"tests/budget/budget.go"}, {"tests/conformance/live.go"}, {"tests/upgrade/upgrade_test.go"},
-			{"tests/go/socketprobe/main.go"}, {"internal/app/loop.go", "tests/go/socketprobe/main.go", "docs/tasks/T-75.md"},
 		}},
 		{"readers", "check_affected", [][]string{
 			{"skills/lead/SKILL.md"}, {"templates/agents/worker.md"}, {"hooks/hooks.json"},

@@ -4,7 +4,7 @@ package web
 
 // The browser tests' backend (web/e2e, `make web-e2e`): obor web's own handlers (Server.Handler) serving the embedded
 // page and /api, with serve and the terminal replaced by a script. Each test makes a scripted project of a named
-// scenario (POST /e2e/new): one lead of the scenario's kind (claude or codex) whose status, note and screen frame are
+// scenario (POST /e2e/new): one lead of the scenario's kind (claude) whose status, note and screen frame are
 // the script's current step, as serve's status says them. obor web builds the stream's row from that and the frame, as
 // it does on serve's answer. Every write the page sends reaches Server.Call, which records it (GET /e2e/writes: the request
 // serve gets, with its arrival time) and answers it as the step says: a reply, a refusal, and the step its keys or
@@ -47,12 +47,8 @@ import (
 	"obor/internal/view"
 )
 
-// e2eCaptures is where the question frames come from; e2eDialogs the page's samples of the other dialogs (a
-// permission dialog, Codex's).
-var (
-	e2eCaptures = filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
-	e2eDialogs  = filepath.Join("..", "..", "web", "src", "lib", "testdata")
-)
+// e2eCaptures is where the question frames come from.
+var e2eCaptures = filepath.Join("..", "..", "tests", "conformance", "testdata", "question")
 
 // e2eStep is one state of a scripted agent and what a write taken in it gets. Status and Note are its pane's status,
 // Frame its screen. A write's reply is Reply ("": serve's own words for it) unless Refuse names a refusal code (Text its prose); the write then walks On key
@@ -437,35 +433,6 @@ func (b *e2eBackend) stepAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]int{"step": p.at})
 }
 
-// e2eFrame is a capture's text (one of the page's samples when it names its folder: dialogs/…, screens/…).
-func e2eFrame(file string) (string, error) {
-	dir := e2eCaptures
-	if strings.Contains(file, "/") {
-		dir = e2eDialogs
-	}
-	b, err := os.ReadFile(filepath.Join(dir, file))
-	return string(b), err
-}
-
-// e2eNoDialog is frame repainting: its rows from the dialog's first rule on are dots, so no reader finds a dialog in
-// it and it has as many rows as frame.
-func e2eNoDialog(frame string) string {
-	lines := strings.Split(frame, "\n")
-	from := len(lines)
-	for i, l := range lines {
-		if strings.HasPrefix(l, "───") {
-			from = i
-			break
-		}
-	}
-	for i := from; i < len(lines); i++ {
-		if lines[i] != "" || i < len(lines)-1 {
-			lines[i] = "  ·"
-		}
-	}
-	return strings.Join(lines, "\n")
-}
-
 // e2eHighlight is frame with Claude's highlight (❯) on its numbered choice n.
 func e2eHighlight(frame string, n int) string {
 	lines := strings.Split(frame, "\n")
@@ -487,14 +454,12 @@ func e2eHighlight(frame string, n int) string {
 // e2eScenario is a named scenario's script for agent (an unknown name, or a capture that cannot be read, is an error).
 func e2eScenario(name, agent string) (e2eScript, error) {
 	frames := map[string]string{}
-	for _, f := range []string{"claude-keys-0-open.txt", "claude-keys-7-enter2.txt",
-		"claude-digitone-0-open.txt", "claude-digitone-1-text.txt", "claude-digitone-2-enter.txt",
-		"dialogs/claude-herdr-permission.txt", "screens/herdr-codex-dialog.txt"} {
-		text, err := e2eFrame(f)
+	for _, f := range []string{"claude-keys-0-open.txt", "claude-keys-7-enter2.txt"} {
+		b, err := os.ReadFile(filepath.Join(e2eCaptures, f))
 		if err != nil {
 			return e2eScript{}, err
 		}
-		frames[f] = text
+		frames[f] = string(b)
 	}
 	open, done := frames["claude-keys-0-open.txt"], frames["claude-keys-7-enter2.txt"]
 	claude := func(steps ...e2eStep) (e2eScript, error) {
@@ -516,32 +481,6 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		}
 		return claude(steps...)
 
-	case "freerow":
-		// The one question with the highlight on its empty free-text row (step 0): a digit there is typed into the row
-		// (steps 1-3, as the capture's "2Tone" was); off the row (↑ to Blue, step 4; ↓ to Chat about this, step 5) a
-		// digit chooses its colour and the dialog closes with it (steps 6-8).
-		oneOpen, typed, closed := frames["claude-digitone-0-open.txt"], frames["claude-digitone-1-text.txt"],
-			frames["claude-digitone-2-enter.txt"]
-		steps := []e2eStep{{Status: "blocked", Frame: e2eHighlight(oneOpen, 4),
-			On: map[string]int{"1": 1, "2": 2, "3": 3, "up": 4, "down": 5}}}
-		for d := 1; d <= 3; d++ {
-			steps = append(steps, e2eStep{Status: "blocked", Frame: strings.Replace(typed, "4. 2Tone", "4. "+strconv.Itoa(d), 1)})
-		}
-		choose := map[string]int{"1": 6, "2": 7, "3": 8}
-		steps = append(steps, e2eStep{Status: "blocked", Frame: e2eHighlight(oneOpen, 3), On: choose},
-			e2eStep{Status: "blocked", Frame: e2eHighlight(oneOpen, 5), On: choose})
-		for _, colour := range []string{"Red", "Green", "Blue"} {
-			frame := strings.NewReplacer("→ 2Tone", "→ "+colour, "Q3A2TONE", "Q3A"+strings.ToUpper(colour)).Replace(closed)
-			steps = append(steps, e2eStep{Status: "idle", Frame: frame})
-		}
-		return claude(steps...)
-	case "nothing": // blocked at a frame with no dialog any reader reads
-		return claude(e2eStep{Status: "blocked", Frame: e2eNoDialog(open)})
-	case "permission": // Claude's permission dialog: a digit chooses
-		return claude(e2eStep{Status: "blocked", Frame: frames["dialogs/claude-herdr-permission.txt"]})
-	case "codex": // Codex's approval dialog: no reader of serve's, the page's read
-		return e2eScript{kind: "codex", steps: []e2eStep{
-			{Status: "blocked", Frame: frames["screens/herdr-codex-dialog.txt"]}}}, nil
 	case "chat": // idle at Claude's prompt (the phone's History test)
 		return e2eScript{kind: "claude", steps: []e2eStep{{Status: "idle", Frame: done}}}, nil
 	case "follow": // the agent works and its screen grows by a few lines a step
@@ -555,5 +494,5 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		}
 		return claude(steps...)
 	}
-	return e2eScript{}, fmt.Errorf("no scenario %q (keys, freerow, nothing, permission, codex, chat, follow)", name)
+	return e2eScript{}, fmt.Errorf("no scenario %q (keys, chat, follow)", name)
 }

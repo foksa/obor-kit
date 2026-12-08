@@ -39,8 +39,8 @@ func TestLaunchSessionStep(t *testing.T) {
 		{name: "none recorded, not fresh: refused", tg: launch.Target{Kind: "claude"}, fail: noSession},
 		{name: "none recorded, a first prompt carried: fresh", tg: launch.Target{Kind: "claude"},
 			req: launch.Request{Prompt: "go"}},
-		{name: "a record of no kind (an older record): this kind's, it resumes", tg: launch.Target{Kind: "opencode",
-			Sid: "oc-1"}, sid: "oc-1", src: "record"},
+		{name: "a record of no kind is no session to resume: refused", tg: launch.Target{Kind: "claude",
+			Sid: "oc-1"}, fail: noSession},
 		{name: "a claude session never prompted: fresh", tg: launch.Target{Kind: "claude", Sid: "sid-gone",
 			SidKind: "claude", Transcript: gone}, said: "recorded session sid-gone has no transcript"},
 	} {

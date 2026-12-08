@@ -162,19 +162,9 @@ func TestValidate(t *testing.T) {
 			set("agents.difficulty.simple", []any{"neon"})},
 			want: []string{"FAIL .agents.models.neon: kind agy refuses its args on a lane's start: kind agy: start: agents.kinds.agy.args: " +
 				"--settings names toolPermission, which every agy agent would take, a lead too (a lane's always-proceed is obor's own): remove it"}},
-		{name: "a kit kind's plugin line is redundant", edits: []edit{
-			set("agents.kinds.opencode.plugin", "obor-kind-opencode")},
-			want: []string{"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},
-		{name: "a kit kind's plugin line by path to its binary is redundant", edits: []edit{
-			set("agents.kinds.pi", map[string]any{"plugin": "bin/obor-kind-pi"})},
-			want: []string{"WARN .agents.kinds.pi.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it"}},
 		{name: "a config job note moves to AGENTS.md", edits: []edit{
 			set("agents.kinds.claude.job_note", "Quote failures only.")},
 			want: []string{"WARN .agents.kinds.claude.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
-		{name: "a kit kind's plugin line and job note each warn", edits: []edit{
-			set("agents.kinds.agy", map[string]any{"plugin": "obor-kind-agy", "job_note": "Quote failures only."})},
-			want: []string{"WARN .agents.kinds.agy.plugin: a kit kind needs no plugin line (obor answers it in process): obor setup agents removes it",
-				"WARN .agents.kinds.agy.job_note: move it to AGENTS.md (project rules) — obor adds the kind's own note"}},
 		{name: "a new model needs its kind", edits: []edit{set("agents.models.cur", map[string]any{"id": "x"})},
 			want: []string{"FAIL .agents.models.cur.kind: required (agy, claude, codex, opencode, pi)"}},
 		// every entry names its kind, one obor init's starter list has too; a ref to it says the kind is missing.
@@ -810,8 +800,8 @@ func TestPluginKind(t *testing.T) {
 	}
 }
 
-// A kit kind's plugin line naming another executable is a replacement, not the redundant line: validate describes it
-// as any plugin kind's (a missing or non-executable replacement FAILs) and reports no redundancy warning.
+// A kit kind's plugin line naming another executable: validate describes it as any plugin kind's (a missing or
+// non-executable line FAILs).
 func TestKitKindReplacementPlugin(t *testing.T) {
 	p := newProject(t)
 	cmd := filepath.Join(p.Root, "tools", "my-opencode")
@@ -833,9 +823,8 @@ func TestKitKindReplacementPlugin(t *testing.T) {
 	}
 }
 
-// A kit kind (agy, OpenCode, pi) with no plugin, one naming its kit binary, or one naming a path that ends in it, is
-// answered in process: its kind has the manifest with nothing cached, and serve's cache step (plugin.Ensure) runs
-// nothing (an executable at that path is never run). A plugin naming another path runs that command.
+// A kit kind (agy, OpenCode, pi) with no plugin is answered in process: its kind has the manifest with nothing
+// cached, and serve's cache step (plugin.Ensure) runs nothing. A plugin line for it runs that command.
 func TestKitKindInProcess(t *testing.T) {
 	for _, kind := range []string{"agy", "opencode", "pi"} {
 		bin := "obor-kind-" + kind
@@ -843,19 +832,17 @@ func TestKitKindInProcess(t *testing.T) {
 		log := filepath.Join(p.Root, "runs")
 		script := "#!/bin/sh\necho \"$1\" >>" + log + "\ncat >/dev/null\necho '{\"version\":1,\"name\":\"" + kind +
 			"\",\"status\":\"terminal\"}'\n"
-		for _, f := range []string{bin, "own-" + kind, filepath.Join("bin", bin)} {
-			if err := os.MkdirAll(filepath.Dir(filepath.Join(p.Root, f)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(filepath.Join(p.Root, f), []byte(script), 0o755); err != nil {
-				t.Fatal(err)
-			}
+		f := "own-" + kind
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(p.Root, f)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p.Root, f), []byte(script), 0o755); err != nil {
+			t.Fatal(err)
 		}
 		for _, c := range []struct {
 			name, plugin string
 			linked       bool
-		}{{"no plugin", "", true}, {"the kit binary", bin, true}, {"a path ending in it", filepath.Join("bin", bin), true},
-			{"another path", "own-" + kind, false}} {
+		}{{"no plugin", "", true}, {"a plugin line", "own-" + kind, false}} {
 			os.Remove(log)
 			os.RemoveAll(filepath.Join(p.Root, ".obor", "state"))
 			if c.plugin == "" {
@@ -871,7 +858,7 @@ func TestKitKindInProcess(t *testing.T) {
 			if !ok || !slices.Contains(cfg.PluginKinds(), kind) || !slices.Contains(cfg.PluginKinds(), kind) {
 				t.Fatalf("%s, %s: precondition: a plugin kind %s (%v)", kind, c.name, kind, ok)
 			}
-			// its command: the kit binary's name as it is (no plugin, or a redundant line), else the path under the root
+			// its command: the kit binary's name as it is (no plugin), else the path under the root
 			want := filepath.Join(p.Root, c.plugin)
 			if c.linked {
 				want = bin
@@ -1158,18 +1145,6 @@ func TestValidateLeftoverOverrideFiles(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("validate =\n %q\nwant\n %q", got, want)
-	}
-}
-
-// A redundant kit plugin line .obor/local.json sets is removed by hand: obor setup agents writes only the shared
-// config, so the warning names the local file, never a removal it does not make.
-func TestValidateLocalPluginLine(t *testing.T) {
-	p := newProject(t)
-	p.Write(".obor/local.json", `{"agents":{"kinds":{"opencode":{"plugin":"obor-kind-opencode"}}}}`)
-	if got := validate(t, p); !slices.Equal(got, []string{
-		"WARN .agents.kinds.opencode.plugin: a kit kind needs no plugin line (obor answers it in process): remove it by hand from .obor/local.json",
-	}) {
-		t.Errorf("validate = %q; want the local.json warning", got)
 	}
 }
 

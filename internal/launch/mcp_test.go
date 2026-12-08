@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"obor/internal/config"
 	"obor/internal/launch"
 	clkind "obor/kinds/claude/kind"
 	cxkind "obor/kinds/codex/kind"
@@ -16,9 +15,6 @@ import (
 // strictMCP is the --mcp-config pair obor adds: this kit's server, as the plugin manifest declares it with the kit's
 // path spelled out and the pin.
 const strictMCP = `--mcp-config {"mcpServers":{"obor":{"args":["mcp"],"command":"/kit/bin/obor","env":{"OBOR_NO_SELF_HOST":"1"}}}}`
-
-// jsonStr is s as a JSON string (config.Model.Args holds the words as the config writes them).
-func jsonStr(s string) string { return config.Compact(s) }
 
 // MCPArgs is the pair a start adds, from the kind, the kit and the args alone: the --mcp-config value may be inline JSON
 // or a file, in either spelling, and only an obor server in one of them counts as explicit.

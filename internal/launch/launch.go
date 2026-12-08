@@ -299,7 +299,7 @@ type target struct {
 	known bool // the config knows it (lane, role, lane cwd)
 	info  config.AgentInfo
 	sid   string // recorded session id
-	// sidKind is the recorded session's kind ("": not recorded).
+	// sidKind is the recorded session's kind ("": no record, or one that names no kind).
 	sidKind string
 	// transcript is the recorded session's transcript, as the session reported it (Claude's SessionStart hook);
 	// "" when the record names none (a start obor named, before its hook ran).
@@ -772,8 +772,8 @@ type resumption struct {
 //   - a kind that resumes nothing (agents.Caps.Resume false): fresh, said when a session is recorded (serve records
 //     the session, but there is nothing obor resumes);
 //   - req.Fresh: fresh;
-//   - a record of this kind (or of no kind, an older record): it resumes; herdr's live session for the pane is a
-//     cross-check, said when it differs; a record whose transcript is gone (checkTranscript) is fresh, said;
+//   - a record of this kind: it resumes; herdr's live session for the pane is a cross-check, said when it differs; a
+//     record whose transcript is gone (checkTranscript) is fresh, said;
 //   - a record of another kind (the agent ran another kind before, a dispatch of another type): never resumed; herdr's
 //     live session of this kind resumes (adopted), else a new session, said;
 //   - no record: herdr's live session when it is this kind's (herdr names this kind, or none) resumes (adopted), else
@@ -803,23 +803,27 @@ func (l *Launcher) sessionOf(ctx context.Context, t *target, req Request) (resum
 		return resumption{}, nil
 	}
 	live, adopts := t.entry.Session, !kinds.NamedSession(t.kind)
+	sid := t.sid
+	if t.sidKind == "" { // a record that names no kind is no session to resume
+		sid = ""
+	}
 	var r resumption
 	switch {
-	case t.sid != "" && (t.sidKind == "" || t.sidKind == t.kind): // this kind's record
-		if live != "" && !sameSid(live, t.sid) {
+	case sid != "" && t.sidKind == t.kind: // this kind's record
+		if live != "" && !sameSid(live, sid) {
 			l.say("warning: the terminal reports session %s for pane %s, the recorded session is %s: resuming %s", live,
-				t.pane, t.sid, t.sid)
+				t.pane, sid, sid)
 		}
-		fresh, err := l.checkTranscript(t, t.sid)
+		fresh, err := l.checkTranscript(t, sid)
 		if err != nil {
 			return resumption{}, err
 		}
 		if fresh {
 			return resumption{}, nil
 		}
-		r = resumption{sid: t.sid, src: "record"}
-	case t.sid != "": // another kind's record
-		why := fmt.Sprintf("session %s is %s's, the type %s is %s's", t.sid, t.sidKind, t.info.Type, t.kind)
+		r = resumption{sid: sid, src: "record"}
+	case sid != "": // another kind's record
+		why := fmt.Sprintf("session %s is %s's, the type %s is %s's", sid, t.sidKind, t.info.Type, t.kind)
 		if live == "" || t.entry.Agent != t.kind || !adopts {
 			l.say("%s: new session", why)
 			return resumption{}, nil

@@ -72,7 +72,7 @@ func TestResolveLevel(t *testing.T) {
 			cfg:     []func(map[string]any){testkit.Set("agents.difficulty.hard", []string{})},
 			refusal: []string{"no model of level hard is known to this project (obor config get .agents.difficulty)"}},
 		{name: "a stored spec's Model: ref the config lost", spec: named, cfg: []func(map[string]any){noHaiku},
-			refusal: []string{`"Model: haiku"`, "is not a model", `"haiku": {"kind": "claude", "id": "haiku"}`}},
+			refusal: []string{`"Model: haiku"`, "is not a model"}},
 		{name: "--model over the spec's lost ref", spec: named, cfg: []func(map[string]any){noHaiku},
 			types: []string{"sonnet"}, want: []string{"sonnet"}},
 	} {
