@@ -50,6 +50,7 @@ import (
 	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
+	"obor/internal/config"
 	"obor/internal/help"
 	"obor/internal/launch"
 	"obor/internal/project"
@@ -76,6 +77,9 @@ type Server struct {
 	// rows, with no git and no ps. The v1 agents route, the list feed and a stream's status read rows, never the
 	// overview.
 	Rows func(context.Context, string) (view.Rows, error)
+	// Config loads the config of the project at root (default: config.Load): the terminal socket reads it once per
+	// input message for web.control, the agent class's verbs and the terminal's paste limit.
+	Config func(root string) (*config.Config, error)
 	// Process is the process info of the project at root's panes, the overview's background scan: its own terminal's
 	// (nil, or a nil answer: none read).
 	Process func(root string) func(ctx context.Context, pane string) (port.ProcessInfo, error)
