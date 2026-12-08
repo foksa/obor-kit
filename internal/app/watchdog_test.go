@@ -15,7 +15,6 @@ import (
 	"obor/internal/app/describe"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
-	"obor/internal/app/wire"
 )
 
 func factRec(task, step, reason string) event.Record {
@@ -94,42 +93,16 @@ var rows = []row{
 				t.Errorf("screen reads = %v, want one", h.panes.screens)
 			}
 		}},
-	{name: "row 11: blocked with a proven question serve holds for the pane → needs-you{blocked} with its first text",
+	{name: "row 11: blocked at a question dialog → needs-you{blocked} with its dialog type and no screen lines",
 		setup: func(h *harness) {
 			h.pane("w1:p1").Status = "blocked"
-			h.panes.screen = "←  ☐ Colour  ✔ Submit  →\n Which colour do you prefer?\n❯ 1. Red"
-			h.a.mu.Lock()
-			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Kind: "claude", shown: true,
-				Q: wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
-					Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}}}}}}
-			h.a.mu.Unlock()
+			h.pane("w1:p1").Note = "question: answer: Which colour do you prefer?"
+			h.panes.screen = "Which colour do you prefer?\n❯ 1. Red\n  2. Green"
 		},
 		event: connect, facts: []string{"T-1 needs-you{blocked}"},
 		check: func(t *testing.T, h *harness) {
-			if q := h.records()[0].Fact().Question; q != "Which colour do you prefer?" {
-				t.Errorf("the blocked needs-you's question = %q, want the held question's first text", q)
-			}
-		}},
-	{name: "row 11: blocked with an unproven question serve holds for the pane → needs-you{blocked} with the screen's",
-		setup: func(h *harness) {
-			h.pane("w1:p1").Status = "blocked"
-			h.panes.screen = "Do you want to proceed?\n❯ 1. Yes\n  2. No"
-			h.a.mu.Lock()
-			h.a.questions["pj-l-01"] = &heldQuestion{Pane: "w1:p1", Kind: "claude",
-				Q: wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Question: "Which colour do you prefer?",
-					Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Green"}}}}}}
-			h.a.mu.Unlock()
-		},
-		event: connect, facts: []string{"T-1 needs-you{blocked}"},
-		check: func(t *testing.T, h *harness) {
-			h.a.mu.Lock()
-			held := h.a.questions["pj-l-01"] != nil
-			h.a.mu.Unlock()
-			if !held {
-				t.Fatalf("precondition: pj-l-01's record held after the needs-you")
-			}
-			if q := h.records()[0].Fact().Question; q != "Do you want to proceed?\n❯ 1. Yes\n2. No" {
-				t.Errorf("the blocked needs-you's question = %q, want the screen's, not the unproven record's", q)
+			if f := h.records()[0].Fact(); f.Dialog != agents.DialogQuestion || f.Question != "" {
+				t.Errorf("the blocked needs-you's dialog %q, question %q; want question and none", f.Dialog, f.Question)
 			}
 		}},
 	{name: "row 11: a Screen error records needs-you{blocked} without its question",
@@ -564,6 +537,38 @@ func TestBlockedNeedsYouCarriesTheQuestion(t *testing.T) {
 	}
 }
 
+// claudeQuestionScreen is a Claude question dialog's bottom as its kind's rule reads it: its free-text choice and hint.
+const claudeQuestionScreen = "Which colour do you prefer?\n❯ 1. Red\n  2. Green\n  3. Blue\n  4. Type something.\n\n" +
+	"Enter to select · ↑/↓ to navigate · Esc to cancel"
+
+// A blocked worker at a question dialog (its note's type, or its kind's rule on its screen) raises the needs-you line
+// and the owner's toast all the same, worded from the dialog's type (describe.AtQuestion) without the question's text;
+// the fact's reason stays the key blocked.
+func TestBlockedNeedsYouAtAQuestion(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct{ name, note, screen string }{
+		{"a question note", "question: answer: Which colour do you prefer?", "Which colour do you prefer?\n❯ 1. Red"},
+		{"no note, Claude's question on the screen", "", claudeQuestionScreen},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := ruleHarness(t)
+			h.panes.screen = c.screen
+			seq := h.lastSeq()
+			h.status("w1:p1", func(p *port.Pane) { p.Status, p.Note = "blocked", c.note })
+			eq(t, h.facts(seq), []string{"T-1 needs-you{blocked}"}, "the blocked pane's fact, its reason the key")
+			h.a.rulePass(context.Background(), []rule{{name: ruleNeeds, when: needsRule}}, withAppCfg(h.a, &Loop{}))
+			_, lines := ruleLines(t, h)
+			if len(lines) != 1 || !strings.Contains(lines[0], ": "+describe.AtQuestion) || strings.Contains(lines[0], "❯") {
+				t.Errorf("needs-you lines = %q, want one with %q, no screen lines", lines, describe.AtQuestion)
+			}
+			if len(h.panes.notes) != 1 || !strings.HasSuffix(h.panes.notes[0], ": "+describe.AtQuestion) {
+				t.Errorf("owner toasts = %q, want one ending %q", h.panes.notes, describe.AtQuestion)
+			}
+		})
+	}
+}
+
 // A Claude Code permission dialog's needs-you text carries the pending command, above its options, and its last option
 // too: a person must see what runs and what the auto-deny is (docs/state-model.md row 11). A short question comes
 // through unchanged.
@@ -598,7 +603,7 @@ func TestPermissionDialogKeepsCommandAndOptions(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.panes.screen = c.screen
-			q := h.a.question(context.Background(), "w1:p1")
+			_, q := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"})
 			if c.want != "" && q != c.want {
 				t.Fatalf("question = %q, want %q", q, c.want)
 			}
@@ -612,8 +617,9 @@ func TestPermissionDialogKeepsCommandAndOptions(t *testing.T) {
 	}
 }
 
-// question is what a blocked pane shows: its last non-empty lines from a questionScreen-line window, trimmed, at most
-// questionLines of them and questionChars runes (the beginning cut); a Screen error is no text.
+// blockedRead's lines are what a blocked pane shows at a dialog that is no question: its last non-empty lines from a
+// questionScreen-line window, trimmed, at most questionLines of them and questionChars runes (the beginning cut); a
+// Screen error is no text.
 func TestPaneQuestion(t *testing.T) {
 	t.Parallel()
 	// A screen of questionLines+1 numbered lines: the window keeps the last questionLines.
@@ -642,8 +648,8 @@ func TestPaneQuestion(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.panes.screen, h.panes.screenErr = c.screen, c.err
-			if got := h.a.question(context.Background(), "w1:p1"); got != c.want {
-				t.Errorf("question = %q, want %q", got, c.want)
+			if _, got := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"}); got != c.want {
+				t.Errorf("lines = %q, want %q", got, c.want)
 			}
 		})
 	}

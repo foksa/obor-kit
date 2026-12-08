@@ -15,10 +15,13 @@ const (
 )
 
 // DialogFacts are what a kind's dialog of one type takes: Digits, a digit alone chooses and confirms a numbered choice;
-// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves).
+// Text, text typed with Enter reaches a free-text choice (a permission dialog never has one: Enter there approves);
+// Keyed, a text reaches that choice only after the choice's own key, which opens or selects it (a text alone is
+// refused: the owner types it in the agent's terminal).
 type DialogFacts struct {
 	Digits bool
 	Text   bool
+	Keyed  bool
 }
 
 // Dialogs are a kind's dialog facts per dialog type (Caps.Dialog); a kind with no dialogs of a type takes neither.
@@ -153,4 +156,40 @@ func DialogAt(k Kind, note string, screen func() (string, error)) ScreenDialog {
 		d.Free, d.Typed = seen.Free, seen.Typed
 	}
 	return d
+}
+
+// ChoiceLine is one numbered row of a question dialog as drawn (ParseChoice): Col, the rune column of its number (the
+// choices' indent: a description that starts with `2. ` sits deeper); its number; its label, a tick box aside; Boxed,
+// it has a tick box (`[ ]`, `[✔]`, `[✓]`, `[x]`).
+type ChoiceLine struct {
+	Col, Digit int
+	Label      string
+	Boxed      bool
+}
+
+// ParseChoice is the numbered row r of a question dialog (`❯ 1. Red`, `  2. [✔] Apple`, `> 4. Write-in...`), mark the
+// kind's cursor mark ("": it draws none in text), which is skipped; ok false for a row that is not `N. <label>`.
+func ParseChoice(r, mark string) (ChoiceLine, bool) {
+	var c ChoiceLine
+	rest := strings.TrimLeft(r, " ")
+	if mark != "" && strings.HasPrefix(rest, mark) {
+		rest = strings.TrimLeft(strings.TrimPrefix(rest, mark), " ")
+	}
+	c.Col = len([]rune(r)) - len([]rune(rest))
+	i := 0
+	for i < len(rest) && rest[i] >= '0' && rest[i] <= '9' && i < 3 {
+		c.Digit = c.Digit*10 + int(rest[i]-'0')
+		i++
+	}
+	if i == 0 || !strings.HasPrefix(rest[i:], ". ") {
+		return ChoiceLine{}, false
+	}
+	c.Label = strings.TrimSpace(rest[i+2:])
+	for _, box := range []string{"[ ]", "[✔]", "[✓]", "[x]", "[X]"} {
+		if after, ok := strings.CutPrefix(c.Label, box); ok && (after == "" || after[0] == ' ') {
+			c.Boxed, c.Label = true, strings.TrimSpace(after)
+			break
+		}
+	}
+	return c, c.Label != "" || c.Boxed
 }

@@ -54,7 +54,7 @@ var Commands = []Command{
 	{"interrupt", "obor interrupt <agent>",
 		"end an agent's turn without quitting it (the agent stays running and takes the next prompt; the input stays as its CLI leaves it)", "agents"},
 	{"answer", `obor answer <agent> <key>... [--text "<text>"]`,
-		"answer the dialog an agent waits at: keys enter, esc, up, down, left, right, shift+left, tab, space or 1-9, in order, sent only while it is blocked there; --text then types a free-text answer with Enter (never into a permission dialog, never to a lane worker; a text alone only to a kind with no question reader)", "agents"},
+		"answer the dialog an agent waits at: keys enter, esc, up, down, left, right, shift+left, tab, space or 1-9, in order, sent only while it is blocked there; --text then types a free-text answer with Enter (never into a permission dialog, never to a lane worker; a text alone only to a kind whose free-text choice takes it without its key)", "agents"},
 	{"brief", `obor brief <role-agent> [--fresh] "<text>"`,
 		"give a role agent (integrator, reviewer, …) a brief once it is idle", "agents"},
 	{"send", `obor send <project> "<text>"`, "post a line to another project's lead", "agents"},

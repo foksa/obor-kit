@@ -106,9 +106,9 @@ func TestManifest(t *testing.T) {
 	k := agy(t, t.TempDir())
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptUnknown,
 		WhileWorking: agents.WhileWorkingUnknown, Inbox: true,
-		HookAnswers: true, Resume: true, ModelArg: true, Transcript: true, Status: agents.StatusTerminal, DialogCall: true, QuestionCall: true,
+		HookAnswers: true, Resume: true, ModelArg: true, Transcript: true, Status: agents.StatusTerminal, DialogCall: true,
 		App: "antigravity", Dialog: agents.Dialogs{Permission: agents.DialogFacts{Digits: true},
-			Question: agents.DialogFacts{Digits: true}}}) {
+			Question: agents.DialogFacts{Digits: true, Keyed: true}}}) {
 		t.Errorf("Caps = %+v", c)
 	}
 	if got := k.Efforts(); got != nil {

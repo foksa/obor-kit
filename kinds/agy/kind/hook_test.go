@@ -10,74 +10,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"obor/kinds/agy/kind"
 )
-
-// A question call (ask_question) runs obor hook question with the question as Claude's AskUserQuestion event
-// (toolCall.id → tool_use_id; string options → {label}; is_multi_select → multiSelect) and answers ask whatever the
-// run did: done, failed, exited non-zero, or still running at QuestionTimeout (left behind). Nothing on stderr: the
-// question hook prints nothing. A subagent's conversation (rootConversationId names another) runs no hook.
-func TestHookQuestion(t *testing.T) {
-	in, err := os.ReadFile(filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "question", "agy-writein-PreToolUse-0.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ask := map[string]any{"decision": "ask"}
-	const transcript = "~/.gemini/antigravity-cli/brain/744f0771-dc42-4197-8676-33592bf94249/.system_generated/logs/transcript_full.jsonl"
-	want := map[string]any{"hook_event_name": "PreToolUse", "session_id": "744f0771-dc42-4197-8676-33592bf94249",
-		"transcript_path": transcript, "cwd": "/tmp/obc-dlg-1526094032/w/agy-1", "agent_kind": "agy", "tool_name": "AskUserQuestion",
-		"tool_use_id": "call_8615917835594730568", "tool_input": map[string]any{"questions": []any{map[string]any{
-			"question": "Which colour do you prefer?", "multiSelect": false,
-			"options": []any{map[string]any{"label": "Red"}, map[string]any{"label": "Green"}, map[string]any{"label": "Blue"}}}}}}
-	for _, c := range []struct {
-		name   string
-		errOut string
-		code   int
-		err    error
-	}{
-		{"done", "", 0, nil},
-		{"exited non-zero", "obor: boom\n", 1, nil},
-		{"failed to run", "", -1, errors.New("no answer within 25s")},
-	} {
-		var runs []ran
-		got, stderr := hook(t, string(in), fake(&runs, "", c.errOut, c.code, c.err))
-		if len(runs) != 1 || runs[0].name != "question" || !reflect.DeepEqual(runs[0].event, want) {
-			t.Errorf("%s: obor hook ran %+v, want one run of question with %v", c.name, runs, want)
-		}
-		if !reflect.DeepEqual(got, ask) || stderr != "" {
-			t.Errorf("%s: answered %v, stderr %q; want ask and nothing", c.name, got, stderr)
-		}
-	}
-
-	// Late: the run is still going at QuestionTimeout; the answer is ask at the bound, the run left behind.
-	was := kind.QuestionTimeout
-	kind.QuestionTimeout = 50 * time.Millisecond
-	defer func() { kind.QuestionTimeout = was }()
-	release, started := make(chan struct{}), make(chan struct{})
-	defer close(release)
-	slow := func(name string, event []byte) ([]byte, []byte, int, error) {
-		close(started)
-		<-release
-		return nil, nil, 0, nil
-	}
-	began := time.Now()
-	got, _ := hook(t, string(in), slow)
-	<-started // precondition: the hook ran
-	if took := time.Since(began); !reflect.DeepEqual(got, ask) || took > 5*time.Second {
-		t.Errorf("late: answered %v after %s; want ask at the bound", got, took)
-	}
-
-	var runs []ran
-	sub := strings.Replace(string(in), `"rootConversationId":"744f0771-dc42-4197-8676-33592bf94249"`, `"rootConversationId":"root-1"`, 1)
-	if sub == string(in) {
-		t.Fatal("precondition: the capture names its root conversation")
-	}
-	if got, _ := hook(t, sub, fake(&runs, "", "", 0, nil)); len(runs) != 0 || !reflect.DeepEqual(got, ask) {
-		t.Errorf("a subagent's question: ran %+v, answered %v; want no run and ask", runs, got)
-	}
-}
 
 // ran is one run of obor hook a fake Runner saw: the hook's name and the Claude Code event it got.
 type ran struct {
@@ -343,11 +278,10 @@ func TestCommittedHooksFile(t *testing.T) {
 
 // Every PreToolUse in a project goes by the transport's table, with obor hook answering deny (exit 2) to whatever it
 // is asked: run_command, write_file, edit_file and the three MCP tools run it as the guard's tools (its deny comes
-// back); the tools that only read, talk, define or list subagents, or record the agent's own plan, are no opinion
+// back); the tools that only read, talk, ask the user, define or list subagents, or record the agent's own plan, are no opinion
 // (ask), obor not run; run_workflow and swarm (a workflow script), invoke_subagent (a subagent: its session cannot be
 // told from the agent's) and a tool the table does not know (or no name, or no toolCall at all) run it as unguarded,
-// the tool's name and the transport's reason in tool_input, and the guard's answer comes back. ask_question runs
-// obor hook question instead (TestHookQuestion).
+// the tool's name and the transport's reason in tool_input, and the guard's answer comes back.
 func TestHookToolTable(t *testing.T) {
 	const workflow = "obor cannot guard a workflow script; run commands with run_command"
 	const subagent = "obor agents run no agy subagents: their sessions cannot be told from the agent's"
@@ -362,7 +296,7 @@ func TestHookToolTable(t *testing.T) {
 		{"run_command", "", 1, guarded}, {"write_file", "", 1, guarded}, {"edit_file", "", 1, guarded},
 		{"call_mcp_tool", "", 1, guarded}, {"list_resources", "", 1, guarded}, {"read_resource", "", 1, guarded},
 		{"read_file", "", 0, ask}, {"search_web", "", 0, ask},
-		{"manage_task", "", 0, ask}, {"manage_subagents", "", 0, ask},
+		{"ask_question", "", 0, ask}, {"manage_task", "", 0, ask}, {"manage_subagents", "", 0, ask},
 		{"define_subagent", "", 0, ask}, {"update_steps", "", 0, ask},
 		{"schedule", "", 0, ask}, {"send_message", "", 0, ask}, {"finish", "", 0, ask},
 		{"invoke_subagent", subagent, 1, guarded},

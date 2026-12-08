@@ -140,9 +140,6 @@ export interface AgentStatus {
   // Waits is why the agent waits on the owner without a dialog, when serve derives one from its folded state (an
   // interrupted lane worker or role brief, the lead's owner-wait): the line to show and since when (epoch seconds).
   waits?: WaitStatus;
-  // Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
-  // holds it in memory), only while status is blocked.
-  question?: Question;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
@@ -156,28 +153,6 @@ export interface AgentStatus {
 export interface WaitStatus {
   why: string;
   since: number;
-}
-
-// Question is an agent's structured question: id the CLI's call id, its questions in the dialog's order.
-export interface Question {
-  id: string;
-  questions: QuestionItem[];
-}
-
-// QuestionItem is one question: its header ("" for agy), its text, its options, whether several may be chosen and
-// whether it allows no own answer (no_own: OpenCode's custom answers off).
-export interface QuestionItem {
-  header?: string;
-  question: string;
-  options: QuestionOption[];
-  multi?: boolean;
-  no_own?: boolean;
-}
-
-// QuestionOption is one option: its label and description ("" for agy).
-export interface QuestionOption {
-  label: string;
-  description?: string;
 }
 
 export interface MessageStatus {
@@ -349,10 +324,11 @@ export interface LaneDot {
 
 // Waiting is an agent whose pane waits for the owner's input (serve's status blocked, its blocked flag) or that serve's
 // status says waits on the owner: its name, role (a lane's worker: "worker", with its lane), since when (epoch seconds;
-// absent: unknown), its note (what it waits for; absent: none: at a prompt, the first text of the question serve holds
-// for it while proven, else its pane's note as the terminal says: hc's blocked kind and msg),
-// and, for a wait on the owner, why, since when and the line to show. An agent that is both is one entry.
-// WaitingAt is what a blocked agent waits at: a question serve holds for it, a permission or trust dialog, any other.
+// absent: unknown), its note (what it waits for; absent: none: at a prompt, its pane's note as the terminal says: hc's
+// blocked kind and msg), and, for a wait on the owner, why, since when and the line to show. An agent that is both is
+// one entry.
+// WaitingAt is what a blocked agent waits at: the dialog type its pane's note names (a question, a permission or trust
+// dialog), else any other.
 export type WaitingAt = "question" | "permission" | "trust" | "dialog";
 
 export interface Waiting {

@@ -47,3 +47,22 @@ func TestDialog(t *testing.T) {
 		}
 	}
 }
+
+// captures are the question probes' screens, from this package's directory.
+var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "question")
+
+// Dialog on the question probe's frames read whole (questionFrame: the `→ Next` and `space Toggle` hints, the
+// write-in's open box): each is a question with no free-text choice (agy's write-in takes no typed text until selected).
+func TestDialogQuestionFrames(t *testing.T) {
+	k := agy(t, t.TempDir())
+	for _, name := range []string{"agy-multi-0-open.txt", "agy-multi-1-2.txt", "agy-multi-3-3.txt", "agy-writein-1-4.txt",
+		"agy-writein-2-text.txt"} {
+		b, err := os.ReadFile(filepath.Join(captures, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := agents.DialogOnScreen(k, string(b)); got != (agents.ScreenDialog{Type: agents.DialogQuestion}) {
+			t.Errorf("%s: DialogOnScreen = %+v, want a question with no free-text choice", name, got)
+		}
+	}
+}

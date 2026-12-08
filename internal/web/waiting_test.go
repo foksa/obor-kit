@@ -87,34 +87,10 @@ func TestOverviewListsAgentsWaitingForYou(t *testing.T) {
 	}
 }
 
-// TestWaitingNoteIsTheHeldQuestion: a blocked agent whose status entry carries a question (a proven record) has its
-// first text as its waiting note, over the pane's note or none; a blocked one with no question has the pane's note.
-func TestWaitingNoteIsTheHeldQuestion(t *testing.T) {
-	t.Parallel()
-	asked := &wire.Question{ID: "q1", Questions: []wire.QuestionItem{{Question: "Which colour?"}, {Question: "Which fruit?"}}}
-	v := view.Project{Serve: view.Serve{Up: true},
-		Lead:  &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Note: "permission: approve Bash"},
-		Roles: []view.Role{{Role: "researcher", Agent: "pj-res", Status: "blocked"}},
-		Lanes: []view.Lane{{Lane: port.Lane{Name: "L-01", Task: "T-01", Agent: "pj-l1"}, AgentStatus: "blocked",
-			AgentNote: "question: may I edit?"}},
-		Agents: []wire.AgentStatus{{Name: "pj-lead", Status: "blocked", Question: asked},
-			{Name: "pj-res", Status: "blocked", Question: asked}, {Name: "pj-l1", Lane: "L-01", Status: "blocked"}}}
-	got := map[string]string{}
-	for _, w := range overviewOf(t, v).Waiting {
-		got[w.Agent] = w.Note
-	}
-	want := map[string]string{"pj-lead": "Which colour?", "pj-res": "Which colour?", "pj-l1": "question: may I edit?"}
-	if !maps.Equal(got, want) {
-		t.Errorf("waiting notes %q, want %q", got, want)
-	}
-}
-
-// TestWaitingAtPerSource: a blocked agent's at is question while serve's status carries its held question (over a
-// permission note), else the type its pane's note names when that is permission or trust, else dialog (a note's
-// question without a held one, an unknown note, no note); an agent that only waits on the owner has none.
+// TestWaitingAtPerSource: a blocked agent's at is the type its pane's note names (question, permission, trust), else
+// dialog (an unknown note, no note); an agent that only waits on the owner has none.
 func TestWaitingAtPerSource(t *testing.T) {
 	t.Parallel()
-	asked := &wire.Question{ID: "q1", Questions: []wire.QuestionItem{{Question: "Which colour?"}}}
 	v := view.Project{Serve: view.Serve{Up: true},
 		Lead: &view.Role{Role: "lead", Agent: "pj-lead", Status: "blocked", Note: "permission: approve Bash: ls"},
 		Roles: []view.Role{{Role: "reviewer", Agent: "pj-rev", Status: "blocked", Note: "permission: approve Bash: ls"},
@@ -123,13 +99,12 @@ func TestWaitingAtPerSource(t *testing.T) {
 			{Role: "designer", Agent: "pj-des", Status: "blocked", Note: "something odd"},
 			{Role: "deep_dive", Agent: "pj-dd", Status: "blocked"},
 			{Role: "drive", Agent: "pj-drv", Status: "idle"}},
-		Agents: []wire.AgentStatus{{Name: "pj-lead", Status: "blocked", Question: asked},
-			{Name: "pj-drv", Status: "idle", Waits: &wire.WaitStatus{Why: "the API key", Since: 100}}}}
+		Agents: []wire.AgentStatus{{Name: "pj-drv", Status: "idle", Waits: &wire.WaitStatus{Why: "the API key", Since: 100}}}}
 	got := map[string]string{}
 	for _, w := range overviewOf(t, v).Waiting {
 		got[w.Agent] = w.At
 	}
-	want := map[string]string{"pj-lead": "question", "pj-rev": "permission", "pj-adv": "trust", "pj-res": "dialog",
+	want := map[string]string{"pj-lead": "permission", "pj-rev": "permission", "pj-adv": "trust", "pj-res": "question",
 		"pj-des": "dialog", "pj-dd": "dialog", "pj-drv": ""}
 	if !maps.Equal(got, want) {
 		t.Errorf("waiting at %q, want %q", got, want)

@@ -160,18 +160,19 @@ func TestDialogOf(t *testing.T) {
 // The answer's text rule per kind × dialog type, the probe's table (docs/research/console-probes-dialogs.md): a text
 // reaches a question's free-text choice on Claude, Codex (once opened) and OpenCode; never agy's (Enter picks the
 // selected choice), never a permission or trust dialog of any kind, and pi has no dialogs. Digits answer every
-// numbered permission and question dialog, never a trust dialog or OpenCode's one-row permission.
+// numbered permission and question dialog, never a trust dialog or OpenCode's one-row permission. A question's text
+// goes only after its free-text choice's key on Claude, OpenCode and agy (keyed); Codex takes it alone.
 func TestDialogFactsPerKind(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		kind                              string
-		permDigits, questDigits, questTxt bool
+		kind                                     string
+		permDigits, questDigits, questTxt, keyed bool
 	}{
-		{"claude", true, true, true},
-		{"codex", true, true, true},
-		{"opencode", false, true, true},
-		{"agy", true, true, false},
-		{"pi", false, false, false},
+		{"claude", true, true, true, true},
+		{"codex", true, true, true, false},
+		{"opencode", false, true, true, true},
+		{"agy", true, true, false, true},
+		{"pi", false, false, false, false},
 	} {
 		k, ok := kinds.Lookup(c.kind)
 		if !ok {
@@ -190,6 +191,10 @@ func TestDialogFactsPerKind(t *testing.T) {
 		if d.Permission.Digits != c.permDigits || d.Question.Digits != c.questDigits || d.Trust.Digits {
 			t.Errorf("%s digits: permission %v, question %v, trust %v; want %v, %v, false", c.kind, d.Permission.Digits,
 				d.Question.Digits, d.Trust.Digits, c.permDigits, c.questDigits)
+		}
+		if d.Question.Keyed != c.keyed || d.Permission.Keyed || d.Trust.Keyed {
+			t.Errorf("%s keyed: question %v, permission %v, trust %v; want %v, false, false", c.kind, d.Question.Keyed,
+				d.Permission.Keyed, d.Trust.Keyed, c.keyed)
 		}
 	}
 }

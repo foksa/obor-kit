@@ -36,8 +36,7 @@ const refusedMark = "session already held by "
 // report of one session) records nothing and gets the same reply, except the confirmation of a session obor chose
 // before its start, which fills in its transcript, and a report of a confirmed session with another transcript (a
 // resumed session in a new file: the latest report's path is the session's), which moves it. One session id belongs to one agent: an id that is
-// another agent's current session is refused, nothing recorded, the two agents logged. A report the agent holds
-// clears its held question (question.go).
+// another agent's current session is refused, nothing recorded, the two agents logged.
 func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	if c.Session == nil || c.Session.Agent == "" || c.Session.ID == "" {
 		return "", errors.New(wire.MethodSession + ": the agent and the session id are required")
@@ -49,9 +48,6 @@ func (a *App) sessionCall(c wire.SessionReq) (string, error) {
 	p := a.projAt(c.Root)
 	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodSession, c.Root)
-	}
-	if p.holder(s.Agent, s.ID) == "" { // the agent's session (re)started: the question it held is not up
-		a.clearQuestion(s.Agent)
 	}
 	// A confirmed session's later report: a repeat (no transcript, the same one, or an id another agent holds now)
 	// records nothing; a new transcript (a resumed session in a new file) is recorded, the latest report's path.

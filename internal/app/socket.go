@@ -146,7 +146,6 @@ func (a *App) handlers() map[string]handler {
 		wire.MethodOwnerTyped:   handle(a.ownerTypedCall),
 		wire.MethodOwnerPrompt:  handle(timedFor(a, ownerPromptTimeout, a.ownerPromptCall)),
 		wire.MethodInbox:        handle(a.inboxCall),
-		wire.MethodQuestion:     handle(a.questionCall),
 		wire.MethodSession:      handle(a.sessionCall),
 		wire.MethodStarted:      handle(a.startedCall),
 		wire.MethodExit:         handle(a.exitCall),

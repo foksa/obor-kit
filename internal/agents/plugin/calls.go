@@ -27,7 +27,6 @@ var Timeouts = map[string]time.Duration{
 	"start": 5 * time.Second, "not-ready": 2 * time.Second, "turn": 5 * time.Second, "deliver": 3 * time.Second,
 	"project-warnings": 5 * time.Second, "install-check": 2 * time.Second, "context": time.Second,
 	"mcp-lane": 2 * time.Second, "efforts": 10 * time.Second, "dialog": 2 * time.Second,
-	"question": 2 * time.Second,
 }
 
 // Log receives the failures of the calls whose agents.Kind method returns no error (not-ready aside: its failure is
@@ -593,27 +592,6 @@ func (k *Kind) Dialog(rows []string) (agents.ScreenDialog, bool) {
 		return agents.ScreenDialog{}, false
 	}
 	return agents.ScreenDialog{Type: r.Dialog, Free: r.Free, Typed: r.Typed}, true
-}
-
-// Question runs question {rows}: the reply's question as the kind reads it (agents.QuestionOnScreen keeps only a read a
-// dialog can show), ok its ok. A failed call is no question, its error to Log.
-func (k *Kind) Question(rows []string) (agents.ScreenQuestion, bool) {
-	var r struct {
-		OK       bool                  `json:"ok"`
-		Question agents.ScreenQuestion `json:"question"`
-	}
-	if _, err := k.manifest(); err != nil {
-		fmt.Fprintf(Log, "obor: %v\n", err)
-		return agents.ScreenQuestion{}, false
-	}
-	if err := k.run("question", map[string]any{"rows": rows}, &r); err != nil {
-		fmt.Fprintf(Log, "obor: %v\n", err)
-		return agents.ScreenQuestion{}, false
-	}
-	if !r.OK {
-		return agents.ScreenQuestion{}, false
-	}
-	return r.Question, true
 }
 
 // Reset runs turn {what: reset, error, details, at}.

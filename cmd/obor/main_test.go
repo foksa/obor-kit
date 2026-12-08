@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -602,11 +601,9 @@ func TestStopFailureHook(t *testing.T) {
 	// Outside an obor project: TestStopFailureHookOutsideAProject (stopfailure_integration_test.go: project.Find asks git).
 }
 
-// obor hook question (Claude Code's PreToolUse on AskUserQuestion, before the dialog draws) posts the question to
-// serve in one question request: the session's agent and role, the session id, the call id and the questions. It
-// prints nothing and exits 0. (The parse and its caps: guard's TestParseQuestion*; what serve does with it: app's
-// TestQuestion*.)
-func TestQuestionHook(t *testing.T) {
+// obor hook question is the call a Claude session started before the upgrade still makes from the hooks.json it loaded
+// (its PreToolUse on AskUserQuestion): it exits 0, prints nothing and asks serve nothing, so the dialog shows.
+func TestQuestionHookIsANoOp(t *testing.T) {
 	t.Parallel()
 	p := servedProject(t)
 	lane := p.LaneDir("L-01")
@@ -614,21 +611,14 @@ func TestQuestionHook(t *testing.T) {
 		"tool_name": "AskUserQuestion", "tool_use_id": "toolu_1", "tool_input": map[string]any{"questions": []any{
 			map[string]any{"header": "Colour", "question": "Which colour?", "options": []any{map[string]any{"label": "Red"},
 				map[string]any{"label": "Blue", "description": "the sea"}}, "multiSelect": true}}}})
-	_, serve := startFakeServe(t, p.Root, wire.Status{}, "HELD pj-l-01 toolu_1", "")
+	_, serve := startFakeServe(t, p.Root, wire.Status{}, "OK", "")
 	env := []string{"OBOR_ROLE=worker", "OBOR_AGENT=pj-l-01"}
-	if rc, stdout, _, _ := shimRun(t, lane, string(event), env, oborBin, "hook", "question"); rc != 0 || stdout != "" {
-		t.Errorf("exit %d, stdout %q; want 0, nothing", rc, stdout)
+	if rc, stdout, stderr, _ := shimRun(t, lane, string(event), env, oborBin, "hook", "question"); rc != 0 || stdout != "" ||
+		stderr != "" {
+		t.Errorf("exit %d, stdout %q, stderr %q; want 0, nothing", rc, stdout, stderr)
 	}
-	calls, _ := serve.requests()
-	if len(calls) != 1 || serve.sentMethods()[0] != wire.MethodQuestion {
-		t.Fatalf("serve got %v, want one question request", serve.sentMethods())
-	}
-	c := calls[0]
-	want := &wire.Question{ID: "toolu_1", Questions: []wire.QuestionItem{{Header: "Colour", Question: "Which colour?",
-		Options: []wire.QuestionOption{{Label: "Red"}, {Label: "Blue", Description: "the sea"}}, Multi: true}}}
-	if c.Agent != "pj-l-01" || c.Role != "worker" || c.Root != p.Root || c.SID != "sid-1" || c.CallID == "" ||
-		!reflect.DeepEqual(c.Question, want) {
-		t.Errorf("serve got %+v (question %+v); want pj-l-01's in session sid-1 with %+v", c, c.Question, want)
+	if m := serve.sentMethods(); len(m) != 0 {
+		t.Errorf("serve got %v, want no request", m)
 	}
 }
 

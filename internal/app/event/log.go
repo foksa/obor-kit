@@ -62,8 +62,11 @@ type FactData struct {
 	Agent  string `json:"agent,omitempty"`
 	Reason string `json:"reason,omitempty"`
 	// Question is what a blocked pane shows, its last lines: the question a person answers in the pane (empty when
-	// the screen cannot be read).
+	// the screen cannot be read, and at a question dialog: Dialog says so).
 	Question string `json:"question,omitempty"`
+	// Dialog is the type of the dialog a blocked pane waits at when the fact was recorded (agents.DialogAt: its note's,
+	// else its kind's rule on its screen; "" when none is known).
+	Dialog string `json:"dialog,omitempty"`
 	// PaneNote is a blocked pane's note when the fact was recorded (port.Pane.Note: hc's blocked kind and msg), ""
 	// when none: shown after the reason, never matched (the reason stays the key).
 	PaneNote string `json:"pane_note,omitempty"`
