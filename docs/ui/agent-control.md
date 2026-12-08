@@ -413,8 +413,8 @@ Answered (trial default): needs-you agents of projects that are not shown are li
 ## Notes
 
 - The Terminal was looked at live on http://100.67.51.2:8788 (obor-kit, `ob-lead`, idle) on desktop: the Terminal tab
-  with its bar (Live, Fit, Keys) and the slot hidden, the Screen tab with its hidden-input bar and the prompt box. The
-  narrow window could not be seen: the browser window would not resize, and the page refuses to load in a frame; the
-  phone layout is from `TermView.svelte`, `Agent.svelte` and the owner's phone test.
+  with its bar (Live, Fit, Keys) and the slot hidden. The narrow window could not be seen: the browser window would not
+  resize, and the page refuses to load in a frame; the phone layout is from `TermView.svelte`, `Agent.svelte` and the
+  owner's phone test.
 - Not checked: how the terminal's scrollback behaves while output streams in (follow at the bottom, hold when
   scrolled up).

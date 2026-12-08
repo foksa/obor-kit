@@ -151,8 +151,10 @@ the dialog above it: Claude's `Do you want to proceed?`, its question's `Type so
 kinds' by its label, `agents.FreeChoice`: `Type your own answer`, `Other`), 0 for a question without one (Claude's
 review tab, `1. Submit answers` / `2. Cancel`, where Enter submits). obor asks it for an agent blocked at a dialog:
 serve's answer reads the pane's screen once, after its read of the pane and before any key, and types a text only where
-that type's `caps.dialog` says `text` and the screen shows a free-text choice; obor web's stream status row gets the
-same dialog and what the answer may send there (`agents.DialogAt`, `wire.DialogAnswer`). A note that names a type wins
+that type's `caps.dialog` says `text` and the screen shows a free-text choice (`wire.DialogAnswer`). obor web's agent
+row carries the dialog type its terminal's note names (`agents.DialogOf`), and its page answers the dialog in the
+Terminal: the dialog's keys and its rows' clicks are the Terminal's input, a lane worker's or the integrator's only
+while serve's status says it is blocked, under the project's `web.control`. A note that names a type wins
 for the type; the screen still names the free-text choice (none without a screen read). A screen the rule does not
 recognise answers `ok: false`: no type, so no text and no digits (fail closed); a reply naming another word is no type
 too, and a `free` on any dialog but a question, or past 9, is none. A kind whose manifest does not say

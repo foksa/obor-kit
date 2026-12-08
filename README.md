@@ -199,18 +199,20 @@ directly; the default) and **History** (its jobs, briefs, the lines obor sent it
 From it you type to the agent in its terminal (copy by selecting there), prompt the lead, a role agent or a drive
 agent from History, send a lane worker a resume, interrupt, answer a dialog (its keys typed, or its rows clicked, in
 the Terminal), and start a stopped lead or role agent
-(Start and a needs-you task's Resume show under the terminal). The **Lead** link in the sidebar and on the project page opens the lead's page. The controls are the
-project's `web.control` switch (Setup → Web → Control), off by default.
+(Start and a worker's Resume show under the terminal). The **Lead** link in the sidebar and on the project page opens
+the lead's page. The controls are the project's `web.control` switch (Setup → Web → Control), off by default.
 
-**On a phone: an SSH tunnel only.** obor web listens on loopback (`127.0.0.1:8787`) and trusts every process of your OS
-user (`docs/decisions.md`), so it is never opened to the network. From the phone, open a tunnel to the Mac and browse
-through it:
+**On a phone: an SSH tunnel, or the tailnet.** obor web listens on loopback (`127.0.0.1:8787`) and trusts every
+process of your OS user (`docs/decisions.md`). From the phone, open a tunnel to the Mac and browse through it:
 
 ```
 ssh -L 8787:127.0.0.1:8787 <mac>
 ```
 
-then open `http://127.0.0.1:8787` in the phone's browser.
+then open `http://127.0.0.1:8787` in the phone's browser. Or start it by hand on the Mac's Tailscale address
+(`obor web --listen <tailscale-ip>:<port>`; the launchd agent stays on loopback, and a LAN address is refused): there
+is no login, and every device of the tailnet has the owner's full control of every registered project, Setup's
+`web.control` switch included.
 
 Trust dialogs: obor's start answers them; one it does not answer waits in the terminal. pi shows no dialogs.
 
@@ -219,7 +221,7 @@ Trust dialogs: obor's start answers them; one it does not answer waits in the te
 ```
 bin/obor           the CLI shim: finds or downloads the Go binary and runs it
 cmd/obor, internal Go source (make build → dist/obor; make check → the full suite: nightly, before a release)
-kinds/             the kit's plugin kinds (OpenCode, agy), linked into obor and answered in process
+kinds/             the kit's plugin kinds (claude, codex, opencode, agy, pi), linked into obor and answered in process
 opencode/          the OpenCode guard plugin
 skills/            Claude Code skills: lead, setup
 hooks/             Claude Code hook wiring (every hook is `obor hook <name>`)

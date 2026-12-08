@@ -494,7 +494,7 @@ func (k *Kind) Install(kit string, env func(string) string) agents.Install {
 	return in
 }
 
-// turn runs turn with what (last, session, reset, context or messages) and its fields, under turn's timeout (what
+// turn runs turn with what (last, session, reset or context) and its fields, under turn's timeout (what
 // context: the context timeout); a failure goes to Log.
 func (k *Kind) turn(what string, req map[string]any, reply any) bool {
 	if _, err := k.manifest(); err != nil {
