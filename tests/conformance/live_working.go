@@ -213,7 +213,7 @@ func liveOnHerdr(kinds []string, turn bool) {
 		case kind == "herdr":
 			report("SKIP", "WW-L1", "herdr is a terminal, not an agent kind: TERMINAL=herdr runs claude, codex, opencode, agy and pi", wwPlan)
 			continue
-		case !turn && !screenProbe() && !reflowProbe() && !fitProbe() && !newlineProbe(): // the screen rows read the idle agent without a turn, as on hc and Rex; the Fit and newline rows only the shell
+		case !turn && !fitProbe() && !newlineProbe(): // the Fit and newline rows read the shell without a turn
 			report("SKIP", "WW-L1", kind+" on herdr: needs TURN=1 (model calls)", wwPlan)
 			continue
 		}
@@ -240,8 +240,7 @@ func liveOnHerdr(kinds []string, turn bool) {
 }
 
 // herdrTermKind is one kind's start on herdr as the hc and Rex tiers start it (hcLaunch's worker launch, the env line,
-// startPastDialog through the adapter), WW-L1 (SCREEN=1: the screen rows, the working and dialog ones with turn), then
-// the quit.
+// startPastDialog through the adapter), WW-L1, then the quit.
 func herdrTermKind(l *lab, kind string, turn bool) {
 	where := at("internal/herdr/start.go", "func (s *Socket) Start") + ", " + wwPlan
 	pane, err := l.workspace("conf-ww-"+kind, l.lane)
@@ -272,20 +271,9 @@ func herdrTermKind(l *lab, kind string, turn bool) {
 		return
 	}
 	ctl := port.Control(&herdr.Socket{Path: l.sock, Timeout: 25 * time.Second})
-	if screenProbe() {
-		scShell(ctl, "herdr", pane, herdrForms(l, pane), func() string { return scHerdrExtra(l, pane) })
-		start.Args = scArgs(kind, start.Args)
-	}
-	if reflowProbe() {
-		rfDocs("herdr", rfHerdrDocs(l.herdr))
-		t := rfHerdr(l, pane)
-		rfShell(ctl, t, pane, rfHerdrExtra(ctl, l, t, pane))
-		rfHerdrControl(ctl, l, t, pane)
-		rfPushShell(ctl, t, pane)
-	}
 	if fitProbe() {
 		hs := &herdr.Socket{Path: l.sock, Timeout: 25 * time.Second}
-		fitShell(ctl, hs, hs, "herdr", rfHerdr(l, pane), pane)
+		fitShell(ctl, hs, hs, "herdr", fitHerdr(l, pane), pane)
 		fitWeb("herdr", l.main, hs, hs, ctl, pane)
 		return
 	}
@@ -316,13 +304,10 @@ func herdrTermKind(l *lab, kind string, turn bool) {
 		pane = p.ID
 	}
 	switch {
-	case screenProbe():
-		scRow(ctl, kind, "herdr", pane, herdrForms(l, pane), turn)
-	case reflowProbe():
-		rfAgent(ctl, kind, "herdr", pane, rfHerdr(l, pane), turn)
-		rfPushAgent(ctl, kind, "herdr", pane, rfHerdr(l, pane), turn)
-	default:
+	case turn:
 		wwRow(ctl, kind, "herdr", pane, l.lane, wwRead(l, kind, func() string { return l.screen(pane) }))
+	default:
+		report("SKIP", "WW-L1", kind+" on herdr: needs TURN=1 (model calls)", wwPlan)
 	}
 	if code, err := l.quit(pane, k.Stop()); err != nil || code != 0 {
 		l.stopAgent(pane)

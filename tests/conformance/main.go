@@ -7,9 +7,8 @@
 // [TERMINAL=herdr|hc|rex]` (plugin: the kind protocol against a shell-script kind, static only; hc and rex: the probes of
 // live_hc.go and live_rex.go, live only, run only when named; TERMINAL=hc or rex: the live tier's agent kinds start on hc (live_hcterm.go) or Rex (live_rexterm.go)
 // instead of herdr; TERMINAL=herdr: each kind's worker started through obor's herdr adapter for the while-working row
-// WW-L1 alone (live_working.go), which the hc and Rex tiers run too; SCREEN=1 with a TERMINAL: the screen rows SC-L0
-// and SC-L1 in place of WW-L1, live_screen.go; REFLOW=1 with a TERMINAL: the reflow rows RF-L0 to RF-L3 in place of
-// WW-L1, live_reflow.go; FIT=1 with a TERMINAL: the Fit row FIT-L1 on the shell, no agent started, live_fit.go;
+// WW-L1 alone (live_working.go), which the hc and Rex tiers run too; FIT=1 with a TERMINAL: the Fit row FIT-L1 on the
+// shell, no agent started, live_fit.go;
 // NEWLINE=1 with a TERMINAL: the newline row NL-L1, the bytes each key a new line could be reaches a byte reader on the
 // shell with, no agent started, live_newline.go). Each check prints one line,
 // `PASS|FAIL|SKIP|WARN <id> <fact> (<driver file:line>, CAP §x)`, and the last line sums them (CAP:

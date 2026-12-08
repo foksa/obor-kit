@@ -140,18 +140,8 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		return
 	}
 	poll(10*time.Second, func() bool { return hl.get(pane).Foreground != nil && hl.get(pane).Foreground.PID == hl.get(pane).PID })
-	if screenProbe() {
-		scShell(port.Control(cl), "hc", pane, hcForms(hl, pane), func() string { return scHCExtra(hl, pane) })
-		start.Args = scArgs(kind, start.Args)
-	}
-	if reflowProbe() {
-		rfDocs("hc", rfHCDocs(hl))
-		t := rfHC(hl, pane)
-		rfShell(port.Control(cl), t, pane, rfHCExtra(port.Control(cl), hl, t, pane))
-		rfPushShell(port.Control(cl), t, pane)
-	}
 	if fitProbe() {
-		fitShell(port.Control(cl), cl, cl, "hc", rfHC(hl, pane), pane)
+		fitShell(port.Control(cl), cl, cl, "hc", fitHC(hl, pane), pane)
 		return
 	}
 	if newlineProbe() {
@@ -192,11 +182,6 @@ func hcTermKind(hcBin, root, kind string, turn bool) {
 		hcTermIdentity(l, kind, pane)
 	}
 	switch {
-	case screenProbe():
-		scRow(port.Control(cl), kind, "hc", pane, hcForms(hl, pane), turn)
-	case reflowProbe():
-		rfAgent(port.Control(cl), kind, "hc", pane, rfHC(hl, pane), turn)
-		rfPushAgent(port.Control(cl), kind, "hc", pane, rfHC(hl, pane), turn)
 	case turn:
 		wwRow(port.Control(cl), kind, "hc", pane, l.lane, wwRead(l, kind, func() string { return hl.screen(pane) }))
 	default:
