@@ -16,18 +16,16 @@ export interface Scripted {
   agent: string;
 }
 
-// Write is one write as serve got it: its method (answer, owner_prompt, ...; term: typed into the terminal view), the
-// request (an answer's keys, text or action with the step the panel showed; a term write's keys, or its text and
-// whether Enter followed), the step of the script it was taken at and when it arrived (unix ms).
+// Write is one write as serve got it: its method (owner_prompt, ...; term: typed into the terminal view), the request
+// (a prompt's text as note; a term write's keys, or its text and whether Enter followed), the step of the script it
+// was taken at and when it arrived (unix ms).
 export interface Write {
   method: string;
   req: {
     agent?: string;
     keys?: string[];
     text?: string;
-    action?: string;
-    digit?: number;
-    step?: number;
+    note?: string;
     source?: string;
     submit?: boolean;
   };
@@ -43,7 +41,7 @@ export async function scripted(request: APIRequestContext, scenario: string): Pr
 }
 
 // open opens the agent's console of s in page, on its Terminal view (history: its History, where the slot shows the
-// prompt box and the keys face).
+// prompt box).
 export async function open(page: Page, s: Scripted, view?: "history"): Promise<void> {
   await page.goto(`${backend()}/#/a/${encodeURIComponent(s.project)}/${encodeURIComponent(s.agent)}${view ? "/" + view : ""}`);
 }
@@ -75,17 +73,3 @@ export async function streams(request: APIRequestContext): Promise<number> {
   expect(r.ok(), await r.text()).toBe(true);
   return ((await r.json()) as { open: number }).open;
 }
-
-// panelOf is the Answer panel's keys face on page.
-export const panelOf = (page: Page) => page.getByRole("region", { name: "Answer the dialog" });
-
-// moreKeys opens the keys face's More keys (the keypad and the dialog's exits) when it is closed, and is the face.
-export async function moreKeys(page: Page) {
-  const toggle = panelOf(page).getByRole("button", { name: "More keys" });
-  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  return panelOf(page);
-}
-
-// clock is an "HH:MM" time as the page writes it.
-export const clock = String.raw`\d\d:\d\d`;

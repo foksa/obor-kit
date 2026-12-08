@@ -1,17 +1,8 @@
 // The API: obor web's JSON routes, typed. No framework: a page, an app or a test makes one with createClient.
 import type {
   AgentDetail, AgentRow, Attention, Cursor, DocHits, DocList, DocText, Help, Prompt,
-  ProjectsEntry, ProjectView, ReadAction, Setup, TaskDetail, TaskRow,
+  ProjectsEntry, ProjectView, Setup, TaskDetail, TaskRow,
 } from "./types";
-
-// AnswerAction is one keys-face action as the page sends it on the answer verb (its {action} body): its name, for
-// choose the option row's digit, for go the step (1-based) serve walks to (a text action's text goes as the write's
-// text).
-export interface AnswerAction {
-  name: ReadAction;
-  digit?: number;
-  step?: number;
-}
 
 export interface ClientOptions {
   // base is the obor web the routes are read from ("": the page's own origin).
@@ -39,11 +30,9 @@ export class ApiError extends Error {
   }
 }
 
-// Reply is a write's answer: serve's reply line. An answer action's says its state instead: done, or partial (keys
-// went in, not all of them: reply is serve's why).
+// Reply is a write's answer: serve's reply line.
 export interface Reply {
   reply: string;
-  state?: "done" | "partial";
 }
 
 // INDETERMINATE is the code of a write whose answer could not be had: serve's deadline ended it unanswered (504), or
@@ -137,14 +126,9 @@ export function createClient(opts: ClientOptions = {}) {
   // whose body was lost, or a proxy's page, may follow a call that landed). Only obor web's own JSON refuses.
   async function write(path: string, body: unknown): Promise<Reply> {
     const r = await open(path, postInit(body));
-    let got: { reply?: unknown; state?: unknown; why?: unknown; error?: unknown; code?: unknown } | null = null;
+    let got: { reply?: unknown; error?: unknown; code?: unknown } | null = null;
     try { got = await r.json(); } catch { got = null; }
     if (typeof got !== "object") got = null;
-    // an answer action's body is {state, why}, never a reply: its state comes before the reply test, so a partial's
-    // why is the reply the panel shows rather than a success the page cannot tell from done.
-    if (r.ok && (got?.state === "done" || got?.state === "partial")) {
-      return { reply: typeof got.why === "string" ? got.why : "", state: got.state };
-    }
     if (r.ok && typeof got?.reply === "string") return { reply: got.reply };
     const error = typeof got?.error === "string" ? got.error : null;
     const code = typeof got?.code === "string" ? got.code : null;
@@ -173,13 +157,13 @@ export function createClient(opts: ClientOptions = {}) {
     config: (p: string, body: unknown) => post<{ reply: string }>(`/api/config?project=${enc(p)}`, body),
     pause: (p: string, body: unknown) => post<unknown>(`/api/pause?project=${enc(p)}`, body),
     // The agent-session API (v1): the agents (one project's, or the machine's when p is empty), what needs the owner,
-    // the two streams (the agent stream sends its status and screen), and the writes, each with the client's call id (a
+    // the two streams (the agent stream asked for its status alone), and the writes, each with the client's call id (a
     // retry with the same id gets serve's first answer).
     agents: (p?: string, s?: AbortSignal) =>
       get<AgentRow[]>(p ? `/api/v1/agents?project=${enc(p)}` : "/api/v1/agents", s),
     attention: (s?: AbortSignal) => get<Attention[]>("/api/v1/attention", s),
     stream: (p: string, a: string, on: (e: StreamEvent) => void, s?: AbortSignal) =>
-      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}`, on, s),
+      stream(`/api/v1/agent/stream?project=${enc(p)}&agent=${enc(a)}&want=status`, on, s),
     // feed is the list feed: every project's agents and attention, sent when they change (events agents and attention).
     feed: (on: (e: StreamEvent) => void, s?: AbortSignal) => stream("/api/v1/feed/stream", on, s),
     // clear replaces the agent's input line first (the slot's "replace the input"); absent keeps its draft and types
@@ -188,18 +172,6 @@ export function createClient(opts: ClientOptions = {}) {
       write("/api/v1/agent/prompt", b),
     interrupt: (b: { project: string; agent: string; call_id: string }) => write("/api/v1/agent/interrupt", b),
     resume: (b: { project: string; task: string; text: string; call_id: string }) => write("/api/v1/task/resume", b),
-    // answer presses keys, in order, at the dialog agent waits at, then types text with Enter ("": none).
-    answer: (p: string, agent: string, keys: string[], text: string, call_id: string) =>
-      write("/api/v1/agent/answer", { project: p, agent, keys, text, call_id }),
-    // answerAction asks serve for one keys-face action at the dialog agent waits at (choose with its digit, text with
-    // text, go with its step, next, back, submit): serve picks the kind's keys on the screen it reads. Its reply's state
-    // is done or partial.
-    answerAction: (p: string, agent: string, action: AnswerAction, text: string, call_id: string) =>
-      write("/api/v1/agent/answer", {
-        project: p, agent, call_id, action: action.name,
-        ...(action.name === "choose" ? { digit: action.digit } : {}), ...(action.name === "text" ? { text } : {}),
-        ...(action.name === "go" ? { step: action.step } : {}),
-      }),
     // start starts a stopped lead or role agent: its recorded session resumed, or a new one with its role's first
     // prompt (fresh).
     start: (b: { project: string; agent: string; fresh?: boolean; call_id: string }) => write("/api/v1/agent/start", b),

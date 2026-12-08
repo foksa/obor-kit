@@ -5,7 +5,7 @@ import { ApiError, createClient, type StreamEvent } from "../client/api";
 import { applyEvent, emptySession, lost, refusalText, statusStale } from "../client/session";
 import type { AgentRow } from "../client/types";
 import {
-  answerDraftLabel, answerDraftOf, asking, begin, BLOCKED_MS, dismiss, DONE_MS, emptyWrites, endedLabel, finish, gone,
+  asking, begin, BLOCKED_MS, dismiss, DONE_MS, emptyWrites, endedLabel, finish, gone,
   nextAsk, nextDeadline, noEvidence, observe, restoreWrites, sendWrite, sentTo, setDraft, settle, shownSend, targetKey,
   tooLong, writeTo, type Evidence, type Sent, type Target, type Writes,
 } from "./writes";
@@ -140,7 +140,8 @@ describe("settle: a blocked refusal", () => {
     why: refusalText("blocked", ""), at: AT, ...p,
   });
   const status = (st: string): StreamEvent => ({ event: "status", data: { ...lead, status: st } });
-  const screen: StreamEvent = { event: "screen", data: { agent: "pj-lead", text: "$ dialog" } };
+  // other is a stream event that is no status: the stream answers, the status read stays as it was
+  const other: StreamEvent = { event: "ping", data: {} };
   const down: StreamEvent = { event: "unavailable", data: { code: "serve_down", read: "status", error: "obor serve is not running" } };
   type Given = { row: AgentRow | null; stale: string };
   type Step = [StreamEvent | "lost" | Given, number, "kept" | "seen" | "gone"];
@@ -148,16 +149,16 @@ describe("settle: a blocked refusal", () => {
   it.each<[string, Partial<Sent>, Step[]]>([
     ["refusal, status fresh, row working, < BLOCKED_MS: kept", {}, [[status("working"), W - 1, "kept"]]],
     ["refusal, status fresh, row working, ≥ BLOCKED_MS, never blocked: gone", {}, [[status("working"), W, "gone"]]],
-    ["refusal, status unavailable, ≥ BLOCKED_MS, a screen event: kept", {},
-      [[status("working"), 0, "kept"], [down, 1, "kept"], [screen, W, "kept"], [screen, 10 * W, "kept"]]],
-    ["refusal, no row, ≥ BLOCKED_MS: kept", {}, [[screen, W, "kept"], [down, 10 * W, "kept"]]],
+    ["refusal, status unavailable, ≥ BLOCKED_MS, another event: kept", {},
+      [[status("working"), 0, "kept"], [down, 1, "kept"], [other, W, "kept"], [other, 10 * W, "kept"]]],
+    ["refusal, no row, ≥ BLOCKED_MS: kept", {}, [[other, W, "kept"], [down, 10 * W, "kept"]]],
     ["refusal, fresh blocked row: kept, blocked seen", {}, [[status("blocked"), 0, "seen"]]],
     ["blocked seen, fresh blocked row again: kept", { blockedSeen: true }, [[status("blocked"), W, "seen"], [status("blocked"), 10 * W, "seen"]]],
     ["blocked seen, fresh non-blocked row (any time): gone", { blockedSeen: true }, [[status("idle"), 1, "gone"]]],
     ["blocked seen, status unavailable, non-blocked retained row: kept", { blockedSeen: true },
       [[{ row: { ...lead, status: "working" }, stale: "obor serve is not running" }, 10 * W, "seen"]]],
     ["stream reconnect (unavailable then fresh working, ≥ BLOCKED_MS): gone only at the fresh event", {},
-      [[status("working"), 0, "kept"], ["lost", W, "kept"], [screen, W + 1, "kept"], [status("working"), W + 2, "gone"]]],
+      [[status("working"), 0, "kept"], ["lost", W, "kept"], [other, W + 1, "kept"], [status("working"), W + 2, "gone"]]],
     ["tab hidden past the grace (stale idle row, the pre-dialog one), refusal after it, ≥ BLOCKED_MS: kept until a fresh status", {},
       [[status("idle"), 0, "kept"], [{ row: { ...lead, status: "idle" }, stale: "the page is hidden" }, W + 1, "kept"],
         [status("idle"), W + 2, "gone"]]],
@@ -327,7 +328,7 @@ describe("shownSend", () => {
     expect(shownSend(writes(s), rowOf("pj-b", "blocked"))).toBe(s);
   });
 
-  it("on A's page, A blocked, A's blocked refusal: hidden (the Answer line speaks)", () => {
+  it("on A's page, A blocked, A's blocked refusal: hidden (the dialog's line speaks)", () => {
     const s = refusal("pj-a");
     expect(shownSend(writes(s), rowOf("pj-a", "working")), "precondition: shown while A works").toBe(s);
     expect(shownSend(writes(s), rowOf("pj-a", "blocked"))).toBeNull();
@@ -337,13 +338,6 @@ describe("shownSend", () => {
     const s = refusal("pj-a", { blockedSeen: true });
     expect(shownSend(writes(s), rowOf("pj-c", "idle"))).toBe(s);
     expect(shownSend(writes(s), rowOf("pj-a", "idle"))).toBeNull();
-  });
-
-  it("a keys-face action refused unanswered: hidden (nothing was sent; the keys face's reason line names the question)", () => {
-    const action = refusal("pj-a", { target: { kind: "answer", agent: "pj-a", keys: [], action: { name: "submit" } } });
-    const mismatch = { ...action, code: "mismatch", why: refusalText("mismatch", "") };
-    expect(shownSend(writes(mismatch), rowOf("pj-a", "blocked")), "precondition: another refused action shows").toBe(mismatch);
-    expect(shownSend(writes({ ...action, code: "unanswered", why: refusalText("unanswered", "") }), rowOf("pj-a", "blocked"))).toBeNull();
   });
 });
 
@@ -385,102 +379,18 @@ describe("restoreWrites", () => {
     expect(restoreWrites({ sent }).last, "a save without last").toBe("resume T-02");
   });
 
-  it("a send saved with a question (the answer route takes none) is dropped, well-formed or not, as its draft is; a keys send beside it comes back", () => {
-    const answer = (q: unknown, agent = "pj-lead") =>
-      ({ target: { kind: "answer", agent, keys: [], question: q }, text: "", callId: "q", state: "pending", reply: "", code: "", why: "", at: 0 });
-    const keys = { target: { kind: "answer", agent: "pj-l1", keys: ["1"] }, text: "", callId: "k", state: "pending", reply: "", code: "", why: "", at: 0 };
-    const question = { id: "toolu_1", answers: [{ options: [1], text: "" }, { options: [], text: "mine" }] };
+  it("a saved target of another kind (an answer's) is dropped, as its draft is; a prompt beside it comes back", () => {
+    const answer = { target: { kind: "answer", agent: "pj-lead", keys: ["1"] }, text: "", callId: "a", state: "pending", reply: "", code: "", why: "", at: 0 };
+    const p = { target: prompt, text: "hi", callId: "p", state: "pending", reply: "", code: "", why: "", at: 0 };
     const w = restoreWrites({
-      sent: { "answer pj-lead": answer(question), "answer pj-l2": answer({ id: "x", answers: [{ options: [-1], text: "" }] }, "pj-l2"), "answer pj-l1": keys },
-      drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], question }, text: "mine" } },
+      sent: { "answer pj-lead": answer, "prompt pj-lead": p },
+      drafts: { "answer pj-lead": { target: answer.target, text: "teal" }, "prompt pj-lead": { target: prompt, text: "unsent" } },
+      settled: [{ ...answer, state: "done" }],
     });
-    expect(w.sent["answer pj-l1"]?.target, "precondition: a keys send restores").toEqual({ kind: "answer", agent: "pj-l1", keys: ["1"] });
-    expect(w.sent["answer pj-lead"], "a well-formed question send: dropped").toBeUndefined();
-    expect(w.sent["answer pj-l2"], "a malformed one: dropped").toBeUndefined();
-    expect(w.drafts["answer pj-lead"], "a draft whose target carries a question: dropped").toBeUndefined();
-    expect(Object.keys(w.sent)).toEqual(["answer pj-l1"]);
-  });
-
-  it("a keys-face action's send comes back with its action, so Ask again sends the same; a malformed one comes back as keys alone", () => {
-    const saved = (action: unknown) => ({
-      sent: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [], action }, text: "teal", callId: "a", state: "pending", reply: "", code: "", why: "", at: 0 } },
-    });
-    for (const action of [{ name: "choose", digit: 2 }, { name: "text" }, { name: "next" }, { name: "back" }, { name: "submit" }]) {
-      const s = restoreWrites(saved(action)).sent["answer pj-lead"];
-      expect(s?.state, action.name).toBe("indeterminate");
-      expect(s?.target, action.name).toEqual({ kind: "answer", agent: "pj-lead", keys: [], action });
-      expect(s?.text, action.name).toBe("teal");
-    }
-    for (const bad of [{ name: "choose" }, { name: "choose", digit: 0 }, { name: "jump" }, "next"]) {
-      expect(restoreWrites(saved(bad)).sent["answer pj-lead"]?.target, JSON.stringify(bad)).toEqual({ kind: "answer", agent: "pj-lead", keys: [] });
-    }
-  });
-
-  describe("a go action's send", () => {
-    const goTarget = { kind: "answer", agent: "pj-lead", keys: [], action: { name: "go", step: 3 } };
-    const saved = (p: Record<string, unknown> = {}) => ({
-      sent: { "answer pj-lead": { target: goTarget, text: "", callId: "g", state: "pending", reply: "", code: "", why: "", at: 0, ...p } },
-    });
-    // retried is the restored send of p retried on the v1 routes, serve answering body: the bodies posted and the
-    // writes after the answer.
-    async function retried(p: Record<string, unknown>, body: unknown) {
-      const posted: unknown[] = [];
-      vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-        posted.push(JSON.parse(String(init.body)));
-        return new Response(JSON.stringify(body), { status: 200 });
-      }));
-      let w = restoreWrites(saved(p));
-      const s = w.sent["answer pj-lead"];
-      expect(s?.state, "precondition: it comes back indeterminate").toBe("indeterminate");
-      await sendWrite(() => w, (n) => (w = n), writeTo(createClient(), "pj"), s!.target, s!.text, s!.callId);
-      return { posted, w };
-    }
-
-    it("saved pending: comes back indeterminate with its action and step", () => {
-      const s = restoreWrites(saved()).sent["answer pj-lead"];
-      expect(s?.state).toBe("indeterminate");
-      expect(s?.target).toEqual(goTarget);
-    });
-
-    it("saved indeterminate: Ask again goes through answerAction with the step and the same call id", async () => {
-      const { posted, w } = await retried({ state: "indeterminate", code: "indeterminate" }, { state: "done", why: "" });
-      expect(posted).toEqual([{ project: "pj", agent: "pj-lead", call_id: "g", action: "go", step: 3 }]);
-      expect(w.sent["answer pj-lead"]?.state).toBe("done");
-      expect(w.sent["answer pj-lead"]?.target).toEqual(goTarget);
-    });
-
-    it("saved done: comes back done with its action and step", () => {
-      const s = restoreWrites(saved({ state: "done", at: 5000 })).sent["answer pj-lead"];
-      expect(s?.state).toBe("done");
-      expect(s?.at).toBe(5000);
-      expect(s?.target).toEqual(goTarget);
-    });
-
-    it("a partial reply after the retry keeps partial: serve's why as the reply, code partial, the action kept", async () => {
-      const { posted, w } = await retried({}, { state: "partial", why: "the dialog changed after 1 key" });
-      expect(posted, "precondition: the retry went as the go action").toEqual([{ project: "pj", agent: "pj-lead", call_id: "g", action: "go", step: 3 }]);
-      const s = w.sent["answer pj-lead"];
-      expect(s?.state).toBe("done");
-      expect(s?.code).toBe("partial");
-      expect(s?.reply).toBe("the dialog changed after 1 key");
-      expect(s?.target).toEqual(goTarget);
-    });
-
-    it("a step that is no positive integer: the send and its draft are dropped, never kept as keys alone", () => {
-      const keys = { target: { kind: "answer", agent: "pj-l1", keys: ["1"] }, text: "", callId: "k", state: "pending", reply: "", code: "", why: "", at: 0 };
-      for (const action of [{ name: "go" }, { name: "go", step: 0 }, { name: "go", step: -2 }, { name: "go", step: 1.5 }, { name: "go", step: "3" }]) {
-        const target = { ...goTarget, action };
-        const w = restoreWrites({
-          sent: { ...saved({ target }).sent, "answer pj-l1": keys },
-          drafts: { "answer pj-lead": { target, text: "mine" } },
-        });
-        expect(w.sent["answer pj-l1"], `precondition: a keys send beside it restores (${JSON.stringify(action)})`).toBeDefined();
-        expect(w.sent["answer pj-lead"], JSON.stringify(action)).toBeUndefined();
-        expect(w.drafts["answer pj-lead"], JSON.stringify(action)).toBeUndefined();
-      }
-      expect(restoreWrites(saved({ target: { ...goTarget, action: { name: "go", step: 1 } } })).sent["answer pj-lead"]?.target,
-        "step 1 is valid").toEqual({ ...goTarget, action: { name: "go", step: 1 } });
-    });
+    expect(sentTo(w, prompt)?.callId, "precondition: the prompt's send restores").toBe("p");
+    expect(Object.keys(w.sent), "the answer's send: dropped").toEqual(["prompt pj-lead"]);
+    expect(Object.keys(w.drafts), "the answer's draft: dropped").toEqual(["prompt pj-lead"]);
+    expect(w.settled, "the answer's settled send: dropped").toEqual([]);
   });
 
   it("a value that is not saved writes is an empty set", () => {
@@ -502,32 +412,5 @@ describe("endedLabel", () => {
       { state: "refused", code: "worker", reply: "", why: "no" }, 1);
     expect(endedLabel(refused, { target: resume, text: "go on" })).toBe("Draft for T-01, which ended");
     expect(endedLabel(emptyWrites(), { target: resume, text: "go on" })).toBe("Draft for T-01, which ended");
-  });
-});
-
-
-describe("answerDraftLabel", () => {
-  const answer: Target = { kind: "answer", agent: "pj-lead", keys: [] };
-
-  it("a kept answer reads kept from a dialog, or may not have been sent while its last send may still land", () => {
-    const w = setDraft(emptyWrites(), answer, "teal");
-    const d = answerDraftOf(w, "pj-lead")!;
-    expect(d?.text, "precondition: the agent's kept answer").toBe("teal");
-    expect(answerDraftOf(w, "pj-l1"), "another agent's: none").toBeNull();
-    expect(answerDraftLabel(w, d)).toBe("Answer kept from a dialog");
-    const refused = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "refused", code: "not_blocked", reply: "", why: "no" }, 1);
-    expect(answerDraftLabel(refused, d)).toBe("Answer kept from a dialog");
-    const lost = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "indeterminate", code: "indeterminate", reply: "", why: "?" }, 1);
-    expect(answerDraftLabel(lost, d)).toBe("Answer may not have been sent");
-  });
-
-  it("a kept answer whose indeterminate receipt was discarded reads neutral, never not sent", () => {
-    const w = setDraft(emptyWrites(), answer, "teal");
-    const lost = finish(begin(w, answer, "teal", "a"), answer, "a", { state: "indeterminate", code: "indeterminate", reply: "", why: "?" }, 1);
-    const d = answerDraftOf(lost, "pj-lead")!;
-    expect(answerDraftLabel(lost, d), "precondition: the receipt may still land").toBe("Answer may not have been sent");
-    const discarded = dismiss(lost, answer);
-    expect(sentTo(discarded, answer), "precondition: the receipt is gone").toBeNull();
-    expect(answerDraftLabel(discarded, d)).toBe("Answer kept from a dialog");
   });
 });

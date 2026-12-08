@@ -2,7 +2,7 @@ import { mount, unmount } from "svelte";
 import { afterEach, beforeAll, describe, expect, test, vi } from "vitest";
 import type { AgentDetail, AgentRow } from "../client/types";
 import { WARN_MS } from "../client/session";
-import { answerDraftLabel, BLOCKED_MS, emptyWrites, REASK_EVERY_MS, type Target } from "../lib/writes";
+import { BLOCKED_MS, REASK_EVERY_MS } from "../lib/writes";
 import type { AgentView } from "../lib/route";
 import Agent from "./Agent.svelte";
 import agentSource from "./Agent.svelte?raw";
@@ -13,8 +13,8 @@ import { writesKey } from "../lib/writes.svelte";
 import { BLOCKED, button, can, click, flush, json, lead, lost, ok, outcomes, stubBrowser, type Answer, typeAndSend, type, workerOn, area } from "../ui/testkit";
 
 // The console page in jsdom on a stubbed obor web (the agent's detail, its v1 stream, the writes): its regions in
-// order with only the view scrolling, the route's view selecting the panel without a remount, the slot under the
-// Terminal only for Start and a needs-you Resume, the header's Interrupt and the slot sharing one status line, a
+// order with only the view scrolling, the route's view selecting the panel without a remount, the stream asked for the
+// status alone, the slot under the Terminal only for Start and a needs-you Resume, the header's Interrupt and the slot sharing one status line, a
 // refused stream as a strip, and a resume draft whose task ended in History. jsdom runs no wasm terminal: the
 // Terminal's emulator fails to load, and the view shows that in its box.
 vi.mock("ghostty-web", () => ({ init: async () => { throw new Error("no terminal in jsdom"); } }));
@@ -64,6 +64,7 @@ function countViewport() {
 // and the writes in order; push sends one more stream event.
 function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[]; detail?: AgentDetail } = {}) {
   const sent: { url: string; body: Record<string, string> }[] = [];
+  const streams: string[] = [];
   const answers = [...(opts.writes || [])];
   let ctl: ReadableStreamDefaultController<Uint8Array> | undefined;
   const enc = new TextEncoder();
@@ -76,11 +77,12 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
     }
     if (url.startsWith("/api/agent?")) return json(200, opts.detail || detail());
     if (url.startsWith("/api/v1/agent/stream")) {
+      streams.push(url);
       if (opts.streamCode) return json(503, { error: "serve is down", code: opts.streamCode });
       const body = new ReadableStream<Uint8Array>({
         start(c) {
           ctl = c;
-          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }, { event: "screen", data: { agent: row.name, text: "$ screen", styled: "", format: "text" } }])));
+          if (row) c.enqueue(enc.encode(sse([{ event: "status", data: row }])));
         },
       });
       init.signal?.addEventListener("abort", () => { try { ctl?.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
@@ -92,21 +94,8 @@ function web(row: AgentRow | null, opts: { streamCode?: string; writes?: Answer[
     ctl?.enqueue(enc.encode(sse([{ event, data }])));
     await settled();
   };
-  return { sent, push };
+  return { sent, streams, push };
 }
-
-// claudeDialog is Claude's question dialog as a text screen: digits and a free-text choice ("Type something.").
-const claudeDialog = Object.values(
-  import.meta.glob("../lib/testdata/screens/herdr-claude-dialog.txt", { query: "?raw", import: "default", eager: true }),
-)[0] as string;
-// codexDialog is Codex's permission dialog as a text screen: digits, no free-text choice.
-const codexDialog = Object.values(
-  import.meta.glob("../lib/testdata/screens/herdr-codex-dialog.txt", { query: "?raw", import: "default", eager: true }),
-)[0] as string;
-// answerTo is the lead's answer target: its draft is the kept free-text answer.
-const answerTo: Target = { kind: "answer", agent: "pj-lead", keys: [] };
-// keptLabel is History's line for a kept answer with no send that may still land.
-const keptLabel = answerDraftLabel(emptyWrites(), { target: answerTo, text: "teal" }) + ".";
 
 // settled waits for the stream's and the detail's reads to reach the page.
 async function settled() {
@@ -176,12 +165,15 @@ describe("the agent console", () => {
     expect(button(slot(target), "Start pj-lead")).toBeDefined();
   });
 
-  test("under the Terminal a worker its task needs (it waits on the owner) shows Resume", async () => {
+  test("a blocked worker (its task needs you): the Terminal and Resume, no panel", async () => {
     web({ ...workerOn("T-01"), status: "idle", waits: "interrupted", waits_why: "waits for your word on T-01" },
       { detail: detail({ agent: "pj-l1", lane: "L-01" }) });
     const { target } = await render("pj-l1");
-    expect(visible(panel(target, "term")), "precondition: on the Terminal").toBe(true);
+    expect(visible(panel(target, "term")), "the Terminal").toBe(true);
+    expect(panel(target, "term")!.querySelector(".term-view"), "its view is mounted").not.toBeNull();
     expect(slot(target).hidden, "the slot shows").toBe(false);
+    expect(target.querySelector('[aria-label="Answer the dialog"], .answer'), "no Answer panel").toBeNull();
+    expect([...slot(target).querySelectorAll("button")].map((b) => b.textContent?.trim()), "Resume alone").toEqual(["Resume T-01…"]);
     await click(button(slot(target), "Resume T-01…"), "Resume T-01…");
     expect(area(slot(target), "Resume T-01"), "its Resume box").toBeDefined();
   });
@@ -189,7 +181,7 @@ describe("the agent console", () => {
   test.each([
     ["a working lead (its prompt box)", lead({ prompt: true, interrupt: true }, "working"), "prompt"],
     ["a working worker on its task (no wait on the owner)", workerOn("T-01"), "resume"],
-    ["a lead at a dialog (the Answer panel)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } }, "answer"],
+    ["a lead at a dialog (its line)", { ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } }, "answer"],
   ] as [string, AgentRow, string][])("under the Terminal %s shows no slot", async (_, row, control) => {
     web(row, { detail: detail({ agent: row.name }) });
     const { target, props } = await render(row.name);
@@ -201,18 +193,11 @@ describe("the agent console", () => {
     expect(slot(target).hidden, "History shows it").toBe(false);
   });
 
-  test("two presses in a row: the second goes once the first has its reply, with no screen event between", async () => {
-    const atDialog = { ...lead({ answer: true }, "blocked"), dialog: { type: "" as const, digits: false, text: false } };
-    const { sent } = web(atDialog, { writes: [ok("ANSWERED pj-lead (down)"), ok("ANSWERED pj-lead (down)")] });
-    const { target } = await render("pj-lead", "history", "pj-twice");
-    const down = () => target.querySelector<HTMLButtonElement>(".answer .keypad button[aria-label='Down']")!;
-    expect(down()?.disabled, "precondition: the keypad is live").toBe(false);
-    await click(down(), "Down");
-    expect(sent.map((w) => w.url)).toEqual(["/api/v1/agent/answer"]);
-    expect(target.querySelector(".answer .pressed")?.textContent, "no screen event since the reply").toBe("Pressed ↓ · waiting for the screen");
-    expect(down().disabled, "the reply came: the keys are live").toBe(false);
-    await click(down(), "Down");
-    expect(sent.map((w) => w.body.keys)).toEqual([["down"], ["down"]]);
+  test("the page asks the agent stream for its status alone (want=status)", async () => {
+    const { streams } = web(lead({ prompt: true }));
+    const { target } = await render("pj-lead");
+    expect(target.querySelector(".ahead"), "precondition: the console is drawn").not.toBeNull();
+    expect(streams, "one stream, its status alone").toEqual(["/api/v1/agent/stream?project=pj&agent=pj-lead&want=status"]);
   });
 
   test("picking a tab puts its view in the route (the Terminal none), and the console keeps its draft across views", async () => {
@@ -289,84 +274,6 @@ describe("the agent console", () => {
     expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
   });
 
-  test("a free-text answer refused not_blocked as the dialog ends shows in History with Copy and Discard; Discard drops it from the store", async () => {
-    const writeText = vi.fn(async (_: string) => {});
-    vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
-    const project = "pj-answer";
-    const blockedLead = { ...lead({ prompt: true, interrupt: true, answer: true }, "blocked"), dialog: { type: "question" as const, free: 4, digits: true, text: true } };
-    const { push } = web(blockedLead, {
-      writes: [() => json(409, { error: "answer: pj-lead is at no dialog; nothing is sent", code: "not_blocked" })],
-    });
-    const { target, props } = await render("pj-lead", "history", project);
-    await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
-    const input = target.querySelector<HTMLInputElement>("form.free input")!;
-    expect(input, "precondition: the free-text field").not.toBeNull();
-    input.value = "teal";
-    input.dispatchEvent(new InputEvent("input", { bubbles: true }));
-    await flush();
-    await click(button(target, "Send"), "Send");
-    expect(target.querySelector(".out")?.getAttribute("data-code"), "precondition: refused not_blocked").toBe("not_blocked");
-    const history = () => panel(target, "history")!;
-    props.view = "history";
-    await settled();
-    expect(target.querySelector<HTMLInputElement>("form.free input")?.value, "precondition: still in the panel's box").toBe("teal");
-    expect(history().querySelector(".ended"), "the panel shows it in its box: not in History").toBeNull();
-    await push("status", lead({ prompt: true, interrupt: true, answer: true }, "idle"));
-    expect(target.querySelector(".answer"), "precondition: the Answer panel is gone").toBeNull();
-    const row = history().querySelector(".ended");
-    expect(row?.querySelector("p")?.textContent).toBe(keptLabel);
-    expect(row?.querySelector(".etext")?.textContent).toBe("teal");
-    await click(button(row!, "Copy"), "Copy");
-    expect(writeText).toHaveBeenCalledWith("teal");
-    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts["answer pj-lead"]?.text, "precondition: kept in the store").toBe("teal");
-    await click(button(row!, "Discard"), "Discard");
-    expect(history().querySelector(".ended")).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts["answer pj-lead"], "gone from the store").toBeUndefined();
-  });
-
-  test("at a dialog the Answer panel and History go by the one dialog of the current screen", async () => {
-    const project = "pj-one";
-    sessionStorage.setItem(writesKey(project), JSON.stringify({
-      drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [] }, text: "teal" } }, sent: {}, settled: [],
-    }));
-    const { push } = web({ ...lead({ prompt: true, answer: true }, "blocked"), dialog: { type: "question", free: 4, digits: true, text: true } });
-    const { target } = await render("pj-lead", "history", project);
-    const labels = () => [...target.querySelectorAll(".slot button.choice .label")].map((l) => l.textContent);
-    const kept = () => panel(target, "history")!.querySelector(".ended");
-
-    // Claude's question: a free-text choice, so the panel holds the kept answer in its box and History does not
-    await push("screen", { agent: "pj-lead", text: claudeDialog, styled: "", format: "text" });
-    expect(labels(), "the free-text choice is the field").toEqual(["Red", "Green", "Blue", "Chat about this"]);
-    expect(target.querySelector<HTMLInputElement>(".slot form.free input")?.value, "the panel's field holds it").toBe("teal");
-    expect(kept(), "not in History").toBeNull();
-
-    // Codex's permission: no free-text choice, so History shows it and the panel has no box
-    await push("screen", { agent: "pj-lead", text: codexDialog, styled: "", format: "text" });
-    expect(labels()).toEqual(["Yes, proceed (y)", "Yes, and don't ask again for commands that start with `touch sc-probe-file` (p)",
-      "No, and tell Codex what to do differently (esc)"]);
-    expect(target.querySelector(".slot form.free"), "no box").toBeNull();
-    expect(kept()?.querySelector("p")?.textContent).toBe(keptLabel);
-  });
-
-  test.each([
-    ["the agent stopped", "pj-stopped", { ...lead({}), status: "stopped" }],
-    ["web control off", "pj-off", lead({})],
-  ])("with %s a kept answer draft shows in History with Copy and Discard", async (_, project, row) => {
-    sessionStorage.setItem(writesKey(project), JSON.stringify({
-      drafts: { "answer pj-lead": { target: { kind: "answer", agent: "pj-lead", keys: [] }, text: "teal" } }, sent: {}, settled: [],
-    }));
-    web(row);
-    const { target } = await render("pj-lead", "history", project);
-    expect(target.querySelector(".slot")?.getAttribute("data-control"), "precondition: no Answer panel").toBe(row.status === "stopped" ? "stopped" : "off");
-    const ended = panel(target, "history")!.querySelector(".ended");
-    expect(ended?.querySelector("p")?.textContent).toBe(keptLabel);
-    expect(ended?.querySelector(".etext")?.textContent).toBe("teal");
-    expect(button(ended!, "Copy"), "Copy").toBeDefined();
-    await click(button(ended!, "Discard"), "Discard");
-    expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
-    expect(JSON.parse(sessionStorage.getItem(writesKey(project))!).drafts).toEqual({});
-  });
-
   test("History lists this page's settled sends to this agent only, newest first, then the owner's sends, a send in both once", async () => {
     const project = "pj-sent";
     const done = (target: unknown, text: string, callId: string, at: number, reply: string) =>
@@ -377,7 +284,7 @@ describe("the agent console", () => {
         done({ kind: "prompt", agent: "pj-lead" }, "first prompt", "c-old", 1_000, "PROMPTED pj-lead"),
         done({ kind: "prompt", agent: "pj-l2" }, "to another agent", "c-other", 4_000, "PROMPTED pj-l2"),
         done({ kind: "interrupt", agent: "pj-lead" }, "", "c-new", 3_000, "INTERRUPTED pj-lead"),
-        done({ kind: "answer", agent: "pj-lead", keys: ["1"] }, "", "c-dup", 2_000, "PRESSED 1"),
+        done({ kind: "prompt", agent: "pj-lead" }, "dup!!", "c-dup", 2_000, "PROMPTED pj-lead"),
       ],
     }));
     web(lead({ prompt: true }), { detail: detail({ sent: [
@@ -395,8 +302,7 @@ describe("the agent console", () => {
     expect(rows[0].querySelector(".verb")?.textContent).toBe("interrupt");
     expect(rows[0].querySelector(".outcome")?.textContent).toBe("INTERRUPTED pj-lead");
     expect(rows[0].querySelector("time"), "its time").not.toBeNull();
-    expect(rows[1].querySelector(".verb")?.textContent, "an answer's keys in its verb line").toBe("answered: 1");
-    expect(rows[1].querySelector(".stext"), "never its keys as text").toBeNull();
+    expect(rows[1].querySelector(".stext")?.textContent).toBe("dup!!");
     expect(rows[2].querySelector(".stext")?.textContent).toBe("first prompt");
     expect(section("Sent from this page")!.textContent).not.toContain("to another agent");
     expect(calls("Sent by the owner"), "the detail's sends less the one listed above").toEqual(["cli-1", "web-9"]);
@@ -410,7 +316,7 @@ describe("the agent console", () => {
     expect(history.querySelectorAll('[data-call="c-dup"]').length, "a send in both shows once").toBe(1);
   });
 
-  test("History words this page's starts and answers as serve's: started fresh, the keys in the verb line, only typed text below, each once", async () => {
+  test("History words this page's starts as serve's, and the owner's answers with their keys in the verb line, only typed text below, each once", async () => {
     const project = "pj-sent-words";
     const done = (target: unknown, text: string, callId: string, at: number, reply: string) =>
       ({ target, text, callId, state: "done", reply, code: "", why: "", at });
@@ -419,27 +325,28 @@ describe("the agent console", () => {
       settled: [
         done({ kind: "start", agent: "pj-lead", fresh: true }, "", "c-fresh", 5_000, "STARTED pj-lead"),
         done({ kind: "start", agent: "pj-lead", fresh: false }, "", "c-plain", 4_000, "STARTED pj-lead"),
-        done({ kind: "answer", agent: "pj-lead", keys: ["down", "enter"] }, "", "c-keys", 3_000, "ANSWERED pj-lead"),
-        done({ kind: "answer", agent: "pj-lead", keys: ["4"] }, "teal, not blue", "c-text", 2_000, "ANSWERED pj-lead"),
       ],
     }));
     web(lead({ prompt: true }), { detail: detail({ sent: [
       { ts: "2026-12-05T10:03:00Z", verb: "start", source: "web", call: "c-fresh", reply: "STARTED pj-lead", fresh: true },
-      { ts: "2026-12-05T10:02:00Z", verb: "answer", len: 0, source: "web", call: "c-keys", reply: "ANSWERED pj-lead", keys: ["down", "enter"] },
-      { ts: "2026-12-05T10:01:00Z", verb: "answer", len: 14, source: "web", call: "c-text", reply: "ANSWERED pj-lead", keys: ["4"] },
+      { ts: "2026-12-05T10:02:00Z", verb: "answer", len: 0, source: "cli", call: "c-keys", reply: "ANSWERED pj-lead", keys: ["down", "enter"] },
+      { ts: "2026-12-05T10:01:00Z", verb: "answer", len: 14, source: "cli", call: "c-text", reply: "ANSWERED pj-lead", keys: ["4"], text: "teal, not blue" },
     ] }) });
     const { target } = await render("pj-lead", "history", project);
     const history = panel(target, "history")!;
     const mine = history.querySelector<HTMLElement>('section[aria-label="Sent from this page"]');
     expect(mine, "precondition: the page's sends are listed").not.toBeNull();
-    const row = (call: string) => mine!.querySelector<HTMLElement>(`.sent[data-call="${call}"]`)!;
+    const owner = history.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
+    expect(owner, "precondition: the owner's sends are listed").not.toBeNull();
+    const row = (call: string) => history.querySelector<HTMLElement>(`.sent[data-call="${call}"]`)!;
+    expect(row("c-fresh").closest("section"), "serve's fact of this page's start is not listed again").toBe(mine);
     expect(row("c-fresh").querySelector(".verb")?.textContent, "a fresh start").toBe("started fresh");
     expect(row("c-plain").querySelector(".verb")?.textContent, "a plain start").toBe("started");
+    expect(row("c-keys").closest("section"), "an answer is the owner's").toBe(owner);
     expect(row("c-keys").querySelector(".verb")?.textContent, "a key-only answer").toBe("answered: ↓ Enter");
     expect(row("c-keys").querySelector(".stext"), "a key-only answer has no text area").toBeNull();
     expect(row("c-text").querySelector(".verb")?.textContent, "a free-text answer's keys").toBe("answered: 4");
     expect(row("c-text").querySelector(".stext")?.textContent, "only the typed text below").toBe("teal, not blue");
-    expect(history.querySelector('section[aria-label="Sent by the owner"]'), "serve's matching facts are not listed again").toBeNull();
     for (const call of ["c-fresh", "c-keys", "c-text"]) expect(history.querySelectorAll(`[data-call="${call}"]`).length, call).toBe(1);
   });
 
@@ -500,7 +407,7 @@ describe("the agent console", () => {
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target)).toEqual([BLOCKED]);
     await push("status", lead({ prompt: true }, "blocked"));
-    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the dialog's line takes over").toBe("answer");
     expect(outcomes(target), "the refusal leaves the status line").toEqual([]);
     await push("status", lead({ prompt: true }, "working"));
     expect(outcomes(target), "the dialog ended: cleared").toEqual([]);
@@ -518,14 +425,12 @@ describe("the agent console", () => {
     const { target } = await render("pj-lead", "history", "pj-lag");
     await typeAndSend(target, "Prompt pj-lead", "Send", "hi");
     expect(outcomes(target)).toEqual(blocked);
-    // the stream's status read still lags at working: a screen repaint and another working status keep the line
-    await push("screen", { agent: "pj-lead", text: "$ dialog" });
-    expect(outcomes(target), "a screen event within the window").toEqual(blocked);
+    // the stream's status read still lags at working: another working status keeps the line
     await push("status", lead({ prompt: true }, "working"));
     expect(outcomes(target), "a working status within the window").toEqual(blocked);
     // the dialog is reported, then ends after the window: the line goes
     await push("status", lead({ prompt: true }, "blocked"));
-    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the Answer line takes over").toBe("answer");
+    expect(target.querySelector(".slot")?.getAttribute("data-control"), "the dialog's line takes over").toBe("answer");
     expect(outcomes(target)).toEqual([]);
     vi.setSystemTime(new Date(Date.now() + BLOCKED_MS));
     await push("status", lead({ prompt: true }, "working"));

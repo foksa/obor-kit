@@ -3,22 +3,18 @@
   // the docked control slot; the page never scrolls, only the views scroll inside. The view comes from the route:
   // the Terminal (the default: the pane in a terminal emulator, typed into directly) or History (what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
-  // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended and a kept
-  // free-text answer the Answer panel does not show, each with Copy and Discard), and switching it never remounts the
-  // console. On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a needs-you
-  // task's Resume. The Terminal's Full screen shows that view alone (data-full: no header, view switch, strips or slot,
-  // nor App's bars). On a phone, while a box has the focus (its keyboard is open), the header is one line (the agent's name
-  // and status) and the view switch hides.
+  // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended, each with Copy
+  // and Discard), and switching it never remounts the console. A dialog is answered in the Terminal (keys typed or
+  // clicked there). On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a
+  // needs-you task's Resume. The page follows the agent's stream for its status alone. The Terminal's Full screen
+  // shows that view alone (data-full: no header, view switch, strips or slot, nor App's bars). On a phone, while a box
+  // has the focus (its keyboard is open), the header is one line (the agent's name and status) and the view switch
+  // hides.
   import { onDestroy, onMount } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/svelte/tabs";
   import { emptySession, followAgent, statusStale, type Session } from "../client/session";
-  import { answerBoxOf } from "../lib/console";
-  import { screenRows } from "../lib/screen";
-  import {
-    answerDraftLabel, answerDraftOf, endedLabel, otherResumeDrafts, setDraft, targetKey,
-  } from "../lib/writes";
-  import { dialogChoices } from "../lib/dialog";
+  import { endedLabel, otherResumeDrafts, setDraft, targetKey } from "../lib/writes";
   import { pageWrites } from "../lib/writes.svelte";
   import AgentHeader from "../ui/AgentHeader.svelte";
   import ControlSlot from "../ui/ControlSlot.svelte";
@@ -70,16 +66,11 @@
   const row = $derived(session.row);
   // the Terminal view's full screen (its Full screen button; each browser keeps it): the console shows the view alone
   let termFull = $state(false);
-  const blocked = $derived(row?.status === "blocked");
-  // the screen's current rows, read only at a dialog, and the dialog read from them once: the Answer panel's choices
-  // and History's kept answer go by it
-  const dialogRows = $derived(blocked && session.screen ? screenRows(session.screen) : []);
-  const dialog = $derived(dialogChoices(dialogRows));
   // the Terminal is the default view: its pick leaves the view out of the route
   const tab = $derived(view === "history" ? "history" : "term");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
-  // "Sent from this page": this page's settled sends to this agent, newest first: a prompt, interrupt or answer to it,
+  // "Sent from this page": this page's settled sends to this agent, newest first: a prompt, interrupt or start of it,
   // or a resume of the task it is on now or that serve says reached it (the detail's sends name its call id)
   const calls = $derived(new Set((a?.sent ?? []).map((s) => s.call).filter(Boolean)));
   const mine = $derived(page.writes.settled.filter((s) => s.target.kind === "resume"
@@ -88,14 +79,9 @@
   // "Sent by the owner": the detail's sends from every source (CLI and web), newest first, less those listed above
   const ours = $derived(new Set(mine.map((s) => s.callId)));
   const owners = $derived((a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)));
+  // "Kept drafts": the resume drafts whose task ended
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
-  // the Answer panel shows the kept answer only in its free-text box (answerBoxOf)
-  const answerDraft = $derived(answerBoxOf(row, dialog) ? null : answerDraftOf(page.writes, id));
-  // "Kept drafts": the resume drafts whose task ended, then the kept answer the panel does not show
-  const unsent = $derived([
-    ...ended.map((d) => ({ d, label: endedLabel(page.writes, d) })),
-    ...(answerDraft ? [{ d: answerDraft, label: answerDraftLabel(page.writes, answerDraft) }] : []),
-  ]);
+  const unsent = $derived(ended.map((d) => ({ d, label: endedLabel(page.writes, d) })));
 </script>
 
 <Tabs class="agent-console" data-view={tab} data-full={tab === "term" && termFull ? "" : undefined} value={tab} onValueChange={pick}>
@@ -167,7 +153,7 @@
             <div class="card">
               {#each mine as s (s.callId)}
                 <SentRow verb={s.target.kind} text={s.text} outcome={s.reply} at={s.at / 1000} call={s.callId}
-                  keys={s.target.kind === "answer" ? s.target.keys : []} fresh={s.target.kind === "start" && s.target.fresh} />
+                  fresh={s.target.kind === "start" && s.target.fresh} />
               {/each}
             </div>
           </Section>
@@ -206,7 +192,7 @@
     </TabsPanel>
   </div>
 
-  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} rows={dialogRows} screens={session.screens} {dialog} write={page.write} bind:writes={page.writes}
+  <ControlSlot {project} agent={id} {row} stale={statusStale(session)} write={page.write} bind:writes={page.writes}
     terminal={tab === "term"} />
 </Tabs>
 

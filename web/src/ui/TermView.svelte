@@ -13,7 +13,7 @@
   // both ways, never scaled, and the page never scrolls.
   //
   // The bar: the connection ("Live", "Connecting…", "Reconnecting…" with the reason the server's end message gave),
-  // the status line the page gives (status), Fit, Keys and Full screen. Full screen (full, which the page binds: it
+  // Fit, Keys and Full screen. Full screen (full, which the page binds: it
   // hides all but the view; each browser keeps the choice, as Fit's) gives the view the whole screen, the browser's own
   // full screen too where the browser allows it, and refits once with Fit on; Exit full screen ends both. A lost connection connects again after a pause (1 s,
   // doubling to 10 s) with a fresh first paint, and at once when the page comes back after 5 s hidden (a phone's lock
@@ -25,12 +25,11 @@
   // typed, or after 5 s.
   //
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
-  // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
+  // the box (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
   // (the window's resize where the keyboard resizes the page, Android's interactive-widget=resizes-content; the visual
   // viewport's where it does not, iOS) refits once it has settled, to the box above the keyboard, and so does a row above
-  // or under the box changing its height, keyboard open or not; Fit measures the box as laid out, with its own line already above it; a dock does not (the
-  // box scrolls to the cursor's row instead, and wide the rows under the dock's column scroll sideways). The owner's choice outlives a lost
-  // connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
+  // or under the box changing its height, keyboard open or not; Fit measures the box as laid out, with its own line
+  // already above it. The owner's choice outlives a lost connection: Fit comes back after the next first paint, unless another view took the Fit or `obor fit off`
   // released it meanwhile; a Fit ended elsewhere also turns this browser's choice off, so the next view does not fit
   // again. Its line says what else a Fit moves in the terminal's own window, or why this terminal cannot. A pane another screen's Fit holds shows that size with Restore, which releases that Fit.
   //
@@ -43,10 +42,8 @@
   // focus); a click or a tap focuses it. A soft keyboard types by edits in that box, with no key event per letter: the
   // view sends each edit as the bytes it stands for (softInput), before ghostty-web's host cancels it unread.
   //
-  // The dock: the page's control for the agent (dock, its keys face while the agent waits at a dialog) goes beside the
-  // box (an open dock on a view 1000 px or wider, a 380 px column) or under it. While an open dock is there the key
-  // bar hides, and on a touch screen a tap on the terminal does not focus it (the keyboard would collapse the dock):
-  // the dock's Type calls focus. A printed http(s) URL is a link: a click opens it in a new tab (its URL the title on
+  // A dialog the agent waits at is answered here like any other input: its keys typed, or its rows clicked or tapped
+  // where the program takes the mouse. A printed http(s) URL is a link: a click opens it in a new tab (its URL the title on
   // hover), a tap on a touch screen opens LinkSheet first. ghostty-web loads only when the view opens; its renderer
   // reads the terminal's cells once per drawn frame (cacheCells), not once per row.
   //
@@ -62,7 +59,7 @@
   // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
   // keeps the view's own: a Shift+click or drag selects and sends nothing. A press whose release will not come (the
   // window loses the focus, a menu of the page's opens) ends with a release at its last cell.
-  import { flushSync, onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
+  import { flushSync, onDestroy, onMount, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
   import {
@@ -75,13 +72,10 @@
   import type { EndCode } from "../client/types";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
-  let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false, full = $bindable(false) }: {
+  let { project, agent, row = undefined, full = $bindable(false) }: {
     project: string;
     agent: string;
     row?: Row | null;
-    status?: string;
-    dock?: Snippet;
-    dockOpen?: boolean;
     full?: boolean;
   } = $props();
 
@@ -94,16 +88,11 @@
     wasmTerm?: Cells<object>;
     buffer?: { active: { cursorX?: number; cursorY: number; length?: number; getLine?(y: number): Line | undefined } } };
 
-  const besideAt = 1000; // an open dock goes beside the box from this view width
   const hiddenLong = 5000; // back after this long hidden: connect again at once
   const noteFor = 5000; // the bar's red line clears after this long (or on the next key typed)
 
-  let root: HTMLDivElement;
-  let region: HTMLDivElement;
   let host: HTMLDivElement;
   let box: HTMLDivElement;
-  let dockEl = $state<HTMLDivElement | null>(null);
-  let keysEl = $state<HTMLDivElement | null>(null);
   let phase = $state<"loading" | "connecting" | "live" | "lost" | "waiting" | "closed">("loading");
   let reason = $state("");
   let note = $state("");
@@ -114,7 +103,6 @@
   let fitCan = $state(false);
   let fitNote = $state("");
   let held = $state<Size | null>(null);
-  let wide = $state(false);
   let focused = $state(false);
   let scrolled = $state(false);
   // the terminal's touch-action (touchPan): kept as the box scrolls or it or the terminal resizes
@@ -127,7 +115,6 @@
   let mouseMotion = false;
   let pressed: (Cell & { button: number; on: boolean }) | null = null;
   let touchedAt = 0;
-  let keybarH = 0;
   let term: Term | null = null;
   let input: HTMLTextAreaElement | null = null;
   let ws: WebSocket | null = null;
@@ -145,15 +132,12 @@
   const closed = $derived(closedLine(row, agent));
   const noWrite = $derived(viewOnly(row));
   const rowKey = $derived(row ? `${row.status}|${row.can.answer}` : "");
-  const dockSide = $derived<"beside" | "under" | null>(dock ? (dockOpen && wide ? "beside" : "under") : null);
   const keyboard = $derived(touch.current && focused);
   const keyRow = $derived(keysShown(keyboard));
-  const keyBarShown = $derived(keys && !(dock && dockOpen));
 
-  // focus puts the keys in the terminal's input box: the dock's Type (on a touch screen a tap on the terminal does not,
-  // while the dock is open). Never ghostty-web's own focus: it focuses the box's host, where a soft keyboard's edits are
-  // cancelled.
-  export function focus() {
+  // focus puts the keys in the terminal's input box. Never ghostty-web's own focus: it focuses the box's host, where a
+  // soft keyboard's edits are cancelled.
+  function focus() {
     if (input) input.focus();
     else term?.focus();
   }
@@ -202,13 +186,12 @@
     else if (msg === newlineFrame) say("Not typed: reconnecting.");
   }
 
-  // measure is the size in cells that fits the room the view has with no dock, above a phone's keyboard (fitArea), from
-  // the box as laid out: the scrollbars the pane's size shows now take none of it, and a fractional height is not
-  // rounded up
+  // measure is the size in cells that fits the box, above a phone's keyboard (fitArea), as laid out: the scrollbars the
+  // pane's size shows now take none of it, and a fractional height is not rounded up
   function measure() {
     const m = term?.renderer?.getMetrics();
     if (!m) return null;
-    const a = fitArea({ box: laid(box), region: laid(region), dock: dockSide, keybar: keys && !keyBarShown ? keybarH : 0 });
+    const a = fitArea(laid(box));
     return fitSize(a.w, a.h, m.width, m.height);
   }
 
@@ -258,12 +241,11 @@
   // sent the last (a slow link)
   const scroller = new Scroller(control, scrollEvery, () => Date.now(), () => (ws?.bufferedAmount ?? 0) > 0);
 
-  // keepCursor scrolls the box to the cursor's row while the terminal has focus or a dock is there (a phone's keyboard
-  // or the dock took the room below)
+  // keepCursor scrolls the box to the cursor's row while the terminal has focus (a phone's keyboard took the room below)
   function keepCursor() {
     const m = term?.renderer?.getMetrics();
     const y = term?.buffer?.active.cursorY;
-    if (!m || y === undefined || !(dock || host.contains(document.activeElement))) return;
+    if (!m || y === undefined || !host.contains(document.activeElement)) return;
     box.scrollTop = cursorScroll(box.scrollTop, box.clientHeight, y * m.height, m.height);
   }
 
@@ -462,8 +444,8 @@
 
   // a touch on the terminal: a one-finger drag scrolls (the box's own scroll while it can move that way, sideways
   // too; else the pane in the terminal, row by row: Scroller, flung on at the release's speed: flingSpeed) and never
-  // focuses; a touch stops a fling; a tap on a link opens LinkSheet (no focus); with an
-  // open dock a tap does nothing (no keyboard); any other tap is the terminal's own (it focuses)
+  // focuses; a touch stops a fling; a tap on a link opens LinkSheet (no focus); any other tap is the terminal's own (it
+  // focuses)
   type Drag = { x: number; y: number; lastY: number; acc: number; mode: "" | "box" | "term"; moves: { t: number; y: number }[] };
   let touchAt: Drag | null = null;
   function touchstart(e: TouchEvent) {
@@ -545,11 +527,11 @@
       control(mouseFrame(0, "press", at, mouseOn));
       control(mouseFrame(0, "release", at, mouseOn));
     }
-    if (url || (dock && dockOpen)) {
+    if (url) {
       e.preventDefault();
       e.stopPropagation();
+      tapped = { text: url, href: url, terminal: false };
     }
-    if (url) tapped = { text: url, href: url, terminal: false };
   }
 
   // cellAt is the cell under a point of the screen (client coordinates); off the screen null, or with edge the edge's
@@ -582,7 +564,7 @@
     if (!mouseOn) return;
     e.preventDefault();
     e.stopPropagation();
-    if (!(touch.current && dock && dockOpen)) focus();
+    focus();
   }
   function mousemove(e: MouseEvent) {
     if (!pressed || !mouseMotion) return;
@@ -632,7 +614,7 @@
       window.open(url, "_blank", "noopener,noreferrer");
       return;
     }
-    if (!(touch.current && dock && dockOpen)) focus();
+    focus();
   }
 
   let hoverAt = 0;
@@ -651,22 +633,19 @@
 
   onMount(async () => {
     full = fullSaved();
-    // the box resizing (a phone's keyboard, the dock) keeps the cursor's row in view; the window or the visual viewport
-    // resizing (a rotation, a desktop window, a phone's keyboard) refits, once it has settled, and so does the box's own
-    // size changing (a row above or under it: Fit's line, a strip, the slot's Resume), a phone's keyboard open or not:
-    // one settled refit, so a keyboard's animation and the viewport's resize send one Fit, and a size Fit already sent
-    // sends nothing (Fitter); a dock leaves the room Fit measures as it was (fitArea), so it refits nothing
+    // the box resizing (a phone's keyboard) keeps the cursor's row in view; the window or the visual viewport resizing
+    // (a rotation, a desktop window, a phone's keyboard) refits, once it has settled, and so does the box's own size
+    // changing (a row above or under it: Fit's line, a strip, the slot's Resume), a phone's keyboard open or not: one
+    // settled refit, so a keyboard's animation and the viewport's resize send one Fit, and a size Fit already sent
+    // sends nothing (Fitter)
     watch = new ResizeObserver((entries) => {
       panNow();
       if (entries.length && entries.every((e) => e.target === host)) return; // the terminal's own size: its touch-action only
-      for (const e of entries) if (e.target === root) wide = root.clientWidth >= besideAt;
       keepCursor();
       resized();
     });
     watch.observe(box);
     watch.observe(host);
-    watch.observe(root);
-    wide = root.clientWidth >= besideAt;
     window.addEventListener("resize", resized);
     window.addEventListener("blur", endPress);
     window.visualViewport?.addEventListener("resize", resized);
@@ -693,7 +672,7 @@
       t.onData(send);
       t.onCursorMove?.(() => {
         placeInput();
-        if (dock || keyboard) keepCursor();
+        if (keyboard) keepCursor();
       });
       host.addEventListener("beforeinput", typed, true);
       // a composition's text is typed at its end (ghostty-web's own handler); the box is emptied after, so a phone's
@@ -741,11 +720,6 @@
     refitTimer = setTimeout(() => fitter.refit(), 150);
   }
 
-  // the key bar's height, kept while it shows: the room Fit gives back when the open dock hides it
-  $effect(() => {
-    if (keysEl) keybarH = keysEl.offsetHeight + 6;
-  });
-
   onDestroy(() => {
     gone = true;
     clearTimeout(timer);
@@ -773,10 +747,9 @@
   );
 </script>
 
-<div class="term-view" data-state={phase} bind:this={root}>
+<div class="term-view" data-state={phase}>
   <div class="bar">
     <span class="small muted state">{stateWord}{#if reason && (phase === "lost" || phase === "waiting")}<span class="reason">: {reason}</span>{/if}</span>
-    {#if status}<span class="small status">{status}</span>{/if}
     {#if noWrite}<span class="small muted view-only">{viewOnlyLine}</span>{/if}
     {#if note}<span class="small note" role="status">{note}</span>{/if}
     <span class="toggles">
@@ -793,24 +766,21 @@
       </span>
     {/if}
   </div>
-  <div class="region" data-dock={dockSide ?? undefined} bind:this={region}>
-    <div class="boxwrap">
-      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click focuses the terminal, which takes the keys, or opens the link under it) -->
-      <div class="scroll" bind:this={box} onclick={click} onmousemove={hover} onscroll={panNow} hidden={phase === "closed"}>
-        <div class="screen" bind:this={host} aria-label="Terminal of {agent}" style:touch-action={pan}
-          onfocusin={() => (focused = true)} onfocusout={() => (focused = false)}></div>
-      </div>
-      {#if phase === "closed"}
-        <p class="closed small" role="status">{closed}</p>
-      {/if}
-      {#if scrolled && phase !== "closed"}
-        <Button class="btn sm live-chip" onclick={live}>↓ Live</Button>
-      {/if}
+  <div class="boxwrap">
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions (a click focuses the terminal, which takes the keys, or opens the link under it) -->
+    <div class="scroll" bind:this={box} onclick={click} onmousemove={hover} onscroll={panNow} hidden={phase === "closed"}>
+      <div class="screen" bind:this={host} aria-label="Terminal of {agent}" style:touch-action={pan}
+        onfocusin={() => (focused = true)} onfocusout={() => (focused = false)}></div>
     </div>
-    {#if dock}<div class="dock" bind:this={dockEl}>{@render dock()}</div>{/if}
+    {#if phase === "closed"}
+      <p class="closed small" role="status">{closed}</p>
+    {/if}
+    {#if scrolled && phase !== "closed"}
+      <Button class="btn sm live-chip" onclick={live}>↓ Live</Button>
+    {/if}
   </div>
-  {#if keyBarShown}
-    <div class="keys" role="toolbar" aria-label="Keys" bind:this={keysEl}>
+  {#if keys}
+    <div class="keys" role="toolbar" aria-label="Keys">
       {#each keyRow as k (k.name)}
         <!-- the pointerdown keeps the focus (and a phone's keyboard) where it is -->
         <Button class="btn sm key" aria-label={k.name} disabled={phase !== "live" || noWrite}
@@ -823,23 +793,15 @@
 <LinkSheet link={tapped} onclose={() => (tapped = null)} />
 
 <style>
-  /* the bar, the box's region, and the key bar's row only while it shows (no gap under the box without it) */
+  /* the bar, the box, and the key bar's row only while it shows (no gap under the box without it) */
   .term-view { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-auto-rows: auto; height: 100%; min-height: 0; gap: 6px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; padding: 0 12px; }
   .reason { overflow-wrap: anywhere; }
-  .status { color: var(--fg); overflow-wrap: anywhere; }
   .note { color: var(--bad); overflow-wrap: anywhere; }
   .toggles { display: flex; gap: 6px; margin-left: auto; }
   .bar :global(.toggle[aria-pressed="true"]) { color: var(--accent); }
   .fit-note { flex-basis: 100%; overflow-wrap: anywhere; }
   .fit-held { display: flex; flex-basis: 100%; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-  /* the box and the dock: under it, or beside it as a 380 px column (an open dock on a wide view) */
-  .region { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: 6px; min-height: 0; }
-  .region[data-dock="under"] { grid-template-rows: minmax(0, 1fr) auto; }
-  .region[data-dock="beside"] { grid-template-columns: minmax(0, 1fr) 380px; }
-  .dock { min-width: 0; min-height: 0; overflow: auto; }
-  /* under, at most 55 % of what the screen shows (the visual viewport while a box has focus) */
-  .region[data-dock="under"] > .dock { max-height: calc(var(--vvh, 100dvh) * 0.55); }
   .boxwrap { position: relative; display: grid; min-height: 0; min-width: 0; }
   /* the pane's own size: a narrow screen scrolls sideways, never scales (Fit makes the pane's size the room's) */
   .scroll {

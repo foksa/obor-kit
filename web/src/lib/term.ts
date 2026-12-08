@@ -133,15 +133,10 @@ export interface Laid {
   y: number;
 }
 
-// fitArea is the room Fit sizes the pane to, in pixels: inside the padding and border of the box's width and the
-// view's height with no dock, whatever dock is up now; a phone's keyboard keeps the room it takes (the console is the
-// screen above it). A dock beside the box gives its width back (region: the box and the dock together), a dock under
-// it its height, and a key bar the open dock hides takes its row back from the height. The box then scrolls to the
-// cursor's row, and wide the rows under the dock's column scroll sideways.
-export function fitArea(a: { box: Laid; region: Laid; dock: "beside" | "under" | null; keybar: number }): { w: number; h: number } {
-  const across = a.dock === "beside" ? a.region : a.box;
-  const down = a.dock === "under" ? a.region : a.box;
-  return { w: across.w - across.x, h: down.h - down.y - a.keybar };
+// fitArea is the room Fit sizes the pane to, in pixels: the box inside its padding and border; a phone's keyboard keeps
+// the room it takes (the console is the screen above it).
+export function fitArea(box: Laid): { w: number; h: number } {
+  return { w: box.w - box.x, h: box.h - box.y };
 }
 
 // Fitter is the view's Fit: on, it sends the size measure gives ({"type":"fit","cols":n,"rows":n}) and sends it again
@@ -352,7 +347,7 @@ export function dragLines(acc: number, dy: number, cellH: number): { lines: numb
 }
 
 // boxScrolls is whether a drag of dy px (or a wheel of -dy) goes to the box's own scroll (the box is taller than it
-// shows: under a dock or a phone's keyboard, or the pane is larger than the box) rather than to the terminal's scroll:
+// shows: under a phone's keyboard, or the pane is larger than the box) rather than to the terminal's scroll:
 // while the box can still move that way.
 export function boxScrolls(dy: number, box: { top: number; height: number; client: number }): boolean {
   return dy > 0 ? box.top > 0 : box.top + box.client < box.height - 1;
