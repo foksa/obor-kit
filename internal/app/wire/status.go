@@ -365,9 +365,6 @@ type AgentStatus struct {
 	// spell showed one of its question steps or its last step naming its texts. nil: none held, not blocked, or not
 	// proven.
 	Question *Question `json:"question,omitempty"`
-	// Asked is how the agent's last posted question ended, for AskedFor after serve cleared it. nil: none ended in
-	// that time.
-	Asked *QuestionEnd `json:"asked,omitempty"`
 	// Note is the terminal's own line on that status (port.Pane.Note: hc's blocked kind and msg, an error's msg), ""
 	// when none: obor status and the web show it, nothing decides on it.
 	Note string `json:"note,omitempty"`

@@ -7,7 +7,7 @@ import { replaceOffered, type StatusRead } from "./replace";
 
 const row = (status: string, since = 100, after: AgentRow["after_interrupt"] = "restores"): AgentRow =>
   ({ name: "pj-lead", role: "lead", status, since, after_interrupt: after,
-    can: { screen: true, prompt: true, interrupt: true, resume: false, answer: false, start: false } });
+    can: { prompt: true, interrupt: true, resume: false, answer: false, start: false } });
 const read = (status: string, since = 100, after: AgentRow["after_interrupt"] = "restores"): StatusRead =>
   ({ row: row(status, since, after), stale: "" });
 const stale = (r: StatusRead): StatusRead => ({ ...r, stale: "status: read failed" });

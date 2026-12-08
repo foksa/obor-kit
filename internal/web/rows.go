@@ -44,9 +44,6 @@ type AgentRow struct {
 	// Dialog is the dialog the agent waits at, set only while its status is blocked (dialogOf): its type as the
 	// terminal's note names it (herdr's blocked status names none: "").
 	Dialog *RowDialog `json:"dialog,omitempty"`
-	// Asked is how the agent's last posted question ended (web or terminal), for wire.AskedFor after serve cleared it:
-	// serve's status entry's, copied.
-	Asked *wire.QuestionEnd `json:"asked,omitempty"`
 }
 
 // RowDialog is a blocked agent's dialog: its type as the terminal's note names it ("" when the note names none).
@@ -57,16 +54,15 @@ type RowDialog struct {
 // waitOwner is AgentRow.Waits' and Waiting.Waits' value: the agent waits on the owner, not at a dialog.
 const waitOwner = "owner"
 
-// Can is an AgentRow's verbs: screen, prompt, interrupt, resume, answer and start. Prompt, interrupt and resume are
+// Can is an AgentRow's verbs: prompt, interrupt, resume, answer and start. Prompt, interrupt and resume are
 // the one web rule's (wire.WebControls), by the row's role class and the project's web.control: none while it is off;
 // with it on the lead, a role agent and a drive agent may be prompted and interrupted, a lane's worker interrupted and
 // resumed (its task's, /api/v1/task/resume) but never typed to, and the integrator neither (the decision: a worker gets
 // a resume box, never a typed side prompt); answer is that rule's own: every class, the integrator included (a lane's
-// worker keys only: serve refuses a worker's text), and none while web.control is off. The terminal view reads answer
-// as whether this view may type at all; start (/api/v1/agent/start) is that rule's too: the lead and a role agent,
-// while web.control is on (the page offers it while the agent is stopped).
+// worker keys only: serve refuses a worker's text), and none while web.control is off. It says whether this view may
+// type at all (the Terminal view's reading); start (/api/v1/agent/start) is that rule's too: the lead and a role
+// agent, while web.control is on (the page offers it while the agent is stopped).
 type Can struct {
-	Screen    bool `json:"screen"`
 	Prompt    bool `json:"prompt"`
 	Interrupt bool `json:"interrupt"`
 	Resume    bool `json:"resume"`
@@ -103,7 +99,6 @@ func agentRows(read view.Rows, now int64) []AgentRow {
 	}
 	for i := range out { // serve's wait on the owner, copied: the web decides none
 		out[i].Waits, out[i].WaitsSince, out[i].WaitsWhy = agentWait(v, out[i].Name)
-		out[i].Asked = agentAsked(v, out[i].Name)
 		out[i].Dialog = dialogOf(out[i].Status, out[i].Note)
 	}
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
@@ -172,11 +167,11 @@ func agentRow(name, role, task, status, note string, age, now int64, cfg *config
 	return row
 }
 
-// canOf is the verbs of a role class with cfg's web.control: screen for every agent, and prompt, interrupt, resume,
-// answer and start from the one web rule (wire.WebControls).
+// canOf is the verbs of a role class with cfg's web.control: prompt, interrupt, resume, answer and start from the one
+// web rule (wire.WebControls).
 func canOf(role string, cfg *config.Config) Can {
 	web := wire.WebControls(role, cfg)
-	return Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume, Answer: web.Answer,
+	return Can{Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume, Answer: web.Answer,
 		Start: web.Start}
 }
 
@@ -222,14 +217,4 @@ func agentWait(v view.Project, agent string) (string, int64, string) {
 		}
 	}
 	return "", 0, ""
-}
-
-// agentAsked is how agent's last posted question ended as serve shipped it (nil: none in wire.AskedFor).
-func agentAsked(v view.Project, agent string) *wire.QuestionEnd {
-	for _, a := range v.Agents {
-		if a.Name == agent && a.Asked != nil {
-			return a.Asked
-		}
-	}
-	return nil
 }

@@ -452,9 +452,9 @@ attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Termi
   A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
   dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts, and by the port's guard at each pane read) is `blocked`; `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
-- **`can` is serve's predicate**: screen is always true; prompt, interrupt, resume, answer and start are the role
-  table behind the project's `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is
-  off. `can` is permission (the role and the config), not the agent's state: a client never offers what `can` denies,
+- **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the project's
+  `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is off. `can` is permission
+  (the role and the config), not the agent's state: a client never offers what `can` denies,
   and offers a write only when the row's state also takes it — start while `stopped`, interrupt while working or
   waiting, resume for a lane worker with a current `task`, prompt while not blocked or stopped
   (`web/src/lib/console.ts` `controlOf`, `canInterruptNow`); serve refuses a write whose state does not fit. A client

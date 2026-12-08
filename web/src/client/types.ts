@@ -143,8 +143,6 @@ export interface AgentStatus {
   // Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
   // holds it in memory), only while status is blocked.
   question?: Question;
-  // Asked is how the agent's last posted question ended, for 30 s after serve cleared it.
-  asked?: QuestionEnd;
   note?: string; // the terminal's own line on that status (hc: the blocked kind and msg, an error's msg): shown only
   age: number;
   session?: string;
@@ -180,14 +178,6 @@ export interface QuestionItem {
 export interface QuestionOption {
   label: string;
   description?: string;
-}
-
-// QuestionEnd is how an agent's posted question ended: its id, how (serve sent an answer into its pane in the 10 s
-// before it left blocked: web; anything else: terminal) and when serve cleared it (epoch seconds).
-export interface QuestionEnd {
-  id: string;
-  how: "web" | "terminal";
-  at: number;
 }
 
 export interface MessageStatus {
@@ -652,11 +642,10 @@ export interface DocHits {
 
 // Can is an AgentRow's verbs (/api/v1): what a client may do with the agent, never read from its kind or terminal.
 export interface Can {
-  screen: boolean;
   prompt: boolean;
   interrupt: boolean;
   resume: boolean; // a lane worker's task (/api/v1/task/resume), while web.control is on
-  answer: boolean; // its dialog's keys (a worker's are keys only), while web.control is on
+  answer: boolean; // this view may type: its dialog's keys (a worker's are keys only), while web.control is on
   start: boolean; // the lead's or a role agent's start while stopped (/api/v1/agent/start), while web.control is on
 }
 
@@ -684,8 +673,6 @@ export interface AgentRow {
   after_interrupt?: "empty" | "restores" | "unknown";
   while_working?: "steers" | "queued" | "unknown";
   dialog?: RowDialog;
-  // asked: how the agent's last posted question ended, for 30 s after serve cleared it (serve's, copied).
-  asked?: QuestionEnd;
 }
 
 // RowDialog is a blocked agent's dialog: its type as the terminal's note names it ("" when the note names none).

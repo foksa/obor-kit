@@ -6,8 +6,8 @@ package web
 // page and /api, with serve and the terminal replaced by a script. Each test makes a scripted project of a named
 // scenario (POST /e2e/new): one lead of the scenario's kind (claude, opencode or agy) whose status, note, screen frame
 // and held question are the script's current step. serve's status says of the step what serve itself says: the held
-// question once a read of the step's frame proved it in this blocked spell (and whether a question step proved it),
-// and how the scenario's question ended (asked); obor web builds the stream's row from that and the frame, as it does
+// question once a read of the step's frame proved it in this blocked spell (and whether a question step proved it).
+// obor web builds the stream's row from that and the frame, as it does
 // on serve's answer. Every write the page sends reaches Server.Call, which records it (GET /e2e/writes: the request
 // serve gets, with its arrival time) and answers it as the step says: a reply, a refusal, and the step its keys or
 // text walk to. The terminal view's socket (Server.Term) paints the step's frame as the pane's screen, again at
@@ -60,14 +60,13 @@ var (
 
 // e2eStep is one state of a scripted agent and what a write taken in it gets. Status and Note are its pane's status,
 // Frame its screen, Question the question serve holds (only while blocked: serve's status carries it once proven,
-// e2eProject.prove), and Asked ("web" or "terminal"; "": none) how the scenario's question ended. A write's reply is
+// e2eProject.prove). A write's reply is
 // Reply ("": serve's own words for it) unless Refuse names a refusal code (Text its prose); the write then walks On key
 // by key: each key typed in the terminal, "text" for its text, "prompt" for a prompt; a key On does not name leaves the
 // step as it is. A refused write moves to On["refused"] when it names one.
 type e2eStep struct {
 	Status, Note, Frame string
 	Question            *wire.Question
-	Asked               string
 	Reply               string
 	Refuse, Text        string
 	On                  map[string]int
@@ -236,7 +235,7 @@ func (b *e2eBackend) list() []project.Project {
 }
 
 // viewOf is the project's view at its current step as serve answers it: serve up, the lead at the step's status and
-// note, its question while serve's proof holds (prove), and how the scenario's question ended (asked).
+// note, its question while serve's proof holds (prove).
 func (b *e2eBackend) viewOf(root string) (view.Project, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -249,9 +248,6 @@ func (b *e2eBackend) viewOf(root string) (view.Project, error) {
 	a := wire.AgentStatus{Name: p.agent, Agent: p.kind, Pane: "w1:p1", Status: st.Status, Note: st.Note, Age: age}
 	if p.prove(b.cfg) {
 		a.Question = st.Question
-	}
-	if st.Asked != "" {
-		a.Asked = &wire.QuestionEnd{ID: p.question.ID, How: st.Asked, At: p.entered.Unix()}
 	}
 	return view.Project{Serve: view.Serve{Up: true, Project: true},
 		Lead:   &view.Role{Role: "lead", Agent: p.agent, Status: st.Status, Note: st.Note, Age: age},

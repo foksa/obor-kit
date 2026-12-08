@@ -32,7 +32,7 @@ const resume = (task: string): Target => ({ kind: "resume", task });
 const lead = prompt("pj-lead");
 const rowOf = (status: string): AgentRow => ({
   name: "pj-lead", role: "lead", status,
-  can: { screen: true, prompt: true, interrupt: true, resume: false, answer: false, start: false },
+  can: { prompt: true, interrupt: true, resume: false, answer: false, start: false },
 });
 const offline = () => Promise.reject(new TypeError("Failed to fetch"));
 

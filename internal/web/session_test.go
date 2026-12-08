@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -112,11 +111,11 @@ func TestAgentsAPI(t *testing.T) {
 		if got.Since < before-w.age || got.Since > after-w.age {
 			t.Errorf("%s since %d, want now less its age %ds (%d..%d)", w.name, got.Since, w.age, before-w.age, after-w.age)
 		}
-		if got.Can != (Can{Screen: true}) {
-			t.Errorf("%s can %+v while web.control is off, want only screen", w.name, got.Can)
+		if got.Can != (Can{}) {
+			t.Errorf("%s can %+v while web.control is off, want no verb", w.name, got.Can)
 		}
 	}
-	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its six verbs.
+	// The JSON shape: a worker's row names its task and capabilities, and a can has exactly its five verbs.
 	var maps []map[string]any
 	decode(t, r, &maps)
 	if got, want := jsonKeys(maps[3]), []string{"can", "name", "role", "since", "status", "task"}; !slices.Equal(got, want) {
@@ -126,7 +125,7 @@ func TestAgentsAPI(t *testing.T) {
 	if !ok {
 		t.Fatalf("worker row can %T, want an object", maps[3]["can"])
 	}
-	if got, want := jsonKeys(can), []string{"answer", "interrupt", "prompt", "resume", "screen", "start"}; !slices.Equal(got, want) {
+	if got, want := jsonKeys(can), []string{"answer", "interrupt", "prompt", "resume", "start"}; !slices.Equal(got, want) {
 		t.Errorf("can keys %v, want %v", got, want)
 	}
 	// web.control on: each row's can is the one rule's for its class.
@@ -145,10 +144,10 @@ func TestAgentsAPI(t *testing.T) {
 		t.Fatalf("precondition: the project's terminal %q states a prompt limit: %+v", cfg.TerminalKind(), term)
 	}
 	// The wiring: each row's can is the one rule's (wire.WebControls, whose per-class table its own tests hold) for
-	// its class, with screen.
+	// its class.
 	for i, w := range want {
 		web := wire.WebControls(w.role, cfg)
-		wantCan := Can{Screen: true, Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
+		wantCan := Can{Prompt: web.Prompt, Interrupt: web.Interrupt, Resume: web.Resume,
 			Answer: web.Answer, Start: web.Start}
 		if got := rows[i].Can; got != wantCan {
 			t.Errorf("%s can %+v with web.control on, want %+v", w.name, got, wantCan)
@@ -242,25 +241,6 @@ func TestAgentRowDialog(t *testing.T) {
 	}
 	if rows[0].Dialog != nil || strings.Contains(string(b), `"dialog"`) {
 		t.Errorf("working row: dialog %+v, JSON %s, want none", rows[0].Dialog, b)
-	}
-}
-
-// TestAgentRowAsked: how an agent's posted question ended, as serve's status entry carries it, is on its row; an entry
-// with none gives a row with none.
-func TestAgentRowAsked(t *testing.T) {
-	t.Parallel()
-	p := testkit.NewPlain(t)
-	p.Config()
-	lead := p.Cfg().AgentName("lead", "")
-	v := leadAt(lead)("idle", "")
-	if rows := agentRows(view.Rows{Project: v, Config: p.Cfg()}, time.Now().Unix()); len(rows) != 1 || rows[0].Asked != nil {
-		t.Fatalf("precondition: rows %+v, want the lead's with no asked", rows)
-	}
-	end := &wire.QuestionEnd{ID: "toolu_01", How: wire.EndedTerminal, At: 1700000000}
-	v.Agents[0].Asked = end
-	if rows := agentRows(view.Rows{Project: v, Config: p.Cfg()}, time.Now().Unix()); len(rows) != 1 ||
-		!reflect.DeepEqual(rows[0].Asked, end) {
-		t.Errorf("rows %+v, want the lead's with asked %+v", rows, end)
 	}
 }
 
@@ -463,15 +443,15 @@ func TestStreamStatusFollowsWebControl(t *testing.T) {
 	p, _, s := fixture(t)
 	s.StreamPoll = 20 * time.Millisecond
 	events := streamEvents(t, s, "pj-l1")
-	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{Screen: true}) {
-		t.Fatalf("first status can %+v while web.control is off, want only screen", got.Can)
+	if got := statusRow(t, waitEvent(t, events, "status", 3*time.Second)); got.Can != (Can{}) {
+		t.Fatalf("first status can %+v while web.control is off, want no verb", got.Can)
 	}
 	p.Config(testkit.Set("web.control", "on"))
-	if got := waitStatusCan(t, events, Can{Screen: true, Interrupt: true, Resume: true, Answer: true}, 3*time.Second); got.Name != "pj-l1" {
+	if got := waitStatusCan(t, events, Can{Interrupt: true, Resume: true, Answer: true}, 3*time.Second); got.Name != "pj-l1" {
 		t.Errorf("the status after web.control on is %+v, want the lane's worker", got)
 	}
 	p.Config(testkit.Set("web.control", "off"))
-	if got := waitStatusCan(t, events, Can{Screen: true}, 3*time.Second); got.Name != "pj-l1" {
+	if got := waitStatusCan(t, events, Can{}, 3*time.Second); got.Name != "pj-l1" {
 		t.Errorf("the status after web.control off is %+v, want the lane's worker", got)
 	}
 }

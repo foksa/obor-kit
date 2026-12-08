@@ -1,6 +1,6 @@
 // question.go: the agent's own structured question, as its question hook posts it before the CLI draws the dialog:
-// held per agent in this serve's memory only (never the event log, no state file: a restarted serve holds none), shown
-// on the agent's status entry while its pane is blocked, and how it ended shown for wire.AskedFor after it clears.
+// held per agent in this serve's memory only (never the event log, no state file: a restarted serve holds none) and
+// shown on the agent's status entry while its pane is blocked.
 package app
 
 import (
@@ -78,7 +78,7 @@ func (a *App) questionCall(c wire.QuestionReq) (string, error) {
 	}
 	now := a.opt.Now()
 	if old := a.questions[c.Agent]; old != nil && old.Q.ID != c.Question.ID {
-		a.endQuestion(c.Agent, now)
+		a.endQuestion(c.Agent)
 	}
 	a.questions[c.Agent] = &heldQuestion{Q: *c.Question, Pane: w.Pane.ID, Kind: w.Pane.Agent,
 		Seen: w.Pane.Status == "blocked", Held: now.UnixNano()}
@@ -90,19 +90,18 @@ func (a *App) questionCall(c wire.QuestionReq) (string, error) {
 // pane under a new id after a reconnect's snapshot included), its proof reset when that is another pane (unprove: made
 // again from that pane's screen). An agent no pane proves now (gone, two panes claiming it, another project's) or one
 // whose pane runs another kind ends its record; one whose pane is blocked is seen; one seen whose pane is no longer
-// blocked ends (answered or dismissed) at the moment the pane left blocked. A pane not blocked resets the proof. Ends
-// older than wire.AskedFor and send marks older than wire.AnsweredWithin are dropped. Not connected: nothing (no
-// observation says anything; the stream's end reset every record's proof, unproveQuestions).
+// blocked ends (answered or dismissed) at the moment the pane left blocked. A pane not blocked resets the proof.
+// Not connected: nothing (no observation says anything; the stream's end reset every record's proof,
+// unproveQuestions).
 func (a *App) sweepQuestions(p *proj) {
 	if !a.connected {
 		return
 	}
-	now := a.opt.Now()
 	for agent, h := range a.questions {
 		w := a.whereIs(p, agent)
 		o := a.obs[w.Pane.ID]
 		if w.State != Identified || o == nil || w.Pane.Agent != h.Kind {
-			a.endQuestion(agent, now)
+			a.endQuestion(agent)
 			continue
 		}
 		if o.pane.ID != h.Pane {
@@ -116,17 +115,7 @@ func (a *App) sweepQuestions(p *proj) {
 		case o.pane.Status == "blocked" && !h.Seen:
 			h.Seen = true
 		case o.pane.Status != "blocked" && h.Seen:
-			a.endQuestion(agent, o.since)
-		}
-	}
-	for agent, end := range a.asked {
-		if now.Sub(time.Unix(end.At, 0)) > wire.AskedFor {
-			delete(a.asked, agent)
-		}
-	}
-	for pane, at := range a.sent {
-		if now.Sub(at) > wire.AnsweredWithin {
-			delete(a.sent, pane)
+			a.endQuestion(agent)
 		}
 	}
 }
@@ -142,20 +131,9 @@ func (a *App) unproveQuestions() {
 	}
 }
 
-// endQuestion drops agent's held question (under mu) and keeps how it ended for wire.AskedFor (App.asked): web when
-// serve sent into its pane in the wire.AnsweredWithin before left (the moment the pane left blocked, or now for any
-// other end), terminal otherwise.
-func (a *App) endQuestion(agent string, left time.Time) {
-	h := a.questions[agent]
-	if h == nil {
-		return
-	}
+// endQuestion drops agent's held question (under mu).
+func (a *App) endQuestion(agent string) {
 	delete(a.questions, agent)
-	how := wire.EndedTerminal
-	if at, ok := a.sent[h.Pane]; ok && !at.Before(left.Add(-wire.AnsweredWithin)) {
-		how = wire.EndedWeb
-	}
-	a.asked[agent] = wire.QuestionEnd{ID: h.Q.ID, How: how, At: a.opt.Now().Unix()}
 }
 
 // clearQuestion ends agent's held question (under mu): its turn began or ended, or its session started.
@@ -163,7 +141,7 @@ func (a *App) clearQuestion(agent string) {
 	if a.questions[agent] == nil {
 		return
 	}
-	a.endQuestion(agent, a.opt.Now())
+	a.endQuestion(agent)
 }
 
 // questionOf is the question agent holds for its blocked pane (under mu): a copy for the status entry; nil when it
@@ -177,16 +155,6 @@ func (a *App) questionOf(agent string, o *seen) *wire.Question {
 	return &q
 }
 
-// askedOf is how agent's last posted question ended, for the status entry (under mu): nil when none ended in the last
-// wire.AskedFor.
-func (a *App) askedOf(agent string, now time.Time) *wire.QuestionEnd {
-	end, ok := a.asked[agent]
-	if !ok || now.Sub(time.Unix(end.At, 0)) > wire.AskedFor {
-		return nil
-	}
-	return &end
-}
-
 // heldText is the first question's text of the question held for pane (under mu; "" when none is held for it, or the
 // one held is not proven for this blocked spell): the words the owner's toast and a lane worker's needs-you carry. A
 // caller proves the record first (proveHeld), so a dialog up already gives its own words.
@@ -197,24 +165,6 @@ func (a *App) heldText(pane string) string {
 		}
 	}
 	return ""
-}
-
-// markSent notes that serve is sending an answer's keys into pane now: a question that ends within
-// wire.AnsweredWithin after it ended from the web. undo puts the mark back as it was, for a send that went nowhere.
-func (a *App) markSent(pane string) (undo func()) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	before, had := a.sent[pane]
-	a.sent[pane] = a.opt.Now()
-	return func() {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if had {
-			a.sent[pane] = before
-		} else {
-			delete(a.sent, pane)
-		}
-	}
 }
 
 // ruleQuestionShown is the screen check's key in the rule pass.
