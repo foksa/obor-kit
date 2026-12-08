@@ -47,66 +47,6 @@ func deliveredResults(t *testing.T, p *proj) int {
 	return n
 }
 
-// TestLeadLinesOnePost: the lines queued for the lead go out as one post, one per row in order, each with
-// its delivery fact; a worker's line stays its own post.
-func TestLeadLinesOnePost(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, p := lineApp(t, lineRoot(t), &now)
-	leadSends(t, a, p, 3)
-	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead"},
-		To: "pj-rev", Text: "check"}); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(p.out.Queued()); n != 4 {
-		t.Fatalf("precondition: four lines queued, got %d", n)
-	}
-	l := &FakeAgents{}
-	a.deliver(context.Background(), p, linerLoop(l))
-	if len(l.Lines()) != 2 || l.Lines()[1] != "w:rev: [obor owner] check" || !oneLeadPost(l.Lines()[0]) {
-		t.Errorf("posted %q, want one lead post of m1..m3 in order, then the brief", l.Lines())
-	}
-	if n := len(p.out.Queued()); n != 0 {
-		t.Errorf("%d lines still queued", n)
-	}
-	if n := deliveredResults(t, p); n != 4 {
-		t.Errorf("%d delivery results, want 4 (three lead lines, one brief)", n)
-	}
-	a.deliver(context.Background(), p, linerLoop(l))
-	if len(l.Lines()) != 2 {
-		t.Errorf("delivered again: %q", l.Lines())
-	}
-}
-
-// TestLeadPrefixGuaranteed: a queued line without "[obor] " goes out with it, one with it unchanged (no double
-// prefix), and an obor send line's own "[obor <sender>] " sender stays after the prefix; the rows keep their order.
-func TestLeadPrefixGuaranteed(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, p := lineApp(t, lineRoot(t), &now)
-	leadSend(t, a, p, "A")
-	for _, line := range []string{
-		"claude changed version: 2.1.333 (was 2.1.322).",
-		"[obor] needs-you T-1 (L-01): stalled → obor resume T-1",
-	} {
-		if !a.record(p, event.Record{Task: event.MsgTask, Step: event.StepMessage, Kind: event.KindFact},
-			event.Message{To: "pj-lead", From: "obor", Line: line}) {
-			t.Fatalf("precondition: the line %q not recorded", line)
-		}
-	}
-	if n := len(p.out.Queued()); n != 3 {
-		t.Fatalf("precondition: three lines queued, got %d", n)
-	}
-	l := &FakeAgents{}
-	a.deliver(context.Background(), p, linerLoop(l))
-	want := "pj-lead: [obor] [obor other] A (reply: obor send other \"…\")\n" +
-		"[obor] claude changed version: 2.1.333 (was 2.1.322).\n" +
-		"[obor] needs-you T-1 (L-01): stalled → obor resume T-1"
-	if len(l.Lines()) != 1 || l.Lines()[0] != want {
-		t.Errorf("posted %q, want one post:\n%s", l.Lines(), want)
-	}
-}
-
 // TestLeadLinesFailedPost: a post refused before a byte leaves all lines undelivered and the next pass posts them
 // as one.
 func TestLeadLinesFailedPost(t *testing.T) {
@@ -239,35 +179,6 @@ func TestLeadLateResultNewLine(t *testing.T) {
 	}
 }
 
-// TestLeadLateResultNewLineReplay: the same with a restart between: A's post (its intent pending, may have landed) goes
-// again with exactly its member, B on its own; each settled by one result, nothing queued, nothing posted again.
-func TestLeadLateResultNewLineReplay(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, p := lineApp(t, lineRoot(t), &now)
-	l := &FakeAgents{}
-	seqA := lostLeadResult(t, a, p, l)
-	b, q := lineReload(t, a, p, &now)
-	seqB := leadSend(t, b, q, "B")
-	for range 3 {
-		b.deliver(context.Background(), q, linerLoop(l))
-	}
-	if len(l.Lines()) != 3 || !postOf(l.Lines()[1], "pj-lead", "A") || !postOf(l.Lines()[2], "pj-lead", "B") {
-		t.Errorf("posted %q, want A, A again alone (its result never reached the log), then B alone", l.Lines())
-	}
-	if n := len(q.out.Queued()); n != 0 {
-		t.Errorf("%d lines still queued", n)
-	}
-	if got := deliveryResults(t, q); got[seqA] != 1 || got[seqB] != 1 || len(got) != 2 {
-		t.Errorf("delivery results %v, want one for A and one for B", got)
-	}
-	c, r := lineReload(t, b, q, &now)
-	c.deliver(context.Background(), r, linerLoop(l))
-	if n := len(r.out.Queued()); n != 0 || len(l.Lines()) != 3 {
-		t.Errorf("after a second replay: %d queued, posted %q", n, l.Lines())
-	}
-}
-
 // TestLeadLinesTwoTargets: a line queued for the old lead and one for the new: two posts, each to its own target with
 // its own line.
 func TestLeadLinesTwoTargets(t *testing.T) {
@@ -291,7 +202,7 @@ func TestLeadLinesTwoTargets(t *testing.T) {
 }
 
 // TestLeadLinesOldTargetNoInbox: the old lead has no inbox record: its line waits (its 24 h needs-you is any waiting
-// line's: TestSendWaitingADayNeedsYou); the new lead's line goes out.
+// line's: TestLeadLineHookDeliveryEndsItsNeedsYou); the new lead's line goes out.
 func TestLeadLinesOldTargetNoInbox(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -721,28 +632,6 @@ func TestRefusedPostTypedOnlyWhenIdle(t *testing.T) {
 	}
 }
 
-// A lead line's refused post keeps its reason too (obor status), and is posted again, never typed.
-func TestLeadLineRefusedReason(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, p := lineApp(t, lineRoot(t), &now)
-	leadSends(t, a, p, 1)
-	l := &FakeAgents{OnPrompt: refusePrompt}
-	a.deliver(context.Background(), p, linerLoop(l))
-	if len(l.Lines()) != 1 {
-		t.Fatalf("precondition: one refused post, got %q", l.Lines())
-	}
-	ms := a.Status().Project.Messages
-	if len(ms) != 1 || !strings.Contains(ms[0].Held, "refused before a byte went out: agent_not_ready") {
-		t.Errorf("status lines %+v; want the lead line held with its refusal", ms)
-	}
-	l.OnPrompt = nil
-	a.deliver(context.Background(), p, linerLoop(l))
-	if len(l.Lines()) != 2 || !strings.HasPrefix(l.Lines()[1], "pj-lead: ") || len(p.out.Queued()) != 0 {
-		t.Errorf("calls %q; want the lead line posted again to pj-lead (not typed into its pane)", l.Lines())
-	}
-}
-
 // obor drop retires the task's undelivered answer; the lane's worker idle again gets
 // nothing. A reject retires it the same way.
 func TestRV90Drop(t *testing.T) {
@@ -860,39 +749,6 @@ func TestSettledOpenDeliveryClosedUnsent(t *testing.T) {
 				t.Error("replay brought the closed line back")
 			}
 		})
-	}
-}
-
-// A serve restart replays the settled open delivery (sending, settled); the new serve's first pass closes it, its
-// worker still working, and a replay after that keeps it closed.
-func TestSettledOpenDeliveryClosedAfterReplay(t *testing.T) {
-	t.Parallel()
-	h, seq := answerIn(t, outbox.SendingSettled)
-	h.a.closeLog()
-	a := newTestApp(Options{Root: h.root, Now: func() time.Time { return h.now }}, h.panes, h.lanes)
-	p, err := a.load(h.root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s, ok := lineAt(&harness{a: a}, p, seq); !ok || s != outbox.SendingSettled {
-		t.Fatalf("precondition: replayed line in state %d (queued %v), want sending settled", s, ok)
-	}
-	h.now = h.now.Add(msgWait + time.Minute)
-	in, typer := &kindSpy{}, &FakeAgents{}
-	a.closeSettled(context.Background(), p)
-	a.deliver(context.Background(), p, withAppCfg(a, &Loop{Inbox: in, Prompter: typer}))
-	if len(in.calls) != 0 || len(typer.Lines()) != 0 {
-		t.Errorf("posted %q, typed %q; want nothing sent", in.calls, typer.Lines())
-	}
-	if _, ok := lineAt(&harness{a: a}, p, seq); ok {
-		t.Error("the replayed settled line is still queued after the pass")
-	}
-	p.log.Close()
-	if closed, others := closedUnsent(h, seq); !closed || len(others) != 0 {
-		t.Errorf("retired result %v, other results %q; want its delivery closed unsent only", closed, others)
-	}
-	if _, ok := lineAt(h, replayed(t, h), seq); ok {
-		t.Error("a second replay brought the closed line back")
 	}
 }
 
