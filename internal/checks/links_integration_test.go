@@ -191,8 +191,8 @@ func TestSubmitLeavesOutAnUntrackedLinkOutOfTheTree(t *testing.T) {
 	}
 
 	sha, left := y.submitLeft()
-	if got := strings.Join(left, " "); got != "tool vendor/lib" {
-		t.Errorf("the submission left out %q; want each out-of-tree link once: tool vendor/lib", got)
+	if got := leftText(left); got != "tool (symlink pointing outside the worktree), vendor/lib (symlink pointing outside the worktree)" {
+		t.Errorf("the submission left out %q; want each out-of-tree link once with why", got)
 	}
 	tree := y.Git(y.lane, "ls-tree", "-r", "--name-only", sha)
 	for _, path := range []string{"tool", "vendor/lib"} {

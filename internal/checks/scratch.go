@@ -49,13 +49,14 @@ const (
 // staging the resolved paths.
 var rerere = []string{"-c", "rerere.enabled=true", "-c", "rerere.autoupdate=true"}
 
-// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links and untracked
-// symlinks resolving outside the lane stay out, their paths returned) and pins the lane's HEAD at
+// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links, untracked
+// symlinks resolving outside the lane, a file over 5 MB and an executable binary stay out, the latter three returned
+// with why) and pins the lane's HEAD at
 // refs/obor/submitted/<task>/<id>. A pin there is this submit's result already: it is returned,
 // nothing touched (a later worker commit stays out). A cut between the commit and the pin reads HEAD again (a residual
 // race). The commit passes --no-verify: the project's checking step is merge.check, not its commit hooks
 // (prepare-commit-msg still runs).
-func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sha string, left []string, err error) {
+func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sha string, left []port.LeftOut, err error) {
 	s.gitCtx = ctx
 	g := s.gio()
 	pin := submittedRefs + task + "/" + id

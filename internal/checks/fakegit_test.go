@@ -364,7 +364,7 @@ func (f *fakeGit) Refs(prefix string) ([]string, error) {
 	return out, nil
 }
 
-func (f *fakeGit) AddAll(dir string) ([]string, error) { return nil, f.call("AddAll", dir) }
+func (f *fakeGit) AddAll(dir string) ([]port.LeftOut, error) { return nil, f.call("AddAll", dir) }
 
 func (f *fakeGit) Commit(dir, msg, d string) error {
 	if err := f.call("Commit", dir, msg, d); err != nil {

@@ -211,13 +211,18 @@ func (a *App) reviewText(p *proj, mt mtask, cfg *config.Config, kit string) (str
 	return integratorRoles(cfg, text, kit)
 }
 
-// leftOutText is the review job's line for the untracked symlinks out of the lane's tree that the lane commit left out
-// ("" when it left none): the integrator sees why a file the worker meant to add is missing.
-func leftOutText(paths []string) string {
-	if len(paths) == 0 {
+// leftOutText is the review job's line for the untracked paths the lane commit left out, each with why ("" when it
+// left none): the integrator sees why a file the worker meant to add is missing, and that a build binary or a stray
+// archive never entered history.
+func leftOutText(left []port.LeftOut) string {
+	if len(left) == 0 {
 		return ""
 	}
-	return "Left out of the lane commit (untracked symlinks pointing outside the worktree): " + strings.Join(paths, ", ") + "\n"
+	named := make([]string, len(left))
+	for i, l := range left {
+		named[i] = l.Path + " (" + l.Why + ")"
+	}
+	return "Left out of the lane commit: " + strings.Join(named, ", ") + "\n"
 }
 
 // integratorRoles is the integrator job's text with the integrator's role texts after it (one fresh session

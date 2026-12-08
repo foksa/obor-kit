@@ -70,14 +70,23 @@ func (y *sx) submit() string {
 	return sha
 }
 
-// submitLeft is submit with the paths it left out of the lane commit.
-func (y *sx) submitLeft() (string, []string) {
+// submitLeft is submit with the paths it left out of the lane commit, and why.
+func (y *sx) submitLeft() (string, []port.LeftOut) {
 	y.t.Helper()
 	sha, left, err := y.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 	if err != nil {
 		y.t.Fatalf("submit: %v", err)
 	}
 	return sha, left
+}
+
+// leftText is left as the review job names it: "path (why), path (why)".
+func leftText(left []port.LeftOut) string {
+	named := make([]string, len(left))
+	for i, l := range left {
+		named[i] = l.Path + " (" + l.Why + ")"
+	}
+	return strings.Join(named, ", ")
 }
 
 func (y *sx) gate(in port.GateInput) port.GateOutcome {
