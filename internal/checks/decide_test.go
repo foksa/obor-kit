@@ -393,6 +393,61 @@ func TestSubmitRefusesNothingStaged(t *testing.T) {
 	k.eq(strings.Join(k.g.writeCalls(), "|"), "AddAll "+k.lane, "nothing committed or pinned")
 }
 
+// Submit refuses a lane's strays before it stages anything: each of the three kinds named with its why in the
+// refusal, nothing committed or pinned; a lane with none submits as before.
+func TestSubmitRefusesStrays(t *testing.T) {
+	t.Parallel()
+	const advice = "; delete them, ignore them in .gitignore if they belong to the build, or ask the lead with a " +
+		"Blocked report if the task must add them"
+	for _, c := range []struct {
+		name, path, why string
+		make            func(t *testing.T, lane string)
+	}{
+		{"an out-of-tree symlink", "tool", "symlink pointing outside the worktree", func(t *testing.T, lane string) {
+			if err := os.Symlink(filepath.Join(t.TempDir(), "outside.txt"), filepath.Join(lane, "tool")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a 6 MB file", "build/artifact.bin", "over 5 MB", func(t *testing.T, lane string) {
+			full := filepath.Join(lane, "build", "artifact.bin")
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, make([]byte, 6_000_000), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"an executable", "tool.bin", "executable binary", func(t *testing.T, lane string) {
+			if err := os.WriteFile(filepath.Join(lane, "tool.bin"), []byte("\x7fELF\x02\x01\x01\x00"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			k := newFk(t)
+			c.make(t, k.lane)
+			k.g.untracked[k.lane] = []string{c.path}
+			_, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+			var ref port.Refused
+			if !errors.As(err, &ref) {
+				t.Fatalf("submit: %v; want Refused", err)
+			}
+			want := "FAIL lane L-01 holds untracked files a commit must not take: " + c.path + " (" + c.why + ")" + advice
+			k.eq(k.norm(ref.Line), want, "the refusal")
+			k.eq(strings.Join(k.g.writeCalls(), "|"), "", "nothing staged or committed")
+			k.eq(k.g.refs[submittedRefs+"T-05/1"], "", "nothing pinned")
+		})
+	}
+	t.Run("a clean lane submits as before", func(t *testing.T) {
+		t.Parallel()
+		k := newFk(t)
+		sha := k.submit()
+		k.eq(strings.Join(k.g.writeCalls(), "|"), "AddAll "+k.lane+"|Commit "+k.lane+" "+laneMsg+"|UpdateRef "+
+			submittedRefs+"T-05/1 "+sha, "the clean lane's writes")
+	})
+}
+
 // Strays is the rule over git's answers (the untracked list, obor's links) and the files on disk: an out-of-tree
 // symlink, a file over 5 MB and an executable binary are strays with why; an in-tree link, a text file and obor's own
 // links are not.

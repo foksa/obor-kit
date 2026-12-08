@@ -147,7 +147,7 @@ next pass writes the result it had; after a restart its crash class settles it.
 
 | Step | Result (final) | Error (retry, counted) |
 |---|---|---|
-| `submit[.N]` | the lane's commit `{sha}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`; `Refused` (no lane dir, not on a branch, already in the target, nothing staged) → `needs-you{submit: …}` (regate submits again) | git I/O |
+| `submit[.N]` | the lane's commit `{sha}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`; `Refused` (no lane dir, not on a branch, already in the target, nothing staged, a stray: the untracked file named with why, as `task_done` refuses) → `needs-you{submit: …}` (the lead deals with the file; regate submits again) | git I/O |
 | `gate[.N]` lane, `gate.N` resolved, moved | `Green{Candidate}`, `Red{line}` (compile), `Conflict{files, dir}`, `Fail{line}` (lane_setup) | the worktree's creation, git I/O, the stored spec's read (never "no spec"), the check slot, ctx |
 | `test[.N]` | `Green{line, checks}`, `Red{line}`, `Fail{line}` (no such lane, lane_setup, a missing command) | the lane dirty (uncommitted changes: the lane not touched), git I/O, the pool slot, ctx |
 | `publish[.N]` | `Merged`, `Already`, `Moved{head}`, `Hold{files}` (row 35: local changes in the main checkout to the merge's files; nothing merged) | git I/O, an ff refused with the target unchanged and no dirty paths |

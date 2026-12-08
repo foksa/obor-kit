@@ -49,8 +49,8 @@ const (
 // staging the resolved paths.
 var rerere = []string{"-c", "rerere.enabled=true", "-c", "rerere.autoupdate=true"}
 
-// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links stay out; the
-// lane's strays are the worker's to clear before task_done) and pins the lane's HEAD at
+// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links stay out; a lane
+// holding a stray is refused by the same rule task_done applies) and pins the lane's HEAD at
 // refs/obor/submitted/<task>/<id>. A pin there is this submit's result already: it is returned,
 // nothing touched (a later worker commit stays out). A cut between the commit and the pin reads HEAD again (a residual
 // race). The commit passes --no-verify: the project's checking step is merge.check, not its commit hooks
@@ -72,6 +72,13 @@ func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sh
 	}
 	if branch == "" {
 		return "", port.Refused{Line: fmt.Sprintf("FAIL %s is not on a branch", dir)}
+	}
+	strays, err := s.Strays(ctx, lane)
+	if err != nil {
+		return "", err
+	}
+	if len(strays) > 0 {
+		return "", port.Refused{Line: "FAIL " + port.StrayRefusal(lane, strays)}
 	}
 	st, err := g.Dirt(dir)
 	if err != nil {
@@ -115,8 +122,8 @@ func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sh
 	return head, nil
 }
 
-// Strays is lane's untracked files a commit must not take, each with why (strays): task_done refuses while the lane
-// holds one. No lane dir is an error.
+// Strays is lane's untracked files a commit must not take, each with why (strays): task_done and Submit refuse while
+// the lane holds one. No lane dir is an error.
 func (s Scratch) Strays(ctx context.Context, lane string) ([]port.Stray, error) {
 	s.gitCtx = ctx
 	g := s.gio()

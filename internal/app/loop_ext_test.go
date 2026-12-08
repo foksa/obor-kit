@@ -472,6 +472,35 @@ func TestLoopSubmitRefused(t *testing.T) {
 	})
 }
 
+// A stray in the lane refuses a regate's submit too: obor resume's --regate submits again, the submit is refused with
+// the file and its why named (the lead deletes it, ignores it, or the spec names it), and that refusal is the task's
+// needs-you: nothing pinned, nothing gated.
+func TestLoopRegateRefusesAStray(t *testing.T) {
+	t.Parallel()
+	bubble(t, func(t *testing.T) {
+		r := newLoopRig(t)
+		r.work("feature.txt", "feature\n")
+		r.scratch.Arm("Submit", func(context.Context) error { return port.Refused{Line: "FAIL T-1: lane L-01 is not on a branch"} })
+		r.start()
+		r.submit()
+		r.waitStep("1 fact needs-you{submit: FAIL T-1: lane L-01 is not on a branch}")
+		r.scratch.Arm("Submit", nil)
+		r.scratch.SetStrays("L-01", port.Stray{Path: "tool.bin", Why: "executable binary"})
+		r.waitFor("the needs-you in force", func() bool { return r.facts() == 1 })
+		r.mustResume("r1", "", "RESUMED T-1: regate (gate)")
+		const stray = "1 fact needs-you{submit: FAIL lane L-01"
+		r.waitFor("the stray's needs-you", func() bool { return r.countPrefix(stray) == 1 })
+		for _, line := range r.steps() {
+			if strings.HasPrefix(line, stray) && !strings.Contains(line, "tool.bin (executable binary)") {
+				t.Errorf("the stray's needs-you does not name the file and why: %q", line)
+			}
+		}
+		if r.countPrefix("1 result submit.2") != 1 || len(r.scratch.Pins()) != 0 || r.scratch.Gates.Load() != 0 {
+			t.Errorf("want the regate's submit.2 refused, nothing pinned or gated: %q", r.steps())
+		}
+	})
+}
+
 // From a task_done to merged with no one but the integrator in it: the integrator is not running, so it is
 // started for its review job; it accepts the patch the job names; the app publishes and runs the after-merge work.
 func TestLoopHappyPath(t *testing.T) {
