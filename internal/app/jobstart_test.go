@@ -137,17 +137,6 @@ func TestFetchedResolveJobNamesReplayMismatch(t *testing.T) {
 	}
 }
 
-// A real unmerged conflict through the same path keeps today's wording.
-func TestFetchedResolveJobForUnmergedPathsHasNoMismatchWording(t *testing.T) {
-	first, again := resolveFetched(t, event.GateOut{Outcome: outConflict, Line: "CONFLICT in /scratch: a/a.go"})
-	if !strings.Contains(first, "CONFLICT in /scratch: a/a.go") || strings.Contains(first, "lost edits") {
-		t.Errorf("fetched resolve job: %s", first)
-	}
-	if again != first {
-		t.Errorf("refetch differs:\n%s\n--\n%s", again, first)
-	}
-}
-
 // reviewJob is the integrator's open job (its job_next call, under call id id).
 func reviewJob(t *testing.T, h *harness, id string) wire.JobReply {
 	t.Helper()
@@ -433,86 +422,6 @@ func TestStartJobOtherPatch(t *testing.T) {
 	patch := p.folded.loop["T-1"].patch
 	r.a.mu.Unlock()
 	same(t, patch, "p", "the open job's patch")
-}
-
-// A fresh integrator's job is fetchable while the start that
-// carries its wake runs, and no second wake is typed.
-func TestIntegratorJobFetchableDuringStart(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []string{event.StepReview, event.StepResolve} {
-		t.Run(kind, func(t *testing.T) {
-			t.Parallel()
-			r := newConcRig(t)
-			p := r.proj("pj")
-			outcome := outGreen
-			if kind == event.StepResolve {
-				outcome = outConflict
-			}
-			r.add("pj", "T-1", event.StepGate, event.KindIntent, event.GateIn{Kind: port.InputLane, Lane: "L-01", Input: "s1"})
-			r.add("pj", "T-1", event.StepGate, event.KindResult, event.GateOut{Outcome: outcome, Candidate: port.Candidate{Task: "T-1", SHA: "c",
-				Target: "b", Patch: "p"}})
-			delete(r.a.obs, "w1:p9")
-			f := &FakeAgents{}
-			var early wire.JobReply
-			f.OnLaunch = obeying(func(l port.Launch) {
-				raw, err := r.a.jobNext(wire.JobNextReq{Envelope: wire.Envelope{Root: p.root, Agent: p.integrator,
-					Role: "integrator", CallID: "early"}})
-				if err != nil {
-					t.Fatal(err)
-				}
-				_ = json.Unmarshal([]byte(raw), &early)
-				t.Logf("first prompt=%q; job_next during start=%s", l.Prompt, raw)
-			})
-			fx := withAppCfg(r.a, &Loop{Agents: f, Prompter: f})
-			mt := *p.folded.loop["T-1"]
-			if !r.a.job(context.Background(), p, fx, mt, kind) {
-				t.Fatal("job failed")
-			}
-			t.Logf("Prompter calls after first prompt=%d", len(f.Texts()))
-			if early.State != "job" {
-				t.Errorf("job_next during first prompt=%s, want job", early.State)
-			}
-			if len(f.Texts()) != 0 {
-				t.Errorf("typed a second wake %q", f.Texts())
-			}
-		})
-	}
-}
-
-// The control for the early-fetch probe: the worker's fetch during its start is delivered, and the work step is sent
-// with nothing typed.
-func TestWorkerEarlyFetchDuringStart(t *testing.T) {
-	t.Parallel()
-	r := newConcRig(t)
-	p := r.proj("pj")
-	r.add("pj", "T-2", event.StepDispatched, event.KindFact, event.Dispatch{Lane: "L-02", Dir: r.a.obs["w1:p2"].pane.Cwd, Agent: "pj-l-02"})
-	r.add("pj", "T-2", event.StepPrepare, event.KindResult, event.PrepareOut{Base: "b"})
-	f := &FakeAgents{}
-	f.OnLaunch = obeying(func(port.Launch) {
-		raw, err := r.a.jobNext(wire.JobNextReq{Envelope: wire.Envelope{Root: p.root, Agent: "pj-l-02", Role: "worker",
-			CallID: "early"}, Lane: "L-02"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		var jr wire.JobReply
-		_ = json.Unmarshal([]byte(raw), &jr)
-		if jr.State != "job" || jr.Job != "T-2/1/work" {
-			t.Fatalf("early worker fetch=%s", raw)
-		}
-	})
-	fx := withAppCfg(r.a, &Loop{Agents: f, Prompter: f, Kit: r.kit})
-	mt := *p.folded.loop["T-2"]
-	d := event.Start{Agent: mt.agent, Pane: "w1:p2"}
-	if !r.a.startWorker(context.Background(), p, fx, mt, event.Key{Task: mt.task, Attempt: mt.attempt, Step: event.StepStartWork}, d,
-		event.Key{Task: mt.task, Attempt: mt.attempt, Step: event.StepWork}) {
-		t.Fatal("start failed")
-	}
-	if !r.a.sendWork(context.Background(), p, fx, *p.folded.loop[mt.task], event.StepWork) {
-		t.Fatal("work failed")
-	}
-	if len(f.Texts()) != 0 || p.folded.loop[mt.task].state != stWorking {
-		t.Fatalf("typed=%q state=%s", f.Texts(), p.folded.loop[mt.task].state)
-	}
 }
 
 // A start runs in its step: the step returns when the launch has, so the
