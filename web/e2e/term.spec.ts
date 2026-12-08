@@ -88,6 +88,27 @@ test("Terminal with Fit off (a fresh browser): a box smaller than the pane scrol
   expect(pageScroll, "the page never scrolls").toEqual({ overflowDown: 0, overflowAcross: 0, x: 0, y: 0 });
 });
 
+// stripDelta is the largest difference of one colour channel between two same-sized screenshots (PNG), decoded in page.
+async function stripDelta(page: Page, a: Buffer, b: Buffer): Promise<number> {
+  return page.evaluate(async ([a, b]) => {
+    const pixels = async (png: string) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${png}`;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d")!;
+      g.drawImage(img, 0, 0);
+      return g.getImageData(0, 0, c.width, c.height).data;
+    };
+    const [p, q] = [await pixels(a), await pixels(b)];
+    let most = 0;
+    for (let i = 0; i < p.length; i++) most = Math.max(most, Math.abs(p[i] - q[i]));
+    return most;
+  }, [a.toString("base64"), b.toString("base64")]);
+}
+
 // The Home Screen app on an iPad (an iPad viewport, the safe-area insets simulated on app.css's --sat/--sar/--sab/--sal,
 // which Chrome's env(safe-area-inset-*) leaves 0): the system's status bar strip covers the top of the screen.
 test.describe("an iPad's Home Screen app", () => {
@@ -126,5 +147,65 @@ test.describe("an iPad's Home Screen app", () => {
     await expect(page.locator("header.top"), "App's top bar back").toBeVisible();
     const top = await page.locator("header.top .crumbs").evaluate((e) => Math.round(e.getBoundingClientRect().top));
     expect(top, "outside Full screen the top bar's crumbs are below the status bar too").toBeGreaterThanOrEqual(24);
+  });
+
+  // The top edge band WebKit samples (app.css's .edge): Chrome cannot emulate display-mode, so the test turns the
+  // page's own (display-mode: standalone) rule on through the CSSOM.
+  test("Home Screen app's top edge: from the first render, before any tap, a band WebKit takes as the top's fixed element (fixed, full width, over 10px, opaque, topmost, no taps) that paints nothing, still there in Full screen; in the browser none", async ({ page, request }) => {
+    const s = await scripted(request, "keys");
+    await open(page, s);
+    await expect(page.locator(".term-view")).toHaveAttribute("data-state", "live");
+    const band = page.locator("body > .edge");
+    await expect(band, "the precondition: the band is in the page").toHaveCount(1);
+    await expect(band, "in the browser (not the Home Screen app) the band is not shown").toBeHidden();
+    const strip = { x: 0, y: 0, width: 1024, height: 12 };
+    // before is the top strip once two shots in a row agree (the page's first paints have settled)
+    let before = Buffer.alloc(0);
+    await expect(async () => {
+      const a = await page.screenshot({ clip: strip });
+      before = await page.screenshot({ clip: strip });
+      expect(before.equals(a), "the strip settled").toBe(true);
+    }).toPass();
+
+    const turned = await page.evaluate(() => {
+      let n = 0;
+      for (const sheet of Array.from(document.styleSheets)) {
+        for (const rule of Array.from(sheet.cssRules)) {
+          if (rule instanceof CSSMediaRule && rule.media.mediaText.includes("display-mode: standalone")) {
+            rule.media.mediaText = "all";
+            n++;
+          }
+        }
+      }
+      return n;
+    });
+    expect(turned, "the page has its standalone rule").toBeGreaterThan(0);
+    // shown is the band's box and the style WebKit reads, and the page's background
+    const shown = () => band.evaluate((e) => {
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e);
+      return {
+        display: cs.display, position: cs.position, top: r.top, left: r.left, width: r.width, fullWidth: innerWidth,
+        height: r.height, background: cs.backgroundColor, page: getComputedStyle(document.body).backgroundColor,
+        clip: cs.backgroundClip, pointer: cs.pointerEvents, z: cs.zIndex,
+      };
+    });
+    const first = await shown();
+    expect(first, "fixed across the whole top edge, on the page's background colour (opaque rgb), clipped to no text, no taps, topmost")
+      .toMatchObject({ display: "block", position: "fixed", top: 0, left: 0, width: first.fullWidth, background: first.page,
+        clip: "text", pointer: "none", z: "2147483647" });
+    expect(first.background, "opaque: rgb, no alpha").toMatch(/^rgb\(/);
+    expect(first.height, "taller than WebKit's 10px").toBeGreaterThan(10);
+    // its own layer may move a border's antialiasing by a level or two, a painted band moves the strip's borders and
+    // text by far more (the control: the same band with its background painted)
+    expect(await stripDelta(page, before, await page.screenshot({ clip: strip })), "the band paints nothing: the top strip looks the same")
+      .toBeLessThanOrEqual(2);
+    await band.evaluate((e) => { (e as HTMLElement).style.backgroundClip = "border-box"; });
+    expect(await stripDelta(page, before, await page.screenshot({ clip: strip })), "the control: painted, the strip changes")
+      .toBeGreaterThan(2);
+    await band.evaluate((e) => { (e as HTMLElement).style.backgroundClip = ""; });
+
+    await page.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+    expect(await shown(), "in Full screen the band is still there, unchanged").toEqual(first);
   });
 });
