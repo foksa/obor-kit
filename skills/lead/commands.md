@@ -168,8 +168,12 @@ date. A merge commit may carry the task's Summary, after the task's spec (its re
 ## A worker's Blocked report about a stray file
 A worker's `task_done` refuses while its lane holds an untracked file a commit must not take (a symlink pointing
 outside the worktree, a new file over 5 MB, an executable binary); a worker whose task must add one sends a Blocked
-report. Copy the file from the lane to the main checkout and commit it on the target, then `obor resume T-xx` telling
-the worker to delete its copy and sync. A build output is ignored in `.gitignore` instead.
+report. You copy the file from the lane into the main checkout and commit it there on the target, then
+`obor resume T-xx "<text>"` with a line telling the worker to delete its copy (a file delete, not a git write) and
+carry on without it; the file reaches the lane at its next sync (a sendback's next attempt syncs the lane). A worker
+that needs the file locally to finish or test the task: save the lane's work first (a `--discard` throws it away),
+then `obor drop T-xx "<why>" --discard` and `obor dispatch T-xx` again, so the new attempt starts from the target
+that holds the file. A build output is ignored in `.gitignore` instead.
 
 ## obor nightly on|off
 `nightly.at` is the nightly's switch, and you or the owner throw it; nothing else decides whether it runs. While
