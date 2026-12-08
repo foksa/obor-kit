@@ -14,7 +14,7 @@ import (
 
 // A stopped project: `obor stop` put it to sleep (no serve, no agents, not in the machine's project list) and
 // `obor start` wakes it. The marker is <root>/.obor/state/stopped; while it is there every obor hook and the git hooks
-// stand down, serve and the herdr plugin's restore leave the project alone, and obor init says to run obor start.
+// stand down, serve's restore leaves the project alone, and obor init says to run obor start.
 // obor start moves the marker to <root>/.obor/state/starting first (serve may start then) and removes that once obor
 // stop's pause is ended: an obor start that failed before that finds it on its rerun.
 

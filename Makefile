@@ -249,7 +249,7 @@ check-web:
 # and install.sh, each against fixture repos in a temp dir (tests/release, beside tests/upgrade). A change to what they
 # test (merge.classes "release": Makefile, scripts/**, install.sh, RELEASING.md, .claude-plugin/marketplace.json,
 # tests/release/**) runs them; tests/release is behind `//go:build release`, so the merge's `go test ./...` leaves it out
-# and this target, scripts/release and the nightly's release_tests command are where it runs; integration is the
+# and this target, scripts/release and the nightly's check_release command are where it runs; integration is the
 # gate's tag. No deadcode step: its fixture scripts are the tree's, not a package's API.
 check-release:
 	@$(GO_GATE); \

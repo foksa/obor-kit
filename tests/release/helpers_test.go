@@ -3,7 +3,7 @@
 // Package release is the kit's own release tooling tests: the Makefile's check/release/publish targets and its page
 // targets' scripts/web-deps, scripts/release, scripts/ship, scripts/publish and install.sh, run against fixture repos in
 // a temp dir. They live outside the product's packages because they test obor-kit, not obor, and behind
-// `//go:build release` so a merge's go test ./... leaves them out: `make check-release` and the nightly's release_tests
+// `//go:build release` so a merge's go test ./... leaves them out: `make check-release` and the nightly's check_release
 // command run them, and the release class in .obor/config.json selects them in a lane whose release paths changed.
 package release
 

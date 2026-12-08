@@ -247,7 +247,7 @@
     "also_run": [
       "conformance",
       "conformance_live",
-      "release_tests",
+      "check_release",
       "check_budget",
       "deadcode_test",
       "race",
@@ -282,10 +282,6 @@
     "race": {
       "cmd": "make -s check-race",
       "timeout": 1800
-    },
-    "release_tests": {
-      "cmd": "make -s check-release",
-      "timeout": 1200
     },
     "guard": {
       "cmd": "set -e; n=0; while IFS= read -r f; do case \"$f\" in *.sh|bin/obor|githooks/*) if [ -f \"$f\" ]; then /bin/bash -n \"$f\"; n=$((n + 1)); fi ;; esac; done < \"$OBOR_CHANGED_FILES\"; /bin/bash bin/obor config validate; jq -e . .claude-plugin/plugin.json .claude-plugin/marketplace.json hooks/hooks.json > /dev/null; echo \"guard OK: bash -n on $n changed script(s), obor config validate, plugin JSON\"",
