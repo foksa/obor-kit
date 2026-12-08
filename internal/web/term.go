@@ -628,13 +628,16 @@ func (c *termConn) sendFit(e fitEvent) {
 // and {"type":"bottom"} back to the live screen (Scroll), and {"type":"mouse",...} is a mouse event on a cell (Mouse,
 // mouseOf).
 type ctlReq struct {
-	Type       string `json:"type"`
-	Cols, Rows int
-	Lines      int
-	Button     int
-	Action     string
-	Col, Row   int
-	Alt, Ctrl  bool
+	Type   string `json:"type"`
+	Cols   int    `json:"cols"`
+	Rows   int    `json:"rows"`
+	Lines  int    `json:"lines"`
+	Button int    `json:"button"`
+	Action string `json:"action"`
+	Col    int    `json:"col"`
+	Row    int    `json:"row"`
+	Alt    bool   `json:"alt"`
+	Ctrl   bool   `json:"ctrl"`
 }
 
 // mouseOf is the mouse message f as its event, or why it is out of range: a button 0 to 2, an action press, release,

@@ -818,3 +818,68 @@ export interface Unavailable {
   project?: string; // the list feed's project whose read failed; the agent stream leaves it out
   error: string;
 }
+
+// The terminal view's WebSocket (/api/v1/agent/term), as internal/web/term.go reads and writes it: the page's control
+// messages, and the server's text messages.
+
+// CtlReq is a page's control message: fit holds the pane at cols×rows, unfit gives it its size back, restore releases
+// another view's Fit, newline types a new line that sends nothing, scroll moves the pane's view lines rows and bottom
+// returns it to the live screen; a mouse message is a button's press, release or motion (or lines rows of wheel) on a
+// cell, with alt and ctrl as held.
+export interface CtlReq {
+  type: "fit" | "unfit" | "restore" | "newline" | "scroll" | "bottom" | "mouse";
+  cols?: number;
+  rows?: number;
+  lines?: number;
+  button?: number;
+  action?: "press" | "release" | "motion" | "wheel";
+  col?: number;
+  row?: number;
+  alt?: boolean;
+  ctrl?: boolean;
+}
+
+// TermMsg is the server's plain text message: paint before bytes that redraw the screen (repaint) or come with a new
+// size (0: unchanged), end when the stream ended or the socket was refused (its EndCode, none for a stream's end, and
+// its error), and error when a typed write was refused.
+export interface TermMsg {
+  type: "paint" | "end" | "error";
+  repaint?: boolean;
+  cols?: number;
+  rows?: number;
+  code?: EndCode;
+  error?: string;
+}
+
+// FitMsg is the server's Fit message: whether the terminal can size the pane alone (can) and the toggle's line (note),
+// whether this view's Fit is on, the size the pane is held at (0: none), and why this view's Fit ended or was refused
+// (error).
+export interface FitMsg {
+  type: "fit";
+  can: boolean;
+  on: boolean;
+  cols?: number;
+  rows?: number;
+  note?: string;
+  error?: string;
+}
+
+// ScrollMsg is the server's scroll message: how many rows above the bottom the pane's view is, or why a scroll was
+// refused (error, back left out).
+export interface ScrollMsg {
+  type: "scroll";
+  back?: number;
+  error?: string;
+}
+
+// MouseMsg is the server's mouse message: which mouse reports the pane's program takes (on: presses and releases,
+// motion: moves with a button held too), or why a mouse message was refused (error, the rest left out).
+export interface MouseMsg {
+  type: "mouse";
+  on?: boolean;
+  motion?: boolean;
+  error?: string;
+}
+
+// EndCode is an end message's code: why the terminal view's socket closed ("" is the stream's own end, or the page's).
+export type EndCode = "" | "no_agent" | "no_project" | "not_identified" | "unreadable" | "disabled";

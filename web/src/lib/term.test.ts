@@ -191,7 +191,7 @@ describe("term", () => {
 
   test("no such agent waits for the row; every other end connects again", () => {
     expect(waitsForRow("no_agent")).toBe(true);
-    for (const code of [undefined, "", "unreadable", "no_project", "not_identified", "disabled"]) expect(waitsForRow(code), String(code)).toBe(false);
+    for (const code of [undefined, "", "unreadable", "no_project", "not_identified", "disabled"] as const) expect(waitsForRow(code), String(code)).toBe(false);
   });
 
   test("a stopped agent closes the view with its line; a live row or web.control off connects (read-only)", () => {
