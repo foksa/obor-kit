@@ -1,18 +1,14 @@
 package web
 
-// obor web's agent-session writes: POST /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/answer and
+// obor web's agent-session writes: POST /api/v1/agent/prompt, /api/v1/agent/interrupt, /api/v1/agent/start and
 // /api/v1/task/resume. Each is one request to the project's serve from the owner on the web, its call id the client's,
 // and its refusal serve's code with the code's status; a POST is taken only from the page itself.
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -65,102 +61,6 @@ func TestPromptAndInterruptViaWeb(t *testing.T) {
 	}
 }
 
-// The answer reaches serve as the owner's web request: the target agent, the body's keys in order and its text, the
-// client's call id and source web, and answers serve's reply.
-func TestAnswerViaWeb(t *testing.T) {
-	p, _, s := fixture(t)
-	spy := &callSpy{reply: "ANSWERED pj-lead (2, text)"}
-	s.Call = spy.call
-	w := post(s.Handler(), "/api/v1/agent/answer",
-		`{"project":"pj","agent":"pj-lead","keys":["down","2"],"text":"blue","call_id":"c-4"}`, DefaultListen)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"reply":"ANSWERED pj-lead`) {
-		t.Fatalf("answer: %d %s", w.Code, w.Body.String())
-	}
-	calls := spy.all()
-	if len(calls) != 1 || calls[0].method != wire.MethodAnswer || calls[0].root != p.Root ||
-		calls[0].c.Agent != "pj-lead" || calls[0].c.Role != "" || calls[0].c.CallID != "c-4" ||
-		!slices.Equal(calls[0].c.Keys, []string{"down", "2"}) || calls[0].c.Text != "blue" ||
-		calls[0].c.Source != wire.PromptWeb {
-		t.Fatalf("serve was asked %+v, want one answer at pj-lead, keys down 2, text blue, call c-4, from the web", calls)
-	}
-}
-
-// questionReplyBodies reads the shared fixture of an action answer's two 200 bodies (testdata/question-reply.json):
-// the page's client test reads the same file, so the route and the page cannot pass on different shapes.
-func questionReplyBodies(t *testing.T) map[string]json.RawMessage {
-	t.Helper()
-	b, err := os.ReadFile(filepath.Join("testdata", "question-reply.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var fx map[string]json.RawMessage
-	if err := json.Unmarshal(b, &fx); err != nil {
-		t.Fatalf("testdata/question-reply.json: %v", err)
-	}
-	if fx["done"] == nil || fx["partial"] == nil {
-		t.Fatalf("testdata/question-reply.json names no done or partial body: %v", fx)
-	}
-	return fx
-}
-
-// A keys-face action reaches serve with the action and its digit or step (no keys), and its reply comes back as the
-// walk's state (the page's contract, the shared fixture's bodies): done alone, or partial with serve's why; the route
-// waits past the walk's bound, and the agent is held (walkMark) while serve walks, released at its reply.
-func TestAnswerActionViaWeb(t *testing.T) {
-	p, _, s := fixture(t)
-	if callWait(&wire.AnswerReq{}) <= wire.AnswerWalkBound {
-		t.Errorf("the answer route waits %s, not past the walk's bound %s", callWait(&wire.AnswerReq{}), wire.AnswerWalkBound)
-	}
-	bodies := questionReplyBodies(t)
-	var partial struct {
-		Why string `json:"why"`
-	}
-	if err := json.Unmarshal(bodies["partial"], &partial); err != nil || partial.Why == "" {
-		t.Fatalf("the fixture's partial body names no why: %s", bodies["partial"])
-	}
-	for _, c := range []struct {
-		body, action string
-		digit, step  int
-		reply        string
-		want         json.RawMessage
-	}{
-		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
-			wire.ActionAnswered("pj-lead", "choose", 1), bodies["done"]},
-		{`{"project":"pj","agent":"pj-lead","action":"choose","digit":2,"call_id":"c-6"}`, "choose", 2, 0,
-			wire.ActionPartial("pj-lead", "choose", partial.Why), bodies["partial"]},
-		{`{"project":"pj","agent":"pj-lead","action":"go","step":1,"call_id":"c-6"}`, "go", 0, 1,
-			wire.ActionAnswered("pj-lead", "go", 2), bodies["done"]},
-	} {
-		spy := &callSpy{reply: c.reply}
-		var got wire.AnswerReq
-		held := false
-		s.Call = func(ctx context.Context, root string, r wire.Req) (string, error) {
-			if a, ok := r.(*wire.AnswerReq); ok {
-				got = *a
-			}
-			held = s.walks.held(root, "pj-lead")
-			return spy.call(ctx, root, r)
-		}
-		w := post(s.Handler(), "/api/v1/agent/answer", c.body, DefaultListen)
-		var gotBody, wantBody any
-		_ = json.Unmarshal(w.Body.Bytes(), &gotBody)
-		_ = json.Unmarshal(c.want, &wantBody)
-		if w.Code != http.StatusOK || !reflect.DeepEqual(gotBody, wantBody) {
-			t.Errorf("reply %q: %d %s, want 200 with %s", c.reply, w.Code, w.Body.String(), c.want)
-		}
-		if calls := spy.all(); len(calls) != 1 || calls[0].root != p.Root || got.Agent != "pj-lead" ||
-			got.Action != c.action || got.Digit != c.digit || got.Step != c.step || len(got.Keys) != 0 ||
-			got.CallID != "c-6" || got.Source != wire.PromptWeb {
-			t.Errorf("serve was asked %+v, want one %s (digit %d, step %d) for pj-lead from the web", got, c.action,
-				c.digit, c.step)
-		}
-		if !held || s.walks.held(p.Root, "pj-lead") {
-			t.Errorf("%s: held during serve's walk %v, after its reply %v; want held, then released", c.action, held,
-				s.walks.held(p.Root, "pj-lead"))
-		}
-	}
-}
-
 // The start reaches serve as the owner's web request: the target agent, the body's fresh, the client's call id and
 // source web, and answers serve's reply.
 func TestStartViaWeb(t *testing.T) {
@@ -180,11 +80,10 @@ func TestStartViaWeb(t *testing.T) {
 	}
 }
 
-// controlRoutes is the five agent-session writes, each with a body serve is asked for.
+// controlRoutes is the four agent-session writes, each with a body serve is asked for.
 var controlRoutes = []struct{ name, url, body string }{
 	{"prompt", "/api/v1/agent/prompt", `{"project":"pj","agent":"pj-lead","text":"hi","call_id":"c"}`},
 	{"interrupt", "/api/v1/agent/interrupt", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
-	{"answer", "/api/v1/agent/answer", `{"project":"pj","agent":"pj-lead","keys":["1"],"call_id":"c"}`},
 	{"start", "/api/v1/agent/start", `{"project":"pj","agent":"pj-lead","call_id":"c"}`},
 	{"resume", "/api/v1/task/resume", `{"project":"pj","task":"T-01","text":"go on","call_id":"c"}`},
 }
@@ -204,11 +103,6 @@ func TestControlRefusalsKeepServeCode(t *testing.T) {
 		{wire.Disabled, http.StatusForbidden},
 		{wire.PromptTooLong, http.StatusRequestEntityTooLarge},
 		{wire.PromptServeDown, http.StatusServiceUnavailable},
-		{wire.AnswerNotBlocked, http.StatusConflict},
-		{wire.AnswerGone, http.StatusConflict},
-		{wire.AnswerMismatch, http.StatusConflict},
-		{wire.AnswerBusy, http.StatusConflict},
-		{wire.AnswerUnanswered, http.StatusConflict},
 		{wire.StartNoSession, http.StatusConflict},
 		{wire.StartFailed, http.StatusBadGateway},
 	} {
@@ -266,9 +160,18 @@ func TestControlBodyWithoutCallIDIs400(t *testing.T) {
 	spy := &callSpy{reply: "ok"}
 	s.Call = spy.call
 	h := s.Handler()
-	bodies := map[string]string{"resume without a task": strings.Replace(controlRoutes[4].body, `"task":"T-01",`, "", 1)}
-	if bodies["resume without a task"] == controlRoutes[4].body {
-		t.Fatalf("precondition: the resume body %s names the task T-01", controlRoutes[4].body)
+	var resume struct{ name, url, body string }
+	for _, route := range controlRoutes {
+		if route.name == "resume" {
+			resume = route
+		}
+	}
+	if resume.body == "" {
+		t.Fatal("precondition: the table names the resume route")
+	}
+	bodies := map[string]string{"resume without a task": strings.Replace(resume.body, `"task":"T-01",`, "", 1)}
+	if bodies["resume without a task"] == resume.body {
+		t.Fatalf("precondition: the resume body %s names the task T-01", resume.body)
 	}
 	for _, route := range controlRoutes {
 		body := strings.Replace(route.body, `,"call_id":"c"`, "", 1)
@@ -277,7 +180,7 @@ func TestControlBodyWithoutCallIDIs400(t *testing.T) {
 		}
 		bodies[route.name+" without a call id"] = body
 	}
-	urls := map[string]string{"resume without a task": controlRoutes[4].url}
+	urls := map[string]string{"resume without a task": resume.url}
 	for _, route := range controlRoutes {
 		urls[route.name+" without a call id"] = route.url
 	}
@@ -337,8 +240,8 @@ func TestPostElsewhereNamesEveryWriteRoute(t *testing.T) {
 		t.Fatalf("POST /api/view: %d (Allow %q), want 405 with Allow GET, HEAD", w.Code, w.Header().Get("Allow"))
 	}
 	paths := WritePaths()
-	if len(paths) != 8 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) {
-		t.Fatalf("precondition: the table's eight write routes, the start's and the Fits' release among them: %q", paths)
+	if len(paths) != 7 || !slices.Contains(paths, "/api/v1/agent/start") || !slices.Contains(paths, FitsReleasePath) {
+		t.Fatalf("precondition: the table's seven write routes, the start's and the Fits' release among them: %q", paths)
 	}
 	for _, path := range paths {
 		if !strings.Contains(w.Body.String(), path+",") && !strings.Contains(w.Body.String(), path+" ") {

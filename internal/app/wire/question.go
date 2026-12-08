@@ -2,7 +2,6 @@ package wire
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"obor/internal/agents"
@@ -116,11 +115,11 @@ type QuestionReq struct {
 func (QuestionReq) Method() string { return MethodQuestion }
 
 // AnswerWalkBound is how long serve's walk of a question's dialog may take (AnswerReq with Action): under the answer
-// verb's deadline, and obor web's route waits past it (its caller deadline covers the walk).
+// verb's deadline.
 const AnswerWalkBound = 10 * time.Second
 
-// The states of an action walk's reply (QuestionState): the action reached its end or the dialog ended, or keys went
-// out and the walk stopped before that.
+// The states of an action walk's reply: the action reached its end or the dialog ended, or keys went out and the walk
+// stopped before that.
 const (
 	AnswerDone    = "done"
 	AnswerPartial = "partial"
@@ -131,20 +130,10 @@ func ActionAnswered(agent, action string, keys int) string {
 	return fmt.Sprintf("ANSWERED %s (%s: %d keys)", agent, action, keys)
 }
 
-// ActionPartial is a partial action walk's reply: the agent, the action and why it stopped (a sentence the page shows).
+// ActionPartial is a partial action walk's reply: the agent, the action and why it stopped (a sentence the answer's
+// output shows).
 func ActionPartial(agent, action, why string) string {
 	return fmt.Sprintf("PARTIAL %s (%s): %s", agent, action, why)
-}
-
-// QuestionState is an action walk's reply read back: AnswerPartial and its why for ActionPartial's, else AnswerDone.
-func QuestionState(reply string) (state, why string) {
-	if !strings.HasPrefix(reply, "PARTIAL ") {
-		return AnswerDone, ""
-	}
-	if _, why, ok := strings.Cut(reply, "): "); ok {
-		return AnswerPartial, why
-	}
-	return AnswerPartial, reply
 }
 
 // OwnAnswer is whether an own answer (a typed text) can be sent to a question of an agent of class: never to a lane

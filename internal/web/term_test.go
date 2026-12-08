@@ -510,8 +510,8 @@ func (m scrollMsg) back() int {
 }
 
 // The page's scroll messages scroll the pane in the terminal (TermPane.Scroll: a wheel's rows, bottom as
-// ScrollBottom), into a lane worker that takes no input and while a keys-face walk holds it: a scroll of the
-// terminal's own scrollback is viewing, so it goes with no input, nothing typed, each answered
+// ScrollBottom), into a lane worker that takes no input: a scroll of the terminal's own scrollback is viewing, so it
+// goes with no input, nothing typed, each answered
 // with where the pane's view is ({"type":"scroll","back":n}); the watch's (TermPane.
 // WatchScroll) comes at the upgrade and on each change it reports; a scroll the terminal refuses is the scroll
 // message's error, and the connection stays.
@@ -519,7 +519,7 @@ func TestTermScroll(t *testing.T) {
 	var mu sync.Mutex
 	var scrolled []int
 	watch := make(chan int, 4)
-	s, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", func(s *Server) {
+	_, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", func(s *Server) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
@@ -542,9 +542,6 @@ func TestTermScroll(t *testing.T) {
 	if m := ws.scrollOf(t); m.back() != 0 || m.Error != "" {
 		t.Fatalf("at the upgrade: %+v, want back 0", m)
 	}
-	root := s.projects()[0].Root
-	release := s.walks.hold(root, "pj-l1")
-	defer release()
 	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
 	if m := ws.scrollOf(t); m.back() != 3 {
 		t.Errorf("after a scroll up of 3: %+v, want back 3", m)
@@ -660,11 +657,11 @@ func (m mouseMsg) takes() string {
 // press and its release in one call; at the upgrade the mode is read alone (no events); each call is answered with the
 // mode the view takes ({"type":"mouse","on":..,"motion":..}), off where the view may not hand the program a press; a
 // message out of range (a wheel of no rows too), or a call the terminal refuses, is the mouse message's error, nothing
-// typed. While a keys-face walk holds the agent a wheel still goes (viewing) and a click is dropped, the mode off.
+// typed.
 func TestTermMouse(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]port.MouseEvent
-	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
+	_, ctl, ws, _ := termSocket(t, func(lead string) string { return lead }, "working", func(s *Server) {
 		term := s.Term
 		s.Term = func(ctx context.Context, root, agent string) (TermPane, error) {
 			tp, err := term(ctx, root, agent)
@@ -700,18 +697,6 @@ func TestTermMouse(t *testing.T) {
 		}
 		mu.Unlock()
 	}
-	// a keys-face walk holds the lead: the wheel is viewing and goes, a click is input and is dropped, the view told
-	// the mode is off
-	release := s.walks.hold(s.projects()[0].Root, lead)
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":2,"col":5,"row":5}`))
-	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
-		t.Errorf("a wheel while the walk holds the lead: %+v, want it to go, the mode off", m)
-	}
-	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7,"mode":"on"}`))
-	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
-		t.Errorf("a click while the walk holds the lead: %+v, want it dropped, the mode off, no line", m)
-	}
-	release()
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
 	if m := ws.mouseOf(t); m.Error != "a mouse button 3: the buttons are 0 to 2" || m.takes() != "none" {
 		t.Errorf("a button out of range: %+v, want its error alone", m)
@@ -735,7 +720,7 @@ func TestTermMouse(t *testing.T) {
 		t.Errorf("the upgrade's read sent %+v, want no events", read)
 	}
 	want := []port.MouseEvent{{Press: true, Col: 12, Row: 7, Alt: true}, {Col: 12, Row: 7, Alt: true},
-		{Wheel: -6, Col: 30, Row: 4, Ctrl: true}, {Wheel: 2, Col: 5, Row: 5},
+		{Wheel: -6, Col: 30, Row: 4, Ctrl: true},
 		{Button: 2, Press: true, Col: 1, Row: 1}}
 	if !reflect.DeepEqual(evs, want) {
 		t.Errorf("the terminal got %+v, want %+v", evs, want)
@@ -1325,7 +1310,7 @@ func TestDecideInput(t *testing.T) {
 			s := &Server{}
 			for i, st := range c.steps {
 				status, reads = st.status, 0
-				d := s.decideInput(context.Background(), role, "/pj", st.cfg, st.m)
+				d := s.decideInput(context.Background(), role, st.cfg, st.m)
 				want := inputDecision{act: st.act, why: st.why, rule: st.rule, press: st.press}
 				if d != want || reads != st.reads {
 					t.Errorf("step %d: %+v after %d status reads, want %+v after %d", i+1, d, reads, want, st.reads)
@@ -1384,47 +1369,6 @@ func TestTermTextIsNoControlMessage(t *testing.T) {
 	}
 	if got := ctl.all(); len(got) != 0 {
 		t.Errorf("typed %q, want nothing: a text message is no typing", got)
-	}
-}
-
-// While a keys-face walk of this obor web holds the agent, typed bytes are refused ("the page is answering"), nothing
-// typed and nothing queued; once the walk's reply came they are typed again.
-func TestTermRefusedWhileWalkHolds(t *testing.T) {
-	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", nil)
-	root := s.projects()[0].Root
-	release := s.walks.hold(root, lead)
-	if !s.walks.held(root, lead) {
-		t.Fatal("precondition: the walk holds the lead")
-	}
-	ws.send(t, true, wsBinary, []byte("a"))
-	if got := ws.errorOf(t); got != walkHeld {
-		t.Errorf("typed during the walk: %q, want %q", got, walkHeld)
-	}
-	release()
-	ws.send(t, true, wsBinary, []byte("b"))
-	waitTyped(t, ctl, []string{"w1:p1 text b"})
-}
-
-// A dialog key typed alone wakes the agent's streams (answerNudge); a text typed does not.
-func TestTermNudgesOnDialogKey(t *testing.T) {
-	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", nil)
-	root := s.projects()[0].Root
-	woke := s.answered.after(root, lead)
-	ws.send(t, true, wsBinary, []byte("hi"))
-	waitTyped(t, ctl, []string{"w1:p1 text hi"})
-	select {
-	case <-woke:
-		t.Fatal("a text typed woke the streams, want no nudge")
-	default:
-	}
-	ws.send(t, true, wsBinary, []byte("2"))
-	select {
-	case <-woke:
-	case <-time.After(5 * time.Second):
-		t.Fatal("a digit typed alone did not wake the streams")
-	}
-	if got, want := ctl.all(), []string{"w1:p1 text hi", "w1:p1 keys 2"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("typed %q, want %q", got, want)
 	}
 }
 

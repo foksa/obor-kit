@@ -63,8 +63,8 @@ func webCmd(args []string) int {
 		errf("obor web: %v%s", err, heldBy(project.OSEnv, addr))
 		return 1
 	}
-	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Screen: webScreen(project.OSEnv),
-		Term: webTerm(project.OSEnv), Listen: ln.Addr().String()}
+	ws := &web.Server{Events: statusEvents, Process: webProcess(project.OSEnv), Term: webTerm(project.OSEnv),
+		Listen: ln.Addr().String()}
 	srv := &http.Server{Handler: ws.Handler(), ReadHeaderTimeout: 5 * time.Second}
 	fmt.Fprintln(out, webBanner(ln.Addr().String()))
 	out.Flush() // said before the first request, not when the process ends
@@ -142,28 +142,6 @@ func webTerminal(env project.Env, root string) (port.Terminal, error) {
 		return port.Terminal{}, err
 	}
 	return terminal(cfg, env)
-}
-
-// webScreen is obor web's screen read of an agent: the terminal's styled read (launch.Styled), or its text read
-// (launch.Screen, format text) when the request asks for more lines than the viewport, through the project's terminal as
-// its config names it now.
-func webScreen(env project.Env) func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
-	return func(ctx context.Context, root, agent string, lines int, styled bool) (launch.Screen, error) {
-		cfg, err := config.Load(root)
-		if err != nil {
-			return launch.Screen{}, err
-		}
-		t, err := terminal(cfg, env)
-		if err != nil {
-			return launch.Screen{}, err
-		}
-		l := &launch.Launcher{Cfg: cfg, H: t.Control, Out: io.Discard}
-		if !styled {
-			text, err := l.Screen(ctx, agent, lines)
-			return launch.Screen{Text: text, Format: port.FormatText}, err
-		}
-		return l.Styled(ctx, agent, lines)
-	}
 }
 
 // webTerm is obor web's terminal view of an agent: its pane's raw stream (launch.Attach over the terminal's Stream), the

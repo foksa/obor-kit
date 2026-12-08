@@ -181,8 +181,7 @@ export const noEvidence = (): Evidence => ({ rows: {}, status: 0 });
 
 // observe is ev after one read of agent's status (a stream event: the session's row and its status staleness) at now.
 // A fresh row becomes the agent's newest, read now, and the project's newest fresh status (the same row read again
-// keeps its time: a screen event adds nothing); a stale read keeps the row but marks it stale, so it settles nothing
-// until a fresh one comes.
+// keeps its time); a stale read keeps the row but marks it stale, so it settles nothing until a fresh one comes.
 export function observe(ev: Evidence, agent: string, row: AgentRow | null, stale: string, now: number): Evidence {
   const prev = ev.rows[agent];
   if (stale === "") {

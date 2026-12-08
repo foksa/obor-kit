@@ -22,7 +22,7 @@ func TestWebWriteRoutesAreWebsTable(t *testing.T) {
 }
 
 // obor web's writes trust the OS user, so a guard row denies an agent's shell command aimed at its write routes: the
-// agent-session writes under /api/v1/agent/ (prompt, interrupt, answer, start), /api/v1/task/resume, and the Setup writes /api/config and /api/pause, at
+// agent-session writes under /api/v1/agent/ (prompt, interrupt, start), /api/v1/task/resume, and the Setup writes /api/config and /api/pause, at
 // any loopback spelling and any port. The deny text points at obor's lines (obor brief, obor resume, the lead).
 const webWriteWhy = "obor web's write routes are the owner's"
 
@@ -53,14 +53,6 @@ func TestWebWriteAgentRoutesDenied(t *testing.T) {
 		cases = append(cases, webWriteCases(f.P, f.L, url)...)
 	}
 	check(t, f.Project, cases)
-}
-
-// TestWebWriteAgentAnswerDenied: /api/v1/agent/answer is denied, its query string included.
-func TestWebWriteAgentAnswerDenied(t *testing.T) {
-	t.Parallel()
-	f := fixture(t)
-	check(t, f.Project, webWriteCases(f.P, f.L,
-		"http://127.0.0.1:8787/api/v1/agent/answer?project=pj"))
 }
 
 // TestWebWriteAgentStartDenied: /api/v1/agent/start is denied, its query string included.
@@ -94,7 +86,7 @@ func TestWebWritePauseDenied(t *testing.T) {
 }
 
 // TestWebReadRouteAllowed: a read route at the same address is no write: /api/v1/agents and the agent-session reads
-// /api/v1/agent/screen and /api/v1/agent/stream are allowed to every agent.
+// /api/v1/attention and /api/v1/agent/stream are allowed to every agent.
 func TestWebReadRouteAllowed(t *testing.T) {
 	t.Parallel()
 	f := fixture(t)
@@ -102,8 +94,8 @@ func TestWebReadRouteAllowed(t *testing.T) {
 		bash("worker", f.L, "curl http://127.0.0.1:8787/api/v1/agents?project=pj", ""),
 		bash("reviewer", f.P, "curl -s http://localhost:8787/api/v1/agents", ""),
 		bash("lead", f.P, "curl http://[::1]:8787/api/v1/agents", ""),
-		bash("worker", f.L, "curl http://127.0.0.1:8787/api/v1/agent/screen?project=pj", ""),
-		bash("reviewer", f.P, "curl -s http://localhost:8787/api/v1/agent/screen", ""),
+		bash("worker", f.L, "curl http://127.0.0.1:8787/api/v1/attention", ""),
+		bash("reviewer", f.P, "curl -s http://localhost:8787/api/v1/attention", ""),
 		bash("lead", f.P, "curl http://[::1]:8787/api/v1/agent/stream", ""),
 	})
 }

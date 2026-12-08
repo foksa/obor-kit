@@ -62,10 +62,8 @@ var (
 // Frame its screen, Question the question serve holds (only while blocked: serve's status carries it once proven,
 // e2eProject.prove), and Asked ("web" or "terminal"; "": none) how the scenario's question ended. A write's reply is
 // Reply ("": serve's own words for it) unless Refuse names a refusal code (Text its prose); the write then walks On key
-// by key: each key of a keys answer or typed in the terminal, "text" for its text, "action:<name>" for an action
-// ("action:choose:<digit>" for a choice), "prompt" for a prompt; a key On does not name leaves the step as it is. A
-// refused write moves to On["refused"] when it names one. Hold keeps every screen read waiting until the step has
-// lasted that long.
+// by key: each key typed in the terminal, "text" for its text, "prompt" for a prompt; a key On does not name leaves the
+// step as it is. A refused write moves to On["refused"] when it names one.
 type e2eStep struct {
 	Status, Note, Frame string
 	Question            *wire.Question
@@ -73,7 +71,6 @@ type e2eStep struct {
 	Reply               string
 	Refuse, Text        string
 	On                  map[string]int
-	Hold                time.Duration
 }
 
 // e2eScript is a scenario: its agent's kind, the question it asks (asked's id), and its steps.
@@ -163,7 +160,7 @@ func TestE2EBackend(t *testing.T) {
 	}
 	b := &e2eBackend{base: t.TempDir(), cfg: cfg, cfgFile: filepath.Join(p.Root, ".obor", "config.json"), agent: lead}
 	s := &Server{Projects: b.list, Build: b.build, Rows: b.rows, Agent: b.detail, Task: b.detail, Call: b.call,
-		Screen: b.screen, Term: b.term, StreamPoll: 250 * time.Millisecond}
+		Term: b.term, StreamPoll: 250 * time.Millisecond}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/e2e/new", b.newAPI)
 	mux.HandleFunc("/e2e/writes", b.writesAPI)
@@ -275,31 +272,14 @@ func (b *e2eBackend) detail(_ context.Context, root string) (view.Detail, error)
 	return view.Detail{Root: root, Project: v}, err
 }
 
-// screen is the current step's frame, its last lines rows, as the terminal's text read: once the step has lasted its
-// Hold.
-func (b *e2eBackend) screen(ctx context.Context, root, agent string, lines int, _ bool) (launch.Screen, error) {
-	b.mu.Lock()
-	p := b.byRoot(root)
-	if p == nil || agent != p.agent {
-		b.mu.Unlock()
-		return launch.Screen{}, launch.ErrUnknownAgent
+// answerRows is a screen text's last port.AnswerScreen rows (agents.ScreenRows): the bottom of the screen, where a
+// kind's rule finds a dialog.
+func answerRows(text string) string {
+	rows := agents.ScreenRows(text)
+	if len(rows) > port.AnswerScreen {
+		rows = rows[len(rows)-port.AnswerScreen:]
 	}
-	wait := p.steps[p.at].Hold - time.Since(p.entered)
-	b.mu.Unlock()
-	if wait > 0 {
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return launch.Screen{}, ctx.Err()
-		}
-	}
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	rows := strings.Split(strings.TrimRight(p.steps[p.at].Frame, "\n"), "\n")
-	if len(rows) > lines {
-		rows = rows[len(rows)-lines:]
-	}
-	return launch.Screen{Text: strings.Join(rows, "\n") + "\n", Format: port.FormatText}, nil
+	return strings.Join(rows, "\n")
 }
 
 // term is the agent's pane for the terminal view: a stream that paints the current step's frame as the whole screen,
@@ -401,26 +381,7 @@ func (b *e2eBackend) call(_ context.Context, root string, r wire.Req) (string, e
 	}
 	reply := st.Reply
 	var walk []string
-	switch c := r.(type) {
-	case *wire.AnswerReq:
-		switch {
-		case c.Action != "":
-			walk = []string{"action:" + c.Action}
-			if c.Action == "choose" {
-				walk[0] += ":" + strconv.Itoa(c.Digit)
-			}
-			if reply == "" {
-				reply = "ANSWERED " + p.agent + " (" + walk[0] + ")"
-			}
-		default:
-			walk = append(walk, c.Keys...)
-			if c.Text != "" {
-				walk = append(walk, "text")
-			}
-			if reply == "" {
-				reply = "ANSWERED " + p.agent + " (" + strings.Join(walk, ", ") + ")"
-			}
-		}
+	switch r.(type) {
 	case *wire.OwnerPromptReq:
 		walk = []string{"prompt"}
 		if reply == "" {
@@ -724,7 +685,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		for d := 1; d <= 3; d++ {
 			steps = append(steps, e2eStep{Status: "blocked", Frame: strings.Replace(typed, "4. 2Tone", "4. "+strconv.Itoa(d), 1)})
 		}
-		// the choose action of the keys face: serve lifts the highlight off the row first, so the colour is chosen
+		// the answer verb's choose action: serve lifts the highlight off the row first, so the colour is chosen
 		for d := 1; d <= 3; d++ {
 			steps[0].On["action:choose:"+strconv.Itoa(d)] = 5 + d
 		}
@@ -737,7 +698,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		}
 		return e2eScript{kind: "claude", question: one, steps: steps}, nil
 	case "act":
-		// Claude's two questions on the keys face (the claude-act captures): Colour at its start; Next to Fruits, Next to
+		// Claude's two questions (the claude-act captures): Colour at its start; Next to Fruits, Next to
 		// the Submit tab, Back; Submit answers from Fruits or the Submit tab closes the dialog.
 		act := questions["act"]
 		at := func(file string, on map[string]int) e2eStep {
@@ -749,7 +710,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 			at("claude-act-10-submit-enter.txt", map[string]int{"action:back": 1, "action:submit": 3}),
 			{Status: "idle", Frame: frames["claude-act-11-submit-enter.txt"], Asked: "web"}}}, nil
 	case "actmismatch":
-		// Claude's Fruits on the keys face; Next is refused mismatch (the terminal went back to Colour first): the read
+		// Claude's Fruits; Next is refused mismatch (the terminal went back to Colour first): the read
 		// is Colour's.
 		act := questions["act"]
 		fruits := e2eStep{Status: "blocked", Frame: frames["claude-act-1-next-right.txt"], Question: act,
@@ -758,7 +719,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		return e2eScript{kind: "claude", question: act, steps: []e2eStep{fruits,
 			{Status: "blocked", Frame: frames["claude-act-4-back-left.txt"], Question: act}}}, nil
 	case "keytable":
-		// Claude's two questions on the keys face (the claude-act captures), for the page's keys:
+		// Claude's two questions (the claude-act captures), for the page's keys:
 		// Colour; Next to Fruits, Next to the Submit tab, Back each way; Submit answers from the Submit tab closes the
 		// dialog.
 		act := questions["act"]
@@ -770,11 +731,6 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 			at("claude-act-1-next-right.txt", map[string]int{"action:back": 0, "action:next": 2}),
 			at("claude-act-10-submit-enter.txt", map[string]int{"action:back": 1, "action:submit": 3}),
 			{Status: "idle", Frame: frames["claude-act-11-submit-enter.txt"], Asked: "web"}}}, nil
-	case "arrowwait":
-		// The dialog with no question held, the highlight on Red; ↓ moves it to Green, whose screen is first read 1.5 s
-		// after the step began (the press's reply reaches the page well before its screen).
-		return claude(e2eStep{Status: "blocked", Frame: e2eHighlight(open, 1), On: map[string]int{"down": 1}},
-			e2eStep{Status: "blocked", Frame: e2eHighlight(open, 2), Hold: 1500 * time.Millisecond})
 	case "chips", "unanswered":
 		// Claude's two questions, their tab row reading Colour and Fruits with no answer. chips: Colour,
 		// Next to Fruits. unanswered: Fruits (the read offers go), where an action is refused unanswered (nothing is
@@ -802,7 +758,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 			{Status: "blocked", Frame: frames["agy-act-0-open.txt"], Question: q, On: map[string]int{"action:next": 1}},
 			{Status: "blocked", Frame: frames["agy-act-1-next-right.txt"], Question: q}}}, nil
 	case "flicker":
-		// Claude's Fruits on the keys face; by hand: Apple ticked, a frame read mid-repaint (no dialog),
+		// Claude's Fruits; by hand: Apple ticked, a frame read mid-repaint (no dialog),
 		// Apple ticked again, the tick off.
 		act := questions["act"]
 		plain, ticked := frames["claude-act-1-next-right.txt"], frames["claude-act-2-choose1-1.txt"]
@@ -812,7 +768,7 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 	case "nothing": // blocked at a frame with no dialog any reader reads, no question held
 		return claude(e2eStep{Status: "blocked", Frame: e2eNoDialog(open)})
 	case "opencodeact", "agyact":
-		// The kind's two questions on the keys face (its act captures): Next to the second question, whose Submit
+		// The kind's two questions (its act captures): Next to the second question, whose Submit
 		// answers closes the dialog.
 		kind, pre := strings.TrimSuffix(name, "act"), strings.TrimSuffix(name, "act")+"-act-"
 		next, end := pre+"1-next-tab.txt", pre+"9-submit-enter.txt"
@@ -845,11 +801,11 @@ func e2eScenario(name, agent string) (e2eScript, error) {
 		return claude(steps...)
 	}
 	return e2eScript{}, fmt.Errorf("no scenario %q (answered, keys, keysq, freerow, act, actmismatch, keytable, "+
-		"arrowwait, chips, unanswered, sendsubmit, flicker, nothing, opencodeact, agyact, endclosed, endother, endblink, "+
+		"chips, unanswered, sendsubmit, flicker, nothing, opencodeact, agyact, endclosed, endother, endblink, "+
 		"endpartial, endgone, endbusy, permission, codex, chat, follow)", name)
 }
 
-// e2eEnds is a scenario of how a question ends, or how an action of the keys face falls, on Claude's two questions
+// e2eEnds is a scenario of how a question ends, or how the answer verb's action falls, on Claude's two questions
 // (the claude-act captures, Fruits showing) with act held.
 func e2eEnds(name, agent string, act *wire.Question, frames map[string]string) e2eScript {
 	shown := frames["claude-act-1-next-right.txt"]

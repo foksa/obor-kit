@@ -129,7 +129,7 @@ describe("ControlSlot: the control per row", () => {
     ["a lane worker", { ...worker({ interrupt: true, resume: true, answer: true }), status: "blocked" }],
     ["the integrator", integrator({ answer: true }, "blocked")],
   ] as [string, AgentRow][])("%s at a dialog with can.answer gets the line to answer it in the terminal, no keys", async (_, row) => {
-    const { target } = await render({ ...row, note: "question: Colour", dialog: { type: "question", digits: true, text: false } });
+    const { target } = await render({ ...row, note: "question: Colour", dialog: { type: "question" } });
     expect(control(target)).toBe("answer");
     expect(target.querySelector(".card-line[data-tone='wait']")?.textContent).toBe(
       "Waiting at a dialog (question: Colour): answer it in the terminal.");
