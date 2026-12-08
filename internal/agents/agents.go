@@ -62,10 +62,6 @@ type Kind interface {
 	// transcript's tail): the kind's own line format, its last main-chain line with a token count. ok false: none in
 	// the part, or the line's time does not parse.
 	Context(tail []byte) (c Context, ok bool)
-	// Chrome is the TUI's input area on a screen's rows (ScreenRows: row i is the page's row i), found from text and
-	// from the bottom up by the kind's own rule; ok false: no frame of this kind's on the rows (a dialog, a shell, a
-	// screen its rule does not know). Callers use ChromeOf, which asks only a kind with Caps.Chrome.
-	Chrome(rows []string) (c Chrome, ok bool)
 	// Dialog is the dialog at the bottom of a screen's rows (ScreenRows), from the kind's own frame text: its type
 	// (DialogPermission, DialogQuestion or DialogTrust) and, on a question, its free-text choice's digit and whether it
 	// holds typed text (ScreenDialog); ok false: none of the kind's dialogs is there (an input box, a shell, a screen its
@@ -561,7 +557,6 @@ type Caps struct {
 	// turns from its transcript (Codex); StatusTerminal, herdr's agent detection; StatusHooks, its hooks.
 	Status   Status
 	Sessions bool // Session reads the session a transcript begins with: launch reports a fresh start's
-	Chrome   bool // Chrome finds its TUI's input area on a screen (ChromeOf asks no other kind)
 	// DialogCall: Dialog reads the type of the dialog on a screen (DialogOnScreen asks no other kind)
 	DialogCall bool
 	// QuestionCall: Question reads a question dialog whole on a screen (QuestionOnScreen asks no other kind)

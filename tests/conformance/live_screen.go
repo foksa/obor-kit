@@ -26,7 +26,6 @@ import (
 	"strings"
 	"time"
 
-	"obor/internal/agents"
 	"obor/internal/app/port"
 	"obor/internal/app/shellpane"
 	"obor/internal/rex"
@@ -518,8 +517,7 @@ func scRow(ctl port.PaneControl, kind, term, pane string, forms []scForm, turn b
 		report("PASS", "SC-L1", who+", "+idle+", "+scRead(term, kind, "idle", f), where)
 	}
 	scInputRow(who, "idle", forms)
-	idleFrom := scChrome(kind, term, who, "idle", forms, true, "")
-	scDraft(ctl, kind, term, pane, forms, idleFrom)
+	scDraft(ctl, kind, term, pane, forms)
 	if !turn {
 		report("SKIP", "SC-L1", who+": the working and dialog screens need TURN=1 (model calls)", where)
 		return
@@ -540,7 +538,6 @@ func scRow(ctl port.PaneControl, kind, term, pane string, forms []scForm, turn b
 			report(verdict, "SC-L1", who+", working (status "+st+"), "+scRead(term, kind, "working", f), where)
 		}
 		scInputRow(who, "working", forms)
-		scChrome(kind, term, who, "working", forms, true, "")
 		if st == "blocked" {
 			_ = ctl.SendKeys(ctx, pane, port.KeyEsc)
 		}
@@ -583,7 +580,6 @@ func scRow(ctl port.PaneControl, kind, term, pane string, forms []scForm, turn b
 		report("PASS", "SC-L1", who+", the dialog's choice in "+f.name+": "+scChoice(s), where)
 	}
 	scInputRow(who, "dialog", forms)
-	scChrome(kind, term, who, "dialog", forms, false, "")
 	_ = ctl.SendKeys(ctx, pane, port.KeyEsc)
 	if !poll(60*time.Second, func() bool { p, err := ctl.Pane(ctx, pane); return err == nil && p.Ready() }) {
 		_ = ctl.SendKeys(ctx, pane, port.KeyEsc)
@@ -608,47 +604,6 @@ func scInputRow(who, state string, forms []scForm) {
 	report("PASS", "SC-L1", who+", "+state+", the input area in "+f.name+": "+scInput(s), scPlan)
 }
 
-// scChrome is the kind's input area (agents.ChromeOf) on the text read of the screen now, against what the state
-// expects: found (idle, working, a draft) with draft as the box's text, or none (at a dialog). A miss is a FAIL on
-// herdr and a WARN on the other terminals; a kind without the call is a SKIP. It returns the area's top row (-1: none).
-func scChrome(kind, term, who, state string, forms []scForm, found bool, draft string) int {
-	where := scPlan + ", " + at("kinds/"+kind+"/kind/chrome.go", "func Chrome")
-	k := kindOf(kind)
-	if !k.Caps().Chrome {
-		report("SKIP", "SC-L1", who+", "+state+": the kind has no Chrome rule (its screen shows whole)", scPlan)
-		return -1
-	}
-	s, err := forms[0].read()
-	if err != nil {
-		report("WARN", "SC-L1", who+", "+state+", chrome: the "+forms[0].name+" read failed: "+err.Error(), where)
-		return -1
-	}
-	text := scPlain(s)
-	c, ok := agents.ChromeOf(k, text)
-	rows := len(agents.ScreenRows(text))
-	fact := fmt.Sprintf("%s, %s, chrome: none on %d rows", who, state, rows)
-	if ok {
-		fact = fmt.Sprintf("%s, %s, chrome: rows %d..%d of %d, draft %q", who, state, c.From, c.To, rows, c.Draft)
-	}
-	verdict := "PASS"
-	if ok != found || ok && c.Draft != draft {
-		verdict = "WARN"
-		if term == "herdr" {
-			verdict = "FAIL"
-		}
-		want := "none"
-		if found {
-			want = fmt.Sprintf("an area with draft %q", draft)
-		}
-		fact += "; want " + want + "; last rows: " + tail(text, 6)
-	}
-	report(verdict, "SC-L1", fact, where)
-	if !ok {
-		return -1
-	}
-	return c.From
-}
-
 // scDrafts are the keys that type a newline into a kind's input box without sending it and that clear the box:
 // Claude's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only arms the quit on an empty one);
 // Codex's Ctrl+J (a line feed) and Ctrl+C (with text in the box it clears it, and only quits on an empty one);
@@ -666,9 +621,8 @@ var scDraftRows = []string{"SCD draft one", "SCD row two", "SCD row three"}
 
 // scDraft is Q9 on the idle agent (no model call): a draft of one row typed into the input box and not sent, every
 // form read and saved as <term>-<kind>-draft-1, then two more rows (the kind's newline key) and saved as draft-3, each
-// with its input area (scInputRow) and chrome (scChrome: the draft's text, and how far the area's top rose from the
-// empty box's, idleFrom); the box is cleared after. A kind with no recipe in scDrafts is a SKIP.
-func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm, idleFrom int) {
+// with its input area (scInputRow); the box is cleared after. A kind with no recipe in scDrafts is a SKIP.
+func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm) {
 	ctx := context.Background()
 	who := kind + " on " + term
 	keys, ok := scDrafts[kind]
@@ -679,12 +633,6 @@ func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm, idle
 	shows := func(s string) bool {
 		return poll(10*time.Second, func() bool { t, _ := forms[0].read(); return strings.Contains(scPlain(t), s) })
 	}
-	moved := func(from int) string {
-		if from < 0 || idleFrom < 0 {
-			return "the top cannot be compared"
-		}
-		return fmt.Sprintf("the top rose %d rows from the empty box's %d", idleFrom-from, idleFrom)
-	}
 	if err := ctl.Write(ctx, pane, scDraftRows[0], false); err != nil || !shows(scDraftRows[0]) {
 		report("WARN", "SC-L1", fmt.Sprintf("%s: the one-row draft did not show in 10 s (%v)", who, err), scPlan)
 		return
@@ -694,8 +642,6 @@ func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm, idle
 		report("PASS", "SC-L1", who+", a one-row draft, "+scRead(term, kind, "draft-1", f), scPlan)
 	}
 	scInputRow(who, "draft-1", forms)
-	from := scChrome(kind, term, who, "draft-1", forms, true, scDraftRows[0])
-	report("PASS", "SC-L1", who+", draft-1: "+moved(from), scPlan)
 	for _, r := range scDraftRows[1:] {
 		if err := ctl.SendKeys(ctx, pane, keys.newline); err != nil {
 			report("WARN", "SC-L1", who+": the newline key failed: "+err.Error(), scPlan)
@@ -716,8 +662,6 @@ func scDraft(ctl port.PaneControl, kind, term, pane string, forms []scForm, idle
 			report("PASS", "SC-L1", who+", a three-row draft, "+scRead(term, kind, "draft-3", f), scPlan)
 		}
 		scInputRow(who, "draft-3", forms)
-		from = scChrome(kind, term, who, "draft-3", forms, true, strings.Join(scDraftRows, "\n"))
-		report("PASS", "SC-L1", who+", draft-3: "+moved(from), scPlan)
 	}
 	_ = ctl.SendKeys(ctx, pane, keys.clear)
 	if !poll(10*time.Second, func() bool { t, _ := forms[0].read(); return !strings.Contains(scPlain(t), scDraftRows[0]) }) {

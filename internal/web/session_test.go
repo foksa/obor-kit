@@ -1722,7 +1722,7 @@ func quiet(t *testing.T, ch <-chan sseEvent, d time.Duration) {
 }
 
 // rigAgents is the four agents the stream flow tests read: the lead (Claude), the reviewer (Claude), the integrator
-// (agy, a kind with no chrome call) and the worker (Claude in lane L-01).
+// (agy) and the worker (Claude in lane L-01).
 type rigAgents struct{ lead, reviewer, integrator, worker string }
 
 // sessionRig is the stream flow tests' server: a project whose read lists the four agents, its rows read counted
@@ -1866,93 +1866,5 @@ func TestStreamScreenWithoutAStyledForm(t *testing.T) {
 	mu.Unlock()
 	if got := screenText(t, waitEvent(t, events, "screen", 3*time.Second)); got.Text != "second" || got.Format != port.FormatText {
 		t.Errorf("screen after a text change %+v, want the new text in format %q", got, port.FormatText)
-	}
-}
-
-// TestScreenChrome: on the same Claude screen, the stream's screen event and the screen route carry chrome for an agent
-// the status read lists as Claude (its rule's area), and the event has no chrome key for one listed as a kind without
-// the call (agy).
-func TestScreenChrome(t *testing.T) {
-	s, a, _, _ := sessionRig(t)
-	b, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "lib", "testdata", "screens", "herdr-claude-idle.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		return launch.Screen{Text: string(b), Format: port.FormatText}, nil
-	}
-	cfg, err := config.Load(s.Projects()[0].Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if k, ok := cfg.Kind("agy"); !ok || k.Caps().Chrome {
-		t.Fatalf("precondition: the config's agy kind has no Chrome call: %v", ok)
-	}
-	want := agents.Chrome{From: 35, To: 41}
-	got := screenText(t, waitEvent(t, streamEvents(t, s, a.lead), "screen", 3*time.Second))
-	if got.Text != string(b) || got.Chrome == nil || *got.Chrome != want {
-		t.Errorf("the Claude lead's screen chrome %+v, want %+v", got.Chrome, want)
-	}
-	e := waitEvent(t, streamEvents(t, s, a.integrator), "screen", 3*time.Second)
-	var keys map[string]any
-	if err := json.Unmarshal(e.data, &keys); err != nil || keys["text"] != string(b) {
-		t.Fatalf("the agy integrator's screen %s (%v), want the same text", e.data, err)
-	}
-	if _, ok := keys["chrome"]; ok {
-		t.Errorf("the agy integrator's screen carries chrome: %s", keys["chrome"])
-	}
-	r := get(t, s.Handler(), "/api/v1/agent/screen?project=pj&agent="+a.lead)
-	var route ScreenText
-	decode(t, r, &route)
-	if r.Code != http.StatusOK || route.Chrome == nil || *route.Chrome != want {
-		t.Errorf("the screen route for the lead: %d, chrome %+v; want %+v", r.Code, route.Chrome, want)
-	}
-}
-
-// TestStreamChromeOnlyOnAChangedText: the stream finds the screen's input area again only when the text changed: polls
-// over the same text call the chrome rule once, while the screen event still carries the rule's area, and a new text
-// calls it again.
-func TestStreamChromeOnlyOnAChangedText(t *testing.T) {
-	t.Parallel()
-	s, a, _, screens := sessionRig(t)
-	var mu sync.Mutex
-	text := "first"
-	s.Screen = func(context.Context, string, string, int, bool) (launch.Screen, error) {
-		screens.Add(1)
-		mu.Lock()
-		defer mu.Unlock()
-		return launch.Screen{Text: text, Format: port.FormatText}, nil
-	}
-	var calls atomic.Int64
-	area := agents.Chrome{From: 1, To: 2}
-	s.chrome = func(view.Rows, string, string) *agents.Chrome {
-		calls.Add(1)
-		c := area
-		return &c
-	}
-	ch := streamQuery(t, s, a.lead, "&want=screen")
-	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "first" || got.Chrome == nil ||
-		*got.Chrome != area {
-		t.Fatalf("first screen %+v, want the text with the rule's area", got)
-	}
-	start := screens.Load()
-	deadline := time.Now().Add(3 * time.Second)
-	for screens.Load() < start+3 && time.Now().Before(deadline) {
-		time.Sleep(s.StreamPoll)
-	}
-	if n := screens.Load(); n < start+3 {
-		t.Fatalf("precondition: the stream read the same screen again: %d reads", n)
-	}
-	if n := calls.Load(); n != 1 {
-		t.Errorf("%d chrome rule calls over %d reads of one text, want 1", n, screens.Load())
-	}
-	mu.Lock()
-	text = "second"
-	mu.Unlock()
-	if got := screenText(t, waitEvent(t, ch, "screen", 3*time.Second)); got.Text != "second" || got.Chrome == nil {
-		t.Errorf("screen after a text change %+v, want the new text with the rule's area", got)
-	}
-	if n := calls.Load(); n != 2 {
-		t.Errorf("%d chrome rule calls after a text change, want 2", n)
 	}
 }

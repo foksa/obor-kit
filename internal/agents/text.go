@@ -5,6 +5,16 @@ import (
 	"strings"
 )
 
+// ScreenRows are a screen text's rows as the page counts them: split at "\n", a "\r" dropped, so row i is the page's
+// row i (a text that ends in "\n" has an empty last row).
+func ScreenRows(text string) []string {
+	rows := strings.Split(text, "\n")
+	for i, r := range rows {
+		rows[i] = strings.ReplaceAll(r, "\r", "")
+	}
+	return rows
+}
+
 // LastLine is text's last non-blank line, trimmed ("" none): a CLI prints a notice before the line that says what
 // failed, or before the list it answered.
 func LastLine(text string) string {
