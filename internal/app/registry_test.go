@@ -789,6 +789,26 @@ func TestIdentQueuedBriefAmbiguousBeforeEffect(t *testing.T) {
 	}
 }
 
+// A relabelled pane is identified by its new label without a serve restart: herdr emits nothing for pane.rename, so
+// the stream delivers the label with the next event it rereads the pane for (a status event with the pane in New),
+// and the app takes it as it takes the rest of the pane.
+func TestIdentRelabelledPane(t *testing.T) {
+	t.Parallel()
+	h, _ := newIdentHarness(t)
+	h.pane("w1:p1").Label, h.pane("w1:p1").Session = "notes", ""
+	h.connect()
+	eqs(t, h.where("pj-l-01"), "unavailable no proof", "before the relabel: the label is notes")
+	relabelled := *h.pane("w1:p1")
+	relabelled.Label = "pj-l-01"
+	eventNow(h.a, port.Event{Kind: port.EventStatus, Pane: "w1:p1", Status: "idle", Agent: "claude", New: relabelled})
+	eqs(t, h.where("pj-l-01"), "identified w1:p1 label", "after the relabel")
+	eqs(t, h.who("w1:p1"), "pj-l-01", "whoIs(w1:p1)")
+	// and a label cleared by the relabel is gone: the event's pane replaces what was known
+	relabelled.Label = ""
+	eventNow(h.a, port.Event{Kind: port.EventStatus, Pane: "w1:p1", Status: "idle", Agent: "claude", New: relabelled})
+	eqs(t, h.who("w1:p1"), "", "whoIs(w1:p1) after --clear")
+}
+
 // labelRig is pj connected with lanes L-01 and L-02 (workers pj-l-01 and pj-l-02) and herdr's session exactly panes(h);
 // before acts on the harness after the panes are in and before the connect takes them (a start row).
 func labelRig(t *testing.T, panes func(h *harness) []port.Pane, before ...func(h *harness)) *harness {
