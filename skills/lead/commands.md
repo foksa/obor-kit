@@ -319,7 +319,7 @@ set` refuses a model the config lacks) puts those models first, then the level's
 - Models: a model name means what the config's `agents.models.<name>` says (`kind` required, `id` passed to the CLI
   verbatim), nothing else: a new model, version or variant is one more entry
   (`"opus-4.6": {"kind": "claude", "id": "claude-opus-4-6"}`), no obor release. A name with no entry is refused
-  everywhere (`Model:`, `--model`, `obor pause --model`, the config), with the entry to paste when obor knows it.
+  everywhere (`Model:`, `--model`, `obor pause --model`, the config).
 - `obor pause --model <name> [--for 3h] "<why>"` — dispatch skips that model (a quota, an outage) and a level's next
   one runs; `obor pause --model <name> --clear` ends it. A redo keeps its own model even while it is paused.
 - Effort: any model named here (`Model:`, `--model`, config `agents.difficulty`, `agents.roles.<role>`) may be `<model>:<effort>`:

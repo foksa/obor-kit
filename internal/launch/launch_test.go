@@ -3042,9 +3042,9 @@ func TestRestartRecordOverLiveSession(t *testing.T) {
 		now := time.Now()
 		path := x.transcript("sid-2")
 		recordSessions(t, x.p.Root,
-			store.Session{Agent: "pj-l-01", ID: "sid-1", Started: now.Add(-time.Hour).Unix()},
-			store.Session{Agent: "pj-l-01", ID: "sid-2", Transcript: path, Started: now.Unix()},
-			store.Session{Agent: "pj-l-02", ID: "sid-3", Started: now.Add(time.Hour).Unix()})
+			store.Session{Agent: "pj-l-01", Kind: "claude", ID: "sid-1", Started: now.Add(-time.Hour).Unix()},
+			store.Session{Agent: "pj-l-01", Kind: "claude", ID: "sid-2", Transcript: path, Started: now.Unix()},
+			store.Session{Agent: "pj-l-02", Kind: "claude", ID: "sid-3", Started: now.Add(time.Hour).Unix()})
 		x.shell("w1:p3", "pj-l-01", "")
 		out, ok := x.restart(launch.Request{Agent: "pj-l-01"})
 		restarted(t, last(out), "pj-l-01", "w1:p3", "sid-2")

@@ -43,7 +43,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
   WARN), `TaskIDOK` /
   `TaskFromBranch` / `TaskBranch`; `edit.go`: `Edit`, the one setup change obor web may make, applied to config.json's bytes
   in their own layout, and `LoadWith` (what it would load as); `models.go`: `Config.Model`, a name resolved from
-  `agents.models` alone, and `UpgradeModels`, the entries `obor setup agents` adds and an unknown-model refusal quotes.
+  `agents.models` alone.
 - `background`: the agents' live processes, the one check of them — the machine's process table
   (`ReadProcs`, `ParseProcs`, `Proc`), a recorded background Bash call matched to the process it started
   (`Match` by command and time; `Live`, the newest call still running in an agent's descendants; `Mine`, an agent's

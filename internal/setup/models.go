@@ -63,27 +63,6 @@ func (s *Setup) initModels() error {
 	return s.load()
 }
 
-// upgradeModels is obor setup agents' config step: the agents.models entries the shared config's levels and roles
-// name without one (config.Config.UpgradeEntries) are added and its former built-in entries with no kind get their
-// former kind (config.Config.KindFills), both in .obor/config.json uncommitted; nothing else is written, and a config
-// with neither is left as it is. The step decides from config.json alone (.obor/local.json left out): a per-machine
-// reference adds no entry to the committed file, and a local entry does not suppress one it needs.
-func (s *Setup) upgradeModels() error {
-	shared, err := config.LoadMain(s.root)
-	if err != nil {
-		return project.Failf("%v", err)
-	}
-	fill, add := shared.KindFills(), shared.UpgradeEntries()
-	if len(fill) == 0 && len(add) == 0 {
-		return nil
-	}
-	if err := s.editConfig(func(doc []byte) (config.Write, error) { return config.MigrateModels(doc, fill, add) },
-		": commit it"); err != nil {
-		return err
-	}
-	return s.load()
-}
-
 // upgradeKindArgs is obor setup agents' kind args step: each seeded kind (config.UpgradeKindArgs) that a model of the
 // shared config names and whose agents.kinds.<kind> has no args key gets the seed (config.Config.KindArgsFills), in
 // .obor/config.json uncommitted. An args key the file has, `[]` too, is left as it is.
@@ -143,30 +122,6 @@ func (s *Setup) seedKindArgs(kinds []string, note ...string) error {
 // fallbackStarter is the starter entry (StarterModels) init adds when no agents.models entry is of the Claude kind: the
 // model a role falls back to then.
 const fallbackStarter = "opus"
-
-// fillModelKinds gives the former built-in entries of .obor/config.json that have no kind their kind
-// (config.Config.KindFills, as `obor setup agents` does) and returns the shared config as it is then: init's role
-// step decides from it.
-func (s *Setup) fillModelKinds() (*config.Config, error) {
-	shared, err := config.LoadMain(s.root)
-	if err != nil {
-		return nil, project.Failf("%v", err)
-	}
-	fill := shared.KindFills()
-	if len(fill) == 0 {
-		return shared, nil
-	}
-	if err := s.editConfig(func(doc []byte) (config.Write, error) { return config.MigrateModels(doc, fill, nil) }); err != nil {
-		return nil, err
-	}
-	if err := s.load(); err != nil {
-		return nil, err
-	}
-	if shared, err = config.LoadMain(s.root); err != nil {
-		return nil, project.Failf("%v", err)
-	}
-	return shared, nil
-}
 
 // fallbackModel is the Claude model the roles fall back to, from shared (.obor/config.json): its first agents.models
 // entry of the kind init requires (agents.Default), in config order. With none, the starter entry fallbackStarter,

@@ -406,33 +406,6 @@ func AddModels(doc []byte, models []NamedModel) (Write, error) {
 	return Write{Doc: doc, Key: "agents.models", Val: "+ " + strings.Join(names, ", ")}, nil
 }
 
-// MigrateModels returns doc with `obor setup agents`' shared migration: each of fills, an entry without a kind, given
-// its kind (its id and every other member kept), then each of add added to agents.models (AddModels); the line names
-// both.
-func MigrateModels(doc []byte, fills, add []NamedModel) (Write, error) {
-	var parts []string
-	var names []string
-	for _, e := range fills {
-		var err error
-		if doc, err = EditJSON(doc, p("agents", "models", e.Name, "kind"), e.Kind); err != nil {
-			return Write{}, err
-		}
-		names = append(names, e.Name)
-	}
-	if len(names) > 0 {
-		parts = append(parts, "kind "+strings.Join(names, ", "))
-	}
-	if len(add) > 0 {
-		w, err := AddModels(doc, add)
-		if err != nil {
-			return Write{}, err
-		}
-		doc = w.Doc
-		parts = append(parts, w.Val)
-	}
-	return Write{Doc: doc, Key: "agents.models", Val: strings.Join(parts, "; ")}, nil
-}
-
 // SetDifficulty returns doc with agents.difficulty = levels.
 func SetDifficulty(doc []byte, levels map[string][]string) (Write, error) {
 	return write("agents.difficulty", doc, p("agents", "difficulty"), levels)
@@ -517,31 +490,6 @@ func PushEntries(doc []byte) []string {
 // SetPushEntries returns doc with rules.may_push = entries.
 func SetPushEntries(doc []byte, entries []string) ([]byte, error) {
 	return EditJSON(doc, pushPath(doc), entries)
-}
-
-// DropKindPlugins returns doc with agents.kinds.<kind>.plugin removed for each of kinds, the kit kinds' redundant
-// plugin lines (`obor setup agents`); a doc with none of them is returned as it is, with an empty Key, and the line
-// names the kinds it dropped. Another kind's plugin line, or a kit kind's replacement, stays.
-func DropKindPlugins(doc []byte, kinds []string) (Write, error) {
-	var dropped []string
-	for _, kind := range kinds {
-		at := p("agents", "kinds", kind, "plugin")
-		raw, err := MemberAt(doc, at)
-		if err != nil {
-			return Write{}, err
-		}
-		if raw == nil {
-			continue
-		}
-		if doc, err = EditJSON(doc, at, nil); err != nil {
-			return Write{}, err
-		}
-		dropped = append(dropped, kind)
-	}
-	if len(dropped) == 0 {
-		return Write{}, nil
-	}
-	return Write{Doc: doc, Key: "agents.kinds", Val: "no plugin line for " + strings.Join(dropped, ", ")}, nil
 }
 
 // SeedKindArgs returns doc with agents.kinds.<kind>.args = UpgradeKindArgs[kind] for each of kinds (the entry's other

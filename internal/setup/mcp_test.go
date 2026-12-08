@@ -154,54 +154,6 @@ func TestSetupAgentsEveryKind(t *testing.T) {
 	}
 }
 
-// obor setup agents adds an agents.models entry (config.UpgradeModels' kind and id) for each such name the levels or
-// roles name without one, in that list's order after the entries the file has, and writes nothing else; a name no
-// entry of that list has, and one nothing names, are not added; a second run writes nothing.
-// Not parallel: the config load registers its plugin kinds (OpenCode's) in the process registry.
-func TestSetupAgentsAddsTheModelsTheConfigNames(t *testing.T) {
-	x := newFx(t)
-	x.env = []string{"XDG_CONFIG_HOME=" + filepath.Join(x.Base, "xdg")}
-	doc := `{"version": 2, "project": {"name": "proj", "agent_prefix": "pj"},
-  "agents": {"roles": {"lead": "opus:high", "integrator": "opus", "reviewer": "terra:xhigh"},
-    "difficulty": {"hard": ["opus:high"], "medium": ["kimi", "sonnet"], "simple": ["mystery", "sonnet:low"]},
-    "models": {"kimi": {"kind": "opencode", "id": "opencode-go/kimi"}},
-    "kinds": {"claude": {"args": []}, "codex": {"args": []}, "opencode": {"args": []}}}}
-`
-	x.Write(".obor/config.json", doc)
-	out := x.ok(t, "agents")
-	has(t, out, "config agents.models = + opus, sonnet, terra (uncommitted: commit it)", "the named models added")
-	cfg, err := config.Load(x.Root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := cfg.ModelNames(); !slices.Equal(got, []string{"kimi", "opus", "sonnet", "terra"}) {
-		t.Errorf("agents.models = %q, want kimi kept, then opus, sonnet, terra (not haiku: nothing names it; not mystery)", got)
-	}
-	for _, name := range []string{"opus", "sonnet", "terra"} {
-		i := slices.IndexFunc(config.UpgradeModels, func(e config.NamedModel) bool { return e.Name == name })
-		if m, ok := cfg.Model(name); i < 0 || !ok || m.Kind != config.UpgradeModels[i].Kind || m.ID != config.UpgradeModels[i].ID {
-			t.Errorf("model %s = %+v, %v; want the upgrade list's kind and id", name, m, ok)
-		}
-	}
-	if err := cfg.CheckModelRef("mystery"); err == nil {
-		t.Error("mystery resolves: the step added a name no upgrade entry has")
-	}
-	var before, after map[string]any
-	if json.Unmarshal([]byte(doc), &before) != nil || json.Unmarshal([]byte(x.Read(".obor/config.json")), &after) != nil {
-		t.Fatalf("the config does not parse:\n%s", x.Read(".obor/config.json"))
-	}
-	delete(before["agents"].(map[string]any), "models")
-	delete(after["agents"].(map[string]any), "models")
-	if !reflect.DeepEqual(before, after) {
-		t.Errorf("setup agents wrote more than agents.models:\n%s", x.Read(".obor/config.json"))
-	}
-
-	written := x.Read(".obor/config.json")
-	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.models") || x.Read(".obor/config.json") != written {
-		t.Errorf("a second run wrote the config:\n%s", out)
-	}
-}
-
 // obor setup agents writes agents.kinds.<kind>.args = the seed (config.UpgradeKindArgs) for a seeded kind with a model
 // and no args key, its entry's other members kept; `"args": []` and existing args stay as they are, a kind with no
 // model gets none, and a second run writes nothing.
@@ -372,57 +324,6 @@ func TestSetupAgentsCachesNoKitKind(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != doc {
 		t.Errorf("config after setup agents:\n%s, %v; want it unchanged", b, err)
-	}
-}
-
-// obor setup agents removes a kit kind's redundant plugin line from .obor/config.json (the line names the kit binary,
-// or a path whose base name is that binary: obor answers the kit kind in process), keeps a kit kind's replacement
-// executable and another kind's plugin line, whose commands it describes as before.
-func TestSetupAgentsDropsKitPlugin(t *testing.T) {
-	x := newFx(t, testkit.Set("agents.kinds.opencode.plugin", "obor-kind-opencode"),
-		testkit.Set("agents.kinds.pi", map[string]any{"plugin": "bin/obor-kind-pi"}),
-		testkit.Set("agents.kinds.agy", map[string]any{"plugin": "tools/my-agy"}),
-		testkit.Set("agents.kinds.mine", map[string]any{"plugin": "obor-kind-mine"}))
-	script := func(name string) string {
-		return "#!/bin/sh\ncat >/dev/null\ncase $1 in\n" +
-			"describe) echo '{\"version\":1,\"name\":\"" + name + "\",\"status\":\"terminal\"}';;\n" +
-			"install) echo '{\"version\":1,\"mcp\":{\"where\":\"start\"}}';;\nesac\n"
-	}
-	for path, name := range map[string]string{
-		filepath.Join(x.Root, "tools", "my-agy"): "agy",
-		filepath.Join(x.Root, "obor-kind-mine"):  "mine",
-	} {
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(path, []byte(script(name)), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out := x.ok(t, "agents")
-	has(t, out, "config agents.kinds = no plugin line for opencode, pi (uncommitted: commit it)", "the lines dropped")
-	var doc struct {
-		Agents struct {
-			Kinds map[string]struct {
-				Plugin string `json:"plugin"`
-			} `json:"kinds"`
-		} `json:"agents"`
-	}
-	if err := json.Unmarshal([]byte(x.Read(".obor/config.json")), &doc); err != nil {
-		t.Fatalf("the config: %v\n%s", err, x.Read(".obor/config.json"))
-	}
-	for _, kind := range []string{"opencode", "pi"} {
-		if doc.Agents.Kinds[kind].Plugin != "" {
-			t.Errorf("agents.kinds.%s still has its plugin line:\n%s", kind, x.Read(".obor/config.json"))
-		}
-	}
-	for kind, plugin := range map[string]string{"agy": "tools/my-agy", "mine": "obor-kind-mine"} {
-		if got := doc.Agents.Kinds[kind].Plugin; got != plugin {
-			t.Errorf("agents.kinds.%s.plugin = %q, want %q kept", kind, got, plugin)
-		}
-	}
-	if out := x.ok(t, "agents"); strings.Contains(out, "config agents.kinds") {
-		t.Errorf("a second run dropped a line again:\n%s", out)
 	}
 }
 

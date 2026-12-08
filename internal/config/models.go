@@ -27,47 +27,6 @@ func (e NamedModel) Member() string {
 	return fmt.Sprintf("%s: {\"kind\": %s, \"id\": %s}", Compact(e.Name), Compact(e.Kind), Compact(e.ID))
 }
 
-// UpgradeModels are the entries `obor setup agents` adds for a name the config's levels or roles name without an
-// agents.models entry (UpgradeEntries), the kind it gives an existing entry with no kind (KindFills), and the entry an
-// unknown-model refusal quotes ready to paste (UnknownModel). No name resolves from it. The list is frozen: it holds
-// the former built-in models as they were, and a starter model's bump (internal/setup's StarterModels) leaves it.
-var UpgradeModels = []NamedModel{
-	{"opus", "claude", "opus"},
-	{"sonnet", "claude", "sonnet"},
-	{"haiku", "claude", "haiku"},
-	{"fable", "claude", "fable"},
-	{"deepseek", "opencode", "opencode-go/deepseek-v4.1-flash"},
-	{"terra", "codex", "gpt-6.1-terra"},
-	{"sol", "codex", "gpt-6.1-sol"},
-	{"luna", "codex", "gpt-6-luna"},
-}
-
-// UpgradeEntries are the UpgradeModels the config's levels or roles name (UsedModels) that agents.models lacks, in
-// UpgradeModels' order: what `obor setup agents` adds.
-func (c *Config) UpgradeEntries() []NamedModel {
-	used := c.UsedModels()
-	var out []NamedModel
-	for _, e := range UpgradeModels {
-		if _, has := c.Data.Agents.Models.M[e.Name]; !has && slices.Contains(used, e.Name) {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
-// KindFills are the UpgradeModels entries an existing agents.models entry has without a kind, in UpgradeModels' order:
-// what `obor setup agents` gives its former kind, its id and every other member kept. c is the shared config
-// (LoadMain): only the entries .obor/config.json has are filled, and an explicit kind is left as it is.
-func (c *Config) KindFills() []NamedModel {
-	var out []NamedModel
-	for _, e := range UpgradeModels {
-		if m, ok := c.Data.Agents.Models.M[e.Name]; ok && m.Kind == "" {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // SeedFlag is one policy flag of a seeded kind's args (UpgradeKindArgs): Value is the flag and its value as the seed
 // writes them, Flags the spellings that set it in a project's args list, ConfigKey the -c key an args list sets instead
 // (Codex's sandbox_mode, approval_policy, check_for_update_on_startup), and FileKey the key of the CLI's project config
@@ -303,27 +262,18 @@ type KindEntry struct {
 func (c *Config) KindEntry(name string) KindEntry { return c.Data.Agents.Kinds.M[name] }
 
 // KitKinds are the plugin kinds the kit links into itself, by name: the name of the kit binary each is answered under
-// in process (plugin.Local). A kit kind needs no agents.kinds.<name>.plugin line: with none, or one naming that binary
-// (or a path ending in it), obor answers it in process. Such a line is redundant (RedundantKitPlugin): config validate
-// warns of it and `obor setup agents` removes it. Any other path replaces the kit kind and runs as any plugin kind.
+// in process (plugin.Local). A kit kind needs no agents.kinds.<name>.plugin line: with none, obor answers it in
+// process. A plugin line for a kit kind's name replaces the kit kind and runs as any plugin kind.
 var KitKinds = map[string]string{"agy": "obor-kind-agy", "claude": "obor-kind-claude", "codex": "obor-kind-codex",
 	"opencode": "obor-kind-opencode", "pi": "obor-kind-pi"}
 
-// RedundantKitPlugin is whether plugin is name's redundant line: the name of the kit binary a kit kind is answered
-// under (KitKinds[name]), or a path whose base name is that. obor answers such a line's kind in process; config
-// validate warns of it and `obor setup agents` removes it. Another path is a replacement and is kept.
-func RedundantKitPlugin(name, plugin string) bool {
-	bin, kit := KitKinds[name]
-	return kit && plugin != "" && (plugin == bin || filepath.Base(plugin) == bin)
-}
-
 // KindCommand is agents.kinds.<name>.plugin as the command obor runs ("": name is no plugin kind of this config): a
-// kit kind with no plugin, or a redundant one (its kit binary's name or a path ending in it), is that binary's name
-// as it is (KitKinds: obor answers it in process), any other relative path relative to the project root.
+// kit kind with no plugin is that binary's name as it is (KitKinds: obor answers it in process), any other plugin
+// path relative to the project root.
 func (c *Config) KindCommand(name string) string {
 	cmd := c.Data.Agents.Kinds.M[name].Plugin
 	switch {
-	case cmd == "" || RedundantKitPlugin(name, cmd):
+	case cmd == "":
 		return KitKinds[name]
 	case filepath.IsAbs(cmd):
 		return cmd
@@ -455,8 +405,7 @@ func (c *Config) Model(name string) (Model, bool) {
 func (c *Config) ModelNames() []string { return slices.Clone(c.Data.Agents.Models.Keys) }
 
 // UnknownModel is why name resolves to no model (Config.Model): agents.models has no such entry — the message lists
-// the names it has and, for a name of UpgradeModels, carries that entry ready to paste and names `obor setup agents`,
-// which adds it — or its entry names no kind.
+// the names it has — or its entry names no kind.
 func (c *Config) UnknownModel(name string) error {
 	if e, ok := c.Data.Agents.Models.M[name]; ok && e.Kind == "" {
 		return fmt.Errorf("%s names no kind: set agents.models%s.kind (%s)", Compact(name), key(name),
@@ -466,12 +415,7 @@ func (c *Config) UnknownModel(name string) error {
 	if names == "" {
 		names = "none"
 	}
-	err := fmt.Errorf("%s is not a model (agents.models: %s)", Compact(name), names)
-	if i := slices.IndexFunc(UpgradeModels, func(e NamedModel) bool { return e.Name == name }); i >= 0 {
-		err = fmt.Errorf("%v: add it to agents.models in .obor/config.json: %s (obor setup agents adds every former built-in name the config uses)",
-			err, UpgradeModels[i].Member())
-	}
-	return err
+	return fmt.Errorf("%s is not a model (agents.models: %s)", Compact(name), names)
 }
 
 // ModelDetail is ref as a table shows it after its name: " (<kind> <model id>, effort <effort>)", the model id left
