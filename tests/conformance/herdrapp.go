@@ -2,7 +2,7 @@
 
 // herdrappStatic is the herdr-app window's static tier: the installed app's `herdr-app commands` against obor's
 // committed copy (herdrapptest/testdata), and its version against the oldest obor drives. Both are non-gating facts: a
-// drift is a WARN, because the nightly runs this tier as its conformance line (merge.nightly_commands).
+// drift is a WARN, because the nightly runs this tier as its conformance line (nightly.also_run).
 package main
 
 import (

@@ -37,7 +37,7 @@ type Loop struct {
 	// reads this value; a config that does not load builds no Loop.
 	Cfg *config.Config
 	// Workflow is the project's git workflow (port.Workflow: the merge slot, the lanes, the target, the
-	// review's git; workflow.kind picks it at serve start). Nil: a Loop without one (tests): nothing
+	// review's git; merge.workflow picks it at serve start). Nil: a Loop without one (tests): nothing
 	// is gated, published, dispatched or reviewed.
 	Workflow port.Workflow
 	Agents   port.Launcher
@@ -62,7 +62,7 @@ type Loop struct {
 	// Without Workflow and Specs the app dispatches nothing (dispatch.go).
 	Specs Specs
 	Kit   string
-	// Nightly is the project's nightly full check (merge.nightly_at; off is At ""; nil: a Loop without
+	// Nightly is the project's nightly full check (nightly.at; off is At ""; nil: a Loop without
 	// one, tests).
 	Nightly *Nightly
 	// Disk is the project volume's free space (nil: not watched).

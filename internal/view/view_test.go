@@ -103,7 +103,7 @@ func TestQueueMerge(t *testing.T) {
 }
 
 // the nightly check's next run is today's time when it is still ahead, else tomorrow's; none without
-// merge.nightly_at.
+// nightly.at.
 func TestNightlyNext(t *testing.T) {
 	now := time.Date(2026, 11, 1, 14, 0, 0, 0, time.Local)
 	if n := nightly("03:00", now); n == nil || n.At != "03:00" ||

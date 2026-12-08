@@ -89,7 +89,7 @@ type OutboxItem struct {
 	Held      string `json:"held,omitempty"`
 }
 
-// Nightly is the configured nightly check (merge.nightly_at): its local time and its next run (epoch seconds).
+// Nightly is the configured nightly check (nightly.at): its local time and its next run (epoch seconds).
 type Nightly struct {
 	At   string `json:"at"`
 	Next int64  `json:"next"`
@@ -98,7 +98,7 @@ type Nightly struct {
 // queue is v's queue at now: from serve's tasks (in its merge loop's order), its scheduler's state, review request,
 // lines and briefs (ps), the specs stored (their set time) and the tasks the store saw dispatched (a spec of neither is
 // never dispatched; one serve lists is its task, a spec dropped before any dispatch among them) and
-// merge.nightly_at. Without serve's status for this project (v.Serve.Project) a stored spec is not listed at all
+// nightly.at. Without serve's status for this project (v.Serve.Project) a stored spec is not listed at all
 // serve's task status alone knows a spec-only drop, so the view cannot tell a dropped spec from one never
 // dispatched, and lists neither rather than a drop that did not happen.
 func queue(v *Project, ps wire.ProjectStatus, nightlyAt string, specs map[string]store.SpecRow,

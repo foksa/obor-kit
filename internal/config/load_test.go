@@ -21,7 +21,7 @@ func TestOverlayMatchesJq(t *testing.T) {
 	for _, tc := range []struct{ name, path, want string }{
 		{"a sibling of a null key is kept", ".checks.output.summary", `"T"`},
 		{"null heavy clears it", ".merge.check", `{"cmd":"x","timeout":5}`},
-		{"null slots.max clears it", ".checks.heavy_at_once", ``},
+		{"null checks.heavy_at_once clears it", ".checks.heavy_at_once", ``},
 		{"its sibling is kept", ".checks.slot_dir", `"/s"`},
 		{"null job_note clears it", ".agents.kinds.claude.job_note", ``},
 		{"a list is replaced", ".agents.kinds.claude.args", `["c"]`},

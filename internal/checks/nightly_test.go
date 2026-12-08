@@ -61,7 +61,7 @@ func (k *fk) stepsScrub(scrub func()) Result {
 }
 
 // the scrub between the gating checks and the rest resets the worktree with `clean -fdq`, which takes the lane links
-// with the command artifacts: the nightly links them again before the commands after it (merge.nightly_commands).
+// with the command artifacts: the nightly links them again before the commands after it (nightly.also_run).
 func TestNightlyStepsRelinksAfterScrub(t *testing.T) {
 	t.Parallel()
 	x := newFk(t, testkit.Set("lanes.links", []any{"local.env"}), nightly("sees"),
@@ -212,7 +212,7 @@ func TestNightlySteps(t *testing.T) {
 			x.eq(x.Read(filepath.Join(x.Base, "ran")), "check merge\ncheck_milestone merge\n", "non-blocking: both ran, under the merge slot")
 			out := x.out.String()
 			x.contains(out, "--- check (rc 1)\nExpected: 4\n", "check details")
-			x.lacks(out, "Received", "only fail_grep lines")
+			x.lacks(out, "Received", "only checks.output.failure lines")
 			x.contains(out, "--- check_milestone (rc 5)\n6\n7\n", "check_milestone: its last 15 lines")
 			x.lacks(out, "\n5\n", "check_milestone: not more")
 			x.contains(x.Read(logs+"check.log"), "Received", "full log kept")
@@ -359,7 +359,7 @@ func TestNightlyStepsRetest(t *testing.T) {
 	})
 }
 
-// merge.nightly_commands runs after the gating checks and the backup, in order, each non-gating: one report
+// nightly.also_run runs after the gating checks and the backup, in order, each non-gating: one report
 // line, never RED; a nonzero exit is a WARN line.
 func TestNightlyStepsCommands(t *testing.T) {
 	t.Parallel()

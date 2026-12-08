@@ -154,7 +154,7 @@ func TestNightlyNotificationsKeepRunCursor(t *testing.T) {
 			p := r.proj("pj")
 			now := r.a.opt.Now().Local()
 			if now.Hour() < 2 {
-				t.Fatalf("precondition: the rig's clock %v is before merge.nightly_at 02:00", now)
+				t.Fatalf("precondition: the rig's clock %v is before nightly.at 02:00", now)
 			}
 			day := event.StepNightly + "." + now.Format("2006-01-02")
 			c.build(t, r, p, day)

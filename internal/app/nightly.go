@@ -11,12 +11,12 @@ import (
 	"obor/internal/config"
 )
 
-// The nightly full check (docs/state-model.md row 45): merge.nightly_at is its switch, the lead's
+// The nightly full check (docs/state-model.md row 45): nightly.at is its switch, the lead's
 // (obor nightly on HH:MM | off, through config_set): set, the merge loop runs what obor nightly runs every night at or
 // after that time, in its own worktree (not the scratch), while no gate or publish runs. Off stops new runs, not
 // settling: every pass settles a result's missing needs-you and a hand GREEN, on or off. Nothing else decides whether
 // it runs (the nightly runs more than the merge gate: check_milestone, the store backup, then
-// merge.nightly_commands, each non-gating). The Loop is built each pass from the config as it is,
+// nightly.also_run, each non-gating). The Loop is built each pass from the config as it is,
 // so a switch counts from the next pass; a run in progress is not stopped by off. Its intent/result is the day's key
 // nightly.<YYYY-MM-DD> (G): a restart runs a pending one again, a day with a result runs none. A RED one is the
 // project's needs-you{full-check RED <sha7>} until a GREEN one ends it, or the lead's or the owner's obor resume
@@ -31,7 +31,7 @@ const nightlyRetry = 10 * time.Minute
 // redPrefix starts the reason of a RED nightly's needs-you.
 const redPrefix = "full-check RED "
 
-// Nightly is a project's nightly full check (merge.nightly_at); a merge loop's project always has one. Off is At "":
+// Nightly is a project's nightly full check (nightly.at); a merge loop's project always has one. Off is At "":
 // no new run, but the pass still settles one.
 type Nightly struct {
 	At  string                                        // "HH:MM", local time: it runs every night at or after it; "": off

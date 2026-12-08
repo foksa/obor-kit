@@ -23,7 +23,7 @@ import (
 // merge.retest inside the slot it holds; green then is the step's green and its line names the rerun.
 // It then backs up the project's database (wire.Backup), sweeps.obor (project.Sweep: each removal it could not
 // make is one detail line, never RED; its backup step only after a backup with a nonempty reply) and runs
-// merge.nightly_commands in order (each a
+// nightly.also_run in order (each a
 // commands.<name>, non-gating — one report line, never RED; a nonzero exit a WARN line). Writes each step's outcome
 // to .obor/state/full-check.json beside the previous check's (ReadFullChecks: serve's nightly reads it), and the
 // summary derived from them to .obor/state/last-full-check "<sha> <epoch> GREEN|RED <summary>" (obor status reads
@@ -59,7 +59,7 @@ func (s *session) nightly() *Result {
 	return s.steps(sha, func() { s.reset(sha) })
 }
 
-// steps runs the nightly's commands in s.dir (the checks, the backup, the sweep, merge.nightly_commands), writes
+// steps runs the nightly's commands in s.dir (the checks, the backup, the sweep, nightly.also_run), writes
 // full-check.json and last-full-check for sha and returns the result line. It reads no git itself: scrub is what puts the worktree back
 // at sha between the gating checks and the rest, "no command artifacts left behind" (nil: nothing to scrub), so a
 // test runs it on a plain dir. That reset's `clean -fdq` takes the lane links with the artifacts, so the nightly
@@ -69,7 +69,7 @@ func (s *session) steps(sha string, scrub func()) *Result {
 	var details, evidence []string
 	gatingFailed := false
 	// step runs commands.<name>; retest is whether a red's failing tests are rerun once (the nightly's check and
-	// check_milestone, as a lane test does; lane_setup and merge.nightly_commands never are).
+	// check_milestone, as a lane test does; lane_setup and nightly.also_run never are).
 	step := func(name string, retest bool) *Result {
 		var o output
 		var ok bool
@@ -141,7 +141,7 @@ func (s *session) steps(sha string, scrub func()) *Result {
 	if o, ok := pruneStep(ctx, sock, s.Cfg.Root); ok {
 		outcomes = append(outcomes, o)
 	}
-	// merge.nightly_commands: after the gating checks and the backup, in order, each non-gating.
+	// nightly.also_run: after the gating checks and the backup, in order, each non-gating.
 	for _, name := range s.Cfg.MergeNightlyCommands() {
 		o, ok, h := s.run(name)
 		if h != nil {
@@ -175,7 +175,7 @@ func (s *session) steps(sha string, scrub func()) *Result {
 		strings.Join(evidence, " | "))
 }
 
-// nonGatingOutcome is a merge.nightly_commands command's outcome: its own report (nonGatingReport) and the fail count
+// nonGatingOutcome is a nightly.also_run command's outcome: its own report (nonGatingReport) and the fail count
 // in it; failed when it exited nonzero or reported failures. A zero-exit run that reports failures keeps its full
 // output in its log, as a failed one does (the runner removed it: it passed).
 func (s *session) nonGatingOutcome(name string, o output) StepOutcome {
@@ -189,7 +189,7 @@ func (s *session) nonGatingOutcome(name string, o output) StepOutcome {
 	return out
 }
 
-// nonGatingReport is a merge.nightly_commands command's own summary: its last line that starts "<name>: " (prefix
+// nonGatingReport is a nightly.also_run command's own summary: its last line that starts "<name>: " (prefix
 // stripped), so a wrapper's trailer never stands in for it — make appends `make: *** [check-race] Error 1` to a failed
 // recipe; with no such line, the command's last non-blank line is. A command that printed no line at all is rc=<rc>.
 func nonGatingReport(name string, rc int, text string) string {
@@ -205,7 +205,7 @@ func nonGatingReport(name string, rc int, text string) string {
 	return "rc=" + strconv.Itoa(rc)
 }
 
-// nonGatingLine is a merge.nightly_commands command's part of the summary: its report, a nonzero exit a WARN line,
+// nonGatingLine is a nightly.also_run command's part of the summary: its report, a nonzero exit a WARN line,
 // never RED.
 func nonGatingLine(name string, rc int, report string) string {
 	if rc != 0 { // a warning line, never RED

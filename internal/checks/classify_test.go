@@ -13,7 +13,7 @@ import (
 )
 
 // the fixture: classes ui (checks), core (full), tools (checks), notes (no checks), guard
-// check_imports, default merge.neutral (docs/**).
+// check_imports, default merge.by_path.no_check (docs/**).
 func classes(t *testing.T, edit string) config.ByPath {
 	t.Helper()
 	m := config.ByPath{Guard: "check_imports"}
@@ -97,7 +97,7 @@ func TestClassify(t *testing.T) {
 		}
 	}
 	// a forced or no-guard full records its reason and still scans the files, so it carries every
-	// class it matched (their with_full checks run) and a later unmatched file does not replace the reason.
+	// class it matched (their also_on_full checks run) and a later unmatched file does not replace the reason.
 	for _, c := range []struct {
 		name   string
 		edit   func(*config.ByPath)
@@ -136,7 +136,7 @@ func TestClassify(t *testing.T) {
 	}
 }
 
-// counts: each top-level alternative of merge.summary_regex, summed over the parts of a chained command (axis: a RED
+// counts: each top-level alternative of checks.output.summary, summed over the parts of a chained command (axis: a RED
 // with only the last part's '3290 pass, 1 fail' hid the others).
 func TestCounts(t *testing.T) {
 	t.Parallel()
@@ -155,7 +155,7 @@ func TestCounts(t *testing.T) {
 	}
 }
 
-// obor-kit's own merge.classes: docs-only merges are
+// obor-kit's own merge.by_path.rules: docs-only merges are
 // partial neutral (guard only); Go-only merges partial go and run check_affected (the same heavy gate on the affected
 // packages); skills/, templates/, hooks/, .claude-plugin/, README.md, bin/obor, githooks/ and
 // opencode/ partial readers and run check_affected (tools/affected adds the packages that read them); web/src/ and the committed internal/web/dist partial web and run check_web; the kit's release tooling
@@ -244,7 +244,7 @@ func TestOborKitConfig(t *testing.T) {
 			t.Errorf("%s beside Go files: %s (want a full merge)", f, c.Mode())
 		}
 	}
-	// A full merge keeps the classes it matched, and release and web mark themselves with_full: the kit's own
+	// A full merge keeps the classes it matched, and release and web mark themselves also_on_full: the kit's own
 	// release or web files still run their checks beside an unmatched one; go's do not.
 	for _, c := range []struct{ files, name, checks string }{
 		{"Makefile go.mod", "release", "check_release"},
@@ -261,7 +261,7 @@ func TestOborKitConfig(t *testing.T) {
 			t.Errorf("%v: full names %q, want %q", files, n, c.name)
 		}
 		if cs := withFullChecks(m, c.name); strings.Join(cs, " ") != c.checks {
-			t.Errorf("%v: with_full checks %q, want %q", files, cs, c.checks)
+			t.Errorf("%v: also_on_full checks %q, want %q", files, cs, c.checks)
 		}
 	}
 }

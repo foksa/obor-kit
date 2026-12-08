@@ -14,7 +14,7 @@ import (
 )
 
 // after_merge runs only per publish in the main checkout, so the kit's own
-// commands.after_merge.cmd — plain `make build` — is run as written (bash -c, as internal/run does) and must
+// merge.after.cmd — plain `make build` — is run as written (bash -c, as internal/run does) and must
 // leave the binary serve follows in this checkout's dist/obor.
 
 // outKit makes dir a kit copy for `make build`: the tree's Makefile, VERSION 1.2.3 and a fake go at dir/bin/go that
@@ -103,7 +103,7 @@ func afterMergeCmd(t *testing.T) string {
 	return cmd
 }
 
-// runAfterMerge runs the kit's commands.after_merge.cmd in dir (the main checkout the merge landed in) with dir's fake
+// runAfterMerge runs the kit's merge.after.cmd in dir (the main checkout the merge landed in) with dir's fake
 // go first on PATH; it returns the output.
 func runAfterMerge(t *testing.T, dir string) string {
 	t.Helper()
@@ -112,7 +112,7 @@ func runAfterMerge(t *testing.T, dir string) string {
 	cmd.Dir, cmd.Env = dir, env
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Fatalf("commands.after_merge in %s: %v\n%s", dir, err, out)
+		t.Fatalf("merge.after in %s: %v\n%s", dir, err, out)
 	}
 	return string(out)
 }

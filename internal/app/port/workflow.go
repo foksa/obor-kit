@@ -4,7 +4,7 @@ import "context"
 
 // Workflow is the project's git workflow behind one interface (docs/plan/architecture-target.md §3): how a
 // task's work becomes a candidate, is tested and published onto the target, the lanes it runs in, the target a
-// dispatch reads, and the git of a review's start and close. Config workflow.kind selects the
+// dispatch reads, and the git of a review's start and close. Config merge.workflow selects the
 // implementation at serve start; scratch-ff (internal/checks' ScratchFF, the default) is the one today.
 //
 // The plan's steps by today's names: Submit; Candidate is Scratch.Gate (and Resolved, the integrator's merge); Test;

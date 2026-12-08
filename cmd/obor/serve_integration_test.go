@@ -175,7 +175,7 @@ func TestServeToleratesUnknownConfigKey(t *testing.T) {
 	}
 }
 
-// serve's merge loop (mergeLoop, built on every pass) has its nightly from merge.nightly_at as the config is
+// serve's merge loop (mergeLoop, built on every pass) has its nightly from nightly.at as the config is
 // now: on and off, committed by serve's config writer (config_set's), count from the next build, no restart.
 func TestMergeLoopNightlyFollowsTheConfig(t *testing.T) {
 	t.Parallel()
@@ -218,12 +218,12 @@ func TestMergeLoopNightlyFollowsTheConfig(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := l.Config.Commit(context.Background(), ch.Doc, "config: merge.nightly_at"); err != nil {
+		if _, err := l.Config.Commit(context.Background(), ch.Doc, "config: nightly.at"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got := at(); got != "off" {
-		t.Fatalf("precondition: merge.nightly_at unset: nightly %s, want off", got)
+		t.Fatalf("precondition: nightly.at unset: nightly %s, want off", got)
 	}
 	set(`"03:00"`)
 	if got := at(); got != "03:00" {

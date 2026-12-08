@@ -25,9 +25,9 @@ func flakeOptions(failGrep string, pair ...string) *Options {
 	return &Options{Cfg: cfg}
 }
 
-// the flake log's names and the retest's tests and packages come from merge.flake_regex, not from patterns in
-// the code: obor-kit's Go pair names the same, a project's own pair reads its lines, and a
-// project with no pair parses nothing, with no error.
+// the flake log's names and the retest's tests and packages come from checks.output.failed_test and
+// failed_package, not from patterns in the code: obor-kit's Go pair names the same, a project's own pair reads its
+// lines, and a project with no pair parses nothing, with no error.
 func TestFlakeParse(t *testing.T) {
 	t.Parallel()
 	goPair := []string{goTestLine, goPkgLine}
@@ -69,7 +69,7 @@ func TestFlakeParse(t *testing.T) {
 			out:   "ERROR tests/test_db.py - ImportError\nFAILED tests/test_api.py::test_login - assert 1 == 2\n",
 			names: "tests/test_db.py tests/test_api.py::test_login", tests: "tests/test_api.py::test_login",
 			pkgs: "tests/test_db.py"},
-		{name: "no merge.flake_regex: nothing, no error",
+		{name: "no checks.output.failed_test or failed_package: nothing, no error",
 			grep: goFailGrep,
 			out:  "--- FAIL: TestA (0.01s)\nFAIL example.com/a 0.03s\n", names: "", tests: "", pkgs: ""},
 	} {
@@ -89,7 +89,7 @@ func TestFlakeParse(t *testing.T) {
 	}
 }
 
-// commands.retest's {tests} is the failing tests joined by merge.retest_join, in the run's order; a template
+// commands.retest's {tests} is the failing tests joined by merge.retest.join, in the run's order; a template
 // with no placeholder is its own command.
 func TestRetestCommand(t *testing.T) {
 	t.Parallel()

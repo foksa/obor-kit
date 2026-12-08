@@ -1048,7 +1048,7 @@ func TestStatusServeDown(t *testing.T) {
 		`^L-01 +- +task/T-01 +working +12m +\(T-01\)  agent: pj-l-01$`,
 		`^L-02 +- +task/T-02 +working +[0-9]+s +\(T-02\)  agent: pj-l-02$`,
 		`^L-03 +oc +task/T-03 +working +- +\(T-03\)  warning: no-plugin  agent: pj-l-03$`,
-		`^nightly: off \(obor nightly on HH:MM\)$`, // merge.nightly_at unset
+		`^nightly: off \(obor nightly on HH:MM\)$`, // nightly.at unset
 		`^full check: none yet$`}
 	if len(lines) != len(want) {
 		t.Fatalf("%d lines, want %d:\n%s", len(lines), len(want), text)

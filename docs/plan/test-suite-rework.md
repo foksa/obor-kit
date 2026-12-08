@@ -61,7 +61,7 @@ Risks, most likely first:
    internal/app/port/effects.go:249-277 comments; internal/checks keeps a scenario table whose names match the fake's
    scripted cases (T-G).
 3. **Load stays the multiplier.** A 30 s suite is 90 s at load 50; the plan makes the suite wait-bound rather than
-   process-bound, which is exactly what survives load, but it does not control load. `slots.max` stays the owner's
+   process-bound, which is exactly what survives load, but it does not control load. `checks.heavy_at_once` stays the owner's
    knob. The budget check (T-J) runs in the nightly at a quiet machine so its numbers are comparable.
 4. **The lane step stops compiling.** T-A makes the lane run `go test` only. The slot compiled the same commit C
    seconds earlier (`check-compile`, Makefile:108-111) and `go test` type-checks its packages and runs vet's test
@@ -158,7 +158,7 @@ parallel lanes with each other (disjoint files, independent lane tests).
 |---|---|---|---|---|
 | **T-A** lane tests only | simple | `check-affected` (the lane's `commands.check_affected`) runs `go test -short -count=1 -p $CHECK_CPUS <pkgs>` and nothing else: no `GO_GATE`, no `make deadcode` (the slot's `check-compile` did both on C; `check`, the promotion's, keeps them); `GO_CACHE` selection stays. `check-readers`/`check-web` the same. | Makefile:88-107, 149-167; `.obor/config.json` `commands.check_affected` (timeout 1200 → 900) | lane step −60..−150 s (estimate; the slot's same steps are 30 s median at `-p 4`) |
 | **T-B** changed packages only | medium (written: `keep/T-991`, rebase) | the lane's set is the changed packages; importers run at the promotion | internal/affected, Makefile, docs | median set 6 → 1-2 packages: a one-package task's lane step = that package's `-short` time (internal/app 300-520 s today) |
-| **T-C** release and upgrade out of the suite | simple | `//go:build release` on tests/release; `check-release`, `scripts/release` and the nightly pass `-tags release`; `deadcode` gets `-tags conformance,release`; remove T-991's `TEST_TIMEOUT ?= 20m` and its `-timeout` flags (Go's 10-min default again); delete `TestUpgradeV0230ToV0231` and `TestUpgradeBrokenBuild` (tests/upgrade/upgrade_test.go:140-200) and the `offline()` helper if unused | tests/release/*_test.go (tag line), tests/upgrade/upgrade_test.go, Makefile:169-189, `.obor/config.json` `merge.nightly_commands` (+`check_release`) | promotion −165..−250 s CPU (−544 test-s), tests/upgrade 74 s → ~0; no full-class lane can time out on tests/release |
+| **T-C** release and upgrade out of the suite | simple | `//go:build release` on tests/release; `check-release`, `scripts/release` and the nightly pass `-tags release`; `deadcode` gets `-tags conformance,release`; remove T-991's `TEST_TIMEOUT ?= 20m` and its `-timeout` flags (Go's 10-min default again); delete `TestUpgradeV0230ToV0231` and `TestUpgradeBrokenBuild` (tests/upgrade/upgrade_test.go:140-200) and the `offline()` helper if unused | tests/release/*_test.go (tag line), tests/upgrade/upgrade_test.go, Makefile:169-189, `.obor/config.json` `nightly.also_run` (+`check_release`) | promotion −165..−250 s CPU (−544 test-s), tests/upgrade 74 s → ~0; no full-class lane can time out on tests/release |
 | **T-D** shim watchdog knob | simple | bin/obor `has_hook` reads `OBOR_HOOK_TIMEOUT` (default 2) for its `sleep`; the five hang/stale tests set 0.3; `hang` const 30 s → 3 s (shim_test.go:68) | bin/obor:105-120, cmd/obor/shim_test.go, shim_hashook_test.go, plugin_wiring_test.go | cmd/obor −15 s per run; the hang family's flake rows go |
 
 Phase 0 result (estimate): lane step median 597 s → 250-400 s for a typical task (internal/app's own time is the
@@ -188,7 +188,7 @@ full-class lane run (`-short`, 2 cores) ≈ 3-4 min.
 
 | Task | Difficulty | What | Files | Leaves |
 |---|---|---|---|---|
-| **T-J** the budget check | medium | `tests/budget.json` (per package: `short_s`, `full_s`, `git_procs`, `slow`), seeded from the phase-2 nightly numbers ×1.5; `make check-budget`: a counting `git` wrapper first on `PATH`, `go test -json -count=1 ./...` (full) and `-short` runs, compares, prints one `FAIL budget: <pkg> <metric> <got> > <max>` per breach and `budget OK: N packages`; `commands.check_budget` in `merge.nightly_commands`; a top-level test ≥ 1 s without `Slow`, or `Slow` without a comment, is a breach | Makefile, `tests/budget.json`, `cmd/obor` (a small `obor budget` reader is not needed: a shell loop over `go test -json` with `jq` is enough, or a Go test helper under tests/budget behind a tag), `.obor/config.json` | the nightly says when the suite regrows, by package and metric, before the lane pays for it |
+| **T-J** the budget check | medium | `tests/budget.json` (per package: `short_s`, `full_s`, `git_procs`, `slow`), seeded from the phase-2 nightly numbers ×1.5; `make check-budget`: a counting `git` wrapper first on `PATH`, `go test -json -count=1 ./...` (full) and `-short` runs, compares, prints one `FAIL budget: <pkg> <metric> <got> > <max>` per breach and `budget OK: N packages`; `commands.check_budget` in `nightly.also_run`; a top-level test ≥ 1 s without `Slow`, or `Slow` without a comment, is a breach | Makefile, `tests/budget.json`, `cmd/obor` (a small `obor budget` reader is not needed: a shell loop over `go test -json` with `jq` is enough, or a Go test helper under tests/budget behind a tag), `.obor/config.json` | the nightly says when the suite regrows, by package and metric, before the lane pays for it |
 | **T-K** the rules | simple (lead) | AGENTS.md "Tests" gets §3's four lines; docs/design.md:536-572 rewritten to §2's table; `templates/task-spec.md` gets the `Tests:` report line and the "which tests go" question; the integrator's role text gets the accept check (rule 1) | AGENTS.md, docs/design.md, templates/task-spec.md, templates/agents/integrator.md, docs/agents/integrator.md | — |
 | **T-L** the `affected_full` decision | simple | with the suite at phase-2 size, a change to `internal/testkit/**`, `internal/herdr/herdrtest/**` or `Makefile` runs the whole `-short` suite in the lane (today's behaviour, now 3-4 min) and the promotion runs the full tier; `.obor/config.json`'s `affected_full` globs stay. Decision for the owner: alternatively the lane runs only testkit's own tests and the window closes at the promotion. Default: keep the full `-short` run. | docs only, or `.obor/config.json` | no 20-min lane |
 
@@ -218,7 +218,7 @@ BACKLOG.md "Handoff" and the owner decides.
 
 ## 6. What this plan does not do
 
-- It does not touch `slots.lane_cpus` (2), `slots.max` (4) or the promotion weight: the owner's load decisions stand;
+- It does not touch `slots.lane_cpus` (2), `checks.heavy_at_once` (4) or the promotion weight: the owner's load decisions stand;
   the suite is made to fit them.
 - It does not prune by coverage. Every deletion names the mechanism that went (release/upgrade binaries, the third
   scenario layer, real git under the state machine) or the test that holds the behaviour elsewhere.

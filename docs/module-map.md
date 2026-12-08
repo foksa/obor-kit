@@ -367,7 +367,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
   flakes, and the lane table (`LaneTable`: worktree facts for `obor status` and `app.Lanes`, merge evidence; `Lanes` is serve's
   `app.Lanes` adapter, each lane's configured type), and the docs page's git (`docs.go`: `TrackedDocs`, `DocsHead`,
   `IndexFile`, `DocsIndex`, `GrepDocs`: a search's lines over the docs' files in the checkout).
-  Implements `port.Workflow` as `ScratchFF` (`workflow.go`, workflow.kind `scratch-ff`: `Scratch`, the lane steps
+  Implements `port.Workflow` as `ScratchFF` (`workflow.go`, merge.workflow `scratch-ff`: `Scratch`, the lane steps
   `Lane` takes over its config, the target, the review git cmd/obor gives it). `Scratch` decides over git's answers; its git goes through `gitReader`/`gitWriter`
   (`gitio.go`: `realGit`, the one adapter over real git), so its decision tests run on `fakegit_test.go`'s fake; the
   workflow contract table (`testkit.WorkflowContract`, run on internal/app's `FakeWorkflow` too) and the real-git cases
@@ -448,7 +448,7 @@ missed, and a shell that runs the programs a test names, with each send and key 
 **entry** — `cmd/obor`: flags and wiring only; `obor status`' rendering of
 `view.Project` (rendering only: no state is joined there); the
 thin `app.Specs`, `Lanes`, `Poster` adapters and the review git (`reviewGit`, `port.Review`) live here; `workflowOf`
-picks the workflow by workflow.kind (and `configFile`, `app.ConfigFile` on the main checkout's git); `terminal.go`
+picks the workflow by merge.workflow (and `configFile`, `app.ConfigFile` on the main checkout's git); `terminal.go`
 builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold on its core), and no other production file imports
 `internal/herdr`, `internal/hc` or `internal/rex` (`TestOneTerminalBuilder`). The lead's chat commands are the same CLI (`status`, `dispatch`,
 `resume`, `drop`, `drive`, `land`, `spec`, `watch`, `pause`, `send`, `projects`, `brief`), beside `serve`, `mcp`,

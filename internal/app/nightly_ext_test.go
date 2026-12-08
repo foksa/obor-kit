@@ -139,7 +139,7 @@ func TestNightlyRunsAfterARedCheck(t *testing.T) {
 	})
 }
 
-// Off (merge.nightly_at unset: a Nightly at "") never runs, whatever the day or the time, a pending intent of an
+// Off (nightly.at unset: a Nightly at "") never runs, whatever the day or the time, a pending intent of an
 // interrupted run too (it waits for on).
 func TestNightlyOffNeverRuns(t *testing.T) {
 	t.Parallel()
@@ -447,7 +447,7 @@ func (c *configWriter) count() int {
 	return len(c.commits)
 }
 
-// obor nightly on|off is a config_set of merge.nightly_at; the Loop is built on each pass from the config as it is
+// obor nightly on|off is a config_set of nightly.at; the Loop is built on each pass from the config as it is
 // (serve's nightly()), so on runs that night and off runs no more, with no restart. Off when off commits nothing.
 func TestNightlySwitchCountsFromTheNextPass(t *testing.T) {
 	t.Parallel()
@@ -459,7 +459,7 @@ func TestNightlySwitchCountsFromTheNextPass(t *testing.T) {
 		r.clock.t = time.Date(2026, 11, 10, 12, 0, 0, 0, time.Local)
 		w := &configWriter{path: filepath.Join(r.p.Root, ".obor", "config.json")}
 		r.config = w
-		r.nightOf = func() *app.Nightly { // serve's nightly(): merge.nightly_at as the config has it now ("" is off)
+		r.nightOf = func() *app.Nightly { // serve's nightly(): nightly.at as the config has it now ("" is off)
 			cfg, err := config.Load(r.p.Root)
 			if err != nil {
 				return nil

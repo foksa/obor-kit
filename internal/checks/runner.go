@@ -212,7 +212,7 @@ func (opt *Options) what(o output) string {
 	return opt.counts(o)
 }
 
-// counts sums the matches of each top-level alternative of merge.summary_regex (a chained command a && b prints a
+// counts sums the matches of each top-level alternative of checks.output.summary (a chained command a && b prints a
 // summary per part: "7 pass" and "30 pass" → "37 pass"), joined by ", "; rc=<n> without a match.
 func (opt *Options) counts(o output) string {
 	var res []string
@@ -270,7 +270,7 @@ func alternatives(re string) []string {
 	return nonEmpty(append(out, re[start:])...)
 }
 
-// failing is the output's merge.fail_grep matches (all of them).
+// failing is the output's checks.output.failure matches (all of them).
 func (opt *Options) failing(o output) []string {
 	fg := opt.Cfg.MergeFailGrep()
 	if fg == "" {
@@ -289,7 +289,8 @@ func (opt *Options) failing(o output) []string {
 	return out
 }
 
-// details is what a failure prints before its result line: the fail_grep matches (≤ 15), else the last 15 lines.
+// details is what a failure prints before its result line: the checks.output.failure matches (≤ 15), else the last 15
+// lines.
 func (opt *Options) details(o output) []string {
 	if f := opt.failing(o); len(f) > 0 {
 		return f[:min(len(f), 15)]
@@ -298,7 +299,8 @@ func (opt *Options) details(o output) []string {
 	return l[max(0, len(l)-15):]
 }
 
-// evidence names a failed run's failing tests (fail_grep matches, ≤ 5) and its full log, for the result line.
+// evidence names a failed run's failing tests (checks.output.failure matches, ≤ 5) and its full log, for the result
+// line.
 func (opt *Options) evidence(o output) string {
 	var parts []string
 	if f := opt.failing(o); len(f) > 0 {
@@ -387,8 +389,8 @@ func (r *runner) movedCheck() *halt {
 	return nil
 }
 
-// runChecks runs the classes' checks: partial → merge.guard, then each class's checks (a missing command → fail; a
-// command two classes name runs once); full → check, then each matched class marked with_full's checks.
+// runChecks runs the classes' checks: partial → merge.by_path.guard, then each class's checks (a missing command → fail; a
+// command two classes name runs once); full → check, then each matched class marked also_on_full's checks.
 // Every check runs: a run in a lane has nothing to reuse.
 func (r *runner) runChecks() *halt {
 	if r.class.Partial {
@@ -429,7 +431,7 @@ func (r *runner) runChecks() *halt {
 	} else if ok {
 		counts = append(counts, r.counts(o))
 	}
-	// A matched class marked with_full runs its checks after check, config order, a command named twice once (a
+	// A matched class marked also_on_full runs its checks after check, config order, a command named twice once (a
 	// full lane with release or web files still covers them).
 	seen := map[string]bool{"check": true}
 	for _, name := range r.class.Names {
@@ -493,7 +495,7 @@ func (r *runner) retested(name string) (o output, ok bool, h *halt, saved int) {
 
 // retestOnRed runs a red run's failures once more (a lane test and the nightly, one retest, never
 // more): the tests and packages the run named, commands.retest in the same dir at the same commit — its {tests} the
-// failing tests joined by merge.retest_join, OBOR_FAILED_PKGS the failing packages — the runner's CPU budget, inside
+// failing tests joined by merge.retest.join, OBOR_FAILED_PKGS the failing packages — the runner's CPU budget, inside
 // the slot it already holds. green: the retest passed and ran at least one test (a run that tested nothing, "0 pass,
 // 0 fail", is not green); ran false: none ran (no name or package, no commands.retest), so the red stands as
 // before; n: how many failing tests it reran.
@@ -517,7 +519,7 @@ func (r *runner) retestOnRed(red output) (out output, green, ran bool, n int) {
 	return o, o.rc == 0 && ranTests(r.counts(o)), true, len(tests)
 }
 
-// ranTests is whether a retest's counts (merge.summary_regex) show at least one test: the retry's own "go test: 0
+// ranTests is whether a retest's counts (checks.output.summary) show at least one test: the retry's own "go test: 0
 // pass, 0 fail" is a run that tested nothing (an empty package list, a -run that matched nothing) and cannot turn the
 // original red green. counts' "rc=<n>" (no summary line) says nothing about tests, so rc alone decides.
 func ranTests(counts string) bool {
@@ -533,10 +535,10 @@ func ranTests(counts string) bool {
 	return len(nums) == 0
 }
 
-// retestPlaceholder is commands.retest's placeholder for the failing tests, joined by merge.retest_join.
+// retestPlaceholder is commands.retest's placeholder for the failing tests, joined by merge.retest.join.
 const retestPlaceholder = "{tests}"
 
-// retestCommand is c with retestPlaceholder filled: the failing tests joined by merge.retest_join (default "|"), in
+// retestCommand is c with retestPlaceholder filled: the failing tests joined by merge.retest.join (default "|"), in
 // the order the run named them. A command with no placeholder runs as it is.
 func (r *runner) retestCommand(c config.Command, tests []string) config.Command {
 	c.Cmd = strings.ReplaceAll(c.Cmd, retestPlaceholder, strings.Join(tests, r.Cfg.RetestJoin()))
