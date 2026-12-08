@@ -353,9 +353,9 @@ func TestTermStreamsAndTypes(t *testing.T) {
 }
 
 // A message of typed bytes is keys and texts in order: the keys a terminal emulator encodes (CR Enter, LF the new
-// line, Tab, Backspace, Esc, arrows in both cursor modes, ctrl+ letters and the control bytes no letter names), a digit
-// or space alone as a key, a text run as one text; an escape sequence obor has no name for (a query's reply) is
-// dropped.
+// line, Tab, Backspace, Esc, arrows in both cursor modes, Home, End, PageUp, PageDown, Delete and F1-F12 with Shift,
+// Alt or Ctrl, ctrl+ letters and the control bytes no letter names), a digit or space alone as a key, a text run as
+// one text; an escape sequence obor has no name for (a query's reply, a key beyond F12) is dropped.
 func TestStrokes(t *testing.T) {
 	for _, c := range []struct {
 		in   string
@@ -371,8 +371,12 @@ func TestStrokes(t *testing.T) {
 		{"\x1bOA\x1b[B\x1b[C\x1b[D\t\x7f\x03", []stroke{{Keys: []string{"up", "down", "right", "left", "tab", "backspace", "ctrl+c"}}}},
 		{"\x00\x1c\x1d\x1e\x1f", []stroke{{Keys: []string{"ctrl+@", "ctrl+\\", "ctrl+]", "ctrl+^", "ctrl+_"}}}},
 		{"hé llo\r", []stroke{{Text: "hé llo"}, {Keys: []string{"enter"}}}},
-		{"\x1b[?1;2cok", []stroke{{Text: "ok"}}},
+		{"\x1b[?1;2cok\x1b[25~", []stroke{{Text: "ok"}}},
 		{"\x1b[1;2D\x1b[Z", []stroke{{Keys: []string{"shift+left", "shift+tab"}}}},
+		{"\x1bOP\x1b[15~\x1b[24~", []stroke{{Keys: []string{"f1", "f5", "f12"}}}},
+		{"\x1b[11~\x1b[1;2P\x1b[1;5S", []stroke{{Keys: []string{"f1", "shift+f1", "ctrl+f4"}}}},
+		{"\x1b[1;5D\x1b[1;3C\x1b[1;2A\x1b[1;5F", []stroke{{Keys: []string{"ctrl+left", "alt+right", "shift+up", "ctrl+end"}}}},
+		{"\x1b[5;2~\x1b[6;7~\x1b[1;6H", []stroke{{Keys: []string{"shift+pageup", "ctrl+alt+pagedown", "ctrl+shift+home"}}}},
 		{"a\x1bb\x1b\x7f\x1b.", []stroke{{Text: "a"}, {Keys: []string{"alt+b", "alt+backspace", "alt+."}}}},
 		{"\x1b]11;rgb:1c1c/1c1c/1c1c\x1b\\ok\x1b]10;rgb:0/0/0\x07\x1bP>|ghostty\x1b\\", []stroke{{Text: "ok"}}},
 		{"\x1b[200~a\r\nb\rc\x1b[201~", []stroke{{Text: "a\nb\nc", Paste: true}}},

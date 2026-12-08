@@ -91,6 +91,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1046,13 +1047,82 @@ type stroke struct {
 	Paste bool
 }
 
-// csiKeys are the escape sequences a terminal emulator sends for the keys obor names (normal and application cursor
-// mode alike).
-var csiKeys = map[string]string{
-	"\x1b[A": port.KeyUp, "\x1b[B": port.KeyDown, "\x1b[C": port.KeyRight, "\x1b[D": port.KeyLeft,
-	"\x1bOA": port.KeyUp, "\x1bOB": port.KeyDown, "\x1bOC": port.KeyRight, "\x1bOD": port.KeyLeft,
-	"\x1b[1;2D": port.KeyShiftLeft, "\x1b[Z": "shift+tab", "\x1b[3~": "delete",
-	"\x1b[H": "home", "\x1b[F": "end", "\x1b[5~": "pageup", "\x1b[6~": "pagedown",
+// csiBases are the keys an escape sequence names by its final byte: the arrows (SS3 or CSI), Home and End (CSI, bare
+// or 1;<mod>), and F1-F4 (SS3, or CSI 1;<mod>).
+var csiBases = map[byte]string{
+	'A': port.KeyUp, 'B': port.KeyDown, 'C': port.KeyRight, 'D': port.KeyLeft,
+	'H': "home", 'F': "end", 'P': "f1", 'Q': "f2", 'R': "f3", 'S': "f4",
+}
+
+// csiTildeKeys are the keys a `CSI <n>~` sequence names by its number, with or without a modifier.
+var csiTildeKeys = map[int]string{
+	3: "delete", 5: "pageup", 6: "pagedown",
+	11: "f1", 12: "f2", 13: "f3", 14: "f4", 15: "f5", 17: "f6", 18: "f7", 19: "f8",
+	20: "f9", 21: "f10", 23: "f11", 24: "f12",
+}
+
+// csiKey is the key the escape sequence seq (ESC, its introducer, its parameters and its final byte) names: an arrow,
+// Home, End, PageUp, PageDown, Delete or F1-F12 without a modifier, and each of those with Shift, Alt or Ctrl as xterm
+// encodes it (CSI 1;<mod> A..D, H or F, CSI 1;<mod> P..S, CSI <n>;<mod> ~). "" when obor names none: the keystroke
+// drops (a terminal's reply to a query, a key beyond F12, a modifier obor has no name for).
+func csiKey(seq string) string {
+	if len(seq) < 3 || seq[0] != 0x1b {
+		return ""
+	}
+	body, final := seq[2:len(seq)-1], seq[len(seq)-1]
+	if body == "" && final == 'Z' {
+		return "shift+tab"
+	}
+	n, mod := 1, 1
+	if body != "" {
+		p, m, ok := strings.Cut(body, ";")
+		if !ok {
+			m = "1"
+		}
+		var err error
+		if n, err = strconv.Atoi(p); err != nil {
+			return ""
+		}
+		if mod, err = strconv.Atoi(m); err != nil {
+			return ""
+		}
+	}
+	var base string
+	if final == '~' {
+		base = csiTildeKeys[n]
+	} else if n == 1 {
+		base = csiBases[final]
+	}
+	if base == "" {
+		return ""
+	}
+	if mod == 1 {
+		return base
+	}
+	if mods := keyMods(mod); mods != "" {
+		return mods + base
+	}
+	return ""
+}
+
+// keyMods is xterm's modifier parameter as herdr's name for it: 1 plus Shift (1), Alt (2) and Ctrl (4), in herdr's
+// order. "" for no modifier or one obor names none of (super, hyper, meta).
+func keyMods(mod int) string {
+	bits := mod - 1
+	if bits < 1 || bits > 7 {
+		return ""
+	}
+	var out []string
+	if bits&4 != 0 {
+		out = append(out, "ctrl")
+	}
+	if bits&2 != 0 {
+		out = append(out, "alt")
+	}
+	if bits&1 != 0 {
+		out = append(out, "shift")
+	}
+	return strings.Join(out, "+") + "+"
 }
 
 // ctrlKeys are the names of the control bytes no letter names: NUL (Ctrl+@) and the four above Ctrl+Z, which the
@@ -1061,12 +1131,13 @@ var ctrlKeys = map[byte]string{0x00: "ctrl+@", 0x1c: "ctrl+\\", 0x1d: "ctrl+]", 
 
 // strokes is what the page's typed bytes are, in order: a bracketed paste a paste (its CR LF and CR as LF; an empty
 // one nothing), each key a terminal emulator encodes (CR Enter, LF a new line (port.KeyNewline: Ctrl+J), Tab,
-// Backspace, Esc, an arrow, a ctrl+ letter or the control bytes around them: csiKeys, the letters and ctrlKeys; Alt
-// with a key, which the legacy keyboard sends as Esc before it: one alt+ key, never an Esc and a text the program may
-// read apart) a key, a digit or a space typed alone a key (the dialog keys every terminal types alike: port.AnswerKey),
-// and any other run of text a text. An escape sequence obor has no name for (a terminal's reply to a query, a focus
-// report) and a control string (OSC, DCS: a reply too) are dropped: no keystroke. rest is a paste whose end is not in
-// b, from its start: the page's next message carries the rest of it.
+// Backspace, Esc, an arrow, Home, End, PageUp, PageDown, Delete or F1-F12 with Shift, Alt or Ctrl, a ctrl+ letter or
+// the control bytes around them: csiKey, the letters and ctrlKeys; Alt with a key, which the legacy keyboard sends
+// as Esc before it: one alt+ key, never an Esc and a text the program may read apart) a key, a digit or a space typed
+// alone a key (the dialog keys every terminal types alike: port.AnswerKey), and any other run of text a text. An
+// escape sequence obor has no name for (a terminal's reply to a query, a focus report) and a control string (OSC,
+// DCS: a reply too) are dropped: no keystroke. rest is a paste whose end is not in b, from its start: the page's next
+// message carries the rest of it.
 func strokes(b []byte) (out []stroke, rest []byte) {
 	key := func(k string) {
 		if n := len(out); n > 0 && out[n-1].Text == "" {
@@ -1104,7 +1175,7 @@ func strokes(b []byte) (out []stroke, rest []byte) {
 			if j < len(b) {
 				j++
 			}
-			if k, ok := csiKeys[string(b[i:j])]; ok {
+			if k := csiKey(string(b[i:j])); k != "" {
 				key(k)
 			}
 			i = j
