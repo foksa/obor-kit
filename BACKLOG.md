@@ -7,36 +7,29 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-07 night (lead; previous Handoff: `git show 8228c658~1:BACKLOG.md`). **v0.51.0 still held** (owner) until the
-  console's answering and the Terminal view are settled. Decisions of 12-07 at the top of `docs/decisions.md`.
-- **Done 12-07:** the keys face rebuilt (Enter/Space/arrows as actions, unanswered refusal, Go to, panel lifetime),
-  the all-at-once form deleted (owner: one way), sidebar needs-you agents, terminal follows the caller (T-1938,
-  T-1955 upgrade read), two blind deep dives (agy, opus) + fable's verdict `docs/research/answer-deep-dive-verdict.md`,
-  then the owner's turn to a **real terminal**: ghostty-web Terminal view (owner: replaces the Screen tab), Fit (off by
-  default, per browser; `obor fit [off]`), key bar, phone keyboard bridge (Android IME), full screen, scrolling and
-  clicks passed to the terminal/app (T-1970, T-1977), Tailscale listen for obor web (T-1954, owner, no login), page
-  suites in the gate (T-1972/T-1974/T-1976, `make web-deps`). Reviews RV-353..RV-360 all closed.
-- **In flight:** T-1977 (clicks and taps reach a mouse-mode app; live check of Claude's "Jump to bottom" and a question
-  dialog's option click). A watch says: rebuild dev web, click it myself, tell the owner.
-- **Dev web:** `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &` (Tailscale IP; not
-  launchd: restart it after a reboot and after console merges with `make -s build`). Owner's link
-  `http://100.67.51.2:8788/#/a/obor-kit/ob-lead/term`. Owner's phone: Galaxy S25 Ultra, Chrome.
-- **Open, owner:** (1) retry the phone build (scrolling latency is the network round trip, ~580 ms/step on slow 4G;
-  the keyboard now `interactive-widget=resizes-content`); if scrolling still feels slow, offer Chat for reading or a
-  local transcript view. (2) **keys face: docked (revision d tasks 7-9, UI, opus) or deleted (verdict T2 wave,
-  mostly deepseek)**, after the phone check. (3) `agents.handoff_tokens` 500k vs ~400k window (still open).
-- **Night 12-07 (owner):** after T-1981/T-1982/T-1983 merge and their reviews close (RV-361 verify; a review of
-  T-1982/T-1983), run the two-step deep dive: brief `.obor/drafts/DD-terminal.md` to ob-deep-dive (agy gemini:high),
-  move its file out of the project, role `opus:high`, same brief fresh, role back once started, then the advisor
-  (fable) judges both and plans (`docs/agents/lead.md`). A watch on the three carries this.
-- **Next:** T-1977's merge → check → tell the owner; then the owner's keys-face decision → that wave; then the
-  Screen tab's deletion (revision d tasks 10-11), the designer's text fixes ("For the designer" in revision d), then
-  v0.51.0 release prep (`docs/UPGRADE-v0.51.md`, `docs/releases/v0.51.0.md`, the two deep dives agy then opus +
-  fable, Codex smoke, `make release V=0.51.0`, owner `! make ship`; release note: Claude plugin hooks reach running
-  sessions only after restart).
-- **Owner rules from 12-07 (memory too):** deepseek is the workhorse (`Model: opus` only on UI specs); the Terminal
-  view passes through to ghostty/terminal/CLI with a minimal obor layer; two blind deep dives agy then opus, fable
-  validates (`docs/agents/lead.md`).
+- 2026-12-08 morning (lead; previous Handoff: `git show fdfd54cd:BACKLOG.md`). **v0.51.0 still held** (owner) until
+  the console's answering and the Terminal view are settled. Decisions of 12-07/12-08 at the top of
+  `docs/decisions.md`.
+- **Done overnight:** Screen and Chat tabs and the ⋯ menu gone (T-1978/T-1979, owner); clicks to mouse-mode apps
+  (T-1977), ghostty parity by pass-through incl. Ctrl+V as ^V for image paste (T-1980); read-only terminal with
+  control off + one input rule (T-1981, T-1984, T-1992 case table); desktop box height and Fit refit (T-1982,
+  T-1985); phone swipe stretch (T-1983); two blind deep dives (agy, opus) + fable's verdict
+  `docs/research/terminal-deep-dive-verdict.md`, its wave T-1986..T-1991 (chrome rule deleted, ~1,000 lines).
+  RV-361, RV-362, RV-363 closed. Nothing in flight.
+- **Dev web:** `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &` after `make -s build`
+  (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's link
+  `http://100.67.51.2:8788/#/a/obor-kit/ob-lead/term`; phone Galaxy S25 Ultra, Chrome.
+- **Open, owner:** (1) phone check: scrolling, the first-swipe/direction-change stretch (T-1983), tapping answers in
+  the terminal; desktop: Ctrl+V image paste in the Mac browser, select + wheel, a dialog tab click vs native ghostty.
+  (2) **keys face: docked or deleted** (verdict section 4: K1-K7; deleted ≈ 3,000 lines with tests, docked = K2/K3/K5/K7).
+  (3) V4 trial default (a blocked integrator takes dialog keys from its web terminal): keep or drop. (4) herdr modes
+  ask (owner's message upstream; deletes the key/mouse re-encoding layer, verdict V23). (5) phone image paste needs an
+  upload (owner decides).
+- **Next:** the owner's answers → the keys-face wave; then v0.51.0 release prep (`docs/UPGRADE-v0.51.md`,
+  `docs/releases/v0.51.0.md` incl. "a third-party kind's `chrome: true` is ignored" (T-1989), the two deep dives
+  agy then opus + fable, Codex smoke, `make release V=0.51.0`, owner `! make ship`; release note: Claude plugin hooks
+  reach running sessions only after restart). Deep-dive files `docs/reviews/DD-terminal-{agy,opus}.md` can be deleted
+  (verdict in docs/research).
 
 ## Owner decisions pending
 ## Later candidates
