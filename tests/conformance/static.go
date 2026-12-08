@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -80,55 +79,6 @@ func tool(name string, ids map[string]string) (path, version string, ok bool) {
 	return path, version, true
 }
 
-// binaryHas reports which needles occur in the file at path (symlinks followed), read in chunks.
-func binaryHas(path string, needles []string) (map[string]bool, error) {
-	real, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return nil, err
-	}
-	f, err := os.Open(real)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	found := map[string]bool{}
-	longest := 0
-	for _, n := range needles {
-		longest = max(longest, len(n))
-	}
-	buf := make([]byte, 0, 4<<20)
-	chunk := make([]byte, 4<<20)
-	for {
-		n, err := f.Read(chunk)
-		buf = append(buf, chunk[:n]...)
-		for _, needle := range needles {
-			if !found[needle] && bytes.Contains(buf, []byte(needle)) {
-				found[needle] = true
-			}
-		}
-		if err == io.EOF {
-			return found, nil
-		}
-		if err != nil {
-			return found, err
-		}
-		if keep := longest - 1; len(buf) > keep {
-			buf = append(buf[:0], buf[len(buf)-keep:]...)
-		}
-	}
-}
-
-// missing is the needles not in found, in their order.
-func missing(needles []string, found map[string]bool) []string {
-	var out []string
-	for _, n := range needles {
-		if !found[n] {
-			out = append(out, n)
-		}
-	}
-	return out
-}
-
 // hasOption: some line of help lists flag as an option (first word, or after "-x, ").
 func hasOption(help, flag string) bool {
 	re := regexp.MustCompile(`(?m)^\s*(-\w, )?` + regexp.QuoteMeta(flag) + `\b`)
@@ -154,7 +104,7 @@ func claudeStatic() {
 	} else {
 		ccS1(help, ids["CC-S1"])
 	}
-	ccS2(path, ids["CC-S2"])
+	ccS2(out, "hooks/hooks.json", path, ids["CC-S2"])
 	ccS3(path, ids["CC-S3"])
 }
 
@@ -183,43 +133,6 @@ func ccS1(help, where string) {
 		return
 	}
 	report("PASS", "CC-S1", "claude --help lists "+strings.Join(flags, ", ")+" and -p", where)
-}
-
-// ccS2: every event hooks/hooks.json names is a hook event of the installed claude. The hooks doc is online; the
-// binary's strings are the offline proxy for its event list (an event name is a quoted string in its bundle).
-func ccS2(path, where string) {
-	b, err := os.ReadFile("hooks/hooks.json")
-	if err != nil {
-		report("FAIL", "CC-S2", "hooks/hooks.json: "+err.Error(), where)
-		return
-	}
-	var f struct {
-		Hooks map[string]json.RawMessage `json:"hooks"`
-	}
-	if err := json.Unmarshal(b, &f); err != nil || len(f.Hooks) == 0 {
-		report("FAIL", "CC-S2", "hooks/hooks.json names no hook events", where)
-		return
-	}
-	events := names(f.Hooks)
-	if fi, err := os.Stat(path); err != nil || fi.Size() < 1<<20 {
-		report("SKIP", "CC-S2", "claude at "+path+" is no single binary to read the event names from", where)
-		return
-	}
-	var needles []string
-	for _, e := range events {
-		needles = append(needles, `"`+e+`"`)
-	}
-	found, err := binaryHas(path, needles)
-	if err != nil {
-		report("FAIL", "CC-S2", "reading the claude binary: "+err.Error(), where)
-		return
-	}
-	if gone := missing(needles, found); len(gone) > 0 {
-		report("FAIL", "CC-S2", "hook events hooks/hooks.json names but the claude binary does not: "+strings.Join(gone, ", "), where)
-		return
-	}
-	report("PASS", "CC-S2", "the claude binary names every hook event hooks/hooks.json uses: "+strings.Join(events, ", ")+
-		" (binary strings, not the online hooks doc)", where)
 }
 
 // ccS3: the installed claude accepts this kit's plugin: `.claude-plugin/plugin.json` and hooks/hooks.json validate. Run

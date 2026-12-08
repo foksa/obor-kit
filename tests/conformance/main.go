@@ -37,7 +37,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -281,15 +280,6 @@ func herdrVersion(path string) string {
 		return "unknown"
 	}
 	return strings.TrimPrefix(strings.TrimSpace(string(b)), "herdr ")
-}
-
-func names[V any](m map[string]V) []string {
-	var out []string
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
 }
 
 // methodParams is H-S1 for requests: each method in herdr.Sent is in the schema and takes every param obor sends.
