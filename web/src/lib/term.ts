@@ -5,6 +5,8 @@
 // for, a click or a tap (and a wheel over a program that takes the mouse) as the mouse message the view sends, and
 // the terminal's cells read once per drawn frame.
 
+import type { CtlReq, EndCode, FitMsg, MouseMsg, ScrollMsg, TermMsg } from "../client/types";
+
 // termURL is the WebSocket URL of agent's pane on the page's own host (ws, or wss under https).
 export function termURL(loc: { protocol: string; host: string }, project: string, agent: string): string {
   const scheme = loc.protocol === "https:" ? "wss:" : "ws:";
@@ -17,26 +19,14 @@ export interface TermScreen {
   resize(cols: number, rows: number): void;
 }
 
-// Msg is a text message of the server: paint before bytes that redraw the screen (repaint) or come with a new size
-// (0: unchanged), end when the stream ended or the socket was refused (its code, none for a stream's end, and its
-// error), error when a typed write was refused, fit when the view's Fit changed (can: the terminal can size the pane
-// alone; note: the toggle's line; on: this view's Fit; cols and rows: the size the pane is held at; error: why the Fit
-// ended or was refused), scroll where the pane's view is in the terminal (back: rows above the bottom) or why a scroll
-// was refused (error), mouse which mouse reports the pane's program takes (on: presses and releases; motion: moves with
-// a button held too) or why a mouse message was refused (error).
-export interface Msg {
-  type: "paint" | "end" | "error" | "fit" | "scroll" | "mouse";
-  repaint?: boolean;
-  cols?: number;
-  rows?: number;
-  code?: string;
-  error?: string;
-  can?: boolean;
-  on?: boolean;
-  note?: string;
-  back?: number;
-  motion?: boolean;
+// ctlFrame is f (types.ts's CtlReq) as the text message the view sends.
+function ctlFrame(f: CtlReq): string {
+  return JSON.stringify(f);
 }
+
+// Msg is a text message of the server: a TermMsg (paint, end, error), a FitMsg, a ScrollMsg or a MouseMsg, each as
+// types.ts names its fields.
+export type Msg = TermMsg | FitMsg | ScrollMsg | MouseMsg;
 
 // apply is one server message on screen: a binary one is the pane's bytes, written, then eraseSaved (what they
 // scrolled off the screen erased: the view keeps no history); a paint resizes the screen to a new size, then for a
@@ -80,7 +70,7 @@ export const eraseSaved = "\x1b[3J";
 // waitsForRow is whether an end message's code waits for the agent's row to change before the view connects again:
 // no such agent (no_agent) stays so until the row says otherwise; any other end (the stream ended, the pane unreadable)
 // connects again after a pause.
-export function waitsForRow(code?: string): boolean {
+export function waitsForRow(code: EndCode | undefined): boolean {
   return code === "no_agent";
 }
 
@@ -175,7 +165,7 @@ export class Fitter {
     this.want = false;
     if (!this.on) return;
     this.dropped();
-    this.send(JSON.stringify({ type: "unfit" }));
+    this.send(ctlFrame({ type: "unfit" }));
   }
 
   ended(): void {
@@ -199,24 +189,24 @@ export class Fitter {
     const key = `${s.cols}x${s.rows}`;
     if (key === this.sent) return;
     this.sent = key;
-    this.send(JSON.stringify({ type: "fit", cols: s.cols, rows: s.rows }));
+    this.send(ctlFrame({ type: "fit", cols: s.cols, rows: s.rows }));
   }
 }
 
 // restoreFrame is what the view sends for Restore (a text message), on a view of a pane another screen's Fit holds:
 // obor web releases that Fit, the pane gets its own size back and the fitting view's toggle turns off.
-export const restoreFrame = JSON.stringify({ type: "restore" });
+export const restoreFrame = ctlFrame({ type: "restore" });
 
 // heldElsewhere is the size another view's Fit holds the pane at, from a fit message: null when this view's own Fit
 // is on or no Fit holds the pane.
-export function heldElsewhere(m: Msg): Size | null {
+export function heldElsewhere(m: FitMsg): Size | null {
   return !m.on && m.cols && m.rows ? { cols: m.cols, rows: m.rows } : null;
 }
 
 // newlineFrame is what the view sends for Shift+Enter (a text message): a new line in the agent's input that sends
 // nothing. A terminal's Enter, shifted or not, is a CR (a submit) in the legacy keyboard mode, so obor web types
 // the key each terminal maps a new line to instead.
-export const newlineFrame = JSON.stringify({ type: "newline" });
+export const newlineFrame = ctlFrame({ type: "newline" });
 
 // isNewline is a keydown that is Shift+Enter (no other modifier).
 export function isNewline(e: { key: string; shiftKey: boolean; ctrlKey: boolean; altKey: boolean; metaKey: boolean }): boolean {
@@ -392,9 +382,9 @@ export function wheelLines(acc: number, deltaY: number, deltaMode: number, cellH
 // scrollFrame is what the view sends to scroll the pane lines rows in the terminal (a text message): back for lines
 // < 0, toward the bottom for lines > 0. bottomFrame brings the pane back to the live screen.
 export function scrollFrame(lines: number): string {
-  return JSON.stringify({ type: "scroll", lines });
+  return ctlFrame({ type: "scroll", lines });
 }
-export const bottomFrame = JSON.stringify({ type: "bottom" });
+export const bottomFrame = ctlFrame({ type: "bottom" });
 
 // scrollEvery is the least time between two scroll messages (ms); flingSteps and flingDecay shape a fling: its most
 // steps, and what each step leaves of the speed.
@@ -517,11 +507,11 @@ function modsOf(m?: Mods): { alt?: true; ctrl?: true } {
 // mouseFrame is what the view sends for a mouse event on a cell with the modifiers held (a text message): obor web
 // hands it to the pane's program where the program asked for mouse reports, and drops it elsewhere.
 export function mouseFrame(button: number, action: "press" | "release" | "motion", at: Cell, mods?: Mods): string {
-  return JSON.stringify({ type: "mouse", button, action, col: at.col, row: at.row, ...modsOf(mods) });
+  return ctlFrame({ type: "mouse", button, action, col: at.col, row: at.row, ...modsOf(mods) });
 }
 
 // wheelFrame is what the view sends for a wheel of lines rows (up: negative) over a cell, while the pane's program
 // takes the mouse (a text message): obor web hands it the wheel's reports at that cell, as a terminal emulator does.
 export function wheelFrame(lines: number, at: Cell, mods?: Mods): string {
-  return JSON.stringify({ type: "mouse", action: "wheel", lines, col: at.col, row: at.row, ...modsOf(mods) });
+  return ctlFrame({ type: "mouse", action: "wheel", lines, col: at.col, row: at.row, ...modsOf(mods) });
 }

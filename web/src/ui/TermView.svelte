@@ -69,6 +69,7 @@
     viewOnly, viewOnlyLine, wheelFrame, touchPan,
   } from "../lib/term";
   import type { Cell, Cells, Laid, Row, Size } from "../lib/term";
+  import type { EndCode } from "../client/types";
   import LinkSheet, { type Tapped } from "./LinkSheet.svelte";
 
   let { project, agent, row = undefined, status = "", dock = undefined, dockOpen = false, full = $bindable(false) }: {
@@ -127,7 +128,7 @@
   let input: HTMLTextAreaElement | null = null;
   let ws: WebSocket | null = null;
   let fresh = false;
-  let endCode: string | undefined;
+  let endCode: EndCode | undefined;
   let gone = false;
   let wait = 1000;
   let hiddenAt = 0;

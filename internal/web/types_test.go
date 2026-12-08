@@ -107,6 +107,11 @@ var goStructs = map[string]reflect.Type{
 	"Attention":        reflect.TypeOf(Attention{}),
 	"ScreenText":       reflect.TypeOf(ScreenText{}),
 	"Unavailable":      reflect.TypeOf(Unavailable{}),
+	"CtlReq":           reflect.TypeOf(ctlReq{}),
+	"TermMsg":          reflect.TypeOf(termMsg{}),
+	"FitMsg":           reflect.TypeOf(fitMsg{}),
+	"ScrollMsg":        reflect.TypeOf(scrollMsg{}),
+	"MouseMsg":         reflect.TypeOf(mouseMsg{}),
 }
 
 // tsOnly are the interfaces with no same-named Go struct: help's rows are help.Command and help.Section (web.Help ties
@@ -114,9 +119,13 @@ var goStructs = map[string]reflect.Type{
 // the record; a same-named Go struct wins, so it is compared (see TestTypesTSMatchesGoJSON).
 var tsOnly = map[string]bool{"HelpCommand": true, "HelpSection": true, "ProjectView": true, "ProjectsEntry": true}
 
-// goAliases are the interfaces whose Go name is an alias of another package's struct (view.Idle = wire.IdleStatus): the
-// struct's own name differs, its json names are the same.
-var goAliases = map[string]string{"Idle": "IdleStatus", "OwnerWait": "OwnerWaitStatus"}
+// goNames are the interfaces whose Go struct's name is not their own: an alias of another package's struct
+// (view.Idle = wire.IdleStatus), or a struct of this package whose Go name starts with a lowercase letter (the
+// terminal protocol's ctlReq, termMsg, fitMsg, scrollMsg and mouseMsg). A same-named struct needs no entry.
+var goNames = map[string]string{
+	"Idle": "IdleStatus", "OwnerWait": "OwnerWaitStatus",
+	"CtlReq": "ctlReq", "TermMsg": "termMsg", "FitMsg": "fitMsg", "ScrollMsg": "scrollMsg", "MouseMsg": "mouseMsg",
+}
 
 // TestTypesTSMatchesGoJSON: every interface of types.ts has exactly its Go struct's json names, no more and no fewer.
 func TestTypesTSMatchesGoJSON(t *testing.T) {
@@ -138,7 +147,7 @@ func TestTypesTSMatchesGoJSON(t *testing.T) {
 			}
 			continue
 		}
-		if typ.Name() != name && goAliases[name] != typ.Name() {
+		if typ.Name() != name && goNames[name] != typ.Name() {
 			t.Errorf("%s: goStructs compares %s, not %s", name, typ.Name(), name)
 		}
 		missing, extra := diffKeys(ts[name], typ)
