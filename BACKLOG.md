@@ -41,7 +41,7 @@ with the owner; nothing is removed until he says so.
 ## Later candidates
 - (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
   wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. The owner works out
-  the shape while using obor in his projects; nothing to build until the owner brings it.
+  the shape while using obor in other projects; nothing to build until the owner brings it.
 - (verdict 12-08 R1, optional) Rex's stream resends the whole scrollback 4×/s (`internal/rex/attach.go:53-54`): cut
   the vt read to the block's rows (`shellpane.CutVT`), 5-10 lines. Take it when the owner opens Rex agents in the web.
 - (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
