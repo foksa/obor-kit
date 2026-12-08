@@ -7,7 +7,7 @@ package web
 // scroll). Every message is classed: view, which can scroll or read but cannot act on the program (the stream, a scroll
 // of herdr's own scrollback, a wheel turned into mouse wheel reports for a program that takes them), or input, which
 // can (typed bytes, a mouse press, release or drag, and the PageUp/PageDown a scroll sends a full-screen program). Input is
-// taken as the other agent writes are: only from the page itself (sameOrigin's Origin check, 403 before the
+// taken as the other agent writes are: only from the page itself (originCheck's Origin check, 403 before the
 // handshake: a page on another origin can open a WebSocket) and only while the project's web.control is on; off, the
 // socket still streams (it is a read) and every input message is refused with the bar's line, nothing written. Each
 // connection is one stream: a page that lost it connects again and gets a fresh first paint.
@@ -60,10 +60,11 @@ package web
 // motion where it asked for motion) and nothing elsewhere. A press, a release and a drag are input under the role
 // rule (a click is a dialog's key); a wheel is viewing, taken by every row and not held by a keys-face walk. Input
 // takes the scroll's path from there: gathered with the scroll messages and carried out by the same goroutine, in
-// order, a motion that follows a motion replacing it (termScrolls). At the upgrade and after each mouse message the
-// server sends {"type":"mouse","on":bool,"motion":bool}, which reports the program takes (the page keeps its own
-// selection and links where it takes none); a message out of range, or one the terminal refused, is
-// {"type":"mouse","error":"..."}.
+// order, a motion that follows a motion replacing it (termScrolls). The mode the server sends at the upgrade and
+// after each mouse message, {"type":"mouse","on":bool,"motion":bool}, means "the program takes the mouse from this
+// view": web.control and the role rule gate it, so a view that may not hand the program a press is told off (and the
+// page keeps its own selection and links). A press, a release or a drag the rule refuses is dropped and answered with
+// the mode off, no line; a message out of range, or one the terminal refused, is {"type":"mouse","error":"..."}.
 //
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
@@ -71,7 +72,8 @@ package web
 // was refused. The page's text message {"type":"fit","cols":n,"rows":n} holds the pane at that size,
 // {"type":"unfit"} gives it its size back, and {"type":"restore"} (Restore, on a view of a pane another view fitted)
 // releases whichever view's Fit holds the pane, as `obor fit off` does (fitoff.go); the page sends typed bytes as
-// binary messages. A Fit writes to the pane (it resizes the program), so with web.control off it is refused.
+// binary messages. A Fit writes to the pane (it resizes the program), so with web.control off it is refused; unfit and
+// restore give the size back and pass, as `obor fit off` does.
 //
 // Shift+Enter: a terminal emulator's Enter, shifted or not, is a CR in the legacy keyboard mode, a submit. The page
 // sends Shift+Enter (and its key bar's newline key) as the text message {"type":"newline"}, typed as port.KeyNewline:
@@ -84,7 +86,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -187,8 +188,8 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		refuseV1(w, http.StatusBadRequest, codeBadRequest, termPath+" is a WebSocket: open it with Upgrade: websocket")
 		return
 	}
-	if o := r.Header.Get("Origin"); o != "http://"+r.Host {
-		fail(w, http.StatusForbidden, "Origin "+strconv.Quote(o)+" is not this page's (http://"+r.Host+")")
+	if o := originCheck(r); o != "" {
+		fail(w, http.StatusForbidden, o)
 		return
 	}
 	ws, err := wsAccept(w, r)
@@ -228,14 +229,20 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.sendFit(first)
-	if tp.Mouse != nil {
-		c.scrolls.readMouse() // which mouse reports the program takes, for the page's first click (after the Fit message)
-	}
 	role := &termRole{agent: agent, read: func(ctx context.Context) (AgentRow, *Unavailable) {
 		read, err := s.rowsRead(ctx, p.Root)
 		return agentState(read, err, agent, time.Now().Unix())
 	}}
 	role.load(ctx) // the identity at the upgrade; a read that fails is taken again at the first typed message
+	if tp.Mouse != nil {
+		_, on, refused := termControl(p.Root, p.Name)
+		if refused != nil {
+			wsEnd(ws, refused)
+			return
+		}
+		// which mouse reports the view takes, for the page's first click (after the Fit message)
+		c.scrolls.readMouse(s.pressRefusal(ctx, role, p.Root, on) == "")
+	}
 	go func() {
 		defer cancel()
 		in := &termInput{c: tp.Control, pane: tp.Pane}
@@ -270,19 +277,28 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 					continue
 				case "mouse":
 					ev, why := mouseOf(f)
-					if why == "" {
-						why = s.mouseRefusal(ctx, role, p.Root, ev, on)
-					}
 					if why != "" {
 						sendMouse(ws, port.MouseMode{}, why)
 						continue
 					}
-					c.scrolls.addMouse(ev)
+					gate := s.pressRefusal(ctx, role, p.Root, on)
+					switch {
+					case ev.Wheel != 0 && !on:
+						// the wheel needs web.control: its refusal is the bar's line
+						sendMouse(ws, port.MouseMode{}, controlOff)
+					case ev.Wheel == 0 && gate != "":
+						// a press, a release or a drag that may not reach the program is dropped silently
+						sendMouse(ws, port.MouseMode{}, "")
+					default:
+						c.scrolls.addMouse(ev, gate == "")
+					}
 					continue
 				case "newline":
 					// an input like a text: below
-				default: // fit, unfit, restore: the pane's size, which the program sees
-					if !on {
+				default: // fit, unfit, restore
+					// unfit and restore give the pane its size back, as `obor fit off` does: web.control does not gate
+					// them; a Fit resizes the program and does
+					if f.Type == "fit" && !on {
 						refuse(errors.New(controlOff))
 						continue
 					}
@@ -293,6 +309,11 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 					}
 					continue
 				}
+			}
+			if !ctl && op == wsText {
+				// the page types as binary: a text message that is no control message is skew, never bytes typed
+				refuse(errors.New(textNoControl))
+				continue
 			}
 			ss, over := []stroke{{Keys: []string{port.KeyNewline}}}, error(nil)
 			if !ctl {
@@ -395,20 +416,28 @@ type termConn struct {
 // termScrolls are the page's scroll and mouse messages the terminal has not been asked for yet: the rows of the scroll
 // messages since the last scroll began, whether a bottom came among them (the rows before it dropped: the view goes
 // back to the live screen, then by the rows after it), the rule the rows carry and why they may reach no program at
-// all (the refusal the view's bar shows), the mouse events in order (a motion after a motion
-// replaces it) and whether the mouse mode is to be read. One goroutine carries them out (runScrolls), off the reader,
+// all (the refusal the view's bar shows), the mouse messages in order (a motion after a motion
+// replaces it) with whether this view may hand the program a press, and whether the mouse mode is to be read. One
+// goroutine carries them out (runScrolls), off the reader,
 // so the messages that come while a scroll is in the terminal make one scroll after it: a burst of a wheel's or a
 // drag's messages is one terminal call with their rows, never a queue of calls, the mouse events one call too, and
 // typing never waits behind either.
 type termScrolls struct {
-	mu        sync.Mutex
-	lines     int
-	bottom    bool
-	rule      port.ScrollRule
-	why       string
-	mice      []port.MouseEvent
-	mouseRead bool
-	wake      chan struct{}
+	mu     sync.Mutex
+	lines  int
+	bottom bool
+	rule   port.ScrollRule
+	why    string
+	mouse  mouseState
+	wake   chan struct{}
+}
+
+// mouseState is the page's mouse messages the terminal has not been asked for yet, with whether this view may hand the
+// program a press (the mode it reports is off where it may not) and whether the mode is to be read at all.
+type mouseState struct {
+	events   []port.MouseEvent
+	read     bool
+	mayPress bool
 }
 
 // add gathers the scroll message f and wakes runScrolls: rule says what may reach the program now, why why nothing
@@ -425,22 +454,24 @@ func (q *termScrolls) add(f ctlReq, rule port.ScrollRule, why string) {
 	q.poke()
 }
 
-// addMouse gathers the mouse event ev (a motion after a motion replaces it) and wakes runScrolls.
-func (q *termScrolls) addMouse(ev port.MouseEvent) {
+// addMouse gathers the mouse event ev (a motion after a motion replaces it) and wakes runScrolls; mayPress: this view
+// may hand the program a press.
+func (q *termScrolls) addMouse(ev port.MouseEvent, mayPress bool) {
 	q.mu.Lock()
-	if n := len(q.mice); n > 0 && ev.Motion && q.mice[n-1].Motion {
-		q.mice[n-1] = ev
+	if n := len(q.mouse.events); n > 0 && ev.Motion && q.mouse.events[n-1].Motion {
+		q.mouse.events[n-1] = ev
 	} else {
-		q.mice = append(q.mice, ev)
+		q.mouse.events = append(q.mouse.events, ev)
 	}
+	q.mouse.mayPress = mayPress
 	q.mu.Unlock()
 	q.poke()
 }
 
 // readMouse asks runScrolls for the mouse mode alone, and wakes it.
-func (q *termScrolls) readMouse() {
+func (q *termScrolls) readMouse(mayPress bool) {
 	q.mu.Lock()
-	q.mouseRead = true
+	q.mouse.read, q.mouse.mayPress = true, mayPress
 	q.mu.Unlock()
 	q.poke()
 }
@@ -452,15 +483,13 @@ func (q *termScrolls) poke() {
 	}
 }
 
-// take is what add, addMouse and readMouse gathered (mouse: the mode to be read, with or without events), and
-// empties it.
-func (q *termScrolls) take() (lines int, bottom bool, mice []port.MouseEvent, mouse bool, rule port.ScrollRule, why string) {
+// take is what add, addMouse and readMouse gathered, and empties it.
+func (q *termScrolls) take() (lines int, bottom bool, mouse mouseState, rule port.ScrollRule, why string) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	lines, bottom, mice, mouse = q.lines, q.bottom, q.mice, q.mouseRead || len(q.mice) > 0
-	rule, why = q.rule, q.why
-	q.lines, q.bottom, q.mice, q.mouseRead, q.rule, q.why = 0, false, nil, false, port.ScrollRule{}, ""
-	return lines, bottom, mice, mouse, rule, why
+	lines, bottom, mouse, rule, why = q.lines, q.bottom, q.mouse, q.rule, q.why
+	q.lines, q.bottom, q.mouse, q.rule, q.why = 0, false, mouseState{}, port.ScrollRule{}, ""
+	return lines, bottom, mouse, rule, why
 }
 
 // runScrolls carries out the gathered scrolls and mouse events in the terminal until ctx ends: bottom first, then the
@@ -472,32 +501,36 @@ func (c *termConn) runScrolls(ctx context.Context) {
 			return
 		case <-c.scrolls.wake:
 		}
-		lines, bottom, mice, mouse, rule, why := c.scrolls.take()
+		lines, bottom, mouse, rule, why := c.scrolls.take()
 		if bottom {
 			c.scroll(ctx, port.ScrollBottom, rule, why)
 		}
 		if lines != 0 {
 			c.scroll(ctx, lines, rule, why)
 		}
-		if mouse {
-			c.mouse(ctx, mice)
+		if mouse.read || len(mouse.events) > 0 {
+			c.mouse(ctx, mouse)
 		}
 	}
 }
 
-// mouse hands evs to the pane's program in the terminal (none: the mode read alone), then sends which mouse reports
-// it takes; a terminal that cannot hand it the mouse takes none, and a call it refused is the mouse message's error.
-func (c *termConn) mouse(ctx context.Context, evs []port.MouseEvent) {
+// mouse hands the gathered mouse events to the pane's program in the terminal (none: the mode read alone), then sends
+// which mouse reports it takes: off where this view may not hand the program a press. A terminal that cannot hand it
+// the mouse takes none, and a call it refused is the mouse message's error.
+func (c *termConn) mouse(ctx context.Context, m mouseState) {
 	if c.tp.Mouse == nil {
 		sendMouse(c.ws, port.MouseMode{}, "")
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, termScrollWait)
 	defer cancel()
-	mode, err := c.tp.Mouse(ctx, evs)
+	mode, err := c.tp.Mouse(ctx, m.events)
 	if err != nil {
 		sendMouse(c.ws, port.MouseMode{}, err.Error())
 		return
+	}
+	if !m.mayPress {
+		mode = port.MouseMode{}
 	}
 	sendMouse(c.ws, mode, "")
 }
@@ -664,6 +697,10 @@ func (s *Server) termFit(key string, v *viewer, c *termConn, f ctlReq) error {
 // nothing typed or clicked reaches it.
 const controlOff = "web.control is off: view only"
 
+// textNoControl is the refusal of a text message that is no control message: the page types as binary messages, so a
+// text it does not class as a control message is skew, never bytes typed.
+const textNoControl = "a text message is not a control message: nothing typed"
+
 // termControl is the project's config at root, read now, on writing into agent's pane: the longest paste its terminal
 // takes whole (terminal.Descriptor.PromptMax; 0: none known) and whether web.control lets obor web write at all, or, for
 // a config that does not load, why nothing may be written, as the end message (unreadable: the stream ends with it).
@@ -753,15 +790,12 @@ func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, 
 	return ""
 }
 
-// mouseRefusal is why the mouse event ev may not go to the connection's pane now ("": it may): with web.control off
-// nothing reaches the program; a press, a release and a drag are input under the role rule (a click is a dialog's
-// key), while a wheel is viewing: it scrolls and cannot press anything, so every row takes it.
-func (s *Server) mouseRefusal(ctx context.Context, role *termRole, root string, ev port.MouseEvent, on bool) string {
+// pressRefusal is why this view may not hand the pane's program a press now ("": it may): web.control off, the role
+// table's rule (a press, a release and a drag are a dialog's key), or this obor web's walk mark. It gates the mouse
+// mode the view is told as well: a view that may not press is told the program takes no mouse reports from it.
+func (s *Server) pressRefusal(ctx context.Context, role *termRole, root string, on bool) string {
 	if !on {
 		return controlOff
-	}
-	if ev.Wheel != 0 {
-		return ""
 	}
 	return s.inputRefusal(ctx, role, root, true)
 }
@@ -822,10 +856,10 @@ func (r *termRole) fresh(ctx context.Context) string {
 }
 
 // mayType is the role table's rule (N21) on the strokes ss into row's agent: "" when they may be typed, else the
-// refusal the terminal's bar shows. A row that can be prompted (lead, role, drive) takes them all; the integrator's
-// terminal is view only, and so is any row with no answer; a lane worker takes only a dialog's keys (port.AnswerKey,
-// never a text, a paste or a new line), and those only while its status is blocked: a dialog serve reads as working
-// (agy on herdr) is refused, answered in its terminal.
+// refusal the terminal's bar shows. A row that can be prompted (lead, role, drive) takes them all; any row with no
+// answer is view only; any other takes only a dialog's keys (port.AnswerKey, never a text, a paste or a new line), and
+// those only while its status is blocked: a dialog serve reads as working (agy on herdr) is refused, answered in its
+// terminal.
 func mayType(row AgentRow, ss []stroke) string {
 	for _, s := range ss {
 		if !dialogKeys(s) {
@@ -837,13 +871,13 @@ func mayType(row AgentRow, ss []stroke) string {
 
 // mayTake is the role table's rule on an input that is no typed stroke: answer, a dialog's key (a click or a drag, as
 // Enter answers a dialog), or other input (a scroll that reaches the program, no dialog key). A row that can be
-// prompted takes it; the integrator's terminal is view only, and so is any row with no answer; a lane worker takes a
-// dialog's key only while its status is blocked, and other input not at all.
+// prompted takes it; a row with no answer is view only; any other takes a dialog's key only while its status is
+// blocked, and other input not at all.
 func mayTake(row AgentRow, answer bool) string {
 	if row.Can.Prompt {
 		return ""
 	}
-	if row.Role == wire.RoleIntegrator || !row.Can.Answer {
+	if !row.Can.Answer {
 		return row.Name + " is view only: obor web types nothing into its pane"
 	}
 	if !answer {
@@ -895,13 +929,18 @@ var csiKeys = map[string]string{
 	"\x1b[H": "home", "\x1b[F": "end", "\x1b[5~": "pageup", "\x1b[6~": "pagedown",
 }
 
+// ctrlKeys are the names of the control bytes no letter names: NUL (Ctrl+@) and the four above Ctrl+Z, which the
+// terminal's Ctrl with \, ], ^ or _ sends.
+var ctrlKeys = map[byte]string{0x00: "ctrl+@", 0x1c: "ctrl+\\", 0x1d: "ctrl+]", 0x1e: "ctrl+^", 0x1f: "ctrl+_"}
+
 // strokes is what the page's typed bytes are, in order: a bracketed paste a paste (its CR LF and CR as LF; an empty
-// one nothing), each key a terminal emulator encodes (Enter, Tab, Backspace, Esc, an arrow, a ctrl+ letter: csiKeys
-// and the control bytes; Alt with a key, which the legacy keyboard sends as Esc before it: one alt+ key, never an Esc
-// and a text the program may read apart) a key, a digit or a space typed alone a key (the dialog keys every terminal
-// types alike: port.AnswerKey), and any other run of text a text. An escape sequence obor has no name for (a
-// terminal's reply to a query, a focus report) and a control string (OSC, DCS: a reply too) are dropped: no
-// keystroke. rest is a paste whose end is not in b, from its start: the page's next message carries the rest of it.
+// one nothing), each key a terminal emulator encodes (CR Enter, LF a new line (port.KeyNewline: Ctrl+J), Tab,
+// Backspace, Esc, an arrow, a ctrl+ letter or the control bytes around them: csiKeys, the letters and ctrlKeys; Alt
+// with a key, which the legacy keyboard sends as Esc before it: one alt+ key, never an Esc and a text the program may
+// read apart) a key, a digit or a space typed alone a key (the dialog keys every terminal types alike: port.AnswerKey),
+// and any other run of text a text. An escape sequence obor has no name for (a terminal's reply to a query, a focus
+// report) and a control string (OSC, DCS: a reply too) are dropped: no keystroke. rest is a paste whose end is not in
+// b, from its start: the page's next message carries the rest of it.
 func strokes(b []byte) (out []stroke, rest []byte) {
 	key := func(k string) {
 		if n := len(out); n > 0 && out[n-1].Text == "" {
@@ -962,8 +1001,11 @@ func strokes(b []byte) (out []stroke, rest []byte) {
 		case c == 0x1b:
 			key(port.KeyEsc)
 			i++
-		case c == '\r' || c == '\n':
+		case c == '\r':
 			key(port.KeyEnter)
+			i++
+		case c == '\n':
+			key(port.KeyNewline) // Ctrl+J: a new line, never a submit
 			i++
 		case c == '\t':
 			key(port.KeyTab)
@@ -974,7 +1016,10 @@ func strokes(b []byte) (out []stroke, rest []byte) {
 		case c >= 0x01 && c <= 0x1a:
 			key("ctrl+" + string(rune('a'+c-1)))
 			i++
-		case c < 0x20:
+		case c <= 0x1f:
+			if k, ok := ctrlKeys[c]; ok {
+				key(k)
+			}
 			i++
 		case alone && (c == ' ' || c >= '1' && c <= '9'):
 			if c == ' ' {

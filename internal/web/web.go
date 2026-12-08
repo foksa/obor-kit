@@ -284,12 +284,21 @@ func (s *Server) methods(h http.Handler) http.Handler {
 	})
 }
 
-// sameOrigin is why a POST is not the page's own ("": it is): its Host is not one of obor web's names (a DNS rebinding
-// name; methods checked it), its Origin is not http://<Host> (another page, or another local port's page), or its body
-// is not application/json (a form post another page could send).
-func (s *Server) sameOrigin(r *http.Request) string {
+// originCheck is why a request is not the page's own ("": it is): its Origin is not http://<Host> (another page, or
+// another local port's page). Its Host was checked (methods, or termAPI's own upgrade). Every write route and the
+// terminal's WebSocket ask it.
+func originCheck(r *http.Request) string {
 	if o := r.Header.Get("Origin"); o != "http://"+r.Host {
 		return "Origin " + strconv.Quote(o) + " is not this page's (http://" + r.Host + ")"
+	}
+	return ""
+}
+
+// sameOrigin is why a POST is not the page's own ("": it is): its Origin is not this page's (originCheck), or its body
+// is not application/json (a form post another page could send).
+func (s *Server) sameOrigin(r *http.Request) string {
+	if why := originCheck(r); why != "" {
+		return why
 	}
 	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		return "Content-Type " + strconv.Quote(r.Header.Get("Content-Type")) + " is not application/json"

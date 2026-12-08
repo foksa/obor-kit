@@ -329,8 +329,8 @@ func TestTermStreamsAndTypes(t *testing.T) {
 	}
 
 	ws.send(t, true, wsBinary, []byte("\x1b[A"))
-	ws.send(t, true, wsText, []byte("2"))
-	ws.send(t, false, wsText, []byte("h"))
+	ws.send(t, true, wsBinary, []byte("2"))
+	ws.send(t, false, wsBinary, []byte("h"))
 	ws.send(t, true, wsPing, []byte("p"))
 	ws.send(t, true, wsContinuation, []byte("i"))
 	ws.send(t, true, wsText, []byte(`{"type":"newline"}`)) // Shift+Enter: the key a new line is, not Enter
@@ -348,21 +348,24 @@ func TestTermStreamsAndTypes(t *testing.T) {
 	}
 }
 
-// A message of typed bytes is keys and texts in order: the keys a terminal emulator encodes (Enter, Tab, Backspace,
-// Esc, arrows in both cursor modes, ctrl+ letters), a digit or space alone as a key, a text run as one text; an escape
-// sequence obor has no name for (a query's reply) is dropped.
+// A message of typed bytes is keys and texts in order: the keys a terminal emulator encodes (CR Enter, LF the new
+// line, Tab, Backspace, Esc, arrows in both cursor modes, ctrl+ letters and the control bytes no letter names), a digit
+// or space alone as a key, a text run as one text; an escape sequence obor has no name for (a query's reply) is
+// dropped.
 func TestStrokes(t *testing.T) {
 	for _, c := range []struct {
 		in   string
 		want []stroke
 	}{
 		{"\r", []stroke{{Keys: []string{"enter"}}}},
+		{"\n", []stroke{{Keys: []string{port.KeyNewline}}}},
 		{"1", []stroke{{Keys: []string{"1"}}}},
 		{" ", []stroke{{Keys: []string{"space"}}}},
 		{"a", []stroke{{Text: "a"}}},
 		{"12", []stroke{{Text: "12"}}},
 		{"\x1b", []stroke{{Keys: []string{"esc"}}}},
 		{"\x1bOA\x1b[B\x1b[C\x1b[D\t\x7f\x03", []stroke{{Keys: []string{"up", "down", "right", "left", "tab", "backspace", "ctrl+c"}}}},
+		{"\x00\x1c\x1d\x1e\x1f", []stroke{{Keys: []string{"ctrl+@", "ctrl+\\", "ctrl+]", "ctrl+^", "ctrl+_"}}}},
 		{"hé llo\r", []stroke{{Text: "hé llo"}, {Keys: []string{"enter"}}}},
 		{"\x1b[?1;2cok", []stroke{{Text: "ok"}}},
 		{"\x1b[1;2D\x1b[Z", []stroke{{Keys: []string{"shift+left", "shift+tab"}}}},
@@ -405,8 +408,9 @@ func TestTypedTextRefused(t *testing.T) {
 	}
 }
 
-// CR or LF typed outside a paste is Enter, after the text typed before it.
-func TestTypedNewlineIsEnter(t *testing.T) {
+// CR typed outside a paste is Enter, after the text typed before it; LF is the new line a terminal's Ctrl+J sends,
+// never a submit.
+func TestTypedNewlineIsNotEnter(t *testing.T) {
 	ctl := &typedControl{}
 	in := &termInput{c: ctl, pane: "t1"}
 	for _, msg := range []string{"ls\r", "\n"} {
@@ -414,7 +418,7 @@ func TestTypedNewlineIsEnter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, want := ctl.all(), []string{"t1 text ls", "t1 keys enter", "t1 keys enter"}; !reflect.DeepEqual(got, want) {
+	if got, want := ctl.all(), []string{"t1 text ls", "t1 keys enter", "t1 keys " + port.KeyNewline}; !reflect.DeepEqual(got, want) {
 		t.Errorf("typed %q, want %q", got, want)
 	}
 }
@@ -719,9 +723,9 @@ func (m mouseMsg) takes() string {
 // The page's mouse messages reach the pane through the terminal (TermPane.Mouse) as the wheel's do: from the lead,
 // which takes them all, at the cell and button they name with their modifiers, a wheel with its rows, in order, a
 // press and its release in one call; at the upgrade the mode is read alone (no events); each call is answered with the
-// mode the terminal says ({"type":"mouse","on":..,"motion":..}); a message out of range (a wheel of no rows too), or a
-// call the terminal refuses, is the mouse message's error, nothing typed. While a keys-face walk holds the agent a
-// wheel still goes (viewing) and a click is refused ("the page is answering").
+// mode the view takes ({"type":"mouse","on":..,"motion":..}), off where the view may not hand the program a press; a
+// message out of range (a wheel of no rows too), or a call the terminal refuses, is the mouse message's error, nothing
+// typed. While a keys-face walk holds the agent a wheel still goes (viewing) and a click is dropped, the mode off.
 func TestTermMouse(t *testing.T) {
 	var mu sync.Mutex
 	var calls [][]port.MouseEvent
@@ -761,15 +765,16 @@ func TestTermMouse(t *testing.T) {
 		}
 		mu.Unlock()
 	}
-	// a keys-face walk holds the lead: the wheel is viewing and goes, a click is input and is refused
+	// a keys-face walk holds the lead: the wheel is viewing and goes, a click is input and is dropped, the view told
+	// the mode is off
 	release := s.walks.hold(s.projects()[0].Root, lead)
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":2,"col":5,"row":5}`))
-	if m := ws.mouseOf(t); m.takes() != "on" {
-		t.Errorf("a wheel while the walk holds the lead: %+v, want it to go", m)
+	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
+		t.Errorf("a wheel while the walk holds the lead: %+v, want it to go, the mode off", m)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":12,"row":7}`))
-	if m := ws.mouseOf(t); m.Error != walkHeld {
-		t.Errorf("a click while the walk holds the lead: %+v, want %q", m, walkHeld)
+	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
+		t.Errorf("a click while the walk holds the lead: %+v, want it dropped, the mode off, no line", m)
 	}
 	release()
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":3,"action":"press","col":1,"row":1}`))
@@ -810,13 +815,13 @@ func TestTermMouseMotionMerges(t *testing.T) {
 	q := termScrolls{wake: make(chan struct{}, 1)}
 	for _, ev := range []port.MouseEvent{{Press: true, Col: 1, Row: 1}, {Motion: true, Col: 2, Row: 1},
 		{Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1}, {Motion: true, Col: 4, Row: 1}} {
-		q.addMouse(ev)
+		q.addMouse(ev, true)
 	}
-	_, _, mice, mouse, _, _ := q.take()
+	_, _, mouse, _, _ := q.take()
 	want := []port.MouseEvent{{Press: true, Col: 1, Row: 1}, {Motion: true, Col: 3, Row: 1}, {Col: 3, Row: 1},
 		{Motion: true, Col: 4, Row: 1}}
-	if !mouse || !reflect.DeepEqual(mice, want) {
-		t.Errorf("gathered %+v (call %v), want %+v", mice, mouse, want)
+	if mouse.read || !reflect.DeepEqual(mouse.events, want) || !mouse.mayPress {
+		t.Errorf("gathered %+v (%+v), want %+v", mouse.events, mouse, want)
 	}
 }
 
@@ -907,9 +912,9 @@ func (f *fakeInput) eventsOf() []port.MouseEvent {
 
 // termInputSocket is a terminal socket of the named agent ("lead", "integrator" or "worker") in a project with
 // web.control on and termRows' rows (the worker at workerStatus), whose pane's mouse and scroll go to in (branch: the
-// scroll's branch, "wheel" or "keys" where it reaches the program); the server, in, the open client, the control that
-// records typing and the agent's name.
-func termInputSocket(t *testing.T, who, workerStatus, branch string) (*Server, *fakeInput, *wsClient, *typedControl, string) {
+// scroll's branch, "wheel" or "keys" where it reaches the program); mode is the mouse mode the upgrade reports. The
+// server, in, the open client, the control that records typing and the agent's name.
+func termInputSocket(t *testing.T, who, workerStatus, branch, mode string) (*Server, *fakeInput, *wsClient, *typedControl, string) {
 	t.Helper()
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
@@ -935,15 +940,15 @@ func termInputSocket(t *testing.T, who, workerStatus, branch string) (*Server, *
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
-	if m := ws.mouseOf(t); m.takes() != "on+motion" {
-		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	if m := ws.mouseOf(t); m.takes() != mode {
+		t.Fatalf("at the upgrade: %+v, want the mode %q", m, mode)
 	}
 	return s, in, ws, ctl, name
 }
 
 // With web.control off the terminal view is read-only, not closed: the socket opens, the stream arrives, and a stroke,
-// a paste, a click and a wheel report are each refused with the bar's line, nothing typed and no mouse event handed to
-// the pane.
+// a paste, a new line and a wheel report are each refused with the bar's line, nothing typed; a click is dropped and
+// answered with the mode off, no line, and no mouse event is handed to the pane.
 func TestTermControlOff(t *testing.T) {
 	p, _, s := fixture(t)
 	if p.Cfg().WebControlOn() {
@@ -962,8 +967,8 @@ func TestTermControlOff(t *testing.T) {
 	if ws == nil {
 		t.Fatalf("handshake with web.control off: %s, want 101", status)
 	}
-	if m := ws.mouseOf(t); m.takes() != "on+motion" {
-		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
+		t.Fatalf("at the upgrade: %+v, want the mode off: web.control is off", m)
 	}
 	chunks <- port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}
 	if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"paint"`) {
@@ -986,8 +991,8 @@ func TestTermControlOff(t *testing.T) {
 		t.Errorf("a new line: %q, want %q", got, controlOff)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":3,"row":2}`))
-	if m := ws.mouseOf(t); m.Error != controlOff || m.takes() != "none" {
-		t.Errorf("a click: %+v, want %q alone", m, controlOff)
+	if m := ws.mouseOf(t); m.Error != "" || m.takes() != "off" {
+		t.Errorf("a click: %+v, want it dropped, the mode off, no line", m)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","action":"wheel","lines":-2,"col":3,"row":2}`))
 	if m := ws.mouseOf(t); m.Error != controlOff || m.takes() != "none" {
@@ -1022,8 +1027,8 @@ func TestTermControlOffScroll(t *testing.T) {
 	if ws == nil {
 		t.Fatalf("handshake: %s, want 101", status)
 	}
-	if m := ws.mouseOf(t); m.takes() != "on+motion" {
-		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
+	if m := ws.mouseOf(t); m.takes() != "off" || m.Error != "" {
+		t.Fatalf("at the upgrade: %+v, want the mode off: web.control is off", m)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
 	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
@@ -1065,17 +1070,17 @@ func TestTermControlOffMidConnection(t *testing.T) {
 	if m := ws.mouseOf(t); m.takes() != "on+motion" {
 		t.Fatalf("at the upgrade: %+v, want the mouse mode read alone", m)
 	}
-	ws.send(t, true, wsText, []byte("a"))
+	ws.send(t, true, wsBinary, []byte("a"))
 	waitTyped(t, ctl, []string{"w1:p1 text a"})
 
 	p.Config(testkit.Set("web.control", "off"))
-	ws.send(t, true, wsText, []byte("hello"))
+	ws.send(t, true, wsBinary, []byte("hello"))
 	if got := ws.errorOf(t); got != controlOff {
 		t.Fatalf("after web.control off: %q, want %q", got, controlOff)
 	}
 	ws.send(t, true, wsText, []byte(`{"type":"mouse","button":0,"action":"press","col":1,"row":1}`))
-	if m := ws.mouseOf(t); m.Error != controlOff {
-		t.Errorf("a click after web.control off: %+v, want %q", m, controlOff)
+	if m := ws.mouseOf(t); m.Error != "" || m.takes() != "off" {
+		t.Errorf("a click after web.control off: %+v, want it dropped, the mode off, no line", m)
 	}
 	if got, want := ctl.all(), []string{"w1:p1 text a"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("after web.control off: typed %q, want nothing more than %q", got, want)
@@ -1125,47 +1130,45 @@ func TestTermControlOnMidConnection(t *testing.T) {
 	}
 }
 
-// With web.control on the role rule decides what input reaches the pane: a click and a drag are refused on the
-// integrator's view-only pane while a wheel report goes there; a working worker's click is refused and a blocked one's
-// goes (a click is a dialog's key); the lead takes every one.
+// With web.control on the role table decides what input reaches the pane: a press on a view that may not take one (the
+// integrator, a working worker) is dropped and answered with the mode off, no line; a blocked worker's and the lead's
+// go (a click is a dialog's key). The wheel is viewing and goes for every one of them; the mode it reports is off
+// where a press may not go.
 func TestTermRoleInput(t *testing.T) {
 	click := []byte(`{"type":"mouse","button":0,"action":"press","col":3,"row":2}`)
 	drag := []byte(`{"type":"mouse","button":0,"action":"motion","col":4,"row":2}`)
 	wheel := []byte(`{"type":"mouse","action":"wheel","lines":-2,"col":3,"row":2}`)
 	for _, c := range []struct {
 		name, who, status string
-		clicks            []string // the refusal of each click sent, "" when it goes
+		mayPress          bool
 	}{
-		{"the integrator", "integrator", "blocked", []string{"view only", "view only"}},
-		{"a working worker", "worker", "working", []string{"not at a dialog"}},
-		{"a blocked worker", "worker", "blocked", []string{""}},
-		{"the lead", "lead", "working", []string{"", ""}},
+		{"the integrator", "integrator", "blocked", false},
+		{"a working worker", "worker", "working", false},
+		{"a blocked worker", "worker", "blocked", true},
+		{"the lead", "lead", "working", true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, "wheel")
-			sent := [][]byte{click, drag}[:len(c.clicks)]
-			for i, msg := range sent {
+			mode := "off"
+			if c.mayPress {
+				mode = "on+motion"
+			}
+			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, "wheel", mode)
+			for _, msg := range [][]byte{click, drag} {
 				ws.send(t, true, wsText, msg)
-				m := ws.mouseOf(t)
-				switch {
-				case c.clicks[i] == "" && m.Error != "":
-					t.Errorf("a click: %+v, want it to go", m)
-				case c.clicks[i] != "" && !strings.Contains(m.Error, c.clicks[i]):
-					t.Errorf("a click: %+v, want a refusal saying %q", m, c.clicks[i])
+				if m := ws.mouseOf(t); m.Error != "" || m.takes() != mode {
+					t.Errorf("a click: %+v, want the mode %q, no line", m, mode)
 				}
 			}
 			ws.send(t, true, wsText, wheel)
-			if m := ws.mouseOf(t); m.Error != "" || m.takes() != "on+motion" {
-				t.Errorf("the wheel: %+v, want it to go", m)
+			if m := ws.mouseOf(t); m.Error != "" || m.takes() != mode {
+				t.Errorf("the wheel: %+v, want it to go, the mode %q", m, mode)
 			}
-			going := 1
-			for _, why := range c.clicks {
-				if why == "" {
-					going++
-				}
+			want := 1 // the wheel alone
+			if c.mayPress {
+				want = 3
 			}
-			if got := len(in.eventsOf()); got != going {
-				t.Errorf("the pane got %d mouse events, want %d: the clicks that may go and the wheel", got, going)
+			if got := len(in.eventsOf()); got != want {
+				t.Errorf("the pane got %d mouse events, want %d", got, want)
 			}
 			if typed := ctl.all(); len(typed) != 0 {
 				t.Errorf("typed %q into %s, want nothing: a click is no typing", typed, name)
@@ -1176,11 +1179,11 @@ func TestTermRoleInput(t *testing.T) {
 
 // A scroll's branch decides the role rule: the wheel it sends a mouse-mode program is viewing, so the integrator's and
 // a working worker's swipes scroll their full-screen agent; PageUp/PageDown are input, refused on the integrator's
-// view-only pane (the refusal line, nothing sent); a scroll of the terminal's own scrollback still goes. The lead takes
-// both.
+// pane (the role table: a page is no dialog key, the refusal line, nothing sent); a scroll of the terminal's own
+// scrollback still goes. The lead takes both.
 func TestTermRoleScroll(t *testing.T) {
 	for _, who := range []string{"integrator", "worker"} {
-		_, in, ws, _, name := termInputSocket(t, who, "working", "wheel")
+		_, in, ws, _, name := termInputSocket(t, who, "working", "wheel", "off")
 		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
 		if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
 			t.Errorf("a swipe over the %s's mouse-mode program: %+v, want back 3", name, m)
@@ -1209,13 +1212,13 @@ func TestTermRoleScroll(t *testing.T) {
 		}
 	}
 
-	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", "keys")
+	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", "keys", "off")
 	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m, want := ws.scrollOf(t), name+" is view only: obor web types nothing into its pane"; m.Error != want || m.Back != nil {
-		t.Errorf("PageUp on the integrator: %+v, want the view-only line %q alone", m, want)
+	if m, want := ws.scrollOf(t), name+" takes no typed text (Resume its task)"; m.Error != want || m.Back != nil {
+		t.Errorf("PageUp on the integrator: %+v, want the no-text line %q alone", m, want)
 	}
 
-	_, in, ws, _, _ = termInputSocket(t, "lead", "working", "wheel")
+	_, in, ws, _, _ = termInputSocket(t, "lead", "working", "wheel", "on+motion")
 	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
 	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
 		t.Errorf("the lead's wheel into its program: %+v, want back 3", m)
@@ -1240,7 +1243,7 @@ func controlsOn(role string) Can {
 
 // The role table's rule on typed strokes: the lead (and any row that can be prompted) takes a text, a new line and any
 // key; a lane worker takes no text, no new line and no other key, a dialog's keys only while it is blocked; the
-// integrator takes nothing.
+// integrator takes a dialog's keys as a blocked worker does, and no text.
 func TestMayType(t *testing.T) {
 	row := func(name, role, status string) AgentRow {
 		return AgentRow{Name: name, Role: role, Status: status, Can: controlsOn(role)}
@@ -1250,7 +1253,7 @@ func TestMayType(t *testing.T) {
 		[]stroke{{Keys: []string{"ctrl+c"}}}
 	lead, drive := row("pj-lead", wire.RoleLead, "idle"), row("pj-l2", wire.RoleDrive, "working")
 	working, blocked := row("pj-l1", wire.RoleWorker, "working"), row("pj-l1", wire.RoleWorker, "blocked")
-	integ := row("pj-integrator", wire.RoleIntegrator, "blocked")
+	integ, integWorking := row("pj-integrator", wire.RoleIntegrator, "blocked"), row("pj-integrator", wire.RoleIntegrator, "working")
 	for _, c := range []struct {
 		name string
 		row  AgentRow
@@ -1266,7 +1269,9 @@ func TestMayType(t *testing.T) {
 		{"a key to a working worker", working, digit, "pj-l1 is not at a dialog as serve reads it: answer in its terminal"},
 		{"a digit to a blocked worker", blocked, digit, ""},
 		{"arrows and Enter to a blocked worker", blocked, arrows, ""},
-		{"a key to the integrator", integ, digit, "pj-integrator is view only: obor web types nothing into its pane"},
+		{"a digit to a blocked integrator", integ, digit, ""},
+		{"a key to a working integrator", integWorking, digit, "pj-integrator is not at a dialog as serve reads it: answer in its terminal"},
+		{"a text to a blocked integrator", integ, text, "pj-integrator takes no typed text (Resume its task)"},
 	} {
 		if c.row.Name == "" || c.row.Role == "" {
 			t.Fatalf("%s: precondition: a named row with a role", c.name)
@@ -1277,16 +1282,16 @@ func TestMayType(t *testing.T) {
 	}
 }
 
-// The role table's rule on inputs that are no typed stroke: a click or a drag is a dialog's key (a lane worker takes
-// it only while it is blocked), a scroll that reaches the program is no dialog key (only a row that can be prompted
-// takes it), and the integrator takes neither.
+// The role table's rule on inputs that are no typed stroke: a click or a drag is a dialog's key (a blocked worker and
+// a blocked integrator take it), a scroll that reaches the program is no dialog key (only a row that can be prompted
+// takes it).
 func TestMayTake(t *testing.T) {
 	row := func(name, role, status string) AgentRow {
 		return AgentRow{Name: name, Role: role, Status: status, Can: controlsOn(role)}
 	}
 	lead := row("pj-lead", wire.RoleLead, "idle")
 	working, blocked := row("pj-l1", wire.RoleWorker, "working"), row("pj-l1", wire.RoleWorker, "blocked")
-	integ := row("pj-integrator", wire.RoleIntegrator, "blocked")
+	integ, integWorking := row("pj-integrator", wire.RoleIntegrator, "blocked"), row("pj-integrator", wire.RoleIntegrator, "working")
 	for _, c := range []struct {
 		name   string
 		row    AgentRow
@@ -1298,8 +1303,9 @@ func TestMayTake(t *testing.T) {
 		{"a click to a blocked worker", blocked, true, ""},
 		{"a click to a working worker", working, true, "pj-l1 is not at a dialog as serve reads it: answer in its terminal"},
 		{"a scroll to a blocked worker", blocked, false, "pj-l1 takes no typed text (Resume its task)"},
-		{"a click to the integrator", integ, true, "pj-integrator is view only: obor web types nothing into its pane"},
-		{"a scroll to the integrator", integ, false, "pj-integrator is view only: obor web types nothing into its pane"},
+		{"a click to a blocked integrator", integ, true, ""},
+		{"a click to a working integrator", integWorking, true, "pj-integrator is not at a dialog as serve reads it: answer in its terminal"},
+		{"a scroll to the integrator", integ, false, "pj-integrator takes no typed text (Resume its task)"},
 	} {
 		if c.row.Name == "" || c.row.Role == "" {
 			t.Fatalf("%s: precondition: a named row with a role", c.name)
@@ -1400,7 +1406,7 @@ func (w *wsClient) errorOf(t *testing.T) string {
 // nothing typed, and the connection stays (the next refusal comes on it).
 func TestTermRefusesWorkerText(t *testing.T) {
 	_, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", nil)
-	ws.send(t, true, wsText, []byte("hi"))
+	ws.send(t, true, wsBinary, []byte("hi"))
 	if got := ws.errorOf(t); got != "pj-l1 takes no typed text (Resume its task)" {
 		t.Errorf("a text to the worker: %q, want its refusal", got)
 	}
@@ -1413,6 +1419,21 @@ func TestTermRefusesWorkerText(t *testing.T) {
 	}
 }
 
+// A text message that is no control message is refused, never typed into the pane: the page types its bytes as binary
+// messages, so a text it does not class is skew.
+func TestTermTextIsNoControlMessage(t *testing.T) {
+	_, ctl, ws, _ := termSocket(t, func(lead string) string { return lead }, "working", nil)
+	for _, msg := range []string{`{"type":"hello"}`, "hi", "{"} {
+		ws.send(t, true, wsText, []byte(msg))
+		if got := ws.errorOf(t); got != textNoControl {
+			t.Errorf("a text message %q: %q, want %q", msg, got, textNoControl)
+		}
+	}
+	if got := ctl.all(); len(got) != 0 {
+		t.Errorf("typed %q, want nothing: a text message is no typing", got)
+	}
+}
+
 // While a keys-face walk of this obor web holds the agent, typed bytes are refused ("the page is answering"), nothing
 // typed and nothing queued; once the walk's reply came they are typed again.
 func TestTermRefusedWhileWalkHolds(t *testing.T) {
@@ -1422,12 +1443,12 @@ func TestTermRefusedWhileWalkHolds(t *testing.T) {
 	if !s.walks.held(root, lead) {
 		t.Fatal("precondition: the walk holds the lead")
 	}
-	ws.send(t, true, wsText, []byte("a"))
+	ws.send(t, true, wsBinary, []byte("a"))
 	if got := ws.errorOf(t); got != walkHeld {
 		t.Errorf("typed during the walk: %q, want %q", got, walkHeld)
 	}
 	release()
-	ws.send(t, true, wsText, []byte("b"))
+	ws.send(t, true, wsBinary, []byte("b"))
 	waitTyped(t, ctl, []string{"w1:p1 text b"})
 }
 
@@ -1436,7 +1457,7 @@ func TestTermNudgesOnDialogKey(t *testing.T) {
 	s, ctl, ws, lead := termSocket(t, func(lead string) string { return lead }, "working", nil)
 	root := s.projects()[0].Root
 	woke := s.answered.after(root, lead)
-	ws.send(t, true, wsText, []byte("hi"))
+	ws.send(t, true, wsBinary, []byte("hi"))
 	waitTyped(t, ctl, []string{"w1:p1 text hi"})
 	select {
 	case <-woke:

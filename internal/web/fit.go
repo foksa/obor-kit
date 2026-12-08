@@ -29,6 +29,10 @@ const fitTaken = "Fit is on in another view: this view shows the pane at that si
 // fitReleased is what a viewer whose Fit another view's Restore or `obor fit off` released is told.
 const fitReleased = "Fit released from another screen"
 
+// fitNotOpen is a Fit's refusal of a view the board has dropped: a leave took the view, or the pane, while the Fit
+// waited for the pane.
+const fitNotOpen = "this view is not open"
+
 // fitEvent is what a viewer is told when the pane's Fit changes: whether its own Fit is on, the size the pane is held
 // at (0, 0: none) and why its Fit ended ("": it did not, or it was turned off here).
 type fitEvent struct {
@@ -137,15 +141,27 @@ func (b *fitBoard) pane(key string) *fitPane {
 	return b.panes[key]
 }
 
+// holds is whether the board still holds fp under key with v one of its viewers: a leave can take the pane or v from
+// it between the board's look and the op lock.
+func (b *fitBoard) holds(key string, fp *fitPane, v *viewer) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.panes[key] == fp && fp.viewers[v]
+}
+
 // fit is v's Fit of key's pane at cols×rows: a new hold through sizer when the pane has none (before: the pane's size
-// now, kept for the release), else the hold resized and taken over by v. Every viewer is told.
+// now, kept for the release), else the hold resized and taken over by v. Every viewer is told. A leave that took the
+// pane, or v, from the board while this Fit waited for its op ends the call: the hold would be one nobody releases.
 func (b *fitBoard) fit(key string, v *viewer, sizer port.PaneSizer, pane string, before [2]int, cols, rows int) error {
 	fp := b.pane(key)
 	if fp == nil {
-		return errors.New("this view is not open")
+		return errors.New(fitNotOpen)
 	}
 	fp.op.Lock()
 	defer fp.op.Unlock()
+	if !b.holds(key, fp, v) {
+		return errors.New(fitNotOpen)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), fitBound)
 	defer cancel()
 	b.mu.Lock()
