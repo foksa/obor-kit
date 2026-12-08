@@ -1226,10 +1226,11 @@ func TestSocketPanesLayoutTabs(t *testing.T) {
 }
 
 // Scroll moves a pane with scrollback by pane.scroll (offset_from_bottom further back for a scroll up, nearer for one
-// down, kept within the scrollback, ScrollBottom to 0, nothing sent where it already is), and answers the offset; a full-screen agent (no
-// scrollback, an agent in the pane) gets the wheel (shellpane.Wheel at its middle row) by pane.send_text, a scroll of
-// many rows as all its wheel reports in that one call, and nothing at ScrollBottom; a shell with no scrollback gets
-// nothing.
+// down, kept within the scrollback, ScrollBottom to 0, nothing sent where it already is), and answers the offset; a
+// scrollback scroll is viewing, so it goes with web.control off too. A full-screen agent (no scrollback, an agent in the
+// pane) gets the wheel (shellpane.ScrollData at its middle row) by pane.send_text, a scroll of many rows as all its
+// wheel reports in that one call, nothing at ScrollBottom, and the wheel is refused (port.InputRefused) with
+// web.control off, nothing sent; a shell with no scrollback gets nothing. What each mode sends is shellpane's test.
 func TestSocketScroll(t *testing.T) {
 	t.Parallel()
 	f := fixture()
@@ -1271,8 +1272,9 @@ func TestSocketScroll(t *testing.T) {
 	if got, want := scrolls(), []int{5, 3, 30, 0}; !reflect.DeepEqual(got, want) {
 		t.Errorf("pane.scroll offsets = %v, want %v", got, want)
 	}
-	if _, err := c.Scroll(ctx, "w1:p3", -4, port.ScrollRule{Control: true, Input: true}); err != nil || f.Pane("w1:p3").Offset != 4 {
-		t.Fatalf("Scroll(-4) = %v, offset %d; want 4", err, f.Pane("w1:p3").Offset)
+	if _, err := c.Scroll(ctx, "w1:p3", -5, port.ScrollRule{}); err != nil || f.Pane("w1:p3").Offset != 5 {
+		t.Errorf("a scrollback scroll with web.control off = %v, offset %d; want the pane scrolled to 5", err,
+			f.Pane("w1:p3").Offset)
 	}
 	if _, err := c.Scroll(ctx, "w1:p3", port.ScrollBottom, port.ScrollRule{Control: true, Input: true}); err != nil || f.Pane("w1:p3").Offset != 0 {
 		t.Errorf("ScrollBottom = %v, offset %d; want 0", err, f.Pane("w1:p3").Offset)
@@ -1290,6 +1292,15 @@ func TestSocketScroll(t *testing.T) {
 	if n := strings.Count(want[0], "\x1b[<64;1;10M"); n != 10 {
 		t.Errorf("30 rows back in one pane.send_text holds %d wheel-up reports, want 10 (3 rows each)", n)
 	}
+	if _, err := c.Scroll(ctx, "w1:p1", -3, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
+	}
+	if got := f.Pane("w1:p1").Raw; len(got) != 2 {
+		t.Errorf("the full-screen agent has %d texts after the refused wheel, want its 2 wheels", len(got))
+	}
+	if _, err := c.Scroll(ctx, "w1:p1", port.ScrollBottom, port.ScrollRule{}); err != nil {
+		t.Errorf("ScrollBottom with web.control off = %v, want nothing sent", err)
+	}
 	if _, err := c.Scroll(ctx, "w1:p2", -3, port.ScrollRule{Control: true, Input: true}); err != nil || len(f.Pane("w1:p2").Raw) != 0 || len(scrolls()) != 6 {
 		t.Errorf("Scroll of a shell with no scrollback = %v, sent %q and %d pane.scroll; want nothing", err,
 			f.Pane("w1:p2").Raw, len(scrolls())-6)
@@ -1298,74 +1309,59 @@ func TestSocketScroll(t *testing.T) {
 	notFound(t, err, "pane.get", "pane_not_found")
 }
 
-// A scroll of a pane herdr keeps scrollback for is viewing: it goes with web.control off too, pane.scroll to the
-// offset. The wheel of a full-screen agent is view: it goes while web.control is on, a view-only role's scroll too,
-// and with web.control off rule.Wheel refuses it before pane.send_text (port.InputRefused), nothing sent, while
-// ScrollBottom still sends nothing.
-func TestSocketScrollRule(t *testing.T) {
-	t.Parallel()
-	f := fixture()
-	f.Pane("w1:p1").Rows = 20
-	f.Pane("w1:p1").Alt = true
-	f.Pane("w1:p3").Rows = 20
-	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 30)
-	srv := herdrtest.Serve(t, f)
-	c := srv.Client()
-	if _, err := c.Scroll(ctx, "w1:p3", -5, port.ScrollRule{}); err != nil || f.Pane("w1:p3").Offset != 5 {
-		t.Fatalf("a scrollback scroll with web.control off = %v, offset %d; want the pane scrolled to 5", err,
-			f.Pane("w1:p3").Offset)
-	}
-	if _, err := c.Scroll(ctx, "w1:p1", -3, port.ScrollRule{Control: true}); err != nil {
-		t.Fatalf("the wheel with web.control on = %v, want it sent", err)
-	}
-	if got, want := f.Pane("w1:p1").Raw, []string{shellpane.Wheel(-3, 20)}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the full-screen agent got %q, want the wheel %q", got, want)
-	}
-	if _, err := c.Scroll(ctx, "w1:p1", -3, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
-		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
-	}
-	if got := f.Pane("w1:p1").Raw; len(got) != 1 {
-		t.Errorf("the full-screen agent got %q, want nothing more: the wheel was refused", got[1:])
-	}
-	if _, err := c.Scroll(ctx, "w1:p1", port.ScrollBottom, port.ScrollRule{}); err != nil {
-		t.Errorf("ScrollBottom with web.control off = %v, want nothing sent", err)
-	}
-}
-
-// Mouse hands a full-screen agent (no scrollback, an agent in the pane) a drag as SGR reports at its cells, press,
-// motion and release in one pane.send_text, and answers on with motion (Claude Code's fullscreen mode takes any-event
-// tracking); a shell and a pane with scrollback get nothing and answer off; no events reads the mode alone.
-func TestSocketMouse(t *testing.T) {
+// TypeByModes is the guess: herdr's API names no input mode, so an agent's pane with no scrollback reads as a
+// full-screen agent on the alternate screen that takes SGR reports with motion, and every other pane as neither of
+// them; pick's bytes go by pane.send_text, none sends nothing.
+func TestSocketTypeByModes(t *testing.T) {
 	t.Parallel()
 	f := fixture()
 	for _, id := range []string{"w1:p1", "w1:p2", "w1:p3"} {
 		f.Pane(id).Rows = 20
 	}
 	f.Pane("w1:p1").Alt = true
-	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 30)
+	f.Pane("w1:p3").Scrollback = strings.Repeat("old\n", 3) // an agent herdr keeps scrollback for
 	srv := herdrtest.Serve(t, f)
 	c := srv.Client()
 	if f.Pane("w1:p1").Kind == "" || f.Pane("w1:p2").Kind != "" {
 		t.Fatal("the precondition: an agent in w1:p1, a shell in w1:p2")
 	}
-	click := []port.MouseEvent{{Press: true, Col: 30, Row: 18}, {Motion: true, Col: 31, Row: 18}, {Col: 31, Row: 18}}
-	mode, err := c.Mouse(ctx, "w1:p1", click)
-	if err != nil || mode != (port.MouseMode{On: true, Motion: true}) {
-		t.Fatalf("Mouse of the full-screen agent = %+v, %v; want on with motion", mode, err)
+	read := func(id string, data []byte) (port.PaneModes, error) {
+		var got port.PaneModes
+		err := c.TypeByModes(ctx, id, func(m port.PaneModes) ([]byte, error) {
+			got = m
+			return data, nil
+		})
+		return got, err
 	}
-	if got, want := f.Pane("w1:p1").Raw, []string{"\x1b[<0;30;18M\x1b[<32;31;18M\x1b[<0;31;18m"}; !reflect.DeepEqual(got, want) {
-		t.Errorf("the full-screen agent got %q, want %q", got, want)
+	got, err := read("w1:p1", []byte("x"))
+	if err != nil {
+		t.Fatalf("TypeByModes = %v", err)
 	}
-	if mode, err := c.Mouse(ctx, "w1:p1", nil); err != nil || !mode.On || len(f.Pane("w1:p1").Raw) != 1 {
-		t.Errorf("a read of the mode = %+v, %v, sent %q; want on and nothing more sent", mode, err, f.Pane("w1:p1").Raw)
+	if want := (port.PaneModes{Alternate: true, Mouse: port.MouseMode{On: true, Motion: true}, Rows: 20}); got != want {
+		t.Errorf("the full-screen agent's modes = %+v, want the guess %+v", got, want)
+	}
+	if got, want := f.Pane("w1:p1").Raw, []string{"x"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("sent %q, want %q", got, want)
 	}
 	for _, id := range []string{"w1:p2", "w1:p3"} {
-		mode, err := c.Mouse(ctx, id, click)
-		if err != nil || mode.On || len(f.Pane(id).Raw) != 0 {
-			t.Errorf("Mouse of %s = %+v, %v, sent %q; want off and nothing sent", id, mode, err, f.Pane(id).Raw)
+		got, err := read(id, nil)
+		if err != nil {
+			t.Fatalf("TypeByModes of %s = %v", id, err)
+		}
+		if want := (port.PaneModes{Rows: 20}); got != want {
+			t.Errorf("%s's modes = %+v, want the guess %+v", id, got, want)
+		}
+		if len(f.Pane(id).Raw) != 0 {
+			t.Errorf("%s got %q, want nothing sent", id, f.Pane(id).Raw)
 		}
 	}
-	_, err = c.Mouse(ctx, "w9:x", click)
+	if err := c.TypeByModes(ctx, "w1:p1", func(port.PaneModes) ([]byte, error) { return nil, nil }); err != nil {
+		t.Fatalf("TypeByModes with no bytes = %v", err)
+	}
+	if got := f.Pane("w1:p1").Raw; len(got) != 1 {
+		t.Errorf("the full-screen agent has %d texts after no bytes, want its 1", len(got))
+	}
+	err = c.TypeByModes(ctx, "w9:x", func(port.PaneModes) ([]byte, error) { return []byte("x"), nil })
 	notFound(t, err, "pane.get", "pane_not_found")
 }
 
