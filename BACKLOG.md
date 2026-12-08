@@ -7,16 +7,20 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-08 evening (lead; previous Handoff: `git show 24588541:BACKLOG.md`). **v0.51.0 shipped** (tag, GitHub
-  release, kit installed, the four leads told). Decisions of 12-08 at the top of `docs/decisions.md` (keys face
-  deleted; stay on herdr, no herdr asks; integrator dialog keys kept; tailnet full control documented).
-- **After the tag:** T-2010 (dead row fields, verdict C1) in flight. G1 (stray detectors' `MZ`/class-file cases) only
-  if a lane is refused wrongly. city-defender (Rex) and multiply-game (hc) delete `project.terminal` per
-  `docs/UPGRADE-v0.51.md` (their leads were told by ship).
+- 2026-12-08 late (lead; previous Handoff: `git show 11845ce2e:BACKLOG.md`). **v0.51.0 shipped** earlier today.
+  Since: the question hook deleted (T-2011, owner), dead row fields (T-2010), the cleanup deep dive (agy + opus,
+  fable's `docs/research/cleanup-verdict.md`): list A done (T-2012..T-2024, T-2032, T-2033: probes, captures, dead
+  helpers, migrations, twins, docs sweep, one effort reader, key names; `internal/app` test cuts T-2021, T-2025..T-2031,
+  stopped after four lost assertions, `docs/observations.md`). List B kept by the owner ("Cleanup candidates" below).
+  RV-366..RV-370 closed. Nothing in flight. Decisions of 12-08 at the top of `docs/decisions.md`.
 - **Dev web:** `make -s build`, then `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &`
   (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
-- **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); agy role settings: let the deep
-  dive write obor's probe dir without a prompt per file (needs the owner's OK: agent settings).
+- **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); agy role settings so the deep
+  dive writes obor's probe dir without a prompt per file (agent settings: owner's OK); list B and A4 (BACKLOG
+  "Cleanup candidates").
+- **Next (no owner needed):** why T-2017's invalid config passed the merge guard (Later candidates, first line);
+  at the next release: delete the `obor hook question` no-op and the `project.terminal` upgrade read once
+  city-defender and multiply-game dropped the key (verdict "Expires at the next release").
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")
