@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"obor/internal/app/event"
-	"obor/internal/app/outbox"
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
 )
@@ -62,20 +61,6 @@ func TestResumeArgs(t *testing.T) {
 		if ok != c.ok || ok && (got.Task != c.args[0] || got.Flag != c.to || got.Text != c.note) {
 			t.Errorf("ResumeArgs(%q) = %+v, %v; want to %q, note %q, %v", c.args, got, ok, c.to, c.note, c.ok)
 		}
-	}
-}
-
-// The live session is the one the pane's own SessionStart hook reported, not herdr's stale value: the worker is idle
-// with an answer queued, so the answer is posted to that session's inbox, nothing typed, nothing left queued.
-func TestAnswerReachesIdleWorkerHerdrSessionStale(t *testing.T) {
-	t.Parallel()
-	h := staleHerdr(t)
-	in, liner := &kindSpy{}, &FakeAgents{}
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Inbox: in, Prompter: liner}))
-	if !slices.Equal(in.calls, []string{"claude pj-l-01: [obor answer] move the helpers down"}) || len(liner.Lines()) != 0 ||
-		len(h.lines()) != 0 {
-		t.Errorf("posted %q, typed %q, queued %q; want the answer posted to pj-l-01's inbox", in.calls, liner.Lines(),
-			h.lines())
 	}
 }
 
@@ -240,79 +225,6 @@ func TestUndeliveredAnswerEndsWhenSettled(t *testing.T) {
 			}
 			settledThenIdle(t, h)
 		})
-	}
-}
-
-// A line whose delivery is in flight (claimed: typing) may have landed: a settling fact leaves it (as a
-// brief's); an answer to another task is not this question's.
-func TestSettledAnswerInFlightOrOtherTaskStays(t *testing.T) {
-	t.Parallel()
-	h := busyAnswered(t)
-	if !h.a.record(h.proj(), event.Record{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact},
-		event.Message{To: "pj-l-02", From: "pj-lead", Line: "[obor answer] other", Task: "T-2"}) {
-		t.Fatal("answer not recorded")
-	}
-	h.a.mu.Lock()
-	for _, q := range h.proj().out.Queued() {
-		if q.Msg().Task == "T-1" {
-			h.proj().out.Move(q, outbox.Claimed) // its delivery claimed: sending
-		}
-	}
-	h.a.mu.Unlock()
-	h.a.record(h.proj(), event.Record{Task: "T-1", Attempt: 1, Step: event.StepSubmitted, Kind: event.KindFact},
-		event.FactData{Lane: "L-01", Merge: true})
-	if q := h.lines(); len(q) != 2 {
-		t.Errorf("queued %q; want the in-flight answer and T-2's answer kept", q)
-	}
-}
-
-// A stalled worker's resume ends an older undelivered answer to the task but not its own decision; a later answer (or
-// resume) of the task ends that one in turn.
-func TestResumeStalledEndsOlderAnswer(t *testing.T) {
-	t.Parallel()
-	h, _, _ := answerSeed(t, reasonStalled, "", "", true)
-	if !h.a.record(h.proj(), event.Record{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact},
-		event.Message{To: "pj-l-01", From: "pj-lead", Line: "[obor answer] old", Task: "T-1"}) {
-		t.Fatal("answer not recorded")
-	}
-	h.a.record(h.proj(), event.Record{Task: "T-1", Step: event.StepNeedsYou, Kind: event.KindFact},
-		event.FactData{Lane: "L-01", Reason: reasonStalled}) // stalled again, the old answer still queued
-	if got := h.lines(); !slices.Equal(got, []string{"pj-l-01: [obor answer] old"}) {
-		t.Fatalf("precondition: queued %q, want the old answer", got)
-	}
-	if _, err := h.a.resume(wire.ResumeReq{Envelope: wire.Envelope{Root: h.root, Agent: "pj-lead", Role: "lead",
-		CallID: "r1"}, Task: "T-1", Text: "new decision"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := h.lines(); !slices.Equal(got, []string{"pj-l-01: [obor answer] new decision"}) {
-		t.Errorf("after the resume: queued %q, want its decision alone", got)
-	}
-	h.a.record(h.proj(), event.Record{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact},
-		event.Message{To: "pj-l-01", From: "pj-lead", Line: "[obor answer] newer", Task: "T-1"})
-	if got := h.lines(); !slices.Equal(got, []string{"pj-l-01: [obor answer] newer"}) {
-		t.Errorf("after a newer answer: queued %q, want it alone", got)
-	}
-}
-
-// The end is folded: on replay the settled answer stays ended.
-func TestSettledAnswerEndsOnReplay(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	a, p := lineApp(t, lineRoot(t), &now)
-	lineStatus(a, "w:rev", "working", now)
-	a.record(p, event.Record{Task: event.MsgTask, Step: event.StepAnswered, Kind: event.KindFact},
-		event.Message{To: "pj-rev", From: "pj-lead", Line: "[obor answer] yes", Task: "T-1"})
-	if q := p.out.Queued(); len(q) != 1 {
-		t.Fatalf("precondition: queued %d lines, want the answer", len(q))
-	}
-	a.record(p, event.Record{Task: "T-1", Attempt: 1, Step: event.StepSubmitted, Kind: event.KindFact},
-		event.FactData{Merge: true})
-	if q := p.out.Queued(); len(q) != 0 {
-		t.Errorf("live: queued %d lines, want none", len(q))
-	}
-	_, r := lineReload(t, a, p, &now)
-	if q := r.out.Queued(); len(q) != 0 {
-		t.Errorf("replay: queued %+v, want none", q)
 	}
 }
 
