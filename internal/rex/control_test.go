@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,6 +14,8 @@ import (
 	"obor/internal/app/port"
 	"obor/internal/testkit"
 )
+
+var ctx = context.Background()
 
 // A prompt's paste is one block.event of type paste carrying the text whole (several lines stand in an agent's input
 // as one prompt, R7), Enter is `rex send-key enter`, and obor's other keys map to Rex's binding names (a digit as it
@@ -49,7 +52,6 @@ esac
 		t.Fatal(err)
 	}
 	cl := &Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}
-	ctx := context.Background()
 	keys := []string{port.KeyUp, port.KeyDown, port.KeyLeft, port.KeyRight, port.KeyShiftLeft, port.KeyTab, port.KeySpace}
 	if err := cl.SendKeys(ctx, "block:b", keys...); err != nil {
 		t.Fatal(err)
@@ -117,23 +119,76 @@ esac
 const (
 	resolveCall = `api call target.resolve {"kinds":["block"],"queries":["block:b"]}`
 	modesCall   = `api call com.superlogical.terminal.modes {"args":{},"block_id":"block:b","session_id":"s1"}`
+	sizeCall    = `api call com.superlogical.terminal.size {"args":{},"block_id":"block:b","session_id":"s1"}`
+	// writeCall is one write method call typing data.
+	writeCall = `api call com.superlogical.terminal.write {"args":{"data":"%s"},"block_id":"block:b","session_id":"s1"}`
 )
 
-// Scroll goes to the program by the modes method: SGR mouse reports on, the wheel (shellpane.Wheel at the middle of
-// the size method's rows) typed by the write method; the alternate screen without them, `rex send-key`
-// pageup or pagedown; the primary screen, refused with no call past the modes read. ScrollBottom calls nothing. The
-// rule each branch needs (the wheel view, the pages input) is TestScrollRule's.
+// TypeByModes types what pick makes of pane's modes into pane: the modes method's screen and DEC private modes (an ANSI
+// mode 1006 is no SGR's), the size method's rows, then the write method with pick's bytes; no bytes writes nothing.
+func TestTypeByModes(t *testing.T) {
+	cl, setModes, calls := modesRex(t)
+	read := func() (port.PaneModes, error) {
+		var got port.PaneModes
+		err := cl.TypeByModes(ctx, "block:b", func(m port.PaneModes) ([]byte, error) {
+			got = m
+			return []byte("x"), nil
+		})
+		return got, err
+	}
+	setModes("alternate", 1049, 1002, 1006)
+	got, err := read()
+	if err != nil {
+		t.Fatalf("TypeByModes = %v", err)
+	}
+	if want := (port.PaneModes{Alternate: true, Mouse: port.MouseMode{On: true, Motion: true}, Rows: 40}); got != want {
+		t.Errorf("the modes = %+v, want %+v", got, want)
+	}
+	setModes("alternate", 1049) // mouse reports, but not SGR's
+	got, err = read()
+	if err != nil {
+		t.Fatalf("TypeByModes = %v", err)
+	}
+	if want := (port.PaneModes{Alternate: true, Rows: 40}); got != want {
+		t.Errorf("the modes = %+v, want %+v", got, want)
+	}
+	setModes("primary")
+	got, err = read()
+	if err != nil {
+		t.Fatalf("TypeByModes = %v", err)
+	}
+	if want := (port.PaneModes{Rows: 40}); got != want {
+		t.Errorf("the modes = %+v, want %+v", got, want)
+	}
+	want := []string{resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, "x"),
+		resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, "x"),
+		resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, "x")}
+	if got := calls(); !slices.Equal(got, want) {
+		t.Errorf("calls %q,\nwant %q", got, want)
+	}
+	if err := cl.TypeByModes(ctx, "block:b", func(port.PaneModes) ([]byte, error) { return nil, nil }); err != nil {
+		t.Fatalf("TypeByModes with no bytes = %v", err)
+	}
+	if got := calls(); len(got) != len(want)+3 {
+		t.Errorf("the no-bytes call made %d calls, want its 3 reads alone (no write)", len(got)-len(want))
+	}
+}
+
+// Scroll types the shared policy's bytes (shellpane.ScrollData) by the write method, by the modes it set: the wheel
+// where the program takes SGR reports, PageUp/PageDown where it is on the alternate screen without them; the rule
+// reaches the policy (the wheel refused with web.control off, nothing written); a program on the primary screen is
+// refused with Rex's own line, no call past the reads that saw it there; ScrollBottom calls nothing. What each mode
+// sends is shellpane's test.
 func TestScroll(t *testing.T) {
 	cl, setModes, calls := modesRex(t)
-	ctx := context.Background()
 	setModes("alternate", 1049, 1002, 1006)
 	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a program with mouse reports = %v", err)
 	}
-	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, port.ScrollRule{Control: true, Input: true}); err != nil {
-		t.Fatal(err)
+	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
+		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
 	}
-	setModes("alternate", 1049, 1002) // mouse reports, but not SGR's
+	setModes("alternate", 1049) // no SGR reports: the pages
 	if _, err := cl.Scroll(ctx, "block:b", -3, port.ScrollRule{Control: true, Input: true}); err != nil {
 		t.Fatalf("Scroll up of a full-screen program with no SGR mouse reports = %v", err)
 	}
@@ -144,73 +199,15 @@ func TestScroll(t *testing.T) {
 	if _, err := cl.Scroll(ctx, "block:b", -1, port.ScrollRule{Control: true, Input: true}); err == nil || !strings.Contains(err.Error(), "not available") {
 		t.Errorf("Scroll of a shell = %v, want a refusal that says scrolling is not available", err)
 	}
-	want := []string{resolveCall, modesCall,
-		`api call com.superlogical.terminal.size {"args":{},"block_id":"block:b","session_id":"s1"}`,
-		`api call com.superlogical.terminal.write {"args":{"data":"\u001b[\u003c64;1;20M\u001b[\u003c64;1;20M"},"block_id":"block:b","session_id":"s1"}`,
-		resolveCall, modesCall, `send-key -s s1 -b block:b pageup`,
-		resolveCall, modesCall, `send-key -s s1 -b block:b pagedown`,
-		resolveCall, modesCall,
-	}
-	if got := calls(); !slices.Equal(got, want) {
-		t.Errorf("calls %q,\nwant %q", got, want)
-	}
-}
-
-// The branch a scroll would send says which permission it needs: the wheel is view, so web.control alone sends it (a
-// view-only role's scroll too); PageUp/PageDown are input, refused under the role rule. With web.control off the wheel
-// is refused too. A refusal comes after the modes read (it is a read) and nothing is written or sent as a key;
-// ScrollBottom sends nothing.
-func TestScrollRule(t *testing.T) {
-	cl, setModes, calls := modesRex(t)
-	ctx := context.Background()
-	setModes("alternate", 1049, 1002, 1006)
-	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{Control: true}); err != nil {
-		t.Fatalf("the wheel with web.control on = %v, want it sent", err)
-	}
-	writeWheel := `api call com.superlogical.terminal.write {"args":{"data":"\u001b[\u003c64;1;20M\u001b[\u003c64;1;20M"},"block_id":"block:b","session_id":"s1"}`
-	if _, err := cl.Scroll(ctx, "block:b", -6, port.ScrollRule{}); !errors.Is(err, port.InputRefused) {
-		t.Errorf("the wheel with web.control off = %v, want port.InputRefused", err)
-	}
-	setModes("alternate", 1049, 1002)
-	if _, err := cl.Scroll(ctx, "block:b", 3, port.ScrollRule{Control: true}); !errors.Is(err, port.InputRefused) {
-		t.Errorf("PageDown without the role's input = %v, want port.InputRefused", err)
-	}
-	if _, err := cl.Scroll(ctx, "block:b", 3, port.ScrollRule{Control: true, Input: true}); err != nil {
-		t.Fatalf("PageDown with the role's input = %v, want it sent", err)
-	}
 	if _, err := cl.Scroll(ctx, "block:b", port.ScrollBottom, port.ScrollRule{}); err != nil {
-		t.Errorf("ScrollBottom with web.control off = %v, want nothing sent", err)
+		t.Fatalf("ScrollBottom = %v, want nothing sent", err)
 	}
-	want := []string{
-		resolveCall, modesCall,
-		`api call com.superlogical.terminal.size {"args":{},"block_id":"block:b","session_id":"s1"}`, writeWheel,
-		resolveCall, modesCall,
-		resolveCall, modesCall,
-		resolveCall, modesCall, `send-key -s s1 -b block:b pagedown`,
-	}
-	if got := calls(); !slices.Equal(got, want) {
-		t.Errorf("calls %q,\nwant %q", got, want)
-	}
-}
-
-// Mouse goes to the program by the modes method: SGR reports with button-event tracking, a drag's press, motion and
-// release typed by one write method call at their cells, answered on with motion; without SGR reports no call past
-// the modes read, answered off.
-func TestMouse(t *testing.T) {
-	cl, setModes, calls := modesRex(t)
-	ctx := context.Background()
-	drag := []port.MouseEvent{{Press: true, Col: 4, Row: 9}, {Motion: true, Col: 6, Row: 9}, {Col: 6, Row: 9}}
-	setModes("alternate", 1049, 1002, 1006)
-	if mode, err := cl.Mouse(ctx, "block:b", drag); err != nil || mode != (port.MouseMode{On: true, Motion: true}) {
-		t.Fatalf("Mouse of a program with SGR button-event reports = %+v, %v; want on with motion", mode, err)
-	}
-	setModes("alternate", 1049, 1002) // mouse reports, but not SGR's
-	if mode, err := cl.Mouse(ctx, "block:b", drag); err != nil || mode.On {
-		t.Errorf("Mouse of a program with no SGR reports = %+v, %v; want off", mode, err)
-	}
-	want := []string{resolveCall, modesCall,
-		`api call com.superlogical.terminal.write {"args":{"data":"\u001b[\u003c0;4;9M\u001b[\u003c32;6;9M\u001b[\u003c0;6;9m"},"block_id":"block:b","session_id":"s1"}`,
-		resolveCall, modesCall,
+	wheel := `\u001b[\u003c64;1;20M\u001b[\u003c64;1;20M`
+	want := []string{resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, wheel),
+		resolveCall, modesCall, sizeCall,
+		resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, `\u001b[5~`),
+		resolveCall, modesCall, sizeCall, fmt.Sprintf(writeCall, `\u001b[6~`),
+		resolveCall, modesCall, sizeCall,
 	}
 	if got := calls(); !slices.Equal(got, want) {
 		t.Errorf("calls %q,\nwant %q", got, want)

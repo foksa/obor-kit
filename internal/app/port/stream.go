@@ -86,6 +86,21 @@ var InputRefused = errors.New("the scroll would type into the program")
 // ScrollBottom is Scroll's lines that bring the pane's view back to the bottom: the live screen.
 const ScrollBottom = 0
 
+// PaneModes is what a pane's program has set that obor's input depends on: the alternate screen, the mouse reports it
+// takes, and the pane's rows (the middle row a wheel report goes to).
+type PaneModes struct {
+	Alternate bool      // the alternate screen
+	Mouse     MouseMode // SGR mouse reports, with or without motion
+	Rows      int
+}
+
+// ModalTyper types into a pane by its modes: pick sees them and returns the bytes to type (none: nothing is sent), or a
+// refusal made before anything is sent. One call, not a read and a type apart: a terminal that reads the modes from its
+// stream types on the same attach, and the modes cannot change between the two.
+type ModalTyper interface {
+	TypeByModes(ctx context.Context, pane string, pick func(PaneModes) ([]byte, error)) error
+}
+
 // PaneMouser is a terminal's way to hand the mouse to a pane's program, for obor web's terminal view, as a terminal
 // emulator does: Mouse reads which mouse reports the program asked for (MouseMode) and, where it asked for them, sends
 // it evs as SGR mouse reports (shellpane.MouseReports: a motion only where it asked for motion), in one write. A

@@ -8,6 +8,7 @@ package shellpane
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -130,6 +131,45 @@ func MouseReports(evs []port.MouseEvent, m port.MouseMode) string {
 		fmt.Fprintf(&b, "\x1b[<%d;%d;%d%s", button, e.Col, e.Row, final)
 	}
 	return b.String()
+}
+
+// Mouse is port.PaneMouser's policy, by the modes t reads: evs go to the program as MouseReports' SGR reports where it
+// takes them, nothing where it takes none or evs make none; the answer is the mode.
+func Mouse(ctx context.Context, t port.ModalTyper, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	var mode port.MouseMode
+	err := t.TypeByModes(ctx, pane, func(m port.PaneModes) ([]byte, error) {
+		mode = m.Mouse
+		return []byte(MouseReports(evs, m.Mouse)), nil
+	})
+	return mode, err
+}
+
+// ErrPrimaryScreen is ScrollData's refusal of a scroll to a program on the primary screen that takes no mouse reports:
+// nothing is sent. Such a program pages no content of its own; where the terminal keeps its scrollback, that is where
+// the history is, and the adapter says so in its own words.
+var ErrPrimaryScreen = errors.New("the program is on the primary screen")
+
+// ScrollData is the bytes a scroll of lines rows (lines < 0 up; never ScrollBottom, which sends nothing) sends the
+// program in a pane whose modes are m, under rule: the wheel's SGR mouse reports (Wheel, at the middle of m.Rows)
+// where the program takes the mouse, which is view; the PageUp (CSI 5~) or PageDown (CSI 6~) key where it is on the
+// alternate screen without them, which is input; and nothing, ErrPrimaryScreen, for a program on neither.
+func ScrollData(lines int, m port.PaneModes, rule port.ScrollRule) ([]byte, error) {
+	switch {
+	case m.Mouse.On:
+		if err := rule.Wheel(); err != nil {
+			return nil, err
+		}
+		return []byte(Wheel(lines, m.Rows)), nil
+	case m.Alternate:
+		if err := rule.Keys(); err != nil {
+			return nil, err
+		}
+		if lines < 0 {
+			return []byte("\x1b[5~"), nil
+		}
+		return []byte("\x1b[6~"), nil
+	}
+	return nil, ErrPrimaryScreen
 }
 
 // Look is a pane as a start reads it: the pane as the terminal reports it (Group not set), whether its shell is up

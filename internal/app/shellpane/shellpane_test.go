@@ -291,3 +291,94 @@ func TestMouseReports(t *testing.T) {
 		}
 	}
 }
+
+// typer is a port.ModalTyper that holds the modes it is given and collects the bytes pick makes of them.
+type typer struct {
+	modes port.PaneModes
+	typed []string
+}
+
+func (t *typer) TypeByModes(_ context.Context, _ string, pick func(port.PaneModes) ([]byte, error)) error {
+	b, err := pick(t.modes)
+	if err != nil {
+		return err
+	}
+	if len(b) > 0 {
+		t.typed = append(t.typed, string(b))
+	}
+	return nil
+}
+
+// The mouse policy: evs go to the program as SGR mouse reports where it takes them (its presses and releases, a motion
+// only where it takes motion), nothing where it takes none or evs make none; the answer is the mode.
+func TestMouse(t *testing.T) {
+	click := []port.MouseEvent{{Press: true, Col: 4, Row: 9}, {Col: 4, Row: 9}}
+	drag := []port.MouseEvent{{Press: true, Col: 4, Row: 9}, {Motion: true, Col: 6, Row: 9}, {Col: 6, Row: 9}}
+	for _, c := range []struct {
+		name string
+		evs  []port.MouseEvent
+		mode port.MouseMode
+		want string
+	}{
+		{"on with motion", drag, port.MouseMode{On: true, Motion: true},
+			"\x1b[<0;4;9M\x1b[<32;6;9M\x1b[<0;6;9m"},
+		{"on without motion", drag, port.MouseMode{On: true}, "\x1b[<0;4;9M\x1b[<0;6;9m"},
+		{"none taken", click, port.MouseMode{}, ""},
+		{"none made", nil, port.MouseMode{On: true, Motion: true}, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ty := &typer{modes: port.PaneModes{Mouse: c.mode}}
+			if got, err := shellpane.Mouse(ctx, ty, "t1", c.evs); err != nil || got != c.mode {
+				t.Errorf("Mouse = %+v, %v; want %+v, no error", got, err, c.mode)
+			}
+			want := []string{}
+			if c.want != "" {
+				want = append(want, c.want)
+			}
+			if !slices.Equal(ty.typed, want) {
+				t.Errorf("typed %q, want %q", ty.typed, want)
+			}
+		})
+	}
+}
+
+// ScrollData is the scroll policy, once. The wheel where the program takes the mouse (view: the wheel rule alone);
+// PageUp up and PageDown down where it is on the alternate screen without the mouse (input: the key rule too); a
+// program on the primary screen pages nothing (ErrPrimaryScreen). A refused branch comes before anything is sent.
+func TestScrollData(t *testing.T) {
+	mouse := port.PaneModes{Mouse: port.MouseMode{On: true, Motion: true}, Rows: 40}
+	pages := port.PaneModes{Alternate: true, Rows: 40}
+	both := port.PaneModes{Alternate: true, Mouse: port.MouseMode{On: true}, Rows: 40}
+	for _, c := range []struct {
+		name  string
+		lines int
+		modes port.PaneModes
+		rule  port.ScrollRule
+		want  string
+		err   error
+	}{
+		{"the wheel up", -6, mouse, port.ScrollRule{Control: true}, shellpane.Wheel(-6, 40), nil},
+		{"the wheel down", 1, mouse, port.ScrollRule{Control: true, Input: true}, shellpane.Wheel(1, 40), nil},
+		{"the mouse comes before the screen", -3, both, port.ScrollRule{Control: true}, shellpane.Wheel(-3, 40), nil},
+		{"the wheel is view", -6, mouse, port.ScrollRule{}, "", port.InputRefused},
+		{"PageUp", -3, pages, port.ScrollRule{Control: true, Input: true}, "\x1b[5~", nil},
+		{"PageDown", 3, pages, port.ScrollRule{Control: true, Input: true}, "\x1b[6~", nil},
+		{"the pages are input", 3, pages, port.ScrollRule{Control: true}, "", port.InputRefused},
+		{"the pages need web.control", 3, pages, port.ScrollRule{Input: true}, "", port.InputRefused},
+		{"the primary screen pages nothing", -3, port.PaneModes{Rows: 40},
+			port.ScrollRule{Control: true, Input: true}, "", shellpane.ErrPrimaryScreen},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			data, err := shellpane.ScrollData(c.lines, c.modes, c.rule)
+			if c.err != nil {
+				if !errors.Is(err, c.err) || data != nil {
+					t.Errorf("ScrollData = %q, %v; want no bytes and %v", data, err, c.err)
+				}
+				return
+			}
+			if err != nil || string(data) != c.want {
+				t.Errorf("ScrollData = %q, %v; want %q", data, err, c.want)
+			}
+		})
+	}
+}

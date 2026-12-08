@@ -3,6 +3,7 @@ package rex
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -267,24 +268,40 @@ func keyArgs(session, block string, keys []string) []string {
 
 var _ port.PaneScroller = (*Client)(nil)
 
-// Scroll scrolls what the program in pane shows (port.PaneScroller). Each Rex client scrolls its own copy of a block's
-// scrollback (the server keeps no view for every client) and Rex's API has no scroll, so the scroll goes to the
-// program, by the modes it set (the modes method): a program that asked for SGR mouse reports (1006, with 1000, 1002
-// or 1003) gets the wheel as a terminal sends it (shellpane.Wheel, at the middle of the size method's rows), typed
-// by the write method; a program on the alternate screen without them PageUp or PageDown (`rex send-key`), the keys a
-// full-screen program pages with. A program on the primary screen (a shell) is refused, nothing sent as a scroll.
-// ScrollBottom sends nothing: the program keeps its own place. The wheel is view: rule.Wheel refuses it before
-// anything is sent (port.InputRefused) with web.control off; the pages are input: rule.Keys refuses them under the role
-// rule too.
+// Scroll scrolls what the program in pane shows (port.PaneScroller): the shared policy (shellpane.ScrollData) by the
+// modes it set, typed by the write method. Each Rex client scrolls its own copy of a block's scrollback (the server
+// keeps no view for every client) and Rex's API has no scroll. A program on the primary screen (a shell) is refused,
+// nothing sent, past the reads that saw it there. ScrollBottom sends nothing: the program keeps its own place. The wheel
+// is view: rule.Wheel refuses it before anything is written (port.InputRefused) with web.control off; the pages are
+// input: rule.Keys refuses them under the role rule too.
 func (cl *Client) Scroll(ctx context.Context, pane string, lines int, rule port.ScrollRule) (int, error) {
 	if lines == port.ScrollBottom {
 		return 0, nil
 	}
-	return 0, cl.scroll(ctx, pane, lines, rule)
+	return 0, cl.TypeByModes(ctx, pane, func(m port.PaneModes) ([]byte, error) {
+		data, err := shellpane.ScrollData(lines, m, rule)
+		if errors.Is(err, shellpane.ErrPrimaryScreen) {
+			return nil, &Error{Op: Terminal + ".modes", Msg: "scrolling is not available on Rex for a program on " +
+				"the primary screen (each Rex client scrolls its own copy of the scrollback): nothing sent"}
+		}
+		return data, err
+	})
 }
 
-// scroll is Scroll of lines rows in pane (rule as Scroll says).
-func (cl *Client) scroll(ctx context.Context, pane string, lines int, rule port.ScrollRule) error {
+var _ port.PaneMouser = (*Client)(nil)
+
+// Mouse hands the program in pane the mouse (port.PaneMouser): the shared policy (shellpane.Mouse) by the modes it
+// set, the reports typed by the write method.
+func (cl *Client) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	return shellpane.Mouse(ctx, cl, pane, evs)
+}
+
+var _ port.ModalTyper = (*Client)(nil)
+
+// TypeByModes types what pick makes of pane's modes into pane (port.ModalTyper): the modes method's screen and DEC
+// private modes (shellpane.MouseModeOf's reports), the size method's rows, then the write method with pick's bytes;
+// no bytes writes nothing. pick's error is a refusal before anything is written.
+func (cl *Client) TypeByModes(ctx context.Context, pane string, pick func(port.PaneModes) ([]byte, error)) error {
 	a, err := cl.find(ctx, pane)
 	if err != nil {
 		return err
@@ -293,53 +310,17 @@ func (cl *Client) scroll(ctx context.Context, pane string, lines int, rule port.
 	if err != nil {
 		return err
 	}
-	switch {
-	case shellpane.MouseModeOf(on).On:
-		if err := rule.Wheel(); err != nil {
-			return err
-		}
-		var sz struct {
-			Rows int `json:"rows"`
-		}
-		if err := cl.call(ctx, &sz, Terminal+".size", blockParams(a.Session, pane, nil)); err != nil {
-			return err
-		}
-		data := shellpane.Wheel(lines, sz.Rows)
-		return cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
-	case screen == "alternate":
-		if err := rule.Keys(); err != nil {
-			return err
-		}
-		key := "pagedown"
-		if lines < 0 {
-			key = "pageup"
-		}
-		return cl.keys(ctx, a.Session, pane, key)
+	var sz struct {
+		Rows int `json:"rows"`
 	}
-	return &Error{Op: Terminal + ".modes", Msg: "scrolling is not available on Rex for a program on the primary " +
-		"screen (each Rex client scrolls its own copy of the scrollback): nothing sent"}
-}
-
-var _ port.PaneMouser = (*Client)(nil)
-
-// Mouse hands the program in pane the mouse (port.PaneMouser), by the modes it set (the modes method,
-// shellpane.MouseModeOf): evs as SGR mouse reports typed by the write method; a program that asked for no mouse
-// reports, or evs that make none, nothing past the modes read.
-func (cl *Client) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
-	a, err := cl.find(ctx, pane)
-	if err != nil {
-		return port.MouseMode{}, err
+	if err := cl.call(ctx, &sz, Terminal+".size", blockParams(a.Session, pane, nil)); err != nil {
+		return err
 	}
-	_, on, err := cl.modes(ctx, a.Session, pane)
-	if err != nil {
-		return port.MouseMode{}, err
+	data, err := pick(port.PaneModes{Alternate: screen == "alternate", Mouse: shellpane.MouseModeOf(on), Rows: sz.Rows})
+	if err != nil || len(data) == 0 {
+		return err
 	}
-	mode := shellpane.MouseModeOf(on)
-	data := shellpane.MouseReports(evs, mode)
-	if data == "" {
-		return mode, nil
-	}
-	return mode, cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: data}))
+	return cl.call(ctx, nil, Terminal+".write", blockParams(a.Session, pane, writeArgs{Data: string(data)}))
 }
 
 // modes is the modes method of block: its screen ("primary", "alternate") and whether each DEC private mode is set

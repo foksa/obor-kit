@@ -595,27 +595,28 @@ func (s *Socket) scrollOf(ctx context.Context, pane string) (string, scrollInfo,
 
 // Scroll scrolls the pane as herdr's app does (port.PaneScroller), pane.get first. A pane with scrollback herdr keeps
 // (the primary screen) is pane.scroll to an offset_from_bottom lines nearer the bottom (clamped to herdr's scrollback),
-// the view herdr's app and its observer show. An agent's pane with none is a full-screen agent on the alternate
-// screen (Claude Code's fullscreen mode), which takes mouse reports: it gets the wheel as a terminal sends it, SGR
-// mouse reports (shellpane.Wheel), by pane.send_text, which writes them as they are. herdr names no mouse mode, so a
-// pane with no scrollback and no agent (a fresh shell) gets nothing: no wheel goes where a program may take it as
-// typed text. ScrollBottom is pane.scroll to 0, nothing at the bottom already. The offset it scrolled to is the
-// answer: herdr sends no pane.scroll_changed for its API's pane.scroll (herdr 1.x). The wheel is view: rule.Wheel
-// refuses it (port.InputRefused) with web.control off, before anything is sent, and the pane's own scrollback still
-// scrolls.
+// the view herdr's app and its observer show. A pane the guess reads as a full-screen agent (paneModes) gets the wheel
+// or the pages by the shared policy (shellpane.ScrollData), by pane.send_text, which writes them as they are; herdr
+// names no mouse mode, so a pane with no scrollback and no agent (a fresh shell) stays in herdr's scrollback branch and
+// gets nothing: no wheel goes where a program may take it as typed text. ScrollBottom is pane.scroll to 0, nothing at
+// the bottom already, and nothing to a full-screen agent. The offset it scrolled to is the answer: herdr sends no
+// pane.scroll_changed for its API's pane.scroll (herdr 1.x). The wheel is view: rule.Wheel refuses it
+// (port.InputRefused) with web.control off, before anything is sent, and the pane's own scrollback still scrolls.
 func (s *Socket) Scroll(ctx context.Context, pane string, lines int, rule port.ScrollRule) (int, error) {
 	agent, sc, err := s.scrollOf(ctx, pane)
 	if err != nil {
 		return 0, err
 	}
-	if sc.Max == 0 && agent != "" {
+	m := paneModes(agent, sc)
+	if m.Alternate {
 		if lines == port.ScrollBottom {
 			return 0, nil // nothing to send: the program keeps its own place
 		}
-		if err := rule.Wheel(); err != nil {
+		data, err := shellpane.ScrollData(lines, m, rule)
+		if err != nil {
 			return 0, err
 		}
-		return 0, s.wheel(ctx, pane, lines, sc.Rows)
+		return 0, s.sendText(ctx, pane, string(data))
 	}
 	to := max(0, min(sc.Max, sc.Offset-lines))
 	if lines == port.ScrollBottom {
@@ -627,35 +628,47 @@ func (s *Socket) Scroll(ctx context.Context, pane string, lines int, rule port.S
 	return to, s.call(ctx, 0, nil, "pane.scroll", map[string]any{"pane_id": pane, "offset_from_bottom": to})
 }
 
-// wheel sends the program in pane the wheel of lines rows (shellpane.Wheel, at the middle of its rows): one
-// pane.send_text, none for no rows.
-func (s *Socket) wheel(ctx context.Context, pane string, lines, rows int) error {
-	text := shellpane.Wheel(lines, rows)
+var _ port.PaneMouser = (*Socket)(nil)
+
+// Mouse hands the program in pane the mouse (port.PaneMouser): the shared policy (shellpane.Mouse) by the modes the
+// guess reads (TypeByModes), the reports by pane.send_text.
+func (s *Socket) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
+	return shellpane.Mouse(ctx, s, pane, evs)
+}
+
+var _ port.ModalTyper = (*Socket)(nil)
+
+// TypeByModes types what pick makes of pane's modes into pane (port.ModalTyper), pane.get first: pick's bytes by
+// pane.send_text, none for nothing sent. pick's error is a refusal before anything is sent.
+func (s *Socket) TypeByModes(ctx context.Context, pane string, pick func(port.PaneModes) ([]byte, error)) error {
+	agent, sc, err := s.scrollOf(ctx, pane)
+	if err != nil {
+		return err
+	}
+	data, err := pick(paneModes(agent, sc))
+	if err != nil {
+		return err
+	}
+	return s.sendText(ctx, pane, string(data))
+}
+
+// paneModes is the guess its name says: herdr's API names no input mode (docs/research/herdr-input-modes.md), neither
+// in a pane.get nor in its observer's frames, so an agent's pane with no scrollback is taken for a full-screen agent on
+// the alternate screen that takes SGR mouse reports with motion (Claude Code's fullscreen mode, codex, opencode and pi
+// all set them), and every other pane for neither. It is a guess, not a read: a primary-screen agent whose output fits
+// the screen also has no scrollback yet and gets the mouse bytes as text.
+func paneModes(agent string, sc scrollInfo) port.PaneModes {
+	full := sc.Max == 0 && agent != ""
+	return port.PaneModes{Alternate: full, Mouse: port.MouseMode{On: full, Motion: full}, Rows: sc.Rows}
+}
+
+// sendText is pane.send_text: text into the pane as it is, for the program (no keys, no paste framing); none for no
+// text.
+func (s *Socket) sendText(ctx context.Context, pane, text string) error {
 	if text == "" {
 		return nil
 	}
 	return s.call(ctx, 0, nil, "pane.send_text", map[string]any{"pane_id": pane, "text": text})
-}
-
-var _ port.PaneMouser = (*Socket)(nil)
-
-// Mouse hands the program in pane the mouse (port.PaneMouser), pane.get first. herdr's API names no mouse mode, so
-// the program takes the mouse where Scroll sends it the wheel: an agent's pane with no scrollback (a full-screen agent
-// on the alternate screen, Claude Code's fullscreen mode, which sets SGR reports with any-event tracking, 1006 and
-// 1003), its motion too (a drag selects there). It gets evs as SGR mouse reports by pane.send_text, which writes them
-// as they are; any other pane gets nothing.
-func (s *Socket) Mouse(ctx context.Context, pane string, evs []port.MouseEvent) (port.MouseMode, error) {
-	agent, sc, err := s.scrollOf(ctx, pane)
-	if err != nil {
-		return port.MouseMode{}, err
-	}
-	on := sc.Max == 0 && agent != ""
-	mode := port.MouseMode{On: on, Motion: on}
-	text := shellpane.MouseReports(evs, mode)
-	if text == "" {
-		return mode, nil
-	}
-	return mode, s.call(ctx, 0, nil, "pane.send_text", map[string]any{"pane_id": pane, "text": text})
 }
 
 // eventScroll is herdr's event of a pane's view scrolled (WatchScroll's own subscription, no Stream's).
