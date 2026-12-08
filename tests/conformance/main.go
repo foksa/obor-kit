@@ -91,7 +91,7 @@ func main() {
 		}
 		return
 	}
-	if kind == "keys" || kind == "dialogs" { // the agent console's probes (live_dialogs.go): live only, and only when named
+	if kind == "keys" || kind == "dialogs" || kind == "access" { // the agent console's probes (live_dialogs.go): live only, and only when named
 		if tier == "live" {
 			probes(kind, turn)
 		} else {
