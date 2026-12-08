@@ -473,9 +473,18 @@ builds the project's terminal (`port.Terminal`: herdr, or hc with serve's hold o
   `/api/v1/agent/interrupt`, `/api/v1/agent/answer`, `/api/v1/agent/start` and `/api/v1/task/resume` (`control.go`:
   the owner's text typed into an agent's pane, an agent's turn ended, the owner's keys and text at an agent's dialog, a
   stopped agent started, and the owner's word to a lane worker's task, with serve's refusal codes and their statuses,
-  and `indeterminate` (504) for a call its deadline ended unanswered); and the page: a Svelte app whose source is
-  `web/` at the repo's root, built by `make web` into `internal/web/dist` (committed, `embed`; the Go build needs no
-  Node, `TestDistFresh` fails on a stale build). Localhost only; its own process, never inside serve. Its seven write
-  routes, one table (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of
-  changes and the config revision they were made on, one commit), `POST /api/pause` and the five agent-session writes,
-  are requests on the project's app socket (`wire`), taken only from the page's own origin: serve writes.
+  and `indeterminate` (504) for a call its deadline ended unanswered), the terminal view's WebSocket
+  `/api/v1/agent/term` (`term.go`: the pane's stream relayed byte for byte, and the page's input under web.control and
+  the role table (`wire.WebControls`): text where a row can be prompted, a dialog's keys where it can answer and waits
+  at one (a lane worker and the integrator too), the mouse where the program takes it, a scroll of the pane in the
+  terminal (its scrollback, or the program's own); `ws.go`: the RFC 6455 server side it needs), the Fits a view
+  takes (`fit.go`: the pane's size held for one view at a time and given back when the Fit ends or obor web stops;
+  `fitoff.go`: `GET /api/v1/fits` and the state record each obor web leaves, so `obor fit off` finds it), and the
+  page: a Svelte app whose source is `web/` at the repo's root, built by `make web` into `internal/web/dist`
+  (committed, `embed`; the Go build needs no Node, `TestDistFresh` fails on a stale build). Loopback or the Mac's
+  Tailscale address (`ListenAddr`), no auth; its own process, never inside serve. Its eight write routes, one table
+  (`writeRoutes`, which the guard's list of web writes matches): `POST /api/config` (a list of changes and the config
+  revision they were made on, one commit), `POST /api/pause`, the five agent-session writes and
+  `POST /api/v1/fits/release` (obor web's own Fit state, `fitoff.go`), taken only from the page's own origin: all but
+  the release are requests on the project's app socket (`wire`), where serve writes; the release ends a hold obor web
+  keeps in memory.
