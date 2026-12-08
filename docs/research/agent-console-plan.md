@@ -81,7 +81,7 @@ lead does not end an owner-wait (a blocked lead is in a turn).
 | B1 guard row | decision 12-05 | deny an agent's shell command that names obor web's address with a write route |
 | N10 pane size | no adapter reads a pane's columns or rows | three new reads. **Wait.** |
 | N11 styled screen | one text read a second, `launch.Screen` over the terminal's `Recent` (`launch/screen.go:24-43`; herdr `recent_unwrapped` with `strip_ansi: true`, `herdr/socket.go:539-557`; Rex `format` text, `rex/control.go:137-150`); `ScreenText {agent, text}` sent when the text changed (`web/session.go:59-62, 227-231`); no Go code removes escapes | a styled read on the port (herdr `pane.read` `visible`, `format: "ansi"`, `strip_ansi: false`; Rex `format` `vt`, `trim`; hc none); one function that removes the escapes (Rex's `CSI n C` as spaces) and one that cuts Rex's `vt` to the last rows with the open SGR and link carried into the cut; `ScreenText` gains `styled` and `format` (`ansi`, `vt`, `text`); the stream compares the styled form |
-| N6 screen chrome | nothing; `agents.TrustDialog` is the one screen rule (`agents/agents.go:371-378`) | kind call `Chrome` and its protocol form, a rule for claude, codex, opencode and pi (the design's table); `chrome {from, to, draft}` on `ScreenText`; SC-L1 asserting it per kind (`tests/conformance/live_screen.go`): found idle and working, none at a dialog |
+| N6 screen chrome | nothing; `agents.TrustDialog` is the one screen rule (`agents/agents.go:371-378`) | kind call `Chrome` and its protocol form, a rule for claude, codex, opencode and pi (the design's table); `chrome {from, to, draft}` on `ScreenText`; SC-L1 asserting it per kind (`tests/conformance/live_screen.go` at release tag `v0.51.0`, deleted since): found idle and working, none at a dialog |
 
 ### Per kind
 
@@ -169,7 +169,7 @@ One goal each. "Hard" marks where a second strike is likely.
 | S15 | Guard row: an agent's shell command at obor web's write routes | `internal/guard` | — | |
 | S16 | A styled screen read on the port; its text is that read with the escapes removed | `internal/app/port/terminal.go`, `internal/herdr/socket.go`, `internal/rex/control.go`, `internal/hc/client.go`, `internal/testkit/term.go`, new `internal/shellpane/styled.go`, `internal/launch/screen.go` | —; before S3 (same adapter files) | yes |
 | S17 | The screen event and route carry `styled` and `format` beside `text`, sent when the styled form changed | `cmd/obor/web.go` (`webScreen`), `internal/web/web.go` (`Server.Screen`), `internal/web/session.go`, `web/src/client/types.ts` | S16 | |
-| S18 | The `Chrome` kind call, its protocol form, Claude's rule; `chrome` on the screen event and route | `internal/agents`, `kinds/claude/kind`, `docs/agents/kind-protocol.md`, `internal/web/session.go`, `web/src/client/types.ts`, `tests/conformance/live_screen.go` | S17, Q9 | yes |
+| S18 | The `Chrome` kind call, its protocol form, Claude's rule; `chrome` on the screen event and route | `internal/agents`, `kinds/claude/kind`, `docs/agents/kind-protocol.md`, `internal/web/session.go`, `web/src/client/types.ts`, `tests/conformance/live_screen.go` (at release tag `v0.51.0`, deleted since) | S17, Q9 | yes |
 | S19 | Rules for codex, opencode, pi: three tasks, one directory each | `kinds/{codex,opencode,pi}/kind` | S18 | |
 
 S16: the stripped text of every `.ansi` and `.vt` sample equals its `.txt`, row for row (the samples are read from

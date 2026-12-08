@@ -11,9 +11,8 @@ its latency, its bytes, and what obor would decode. No product code changed.
 - Date: 2026-12-05, one machine (macOS, Darwin 27.2).
 - Versions: herdr 0.9.5, hc 0.1.22, Rex 1.0.1 (API revision 31). Claude Code 2.1.337 (haiku), Codex 0.172.0 (luna),
   OpenCode 2.2.0 (deepseek), pi 1.7.0 (pi-live). agy was not run.
-- Repeatable part: RF-L0 to RF-L4 in `tests/conformance/live_reflow.go`. Run them with
-  `REFLOW=1 make conformance TIER=live TURN=1 KIND=<kind> TERMINAL=herdr|hc|rex` (`REFLOW_DUMP=<dir>` also saves each
-  terminal's whole API description). Without `TURN=1` only the shell rows (RF-L0 to RF-L2, RF-L4's shell row) run.
+- The probe: RF-L0 to RF-L4, deleted from the tree since; it is at release tag `v0.51.0`
+  (`git show v0.51.0:tests/conformance/live_reflow.go`).
 - Samples: `web/src/lib/testdata/screens/reflow/<terminal>-shell-wrap-<cols>.txt` (the shell line at each size) and
   `<terminal>-<kind>-<answer|answer-restored>[-unwrapped]-<cols>.txt` (the agent's answer at the desktop's width, at the
   phone's, and at the desktop's again once the phone has gone). Each holds the text read as the API returned it.
@@ -112,7 +111,7 @@ Each size is read back by the shell's own `stty size`, so it is the pty's size, 
 - **Docs.** `herdr api schema --json`: 102 request methods. None sets a pane's size: `pane.resize {pane_id,
   direction, amount}` and `layout.set_split_ratio {path, ratio}` move a split's border, `pane.split` takes a `ratio`,
   `pane.layout` reports each pane's `rect` and the tab's `area`. Reads (`pane.read`) take no width. herdr's own client
-  speaks a private socket (`herdr-client.sock`, `docs/research/console-probes-screen.md`). The CLI has terminal
+  speaks a private socket (`herdr-client.sock`, `git show v0.51.0:docs/research/console-probes-screen.md`). The CLI has terminal
   streams (`herdr terminal --help`; the CLI reference,
   `docs/next/website/src/content/docs/cli-reference.mdx` at v0.9.5): `herdr terminal session control <target>
   [--takeover] [--cols N] [--rows N]` "opens a writable live terminal stream for a pane, terminal, or agent target",
