@@ -121,7 +121,7 @@ func answerKeys(keys []string, text string) error {
 // kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
 // under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why. A text
 // with no key before it (bare) goes only where wire.BareText allows it (a kind with no question reader, Codex), refused
-// first, naming the key of the free-text choice.
+// first, pointing the owner at the agent's terminal.
 func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane port.Pane,
 	screen func() (string, error)) error {
 	var k agents.Kind
@@ -129,8 +129,8 @@ func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane por
 		k = found
 	}
 	if bare && !wire.BareText(k) {
-		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: an own answer "+
-			"goes after the key of its free-text choice (obor answer %s <digit> --text \"<text>\"); nothing is sent",
+		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: type the answer "+
+			"in %s's terminal (the web Terminal or the terminal app); nothing is sent",
 			agent, Dash(pane.Agent), agent))
 	}
 	d, facts := wire.DialogAnswer(class, k, pane.Note, screen, bare)
