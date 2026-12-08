@@ -181,8 +181,7 @@
             "tests/budget.json",
             "tests/budget/**",
             "tests/conformance/**",
-            "tests/upgrade/**",
-            "tests/go/**"
+            "tests/upgrade/**"
           ],
           "run": [
             "check_affected"
@@ -250,6 +249,7 @@
       "conformance_live",
       "release_tests",
       "check_budget",
+      "deadcode_test",
       "race",
       "web_e2e",
       "trim_go_cache"
@@ -274,6 +274,10 @@
     "check_budget": {
       "cmd": "make -s check-budget",
       "timeout": 1800
+    },
+    "deadcode_test": {
+      "cmd": "make -s deadcode DEADCODE_TEST=1",
+      "timeout": 900
     },
     "race": {
       "cmd": "make -s check-race",

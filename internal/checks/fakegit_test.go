@@ -77,20 +77,6 @@ func newFakeGit(root, lane string) *fakeGit {
 	return f
 }
 
-// clone is a deep copy of f, its calls and cut reset.
-func (f *fakeGit) clone() *fakeGit {
-	g := *f
-	g.refs, g.head, g.branch, g.merging = maps.Clone(f.refs), maps.Clone(f.head), maps.Clone(f.branch), maps.Clone(f.merging)
-	g.status, g.unmerged, g.parents = maps.Clone(f.status), maps.Clone(f.unmerged), maps.Clone(f.parents)
-	g.staged, g.untracked, g.links = maps.Clone(f.staged), maps.Clone(f.untracked), maps.Clone(f.links)
-	g.stageNothing = maps.Clone(f.stageNothing)
-	g.msgs, g.dates, g.answers, g.conflicts = maps.Clone(f.msgs), maps.Clone(f.dates), maps.Clone(f.answers), maps.Clone(f.conflicts)
-	g.snapshots = maps.Clone(f.snapshots)
-	g.failing, g.before = maps.Clone(f.failing), maps.Clone(f.before)
-	g.calls, g.cut = nil, 0
-	return &g
-}
-
 // call logs a call and fails it when it is the cut one.
 func (f *fakeGit) call(method string, args ...string) error {
 	f.calls = append(f.calls, strings.TrimSpace(method+" "+strings.Join(args, " ")))
@@ -600,9 +586,6 @@ func newFk(t testing.TB, edits ...func(map[string]any)) *fk {
 	g := newFakeGit(p.Root, lane)
 	return &fk{fx: x, g: g, s: Scratch{Options: x.opts(), fake: g}}
 }
-
-// use makes g the fixture's git.
-func (k *fk) use(g *fakeGit) { k.g, k.s.fake = g, g }
 
 // main is main's sha.
 func (k *fk) main() string { return k.g.refs["refs/heads/main"] }

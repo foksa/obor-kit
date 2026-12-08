@@ -165,12 +165,6 @@ func (x *fx) gitOut(dir string, args ...string) (string, error) {
 	return strings.TrimSpace(out), err
 }
 
-// hasCommit: dir's repository has a commit.
-func (x *fx) hasCommit(dir string) bool {
-	_, err := x.gitOut(dir, "rev-parse", "-q", "--verify", "HEAD")
-	return err == nil
-}
-
 // lane is `obor setup lane <name>` in a plain project: the lane's worktree is laid out as files first
 // (testkit.PlainLane), so setup finds it and runs no git; the config edit, links and lane_setup are setup's.
 func (x *fx) lane(t *testing.T, name string) string {

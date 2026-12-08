@@ -936,16 +936,6 @@ func (r *loopRig) idlePosts() []string {
 	return out
 }
 
-// record is one fact or intent of task at attempt, its data as JSON.
-func record(t *testing.T, task string, attempt int, step, kind, class string, data any) event.Record {
-	t.Helper()
-	raw, err := json.Marshal(data)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return event.Record{Task: task, Attempt: attempt, Step: step, Kind: kind, Class: class, Data: raw}
-}
-
 // mergedTask runs T-1 from its task_done to its merge (as mergedT1, for a rig that has no dispatch to make).
 func (r *loopRig) mergedTask() {
 	r.t.Helper()
@@ -1120,12 +1110,6 @@ func woke(t *testing.T) *loopRig {
 	r.submit()
 	r.waitWake("pj-int", "T-1/1/review")
 	return r
-}
-
-// dispatchTo is the lead's dispatch of task to lane, as sonnet.
-func (r *loopRig) dispatchTo(callID, task, lane string) (string, error) {
-	return r.dispatchCall(wire.DispatchReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-lead", Role: "lead",
-		CallID: callID}, Task: task, Lane: lane, Types: []string{"sonnet"}})
 }
 
 // record is task's newest record of step and kind (ok false: none).

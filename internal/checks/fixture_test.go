@@ -317,46 +317,6 @@ func (x *fx) opts() Options {
 	}
 }
 
-// gate submits lane's work for task, gates it in serve's worktree and tests the candidate in
-// the lane, as obor serve does (Scratch.Submit, a lane Gate, then Test): green is OK, red Red, fail and conflict
-// Fail, each with the gate's line or, past a green gate, the test's; a refusal or error is Fail with its text. A green
-// gate's candidate is x.cand, its line x.gated.
-func (x *fx) gate(lane, task, summary string) Result {
-	x.t.Helper()
-	return x.gateCtx(context.Background(), lane, task, summary)
-}
-
-// gateCtx is gate whose Gate ends with ctx.
-func (x *fx) gateCtx(ctx context.Context, lane, task, summary string) Result {
-	x.out.Reset()
-	s := Scratch{Options: x.opts()}
-	sha, err := s.Submit(context.Background(), task, "1", lane, summary)
-	if err != nil {
-		return Result{Code: Fail, Line: err.Error()}
-	}
-	o, err := s.Gate(ctx, port.GateInput{Task: task, Lane: lane, Kind: port.InputLane, Input: sha, Summary: summary,
-		Spec: x.spec})
-	switch {
-	case err != nil:
-		return Result{Code: Fail, Line: err.Error()}
-	case o.Kind == port.OutcomeRed:
-		return Result{Code: Red, Line: o.Line}
-	case o.Kind != port.OutcomeGreen:
-		return Result{Code: Fail, Line: o.Line}
-	}
-	x.cand, x.gated = o.Candidate, o.Line
-	t, err := s.Test(ctx, port.TestInput{Task: task, Lane: lane, SHA: o.Candidate.SHA, Target: o.Candidate.Target})
-	switch {
-	case err != nil:
-		return Result{Code: Fail, Line: err.Error()}
-	case t.Kind == port.OutcomeGreen:
-		return Result{Code: OK, Line: t.Line}
-	case t.Kind == port.OutcomeRed:
-		return Result{Code: Red, Line: t.Line}
-	}
-	return Result{Code: Fail, Line: t.Line}
-}
-
 func (x *fx) nightly() Result {
 	x.t.Helper()
 	x.out.Reset()
@@ -468,15 +428,6 @@ func (x *fx) waitFor(path string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	x.t.Fatalf("no %s after 10 s\noutput:\n%s", path, x.out.String())
-}
-
-// pin is the sha refs/obor/candidate/<task> pins, "" when none.
-func (x *fx) pin(task string) string {
-	x.t.Helper()
-	if !gitOK(x.Root, "rev-parse", "-q", "--verify", candidateRefs+task) {
-		return ""
-	}
-	return x.Git(x.Root, "rev-parse", candidateRefs+task)
 }
 
 func gitOK(dir string, args ...string) bool {

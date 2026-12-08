@@ -278,18 +278,19 @@ check-budget:
 vulncheck:
 	$(GO) run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
-# Pinned; the module cache comes before the proxy, so a warm cache needs no network (a Codex sandbox has none).
-# Test support (herdrtest, hctest, testkit, herdrapptest) is excepted. port.Blocked is the port's predicate of a blocked
-# refusal: the prompt guard's refusal answers it, and the tests of the guard and of each adapter's native refusal read
-# it.
+# deadcode (commands.compile, check and the nightly's deadcode_test): pinned; the module cache comes before the proxy,
+# so a warm cache needs no network (a Codex sandbox has none). Test support (herdrtest, hctest, testkit,
+# herdrapptest) is excepted: its functions are the test files'.
 # -tags conformance,release,integration:
 # tests/conformance's main and tests/release are behind those tags, and their untagged files (conformance's report.go)
 # are reached only from them; integration is the gate's tag too, so a tagged file is analysed as it is tested.
+# DEADCODE_TEST=1 adds -test: the test files' functions are roots too, so a test helper no test calls is dead code;
+# the nightly runs it.
 deadcode:
-	@out=$$(GOPROXY="file://$$($(GO) env GOMODCACHE)/cache/download,$$($(GO) env GOPROXY)" $(GO) run golang.org/x/tools/cmd/deadcode@v0.52.0 -tags conformance,release,integration ./...) || exit $$?; \
-	out=$$(printf '%s\n' "$$out" | grep -v -e '/herdrtest/' -e '/hctest/' -e '/testkit/' -e '/herdrapptest/' \
-	  -e '^internal/app/port/terminal\.go:[0-9:]*: unreachable func: Blocked$$'); \
-	if [ -n "$$out" ]; then printf '%s\n' "$$out"; exit 1; fi
+	@out=$$(GOPROXY="file://$$($(GO) env GOMODCACHE)/cache/download,$$($(GO) env GOPROXY)" $(GO) run golang.org/x/tools/cmd/deadcode@v0.52.0 $(if $(DEADCODE_TEST),-test) -tags conformance,release,integration ./...) || exit $$?; \
+	out=$$(printf '%s\n' "$$out" | grep -v -e '/herdrtest/' -e '/hctest/' -e '/testkit/' -e '/herdrapptest/'); \
+	if [ -n "$$out" ]; then printf '%s\n' "$$out"; exit 1; fi; \
+	[ -z "$(DEADCODE_TEST)" ] || echo "deadcode_test: no unreachable function (the test files included)"
 
 # upgrade-check: a project made by the previous release survives this build installed over it. The previous
 # release is the shipped catalog's newest x.y.z below VERSION (PREV=x.y.z another; the check's fixture needs a spec's

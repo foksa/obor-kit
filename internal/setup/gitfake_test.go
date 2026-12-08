@@ -404,16 +404,3 @@ func slicesSorted(s []string) []string {
 	sort.Strings(s)
 	return s
 }
-
-// ran is the Git calls whose "dir: args" line contains sub.
-func (f *fakeGit) ran(sub string) []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	var out []string
-	for _, c := range f.calls {
-		if strings.Contains(c, sub) {
-			out = append(out, c)
-		}
-	}
-	return out
-}
