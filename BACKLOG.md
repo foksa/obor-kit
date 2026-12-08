@@ -18,7 +18,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 - **Open, owner:** the phone check of T-2004 (key bar and Fit outside Full screen); agy role settings so the deep
   dive writes obor's probe dir without a prompt per file (agent settings: owner's OK); list B and A4 (BACKLOG
   "Cleanup candidates").
-- **Next (no owner needed):** why T-2017's invalid config passed the merge guard (Later candidates, first line);
+- **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
   at the next release: delete the `obor hook question` no-op and the `project.terminal` upgrade read once
   city-defender and multiply-game dropped the key (verdict "Expires at the next release").
 
@@ -41,9 +41,6 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Later candidates
-- (lead 12-08) T-2017 merged a `.obor/config.json` that `obor config validate` fails (`check_release`, a gating
-  command, put in `nightly.also_run`); the next task's gate went RED on it and the lead restored `release_tests`
-  (64f84d3e3). Find why the merge's guard (it runs `bin/obor config validate`) let it through.
 - (lead 12-08) agy 1.5.26 at its own permission dialog ("Allow creation of this file? … outside workspace") read as
   `done`: serve told the lead the deep dive finished while it waited. Same family as agy's dialog read as `working`
   (Open, T-1903). A role agent's status at a dialog should be blocked on every kind.
