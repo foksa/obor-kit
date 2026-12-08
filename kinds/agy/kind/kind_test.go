@@ -757,23 +757,23 @@ func TestStartSettingsLeadAndWorker(t *testing.T) {
 func TestSettingsMerge(t *testing.T) {
 	user := map[string]any{"colorScheme": "dark", "model": "gemini-4-neon-high",
 		"permissions": map[string]any{"allow": []any{"command(ls)"}, "ask": []any{"read_url(*)"}}}
-	got := kind.Settings(user, nil, false, false, "", "", "")
+	got := kind.Settings(user, nil, false, false, "", "", "", "")
 	want := map[string]any{
 		"permissions": map[string]any{"allow": []any{"command(ls)", kind.MCPRule, kind.CommandRule}, "ask": []any{"read_url(*)"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("Settings = %v, want %v", got, want)
 	}
-	if gotLead := kind.Settings(user, nil, true, false, "", "", ""); !reflect.DeepEqual(gotLead, want) {
+	if gotLead := kind.Settings(user, nil, true, false, "", "", "", ""); !reflect.DeepEqual(gotLead, want) {
 		t.Errorf("Settings (lead) = %v, want %v", gotLead, want)
 	}
 	if user["model"] != "gemini-4-neon-high" || len(user["permissions"].(map[string]any)["allow"].([]any)) != 1 {
 		t.Errorf("Settings changed the user's settings: %v", user)
 	}
-	if got := kind.Settings(nil, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{
+	if got := kind.Settings(nil, nil, false, false, "", "", "", ""); !reflect.DeepEqual(got, map[string]any{
 		"permissions": map[string]any{"allow": []any{kind.MCPRule, kind.CommandRule}}}) {
 		t.Errorf("Settings with no user file = %v", got)
 	}
-	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, nil, false, false, "", "", ""); !reflect.DeepEqual(got, map[string]any{
+	if got := kind.Settings(map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule}}}, nil, false, false, "", "", "", ""); !reflect.DeepEqual(got, map[string]any{
 		"permissions": map[string]any{"allow": []any{"command(ls)", kind.CommandRule, kind.MCPRule}}}) {
 		t.Errorf("Settings when the user already allows %s = %v", kind.CommandRule, got)
 	}
@@ -781,7 +781,7 @@ func TestSettingsMerge(t *testing.T) {
 	project := map[string]any{"agentMode": "plan", "toolPermission": "request-review",
 		"permissions":       map[string]any{"allow": []any{"command(make)"}, "deny": []any{"command(rm)"}},
 		"trustedWorkspaces": []any{"/main"}}
-	got = kind.Settings(user, project, false, true, "/p/wt/L-01", "/p", "/kit")
+	got = kind.Settings(user, project, false, true, "/p/wt/L-01", "/p", "/kit", "")
 	want = map[string]any{"agentMode": "plan", "toolPermission": "always-proceed",
 		"permissions":       map[string]any{"allow": []any{"command(make)", kind.MCPRule, kind.CommandRule, "read_file(/kit/templates)"}, "deny": []any{"command(rm)"}},
 		"trustedWorkspaces": []any{"/main", "/p/wt/L-01"}}
@@ -807,7 +807,7 @@ func TestSettingsToolPermission(t *testing.T) {
 		"a lead start": {lead: true},
 		"a role start": {},
 	} {
-		got, ok := kind.Settings(c.user, nil, c.lead, c.lane, "", "", "")["toolPermission"]
+		got, ok := kind.Settings(c.user, nil, c.lead, c.lane, "", "", "", "")["toolPermission"]
 		if c.want == nil {
 			if ok {
 				t.Errorf("%s: toolPermission = %v, want no key from obor", name, got)
@@ -840,7 +840,7 @@ func TestSettingsTrust(t *testing.T) {
 		"no saved list":             {nil, []any{"/p/wt/L-01"}},
 		"the lane already in saved": {map[string]any{"trustedWorkspaces": []any{"/p/wt/L-01"}}, []any{"/p/wt/L-01"}},
 	} {
-		if got := kind.Settings(c.user, nil, false, false, "/p/wt/L-01/", "/p", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
+		if got := kind.Settings(c.user, nil, false, false, "/p/wt/L-01/", "/p", "", ""); !reflect.DeepEqual(got["trustedWorkspaces"], c.want) {
 			t.Errorf("%s: trustedWorkspaces = %v, want %v", name, got["trustedWorkspaces"], c.want)
 		}
 	}
@@ -854,7 +854,7 @@ func TestSettingsTrust(t *testing.T) {
 		"no start dir":              {false, "", "/p"},
 		"no root (not obor's tree)": {false, "/p/wt/L-01", ""},
 	} {
-		if got, ok := kind.Settings(saved, nil, c.lead, false, c.dir, c.root, "")["trustedWorkspaces"]; ok {
+		if got, ok := kind.Settings(saved, nil, c.lead, false, c.dir, c.root, "", "")["trustedWorkspaces"]; ok {
 			t.Errorf("%s: trustedWorkspaces = %v, want the key left to the saved value", name, got)
 		}
 	}
@@ -867,7 +867,7 @@ func TestSettingsTemplatesRule(t *testing.T) {
 		t.Errorf("TemplatesRule = %q, want read_file of the kit's templates dir", r)
 	}
 	allow := func(lead bool, kit string) []any {
-		return kind.Settings(nil, nil, lead, false, "/p/wt/L-01", "/p", kit)["permissions"].(map[string]any)["allow"].([]any)
+		return kind.Settings(nil, nil, lead, false, "/p/wt/L-01", "/p", kit, "")["permissions"].(map[string]any)["allow"].([]any)
 	}
 	if got, want := allow(false, "/k"), []any{kind.MCPRule, kind.CommandRule, "read_file(/k/templates)"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("a trimmed start's allow = %v, want %v", got, want)
@@ -876,6 +876,41 @@ func TestSettingsTemplatesRule(t *testing.T) {
 		if want := []any{kind.MCPRule, kind.CommandRule}; !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: allow = %v, want obor's rules alone", name, got)
 		}
+	}
+}
+
+// A start with the agent's probe dir allows creating, writing and reading files under it with no prompt
+// (ProbeRules): the two rules name exactly that dir, a start with none gains neither, a lane's gains none (its
+// always-proceed asks for no write), and a user's or the project's allow list keeps its entries without a repeat.
+func TestSettingsProbeRules(t *testing.T) {
+	probe := "/tmp/obor-probe/proj/pj-rev"
+	if got, want := kind.ProbeRules(probe+"/"), []string{"read_file(" + probe + ")", "write_file(" + probe + ")"}; !slices.Equal(got, want) {
+		t.Errorf("ProbeRules = %q, want %q", got, want)
+	}
+	allow := func(user, project map[string]any, lane bool, probe string) []any {
+		return kind.Settings(user, project, false, lane, "/p/wt/L-01", "/p", "", probe)["permissions"].(map[string]any)["allow"].([]any)
+	}
+	role := allow(nil, nil, false, probe)
+	if want := []any{kind.MCPRule, kind.CommandRule, "read_file(" + probe + ")", "write_file(" + probe + ")"}; !reflect.DeepEqual(role, want) {
+		t.Errorf("a role start with a probe dir allows %v, want %v", role, want)
+	}
+	for name, got := range map[string][]any{
+		"no probe dir": allow(nil, nil, false, ""),
+		"a lane start": allow(nil, nil, true, probe),
+	} {
+		if want := []any{kind.MCPRule, kind.CommandRule}; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: allow = %v, want obor's rules alone", name, got)
+		}
+	}
+	user := map[string]any{"permissions": map[string]any{"allow": []any{"command(ls)", "read_file(" + probe + ")"}}}
+	got := allow(user, nil, false, probe)
+	if want := []any{"command(ls)", "read_file(" + probe + ")", kind.MCPRule, kind.CommandRule, "write_file(" + probe + ")"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a user's list with the read rule = %v, want its entries and obor's rules, no repeat", got)
+	}
+	project := map[string]any{"permissions": map[string]any{"allow": []any{"command(make)", "write_file(" + probe + ")"}}}
+	got = allow(user, project, false, probe)
+	if want := []any{"command(make)", "write_file(" + probe + ")", kind.MCPRule, kind.CommandRule, "read_file(" + probe + ")"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("a project's list with the write rule = %v, want its entries and obor's rules, no repeat", got)
 	}
 }
 

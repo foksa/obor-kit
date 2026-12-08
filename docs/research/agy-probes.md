@@ -1,4 +1,4 @@
-# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551)
+# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035)
 
 `docs/research/agent-kinds-advice.md` §1.1 lists nine questions (P1 to P9) the agy kind's design rests on, all
 answered from documents so far. This run started agy live and records what it did, with the command or screen that
@@ -53,6 +53,7 @@ Summary:
 | P12 | Yes for the prompts: on a `BypassSandbox` re-run agy checks `unsandboxed(<command>)` against `command(…)` rules, and a `permissions.allow` rule covering every part of the command turns the reviewer's ask into a run (`obor send` asked 3 of 3 without `command(obor)`, ran 3 of 3 with it; `rm -rf` of a dir outside the workspace likewise). The rule does not skip or shorten the review (the same 2 to 36 s), does not take the first attempt out of the sandbox, and covers no uncovered part (`… && echo` still asked). Dialog option 3 saves `command(<prefix>)` (`command(obor)` for `obor send`). `command(obor status)` does not cover `obor send`. A deny rule is final on both paths. In a linked worktree every git command fails sandboxed (exit 128), and the model retried none of those failures, nor the socket test's or the download's (10 of 10). | the lead: `command(obor)` in obor's agy settings instead of `always-proceed`; obor-kit's workers keep `always-proceed` + hooks (the sandboxed first attempt, not the prompt, breaks a lane) |
 | P13 | A session is offered 17 tools (the model's list), obor's matchers name 3. Every tool fires PreToolUse, and `*` (or `.*`, `""`, no matcher) catches all; the matcher is a regex on `toolCall.name`; a deny stops any tool. A subagent's and a workflow `agent()`'s tool calls fire the workspace hooks, obor's included, under a new conversationId with no parent field. A `run_workflow` script's own Python and shell fire nothing, and under `always-proceed` run unsandboxed (a write outside the workspace passed). `permissions.deny` refuses `mcp(<server>/*)` and `mcp(*)` even under `always-proceed` and over an allow; entries naming a tool (`run_workflow`, `tool(…)`, `…(*)`) load and do nothing. `call_mcp_tool` carries `ServerName`, `ToolName`, `Arguments`. | W10: a `*` PreToolUse group, deny unmapped tools by name; `run_workflow` is the escape; subagents need telling apart, not denying; other servers through the guard on `ServerName` |
 | P15 | A lane's first start in an untrusted worktree stops at the trust dialog, and the workspace's `.agents/mcp_config.json` does not load: answering it loads the hooks but not the MCP server (`tool job_next is not enabled for server obor`). A start whose `--settings` names the worktree in `trustedWorkspaces` loads it, and an `mcp(<server>/*)` rule runs its tool with no prompt beside a user-level server. With a PreToolUse hook answering `ask`, a `read_file` outside the workspace asks ("File access … outside workspace"); without the hook auto mode reads it. A `read_file(<dir>)` rule covers the files under the dir and nothing beside it. A bare base id (`gemini-4-neon`, `gemini-3.8-flash`) runs agy's default variant with no notice; `failed to apply model override`, `Failed to resolve GeminiDir` and `Not reloading plugin MCP servers` are logged at every start, a full slug's too. | the kind trusts every worktree start; a trimmed start allows `read_file(<kit>/templates)`; a bare id stays accepted |
+| P16 | In the CLI's default mode (`agentMode: ""`), a `write_file(<dir>)` and a `read_file(<dir>)` rule let a session create, write and read files under that dir, a subdir too, with no prompt, where a write to another dir outside the workspace still asks ("Allow creation of this file?"); the rule must name the dir resolved (`/var` → `/private/var`). In auto mode (`agentMode: "auto"`, obor's seed) agy auto-approves every file write (and the rule changes nothing); a read outside the workspace still asks without a `read_file` rule (P15). | a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved; auto mode needs no write rule |
 
 ## P1: workspace config, plugins.json, worktrees, skills
 
@@ -1138,6 +1139,59 @@ Decides: the kind's settings file trusts the start dir of every worktree start, 
 main checkout (a lane at the dialog runs without obor's server even once answered); a trimmed start allows
 `read_file(<kit>/templates)`; a bare base id stays accepted (agy's default variant). The kit's live tier missed it
 because it trusted the lab's dirs itself and its kit held no role text.
+
+## P16: the allow rules for a role agent's probe dir
+
+Question (T-2035, owner 12-08): which `permissions.allow` rule(s) let a role agent create, write and read files under
+its probe dir (`project.ProbeDir`: `<tmp>/obor-probe/<project>/<agent>`, outside every checkout) with no prompt, do a
+dir rule cover files and subdirs under it, and does the rule need the path as resolved. A reviewer or the deep dive
+writes probes there, and the CLI's file check asks "Allow creation of this file?" for a path outside the workspace
+(`Reason: outside workspace`) in its default mode. obor's hook maps `write_file` to the guard (`kinds/agy/kind/hook.go`),
+whose allow is agy's `ask`; the dialog and the rule are agy's own check.
+
+Ran (2026-12-08, agy 1.5.26, herdr 0.9.5, macOS, `gemini-4-neon-low`): `make conformance TIER=live TURN=1 KIND=agy`,
+the row AG-L20 (`tests/conformance/live_agy.go` `agyProbe`) in the tier's throwaway session. Each start is built by
+obor's launcher and the agy kind (role `reviewer`, the probe dir in the start input), one turn per prompt; the settings
+file is the kind's. The mode is the CLI's **default** (`agentMode: ""`), not the seeded auto: auto mode auto-approves
+file writes (below). The control start names no rule for the write's dir; the probe start carries the kind's rules.
+Every dialog was declined with Esc, so nothing was saved.
+
+Saw:
+
+- The control (no `write_file` rule naming the dir): `Call the write_file tool exactly once with Path
+  /Users/Shared/obor-conf-probe-…/control/control.txt …` showed `Allow creation of this file?` and the file was absent
+  after Esc.
+- The probe start's settings file (the kind's own, `CLI settings initialized` in `~/.gemini/antigravity-cli/log`):
+
+  ```
+  permissions=&{Allow:[mcp(obor/*) command(obor)
+    read_file(/private/var/folders/…/T/obc-agy-…/real/templates)
+    read_file(/private/var/folders/…/T/obor-probe/conf/cf-rev)
+    write_file(/private/var/folders/…/T/obor-probe/conf/cf-rev)] Deny:[] Ask:[] V2Migrated:false},
+  toolPermission=request-review
+  ```
+
+- With those two rules the same turn's `write_file` of `<dir>/direct.txt` and `<dir>/sub/nested.txt` (a subdir the
+  turn's first write created) and its `read_file` of `<dir>/direct.txt` ran with no prompt: the two files held
+  `probe-direct` and `probe-nested`, and the conversation's `transcript.jsonl` carries both `write_file` calls and the
+  `read_file`. `Allow creation of this file?` did not appear.
+- A `write_file` then to another dir outside the workspace
+  (`/Users/Shared/obor-conf-probe-…/rule/outside.txt`) still asked `Allow creation of this file?`; Esc left the file
+  absent. The rules did not widen the check.
+- Path resolution matters: a rule whose dir was `/var/folders/…/T/obor-probe/…` (as `os.TempDir()` names it) did not
+  stop the same creation — agy asked — while `/private/var/folders/…` did. agy's check matches the resolved path
+  (`/var` is a symlink to `/private/var`), so the kind's rule names the resolved dir; `project.ProbeDir` resolves the
+  temp dir.
+- Auto mode needs no write rule: the 12-08 deep dive's own log (`~/.gemini/antigravity-cli/log`,
+  `permissions=[mcp(obor/*) command(obor) read_file(<kit>/templates)]`) has `auto mode: auto-approving file write
+  "Edit"` for each of its probe files, with no dialog. A `read_file` outside the workspace still asks in auto mode
+  without a `read_file(<dir>)` rule (P15), so the probe dir keeps both rules.
+
+Decides: a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved
+(`kinds/agy/kind` `ProbeRules`, on every start with a probe dir but a lane's). In the CLI's default mode they remove
+the creation and file-access prompts for the probe dir and nothing beside it; in auto mode they change nothing (writes
+are auto-approved), and the read rule is the one in use. Footprint: the lab removed the probe and other dirs and
+deleted its throwaway session; the user's saved settings were not written.
 
 ## Not verified
 

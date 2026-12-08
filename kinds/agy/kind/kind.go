@@ -68,6 +68,7 @@ type request struct {
 	WriteDirs []string          `json:"write_dirs"`
 	Dir       string            `json:"dir"`
 	Root      string            `json:"root"`
+	ProbeDir  string            `json:"probe_dir"`
 	Check     bool              `json:"check"` // the start checks its wiring, not a launch: no CLI runs
 	What      string            `json:"what"`
 	Tail      string            `json:"tail"`
@@ -185,9 +186,10 @@ func describe() map[string]any {
 // effort: --model <the slug without its effort word> --effort <effort>; without: the slug alone, or the args' own
 // --effort), --add-dir per write dir, then --conversation <id> for a resume, else -i <prompt> for a first prompt.
 // The settings file is SettingsFile's name in the state dir, its content Settings of the user's saved settings (read
-// from the request's HOME), the start (its dir, root and kit; a lane start's toolPermission always-proceed) and the
-// object the args' --settings name (agents.kinds.agy.args: agy takes the last --settings alone, an earlier one's keys
-// unread in 1.5.23, so obor folds it into its own file rather than pass it beside the file and lose its wiring). A
+// from the request's HOME), the start (its dir, root, kit and probe dir; a lane start's toolPermission
+// always-proceed) and the object the args' --settings name (agents.kinds.agy.args: agy takes the last --settings
+// alone, an earlier one's keys unread in 1.5.23, so obor folds it into its own file rather than pass it beside the
+// file and lose its wiring). A
 // custom role's --settings (role_args) is laid over the kind's by top-level key, role wins; a toolPermission there is
 // the role's own, a lane's always-proceed still the code's. An effort with no model is the start's error: agy's
 // --effort selects a variant of a
@@ -264,7 +266,7 @@ func start(in request, read func(string) ([]byte, error), models func() ([]byte,
 		}
 	}
 	name := SettingsFile(lead(in), in.Dir)
-	settings := Settings(UserSettings(in.Env, read), project, lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit)
+	settings := Settings(UserSettings(in.Env, read), project, lead(in), in.StrictMCP, in.Dir, in.Root, in.Kit, in.ProbeDir)
 	b, _ := json.MarshalIndent(settings, "", "  ")
 	args := append([]string{"--settings", "{file:" + name + "}"}, rest...)
 	args = append(args, roleRest...)

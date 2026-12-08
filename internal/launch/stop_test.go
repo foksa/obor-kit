@@ -18,6 +18,9 @@ import (
 func TestStopClearsTheProbeDir(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("TMPDIR", base)
+	if real, err := filepath.EvalSymlinks(base); err == nil { // ProbeDir resolves the temp dir (macOS /var → /private/var)
+		base = real
+	}
 	x := setup(t, testkit.Set("agents.roles.deep_dive", "opus"))
 	x.agent("w1:p3", "pj-deep-dive", "claude", "idle")
 	dir := project.ProbeDir(x.p.Cfg(), "pj-deep-dive")

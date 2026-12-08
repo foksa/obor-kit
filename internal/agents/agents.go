@@ -149,6 +149,10 @@ type Start struct {
 	// kind reads the project's committed CLI config there with Read, for the keys its policy flags give way to (
 	// a project customizes its agents natively); "" or Read nil: no project file is read, the flags as before.
 	Dir string
+	// ProbeDir is the dir outside every checkout the agent probes in (project.ProbeDir), for a kind whose CLI asks
+	// before a write there: its start settings gain the rules for it. "" when the start names none, and a kind with
+	// no such prompt ignores it.
+	ProbeDir string
 }
 
 // JobNoter is a kind whose work jobs carry a note of its own: JobNote is the text after the job's wake (what the
