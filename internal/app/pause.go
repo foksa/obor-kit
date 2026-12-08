@@ -79,7 +79,8 @@ func untilText(until int64) string {
 // pauseCall answers the socket's pause request (the lead or the owner): a call id is required and a repeated one gets
 // the stored reply. Pause: PAUSED until HH:MM|cleared (a new pause replaces the one in force); clear: PAUSE CLEARED,
 // or NOT PAUSED when none holds (nothing recorded). With c.Model the same for that model's pause: PAUSED <model> …,
-// PAUSE CLEARED <model>, NOT PAUSED <model>; a model the config does not know is refused.
+// PAUSE CLEARED <model>, NOT PAUSED <model>. A new pause needs a model the config knows; a clear does not, so a pause
+// whose model left the config can still end.
 func (a *App) pauseCall(c wire.PauseReq) (string, error) {
 	if c.CallID == "" {
 		return "", errors.New(wire.MethodPause + ": a call id is required")
@@ -102,12 +103,14 @@ func (a *App) pauseCall(c wire.PauseReq) (string, error) {
 	what := ""
 	if c.Model != "" && p != nil && !stored {
 		what = " " + c.Model
-		cfg, err := p.cfgNow()
-		if err != nil {
-			return "", fmt.Errorf("pause: %v", err)
-		}
-		if _, ok := cfg.Model(c.Model); !ok {
-			return "", fmt.Errorf("pause: %v", cfg.UnknownModel(c.Model))
+		if !c.Clear { // a pause outlives its model in the config: only a new pause needs one the config knows
+			cfg, err := p.cfgNow()
+			if err != nil {
+				return "", fmt.Errorf("pause: %v", err)
+			}
+			if _, ok := cfg.Model(c.Model); !ok {
+				return "", fmt.Errorf("pause: %v", cfg.UnknownModel(c.Model))
+			}
 		}
 	}
 	refused := leadOrOwner(wire.MethodPause, "pauses", c.Envelope)
