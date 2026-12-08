@@ -2,6 +2,8 @@ package port
 
 import (
 	"context"
+	"fmt"
+	"strings"
 )
 
 // Candidate is a compiled merge waiting to be tested and published, pinned at refs/obor/candidate/<task> until it is
@@ -22,10 +24,22 @@ type Candidate struct {
 const InlineDiff = 15 << 10
 
 // Stray is an untracked path a lane must lose before its task is submitted, and why: a symlink pointing outside the
-// lane's worktree, a file over 5 MB, an executable binary (task_done refuses while the lane holds one).
+// lane's worktree, a file over 5 MB, an executable binary (task_done and a submit refuse while the lane holds one).
 type Stray struct {
 	Path string
 	Why  string
+}
+
+// StrayRefusal is the refusal while a lane holds untracked files a commit must not take: each path with its why, and
+// what the worker can do about it. task_done and a submit say the same line.
+func StrayRefusal(lane string, strays []Stray) string {
+	named := make([]string, len(strays))
+	for i, s := range strays {
+		named[i] = s.Path + " (" + s.Why + ")"
+	}
+	return fmt.Sprintf("lane %s holds untracked files a commit must not take: %s; delete them, ignore them in "+
+		".gitignore if they belong to the build, or ask the lead with a Blocked report if the task must add them", lane,
+		strings.Join(named, ", "))
 }
 
 // Scratch is the merge loop's git side: serve's own worktree, the target branch, the pins under refs/obor/.
@@ -33,10 +47,11 @@ type Stray struct {
 type Scratch interface {
 	// Submit commits the lane's uncommitted work and pins its HEAD at refs/obor/submitted/<task>/<id>: that sha, the
 	// gate's input. id is the submit step's identity (submitID): a pin it already has is returned as it is. A final
-	// refusal (no lane dir, not on a branch, already in the target, nothing staged) is a Refused error.
+	// refusal (no lane dir, not on a branch, already in the target, nothing staged, a stray in the lane) is a Refused
+	// error.
 	Submit(ctx context.Context, task, id, lane, summary string) (sha string, err error)
-	// Strays is the untracked files in lane a commit must not take, each with why: task_done refuses while the lane
-	// holds one, so a worker fixes its lane before it submits (obor's own links are not strays).
+	// Strays is the untracked files in lane a commit must not take, each with why: task_done and Submit refuse while
+	// the lane holds one, so a worker fixes its lane before it submits (obor's own links are not strays).
 	Strays(ctx context.Context, lane string) ([]Stray, error)
 	// Gate resets serve's worktree, merges or takes in.Input there, compiles it (commands.compile), commits and pins
 	// the candidate (the gate runs no test there).

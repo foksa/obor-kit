@@ -464,8 +464,8 @@ func (s *FakeWorkflow) waitOn(ctx context.Context, ch chan struct{}) error {
 }
 
 // Submit commits the lane's changes ("<task>: <summary>") and pins its head under id; a pin id has is returned as it
-// is. A lane with nothing beyond its fork point is refused, as checks.Scratch refuses a branch already in the target.
-// An unknown lane's sha is "submitted".
+// is. A lane with nothing beyond its fork point is refused, as checks.Scratch refuses a branch already in the target,
+// and so is one holding a stray (SetStrays). An unknown lane's sha is "submitted".
 func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary string) (string, error) {
 	s.Submits.Add(1)
 	if err := s.failing(ctx, "Submit"); err != nil {
@@ -473,11 +473,14 @@ func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary strin
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.subjects = append(s.subjects, task+": "+summary)
 	pin := "submitted/" + task + "/" + id
 	if sha, ok := s.pins[pin]; ok {
 		return sha, nil
 	}
+	if st := s.strays[lane]; len(st) > 0 {
+		return "", port.Refused{Line: "FAIL " + port.StrayRefusal(lane, st)}
+	}
+	s.subjects = append(s.subjects, task+": "+summary)
 	sha := "submitted"
 	if l := s.lanes[lane]; l != nil {
 		if sha = s.commit(l, task); sha == l.base {
@@ -499,7 +502,7 @@ func (s *FakeWorkflow) Strays(ctx context.Context, lane string) ([]port.Stray, e
 	return slices.Clone(s.strays[lane]), nil
 }
 
-// SetStrays scripts lane's strays: task_done refuses while the lane holds any; none clears them.
+// SetStrays scripts lane's strays: task_done and Submit refuse while the lane holds any; none clears them.
 func (s *FakeWorkflow) SetStrays(lane string, st ...port.Stray) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
