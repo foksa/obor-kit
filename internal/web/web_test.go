@@ -516,7 +516,7 @@ func TestEveryRouteRefusesAForeignHost(t *testing.T) {
 func TestTailscaleNamePassesTheHostAndOriginRules(t *testing.T) {
 	_, _, s := fixture(t)
 	const name = "mac.tailnet-abc.ts.net"
-	s.Tailscale = name
+	s.SetTailscale(name)
 	spy := &callSpy{reply: "PAUSE CLEARED"}
 	s.Call = spy.call
 	h := s.Handler()
@@ -548,12 +548,36 @@ func TestTailscaleNamePassesTheHostAndOriginRules(t *testing.T) {
 	if got := len(spy.all()); got != 2 {
 		t.Errorf("a refused POST asked serve: %d calls, want 2", got)
 	}
-	s.Tailscale = ""
+	s.SetTailscale("")
 	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusForbidden {
 		t.Errorf("GET as the name with no name read: %d, want 403", w.Code)
 	}
 	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, DefaultListen, https); w.Code != http.StatusForbidden {
 		t.Errorf("the https origin with no name read: %d %s, want 403", w.Code, w.Body.String())
+	}
+}
+
+// TestTailscaleNameSetAfterStart: the name read after obor web started is the one its Host and Origin rules answer
+// under from then on: a request under the name is refused before it is set and passes after, with no restart.
+func TestTailscaleNameSetAfterStart(t *testing.T) {
+	_, _, s := fixture(t)
+	spy := &callSpy{reply: "PAUSE CLEARED"}
+	s.Call = spy.call
+	h := s.Handler()
+	const name = "mac.tailnet-abc.ts.net"
+	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusForbidden {
+		t.Fatalf("precondition: before the name is read, GET as %s: %d %s, want 403", name, w.Code, w.Body.String())
+	}
+	s.SetTailscale(name)
+	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusOK {
+		t.Errorf("GET as %s once set: %d %s, want 200", name, w.Code, w.Body.String())
+	}
+	https := func(r *http.Request) { r.Header.Set("Origin", "https://"+name) }
+	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, name, https); w.Code != http.StatusOK {
+		t.Errorf("the https page's POST as %s once set: %d %s, want 200", name, w.Code, w.Body.String())
+	}
+	if got := len(spy.all()); got != 1 {
+		t.Errorf("the page's one POST asked serve %d times, want once", got)
 	}
 }
 

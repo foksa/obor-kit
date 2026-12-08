@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"errors"
 	"net"
 	"strings"
 	"testing"
+	"time"
 
 	"obor/internal/config"
 	"obor/internal/hc"
@@ -11,7 +15,40 @@ import (
 	"obor/internal/project"
 	terminals "obor/internal/terminal"
 	"obor/internal/testkit"
+	"obor/internal/web"
 )
+
+// obor web's Tailscale name is read again until Tailscale answers: a lookup that fails twice and then succeeds sets
+// the name once, and the one success line is all it says (a failed retry says nothing). Not parallel: it shortens the
+// package's retry waits.
+func TestTailscaleRetrySetsTheNameOnce(t *testing.T) {
+	every, max := tailscaleEvery, tailscaleMax
+	tailscaleEvery, tailscaleMax = time.Millisecond, 3*time.Millisecond
+	t.Cleanup(func() { tailscaleEvery, tailscaleMax = every, max })
+
+	const name = "mac.tailnet-abc.ts.net"
+	calls := 0
+	lookup := func(context.Context) (string, error) {
+		calls++
+		if calls <= 2 {
+			return "", errors.New("Tailscale is not up yet")
+		}
+		return name, nil
+	}
+	var w bytes.Buffer
+	ws := &web.Server{}
+	tailscaleRetry(context.Background(), ws, lookup, &w)
+	if calls != 3 {
+		t.Errorf("the retries read %d times, want 3 (two failures, then the answer)", calls)
+	}
+	if got := ws.Tailscale(); got != name {
+		t.Errorf("the name is %q, want %q once the third read answered", got, name)
+	}
+	want := "obor web: https://" + name + "/ (Tailscale serve; the certificate is Tailscale's)\n"
+	if got := w.String(); got != want {
+		t.Errorf("the retries said %q, want the one success line %q", got, want)
+	}
+}
 
 // obor web is localhost only — a --listen whose host is not loopback (or has no host: every interface) is
 // refused before anything starts, exit 2 (the hosts it refuses: internal/web's TestListenLocalhostOnly) — and the
