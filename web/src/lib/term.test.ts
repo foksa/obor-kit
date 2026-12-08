@@ -453,17 +453,18 @@ describe("the mouse as the view sends it", () => {
     expect(mouseCell(-5, 17 * 30, 8, 17, 80, 24), "a release past the left and the bottom").toEqual({ col: 1, row: 24 });
     expect(mouseCell(8 * 90, -1, 8, 17, 80, 24), "past the right and the top").toEqual({ col: 80, row: 1 });
     expect([0, 1, 2, 3, 4].map(mouseButton)).toEqual([0, 1, 2, null, null]);
-    expect(JSON.parse(mouseFrame(2, "motion", { col: 3, row: 4 }))).toEqual({ type: "mouse", button: 2, action: "motion", col: 3, row: 4 });
+    expect(JSON.parse(mouseFrame(2, "motion", { col: 3, row: 4 }, false))).toEqual(
+      { type: "mouse", button: 2, action: "motion", col: 3, row: 4, mode: "off" });
   });
 
-  test("a mouse message carries Alt and Ctrl as held (Shift is the view's own); a wheel's message its rows at its cell", () => {
+  test("a mouse message carries Alt and Ctrl as held (Shift is the view's own) and the mode the view believed; a wheel's message its rows at its cell", () => {
     const none = { altKey: false, ctrlKey: false };
-    expect(JSON.parse(mouseFrame(0, "press", { col: 3, row: 4 }, { altKey: true, ctrlKey: true }))).toEqual(
-      { type: "mouse", button: 0, action: "press", col: 3, row: 4, alt: true, ctrl: true });
-    expect(JSON.parse(mouseFrame(0, "release", { col: 3, row: 4 }, none)), "no modifier held: none named").toEqual(
-      { type: "mouse", button: 0, action: "release", col: 3, row: 4 });
-    expect(JSON.parse(wheelFrame(-6, { col: 40, row: 11 }, { altKey: false, ctrlKey: true }))).toEqual(
-      { type: "mouse", action: "wheel", lines: -6, col: 40, row: 11, ctrl: true });
+    expect(JSON.parse(mouseFrame(0, "press", { col: 3, row: 4 }, true, { altKey: true, ctrlKey: true }))).toEqual(
+      { type: "mouse", button: 0, action: "press", col: 3, row: 4, alt: true, ctrl: true, mode: "on" });
+    expect(JSON.parse(mouseFrame(0, "release", { col: 3, row: 4 }, true, none)), "no modifier held: none named").toEqual(
+      { type: "mouse", button: 0, action: "release", col: 3, row: 4, mode: "on" });
+    expect(JSON.parse(wheelFrame(-6, { col: 40, row: 11 }, true, { altKey: false, ctrlKey: true }))).toEqual(
+      { type: "mouse", action: "wheel", lines: -6, col: 40, row: 11, ctrl: true, mode: "on" });
   });
 
   test("a Scroller with a frame of its own sends each step's rows in it", () => {

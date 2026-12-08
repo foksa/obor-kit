@@ -27,12 +27,13 @@ package web
 // gone: its Fit ends with the connection); a frame the page does not take within 10 s (wsWriteWait: a peer that reads
 // nothing, its send buffer full) closes it too, as an end does without waiting behind that write.
 //
-// Who may type (the role table, typeRefusal): the agent's class (lead, role, drive, worker or the integrator) is kept
+// Who may type (the role table, decideInput): the agent's class (lead, role, drive, worker or the integrator) is kept
 // from the upgrade, and each input message reads the project's config once and takes the class's Can from that read
 // (wire.WebControls), since web.control can be turned on while the socket is open. The agent's row is read only where
-// a decision needs its status (a dialog key a worker or the integrator sends), at most once a second, with a short
-// timeout. A text, a paste and a new line go only where the class can be prompted (lead, role, drive), which takes
-// every key too; a lane worker takes only a dialog's keys (port.AnswerKey, and a click or a drag, which is a dialog's
+// a decision needs its status (a dialog key, a click or a drag a worker or the integrator sends), read again for each
+// such decision with a short timeout: no status is kept. One function decides every input message (decideInput). A
+// text, a paste and a new line go only where the class can be prompted (lead, role, drive), which takes every key too;
+// a lane worker takes only a dialog's keys (port.AnswerKey, and a click or a drag, which is a dialog's
 // press) and only while serve's status says it is blocked; the integrator takes a dialog's key too (its answer, the
 // role table) and no text. The PageUp/PageDown a scroll sends the program are input that is no dialog key: only a row
 // that can be prompted takes them. The wheel is viewing (it scrolls, it cannot press anything), so every row takes it
@@ -55,18 +56,22 @@ package web
 //
 // Mouse: as a terminal emulator does, the server hands a click to a pane's program that asked for mouse reports. The
 // page's text message {"type":"mouse","button":b,"action":"press"|"release"|"motion","col":c,"row":r,"alt":bool,
-// "ctrl":bool} (b: 0 left, 1 middle, 2 right; the cell under the pointer, 1-based; the modifiers held), or
+// "ctrl":bool,"mode":"on"|"off"} (b: 0 left, 1 middle, 2 right; the cell under the pointer, 1-based; the modifiers held;
+// the mode the page believed when it sent the press the event belongs to), or
 // {"type":"mouse","action":"wheel","lines":n,"col":c,"row":r,...} (the wheel turned n rows over that cell: the page
 // sends the wheel so while the program takes the mouse, the scroll message otherwise) goes to the pane through the
 // terminal (TermPane.Mouse, port.PaneMouser), which sends it as SGR mouse reports where the program asked for them (a
 // motion where it asked for motion) and nothing elsewhere. A press, a release and a drag are input under the role
 // rule (a click is a dialog's key); a wheel is viewing, taken by every row and not held by a keys-face walk. Input
 // takes the scroll's path from there: gathered with the scroll messages and carried out by the same goroutine, in
-// order, a motion that follows a motion replacing it (termScrolls). The mode the server sends at the upgrade and
-// after each mouse message, {"type":"mouse","on":bool,"motion":bool}, means "the program takes the mouse from this
-// view": web.control and the role rule gate it, so a view that may not hand the program a press is told off (and the
-// page keeps its own selection and links). A press, a release or a drag the rule refuses is dropped and answered with
-// the mode off, no line; a message out of range, or one the terminal refused, is {"type":"mouse","error":"..."}.
+// order, a motion that follows a motion replacing it (termScrolls). The mode the server sends at the upgrade, after
+// each mouse message, and on its own when a decision for any message reads another answer than the mode last sent (a
+// status or web.control that changed), {"type":"mouse","on":bool,"motion":bool}, means "the program takes the mouse
+// from this view": web.control and the role rule gate it, so a view that may not hand the program a press is told off
+// (and the page keeps its own selection and links). A press, a release or a drag the rule refuses is dropped and
+// answered with the mode off, no line; one the page sent under the mode off (it began the page's own selection) never
+// reaches the program, even where the rule takes it now: it is answered with the fresh mode, and the page's next press
+// goes by it. A message out of range, or one the terminal refused, is {"type":"mouse","error":"..."}.
 //
 // Fit (fit.go): first after the upgrade, and again each time the view's Fit changes, the server sends
 // {"type":"fit","can":bool,"on":bool,"cols":n,"rows":n,"note":"...","error":"..."}: whether the terminal can size the
@@ -235,15 +240,18 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		read, err := s.rowsRead(ctx, p.Root)
 		return agentState(read, err, agent, time.Now().Unix())
 	}}
-	role.load(ctx) // the identity at the upgrade; a read that fails is taken again, at most once a second
+	role.load(ctx) // the class at the upgrade; a read that fails is taken again by the next decision
+	// told: the mode this view was told last lets a press reach the program (decideInput's press)
+	told := false
 	if tp.Mouse != nil {
 		cfg, refused := s.termControl(p.Root, p.Name)
 		if refused != nil {
 			wsEnd(ws, refused)
 			return
 		}
-		// which mouse reports the view takes, for the page's first click (after the Fit message)
-		c.scrolls.readMouse(s.pressRefusal(ctx, role, p.Root, cfg) == "")
+		// which mouse reports the view takes, for the page's first click (after the Fit message): a press's decision now
+		told = s.decideInput(ctx, role, p.Root, cfg, inputMsg{kind: inputButton, pageOn: true}).press == pressYes
+		c.scrolls.readMouse(told)
 	}
 	go func() {
 		defer cancel()
@@ -263,81 +271,92 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 				wsEnd(ws, refused)
 				return
 			}
-			on := cfg.WebControlOn()
 			f, ctl := ctlOf(op, msg)
-			if ctl {
-				switch f.Type {
-				case "scroll", "bottom":
-					// viewing where the terminal scrolls its own scrollback or sends a mouse-mode program the wheel,
-					// input where its branch sends PageUp/PageDown: the adapter says which, so the rule goes there
-					rule, why := port.ScrollRule{Control: on}, controlOff
-					if on {
-						if why = s.inputRefusal(ctx, role, p.Root, cfg, false); why == "" {
-							rule.Input = true
-						}
-					}
-					c.scrolls.add(f, rule, why)
-					continue
-				case "mouse":
-					ev, why := mouseOf(f)
-					if why != "" {
-						sendMouse(ws, port.MouseMode{}, why)
-						continue
-					}
-					gate := s.pressRefusal(ctx, role, p.Root, cfg)
-					switch {
-					case ev.Wheel != 0 && !on:
-						// the wheel needs web.control: its refusal is the bar's line
-						sendMouse(ws, port.MouseMode{}, controlOff)
-					case ev.Wheel == 0 && gate != "":
-						// a press, a release or a drag that may not reach the program is dropped silently
-						sendMouse(ws, port.MouseMode{}, "")
-					default:
-						c.scrolls.addMouse(ev, gate == "")
-					}
-					continue
-				case "newline":
-					// an input like a text: below
-				default: // fit, unfit, restore
-					// unfit and restore give the pane its size back, as `obor fit off` does: web.control does not gate
-					// them; a Fit resizes the program and does
-					if f.Type == "fit" && !on {
-						refuse(errors.New(controlOff))
-						continue
-					}
-					if err := s.termFit(key, v, c, f); err != nil {
-						e := s.fits.state(key, v)
-						e.Why = err.Error()
-						c.sendFit(e)
-					}
+			var m inputMsg
+			var ev port.MouseEvent
+			var over error
+			switch {
+			case ctl && (f.Type == "scroll" || f.Type == "bottom"):
+				m.kind = inputScroll
+			case ctl && f.Type == "mouse":
+				var why string
+				if ev, why = mouseOf(f); why != "" {
+					sendMouse(ws, port.MouseMode{}, why)
 					continue
 				}
-			}
-			if !ctl && op == wsText {
+				m = inputMsg{kind: inputButton, pageOn: f.Mode == "on"}
+				if ev.Wheel != 0 {
+					m.kind = inputWheel
+				}
+			case ctl && f.Type == "newline":
+				m.ss = []stroke{{Keys: []string{port.KeyNewline}}}
+			case ctl: // fit, unfit, restore
+				// unfit and restore give the pane its size back, as `obor fit off` does: web.control does not gate
+				// them; a Fit resizes the program and does
+				if f.Type == "fit" && !cfg.WebControlOn() {
+					refuse(errors.New(controlOff))
+					continue
+				}
+				if err := s.termFit(key, v, c, f); err != nil {
+					e := s.fits.state(key, v)
+					e.Why = err.Error()
+					c.sendFit(e)
+				}
+				continue
+			case op == wsText:
 				// the page types as binary: a text message that is no control message is skew, never bytes typed
 				refuse(errors.New(textNoControl))
 				continue
+			default:
+				m.ss, over = in.take(msg)
 			}
-			ss, over := []stroke{{Keys: []string{port.KeyNewline}}}, error(nil)
-			if !ctl {
-				ss, over = in.take(msg)
+			d := s.decideInput(ctx, role, p.Root, cfg, m)
+			may := told // the mode the view takes now: the decision's, where it read one
+			if d.press != pressUnread {
+				may = d.press == pressYes
 			}
-			why := controlOff
-			if on {
-				why = s.typeRefusal(ctx, role, p.Root, cfg, ss)
-			}
-			if why != "" {
-				in.pending = nil
-				err = errors.New(why)
-			} else if err = in.typeAll(ctx, ss, pasteLimit(cfg)); err == nil {
-				err = over
-				if dialogKeyAlone(ss) && time.Since(nudged) >= termNudgeEvery {
-					s.answered.nudge(p.Root, agent)
-					nudged = time.Now()
+			switch m.kind {
+			case inputScroll:
+				// viewing where the terminal scrolls its own scrollback, input where its branch reaches the program:
+				// the adapter says which, so the rule goes there
+				c.scrolls.add(f, d.rule, d.why)
+			case inputWheel:
+				if d.act == actRefuse {
+					sendMouse(ws, port.MouseMode{}, d.why) // the bar's line
+					break
+				}
+				c.scrolls.addMouse(ev, may)
+				told = may
+			case inputButton:
+				// handed on, or answered with the mode alone (a press that may not reach the program, or one the page
+				// sent under the mode off), no line
+				if d.act == actGo {
+					c.scrolls.addMouse(ev, may)
+				} else {
+					c.scrolls.readMouse(may)
+				}
+				told = may
+			default:
+				err := error(nil)
+				if d.act == actRefuse {
+					in.pending = nil
+					err = errors.New(d.why)
+				} else if err = in.typeAll(ctx, m.ss, pasteLimit(cfg)); err == nil {
+					err = over
+					if dialogKeyAlone(m.ss) && time.Since(nudged) >= termNudgeEvery {
+						s.answered.nudge(p.Root, agent)
+						nudged = time.Now()
+					}
+				}
+				if err != nil {
+					refuse(err)
 				}
 			}
-			if err != nil {
-				refuse(err)
+			// the decision read another mode than the view was told (a status or web.control that changed): the fresh
+			// mode goes on its own, after the message's own answer, so the page need not wait for a click to learn it
+			if tp.Mouse != nil && may != told {
+				c.scrolls.readMouse(may)
+				told = may
 			}
 		}
 	}()
@@ -518,10 +537,10 @@ func (c *termConn) runScrolls(ctx context.Context) {
 }
 
 // mouse hands the gathered mouse events to the pane's program in the terminal (none: the mode read alone), then sends
-// which mouse reports it takes: off where this view may not hand the program a press. A terminal that cannot hand it
-// the mouse takes none, and a call it refused is the mouse message's error.
+// which mouse reports it takes: off where this view may not hand the program a press (with no events to hand on, no
+// call). A terminal that cannot hand it the mouse takes none, and a call it refused is the mouse message's error.
 func (c *termConn) mouse(ctx context.Context, m mouseState) {
-	if c.tp.Mouse == nil {
+	if c.tp.Mouse == nil || !m.mayPress && len(m.events) == 0 {
 		sendMouse(c.ws, port.MouseMode{}, "")
 		return
 	}
@@ -626,7 +645,8 @@ func (c *termConn) sendFit(e fitEvent) {
 // gives it its size back (Fit), {"type":"restore"} releases another view's Fit of the pane, {"type":"newline"} types
 // a new line that sends nothing (port.KeyNewline: Shift+Enter), {"type":"scroll","lines":n} scrolls the pane n rows
 // and {"type":"bottom"} back to the live screen (Scroll), and {"type":"mouse",...} is a mouse event on a cell (Mouse,
-// mouseOf).
+// mouseOf) with the mode the page believed when it sent it (mode: "on" the program takes the mouse from this view;
+// anything else is off).
 type ctlReq struct {
 	Type   string `json:"type"`
 	Cols   int    `json:"cols"`
@@ -638,6 +658,7 @@ type ctlReq struct {
 	Row    int    `json:"row"`
 	Alt    bool   `json:"alt"`
 	Ctrl   bool   `json:"ctrl"`
+	Mode   string `json:"mode"`
 }
 
 // mouseOf is the mouse message f as its event, or why it is out of range: a button 0 to 2, an action press, release,
@@ -776,154 +797,204 @@ func (s *Server) termPing() (every, wait time.Duration) {
 // termNudgeEvery is how often a dialog key typed in the terminal wakes the agent's streams, at most.
 const termNudgeEvery = 250 * time.Millisecond
 
-// walkHeld is the refusal of typed bytes while a keys-face walk of this obor web holds the agent (walkMark).
+// walkHeld is the refusal of input while a keys-face walk of this obor web holds the agent (walkMark).
 const walkHeld = "the page is answering"
 
-// typeRefusal is why the strokes ss may not be typed into the connection's agent now ("": they may; none to type:
-// ""): the role table's (termRole.check) with the message's config, then this obor web's walk mark on the agent in
-// the project at root.
-func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config, ss []stroke) string {
-	if len(ss) == 0 {
-		return ""
-	}
-	if why := role.check(ctx, cfg, ss); why != "" {
-		return why
-	}
-	if s.walks.held(root, role.agent) {
-		return walkHeld
-	}
-	return ""
+// pageOff is why a press, a release or a drag the page sent while it believed the program took no mouse from this
+// view goes nowhere: the page began its own selection (or a tap) with it, so it never reaches the program; the page is
+// answered with the mode the view takes now, and its next press goes by that.
+const pageOff = "the page sent it under the mode off: its own selection"
+
+// inputKind is what an input message is to the decision (decideInput).
+type inputKind int8
+
+const (
+	inputTyped  inputKind = iota // typed bytes or a new line, as strokes
+	inputScroll                  // a scroll or a bottom: the terminal's branch says whether it reaches the program
+	inputWheel                   // a wheel over a program that takes the mouse: viewing
+	inputButton                  // a press, a release or a drag: a dialog's key
+)
+
+// inputMsg is one input message as decideInput takes it: its kind, its strokes (inputTyped), and for a press, a
+// release or a drag the mode the page believed when it sent it (pageOn: the program takes the mouse from this view).
+type inputMsg struct {
+	kind   inputKind
+	ss     []stroke
+	pageOn bool
 }
 
-// inputRefusal is why an input that is no typed stroke may not go to the connection's agent now ("": it may): the
-// role table's (termRole.checkInput: answer, a dialog's key, a click or a drag) with the message's config, then this
-// obor web's walk mark.
-func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config, answer bool) string {
-	if why := role.checkInput(ctx, cfg, answer); why != "" {
-		return why
-	}
-	if s.walks.held(root, role.agent) {
-		return walkHeld
-	}
-	return ""
+// inputAct is what the socket does with an input message.
+type inputAct int8
+
+const (
+	actGo     inputAct = iota // it goes to the pane: typed, handed on, or a scroll with its rule
+	actRefuse                 // refused with its line: a typed message's error, a wheel's mouse error
+	actMode                   // a press, a release or a drag that goes nowhere: answered with the mode now, no line
+)
+
+// pressRead is whether this view may hand the program a press now, as one decision read it: the mode the view is told.
+type pressRead int8
+
+const (
+	pressUnread pressRead = iota // the decision read nothing that says (a worker's wheel or text: no status read)
+	pressYes
+	pressNo
+)
+
+// inputDecision is decideInput's answer: what the socket does (act), the line (a refusal's; for a scroll, why its
+// branch into the program is refused), a scroll's rule, and whether a press may reach the program now (press).
+type inputDecision struct {
+	act   inputAct
+	why   string
+	rule  port.ScrollRule
+	press pressRead
 }
 
-// pressRefusal is why this view may not hand the pane's program a press now ("": it may): web.control off, the role
-// table's rule (a press, a release and a drag are a dialog's key), or this obor web's walk mark. It gates the mouse
-// mode the view is told as well: a view that may not press is told the program takes no mouse reports from it.
-func (s *Server) pressRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config) string {
+// decideInput is the one input decision (the role table, N21) on the input message m to the connection's agent in the
+// project at root. It decides from the class kept at the upgrade (role), cfg's web.control (read with the message), the
+// agent's status read now for this decision where the class's rule depends on it (a dialog key, a press, a release or
+// a drag to a worker or the integrator; never for the lead, a role or a drive agent, nor for a text, a scroll or a
+// wheel, which the rule answers without it), this obor web's walk mark, and for a press, a release or a drag the mode
+// the page believed. No status is kept between decisions.
+//
+// web.control off: every input refused (a press, a release or a drag answered with the mode off), a scroll only where
+// the terminal scrolls its own scrollback. On: the wheel is viewing, every row takes it; a text, a paste, a new line
+// and a scroll into the program only a row that can be prompted (mayType, mayTake); a dialog's key, a press, a release
+// and a drag a row that can be prompted, or one that answers while its status is blocked; a walk holding the agent
+// refuses input; and a press, a release or a drag the page sent under the mode off never reaches the program: it is
+// answered with the mode, so the page's next press goes by it. A class or status that could not be read refuses
+// (unread): nothing is guessed.
+func (s *Server) decideInput(ctx context.Context, role *termRole, root string, cfg *config.Config, m inputMsg) inputDecision {
 	if !cfg.WebControlOn() {
-		return controlOff
+		d := inputDecision{act: actRefuse, why: controlOff, press: pressNo}
+		switch m.kind {
+		case inputScroll:
+			d.act = actGo // its rule writes nothing: the terminal's own scrollback only
+		case inputButton:
+			d.act = actMode
+		}
+		return d
 	}
-	return s.inputRefusal(ctx, role, root, cfg, true)
+	if m.kind == inputTyped && len(m.ss) == 0 {
+		return inputDecision{} // nothing to type yet: a paste whose end has not come
+	}
+	can, why := role.can(ctx, cfg)
+	if why != "" {
+		return unread(m.kind, why)
+	}
+	row := AgentRow{Name: role.agent, Role: role.class, Can: can}
+	answer := m.kind == inputButton || m.kind == inputTyped && allDialogKeys(m.ss)
+	byStatus := can.Answer && !can.Prompt // a worker, the integrator: a dialog's key goes only while it is blocked
+	if byStatus && answer {
+		if row.Status, why = role.status(ctx); why != "" {
+			return unread(m.kind, why)
+		}
+	}
+	held := s.walks.held(root, role.agent)
+	d := inputDecision{press: pressUnread}
+	if !byStatus || answer {
+		d.press = pressNo
+		if heldOr(mayTake(row, true), held) == "" {
+			d.press = pressYes
+		}
+	}
+	switch m.kind {
+	case inputWheel:
+		return d
+	case inputScroll:
+		d.why = heldOr(mayTake(row, false), held)
+		d.rule = port.ScrollRule{Control: true, Input: d.why == ""}
+		return d
+	case inputTyped:
+		d.why = heldOr(mayType(row, m.ss), held)
+	case inputButton:
+		if d.why = heldOr(mayTake(row, true), held); d.why == "" && !m.pageOn {
+			d.why = pageOff
+		}
+	}
+	switch {
+	case d.why == "":
+	case m.kind == inputButton:
+		d.act = actMode
+	default:
+		d.act = actRefuse
+	}
+	return d
+}
+
+// heldOr is the rule's line why, or walkHeld where the rule takes the input and a walk holds the agent.
+func heldOr(why string, held bool) string {
+	if why == "" && held {
+		return walkHeld
+	}
+	return why
+}
+
+// unread is the decision on an input of kind when the agent's class or status could not be read (why): no input goes,
+// a press is answered with the mode off; a wheel (viewing) and a scroll of the terminal's own scrollback still go.
+func unread(kind inputKind, why string) inputDecision {
+	d := inputDecision{act: actRefuse, why: why, press: pressNo}
+	switch kind {
+	case inputWheel:
+		d.act = actGo
+	case inputScroll:
+		d.act, d.rule = actGo, port.ScrollRule{Control: true}
+	case inputButton:
+		d.act = actMode
+	}
+	return d
 }
 
 // termRole is the role table's read of a terminal connection's agent: its class from the first read that lists it,
-// kept for the connection; the class's Can with the config each message read (wire.WebControls), so web.control turned
-// on while the socket is open reaches the next decision; and its status, read only where the decision needs it (a
-// dialog key a worker or the integrator sends), at most once a second.
+// kept for the connection (its Can comes from that class and each message's config, wire.WebControls), and its status
+// read again for each decision that needs it (status).
 type termRole struct {
 	agent string
 	read  func(context.Context) (AgentRow, *Unavailable)
-	row   AgentRow // the identity the first read gave; each later read's status
-	ok    bool
-	at    time.Time // when row was last read
-	why   string    // why that read failed ("" when it did not)
+	class string // the class the first read that listed the agent gave
+	ok    bool   // a read listed the agent
 }
 
-// termStatusEvery is how often a decision that needs the agent's status reads it, at most.
-const termStatusEvery = time.Second
-
-// load reads the agent's row at the upgrade: the first that lists it keeps its identity (the name and class); why it
-// did not ("" it did).
-func (r *termRole) load(ctx context.Context) string { return r.fresh(ctx) }
-
-// fresh reads the row now, bounded by askTimeout: the first read that lists the agent keeps its class, a later one
-// gives its status; why the read failed ("" when it did not).
-func (r *termRole) fresh(ctx context.Context) string {
+// fresh reads the agent's row now, bounded by askTimeout: the first read that lists it keeps its class; why the read
+// failed ("" when it did not): no class, status or permission is guessed.
+func (r *termRole) fresh(ctx context.Context) (AgentRow, string) {
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	row, u := r.read(ctx)
-	r.at = time.Now()
 	if u != nil {
-		r.why = u.Error
-		return r.why
-	}
-	r.why = ""
-	if r.ok {
-		r.row.Status = row.Status
-	} else {
-		r.row, r.ok = row, true
-	}
-	return ""
-}
-
-// unknown is the refusal of a decision the row could not be read for: no class, status or permission is guessed.
-func (r *termRole) unknown() string {
-	return fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, r.why)
-}
-
-// can is the agent's class's verbs with cfg's web.control (wire.WebControls, by the class kept at the upgrade), the
-// identity read first if the upgrade's read did not list the agent; why: what could not be read ("" when it could).
-func (r *termRole) can(ctx context.Context, cfg *config.Config) (Can, string) {
-	if !r.ok && time.Since(r.at) >= termStatusEvery {
-		r.fresh(ctx)
+		return AgentRow{}, fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, u.Error)
 	}
 	if !r.ok {
-		return Can{}, r.unknown()
+		r.class, r.ok = row.Role, true
 	}
-	return canOf(r.row.Role, cfg), ""
+	return row, ""
 }
 
-// status is the agent's status for a decision that needs it, read at most once a second; why: what could not be read.
+// load reads the agent's row at the upgrade, for its class; why it did not ("" it did).
+func (r *termRole) load(ctx context.Context) string {
+	_, why := r.fresh(ctx)
+	return why
+}
+
+// can is the class's verbs with cfg's web.control (wire.WebControls), the class read first where no read listed the
+// agent yet; why: what could not be read ("" when it could).
+func (r *termRole) can(ctx context.Context, cfg *config.Config) (Can, string) {
+	if !r.ok {
+		if _, why := r.fresh(ctx); why != "" {
+			return Can{}, why
+		}
+	}
+	return canOf(r.class, cfg), ""
+}
+
+// status is the agent's status read now, for one decision; why: what could not be read.
 func (r *termRole) status(ctx context.Context) (string, string) {
-	if time.Since(r.at) >= termStatusEvery {
-		r.fresh(ctx)
-	}
-	if r.why != "" {
-		return "", r.unknown()
-	}
-	return r.row.Status, ""
+	row, why := r.fresh(ctx)
+	return row.Status, why
 }
 
-// check is why ss may not be typed by the role table (mayType): the class's Can with cfg, and the row's status read
-// first where the rule needs it. A read that fails refuses: no class, status or permission is guessed.
-func (r *termRole) check(ctx context.Context, cfg *config.Config, ss []stroke) string {
-	can, why := r.can(ctx, cfg)
-	if why != "" {
-		return why
-	}
-	row := AgentRow{Name: r.agent, Role: r.row.Role, Can: can}
-	if needsStatusType(can, ss) {
-		if row.Status, why = r.status(ctx); why != "" {
-			return why
-		}
-	}
-	return mayType(row, ss)
-}
-
-// checkInput is why an input that is no typed stroke may not be sent by the role table (mayTake), its Can and status
-// as check's.
-func (r *termRole) checkInput(ctx context.Context, cfg *config.Config, answer bool) string {
-	can, why := r.can(ctx, cfg)
-	if why != "" {
-		return why
-	}
-	row := AgentRow{Name: r.agent, Role: r.row.Role, Can: can}
-	if needsStatusAnswer(can) && answer {
-		if row.Status, why = r.status(ctx); why != "" {
-			return why
-		}
-	}
-	return mayTake(row, answer)
-}
-
-// needsStatusType: the rule's answer on ss reads the agent's status: every stroke is a dialog key, on a class that
-// takes a dialog key but cannot be prompted (a worker, the integrator).
-func needsStatusType(can Can, ss []stroke) bool {
-	if !needsStatusAnswer(can) {
-		return false
-	}
+// allDialogKeys: every stroke of ss is keys, each one a dialog's (dialogKeys).
+func allDialogKeys(ss []stroke) bool {
 	for _, s := range ss {
 		if !dialogKeys(s) {
 			return false
@@ -932,23 +1003,12 @@ func needsStatusType(can Can, ss []stroke) bool {
 	return true
 }
 
-// needsStatusAnswer: the rule's answer reads the agent's status: a class that takes a dialog key (answer) but cannot
-// be prompted, a worker or the integrator.
-func needsStatusAnswer(can Can) bool { return can.Answer && !can.Prompt }
-
 // mayType is the role table's rule (N21) on the strokes ss into row's agent: "" when they may be typed, else the
 // refusal the terminal's bar shows. A row that can be prompted (lead, role, drive) takes them all; any row with no
 // answer is view only; any other takes only a dialog's keys (port.AnswerKey, never a text, a paste or a new line), and
 // those only while its status is blocked: a dialog serve reads as working (agy on herdr) is refused, answered in its
 // terminal.
-func mayType(row AgentRow, ss []stroke) string {
-	for _, s := range ss {
-		if !dialogKeys(s) {
-			return mayTake(row, false)
-		}
-	}
-	return mayTake(row, true)
-}
+func mayType(row AgentRow, ss []stroke) string { return mayTake(row, allDialogKeys(ss)) }
 
 // mayTake is the role table's rule on an input that is no typed stroke: answer, a dialog's key (a click or a drag, as
 // Enter answers a dialog), or other input (a scroll that reaches the program, no dialog key). A row that can be

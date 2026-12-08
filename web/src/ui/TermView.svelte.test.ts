@@ -523,8 +523,8 @@ describe("TermView", () => {
       // row 1 is "see https://example.com/x.": the URL from column 5 (1-based); x 8*10+1 is column 11
       press(canvas, 8 * 10 + 1, 2);
       expect(mice()).toEqual([
-        { type: "mouse", button: 0, action: "press", col: 11, row: 1 },
-        { type: "mouse", button: 0, action: "release", col: 11, row: 1 },
+        { type: "mouse", button: 0, action: "press", col: 11, row: 1, mode: "on" },
+        { type: "mouse", button: 0, action: "release", col: 11, row: 1, mode: "on" },
       ]);
       expect(open, "the click on the link was the program's").not.toHaveBeenCalled();
     } finally {
@@ -534,8 +534,8 @@ describe("TermView", () => {
     expect(document.activeElement, "the input box takes the focus").toBe(terms[0].textarea);
     press(canvas, 8 * 2 + 1, 17 * 2 + 3, { button: 2 });
     expect(mice().slice(2), "a right click at row 3, column 3").toEqual([
-      { type: "mouse", button: 2, action: "press", col: 3, row: 3 },
-      { type: "mouse", button: 2, action: "release", col: 3, row: 3 },
+      { type: "mouse", button: 2, action: "press", col: 3, row: 3, mode: "on" },
+      { type: "mouse", button: 2, action: "release", col: 3, row: 3, mode: "on" },
     ]);
   });
 
@@ -563,8 +563,8 @@ describe("TermView", () => {
     canvas.dispatchEvent(end);
     await flush();
     expect(mice()).toEqual([
-      { type: "mouse", button: 0, action: "press", col: 7, row: 1 },
-      { type: "mouse", button: 0, action: "release", col: 7, row: 1 },
+      { type: "mouse", button: 0, action: "press", col: 7, row: 1, mode: "on" },
+      { type: "mouse", button: 0, action: "release", col: 7, row: 1, mode: "on" },
     ]);
     expect(document.querySelector(".link-sheet [data-url]"), "no link sheet").toBeNull();
     expect(terms[0].did, "the terminal's own tap handler focuses it").toContain("focus by touch");
@@ -575,7 +575,7 @@ describe("TermView", () => {
 
   test("a press whose release never comes (the window loses the focus, a menu of the page's opens) ends with its release, so the next press goes", async () => {
     const { canvas, mice } = await mouseView({ on: true });
-    const at = (button: number, action: string, col: number) => ({ type: "mouse", button, action, col, row: 1 });
+    const at = (button: number, action: string, col: number, mode = "on") => ({ type: "mouse", button, action, col, row: 1, mode });
     canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 1, clientY: 2, bubbles: true, cancelable: true }));
     expect(mice(), "precondition: the press went").toEqual([at(0, "press", 1)]);
     window.dispatchEvent(new Event("blur"));
@@ -588,9 +588,9 @@ describe("TermView", () => {
     const menu = new MouseEvent("contextmenu", { button: 2, clientX: 1, clientY: 2, bubbles: true, cancelable: true });
     canvas.dispatchEvent(menu);
     expect(menu.defaultPrevented, "precondition: the page's menu opens").toBe(false);
-    expect(mice().slice(4), "the menu ends it").toEqual([at(2, "press", 1), at(2, "release", 1)]);
+    expect(mice().slice(4), "the menu ends it").toEqual([at(2, "press", 1, "off"), at(2, "release", 1, "off")]);
     press(canvas, 9, 2);
-    expect(mice().slice(6), "the next press goes").toEqual([at(0, "press", 2), at(0, "release", 2)]);
+    expect(mice().slice(6), "the next press goes").toEqual([at(0, "press", 2, "off"), at(0, "release", 2, "off")]);
   });
 
   test("a press, a drag's move and the release carry Alt and Ctrl as held", async () => {
@@ -599,9 +599,9 @@ describe("TermView", () => {
     document.dispatchEvent(new MouseEvent("mousemove", { clientX: 9, clientY: 2, ctrlKey: true }));
     document.dispatchEvent(new MouseEvent("mouseup", { clientX: 9, clientY: 2 }));
     expect(mice()).toEqual([
-      { type: "mouse", button: 0, action: "press", col: 1, row: 1, alt: true },
-      { type: "mouse", button: 0, action: "motion", col: 2, row: 1, ctrl: true },
-      { type: "mouse", button: 0, action: "release", col: 2, row: 1 },
+      { type: "mouse", button: 0, action: "press", col: 1, row: 1, alt: true, mode: "on" },
+      { type: "mouse", button: 0, action: "motion", col: 2, row: 1, ctrl: true, mode: "on" },
+      { type: "mouse", button: 0, action: "release", col: 2, row: 1, mode: "on" },
     ]);
   });
 
@@ -612,7 +612,7 @@ describe("TermView", () => {
     canvas.dispatchEvent(wheel);
     expect(wheel.defaultPrevented, "the wheel is the program's, not the page's").toBe(true);
     expect(mice().slice(1), "40 px down at 17 px rows: 2 rows, over column 5 of row 2, while the press is held").toEqual([
-      { type: "mouse", action: "wheel", lines: 2, col: 5, row: 2, ctrl: true },
+      { type: "mouse", action: "wheel", lines: 2, col: 5, row: 2, ctrl: true, mode: "on" },
     ]);
     expect(socks[0].texts().filter((t) => t.includes('"scroll"')), "no scroll message").toEqual([]);
     expect(terms[0].did.filter((d) => d.startsWith("scroll")), "ghostty's handler").toEqual([]);
@@ -637,6 +637,45 @@ describe("TermView", () => {
     expect(terms[0].did, "the terminal's selection starts").toContain("select");
     // obor web hands the press on only where the program asked for it: here it drops it
     expect(mice().map((m) => m.action)).toEqual(["press", "release"]);
+  });
+
+  test("a press under the mode off starts the view's selection and goes as mode off; after obor web's mode on the next press is the program's; a mode arriving on its own sets it", async () => {
+    const { canvas, mice } = await mouseView({ on: false });
+    const at = (action: string, mode: string) => ({ type: "mouse", button: 0, action, col: 2, row: 1, mode });
+    const selects = () => terms[0].did.filter((d) => d === "select").length;
+    press(canvas, 9, 2);
+    expect(selects(), "the view's selection starts").toBe(1);
+    expect(mice(), "the press and its release as mode off").toEqual([at("press", "off"), at("release", "off")]);
+    // obor web answers with the mode on: the next press is the program's, no selection of the view's own
+    socks[0].serve(JSON.stringify({ type: "mouse", on: true, motion: false }));
+    await step();
+    press(canvas, 9, 2);
+    expect(mice().slice(2)).toEqual([at("press", "on"), at("release", "on")]);
+    expect(selects(), "no selection of the view's own").toBe(1);
+    // the mode off arriving on its own (no click asked for it): the next press is the view's selection again
+    socks[0].serve(JSON.stringify({ type: "mouse", on: false, motion: false }));
+    await step();
+    press(canvas, 9, 2);
+    expect(mice().slice(4)).toEqual([at("press", "off"), at("release", "off")]);
+    expect(selects(), "the view's selection again").toBe(2);
+  });
+
+  test("a tap under the mode off goes as mode off; after obor web's mode on the next tap goes as mode on", async () => {
+    const { target, mice } = await mouseView({ on: false }, true);
+    const screen = target.querySelector<HTMLElement>(".screen")!;
+    const canvas = target.querySelector("canvas")!;
+    const at = { clientX: 9, clientY: 2 } as Touch; // no link under it
+    const tap = async () => {
+      screen.dispatchEvent(new TouchEvent("touchstart", { touches: [at], bubbles: true }));
+      canvas.dispatchEvent(new TouchEvent("touchend", { changedTouches: [at], bubbles: true, cancelable: true }));
+      await flush();
+    };
+    await tap();
+    expect(mice().map((m) => `${m.action} ${m.mode}`)).toEqual(["press off", "release off"]);
+    socks[0].serve(JSON.stringify({ type: "mouse", on: true, motion: false }));
+    await step();
+    await tap();
+    expect(mice().slice(2).map((m) => `${m.action} ${m.mode}`)).toEqual(["press on", "release on"]);
   });
 
   test("while the terminal says the pane is scrolled back, ↓ Live shows and sends bottom; back at the bottom it hides", async () => {

@@ -825,7 +825,8 @@ export interface Unavailable {
 // CtlReq is a page's control message: fit holds the pane at cols×rows, unfit gives it its size back, restore releases
 // another view's Fit, newline types a new line that sends nothing, scroll moves the pane's view lines rows and bottom
 // returns it to the live screen; a mouse message is a button's press, release or motion (or lines rows of wheel) on a
-// cell, with alt and ctrl as held.
+// cell, with alt and ctrl as held and the mode the page believed when it sent it (mode: on, the program takes the mouse
+// from this view; off, a press is the page's own selection and obor web hands it to no program).
 export interface CtlReq {
   type: "fit" | "unfit" | "restore" | "newline" | "scroll" | "bottom" | "mouse";
   cols?: number;
@@ -837,6 +838,7 @@ export interface CtlReq {
   row?: number;
   alt?: boolean;
   ctrl?: boolean;
+  mode?: "on" | "off";
 }
 
 // TermMsg is the server's plain text message: paint before bytes that redraw the screen (repaint) or come with a new
