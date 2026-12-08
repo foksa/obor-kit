@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
-	"time"
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
@@ -167,9 +166,9 @@ func TestQuestionOnTheStatusOnlyWhileBlocked(t *testing.T) {
 	})
 }
 
-// Each clearing rule drops the held question, and the entry says it ended in the terminal (serve sent nothing into the
-// pane): the pane seen blocked after it came and then not blocked, the agent's turn (begun or ended), its session
-// starting, its pane gone, its pane running another kind, and a newer question in its place.
+// Each clearing rule drops the held question: the pane seen blocked after it came and then not blocked, the agent's
+// turn (begun or ended), its session starting, its pane gone, its pane running another kind, and a newer question in
+// its place.
 func TestQuestionClearing(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
@@ -216,9 +215,6 @@ func TestQuestionClearing(t *testing.T) {
 				r.mustHold(colourFruits("toolu_1"))
 				r.revIs("blocked")
 				r.waitProven("toolu_1")
-				if a, _ := r.revEntry(); a.Asked != nil {
-					t.Fatalf("precondition: held, the entry says it ended: %+v", a.Asked)
-				}
 				c.clear(r)
 				r.atDialog()
 				r.revIs("blocked") // blocked again (a later dialog): no question held for it
@@ -226,7 +222,6 @@ func TestQuestionClearing(t *testing.T) {
 				if got := r.revQuestion(); got != nil {
 					t.Errorf("after %s: the entry carries %+v; want none", c.name, got)
 				}
-				r.askedIs("toolu_1", wire.EndedTerminal)
 			})
 		})
 	}
@@ -243,59 +238,12 @@ func TestQuestionClearing(t *testing.T) {
 			if got := r.revQuestion(); !reflect.DeepEqual(got, newer) {
 				t.Errorf("the entry carries %+v; want the newer %+v", got, newer)
 			}
-			r.askedIs("toolu_1", wire.EndedTerminal)
 		})
 	})
 }
 
-// askedIs fails unless pj-rev's entry says its question id ended how.
-func (r *loopRig) askedIs(id, how string) {
-	r.t.Helper()
-	a, _ := r.revEntry()
-	if a.Asked == nil || a.Asked.ID != id || a.Asked.How != how || a.Asked.At != r.clock.Now().Unix() {
-		r.t.Errorf("the entry's asked %+v; want question %s ended %s now", a.Asked, id, how)
-	}
-}
-
-// A question that ends within wire.AnsweredWithin after serve sent an answer's keys into its pane ended from the web;
-// keys sent longer before the pane left blocked do not count: it ended in the terminal. The entry says so for
-// wire.AskedFor, then no more.
-func TestQuestionAskedFromTheWeb(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct {
-		name  string
-		after time.Duration // from the keys to the pane leaving blocked
-		how   string
-	}{
-		{"keys, the pane leaving blocked at once", 0, wire.EndedWeb},
-		{"keys, the pane leaving blocked later", wire.AnsweredWithin + time.Second, wire.EndedTerminal},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
-			bubble(t, func(t *testing.T) {
-				r := questionRig(t, "claude", colours("toolu_k"), probeFrame(t, "claude-keys-0-open.txt", ""),
-					probeFrame(t, "claude-keys-7-enter2.txt", "")) // the dialog gone after the keys, no event
-				if _, err := r.ask(&wire.AnswerReq{Envelope: wire.Envelope{Root: r.p.Root, Agent: "pj-rev", CallID: "k1"},
-					Keys: []string{"esc"}, Source: wire.PromptWeb}); err != nil {
-					t.Fatalf("keys: %v", err)
-				}
-				if s := r.sentInto("w1:p6"); len(s) != 1 {
-					t.Fatalf("precondition: sent into w1:p6 %q; want the keys", s)
-				}
-				r.clock.Add(c.after)
-				r.revIs("idle")
-				r.askedIs("toolu_k", c.how)
-				r.clock.Add(wire.AskedFor + time.Second)
-				if a, _ := r.revEntry(); a.Asked != nil {
-					t.Errorf("after %s: the entry's asked %+v; want none", wire.AskedFor, a.Asked)
-				}
-			})
-		})
-	}
-}
-
 // Serve holds questions in memory only: a restarted serve holds none for the pane still blocked at it, no stale question
-// shows at a later dialog, nothing says it ended, and no state file is written.
+// shows at a later dialog, and no state file is written.
 func TestQuestionNoneAcrossARestart(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -323,9 +271,6 @@ func TestQuestionNoneAcrossARestart(t *testing.T) {
 		r.passes()
 		if got := r.revQuestion(); got != nil {
 			t.Errorf("a later dialog: the entry carries %+v; want none", got)
-		}
-		if a, _ := r.revEntry(); a.Asked != nil {
-			t.Errorf("a question serve did not hold across the restart: the entry says it ended: %+v", a.Asked)
 		}
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("the state file %s: %v; want none", file, err)
@@ -377,9 +322,6 @@ func TestQuestionKeptOnAStreamEnd(t *testing.T) {
 				if got := r.screenReads("w1:p6"); got <= reads {
 					t.Errorf("after %s: no new screen read of w1:p6; want the proof made again from a read", c.name)
 				}
-				if a.Asked != nil {
-					t.Errorf("a question kept across %s: the entry says it ended: %+v", c.name, a.Asked)
-				}
 			})
 		})
 	}
@@ -387,8 +329,8 @@ func TestQuestionKeptOnAStreamEnd(t *testing.T) {
 
 // Any end of the terminal's stream resets the proof, and an unproven record is not used: back on the stream with the
 // pane blocked at another question's last step (OpenCode's Submit page, which lists no texts: only a proof made
-// before the end would match it), the record is kept (the screen check still reads for it, and nothing says it
-// ended) but the entry carries no question and no proof, and no toast carries its words. A worker's needs-you takes
+// before the end would match it), the record is kept (the screen check still reads for it) but the entry carries no
+// question and no proof, and no toast carries its words. A worker's needs-you takes
 // the screen's words over an unproven record (TestWatchdogTable's row 11).
 func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
 	t.Parallel()
@@ -423,9 +365,6 @@ func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
 					t.Errorf("after %s: serve logged no %q; want the screen check reading for the record kept:\n%s",
 						c.name, line, r.out.String())
 				}
-				if a.Asked != nil {
-					t.Errorf("a record kept across %s: the entry says it ended: %+v", c.name, a.Asked)
-				}
 				for _, n := range r.notifications()[toasts:] {
 					if strings.Contains(n.Body, "Which colour do you prefer?") {
 						t.Errorf("after %s: toast %q carries the unproven record's words", c.name, n.Body)
@@ -438,7 +377,7 @@ func TestQuestionUnprovenOnARefreshAtAnotherReview(t *testing.T) {
 
 // A record follows its agent, not the pane id: herdr moves the blocked reviewer's pane from w1:p6 to w1:p9 (same
 // terminal, same agent) and refreshes its stream; the record is kept for the new pane id and proven again from its
-// screen, the entry carries it, and nothing says it ended.
+// screen, and the entry carries it.
 func TestQuestionFollowsAMovedPane(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
@@ -467,9 +406,6 @@ func TestQuestionFollowsAMovedPane(t *testing.T) {
 		}
 		if got := r.screenReads("w1:p9"); got <= reads {
 			t.Errorf("after the move: no screen read of w1:p9; want the proof made again from the new pane's screen")
-		}
-		if a.Asked != nil {
-			t.Errorf("a question that followed its agent's pane: the entry says it ended: %+v", a.Asked)
 		}
 	})
 }

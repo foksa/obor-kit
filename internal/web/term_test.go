@@ -1120,7 +1120,7 @@ func TestTermModeFollowsDecision(t *testing.T) {
 // controlsOn is a row's verbs for role class with web.control on (wire.Controls).
 func controlsOn(role string) Can {
 	c := wire.Controls(role)
-	return Can{Screen: true, Prompt: c.Prompt, Interrupt: c.Interrupt, Resume: c.Resume, Answer: c.Answer, Start: c.Start}
+	return Can{Prompt: c.Prompt, Interrupt: c.Interrupt, Resume: c.Resume, Answer: c.Answer, Start: c.Start}
 }
 
 // The role table's rule on typed strokes: the lead (and any row that can be prompted) takes a text, a new line and any

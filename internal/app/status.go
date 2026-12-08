@@ -53,7 +53,6 @@ func (a *App) Status() wire.Status {
 			}
 			if agent, ok := p.reg.WhoIs(o.pane); ok {
 				as.Question = a.questionOf(agent, o)
-				as.Asked = a.askedOf(agent, now)
 				if s, ok := p.session(agent); ok {
 					as.SetSession(s)
 				}
