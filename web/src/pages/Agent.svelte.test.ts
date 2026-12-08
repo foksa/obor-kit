@@ -304,17 +304,18 @@ describe("the agent console", () => {
     expect(panel(target, "history")!.querySelector(".ended")).toBeNull();
   });
 
-  test("History lists this page's settled sends to this agent only, newest first, then the owner's sends, a send in both once", async () => {
+  test("History lists every send to this agent once, newest first, the page's and the owner's alike", async () => {
     const project = "pj-sent";
+    const ms = (iso: string) => Date.parse(iso);
     const done = (target: unknown, text: string, callId: string, at: number, reply: string) =>
       ({ target, text, callId, state: "done", reply, code: "", why: "", at });
     sessionStorage.setItem(writesKey(project), JSON.stringify({
       drafts: {}, sent: {},
       settled: [
-        done({ kind: "prompt", agent: "pj-lead" }, "first prompt", "c-old", 1_000, "PROMPTED pj-lead"),
-        done({ kind: "prompt", agent: "pj-l2" }, "to another agent", "c-other", 4_000, "PROMPTED pj-l2"),
-        done({ kind: "interrupt", agent: "pj-lead" }, "", "c-new", 3_000, "INTERRUPTED pj-lead"),
-        done({ kind: "prompt", agent: "pj-lead" }, "dup!!", "c-dup", 2_000, "PROMPTED pj-lead"),
+        done({ kind: "prompt", agent: "pj-lead" }, "first prompt", "c-old", ms("2026-12-05T10:01:30Z"), "PROMPTED pj-lead"),
+        done({ kind: "prompt", agent: "pj-l2" }, "to another agent", "c-other", ms("2026-12-05T10:04:00Z"), "PROMPTED pj-l2"),
+        done({ kind: "interrupt", agent: "pj-lead" }, "", "c-new", ms("2026-12-05T10:03:00Z"), "INTERRUPTED pj-lead"),
+        done({ kind: "prompt", agent: "pj-lead" }, "dup!!", "c-dup", ms("2026-12-05T10:02:30Z"), "PROMPTED pj-lead"),
       ],
     }));
     web(lead({ prompt: true }), { detail: detail({ sent: [
@@ -324,19 +325,20 @@ describe("the agent console", () => {
     ] }) });
     const { target } = await render("pj-lead", "history", project);
     const history = panel(target, "history")!;
-    const section = (title: string) => history.querySelector<HTMLElement>(`section[aria-label="${title}"]`);
-    const calls = (title: string) => [...section(title)?.querySelectorAll<HTMLElement>(".sent") ?? []].map((r) => r.dataset.call);
-    expect(section("Sent from this page"), "precondition: the page's sends are listed").not.toBeNull();
-    expect(calls("Sent from this page"), "this agent's only, newest first").toEqual(["c-new", "c-dup", "c-old"]);
-    const rows = section("Sent from this page")!.querySelectorAll<HTMLElement>(".sent");
+    const section = history.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
+    expect(section, "precondition: the sent list is drawn").not.toBeNull();
+    expect(history.querySelector('section[aria-label="Sent from this page"]'), "one sent list").toBeNull();
+    const rows = [...section!.querySelectorAll<HTMLElement>(".sent")];
+    expect(rows.map((r) => r.dataset.call), "this agent's sends and the detail's, newest first, a call id once")
+      .toEqual(["c-new", "c-dup", "cli-1", "c-old", "web-9"]);
     expect(rows[0].querySelector(".verb")?.textContent).toBe("interrupt");
+    expect(rows[0].querySelector(".source")?.textContent, "this page's send names its source too").toBe("from web");
     expect(rows[0].querySelector(".outcome")?.textContent).toBe("INTERRUPTED pj-lead");
     expect(rows[0].querySelector("time"), "its time").not.toBeNull();
-    expect(rows[1].querySelector(".stext")?.textContent).toBe("dup!!");
-    expect(rows[2].querySelector(".stext")?.textContent).toBe("first prompt");
-    expect(section("Sent from this page")!.textContent).not.toContain("to another agent");
-    expect(calls("Sent by the owner"), "the detail's sends less the one listed above").toEqual(["cli-1", "web-9"]);
-    const cli = section("Sent by the owner")!.querySelector<HTMLElement>(".sent")!;
+    expect(rows[1].querySelector(".stext")?.textContent, "the page's row is the one listed for a send in both").toBe("dup!!");
+    expect(rows[3].querySelector(".stext")?.textContent).toBe("first prompt");
+    expect(section!.textContent).not.toContain("to another agent");
+    const cli = rows[2];
     expect(cli.querySelector(".verb")?.textContent).toBe("prompt");
     expect(cli.querySelector(".source")?.textContent, "its source").toBe("from cli");
     expect(cli.textContent, "spaced as a person reads it").toContain("prompt from cli · PROMPTED pj-lead");
@@ -364,15 +366,12 @@ describe("the agent console", () => {
     ] }) });
     const { target } = await render("pj-lead", "history", project);
     const history = panel(target, "history")!;
-    const mine = history.querySelector<HTMLElement>('section[aria-label="Sent from this page"]');
-    expect(mine, "precondition: the page's sends are listed").not.toBeNull();
-    const owner = history.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
-    expect(owner, "precondition: the owner's sends are listed").not.toBeNull();
+    const sent = history.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
+    expect(sent, "precondition: the sent list is drawn").not.toBeNull();
     const row = (call: string) => history.querySelector<HTMLElement>(`.sent[data-call="${call}"]`)!;
-    expect(row("c-fresh").closest("section"), "serve's fact of this page's start is not listed again").toBe(mine);
+    expect(row("c-fresh").closest("section"), "the page's start and the owner's answers share one list").toBe(sent);
     expect(row("c-fresh").querySelector(".verb")?.textContent, "a fresh start").toBe("started fresh");
     expect(row("c-plain").querySelector(".verb")?.textContent, "a plain start").toBe("started");
-    expect(row("c-keys").closest("section"), "an answer is the owner's").toBe(owner);
     expect(row("c-keys").querySelector(".verb")?.textContent, "a key-only answer").toBe("answered: ↓ Enter");
     expect(row("c-keys").querySelector(".stext"), "a key-only answer has no text area").toBeNull();
     expect(row("c-text").querySelector(".verb")?.textContent, "a free-text answer's keys").toBe("answered: 4");
@@ -380,12 +379,11 @@ describe("the agent console", () => {
     for (const call of ["c-fresh", "c-keys", "c-text"]) expect(history.querySelectorAll(`[data-call="${call}"]`).length, call).toBe(1);
   });
 
-  test("History hides the sent sections while there are no sends", async () => {
+  test("History hides the sent list while there are no sends", async () => {
     web(lead({ prompt: true }));
     const { target } = await render("pj-lead", "history", "pj-nosent");
     const history = panel(target, "history")!;
     expect(history.textContent, "precondition: History is drawn").toContain("a line for the lead");
-    expect(history.querySelector('section[aria-label="Sent from this page"]')).toBeNull();
     expect(history.querySelector('section[aria-label="Sent by the owner"]')).toBeNull();
     expect(history.querySelector(".sent")).toBeNull();
   });
@@ -580,12 +578,12 @@ describe("the console's scroll areas: one per region", () => {
     }
   });
 
-  test("a long sent text folds with Show all in both sent sections, and does not scroll", async () => {
+  test("a long sent text folds with Show all in the sent list, and does not scroll", async () => {
     const project = "pj-sentlong";
     const text = long(80, "sent line");
     sessionStorage.setItem(writesKey(project), JSON.stringify({
       drafts: {}, sent: {},
-      settled: [{ target: { kind: "prompt", agent: "pj-lead" }, text, callId: "c1", state: "done", reply: "PROMPTED pj-lead", code: "", why: "", at: 1_000 }],
+      settled: [{ target: { kind: "prompt", agent: "pj-lead" }, text, callId: "c1", state: "done", reply: "PROMPTED pj-lead", code: "", why: "", at: Date.parse("2026-12-05T10:01:00Z") }],
     }));
     web(lead({ prompt: true }), { detail: detail({ sent: [
       { ts: "2026-12-05T10:00:00Z", verb: "prompt", len: text.length, source: "cli", call: "cli-1", reply: "PROMPTED pj-lead", text },
@@ -595,15 +593,16 @@ describe("the console's scroll areas: one per region", () => {
     try {
       const history = panel(target, "history")!;
       expect(getComputedStyle(history).overflowY, "precondition: the History pane scrolls").toBe("auto");
-      for (const title of ["Sent from this page", "Sent by the owner"]) {
-        const section = history.querySelector<HTMLElement>(`section[aria-label="${title}"]`)!;
-        const pre = section.querySelector<HTMLElement>("pre.stext")!;
-        expect(pre.textContent, `precondition: ${title} shows the text`).toBe(text);
-        expect(pre.closest(".fold"), `${title}: the long text folds`).not.toBeNull();
+      const rows = [...history.querySelectorAll<HTMLElement>(".sent")];
+      expect(rows.length, "precondition: this page's send and the owner's").toBe(2);
+      for (const row of rows) {
+        const pre = row.querySelector<HTMLElement>("pre.stext")!;
+        expect(pre.textContent, "precondition: the row shows the text").toBe(text);
+        expect(pre.closest(".fold"), "the long text folds").not.toBeNull();
         expect(getComputedStyle(pre).whiteSpace, "precondition: the row's rules apply").toBe("pre-wrap");
         expect(scrollers(history), "the pane is the only scroll area").toEqual([history]);
-        await click(button(section, "Show all"), "Show all");
-        expect(pre.closest(".fold"), `${title}: Show all unfolds it`).toBeNull();
+        await click(button(row, "Show all"), "Show all");
+        expect(pre.closest(".fold"), "Show all unfolds it").toBeNull();
         expect(scrollers(history)).toEqual([history]);
       }
     } finally {
