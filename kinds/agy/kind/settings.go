@@ -49,7 +49,9 @@ func UserSettings(env map[string]string, read func(string) ([]byte, error)) map[
 //     read-only shell (docs/research/agy-probes.md P12), while obor's hooks (hook.go, whose deny is final) guard
 //     every call. It is role-scoped, so it is the code's on a lane start whatever the project's args say;
 //   - permissions, the user's allow list (a project one, when the args name the key: agy replaces the saved value
-//     whole) gaining MCPRule and CommandRule, and on a trimmed start TemplatesRule(kit) (kit ""): none;
+//     whole) gaining MCPRule and CommandRule, on a trimmed start TemplatesRule(kit) (kit ""): none, and on a start
+//     with a probe dir (probe ""): none, the rules of ProbeRules(probe) unless the start is a lane's (lane: its
+//     always-proceed asks for no write);
 //   - trustedWorkspaces gaining dir when dir is a worktree obor made for the agent (a lane's or a role's: dir is not
 //     root): agy trusts by exact path and loads the workspace's MCP config and hooks only in a folder trusted when it
 //     starts, so a lane at agy's trust dialog would run without obor's server even once it is answered. A start in
@@ -57,7 +59,7 @@ func UserSettings(env map[string]string, read func(string) ([]byte, error)) map[
 //     dialog.
 //
 // The project's other keys (agentMode) pass through as they are: agy validates them as its own settings.
-func Settings(user, project map[string]any, lead, lane bool, dir, root, kit string) map[string]any {
+func Settings(user, project map[string]any, lead, lane bool, dir, root, kit, probe string) map[string]any {
 	out := maps.Clone(project)
 	if out == nil {
 		out = map[string]any{}
@@ -77,6 +79,9 @@ func Settings(user, project map[string]any, lead, lane bool, dir, root, kit stri
 	if !lead && kit != "" {
 		rules = append(rules, TemplatesRule(kit))
 	}
+	if !lane && probe != "" {
+		rules = append(rules, ProbeRules(probe)...)
+	}
 	perms["allow"] = with(perms["allow"], rules...)
 	out["permissions"] = perms
 	trusted := user["trustedWorkspaces"]
@@ -95,6 +100,16 @@ func Settings(user, project map[string]any, lead, lane bool, dir, root, kit stri
 // under it (docs/research/agy-probes.md P15).
 func TemplatesRule(kit string) string {
 	return "read_file(" + filepath.Join(kit, "templates") + ")"
+}
+
+// ProbeRules are the permission rules that let an agent create, write and read files under its probe dir (probe:
+// project.ProbeDir) with no prompt: obor's PreToolUse hook answers a write and a read "ask", which hands them to
+// agy's own check, and that asks for a path outside the workspace. A rule names a dir and covers the file itself and
+// everything under it, subdirs too; it must name the resolved path, the one agy's check matches (project.ProbeDir
+// resolves the temp dir). docs/research/agy-probes.md P16.
+func ProbeRules(probe string) []string {
+	dir := filepath.Clean(probe)
+	return []string{"read_file(" + dir + ")", "write_file(" + dir + ")"}
 }
 
 // SettingsArgs is the kind's args (agents.kinds.agy.args) without their --settings flags, and the object the flags

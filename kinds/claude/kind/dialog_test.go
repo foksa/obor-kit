@@ -37,8 +37,8 @@ func TestDialog(t *testing.T) {
 		"claude-rex-trust.txt":        trust,
 	}
 	files, err := filepath.Glob(filepath.Join(dialogs, "*.txt"))
-	if err != nil || len(files) != 30 {
-		t.Fatalf("precondition: %d dialog samples in %s (%v), want 30", len(files), dialogs, err)
+	if err != nil || len(files) != 32 {
+		t.Fatalf("precondition: %d dialog samples in %s (%v), want 32", len(files), dialogs, err)
 	}
 	for _, path := range files {
 		name := filepath.Base(path)

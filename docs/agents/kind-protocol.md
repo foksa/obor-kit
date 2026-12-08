@@ -109,7 +109,7 @@ obor runs `<command> <call>` with one JSON object on stdin and reads one JSON ob
 | Call | Request fields | Reply | Replaces (`agents.Kind`) | When |
 |---|---|---|---|---|
 | `describe` | — | the manifest (below) | `Name`, `Caps`, `Efforts`, `Vars`, `Stop`, `Headless`, `Transcript`, `InboxRecord`, `MCPRegistration.Lane` | `obor setup agents`, `obor config validate`, a changed command |
-| `start` | `env`, `kit`, `args`, `role_args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
+| `start` | `env`, `kit`, `args`, `role_args`, `settings`, `resume`, `prompt`, `name`, `agent`, `effort`, `strict_mcp`, `trim_user`, `no_subagents`, `session`, `write_dirs`, `dir`, `root`, `probe_dir`, `check` | `args` (argv after the binary), `env` (variable → value, "" unsets), `files: [{name, bytes}]`, `warnings` (lines obor logs, a start's notes on what it could not check: no failure) | `StartWhole` (`agents.Whole`) | once per agent start, with every field of the start: its argv, env and files applied together; also the effort check (`check: true` with `args` and `effort` alone: `agents.ArgsChecker`) and `obor setup mcp --model`'s start check (`check: true` with the whole start: `agents.Start.Check`), each writing no file, and a check reads no CLI live data that runs project code |
 | `not-ready` | `screen` | `why` ("" ready) | `NotReady` | per poll during a start, when the manifest says `not_ready: {call: true}` |
 | `install` | `kit`, `root`, `env` | `mcp: {where, path, key, entry, unpinned}`; optional `hooks: {where, path, key, entry}` | `Install` | `obor setup agents`, `obor setup mcp` |
 | `install-check` | `files: [{path, flags}]` (the manifest's `install_files` that carry `com.apple.quarantine`, beside the kind's program on `PATH` with its symlinks followed, in `install_files`' order, each with its flags) | `warnings` (lines `obor setup mcp` prints), `refusal` ("" the start may go ahead) | `agents.InstallChecker`, `agents.StartChecker` | on macOS, when the manifest names `install_files` and one of them is flagged: `obor setup mcp`, each launch (a worker's or role's start is refused, a lead's or drive's warns); a failed call is the warning and the refusal |
@@ -205,6 +205,10 @@ switches off its CLI's subagent tools where it has them (Codex's `-c agents.enab
 `trim_user` (`agents.Start.TrimUser`) is true for every agent but a lead: the kind switches off its default part of
 the user's own settings (the user's plugins and skills, as far as its CLI has a switch); every other user setting
 applies. A lead's start has `trim_user` false and keeps the user's own settings untrimmed.
+
+`probe_dir` (`agents.Start.ProbeDir`) is the dir outside every checkout the agent probes in (`project.ProbeDir`, resolved);
+a kind whose CLI asks before a write there adds the rules for it to its start (agy: `read_file(<dir>)` and
+`write_file(<dir>)`), and a kind with no such prompt ignores it.
 
 `root` is the project's root. A setting a project wants for its agents goes in the CLI's own project config
 (`agents.ProjectConfig`: `.claude/settings.json`, `.codex/config.toml`, `opencode.json`, `.pi/settings.json`; agy's is

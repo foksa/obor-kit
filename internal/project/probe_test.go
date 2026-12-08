@@ -7,10 +7,13 @@ import (
 )
 
 // ProbeDir is one dir per project and agent under os.TempDir, outside the checkout: the test points TMPDIR (the
-// function's seam) at a temp dir of its own.
+// function's seam) at a temp dir of its own, resolved as ProbeDir resolves it (macOS /var → /private/var).
 func TestProbeDir(t *testing.T) {
 	base := t.TempDir()
 	t.Setenv("TMPDIR", base)
+	if real, err := filepath.EvalSymlinks(base); err == nil {
+		base = real
+	}
 	cfg, _ := plainProject(t, `{"version":2,"project":{"name":"proj"}}`)
 
 	got := ProbeDir(cfg, "pj-deep-dive")

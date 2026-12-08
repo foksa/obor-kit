@@ -229,7 +229,10 @@ compound command's every part, so its dialog would ask for a lane's checks; obor
 `agentMode` as the project's `agents.kinds.agy.args` `--settings` gives it (the seed: `"auto"`, every agent, a lead
 too: agy's sandbox runs its commands with no prompt, and its reviewer approves the re-run of one the sandbox refused), `permissions` (the user's list gaining `mcp(obor/*)` and
 `command(obor)`; a trimmed start also `read_file(<kit>/templates)`: obor's hook answers a read "ask", agy's own check
-then asks for a file outside the workspace, and the session start names the role text there), and `trustedWorkspaces`
+then asks for a file outside the workspace, and the session start names the role text there; a start with a probe dir
+(`project.ProbeDir`, the reviewer's and the deep dive's) also `read_file(<dir>)` and `write_file(<dir>)`: a probe
+creates and reads files outside every checkout, and agy's check asks for them in its default mode; the rule names the
+dir resolved, the path agy's check sees), and `trustedWorkspaces`
 gaining the start dir when it is a worktree obor made (a lane's or a role's: agy loads the workspace's
 `.agents/mcp_config.json` and hooks only in a folder trusted when it starts, so a lane answered at the dialog would
 run without obor's server); a start in the main checkout leaves trust to the owner's answer to agy's dialog. agy has

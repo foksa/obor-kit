@@ -172,7 +172,8 @@ func (k *Kind) start(in agents.Start) (startReply, error) {
 	req := map[string]any{"env": snapshot(m, in.Env), "kit": in.Kit, "args": startArgs(m, in), "role_args": in.RoleArgs,
 		"settings": in.Settings, "resume": in.Resume, "prompt": in.Prompt, "name": in.Name, "effort": in.Effort,
 		"strict_mcp": in.StrictMCP, "trim_user": in.TrimUser, "no_subagents": in.NoSubagents, "check": in.Check,
-		"session": in.Session, "agent": in.Agent, "write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root}
+		"session": in.Session, "agent": in.Agent, "write_dirs": in.WriteDirs, "dir": in.Dir, "root": in.Root,
+		"probe_dir": in.ProbeDir}
 	var r startReply
 	if err := k.run("start", req, &r); err != nil {
 		return startReply{}, err
