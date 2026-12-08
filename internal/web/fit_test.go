@@ -62,6 +62,7 @@ func (h fakeHold) Release(_ context.Context, cols, rows int) error {
 type fitRig struct {
 	srv     *httptest.Server
 	s       *Server
+	p       *testkit.Project
 	root    string
 	mu      sync.Mutex
 	streams []chan port.Chunk
@@ -71,7 +72,7 @@ func newFitRig(t *testing.T, z *fakeSizer) *fitRig {
 	t.Helper()
 	p, _, s := fixture(t)
 	p.Config(testkit.Set("web.control", "on"))
-	g := &fitRig{s: s, root: p.Root}
+	g := &fitRig{s: s, p: p, root: p.Root}
 	open := func() *port.PaneStream {
 		g.mu.Lock()
 		defer g.mu.Unlock()
@@ -240,6 +241,55 @@ func TestTermFitRefusals(t *testing.T) {
 	if got := z.all(); len(got) != 0 {
 		t.Errorf("calls %q for a size out of range, want none", got)
 	}
+}
+
+// A Fit is a write to the pane (it resizes the program), so with web.control off it is refused; unfit and Restore give
+// the pane its own size back, as `obor fit off` does, and pass.
+func TestTermUnfitAndRestoreWithControlOff(t *testing.T) {
+	z := &fakeSizer{}
+	g := newFitRig(t, z)
+	a, b := g.view(t), g.view(t)
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":30}`))
+	if m := fitMsgOf(t, a); !m.On {
+		t.Fatalf("precondition: A's Fit: %+v, want on", m)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 44 {
+		t.Fatalf("precondition: B told A's Fit: %+v, want off at 44x30", m)
+	}
+
+	g.p.Config(testkit.Set("web.control", "off"))
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":50,"rows":22}`))
+	if got := a.errorOf(t); got != controlOff {
+		t.Errorf("a Fit with web.control off: %q, want %q", got, controlOff)
+	}
+	a.send(t, true, wsText, []byte(`{"type":"unfit"}`))
+	if m := fitMsgOf(t, a); m.On || m.Cols != 0 || m.Error != "" {
+		t.Errorf("unfit with web.control off: %+v, want the Fit off, no line", m)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 0 || m.Error != "" {
+		t.Errorf("B after the unfit: %+v, want off, no size held", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0",
+		"attach 0x0"})
+
+	g.p.Config(testkit.Set("web.control", "on"))
+	a.send(t, true, wsText, []byte(`{"type":"fit","cols":44,"rows":30}`))
+	if m := fitMsgOf(t, a); !m.On {
+		t.Fatalf("precondition: A's second Fit: %+v, want on", m)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 44 {
+		t.Fatalf("precondition: B told A's second Fit: %+v, want off at 44x30", m)
+	}
+	g.p.Config(testkit.Set("web.control", "off"))
+	b.send(t, true, wsText, []byte(`{"type":"restore"}`))
+	if m := fitMsgOf(t, a); m.On || m.Cols != 0 || m.Error != fitReleased {
+		t.Errorf("A after B's Restore with web.control off: %+v, want off with %q", m, fitReleased)
+	}
+	if m := fitMsgOf(t, b); m.On || m.Cols != 0 || m.Error != "" {
+		t.Errorf("B after its Restore with web.control off: %+v, want off, no size held, no line", m)
+	}
+	waitLog(t, z, []string{"fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0",
+		"attach 0x0", "fit w1:p1 44x30", "attach 44x30", "attach 44x30", "release 80x24", "attach 0x0", "attach 0x0"})
 }
 
 // obor web's shutdown gives every held pane its size back, and its view is told the Fit is off.
@@ -424,6 +474,33 @@ func TestFitBoardJoinStateKeepsNewer(t *testing.T) {
 	}
 	if len(later.ev) != 0 {
 		t.Fatalf("%d more events after the release, want none", len(later.ev))
+	}
+}
+
+// A Fit from a view the board has dropped is refused: a leave that took the view, or the whole pane, between the
+// board's look and the op lock would leave a hold nobody releases.
+func TestFitBoardRefusesAViewItDropped(t *testing.T) {
+	var b fitBoard
+	z := &fakeSizer{}
+	key := fitKey("/r", "w1:p1")
+	v, w := b.join("/r", "w1:p1", "pj-l1"), b.join("/r", "w1:p1", "pj-l1")
+	<-v.ev
+	<-w.ev
+	if err := b.fit(key, v, z, "w1:p1", [2]int{80, 24}, 44, 30); err != nil {
+		t.Fatal(err)
+	}
+	<-v.ev
+	<-w.ev
+	b.leave(key, v)
+	<-w.ev // v's Fit released with it
+	if err := b.fit(key, v, z, "w1:p1", [2]int{80, 24}, 50, 22); err == nil || err.Error() != fitNotOpen {
+		t.Fatalf("a Fit from a view the board dropped: %v, want %q", err, fitNotOpen)
+	}
+	if got, want := z.all(), []string{"fit w1:p1 44x30", "release 80x24"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("calls %q, want %q: the refused Fit touched nothing", got, want)
+	}
+	if e := b.state(key, w); e.On || e.Cols != 0 {
+		t.Errorf("the pane after the refused Fit: %+v, want no Fit held", e)
 	}
 }
 
