@@ -11,6 +11,9 @@
 //     terminal reports, the screen's last 30 lines, and what a digit alone, down + Enter, right + Enter, Escape and a
 //     text with Enter do there. DIALOG_SCREENS=<dir> saves each dialog's screen, scrubbed of the user's identity, as
 //     <kind>-<terminal>-<dialog>.txt.
+//   - `make conformance TIER=live KIND=access TURN=1 [TERMINAL=herdr]` (ACCESS-<terminal>, model calls): agy's
+//     file-access dialogs for a read and a write outside the workspace (a PreToolUse hook answering ask, P15),
+//     their screens saved the same way as agy-<terminal>-access-{read,write}.txt.
 //
 // Every agent runs interactively in a throwaway session (herdr: `obor-conf-dlg`; hc: `obor-probe-dlg`; Rex: a scratch
 // server on its own socket), each start in a fresh scratch dir outside any obor project, through obor's own adapters
@@ -90,23 +93,33 @@ func probes(which string, turn bool) {
 	if a := os.Getenv("AGENTS"); a != "" {
 		kinds = strings.Split(a, ",")
 	}
-	if which == "dialogs" && !turn {
-		report("SKIP", "DLG", "the dialog probes need TURN=1 (model calls)", dlgPlan)
+	plan := dlgPlan
+	if which == "access" {
+		plan = accessPlan
+	}
+	if (which == "dialogs" || which == "access") && !turn {
+		report("SKIP", "DLG", "the dialog probes need TURN=1 (model calls)", plan)
 		return
 	}
 	for _, name := range terms {
 		id := "KEY-" + name
-		if which == "dialogs" {
+		switch which {
+		case "dialogs":
 			id = "DLG-" + name
+		case "access":
+			id = "ACCESS-" + name
 		}
 		pt, err := openTerm(name)
 		if err != nil {
-			report("SKIP", id, name+": no throwaway session: "+err.Error(), dlgPlan)
+			report("SKIP", id, name+": no throwaway session: "+err.Error(), plan)
 			continue
 		}
-		if which == "keys" {
+		switch which {
+		case "keys":
 			keyProbe(pt)
-		} else {
+		case "access":
+			accessProbe(pt)
+		default:
 			for _, kind := range kinds {
 				if _, err := exec.LookPath(kind); err != nil {
 					report("SKIP", "DLG-trust", kind+" on "+name+": "+kind+" is not installed", dlgPlan)
@@ -340,6 +353,11 @@ type dlgRun struct {
 	pane string
 	n    int
 	dir  string // the agent's dir now
+	// prep writes the files the next start's workspace needs before the agent starts (nil: none): it runs on fresh's
+	// dir before the env line and the start.
+	prep func(dir string) error
+	// argv replaces the kind's dialog probe args for the next start (nil: dialogArgs).
+	argv []string
 }
 
 // seen is one dialog as the terminal showed it: the status and note while it was up, whether it ever said blocked,
@@ -406,6 +424,11 @@ func (r *dlgRun) fresh() (string, error) {
 			return "", err
 		}
 	}
+	if r.prep != nil {
+		if err := r.prep(d); err != nil {
+			return "", err
+		}
+	}
 	return d, nil
 }
 
@@ -425,6 +448,9 @@ func (r *dlgRun) start() (port.Pane, error) {
 	// A pane whose agent just exited reads busy until the terminal sees its shell again (PaneBusy): retried, as the
 	// lab's start does.
 	argv := dialogArgs(r.kind)
+	if r.argv != nil {
+		argv = r.argv
+	}
 	var p port.Pane
 	poll(30*time.Second, func() bool {
 		p, err = r.pt.c.Start(r.ctx(), port.AgentStart{Pane: r.pane, Label: fmt.Sprintf("dlg-%s-%d", r.kind, r.n), Kind: r.kind,

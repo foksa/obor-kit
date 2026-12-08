@@ -14,9 +14,11 @@ const dialogRows = 14
 
 // Dialog is the agy dialog at the bottom of a screen's rows, from its hint row (one of the last two rows that
 // are not blank: agy draws its `esc to cancel` and mode row below it, or the mode row alone) and one row of the dialog
-// above it, as agy 1.5.25 draws them (docs/research/console-probes-dialogs.md, web/src/lib/testdata/dialogs/agy-*):
+// above it (docs/research/console-probes-dialogs.md; the frames are web/src/lib/testdata/dialogs/agy-*):
 //   - permission (agy-herdr-permission.txt): the hint `↑/↓ Navigate · tab Amend · …` and the title `Run this command?`
-//     or `Requesting permission for:`;
+//     or `Requesting permission for:`; its file-access dialogs (agy-herdr-access-read.txt, -write.txt): the hint
+//     `↑/↓ Navigate` (its own row, or with `· f full diff`) and the title `Allow access to this file?` or
+//     `Allow creation of this file?`;
 //   - question (agy-herdr-question.txt): the hint `↑/↓ Navigate · enter Select · esc Skip` and the title `Question 1/1:
 //     …`, its free-text choice by its label (agents.FreeChoice: agy's `Write-in...` is none, it takes no typed text
 //     until selected);
@@ -32,6 +34,10 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 		switch {
 		case strings.HasPrefix(hint, "↑/↓ Navigate · tab Amend") && slices.ContainsFunc(above, func(r string) bool {
 			return r == "Run this command?" || r == "Requesting permission for:"
+		}):
+			return agents.ScreenDialog{Type: agents.DialogPermission}, true
+		case strings.HasPrefix(hint, "↑/↓ Navigate") && slices.ContainsFunc(above, func(r string) bool {
+			return r == "Allow access to this file?" || r == "Allow creation of this file?"
 		}):
 			return agents.ScreenDialog{Type: agents.DialogPermission}, true
 		case strings.HasPrefix(hint, "↑/↓ Navigate · enter Select") && slices.ContainsFunc(above, func(r string) bool {
