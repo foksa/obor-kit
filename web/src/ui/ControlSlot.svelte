@@ -28,7 +28,7 @@
   // starts clean. A stale status keeps the panel only KEPT_MS.
   // Under the Terminal (terminal) the slot shows only what the terminal cannot do: a stopped agent's Start and the
   // Resume of a worker that waits on the owner's word (the row's waits: its task needs you); otherwise it stays mounted
-  // (its record of the agent) and hidden.
+  // (its record of the agent) and hidden, the Answer panel not mounted (its keys would answer from a panel nobody sees).
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AnswerAction } from "../client/api";
@@ -90,6 +90,7 @@
   let slotEl: HTMLElement | undefined = $state();
   // what the slot shows under the Terminal: Start, or a needs-you task's Resume
   const onTerminal = $derived(starting || (control === "resume" && !!row?.waits));
+  const slotHidden = $derived(terminal && !onTerminal);
 
   // the Resume box opens on its button, and stays open while its task has a draft or a send that may still land
   let opened = $state("");
@@ -262,7 +263,7 @@
   });
 </script>
 
-<div class="slot" data-control={control || undefined} hidden={terminal && !onTerminal} bind:this={slotEl}>
+<div class="slot" data-control={control || undefined} hidden={slotHidden} bind:this={slotEl}>
   {#if leftShown && !(shown && (shown.state === "pending" || shown.state === "indeterminate"))}
     <p class="out" role="status" data-state="left"><span class="otext">{leftShown}</span></p>
   {:else if shown}
@@ -280,12 +281,13 @@
 
   {#if panelShown && life.row}
     {@const at = life.row}
-    {#key panelKey}
+    <!-- hidden (under the Terminal) the panel is not mounted: its keys would answer from a panel nobody sees -->
+    {#if !slotHidden}{#key panelKey}
       <AnswerPanel note={at.note || ""} {rows} {screens} {dialog} read={at.dialog?.read ?? null} digits={!!at.dialog?.digits} text={!!at.dialog?.text}
         free={at.dialog?.free ?? 0} typed={!!at.dialog?.typed} {press}
         busy={held(answerTo)} bind:answer={() => draftOf(writes, answerTo), (v) => set(setDraft(writes, answerTo, v))}
         keysIn={() => slotEl?.parentElement} {question} />
-    {/key}
+    {/key}{/if}
   {:else if control === "answer" && life.ended}
     <!-- the dialog ended on this page's closing action: its blocked row, read before, is stale -->
   {:else if control === "answer" && life.staleOut}
