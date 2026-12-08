@@ -128,9 +128,6 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 		reply = map[string]any{"warnings": ProjectWarnings(in.Dir, os.ReadFile)}
 	case "turn":
 		reply = turn(in)
-	case "chrome":
-		c, ok := Chrome(in.Rows)
-		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the extension hands it to pi as a custom
 		// message and wakes the session (at once when idle, at its settle when busy).
@@ -158,7 +155,7 @@ func handle(call string, req []byte, models func([]string, string) ([]byte, erro
 // ({HOME}/.pi/agent/sessions, one dir per cwd), named <timestamp>_<session id>.jsonl. MCP: the extension registers
 // obor's server at each start (install's lane is per start); no file is written. Project warnings: a server of the
 // project's .pi/mcp.json that the project's committed MCP config does not declare, which a lane's guard denies
-// (project.go). Chrome: the input area on a screen's rows (Chrome).
+// (project.go).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -175,7 +172,6 @@ func describe() map[string]any {
 			"always":      true,
 			"except":      []string{"--help", "-h", "--version", "-v", "--list-models", "--export", "list"}},
 		"transcript":       TranscriptGlob,
-		"chrome":           true,
 		"inbox_record":     []string{InboxVar},
 		"project_warnings": true,
 		"project_config":   ProjectConfig,

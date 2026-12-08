@@ -120,8 +120,6 @@ type Server struct {
 	CursorPoll time.Duration
 	// clock is the feed's clock (nil: time.Now): a test supplies a fake whose passage also grows its rows' fake ages.
 	clock func() time.Time
-	// chrome is the stream's input-area rule (nil: chromeOf): a test supplies one that counts its calls.
-	chrome func(read view.Rows, agent, text string) *agents.Chrome
 	// fits is the terminal view's Fit per pane (fit.go); recs the projects whose state records this obor web (fitoff.go).
 	fits fitBoard
 	recs recorded

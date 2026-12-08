@@ -94,9 +94,6 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 		reply = map[string]any{"how": how, "registered": registered, "static": static}
 	case "turn":
 		reply = turn(in)
-	case "chrome":
-		c, ok := Chrome(in.Rows)
-		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
@@ -124,8 +121,8 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // after the first poll submits it (never into the dialog). Headless: claude has no headless subcommand; its headless
 // form is -p / --print. Inbox: the session's messaging socket and token, as Claude Code sets them in its hooks'
 // environment (inbox_socket: a record that names its socket). MCP: the kit's plugin manifest, or on a strict start
-// obor's --mcp-config (mcp-lane reads the start's args). chrome:
-// the input area on a screen's rows (Chrome). Dialog: a digit answers its permission and question dialogs, and text
+// obor's --mcp-config (mcp-lane reads the start's args). Dialog:
+// a digit answers its permission and question dialogs, and text
 // with Enter its question's "Type something." (in a multi-select the own text goes in without Enter: multi_text_bare; a
 // multi-select is left by Down to its `Submit` row (`Next` before the last question) and Enter: multi_leave submit; its review tab is a last step: last_step; Right moves a single choice on and Left goes back a
 // step: next right, back left, live QST-claude-rightleft);
@@ -152,7 +149,6 @@ func describe() map[string]any {
 		"inbox_socket":     map[string]any{"socket": "CLAUDE_CODE_MESSAGING_SOCKET", "token": "CLAUDE_CODE_MESSAGING_TOKEN"},
 		"mcp_lane":         map[string]any{"call": true},
 		"project_warnings": true,
-		"chrome":           true,
 		"dialog_call":      true,
 		"question_call":    true,
 		"project_config":   SettingsFile,

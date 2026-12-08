@@ -801,22 +801,12 @@ export interface Attention {
 }
 
 // ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the pane's last lines as text, and the
-// styled form they were read from (empty when the terminal gives none) with its format (ansi, vt or text), and the
-// TUI's input area on the text when its kind's rule tells it.
+// styled form they were read from (empty when the terminal gives none) with its format (ansi, vt or text).
 export interface ScreenText {
   agent: string;
   text: string;
   styled: string;
   format: string;
-  chrome?: Chrome; // absent: no rule for the kind, a shell, or no frame found (a dialog): the screen is whole
-}
-
-// Chrome is a screen's input area: its rows from..to of the text (0-based, to exclusive: from the area's top to the
-// screen's end, its status rows included) and the draft typed in its box and not sent ("" none).
-export interface Chrome {
-  from: number;
-  to: number;
-  draft: string;
 }
 
 // Unavailable is a stream's unavailable event: the read (status or screen) that failed now, its code and why;

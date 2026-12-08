@@ -103,9 +103,6 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 		reply = installCheck(in.Files)
 	case "turn":
 		reply = turn(in)
-	case "chrome":
-		c, ok := Chrome(in.Rows)
-		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
@@ -121,8 +118,7 @@ func handle(call string, req []byte, cat func() (Catalog, string, error)) ([]byt
 }
 
 // describe is the manifest. Caps: no hooks, a resume by the rollout's session id, sessions read from a rollout's first
-// line; status from the transcript (turn reads a turn's start and end from the rollout), chrome on a screen's rows
-// (Chrome). Stop: /quit, Ctrl+U clears the input. Headless:
+// line; status from the transcript (turn reads a turn's start and end from the rollout). Stop: /quit, Ctrl+U clears the input. Headless:
 // `codex exec` (alias e, owner 2026-10-27); exec also as a later word, as codex's optional prompt precedes its
 // subcommand (`codex "hello" exec hi`); the alias is too short to count there (ValueOpts: codex --help).
 // Not ready: Codex updated itself and exited. Typed: every line is typed into the pane, no inbox. MCP: obor's server
@@ -138,7 +134,6 @@ func describe() map[string]any {
 		"caps": map[string]any{"hooks": "none", "after_interrupt": "empty", "while_working": "steers", "resume": true, "sessions": true,
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
 				"question": map[string]any{"digits": true, "text": true}}},
-		"chrome":       true,
 		"dialog_call":  true,
 		"efforts_call": true,
 		"role_args":    true,

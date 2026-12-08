@@ -32,7 +32,7 @@ var (
 )
 
 // goStructs is the Go struct each TS interface mirrors, by the interface's name: view's read model, wire's serve answer,
-// agents' chrome, and web's own answer shapes. An interface with no same-named struct (HelpCommand is help.Command,
+// and web's own answer shapes. An interface with no same-named struct (HelpCommand is help.Command,
 // ProjectView is view.Project) is in tsOnly; a new interface must be one or the other, so the test never silently
 // skips one.
 var goStructs = map[string]reflect.Type{
@@ -106,7 +106,6 @@ var goStructs = map[string]reflect.Type{
 	"RowQuestionItem":  reflect.TypeOf(RowQuestionItem{}),
 	"Attention":        reflect.TypeOf(Attention{}),
 	"ScreenText":       reflect.TypeOf(ScreenText{}),
-	"Chrome":           reflect.TypeOf(agents.Chrome{}),
 	"Unavailable":      reflect.TypeOf(Unavailable{}),
 }
 

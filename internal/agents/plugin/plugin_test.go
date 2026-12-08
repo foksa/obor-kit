@@ -136,14 +136,6 @@ var calls = []call{
 			}
 			return d.Socket + " " + strings.Join(d.Lines, ","), ""
 		}},
-	{"chrome", `{"version":1,"ok":true,"chrome":{"from":1,"to":3,"draft":"hi"}}`,
-		func(k *plugin.Kind, log *bytes.Buffer) (string, string) {
-			c, ok := k.Chrome([]string{"a", "b", "c"})
-			if !ok {
-				return "", strings.TrimSpace(log.String())
-			}
-			return fmt.Sprintf("%d %d %s", c.From, c.To, c.Draft), ""
-		}},
 	{"dialog", `{"version":1,"ok":true,"dialog":"question","free":3,"typed":true}`,
 		func(k *plugin.Kind, log *bytes.Buffer) (string, string) {
 			d, ok := k.Dialog([]string{"a", "b"})
@@ -163,7 +155,6 @@ func TestCalls(t *testing.T) {
 		"install":   "start STUB_CONFIG (the start's config) registered",
 		"turn":      "t1 limit 2026-11-08T18:00:00Z",
 		"deliver":   "/s a,b",
-		"chrome":    "1 3 hi",
 		"dialog":    "question 3 true",
 	}
 	for _, c := range calls {
@@ -333,39 +324,6 @@ func TestContext(t *testing.T) {
 	k, _ = kind(t, reply(`{"version":1,"ok":false}`))
 	if _, ok := k.Context([]byte("{}\n")); ok {
 		t.Error("ok false: a context read")
-	}
-}
-
-// Chrome is the chrome call: the request carries the rows, the reply's area comes back with ok; ok false is no area.
-// The manifest's chrome is Caps.Chrome (absent: false).
-func TestChrome(t *testing.T) {
-	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"chrome":{"from":2,"to":5,"draft":"run it\nthen stop"}}`))
-	if k.Caps().Chrome {
-		t.Error("a manifest without chrome: Caps.Chrome true")
-	}
-	c, ok := k.Chrome([]string{"a", "", "─", "❯ run it"})
-	if want := (agents.Chrome{From: 2, To: 5, Draft: "run it\nthen stop"}); !ok || c != want {
-		t.Errorf("Chrome = %+v, %v; want %+v, ok", c, ok, want)
-	}
-	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var req struct {
-		Call string   `json:"call"`
-		Rows []string `json:"rows"`
-	}
-	if err := json.Unmarshal(b, &req); err != nil || req.Call != "chrome" ||
-		!slices.Equal(req.Rows, []string{"a", "", "─", "❯ run it"}) {
-		t.Errorf("request %s (%v): want chrome {rows: [a, \"\", ─, ❯ run it]}", b, err)
-	}
-	k, _ = kind(t, reply(`{"version":1,"ok":false,"chrome":{"from":1,"to":2}}`))
-	if c, ok := k.Chrome([]string{"a", "b"}); ok || c != (agents.Chrome{}) {
-		t.Errorf("ok false: Chrome = %+v, %v; want none", c, ok)
-	}
-	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","chrome":true}`), "exit 1")
-	if k, err := plugin.Cache("stub", stubCmd, t.TempDir()); err != nil || !k.Caps().Chrome {
-		t.Errorf("a manifest with chrome: true: Caps.Chrome false (%v)", err)
 	}
 }
 
