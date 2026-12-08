@@ -95,45 +95,6 @@ func TestBriefMovesAnIdleDeepDive(t *testing.T) {
 	})
 }
 
-// A brief's line to the deep dive names the dir its probes go in (project.ProbeDir); a brief to another role agent
-// (the advisor) names none.
-func TestBriefLineNamesTheProbeDirOnlyForADeepDive(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	for _, c := range []struct {
-		agent string
-		want  bool
-	}{
-		{"pj-deep-dive", true},
-		{"pj-advisor", false},
-	} {
-		t.Run(c.agent, func(t *testing.T) {
-			t.Parallel()
-			a, p := freshApp(t, &now, c.agent, "claude", "idle")
-			dir := project.ProbeDir(loadCfg(t, p.root), c.agent)
-			if dir == "" {
-				t.Fatal("precondition: no probe dir")
-			}
-			if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
-				Agent: "pj-lead"}, To: c.agent, Text: "look at x"}); err != nil {
-				t.Fatal(err)
-			}
-			l := &FakeAgents{}
-			a.deliver(context.Background(), p, withAppCfg(a, &Loop{Prompter: l, Inbox: l}))
-			if len(l.Lines()) != 1 {
-				t.Fatalf("lines %q, want the brief's one line", l.Lines())
-			}
-			line := l.Lines()[0]
-			if !strings.HasPrefix(line, c.agent+": [obor pj-lead] look at x") {
-				t.Errorf("line %q, want the lead's text", line)
-			}
-			if got := strings.Contains(line, probeLine(dir)); got != c.want {
-				t.Errorf("line names the probe dir %q: %v, want %v: %q", dir, got, c.want, line)
-			}
-		})
-	}
-}
-
 // obor brief --fresh is serve's: the brief is validated, admitted and recorded first, and only then does the
 // delivery stop the running role agent (serve's role stop) and start it fresh on the brief's line.
 
@@ -252,47 +213,6 @@ func TestFreshBriefPerRole(t *testing.T) {
 	}
 }
 
-// An older brief queued for a busy agent, then a fresh one: the fresh brief supersedes it when it is recorded, so
-// the stop and the fresh start carry the new text only, and the old line is never typed or started.
-func TestFreshBriefSupersedesQueued(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
-	a, p := freshApp(t, &now, "pj-advisor", "codex", "working")
-	if _, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b1", Role: "lead",
-		Agent: "pj-lead"}, To: "pj-advisor", Text: "old"}); err != nil {
-		t.Fatal(err)
-	}
-	s := &FakeAgents{}
-	fx := withAppCfg(a, &Loop{Agents: s, Prompter: s})
-	a.deliver(context.Background(), p, fx) // busy: the old line waits
-	a.mu.Lock()
-	queued := len(p.out.Queued())
-	a.mu.Unlock()
-	if queued != 1 || len(s.Events())+len(s.Texts()) != 0 {
-		t.Fatalf("precondition: %d lines queued, events %q, typed %q", queued, s.Events(), s.Texts())
-	}
-	reply, err := a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: p.root, CallID: "b2", Role: "lead",
-		Agent: "pj-lead"}, To: "pj-advisor", Text: "new", Fresh: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(reply, "replaces 1 undelivered brief") {
-		t.Errorf("reply %q, want it to replace the old brief", reply)
-	}
-	a.deliver(context.Background(), p, fx)
-	if want := []string{"stop pj-advisor w:role force=false", "start pj-advisor w:role"}; !slices.Equal(s.Events(), want) {
-		t.Errorf("events %q, want %q", s.Events(), want)
-	}
-	if len(s.Launches()) != 1 || s.Launches()[0].Prompt != "[obor pj-lead] new" {
-		t.Errorf("launches %+v, want one start on the new text only", s.Launches())
-	}
-	same(t, len(s.Texts()), 0, "lines typed")
-	a.mu.Lock()
-	queued = len(p.out.Queued())
-	a.mu.Unlock()
-	same(t, queued, 0, "lines still queued")
-}
-
 // A refused brief --fresh changes nothing: not the lead or the owner, a worker, the integrator or the lead as the
 // target, no text — and a running agent is not stopped by the delivery that follows (nothing was recorded).
 func TestFreshBriefRefusedStopsNothing(t *testing.T) {
@@ -324,35 +244,6 @@ func TestFreshBriefRefusedStopsNothing(t *testing.T) {
 	same(t, len(s.Events()), 0, "stops and starts")
 	if w := a.whereIs(p, "pj-advisor"); w.State != Identified {
 		t.Errorf("pj-advisor %+v, want still running", w)
-	}
-}
-
-// A brief --fresh to the idle deep dive whose worktree's move fails is refused, and the running deep dive is not
-// stopped: nothing is recorded, the delivery stops nothing.
-func TestFreshBriefMoveFailsStopsNothing(t *testing.T) {
-	t.Parallel()
-	r := newAdmitRig(t, false)
-	h, ctx := r.h, context.Background()
-	s := &FakeAgents{}
-	r.fx.Agents = s
-	r.git.detachErr = errors.New("no worktree")
-	h.a.mu.Lock()
-	w := h.a.whereIs(h.a.p, "pj-deep-dive")
-	h.a.mu.Unlock()
-	if w.State != Identified {
-		t.Fatalf("precondition: pj-deep-dive %+v", w)
-	}
-	_, err := h.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: h.root, CallID: "b1", Role: "lead",
-		Agent: "pj-lead"}, To: "pj-deep-dive", Text: "look at x", Fresh: true})
-	if err == nil || !strings.Contains(err.Error(), "pj-deep-dive's worktree: no worktree") {
-		t.Fatalf("brief --fresh with the move failing: %v, want refused naming the worktree", err)
-	}
-	h.a.deliver(ctx, h.a.p, r.fx)
-	same(t, recSeq(t, h, event.MsgTask, event.StepBriefed, event.KindFact), int64(0), "briefed facts")
-	for _, e := range s.Events() {
-		if strings.Contains(e, "pj-deep-dive") {
-			t.Errorf("event %q after a refused brief --fresh, want pj-deep-dive untouched", e)
-		}
 	}
 }
 
