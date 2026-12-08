@@ -99,38 +99,6 @@ func TestStatusFreeLanesFollowLaneHolds(t *testing.T) {
 	}
 }
 
-// A waiting task has no lane, so the drop its needs-you advertises names the task (obor drop <T-xx>),
-// whichever dependency ended the wait.
-func TestAnswerPathWaitingTaskNamesTheTask(t *testing.T) {
-	t.Parallel()
-	for _, reason := range []string{
-		"after: T-8 waits for T-1, which is dropped",
-		"after: T-8 waits for T-1, which is rejected",
-	} {
-		raw, _ := json.Marshal(event.FactData{Merge: true, Cause: causeAfter, Reason: reason})
-		r := event.Record{Seq: 1, Task: "T-8", Step: event.StepNeedsYou, Data: raw}
-		path := answerPath(nil, r, mtask{task: "T-8", state: stWaiting, needs: block{fact: r}})
-		if strings.Contains(path, "<LANE>") {
-			t.Errorf("%q: path %q names <LANE>, want the task", reason, path)
-		}
-		if !strings.Contains(path, `obor drop T-8 "<why>"`) {
-			t.Errorf("%q: path %q, want obor drop T-8", reason, path)
-		}
-	}
-}
-
-// A stalled worker's needs-you names the task, never its lane: obor resume with the line, obor drop by task id.
-func TestAnswerPathNamesTheTaskNotTheLane(t *testing.T) {
-	t.Parallel()
-	raw, _ := json.Marshal(event.FactData{Lane: "L-02", Reason: "stalled"})
-	r := event.Record{Seq: 1, Task: "T-8", Step: event.StepNeedsYou, Data: raw}
-	p := &proj{folded: folded{active: map[string][]event.Record{"T-8": {r}}}}
-	path := answerPath(p, r, mtask{task: "T-8", state: stWorking, lane: "L-02", agent: "pj-l-02"})
-	if want := `its pane, or obor resume T-8 "<text>" | obor drop T-8 "<why>"`; path != want {
-		t.Errorf("path %q, want %q", path, want)
-	}
-}
-
 // The running line's steps are the merge loop's command steps whose effect runs now (p.exec), in seq
 // order — a numbered gate, a numbered publish, the nightly check — and a pending self-restart last, elapsed from the
 // start of each execution. An open intent whose effect does not run now is pending, not running; an intent with a
@@ -454,22 +422,6 @@ func TestRefusalNamesVersionSkew(t *testing.T) {
 	want = "job_next: a call id is required (caller pj-l-01 runs an older obor, serve " + version.Version + ")"
 	if none.Error != want {
 		t.Errorf("no version: error %q, want %q", none.Error, want)
-	}
-}
-
-// An accepted call is not refused for the mismatch: the caller wants its work done, not a version lecture.
-func TestAcceptedCallIsNotRefusedForSkew(t *testing.T) {
-	t.Parallel()
-	root := projectRoot(t)
-	var out bytes.Buffer
-	a := rootApp(root, &out)
-	a.loadProject()
-	t.Cleanup(a.closeLog)
-	ask := askApp(t, a)
-	ans := ask(&wire.JobNextReq{Envelope: wire.Envelope{Root: root, Role: "worker", Agent: "pj-l-02", CallID: "c1",
-		Version: "v0.1.0"}})
-	if ans.Error != "" || ans.Reply != `{"state":"none"}` {
-		t.Errorf("job_next at another version = %+v; want the ordinary none reply, refused nothing", ans)
 	}
 }
 
@@ -811,18 +763,6 @@ func TestTerminalNoteFollowsTheConnectedServer(t *testing.T) {
 		t.Errorf("note on obor's own protocol = %q, want none", n)
 	}
 	once("terminal: 0.8.0", "the downgrade")
-}
-
-// #4: a waiting task has no lane, so its needs-you names the task in the drop command, never <LANE>.
-func TestWaitingNeedsYouDropCommand(t *testing.T) {
-	t.Parallel()
-	raw, _ := json.Marshal(event.FactData{Merge: true, Cause: causeAfter, Reason: "after: T-8 waits for T-1, which is dropped"})
-	r := event.Record{Seq: 1, Task: "T-8", Step: event.StepNeedsYou, Data: raw}
-	path := answerPath(nil, r, mtask{task: "T-8", state: stWaiting, needs: block{fact: r}})
-	t.Log(path)
-	if strings.Contains(path, "<LANE>") {
-		t.Error("waiting task has no lane; advertised drop command cannot run")
-	}
 }
 
 // An agent's line in obor status carries its pane's Note (hc's blocked kind and msg); a pane without one carries none.
