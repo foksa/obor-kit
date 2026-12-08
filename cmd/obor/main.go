@@ -174,18 +174,25 @@ func recordsInbox(sub string) bool {
 }
 
 // load finds the project of the cwd and loads its effective config (config.Load: a key this obor does not know is a
-// warning): exit 3 without .obor/config.json, 1 when broken.
-func load() (*project.Repo, *config.Config, int) { return loadWith(config.Load) }
+// warning): exit 3 without .obor/config.json, 1 when broken. Every command but obor config validate reads the main
+// checkout's config: lanes run on it by design.
+func load() (*project.Repo, *config.Config, int) { return loadWith(config.Load, false) }
 
-// loadWith is load with loadCfg in place of config.Load (obor config validate's strict load).
-func loadWith(loadCfg func(root string) (*config.Config, error)) (*project.Repo, *config.Config, int) {
+// loadWith is load with loadCfg in place of config.Load, at the main checkout (repo.Root), or with top at the checkout
+// the command runs in (repo.Top): obor config validate's strict load, which the merge guard runs in the candidate's
+// worktree.
+func loadWith(loadCfg func(root string) (*config.Config, error), top bool) (*project.Repo, *config.Config, int) {
 	cwd, _ := os.Getwd()
 	repo, err := project.Find(cwd)
 	if err != nil {
 		errf("obor: not in a git repository (no .obor/config.json)")
 		return nil, nil, 3
 	}
-	cfg, err := loadCfg(repo.Root)
+	root := repo.Root
+	if top {
+		root = repo.Top
+	}
+	cfg, err := loadCfg(root)
 	if err != nil {
 		msg := err.Error()
 		if errors.Is(err, config.ErrNoConfig) {

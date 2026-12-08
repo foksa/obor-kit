@@ -91,8 +91,9 @@ or reviewed task, a merge-loop needs-you's regate, reprompt or retry; a flag onl
 ## Config
 `.obor/config.json` (committed) deep-merged with `.obor/local.json` (gitignored; overrides) by the Go loader
 (`config.Load`). Defaults live in the loader so most projects omit most fields. The reference for each key is the
-field comments of `config.Data` (`internal/config/config.go`); `obor config validate` checks it (`validate.go`), and
-a load warns on every key it does not know. Serve reads the file at each pass, so a change counts at its next pass with
+field comments of `config.Data` (`internal/config/config.go`); `obor config validate` checks it (`validate.go`) in the
+checkout it runs in (the merge guard runs it in the candidate's worktree), and a load warns on every key it does not
+know. Serve reads the file at each pass, so a change counts at its next pass with
 no restart; it reads `project.name`, `project.agent_prefix`, whether `agents.roles.integrator` is
 set, `agents.roles.lead` (the lead's name) and the kind its outbox routes to (`agents.models.<the lead's model>.kind`)
 once, at its start, so a change to one needs `obor serve` restarted (`obor config validate`'s OK line says so).
