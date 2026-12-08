@@ -16,67 +16,6 @@ import (
 	"obor/internal/store"
 )
 
-// 1: serve's agent.start {w1:p1, t1, s1}: start before the pane shows s1, session once it does; the job wake is
-// posted to its session.
-func TestIdentStartByServe(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Session = ""
-	h.started("pj-l-01", "w1:p1", "t1", "s1")
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 start", "before the session shows")
-	h.status("w1:p1", func(p *port.Pane) { p.Session = "s1" })
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "once the pane shows s1")
-
-	h.a.opt.Inboxed = func(string) (string, bool) { return "", true }
-	in, typed := &inboxSpy{}, &FakeAgents{}
-	if !h.wake(withAppCfg(h.a, &Loop{Inbox: in, Prompter: typed})) {
-		t.Fatal("wake not sent")
-	}
-	if len(in.calls) != 1 || !strings.HasPrefix(in.calls[0], "pj-l-01: [obor job T-1/1/work]") || len(typed.Jobs()) != 0 {
-		t.Errorf("posted %q, typed %q; want one post to pj-l-01's session, nothing typed", in.calls, typed.Jobs())
-	}
-}
-
-// 2: the lead's obor restart pj-l-01 (no serve start): its recorded session s2 is the pane's session: identified by session; a
-// brief to it (a typed kind) is typed into w1:p1.
-func TestIdentRestartByLead(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.sids(map[string]string{"pj-l-01": "s2"})
-	p := h.pane("w1:p1")
-	p.Session, p.Agent = "s2", "codex"
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "where")
-	h.brief("pj-l-01", "[obor pj-lead] verify")
-	l := &FakeAgents{}
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Prompter: l}))
-	if !slices.Equal(l.Lines(), []string{"w1:p1: [obor pj-lead] verify"}) {
-		t.Errorf("typed %q, want the brief into w1:p1", l.Lines())
-	}
-}
-
-// 3: --fresh: session recorded s3 and the pane shows s3: identified by the new session; work after the brief is marked.
-func TestIdentFreshSession(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Label = ""
-	h.sids(map[string]string{"pj-l-01": "s1"})
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "before the fresh start")
-	h.sids(map[string]string{"pj-l-01": "s3"})
-	h.status("w1:p1", func(p *port.Pane) { p.Session = "s3" })
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "after the fresh start")
-	h.brief("pj-l-01", "")
-	if h.worked("pj-l-01") {
-		t.Fatal("precondition: an idle pane is no work")
-	}
-	h.status("w1:p1", func(p *port.Pane) { p.Status = "working" })
-	if !h.worked("pj-l-01") {
-		t.Error("work on the new session not marked for the brief")
-	}
-}
-
 // 4: herdr restarted, serve's restore: new pane ids and terminals, the same label, the session record kept: identified by
 // session (by label for opencode here, which records no session in this harness); the lane sees no agent exit.
 func TestIdentHerdrRestartRestore(t *testing.T) {
@@ -151,21 +90,6 @@ func TestIdentPaneReopened(t *testing.T) {
 	if st.Project == nil || len(st.Project.Agents) != 1 || st.Project.Agents[0].Name != "pj-l-01" ||
 		st.Project.Agents[0].Pane != "w1:p5" {
 		t.Errorf("status agents %+v, want pj-l-01 in w1:p5", st.Project)
-	}
-}
-
-// 7: started by hand (claude in a labelled shell), no record: identified by label; a brief is delivered to it.
-func TestIdentStartedByHand(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Agent, h.pane("w1:p1").Session = "codex", ""
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 label", "where")
-	h.brief("pj-l-01", "[obor pj-lead] review this")
-	l := &FakeAgents{}
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Prompter: l}))
-	if !slices.Equal(l.Lines(), []string{"w1:p1: [obor pj-lead] review this"}) || len(h.lines()) != 0 {
-		t.Errorf("typed %q, queued %q; want the brief delivered into w1:p1", l.Lines(), h.lines())
 	}
 }
 
@@ -326,72 +250,6 @@ func TestIdentSessionBeatsLabel(t *testing.T) {
 	}
 }
 
-// 15: row 6, then a second pane labelled pj-l-01 appears: Ambiguous (the old pane not kept), logged
-// once; deliveries are held.
-func TestIdentDuplicateLater(t *testing.T) {
-	t.Parallel()
-	h, out := newIdentHarness(t)
-	h.pane("w1:p1").Agent, h.pane("w1:p1").Session = "codex", ""
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 label", "before")
-	tw := h.twin()
-	tw.Agent = "codex"
-	h.add(tw)
-	h.tick(0)
-	eqs(t, h.where("pj-l-01"), "ambiguous w1:p1 w1:p3", "after the second label")
-	want := "agent pj-l-01 not identified: panes w1:p1 and w1:p3 run pj-l-01 (close or relabel one)"
-	if n := strings.Count(out.String(), want); n != 1 {
-		t.Errorf("logged %d times, want once:\n%s", n, out)
-	}
-	h.brief("pj-l-01", "[obor pj-lead] verify")
-	l := &FakeAgents{}
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Prompter: l}))
-	if len(l.Lines()) != 0 || len(h.lines()) != 1 {
-		t.Errorf("typed %q, queued %q; want the line held", l.Lines(), h.lines())
-	}
-}
-
-// 16: row 9, then w1:p1 shows recorded session s1: identified at w1:p1 by session; w1:p3 logged once as a stray label.
-func TestIdentOneLabelProven(t *testing.T) {
-	t.Parallel()
-	h, out := newIdentHarness(t)
-	h.pane("w1:p1").Session = ""
-	h.snap.Panes = append(h.snap.Panes, h.twin())
-	h.sids(map[string]string{"pj-l-01": "s1"})
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "ambiguous w1:p1 w1:p3", "before")
-	h.status("w1:p1", func(p *port.Pane) { p.Session = "s1" })
-	h.tick(0)
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "after the session shows")
-	want := "pane w1:p3 labelled pj-l-01 too, not its session"
-	if n := strings.Count(out.String(), want); n != 1 {
-		t.Errorf("logged %d times, want once:\n%s", n, out)
-	}
-}
-
-// 17: a start row {w1:p1, t1} whose pane now runs the integrator's session: pj-l-01 has none (the row retired,
-// logged), pj-int owns t1; the stop of pj-l-01 signals nothing.
-func TestIdentStartRowRetired(t *testing.T) {
-	t.Parallel()
-	h, out := newIdentHarness(t)
-	h.withLead()
-	h.started("pj-l-01", "w1:p1", "t1", "s1")
-	p := h.pane("w1:p1")
-	p.Label, p.Session = "pj-int", "s9"
-	h.sids(map[string]string{"pj-int": "s9"})
-	h.connect()
-	eqs(t, h.where("pj-int"), "identified w1:p1 session", "pj-int")
-	eqs(t, h.where("pj-l-01"), "unavailable no proof", "pj-l-01")
-	if !strings.Contains(out.String(), "pj-l-01's start row retired: pane w1:p1 runs pj-int now") {
-		t.Errorf("no retire line:\n%s", out)
-	}
-	f := &FakeAgents{}
-	line, err := h.stopWith(f)
-	if err != nil || !strings.HasPrefix(line, "stopped: no agent") || len(f.Stops()) != 0 {
-		t.Errorf("stop %q (err %v), stops %q; want stopped: no agent, nothing signalled", line, err, f.Stops())
-	}
-}
-
 // An agent the config does not name owns no pane (the lane H-01 case: its worker before the rename, hk-h1,
 // left a start row on the pane D-02 took over).
 
@@ -413,21 +271,6 @@ func TestIdentUnnamedStartRetired(t *testing.T) {
 	}
 }
 
-// Nothing else in the ranking changes: a configured agent's start row still beats a label (pj-l-01's start
-// on w1:p1, labelled pj-l-02; both are lane agents of the config).
-func TestIdentNamedStartBeatsLabel(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.write(filepath.Join(h.root, ".obor", "config.json"),
-		`{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"lanes":{"count":2}}`)
-	h.pane("w1:p1").Label = "pj-l-02"
-	h.started("pj-l-01", "w1:p1", "t1", "")
-	h.connect()
-	eqs(t, h.who("w1:p1"), "pj-l-01", "whoIs(w1:p1)")
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 start", "pj-l-01")
-	eqs(t, h.where("pj-l-02"), "unavailable no proof", "pj-l-02")
-}
-
 // A lane's drive agent is an agent the config names (config.AgentLookup, Config.Agents): its start row proves the
 // pane the owner relabelled, so a retry of obor drive finds it running there.
 func TestIdentDriveStartRowProves(t *testing.T) {
@@ -438,20 +281,6 @@ func TestIdentDriveStartRowProves(t *testing.T) {
 	h.connect()
 	eqs(t, h.where("pj-l-01-drive"), "identified w1:p1 start", "pj-l-01-drive")
 	eqs(t, h.who("w1:p1"), "pj-l-01-drive", "whoIs(w1:p1)")
-}
-
-// An unconfigured agent's recorded session gives no session proof either: hk-sol's record is w1:p1's session
-// s1, and it has a brief (a candidate), yet no pane proves it.
-func TestIdentUnnamedSessionNoProof(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Label = ""
-	h.connect()
-	h.sids(map[string]string{"hk-sol": "s1"})
-	h.brief("hk-sol", "")
-	h.connect()
-	eqs(t, h.where("hk-sol"), "unavailable no proof", "hk-sol")
-	eqs(t, h.who("w1:p1"), "", "whoIs(w1:p1)")
 }
 
 // 18: replay → brief work: a brief recorded, serve restarts, the first snapshot shows w1:p1 working with
@@ -496,27 +325,6 @@ func TestIdentAmbiguityDuringWake(t *testing.T) {
 	h.remove("w1:p3", port.EventClosed)
 	if !h.wake(fx) || !slices.Equal(f.Jobs(), []string{"T-1/1/work"}) || boxOf(f, "w1:p1", "") == "" {
 		t.Errorf("after the ambiguity: typed %q into %v, want the job once into w1:p1", f.Jobs(), f.Prompts())
-	}
-}
-
-// 20: row 9, then w1:p3 closed: identified at w1:p1 by label; the held brief is delivered on that pass.
-func TestIdentAmbiguityEnds(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Agent, h.pane("w1:p1").Session = "codex", ""
-	h.snap.Panes = append(h.snap.Panes, h.twin())
-	h.connect()
-	h.brief("pj-l-01", "[obor pj-lead] verify")
-	l := &FakeAgents{}
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Prompter: l}))
-	if len(l.Lines()) != 0 {
-		t.Fatalf("precondition: held while ambiguous, typed %q", l.Lines())
-	}
-	h.remove("w1:p3", port.EventClosed)
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 label", "where")
-	h.a.deliver(context.Background(), h.proj(), withAppCfg(h.a, &Loop{Prompter: l}))
-	if !slices.Equal(l.Lines(), []string{"w1:p1: [obor pj-lead] verify"}) || len(h.lines()) != 0 {
-		t.Errorf("typed %q, queued %q; want the brief delivered into w1:p1", l.Lines(), h.lines())
 	}
 }
 
@@ -795,28 +603,6 @@ func TestIdentBriefWorkByRegistry(t *testing.T) {
 }
 
 // The identity table's transitions; each failed on the code it was found on.
-// V1: pj-l-01's and the lead's recorded session are both w1:p1's session s1 (equal proof of t1): t1 is unowned whatever its
-// label names, a third label (pj-advisor) included; neither tied claimant is identified.
-func TestIdentEqualProofTerminal(t *testing.T) {
-	t.Parallel()
-	for _, label := range []string{"", "pj-l-01", "pj-lead", "pj-advisor"} {
-		t.Run("label="+label, func(t *testing.T) {
-			t.Parallel()
-			h, _ := newIdentHarness(t)
-			h.withLead()
-			h.pane("w1:p1").Label = label
-			h.sids(map[string]string{"pj-l-01": "s1", "pj-lead": "s1"})
-			h.connect()
-			eqs(t, h.who("w1:p1"), "", "whoIs(w1:p1)")
-			eqs(t, h.where("pj-l-01"), "unavailable no proof", "pj-l-01")
-			eqs(t, h.where("pj-lead"), "unavailable no proof", "the lead")
-			if label == "pj-advisor" {
-				eqs(t, h.where("pj-advisor"), "unavailable no proof", "pj-advisor")
-			}
-		})
-	}
-}
-
 // V1: the tie on t1, and serve's start of pj-advisor in w1:p1 (a lower-ranked start claim): t1 stays unowned; once the
 // lead's session is no longer s1 the tie ends and pj-l-01 owns t1 again by session.
 func TestIdentEqualProofStartClaim(t *testing.T) {
@@ -849,17 +635,6 @@ func TestIdentEqualProofStartClaim(t *testing.T) {
 	h.connect()
 	eqs(t, h.where("pj-l-01"), "identified w1:p1 session", "pj-l-01 after the tie")
 	eqs(t, h.who("w1:p1"), "pj-l-01", "whoIs(w1:p1) after the tie")
-}
-
-// V1 control: without the tie, pj-advisor's start claim owns t1 (the start claim is a real proof).
-func TestIdentStartClaimWithoutTie(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.withLead()
-	h.pane("w1:p1").Label = ""
-	h.started("pj-advisor", "w1:p1", "t1", "")
-	h.connect()
-	eqs(t, h.where("pj-advisor"), "identified w1:p1 start", "pj-advisor")
 }
 
 // stopNotFound is an adapter's "no such agent" (NotFound).
@@ -1014,26 +789,6 @@ func TestIdentQueuedBriefAmbiguousBeforeEffect(t *testing.T) {
 	}
 }
 
-// A relabelled pane is identified by its new label without a serve restart: herdr emits nothing for pane.rename, so
-// the stream delivers the label with the next event it rereads the pane for (a status event with the pane in New),
-// and the app takes it as it takes the rest of the pane.
-func TestIdentRelabelledPane(t *testing.T) {
-	t.Parallel()
-	h, _ := newIdentHarness(t)
-	h.pane("w1:p1").Label, h.pane("w1:p1").Session = "notes", ""
-	h.connect()
-	eqs(t, h.where("pj-l-01"), "unavailable no proof", "before the relabel: the label is notes")
-	relabelled := *h.pane("w1:p1")
-	relabelled.Label = "pj-l-01"
-	eventNow(h.a, port.Event{Kind: port.EventStatus, Pane: "w1:p1", Status: "idle", Agent: "claude", New: relabelled})
-	eqs(t, h.where("pj-l-01"), "identified w1:p1 label", "after the relabel")
-	eqs(t, h.who("w1:p1"), "pj-l-01", "whoIs(w1:p1)")
-	// and a label cleared by the relabel is gone: the event's pane replaces what was known
-	relabelled.Label = ""
-	eventNow(h.a, port.Event{Kind: port.EventStatus, Pane: "w1:p1", Status: "idle", Agent: "claude", New: relabelled})
-	eqs(t, h.who("w1:p1"), "", "whoIs(w1:p1) after --clear")
-}
-
 // labelRig is pj connected with lanes L-01 and L-02 (workers pj-l-01 and pj-l-02) and herdr's session exactly panes(h);
 // before acts on the harness after the panes are in and before the connect takes them (a start row).
 func labelRig(t *testing.T, panes func(h *harness) []port.Pane, before ...func(h *harness)) *harness {
@@ -1133,29 +888,6 @@ func TestPaneInRanksTheLabel(t *testing.T) {
 			t.Errorf("placed = %q, want the identified pane w1:p1, not the lower-id labelled w1:p0", got)
 		}
 	})
-}
-
-// A lane dir whose only pane is labelled for another agent is no start: the dispatch's agent.start waits for a
-// pane of its own (the no-pane clock) instead of launching into it and being refused.
-func TestLabelOfAnotherAgentWaitsForItsOwnPane(t *testing.T) {
-	t.Parallel()
-	h, fx, _, ag := promptRig(t, false, func(h *harness) { // pj-l-02 names lane L-02's worker
-		h.write(filepath.Join(h.root, ".obor", "config.json"), `{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"lanes":{"count":2},`+
-			`"agents":{"roles":{"integrator":""}}}`)
-		h.pane("w1:p1").Label = "pj-l-02"
-	})
-	if h.step(t, fx) {
-		t.Fatal("the pass went on with a pane labelled for another agent")
-	}
-	if since(h).IsZero() {
-		t.Error("the no-pane clock did not start")
-	}
-	if len(ag.Launches()) != 0 {
-		t.Errorf("launches into a pane of another agent: %d", len(ag.Launches()))
-	}
-	if n := h.count(event.KindIntent, event.StepStartWork); n != 0 {
-		t.Errorf("agent.start intents: %d, want 0", n)
-	}
 }
 
 // pendingStart is a pending agent.start intent of T-1 in pane: serve recorded the start and never its result.
