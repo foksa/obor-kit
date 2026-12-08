@@ -1,6 +1,6 @@
 // The agent's console on a phone (the android and iphone projects): what is typed on the soft keyboard reaches the
 // pane, the keyboard resizes the page and covers neither the terminal's cursor row nor the prompt box (the header one line meanwhile), the
-// prompt box is on screen and takes a tap, the Terminal's Full screen gives it the whole screen, and a repaint of the
+// prompt box is on screen and takes a tap, the Terminal's Full screen gives it the whole screen (kept when a tap opens the keyboard), and a repaint of the
 // pane reads the terminal's cells once per frame. A soft keyboard's text comes as input events with no key event per
 // letter (insertText); its opening is the viewport shrinking to the screen above it.
 import { expect, open, record, scripted, step, test, writesWhen } from "./kit";
@@ -146,6 +146,35 @@ test("Terminal's Full screen: the header and the bars go and the terminal fills 
   await expect(page.getByRole("tab", { name: "Terminal" }), "the view switch is back").toBeVisible();
   await expect.poll(async () => (await heights(page)).header, { message: "the header is back" }).toBeGreaterThan(0);
   expect(await fills(), "the terminal no longer fills the screen").toBe(false);
+});
+
+test("Terminal's Full screen, then a tap that focuses the terminal with the keyboard open: Full screen stays on; the browser's own full screen asked for on Android, never on an iPhone (iOS WebKit ends it at that focus)", async ({ page, request }, info) => {
+  // every request for the browser's own full screen, counted on the page (the browser's own still runs where it has one)
+  await page.addInitScript(() => {
+    const w = window as unknown as { fullAsks: number };
+    w.fullAsks = 0;
+    const own = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (this: Element, o?: FullscreenOptions) {
+      w.fullAsks++;
+      return own ? own.call(this, o) : Promise.resolve();
+    };
+  });
+  const asks = () => page.evaluate(() => (window as unknown as { fullAsks: number }).fullAsks);
+  const s = await scripted(request, "keys");
+  const input = await openTerm(page, s);
+  await expect(page.getByRole("button", { name: "Full screen", exact: true }), "the precondition: not full").toBeVisible();
+  expect(await asks(), "the precondition: nothing asked yet").toBe(0);
+  await page.getByRole("button", { name: "Full screen", exact: true }).tap();
+  await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+  await expect.poll(() => heights(page), { message: "the header and the page's bar are gone" }).toEqual({ bar: 0, header: 0 });
+
+  await page.tap(".term-view canvas", { position: { x: 40, y: 40 } });
+  await expect(input, "the tap focused the terminal's input box").toBeFocused();
+  await openKeyboard(page);
+  await cursorShown(page, input);
+  await expect(page.getByRole("button", { name: "Exit full screen" }), "Full screen stays on").toBeVisible();
+  expect(await heights(page), "the header and the page's bar stay gone").toEqual({ bar: 0, header: 0 });
+  expect(await asks(), `${info.project.name}: the browser's own full screen asked for`).toBe(info.project.name === "iphone" ? 0 : 1);
 });
 
 test("History: the prompt box is on screen at its foot and takes a tap (16 px: no zoom), and stays at the foot above the keyboard", async ({ page, request }) => {
