@@ -405,11 +405,11 @@ version every ten minutes, records a change as fact `version`, and sends the lea
 next start"); it holds or refuses nothing.
 
 ## obor web's write path
-`obor web` reads the read model like `obor status`. It has eight write routes, one table (`writeRoutes`: the mux,
-the POST-only check and the 405's text read it, and the guard's list of web writes matches it): the five agent-session
+`obor web` reads the read model like `obor status`. It has seven write routes, one table (`writeRoutes`: the mux,
+the POST-only check and the 405's text read it, and the guard's list of web writes matches it): the four agent-session
 writes and the Fits' release ("obor web's agent-session API (v1)" below) and the Setup page's two edits, `POST /api/config`
 (`{changes: [{key, value}], base}`: a list of changes, each `agents.difficulty.<level>`, `agents.roles.<role>`,
-`lanes.count` or `agents.kinds.<kind>.args`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
+`lanes.count`, `agents.kinds.<kind>.args`, `nightly.at` or `web.control`, and `base`, the `.obor/config.json` revision the page read, `config.Rev`: the
 setup's `config_rev`) and `POST /api/pause` (set with a reason and an optional duration, or clear). Web writes nothing:
 each is a request on the project's app socket (`config_set`, `pause`), so serve stays the one writer; serve down is
 503. The one exception is the Fits' release, which ends a hold obor web itself keeps in memory (the Terminal view's
@@ -438,52 +438,45 @@ The routes under `/api/v1` are the contract the page and a later app share (`doc
 agent-session API, every write a serve request with a CLI twin). Identity is (project, agent): no pane, tab, kind or
 terminal is an input. `GET /api/v1/meta` answers `{api: 1, obor, build}`, the version a client speaks before it asks
 for state; every `/api/` answer names the page's build (`X-Obor-Build`). The Host, Origin and method rules are the
-write path's above. Code: `internal/web/session.go` (meta, agents, screen, the agent stream), `messages.go`, `feed.go`
-(the list feed, attention), `rows.go` (the row), `control.go` (the writes); the page's design is
+write path's above. Code: `internal/web/session.go` (meta, agents, the agent stream), `feed.go` (the list feed,
+attention), `rows.go` (the row), `control.go` (the writes), `term.go` (the Terminal view); the page's design is
 `docs/ui/agent-control.md`.
 - **Reads** (GET; `project` and `agent` are query values). `/api/v1/agents?project=` is the project's agent rows: the
   lead, the role agents and each lane's agent (`AgentRow`: name, role class, task, status, note, since, `waits` on the
-  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked: its type, `digits`, `text`, `free` the free-text choice's digit on the screen (absent: none) and `typed` when that choice already holds text typed in the terminal, and `read` at a question its kind reads: `{steps: [{label, answered}], step (1-based), choices: [{digit, label, ticked, free, row}], actions, exits: [{digit, label, ticked, row}]}`; and `question` while blocked at a question serve holds: the agent's own question call, which the kind's hook posts to serve (Claude, OpenCode, agy; a memory record, cleared when the call ends), `{id, questions: [{header, question, options: [{label, description}], multi}]}`, present while the pane is blocked, the record is proven for this blocked spell (a screen read in it showed one of its question steps, or a Review naming its texts; any end of the terminal stream resets the proof; the record follows the agent to a moved pane) and the poll's screen read shows one of its questions, or its last step where that step names its texts or a question step was proven in this spell); without
+  owner, `can`, `prompt_max`, the kind's `after_interrupt` and `while_working`, and `dialog` while blocked: its type as
+  the terminal's note names it); without
   `project` it is every registered project's rows, each naming its project (a project whose serve is down gives its
   rows without status; one whose read fails is left out). `/api/v1/attention` is every project's needs-you facts in
   force and agents waiting on the owner, newest first; a waiting item carries `blocked` when its agent is at a
-  dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count). `/api/v1/agent/screen?…&lines=` is the pane's last lines (60
-  by default) as text, the styled form it was read from with its format (`ansi`, `vt`, `text`) and the TUI's input area
-  (`chrome`, by the kind's rule; absent when it cannot be told); lines over the viewport are the plain text read.
-  `/api/v1/agent/messages?…&before=&limit=` is the page of the agent's transcript that ends at `before` (absent: the
-  end), its last `limit` rows, naming the session. A row is read narrow (`view.LoadRows`: serve's answer, the config
+  dialog (needs you; without it the agent only recorded a wait: "waiting for you", outside every Needs you count).
+  A row is read narrow (`view.LoadRows`: serve's answer, the config
   and the store's lane rows; no git, no ps), and a list row (agents, attention, the feed) reads no terminal: its
-  dialog's type is the pane's note's alone, and it has no free-text choice and no `question`. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts, and by the port's guard at each pane read) is `blocked`; `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
-- **`can` is serve's predicate**: prompt, interrupt, resume, answer and start are the role table behind the
-  project's `web.control` (`wire.WebControls`, the rule serve admits the write by); screen and messages are the reads'
-  (messages: the kind reads chat rows and the transcript is of its format). `can` is permission (the role and the
-  config), not the agent's state: a client never offers what `can` denies, and offers a write only when the row's
-  state also takes it — answer while `blocked`, start while `stopped`, interrupt while working or waiting, resume for
-  a lane worker with a current `task`, prompt while not blocked or stopped (`web/src/lib/console.ts` `controlOf`,
-  `canInterruptNow`); serve refuses a write whose state does not fit. A client never decides from a row's role.
-- **Streams** (server-sent events). `/api/v1/agent/stream?project=&agent=&want=&messages_from=&messages_session=`
-  polls about once a second; `want` is a comma list of `status`, `screen`, `messages` (absent: status and screen).
-  Events: `status` (an `AgentRow`, the first and each change), `screen` (the screen route's answer, the first and each
-  change), `message` (`{agent, session, messages, end, reset}`: without `messages_from` the first has no rows and the
-  transcript's end, the client pages back from there; then each whole line's rows; `reset` when the file shrinks, the
-  session is another one, or `messages_from` is past the file or not at a line start) and `unavailable` (`{code, read,
-  error}`, `read` one of status, screen, messages). A blocked row takes its free-text choice, and its type when the note names none, from
-  that poll's one screen read, and its `question` only when that read shows the held question, so the row and the screen describe one frame. `/api/v1/feed/stream` sends a `cursor` event per
+  dialog's type is the pane's note's alone. An agent's `status` is serve's read of its pane: a terminal's `idle` or `done` while the pane's screen shows the kind's dialog (the kind's dialog rule on its last 40 lines, read by serve at each such status and every 2 s while it lasts, and by the port's guard at each pane read) is `blocked`; `working` is never overridden. Every row carries that status; a list row still reads no terminal itself.
+- **`can` is serve's predicate**: screen is always true; prompt, interrupt, resume, answer and start are the role
+  table behind the project's `web.control` (`wire.WebControls`, the rule serve admits the write by), none while it is
+  off. `can` is permission (the role and the config), not the agent's state: a client never offers what `can` denies,
+  and offers a write only when the row's state also takes it — start while `stopped`, interrupt while working or
+  waiting, resume for a lane worker with a current `task`, prompt while not blocked or stopped
+  (`web/src/lib/console.ts` `controlOf`, `canInterruptNow`); serve refuses a write whose state does not fit. A client
+  never decides from a row's role. The Terminal view reads `answer` as whether it may type at all
+  (`internal/web/term.go` `mayTake`): the lead, a role agent and a drive agent take typed input, and a lane worker
+  and the integrator take a dialog's keys only while blocked.
+- **Streams** (server-sent events). `/api/v1/agent/stream?project=&agent=&want=`
+  polls about once a second; `want` is `status` (absent: status). Events: `status` (an `AgentRow`, the first and each
+  change) and `unavailable` (`{code, read, error}`, `read` status). `/api/v1/feed/stream` sends a `cursor` event per
   project (`{project, seq}`: its store's newest record's seq) the first time and whenever that seq changes, from a
   store-only read of every project about every 300 ms; beside it, about every 2 s, every project's narrow read sends
   `agents` (every project's rows), `attention` (the items) and `unavailable` (`{code, read: "agents", project,
   error}`) per project, each on change. The two reads never wait on each other: a slow project's status delays no
   cursor. A page holds at most two long requests (the feed, and an agent page's stream) and ends them on `pagehide`, and when it has been hidden for 5 s (they reopen when it is visible again; a write is never ended by it): a browser keeps six HTTP/1.1 connections per host, so open tabs must not hold them all. An `unavailable` is sent once
   per failure spell and invalidates only the read it names; each value is current again at its own next event: the
-  first good read after a spell sends status and screen again, even unchanged, and a messages read that recovers with
-  nothing new sends a `message` with no rows at the current end. A stream's start refuses as a read does (an HTTP
+  first good read after a spell sends status again, even unchanged. A stream's start refuses as a read does (an HTTP
   refusal); a failure after the start is an event.
 - **Writes** (POST, JSON; every body names `project` and the client's `call_id`), each a serve request with its CLI
   twin: `/api/v1/agent/prompt` `{agent, text, clear}` (`owner_prompt`, `obor prompt [--clear]`), `/api/v1/agent/interrupt`
-  `{agent}` (`interrupt`, `obor interrupt`), `/api/v1/agent/answer` `{agent, keys, text}` (`answer`, `obor answer`;
-  keys of `port.AnswerKey`'s set: enter, esc, the arrows, shift+left, tab, space, a digit 1-9; the text typed with
-  Enter after them; or `{agent, action, digit|text}`, a keys-face action: `choose` an option's digit, `text` one line, `next`, `back`, `submit`, walked into the question dialog the screen shows from the read as it is, with or without a held question, one key at a time, reading the screen after each and never sending one key twice on one read, until the action's own end or the dialog closing: 200 `{state: "done"}` when it ended, or `{state: "partial", why}` when it stopped part way; CLI twin `obor answer <agent> choose <digit> | text "<t>" | next | back | submit`; keys while a walk runs are refused `busy`, and a text with no key before it goes only to a kind with no question reader (Codex)), `/api/v1/agent/start` `{agent, fresh}` (`agent_start`; for a stopped agent `obor restart` is its
-  twin) and `/api/v1/task/resume` `{task, text}` (`resume`, `obor resume`). A write is 200 `{reply}` (an action: its state above). Serve admits
+  `{agent}` (`interrupt`, `obor interrupt`), `/api/v1/agent/start` `{agent, fresh}` (`agent_start`; for a stopped agent
+  `obor restart` is its twin) and `/api/v1/task/resume` `{task, text}` (`resume`, `obor resume`). A write is 200
+  `{reply}`. Serve admits
   each by one rule for every source: the role table (`wire.Controls`), with `web.control` in front for a web call; the
   owner's shell is never gated ("Lines to the lead", the owner's own prompt).
 - **The Terminal view's Fit** (`internal/web/fit.go`, `fitoff.go`; the WebSocket `/api/v1/agent/term`, `term.go`):
@@ -507,21 +500,17 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
 
   | Code | HTTP | Cause |
   |---|---|---|
-  | `bad_request` | 400 | a query value the route cannot take (`lines`, `want`, `messages_from`, `before`, `limit`) |
+  | `bad_request` | 400 | a query value the route cannot take (`want`), or a terminal view's request that is no WebSocket handshake |
   | `no_project` | 400, 404 | the request names no project (400), or one obor does not register (404) |
   | `no_agent` | 400, 404 | a read's query names no agent (400); no agent of that name, a write with none, or one serve cannot classify from the web (404) |
   | `not_identified` | 404 read, 409 write | serve cannot tell which pane runs the agent (none proved, or two panes claim it) |
-  | `unreadable` | 503 | a read cannot run now: a config that does not load, a terminal or transcript read that fails, a response that cannot stream |
-  | `no_messages` | 404 | the messages route: no transcript or session, no file, a kind that reads no chat rows |
+  | `unreadable` | 503 | a read cannot run now: a config that does not load, a terminal read that fails, a response that cannot stream |
   | `serve_down` | 503 | serve is not running, answers for another project, has not read its terminal yet, or is cut off from its terminal |
   | `disabled` | 403 | web control is off (`web.control`): writes only, never a read's failure |
   | `blocked` | 409 | a prompt to an agent at a dialog (refused before any key) |
   | `stopped` | 409 | the agent is not running (a start: the project is stopped) |
-  | `worker`, `integrator` | 403 | a lane worker's prompt or an answer's text or own text to it (it takes keys); the integrator's prompt, interrupt or start |
+  | `worker`, `integrator` | 403 | a lane worker's prompt (it takes keys); the integrator's prompt, interrupt or start |
   | `too_long` | 413 | a prompt longer than the terminal takes in one typed text (the row's `prompt_max`) |
-  | `not_blocked`, `no_text` | 409 | an answer to an agent at no dialog; a text where the dialog takes none or its screen shows no free-text choice; an action's text where the read takes none; a text alone to a kind that reads its question |
-  | `bad_key` | 400 | an answer's key outside the set |
-  | `gone`, `mismatch`, `busy` | 409 | an action, nothing sent: the agent is not blocked or its screen shows no question its kind reads; the read does not take it now, it moved before the first key, or the kind has no question reader; another walk on the agent is running, or keys or an action while one runs |
   | `running`, `no_session` | 409 | a start of a running agent; of the lead with no session to resume and no `fresh` |
   | `lane` | 403 | a start of a lane's agent (its dispatch or `obor drive` starts it) |
   | `no_type` | 422 | a start that needs a pane for a role with no type |
@@ -530,7 +519,7 @@ write path's above. Code: `internal/web/session.go` (meta, agents, screen, the a
 - **Call ids and `indeterminate`.** The client picks one call id per write it means and keeps it across retries.
   Serve runs a call once per method and call id: a repeat while the first runs waits for its answer, a repeat after a
   reply gets the stored reply (the log), a repeat after a refusal is decided afresh. A call whose deadline ends
-  unanswered (12 s; a prompt the terminal's owner-prompt deadline, an answer 13 s, a start 65 s) is `indeterminate`: serve may still
+  unanswered (12 s; a prompt the terminal's owner-prompt deadline, a start 65 s) is `indeterminate`: serve may still
   complete it, and the client learns the outcome by retrying with the same call id, never a new one. Serve records a
   write's fact after its effect, so a retry reaches the stored answer once the fact is written; a serve that dies
   between the effect and its fact has no answer stored, and a retry runs the write again.
