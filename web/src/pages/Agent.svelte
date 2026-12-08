@@ -234,7 +234,11 @@
     display: flex; flex-direction: column; gap: 22px; overflow-y: auto; overscroll-behavior: contain; padding: 4px 12px 16px;
   }
   /* the Terminal's full screen: the view alone, edge to edge (App's shell hides its bars) */
-  :global(.agent-console[data-full]) { max-width: none; padding: 0; }
+  /* edge to edge but the safe-area insets (app.css; App's shell keeps the sides): the bar below the status bar, the
+     last row above the home indicator, unless a keyboard covers it (the screen above it, --vvh, shorter by more) */
+  :global(.agent-console[data-full]) {
+    max-width: none; padding: var(--sat) 0 max(0px, calc(var(--sab) - (100dvh - var(--vvh, 100dvh)))) 0;
+  }
   :global(.agent-console[data-full] > :is(.ahead, .slot)), :global(.agent-console[data-full]) :is(.switch, .strips) { display: none; }
   :global(.agent-console[data-full]) .body, :global(.agent-console[data-full] .term-pane) { padding: 0; }
   .pad { padding: 12px 16px; }

@@ -8,6 +8,7 @@ import { followViewport } from "./viewport";
 class FakeViewport extends EventTarget {
   height = 800;
   offsetTop = 0;
+  scale = 1;
 }
 
 let stop: (() => void) | undefined;
@@ -56,6 +57,31 @@ describe("followViewport", () => {
     vv.height = 430;
     vv.dispatchEvent(new Event("resize"));
     expect(vvh(), "the keyboard opened").toBe("430px");
+  });
+
+  it("with no box focused, follows a visual viewport left scrolled down the page until it is back at the top, not a pinch zoom's, and clears on stop", () => {
+    const { vv, box, btn } = setup();
+    vv.height = 420;
+    vv.offsetTop = 300;
+    box.focus();
+    expect(vvt(), "the precondition: the keyboard open, the viewport scrolled").toBe("300px");
+    // the keyboard closes and iOS leaves the viewport scrolled
+    vv.height = 800;
+    vv.offsetTop = 120;
+    btn.focus();
+    expect([vvh(), vvt()], "no box, still scrolled: the console stays on what the screen shows").toEqual(["800px", "120px"]);
+    vv.offsetTop = 0;
+    vv.dispatchEvent(new Event("scroll"));
+    expect([vvh(), vvt()], "back at the top: 100dvh again").toEqual(["", ""]);
+    Object.assign(vv, { scale: 2, height: 400, offsetTop: 200 });
+    vv.dispatchEvent(new Event("scroll"));
+    expect([vvh(), vvt()], "a pinch zoom's pan sets nothing").toEqual(["", ""]);
+    Object.assign(vv, { scale: 1, height: 800, offsetTop: 50 });
+    vv.dispatchEvent(new Event("scroll"));
+    expect(vvt(), "scrolled again at no zoom").toBe("50px");
+    stop!();
+    stop = undefined;
+    expect([vvh(), vvt()], "stop clears both while still scrolled").toEqual(["", ""]);
   });
 
   it("clears both once focus leaves the box for something else, and on stop", () => {
