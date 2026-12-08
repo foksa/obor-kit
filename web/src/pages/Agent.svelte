@@ -3,8 +3,8 @@
   // the docked control slot; the page never scrolls, only the views scroll inside. The view comes from the route:
   // the Terminal (the default: the pane in a terminal emulator, typed into directly) or History (what it is on, its
   // long-running processes, the jobs and briefs it was sent, the lines posted to it, its recorded sessions, the owner's
-  // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended, each with Copy
-  // and Discard), and switching it never remounts the console. A dialog is answered in the Terminal (keys typed or
+  // sends to it from every source, and its kept drafts: resume drafts whose task ended, each with Copy and Discard), and
+  // switching it never remounts the console. A dialog is answered in the Terminal (keys typed or
   // clicked there). On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a
   // worker's Resume (whenever its row has one), else its status line alone while a send is pending, refused or
   // unanswered. The page follows the agent's stream for its status alone. The Terminal's Full screen
@@ -71,15 +71,29 @@
   const tab = $derived(view === "history" ? "history" : "term");
   const pick = (v: string | null) => go(href.agent(project, id, v === "history" ? "history" : undefined));
   const count = $derived(a ? a.jobs.length + a.briefs.length + a.lines.length : 0);
-  // "Sent from this page": this page's settled sends to this agent, newest first: a prompt, interrupt or start of it,
-  // or a resume of the task it is on now or that serve says reached it (the detail's sends name its call id)
+  // one row of "Sent by the owner": its fields are SentRow's own, from the detail's send or this page's settled one
+  interface Row {
+    verb: string; text?: string; len?: number; outcome?: string; at: number; source?: string; call?: string;
+    keys?: string[]; fresh?: boolean;
+  }
+  // "Sent by the owner": every send to this agent, newest first, each call id once: this page's settled sends (a
+  // prompt, interrupt or start of it, or a resume of the task it is on now or that serve says reached it) and the
+  // detail's sends from every source (CLI and web) that the page does not already list
   const calls = $derived(new Set((a?.sent ?? []).map((s) => s.call).filter(Boolean)));
   const mine = $derived(page.writes.settled.filter((s) => s.target.kind === "resume"
     ? s.target.task === (row?.task || a?.task) || calls.has(s.callId)
-    : s.target.agent === id).sort((x, y) => y.at - x.at));
-  // "Sent by the owner": the detail's sends from every source (CLI and web), newest first, less those listed above
+    : s.target.agent === id));
   const ours = $derived(new Set(mine.map((s) => s.callId)));
-  const owners = $derived((a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)));
+  const sent = $derived<Row[]>([
+    ...mine.map((s) => ({
+      verb: s.target.kind, text: s.text, outcome: s.reply, at: s.at / 1000, source: "web", call: s.callId,
+      fresh: s.target.kind === "start" && s.target.fresh,
+    })),
+    ...(a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)).map((s) => ({
+      verb: s.verb, text: s.text, len: s.len, outcome: s.reply, at: unixOf(s.ts), source: s.source, call: s.call,
+      keys: s.keys, fresh: s.fresh,
+    })),
+  ].sort((x, y) => y.at - x.at));
   // "Kept drafts": the resume drafts whose task ended
   const ended = $derived(otherResumeDrafts(page.writes, row?.role === "worker" ? row.task || "" : "").filter((d) => endedLabel(page.writes, d)));
   const unsent = $derived(ended.map((d) => ({ d, label: endedLabel(page.writes, d) })));
@@ -149,21 +163,11 @@
             </div>
           </Section>
         {/if}
-        {#if mine.length}
-          <Section title="Sent from this page" count={mine.length}>
+        {#if sent.length}
+          <Section title="Sent by the owner" count={sent.length}>
             <div class="card">
-              {#each mine as s (s.callId)}
-                <SentRow verb={s.target.kind} text={s.text} outcome={s.reply} at={s.at / 1000} call={s.callId}
-                  fresh={s.target.kind === "start" && s.target.fresh} />
-              {/each}
-            </div>
-          </Section>
-        {/if}
-        {#if owners.length}
-          <Section title="Sent by the owner" count={owners.length}>
-            <div class="card">
-              {#each owners as s}
-                <SentRow verb={s.verb} text={s.text} len={s.len} outcome={s.reply} at={unixOf(s.ts)} source={s.source} call={s.call}
+              {#each sent as s}
+                <SentRow verb={s.verb} text={s.text} len={s.len} outcome={s.outcome} at={s.at} source={s.source} call={s.call}
                   keys={s.keys} fresh={s.fresh} />
               {/each}
             </div>
@@ -186,7 +190,7 @@
             </div>
           </Section>
         {/if}
-        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length && !mine.length && !owners.length}
+        {#if !a.jobs.length && !a.briefs.length && !a.lines.length && !a.sessions.length && !sent.length}
           <p class="muted">Nothing recorded for this agent yet.</p>
         {/if}
       {/if}

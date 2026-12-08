@@ -59,8 +59,8 @@ export interface Draft {
 }
 
 // Writes is a page's drafts and the last send to each target, both keyed by targetKey, the sends that were done
-// during this tab's life ("Sent from this page", newest first), and the target of the newest send from the console
-// (last, a targetKey; absent: none), which the status line shows.
+// during this tab's life (newest first, which History's sent list shows), and the target of the newest send from the
+// console (last, a targetKey; absent: none), which the status line shows.
 export interface Writes {
   drafts: Record<string, Draft>;
   sent: Record<string, Sent>;

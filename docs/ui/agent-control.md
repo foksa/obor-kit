@@ -71,7 +71,7 @@ What the design changes:
    it at a phone's width ("What the terminal is").
 5. **Agents are one tap away**: an Agents group in the sidebar, a "Needs you" row and an Agents strip on the project
    page, and a switcher on the agent's name in the console (board 5). Drafts and unresolved sends survive the switch.
-6. **History moves to its own view** (Jobs, Briefs, Lines sent, Sessions, Long-running processes, Sent from this page);
+6. **History moves to its own view** (Jobs, Briefs, Lines sent, Sessions, Long-running processes, Sent by the owner);
    the Terminal takes the console's full width on every screen size.
 7. **The page draws no screen**: no text frames, reflow, marks or hidden rows ("The Screen view's jobs, in the
    Terminal").
@@ -236,9 +236,9 @@ takes no typed prompt.
 The Terminal view has no prompt box: the terminal is the input (typed text, a bracketed paste, Shift+Enter for a new
 line, Enter to send), and a box under a terminal you can type into would be a second input for the same prompt line.
 On History the slot keeps the prompt box as "The control slot" has it, with its draft, call ids and
-outcomes; its draft stays in the store while the owner is on the Terminal. History's "Sent from this page" lists what
-the prompt box, Interrupt, Resume and Start sent; what is typed in the terminal is keys, as in the terminal
-app, and is not listed.
+outcomes; its draft stays in the store while the owner is on the Terminal. History's one sent list ("Sent by the
+owner") lists the owner's sends to the agent from every source; what is typed in the terminal is keys, as in the
+terminal app, and is not listed.
 
 ### The Screen view's jobs, in the Terminal
 
@@ -266,8 +266,8 @@ stream changes, the view stays, drafts stay.
 ## States and outcomes over time (board 8, the owner's addendum)
 
 The rule: **one status line, newest wins; a message tied to the agent's state clears itself when that state ends; only
-a send that may have landed waits for the owner.** Settled sends go to "Sent from this page" (History) for
-this page's life.
+a send that may have landed waits for the owner.** Settled sends go to History's "Sent by the owner" for this
+page's life.
 
 | State | Shown | Goes away when |
 |---|---|---|
@@ -309,7 +309,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control (History); on the Terminal view only Start and a needs-you task's Resume, under the terminal | `AgentRow`, the page's Writes |
 | PromptBox | `web/src/ui/PromptBox.svelte` | the box | `prompt_max` |
 | Writes store | `web/src/lib/writes.ts` (the rules) + `web/src/lib/writes.svelte.ts` (the store) | drafts, sends, settle rules, re-ask | v1 writes |
-| History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent from this page | `/api/agent`; N4 for sends across reloads |
+| History view | `web/src/pages/Agent.svelte` (moved sections) | Jobs, Briefs, Lines sent, Sessions, processes, Sent by the owner | `/api/agent`; N4 for sends across reloads |
 | Sidebar Lead item | `web/src/App.svelte` | the shown project's lead | `/api/v1/agents?project=` |
 | Needs you rows, Agents strip | `web/src/pages/Project.svelte` | waiting agents, running agents | `/api/projects` `waiting`, `/api/v1/agents` |
 
