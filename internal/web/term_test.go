@@ -916,6 +916,35 @@ func TestTermControlOffScroll(t *testing.T) {
 	}
 }
 
+// A scroll whose terminal branch reaches the program (a full-screen agent: PageUp/PageDown or the wheel) is input: with
+// web.control on and a class that may type (the lead) it goes to the terminal with both the control and the input rule.
+func TestTermScrollIntoProgram(t *testing.T) {
+	p, _, s := fixture(t)
+	p.Config(testkit.Set("web.control", "on"))
+	if !p.Cfg().WebControlOn() {
+		t.Fatal("precondition: web.control is on")
+	}
+	lead := termRows(t, p, s, "working")
+	in := &fakeInput{branch: "keys"}
+	s.Term = func(context.Context, string, string) (TermPane, error) {
+		return TermPane{Pane: "w1:p1", Control: &typedControl{}, Scroll: in.scroll,
+			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
+	}
+	srv := httptest.NewServer(s.Handler())
+	defer srv.Close()
+	status, ws := dialTerm(t, srv, lead, srv.URL)
+	if ws == nil {
+		t.Fatalf("handshake: %s, want 101", status)
+	}
+	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
+	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
+		t.Errorf("the lead's page into its program: %+v, want back 3", m)
+	}
+	if got := in.scrollsOf(); len(got) != 1 || !got[0].rule.Control || !got[0].rule.Input {
+		t.Errorf("the terminal got %+v, want the scroll with web.control and input", got)
+	}
+}
+
 // web.control turned off while the terminal is open: the next input message is refused with the bar's line, nothing
 // typed, and the connection stays (the stream goes on).
 func TestTermControlOffMidConnection(t *testing.T) {
