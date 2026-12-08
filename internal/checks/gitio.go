@@ -1,14 +1,17 @@
 package checks
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"obor/internal/app/port"
 	"obor/internal/project"
 )
 
@@ -63,11 +66,11 @@ type gitReader interface {
 
 // gitWriter is the git Scratch writes: each method one change to the repository or a worktree.
 type gitWriter interface {
-	// AddAll stages every change in dir but obor's links and untracked symlinks whose target resolves outside dir
-	// (project.LinksIn), the ignored ones left to git, and returns the latter's paths: what the commit leaves out.
-	// Commit commits the index (an open merge included) with msg, --no-verify; date
-	// ("": now) is its author and committer date; Amend amends HEAD with msg, date its committer date.
-	AddAll(dir string) (left []string, err error)
+	// AddAll stages every change in dir but obor's links and the untracked paths the lane commit leaves out (leftOut:
+	// a symlink resolving outside dir, a file over 5 MB, an executable binary), the ignored ones left to git, and
+	// returns the latter's paths and why. Commit commits the index (an open merge included) with msg, --no-verify;
+	// date ("" now) is its author and committer date; Amend amends HEAD with msg, date its committer date.
+	AddAll(dir string) (left []port.LeftOut, err error)
 	Commit(dir, msg, date string) error
 	Amend(dir, msg, date string) error
 	// Merge merges input into dir's HEAD with rerere, --no-commit --no-ff: an error when it stopped (a conflict
@@ -193,7 +196,7 @@ func (g realGit) Refs(prefix string) ([]string, error) {
 
 func (g realGit) Log(args ...string) (string, error) { return g.s.call(g.root(), args...) }
 
-func (g realGit) AddAll(dir string) ([]string, error) {
+func (g realGit) AddAll(dir string) ([]port.LeftOut, error) {
 	args, left, err := g.addAllArgs(dir)
 	if err != nil {
 		return nil, err
@@ -202,10 +205,10 @@ func (g realGit) AddAll(dir string) ([]string, error) {
 	return left, err
 }
 
-// addAllArgs is git add -A in dir with obor's links and every untracked symlink whose target resolves outside dir
-// (outsideLinks) excluded, the ignored ones left to git: AddAll's call, and Snapshot's in its temporary index. left is
-// the paths outsideLinks excludes (obor's own links excepted): what the caller's commit leaves out.
-func (g realGit) addAllArgs(dir string) (args, left []string, err error) {
+// addAllArgs is git add -A in dir with obor's links and the untracked paths leftOut excludes (a symlink resolving
+// outside dir, a file over 5 MB, an executable binary) out, the ignored ones left to git: AddAll's call, and
+// Snapshot's in its temporary index. left is what the caller's commit leaves out, with why.
+func (g realGit) addAllArgs(dir string) (args []string, left []port.LeftOut, err error) {
 	links, err := g.notIgnored(dir, project.LinksIn(g.s.Cfg, dir, g.s.call))
 	if err != nil {
 		return nil, nil, err
@@ -214,9 +217,13 @@ func (g realGit) addAllArgs(dir string) (args, left []string, err error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	left = outsideLinks(dir, lines(out), links)
+	left = leftOut(dir, lines(out), links)
+	excluded := slices.Clone(links)
+	for _, l := range left {
+		excluded = append(excluded, l.Path)
+	}
 	args = []string{"add", "-A"}
-	if excluded := slices.Concat(links, left); len(excluded) > 0 {
+	if len(excluded) > 0 {
 		args = append(args, "--", ".")
 		for _, path := range excluded {
 			args = append(args, ":(top,exclude,literal)"+path)
@@ -225,29 +232,85 @@ func (g realGit) addAllArgs(dir string) (args, left []string, err error) {
 	return args, left, nil
 }
 
-// outsideLinks is the untracked symlinks among paths in dir whose target resolves outside dir, minus the ones in skip
-// (obor's links): a symlink the worktree has to a file elsewhere is no file of the task.
-func outsideLinks(dir string, paths, skip []string) []string {
+// leftOut is the untracked paths in dir a lane commit leaves out and why: a symlink whose target resolves outside dir
+// (a link to a file elsewhere is no file of the task), a file over strayMax, an executable binary (Mach-O, ELF or PE
+// magic in its first bytes: a build in the tree is no source of the task). skip is obor's own links, which git keeps
+// out itself. Every other untracked file stages as today.
+func leftOut(dir string, untracked, skip []string) []port.LeftOut {
 	root := resolvedPath(dir)
-	var out []string
-	for _, path := range paths {
+	var out []port.LeftOut
+	for _, path := range untracked {
 		if slices.Contains(skip, path) {
 			continue
 		}
 		full := filepath.Join(dir, filepath.FromSlash(path))
-		target, err := os.Readlink(full) // a regular file: no link
-		if err != nil {
+		if target, err := os.Readlink(full); err == nil {
+			if linkTargetOutside(root, full, target) {
+				out = append(out, port.LeftOut{Path: path, Why: "symlink pointing outside the worktree"})
+			}
 			continue
 		}
-		if !filepath.IsAbs(target) {
-			target = filepath.Join(filepath.Dir(full), target)
-		}
-		if rel, err := filepath.Rel(root, resolvedPath(target)); err != nil || rel == ".." ||
-			strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			out = append(out, path)
+		if why := strayWhy(full); why != "" {
+			out = append(out, port.LeftOut{Path: path, Why: why})
 		}
 	}
 	return out
+}
+
+// linkTargetOutside reports whether the symlink at full, target as Readlink gives it, resolves outside root.
+func linkTargetOutside(root, full, target string) bool {
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(filepath.Dir(full), target)
+	}
+	rel, err := filepath.Rel(root, resolvedPath(target))
+	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
+// strayMax is the size past which a lane commit leaves an untracked file out: a build's binary or a stray archive is
+// no file of the task.
+const strayMax = 5_000_000
+
+// strayWhy is why the lane commit leaves the untracked file full out: "over 5 MB", "executable binary", or "" (it
+// stages). A symlink is leftOut's and a special file never stages: git decides those.
+func strayWhy(full string) string {
+	fi, err := os.Lstat(full)
+	if err != nil || !fi.Mode().IsRegular() {
+		return ""
+	}
+	if fi.Size() > strayMax {
+		return "over 5 MB"
+	}
+	f, err := os.Open(full)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	var b [4]byte
+	n, _ := io.ReadFull(f, b[:])
+	if executableBinary(b[:n]) {
+		return "executable binary"
+	}
+	return ""
+}
+
+// executableBinary reports whether b is the start of a Mach-O, ELF or PE executable (either byte order, thin or fat
+// Mach-O): its magic in the first bytes.
+func executableBinary(b []byte) bool {
+	if bytes.HasPrefix(b, []byte("MZ")) { // PE: the DOS header's magic
+		return true
+	}
+	if len(b) < 4 {
+		return false
+	}
+	switch [4]byte(b[:4]) {
+	case [4]byte{0x7f, 'E', 'L', 'F'},
+		[4]byte{0xfe, 0xed, 0xfa, 0xce}, [4]byte{0xce, 0xfa, 0xed, 0xfe}, // Mach-O 32
+		[4]byte{0xfe, 0xed, 0xfa, 0xcf}, [4]byte{0xcf, 0xfa, 0xed, 0xfe}, // Mach-O 64
+		[4]byte{0xca, 0xfe, 0xba, 0xbe}, [4]byte{0xbe, 0xba, 0xfe, 0xca}, // Mach-O fat
+		[4]byte{0xca, 0xfe, 0xba, 0xbf}, [4]byte{0xbf, 0xba, 0xfe, 0xca}: // Mach-O fat 64
+		return true
+	}
+	return false
 }
 
 // resolvedPath is p with the symlinks among its existing components followed, and the components that are not there

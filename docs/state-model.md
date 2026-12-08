@@ -147,7 +147,7 @@ next pass writes the result it had; after a restart its crash class settles it.
 
 | Step | Result (final) | Error (retry, counted) |
 |---|---|---|
-| `submit[.N]` | the lane's commit `{sha, left_out}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`: `left_out` names the untracked symlinks out of the lane's tree the commit left out (the review job lists them); `Refused` (no lane dir, not on a branch, already in the target) → `needs-you{submit: …}` (regate submits again) | git I/O |
+| `submit[.N]` | the lane's commit `{sha, left_out}`, pinned at `refs/obor/submitted/<task>/<attempt>[.N]`: `left_out` names each untracked path the commit left out and why (a symlink pointing outside the lane's tree, a file over 5 MB, an executable binary; the review job lists them); `Refused` (no lane dir, not on a branch, already in the target) → `needs-you{submit: …}` (regate submits again) | git I/O |
 | `gate[.N]` lane, `gate.N` resolved, moved | `Green{Candidate}`, `Red{line}` (compile), `Conflict{files, dir}`, `Fail{line}` (lane_setup) | the worktree's creation, git I/O, the stored spec's read (never "no spec"), the check slot, ctx |
 | `test[.N]` | `Green{line, checks}`, `Red{line}`, `Fail{line}` (no such lane, lane_setup, a missing command) | the lane dirty (uncommitted changes: the lane not touched), git I/O, the pool slot, ctx |
 | `publish[.N]` | `Merged`, `Already`, `Moved{head}`, `Hold{files}` (row 35: local changes in the main checkout to the merge's files; nothing merged) | git I/O, an ff refused with the target unchanged and no dirty paths |

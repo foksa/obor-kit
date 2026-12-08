@@ -51,20 +51,24 @@ func TestReviewTextDiff(t *testing.T) {
 	}
 }
 
-// The review job names the untracked symlinks out of the lane's tree that the lane commit left out, each once, so the
-// integrator sees why a file the worker meant to add is missing; a submission that left none adds no line.
+// The review job names the untracked paths the lane commit left out and why, each once, so the integrator sees why a
+// file the worker meant to add is missing and that a build binary never entered history; a submission that left none
+// adds no line.
 func TestReviewTextNamesLeftOutLinks(t *testing.T) {
 	t.Parallel()
 	r := newConcRig(t)
 	p := r.proj("pj")
-	r.add("pj", "T-1", "submit.2", event.KindResult, event.SubmitOut{SHA: "s1", LeftOut: []string{"tool", "vendor/lib"}})
+	r.add("pj", "T-1", "submit.2", event.KindResult, event.SubmitOut{SHA: "s1", LeftOut: []port.LeftOut{
+		{Path: "tool", Why: "symlink pointing outside the worktree"},
+		{Path: "cmd/obor/obor", Why: "over 5 MB"},
+	}})
 	mt := *p.folded.loop["T-1"]
 	mt.cand = port.Candidate{Task: "T-1", SHA: "c1", Target: "b", Patch: "p1", Stat: "stat-line"}
 	text, err := r.a.reviewText(p, mt, loadCfg(t, p.root), r.kit)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const line = "Left out of the lane commit (untracked symlinks pointing outside the worktree): tool, vendor/lib\n"
+	const line = "Left out of the lane commit: tool (symlink pointing outside the worktree), cmd/obor/obor (over 5 MB)\n"
 	if !strings.Contains(text, line) {
 		t.Errorf("the review job lacks %q:\n%s", line, text)
 	}
