@@ -329,16 +329,16 @@ describe("the agent console", () => {
     expect(section, "precondition: the sent list is drawn").not.toBeNull();
     expect(history.querySelector('section[aria-label="Sent from this page"]'), "one sent list").toBeNull();
     const rows = [...section!.querySelectorAll<HTMLElement>(".sent")];
-    expect(rows.map((r) => r.dataset.call), "this agent's sends and the detail's, newest first, a call id once")
-      .toEqual(["c-new", "c-dup", "cli-1", "c-old", "web-9"]);
+    expect(rows.map((r) => r.dataset.call), "this agent's sends and the detail's, newest first (a send in both at serve's time), a call id once")
+      .toEqual(["c-new", "cli-1", "c-old", "c-dup", "web-9"]);
     expect(rows[0].querySelector(".verb")?.textContent).toBe("interrupt");
     expect(rows[0].querySelector(".source")?.textContent, "this page's send names its source too").toBe("from web");
     expect(rows[0].querySelector(".outcome")?.textContent).toBe("INTERRUPTED pj-lead");
     expect(rows[0].querySelector("time"), "its time").not.toBeNull();
-    expect(rows[1].querySelector(".stext")?.textContent, "the page's row is the one listed for a send in both").toBe("dup!!");
-    expect(rows[3].querySelector(".stext")?.textContent).toBe("first prompt");
+    expect(rows[3].querySelector(".stext")?.textContent, "the page's row is the one listed for a send in both").toBe("dup!!");
+    expect(rows[2].querySelector(".stext")?.textContent).toBe("first prompt");
     expect(section!.textContent).not.toContain("to another agent");
-    const cli = rows[2];
+    const cli = rows[1];
     expect(cli.querySelector(".verb")?.textContent).toBe("prompt");
     expect(cli.querySelector(".source")?.textContent, "its source").toBe("from cli");
     expect(cli.textContent, "spaced as a person reads it").toContain("prompt from cli · PROMPTED pj-lead");
@@ -346,6 +346,49 @@ describe("the agent console", () => {
     expect(cli.querySelector(".outcome")?.textContent).toBe("PROMPTED pj-lead");
     expect(cli.querySelector("time")).not.toBeNull();
     expect(history.querySelectorAll('[data-call="c-dup"]').length, "a send in both shows once").toBe(1);
+  });
+
+  test("History orders a retried send by serve's time, not its confirmation, keeping the page's text and reply", async () => {
+    const project = "pj-sent-retry";
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {}, sent: {},
+      // the web send serve delivered at 10:00, its retry confirmed at 10:04
+      settled: [{ target: { kind: "prompt", agent: "pj-lead" }, text: "the retried prompt", callId: "c-retry", state: "done",
+        reply: "PROMPTED pj-lead (page)", code: "", why: "", at: Date.parse("2026-12-05T10:04:00Z") }],
+    }));
+    web(lead({ prompt: true }), { detail: detail({ sent: [
+      { ts: "2026-12-05T10:02:00Z", verb: "prompt", len: 9, source: "cli", call: "cli-1", reply: "PROMPTED pj-lead" },
+      { ts: "2026-12-05T10:00:00Z", verb: "prompt", len: 18, source: "web", call: "c-retry", reply: "PROMPTED pj-lead" },
+    ] }) });
+    const { target } = await render("pj-lead", "history", project);
+    const section = panel(target, "history")!.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
+    expect(section, "precondition: the sent list is drawn").not.toBeNull();
+    const rows = [...section!.querySelectorAll<HTMLElement>(".sent")];
+    expect(rows.map((r) => r.dataset.call), "the CLI send of 10:02 first, then the web send of 10:00, each once")
+      .toEqual(["cli-1", "c-retry"]);
+    expect(rows[1].querySelector("time")?.getAttribute("datetime"), "the retried send shows serve's time")
+      .toBe("2026-12-05T10:00:00.000Z");
+    expect(rows[1].querySelector(".stext")?.textContent, "the page's text stays").toBe("the retried prompt");
+    expect(rows[1].querySelector(".outcome")?.textContent, "the page's reply stays").toBe("PROMPTED pj-lead (page)");
+  });
+
+  test("History shows a settled send serve has not recorded yet at the page's time", async () => {
+    const project = "pj-sent-nofact";
+    sessionStorage.setItem(writesKey(project), JSON.stringify({
+      drafts: {}, sent: {},
+      settled: [{ target: { kind: "prompt", agent: "pj-lead" }, text: "not recorded yet", callId: "c-new", state: "done",
+        reply: "PROMPTED pj-lead", code: "", why: "", at: Date.parse("2026-12-05T10:04:00Z") }],
+    }));
+    web(lead({ prompt: true }), { detail: detail({ sent: [
+      { ts: "2026-12-05T10:02:00Z", verb: "prompt", len: 9, source: "cli", call: "cli-1", reply: "PROMPTED pj-lead" },
+    ] }) });
+    const { target } = await render("pj-lead", "history", project);
+    const section = panel(target, "history")!.querySelector<HTMLElement>('section[aria-label="Sent by the owner"]');
+    expect(section, "precondition: the sent list is drawn").not.toBeNull();
+    const rows = [...section!.querySelectorAll<HTMLElement>(".sent")];
+    expect(rows.map((r) => r.dataset.call), "precondition: the page's send and the CLI's").toEqual(["c-new", "cli-1"]);
+    expect(rows[0].querySelector("time")?.getAttribute("datetime"), "the page's own time")
+      .toBe("2026-12-05T10:04:00.000Z");
   });
 
   test("History words this page's starts as serve's, and the owner's answers with their keys in the verb line, only typed text below, each once", async () => {

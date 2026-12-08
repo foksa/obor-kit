@@ -78,15 +78,17 @@
   }
   // "Sent by the owner": every send to this agent, newest first, each call id once: this page's settled sends (a
   // prompt, interrupt or start of it, or a resume of the task it is on now or that serve says reached it) and the
-  // detail's sends from every source (CLI and web) that the page does not already list
-  const calls = $derived(new Set((a?.sent ?? []).map((s) => s.call).filter(Boolean)));
+  // detail's sends from every source (CLI and web) that the page does not already list. A settled send serve recorded
+  // takes serve's time (a retry's is its confirmation, not the first try's), its text and reply staying the page's;
+  // one serve has not recorded yet keeps the page's time
+  const calls = $derived(new Map((a?.sent ?? []).filter((s) => s.call).map((s) => [s.call!, unixOf(s.ts)])));
   const mine = $derived(page.writes.settled.filter((s) => s.target.kind === "resume"
     ? s.target.task === (row?.task || a?.task) || calls.has(s.callId)
     : s.target.agent === id));
   const ours = $derived(new Set(mine.map((s) => s.callId)));
   const sent = $derived<Row[]>([
     ...mine.map((s) => ({
-      verb: s.target.kind, text: s.text, outcome: s.reply, at: s.at / 1000, source: "web", call: s.callId,
+      verb: s.target.kind, text: s.text, outcome: s.reply, at: calls.get(s.callId) || s.at / 1000, source: "web", call: s.callId,
       fresh: s.target.kind === "start" && s.target.fresh,
     })),
     ...(a?.sent ?? []).filter((s) => !s.call || !ours.has(s.call)).map((s) => ({
