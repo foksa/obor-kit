@@ -1,5 +1,5 @@
 import { mount, unmount } from "svelte";
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { AgentRow } from "../client/types";
 import AgentStrip from "./AgentStrip.svelte";
 import { can, flush } from "./testkit";
@@ -7,10 +7,20 @@ import { can, flush } from "./testkit";
 // AgentStrip in jsdom: a project's running agents as one row of cards, the lead first, then waiting, working and
 // idle, each a link to its console with its status in words; stopped agents are not in it.
 
+// The clock stands still (Date alone: the render's timers run), half a second into a second a minute after the real
+// one, so it is past the page's tick (clock.svelte, read at import) and a card's age is the test's own, never a second
+// later.
+beforeEach(() => {
+  const at = Math.floor(Date.now() / 1000) * 1000 + 60_500;
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(at);
+});
+
 let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();
   cleanup = undefined;
+  vi.useRealTimers();
 });
 
 async function render(rows: AgentRow[]) {
