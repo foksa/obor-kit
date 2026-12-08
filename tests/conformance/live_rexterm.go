@@ -139,18 +139,8 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		return
 	}
 	poll(10*time.Second, func() bool { p, err := cl.Pane(ctx, pane); return err == nil && p.Status == "" })
-	if screenProbe() {
-		scShell(control, "rex", pane, rexForms(rl, pane), func() string { return scRexExtra(rl) })
-		start.Args = scArgs(kind, start.Args)
-	}
-	if reflowProbe() {
-		rfDocs("rex", rfRexDocs(rl))
-		t := rfRex(rl, pane)
-		rfShell(control, t, pane, rfRexExtra(control, rl, t, pane))
-		rfPushShell(control, t, pane)
-	}
 	if fitProbe() {
-		fitShell(control, cl, cl, "rex", rfRex(rl, pane), pane)
+		fitShell(control, cl, cl, "rex", fitRex(rl, pane), pane)
 		fitWeb("rex", l.main, cl, cl, control, pane)
 		return
 	}
@@ -188,11 +178,6 @@ func rexTermKind(bin, root, kind string, turn bool) {
 		rexTermIdentity(l, kind, pane)
 	}
 	switch {
-	case screenProbe():
-		scRow(control, kind, "rex", pane, rexForms(rl, pane), turn)
-	case reflowProbe():
-		rfAgent(control, kind, "rex", pane, rfRex(rl, pane), turn)
-		rfPushAgent(control, kind, "rex", pane, rfRex(rl, pane), turn)
 	case turn:
 		wwRow(control, kind, "rex", pane, l.lane, wwRead(l, kind, func() string { s, _ := cl.Recent(ctx, pane, 300); return s }))
 	default:

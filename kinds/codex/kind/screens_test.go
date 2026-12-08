@@ -6,7 +6,7 @@ import (
 	"testing"
 )
 
-// screens are the page's screen samples (SC-L1, Q9), from this package's directory.
+// screens are the page's screen samples (Q9), from this package's directory.
 var screens = filepath.Join("..", "..", "..", "web", "src", "lib", "testdata", "screens")
 
 // screen is the screen sample name's text.
