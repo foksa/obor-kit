@@ -7,6 +7,10 @@ the last one (`session <sid>`). An already running lead: `OK <agent> runs (pane 
 `obor restart <you> --handoff` is the handoff restart: its first prompt is `/obor:lead handoff`, so the new session
 continues from the Handoff's next steps without waiting (SKILL.md, Handoff).
 
+The project runs in the terminal `obor lead` is typed in. Typed in another terminal, with none of the project's agents
+live in the old one, it moves the project there: serve restarted, the old terminal's records dropped. With an agent
+still live there it refuses, naming where, and starts nothing; typing it in the old terminal moves the project back.
+
 ## What init leaves to the lead
 `obor init` prints its steps and warnings, not advice; the lead passes this on when it matters:
 - `merge.check` is what every merge must pass: keep it to a few minutes; slower tests go in `check_milestone` (the
@@ -35,16 +39,36 @@ session.
 
 ## obor web
 `obor web` serves a page for every obor project on the machine at `http://127.0.0.1:8787/` (`--listen
-127.0.0.1:<port>` for another loopback port; a host that is not loopback is refused). Its own process, never inside
-serve; on macOS launchd keeps it up as the machine's `obor.web` agent (`obor serve install` installs it, and a serve
-that launchd starts installs it at its start when its plist is missing), so there is no hand start: a `--listen` by
-hand is for another port, and one on the agent's port only makes the agent fail to bind (its log says so). The fleet
-page shows every project with its lanes, needs-you, queue and last full check, and their events together; a project's
-dashboard puts what needs you, the pipeline by stage, its lanes, watches, queue and role agents beside its live
-events; a task, an agent or a job opens as its own page — the task's state, spec rev, report, gate line and log,
-needs-you, records and the text of every job; the agent's sessions (transcript path and last write, never contents),
-briefs, lines and jobs; a job's whole prompt text in monospace. The only verbs are the Setup page's edits (below):
-answer a needs-you with the command the page shows, as before. Localhost only: remote access is an SSH tunnel.
+127.0.0.1:<port>` for another loopback port, or `<tailscale-ip>:<port>` for the tailnet: no login, and every tailnet
+device has full control, `web.control` included; any other host is refused). Its own process, never inside serve; on
+macOS launchd keeps it up as the machine's `obor.web` agent on loopback (`obor serve install` installs it, and a serve
+that launchd starts installs it at its start when its plist is missing), so a `--listen` by hand is for another port or
+the tailnet, and one on the agent's port only makes the agent fail to bind (its log says so).
+
+- The fleet page shows every project with its lanes, needs-you, queue and last full check, and their events together; a
+  project's dashboard puts what needs you, the pipeline by stage, its lanes, watches, queue and role agents beside its
+  live events. A task or a job opens as its own page: the task's state, spec rev, report, gate line and log, needs-you,
+  records and the text of every job; a job's whole prompt text in monospace.
+- An agent's page is its **Terminal** (the default: the pane in a terminal emulator, typed into directly; a dialog is
+  answered there with its keys or a click) and its **History** (its sessions' paths and last writes, never their
+  contents; the briefs, lines, jobs and the owner's sends to it, and its kept drafts). The **Lead** link in the sidebar
+  and on the project page opens the lead's page.
+- What the page sends to an agent is the project's `web.control` (Setup → Web → Control, off by default) over the
+  role's rule: on, the Terminal types into the lead, a role agent or a drive agent and takes any agent's dialog keys and
+  clicks (a lane worker's or the integrator's only while serve's status says it is blocked); History prompts the lead, a
+  role agent or a drive agent; every agent but the integrator takes Interrupt, a worker Resume, a stopped lead or role
+  agent Start. Off, the page is view only, the Terminal included. The Setup page's edits and the pause are the page's own
+  writes, not gated by it.
+- A Terminal view's Fit holds a pane at the page's screen size: `obor fit` lists the fitted panes, and `obor fit off
+  [<agent>]` gives them their own size back, the lead's undo when a page left one fitted.
+
+## The owner's agent verbs
+`obor prompt <agent> "<text>" [--clear]`, `obor interrupt <agent>`, `obor answer <agent> <key>… [--text "<text>"]`
+and `obor fit [off [<agent>]]` work an agent's pane from your shell, as obor web does: prompt types your own text into
+the lead's, a role agent's or a drive agent's pane (`--clear` replaces its input first), interrupt ends a turn, answer
+presses a dialog's keys at a blocked agent, and fit gives a fitted pane its own size back. Their details are `obor
+help`'s. The first three are yours alone: the guard refuses them to every agent, the lead included (an agent's word to
+another agent goes through obor's lines: `obor brief`, `obor resume`, `obor tell-lead`).
 
 ## obor watch
 Clean merges stay quiet for you; a merge you must act on (restart serve after it, dispatch by hand, tell the owner)
@@ -114,8 +138,9 @@ review request that follows the last merge is work, not idle), it sends you one 
 
 ## Setup edits from obor web
 The owner may change the setup on obor web's Setup page instead of editing `.obor/config.json`: a difficulty level's
-model refs, a role's model ref, the lanes count, a kind's args, and the pause. The page stages the edits and
-the owner commits them together: serve writes them as one commit on main itself and tells you in one line:
+model refs, a role's model ref, the lanes count, a kind's args, `nightly.at`, `web.control`, and the pause. The page
+stages the edits and the owner commits them together: serve writes them as one commit on main itself and tells you in
+one line:
 - `[obor] config: <key> <old> → <new>; <key> <old> → <new> (owner, web)` — e.g. `[obor] config: agents.difficulty.hard ["<model>"] → ["<model>:<effort>","<model>"] (owner, web)`.
 
 A save made on a config that changed since the owner's page read it (your hand edit, say) is refused, nothing written:
@@ -139,6 +164,12 @@ report older than that is gone from the log, and `--report` says `pruned`, namin
 (a dropped task has none). A task that ended inside those 30 days without a report says `none`, with its merge or drop
 date. A merge commit may carry the task's Summary, after the task's spec (its rev and text), as an optional fallback:
 `git log -1 --format=%B <merge sha>`.
+
+## A worker's Blocked report about a stray file
+A worker's `task_done` refuses while its lane holds an untracked file a commit must not take (a symlink pointing
+outside the worktree, a new file over 5 MB, an executable binary); a worker whose task must add one sends a Blocked
+report. Copy the file from the lane to the main checkout and commit it on the target, then `obor resume T-xx` telling
+the worker to delete its copy and sync. A build output is ignored in `.gitignore` instead.
 
 ## obor nightly on|off
 `nightly.at` is the nightly's switch, and you or the owner throw it; nothing else decides whether it runs. While
