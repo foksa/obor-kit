@@ -19,8 +19,10 @@
   // doubling to 10 s) with a fresh first paint, and at once when the page comes back after 5 s hidden (a phone's lock
   // drops the socket); no such agent (no_agent) waits for the agent's row to change instead. A row that says the agent
   // is stopped opens no socket: its line stands in the box's place. With web.control off the socket streams the pane
-  // read-only: the bar says "web.control is off: view only" and Fit and the key bar are off. While not live a key
-  // typed or pressed says "Not typed: reconnecting" and the key bar is disabled.
+  // read-only: the bar says "web.control is off: view only", the key bar is off and Fit cannot be turned on (a Fit
+  // already on still turns off, and Restore still releases another screen's). While not live a key typed or pressed
+  // says "Not typed: reconnecting" and the key bar is disabled. The bar's red line (a refusal) clears on the next key
+  // typed, or after 5 s.
   //
   // Fit (off until the owner turns it on; each browser keeps the choice) asks obor web to hold the pane at the size of
   // the room the view has with no dock (fitArea): a rotation, a window resize or a phone's keyboard opening or closing
@@ -55,7 +57,8 @@
   // obor web hands them to a program that asked for mouse reports and drops them elsewhere, and says which reports the
   // program takes (at the connect and after each click). While it takes them a click is the program's: no selection of
   // the view's own, no link opened, no link sheet for a tap (the terminal's input box still takes the focus). Shift
-  // keeps the view's own: a Shift+click or drag selects and sends nothing.
+  // keeps the view's own: a Shift+click or drag selects and sends nothing. A press whose release will not come (the
+  // window loses the focus, a menu of the page's opens) ends with a release at its last cell.
   import { flushSync, onDestroy, onMount, tick, untrack, type Snippet } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import { Button } from "@ui-sdk/svelte/button";
@@ -89,6 +92,7 @@
 
   const besideAt = 1000; // an open dock goes beside the box from this view width
   const hiddenLong = 5000; // back after this long hidden: connect again at once
+  const noteFor = 5000; // the bar's red line clears after this long (or on the next key typed)
 
   let root: HTMLDivElement;
   let region: HTMLDivElement;
@@ -128,6 +132,7 @@
   let wait = 1000;
   let hiddenAt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let noteTimer: ReturnType<typeof setTimeout> | undefined;
   let refitTimer: ReturnType<typeof setTimeout> | undefined;
   let watch: ResizeObserver | null = null;
   const encode = new TextEncoder();
@@ -168,18 +173,28 @@
     send(d);
   }
 
+  // say puts text on the bar's red line ("": none) until the next key typed, or noteFor
+  function say(text: string) {
+    clearTimeout(noteTimer);
+    note = text;
+    if (text) noteTimer = setTimeout(() => (note = ""), noteFor);
+  }
+
   // send types data into the pane, while the connection is open: typed bytes go as a binary message, the cursor's row
-  // brought into the box (a phone's keyboard open: the row typed on stays on screen)
+  // brought into the box (a phone's keyboard open: the row typed on stays on screen); a key typed clears the bar's line
   function send(data: string) {
+    say("");
     if (ws?.readyState === WebSocket.OPEN) ws.send(encode.encode(data));
-    else note = "Not typed: reconnecting.";
+    else say("Not typed: reconnecting.");
     keepCursor();
   }
 
-  // control sends a control message (a text message: Fit, a new line), while the connection is open
+  // control sends a control message (a text message: Fit, a new line), while the connection is open; a new line is a
+  // key typed, so it clears the bar's line
   function control(msg: string) {
+    if (msg === newlineFrame) say("");
     if (ws?.readyState === WebSocket.OPEN) ws.send(msg);
-    else if (msg === newlineFrame) note = "Not typed: reconnecting.";
+    else if (msg === newlineFrame) say("Not typed: reconnecting.");
   }
 
   // measure is the size in cells that fits the room the view has with no dock, above a phone's keyboard (fitArea), from
@@ -319,7 +334,7 @@
       opened = true;
       phase = "live";
       reason = "";
-      note = "";
+      say("");
     };
     sock.onmessage = (e: MessageEvent) => {
       if (!term || ws !== sock) return;
@@ -342,7 +357,7 @@
         reason = m.error || "the stream ended";
       }
       // obor web's line says whether it was typed: "not typed" only for a refusal before sending
-      if (m.type === "error") note = (m.error || "Typing failed") + ".";
+      if (m.type === "error") say((m.error || "Typing failed") + ".");
       if (m.type === "fit") {
         fitCan = !!m.can;
         fitNote = m.note || "";
@@ -355,16 +370,16 @@
         }
         fit = fitter.on;
         held = h;
-        if (m.error) note = "Fit: " + m.error;
+        if (m.error) say("Fit: " + m.error);
       }
       // where the pane's view is in the terminal, or why a scroll was refused
       if (m.type === "scroll") {
-        if (m.error) note = "Scroll: " + m.error;
+        if (m.error) say("Scroll: " + m.error);
         else scrolled = (m.back ?? 0) > 0;
       }
       // which mouse reports the pane's program takes, or why a mouse message was refused
       if (m.type === "mouse") {
-        if (m.error) note = "Mouse: " + m.error;
+        if (m.error) say("Mouse: " + m.error);
         else {
           mouseOn = !!m.on;
           mouseMotion = !!m.motion;
@@ -577,6 +592,13 @@
     control(mouseFrame(pressed.button, "release", at, e));
     mouseOff(true);
   }
+  // endPress ends a press whose release will not come (the window lost the focus, or a menu of the page's opened and
+  // takes the release): its release goes at the press's last cell, so later presses are not blocked
+  function endPress() {
+    if (!pressed) return;
+    control(mouseFrame(pressed.button, "release", pressed));
+    mouseOff(true);
+  }
   // mouseOff ends a press (its listeners gone); keep: the mode obor web said stays (a connection's end drops it too)
   function mouseOff(keep = false) {
     pressed = null;
@@ -586,9 +608,12 @@
     mouseOn = false;
     mouseMotion = false;
   }
-  // a right click the program takes opens no menu of the page's
+  // a right click the program takes opens no menu of the page's; a menu the page opens ends the press (endPress)
   function contextmenu(e: MouseEvent) {
-    if (!mouseOn || e.shiftKey) return;
+    if (!mouseOn || e.shiftKey) {
+      endPress();
+      return;
+    }
     e.preventDefault();
     e.stopPropagation();
   }
@@ -638,6 +663,7 @@
     watch.observe(root);
     wide = root.clientWidth >= besideAt;
     window.addEventListener("resize", resized);
+    window.addEventListener("blur", endPress);
     window.visualViewport?.addEventListener("resize", resized);
     document.addEventListener("visibilitychange", visibility);
     try {
@@ -719,11 +745,13 @@
     gone = true;
     clearTimeout(timer);
     clearTimeout(refitTimer);
+    clearTimeout(noteTimer);
     scroller.stop();
     wheeler.stop();
     mouseOff();
     watch?.disconnect();
     window.removeEventListener("resize", resized);
+    window.removeEventListener("blur", endPress);
     window.visualViewport?.removeEventListener("resize", resized);
     document.removeEventListener("visibilitychange", visibility);
     // the browser's own full screen was the view's: it ends with the view (the owner's choice is kept)
@@ -747,7 +775,7 @@
     {#if noWrite}<span class="small muted view-only">{viewOnlyLine}</span>{/if}
     {#if note}<span class="small note" role="status">{note}</span>{/if}
     <span class="toggles">
-      <Button class="btn sm toggle" aria-pressed={fit} disabled={!fitCan || phase !== "live" || noWrite}
+      <Button class="btn sm toggle" aria-pressed={fit} disabled={phase !== "live" || (!fit && (!fitCan || noWrite))}
         onclick={toggleFit}>Fit</Button>
       <Button class="btn sm toggle" aria-pressed={keys} onclick={() => (keys = !keys)}>Keys</Button>
       <Button class="btn sm" onclick={toggleFull}>{full ? "Exit full screen" : "Full screen"}</Button>

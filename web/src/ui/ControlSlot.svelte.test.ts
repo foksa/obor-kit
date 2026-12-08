@@ -40,6 +40,7 @@ async function render(row: AgentRow | null, rows: Row[] = [], writes: Writes = e
     rows,
     dialog: dialogChoices(rows),
     stale: "",
+    terminal: false,
     write: writeTo(createClient(), "pj"),
     writes,
     newId: () => `id-${++ids}`,
@@ -507,6 +508,26 @@ describe("ControlSlot: the Answer panel's presses", () => {
     } finally {
       outside.remove();
     }
+  });
+
+  test("under the Terminal (the slot hidden) the Answer panel is not mounted, so a page key answers nothing; back, the panel and its keys return", async () => {
+    const sent = serve(ok("ANSWERED pj-lead: down"));
+    const { target, props } = await render(blockedLead(), dialogRows());
+    const inside = target.appendChild(document.createElement("div"));
+    expect(target.querySelector(".answer"), "precondition: the panel is on the slot").not.toBeNull();
+    props.terminal = true;
+    await flush();
+    expect(target.querySelector<HTMLElement>(".slot")!.hidden, "the slot is hidden").toBe(true);
+    expect(target.querySelector(".answer"), "the panel is not mounted").toBeNull();
+    await keydown(inside, "ArrowDown");
+    await keydown(inside, "1");
+    expect(sent, "a page key answers nothing").toEqual([]);
+    props.terminal = false;
+    await flush();
+    expect(target.querySelector(".answer"), "back: the panel").not.toBeNull();
+    await keydown(inside, "ArrowDown");
+    expect(sent.map((w) => w.body), "and its keys").toEqual(
+      [{ project: "pj", agent: "pj-lead", keys: ["down"], text: "", call_id: "id-1" }]);
   });
 });
 

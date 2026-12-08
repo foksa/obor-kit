@@ -291,6 +291,35 @@ describe("TermView", () => {
     expect(socks[0].typed()).toEqual([]);
   });
 
+  test("the bar's red line clears on the next key typed (the key bar's newline too), and after 5 s", async () => {
+    const { target } = await mountView(true);
+    socks[0].open();
+    await step();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const line = () => target.querySelector(".note")?.textContent;
+    const refuse = () => {
+      socks[0].serve(JSON.stringify({ type: "error", error: "Not typed: a walk runs" }));
+      flushSync();
+      expect(line(), "precondition: the refusal is on the line").toBe("Not typed: a walk runs.");
+    };
+    refuse();
+    terms[0].data?.("x");
+    flushSync();
+    expect(line(), "the next key typed clears it").toBeUndefined();
+    expect(socks[0].typed(), "and is typed").toEqual(["x"]);
+    refuse();
+    key(target, "Newline")!.click();
+    flushSync();
+    expect(line(), "the newline key clears it").toBeUndefined();
+    refuse();
+    vi.advanceTimersByTime(4900);
+    flushSync();
+    expect(line(), "under 5 s it stays").toBe("Not typed: a walk runs.");
+    vi.advanceTimersByTime(100);
+    flushSync();
+    expect(line(), "after 5 s it clears").toBeUndefined();
+  });
+
   test("off a touch screen the key bar starts hidden; a lost connection connects again with a new socket", async () => {
     const { target } = await mountView(false);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -542,6 +571,26 @@ describe("TermView", () => {
     // the touch's own mouse events after it are no second click
     press(canvas, 8 * 6 + 1, 2);
     expect(mice()).toHaveLength(2);
+  });
+
+  test("a press whose release never comes (the window loses the focus, a menu of the page's opens) ends with its release, so the next press goes", async () => {
+    const { canvas, mice } = await mouseView({ on: true });
+    const at = (button: number, action: string, col: number) => ({ type: "mouse", button, action, col, row: 1 });
+    canvas.dispatchEvent(new MouseEvent("mousedown", { clientX: 1, clientY: 2, bubbles: true, cancelable: true }));
+    expect(mice(), "precondition: the press went").toEqual([at(0, "press", 1)]);
+    window.dispatchEvent(new Event("blur"));
+    expect(mice(), "the window's blur ends it").toEqual([at(0, "press", 1), at(0, "release", 1)]);
+    press(canvas, 9, 2);
+    expect(mice().slice(2), "the next press goes").toEqual([at(0, "press", 2), at(0, "release", 2)]);
+    // a program that takes no mouse: a right press opens the page's menu, which takes the release
+    socks[0].serve(JSON.stringify({ type: "mouse", on: false }));
+    canvas.dispatchEvent(new MouseEvent("mousedown", { button: 2, clientX: 1, clientY: 2, bubbles: true, cancelable: true }));
+    const menu = new MouseEvent("contextmenu", { button: 2, clientX: 1, clientY: 2, bubbles: true, cancelable: true });
+    canvas.dispatchEvent(menu);
+    expect(menu.defaultPrevented, "precondition: the page's menu opens").toBe(false);
+    expect(mice().slice(4), "the menu ends it").toEqual([at(2, "press", 1), at(2, "release", 1)]);
+    press(canvas, 9, 2);
+    expect(mice().slice(6), "the next press goes").toEqual([at(0, "press", 2), at(0, "release", 2)]);
   });
 
   test("a press, a drag's move and the release carry Alt and Ctrl as held", async () => {
@@ -1127,6 +1176,25 @@ describe("TermView", () => {
     await step();
     expect(sock.texts()).toEqual(['{"type":"fit","cols":44,"rows":20}', '{"type":"unfit"}']);
     expect(fit().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  test("view only, a Fit on still turns off and Restore still releases; Fit cannot be turned on", async () => {
+    const { target, props, sock, fit } = await fitOn(false, { row: { status: "idle", can: { answer: true } } });
+    props.row = { status: "idle", can: { answer: false } };
+    await step();
+    expect(target.querySelector(".view-only"), "precondition: view only").not.toBeNull();
+    expect(fit().getAttribute("aria-pressed"), "precondition: Fit on").toBe("true");
+    expect(fit().disabled, "turning Fit off stays enabled").toBe(false);
+    fit().click();
+    await step();
+    expect(sock.texts().slice(1), "Fit off sends unfit").toEqual(['{"type":"unfit"}']);
+    expect(fit().getAttribute("aria-pressed")).toBe("false");
+    expect(fit().disabled, "turning Fit on is disabled").toBe(true);
+    sock.serve(JSON.stringify({ type: "fit", can: true, on: false, cols: 44, rows: 30, note: "line" }));
+    await step();
+    expect(button(target, "Restore")!.disabled, "Restore stays enabled").toBe(false);
+    button(target, "Restore")!.click();
+    expect(sock.texts().slice(2), "Restore sends restore").toEqual(['{"type":"restore"}']);
   });
 
   test("a terminal that cannot size one pane alone keeps Fit disabled with its line", async () => {
