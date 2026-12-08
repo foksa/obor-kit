@@ -6,7 +6,8 @@
   // sends to it (this page's, and every source's), and its kept drafts: resume drafts whose task ended, each with Copy
   // and Discard), and switching it never remounts the console. A dialog is answered in the Terminal (keys typed or
   // clicked there). On the Terminal the slot shows only what the terminal cannot do: a stopped agent's Start and a
-  // needs-you task's Resume. The page follows the agent's stream for its status alone. The Terminal's Full screen
+  // worker's Resume (whenever its row has one), else its status line alone while a send is pending, refused or
+  // unanswered. The page follows the agent's stream for its status alone. The Terminal's Full screen
   // shows that view alone (data-full: no header, view switch, strips or slot, nor App's bars). On a phone, while a box
   // has the focus (its keyboard is open), the header is one line (the agent's name and status) and the view switch
   // hides.

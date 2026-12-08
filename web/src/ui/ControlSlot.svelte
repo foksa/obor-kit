@@ -12,9 +12,10 @@
   // to answer it in the terminal (keys typed or clicked in the Terminal view). A stopped agent the row may start
   // (can.start) gets Start beside its CLI twin: its recorded session resumed; after a no_session refusal (the lead with
   // none), Start fresh: a new session with its role's first prompt.
-  // Under the Terminal (terminal) the slot shows only what the terminal cannot do: a stopped agent's Start and the
-  // Resume of a worker that waits on the owner's word (the row's waits: its task needs you); otherwise it stays mounted
-  // (its record of the agent) and hidden.
+  // Under the Terminal (terminal) the slot shows only what the terminal cannot do: a stopped agent's Start and a
+  // worker's Resume (whenever the row has one: a worker's terminal takes no typed text); otherwise it stays mounted
+  // (its record of the agent) and hidden, but for its status line while the send it shows is pending, refused or
+  // unanswered (with Ask again, Discard, Dismiss; labelled with its target): a done send shows nothing there.
   import { untrack } from "svelte";
   import { Button } from "@ui-sdk/svelte/button";
   import type { AgentRow } from "../client/types";
@@ -59,9 +60,11 @@
     const s = sentTo(writes, startTo);
     return !!s && (s.code === "no_session" || (s.target.kind === "start" && s.target.fresh));
   });
-  // what the slot shows under the Terminal: Start, or a needs-you task's Resume
-  const onTerminal = $derived(starting || (control === "resume" && !!row?.waits));
-  const slotHidden = $derived(terminal && !onTerminal);
+  // what the slot shows under the Terminal: Start, or a worker's Resume; else only a send's line that is not done
+  const onTerminal = $derived(starting || control === "resume");
+  const shown = $derived(shownSend(writes, row));
+  const lineOnly = $derived(terminal && !onTerminal);
+  const slotHidden = $derived(lineOnly && (!shown || shown.state === "done"));
 
   // the Resume box opens on its button, and stays open while its task has a draft or a send that may still land
   let opened = $state("");
@@ -129,7 +132,6 @@
     return submit(get, set, write, s.target, s.text, s.callId);
   }
 
-  const shown = $derived(shownSend(writes, row));
   // The line's words: an indeterminate send says the page is asking serve again for its window, then that it waits for
   // the owner.
   const shownText = $derived.by(() => {
@@ -148,7 +150,7 @@
   const labelled = $derived.by(() => {
     if (!shown) return false;
     const k = targetKey(shown.target);
-    const here = [control === "prompt" ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
+    const here = [control === "prompt" && !lineOnly ? targetKey(promptTo) : "", task ? targetKey(resumeTo) : "",
       canInterruptNow(row) ? targetKey(interruptTo) : "", starting ? targetKey(startTo) : ""];
     return !here.includes(k);
   });
@@ -168,6 +170,8 @@
     <p class="out" role="status"></p>
   {/if}
 
+  <!-- the control: hidden, still mounted, while the slot shows its status line alone -->
+  <div class="ctl" hidden={lineOnly}>
   {#if control === "prompt" && row}
     <PromptBox label="Prompt {agent}" limit={row.prompt_max || 0} pending={pending(promptTo)} blocked={held(promptTo)}
       bind:text={() => draftOf(writes, promptTo), (v) => set(setDraft(writes, promptTo, v))}
@@ -212,6 +216,7 @@
   {:else if control === "free"}
     <p class="line small muted">No task on this lane: nothing to resume.</p>
   {/if}
+  </div>
 </div>
 
 <style>
@@ -220,6 +225,8 @@
     border-top: 1px solid var(--line); background: var(--surface);
   }
   .slot[hidden] { display: none; }
+  .ctl { display: contents; }
+  .ctl[hidden] { display: none; }
   /* the status line: one fixed line, newest wins, so nothing under it moves */
   .out {
     display: flex; align-items: center; gap: 8px; height: 18px; margin: 0; overflow: hidden; font-size: 12px;
