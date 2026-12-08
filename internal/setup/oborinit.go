@@ -688,14 +688,13 @@ func (s *Setup) modelHintLine() string {
 // initRoleTypes keeps the lead's, the integrator's and the reviewer's model ref when it names a model whose kind's
 // CLI is on PATH, else sets it to a Claude model (the kind init requires on PATH): "lead opus, integrator opus,
 // reviewer sol" (a change written "reviewer sol → opus"). It decides from .obor/config.json alone, the file it
-// writes (.obor/local.json left out), after the kind fill of `obor setup agents` (a former built-in entry with no
-// kind has its kind). The Claude model a role falls back to is the first agents.models entry of that kind in config
-// order, else the starter entry fallbackStarter, added; a config whose fallbackStarter name is another kind's has
-// none to add: init fails naming the roles and the entry to add, and writes nothing for them.
+// writes (.obor/local.json left out). The Claude model a role falls back to is the first agents.models entry of that
+// kind in config order, else the starter entry fallbackStarter, added; a config whose fallbackStarter name is another
+// kind's has none to add: init fails naming the roles and the entry to add, and writes nothing for them.
 func (s *Setup) initRoleTypes() (string, error) {
-	shared, err := s.fillModelKinds()
+	shared, err := config.LoadMain(s.root)
 	if err != nil {
-		return "", err
+		return "", project.Failf("%v", err)
 	}
 	roles := []string{"lead", "integrator", "reviewer"}
 	was := map[string]string{} // the ref of each role that falls back

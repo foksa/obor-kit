@@ -19,3 +19,7 @@
   stream's `messages` read and its `messages_from`/`messages_session` values, the `message` event, `can.messages` and
   the `no_messages` code; the stream's `want` is `status` and `screen`. Their kind-protocol half is gone from
   `docs/agents/kind-protocol.md`.
+- docs/design.md (models): the Models paragraph says an unknown-model refusal carries the entry to paste and that
+  `obor setup agents` adds the entry of each name the levels or roles use, naming the frozen `config.UpgradeModels`
+  table. Neither exists: the refusal lists the names `agents.models` has, and only `obor init` writes model entries
+  (its starter list).

@@ -224,13 +224,7 @@ func (v *validator) models() {
 	for _, k := range a.Kinds.Keys {
 		e := a.Kinds.M[k]
 		_, kit := KitKinds[k]
-		if RedundantKitPlugin(k, e.Plugin) {
-			removes := "obor setup agents removes it"
-			if v.c.localShadow([]string{"agents", "kinds", k, "plugin"}) != "" {
-				removes = "remove it by hand from .obor/local.json"
-			}
-			v.warns = append(v.warns, "WARN .agents.kinds"+key(k)+".plugin: a kit kind needs no plugin line (obor answers it in process): "+removes)
-		} else if e.Plugin != "" {
+		if e.Plugin != "" {
 			v.pluginKind(k)
 		} else if !kit {
 			bridged(".agents.kinds"+key(k), k)

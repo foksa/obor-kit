@@ -30,8 +30,7 @@ func pluginRig(t *testing.T, dispatchedAt, at int64, now time.Time) (*checks.Lan
 	}
 	cfgFile := filepath.Join(root, ".obor", "config.json")
 	if err := os.WriteFile(cfgFile, []byte(`{"version":2,"project":{"name":"pj","agent_prefix":"pj"},"lanes":{"count":1},`+
-		`"agents":{"kinds":{"opencode":{"plugin":"obor-kind-opencode"}},`+
-		`"models":{"ds":{"kind":"opencode","id":"opencode-go/deepseek"}}}}`), 0o644); err != nil {
+		`"agents":{"models":{"ds":{"kind":"opencode","id":"opencode-go/deepseek"}}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	db, err := store.OpenRW(store.File(root))

@@ -486,7 +486,7 @@ func (p *Project) Lane(name, branch string) string {
 func (p *Project) LaneDir(name string) string { return filepath.Join(p.Base, "proj-wt", name) }
 
 // Config is fx_config: the default config in shape 2 (project pj, lanes: the highest L-NN under proj-wt; the kit's
-// OpenCode kind needs no line: obor answers it in process; agents.models: each of config.UpgradeModels;
+// OpenCode kind needs no line: obor answers it in process; agents.models: fixtureModels;
 // agents.difficulty: fixtureDifficulty; agents.kinds: fixtureKinds), changed by edit, written to .obor/config.json and
 // committed on main (projects commit it; a plain project's stays uncommitted). An edit names shape 2's paths: the map
 // is written as it is. A setup call (setup.go).
@@ -541,13 +541,18 @@ func (p *Project) Cfg() *config.Config {
 	return cfg
 }
 
-// fixtureModels is the fixture config's agents.models: each of config.UpgradeModels, name → {kind, id}.
+// fixtureModels is the fixture config's agents.models: the built-in models, name → {kind, id}.
 func fixtureModels() map[string]any {
-	out := map[string]any{}
-	for _, e := range config.UpgradeModels {
-		out[e.Name] = map[string]any{"kind": e.Kind, "id": e.ID}
+	return map[string]any{
+		"opus":     map[string]any{"kind": "claude", "id": "opus"},
+		"sonnet":   map[string]any{"kind": "claude", "id": "sonnet"},
+		"haiku":    map[string]any{"kind": "claude", "id": "haiku"},
+		"fable":    map[string]any{"kind": "claude", "id": "fable"},
+		"deepseek": map[string]any{"kind": "opencode", "id": "opencode-go/deepseek-v4.1-flash"},
+		"terra":    map[string]any{"kind": "codex", "id": "gpt-6.1-terra"},
+		"sol":      map[string]any{"kind": "codex", "id": "gpt-6.1-sol"},
+		"luna":     map[string]any{"kind": "codex", "id": "gpt-6-luna"},
 	}
-	return out
 }
 
 // fixtureKinds is the fixture config's agents.kinds: each seeded kind's args (config.UpgradeKindArgs), as obor init writes

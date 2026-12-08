@@ -89,7 +89,7 @@ func TestOutcomeRetryHintFollowsTheStart(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			x := setup(t)
-			x.sessions = map[string]store.Session{"pj-l-01": {ID: "sid-old"}} // an older session is recorded
+			x.sessions = map[string]store.Session{"pj-l-01": {Agent: "pj-l-01", Kind: "claude", ID: "sid-old"}} // an older session is recorded
 			x.shellBound = 7 * time.Second
 			x.shell("w1:p3", "pj-l-01", x.lane)
 			tg := launch.Target{Agent: "pj-l-01", Pane: "w1:p3", Kind: "claude", Role: "worker", Lane: "L-01"}
