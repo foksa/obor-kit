@@ -44,8 +44,9 @@ is refused.
 
 **Lane commits refuse stray files.** `task_done` (and the lane commit itself) refuses an untracked symlink that points
 outside the worktree, a new untracked file over 5 MB (one Git LFS would store, too) and an executable binary, naming
-each. A build output: ignore it in `.gitignore`. A file the task must add: commit it on the target by hand from the
-main checkout, then the worker deletes its copy and syncs.
+each. A build output: ignore it in `.gitignore`. A file the task must add: the lead commits it on the target by hand
+from the main checkout and the worker deletes its copy (`skills/lead/commands.md`, "A worker's Blocked report about a
+stray file").
 
 **Back to v0.50.2.** Remove the `web` block from `.obor/config.json` (v0.50.2's validate fails on it), put
 `project.terminal` back with the word in `.obor/state/terminal-kind` for an hc or Rex project, install v0.50.2 and run
