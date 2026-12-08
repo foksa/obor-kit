@@ -98,3 +98,39 @@ func TestPauseWaitsForDispatchAdmission(t *testing.T) {
 		t.Errorf("T-9 recorded %d dispatch facts while paused, want none", n)
 	}
 }
+
+// A model's pause outlives its model in the config: `obor pause --model <name> --clear` ends a pause of a model the
+// config no longer names, so removing a model does not leave its pause in force for good.
+func TestPauseClearsAModelTheConfigDropped(t *testing.T) {
+	t.Parallel()
+	r := newConcRig(t)
+	defer r.a.closeLog()
+	p := r.proj("pj")
+	cfg, err := p.cfgNow()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Model("crouton"); ok {
+		t.Fatalf("the rig's config names crouton: the test needs a model it does not")
+	}
+	paused := func() *event.Pause {
+		r.a.mu.Lock()
+		defer r.a.mu.Unlock()
+		return p.modelPaused("crouton", r.a.opt.Now())
+	}
+	if !r.a.record(p, event.Record{Task: event.PauseTask, Step: event.StepPaused, Kind: event.KindFact},
+		event.Pause{Model: "crouton", Why: "quota"}) {
+		t.Fatal("the pause fact did not record")
+	}
+	if ps := paused(); ps == nil || ps.Why != "quota" {
+		t.Fatalf("crouton paused %+v before the clear, want quota", ps)
+	}
+	reply, err := r.a.pauseCall(wire.PauseReq{Envelope: wire.Envelope{Root: p.root, CallID: "c1"}, Model: "crouton",
+		Clear: true})
+	if err != nil || reply != "PAUSE CLEARED crouton" {
+		t.Fatalf("clear crouton: %q, %v; want PAUSE CLEARED crouton", reply, err)
+	}
+	if ps := paused(); ps != nil {
+		t.Errorf("crouton paused %+v after the clear, want none", ps)
+	}
+}
