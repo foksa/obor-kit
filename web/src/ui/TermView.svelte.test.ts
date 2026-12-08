@@ -1117,6 +1117,43 @@ describe("TermView", () => {
     }
   });
 
+  test("Full screen on WebKit on an iPad or iPhone: the page's full on, no browser full screen asked for; a Mac's Safari (no touch) asks for it", async () => {
+    const want = vi.fn(async () => {});
+    Object.defineProperty(document.documentElement, "requestFullscreen", { configurable: true, value: want });
+    let ua = "";
+    let points = 0;
+    const agent = vi.spyOn(navigator, "userAgent", "get").mockImplementation(() => ua);
+    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, get: () => points });
+    const safari = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1";
+    // an iPad's Safari sends a Mac's user agent; the touch points tell it apart
+    const browsers = [
+      { name: "iPad", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " + safari, points: 5, asks: false },
+      { name: "iPhone", ua: "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) " + safari, points: 5, asks: false },
+      { name: "Mac", ua: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) " + safari, points: 0, asks: true },
+    ];
+    try {
+      for (const b of browsers) {
+        ua = b.ua;
+        points = b.points;
+        want.mockClear();
+        const { target, props } = await mountView(b.points > 0);
+        expect(props.full, `${b.name}: the precondition: not full`).toBe(false);
+        button(target, "Full screen")!.click();
+        await step();
+        expect(props.full, `${b.name}: the page's full screen`).toBe(true);
+        expect(button(target, "Exit full screen"), `${b.name}: the button exits now`).toBeTruthy();
+        expect(want, `${b.name}: the browser's full screen asked for or not`).toHaveBeenCalledTimes(b.asks ? 1 : 0);
+        cleanup?.();
+        cleanup = undefined;
+        localStorage.clear();
+      }
+    } finally {
+      agent.mockRestore();
+      delete (navigator as { maxTouchPoints?: unknown }).maxTouchPoints;
+      delete (document.documentElement as { requestFullscreen?: unknown }).requestFullscreen;
+    }
+  });
+
   test("Full screen the owner left on comes back with the next view", async () => {
     localStorage.setItem("obor.term.full", "on");
     const { target, props } = await mountView(false);

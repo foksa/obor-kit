@@ -15,7 +15,9 @@
   // The bar: the connection ("Live", "Connecting…", "Reconnecting…" with the reason the server's end message gave),
   // Fit, Keys and Full screen. Full screen (full, which the page binds: it
   // hides all but the view; each browser keeps the choice, as Fit's) gives the view the whole screen, the browser's own
-  // full screen too where the browser allows it, and refits once with Fit on; Exit full screen ends both. A lost connection connects again after a pause (1 s,
+  // full screen too where the browser allows it and keeps it with the keyboard open (not WebKit on an iPhone or iPad,
+  // which ends it when the terminal's input box takes the focus: there Full screen is the page's own, and the page added
+  // to the home screen opens with no browser bars), and refits once with Fit on; Exit full screen ends both. A lost connection connects again after a pause (1 s,
   // doubling to 10 s) with a fresh first paint, and at once when the page comes back after 5 s hidden (a phone's lock
   // drops the socket); no such agent (no_agent) waits for the agent's row to change instead. A row that says the agent
   // is stopped opens no socket: its line stands in the box's place. With web.control off the socket streams the pane
@@ -273,14 +275,24 @@
     }
   }
 
+  // keyboardEndsFullscreen is whether the browser is WebKit on iOS or iPadOS, whose element full screen ends when a text
+  // field takes the focus (WebKit's WebPage::elementDidFocus, iOS only): a tap on the terminal would leave it. No
+  // feature tells that WebKit apart from the others, so this reads the user agent: an iPhone's or an iPad's, or the
+  // desktop one ("Macintosh") iPadOS's Safari sends, on a touch screen (every browser on iOS is WebKit).
+  function keyboardEndsFullscreen(): boolean {
+    const ua = navigator.userAgent;
+    return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+  }
+
   // toggleFull turns the view's full screen on or off (the page hides all but the view: full), the browser's own full
-  // screen with it where the browser allows it (Android Chrome then hides its URL bar; the press is the gesture it
-  // asks for), and refits once to the new box while Fit is on
+  // screen with it where the browser allows it and keeps it with the keyboard open (Android Chrome then hides its URL
+  // bar; the press is the gesture it asks for; WebKit on iOS: the page's own only), and refits once to the new box while
+  // Fit is on
   async function toggleFull() {
     full = !full;
     fullSave(full);
     const doc = document as Document & { fullscreenElement?: Element | null };
-    if (full) void Promise.resolve(document.documentElement.requestFullscreen?.()).catch(() => {});
+    if (full && !keyboardEndsFullscreen()) void Promise.resolve(document.documentElement.requestFullscreen?.()).catch(() => {});
     else if (doc.fullscreenElement) void Promise.resolve(document.exitFullscreen?.()).catch(() => {});
     await tick();
     requestAnimationFrame(() => fitter.refit());
