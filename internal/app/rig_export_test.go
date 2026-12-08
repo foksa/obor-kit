@@ -188,17 +188,6 @@ func ObservedStatus(a *App, root, agent string) string {
 	return a.whereIs(p, agent).Pane.Status
 }
 
-// WatchedPane is the pane the watchdog last saw task's agent in ("": none yet, or not watched).
-func WatchedPane(a *App, root, task string) string {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	p := a.projAt(root)
-	if p == nil || p.tasks[task] == nil {
-		return ""
-	}
-	return p.tasks[task].agent.ID
-}
-
 // WorkerStartSettle is how long the worker start rule waits on a worker's pane at its shell.
 const WorkerStartSettle = workerStartSettle
 

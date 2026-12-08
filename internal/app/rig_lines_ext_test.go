@@ -521,17 +521,6 @@ func (r *loopRig) workerLaunches() []port.Launch {
 	return out
 }
 
-// dispatchFacts is how many dispatch facts the log has (a move's, any attempt).
-func (r *loopRig) dispatchFacts() int {
-	n := 0
-	for _, rec := range r.records() {
-		if rec.Kind == event.KindFact && rec.Step == event.StepDispatched {
-			n++
-		}
-	}
-	return n
-}
-
 // advance moves the fake clock on by d (0: not at all), then waits for two more passes of serve's loop (wake).
 func (r *loopRig) advance(d time.Duration) {
 	r.t.Helper()

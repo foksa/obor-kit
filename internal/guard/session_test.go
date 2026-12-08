@@ -67,17 +67,6 @@ func (f hfx) label(pane, label string) {
 	f.Herdr().Shell(pane, label, "")
 }
 
-// panes is how many pane.get requests srv got for pane so far.
-func panes(srv *herdrtest.Server, pane string) int {
-	n := 0
-	for _, r := range srv.Requests() {
-		if strings.HasPrefix(r.String(), "pane.get pane_id="+pane) {
-			n++
-		}
-	}
-	return n
-}
-
 func contains(t *testing.T, out, what string, needles ...string) {
 	t.Helper()
 	for _, n := range needles {

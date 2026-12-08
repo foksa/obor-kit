@@ -700,16 +700,6 @@ func feedItems(t *testing.T, e sseEvent) []Attention {
 	return items
 }
 
-// feedRow is name's row of an agents event's rows, or the test fails.
-func feedRow(t *testing.T, rows []AgentRow, name string) AgentRow {
-	t.Helper()
-	i := slices.IndexFunc(rows, func(r AgentRow) bool { return r.Name == name })
-	if i < 0 {
-		t.Fatalf("no row for %s in %+v", name, rows)
-	}
-	return rows[i]
-}
-
 // feedUnavailable decodes an unavailable event, the feed's with its project.
 func feedUnavailable(t *testing.T, e sseEvent) Unavailable {
 	t.Helper()

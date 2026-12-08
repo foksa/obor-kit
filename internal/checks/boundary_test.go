@@ -32,9 +32,8 @@ const (
 	view     = "view"    // the read model (internal/view): joins serve's status, git's lane table and the store
 	entry    = "entry"   // cmd/obor: wiring and flags only
 	testhelp = "test"    // test helpers
-	tool     = "tool"    // standalone programs (probes, spikes)
+	tool     = "tool"    // standalone programs (tests/ and tools/ trees)
 	kindbin  = "kind"    // a plugin kind's own binary (kinds/<name>): the bridge and its own tree only
-	legacy   = "legacy"  // to be moved or deleted (module map table); nothing outside legacy may import it
 )
 
 var layerOf = map[string]string{
@@ -62,12 +61,11 @@ var layerOf = map[string]string{
 	"internal/herdrapp/herdrapptest": testhelp,
 }
 
-// layerPrefixes give whole trees a layer: the app may grow subpackages; probes, spikes and the kit's tools are
+// layerPrefixes give whole trees a layer: the app may grow subpackages; the kit's tools and test trees are
 // standalone.
 var layerPrefixes = []struct{ prefix, layer string }{
 	{"internal/app/", core},
 	{"tests/", tool},
-	{"spikes/", tool},
 	{"tools/", tool},
 	{"kinds/", kindbin},
 }
@@ -85,7 +83,7 @@ func layer(pkg string) string {
 }
 
 // allowed: may a package of layer `from` import pkg `to` of layer `toLayer`? Adapters reach each other only through
-// core interfaces; nobody but legacy, entry and test code imports legacy. Every layer may import a bridge; a bridge
+// core interfaces. Every layer may import a bridge; a bridge
 // imports no obor package but the agents package itself. The view reads base, core
 // and the adapters (the lane table, the restart lock); only entry (and test) packages import it, so every reader of
 // project state goes through view.Build.
@@ -110,7 +108,7 @@ func allowed(fromPkg, from, toPkg, to string) bool {
 		return fromPkg == "internal/hc" || from == testhelp || strings.HasPrefix(fromPkg, "tests/")
 	}
 	switch from {
-	case entry, testhelp, legacy:
+	case entry, testhelp:
 		return true
 	case kindbin:
 		root := strings.Join(strings.SplitN(fromPkg, "/", 3)[:2], "/")
@@ -181,7 +179,6 @@ func TestBoundaryRules(t *testing.T) {
 		{"internal/config", "internal/app", false},
 		{"internal/project", "internal/herdr", false},
 		{"cmd/obor", "internal/guard", true},
-		{"tests/go/socketprobe", "internal/herdr", false},
 		{"internal/agents", "internal/config", false},
 		{"kinds/opencode", "kinds/opencode/kind", true},
 		{"kinds/opencode/kind", "internal/agents", true},
@@ -418,7 +415,7 @@ func TestNoKindLiterals(t *testing.T) {
 		rel, _ := filepath.Rel(root, path)
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
-			if rel != "." && (strings.HasPrefix(d.Name(), ".") || rel == "tests" || rel == "spikes") {
+			if rel != "." && (strings.HasPrefix(d.Name(), ".") || rel == "tests") {
 				return filepath.SkipDir
 			}
 			return nil
