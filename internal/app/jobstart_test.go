@@ -137,6 +137,17 @@ func TestFetchedResolveJobNamesReplayMismatch(t *testing.T) {
 	}
 }
 
+// A real unmerged conflict through the same path keeps today's wording.
+func TestFetchedResolveJobForUnmergedPathsHasNoMismatchWording(t *testing.T) {
+	first, again := resolveFetched(t, event.GateOut{Outcome: outConflict, Line: "CONFLICT in /scratch: a/a.go"})
+	if !strings.Contains(first, "CONFLICT in /scratch: a/a.go") || strings.Contains(first, "lost edits") {
+		t.Errorf("fetched resolve job: %s", first)
+	}
+	if again != first {
+		t.Errorf("refetch differs:\n%s\n--\n%s", again, first)
+	}
+}
+
 // reviewJob is the integrator's open job (its job_next call, under call id id).
 func reviewJob(t *testing.T, h *harness, id string) wire.JobReply {
 	t.Helper()
