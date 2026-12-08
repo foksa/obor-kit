@@ -50,7 +50,7 @@ var fakeSteps = []fakeStep{
 		name:  "submit",
 		setup: func(k *fk) cutIn { return cutIn{} },
 		call: func(k *fk, _ cutIn) (string, any, error) {
-			sha, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+			sha, _, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 			return sha, sha, err
 		},
 		end: func(k *fk, _ cutIn, out any) {
@@ -315,7 +315,7 @@ func TestSubmitDecisions(t *testing.T) {
 		late := k.laneCommit("late")
 		k.eq(k.submit(), first, "the replay returns the pinned sha")
 		k.eq(k.g.refs[submittedRefs+"T-05/1"], first, "the pin unchanged")
-		next, err := k.s.Submit(ctx, "T-05", "2", "L-01", "feature")
+		next, _, err := k.s.Submit(ctx, "T-05", "2", "L-01", "feature")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -364,7 +364,7 @@ func TestSubmitDecisions(t *testing.T) {
 			t.Parallel()
 			k := newFk(t)
 			c.state(k)
-			_, err := k.s.Submit(ctx, "T-05", "1", c.lane, "x")
+			_, _, err := k.s.Submit(ctx, "T-05", "1", c.lane, "x")
 			var ref port.Refused
 			if !errors.As(err, &ref) {
 				t.Fatalf("submit: %v; want Refused", err)

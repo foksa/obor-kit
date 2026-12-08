@@ -49,61 +49,62 @@ const (
 // staging the resolved paths.
 var rerere = []string{"-c", "rerere.enabled=true", "-c", "rerere.autoupdate=true"}
 
-// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links stay out) and pins
-// the lane's HEAD at refs/obor/submitted/<task>/<id>. A pin there is this submit's result already: it is returned,
+// Submit commits the lane's uncommitted work ("<task>: <summary>"; gitIO.Dirt, AddAll: obor's links and untracked
+// symlinks resolving outside the lane stay out, their paths returned) and pins the lane's HEAD at
+// refs/obor/submitted/<task>/<id>. A pin there is this submit's result already: it is returned,
 // nothing touched (a later worker commit stays out). A cut between the commit and the pin reads HEAD again (a residual
 // race). The commit passes --no-verify: the project's checking step is merge.check, not its commit hooks
 // (prepare-commit-msg still runs).
-func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (string, error) {
+func (s Scratch) Submit(ctx context.Context, task, id, lane, summary string) (sha string, left []string, err error) {
 	s.gitCtx = ctx
 	g := s.gio()
 	pin := submittedRefs + task + "/" + id
-	if sha, ok, err := g.Verify(s.Cfg.Root, pin); err != nil || ok {
-		return sha, err
+	if pinned, ok, err := g.Verify(s.Cfg.Root, pin); err != nil || ok {
+		return pinned, nil, err
 	}
 	dir := s.laneDir(lane)
 	if dir == "" {
-		return "", port.Refused{Line: fmt.Sprintf("FAIL no lane %s", lane)}
+		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL no lane %s", lane)}
 	}
 	branch, err := g.Branch(dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if branch == "" {
-		return "", port.Refused{Line: fmt.Sprintf("FAIL %s is not on a branch", dir)}
+		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL %s is not on a branch", dir)}
 	}
 	st, err := g.Dirt(dir)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if len(st) > 0 {
-		if err := g.AddAll(dir); err != nil {
-			return "", err
+		if left, err = g.AddAll(dir); err != nil {
+			return "", nil, err
 		}
 		if err := g.Commit(dir, submitMessage(task, summary), ""); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
 	_, target, err := s.target(g)
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	head, err := g.Rev(dir, "HEAD")
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if in, err := g.Ancestor(dir, head, target); err != nil {
-		return "", err
+		return "", nil, err
 	} else if in {
-		return "", port.Refused{Line: fmt.Sprintf("FAIL %s is already in the target", branch)}
+		return "", nil, port.Refused{Line: fmt.Sprintf("FAIL %s is already in the target", branch)}
 	}
 	if err := s.dropFlatPin(g, task); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	if err := g.UpdateRef(pin, head); err != nil {
-		return "", err
+		return "", nil, err
 	}
-	return head, nil
+	return head, left, nil
 }
 
 // submitMessage is the lane commit's message: "<task>: <summary>" and nothing else (no agent or model names

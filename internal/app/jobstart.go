@@ -202,12 +202,22 @@ func (a *App) reviewText(p *proj, mt mtask, cfg *config.Config, kit string) (str
 		spec = fmt.Sprintf("The gate merged no spec; the current one:%s\n", specText(row))
 	}
 	text := fmt.Sprintf("Review %s for obor serve (attempt %d, lane %s): %s.\n%s"+
-		"Candidate: %s, the lane merged onto the target %s, pinned at refs/obor/candidate/%s; %s\nPatch hash: %s\n"+
+		"Candidate: %s, the lane merged onto the target %s, pinned at refs/obor/candidate/%s; %s%s\nPatch hash: %s\n"+
 		"The worker's report:\n%s\n"+
 		"%s%s",
-		mt.task, mt.attempt, mt.lane, greenText(mt), spec, c.SHA, c.Target, mt.task, diffText(c, mt.input), c.Patch,
+		mt.task, mt.attempt, mt.lane, greenText(mt), spec, c.SHA, c.Target, mt.task, diffText(c, mt.input),
+		leftOutText(mt.leftOut), c.Patch,
 		mt.report, questionsText(mt.report), decisionText(mt))
 	return integratorRoles(cfg, text, kit)
+}
+
+// leftOutText is the review job's line for the untracked symlinks out of the lane's tree that the lane commit left out
+// ("" when it left none): the integrator sees why a file the worker meant to add is missing.
+func leftOutText(paths []string) string {
+	if len(paths) == 0 {
+		return ""
+	}
+	return "Left out of the lane commit (untracked symlinks pointing outside the worktree): " + strings.Join(paths, ", ") + "\n"
 }
 
 // integratorRoles is the integrator job's text with the integrator's role texts after it (one fresh session

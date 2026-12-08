@@ -464,26 +464,26 @@ func (s *FakeWorkflow) waitOn(ctx context.Context, ch chan struct{}) error {
 // Submit commits the lane's changes ("<task>: <summary>") and pins its head under id; a pin id has is returned as it
 // is. A lane with nothing beyond its fork point is refused, as checks.Scratch refuses a branch already in the target.
 // An unknown lane's sha is "submitted".
-func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary string) (string, error) {
+func (s *FakeWorkflow) Submit(ctx context.Context, task, id, lane, summary string) (string, []string, error) {
 	s.Submits.Add(1)
 	if err := s.failing(ctx, "Submit"); err != nil {
-		return "", err
+		return "", nil, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.subjects = append(s.subjects, task+": "+summary)
 	pin := "submitted/" + task + "/" + id
 	if sha, ok := s.pins[pin]; ok {
-		return sha, nil
+		return sha, nil, nil
 	}
 	sha := "submitted"
 	if l := s.lanes[lane]; l != nil {
 		if sha = s.commit(l, task); sha == l.base {
-			return "", port.Refused{Line: "FAIL " + l.branch + " is already in the target"}
+			return "", nil, port.Refused{Line: "FAIL " + l.branch + " is already in the target"}
 		}
 	}
 	s.pins[pin] = sha
-	return sha, nil
+	return sha, nil, nil
 }
 
 // Gate merges in.Input onto the target (a resolved input is taken as committed) and pins the candidate, unless

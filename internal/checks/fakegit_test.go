@@ -364,7 +364,7 @@ func (f *fakeGit) Refs(prefix string) ([]string, error) {
 	return out, nil
 }
 
-func (f *fakeGit) AddAll(dir string) error { return f.call("AddAll", dir) }
+func (f *fakeGit) AddAll(dir string) ([]string, error) { return nil, f.call("AddAll", dir) }
 
 func (f *fakeGit) Commit(dir, msg, d string) error {
 	if err := f.call("Commit", dir, msg, d); err != nil {
@@ -576,7 +576,7 @@ func (k *fk) laneCommit(msg string) string { return k.g.commitOn(k.lane, msg, 50
 
 func (k *fk) submit() string {
 	k.t.Helper()
-	sha, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
+	sha, _, err := k.s.Submit(ctx, "T-05", "1", "L-01", "feature")
 	if err != nil {
 		k.t.Fatalf("submit: %v", err)
 	}

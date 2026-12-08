@@ -25,10 +25,11 @@ const InlineDiff = 15 << 10
 // An outcome is final for its step; an error is "not decided": the step runs again (App.do's failure rule).
 type Scratch interface {
 	// Submit commits the lane's uncommitted work (a leftover done file never) and pins its HEAD at
-	// refs/obor/submitted/<task>/<id>: that sha, the gate's input. id is the submit step's identity (submitID): a pin
-	// it already has is returned as it is. A final refusal (no lane dir, not on a branch, already in the target) is a
-	// Refused error.
-	Submit(ctx context.Context, task, id, lane, summary string) (sha string, err error)
+	// refs/obor/submitted/<task>/<id>: that sha, the gate's input. left is the untracked symlinks whose target resolves
+	// outside the lane, which the commit leaves out (obor's own links stay unnamed). id is the submit step's identity
+	// (submitID): a pin it already has is returned as it is. A final refusal (no lane dir, not on a branch, already in
+	// the target) is a Refused error.
+	Submit(ctx context.Context, task, id, lane, summary string) (sha string, left []string, err error)
 	// Gate resets serve's worktree, merges or takes in.Input there, compiles it (commands.compile), commits and pins
 	// the candidate (the gate runs no test there).
 	Gate(ctx context.Context, in GateInput) (GateOutcome, error)
