@@ -19,6 +19,23 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   dive write obor's probe dir without a prompt per file (needs the owner's OK: agent settings).
 
 ## Owner decisions pending
+## Cleanup candidates (owner 12-08: "keep all for now")
+From `docs/research/cleanup-verdict.md` section 2 (who uses each, what removing deletes, fable's recommendation). Revisit
+with the owner; nothing is removed until he says so.
+- B1 `merge.workflow` key (one legal value, no user; ~25 lines). B2 per-kind `job_note` key (validate already points to
+  AGENTS.md; ~15). B3 `gemini_advisor` role + `hydrogen` model (last 11-25 / 12-05). B9 integration verbs
+  `agents.roles.<r>.verbs` (no user; ~300). Fable: remove, one config task.
+- B4 pi kind (obor-kit only, no role, 2 sessions 11-28; ~4.8k lines). Fable: remove.
+- B5 `obor answer` (no CLI use; ~1.1k lines). B6 `obor drive`/`land`/`tell-lead` (one drive, 11-03; reverses the
+  owner's 11-05 "stays for good"; ~1.8k with tests). Fable: remove, one after the other.
+- B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `GET /api/v1/meta`, `/attention` (no
+  caller; ~200). Fable: remove, one page-and-routes task.
+- B10 the Docs page in obor web (~3.9k; use unknown). Fable: keep unless the owner does not open it.
+- B11 the nightly's `check_budget` time caps (flagged in half the nightlies, never acted on). Fable: keep the
+  `git_procs` gate, reset or drop the `full_s` caps.
+- A4 (held with them): the installer's legacy `~/.obor/kit` directory branch and the shim's `obor-kind-*` skips; first
+  delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
+
 ## Later candidates
 - (lead 12-08) agy 1.5.26 at its own permission dialog ("Allow creation of this file? … outside workspace") read as
   `done`: serve told the lead the deep dive finished while it waited. Same family as agy's dialog read as `working`
