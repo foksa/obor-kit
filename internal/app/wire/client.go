@@ -126,7 +126,7 @@ func Notify(ctx context.Context, path string, r Req) error {
 	return err
 }
 
-// Register sends a hook's one-dial request r (the inbox registration, InboxReq; the question, QuestionReq) to the app
+// Register sends a hook's one-dial request r (the inbox registration, InboxReq) to the app
 // listening at path: one dial, never retried, under its method's deadline (the table's Inbox, 1 s; OBOR_CALL_DEADLINE or a test's WaitsKey when set) or ctx's, the earlier,
 // so a stale socket or a silent serve costs the hook at most that before its own requests, whose deadlines and retries
 // are their own. Its error: the app's refusal or the transport's.
@@ -157,7 +157,7 @@ const (
 	turnDeadline        = 8 * time.Second  // a hook's turn and SessionStart (session) calls
 	stopFailureDeadline = 5 * time.Second  // the StopFailure hook's stopped call
 	leadLinesDeadline   = 3 * time.Second  // the lead's lead_lines and owner_typed calls
-	inboxDeadline       = 1 * time.Second  // a hook's inbox registration and question (Register): one attempt, never retried
+	inboxDeadline       = 1 * time.Second  // a hook's inbox registration (Register): one attempt, never retried
 	pruneDeadline       = 90 * time.Second // obor prune: one git call per branch, over a thousand the first time
 	driveDeadline       = 75 * time.Second // obor drive: serve answers once the new drive's lane is prepared (its wait: a minute)
 )
@@ -215,7 +215,7 @@ func (w Waits) deadline(method string) time.Duration {
 		return w.StopFailure
 	case MethodLeadLines, MethodOwnerTyped:
 		return w.LeadLines
-	case MethodInbox, MethodQuestion:
+	case MethodInbox:
 		return w.Inbox
 	case MethodPrune:
 		return w.Prune

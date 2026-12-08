@@ -52,7 +52,6 @@ func (a *App) Status() wire.Status {
 				as.Waits = &wire.WaitStatus{Why: why, Since: since.Unix()}
 			}
 			if agent, ok := p.reg.WhoIs(o.pane); ok {
-				as.Question = a.questionOf(agent, o)
 				if s, ok := p.session(agent); ok {
 					as.SetSession(s)
 				}

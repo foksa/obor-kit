@@ -7,10 +7,6 @@
       {
         "matcher": "Bash|Edit|Write|NotebookEdit",
         "hooks": [{ "type": "command", "command": "OBOR_NO_SELF_HOST=1 bash \"${CLAUDE_PLUGIN_ROOT}/bin/obor\" hook pre-tool-use", "timeout": 10 }]
-      },
-      {
-        "matcher": "AskUserQuestion",
-        "hooks": [{ "type": "command", "command": "OBOR_NO_SELF_HOST=1 bash \"${CLAUDE_PLUGIN_ROOT}/bin/obor\" hook question", "timeout": 5 }]
       }
     ],
     "Stop": [

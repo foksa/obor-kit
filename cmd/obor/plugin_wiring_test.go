@@ -171,14 +171,12 @@ func TestHooksJSONWiring(t *testing.T) {
 	var h hooksFile
 	readJSON(t, filepath.Join(root, "hooks/hooks.json"), &h)
 	const prefix = `OBOR_NO_SELF_HOST=1 bash "${CLAUDE_PLUGIN_ROOT}/bin/obor" hook `
-	// Each event's entries in order (PreToolUse: the guard's group, then the question hook's own group, its own hook
-	// name: the guard would run its edit rule on a tool it does not know).
+	// Each event's entries in order.
 	want := []struct {
 		event, hook, matcher string
 		timeout              int
 	}{
 		{"PreToolUse", "pre-tool-use", "Bash|Edit|Write|NotebookEdit", 10},
-		{"PreToolUse", "question", "AskUserQuestion", 5},
 		{"SessionStart", "session-start", "", 10},
 		{"Stop", "stop", "", 15},
 		{"StopFailure", "stop-failure", "", 15},

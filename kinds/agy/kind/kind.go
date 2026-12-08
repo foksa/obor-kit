@@ -123,9 +123,6 @@ func handle(call string, req []byte, models func() ([]byte, error), store bool, 
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
-	case "question":
-		q, ok := Question(in.Rows)
-		reply = map[string]any{"ok": ok, "question": q}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -151,9 +148,8 @@ const NotReadyPattern = `Using\s+"[^"]*"\s+instead|is\s+not\s+recognized\s+as\s+
 // send-message); a session with no record has its prompts typed. MCP: the project's committed MCPFile, which obor
 // setup agents writes and obor setup mcp checks. JobNote: the extension, not a sandbox, enforces the role text's
 // denials. Dialog: a digit answers its permission and question dialogs; text with Enter picks the selected choice, not
-// its write-in, whose row opens a text box by its digit; and its trust dialog is unnumbered
-// (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows (Dialog);
-// question_call: a question dialog read whole (Question).
+// its write-in, whose row opens a text box by its digit (keyed); and its trust dialog is unnumbered
+// (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -161,7 +157,7 @@ func describe() map[string]any {
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "unknown", "inbox": true, "hook_answers": true,
 			"resume": true, "model_arg": true, "app": "antigravity",
 			"dialog": map[string]any{"permission": map[string]any{"digits": true},
-				"question": map[string]any{"digits": true}}},
+				"question": map[string]any{"digits": true, "keyed": true}}},
 		"efforts_call": true,
 		"role_args":    true,
 		"env":          []string{"HOME"},
@@ -179,7 +175,6 @@ func describe() map[string]any {
 		"project_config": ProjectConfig,
 		"job_note":       JobNote,
 		"dialog_call":    true,
-		"question_call":  true,
 	}
 }
 

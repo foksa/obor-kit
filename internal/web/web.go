@@ -24,7 +24,6 @@
 package web
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"embed"
@@ -380,9 +379,8 @@ type LaneDot struct {
 
 // Waiting is an agent waiting for the owner's input: its name, its role (a lane's worker: "worker", with its lane),
 // whether its pane is blocked at a prompt, since when its wait began (epoch seconds; 0: unknown), its note (what it
-// waits for, shown as text; "": none): at a prompt, the first text of the question serve holds for it while proven
-// (wire.AgentStatus.Question), else its pane's note (wire.AgentStatus.Note, as the terminal says), and, when serve's
-// status says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. At is what a
+// waits for, shown as text; "": none): at a prompt, its pane's note (as the terminal says), and, when serve's status
+// says it waits on the owner rather than at a dialog, that wait (waitOwner), since when and why. At is what a
 // blocked agent waits at (waitingAt; "": not blocked). An agent that is both blocked and waiting on the owner is one
 // entry.
 type Waiting struct {
@@ -401,9 +399,9 @@ type Waiting struct {
 }
 
 // waitingOf is v's agents that wait on the owner at now (epoch seconds): the lead, the role agents, then each lane's
-// worker. An agent whose pane is blocked at a prompt is listed with its blocked flag, pane's since and note (the held
-// question's words over the pane's: heldWords); one serve's status says waits on the owner is listed with its wait's
-// since and why; an agent that is both is listed once, both on the entry.
+// worker. An agent whose pane is blocked at a prompt is listed with its blocked flag, pane's since and note; one serve's
+// status says waits on the owner is listed with its wait's since and why; an agent that is both is listed once, both
+// on the entry.
 func waitingOf(v view.Project, now int64) []Waiting {
 	out := []Waiting{}
 	since := func(age int64) int64 { return now - age }
@@ -415,7 +413,7 @@ func waitingOf(v view.Project, now int64) []Waiting {
 		}
 		w := Waiting{Agent: agent, Role: role, Lane: lane}
 		if blocked {
-			w.Blocked, w.Since, w.Note, w.At = true, since(age), cmp.Or(heldWords(v, agent), note), waitingAt(v, agent, note)
+			w.Blocked, w.Since, w.Note, w.At = true, since(age), note, waitingAt(note)
 		}
 		if waits != "" {
 			if !blocked {
@@ -437,41 +435,16 @@ func waitingOf(v view.Project, now int64) []Waiting {
 	return out
 }
 
-// What a blocked agent waits at (Waiting.At): a question serve holds for it, a permission or trust dialog, any other
-// dialog.
-const (
-	atQuestion   = "question"
-	atPermission = agents.DialogPermission
-	atTrust      = agents.DialogTrust
-	atDialog     = "dialog"
-)
+// atDialog is what a blocked agent waits at (Waiting.At) when its pane's note names no dialog type.
+const atDialog = "dialog"
 
-// waitingAt is what blocked agent waits at, from what serve's status already holds (no screen read): question while
-// its status entry carries a question (serve sends one only while the record is proven), else the type its pane's note
-// names when that is a permission or a trust dialog (agents.DialogOf; a note's "question" without a held question is
-// not proof of one), else dialog.
-func waitingAt(v view.Project, agent, note string) string {
-	for _, a := range v.Agents {
-		if a.Name == agent && a.Question != nil {
-			return atQuestion
-		}
-	}
-	switch d := agents.DialogOf(note); d {
-	case atPermission, atTrust:
+// waitingAt is what a blocked agent waits at, from what serve's status already holds (no screen read): the dialog type
+// its pane's note names (agents.DialogOf: a question, a permission or a trust dialog), else dialog.
+func waitingAt(note string) string {
+	if d := agents.DialogOf(note); d != "" {
 		return d
 	}
 	return atDialog
-}
-
-// heldWords is the first question's text of the question serve's status carries for agent, which it does only while the
-// record is proven ("": none).
-func heldWords(v view.Project, agent string) string {
-	for _, a := range v.Agents {
-		if a.Name == agent && a.Question != nil {
-			return a.Question.FirstText()
-		}
-	}
-	return ""
 }
 
 // fleetEvents is how many of each project's newest events /api/projects carries.

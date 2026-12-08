@@ -14,9 +14,9 @@ import (
 // answerCmd is `obor answer <agent> <key>… [--text "<t>"]`, the owner's: a request to obor serve (wire.MethodAnswer,
 // source cli) that answers the dialog the agent waits at: serve reads its pane once and, only when the agent is
 // blocked at that read, sends the keys in order, then the text with Enter (a question's free-text choice; never a
-// permission dialog, never to a lane worker). A text with no key before it goes only to a kind with no question
-// reader: at a kind that reads its question dialog such as Claude, the owner types the answer in the agent's terminal
-// instead (the web Terminal or the terminal app). Agents may not run it (the guard denies it). Serve's reply (ANSWERED
+// permission dialog, never to a lane worker). A text with no key before it goes only to a kind whose question takes it
+// without a key: at a kind whose free-text choice needs its key first such as Claude, the owner types the answer in the
+// agent's terminal instead (the web Terminal or the terminal app). Agents may not run it (the guard denies it). Serve's reply (ANSWERED
 // <agent> (<keys>)), or FAIL with its refusal's prose (the agent at no dialog, a key outside the set, a text the dialog
 // takes none of, …) or serve down (exit 1).
 func answerCmd(args []string) int {

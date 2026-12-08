@@ -677,7 +677,10 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   `merge.check` on the moved merge instead, as a lane test runs it (the lane env, one retest of a red's failing tests):
   a moved candidate never lands with nothing run.
 - **Watchdogs:** a stalled or blocked worker and a pane that exits are serve's facts (`needs-you`), recorded and
-  notified by the merge loop (`docs/state-model.md` "Timers").
+  notified by the merge loop (`docs/state-model.md` "Timers"). A blocked agent's needs-you and the owner's toast are
+  worded from the dialog's type (the pane's note's, else the kind's dialog rule on its screen): at a question "waiting
+  at a question: answer it in its terminal" (obor reads none of the question's text), at any other the pane's note and
+  its screen's last lines.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
 
 ## Wrong-tab guard (2026-10-08 — user request via the axis-alies lead)

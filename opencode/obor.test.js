@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import net from "node:net";
-import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot, questionEvent } from "./obor.js";
+import { toClaudeEvents, toolEvents, hasRow, connectedServers, patchPaths, claudeError, errorDetails, tokensPath, modelRef, modelSwitch, promptContext, stopBlock, inboxPath, inboxLines, bindInbox, kitRoot } from "./obor.js";
 
 const cwd = "/w/lane";
 const ev = (tool_name, tool_input) => ({ hook_event_name: "PreToolUse", session_id: "s1", cwd, agent_kind: "opencode", tool_name, tool_input });
@@ -228,7 +228,6 @@ case "${mode}:$2" in
   answer:user-prompt-submit) echo '{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"obor: the lead has lines"}}' ;;
   block:stop) case "$event" in *'"stop_hook_active":true'*) ;; *) echo '{"decision":"block","reason":"obor (worker L-01): not done yet"}' ;; esac ;;
   fail:user-prompt-submit) echo "obor: the stub failed" >&2; exit 1 ;;
-  fail:question) echo "obor: the stub failed" >&2; exit 1 ;;
   exit1:pre-tool-use) echo "obor: the stub crashed" >&2; exit 1 ;;
   panic:pre-tool-use) echo "obor: recovered panic: boom" >&2 ;;
   kill:pre-tool-use) kill -9 $$ ;;
@@ -323,7 +322,7 @@ esac
 test("the default export is the 2.x entry only", async (t) => {
   const { mod } = await stubPlugin(t);
   assert.deepEqual(Object.keys(mod.default).sort(), ["id", "setup"]);
-  assert.deepEqual(Object.keys(mod).sort(), ["bindInbox", "claudeError", "connectedServers", "default", "errorDetails", "hasRow", "inboxLines", "inboxPath", "kitRoot", "modelRef", "modelSwitch", "patchPaths", "promptContext", "questionEvent", "sessionHooks", "stopBlock", "toClaudeEvents", "tokensPath", "toolEvents"]);
+  assert.deepEqual(Object.keys(mod).sort(), ["bindInbox", "claudeError", "connectedServers", "default", "errorDetails", "hasRow", "inboxLines", "inboxPath", "kitRoot", "modelRef", "modelSwitch", "patchPaths", "promptContext", "sessionHooks", "stopBlock", "toClaudeEvents", "tokensPath", "toolEvents"]);
 });
 
 test("setup: the guard, the context, the prompt and the session events through its tool, session and event hooks", async (t) => {
@@ -384,8 +383,7 @@ test("guard: execute, the tools with no guard rule and an MCP server's inner id 
     { name: "probe-b", status: { status: "connected" } },
   ];
   const { hooked, calls } = await stubPlugin(t, { tools, mcp });
-  // question runs no guard either, only the question hook (the question tests).
-  for (const tool of ["execute", "read", "glob", "skill", "webfetch", "websearch", "subagent", "obor_job_next", "probe-b_echo", "opencode_list_mcp_resources", "opencode_session_rename"]) {
+  for (const tool of ["execute", "read", "glob", "skill", "question", "webfetch", "websearch", "subagent", "obor_job_next", "probe-b_echo", "opencode_list_mcp_resources", "opencode_session_rename"]) {
     await hooked["tool:execute.before"]({ tool, sessionID: "s1", input: {} });
   }
   assert.deepEqual(calls(), []);
@@ -458,62 +456,6 @@ test("guard: the guard's answer to an unguarded call reaches opencode as a throw
   const { hooked, calls, event } = await stubPlugin(t, { mode: "deny" });
   await assert.rejects(hooked["tool:execute.before"]({ tool: "nosuchtool", sessionID: "s1", input: {} }), /^Error: obor: denied by the stub$/);
   assert.deepEqual(calls().map((l) => event(l).tool_name), ["unguarded"]);
-});
-
-// The question call execute.before saw in the live probe (tests/conformance/testdata/question): two questions, the
-// second multiple.
-const probedQuestion = JSON.parse(fs.readFileSync(new URL("../tests/conformance/testdata/question/opencode-keys-execute-before.jsonl", import.meta.url), "utf8").trim().split("\n")[0]);
-
-test("question: a root session's question call posts it through obor hook question as Claude's AskUserQuestion; no guard event", async (t) => {
-  const { hooked, calls, event, names, dir, token } = await stubPlugin(t);
-  assert.equal(probedQuestion.tool, "question", "precondition: the capture is a question call");
-  const sid = probedQuestion.sessionID;
-  await hooked["tool:execute.before"](probedQuestion);
-  assert.deepEqual(names(), ["question"]);
-  const option = (label) => ({ label, description: label });
-  assert.deepEqual(event(calls()[0]), {
-    hook_event_name: "PreToolUse",
-    session_id: sid,
-    transcript_path: token(sid),
-    cwd: dir,
-    agent_kind: "opencode",
-    tool_name: "AskUserQuestion",
-    tool_use_id: "call_c6733c86096d4e618f9abff3",
-    tool_input: {
-      questions: [
-        { header: "Colour", question: "Which colour do you prefer?", options: ["Red", "Green", "Blue"].map(option), multiSelect: false },
-        { header: "Fruits", question: "Which fruits do you like?", options: ["Apple", "Banana", "Cherry"].map(option), multiSelect: true },
-      ],
-    },
-  });
-});
-
-test("question: a question with custom answers off keeps custom false; one with custom on or absent carries none", () => {
-  const qs = probedQuestion.input.questions;
-  const call = { ...probedQuestion, input: { questions: [{ ...qs[0], custom: false }, { ...qs[1], custom: true }] } };
-  const got = questionEvent(call, "/w", () => "").event.tool_input.questions;
-  assert.equal(got[0].custom, false);
-  assert.ok(!("custom" in got[1]), JSON.stringify(got[1]));
-  assert.ok(!("custom" in questionEvent(probedQuestion, "/w", () => "").event.tool_input.questions[0]));
-});
-
-test("question: a child session's question call runs no hook", async (t) => {
-  const { hooked, names } = await stubPlugin(t, { parents: { c1: "s1" } });
-  await hooked["tool:execute.before"]({ ...probedQuestion, sessionID: "c1" });
-  assert.deepEqual(names(), []);
-  await hooked["tool:execute.before"]({ ...probedQuestion, sessionID: "s1" });
-  assert.deepEqual(names(), ["question"], "precondition: the root session's question runs it");
-});
-
-test("question: the call never throws: a failing hook, a hanging one (cut at its 2 s bound) and no obor binary", async (t) => {
-  for (const opts of [{ mode: "fail" }, { mode: "hang" }, { noBin: true }]) {
-    const { hooked, names } = await stubPlugin(t, opts);
-    const began = Date.now();
-    await hooked["tool:execute.before"](probedQuestion); // a throw here would reject the tool call
-    const took = Date.now() - began;
-    assert.ok(took < 10000, `${JSON.stringify(opts)}: took ${took} ms, want the question's bound, not the hooks' 15 s`);
-    assert.deepEqual(names(), opts.noBin ? [] : ["question"], `${JSON.stringify(opts)}: the hook ran`);
-  }
 });
 
 test("session-start: context appended on every context call, obor run once per session, with its id and token file", async (t) => {

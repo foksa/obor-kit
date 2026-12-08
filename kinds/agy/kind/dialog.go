@@ -1,6 +1,7 @@
 package kind
 
 import (
+	"strconv"
 	"strings"
 
 	"obor/internal/agents"
@@ -20,8 +21,8 @@ const dialogRows = 14
 //     until selected);
 //   - trust (agy-herdr-trust.txt): the hint `↑/↓ Navigate · enter Confirm` and the choice `Yes, I trust this folder`.
 //
-// Any other question frame its reader reads whole (Question: `→ Next` and `space Toggle` lists, the write-in's open box)
-// is a question too, with no free-text choice (its write-in takes no typed text until selected). ok false for any other
+// Any other question frame read whole (questionFrame: `→ Next` and `space Toggle` lists, the write-in's open box) is a
+// question too, with no free-text choice (its write-in takes no typed text until selected). ok false for any other
 // bottom: the input box, a shell.
 func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	bottom := agents.BottomRows(rows, dialogRows)
@@ -42,10 +43,67 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 			return agents.ScreenDialog{Type: agents.DialogTrust}, true
 		}
 	}
-	if _, ok := Question(rows); ok {
+	if questionFrame(rows) {
 		return agents.ScreenDialog{Type: agents.DialogQuestion}, true
 	}
 	return agents.ScreenDialog{}, false
+}
+
+// questionFrame: the rows show agy's question dialog (ask_question), read whole
+// (tests/conformance/testdata/question/agy-*, web/src/lib/testdata/dialogs/agy-herdr-question.txt): its hint (one of
+// the last two rows that are not blank: agy draws its `esc to cancel` and mode row below it), above it its title row
+// `Question 1/2: Which colour do you prefer?`, and between them a numbered row (`> 1. Red`, `2. [x] Apple`) before any
+// `Your answer:` row. The hint is `↑/↓ Navigate · … esc Skip` (a choice list: `→ Next`, `← Back`, `space Toggle`,
+// `enter Select`, `enter Submit` or `enter Submit All` among its keys) or the free row's text box open (boxHint).
+func questionFrame(rows []string) bool {
+	hint := -1
+	for i, seen := len(rows)-1, 0; i >= 0 && seen < 2; i-- {
+		if t := strings.TrimSpace(rows[i]); t != "" {
+			seen++
+			if (strings.HasPrefix(t, "↑/↓ Navigate · ") && strings.HasSuffix(t, "esc Skip")) || boxHint(t) {
+				hint = i
+				break
+			}
+		}
+	}
+	top := -1
+	for i := hint - 1; i >= 0 && top < 0; i-- {
+		if titleRow(rows[i]) {
+			top = i
+		}
+	}
+	if hint < 0 || top < 0 {
+		return false
+	}
+	for _, r := range rows[top+1 : hint] {
+		t := strings.TrimSpace(r)
+		if t == "Your answer:" {
+			return false
+		}
+		if _, ok := agents.ParseChoice(r, ">"); ok && t != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// titleRow is the question's title row `Question 1/2: <text>`: a step 1 or more, of steps no fewer.
+func titleRow(r string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(r), "Question ")
+	if !ok {
+		return false
+	}
+	count, _, ok := strings.Cut(rest, ": ")
+	a, b, ok2 := strings.Cut(count, "/")
+	i, err1 := strconv.Atoi(a)
+	n, err2 := strconv.Atoi(b)
+	return ok && ok2 && err1 == nil && err2 == nil && i >= 1 && n >= i
+}
+
+// boxHint is the hint of the free row's open text box: `enter Submit · esc Back`, or in a multi-select `enter Submit
+// All · esc Back` (its Enter submits the whole dialog).
+func boxHint(t string) bool {
+	return t == "enter Submit · esc Back" || t == "enter Submit All · esc Back"
 }
 
 // anyRow: some row of rows is one ok says.

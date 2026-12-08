@@ -25,9 +25,6 @@ import (
 //	PreToolUse call_mcp_tool / list_resources / read_resource
 //	                                   → pre-tool-use, mcp (args.ServerName → mcp_server)
 //	PreToolUse, a tool that only reads → no opinion ({"decision":"ask"}), obor not run
-//	PreToolUse ask_question            → question, AskUserQuestion (toolCall.id → tool_use_id; args.questions[]:
-//	                                     its string options → {label}, is_multi_select → multiSelect), under
-//	                                     QuestionTimeout; the answer is ask whatever the run did (the dialog shows)
 //	PreToolUse, a tool obor cannot guard, or one with no row
 //	                                   → pre-tool-use, unguarded (the tool's name → tool; the row's reason, or
 //	                                     "obor has no rule for agy tool <X>: update obor" → why)
@@ -76,18 +73,16 @@ func HooksEntry() map[string]any {
 type toolRule int
 
 const (
-	unknownTool  toolRule = iota // no row: obor hook pre-tool-use decides it as unguarded, naming the tool
-	guardTool                    // obor hook pre-tool-use decides (toClaude maps it)
-	passTool                     // no opinion: agy's own check decides
-	questionTool                 // obor hook question posts the question, then no opinion (ask) whatever it did
-	denyTool                     // obor cannot guard what it runs: obor hook pre-tool-use decides it as unguarded
+	unknownTool toolRule = iota // no row: obor hook pre-tool-use decides it as unguarded, naming the tool
+	guardTool                   // obor hook pre-tool-use decides (toClaude maps it)
+	passTool                    // no opinion: agy's own check decides
+	denyTool                    // obor cannot guard what it runs: obor hook pre-tool-use decides it as unguarded
 )
 
 // tools is the transport's table of agy's tools (19 rows: agy 1.5.17 offers the 17 of docs/research/agy-probes.md P13
 // and update_steps, its own step checklist, and a workflow agent adds finish): the ones obor's guard checks (a command,
-// a write, an MCP call) go to the guard; the ones that only read, talk, define or list subagents, record the agent's own
-// plan, or set a timer's prompt are no opinion; the question tool (ask_question) posts its question to obor first
-// (obor hook question) and is no opinion too; a workflow script (run_workflow, swarm), whose Python runs with no hook
+// a write, an MCP call) go to the guard; the ones that only read, talk, ask the user (ask_question: its dialog shows),
+// define or list subagents, record the agent's own plan, or set a timer's prompt are no opinion; a workflow script (run_workflow, swarm), whose Python runs with no hook
 // at all, and a subagent (invoke_subagent), whose conversation fires these hooks with the agent's workspace and
 // environment and nothing naming its parent (P13), so obor would record it as the agent's session
 // (docs/agents/kind-protocol.md "Hook transport": a child is never recorded), go to the guard as unguarded with their
@@ -97,7 +92,7 @@ var tools = map[string]toolRule{
 	"run_command": guardTool, "write_file": guardTool, "edit_file": guardTool,
 	"call_mcp_tool": guardTool, "list_resources": guardTool, "read_resource": guardTool,
 	"read_file": passTool, "search_web": passTool,
-	"ask_question": questionTool, "manage_task": passTool, "manage_subagents": passTool, "define_subagent": passTool,
+	"ask_question": passTool, "manage_task": passTool, "manage_subagents": passTool, "define_subagent": passTool,
 	"update_steps": passTool, "schedule": passTool, "send_message": passTool, "finish": passTool,
 	"run_workflow": denyTool, "swarm": denyTool, "invoke_subagent": denyTool,
 }
@@ -185,12 +180,6 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 	if ev.Event == "PreToolUse" && tools[ev.ToolCall.Name] == passTool {
 		return answer(ask)
 	}
-	if ev.Event == "PreToolUse" && tools[ev.ToolCall.Name] == questionTool {
-		if claude, ok := questionEvent(in, ev); ok {
-			runBounded(run, "question", claude, QuestionTimeout)
-		}
-		return answer(ask)
-	}
 	name, claude := toClaude(ev)
 	if name == "" {
 		return answer(noOpinion)
@@ -208,62 +197,6 @@ func Hook(in []byte, dir string, run Runner, inProject func(string) bool, stderr
 		return answer(noOpinion)
 	}
 	return answer(fromClaude(name, out))
-}
-
-// QuestionTimeout bounds obor hook question in the transport: the dialog waits for the hook's answer, and the hook's
-// one post to serve takes 1 s at most (cmd/obor), so a run past this is abandoned and the answer is ask all the same.
-var QuestionTimeout = 2 * time.Second
-
-// questionEvent is ask_question's event in as the Claude Code event obor hook question reads (Claude's
-// AskUserQuestion: toolCall.id → tool_use_id; args.questions[] each with its text, its string options as {label} and
-// is_multi_select as multiSelect), ev its parse. ok false: a subagent's conversation (rootConversationId names
-// another), or args whose questions do not parse (an agy update: the question is not posted, the dialog shows).
-func questionEvent(in []byte, ev agyEvent) (event []byte, ok bool) {
-	var call struct {
-		Root     string `json:"rootConversationId"`
-		ToolCall struct {
-			ID   string `json:"id"`
-			Args struct {
-				Questions []struct {
-					Question string   `json:"question"`
-					Options  []string `json:"options"`
-					Multi    bool     `json:"is_multi_select"`
-				} `json:"questions"`
-			} `json:"args"`
-		} `json:"toolCall"`
-	}
-	if json.Unmarshal(in, &call) != nil || call.Root != "" && call.Root != ev.ConversationID {
-		return nil, false
-	}
-	questions := []any{}
-	for _, q := range call.ToolCall.Args.Questions {
-		options := []any{}
-		for _, o := range q.Options {
-			options = append(options, map[string]any{"label": o})
-		}
-		questions = append(questions, map[string]any{"question": q.Question, "options": options, "multiSelect": q.Multi})
-	}
-	claude := map[string]any{"hook_event_name": "PreToolUse", "session_id": ev.ConversationID,
-		"transcript_path": ev.TranscriptPath, "cwd": ev.Cwd, "agent_kind": Name, "tool_name": "AskUserQuestion",
-		"tool_use_id": call.ToolCall.ID, "tool_input": map[string]any{"questions": questions}}
-	event, _ = json.Marshal(claude)
-	return event, true
-}
-
-// runBounded runs obor hook name on event through run, waiting at most d: a run still going after it is left behind
-// (the transport's process ends with its answer). Its outcome is not read: the caller answers the same either way.
-func runBounded(run Runner, name string, event []byte, d time.Duration) {
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_, _, _, _ = run(name, event)
-	}()
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-done:
-	case <-t.C:
-	}
 }
 
 // toClaude is ev as the Claude Code event obor hook name reads, agent_kind naming this kind (session-start records the

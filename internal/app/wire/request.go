@@ -534,7 +534,7 @@ func (InterruptReq) Method() string { return MethodInterrupt }
 // read; it records fact owner.answer (the keys and the text's length, never the text). Reply: ANSWERED <agent>
 // (<keys>). A refusal carries its code (Refusal: AnswerBadKey, AnswerNotBlocked, AnswerNoText, Disabled, PromptWorker,
 // PromptNoAgent, PromptStopped, PromptNotIdentified, PromptServeDown); nothing was sent. A text with no key before it
-// goes only to a kind with no question reader (BareText).
+// goes only to a kind whose question takes it without a key (BareText).
 type AnswerReq struct {
 	Envelope
 	Keys   []string `json:"keys,omitempty"`

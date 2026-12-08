@@ -136,3 +136,24 @@ func TestDialogTabbedQuestion(t *testing.T) {
 		}
 	}
 }
+
+// captures are the question probes' screens, from this package's directory.
+var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "question")
+
+// Dialog on the question probe's frames read whole from their tab row (questionFrame): each multi-select tab is a
+// question with no free-text choice (text with Enter there is not one answer), the first tab keeps its free choice 4.
+func TestDialogQuestionFrames(t *testing.T) {
+	k := claude(t)
+	for name, want := range map[string]agents.ScreenDialog{
+		"claude-keys-0-open.txt":  {Type: agents.DialogQuestion, Free: 4},
+		"claude-keys-1-2.txt":     {Type: agents.DialogQuestion},
+		"claude-keys-3-3.txt":     {Type: agents.DialogQuestion},
+		"claude-keys-4-text.txt":  {Type: agents.DialogQuestion},
+		"claude-keys-5-down.txt":  {Type: agents.DialogQuestion},
+		"claude-keys-6-enter.txt": {Type: agents.DialogQuestion},
+	} {
+		if got := agents.DialogOnScreen(k, read(t, filepath.Join(captures, name))); got != want {
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
+		}
+	}
+}

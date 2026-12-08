@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/app/event"
 	"obor/internal/app/review"
 	"obor/internal/app/wire"
@@ -242,13 +243,20 @@ func noteIn(note string) string {
 	return ": " + note
 }
 
+// AtQuestion is how a blocked agent's needs-you and the owner's toast word a question dialog: obor reads none of the
+// question's text, and a person answers it in the agent's terminal.
+const AtQuestion = "waiting at a question: answer it in its terminal"
+
 // NeedsText is a needs-you fact's text for the lead's line, the owner's toast and the view (obor status, the web):
-// its reason (a blocked pane's note after it, in parentheses), then a blocked pane's question and where a person
-// answers it.
+// its reason (a blocked pane's note after it, in parentheses), then at a question dialog AtQuestion, at any other a
+// blocked pane's screen lines and where a person answers it.
 func NeedsText(d event.FactData) string {
 	text := oneLine(d.Reason)
 	if n := oneLine(d.PaneNote); n != "" {
 		text += " (" + n + ")"
+	}
+	if d.Dialog == agents.DialogQuestion {
+		return text + ": " + AtQuestion
 	}
 	if d.Question == "" {
 		return text

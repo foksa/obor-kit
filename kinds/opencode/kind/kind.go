@@ -131,9 +131,6 @@ func Handle(call string, req []byte) ([]byte, error) {
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
-	case "question":
-		q, ok := Question(in.Rows)
-		reply = map[string]any{"ok": ok, "question": q}
 	case "deliver":
 		// The socket InboxVar names, one agents.DeliverInbox line to it: the plugin turns it into the session's prompt
 		// (a turn when idle; when busy, read at the next model step).
@@ -162,16 +159,16 @@ func Handle(call string, req []byte) ([]byte, error) {
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
 // sandbox, enforces the role text's denials. Dialog: a digit and text with Enter answer its question (its free row
-// opens a text box by its digit); its permission dialog is one row (left, right, Enter) that takes neither, and it has
-// no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
-// (Dialog); question_call: a question dialog read whole (Question).
+// opens a text box by its digit: keyed); its permission dialog is one row (left, right, Enter) that takes neither, and
+// it has no trust dialog (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's
+// rows (Dialog).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
 		"status": "terminal",
 		"caps": map[string]any{"hooks": "plugin", "after_interrupt": "empty", "while_working": "steers", "inbox": true, "hook_answers": true,
 			"typed_prompts": true, "resume": true, "model_arg": true, "version_var": "OPENCODE_VERSION",
-			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true}}},
+			"dialog": map[string]any{"question": map[string]any{"digits": true, "text": true, "keyed": true}}},
 		"efforts_call": true,
 		"vars":         []string{ModelVar, ConfigVar, SkillsVar, ResumeVar},
 		"env":          []string{"HOME", "XDG_CONFIG_HOME"},
@@ -187,7 +184,6 @@ func describe() map[string]any {
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
 		"dialog_call":      true,
-		"question_call":    true,
 	}
 }
 

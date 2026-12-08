@@ -32,8 +32,8 @@ import (
 // port.AnswerKey's set (bad_key, before any read); then what admit refuses, a text to a lane worker (worker), a project
 // that is stopped (stopped), what whereRefusal refuses, a terminal that cannot answer (serve_down); at the read, a pane
 // whose agent waits at no dialog (not_blocked: there is no force) or that runs none (stopped), and a text into a
-// dialog that takes none (no_text; a text with no key before it goes only to a kind with no question reader:
-// textAnswerable).
+// dialog that takes none (no_text; a text with no key before it goes only to a kind whose question takes it without a
+// key: textAnswerable).
 func (a *App) answerCall(ctx context.Context, c wire.AnswerReq) (string, error) {
 	return a.ownerWrite(ctx, verbAnswer, wire.MethodAnswer, c.Envelope, c.Agent, func(p *proj) (string, error) {
 		return a.answer(ctx, p, c)
@@ -116,8 +116,8 @@ func answerKeys(keys []string, text string) error {
 // dialog's type, the one its note names or else the one its kind's rule finds on its screen, must take a text by its
 // kind's facts and the agent's role class, and the screen (read once, after the pane's read and before any key, also
 // under a note that names the type) must show a free-text choice; refused (no_text) otherwise, naming why. A text
-// with no key before it (bare) goes only where wire.BareText allows it (a kind with no question reader, Codex), refused
-// first, pointing the owner at the agent's terminal.
+// with no key before it (bare) goes only where wire.BareText allows it (a kind whose question takes it without a key,
+// Codex), refused first, pointing the owner at the agent's terminal.
 func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane port.Pane,
 	screen func() (string, error)) error {
 	var k agents.Kind
@@ -125,7 +125,7 @@ func textAnswerable(cfg *config.Config, agent, class string, bare bool, pane por
 		k = found
 	}
 	if bare && !wire.BareText(k) {
-		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) reads its question dialog: type the answer "+
+		return refusal(wire.AnswerNoText, fmt.Sprintf("answer: %s's kind (%s) takes a text only after a key: type the answer "+
 			"in %s's terminal (the web Terminal or the terminal app); nothing is sent",
 			agent, Dash(pane.Agent), agent))
 	}

@@ -136,3 +136,28 @@ func TestDescribeShowsADecodeError(t *testing.T) {
 		t.Errorf("precondition: the same record with its real shape: %+v", d)
 	}
 }
+
+// NeedsText words a blocked needs-you from its dialog's type: at a question the fixed words (none of the question's
+// text, the screen's lines aside), at any other dialog the screen's lines and where to answer them; the pane's note
+// follows the reason either way.
+func TestNeedsTextByDialog(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		name string
+		d    event.FactData
+		want string
+	}{
+		{"a question", event.FactData{Reason: "blocked", Dialog: "question", Pane: "w1:p1",
+			PaneNote: "question: answer: Which colour?"},
+			"blocked (question: answer: Which colour?): waiting at a question: answer it in its terminal"},
+		{"a permission", event.FactData{Reason: "blocked", Dialog: "permission", Pane: "w1:p1",
+			Question: "Do you want to proceed?\n1. Yes"},
+			"blocked: Do you want to proceed? 1. Yes (answer in pane w1:p1)"},
+		{"no dialog known", event.FactData{Reason: "blocked", Pane: "w1:p1", Question: "Allow?"},
+			"blocked: Allow? (answer in pane w1:p1)"},
+	} {
+		if got := NeedsText(c.d); got != c.want {
+			t.Errorf("%s: NeedsText = %q, want %q", c.name, got, c.want)
+		}
+	}
+}

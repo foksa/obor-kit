@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"obor/internal/app/event"
 	"obor/internal/app/port"
 	"sort"
@@ -78,9 +79,6 @@ func (a *App) decideLanes(ctx context.Context, p *proj) {
 			e.turn, e.turned = a.activity.Turn(p.kind(ep.kind), ep.pane, ep.pane.Transcript)
 		}
 		ev[o.ID] = e
-		if o.Status == "blocked" { // its needs-you takes the held question's words only once proven (heldText)
-			a.proveHeld(ctx, p, o.ID)
-		}
 	}
 	a.mu.Lock()
 	a.decide(p, ev, now)
@@ -174,7 +172,8 @@ func (a *App) decide(p *proj, ev map[string]*evidence, now time.Time) {
 type verdict struct {
 	step, reason string    // the fact due ("": none)
 	cause        string    // its cause (a worker's stop: causeStopped)
-	question     string    // a blocked pane's question, its visible lines ("" when not read)
+	question     string    // a blocked pane's question, its visible lines ("" when not read, or at a question dialog)
+	dialog       string    // a blocked pane's dialog type (blockedRead; "": none known)
 	note         string    // a blocked pane's note (port.Pane.Note), shown after the reason
 	pane         port.Pane // the pane the fact names
 }
@@ -182,10 +181,8 @@ type verdict struct {
 // judge is the watchdogs' decision for task (docs/state-model.md rows 10–15), from the observed panes, the task's
 // facts and ev, the evidence sampled by pane. Its lane's panes running no agent after one ran for the task: the pane
 // exited, or the agent did and its shell stays (after Gone: a restart takes a moment). Working: activity, the stall
-// ends (an interrupt wait by its own rule, interruptEnds). Blocked: the owner is needed at once, its text the question
-// a person answers in the pane: the first text of the question serve holds for it while proven (heldText), else the
-// screen's lines. Ready:
-// sample.
+// ends (an interrupt wait by its own rule, interruptEnds). Blocked: the owner is needed at once, worded from the dialog
+// the pane waits at (blockedRead). Ready: sample.
 func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string]*evidence) verdict {
 	at, panes := a.agentOf(p, w.lane)
 	if at.State == Ambiguous { // two panes claim the lane's agent: the owner says which, after Gone
@@ -226,10 +223,7 @@ func (a *App) judge(p *proj, task string, w *watch, now time.Time, ev map[string
 		if !p.has(task, event.StepNeedsYou, "blocked") {
 			v.step, v.reason, v.note = event.StepNeedsYou, "blocked", o.Note
 			if e := ev[o.ID]; e != nil {
-				v.question = e.question
-			}
-			if held := a.heldText(o.ID); held != "" { // the question its hook posted: its own words, not the screen's
-				v.question = held
+				v.question, v.dialog = e.question, e.dialog
 			}
 		}
 	case Ready(o.Status):
@@ -331,14 +325,14 @@ type evidence struct {
 	err   error     // Busy failed
 	last  time.Time // the transcript's last write
 	known bool      // last is known
-	// question is what a blocked pane shows: the lines a person answers ("" when the screen could not be read)
-	question string
+	// dialog and question are what a blocked pane shows (blockedRead): the dialog's type and the lines a person answers
+	dialog, question string
 	// turn is the last turn the transcript records, of a kind whose turns are read (turned: it is known)
 	turn   agents.Turn
 	turned bool
 }
 
-// questionScreen is the visible lines question reads: an agent TUI's bottom rows are blank rows, a border and the
+// questionScreen is the visible lines blockedRead reads: an agent TUI's bottom rows are blank rows, a border and the
 // footer, so the question sits well above the last questionLines raw lines. questionLines is how many non-empty lines
 // of that window the needs-you carries, questionChars their cap: a permission dialog's header, its command wrapped over
 // a few lines and the command's description, the auto-block warning, the question and its three options.
@@ -348,18 +342,28 @@ const (
 	questionChars  = 800
 )
 
-// question is what a blocked pane shows: its last non-empty screen lines, trimmed, at most questionLines of them and
-// questionChars runes. The cap cuts the text's beginning: the end is what a person answers (the options), and the
-// command sits above them. "" when the screen cannot be read: the fact is recorded without it.
-func (a *App) question(ctx context.Context, pane string) string {
-	if a.opt.Screen == nil {
-		return ""
+// blockedRead is what blocked pane shows a person, its screen read once (outside mu; k its kind, nil for one serve does
+// not know): the dialog it waits at (agents.DialogAt: the type its note names, else the one k's rule finds on the
+// screen) and, at any dialog but a question, the screen's lines (screenLines: a permission's command and options). At
+// a question no text: the needs-you and the toast say where to answer it (describe.AtQuestion). No screen read (none,
+// or an error): the note's type alone, no lines; the fact is recorded without them.
+func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane) (dialog, question string) {
+	screen, err := "", errors.New("serve reads no screens")
+	if a.opt.Screen != nil {
+		if screen, err = a.opt.Screen(ctx, pane.ID, questionScreen); err != nil {
+			a.logf("screen of %s: %v (the blocked needs-you without its question)", pane.ID, err)
+		}
 	}
-	screen, err := a.opt.Screen(ctx, pane, questionScreen)
-	if err != nil {
-		a.logf("screen of %s: %v (the blocked needs-you without its question)", pane, err)
-		return ""
+	d := agents.DialogAt(k, pane.Note, func() (string, error) { return screen, err })
+	if d.Type == agents.DialogQuestion || err != nil {
+		return d.Type, ""
 	}
+	return d.Type, screenLines(screen)
+}
+
+// screenLines is a screen's last non-empty lines, trimmed, at most questionLines of them and questionChars runes. The
+// cap cuts the text's beginning: the end is what a person answers (the options), and the command sits above them.
+func screenLines(screen string) string {
 	var lines []string
 	for _, l := range strings.Split(screen, "\n") {
 		if l = strings.TrimSpace(l); l != "" {
@@ -398,11 +402,11 @@ func (p *proj) sessionPane(pane port.Pane) (port.Pane, string) {
 
 // evidence asks for the pane's activity (outside mu): the child-process check is a process check and the pane's
 // process info from the terminal; its transcript is the session's recorded one, the pane's own when none was recorded
-// (evidencePane). A blocked pane asks a person: its question is its screen's last lines, not its activity.
+// (evidencePane). A blocked pane asks a person: what it shows (blockedRead), not its activity.
 func (a *App) evidence(ctx context.Context, p *proj, ep evidencePane) *evidence {
 	e := &evidence{}
 	if ep.pane.Status == "blocked" {
-		e.question = a.question(ctx, ep.pane.ID)
+		e.dialog, e.question = a.blockedRead(ctx, p.kind(ep.kind), ep.pane)
 		return e
 	}
 	e.busy, e.err = a.activity.Busy(ctx, ep.pane)
@@ -420,7 +424,7 @@ func (a *App) evidence(ctx context.Context, p *proj, ep evidencePane) *evidence 
 func (a *App) fact(p *proj, task string, w *watch, v verdict) bool {
 	data, _ := json.Marshal(event.FactData{Lane: w.lane.Name, Machine: Machine, Group: v.pane.Group,
 		Pane: v.pane.ID, Agent: a.shownAs(p, v.pane), Reason: v.reason, Question: v.question,
-		PaneNote: v.note, Cause: v.cause}) // strings: cannot fail
+		Dialog: v.dialog, PaneNote: v.note, Cause: v.cause}) // strings: cannot fail
 	now := a.opt.Now()
 	r, err := p.log.Append(event.Record{Task: task, Step: v.step, Kind: event.KindFact, Data: data}, now)
 	if err != nil {

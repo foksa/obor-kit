@@ -376,10 +376,10 @@ func TestAnswerTextNeedsAFreeChoice(t *testing.T) {
 	}
 }
 
-// A text with no key before it goes only to a kind with no question reader: Claude's (a reader) is refused no_text
-// before its screen is read, pointing the owner at Claude's terminal and naming no digit command, nothing sent and
-// nothing recorded; Codex's question takes it, the text with Enter.
-func TestAnswerTextAloneOnlyWithoutAReader(t *testing.T) {
+// A text with no key before it goes only to a kind whose question takes it without a key: Claude's (keyed) is refused
+// no_text before its screen is read, pointing the owner at Claude's terminal and naming no digit command, nothing sent
+// and nothing recorded; Codex's question takes it, the text with Enter.
+func TestAnswerTextAloneOnlyWhereNotKeyed(t *testing.T) {
 	t.Parallel()
 	bubble(t, func(t *testing.T) {
 		r := promptRig(t, nil)
@@ -387,7 +387,7 @@ func TestAnswerTextAloneOnlyWithoutAReader(t *testing.T) {
 		r.setScreen("w1:p6", dialogSample(t, "claude-herdr-question.txt"))
 		base := r.screenReads("w1:p6")
 		_, err := r.dialogAnswer("a1", "pj-rev", wire.PromptCLI, nil, "Purple")
-		const why = `answer: pj-rev's kind (claude) reads its question dialog: type the answer in pj-rev's terminal ` +
+		const why = `answer: pj-rev's kind (claude) takes a text only after a key: type the answer in pj-rev's terminal ` +
 			`(the web Terminal or the terminal app); nothing is sent`
 		if refusalCode(err) != wire.AnswerNoText || err.Error() != why {
 			t.Fatalf("a text alone to Claude: %v (code %q); want %q with %q", err, refusalCode(err), wire.AnswerNoText, why)

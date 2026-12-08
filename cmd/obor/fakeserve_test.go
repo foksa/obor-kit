@@ -53,8 +53,6 @@ type sentCall struct {
 	Action  string              `json:"action"`
 	Digit   int                 `json:"digit"`
 	Step    int                 `json:"step"`
-	// The question hook's question.
-	Question *wire.Question `json:"question"`
 }
 
 // fakeServe answers a project's app socket (<root>/.obor/state/serve.sock): status with st, every other request with

@@ -89,9 +89,8 @@ func DialogAnswer(class string, k agents.Kind, note string, screen func() (strin
 	return d, facts
 }
 
-// BareText: a text with no key before it may go into a dialog of kind k: only where k has no question reader
-// (agents.Caps.QuestionCall; Codex): a kind that reads its question dialog takes its own answer after the key of its
-// free-text choice, which opens or selects that choice where the kind needs it.
+// BareText: a text with no key before it may go into a dialog of kind k: only where k's question takes its own
+// answer without the key of its free-text choice (agents.DialogFacts.Keyed false: Codex).
 func BareText(k agents.Kind) bool {
-	return k == nil || !k.Caps().QuestionCall
+	return k == nil || !k.Caps().Dialog.Question.Keyed
 }

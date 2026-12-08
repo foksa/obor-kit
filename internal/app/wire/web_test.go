@@ -73,19 +73,20 @@ func (k screenKind) Caps() agents.Caps {
 }
 func (k screenKind) Dialog([]string) (agents.ScreenDialog, bool) { return k.d, k.d.Type != "" }
 
-// readerKind is screenKind with a question reader (agents.Caps.QuestionCall: Claude, OpenCode, agy).
-type readerKind struct{ screenKind }
+// keyedKind is screenKind whose question takes a text only after a key (agents.DialogFacts.Keyed: Claude, OpenCode,
+// agy).
+type keyedKind struct{ screenKind }
 
-func (k readerKind) Caps() agents.Caps {
+func (k keyedKind) Caps() agents.Caps {
 	c := k.screenKind.Caps()
-	c.QuestionCall = true
+	c.Dialog.Question.Keyed = true
 	return c
 }
 
 // TestDialogAnswer: the dialog's type is the note's, else the kind's rule on the screen, and its free-text choice is
 // the screen's under either; what the answer may send is the kind's facts for the type, a text only where the screen
-// shows a free-text choice, never for a lane worker, and a bare text (no key before it) never for a kind with a
-// question reader; a screen the rule does not know, or a kind the config does not know, takes neither.
+// shows a free-text choice, never for a lane worker, and a bare text (no key before it) never for a kind whose question
+// takes a text only after a key (keyed); a screen the rule does not know, or a kind the config does not know, takes neither.
 func TestDialogAnswer(t *testing.T) {
 	t.Parallel()
 	screen := func() (string, error) { return "the screen", nil }
@@ -113,12 +114,12 @@ func TestDialogAnswer(t *testing.T) {
 		{"a permission on the screen", RoleLead, "", screenKind{d: perm}, perm, agents.DialogFacts{Digits: true}, false},
 		{"a screen the rule does not know", RoleLead, "", screenKind{}, agents.ScreenDialog{}, agents.DialogFacts{}, false},
 		{"no kind", RoleLead, "question: answer: Colour?", nil, review, agents.DialogFacts{}, false},
-		{"a bare text, a kind with no question reader", RoleLead, "", screenKind{d: free}, free,
+		{"a bare text, a kind not keyed", RoleLead, "", screenKind{d: free}, free,
 			agents.DialogFacts{Digits: true, Text: true}, true},
-		{"a bare text, a kind with a question reader", RoleLead, "", readerKind{screenKind{d: free}}, free,
-			agents.DialogFacts{Digits: true}, true},
-		{"keys then a text, a kind with a question reader", RoleLead, "", readerKind{screenKind{d: free}}, free,
-			agents.DialogFacts{Digits: true, Text: true}, false},
+		{"a bare text, a keyed kind", RoleLead, "", keyedKind{screenKind{d: free}}, free,
+			agents.DialogFacts{Digits: true, Keyed: true}, true},
+		{"keys then a text, a keyed kind", RoleLead, "", keyedKind{screenKind{d: free}}, free,
+			agents.DialogFacts{Digits: true, Text: true, Keyed: true}, false},
 	} {
 		d, facts := DialogAnswer(c.class, c.k, c.note, screen, c.bare)
 		if d != c.d || facts != c.facts {

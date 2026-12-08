@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -359,43 +358,15 @@ func TestDialog(t *testing.T) {
 	}
 }
 
-// Question is the question call: the request carries the rows, the reply's read comes back whole with ok; ok false is
-// no read. The manifest's question_call is Caps.QuestionCall (absent: false), and its question facts (digits, text)
-// are DialogFacts'.
-func TestQuestion(t *testing.T) {
-	k, _ := kind(t, `cat >"$REQ"; `+reply(`{"version":1,"ok":true,"question":{"step":1,"steps":2,"title":"Which?",`+
-		`"multi":true,"rows":[{"digit":1,"label":"Red"},{"digit":2,"label":"Type something"}],"free":2,`+
-		`"typed":"x","open":true,"review":true,"reviewed":["Which?"]}}`))
-	if k.Caps().QuestionCall {
-		t.Error("a manifest without question_call: Caps.QuestionCall true")
-	}
-	want := agents.ScreenQuestion{Step: 1, Steps: 2, Review: true, Reviewed: []string{"Which?"}, Title: "Which?",
-		Multi: true, Rows: []agents.QuestionRow{{Digit: 1, Label: "Red"}, {Digit: 2, Label: "Type something"}},
-		Free: 2, Typed: "x", Open: true}
-	if q, ok := k.Question([]string{"Which?", "❯ 1. Red"}); !ok || !reflect.DeepEqual(q, want) {
-		t.Errorf("Question = %+v, %v; want %+v, ok", q, ok, want)
-	}
-	b, err := os.ReadFile(filepath.Join(stubDir, "req.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var req struct {
-		Call string   `json:"call"`
-		Rows []string `json:"rows"`
-	}
-	if err := json.Unmarshal(b, &req); err != nil || req.Call != "question" || !slices.Equal(req.Rows, []string{"Which?", "❯ 1. Red"}) {
-		t.Errorf("request %s (%v): want question {rows: [Which?, ❯ 1. Red]}", b, err)
-	}
-	k, _ = kind(t, reply(`{"version":1,"ok":false,"question":{"title":"Which?","free":2}}`))
-	if q, ok := k.Question([]string{"a"}); ok || !reflect.DeepEqual(q, agents.ScreenQuestion{}) {
-		t.Errorf("ok false: Question = %+v, %v; want none", q, ok)
-	}
+// The manifest's question facts (digits, text, keyed) are DialogFacts'; a question_call, which the protocol does not
+// define, is ignored like any unknown field: the manifest loads.
+func TestQuestionFacts(t *testing.T) {
 	stub(t, reply(`{"version":1,"name":"stub","status":"terminal","question_call":true,`+
-		`"caps":{"dialog":{"question":{"digits":true,"text":true}}}}`), "exit 1")
-	k2, err := plugin.Cache("stub", stubCmd, t.TempDir())
-	wantFacts := agents.DialogFacts{Digits: true, Text: true}
-	if err != nil || !k2.Caps().QuestionCall || k2.Caps().Dialog.Question != wantFacts {
-		t.Errorf("a manifest with question_call and the question facts: Caps %+v (%v), want them all", k2.Caps(), err)
+		`"caps":{"dialog":{"question":{"digits":true,"text":true,"keyed":true}}}}`), "exit 1")
+	k, err := plugin.Cache("stub", stubCmd, t.TempDir())
+	want := agents.DialogFacts{Digits: true, Text: true, Keyed: true}
+	if err != nil || k.Caps().Dialog.Question != want {
+		t.Errorf("a manifest with question_call and the question facts: Caps %+v (%v), want question %+v", k.Caps(), err, want)
 	}
 }
 

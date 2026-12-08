@@ -68,9 +68,6 @@ type Manifest struct {
 	ProjectWarnings bool `json:"project_warnings,omitempty"`
 	// DialogCall: the kind answers dialog, the type of the dialog on a screen's rows (agents.Caps.DialogCall).
 	DialogCall bool `json:"dialog_call,omitempty"`
-	// QuestionCall: the kind answers question, a question dialog on a screen's rows read whole
-	// (agents.Caps.QuestionCall).
-	QuestionCall bool `json:"question_call,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a
 	// project's root; "": none.
 	ProjectConfig string `json:"project_config,omitempty"`
@@ -117,7 +114,7 @@ type Caps struct {
 	App           string  `json:"app,omitempty"` // the name its agents report in a terminal's status ("" the kind's)
 }
 
-// Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text}.
+// Dialogs are agents.Dialogs as the manifest spells them: permission, question and trust, each {digits, text, keyed}.
 type Dialogs struct {
 	Permission DialogFacts `json:"permission,omitzero"`
 	Question   DialogFacts `json:"question,omitzero"`
@@ -128,10 +125,13 @@ type Dialogs struct {
 type DialogFacts struct {
 	Digits bool `json:"digits,omitempty"`
 	Text   bool `json:"text,omitempty"`
+	Keyed  bool `json:"keyed,omitempty"`
 }
 
 func (d Dialogs) facts() agents.Dialogs {
-	of := func(f DialogFacts) agents.DialogFacts { return agents.DialogFacts{Digits: f.Digits, Text: f.Text} }
+	of := func(f DialogFacts) agents.DialogFacts {
+		return agents.DialogFacts{Digits: f.Digits, Text: f.Text, Keyed: f.Keyed}
+	}
 	return agents.Dialogs{Permission: of(d.Permission), Question: of(d.Question), Trust: of(d.Trust)}
 }
 
@@ -499,8 +499,8 @@ func (k *Kind) Uncached() error {
 	return k.missing
 }
 
-// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, DialogCall its dialog_call,
-// QuestionCall its question_call.
+// Caps are the manifest's: Status its status, Transcript whether it names a transcript glob, DialogCall its
+// dialog_call.
 func (k *Kind) Caps() agents.Caps {
 	m := k.cached()
 	if m == nil {
@@ -518,7 +518,7 @@ func (k *Kind) Caps() agents.Caps {
 	return agents.Caps{Hooks: hookTransports[c.Hooks], AfterInterrupt: after, WhileWorking: working, Dialog: c.Dialog.facts(), Inbox: c.Inbox,
 		HookAnswers: c.HookAnswers, TypedPrompts: c.TypedPrompts, Resume: c.Resume, Skills: c.Skills,
 		Transcript: m.Transcript != "", Status: agents.Status(m.Status), Sessions: c.Sessions,
-		DialogCall: m.DialogCall, QuestionCall: m.QuestionCall, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin,
+		DialogCall: m.DialogCall, NamedSession: c.NamedSession, ProjectPlugin: c.ProjectPlugin,
 		ModelArg: c.ModelArg, VersionVar: c.VersionVar, App: c.App}
 }
 

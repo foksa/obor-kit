@@ -59,7 +59,6 @@ func (a *App) connect(ctx context.Context, snap port.Snapshot, restoring bool) {
 	p := a.p
 	if p != nil {
 		a.reconcile(p)
-		a.sweepQuestions(p)
 	}
 	for _, o := range a.obs {
 		if p := a.projectOf(o.pane); p != nil {
@@ -161,7 +160,6 @@ func (a *App) event(ctx context.Context, ev port.Event) {
 		return
 	}
 	a.reconcile(p)
-	a.sweepQuestions(p)
 	if o := a.obs[ev.Pane]; o != nil && a.projectOf(o.pane) == p {
 		a.sawWork(p, o.pane)
 	}

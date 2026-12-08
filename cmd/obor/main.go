@@ -1,5 +1,5 @@
 // obor (Go): every command main dispatches, listed with its usage and group in help.Commands (`obor help`), and
-// the hooks noop, pre-tool-use, question, stop, stop-failure, session-start and user-prompt-submit. bin/obor (the
+// the hooks noop, pre-tool-use, question (a no-op), stop, stop-failure, session-start and user-prompt-submit. bin/obor (the
 // kit's one bash file) execs this binary for its subcommands.
 package main
 
@@ -295,8 +295,9 @@ func hookRun(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case len(args) == 1 && args[0] == "pre-tool-use":
 		return preToolUse(stdin, stderr)
 	case len(args) == 1 && args[0] == "question":
-		input, _ := io.ReadAll(stdin)
-		postQuestion(input, project.OSEnv)
+		// No hook entry runs it: a Claude session started before an upgrade to this obor still calls it from the
+		// hooks.json it loaded, so it reads its event and allows, doing nothing.
+		_, _ = io.Copy(io.Discard, stdin)
 		return 0
 	case len(args) == 1 && args[0] == "stop-failure":
 		input, _ := io.ReadAll(stdin)
@@ -355,25 +356,6 @@ func registerInbox(input []byte, env project.Env, began bool) {
 	}
 	c := &wire.InboxReq{Envelope: wire.Envelope{Root: r.Root, Agent: r.Agent, Role: r.Role, CallID: wire.NewCallID()},
 		Session: r.Inbox.Session, Record: r.Inbox, Began: began}
-	_ = wire.Register(context.Background(), path, c)
-}
-
-// postQuestion is the question hook (`obor hook question`, before the agent's CLI shows its structured question)
-// telling the project's serve that question (wire.MethodQuestion; guard.Question): one dial, never retried, 1 s at most
-// (wire.Register), since a hook that waits delays the agent's dialog. It prints nothing and the hook always exits 0:
-// no project, no agent name, a question over the caps, no socket (serve is down), a refusal or a serve that does not
-// answer in time are all nothing, and the dialog shows as it would without the hook.
-func postQuestion(input []byte, env project.Env) {
-	q, ok := guard.Question(input, env)
-	if !ok {
-		return
-	}
-	path := wire.SocketPath(q.Root)
-	if _, err := os.Stat(path); err != nil {
-		return
-	}
-	c := &wire.QuestionReq{Envelope: wire.Envelope{Root: q.Root, Agent: q.Agent, Role: q.Role, CallID: wire.NewCallID()},
-		Session: q.Session, Question: &q.Question}
 	_ = wire.Register(context.Background(), path, c)
 }
 

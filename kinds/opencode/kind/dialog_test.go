@@ -60,3 +60,28 @@ func TestDialog(t *testing.T) {
 		}
 	}
 }
+
+// captures are the question probes' screens, from this package's directory.
+var captures = filepath.Join("..", "..", "..", "tests", "conformance", "testdata", "question")
+
+// Dialog on the question probe's frames read whole (questionFrame: the `⇆ tab` hints): the first of several questions
+// is a question with its free choice 4, as a single question is; a multi-select, the free row's open box and the Submit
+// page are questions with no free-text choice (text with Enter there is not one answer).
+func TestDialogQuestionFrames(t *testing.T) {
+	k := opencode(t, t.TempDir())
+	for name, want := range map[string]agents.ScreenDialog{
+		"opencode-keys-0-open.txt":  {Type: agents.DialogQuestion, Free: 4},
+		"opencode-keys-1-2.txt":     {Type: agents.DialogQuestion},
+		"opencode-keys-4-4.txt":     {Type: agents.DialogQuestion},
+		"opencode-keys-6-enter.txt": {Type: agents.DialogQuestion},
+		"opencode-keys-7-tab.txt":   {Type: agents.DialogQuestion},
+	} {
+		b, err := os.ReadFile(filepath.Join(captures, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := agents.DialogOnScreen(k, string(b)); got != want {
+			t.Errorf("%s: DialogOnScreen = %+v, want %+v", name, got, want)
+		}
+	}
+}

@@ -362,8 +362,7 @@ func (p *proj) foldStop(r event.Record, d outbox.Stopped) {
 // turnCall answers the socket's turn request (a worker's UserPromptSubmit or Stop hook): a new turn of agent c.Agent
 // began or ended (c.Ended), decided by turnDecide: its task's stop, in force, ends: fact resumed (cause stopped); else
 // its interrupt wait, in force, ends at the turn's start: fact resumed (cause interrupted). Nothing in force (the usual
-// case), or no open task: nothing recorded. A repeat finds it ended: no call id needed. Every turn, begun or ended,
-// clears the agent's held question (question.go).
+// case), or no open task: nothing recorded. A repeat finds it ended: no call id needed.
 func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if c.Agent == "" {
 		return "", errors.New(wire.MethodTurn + ": the agent is required")
@@ -374,7 +373,6 @@ func (a *App) turnCall(c wire.TurnReq) (string, error) {
 	if p == nil {
 		return "", fmt.Errorf("%s: no served project at %s", wire.MethodTurn, c.Root)
 	}
-	a.clearQuestion(c.Agent) // a turn began or ended: the question it held is no longer up
 	if c.Role != "worker" {
 		return a.roleTurn(p, c)
 	}

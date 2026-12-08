@@ -360,11 +360,6 @@ type AgentStatus struct {
 	// interrupted lane worker or role brief, the lead's owner-wait). nil: it does not wait. A blocked agent's dialog is
 	// its Status, not a wait.
 	Waits *WaitStatus `json:"waits,omitempty"`
-	// Question is the structured question the agent's CLI shows in its dialog, as its question hook posted it (serve
-	// holds it: wire.QuestionReq), only while the pane's Status is blocked and a screen read of serve's in this blocked
-	// spell showed one of its question steps or its last step naming its texts. nil: none held, not blocked, or not
-	// proven.
-	Question *Question `json:"question,omitempty"`
 	// Note is the terminal's own line on that status (port.Pane.Note: hc's blocked kind and msg, an error's msg), ""
 	// when none: obor status and the web show it, nothing decides on it.
 	Note string `json:"note,omitempty"`

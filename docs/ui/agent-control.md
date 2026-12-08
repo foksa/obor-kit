@@ -162,8 +162,8 @@ opens the Terminal. One page component; the view is a part of the route, never a
     Fleet's needs-you pill and the badge count. A recorded wait with no dialog ("waiting for you") is not listed.
     It drops out at the first projects read that no longer lists it (the dialog answered or closed, here or in its
     terminal); the page you are on stays open.
-  - **Label**: the needs-you dot, the agent's name in mono, then a short why in `--muted`: "question" (a question
-    it asked, N12), "permission", "trust", else "dialog" (N18's `at`). Long names truncate,
+  - **Label**: the needs-you dot, the agent's name in mono, then a short why in `--muted`: "question",
+    "permission", "trust" (the type its pane's note names), else "dialog" (N18's `at`). Long names truncate,
     the why stays. Its title is the Fleet chip's (`waitingTitle`): role and lane, the pane's note, how long it waits.
     Example: `● ob-l-03 · question`, `● ob-reviewer · permission`.
   - **Order**: under Lead, longest waiting first (`since`), then by name, so a new one joins at the end and the
@@ -387,15 +387,9 @@ colours are their own.
 - **N8 Prompt while working.** Per kind, what a typed prompt does while the agent works (queued for after the turn,
   typed into the live input, refused), from probe P1, as a row field, so the box's placeholder can say it.
 - **N9 Start a stopped agent** from the page: a start/restart verb with the CLI twin `obor restart`.
-- **N12 The agent's question.** Serve holds the question an agent asked through its own
-  tool, as its hook or plugin posts it (`docs/research/question-hooks.md`: Claude `PreToolUse` on `AskUserQuestion`,
-  OpenCode's `execute.before` on `question`, agy's `ask_question`), keyed by agent and the CLI's call id. The hook
-  posts and exits; the dialog draws in the terminal. Serve keeps its held questions in memory only (no state file): a
-  restarted serve holds none. The sidebar's why word (N18) and the owner's notices read it; the console does not.
 - **N18 What a blocked agent waits at.** `/api/projects`' `waiting` entries gain `at: "question" | "permission" |
-  "trust" | "dialog"` for a blocked agent, from what serve already holds (no screen read per agent): `question` for
-  a proven held question (N12), else the note's type (`agents.DialogOf`: `permission`, `trust`), else `dialog`. The
-  sidebar's why word and the Fleet chip's title read it.
+  "trust" | "dialog"` for a blocked agent, from what serve already holds (no screen read per agent): the type its
+  pane's note names (`agents.DialogOf`), else `dialog`. The sidebar's why word and the Fleet chip's title read it.
 - **N20 Rex streamed.** The terminal's WebSocket on Rex streams the pane instead of reading it every 250 ms; needs
   `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1 (BACKLOG).
 - **N21 Typing by the role table, one writer at a time.** The terminal's WebSocket (`internal/web/term.go`) takes
