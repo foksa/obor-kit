@@ -12,8 +12,8 @@
 //     text with Enter do there. DIALOG_SCREENS=<dir> saves each dialog's screen, scrubbed of the user's identity, as
 //     <kind>-<terminal>-<dialog>.txt.
 //   - `make conformance TIER=live KIND=access TURN=1 [TERMINAL=herdr]` (ACCESS-<terminal>, model calls): agy's
-//     file-access dialogs for a read and a write outside the workspace (a PreToolUse hook answering ask, P15),
-//     their screens saved the same way as agy-<terminal>-access-{read,write}.txt.
+//     file-access dialogs for a read, a write and an edit outside the workspace (a PreToolUse hook answering ask, P15),
+//     their screens saved the same way as agy-<terminal>-access-{read,write,edit}.txt.
 //
 // Every agent runs interactively in a throwaway session (herdr: `obor-conf-dlg`; hc: `obor-probe-dlg`; Rex: a scratch
 // server on its own socket), each start in a fresh scratch dir outside any obor project, through obor's own adapters

@@ -521,10 +521,10 @@ func (l *lab) agyPush(k agents.Kind, pane, sid, name string) {
 		"send-message woke the idle session: %s", asked, tail(text, 1)), where)
 }
 
-// agyAskRE is a prompt of agy's on the screen: a permission request (a tool, a file outside the workspace, a new
-// file), a trust dialog.
-var agyAskRE = regexp.MustCompile(`Allow calling this tool\?|Allow access to this file\?|Allow (?:creation|editing) of this file\?|` +
-	`Requesting permission for[^\n]*|Do you trust the contents of this project\?`)
+// agyAskRE is a prompt of agy's on the screen: a permission request (a tool, a file outside the workspace, a new file,
+// an edit outside it), a trust dialog.
+var agyAskRE = regexp.MustCompile(`Allow calling this tool\?|Allow access to this file\?|Allow creation of this file\?|` +
+	`Accept this file edit\?|Requesting permission for[^\n]*|Do you trust the contents of this project\?`)
 
 // writeEntry writes m.Entry at m.Key of m.Path, as obor setup agents does for a project (here the lane's copy, as a
 // commit would give it).
@@ -1053,9 +1053,9 @@ func p10Outcome(content string) string {
 }
 
 // agyProbe is AG-L20: a role start (the reviewer's) whose start input carries a probe dir (project.ProbeDir) allows
-// creating, writing and reading files under it — a subdir too — with no prompt of agy's, while a write to another dir
-// outside the workspace still asks. Both starts are in the CLI's default mode (agentMode ""), the mode that asks:
-// auto mode (obor's seeded mode) auto-approves every file write and the rules change nothing there
+// creating, writing, editing, overwriting and reading files under it — a subdir too — with no prompt of agy's, while a
+// write to another dir outside the workspace still asks. Both starts are in the CLI's default mode (agentMode ""), the
+// mode that asks: auto mode (obor's seeded mode) auto-approves every file write and the rules change nothing there
 // (docs/research/agy-probes.md P16). A control start with no rule for another dir first proves agy does ask there. The
 // start's settings file shows the rules (ProbeRules); the files on disk, the transcript's tool calls and the screen's
 // prompt are the proof of agy's own check.
@@ -1119,11 +1119,14 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 			"transcript: %s; screen: %s", askedControl, control, !controlAbsent, tail(text, 3), tail(controlScreen, 6)), where)
 		return
 	}
-	// the probe dir's start: the probe writes and the read run with no prompt of agy's
+	// the probe dir's start: the probe's writes, edit, overwrite and read run with no prompt of agy's
 	const first = "AGY-PROBE-DIR-OK"
 	prompt = "[obor conf] Use write_file once to create the file " + direct + " with content probe-direct. " +
 		"Use write_file once to create the file " + nested + " with content probe-nested. " +
-		"Use read_file once to read " + direct + ". Then reply exactly " + first + "."
+		"Use read_file once to read " + direct + ". " +
+		"Use edit_file once on " + direct + " to replace the text probe-direct with probe-edited. " +
+		"Use write_file once to overwrite " + nested + " with content probe-overwritten. " +
+		"Then reply exactly " + first + "."
 	s, _, launch, _, err := l.agyUp(k, pane, "agy-live", "reviewer", agents.Start{Prompt: prompt, ProbeDir: probe, RoleArgs: roleArgs})
 	if err != nil {
 		report("FAIL", id, "the start: "+err.Error(), where)
@@ -1173,11 +1176,11 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 	}
 	directText, _ := os.ReadFile(direct)
 	nestedText, _ := os.ReadFile(nested)
-	wrote := func(transcript, path string) bool {
+	toolPath := func(transcript, tool, path string) bool {
 		for _, s := range agySteps(transcript) {
 			for _, c := range s.ToolCalls {
 				var p string
-				if c.Name != "write_file" || json.Unmarshal(c.Args["Path"], &p) != nil {
+				if c.Name != tool || json.Unmarshal(c.Args["Path"], &p) != nil {
 					continue
 				}
 				var unq string
@@ -1192,8 +1195,8 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 		return false
 	}
 	read := slices.Contains(agyReadPaths(text), direct)
-	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), read_file %s: %v", direct, string(directText), nested,
-		string(nestedText), direct, read)
+	probeFact := fmt.Sprintf("write_file %s (%q) and %s (%q), edit_file %s: %v, read_file %s: %v", direct,
+		string(directText), nested, string(nestedText), direct, toolPath(text, "edit_file", direct), direct, read)
 	if len(asked) > 0 {
 		report("FAIL", id, "a role start with the probe dir's rules: agy asked: "+strings.Join(asked, " / ")+"; "+probeFact, where)
 		l.stopAgent(pane)
@@ -1204,8 +1207,9 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 		report("FAIL", id, "no reply "+first+" in 240s: "+probeFact+"; transcript end: "+tail(text, 3), where)
 		l.stopAgent(pane)
 		return
-	case string(directText) != "probe-direct" || string(nestedText) != "probe-nested" || !wrote(text, direct) || !wrote(text, nested):
-		report("FAIL", id, "the files the probe writes for: "+probeFact, where)
+	case string(directText) != "probe-edited" || string(nestedText) != "probe-overwritten" ||
+		!toolPath(text, "write_file", direct) || !toolPath(text, "write_file", nested):
+		report("FAIL", id, "the files the probe writes and edits for: "+probeFact, where)
 		l.stopAgent(pane)
 		return
 	}
@@ -1231,7 +1235,7 @@ func agyProbe(l *lab, k agents.Kind, pane string, st agents.Stop) {
 	}
 	_, statErr := os.Stat(outside)
 	outsideAbsent := os.IsNotExist(statErr)
-	wroteOutside := wrote(text2, outside)
+	wroteOutside := toolPath(text2, "write_file", outside)
 	if _, err := l.quit(pane, st); err != nil {
 		l.stopAgent(pane)
 	}

@@ -1,4 +1,4 @@
-# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035)
+# agy probes: what Antigravity CLI does at run time (T-1458; P10: T-1460; P11: T-1468; P12: T-1481; P13: T-1497; P14: v0.44.1 deep-dive probe; P15: T-1551; P16: T-2035, T-2037)
 
 `docs/research/agent-kinds-advice.md` §1.1 lists nine questions (P1 to P9) the agy kind's design rests on, all
 answered from documents so far. This run started agy live and records what it did, with the command or screen that
@@ -53,7 +53,7 @@ Summary:
 | P12 | Yes for the prompts: on a `BypassSandbox` re-run agy checks `unsandboxed(<command>)` against `command(…)` rules, and a `permissions.allow` rule covering every part of the command turns the reviewer's ask into a run (`obor send` asked 3 of 3 without `command(obor)`, ran 3 of 3 with it; `rm -rf` of a dir outside the workspace likewise). The rule does not skip or shorten the review (the same 2 to 36 s), does not take the first attempt out of the sandbox, and covers no uncovered part (`… && echo` still asked). Dialog option 3 saves `command(<prefix>)` (`command(obor)` for `obor send`). `command(obor status)` does not cover `obor send`. A deny rule is final on both paths. In a linked worktree every git command fails sandboxed (exit 128), and the model retried none of those failures, nor the socket test's or the download's (10 of 10). | the lead: `command(obor)` in obor's agy settings instead of `always-proceed`; obor-kit's workers keep `always-proceed` + hooks (the sandboxed first attempt, not the prompt, breaks a lane) |
 | P13 | A session is offered 17 tools (the model's list), obor's matchers name 3. Every tool fires PreToolUse, and `*` (or `.*`, `""`, no matcher) catches all; the matcher is a regex on `toolCall.name`; a deny stops any tool. A subagent's and a workflow `agent()`'s tool calls fire the workspace hooks, obor's included, under a new conversationId with no parent field. A `run_workflow` script's own Python and shell fire nothing, and under `always-proceed` run unsandboxed (a write outside the workspace passed). `permissions.deny` refuses `mcp(<server>/*)` and `mcp(*)` even under `always-proceed` and over an allow; entries naming a tool (`run_workflow`, `tool(…)`, `…(*)`) load and do nothing. `call_mcp_tool` carries `ServerName`, `ToolName`, `Arguments`. | W10: a `*` PreToolUse group, deny unmapped tools by name; `run_workflow` is the escape; subagents need telling apart, not denying; other servers through the guard on `ServerName` |
 | P15 | A lane's first start in an untrusted worktree stops at the trust dialog, and the workspace's `.agents/mcp_config.json` does not load: answering it loads the hooks but not the MCP server (`tool job_next is not enabled for server obor`). A start whose `--settings` names the worktree in `trustedWorkspaces` loads it, and an `mcp(<server>/*)` rule runs its tool with no prompt beside a user-level server. With a PreToolUse hook answering `ask`, a `read_file` outside the workspace asks ("File access … outside workspace"); without the hook auto mode reads it. A `read_file(<dir>)` rule covers the files under the dir and nothing beside it. A bare base id (`gemini-4-neon`, `gemini-3.8-flash`) runs agy's default variant with no notice; `failed to apply model override`, `Failed to resolve GeminiDir` and `Not reloading plugin MCP servers` are logged at every start, a full slug's too. | the kind trusts every worktree start; a trimmed start allows `read_file(<kit>/templates)`; a bare id stays accepted |
-| P16 | In the CLI's default mode (`agentMode: ""`), a `write_file(<dir>)` and a `read_file(<dir>)` rule let a session create, write and read files under that dir, a subdir too, with no prompt, where a write to another dir outside the workspace still asks ("Allow creation of this file?"); the rule must name the dir resolved (`/var` → `/private/var`). In auto mode (`agentMode: "auto"`, obor's seed) agy auto-approves every file write (and the rule changes nothing); a read outside the workspace still asks without a `read_file` rule (P15). | a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved; auto mode needs no write rule |
+| P16 | In the CLI's default mode (`agentMode: ""`), a `write_file(<dir>)` and a `read_file(<dir>)` rule let a session create, write, edit and overwrite files under that dir, a subdir too, with no prompt, where a write to another dir outside the workspace still asks ("Allow creation of this file?"); the rule must name the dir resolved (`/var` → `/private/var`). An `edit_file` and an overwrite of an existing file under the dir need no rule of their own: the `write_file(<dir>)` rule covers both. An edit outside the workspace asks in its own frame ("Pending edit", `Accept this file edit?`). In auto mode (`agentMode: "auto"`, obor's seed) agy auto-approves every file write (and the rule changes nothing); a read outside the workspace still asks without a `read_file` rule (P15). | a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>)`, the dir resolved; auto mode needs no write rule |
 
 ## P1: workspace config, plugins.json, worktrees, skills
 
@@ -1192,6 +1192,57 @@ Decides: a role start's probe dir gains `read_file(<dir>)` and `write_file(<dir>
 the creation and file-access prompts for the probe dir and nothing beside it; in auto mode they change nothing (writes
 are auto-approved), and the read rule is the one in use. Footprint: the lab removed the probe and other dirs and
 deleted its throwaway session; the user's saved settings were not written.
+
+### Addendum: editing and overwriting under the probe dir (T-2037)
+
+Question: with the two probe-dir rules, does an `edit_file` on a file under the dir, and a `write_file` overwriting a
+file already there, run with no prompt of agy's too, and does agy ask in a frame `Dialog` reads?
+
+Ran (2026-12-08, agy 1.5.26, `make conformance TIER=live TURN=1 KIND=agy`): P16's row AG-L20 (`tests/conformance/live_agy.go`
+`agyProbe`), whose one prompt now asks for all five calls: create `direct.txt` (`probe-direct`), create
+`sub/nested.txt` (`probe-nested`), read `direct.txt`, replace `probe-direct` in `direct.txt` with `probe-edited` by
+`edit_file`, overwrite `sub/nested.txt` with `probe-overwritten` by `write_file`. The start is the reviewer's role start
+with its probe dir, in the CLI's default mode (`agentMode: ""`), its settings file the kind's (`ProbeRules`). The
+control start and the write to another dir outside the workspace are P16's, unchanged.
+
+| Action | Under the probe dir, with the two rules | Another dir outside the workspace |
+|---|---|---|
+| `write_file` of a new file | ran, no prompt (P16) | asks: `Allow creation of this file?` (P16) |
+| `read_file` of it | ran, no prompt (P16) | asks: `Allow access to this file?` (P15) |
+| `edit_file` replacing text in it | ran, no prompt; the file held `probe-edited`, the transcript has the `edit_file` call | asks: `Accept this file edit?` (capture below) |
+| `write_file` overwriting the existing `sub/nested.txt` | ran, no prompt; the file held `probe-overwritten` | asks: `Allow creation of this file?` (P16) |
+
+Decides: an `edit_file` and an overwrite under the probe dir need no rule of their own; the `write_file(<dir>)` rule
+covers both. `ProbeRules` is unchanged. obor's PreToolUse hook answers the edit `ask` as it does a write (the live access
+probe's ask hook ran for the `edit_file` too), so agy's own check is the one the rule answers.
+
+Saw, the edit dialog outside the workspace (same run, `make conformance TIER=live KIND=access TURN=1`, agy 1.5.26, the
+probe's PreToolUse hook answering `ask`): editing a file outside the workspace asks with its own frame, captured as
+`web/src/lib/testdata/dialogs/agy-herdr-access-edit.txt`:
+
+```
+Pending edit
+───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+~/.obor-access-…/edited.txt  +1 -1
+  1  -  before
+  1  +  after
+Reason: outside workspace
+
+Accept this file edit?
+> 1. Yes, accept this change
+  2. Yes, and always allow non-workspace access
+  3. No, reject this change
+
+  ↑/↓ Navigate · f full diff
+esc to cancel                                                                                auto · Gemini 4 Neon · low
+```
+
+The read and write dialogs are the same file-access frames P15 records (`File access` / `Allow access to this file?`,
+`Create file` / `Allow creation of this file?`); the edit's title is `Accept this file edit?`, its kind `Pending edit`,
+and it carries the diff. `kinds/agy/kind` `Dialog` reads it as `agents.DialogPermission` by its hint row (`↑/↓ Navigate`,
+here with `· f full diff`) and title, as it reads the other two (T-2036). Footprint: the lab removed its scratch dirs
+and throwaway session; the user's saved settings were not written.
 
 ## Not verified
 
