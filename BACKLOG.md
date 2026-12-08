@@ -33,13 +33,15 @@ with the owner; nothing is removed until he says so.
   owner's 11-05 "stays for good"; ~1.8k with tests). Fable: remove, one after the other.
 - B7 the History tab's prompt box (7 uses, none since the Terminal; ~300). B8 `GET /api/v1/meta`, `/attention` (no
   caller; ~200). Fable: remove, one page-and-routes task.
-- B10 the Docs page in obor web (~3.9k; use unknown). Fable: keep unless the owner does not open it.
 - B11 the nightly's `check_budget` time caps (flagged in half the nightlies, never acted on). Fable: keep the
   `git_procs` gate, reset or drop the `full_s` caps.
 - A4 (held with them): the installer's legacy `~/.obor/kit` directory branch and the shim's `obor-kind-*` skips; first
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Later candidates
+- (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
+  wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. He works out
+  the shape while using obor in his projects; nothing to build until he brings it.
 - (verdict 12-08 R1, optional) Rex's stream resends the whole scrollback 4×/s (`internal/rex/attach.go:53-54`): cut
   the vt read to the block's rows (`shellpane.CutVT`), 5-10 lines. Take it when the owner opens Rex agents in the web.
 - (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
