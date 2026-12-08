@@ -60,19 +60,8 @@ with the owner; nothing is removed until he says so.
   dist until it ran `make web`). obor-kit has no `lanes.setup`/`lanes.ready`; a ready check such as `cd web && npm ls
   --depth=0` with setup `npm ci` would refresh a lane at dispatch.
 - herdr: a project workspace obor creates keeps herdr's empty first tab ("1", a bare shell) beside the lead tab (seen on tunnel-game 12-07); obor should reuse or close it.
-- (lead live run 12-07) Keys face with no held record (a question open across a serve restart): the Fruit
-  multi-select showed no tick boxes until one was ticked, and Submit answers appeared only on the Review step. The walk
-  answered correctly (Red; Apple). Check the no-record reader's `multi` before a tick and `submit` from the last question.
 - (T-1923 worker) Each live action-probe set commits ~35 captures per kind and terminal (~104 from T-1923): keep only
   the captures a test reads.
-- (owner 12-07) Answer by hook works for Claude (T-1918) but is not used: the terminal always shows the question.
-  Candidates if that changes: OpenCode's own form reply endpoint (`POST /api/session/:id/form/:formID/reply`, a probe
-  whether the plugin can reach it: the TUI form would stay and the web answer with no keys); a Codex question reader
-  (its actions); a wider form `start` on Claude after a single choice answered in the terminal (a live probe of a digit
-  on an answered single choice per kind).
-- (owner 12-06, deferred from v0.51.0) **Question answers by hook**: Claude `PreToolUse` `updatedInput` with answers
-  (no terminal dialog while the web waits), OpenCode `ctx.tool.transform`; Codex `request_user_input` via hooks (hook
-  trust); tab jumps in the Answer panel. `docs/research/question-hooks.md`. Build when the key-answered form falls short.
 - (DD-architecture verify 2, not scheduled) `Pane.Agent` → `Pane.Kind` rename (wide) and the remaining `Start` names (`agents.Start`, `port.AgentStart`, `port.Started` → `KindStart`/`TerminalStart`): take with the next task that rewrites those types. Spec rule for the next merge of two flows: list the texts that differ AND the refusals one side has and the other lacks.
 - (herdr restore, RV-225 design note) A live probe in a throwaway named herdr session with resume on and several staggered panes, covering serve's replacement end to end (the recorded probe covers one bare resume): makes the 60 s settle boundary testable against herdr upgrades.
 - **A run pane, `obor run <name> [--after T-xx] -- <cmd>`** (needs a new verb: `obor run <name>` already runs `commands.<name>`) (axis-alies proposal 11-10; owner: parked, feels like feature creep). Serve places a run pane (`TerminalSetup.Place`, like role panes), a wrapper tees a log, writes the rc file and reports the end (one line + owner notice, the last output line); `obor status` lists it (no idle line); `--after` via watches; `--rm`. Survives lead handoffs and works for every agent kind. Sandbox: serve runs outside Codex's sandbox, so accept it from the lead (and the owner's shell) only; named config commands for roles only by decision. Build when a long run's result is lost to a lead handoff/restart, or a non-Claude lead needs one. Until then: the agent's own background run + `obor idle "<job> running"`.
@@ -87,22 +76,14 @@ with the owner; nothing is removed until he says so.
   hooks follow per pane restart; a breaking release needs an opt-in pin or code that handles old state.
 
 ## Open
-- (T-1919, 12-06) The trial's "keypad jumps on every up/down" did not reproduce from captured frames in `web/e2e`:
-  capture a real status + screen sequence of an up/down on herdr (the 1 s poll, herdr's status flicker) and add it as
-  an e2e scenario before the redesign's no-jump work is called done. Lanes made before a `web/package-lock.json`
-  change run with stale `node_modules` (no install in a lane): refresh lanes (`npm ci`) when the lockfile changes.
-- (T-1903, 12-06) The question form rests on three TUI screen readers; every probe round found a reader gap. The live
-  question probes (`make conformance TIER=live KIND=question`) run only when named: re-run them on each Claude Code,
-  OpenCode or agy version bump (a gap makes the walk go `partial`, not wrong). On herdr agy's open dialog sometimes
-  reads `working`: the row then has no `question` and the keys face answers (accepted for now, lead 12-06).
+- Lanes made before a `web/package-lock.json` change run with stale `node_modules` (no install in a lane): refresh
+  lanes (`npm ci`) when the lockfile changes.
 - (T-1904, 12-06) `docs/ui/agent-control.md` still describes the dropped S1 case and lacks the advice's G1-G5
   sentences: designer pass with the next console design change.
-- (RV-325 verify 2, accepted → taken by T-1813, RV-326 fixes) The slot hides a blocked refusal whenever the *current* row is blocked (`web/src/ui/ControlSlot.svelte` ~34 `statusShows`): a late refusal for agent A is hidden on blocked agent B's page, and a `blockedSeen` one on any other page. W4 makes the handoff target-aware (only the target's own Answer line replaces its refusal; another target's shows labelled), sharing the store's target-to-row predicate (`afterBlocked`, task case included) between settlement and display.
 - (lead 12-02, live conformance after T-1712, OpenCode v2.2.0) H-L14's raw-argv probe sees opencode idle after its first-prompt start (obor's own start of it works and works the prompt; check whether the probe's argv form is stale for 2.2.0). OC-L7's tools got rows in T-1767; its `browser_` prefix would also deny a connected MCP server named `browser` (RV-316, constructed: none configured).
 - (v0.49.x advice leftovers, conditional) sol 5 (a late refusal hides a newer inbox copy) with RV-299 #1's inbox ownership contract, if a lost inbox is seen or agy is back; the owner's phone check of the owner-wait (`obor idle --owner`).
 - (owner 11-25) **Rex trial works** on v0.47.0 (owner's first project on `project.terminal: "rex"`). Rex stays experimental (live tier non-gating); bring field issues as fix tasks. Watch on each Rex update: API revision (REX-R1 warn), the bundle path, and the stream-seq concern (Concerns).
 - (lead 12-01, nit for the next review's note) T-1701 prefixes another project's line twice: `[obor] [obor axis-alies] …`; a line starting with `[obor ` already counts as serve's (`personTyped`), so the prefix could be skipped for it.
-- (owner 12-01, 12-05) **agy for tests only**: agy 1.5.25 lists `gemini-4-hydrogen-{low,medium,high,xhigh}` (haiku level, owner 12-05: no real work); config model `hydrogen` (smoke tests, no difficulty level). `gemini` (`gemini-4-neon`, used only by `gemini_advisor`) is gone from agy: do not brief `gemini_advisor`. T-1777 (agy skill row), T-1778 (hydrogen smoke).
 - (lead 12-05, T-1778 smoke) **agy lane workers load the owner's user plugins' skills** (`~/.gemini/config/plugins/chrome-devtools-plugin`, `modern-web-guidance-plugin`: a11y-debugging, chrome-devtools, troubleshooting, …), against decision 11-10 1A (non-lead agents start without the owner's user plugins and skills); agy's builtin skills (`~/.gemini/antigravity-cli/builtin/skills`: swarm_*, conversations, run-workflow) are the CLI's own. Probe how agy turns a user plugin off per start, then one task; while agy is tests-only it costs nothing.
 - (lead 11-24) agy's cli.log (`~/.gemini/antigravity-cli/cli.log`) is shared by every session: look for a per-session log setting.
 - (lead 11-25; owner 12-08: no herdr upstream asks, herdr gets security updates only) herdr issues obor works around: the busy loop in `start_pending_agent_resumes` (herdr server ~35% CPU average over 11 days on 11-30; obor does not feed that list); env on `agent.start` (would let RV-257 #1 be fixed per process); a workspace/cwd filter for `herdr pane list` (druckometer #7, Later candidates).
@@ -128,7 +109,6 @@ with the owner; nothing is removed until he says so.
   runs; one production-boundary conformance path for the walk would (RV-346: the live dialog probes also build
   `port.Control`, not production's `port.ControlAt` with the dialog correction). Also open: agy reading `working` for the whole
   time its dialog is up (T-1909 only waits out a brief one).
-- (RV-331 design, 12-05) The Go screen stripper (`internal/shellpane/styled.go`) and the TS parser (`web/src/lib/sgr.ts`) read the same escape subset separately: both test against `web/src/lib/testdata/screens/`; a task changing either parser adds the new sequence's sample to that shared set so text and drawn rows stay equal.
 - (RV-325 design, 12-05) The console decides Interrupt and the dialog control from streamed status strings while serve decides the write: ship the action and dialog predicates from serve on the row (with N1's `dialog` and S2's `waits`) and keep refusal evidence until the stream catches up. Put it in S2's and S4/S5's specs.
 - (RV-322 design, 12-05) The web capability rule (`WebControls`) is not yet the only check: `promptTarget` decides the lead before it, and prompt/interrupt check the switch separately. Route them through it when that policy next changes.
 - (RV-321 design, 12-05) Owner-prompt live rows run on herdr only, and OP-L3 gates on 2 KB while 8/16 KB are informational though `PromptMax` admits 16 KB: make the admitted limit follow a gated measurement per terminal and kind.
@@ -152,7 +132,6 @@ with the owner; nothing is removed until he says so.
   refuses serve (a LaunchAgent); its own agent layer (hook wrappers, hibernation, auto-resume) would act on obor's
   agents. Revisit when cmux adds a per-surface status query with app/msg (the doc's upstream asks 1, 2, 5); then probes
   C1/C2 on an isolated instance, adapter ~ Rex-sized.
-- (owner 11-25: maybe later) `obor interrupt <agent|T-xx> ["<line>"]`: Esc through serve's identity of the pane (today only `herdr pane send-keys <pane> esc` by hand), an optional redirect line, and no stall nudge until that line is delivered.
 - More machines (user 2026-10-12): Steam Deck, a 2019 MBP; herdr has saved SSH machines. First use: heavy merge checks
   remotely rather than remote lanes.
 - Phone push via Telegram (user 2026-10-08: later). Until then notify = `herdr notification show`.

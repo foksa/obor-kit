@@ -7,12 +7,12 @@ Install (a new machine; re-running is the upgrade) puts the newest release's tre
 curl -fsSL https://raw.githubusercontent.com/foksa/obor-kit/main/install.sh | sh
 ```
 
-The lead, in the main checkout (on the branch the loop merges to: `staging` — T-1035: no checkout
+The lead, in the main checkout (on the branch the loop merges to: `staging` — no checkout
 of `main`, no separate worktree):
 
 1. Write `docs/UPGRADE-v<x.y>.md` with a `## v<x.y.z>` heading — the release's guide, at tag time from
    `git log v<prev>..` (every merge's spec is in its message), not task by task: a guide written mid-milestone misses
-   the last merges (DD-v0.14 U1). A project's upgrade steps go in a fenced `sh` block under their version's heading
+   the last merges. A project's upgrade steps go in a fenced `sh` block under their version's heading
    (what the lead's project runs in its main checkout after the installer; a step that needs serve on the new
    binary first starts with `obor serve restart` in the block; the upgrade check below runs it): a release that changes the minor (`x.y.0`) must have one, `# nothing to do` when there is
    nothing; a patch may. Also write `docs/releases/v<x.y.z>.md`, the release's GitHub notes: plain
@@ -20,7 +20,7 @@ of `main`, no separate worktree):
    no task ids. `scripts/publish` titles the release `obor <x.y.z>`, publishes this file (as tagged) and appends the
    Full Changelog link. Commit both on the loop's branch.
    Before writing it, `git grep -n 'v0\.<y>' -- internal cmd docs/UPGRADE-*` lists every promise that falls due at
-   this release (a default dropped, a removed key's WARN ending, a schema change): keep or move each (DD-v0.32 #3, #5).
+   this release (a default dropped, a removed key's WARN ending, a schema change): keep or move each.
 2. `make release V=x.y.z` (`DRY=1` prints the steps and changes nothing). It refuses on a detached HEAD, on a dirty tree,
    when `V` is not above `VERSION`, when the guide has no `v<x.y.z>` heading, when `docs/releases/v<x.y.z>.md` is missing
    or empty, or when a merge after the last `RV-<n> closed` commit changes anything but docs (`docs/` or a `.md` file):
@@ -47,7 +47,7 @@ of `main`, no separate worktree):
    the owner's call only, like `UNREVIEWED`, and puts the reason in the tag message. Then `make check-release`
    (`tests/release`: the Makefile's check, release and publish targets, `scripts/release`, `scripts/ship`,
    `scripts/publish` and `install.sh`, against fixture repos in a temp dir; behind `//go:build release`, so `make
-   check` leaves them out and this step and the nightly's `release_tests` run them, T-1001) — a red one tags nothing and
+   check` leaves them out and this step and the nightly's `check_release` run them) — a red one tags nothing and
    the re-run starts here. In a scratch
    worktree at that commit (under this repo's git dir) it sets the marketplace `name` to `obor-kit`, builds the four
    binaries (`obor-<v>-<os>-<arch>`; the kit's agent kinds are linked into obor) and `bin/checksums.txt` (the shipped

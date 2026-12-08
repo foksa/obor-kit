@@ -26,7 +26,7 @@ read in place from the kit (projects keep only short `docs/agents/<role>.md` stu
   `docs/module-map.md`) is the real control for every lane. The Edit/Write guard is a backstop, not a sandbox.
 - No `git push`, ever, from any obor script (agents: only leads listed in `rules.may_push`).
 
-## Change rules (owner 2026-11-05; docs/research/architecture-advice-fable.md, docs/reviews/DD-architecture.md)
+## Change rules (owner 2026-11-05; docs/research/architecture-advice-fable.md)
 1. **Nothing depends on an agent remembering.** Every step of a procedure has one guarantee:
    - **kernel**: exactly once, crash-safe (intent and result, replay, crash cuts): placing a task, submit, gate,
      publish, verdicts, drop and lane free, spec revs, job delivery, needs-you and its first notification, stops whose
@@ -63,14 +63,13 @@ skills/<name>/SKILL.md          lead (+ its side files review-brief.md, commands
 hooks/hooks.json                {"hooks": {...}} → `bin/obor hook <name>` per event
 bin/obor                        CLI entry (on the Bash PATH of sessions with the plugin): obor <subcommand>; the one
                                 bash shim: self-host, find the Go binary, exec it (see "Shipping the binary")
-bin/go-commands                 the subcommands bin/obor hands to the binary (one per line)
 cmd/obor/, internal/            the Go binary (`make build` → dist/obor)
 githooks/                       pre-commit, pre-push (obor setup githooks)
 templates/                      BACKLOG.md, decisions.md, task spec, agents/<role>.md (role texts, read in place), AGENTS.md section, config examples
 tests/                          Go probes (`go/`); the Go tests sit in their packages
 docs/                           this repo's own process — not shipped
 ```
-Subcommands: `obor help` lists them (`bin/go-commands`). The integrator's verdicts (`accept`, `reject`, `resolved`,
+Subcommands: `obor help` lists them. The integrator's verdicts (`accept`, `reject`, `resolved`,
 `hold`, `sendback`) are MCP tools only, as are the worker's `job_next`, `task_done` and `merge_preview` (the lane's
 work, uncommitted changes included, merged onto the target's head now by `git merge-tree`: clean or the conflicted
 paths; read-only, the gate still decides); the lead's chat commands are `dispatch`, `resume`, `drop`, `spec`,
@@ -944,7 +943,8 @@ its merges are reviewed and verified; adopting leads hear of it by `obor send`. 
   build` fixes it), else `~/.obor/bin/obor-<version>-<os>-<arch>`, version = the kit's `VERSION`;
   missing → fetched from `bin/release-url` with curl and checked against `bin/checksums.txt` (`make
   release` keeps that catalog cumulative). It exports `OBOR_PLUGIN_ROOT` and `OBOR_VERSION_SOURCE` (dev build /
-  kit default) and execs `<binary> <subcommand> …` for the subcommands in `bin/go-commands`; others → usage, exit 2.
+  kit default) and execs `<binary> <subcommand> …` for every other subcommand (a hook runs on it as a child); an
+  empty or malformed one gets usage, exit 2.
 - Hooks: the `has` check and the no-binary rule ("Hooks").
 
 ## Terminal integration (2026-10-09 — user direction)
