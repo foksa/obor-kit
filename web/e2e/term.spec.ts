@@ -87,3 +87,44 @@ test("Terminal with Fit off (a fresh browser): a box smaller than the pane scrol
   });
   expect(pageScroll, "the page never scrolls").toEqual({ overflowDown: 0, overflowAcross: 0, x: 0, y: 0 });
 });
+
+// The Home Screen app on an iPad (an iPad viewport, the safe-area insets simulated on app.css's --sat/--sar/--sab/--sal,
+// which Chrome's env(safe-area-inset-*) leaves 0): the system's status bar strip covers the top of the screen.
+test.describe("an iPad's Home Screen app", () => {
+  test.use({ viewport: { width: 1024, height: 768 }, hasTouch: true });
+
+  test("Terminal's Full screen with safe-area insets: the bar starts at the top inset, the view inside every inset; with insets 0 it is edge to edge", async ({ page, request }) => {
+    const s = await scripted(request, "keys");
+    await open(page, s);
+    const view = page.locator(".term-view");
+    await expect(view).toHaveAttribute("data-state", "live");
+    await page.getByRole("button", { name: "Full screen", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Exit full screen" })).toBeVisible();
+    await expect(page.locator("header.top"), "App's top bar hidden").toBeHidden();
+    // box is where the bar, the view and the terminal's box sit, and the window's size
+    const box = () => page.evaluate(() => {
+      const at = (q: string) => document.querySelector(q)!.getBoundingClientRect();
+      const bar = at(".term-view .bar"), v = at(".term-view"), b = at(".term-view .scroll");
+      return {
+        barTop: Math.round(bar.top), viewLeft: Math.round(v.left), viewRight: Math.round(innerWidth - v.right),
+        viewBottom: Math.round(innerHeight - v.bottom), boxTop: Math.round(b.top), boxBottom: Math.round(innerHeight - b.bottom),
+      };
+    });
+    const flat = await box();
+    expect(flat, "the precondition, insets 0: the view edge to edge, the bar at the very top")
+      .toMatchObject({ barTop: 0, viewLeft: 0, viewRight: 0, viewBottom: 0 });
+
+    const insets = { "--sat": "24px", "--sar": "10px", "--sab": "20px", "--sal": "30px" };
+    await page.evaluate((i) => { for (const [k, v] of Object.entries(i)) document.documentElement.style.setProperty(k, v); }, insets);
+    await expect.poll(box, { message: "the bar under the status bar, the view inside the side and bottom insets" })
+      .toMatchObject({ barTop: 24, viewLeft: 30, viewRight: 10, viewBottom: 20 });
+    const inset = await box();
+    expect(inset.boxTop, "the terminal's box below the bar").toBeGreaterThan(24);
+    expect(inset.boxBottom, "the terminal's box above the bottom inset").toBeGreaterThanOrEqual(20);
+
+    await page.getByRole("button", { name: "Exit full screen" }).click();
+    await expect(page.locator("header.top"), "App's top bar back").toBeVisible();
+    const top = await page.locator("header.top .crumbs").evaluate((e) => Math.round(e.getBoundingClientRect().top));
+    expect(top, "outside Full screen the top bar's crumbs are below the status bar too").toBeGreaterThanOrEqual(24);
+  });
+});

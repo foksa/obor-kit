@@ -233,9 +233,11 @@
 <style>
   /* the screen's height is the dynamic viewport's (100dvh): Android Chrome's 100vh counts its URL bar's room even while
      the bar shows */
-  .shell { display: flex; min-height: 100vh; min-height: 100dvh; }
+  /* the safe-area insets (app.css, 0 but on an iPhone's or iPad's Home Screen app and an iPhone in landscape): the shell
+     keeps clear of the sides, the sidebar and the top bar of the status bar */
+  .shell { display: flex; min-height: 100vh; min-height: 100dvh; padding: 0 var(--sar) 0 var(--sal); }
   .side {
-    width: 240px; flex: none; background: var(--side); border-right: 1px solid var(--line-soft); padding: 14px 12px;
+    width: 240px; flex: none; background: var(--side); border-right: 1px solid var(--line-soft); padding: calc(14px + var(--sat)) 12px 14px;
     display: flex; flex-direction: column; gap: 18px; position: sticky; top: 0; height: 100vh; height: 100dvh; overflow-y: auto;
   }
   .brand { display: flex; align-items: center; justify-content: space-between; padding: 2px 6px; }
@@ -265,7 +267,7 @@
 
   .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
   .top {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 10px 28px;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: calc(10px + var(--sat)) 28px 10px;
     border-bottom: 1px solid var(--line-soft); position: sticky; top: 0; z-index: 5;
     background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(8px);
   }
@@ -302,10 +304,11 @@
 
   @media (max-width: 860px) {
     .shell { flex-direction: column; }
-    .side { width: auto; height: auto; position: static; gap: 8px; padding: 10px 16px; }
+    .side { width: auto; height: auto; position: static; gap: 8px; padding: calc(10px + var(--sat)) 16px 10px; }
     .menu { display: inline-flex; }
     .side:not(.open) .items { display: none; }
-    .top { padding: 10px 16px; }
+    /* below the sidebar here: stuck at the top, it keeps below the status bar (what scrolls under it is the system's) */
+    .top { padding: 10px 16px; top: var(--sat); }
     .jump { width: 100%; }
     .shell[data-console] .side { height: auto; max-height: 60%; overflow-y: auto; flex: none; }
   }

@@ -114,6 +114,16 @@
   --shadow: 0 12px 32px rgba(20, 24, 30, 0.14);
 }
 
+/* the screen's safe-area insets (index.html's viewport-fit=cover): what the system draws over the page's edges, 0 where
+   nothing does (desktop, Android, Safari with its bars). The shell and the Terminal's full screen pad by them; a test
+   sets these on the root to simulate them */
+:root {
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body { font: 14px/1.45 var(--sans); -webkit-font-smoothing: antialiased; }
