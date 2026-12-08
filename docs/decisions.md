@@ -11,7 +11,7 @@ trial lists the trial defaults its feature rests on for the owner to confirm or 
 ## Decisions on record
 - 2026-12-08 (owner): **no requests to herdr's makers**: "Their focus is hc, herdr now only gets security updates".
   herdr's gaps (no input modes, no instance id, no env on agent.start) are worked around in obor or left; the mouse
-  guess stays (one function after T-1999), herdr's control session is the reserve.
+  guess stays (one function after T-1999), herdr's control session is the reserve. Asked whether to plan a move to hc: **stay on herdr** (owner).
 - 2026-12-08 (owner): **the keys face is deleted** ("delete keys-face, it is not worth that complexity"): the web
   answers a dialog only through the Terminal (keys and clicks typed into the pane). Goes: the Answer panel and its page
   parse, the stream's screen event, the screen route, the walk mark, the answer route and serve's action walk with
