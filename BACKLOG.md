@@ -33,6 +33,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
 
 ## Owner decisions pending
 ## Later candidates
+- (lead 12-08) agy 1.5.26 at its own permission dialog ("Allow creation of this file? … outside workspace") read as
+  `done`: serve told the lead the deep dive finished while it waited. Same family as agy's dialog read as `working`
+  (Open, T-1903). A role agent's status at a dialog should be blocked on every kind.
 - (verdict 12-08 R1, optional) Rex's stream resends the whole scrollback 4×/s (`internal/rex/attach.go:53-54`): cut
   the vt read to the block's rows (`shellpane.CutVT`), 5-10 lines. Take it when the owner opens Rex agents in the web.
 - (T-1980, 12-07) herdr's mouse mode is a guess (a pane with no scrollback) shared by clicks and the wheel: a
