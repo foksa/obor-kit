@@ -4,8 +4,8 @@ import { rows, type Row, type ScreenFormat } from "./sgr";
 import type { ScreenText } from "../client/types";
 
 // Screen is a screen event's text, and its styled form with that form's format (ansi, vt or text; a text read has no
-// styled form), and the TUI's input area when its kind's rule found it.
-export type Screen = Pick<ScreenText, "text" | "styled" | "format" | "chrome">;
+// styled form).
+export type Screen = Pick<ScreenText, "text" | "styled" | "format">;
 
 // screenRows is the one drawing path: a styled read's rows from its styled form, any other's from its text.
 export function screenRows(s: Screen): Row[] {

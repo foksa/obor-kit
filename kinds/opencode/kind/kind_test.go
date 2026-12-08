@@ -128,7 +128,7 @@ func TestKind(t *testing.T) {
 	}
 	if c := k.Caps(); c != (agents.Caps{Hooks: agents.HooksPlugin, AfterInterrupt: agents.AfterInterruptEmpty,
 		WhileWorking: agents.WhileWorkingSteers, Inbox: true,
-		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, Chrome: true, DialogCall: true, QuestionCall: true,
+		HookAnswers: true, TypedPrompts: true, Resume: true, Transcript: true, DialogCall: true, QuestionCall: true,
 		ModelArg: true, VersionVar: "OPENCODE_VERSION", Status: agents.StatusTerminal,
 		Dialog: agents.Dialogs{Question: agents.DialogFacts{Digits: true, Text: true, FreeOpens: true,
 			MultiLeave: agents.MultiLeaveTab, LastStep: true, Next: "tab", Back: "left"}}}) {

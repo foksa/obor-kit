@@ -128,9 +128,6 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = map[string]any{"mcp": map[string]any{"where": "start"}}
 	case "turn":
 		reply = turn(in)
-	case "chrome":
-		c, ok := Chrome(in.Rows)
-		reply = map[string]any{"ok": ok, "chrome": map[string]any{"from": c.From, "to": c.To, "draft": c.Draft}}
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
@@ -164,7 +161,7 @@ func Handle(call string, req []byte) ([]byte, error) {
 // posted there (deliver), not typed. MCP: nothing user-global: obor's server and plugin reach each start through its
 // generated config. Env: the variables that place the user's config dir, which a lane's start reads. ProjectConfig:
 // the project's own config file, which every start's generated config gives way to. JobNote: the extension, not a
-// sandbox, enforces the role text's denials. Chrome: the input area on a screen's rows (Chrome). Dialog: a digit and text
+// sandbox, enforces the role text's denials. Dialog: a digit and text
 // with Enter answer its question (its free row opens a text box by its digit: free_opens; a multi-select is left by Tab:
 // multi_leave tab; its Submit page is a last step: last_step; Tab moves a single choice on too and Left goes back a step:
 // next tab, back left, live QST-opencode-tableft); its permission dialog is one row (left, right, Enter) that
@@ -192,7 +189,6 @@ func describe() map[string]any {
 		"project_warnings": true,
 		"project_config":   ProjectConfig,
 		"job_note":         JobNote,
-		"chrome":           true,
 		"dialog_call":      true,
 		"question_call":    true,
 	}

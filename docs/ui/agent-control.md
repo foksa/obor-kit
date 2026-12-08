@@ -145,10 +145,10 @@ Everything except the items in "New data and API" is built from what `/api/v1/ag
 
 `TermView` (`web/src/ui/TermView.svelte`) is a terminal emulator (ghostty compiled to wasm, `ghostty-web`, loaded only
 when the view opens) fed by obor web's WebSocket of the pane (`GET /api/v1/agent/term`, `internal/web/term.go`): a first
-paint, then the pane's live bytes, at the pane's own size. herdr streams the pane; Rex is read every 250 ms until it
-streams (N20); hc gives text (BACKLOG). What the owner types goes into the pane as the bytes a terminal sends, a paste
-as one bracketed paste (its newlines no Enter), Shift+Enter and the key bar's newline as a new line in the agent's
-input, never a submit.
+paint, then the pane's live bytes, at the pane's own size. herdr and hc stream the pane; Rex is read every 250 ms
+until it streams (N20). What the owner types goes into the pane as the bytes a terminal sends, a paste as one
+bracketed paste (its newlines no Enter), Shift+Enter and the key bar's newline as a new line in the agent's input,
+never a submit.
 
 - **Size**: the pane's own (80-200 columns). Off Fit, a narrow box scrolls sideways, never scaled. **Fit** (a trial
   default, 12-07) is off until the owner turns it on; each browser keeps the choice. It holds the pane at the size
@@ -156,15 +156,17 @@ input, never a submit.
   when the box settles at a new size (a rotation, the keyboard, the keys face docking); off, a lost connection or the
   view closing gives the pane its size back. Its line says what else a Fit moves in the terminal's own window, or why
   the terminal cannot.
-- **Scrollback**: 2000 lines of what the stream drew since the view opened. At the bottom it follows; scrolled up it
-  holds, and a "↓ Live" chip at the box's foot goes back to the bottom.
+- **Scrolling**: the view keeps no scrollback of its own: what it shows is the pane's stream. A wheel or a drag on
+  the terminal asks obor web to scroll the pane in the terminal: herdr's own scrollback, every viewer's view with it,
+  or the wheel into a full-screen program that takes the mouse (PageUp/PageDown where hc or Rex reads that it takes
+  none). While the pane is scrolled back, a "↓ Live" chip at the box's foot returns it to the live screen.
 - **Key bar** (the Keys toggle, shown by default on a touch screen): ↑ ↓ ← → Tab Enter ⏎ newline Esc 1-9 Space ^C, one
   press each; a key press keeps the focus, so the phone keyboard stays open.
 - **Phone keyboard**: while the terminal has focus the console follows the visual viewport; the box shrinks to the room
   above the keyboard and keeps the cursor's row in view; the view switch hides.
 - **Bar** (one line over the box): the connection ("Live", "Connecting…", "Reconnecting…" with the reason: web.control
-  off, the pane not found, the stream ended), the status line ("Typed into its pane · 14:43", "Submitted · 14:52"),
-  Fit and Keys. A lost connection connects again after a pause (1 s, doubling to 10 s) with a fresh first paint.
+  off, the pane not found, the stream ended), the view-only line, the red line (a refusal), Fit, Keys and Full screen.
+  A lost connection connects again after a pause (1 s, doubling to 10 s) with a fresh first paint.
 - **Theme**: the page's tokens (`--sunk` ground, `--fg` text, `--accent` cursor); the programs' own colours as they
   send them.
 
@@ -189,7 +191,7 @@ or carries an OSC 52 write is not documented and obor reads neither from it: "un
 | Keyboard (kitty, modifyOtherKeys) | ghostty encodes by the flags the program pushed; herdr encodes again for the pane | ghostty-web encodes the legacy way; obor web reads named keys (Enter, Esc, arrows, ctrl+ letters, Alt with a key as one alt+ key) and the terminal encodes them for the pane | keys obor has no name for (F-keys, Ctrl or Alt with an arrow) are dropped |
 | Ctrl+V (an image paste) | ghostty sends `^V`; Claude Code reads the image from the Mac's clipboard itself (⌘V is ghostty's text paste) | the page sends `^V` for Ctrl+V (ghostty-web leaves it to the browser, which on a Mac makes no paste of it); Ctrl+Shift+V and ⌘V stay the browser's paste, one bracketed paste | an image copied on a phone is on the phone's clipboard, not the Mac's: nothing passes it |
 | OSC 52 clipboard write (Claude's own copy) | herdr hands it to its window, ghostty to the Mac's clipboard | nothing: ghostty-web 0.4 has no OSC 52 handler, and whether herdr's stream carries the write is unknown (herdr hands its own window the clipboard apart from the screen) | left: no browser clipboard from the pane |
-| OSC 8 links | ghostty's hit test; ⌘-click opens | ghostty-web's link hit test (OSC 8 and printed URLs): a click opens a new tab, a tap the link sheet; while the program takes the mouse a click is the program's | none |
+| OSC 8 links | ghostty's hit test; ⌘-click opens | printed `http`/`https` URLs are the page's own text hit test: a click opens a new tab, a tap the link sheet; a program's OSC 8 link opens nothing (ghostty-web 0.4's `getHyperlinkUri` returns no URI); while the program takes the mouse a click is the program's | left: OSC 8 links do not open from the pane |
 | Cursor shape and visibility | drawn by ghostty | drawn by ghostty-web as the stream sets them (herdr's frames draw the cursor; a shape: unknown) | none known |
 | Title | herdr sets ghostty's window title (its own, not the pane's) | the page's own title | none: native shows herdr's title, not the program's |
 | Bell | herdr marks the pane | none | left: herdr's status reaches the page as the row's status |
@@ -541,15 +543,15 @@ The terminal and the keys face write into the same pane. What keeps them one dia
   highlight moves, the tick lands, the step changes, the free row's line quotes the text ("In the terminal: “Ki”. What
   you send is added after it.").
 - **One writer at a time**: a keys face action is serve's walk (read, one key, wait for the screen). While it runs the
-  terminal's typing is refused, nothing typed, and the bar says "Not typed: the page is answering"; the keys face's
+  terminal's typing is refused, nothing typed, and the bar says "the page is answering"; the keys face's
   press line says what runs. With no walk running, typing in the terminal is never held (N21).
 - **Where a key goes**: with focus in the terminal every key is the pane's, as in the terminal app; with focus on the
   page outside a field, the keys face's page keys are actions ("Keys on the page"). The side that takes the keys is
   outlined in `--accent`. A tap on the terminal focuses it; a tap on the keys face gives the page its keys back.
-- **Who may type** (the role table, N21): text where the row has `can.prompt` (lead, role, drive), keys where it has
-  `can.answer` (a worker at a dialog too); a worker's terminal takes keys only while it waits at a dialog, the
-  integrator's is view only. A refused key says why in the bar: "Not typed: ob-l-03 takes no typed text (Resume its
-  task)".
+- **Who may type** (the role table, N21): text where the row has `can.prompt` (lead, role, drive); a dialog's keys
+  where it has `can.answer` and the agent waits at a dialog (a lane worker and the integrator too). A refused key
+  says why in the bar, in the refusal's words: "ob-l-03 is not at a dialog as serve reads it: answer in its
+  terminal".
 
 ### The prompt box and the Terminal
 
@@ -568,9 +570,9 @@ app, and is not listed.
 | reflow and wrap | Fit: the program redraws at the box's width; off, the box scrolls sideways |
 | the dialog's amber line mark | the dialog as the agent drew it |
 | the input box and status rows hidden (`chrome`), the foot bar and its draft quote | nothing hidden: the TUI's input box is where the owner types |
-| links: the phone's link sheet, the desktop's new tab | ghostty-web's link hit test, where it has one (OSC 8 and printed `http`/`https` URLs): a click opens a new tab, a tap on a phone opens `LinkSheet` first; without one, links are text, copied by selecting |
-| "Live ↓ · 4 updates": hold while scrolled up | the scrollback holds while scrolled up; "↓ Live" goes back |
-| "more" (200 lines as text) | the scrollback |
+| links: the phone's link sheet, the desktop's new tab | printed `http`/`https` URLs are links, from the page's own text hit test: a click opens a new tab, a tap on a phone opens `LinkSheet` first; a program's OSC 8 link opens nothing; without a link, text is copied by selecting |
+| "Live ↓ · 4 updates": hold while scrolled up | the pane's view in the terminal holds where it was scrolled to; "↓ Live" goes back |
+| "more" (200 lines as text) | the pane's scrollback in the terminal (herdr's) |
 | copying the screen | selecting in the terminal (the screen route's `?lines=` text read stays for the CLI) |
 | the stale chip, "Nothing read yet" | the bar's connection line |
 | stopped: the last read, dimmed, under the card | the stopped card in the terminal's place (no pane, no stream) |
@@ -606,7 +608,7 @@ this page's life.
 | an answer key or action | "Pressed 1 · waiting for the screen" when no read of the row came since the press; after 3 s from the reply with none "Pressed 1 · sent; the screen has not changed" | the first read of the row after the press |
 | stale status | the header's status chip | that read's next event |
 | terminal connection | the terminal bar's line ("Reconnecting…" and why) | the stream is live again |
-| typing refused (a walk runs, the role takes no text) | the terminal bar's line ("Not typed: …") | the next key typed, or 5 s |
+| typing refused (a walk runs, the role takes no text) | the terminal bar's red line, in the refusal's words ("the page is answering") | the next key typed, or 5 s |
 
 Drafts are kept per target in every state; a resume draft whose task ended shows in History with "not sent" or "may
 have been sent", as today's `endedLabel` words it, not in the slot.
@@ -617,7 +619,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 - **Lane worker**: the terminal (keys only, while it waits at a dialog), Interrupt, Resume, Answer (a worker can wait
   at a permission dialog too; answering it is a key into its pane, never typed text). Header shows the task
   chip and lane; a link to the task's spec sits on the view switch row.
-- **Integrator**: the terminal, view only; no Interrupt; the line.
+- **Integrator**: the terminal, a dialog's keys while it waits at one and view only elsewhere; no Interrupt; the line.
 
 ## Components and data
 
@@ -626,7 +628,7 @@ have been sent", as today's `endedLabel` words it, not in the slot.
 | Console page | `web/src/pages/Agent.svelte` | header, view switch, view, slot | v1 stream (`followAgent`), `/api/agent` (History) |
 | AgentHeader (new) | `web/src/ui/AgentHeader.svelte` | name + switcher button, status line, Interrupt (two-tap) | stream `status` (`AgentRow`: role, task, status, note, since, can) |
 | AgentPicker (new) | `web/src/ui/AgentPicker.svelte` | grouped agents, filter, other projects | `/api/v1/agents?project=` (polled while open; N3 for a stream), `/api/projects` (`waiting`, `needs_you`) |
-| TermView | `web/src/ui/TermView.svelte` | the terminal: bar (connection, status line, Fit, Keys), the box (ghostty-web, scrollback, "↓ Live"), the key bar; the keys face's dock beside or under it | the terminal's WebSocket (`/api/v1/agent/term`: paint, bytes, fit, end, error) |
+| TermView | `web/src/ui/TermView.svelte` | the terminal: bar (connection, the view-only line, the red line, Fit, Keys, Full screen), the box (ghostty-web, the pane's stream, "↓ Live"), the key bar; the keys face's dock beside or under it | the terminal's WebSocket (`/api/v1/agent/term`: paint, bytes, fit, end, error) |
 | term | `web/src/lib/term.ts` | the WebSocket's messages, Fit's size and refit, the key bar, a paste's frame, the cursor's scroll | (pure functions, table-tested) |
 | LinkSheet | `web/src/ui/LinkSheet.svelte` | the phone's link sheet: its text, the URL, Open, Copy, Cancel | the tapped link, from ghostty-web's link hit test |
 | ControlSlot (new, from AgentSession) | `web/src/ui/ControlSlot.svelte` | status line + the one control (History); on the Terminal view only Start and a needs-you task's Resume, under the terminal | `AgentRow`, the page's Writes |
@@ -663,7 +665,7 @@ colours are their own.
 - `web/src/ui/TermView.svelte`: a dock region (beside or under the box) the page fills with the slot's control; the
   status line in the bar; the key bar hidden while an open keys face is docked; the refit once after the dock's size
   settles (the ResizeObserver's 150 ms already does it); the "↓ Live" chip while scrolled up in the scrollback; the
-  `--accent` outline on the side that takes the keys; the bar's "Not typed: …" line for N21's refusals; links through
+  `--accent` outline on the side that takes the keys; the bar's red line for N21's refusals; links through
   ghostty-web's link hit test (desktop: a new tab, the URL as title; phone: `LinkSheet`), after a live check that it
   has one; the stopped card and the control-off line in the box's place. Keeps: the WebSocket, Fit, the key bar,
   the paste and Shift+Enter frames, the phone keyboard handling, ghostty loaded only when the view opens.
@@ -839,7 +841,7 @@ colours are their own.
   `rex.data.terminal.v1`'s format or `rex block stream`, missing in rex 1.0.1 (BACKLOG).
 - **N21 Typing by the role table, one writer at a time.** The terminal's WebSocket (`internal/web/term.go`) takes
   typed text only where the row has `can.prompt`, keys (the keys face's set, Enter, Esc, arrows, Tab, digits, Space) only
-  where it has `can.answer` and the agent waits at a dialog, and nothing from the integrator; a refusal is the
+  where it has `can.answer` and the agent waits at a dialog; a refusal is the
   existing `{"type":"error"}` message with the words the bar shows. While a walk of serve's runs on that pane (an
   answer action), typed bytes are refused, not queued: `{"type":"error","error":"the page is answering"}`.
 

@@ -58,53 +58,13 @@ type Meta struct {
 }
 
 // ScreenText is /api/v1/agent/screen's answer and a stream's screen event: the agent's name, its pane's last lines as
-// text, the styled form the text was read from (empty when the terminal gives none) with its format: ansi, vt or
-// text, and the TUI's input area on the text (chromeOf; absent when it cannot be told).
+// text, and the styled form the text was read from (empty when the terminal gives none) with its format: ansi, vt or
+// text.
 type ScreenText struct {
-	Agent  string         `json:"agent"`
-	Text   string         `json:"text"`
-	Styled string         `json:"styled"`
-	Format string         `json:"format"`
-	Chrome *agents.Chrome `json:"chrome,omitempty"`
-}
-
-// chromeRule is the input-area rule the stream runs: Server.chrome when a test supplies one, chromeOf otherwise.
-func (s *Server) chromeRule(read view.Rows, agent, text string) *agents.Chrome {
-	if s.chrome != nil {
-		return s.chrome(read, agent, text)
-	}
-	return chromeOf(read, agent, text)
-}
-
-// kindNameOf is the kind name the status read lists agent as ("": none).
-func kindNameOf(read view.Rows, agent string) string {
-	for _, a := range read.Project.Agents {
-		if a.Name == agent {
-			return a.Agent
-		}
-	}
-	return ""
-}
-
-// chromeOf is the input area on agent's screen text by the rule of the kind the status read lists the agent as
-// (agents.ChromeOf); nil when the read lists no such agent, its kind is unknown or has no rule, or the rule finds no
-// frame (a dialog, a shell): the screen is then sent whole, never refused.
-func chromeOf(read view.Rows, agent, text string) *agents.Chrome {
-	for _, a := range read.Project.Agents {
-		if a.Name != agent {
-			continue
-		}
-		k, ok := read.Config.Kind(a.Agent)
-		if !ok {
-			return nil
-		}
-		c, ok := agents.ChromeOf(k, text)
-		if !ok {
-			return nil
-		}
-		return &c
-	}
-	return nil
+	Agent  string `json:"agent"`
+	Text   string `json:"text"`
+	Styled string `json:"styled"`
+	Format string `json:"format"`
 }
 
 // The stream's reads: its want names them, and an unavailable event names the read that failed.
@@ -166,8 +126,7 @@ func (s *Server) agentsAPI(w http.ResponseWriter, r *http.Request) {
 
 // screenAPI is /api/v1/agent/screen?project=<name>&agent=<name>&lines=<n>: the agent's pane's last lines (60 without
 // lines), obor read's read. The default is the stream's read, the terminal's styled form; lines over the viewport are
-// answered by the text read, format text, with no styled form. Its chrome is the input area by the kind a rows read
-// lists the agent as (chromeOf; none when that read fails). An unknown agent is no_agent, one with no identified pane
+// answered by the text read, format text, with no styled form. An unknown agent is no_agent, one with no identified pane
 // not_identified, and a screen that cannot be read unreadable (lines that is no positive number: bad_request).
 func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.projectV1(w, r)
@@ -195,12 +154,7 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 		refuseScreen(w, err)
 		return
 	}
-	var chrome *agents.Chrome
-	if read, err := s.rowsRead(ctx, p.Root); err == nil {
-		chrome = chromeOf(read, agent, screen.Text)
-	}
-	writeJSON(w, http.StatusOK, ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format,
-		Chrome: chrome})
+	writeJSON(w, http.StatusOK, ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format})
 }
 
 // streamAPI is /api/v1/agent/stream?project=<name>&agent=<name>&want=<reads>:
@@ -209,9 +163,8 @@ func (s *Server) screenAPI(w http.ResponseWriter, r *http.Request) {
 // when want names it, or when the status row is blocked at a dialog its note names no type of (herdr), which takes its
 // type from that read's last port.AnswerScreen rows before the status is sent, so the row and the screen describe one
 // frame. It sends `status` with an AgentRow (the first, and each change) when want names it, and `screen` with a
-// ScreenText (the first, and only when its read changed: the styled form, or the text where the terminal gives none, or
-// its chrome by the kind of that poll's status read, found again only when the text or that kind changed; an answer to
-// the agent that obor web took polls at once and sends the screen even unchanged: answerNudge). The status
+// ScreenText (the first, and only when its read changed: the styled form, or the text where the terminal gives none; an
+// answer to the agent that obor web took polls at once and sends the screen even unchanged: answerNudge). The status
 // read runs whatever want names: its failures are the stream's. A read that fails, a serve that is down or answers for
 // another project, a serve that has not read its terminal yet (serveStarting: serve_down, never no_agent for an agent
 // the config names), or a row that leaves the read, sends `unavailable` with
@@ -270,16 +223,11 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 		lastScreen, sentScreen = "", false
 	}
 	failingStatus, failingScreen := false, false
-	listed := view.Rows{} // the last status read that listed the agent: the screen's kind
-	// The input area of the last screen text by the kind it was found by (chromeOf runs again only when either changed).
-	chromeText, chromeKind, chromed := "", "", false
-	var chrome *agents.Chrome
 	// sendScreen is the poll's screen read as the stream sends it: the screen event when the read changed (the styled
-	// form, or the text where the terminal gives none) or its input area did (chromeOf, by the kind of the last status
-	// read that listed the agent: read, so a failed status read leaves the screen as it was), or the read's unavailable
-	// once per failure spell; false when the client is gone.
+	// form, or the text where the terminal gives none), or the read's unavailable once per failure spell; false when
+	// the client is gone.
 	// force sends the poll's screen even when it did not change: the poll right after an answer (answerNudge).
-	sendScreen := func(read view.Rows, screen launch.Screen, err error, force bool) bool {
+	sendScreen := func(screen launch.Screen, err error, force bool) bool {
 		if err != nil {
 			if !failingScreen {
 				if !writeEvent(w, fl, "unavailable", Unavailable{Code: screenCode(err), Read: readScreen, Error: err.Error()}) {
@@ -291,11 +239,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			return true
 		}
 		failingScreen = false
-		if kind := kindNameOf(read, agent); !chromed || screen.Text != chromeText || kind != chromeKind {
-			chrome, chromeText, chromeKind, chromed = s.chromeRule(read, agent, screen.Text), screen.Text, kind, true
-		}
-		b, err := json.Marshal(ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format,
-			Chrome: chrome})
+		b, err := json.Marshal(ScreenText{Agent: agent, Text: screen.Text, Styled: screen.Styled, Format: screen.Format})
 		if err == nil && (string(b) != lastScreen || !sentScreen || force) {
 			if !writeEvent(w, fl, "screen", json.RawMessage(b)) {
 				return false
@@ -343,7 +287,6 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		} else {
 			failingStatus = false
-			listed = read
 			if want.status {
 				if row.Dialog != nil { // the screen names the free-text choice, and the type when the note names none
 					answerScreen := func() (string, error) {
@@ -363,7 +306,7 @@ func (s *Server) streamAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if want.screen {
-			if sc, err := readScreen(); !sendScreen(listed, sc, err, nudged) {
+			if sc, err := readScreen(); !sendScreen(sc, err, nudged) {
 				return
 			}
 		}

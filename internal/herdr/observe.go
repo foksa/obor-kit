@@ -118,8 +118,8 @@ func frameChunk(line []byte) ([]port.Chunk, error) {
 
 // repaintOnce is the observer's chunk c as the stream sends it, size the size of its last full frame: a full frame is
 // a repaint only at the stream's first or at a new size. herdr's observer sends a full frame again now and then at the
-// same size, every row drawn at its own place: a repaint there would reset the viewer's terminal and drop the
-// scrollback it replayed before the first paint, so it goes as an increment.
+// same size, every row drawn at its own place: a repaint there would reset the viewer's terminal for no new paint, so
+// it goes as an increment.
 func repaintOnce(c port.Chunk, size [2]int) (port.Chunk, [2]int) {
 	if !c.Repaint {
 		return c, size

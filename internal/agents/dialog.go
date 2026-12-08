@@ -69,6 +69,19 @@ func DialogOf(note string) string {
 	return ""
 }
 
+// BottomRows are the last n rows of rows that are not blank, each trimmed of space at both ends, the screen's bottom
+// row last: the rows a kind's Dialog rule reads (a dialog's hint row at the bottom, its title and choices above).
+func BottomRows(rows []string, n int) []string {
+	var out []string
+	for i := len(rows) - 1; i >= 0 && len(out) < n; i-- {
+		if r := strings.TrimSpace(rows[i]); r != "" {
+			out = append(out, r)
+		}
+	}
+	slices.Reverse(out)
+	return out
+}
+
 // ScreenDialog is a dialog as a kind's rule reads it at the bottom of a screen (Kind.Dialog): its type, the digit that
 // picks its free-text choice (Free; 0: the screen shows none, as on every permission and trust dialog and a question
 // without one), and whether that choice holds text typed in the terminal (Typed: its row shows that text in place of
