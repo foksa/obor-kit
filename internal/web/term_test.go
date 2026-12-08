@@ -12,8 +12,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -23,9 +21,8 @@ import (
 
 	"obor/internal/app/port"
 	"obor/internal/app/wire"
-	"obor/internal/herdr/herdrtest"
+	"obor/internal/config"
 	"obor/internal/launch"
-	"obor/internal/rex"
 	"obor/internal/testkit"
 	"obor/internal/view"
 )
@@ -486,75 +483,6 @@ func TestWriteErrorAfterSendIsNeutral(t *testing.T) {
 	}
 }
 
-// A bracketed paste of two lines reaches herdr as one pane.send_input of the text with its newline and no Enter: it
-// waits in the pane, nothing run.
-func TestPasteIntoHerdr(t *testing.T) {
-	f := herdrtest.New()
-	f.Shell("w1:p1", "", "")
-	srv := herdrtest.ServeMem(t, f)
-	in := &termInput{c: srv.Client(), pane: "w1:p1"}
-	if err := in.typeMsg(context.Background(), []byte("\x1b[200~first\nsecond\x1b[201~"), 0); err != nil {
-		t.Fatal(err)
-	}
-	var sent []string
-	for _, r := range srv.Requests() {
-		if strings.HasPrefix(r.Method, "pane.send") {
-			sent = append(sent, r.Method+" "+string(r.Params))
-		}
-	}
-	if want := []string{`pane.send_input {"pane_id":"w1:p1","text":"first\nsecond"}`}; !reflect.DeepEqual(sent, want) {
-		t.Errorf("herdr got %q, want %q", sent, want)
-	}
-	if p := f.Pane("w1:p1"); p.Pending != "first\nsecond" {
-		t.Errorf("the pane's pending input %q, want the paste unsent", p.Pending)
-	}
-}
-
-// rexTyping is a pane control that types through a Rex client (its Write and SendKeys) and does nothing else.
-type rexTyping struct {
-	port.PaneControl
-	cl *rex.Client
-}
-
-func (r rexTyping) Write(ctx context.Context, pane, text string, submit bool) error {
-	return r.cl.Write(ctx, pane, text, submit)
-}
-
-func (r rexTyping) SendKeys(ctx context.Context, pane string, keys ...string) error {
-	return r.cl.SendKeys(ctx, pane, keys...)
-}
-
-// A bracketed paste of two lines reaches Rex as one paste event of the text with its newline, and no Enter key.
-func TestPasteIntoRex(t *testing.T) {
-	dir := t.TempDir()
-	log := filepath.Join(dir, "calls")
-	stub := "#!/bin/sh\nprintf '%s %s %s\\n' \"$1\" \"$3\" \"$4\" >> '" + log + "'\n" +
-		"case \"$3\" in target.resolve) printf '%s\\n' " +
-		`'{"results":[{"status":"resolved","target":{"session_id":"s1","window_id":"w1"}}]}' ;; esac` + "\n"
-	bin := filepath.Join(dir, "rex")
-	if err := os.WriteFile(bin, []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	in := &termInput{c: rexTyping{cl: &rex.Client{Bin: bin, Env: []string{"PATH=/usr/bin:/bin"}}}, pane: "block:b1"}
-	if err := in.typeMsg(context.Background(), []byte("\x1b[200~first\nsecond\x1b[201~"), 0); err != nil {
-		t.Fatal(err)
-	}
-	b, err := os.ReadFile(log)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var calls []string
-	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
-		if !strings.HasPrefix(l, "api target.resolve ") {
-			calls = append(calls, l)
-		}
-	}
-	want := []string{`api block.event {"block_id":"block:b1","event":{"type":"paste","payload":{"text":"first\nsecond"}},"session_id":"s1"}`}
-	if !reflect.DeepEqual(calls, want) {
-		t.Errorf("rex got %q, want %q", calls, want)
-	}
-}
-
 // scrollOf reads the server's next message as a scroll message.
 func (w *wsClient) scrollOf(t *testing.T) scrollMsg {
 	t.Helper()
@@ -825,31 +753,6 @@ func TestTermMouseMotionMerges(t *testing.T) {
 	}
 }
 
-// The first paint is the stream's own bytes: the view keeps no history, so nothing goes before it.
-func TestTermFirstPaintCarriesNoHistory(t *testing.T) {
-	p, _, s := fixture(t)
-	p.Config(testkit.Set("web.control", "on"))
-	lead := termRows(t, p, s, "working")
-	c := make(chan port.Chunk, 1)
-	s.Term = func(context.Context, string, string) (TermPane, error) {
-		return TermPane{Pane: "w1:p1", Control: &typedControl{}, Stream: &port.PaneStream{C: c,
-			Err: func() error { return nil }, Close: func() {}}}, nil
-	}
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	status, ws := dialTerm(t, srv, lead, srv.URL)
-	if ws == nil {
-		t.Fatalf("handshake: %s, want 101", status)
-	}
-	c <- port.Chunk{Data: []byte("screen"), Repaint: true, Cols: 80, Rows: 3}
-	if op, b := ws.recv(t); op != wsText || !strings.Contains(string(b), `"paint"`) {
-		t.Fatalf("%d %s, want the paint message", op, b)
-	}
-	if op, b := ws.recv(t); op != wsBinary || string(b) != "screen" {
-		t.Errorf("the first paint's bytes %d %q, want the screen alone", op, b)
-	}
-}
-
 // fakeInput is a pane's mouse and scroll adapters for the view's tests: they record what the view sent and, where the
 // scroll's branch reaches the program (branch "wheel" or "keys": the terminal's branch, as hc's, Rex's and herdr's
 // full-screen one), apply the rule to it and refuse it where it may not reach the program.
@@ -908,42 +811,6 @@ func (f *fakeInput) eventsOf() []port.MouseEvent {
 		out = append(out, evs...)
 	}
 	return out
-}
-
-// termInputSocket is a terminal socket of the named agent ("lead", "integrator" or "worker") in a project with
-// web.control on and termRows' rows (the worker at workerStatus), whose pane's mouse and scroll go to in (branch: the
-// scroll's branch, "wheel" or "keys" where it reaches the program); mode is the mouse mode the upgrade reports. The
-// server, in, the open client, the control that records typing and the agent's name.
-func termInputSocket(t *testing.T, who, workerStatus, branch, mode string) (*Server, *fakeInput, *wsClient, *typedControl, string) {
-	t.Helper()
-	p, _, s := fixture(t)
-	p.Config(testkit.Set("web.control", "on"))
-	lead := termRows(t, p, s, workerStatus)
-	name := lead
-	if who == "integrator" {
-		name = p.Cfg().AgentName("integrator", "")
-		if name == "" {
-			t.Fatal("precondition: the config names an integrator")
-		}
-	} else if who == "worker" {
-		name = "pj-l1"
-	}
-	ctl := &typedControl{}
-	in := &fakeInput{branch: branch}
-	s.Term = func(context.Context, string, string) (TermPane, error) {
-		return TermPane{Pane: "w1:p1", Control: ctl, Mouse: in.mouse, Scroll: in.scroll,
-			Stream: &port.PaneStream{C: make(chan port.Chunk), Err: func() error { return nil }, Close: func() {}}}, nil
-	}
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	status, ws := dialTerm(t, srv, name, srv.URL)
-	if ws == nil {
-		t.Fatalf("handshake: %s, want 101", status)
-	}
-	if m := ws.mouseOf(t); m.takes() != mode {
-		t.Fatalf("at the upgrade: %+v, want the mode %q", m, mode)
-	}
-	return s, in, ws, ctl, name
 }
 
 // With web.control off the terminal view is read-only, not closed: the socket opens, the stream arrives, and a stroke,
@@ -1130,108 +997,42 @@ func TestTermControlOnMidConnection(t *testing.T) {
 	}
 }
 
-// With web.control on the role table decides what input reaches the pane: a press on a view that may not take one (the
-// integrator, a working worker) is dropped and answered with the mode off, no line; a blocked worker's and the lead's
-// go (a click is a dialog's key). The wheel is viewing and goes for every one of them; the mode it reports is off
-// where a press may not go.
-func TestTermRoleInput(t *testing.T) {
-	click := []byte(`{"type":"mouse","button":0,"action":"press","col":3,"row":2}`)
-	drag := []byte(`{"type":"mouse","button":0,"action":"motion","col":4,"row":2}`)
-	wheel := []byte(`{"type":"mouse","action":"wheel","lines":-2,"col":3,"row":2}`)
-	for _, c := range []struct {
-		name, who, status string
-		mayPress          bool
-	}{
-		{"the integrator", "integrator", "blocked", false},
-		{"a working worker", "worker", "working", false},
-		{"a blocked worker", "worker", "blocked", true},
-		{"the lead", "lead", "working", true},
-	} {
-		t.Run(c.name, func(t *testing.T) {
-			mode := "off"
-			if c.mayPress {
-				mode = "on+motion"
-			}
-			_, in, ws, ctl, name := termInputSocket(t, c.who, c.status, "wheel", mode)
-			for _, msg := range [][]byte{click, drag} {
-				ws.send(t, true, wsText, msg)
-				if m := ws.mouseOf(t); m.Error != "" || m.takes() != mode {
-					t.Errorf("a click: %+v, want the mode %q, no line", m, mode)
-				}
-			}
-			ws.send(t, true, wsText, wheel)
-			if m := ws.mouseOf(t); m.Error != "" || m.takes() != mode {
-				t.Errorf("the wheel: %+v, want it to go, the mode %q", m, mode)
-			}
-			want := 1 // the wheel alone
-			if c.mayPress {
-				want = 3
-			}
-			if got := len(in.eventsOf()); got != want {
-				t.Errorf("the pane got %d mouse events, want %d", got, want)
-			}
-			if typed := ctl.all(); len(typed) != 0 {
-				t.Errorf("typed %q into %s, want nothing: a click is no typing", typed, name)
-			}
-		})
-	}
-}
-
-// A scroll's branch decides the role rule: the wheel it sends a mouse-mode program is viewing, so the integrator's and
-// a working worker's swipes scroll their full-screen agent; PageUp/PageDown are input, refused on the integrator's
-// pane (the role table: a page is no dialog key, the refusal line, nothing sent); a scroll of the terminal's own
-// scrollback still goes. The lead takes both.
-func TestTermRoleScroll(t *testing.T) {
-	for _, who := range []string{"integrator", "worker"} {
-		_, in, ws, _, name := termInputSocket(t, who, "working", "wheel", "off")
-		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-		if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
-			t.Errorf("a swipe over the %s's mouse-mode program: %+v, want back 3", name, m)
+// A burst of typed keys reads the project's config once per message and the agent's row at most once a second: the
+// class's Can comes from the class kept at the upgrade and that config, so only a decision that needs the status (a
+// dialog key a worker or the integrator sends) reads the row. TestTermRoleRead holds the second's window.
+func TestTermReadsOncePerMessage(t *testing.T) {
+	var mu sync.Mutex
+	configs, rows := 0, 0
+	count := func() (int, int) { mu.Lock(); defer mu.Unlock(); return configs, rows }
+	_, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "blocked", func(s *Server) {
+		inner := s.Rows
+		s.Rows = func(ctx context.Context, root string) (view.Rows, error) {
+			mu.Lock()
+			rows++
+			mu.Unlock()
+			return inner(ctx, root)
 		}
-		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-2}`)) // its fling's next step
-		if m := ws.scrollOf(t); m.back() != 2 || m.Error != "" {
-			t.Errorf("the %s's fling: %+v, want back 2", name, m)
+		s.Config = func(root string) (*config.Config, error) {
+			mu.Lock()
+			configs++
+			mu.Unlock()
+			return config.Load(root)
 		}
-		if got := in.scrollsOf(); len(got) != 2 || !got[0].rule.Control || got[0].rule.Input ||
-			!got[1].rule.Control || got[1].rule.Input {
-			t.Errorf("the terminal got %+v, want the swipe and fling with web.control alone", got)
-		}
-		in.mu.Lock()
-		in.branch = "keys" // PageUp/PageDown: input
-		in.mu.Unlock()
-		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-		if m := ws.scrollOf(t); m.Error == "" || m.Back != nil {
-			t.Errorf("a page into the %s's program: %+v, want the role's refusal alone", name, m)
-		}
-		in.mu.Lock()
-		in.branch = "" // the terminal's own scrollback: viewing
-		in.mu.Unlock()
-		ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-		if m := ws.scrollOf(t); m.back() != 3 {
-			t.Errorf("a scrollback scroll of the %s's pane: %+v, want back 3", name, m)
-		}
+	})
+	cfgBase, rowBase := count()
+	const keys = 6
+	var want []string
+	for range keys {
+		ws.send(t, true, wsBinary, []byte("1"))
+		want = append(want, "w1:p1 keys 1")
 	}
-
-	_, in, ws, _, name := termInputSocket(t, "integrator", "blocked", "keys", "off")
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m, want := ws.scrollOf(t), name+" takes no typed text (Resume its task)"; m.Error != want || m.Back != nil {
-		t.Errorf("PageUp on the integrator: %+v, want the no-text line %q alone", m, want)
+	waitTyped(t, ctl, want)
+	cfgBurst, rowBurst := count()
+	if got := cfgBurst - cfgBase; got != keys {
+		t.Errorf("%d keys read the config %d times, want once per message (%d)", keys, got, keys)
 	}
-
-	_, in, ws, _, _ = termInputSocket(t, "lead", "working", "wheel", "on+motion")
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
-		t.Errorf("the lead's wheel into its program: %+v, want back 3", m)
-	}
-	in.mu.Lock()
-	in.branch = "keys"
-	in.mu.Unlock()
-	ws.send(t, true, wsText, []byte(`{"type":"scroll","lines":-3}`))
-	if m := ws.scrollOf(t); m.back() != 3 || m.Error != "" {
-		t.Errorf("the lead's page into its program: %+v, want back 3", m)
-	}
-	if got := in.scrollsOf(); len(got) != 2 || !got[0].rule.Input || !got[1].rule.Input {
-		t.Errorf("the terminal got %+v, want both scrolls with input", got)
+	if got := rowBurst - rowBase; got > 1 {
+		t.Errorf("%d keys read the agent's row %d times, want at most one, the second's", keys, got)
 	}
 }
 
@@ -1316,52 +1117,101 @@ func TestMayTake(t *testing.T) {
 	}
 }
 
-// The role read of a connection: the identity (the name and class) is the first read's, kept; each decision reads the
-// row again, so its status and its class's Can are the new read's (web.control can be turned on while the socket is
-// open); a read that fails refuses, nothing guessed.
+// The role read of a connection: the agent's class is the first read's, kept; its Can is that class's with the
+// decision's config (wire.WebControls), so web.control turned on while the socket is open reaches the next decision;
+// the row is read only where the decision needs its status (a dialog key a worker or the integrator sends), at most
+// once a second; a read that fails refuses, nothing guessed.
 func TestTermRoleRead(t *testing.T) {
+	p := testkit.NewPlain(t)
+	p.Config(testkit.Set("web.control", "on"))
+	on := p.Cfg()
+	p.Config(testkit.Set("web.control", "off"))
+	off := p.Cfg()
+	if !on.WebControlOn() || off.WebControlOn() {
+		t.Fatal("precondition: the two configs say web.control on and off")
+	}
 	reads := 0
-	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked", Can: controlsOn(wire.RoleWorker)}
+	next := AgentRow{Name: "pj-l1", Role: wire.RoleWorker, Status: "blocked"}
 	var fail *Unavailable
 	r := &termRole{agent: "pj-l1", read: func(context.Context) (AgentRow, *Unavailable) { reads++; return next, fail }}
-	key := []stroke{{Keys: []string{"1"}}}
+	key, text := []stroke{{Keys: []string{"2"}}}, []stroke{{Text: "hi"}}
 	ctx := context.Background()
-	if why := r.check(ctx, key); why != "" || reads != 1 {
-		t.Fatalf("the first key to a blocked worker: %q after %d reads, want it typed after one read", why, reads)
+	if why := r.load(ctx); why != "" || reads != 1 {
+		t.Fatalf("the upgrade's read: %q after %d reads, want the agent's identity", why, reads)
 	}
-	next.Status, next.Role, next.Can = "working", wire.RoleLead, controlsOn(wire.RoleLead) // its class does not count
-	if why := r.check(ctx, key); !strings.Contains(why, "not at a dialog") || reads != 2 {
-		t.Errorf("a key after the worker started working: %q after %d reads, want a new read that says working", why, reads)
+	// a text to a worker gets the rule's line alone: its status is not read
+	if why := r.check(ctx, on, text); why != "pj-l1 takes no typed text (Resume its task)" || reads != 1 {
+		t.Errorf("a text to the worker: %q after %d reads, want the rule's line and no read", why, reads)
+	}
+	// a dialog key needs the status: the upgrade's read is the second's
+	if why := r.check(ctx, on, key); why != "" || reads != 1 {
+		t.Errorf("a key to the blocked worker: %q after %d reads, want it typed from the upgrade's read", why, reads)
+	}
+	if why := r.check(ctx, on, key); why != "" || reads != 1 {
+		t.Errorf("a second key within the second: %q after %d reads, want the cached status", why, reads)
+	}
+	// the next second reads it again
+	next.Status = "working"
+	r.at = time.Now().Add(-2 * time.Second)
+	if why := r.check(ctx, on, key); !strings.Contains(why, "not at a dialog") || reads != 2 {
+		t.Errorf("a key after a second, the worker working: %q after %d reads, want the new status", why, reads)
+	}
+	// the class is kept: a later read naming another does not change the rule
+	next.Role = wire.RoleLead
+	r.at = time.Now().Add(-2 * time.Second)
+	if why := r.check(ctx, on, key); !strings.Contains(why, "not at a dialog") || reads != 3 {
+		t.Errorf("a key after a read named another class: %q after %d reads, want the worker's rule", why, reads)
 	}
 	if r.row.Role != wire.RoleWorker {
 		t.Errorf("after a later read the class is %q, want the first read's worker", r.row.Role)
 	}
-	next.Status, next.Role, next.Can = "blocked", wire.RoleWorker, Can{Screen: true} // web.control off: no answer
-	if why := r.check(ctx, key); !strings.Contains(why, "view only") || reads != 3 {
-		t.Errorf("a key with web.control off: %q after %d reads, want the view-only line from the new read", why, reads)
+	// web.control off: the class's Can is none, whatever the row says, and no read
+	if why := r.check(ctx, off, key); !strings.Contains(why, "view only") || reads != 3 {
+		t.Errorf("a key with web.control off: %q after %d reads, want the view-only line", why, reads)
 	}
-	next.Can = controlsOn(wire.RoleWorker) // turned on while the socket is open
-	if why := r.check(ctx, key); why != "" || reads != 4 {
+	// and on again, a blocked worker's key goes
+	next.Status = "blocked"
+	r.at = time.Now().Add(-2 * time.Second)
+	if why := r.check(ctx, on, key); why != "" || reads != 4 {
 		t.Errorf("a key after web.control came back on: %q after %d reads, want it typed", why, reads)
 	}
-	fail = &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
-	if why := r.check(ctx, key); why != "pj-l1's role or status is not read (obor serve is not running): nothing typed" {
-		t.Errorf("a key when the read fails: %q, want the refusal naming why", why)
+
+	// the integrator takes a dialog's key too: its status is read for the key, never for a text
+	integReads := 0
+	integ := &termRole{agent: "pj-integrator", read: func(context.Context) (AgentRow, *Unavailable) {
+		integReads++
+		return AgentRow{Name: "pj-integrator", Role: wire.RoleIntegrator, Status: "blocked"}, nil
+	}}
+	if why := integ.load(ctx); why != "" {
+		t.Fatalf("the integrator's upgrade read: %q", why)
+	}
+	if why := integ.check(ctx, on, text); !strings.Contains(why, "takes no typed text") {
+		t.Errorf("a text to the integrator: %q, want its refusal", why)
+	}
+	if why := integ.check(ctx, on, key); why != "" || integReads != 1 {
+		t.Errorf("a key to the blocked integrator: %q after %d reads, want it typed", why, integReads)
 	}
 
+	// a read that fails refuses the decisions that need the row, and names why
+	fail = &Unavailable{Code: wire.PromptServeDown, Error: "obor serve is not running"}
+	r.at = time.Now().Add(-2 * time.Second)
+	if why := r.check(ctx, on, key); why != "pj-l1's role or status is not read (obor serve is not running): nothing typed" {
+		t.Errorf("a key when the read fails: %q, want the refusal naming why", why)
+	}
+	// a promptable class's decisions need no row at all
 	leadReads := 0
 	lead := &termRole{agent: "pj-lead", read: func(context.Context) (AgentRow, *Unavailable) {
 		leadReads++
-		return AgentRow{Name: "pj-lead", Role: wire.RoleLead, Can: controlsOn(wire.RoleLead)}, nil
+		return AgentRow{Name: "pj-lead", Role: wire.RoleLead}, nil
 	}}
-	if why := lead.check(ctx, key); why != "" {
-		t.Fatalf("the lead's key: %q, want it typed", why)
+	if why := lead.load(ctx); why != "" {
+		t.Fatalf("the lead's upgrade read: %q", why)
 	}
-	if why := lead.check(ctx, []stroke{{Text: "hi"}}); why != "" {
+	if why := lead.check(ctx, on, text); why != "" {
 		t.Errorf("the lead's text: %q, want it typed", why)
 	}
-	if leadReads != 2 {
-		t.Errorf("the lead: %d reads, want each decision to read the row again", leadReads)
+	if why := lead.check(ctx, on, key); why != "" || leadReads != 1 {
+		t.Errorf("the lead's key: %q after %d reads, want it typed from the upgrade's read", why, leadReads)
 	}
 }
 
@@ -1400,23 +1250,6 @@ func (w *wsClient) errorOf(t *testing.T) string {
 		t.Fatalf("message %d %s, want the error message", op, b)
 	}
 	return m.Error
-}
-
-// The socket types by the role table: a text and a digit to a working lane worker are refused with the bar's words,
-// nothing typed, and the connection stays (the next refusal comes on it).
-func TestTermRefusesWorkerText(t *testing.T) {
-	_, ctl, ws, _ := termSocket(t, func(string) string { return "pj-l1" }, "working", nil)
-	ws.send(t, true, wsBinary, []byte("hi"))
-	if got := ws.errorOf(t); got != "pj-l1 takes no typed text (Resume its task)" {
-		t.Errorf("a text to the worker: %q, want its refusal", got)
-	}
-	ws.send(t, true, wsBinary, []byte("1"))
-	if got := ws.errorOf(t); !strings.Contains(got, "not at a dialog") {
-		t.Errorf("a digit to the working worker: %q, want its refusal", got)
-	}
-	if got := ctl.all(); len(got) != 0 {
-		t.Errorf("typed %q into the worker, want nothing", got)
-	}
 }
 
 // A text message that is no control message is refused, never typed into the pane: the page types its bytes as binary

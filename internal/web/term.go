@@ -27,12 +27,14 @@ package web
 // gone: its Fit ends with the connection); a frame the page does not take within 10 s (wsWriteWait: a peer that reads
 // nothing, its send buffer full) closes it too, as an end does without waiting behind that write.
 //
-// Who may type (the role table, typeRefusal): the agent's row is read for each decision, its identity (the name and
-// the class: lead, role, drive or worker) kept from the upgrade and its Can read again with each input message, since
-// web.control can be turned on while the socket is open. A text, a paste and a new line go only where the row can be
-// prompted (lead, role, drive), which takes every key too; a lane worker takes only a dialog's keys (port.AnswerKey,
-// and a click or a drag, which is a dialog's press) and only while serve's status says it is blocked; the integrator's
-// terminal is view only. The PageUp/PageDown a scroll sends the program are input that is no dialog key: only a row
+// Who may type (the role table, typeRefusal): the agent's class (lead, role, drive, worker or the integrator) is kept
+// from the upgrade, and each input message reads the project's config once and takes the class's Can from that read
+// (wire.WebControls), since web.control can be turned on while the socket is open. The agent's row is read only where
+// a decision needs its status (a dialog key a worker or the integrator sends), at most once a second, with a short
+// timeout. A text, a paste and a new line go only where the class can be prompted (lead, role, drive), which takes
+// every key too; a lane worker takes only a dialog's keys (port.AnswerKey, and a click or a drag, which is a dialog's
+// press) and only while serve's status says it is blocked; the integrator takes a dialog's key too (its answer, the
+// role table) and no text. The PageUp/PageDown a scroll sends the program are input that is no dialog key: only a row
 // that can be prompted takes them. The wheel is viewing (it scrolls, it cannot press anything), so every row takes it
 // while web.control is on. While a keys-face walk this obor web sent holds the agent (walkMark) input is refused, not
 // queued: "the page is answering"; viewing, the wheel's reports included, is not held. A dialog key typed alone wakes
@@ -233,15 +235,15 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 		read, err := s.rowsRead(ctx, p.Root)
 		return agentState(read, err, agent, time.Now().Unix())
 	}}
-	role.load(ctx) // the identity at the upgrade; a read that fails is taken again at the first typed message
+	role.load(ctx) // the identity at the upgrade; a read that fails is taken again, at most once a second
 	if tp.Mouse != nil {
-		_, on, refused := termControl(p.Root, p.Name)
+		cfg, refused := s.termControl(p.Root, p.Name)
 		if refused != nil {
 			wsEnd(ws, refused)
 			return
 		}
 		// which mouse reports the view takes, for the page's first click (after the Fit message)
-		c.scrolls.readMouse(s.pressRefusal(ctx, role, p.Root, on) == "")
+		c.scrolls.readMouse(s.pressRefusal(ctx, role, p.Root, cfg) == "")
 	}
 	go func() {
 		defer cancel()
@@ -256,11 +258,12 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return
 			}
-			pasteMax, on, refused := termControl(p.Root, p.Name)
+			cfg, refused := s.termControl(p.Root, p.Name)
 			if refused != nil {
 				wsEnd(ws, refused)
 				return
 			}
+			on := cfg.WebControlOn()
 			f, ctl := ctlOf(op, msg)
 			if ctl {
 				switch f.Type {
@@ -269,7 +272,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 					// input where its branch sends PageUp/PageDown: the adapter says which, so the rule goes there
 					rule, why := port.ScrollRule{Control: on}, controlOff
 					if on {
-						if why = s.inputRefusal(ctx, role, p.Root, false); why == "" {
+						if why = s.inputRefusal(ctx, role, p.Root, cfg, false); why == "" {
 							rule.Input = true
 						}
 					}
@@ -281,7 +284,7 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 						sendMouse(ws, port.MouseMode{}, why)
 						continue
 					}
-					gate := s.pressRefusal(ctx, role, p.Root, on)
+					gate := s.pressRefusal(ctx, role, p.Root, cfg)
 					switch {
 					case ev.Wheel != 0 && !on:
 						// the wheel needs web.control: its refusal is the bar's line
@@ -321,12 +324,12 @@ func (s *Server) termAPI(w http.ResponseWriter, r *http.Request) {
 			}
 			why := controlOff
 			if on {
-				why = s.typeRefusal(ctx, role, p.Root, ss)
+				why = s.typeRefusal(ctx, role, p.Root, cfg, ss)
 			}
 			if why != "" {
 				in.pending = nil
 				err = errors.New(why)
-			} else if err = in.typeAll(ctx, ss, pasteMax); err == nil {
+			} else if err = in.typeAll(ctx, ss, pasteLimit(cfg)); err == nil {
 				err = over
 				if dialogKeyAlone(ss) && time.Since(nudged) >= termNudgeEvery {
 					s.answered.nudge(p.Root, agent)
@@ -701,21 +704,31 @@ const controlOff = "web.control is off: view only"
 // text it does not class as a control message is skew, never bytes typed.
 const textNoControl = "a text message is not a control message: nothing typed"
 
-// termControl is the project's config at root, read now, on writing into agent's pane: the longest paste its terminal
-// takes whole (terminal.Descriptor.PromptMax; 0: none known) and whether web.control lets obor web write at all, or, for
-// a config that does not load, why nothing may be written, as the end message (unreadable: the stream ends with it).
-func termControl(root, name string) (pasteMax int, on bool, refused *termEnd) {
-	cfg, err := config.Load(root)
+// termControl is the project's config at root, read now: the message's web.control, the agent class's Can
+// (wire.WebControls) and the terminal's paste limit come from it, or, for a config that does not load, why nothing may
+// be written, as the end message (unreadable: the stream ends with it).
+func (s *Server) termControl(root, name string) (*config.Config, *termEnd) {
+	cfg, err := s.config(root)
 	if err != nil {
-		return 0, false, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v: nothing written, the terminal is closed", name, err)}
+		return nil, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v: nothing written, the terminal is closed", name, err)}
 	}
-	if !cfg.WebControlOn() {
-		return 0, false, nil
+	return cfg, nil
+}
+
+// config is the config of the project at root (Server.Config when a test supplies it).
+func (s *Server) config(root string) (*config.Config, error) {
+	if s.Config != nil {
+		return s.Config(root)
 	}
+	return config.Load(root)
+}
+
+// pasteLimit is the longest paste cfg's terminal takes whole (terminal.Descriptor.PromptMax; 0: none known).
+func pasteLimit(cfg *config.Config) int {
 	if t, ok := terminal.Of(cfg.TerminalKind()); ok {
-		pasteMax = t.PromptMax
+		return t.PromptMax
 	}
-	return pasteMax, true, nil
+	return 0
 }
 
 // termOpen is the pane of agent in the project named name, opened for the terminal view (Server.Term, bound to ctx),
@@ -731,7 +744,7 @@ func (s *Server) termOpen(ctx context.Context, name, agent string) (project.Proj
 	if agent == "" {
 		return p, TermPane{}, &termEnd{wire.PromptNoAgent, "missing agent"}
 	}
-	if _, err := config.Load(p.Root); err != nil {
+	if _, err := s.config(p.Root); err != nil {
 		return p, TermPane{}, &termEnd{codeUnreadable, fmt.Sprintf("%s: %v", p.Name, err)}
 	}
 	if s.Term == nil {
@@ -764,12 +777,13 @@ const termNudgeEvery = 250 * time.Millisecond
 const walkHeld = "the page is answering"
 
 // typeRefusal is why the strokes ss may not be typed into the connection's agent now ("": they may; none to type:
-// ""): the role table's (termRole.check), then this obor web's walk mark on the agent in the project at root.
-func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, ss []stroke) string {
+// ""): the role table's (termRole.check) with the message's config, then this obor web's walk mark on the agent in
+// the project at root.
+func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config, ss []stroke) string {
 	if len(ss) == 0 {
 		return ""
 	}
-	if why := role.check(ctx, ss); why != "" {
+	if why := role.check(ctx, cfg, ss); why != "" {
 		return why
 	}
 	if s.walks.held(root, role.agent) {
@@ -779,9 +793,10 @@ func (s *Server) typeRefusal(ctx context.Context, role *termRole, root string, s
 }
 
 // inputRefusal is why an input that is no typed stroke may not go to the connection's agent now ("": it may): the
-// role table's (termRole.checkInput: answer, a dialog's key, a click or a drag), then this obor web's walk mark.
-func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, answer bool) string {
-	if why := role.checkInput(ctx, answer); why != "" {
+// role table's (termRole.checkInput: answer, a dialog's key, a click or a drag) with the message's config, then this
+// obor web's walk mark.
+func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config, answer bool) string {
+	if why := role.checkInput(ctx, cfg, answer); why != "" {
 		return why
 	}
 	if s.walks.held(root, role.agent) {
@@ -793,67 +808,130 @@ func (s *Server) inputRefusal(ctx context.Context, role *termRole, root string, 
 // pressRefusal is why this view may not hand the pane's program a press now ("": it may): web.control off, the role
 // table's rule (a press, a release and a drag are a dialog's key), or this obor web's walk mark. It gates the mouse
 // mode the view is told as well: a view that may not press is told the program takes no mouse reports from it.
-func (s *Server) pressRefusal(ctx context.Context, role *termRole, root string, on bool) string {
-	if !on {
+func (s *Server) pressRefusal(ctx context.Context, role *termRole, root string, cfg *config.Config) string {
+	if !cfg.WebControlOn() {
 		return controlOff
 	}
-	return s.inputRefusal(ctx, role, root, true)
+	return s.inputRefusal(ctx, role, root, cfg, true)
 }
 
-// termRole is the role table's read of a terminal connection's agent: its identity (name, class and task) from the
-// first read that lists it, kept for the connection, while its status and Can are the read before each decision (Can
-// depends on web.control, which the owner can turn on while the socket is open).
+// termRole is the role table's read of a terminal connection's agent: its class from the first read that lists it,
+// kept for the connection; the class's Can with the config each message read (wire.WebControls), so web.control turned
+// on while the socket is open reaches the next decision; and its status, read only where the decision needs it (a
+// dialog key a worker or the integrator sends), at most once a second.
 type termRole struct {
 	agent string
 	read  func(context.Context) (AgentRow, *Unavailable)
-	row   AgentRow
+	row   AgentRow // the identity the first read gave; each later read's status
 	ok    bool
+	at    time.Time // when row was last read
+	why   string    // why that read failed ("" when it did not)
 }
 
-// load reads the agent's row: the first that lists it keeps its identity (the name, class and task), a later one
-// gives its status and, while it names the same class, its Can (the identity's control-dependent permission). Why it
+// termStatusEvery is how often a decision that needs the agent's status reads it, at most.
+const termStatusEvery = time.Second
+
+// load reads the agent's row at the upgrade: the first that lists it keeps its identity (the name and class); why it
 // did not ("" it did).
-func (r *termRole) load(ctx context.Context) string {
+func (r *termRole) load(ctx context.Context) string { return r.fresh(ctx) }
+
+// fresh reads the row now, bounded by askTimeout: the first read that lists the agent keeps its class, a later one
+// gives its status; why the read failed ("" when it did not).
+func (r *termRole) fresh(ctx context.Context) string {
+	ctx, cancel := context.WithTimeout(ctx, askTimeout)
+	defer cancel()
 	row, u := r.read(ctx)
+	r.at = time.Now()
 	if u != nil {
-		return u.Error
+		r.why = u.Error
+		return r.why
 	}
+	r.why = ""
 	if r.ok {
 		r.row.Status = row.Status
-		if row.Role == r.row.Role {
-			r.row.Can = row.Can
-		}
 	} else {
 		r.row, r.ok = row, true
 	}
 	return ""
 }
 
-// check is why ss may not be typed by the role table (mayType), its row read first. A read that fails refuses: no
-// class, status or permission is guessed.
-func (r *termRole) check(ctx context.Context, ss []stroke) string {
-	if why := r.fresh(ctx); why != "" {
-		return why
-	}
-	return mayType(r.row, ss)
+// unknown is the refusal of a decision the row could not be read for: no class, status or permission is guessed.
+func (r *termRole) unknown() string {
+	return fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, r.why)
 }
 
-// checkInput is why an input that is no typed stroke may not be sent by the role table (mayTake), the row read as
-// check's.
-func (r *termRole) checkInput(ctx context.Context, answer bool) string {
-	if why := r.fresh(ctx); why != "" {
-		return why
+// can is the agent's class's verbs with cfg's web.control (wire.WebControls, by the class kept at the upgrade), the
+// identity read first if the upgrade's read did not list the agent; why: what could not be read ("" when it could).
+func (r *termRole) can(ctx context.Context, cfg *config.Config) (Can, string) {
+	if !r.ok && time.Since(r.at) >= termStatusEvery {
+		r.fresh(ctx)
 	}
-	return mayTake(r.row, answer)
+	if !r.ok {
+		return Can{}, r.unknown()
+	}
+	return canOf(r.row.Role, cfg), ""
 }
 
-// fresh reads the row now, for its status and Can; why that failed ("" when it did not).
-func (r *termRole) fresh(ctx context.Context) string {
-	if why := r.load(ctx); why != "" {
-		return fmt.Sprintf("%s's role or status is not read (%s): nothing typed", r.agent, why)
+// status is the agent's status for a decision that needs it, read at most once a second; why: what could not be read.
+func (r *termRole) status(ctx context.Context) (string, string) {
+	if time.Since(r.at) >= termStatusEvery {
+		r.fresh(ctx)
 	}
-	return ""
+	if r.why != "" {
+		return "", r.unknown()
+	}
+	return r.row.Status, ""
 }
+
+// check is why ss may not be typed by the role table (mayType): the class's Can with cfg, and the row's status read
+// first where the rule needs it. A read that fails refuses: no class, status or permission is guessed.
+func (r *termRole) check(ctx context.Context, cfg *config.Config, ss []stroke) string {
+	can, why := r.can(ctx, cfg)
+	if why != "" {
+		return why
+	}
+	row := AgentRow{Name: r.agent, Role: r.row.Role, Can: can}
+	if needsStatusType(can, ss) {
+		if row.Status, why = r.status(ctx); why != "" {
+			return why
+		}
+	}
+	return mayType(row, ss)
+}
+
+// checkInput is why an input that is no typed stroke may not be sent by the role table (mayTake), its Can and status
+// as check's.
+func (r *termRole) checkInput(ctx context.Context, cfg *config.Config, answer bool) string {
+	can, why := r.can(ctx, cfg)
+	if why != "" {
+		return why
+	}
+	row := AgentRow{Name: r.agent, Role: r.row.Role, Can: can}
+	if needsStatusAnswer(can) && answer {
+		if row.Status, why = r.status(ctx); why != "" {
+			return why
+		}
+	}
+	return mayTake(row, answer)
+}
+
+// needsStatusType: the rule's answer on ss reads the agent's status: every stroke is a dialog key, on a class that
+// takes a dialog key but cannot be prompted (a worker, the integrator).
+func needsStatusType(can Can, ss []stroke) bool {
+	if !needsStatusAnswer(can) {
+		return false
+	}
+	for _, s := range ss {
+		if !dialogKeys(s) {
+			return false
+		}
+	}
+	return true
+}
+
+// needsStatusAnswer: the rule's answer reads the agent's status: a class that takes a dialog key (answer) but cannot
+// be prompted, a worker or the integrator.
+func needsStatusAnswer(can Can) bool { return can.Answer && !can.Prompt }
 
 // mayType is the role table's rule (N21) on the strokes ss into row's agent: "" when they may be typed, else the
 // refusal the terminal's bar shows. A row that can be prompted (lead, role, drive) takes them all; any row with no
