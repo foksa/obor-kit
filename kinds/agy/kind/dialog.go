@@ -1,6 +1,7 @@
 package kind
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -29,15 +30,15 @@ func Dialog(rows []string) (agents.ScreenDialog, bool) {
 	for h := len(bottom) - 1; h >= 1 && h >= len(bottom)-2; h-- {
 		hint, above := bottom[h], bottom[:h]
 		switch {
-		case strings.HasPrefix(hint, "↑/↓ Navigate · tab Amend") && anyRow(above, func(r string) bool {
+		case strings.HasPrefix(hint, "↑/↓ Navigate · tab Amend") && slices.ContainsFunc(above, func(r string) bool {
 			return r == "Run this command?" || r == "Requesting permission for:"
 		}):
 			return agents.ScreenDialog{Type: agents.DialogPermission}, true
-		case strings.HasPrefix(hint, "↑/↓ Navigate · enter Select") && anyRow(above, func(r string) bool {
+		case strings.HasPrefix(hint, "↑/↓ Navigate · enter Select") && slices.ContainsFunc(above, func(r string) bool {
 			return strings.HasPrefix(r, "Question ") && strings.Contains(r, ": ")
 		}):
 			return agents.ScreenDialog{Type: agents.DialogQuestion, Free: agents.FreeChoice(above)}, true
-		case hint == "↑/↓ Navigate · enter Confirm" && anyRow(above, func(r string) bool {
+		case hint == "↑/↓ Navigate · enter Confirm" && slices.ContainsFunc(above, func(r string) bool {
 			return strings.HasSuffix(r, "Yes, I trust this folder")
 		}):
 			return agents.ScreenDialog{Type: agents.DialogTrust}, true
@@ -104,14 +105,4 @@ func titleRow(r string) bool {
 // All · esc Back` (its Enter submits the whole dialog).
 func boxHint(t string) bool {
 	return t == "enter Submit · esc Back" || t == "enter Submit All · esc Back"
-}
-
-// anyRow: some row of rows is one ok says.
-func anyRow(rows []string, ok func(string) bool) bool {
-	for _, r := range rows {
-		if ok(r) {
-			return true
-		}
-	}
-	return false
 }

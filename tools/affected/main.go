@@ -1,7 +1,8 @@
 // Command affected selects the Go packages a change can break (moved from internal/affected):
 // the packages of the changed files plus every package whose imports or test imports reach them. A changed test file
 // selects only its own package: no other package imports it. The kit's Makefile runs it for `make
-// check-affected`; it is a kit tool, not part of the obor binary, and imports the standard library only.
+// check-affected`; it is a kit tool, not part of the obor binary, and reads its globs through internal/spec, the one
+// obor package it imports.
 package main
 
 import (
@@ -12,9 +13,10 @@ import (
 	"os"
 	"os/exec"
 	"path"
-	"regexp"
 	"sort"
 	"strings"
+
+	"obor/internal/spec"
 )
 
 func main() {
@@ -138,7 +140,7 @@ func Go(root string, files, fullGlobs []string, reads []Read) (Result, error) {
 			return Result{Full: "changed " + f}, nil
 		}
 		for _, g := range fullGlobs {
-			if match(f, g) {
+			if spec.Match(f, g) {
 				return Result{Full: "changed " + f}, nil
 			}
 		}
@@ -161,7 +163,7 @@ func Go(root string, files, fullGlobs []string, reads []Read) (Result, error) {
 			continue // not module-relative: no package of this module holds it (an absolute path never reached ".")
 		}
 		for _, r := range reads {
-			if !match(f, r.Glob) {
+			if !spec.Match(f, r.Glob) {
 				continue
 			}
 			for _, dir := range r.Dirs {
@@ -261,61 +263,4 @@ func goList(root string) ([]pkg, error) {
 func strip(importPath string) string {
 	name, _, _ := strings.Cut(importPath, " [")
 	return name
-}
-
-// match follows obor_glob_match as internal/spec does (the tool may not import it, standard library only): * and ** both
-// span '/', and **/ also matches zero directories.
-func match(file, glob string) bool {
-	re, err := regexp.Compile(globRegexp(glob))
-	return err == nil && re.MatchString(file)
-}
-
-func globRegexp(glob string) string {
-	var b strings.Builder
-	b.WriteByte('^')
-	for i := 0; i < len(glob); {
-		switch glob[i] {
-		case '*':
-			if i+1 < len(glob) && glob[i+1] == '*' {
-				i += 2
-				if i < len(glob) && glob[i] == '/' {
-					b.WriteString("(.*/)?")
-					i++
-				} else {
-					b.WriteString(".*")
-				}
-			} else {
-				b.WriteString(".*")
-				i++
-			}
-		case '?':
-			b.WriteByte('.')
-			i++
-		case '[':
-			end := strings.IndexByte(glob[i+1:], ']')
-			if end < 0 {
-				b.WriteString(`\[`)
-				i++
-				continue
-			}
-			end += i + 1
-			class := glob[i+1 : end]
-			b.WriteByte('[')
-			if strings.HasPrefix(class, "!") {
-				b.WriteByte('^')
-				class = class[1:]
-			}
-			b.WriteString(class)
-			b.WriteByte(']')
-			i = end + 1
-		default:
-			if strings.ContainsRune(`.+()|{}^$\\`, rune(glob[i])) {
-				b.WriteByte('\\')
-			}
-			b.WriteByte(glob[i])
-			i++
-		}
-	}
-	b.WriteByte('$')
-	return b.String()
 }
