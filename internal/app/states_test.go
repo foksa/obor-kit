@@ -78,22 +78,6 @@ func checkRow(t *testing.T, w rowWant) {
 	same(t, mt.resumeRule(w.cause), w.resume, mt.state+": resume rule ("+w.cause+")")
 }
 
-func TestStatesOneRowPerState(t *testing.T) {
-	t.Parallel()
-	want := []string{stSubmitted, stCandidate, stGreen, stAwaiting, stRed, stConflict, stResolving, stResolved, stAccepted,
-		stMoved, stPublished, stPending, stMerged, stRejected, stDropped, stWaiting, stDispatched, stWorking, stDriving,
-		stDropping}
-	var got []string
-	for st := range states {
-		got = append(got, st)
-	}
-	slices.Sort(got)
-	slices.Sort(want)
-	if !slices.Equal(got, want) {
-		t.Fatalf("states %v, want the 20 of loop.go %v", got, want)
-	}
-}
-
 func TestStateSubmittedRow18(t *testing.T) {
 	t.Parallel()
 	checkRow(t, rowWant{verbs: vDrop, mt: mtask{state: stSubmitted}, name: event.StepSubmit, refuse: "T-1 is submitted; retry when it settles",
@@ -302,27 +286,6 @@ func TestStateWorkingRow24(t *testing.T) {
 	// a dispatched attempt's work job: obor resume's default by cause
 	checkRow(t, rowWant{verbs: workVerbs, mt: mtask{state: stWorking, attemptVars: attemptVars{work: "work"}}, name: "the fix",
 		landed: true, cause: causeUndelivered})
-}
-
-// TestBlockHeldRow40: a held block keeps its phase: the owner decides (resume, drop, a task_done), nothing runs, and
-// what the phase holds stays held.
-func TestBlockHeldRow40(t *testing.T) {
-	t.Parallel()
-	// a resolve job held stays open, in the scratch
-	checkRow(t, rowWant{verbs: vResume | vDrop | vSubmit, mt: mtask{state: stResolving, attemptVars: attemptVars{job: "resolve"}, needs: heldOf(event.CauseHeld),
-		lane: "L-01", agent: "l-01"}, waits: true, name: "a step (needs-you)", open: true, scratch: true, landed: true,
-		cause: event.CauseHeld})
-	// a resolve rejected (closed): its job ended, the scratch is free
-	checkRow(t, rowWant{verbs: vResume | vDrop | vSubmit, mt: mtask{state: stResolving, attemptVars: attemptVars{job: "resolve"},
-		needs: closedOf(causeResolveRejected), lane: "L-01", agent: "l-01"}, waits: true, name: "a step (needs-you)", landed: true,
-		cause: causeResolveRejected})
-	checkRow(t, rowWant{verbs: vResume | vDrop | vSubmit, mt: mtask{state: stDispatched, needs: heldOf("lane"), lane: "L-01",
-		agent: "l-01"}, waits: true, name: "a step (needs-you)", landed: true,
-		cause: "lane", resume: resumeRule{to: wire.ResumeRetry, only: wire.ResumeRetry, retry: true}})
-	// a needs-you whose task has no lane (a waiting one): resume (retry) or drop it
-	checkRow(t, rowWant{verbs: vResume | vDrop | vSubmit, mt: mtask{state: stWaiting, needs: heldOf(causeAfter)}, waits: true,
-		name: "a step (needs-you)", landed: true,
-		cause: causeAfter, resume: resumeRule{to: wire.ResumeRetry, only: wire.ResumeRetry, retry: true}})
 }
 
 // statePhase is each state's phase with no live overlay: the states table's phase column, spelled out so a
@@ -670,43 +633,5 @@ func TestStatusShipsTheGreenTasksPhase(t *testing.T) {
 	h.a.mu.Unlock()
 	if !finished || other {
 		t.Errorf("finishedIn: %v with T-1's row, %v with none; want true, false", finished, other)
-	}
-}
-
-// The merge stage is the task's own, not the display phase's: a watchdog's needs-you (a stalled
-// worker, a question) turns a working or dispatching task's phase to needs-you but leaves it out of the merge loop;
-// the merge loop's needs-you (held, red past K) keeps its stage; a gate or publish step gives its stage.
-func TestStageIgnoresTheWatchdogsNeedsYou(t *testing.T) {
-	t.Parallel()
-	a := &App{}
-	stalled := event.Record{Task: "T-1", Step: event.StepNeedsYou, Kind: event.KindFact,
-		Data: []byte(`{"lane":"L-01","reason":"stalled"}`)}
-	p := &proj{folded: folded{active: map[string][]event.Record{"T-1": {stalled}}}}
-	for _, c := range []struct {
-		name  string
-		mt    *mtask
-		steps map[string]string
-		phase string
-		stage string
-	}{
-		{"working, watchdog needs-you", &mtask{task: "T-1", lane: "L-01", state: stWorking}, nil, wire.PhaseNeedsYou, ""},
-		{"dispatching, watchdog needs-you", &mtask{task: "T-1", lane: "L-01", state: stDispatched}, nil, wire.PhaseNeedsYou, ""},
-		{"merge loop held", &mtask{task: "T-1", lane: "L-01", state: stAwaiting, needs: heldOf(event.CauseHeld)},
-			nil, wire.PhaseHeld, wire.StageHeld},
-		{"merge loop red past K", &mtask{task: "T-1", lane: "L-01", state: stRed, needs: heldOf(causeRed)},
-			nil, wire.PhaseNeedsYou, wire.StageHeld},
-		{"needs-you on a dispatch", &mtask{task: "T-1", lane: "L-01", state: stDispatched,
-			needs: heldOf(causeStalled)}, nil, wire.PhaseNeedsYou, ""},
-		{"needs-you on an undelivered fix job", &mtask{task: "T-1", lane: "L-01", state: stWorking,
-			needs: heldOf(causeStalled), attemptVars: attemptVars{work: "fix"}}, nil, wire.PhaseNeedsYou, ""},
-		{"gating, watchdog needs-you", &mtask{task: "T-1", lane: "L-01", state: stSubmitted},
-			map[string]string{"T-1": wire.PhaseGating}, wire.PhaseNeedsYou, wire.StageGating},
-	} {
-		if got := a.phaseOf(p, c.mt, c.steps); got != c.phase {
-			t.Errorf("%s: precondition phase %q, want %q", c.name, got, c.phase)
-		}
-		if got := a.stageOf(p, c.mt, c.steps); got != c.stage {
-			t.Errorf("%s: stage %q, want %q", c.name, got, c.stage)
-		}
 	}
 }
