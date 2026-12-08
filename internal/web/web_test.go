@@ -453,9 +453,9 @@ func TestUnknownProjectAndTaskAre404(t *testing.T) {
 	}
 }
 
-// TestEveryRouteRefusesAForeignHost: obor web answers only to its own names — a loopback name on any port, and
-// a name in Hosts — on every route. Any other Host is 403 naming it, so a DNS rebinding page reads nothing, and its POST
-// is refused before the page checks. The page's own checks stay: a POST from another origin is 403.
+// TestEveryRouteRefusesAForeignHost: obor web answers only to its own names — a loopback name on any port — on every
+// route. Any other Host is 403 naming it, so a DNS rebinding page reads nothing, and its POST is refused before the page
+// checks. The page's own checks stay: a POST from another origin is 403.
 func TestEveryRouteRefusesAForeignHost(t *testing.T) {
 	_, _, s := fixture(t)
 	kit := t.TempDir()
@@ -501,24 +501,59 @@ func TestEveryRouteRefusesAForeignHost(t *testing.T) {
 			}
 		}
 	}
-	// Hosts are the extra names obor web answers to (a later --allow-host appends to it): one name is served, under any
-	// port, and a name it does not list is not.
-	s.Hosts = []string{"mac.example.net"}
-	if w := at(h, http.MethodGet, "/api/projects", "mac.example.net:8787"); w.Code != http.StatusOK {
-		t.Errorf("GET as a Hosts name: %d %s, want 200", w.Code, w.Body.String())
-	}
-	if w := at(h, http.MethodGet, "/api/projects", "other.example.net"); w.Code != http.StatusForbidden {
-		t.Errorf("GET as a name not in Hosts: %d, want 403", w.Code)
-	}
-	s.Hosts = nil
-	if w := at(h, http.MethodGet, "/api/projects", "mac.example.net"); w.Code != http.StatusForbidden {
-		t.Errorf("GET as a name with no Hosts: %d, want 403", w.Code)
-	}
 	// The POST's own checks stay: a loopback Host and another page's Origin is 403.
 	w := post(h, "/api/pause?project=pj", `{"clear":true}`, "localhost:9000",
 		func(r *http.Request) { r.Header.Set("Origin", "http://evil.example") })
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Origin") {
 		t.Errorf("a POST from another origin: %d %s, want 403 naming the Origin", w.Code, w.Body.String())
+	}
+}
+
+// TestTailscaleNamePassesTheHostAndOriginRules: with this Mac's Tailscale name set, the page `tailscale serve`'s HTTPS
+// proxy serves passes both rules — the name as Host (any port, whatever the proxy does with it) and Origin
+// https://<name> — while another ts.net name and the name over http under another Host are refused. With no name,
+// nothing but the loopback names passes, as before.
+func TestTailscaleNamePassesTheHostAndOriginRules(t *testing.T) {
+	_, _, s := fixture(t)
+	const name = "mac.tailnet-abc.ts.net"
+	s.Tailscale = name
+	spy := &callSpy{reply: "PAUSE CLEARED"}
+	s.Call = spy.call
+	h := s.Handler()
+	for _, host := range []string{name, name + ":8787"} {
+		if w := at(h, http.MethodGet, "/api/projects", host); w.Code != http.StatusOK {
+			t.Errorf("GET as %s: %d %s, want 200", host, w.Code, w.Body.String())
+		}
+	}
+	https := func(r *http.Request) { r.Header.Set("Origin", "https://"+name) }
+	for _, host := range []string{DefaultListen, name} {
+		if w := post(h, "/api/pause?project=pj", `{"clear":true}`, host, https); w.Code != http.StatusOK {
+			t.Errorf("a POST of the https page, Host %s: %d %s, want 200", host, w.Code, w.Body.String())
+		}
+	}
+	if got := len(spy.all()); got != 2 {
+		t.Errorf("the page's two POSTs asked serve %d times", got)
+	}
+	for _, c := range []struct{ origin, host string }{
+		{"https://other.ts.net", DefaultListen},  // another ts.net name is no name of obor web's
+		{"https://" + name, "evil.example:8787"}, // the https origin does not admit a foreign Host
+		{"http://" + name, DefaultListen},        // the https page's name is not the http one under another Host
+	} {
+		w := post(h, "/api/pause?project=pj", `{"clear":true}`, c.host,
+			func(r *http.Request) { r.Header.Set("Origin", c.origin) })
+		if w.Code != http.StatusForbidden {
+			t.Errorf("POST Origin %s under Host %s: %d %s, want 403", c.origin, c.host, w.Code, w.Body.String())
+		}
+	}
+	if got := len(spy.all()); got != 2 {
+		t.Errorf("a refused POST asked serve: %d calls, want 2", got)
+	}
+	s.Tailscale = ""
+	if w := at(h, http.MethodGet, "/api/projects", name); w.Code != http.StatusForbidden {
+		t.Errorf("GET as the name with no name read: %d, want 403", w.Code)
+	}
+	if w := post(h, "/api/pause?project=pj", `{"clear":true}`, DefaultListen, https); w.Code != http.StatusForbidden {
+		t.Errorf("the https origin with no name read: %d %s, want 403", w.Code, w.Body.String())
 	}
 }
 
@@ -604,6 +639,48 @@ func TestTailscaleListenHostServed(t *testing.T) {
 	s.Listen = "[fd7a:115c:a1e0::1]:8787"
 	if w := at(h, http.MethodGet, "/api/projects", "[fd7a:115c:a1e0::1]:8787"); w.Code != http.StatusOK {
 		t.Errorf("GET under the IPv6 listen address: %d %s, want 200", w.Code, w.Body.String())
+	}
+}
+
+// TestTailscaleName: `tailscale status --json`'s Self.DNSName is obor web's name, lower case and without its trailing
+// dot, read within tailscaleWait; a failed command, unreadable JSON or no name is no name, with the reason. With no
+// tailscale CLI at all — neither on PATH nor Tailscale's Mac app — there is no name either.
+func TestTailscaleName(t *testing.T) {
+	for _, c := range []struct {
+		name, out, want string
+		fail            bool
+	}{
+		{"trailing dot dropped and lower case", `{"Self":{"DNSName":"MacBook-Pro.tailnet-abc.ts.net."}}`,
+			"macbook-pro.tailnet-abc.ts.net", false},
+		{"no trailing dot", `{"Self":{"DNSName":"mac.tailnet-abc.ts.net"}}`, "mac.tailnet-abc.ts.net", false},
+		{"other fields aside", `{"Self":{"DNSName":"mac.ts.net.","TailscaleIPs":["100.67.51.2"]},"Peer":{}}`,
+			"mac.ts.net", false},
+		{"no name", `{"Self":{}}`, "", true},
+		{"not JSON", `not json`, "", true},
+		{"a command that fails", "", "", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			run := func(ctx context.Context) ([]byte, error) {
+				if d, ok := ctx.Deadline(); !ok || time.Until(d) > tailscaleWait {
+					t.Errorf("the read's context has no deadline within %v", tailscaleWait)
+				}
+				if c.fail && c.out == "" {
+					return nil, errors.New("exit status 1")
+				}
+				return []byte(c.out), nil
+			}
+			got, err := tailscaleName(context.Background(), run)
+			if got != c.want || (err != nil) != c.fail {
+				t.Errorf("tailscaleName() = %q, %v; want %q, an error: %v", got, err, c.want, c.fail)
+			}
+		})
+	}
+	t.Setenv("PATH", t.TempDir())
+	app := tailscaleApp
+	tailscaleApp = filepath.Join(t.TempDir(), "Tailscale")
+	t.Cleanup(func() { tailscaleApp = app })
+	if name, err := TailscaleName(context.Background()); err == nil || name != "" {
+		t.Errorf("no CLI: TailscaleName() = %q, %v; want no name and the reason", name, err)
 	}
 }
 

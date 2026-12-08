@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"net"
 	"sync"
 	"testing"
@@ -36,10 +38,11 @@ func (e *execRec) got() [][]string {
 	return e.calls
 }
 
-// follows replaces binaryWatch with changed (nil: off) and selfExec with rec for the test.
+// follows replaces binaryWatch with changed (nil: off) and selfExec with rec for the test; obor web's Tailscale read
+// is stubbed too, so the test runs no tailscale CLI.
 func follows(t *testing.T, changed func() bool, rec *execRec) {
 	t.Helper()
-	w, x := binaryWatch, selfExec
+	w, x, tn := binaryWatch, selfExec, tailscaleName
 	binaryWatch = func(project.Env) func() (selfexec.Bin, bool) {
 		if changed == nil {
 			return nil
@@ -47,7 +50,8 @@ func follows(t *testing.T, changed func() bool, rec *execRec) {
 		return func() (selfexec.Bin, bool) { return selfexec.Bin{Path: "/kit/obor", Version: "obor v9.9.9"}, changed() }
 	}
 	selfExec = rec.exec
-	t.Cleanup(func() { binaryWatch, selfExec = w, x })
+	tailscaleName = func(context.Context) (string, error) { return "", errors.New("a test's Mac has no Tailscale") }
+	t.Cleanup(func() { binaryWatch, selfExec, tailscaleName = w, x, tn })
 }
 
 // waitUntil polls ok for up to 10 s.
