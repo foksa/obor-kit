@@ -304,13 +304,16 @@ type target struct {
 	// transcript is the recorded session's transcript, as the session reported it (Claude's SessionStart hook);
 	// "" when the record names none (a start obor named, before its hook ran).
 	transcript string
-	pane       string
-	entry      port.Pane // the pane as pane list shows it
-	panes      []port.Pane
-	kind       string
-	env        map[string]string // the start's own env (agents.Kind.StartEnv; "" unsets the variable), set by the env line
-	session    string            // the session id obor chose for the start (build; "": none)
-	placed     bool              // the pane was just placed for the start: no old agent ever ran in it
+	// deleted is the agent's newest recorded session when serve deleted it ("": none): no record to resume, and the
+	// start is fresh (sessionOf), never handed the deleted id.
+	deleted string
+	pane    string
+	entry   port.Pane // the pane as pane list shows it
+	panes   []port.Pane
+	kind    string
+	env     map[string]string // the start's own env (agents.Kind.StartEnv; "" unsets the variable), set by the env line
+	session string            // the session id obor chose for the start (build; "": none)
+	placed  bool              // the pane was just placed for the start: no old agent ever ran in it
 }
 
 // resolve is who the agent is and its pane's facts (shared by Restart and Stop), pane the one Locate chose ("": none,
@@ -366,8 +369,13 @@ func (l *Launcher) who(ctx context.Context, agent, asked, pane string) (*target,
 			}
 		}
 	}
-	rec, _ := l.session(agent)
+	rec, ok := l.session(agent)
 	t.sid, t.sidKind, t.transcript = rec.ID, rec.Kind, rec.Transcript
+	if !ok && l.Cfg != nil {
+		if d, gone := store.DeletedAt(l.Cfg.Root, agent); gone {
+			t.deleted = d.ID
+		}
+	}
 	if !t.known && t.sid == "" && asked == "" {
 		return nil, project.Failf("unknown agent %s (no lane, role or recorded session)", agent)
 	}
@@ -491,7 +499,7 @@ func (l *Launcher) begin(ctx context.Context, agent, lane string) (func(), error
 	if l.Cfg == nil {
 		return func() {}, nil
 	}
-	lock := RestartLock(l.Cfg.Root, lane, agent)
+	lock := project.RestartLock(l.Cfg.Root, lane, agent)
 	lock.Output = l.Out
 	ok, err := lock.Try()
 	if err == nil && !ok {
@@ -787,7 +795,8 @@ type resumption struct {
 // stopped role); a pane that runs one (herdr names it, or its shell does not hold the foreground) is a Fail before
 // anything is stopped, as a lane's agent is (it has lost its context, and a person picks --fresh). The lead is a Fail
 // too, its pane at its shell included: its fresh start is obor lead's or a handoff restart's (req.Fresh), so a plain
-// restart of it with nothing to resume keeps the refusal. A session the rule puts aside (another
+// restart of it with nothing to resume keeps the refusal. An agent whose newest session serve deleted (obor was done
+// with it) starts fresh, said: it is never handed the deleted id, nor herdr's. A session the rule puts aside (another
 // kind's record, a transcript gone) starts fresh, said. Every session the start resumes, recorded or adopted, is
 // recorded with the start's kind once the agent runs (record): an adopted session becomes the agent's current one
 // whether or not its kind reports sessions or fires a start hook on resume (agy: neither), so the next restart and
@@ -831,6 +840,9 @@ func (l *Launcher) sessionOf(ctx context.Context, t *target, req Request) (resum
 		}
 		l.say("%s: resuming the terminal's %s", why, live)
 		r = resumption{sid: live, src: "herdr"}
+	case t.deleted != "": // its session deleted: nothing to resume, herdr's id of it included
+		l.say("session %s of %s was deleted (obor was done with it): new session", t.deleted, t.agent)
+		return resumption{}, nil
 	case live != "" && adopts && (t.entry.Agent == t.kind || t.entry.Agent == ""): // no record: herdr's of this kind
 		r = resumption{sid: live, src: "herdr"}
 	case !carries(req) && t.info.Role != "" && t.info.Role != "lead" && t.info.Lane == "" && !l.runsAgent(ctx, t): // no agent in its pane

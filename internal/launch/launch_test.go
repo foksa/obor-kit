@@ -2498,7 +2498,7 @@ func TestDriveNameTakesItsLanesRestartLock(t *testing.T) {
 	x.sid("pj-l-01-drive", "sid-1")
 	x.agent("w1:p3", "pj-l-01-drive", "claude", "idle")
 	var seen []string
-	lane, own := launch.RestartLock(x.p.Root, "L-01", ""), launch.RestartLock(x.p.Root, "", "pj-l-01-drive")
+	lane, own := project.RestartLock(x.p.Root, "L-01", ""), project.RestartLock(x.p.Root, "", "pj-l-01-drive")
 	x.wrap = func(h control) control { return lockSpy{h, []*project.Lock{lane, own}, &seen} }
 	out, ok := x.restart(launch.Request{Agent: "pj-l-01-drive"})
 	if !ok {
@@ -3493,14 +3493,14 @@ func TestUntypedRoleLaunchDefaults(t *testing.T) {
 // the restart lock is <state>/restart-<lane>.lock (no lane: the agent's); Held probes it without taking it.
 func TestRestartLockHeld(t *testing.T) {
 	root := t.TempDir()
-	lock := launch.RestartLock(root, "L-01", "pj-l-01")
+	lock := project.RestartLock(root, "L-01", "pj-l-01")
 	if want := filepath.Join(project.StateDir(root), "restart-L-01.lock"); lock.Path != want {
 		t.Errorf("path = %q, want %q", lock.Path, want)
 	}
-	if got := launch.RestartLock(root, "", "pj-int").Path; got != filepath.Join(project.StateDir(root), "restart-pj-int.lock") {
+	if got := project.RestartLock(root, "", "pj-int").Path; got != filepath.Join(project.StateDir(root), "restart-pj-int.lock") {
 		t.Errorf("no lane: path = %q, want the agent's", got)
 	}
-	probe := launch.RestartLock(root, "L-01", "")
+	probe := project.RestartLock(root, "L-01", "")
 	if probe.Held() {
 		t.Fatal("held before anyone took it")
 	}
@@ -3513,7 +3513,7 @@ func TestRestartLockHeld(t *testing.T) {
 	if !lock.Held() || !probe.Held() {
 		t.Errorf("Held = %v (holder) / %v (probe), want true / true", lock.Held(), probe.Held())
 	}
-	if launch.RestartLock(root, "L-02", "").Held() {
+	if project.RestartLock(root, "L-02", "").Held() {
 		t.Error("another lane's lock is held")
 	}
 	lock.Unlock()

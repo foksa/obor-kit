@@ -24,7 +24,6 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/checks"
 	"obor/internal/config"
-	"obor/internal/launch"
 	"obor/internal/project"
 	"obor/internal/store"
 )
@@ -560,7 +559,7 @@ func pluginMissing(p *checks.LaneTable, s port.Lane, starts map[string]int64) bo
 
 // restartOp is "restart" while a restart of lane holds its restart lock, else "".
 func restartOp(root, lane string) string {
-	if launch.RestartLock(root, lane, "").Held() {
+	if project.RestartLock(root, lane, "").Held() {
 		return "restart"
 	}
 	return ""

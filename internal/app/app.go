@@ -193,6 +193,8 @@ type proj struct {
 	fixes     review.Round
 	verifyDue bool
 	closeRead bool
+	// noDelete: the kinds with no session delete serve said so of, once per serve (sessiondelete.go).
+	noDelete map[string]bool
 	// lastBefore: the newest record's time when the replay ended, before this serve's start-up appended any (zero: no
 	// record, or its time unreadable): serve's first connect compares the terminal's start with it (restore.go).
 	lastBefore time.Time

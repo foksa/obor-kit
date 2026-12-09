@@ -69,6 +69,9 @@ type Manifest struct {
 	// ClaimRelease: the kind answers release-claims and release-orphan-claims (agents.ClaimReleaser: clearing a
 	// resumable claim its CLI's database holds on a stopped agent's sessions).
 	ClaimRelease bool `json:"claim_release,omitempty"`
+	// SessionDelete: the kind answers delete-session (agents.SessionDeleter: deleting one of its CLI's saved sessions
+	// once obor is done with it).
+	SessionDelete bool `json:"session_delete,omitempty"`
 	// DialogCall: the kind answers dialog, the type of the dialog on a screen's rows (agents.Caps.DialogCall).
 	DialogCall bool `json:"dialog_call,omitempty"`
 	// ProjectConfig is the CLI's config file a setting for its agents belongs in (agents.ProjectConfig), relative to a

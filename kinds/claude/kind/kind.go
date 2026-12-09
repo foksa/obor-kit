@@ -54,6 +54,8 @@ type request struct {
 	At          string            `json:"at"`
 	Text        string            `json:"text"`
 	Record      string            `json:"record"`
+	ID          string            `json:"id"`
+	Transcript  string            `json:"transcript"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -101,6 +103,12 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 		reply = deliver(in.Text, in.Record)
 	case "project-warnings":
 		reply = map[string]any{"warnings": projectWarnings(in.Dir)}
+	case "delete-session":
+		said, err := DeleteSession(in.Env, in.ID, in.Transcript)
+		if err != nil {
+			return nil, err
+		}
+		reply = map[string]any{"said": said}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -121,7 +129,7 @@ func handle(call string, req []byte, efforts func() agents.EffortList) ([]byte, 
 // obor's --mcp-config (mcp-lane reads the start's args). Dialog: a digit answers its permission and question dialogs,
 // and text with Enter its question's "Type something." once that choice's digit selected it (keyed); its trust dialog
 // is unnumbered (docs/research/console-probes-dialogs.md); dialog_call: the type of the dialog on a screen's rows
-// (Dialog).
+// (Dialog). session_delete: a session's own files removed by id (DeleteSession).
 func describe() map[string]any {
 	return map[string]any{
 		"name":   Name,
@@ -143,6 +151,7 @@ func describe() map[string]any {
 		"mcp_lane":         map[string]any{"call": true},
 		"project_warnings": true,
 		"dialog_call":      true,
+		"session_delete":   true,
 		"project_config":   SettingsFile,
 		"mcp_project_file": MCPFile,
 		// --bare skips the plugin's hooks, and an inline --settings with disableAllHooks turns them off: both drop
@@ -279,4 +288,46 @@ func deliver(text, record string) map[string]any {
 	}{"user", message{"user", text}})
 	lines = append(lines, string(b))
 	return map[string]any{"ok": true, "delivery": map[string]any{"socket": in.Socket, "lines": lines}}
+}
+
+// DeleteSession removes session id's own files under Claude's config dir (env's CLAUDE_CONFIG_DIR, else
+// $HOME/.claude): its transcript <projects>/<dir>/<id>.jsonl (the recorded transcript's dir, else any project dir
+// holding it), that dir's <id>/ (its tool results) and file-history/<id>/. Claude has no verb for one session (its
+// purge works per project, and on a worktree drops the main checkout's ~/.claude.json entry), so obor deletes the set
+// purge lists for the session; history.jsonl's prompt lines and ~/.claude.json stay. A file already gone is no
+// failure; nothing outside the config dir's projects and file-history is touched.
+func DeleteSession(env map[string]string, id, transcript string) (string, error) {
+	if err := agents.CheckSessionID(id); err != nil {
+		return "", err
+	}
+	conf := env["CLAUDE_CONFIG_DIR"]
+	if conf == "" {
+		if env["HOME"] == "" {
+			return "", fmt.Errorf("no CLAUDE_CONFIG_DIR and no HOME: Claude's config dir is unknown")
+		}
+		conf = filepath.Join(env["HOME"], ".claude")
+	}
+	projects := filepath.Join(conf, "projects")
+	var dirs []string
+	if transcript != "" && filepath.Base(transcript) == id+".jsonl" {
+		dirs = append(dirs, filepath.Dir(transcript))
+	}
+	matches, _ := filepath.Glob(filepath.Join(projects, "*", id+".jsonl"))
+	for _, m := range matches {
+		dirs = append(dirs, filepath.Dir(m))
+	}
+	var paths []string
+	for _, d := range dirs {
+		paths = append(paths, filepath.Join(d, id+".jsonl"), filepath.Join(d, id))
+	}
+	said, err := agents.RemovePaths(projects, "session "+id, paths)
+	if err != nil {
+		return "", err
+	}
+	hist, err := agents.RemovePaths(filepath.Join(conf, "file-history"), "its file history",
+		[]string{filepath.Join(conf, "file-history", id)})
+	if err != nil {
+		return "", err
+	}
+	return said + "; " + hist, nil
 }

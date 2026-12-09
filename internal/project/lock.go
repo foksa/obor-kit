@@ -15,6 +15,16 @@ import (
 
 var ErrLockTimeout = errors.New("lock wait timed out")
 
+// RestartLock is the per-lane restart lock, <state>/restart-<lane>.lock (lane "": the agent's): held while obor stops
+// and starts the lane's agent, so a second restart of the lane waits for the first, and while serve deletes one of
+// the agent's sessions, so a restart then finds it deleted.
+func RestartLock(root, lane, agent string) *Lock {
+	if lane == "" {
+		lane = agent
+	}
+	return NewLock(filepath.Join(StateDir(root), "restart-"+SafeName(lane)+".lock"))
+}
+
 // Lock is an flock(2) on a lock file: the kernel frees it when the holding process dies. The file exists while held
 // (Unlock removes it) and holds the holder's pid, for the waiting line only. Keep a held Lock referenced: a collected
 // *os.File is closed, which frees the flock.

@@ -60,7 +60,8 @@ var rules = []rule{
 	{name: ruleIdlePing, when: idlePingRule},                       // its line went after the idle line's settle
 	{name: ruleIntegratorStop, when: integratorStopRule},
 	{name: ruleReviewerStop, when: reviewerStopRule},
-	{name: ruleRoleDone, when: roleDoneRule}, // a role agent done with no open work for roleDoneAfter
+	{name: ruleSessionDelete, when: sessionDeleteRule}, // after the stops: a session whose agent they stopped goes
+	{name: ruleRoleDone, when: roleDoneRule},           // a role agent done with no open work for roleDoneAfter
 	{name: ruleWorkerStart, settle: workerStartSettle, when: workerStartRule},
 	{name: ruleVersion, when: versionRule},      // a tool obor drives changed version
 	{name: ruleNightly, when: nightlyGreenRule}, // a GREEN full check's changed non-gating failure

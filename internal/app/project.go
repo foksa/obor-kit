@@ -119,6 +119,7 @@ func (p *proj) foldRecord(r event.Record) {
 	p.foldSpecSet(r)
 	p.foldInterrupt(r)
 	p.foldSession(r)
+	p.foldSessionDelete(r)
 	p.foldMsg(r)
 	p.foldWatch(r)
 	if d, ok := p.folded.rv.Fold(r); ok {

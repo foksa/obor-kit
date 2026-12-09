@@ -444,6 +444,34 @@ type ClaimReleaser interface {
 	ReleaseOrphanClaims(env func(string) string, dirs, keep []string) (released []string, warning string)
 }
 
+// SessionDeleter is a kind that deletes one of its CLI's saved sessions: obor calls it once it is done with a session
+// (the agent's process is confirmed gone and nothing of obor resumes it; internal/app's sessiondelete.go), never for
+// the lead's. ref names the session as obor recorded it; env is the environment the kind's own store is read from
+// (HOME and its config dir variable), applied over the process's own for a CLI it runs. A session already gone is a
+// delete that succeeded (nil): a delete runs again after a crash. said is what it removed, one line ("": nothing to
+// say); an error is the kind's failure, said by obor and never the stop's, merge's or drop's. HasSessionDelete is
+// whether the kind answers the call at all (a plugin kind's manifest says session_delete).
+type SessionDeleter interface {
+	HasSessionDelete() bool
+	DeleteSession(env func(string) string, ref SessionRef) (said string, err error)
+}
+
+// SessionDeleterOf is k's session delete (ok false: k answers none).
+func SessionDeleterOf(k Kind) (SessionDeleter, bool) {
+	d, ok := k.(SessionDeleter)
+	if !ok || !d.HasSessionDelete() {
+		return nil, false
+	}
+	return d, true
+}
+
+// SessionRef is a session a kind deletes: its id, and the transcript the session reported ("": none recorded; the
+// kind finds its own files by id).
+type SessionRef struct {
+	ID         string `json:"id"`
+	Transcript string `json:"transcript,omitempty"`
+}
+
 // ProjectMCPFile is the project file where a kind registers MCP servers beside the project's own (Install's Where
 // Project, git-committed, under the project's root): agy's workspace MCP config, obor's server among its mcpServers.
 // A lane-bound role calls only the servers it declares.

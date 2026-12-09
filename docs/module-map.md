@@ -23,7 +23,7 @@ gate runs it. Adapters never import each other: one that needs another goes thro
 **base** — shared leaves, no obor state of their own.
 - `project`: find the project, main checkout, lane dirs, session role/agent. `project.Find(dir)`, `Env`; the running
   project a hook stands inside (`project.Running`, `project.InProject`: the nearest repository's main checkout holds an
-  obor config and no stop marker, a nested repository its own); `ShellQuote`, `EnvLine` and `RunEnvLine` (`shell.go`: one word of a shell command line, the env line, and the one handshake that types it at a pane's shell and awaits its mark, for launch and the hc adapter); the file lock (`lock.go`: `Lock`),
+  obor config and no stop marker, a nested repository its own); `ShellQuote`, `EnvLine` and `RunEnvLine` (`shell.go`: one word of a shell command line, the env line, and the one handshake that types it at a pane's shell and awaits its mark, for launch and the hc adapter); the file lock (`lock.go`: `Lock`, and the per-lane restart lock `RestartLock` that launch's stop and start and serve's session delete hold),
   `LabelOurs` (whether a labelled pane is this project's), the sid files and the opencode plugin marker (`plugin.go`), the background Bash calls the PreToolUse hook records
   (`background.go`) and the Bash calls its parser rejects (`unparsed.go`), the caller's own pane (`pane.go`: `Pane`, the one resolver: `OBOR_PANE`, else the
   terminal's `HERDR_PANE_ID` for a pane obor did not start, else `ErrNoPane`; here, not in `herdr`, because adapters
@@ -156,7 +156,9 @@ with the project's approved `.mcp.json` servers and obor's `--mcp-config`, the m
 `--resume` or `--session-id`, `--name`, then `--` and the prompt), `install` (`where: manifest`, the kit's
 `.claude-plugin/plugin.json`), `mcp-lane` (how a lane's start gets obor's server), `turn` (`context` from the
 transcript, a `StopFailure`'s reset), `deliver` (the auth and user lines to Claude's messaging socket),
-`project-warnings`.
+`project-warnings`. Every kit kind answers `delete-session` (`agents.SessionDeleter`, serve's session delete):
+Claude's and pi's by removing the session's own files by id, Codex's, OpenCode's and agy's by their CLI's delete
+(`agents.DeleteByCLI`, a process group under `agents.DeleteLimit`; `internal/agents/deletesession.go`).
 
 **core** — `app`: the only place with obor logic. One concern per file (a test, `TestModuleMapAppFiles`, fails
 on a file missing from this table or a listed file that is gone); the entry is the function to read first:
@@ -229,6 +231,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `scheduler.go` | the scheduler's rule for serve's worktree: pass order, who holds the scratch, what a step waits | `proj.passOrder` |
 | `serve.go` | New, Serve, run, the serve flock | `Serve` |
 | `sessions.go` | the agents' recorded sessions | `App.sessionCall` |
+| `sessiondelete.go` | the session delete rule: every session obor started but the lead's, deleted through its kind once nothing of obor resumes it (a lane's task merged or dropped, a stopped role agent with no work open, a session a newer one replaced), intent and result per session | `sessionDeleteRule` |
 | `settle.go` | settling a task's open records when it ends | `App.settleEnded` |
 | `socket.go` | the socket's server half: `Listen`, the methods, the skew notes, the started and exit requests (`obor stop`) | `App.Listen` |
 | `specs.go` | the specs table: `obor spec set` and the readers | `App.specSet` |
@@ -380,8 +383,8 @@ on a file missing from this table or a listed file that is gone); the entry is t
   or process table for activity.
 - `launch`: start, stop (the kill sequence; a confirmed stop also releases the stopped agent's sessions' claims in its kind's database, `agents.ClaimReleaser`), interrupt (stop's first half: the kind's keys alone) and restart an agent
   CLI in its pane (`Launcher`, panes via
-  `app.PaneControl`, the agent's start itself the terminal's `port.PaneOps.Start`; implements `app.Agents` and `app.Starter`); the per-lane restart lock (`restartlock.go`:
-  `RestartLock`); `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`
+  `app.PaneControl`, the agent's start itself the terminal's `port.PaneOps.Start`; implements `app.Agents` and `app.Starter`); under the per-lane restart lock (`project.RestartLock`); a start whose
+  agent's newest session serve deleted is fresh, said; `locate.go`: `Locate`, the one decision before a start or stop touches a pane (serve's `where`
   answer, the pane list, the terminal's holder of the name), under that lock; the restore after the terminal restarts (`Restorer`: serve's run for its project, after a
   lost connection or at its first connect after a herdr restart, under its `RestoreLock`); `session.go`: the id obor names a fresh Claude
   start and records before it runs, and a fresh Codex start's session from the transcript its process holds

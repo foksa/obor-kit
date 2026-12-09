@@ -192,6 +192,24 @@ func TestRestartSessionDecision(t *testing.T) {
 			x: func(t *testing.T) *fx { x := setup(t); x.serve = true; return x }, agent: "pj-l-01",
 			pane: func(x *fx) { x.shell("w1:p3", "pj-l-01", "").Session = "sid-h" },
 			fail: "no session to resume for pj-l-01 (pass --fresh to start a new one)"},
+		{name: "the recorded session deleted, herdr still naming it (agy): fresh, said, never the deleted id",
+			x: func(t *testing.T) *fx {
+				x := reviewerOn(t, "neon", agyRec)
+				deleteSessions(t, x.p.Root, agyRec)
+				return x
+			}, pane: func(x *fx) { x.shell("w1:p7", "pj-rev", "").Session = "conv-1" },
+			resumed: "new", argv: "kind=agy", not: "conv-1",
+			said:  []string{"session conv-1 of pj-rev was deleted (obor was done with it): new session"},
+			quiet: "from herdr"},
+		{name: "the recorded session deleted (Claude): fresh, said, never resumed",
+			x: func(t *testing.T) *fx {
+				x := reviewerOn(t, "opus", claudeRec)
+				deleteSessions(t, x.p.Root, claudeRec)
+				return x
+			}, pane: shell,
+			resumed: "new", argv: "--session-id", not: "sid-c",
+			said:  []string{"session sid-c of pj-rev was deleted (obor was done with it): new session"},
+			quiet: "resuming", recorded: "*"},
 		{name: "--fresh: fresh, the record kept",
 			x: func(t *testing.T) *fx { return reviewerOn(t, "neon", agyRec) }, pane: agyLive("conv-1"),
 			req: launch.Request{Fresh: true}, resumed: "new", argv: "kind=agy", not: "--conversation", quiet: "warning:",

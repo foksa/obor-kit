@@ -10,7 +10,7 @@ import (
 	"obor/internal/app/wire"
 	"obor/internal/checks"
 	"obor/internal/config"
-	"obor/internal/launch"
+	"obor/internal/project"
 	"obor/internal/testkit"
 )
 
@@ -57,7 +57,7 @@ func TestServeCarriesTheTerminalNote(t *testing.T) {
 // was killed) is no op.
 func TestRestartOpIsTheHeldRestartLock(t *testing.T) {
 	root := t.TempDir()
-	lock := launch.RestartLock(root, "L-01", "")
+	lock := project.RestartLock(root, "L-01", "")
 	if ok, err := lock.Try(); !ok || err != nil {
 		t.Fatalf("Try = %v, %v", ok, err)
 	}

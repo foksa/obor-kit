@@ -78,6 +78,7 @@ type request struct {
 	Text      string            `json:"text"`   // deliver: the text to send ("": the record's check)
 	Record    string            `json:"record"` // deliver: the session's inbox record (InboxRecord's variables)
 	Rows      []string          `json:"rows"`   // dialog: a screen's rows
+	ID        string            `json:"id"`     // delete-session: the conversation's id
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -124,6 +125,12 @@ func handle(call string, req []byte, models func() ([]byte, error), store bool, 
 	case "dialog":
 		d, ok := Dialog(in.Rows)
 		reply = map[string]any{"ok": ok, "dialog": d.Type, "free": d.Free, "typed": d.Typed}
+	case "delete-session":
+		said, err := DeleteSession(in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		reply = map[string]any{"said": said}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -167,7 +174,8 @@ func describe() map[string]any {
 			"value_opts": []string{"--add-dir", "--agent", "--conversation", "--effort", "-i", "--input-format",
 				"--json-schema", "--log-file", "--mode", "--model", "--output-format", "--print-timeout", "--project",
 				"--prompt-interactive", "--settings"}},
-		"transcript": "${HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl",
+		"transcript":     "${HOME}/.gemini/antigravity-cli/brain/{sid}/.system_generated/logs/transcript.jsonl",
+		"session_delete": true,
 		"not_ready": map[string]any{"pattern": NotReadyPattern,
 			"why": "runs another model than the start asked for (agy's notice on its start screen: check the model's id and effort against `agy models`)"},
 		"inbox_record": InboxRecord,
@@ -731,4 +739,19 @@ func Context(tail []byte) (agents.Context, bool) {
 		return agents.Context{}, false
 	}
 	return agents.Context{Tokens: *found.Input + found.Cached, At: at}, true
+}
+
+// DeleteArgv is the command that deletes agy conversation id: `agy conversations clean --yes <id>` (no prompt; its
+// conversation db and brain dir go). The flag comes before the id: agy's flags end at its first argument
+// (`agy conversations clean [flags] [id...]`).
+func DeleteArgv(id string) []string { return []string{Name, "conversations", "clean", "--yes", id} }
+
+// DeleteSession deletes agy conversation id (DeleteArgv) with env's HOME, a process group under agents.DeleteLimit;
+// a conversation agy does not have is deleted already. An empty id is refused: agy's clean with no id cleans every
+// conversation.
+func DeleteSession(env map[string]string, id string) (string, error) {
+	if err := agents.CheckSessionID(id); err != nil {
+		return "", err
+	}
+	return agents.DeleteByCLI(env, DeleteArgv(id)...)
 }

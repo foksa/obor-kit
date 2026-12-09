@@ -105,6 +105,7 @@ type request struct {
 	IDs       []string `json:"ids"`
 	Dirs      []string `json:"dirs"`
 	Keep      []string `json:"keep"`
+	ID        string   `json:"id"`
 }
 
 // Handle is call's reply to req, as JSON; an error for a request that does not parse or names another version, or a
@@ -145,6 +146,12 @@ func Handle(call string, req []byte) ([]byte, error) {
 		reply = releaseClaims(in)
 	case "release-orphan-claims":
 		reply = releaseOrphanClaims(in)
+	case "delete-session":
+		said, err := DeleteSession(in.Env, in.ID)
+		if err != nil {
+			return nil, err
+		}
+		reply = map[string]any{"said": said}
 	default:
 		return nil, fmt.Errorf("no call %q", call)
 	}
@@ -189,9 +196,10 @@ func describe() map[string]any {
 			"required_flag": "--standalone", "required_why": "without it opencode starts its background service, " +
 				"which resumes dead workers' sessions (agents run in terminal panes; use --standalone)",
 			"except": []string{"--version", "--help"}},
-		"claim_release": true,
-		"transcript":    TranscriptGlob,
-		"inbox_record":  []string{InboxVar},
+		"claim_release":  true,
+		"session_delete": true,
+		"transcript":     TranscriptGlob,
+		"inbox_record":   []string{InboxVar},
 		"mcp_lane": map[string]any{"registered": true, "how": ConfigVar + " (the start's generated config: " +
 			filepath.Join("{kit}", "bin", "obor") + " mcp, plugin " + filepath.Join("{kit}", Name) + ")"},
 		"project_warnings": true,
@@ -424,4 +432,17 @@ func plainJSON(b []byte) []byte {
 		out = append(out, c)
 	}
 	return out
+}
+
+// DeleteArgv is the command that deletes OpenCode session id: `opencode --standalone session delete <id>` (a private
+// server for the one call, never the background service; the session row goes, its messages with it).
+func DeleteArgv(id string) []string { return []string{Name, "--standalone", "session", "delete", id} }
+
+// DeleteSession deletes OpenCode session id (DeleteArgv) with env's HOME and XDG dirs, a process group under
+// agents.DeleteLimit; a session OpenCode does not have is deleted already.
+func DeleteSession(env map[string]string, id string) (string, error) {
+	if err := agents.CheckSessionID(id); err != nil {
+		return "", err
+	}
+	return agents.DeleteByCLI(env, DeleteArgv(id)...)
 }
