@@ -258,8 +258,9 @@ func TestEventsUsageErrors(t *testing.T) {
 }
 
 // obor events --all over two projects (alpha's serve up, beta's down), from a directory in no project: every
-// record of both after the list cursor, each naming its project, per-project seq order kept; a project the
-// list does not name starts at its end; the text form leads with the project name.
+// record of both after the list cursor, each naming its project, per-project seq order kept, then each
+// project's caught_up line at its last printed seq; a project the list does not name starts at its end (its
+// caught_up line at that end is its only line); the text form leads with the project name.
 func TestEventsAllCommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -322,6 +323,9 @@ func TestEventsAllCommand(t *testing.T) {
 	lines := decodeAllLines(t, stdout)
 	var alphaSeqs, betaSeqs []int64
 	for _, l := range lines {
+		if l.Step == "caught_up" {
+			continue // each project's one caught_up line, checked below
+		}
 		switch l.Project {
 		case "alpha":
 			alphaSeqs = append(alphaSeqs, l.Seq)
@@ -345,6 +349,29 @@ func TestEventsAllCommand(t *testing.T) {
 	if fmt.Sprint(betaSeqs) != "[2 3]" {
 		t.Errorf("beta in --all after beta=1: seqs %v, want [2 3]", betaSeqs)
 	}
+	// One caught_up line per project, after its records: alpha at its last seq, beta at 3.
+	lastLineAt := map[string]int{}
+	for i, l := range lines {
+		lastLineAt[l.Project] = i
+	}
+	caughtUpAt := map[string][]int64{}
+	for i, l := range lines {
+		if l.Step == "caught_up" {
+			if i != lastLineAt[l.Project] {
+				t.Errorf("%s's caught_up line is not after its records: lines %v", l.Project, lines)
+			}
+			if l.Kind != "feed" {
+				t.Errorf("%s's caught_up line kind %q, want feed", l.Project, l.Kind)
+			}
+			caughtUpAt[l.Project] = append(caughtUpAt[l.Project], l.Seq)
+		}
+	}
+	if got := fmt.Sprint(caughtUpAt["alpha"]); got != fmt.Sprint([]int64{alphaBase[len(alphaBase)-1].Seq}) {
+		t.Errorf("alpha's caught_up seqs %s, want [%d] (its last printed)", got, alphaBase[len(alphaBase)-1].Seq)
+	}
+	if got := fmt.Sprint(caughtUpAt["beta"]); got != "[3]" {
+		t.Errorf("beta's caught_up seqs %s, want [3] (its last printed after beta=1)", got)
+	}
 
 	// A name of no known project is ignored.
 	rc, stdout, stderr = run(t, neutral, envHome, "events", "--all", "--json", "--after", "alpha=0,beta=1,ghost=9")
@@ -355,15 +382,24 @@ func TestEventsAllCommand(t *testing.T) {
 		t.Errorf("--all with ghost=9: %d lines, want the %d of alpha=0,beta=1 alone", len(got), len(lines))
 	}
 
-	// beta is not named: it starts at its end, so only alpha's records print.
+	// beta is not named: it starts at its end, so only alpha's records print, and beta's only line is its
+	// caught_up at its end.
 	rc, stdout, stderr = run(t, neutral, envHome, "events", "--all", "--json", "--after", "alpha=0")
 	if rc != 0 || stderr != "" {
 		t.Fatalf("events --all alpha=0: exit %d, %q, %q", rc, stdout, stderr)
 	}
+	var betaCaughtUp []int64
 	for _, l := range decodeAllLines(t, stdout) {
+		if l.Project == "beta" && l.Step == "caught_up" {
+			betaCaughtUp = append(betaCaughtUp, l.Seq)
+			continue
+		}
 		if l.Project != "alpha" {
 			t.Errorf("--all alpha=0: a beta record seq %d printed; want beta at its end, none printed", l.Seq)
 		}
+	}
+	if fmt.Sprint(betaCaughtUp) != "[3]" {
+		t.Errorf("--all alpha=0: beta's caught_up seqs %v, want [3] (its end)", betaCaughtUp)
 	}
 
 	// The text form leads with the project name.
@@ -377,8 +413,17 @@ func TestEventsAllCommand(t *testing.T) {
 			textLines = append(textLines, line)
 		}
 	}
-	if len(textLines) != len(alphaBase)+3 {
-		t.Fatalf("the text form: %d lines, want alpha's %d and beta's 3", len(textLines), len(alphaBase))
+	if len(textLines) != len(alphaBase)+3+2 {
+		t.Fatalf("the text form: %d lines, want alpha's %d, beta's 3 and one caught_up line per project",
+			len(textLines), len(alphaBase))
+	}
+	for _, want := range []string{
+		fmt.Sprintf("alpha caught up at %d", alphaBase[len(alphaBase)-1].Seq),
+		"beta caught up at 3",
+	} {
+		if !slices.Contains(textLines, want) {
+			t.Errorf("the text form has no line %q: %q", want, textLines)
+		}
 	}
 	for _, lead := range []string{"alpha 1 ", "beta 1 "} {
 		if !slices.ContainsFunc(textLines, func(line string) bool { return strings.HasPrefix(line, lead) }) {
@@ -392,8 +437,9 @@ func TestEventsAllCommand(t *testing.T) {
 	}
 }
 
-// --after end: without --follow nothing prints (one project and --all); with --follow only a record written
-// after the start prints, its line the first the follower hands on.
+// --after end: without --follow a single project prints nothing and --all prints only its caught_up line at
+// its end, in text and in JSON; with --follow only a record written after the start prints, its line the
+// first the follower hands on.
 func TestEventsAfterEndCommand(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -411,8 +457,15 @@ func TestEventsAfterEndCommand(t *testing.T) {
 	if rc, stdout, stderr := run(t, p.Root, envHome, "events", "--json", "--after", "end"); rc != 0 || stdout != "" {
 		t.Errorf("events --json --after end: exit %d, %q, %q; want nothing, exit 0", rc, stdout, stderr)
 	}
-	if rc, stdout, stderr := run(t, t.TempDir(), envHome, "events", "--all", "--after", "end"); rc != 0 || stdout != "" {
-		t.Errorf("events --all --after end: exit %d, %q, %q; want nothing, exit 0", rc, stdout, stderr)
+	if rc, stdout, stderr := run(t, t.TempDir(), envHome, "events", "--all", "--after", "end"); rc != 0 ||
+		stdout != "proj caught up at 2\n" {
+		t.Errorf("events --all --after end: exit %d, %q, %q; want only its caught_up line at its end (2), exit 0",
+			rc, stdout, stderr)
+	}
+	if rc, stdout, stderr := run(t, t.TempDir(), envHome, "events", "--all", "--json", "--after", "end"); rc != 0 ||
+		stdout != "{\"project\":\"proj\",\"kind\":\"feed\",\"step\":\"caught_up\",\"seq\":2}\n" {
+		t.Errorf("events --all --json --after end: exit %d, %q, %q; want only its caught_up JSON line at 2, exit 0",
+			rc, stdout, stderr)
 	}
 
 	f := startEventsFollower(t, p.Root, envHome, "--follow", "--json", "--after", "end")
@@ -427,8 +480,28 @@ func TestEventsAfterEndCommand(t *testing.T) {
 	f.stop(t)
 }
 
-// --all --follow with one project's store unreadable: it warns once on stderr and that project never ends the
-// other's records.
+// --all --after end --follow over a project with no records: its caught_up line comes at once, at its end
+// (0), before any record.
+func TestEventsAllAfterEndFollowEmptyCaughtUp(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	envHome := []string{"OBOR_STATE_HOME=" + home}
+	p := testkit.NewPlain(t)
+	p.Config()
+	writeProjects(t, p.Env("OBOR_STATE_HOME="+home), map[string]string{"proj": project.Physical(p.Root)})
+
+	f := startEventsFollower(t, t.TempDir(), envHome, "--all", "--follow", "--json", "--after", "end")
+	line := f.next(t, 15*time.Second)
+	if line.Project != "proj" || line.Kind != "feed" || line.Step != "caught_up" || line.Seq != 0 {
+		t.Errorf("--all --after end --follow on an empty project: %+v; want its caught_up line at its end (0) first",
+			line)
+	}
+	f.stop(t)
+}
+
+// --all --follow with one project's store unreadable: it warns once on stderr, that project never ends the
+// other's records or its caught_up line, and prints no caught_up line of its own until its store reads
+// again, then its records and its caught_up line.
 func TestEventsAllFollowWarnsAndKeepsGoing(t *testing.T) {
 	t.Parallel()
 	home := t.TempDir()
@@ -453,8 +526,12 @@ func TestEventsAllFollowWarnsAndKeepsGoing(t *testing.T) {
 	})
 
 	f := startEventsFollower(t, t.TempDir(), envHome, "--all", "--follow", "--json")
-	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 1 {
+	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 1 || line.Step == "caught_up" {
 		t.Fatalf("the follower's first line %+v; want alpha/1", line)
+	}
+	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Kind != "feed" ||
+		line.Step != "caught_up" || line.Seq != 1 {
+		t.Fatalf("the follower's second line %+v; want alpha's caught_up at 1 (its whole backlog)", line)
 	}
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
 		if strings.Contains(f.stderr.String(), "WARN events beta:") {
@@ -467,8 +544,37 @@ func TestEventsAllFollowWarnsAndKeepsGoing(t *testing.T) {
 	if seq := appendFeedRecord(t, alpha.Root, "T-A2"); seq != 2 {
 		t.Fatalf("precondition: alpha's new record seq %d, want 2", seq)
 	}
-	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 2 {
+	if line := f.next(t, 15*time.Second); line.Project != "alpha" || line.Seq != 2 || line.Step == "caught_up" {
 		t.Errorf("alpha after beta's warning: %+v; want alpha/2 (beta never ends it)", line)
+	}
+	// No beta line has come by here (every line read above was alpha's): beta prints no caught_up line
+	// while its store is unreadable. Make it readable again (a valid store renamed over the corrupt file,
+	// so the follower never sees a missing one) and its two records and its caught_up line come.
+	scratch := testkit.NewDir(t)
+	for i, task := range []string{"T-B1", "T-B2"} {
+		if seq := appendFeedRecord(t, scratch.Root, task); seq != int64(i+1) {
+			t.Fatalf("precondition: beta's replacement record %s seq %d, want %d", task, seq, i+1)
+		}
+	}
+	if err := os.Rename(filepath.Join(scratch.Root, ".obor", "state", "obor.db"),
+		filepath.Join(stateDir, "obor.db")); err != nil {
+		t.Fatalf("repairing beta's store: %v", err)
+	}
+	for _, want := range []struct {
+		seq      int64
+		task     string
+		caughtUp bool
+	}{
+		{1, "T-B1", false},
+		{2, "T-B2", false},
+		{2, "", true},
+	} {
+		line := f.next(t, 15*time.Second)
+		if line.Project != "beta" || line.Seq != want.seq ||
+			line.Step == "caught_up" != want.caughtUp ||
+			!want.caughtUp && line.Task != want.task {
+			t.Errorf("beta after its store reads again: %+v; want beta/%d %s", line, want.seq, want.task)
+		}
 	}
 	f.stop(t)
 	if n := strings.Count(f.stderr.String(), "WARN events beta:"); n != 1 {
