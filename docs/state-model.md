@@ -310,6 +310,10 @@ intent waits as `gate pending`/`test pending`/`publish pending`), and a watchdog
   (the pane's note's, else the kind's dialog rule on its screen): at a question "waiting at a question: answer it in
   its terminal", at any other the pane's note, else the first line its screen shows. A lane's worker while its lane holds an open task is skipped: the watchdog's
   needs-you{blocked} toasts it already.
+  The same observation writes, for every blocked agent (the worker skip and the trust skip are the toast's only), one
+  fact `waiting{agent, task, pane, dialog, note, since}` per wait (task key `msg`) and `waiting.ended{agent, since}`
+  once the status leaves blocked or the pane goes; after a restart a wait still blocked with no `waiting` for its since
+  gets one, and an unended `waiting` whose agent is no longer blocked gets its end on the first pass.
 
 ## Transitions
 

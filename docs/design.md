@@ -692,6 +692,10 @@ Many lanes on one machine (load 20–50 on 10 cores; obor-kit and axis-alies sha
   at a question: answer it in its terminal" (obor reads no question of its own; a terminal whose note names the
   question, hc and Rex, shows it in the parenthesis as it shows any note), at any other the pane's note and its
   screen's last lines.
+  Every agent the observation finds blocked (lead, workers, role agents) also gets one fact `waiting{agent, task,
+  pane, dialog, note, since}` per wait (task key `msg`) and `waiting.ended` when the wait ends: the feed's record of a
+  wait on the owner's input, for consumers such as the phone mod (`mods/needs-you-telegram`, which pushes a wait still
+  open after `PUSH_AFTER_MIN` minutes); status, the web and the lead's lines ignore them.
 - **Dispatch:** refuses a lane with uncommitted leftovers (`dirty-free` → FAIL unless `--force`).
 
 ## Wrong-tab guard (2026-10-08 — user request via the axis-alies lead)
