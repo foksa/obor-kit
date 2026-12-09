@@ -431,4 +431,59 @@ describe("run: one `obor events --all` child", () => {
     expect(tg.sends()).toEqual([]);
     expect(cursorOf(d, "alpha")).toBe(1);
   });
+
+  test("a rejoin replays its backlog as catch-up: caught_up, left, joined, an opened-and-ended wait, caught_up sends 0", async () => {
+    seedCursor("alpha", 1);
+    append("alpha", rec(1, "T-0", "merged"));
+    const sinceA = "2026-12-09T12:00:00.000Z";
+    nowMs = Date.parse("2026-12-09T12:10:00.000Z");
+    const d = deps({}, 5 * 60_000);
+    startRun(d);
+    await until(() => followCalls().length === 1, "the follow child");
+    append("alpha", rec(2, "T-0", "merged"));
+    await until(() => cursorOf(d, "alpha") === 2, "alpha caught up and live at 2");
+
+    rmSync(feedFile("alpha")); // alpha leaves the list: the fake prints its left line at 2
+    await Bun.sleep(200);
+    expect(cursorOf(d, "alpha")).toBe(2); // precondition: the departure was handled, cursor unmoved
+
+    // while absent a wait opens at 12:00 and ends at 12:02; the feed file reappearing is the rejoin,
+    // replaying both records after its joined line at 2
+    append(
+      "alpha",
+      { ...waiting(3, { since: sinceA, note: "opened and ended while away" }), ts: "2026-12-09T12:00:00.000Z" },
+      { ...waitingEnded(4, { since: sinceA }), ts: "2026-12-09T12:02:00.000Z" },
+    );
+    await until(() => cursorOf(d, "alpha") === 4, "the replayed backlog applied");
+    await Bun.sleep(150); // the rejoin's caught_up line and its sweep land by now
+    expect(tg.sends()).toEqual([]);
+    expect(tg.edits()).toEqual([]);
+    expect(d.notify.state.waits("alpha")).toEqual({});
+  });
+
+  test("a departed project's due wait is not swept while absent and is swept after its next caught_up if still open", async () => {
+    seedCursor("alpha", 1);
+    append("alpha", rec(1, "T-0", "merged"));
+    const sinceA = "2026-12-09T12:00:00.000Z";
+    nowMs = Date.parse("2026-12-09T12:04:00.000Z"); // a 12:00 wait is not due yet (delay 5 min)
+    const d = deps({}, 5 * 60_000);
+    startRun(d);
+    await until(() => followCalls().length === 1, "the follow child");
+    append("alpha", { ...waiting(2, { since: sinceA, note: "due while away" }), ts: "2026-12-09T12:00:00.000Z" });
+    await until(() => cursorOf(d, "alpha") === 2, "the wait live and pending");
+    expect(tg.sends()).toEqual([]); // precondition: not due at 12:04
+
+    rmSync(feedFile("alpha")); // alpha leaves the list
+    await Bun.sleep(200); // its left line lands and drops it from the caught-up set
+    nowMs = Date.parse("2026-12-09T12:10:00.000Z"); // due now
+    await Bun.sleep(200); // quiet-feed polls pass
+    expect(tg.sends()).toEqual([]); // not swept while absent
+    expect(Object.values(d.notify.state.waits("alpha"))[0].sent).toBeUndefined();
+
+    append("alpha", { ...rec(3, "T-0", "merged"), ts: "2026-12-09T12:06:00.000Z" }); // the rejoin: joined, this record, caught_up
+    await until(() => tg.sends().length === 1, "the due wait swept at the rejoin's caught_up");
+    expect(tg.sends()[0].body.text).toStartWith("🔔 alpha · ob-l-03 · T-2");
+    expect(tg.sends()[0].body.text).toContain("due while away");
+    expect(cursorOf(d, "alpha")).toBe(3);
+  });
 });

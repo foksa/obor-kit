@@ -6,7 +6,8 @@
 // its message to answered. While a project catches up (its records in the current child before its caught_up
 // line), records are applied with no sweep before them: a wait opened and ended in that backlog is dropped
 // unsent however old it stands against the clock. At the project's caught_up line, its seq is stored as the
-// cursor and that project's waits are swept, which pushes only waits still open at that boundary.
+// cursor and that project's waits are swept, which pushes only waits still open at that boundary. A joined
+// or left membership line sweeps nothing and never moves a saved cursor backwards.
 import type { Rec } from "./feed";
 import { parseRecord } from "./feed";
 import type { PendingWait, State } from "./state";
@@ -115,6 +116,14 @@ export async function handleLine(line: string, d: NotifyDeps, opts: { catchUp?: 
     const held = d.state.project(name);
     if (!held || r.seq > held.cursor) d.state.setCursor(name, r.seq);
     await sweepWaits(d, name);
+    return;
+  }
+  if (r.kind === "feed" && (r.step === "joined" || r.step === "left")) {
+    // Membership lines sweep nothing (the follower drops the project from its caught-up set on either line,
+    // until its next caught_up). Each seq is a correct cursor — joined's is the cursor the feed starts after,
+    // left's the last seq it printed — so store it only past the saved one, never back.
+    const held = d.state.project(name);
+    if (!held || r.seq > held.cursor) d.state.setCursor(name, r.seq);
     return;
   }
   if (r.seq <= (d.state.project(name)?.cursor ?? 0)) return;
