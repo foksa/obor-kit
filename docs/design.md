@@ -282,7 +282,13 @@ the same herdr restores nothing. A role agent comes back only while serve's stat
 finished, the integrator's open job, the reviewer's open review or verify; the lead always, a worker by its lane. So a
 role agent stopped on purpose stays stopped, and its next brief starts a fresh session. obor ships no herdr plugin. The
 store's `session` facts record each agent's sessions
-(`docs/state-model.md` row 51), for resuming after a kill.
+(`docs/state-model.md` row 51), for resuming after a kill. **Sessions are disposable** (owner 2026-12-09): serve deletes
+a session through its kind's `delete-session` call once nothing of obor can resume it — a lane agent's when its task
+merged (after-merge steps done) or was dropped, a role agent's when it is stopped with no open work, any session a newer
+one replaced; never the lead's, a session a pane runs, or one while a restart holds the agent's lock (rule
+`session.delete`, an intent/result pair per session, finished on replay). Readers skip a session from its delete's
+intent on: a start whose newest session is deleted starts fresh, never handed the deleted id. A failed delete is said
+once in serve's log and recorded with its warning; the stop, merge or drop goes on.
 
 ## State (`.obor/state/obor.db`)
 Task, lane and spec state is `obor serve`'s store, one SQLite database: the `events`, `lanes` and `specs` tables, serve their only
@@ -333,7 +339,8 @@ the kit's text and the project's doc as for a table role. Agent names stay
 `<project.agent_prefix>-advisor|researcher|triage`.
 
 **Role agents are stopped once done** (owner 2026-11-01: idle role agents hold memory). Nothing of a stopped
-role agent is resumed: its next use starts fresh. A stop is `launch.Stop` (`obor restart <agent> --stop`): the agent
+role agent is resumed: its next use starts fresh, and serve deletes the stopped session (and each replaced one: every
+integrator job, a fresh brief) once the agent has no open work (State, `session.delete`). A stop is `launch.Stop` (`obor restart <agent> --stop`): the agent
 quits, its labelled pane stays at a shell, as for a worker after its merge. Serve stops the **integrator** once a job's
 verdict is recorded and no other job is open or queued for it (each job starts a fresh session anyway: a stopped
 integrator with no open job is the normal state, nothing is raised, `obor status` shows it `stopped`), and the
