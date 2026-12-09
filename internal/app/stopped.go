@@ -45,7 +45,8 @@ import (
 // start; task_complete, turn_aborted the end, with its error; agents.Turn.Ended). What it does is decided in one place,
 // turnDecide, from the state it meets: an interrupt in force (a role agent's brief, a worker's wait: its agent's turn T
 // interrupted, its next turn not begun); a stop in force; for the brief, a turn followed (one started since the stop or
-// the interrupt, its end not seen yet) and the brief's work seen (its pane working since its line).
+// the interrupt, its end not seen yet) and the brief's turn: its work seen (its pane working since its line), or a
+// transcript's turn that ended after the brief's line went out (agents.Turn.End; roleTurns' briefTurn).
 //
 // An interrupt keeps T's identity (fact interrupted's Turn), and the evidence is compared to it (turnIs): a
 // transcript's turn by its id (Codex: the rollout's turn_id; T is the transcript's last turn read before the keys go
@@ -67,16 +68,25 @@ import (
 // A stop in force decides by its own rows below, an interrupt beside it or not: a stopped agent was idle, so the
 // evidence of a later turn is no interrupted turn's.
 //
-//	stop  followed  evidence     work seen | act
-//	yes   -         start        -         | resume: the stop ends, the brief stays open, its finish not armed
-//	yes   -         end          -         | finish: the stop ends, the turn's work is done (its line when idle)
-//	yes   -         end, error   -         | stop: a new stop (a usage limit: the brief stays open)
-//	no    yes       start        -         | none: the turn followed still runs
-//	no    yes       end          -         | finish
-//	no    yes       end, error   -         | stop
-//	no    no        start, end   -         | none: seen work arms the finish by itself
-//	no    no        end, error   yes       | stop
-//	no    no        end, error   no        | none: no turn of the brief
+//	stop  followed  evidence     work seen  ended after the line | act
+//	yes   -         start        -          -                    | resume: the stop ends, the brief stays open, its
+//	                                                             | finish not armed
+//	yes   -         end          -          -                    | finish: the stop ends, the turn's work is done (its
+//	                                                             | line when idle)
+//	yes   -         end, error   -          -                    | stop: a new stop (a usage limit: the brief stays open)
+//	no    yes       start        -          -                    | none: the turn followed still runs
+//	no    yes       end          -          -                    | finish
+//	no    yes       end, error   -          -                    | stop
+//	no    no        start, end   -          -                    | none: seen work arms the finish by itself (a turn
+//	                                                             | that ended unseen: the brief stays open)
+//	no    no        end, error   yes        -                    | stop
+//	no    no        end, error   no         yes                  | stop: a transcript's turn that failed between two
+//	                                                             | samples (Codex: its first turn on a usage limit)
+//	no    no        end, error   no         no                   | none: no turn of the brief (an earlier one)
+//
+// "Ended after the line" is a transcript's turn whose end time is at most startSlack before the brief's time
+// (Brief.At: its line's delivery, or the fact of a brief a start carried; both recorded once the start returns), its
+// line out of the outbox's wait; a hook's evidence and a turn with no end time are never.
 //
 // A role agent's resume is fact turned{worked: false} (the brief follows the turn), its finish fact turned{worked:
 // true}, its stop fact stopped (a transcript turn's stop ends the brief's interrupt too); the folds read those facts,
@@ -251,6 +261,7 @@ type turnCase struct {
 	interrupted               bool
 	turn                      turnIs
 	stopped, followed, worked bool
+	since                     bool // a transcript's turn that ended after the brief's line went out (briefTurn)
 	ended, failed             bool
 }
 
@@ -272,7 +283,7 @@ func turnDecide(c turnCase) turnAct {
 		return turnResume
 	case !c.ended:
 		return turnNone
-	case c.failed && (c.stopped || c.followed || c.worked):
+	case c.failed && (c.stopped || c.followed || c.worked || c.since):
 		return turnStop
 	case !c.failed && (c.stopped || c.followed):
 		return turnFinish

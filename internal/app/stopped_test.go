@@ -146,6 +146,10 @@ func TestTurnDecide(t *testing.T) {
 		{"neither, end: none (seen work arms the finish)", turnCase{worked: true, ended: true}, turnNone},
 		{"neither, end on an error after work: stop", turnCase{worked: true, ended: true, failed: true}, turnStop},
 		{"neither, end on an error, no work: none", turnCase{ended: true, failed: true}, turnNone},
+		{"neither, end on an error, no work, ended after the line: stop", turnCase{since: true, ended: true, failed: true},
+			turnStop},
+		{"neither, end, no work, ended after the line: none", turnCase{since: true, ended: true}, turnNone},
+		{"neither, start, ended after the line: none", turnCase{since: true}, turnNone},
 	} {
 		if got := turnDecide(c.in); got != c.want {
 			t.Errorf("%s: turnDecide(%+v) = %d, want %d", c.name, c.in, got, c.want)
@@ -437,6 +441,172 @@ func TestTurnCodexAbortedAndNewError(t *testing.T) {
 		}
 		r.replayed()
 	})
+}
+
+// newBriefRig is the line core with a Codex pj-rev briefed and never seen working: by a start that carried the brief
+// (typed false: a review's, the brief recorded once the start returned), else by a line typed into its idle pane (the
+// line delivered on the first pass). No turn is read yet.
+func newBriefRig(t *testing.T, typed bool) *turnRig {
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	r := &turnRig{t: t, now: &now, kind: "codex", out: &FakeAgents{}}
+	r.a, r.p = lineApp(t, lineRoot(t), r.now)
+	r.setKind()
+	var err error
+	if typed {
+		_, err = r.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: r.p.root, CallID: "b1", Role: "lead"},
+			To: "pj-rev", Text: "verify finding 1"})
+	} else {
+		_, err = r.a.briefCall(wire.BriefReq{Envelope: wire.Envelope{Root: r.p.root, CallID: "b1", Role: "lead"},
+			To: "pj-rev"})
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.deliver()
+	b := r.p.out.Brief("pj-rev")
+	if b == nil || b.Worked() || b.Stop() != nil || r.stops() != 0 || r.finished() != 0 {
+		t.Fatalf("precondition: an open brief, no work seen, no stop, no finished line: %+v, %d stops, %d finished",
+			b, r.stops(), r.finished())
+	}
+	if q := r.p.out.Line(b.Seq()); typed && q != nil {
+		t.Fatalf("precondition: the brief's line delivered, still %v", q.State())
+	}
+	return r
+}
+
+// leadTold counts the texts sent to the lead's pane that hold sub.
+func (r *turnRig) leadTold(sub string) int {
+	n := 0
+	for _, s := range r.out.Texts() {
+		if strings.Contains(s, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+// The incident: a Codex reviewer started on its brief, its first turn ended 2 s later on the usage limit, before
+// the start returned and the brief was recorded (0.3 s before its time), never sampled working → fact stopped with
+// the brief (call id turn.<id>), the brief open and stopped, no finished line, the lead's line, and the wake due at
+// the reset the message names ("try again at Dec 10th, 2026 9:00 AM": the kind's read, no reset from the rollout).
+// More passes and a replay record nothing more.
+func TestTurnCodexBriefLimitUnseen(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, false)
+	msg := "You’ve hit your usage limit. Upgrade to Pro or try again at Dec 10th, 2026 9:00 AM."
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: msg,
+		End: r.now.Add(-300 * time.Millisecond)}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open stopped(t1)" || r.stops() != 1 || r.finished() != 0 {
+		t.Fatalf("after the failed turn: %s, %d stops, %d finished; want open stopped(t1), 1, 0", s, r.stops(),
+			r.finished())
+	}
+	seq := strconv.FormatInt(r.p.out.Brief("pj-rev").Seq(), 10)
+	if n := r.facts(event.StepStopped, `"brief":`+seq); n != 1 {
+		t.Errorf("stopped facts with the brief %s: %d, want 1", seq, n)
+	}
+	if n := r.facts(event.StepStopped, `"call":"turn.t1"`); n != 1 {
+		t.Errorf("stopped facts of call turn.t1: %d, want 1", n)
+	}
+	if n := r.leadTold("[obor] pj-rev stopped: usage_limit_exceeded"); n != 1 {
+		t.Errorf("the lead's stopped line sent %d times, want 1: %q", n, r.out.Texts())
+	}
+	reset := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	if s := r.p.out.Brief("pj-rev").Stop(); s.Reset != reset.Unix() {
+		t.Errorf("the stop's reset = %v, want the message's %v", time.Unix(s.Reset, 0).UTC(), reset)
+	}
+	r.replayed()
+	*r.now = reset.Add(wakeAfter - time.Second)
+	r.a.roleWakes(context.Background(), r.p, linerLoop(r.out))
+	if n := typedTo(r.out, roleContinue); n != 0 {
+		t.Fatalf("woken %d times before the reset+2m", n)
+	}
+	*r.now = reset.Add(wakeAfter)
+	r.a.roleWakes(context.Background(), r.p, linerLoop(r.out))
+	if n := typedTo(r.out, roleContinue); n != 1 {
+		t.Errorf("at the reset+2m: %d wakes, want 1", n)
+	}
+}
+
+// The same unseen turn on another error ends the brief with the lead's line: no finished line, once.
+func TestTurnCodexBriefErrorUnseen(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, false)
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "http_connection_failed", Details: "502",
+		End: r.now.Add(time.Second)}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "closed" || r.stops() != 1 || r.finished() != 0 {
+		t.Fatalf("after the failed turn: %s, %d stops, %d finished; want closed, 1, 0", s, r.stops(), r.finished())
+	}
+	if n := r.facts(event.StepStopped, `"ends":"pj-rev"`); n != 1 {
+		t.Errorf("stopped facts ending the brief: %d, want 1", n)
+	}
+	if n := r.leadTold("[obor] pj-rev stopped: http_connection_failed (502)"); n != 1 {
+		t.Errorf("the lead's stopped line sent %d times, want 1: %q", n, r.out.Texts())
+	}
+	r.replayed()
+	if r.stops() != 1 || r.finished() != 0 {
+		t.Errorf("after a replay: %d stops, %d finished; want 1, 0", r.stops(), r.finished())
+	}
+}
+
+// A brief typed into a resumed session whose last turn ended on the limit before the line went out (an earlier turn,
+// more than startSlack before) → nothing: no stop, the brief open; its own failed turn after the line → the stop.
+func TestTurnCodexBriefEarlierError(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, true)
+	at := r.p.out.Brief("pj-rev").At()
+	r.turn = agents.Turn{ID: "old", Ended: true, Error: "usage_limit_exceeded", Details: "limit",
+		End: at.Add(-startSlack - time.Second)}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 {
+		t.Fatalf("the earlier turn: %s, %d stops, %d finished; want open, 0, 0", s, r.stops(), r.finished())
+	}
+	r.replayed()
+	r.turn = agents.Turn{ID: "t1", Ended: true, Error: "usage_limit_exceeded", Details: "limit",
+		End: at.Add(2 * time.Second)}
+	r.deliver()
+	if s := r.state(); s != "open stopped(t1)" || r.stops() != 1 {
+		t.Errorf("the brief's own failed turn: %s, %d stops; want open stopped(t1), 1", s, r.stops())
+	}
+}
+
+// A brief's line still queued (its pane busy) is not out: a failed turn read then is no turn of the brief.
+func TestTurnCodexBriefQueuedLine(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 10, 30, 12, 0, 0, 0, time.UTC)
+	r := &turnRig{t: t, now: &now, kind: "codex", out: &FakeAgents{}}
+	r.a, r.p = lineApp(t, lineRoot(t), r.now)
+	r.setKind()
+	queueLine(t, r.a, r.p, "brief", now)
+	b := r.p.out.Brief("pj-rev")
+	if q := r.p.out.Line(b.Seq()); q == nil {
+		t.Fatal("precondition: the brief's line queued")
+	}
+	r.turn = agents.Turn{ID: "t0", Ended: true, Error: "usage_limit_exceeded", Details: "limit", End: now}
+	f := r.a.activity.(*fakePanes)
+	f.turn, f.turned = r.turn, true
+	r.a.roleTurns(context.Background(), r.p)
+	if r.stops() != 0 || r.p.out.Brief("pj-rev").Stop() != nil {
+		t.Errorf("a turn read with the line queued: %d stops, want 0", r.stops())
+	}
+}
+
+// A turn that ended at once with no error, never seen working, finishes nothing: the brief stays open with no
+// finished line and no fact (seen work arms the finish; an unseen clean turn is not read as the brief's work).
+func TestTurnCodexBriefCleanUnseen(t *testing.T) {
+	t.Parallel()
+	r := newBriefRig(t, false)
+	r.turn = agents.Turn{ID: "t1", Ended: true, End: r.now.Add(time.Second)}
+	r.deliver()
+	r.deliver()
+	if s := r.state(); s != "open" || r.stops() != 0 || r.finished() != 0 || r.facts(event.StepTurned, "") != 0 {
+		t.Errorf("after the clean turn: %s, %d stops, %d finished, %d turned; want open, 0, 0, 0", s, r.stops(),
+			r.finished(), r.facts(event.StepTurned, ""))
+	}
 }
 
 // Workers have no brief: their hooks' start and end of the resumed turn each end the stop (fact resumed); a Codex

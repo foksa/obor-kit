@@ -200,15 +200,50 @@ var limitedAt630 = func() time.Time {
 	return t
 }()
 
-// sameTurn: a and b are the same turn, their resets the same instant.
+// sameTurn: a and b are the same turn, their resets and their ends the same instants.
 func sameTurn(a, b agents.Turn) bool {
-	return a.ID == b.ID && a.Error == b.Error && a.Details == b.Details && a.Ended == b.Ended && a.Reset.Equal(b.Reset)
+	return a.ID == b.ID && a.Error == b.Error && a.Details == b.Details && a.Ended == b.Ended && a.Reset.Equal(b.Reset) &&
+		a.End.Equal(b.End)
+}
+
+// lineTime is a rollout line's timestamp.
+func lineTime(t *testing.T, ts string) time.Time {
+	t.Helper()
+	at, err := time.Parse(time.RFC3339, ts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return at
+}
+
+// The rollout of a reviewer whose brief's turn ended 2 s after its start on the usage limit (2026-12-09, trimmed,
+// its ids kept): its last turn is that turn, ended on usage_limit_exceeded at its task_complete's time, its reset
+// the date the message names ("try again at Dec 10th, 2026 9:00 AM", this machine's clock): no window is full.
+func TestLastTurnDatedLimit(t *testing.T) {
+	tail, err := os.ReadFile(filepath.Join("testdata", "limit-dated-rollout.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, ok := codex(t).LastTurn(tail)
+	if !ok || got.ID != "01a25b31-9105-78a3-b79a-9501aefaaac1" || !got.Ended {
+		t.Fatalf("precondition: LastTurn = %+v, %v; want the brief's turn ended", got, ok)
+	}
+	if got.Error != "usage_limit_exceeded" || !strings.Contains(got.Details, "try again at Dec 10th, 2026 9:00 AM") {
+		t.Errorf("Error, Details = %q, %q; want usage_limit_exceeded and its message", got.Error, got.Details)
+	}
+	if want := lineTime(t, "2026-12-09T14:25:06.714Z"); !got.End.Equal(want) {
+		t.Errorf("End = %v, want the task_complete's time %v", got.End, want)
+	}
+	if want := time.Date(2026, 12, 10, 9, 0, 0, 0, time.Local); !got.Reset.Equal(want) {
+		t.Errorf("Reset = %v, want the message's date %v", got.Reset, want)
+	}
 }
 
 // LastTurn reads the rollout's last turn event from its tail: a task_complete with an error is a hit (the
 // error as codex_error_info gives it, the message its details); a clean one, a later turn start after the error, or
 // the error's line cut short (no newline yet) is none; a tail with no turn event says nothing. Each says its phase:
-// task_complete and turn_aborted are the turn's end (Ended), task_started its start.
+// task_complete and turn_aborted are the turn's end (Ended, End its line's time when it has one), task_started its
+// start.
 func TestLastTurn(t *testing.T) {
 	k := codex(t)
 	for _, c := range []struct {
@@ -218,8 +253,10 @@ func TestLastTurn(t *testing.T) {
 		ok   bool
 	}{
 		{"usage limit: hit", "cut first line\"}}\n" + started + item + limited + tokens,
-			agents.Turn{ID: "t1", Error: "usage_limit_exceeded", Details: limitMsg, Ended: true, Reset: limitedAt630}, true},
-		{"clean end: no hit", started + item + clean, agents.Turn{ID: "t1", Ended: true}, true},
+			agents.Turn{ID: "t1", Error: "usage_limit_exceeded", Details: limitMsg, Ended: true, Reset: limitedAt630,
+				End: lineTime(t, "2026-10-15T12:23:07.845Z")}, true},
+		{"clean end: no hit", started + item + clean, agents.Turn{ID: "t1", Ended: true,
+			End: lineTime(t, "2026-10-15T17:26:46.135Z")}, true},
 		{"a later turn start after the error: no hit", started + limited + started2 + item, agents.Turn{ID: "t2"}, true},
 		{"the error's line cut short: no hit", started + item + limited[:len(limited)-20], agents.Turn{ID: "t1"}, true},
 		{"an error info with data: its key",
