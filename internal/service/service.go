@@ -253,7 +253,7 @@ func (s Service) Plist() []byte { return s.agent().plist() }
 
 // agentInstall is serve's install path: its plist, and the log rotation its start owes (Web's has none).
 func (s Service) agentInstall() agentInstall {
-	return agentInstall{a: s.agent(), path: s.PlistPath(), uid: s.UID, before: s.rotateLog}
+	return agentInstall{a: s.agent(), path: s.PlistPath(), uid: s.UID, before: s.rotateLog, fnmDir: s.FNMDir, home: s.Home}
 }
 
 // agentInstall is one launchd agent's install path: the plist's content, where the plist and its log go, the gui
@@ -264,6 +264,8 @@ type agentInstall struct {
 	path   string       // the plist
 	uid    int          // the gui/<uid> domain
 	before func() error // serve: rotateLog; web: nil
+	fnmDir string       // the caller's FNM_DIR ("" : home's .local/share/fnm): pathForPlist's, for current's rewrite
+	home   string       // the user's home, for that FNM_DIR default
 }
 
 // target is the label's launchd target: gui/<uid>/<label>.
@@ -318,16 +320,41 @@ func (i agentInstall) install(ctx context.Context, loaded bool) (string, error) 
 // plistPATH is a plist's PATH entry: its key and its value, on their own lines as plist writes them.
 var plistPATH = regexp.MustCompile(`(?ms)^[ \t]*<key>PATH</key>\n[ \t]*<string>.*?</string>\n`)
 
-// withoutPATH is b with its PATH entry left out: the comparison current makes, where a PATH difference alone is
-// current (each shell's PATH differs, the agent it names does not).
+// plistPATHValue is a plist's PATH entry with its value captured, as plist writes it.
+var plistPATHValue = regexp.MustCompile(`(?ms)^[ \t]*<key>PATH</key>\n[ \t]*<string>(.*?)</string>`)
+
+// withoutPATH is b with its PATH entry left out: the comparison current makes, where a PATH difference alone
+// does not stale the plist (each shell's PATH differs, the agent it names does not); current adds the
+// per-shell check below.
 func withoutPATH(b []byte) []byte { return plistPATH.ReplaceAll(b, nil) }
 
-// current: the plist on disk is the one install would write, its PATH value left out, and launchd has the label
-// loaded, so a present plist launchd does not have loaded is not current (an install left it unloaded) and a PATH
-// difference alone is current.
+// pathValue is b's PATH entry, unescaped; "" when b has no PATH entry.
+func pathValue(b []byte) (string, error) {
+	m := plistPATHValue.FindSubmatch(b)
+	if m == nil {
+		return "", nil
+	}
+	var v struct {
+		S string `xml:",chardata"`
+	}
+	if err := xml.Unmarshal([]byte("<s>"+string(m[1])+"</s>"), &v); err != nil {
+		return "", err
+	}
+	return v.S, nil
+}
+
+// current: the plist on disk is the one install would write, its PATH value left out, launchd has the label
+// loaded, and the installed PATH is one pathForPlist would leave unchanged. So a present plist launchd does
+// not have loaded is not current (an install left it unloaded), a PATH difference alone is current, and a
+// PATH still holding a per-shell fnm entry (…/fnm_multishells/<id>/bin) is not: the next install writes the
+// stable alias (or drops the entry) once.
 func (i agentInstall) current(ctx context.Context) bool {
 	b, err := os.ReadFile(i.path)
 	if err != nil || !bytes.Equal(withoutPATH(b), withoutPATH(i.a.plist())) {
+		return false
+	}
+	installed, err := pathValue(b)
+	if err != nil || pathForPlist(installed, i.fnmDir, i.home) != installed {
 		return false
 	}
 	_, loaded := runPID(ctx, true, i.target())
@@ -369,7 +396,7 @@ func (w Web) Plist() []byte { return w.agent().plist() }
 
 // agentInstall is the web agent's install path: its plist, and no log rotation (web.log has none).
 func (w Web) agentInstall() agentInstall {
-	return agentInstall{a: w.agent(), path: w.PlistPath(), uid: w.UID}
+	return agentInstall{a: w.agent(), path: w.PlistPath(), uid: w.UID, fnmDir: w.FNMDir, home: w.Home}
 }
 
 func (w Web) target() string { return fmt.Sprintf("gui/%d/%s", w.UID, w.Label()) }
@@ -428,7 +455,7 @@ func (s Service) owner(ctx context.Context) (pid int, loaded bool, err error) {
 
 // Current: the plist on disk is the one Install would write, its PATH value left out, and launchd has the label
 // loaded (obor init's rerun and obor start leave such an agent alone instead of restarting its serve; a PATH
-// difference alone is current).
+// difference alone is current, unless the installed PATH still holds a per-shell fnm entry).
 func (s Service) Current(ctx context.Context) bool {
 	if !s.Supported() {
 		return false
@@ -570,7 +597,7 @@ func runPID(ctx context.Context, supported bool, target string) (pid int, loaded
 
 // Current: the plist on disk is the one Install would write, its PATH value left out, and launchd has the label
 // loaded (obor init's installer and obor serve install leave such a web agent alone instead of restarting its
-// page; a PATH difference alone is current).
+// page; a PATH difference alone is current, unless the installed PATH still holds a per-shell fnm entry).
 func (w Web) Current(ctx context.Context) bool {
 	if !w.Supported() {
 		return false

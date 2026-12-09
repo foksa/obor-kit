@@ -633,6 +633,73 @@ func TestStartLeavesPathOnlyServeAlone(t *testing.T) {
 	}
 }
 
+// obor start with serve's agent loaded but its installed PATH still holding a per-shell fnm entry (fnm's stable
+// alias there): the agent is not current, so start installs it once — the stable PATH written — and a second
+// start says already and loads nothing again.
+func TestStartReinstallsServeWithPerShellFnmPATH(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("launchd's serve: darwin only")
+	}
+	p, s, out, _, _ := sleepFx(t)
+	log, _ := fakeLaunchctl(t)
+	ctx := context.Background()
+	fnmDir := t.TempDir()
+	alias := filepath.Join(fnmDir, "aliases", "default", "bin")
+	if err := os.MkdirAll(alias, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.Env = p.Env("PATH=/usr/bin", "FNM_DIR="+fnmDir)
+	svc := serviceOf(s.Cfg, s.Env)
+	if _, err := svc.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, loaded := svc.PID(ctx); !loaded {
+		t.Fatal("precondition: the agent is loaded")
+	}
+	if !svc.Current(ctx) {
+		t.Fatal("precondition: current after the install")
+	}
+	multi := filepath.Join(svc.Home, ".local", "state", "fnm_multishells", "1_2", "bin")
+	installed := mustRead(t, svc.PlistPath())
+	stale := strings.Replace(installed, "<string>/usr/bin</string>", "<string>"+multi+":/usr/bin</string>", 1)
+	if stale == installed || !strings.Contains(stale, "fnm_multishells/1_2/bin") {
+		t.Fatalf("precondition: the installed plist's PATH holds the per-shell entry:\n%s", stale)
+	}
+	if err := os.WriteFile(svc.PlistPath(), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if svc.Current(ctx) {
+		t.Fatal("precondition: a per-shell PATH is not current")
+	}
+	before, _ := os.ReadFile(log)
+	out.Reset()
+	if rc := s.start(ctx); rc != 0 {
+		t.Fatalf("start: exit %d\n%s", rc, out)
+	}
+	if want := "serve: INSTALLED " + svc.Label() + " ("; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q line:\n%s", want, out)
+	}
+	after, _ := os.ReadFile(log)
+	if added := string(after[len(before):]); strings.Count(added, "bootstrap gui/") != 1 {
+		t.Errorf("start bootstrapped the agent %d times, want once:\n%s", strings.Count(added, "bootstrap gui/"), added)
+	}
+	if b, _ := os.ReadFile(svc.PlistPath()); string(b) != string(svc.Plist()) || strings.Contains(string(b), "fnm_multishells") {
+		t.Errorf("the plist after start:\n%s", b)
+	}
+	before, _ = os.ReadFile(log)
+	out.Reset()
+	if rc := s.start(ctx); rc != 0 {
+		t.Fatalf("start again: exit %d\n%s", rc, out)
+	}
+	if want := "serve: " + svc.Label() + " installed and loaded (already)"; !strings.Contains(out.String(), want) {
+		t.Errorf("no %q line:\n%s", want, out)
+	}
+	after, _ = os.ReadFile(log)
+	if added := string(after[len(before):]); strings.Contains(added, "bootstrap") || strings.Contains(added, "bootout") {
+		t.Errorf("the second start loaded or unloaded the agent again: %q", added)
+	}
+}
+
 // obor start leaves a pause that is not obor stop's.
 func TestStartClearsOnlyTheStopsPause(t *testing.T) {
 	_, s, out, _, f := sleepFx(t)
