@@ -130,10 +130,10 @@ type App struct {
 	// start. Both are the process's, like obs.
 	blocked map[string]int64
 	toasts  map[[2]string]bool
-	// screens: by pane, what its screen showed at the last check (blockedRead): the watchdog, the toast rule and
-	// the owner-wait facts read one pane's screen once per check between them (cleared at each check).
+	// screens: by pane observation (blockedKey), what its screen showed (blockedRead): the watchdog, the toast
+	// rule and the owner-wait facts share one read of an observation between them (cleared at each check).
 	screensMu sync.Mutex
-	screens   map[string]blockedScreen
+	screens   map[blockedKey]blockedScreen
 	// behind is, by agent, the obor version its calls carry when that is another release than serve's (version.Release):
 	// Status's skew line. An agent's entry goes at a started request (a launcher's confirmed start: a new process,
 	// status.go's startedCall) or at a session request (a hook's, a plugin's, a start's of the session it runs).

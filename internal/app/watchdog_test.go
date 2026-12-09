@@ -603,7 +603,7 @@ func TestPermissionDialogKeepsCommandAndOptions(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.panes.screen = c.screen
-			_, q := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"})
+			_, q := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"}, 0)
 			if c.want != "" && q != c.want {
 				t.Fatalf("question = %q, want %q", q, c.want)
 			}
@@ -648,7 +648,7 @@ func TestPaneQuestion(t *testing.T) {
 			t.Parallel()
 			h := newHarness(t)
 			h.panes.screen, h.panes.screenErr = c.screen, c.err
-			if _, got := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"}); got != c.want {
+			if _, got := h.a.blockedRead(context.Background(), nil, port.Pane{ID: "w1:p1"}, 0); got != c.want {
 				t.Errorf("lines = %q, want %q", got, c.want)
 			}
 		})

@@ -70,17 +70,24 @@ var rules = []rule{
 
 // rulePass runs each of rs on the project once (the merge loop's goroutine, after the pass's lines, on the pass's
 // adapters fx): a rule whose condition has held for its settle acts; a failed action counts, and ruleFails in a row put
-// one needs-you naming the first such rule in force (task key rule), ended once no rule fails that often.
+// one needs-you naming the first such rule in force (task key rule), ended once no rule fails that often. A project
+// that does not merge (no integrator) runs only the owner-wait facts' rule: it records waits the observation
+// already proves, start and end alike (a reconnect's snapshot included), while every merge-dependent rule stays
+// gated. None of rs runnable is nothing (no settle, no needs-you).
 func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 	a.mu.Lock()
 	p := a.p
-	run := p != nil && p.merging
+	merging := p != nil && p.merging
 	a.mu.Unlock()
-	if !run {
+	if p == nil {
 		return
 	}
-	failing, now := "", a.opt.Now()
+	failing, now, ran := "", a.opt.Now(), false
 	for _, r := range rs {
+		if !merging && r.name != ruleOwnerWaiting {
+			continue
+		}
+		ran = true
 		key, act, ok := r.when(ctx, a, p, fx, now)
 		a.mu.Lock()
 		live, seen := p.rules[r.name]
@@ -115,6 +122,9 @@ func (a *App) rulePass(ctx context.Context, rs []rule, fx *Loop) {
 		if fails >= ruleFails && failing == "" {
 			failing = r.name
 		}
+	}
+	if !ran {
+		return
 	}
 	reason := ""
 	if failing != "" {

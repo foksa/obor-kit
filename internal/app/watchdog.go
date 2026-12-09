@@ -69,7 +69,11 @@ func (a *App) decideLanes(ctx context.Context, p *proj) {
 	panes := map[string]evidencePane{}
 	for _, o := range ask {
 		pane, kind := p.sessionPane(o)
-		panes[o.ID] = evidencePane{pane: pane, kind: kind}
+		var since time.Time
+		if seen := a.obs[o.ID]; seen != nil {
+			since = seen.since
+		}
+		panes[o.ID] = evidencePane{pane: pane, kind: kind, since: since}
 	}
 	a.mu.Unlock()
 	ev := map[string]*evidence{}
@@ -348,15 +352,29 @@ type blockedScreen struct {
 	dialog, question string
 }
 
-// blockedRead is what blocked pane shows a person, its screen read once per check (outside mu; k its kind, nil for
-// one serve does not know): the dialog it waits at (agents.DialogAt: the type its note names, else the one k's rule
-// finds on the screen) and, at any dialog but a question, the screen's lines (screenLines: a permission's command
-// and options). At a question no text: the needs-you and the toast say where to answer it (describe.AtQuestion).
-// No screen read (none, or an error): the note's type alone, no lines; the fact is recorded without them. The
-// watchdog, the toast rule and the owner-wait facts share the one read of a check (a.screens, cleared at each).
-func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane) (dialog, question string) {
+// blockedKey is a pane observation's identity for blockedRead's cache: the pane, the moment its status and agent
+// began (since, UnixNano; 0: none known), and the status, agent and note it was observed with. A status or agent
+// transition is a new observation (observe restarts since then), so it reads the screen afresh; a read still in
+// flight for an older observation fills only its own entry, never the newer observation's.
+type blockedKey struct {
+	pane          string
+	since         int64
+	status, agent string
+	note          string
+}
+
+// blockedRead is what blocked pane shows a person, its screen read once per observation (outside mu; k its kind,
+// nil for one serve does not know; since the observation's moment, UnixNano, 0 when none is known): the dialog it
+// waits at (agents.DialogAt: the type its note names, else the one k's rule finds on the screen) and, at any dialog
+// but a question, the screen's lines (screenLines: a permission's command and options). At a question no text: the
+// needs-you and the toast say where to answer it (describe.AtQuestion). No screen read (none, or an error): the
+// note's type alone, no lines; the fact is recorded without them. The watchdog, the toast rule and the owner-wait
+// facts share the one read of an observation (a.screens, keyed by blockedKey and cleared at each check), so a new
+// wait on the same pane reads its own screen even between checks.
+func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane, since int64) (dialog, question string) {
+	key := blockedKey{pane: pane.ID, since: since, status: pane.Status, agent: pane.Agent, note: pane.Note}
 	a.screensMu.Lock()
-	if s, ok := a.screens[pane.ID]; ok {
+	if s, ok := a.screens[key]; ok {
 		a.screensMu.Unlock()
 		return s.dialog, s.question
 	}
@@ -375,9 +393,16 @@ func (a *App) blockedRead(ctx context.Context, k agents.Kind, pane port.Pane) (d
 	}
 	a.screensMu.Lock()
 	if a.screens == nil {
-		a.screens = map[string]blockedScreen{}
+		a.screens = map[blockedKey]blockedScreen{}
 	}
-	a.screens[pane.ID] = blockedScreen{dialog, question}
+	// This observation supersedes older ones of the pane; an older read finishing late drops only its own
+	// superseded entries, never a newer observation's (its since is later, so it stays).
+	for k := range a.screens {
+		if k.pane == key.pane && k.since < key.since {
+			delete(a.screens, k)
+		}
+	}
+	a.screens[key] = blockedScreen{dialog, question}
 	a.screensMu.Unlock()
 	return dialog, question
 }
@@ -409,10 +434,12 @@ func screenLines(screen string) string {
 }
 
 // evidencePane is a pane a check samples as its readers take it (under mu): the pane overlaid with its agent's recorded
-// session (sessionPane, its recorded transcript taking the pane's) and the kind that reads it.
+// session (sessionPane, its recorded transcript taking the pane's), the kind that reads it and the moment its
+// observation began (since; zero when none is known: blockedRead's cache key).
 type evidencePane struct {
-	pane port.Pane
-	kind string
+	pane  port.Pane
+	kind  string
+	since time.Time
 }
 
 // sessionPane is pane overlaid with its agent's recorded current session and the kind that reads it (under mu): when
@@ -434,7 +461,11 @@ func (p *proj) sessionPane(pane port.Pane) (port.Pane, string) {
 func (a *App) evidence(ctx context.Context, p *proj, ep evidencePane) *evidence {
 	e := &evidence{}
 	if ep.pane.Status == "blocked" {
-		e.dialog, e.question = a.blockedRead(ctx, p.kind(ep.kind), ep.pane)
+		var since int64
+		if !ep.since.IsZero() {
+			since = ep.since.UnixNano()
+		}
+		e.dialog, e.question = a.blockedRead(ctx, p.kind(ep.kind), ep.pane, since)
 		return e
 	}
 	e.busy, e.err = a.activity.Busy(ctx, ep.pane)
