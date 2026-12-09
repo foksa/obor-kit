@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { answeredText, handleLine, linkFor, trim } from "./notify";
+import { handleLine, linkFor, trim } from "./notify";
 import type { NotifyDeps } from "./notify";
 import { State } from "./state";
 
@@ -87,7 +87,7 @@ describe("needs-you", () => {
     expect(sent).toEqual([]);
   });
 
-  for (const step of ["merged", "dispatch", "stalled", "submitted", "resumed", "answered", "agent.stop"]) {
+  for (const step of ["dispatch", "stalled", "submitted", "agent.stop"]) {
     test(`a ${step} fact sends and edits nothing, and the cursor moves`, async () => {
       await handleLine(proj, rec(11, "T-7", step), deps);
       expect(sent).toEqual([]);
@@ -105,37 +105,74 @@ describe("needs-you", () => {
   });
 });
 
-describe("unblocked", () => {
+describe("the facts that end a needs-you", () => {
+  // one open message of a task, sent as id 900
+  const open = (task = "T-7") => handleLine(proj, rec(11, task, "needs-you", "fact", { reason: "r" }), deps);
+
+  for (const [step, how] of [
+    ["unblocked", "✅ answered"],
+    ["resumed", "✅ answered"],
+    ["merged", "✅ merged"],
+    ["dropped", "dropped"],
+  ]) {
+    test(`the ${step} fact of the task marks its message "${how}" and closes it`, async () => {
+      await open();
+      await handleLine(proj, rec(12, "T-7", step, "fact"), deps);
+      expect(edited).toHaveLength(1);
+      expect(edited[0].id).toBe(900);
+      expect(edited[0].text.split("\n")[0]).toBe(`${how} · alpha · T-7`);
+      expect(edited[0].text).toContain("r"); // the rest of the message is kept
+      expect(state.project(proj.path)!.open).toEqual({});
+    });
+  }
+
+  test("an answered fact marks the task its data names, in place of its own msg task", async () => {
+    await open();
+    await handleLine(proj, rec(12, "msg", "answered", "fact", { task: "T-7" }), deps);
+    expect(edited).toHaveLength(1);
+    expect(edited[0].id).toBe(900);
+    expect(edited[0].text.split("\n")[0]).toBe("✅ answered · alpha · T-7");
+    expect(state.project(proj.path)!.open).toEqual({});
+  });
+
+  test("an ending fact of another task leaves the message open", async () => {
+    await open();
+    await handleLine(proj, rec(12, "T-8", "unblocked", "fact"), deps);
+    await handleLine(proj, rec(13, "T-8", "dropped", "fact"), deps);
+    await handleLine(proj, rec(14, "msg", "answered", "fact", { task: "T-8" }), deps);
+    expect(edited).toEqual([]); // precondition: none of the three named T-7
+    expect(state.project(proj.path)!.open["T-7"]).toHaveLength(1);
+  });
+
   test("edits the message of that task, and only that one", async () => {
     await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { reason: "first" }), deps); // message 900
     await handleLine(proj, rec(12, "T-8", "needs-you", "fact", { reason: "second" }), deps); // message 901
     expect(edited).toEqual([]); // precondition: sending alone edits nothing
-    await handleLine(proj, rec(13, "T-8", "unblocked", "fact", { reason: "reprompt" }), deps);
+    await handleLine(proj, rec(13, "T-8", "merged", "fact"), deps);
     expect(edited).toHaveLength(1);
     expect(edited[0].id).toBe(901);
-    expect(edited[0].text).toBe(answeredText(sent[1]));
-    expect(edited[0].text.startsWith("✅ answered · alpha · T-8")).toBe(true);
-    // T-7 is still open: its own unblocked edits message 900
+    expect(edited[0].text).toBe("✅ merged · " + sent[1].slice("🔔 ".length));
+    // T-7 is still open: its own ending edits message 900
     await handleLine(proj, rec(14, "T-7", "unblocked", "fact"), deps);
     expect(edited.map((e) => e.id)).toEqual([901, 900]);
   });
 
-  test("an unblocked of a task with no message edits nothing", async () => {
+  test("an ending fact of a task with no message edits nothing", async () => {
     await handleLine(proj, rec(11, "T-9", "unblocked", "fact"), deps);
     expect(edited).toEqual([]);
     expect(state.project(proj.path)!.cursor).toBe(11);
   });
 
-  test("a second unblocked of the same task finds nothing left to edit", async () => {
-    await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { reason: "r" }), deps);
+  test("a second ending fact of the same task finds nothing left to edit", async () => {
+    await open();
     await handleLine(proj, rec(12, "T-7", "unblocked", "fact"), deps);
-    await handleLine(proj, rec(13, "T-7", "unblocked", "fact"), deps);
+    await handleLine(proj, rec(13, "T-7", "merged", "fact"), deps);
     expect(edited).toHaveLength(1);
   });
 
   test("a message Telegram no longer has is skipped: logged, cursor moves, nothing left open", async () => {
     editResult = false;
-    await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { reason: "r" }), deps);
+    await open();
     await handleLine(proj, rec(12, "T-7", "unblocked", "fact"), deps);
     expect(edited).toHaveLength(1); // it was tried
     expect(logs.some((l) => l.includes("not edited"))).toBe(true);
@@ -143,10 +180,24 @@ describe("unblocked", () => {
     expect(state.project(proj.path)!.open).toEqual({});
   });
 
-  test("an unblocked that is an intent edits nothing", async () => {
-    await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { reason: "r" }), deps);
+  test("an ending fact as an intent edits nothing", async () => {
+    await open();
     await handleLine(proj, rec(12, "T-7", "unblocked", "intent"), deps);
     expect(edited).toEqual([]);
+    expect(state.project(proj.path)!.open["T-7"]).toHaveLength(1);
+  });
+
+  test("one log line per send and per edit, with the task and the message's id", async () => {
+    await open(); // seq 11, message 900
+    await handleLine(proj, rec(12, "T-7", "dropped", "fact"), deps);
+    await handleLine(proj, rec(13, "T-7", "needs-you", "fact", { reason: "again" }), deps); // message 901
+    await handleLine(proj, rec(14, "T-7", "unblocked", "fact"), deps);
+    expect(logs).toEqual([
+      "alpha: needs-you T-7 sent as 900",
+      "alpha: needs-you T-7 900 marked dropped",
+      "alpha: needs-you T-7 sent as 901",
+      "alpha: needs-you T-7 901 marked unblocked",
+    ]);
   });
 });
 
