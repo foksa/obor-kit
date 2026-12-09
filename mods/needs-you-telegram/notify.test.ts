@@ -240,6 +240,60 @@ describe("agent.waiting", () => {
   });
 });
 
+describe("catch-up: the backlog replayed at a (re)start", () => {
+  const T12 = Date.parse("2026-12-09T12:00:00Z");
+  const SINCE12 = "2026-12-09T12:00:00.000Z";
+  const key12 = waitKey("ob-l-01", SINCE12);
+  const open12 = (seq: number) =>
+    rec(
+      seq,
+      "msg",
+      "agent.waiting",
+      "fact",
+      { agent: "ob-l-01", task: "T-7", pane: "w1:p1", dialog: "permission", since: SINCE12, note: "permission: approve Bash" },
+      T12,
+    );
+  const end12 = (seq: number) =>
+    rec(seq, "msg", "agent.waiting.ended", "fact", { agent: "ob-l-01", since: SINCE12 }, T12 + 2 * MIN);
+
+  test("opened 12:00, ended 12:02, clock 12:10: sent 0 (the reviewer's replay probe)", async () => {
+    nowMs = T12 + 10 * MIN;
+    await handleLine(proj, open12(11), deps, { catchUp: true });
+    expect(state.waits(proj.path)[key12].agent).toBe("ob-l-01"); // precondition: the opening pended the wait
+    expect(sent).toEqual([]); // ...and pushed nothing, though the clock is past the delay
+    await handleLine(proj, end12(12), deps, { catchUp: true });
+    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    expect(sent).toEqual([]);
+    expect(edited).toEqual([]);
+    expect(state.waits(proj.path)).toEqual({});
+  });
+
+  test("an unrelated record between opening and ending: still sent 0", async () => {
+    nowMs = T12 + 10 * MIN;
+    await handleLine(proj, open12(11), deps, { catchUp: true });
+    await handleLine(proj, rec(12, "T-9", "merged", "fact", {}, T12 + MIN), deps, { catchUp: true });
+    expect(state.waits(proj.path)[key12].agent).toBe("ob-l-01"); // precondition: still pending, nothing pushed
+    expect(sent).toEqual([]);
+    await handleLine(proj, end12(13), deps, { catchUp: true });
+    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    expect(sent).toEqual([]);
+    expect(edited).toEqual([]);
+    expect(state.waits(proj.path)).toEqual({});
+  });
+
+  test("opening in the backlog with no ending, clock past the delay: sent once after the catch-up", async () => {
+    nowMs = T12 + 10 * MIN;
+    await handleLine(proj, open12(11), deps, { catchUp: true });
+    expect(sent).toEqual([]); // precondition: applying the opening alone pushed nothing
+    await sweepWaits(proj, deps); // the sweep once the catch-up is done
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("ob-l-01");
+    expect(state.waits(proj.path)[key12].sent?.id).toBe(900);
+    await sweepWaits(proj, deps);
+    expect(sent).toHaveLength(1); // once only
+  });
+});
+
 describe("needs-you sends nothing", () => {
   test("a needs-you fact alone sends and edits nothing, however long it stands", async () => {
     await handleLine(proj, rec(11, "T-7", "needs-you", "fact", { lane: "L-02", agent: "ob-l-02", reason: "asks: may I?" }), deps);

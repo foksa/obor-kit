@@ -30,8 +30,10 @@ message, once the wait has stood a few minutes. It is a Bun script that runs bes
   up has its own line. The token is never in a line.
 - Cursors, pending waits and sent message ids are in `~/.obor/mods/needs-you-telegram/state.json` (written
   atomically, mode 0600), per project. A restart follows each project from its saved seq, repeats nothing it
-  handled, and still sends a wait that was pending when it stopped, once its minutes run out. The first run of a
-  project starts at the feed's current end: the old waits are not sent.
+  handled, and still sends a wait that was pending when it stopped, once its minutes run out. It first replays
+  the records past its cursor up to the feed's end with no push in between, then pushes the waits still open at
+  that end that are due: a wait that opened and ended while the mod was down is dropped unsent, however long ago
+  it opened. The first run of a project starts at the feed's current end: the old waits are not sent.
 - A send that Telegram refuses or cannot answer is retried on a 429 (after its `retry_after`), a 5xx or a network
   error (backoff 1 s, 2 s, 4 s; four tries), then logged and kept pending for the next sweep; the cursor still
   moves on. A crash between a send and the cursor's write sends that one message again.

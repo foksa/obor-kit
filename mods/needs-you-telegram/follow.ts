@@ -36,12 +36,12 @@ export async function followProject(proj: Project, d: FollowDeps, signal: AbortS
   while (!signal.aborted) {
     const started = Date.now();
     try {
-      if (!d.notify.state.project(proj.path)) {
-        // first run of a project: start at the feed's end, no backlog
-        const end = await feedEnd(d.obor, proj.path);
-        if (signal.aborted) return; // shut down (or dropped) during the scan: spawn nothing, record no cursor
-        d.notify.state.setCursor(proj.path, proj.name, end);
-      }
+      // The catch-up boundary: the feed's end at this (re)start. A first run starts at it (no backlog); a restart
+      // first replays the records past its cursor up to it, with no sweep in between.
+      const end = await feedEnd(d.obor, proj.path);
+      if (signal.aborted) return; // shut down (or dropped) during the scan: spawn nothing, record no cursor
+      if (!d.notify.state.project(proj.path)) d.notify.state.setCursor(proj.path, proj.name, end);
+      let catchingUp = d.notify.state.project(proj.path)!.cursor < end;
       const feed = spawnFeed(d.obor, proj.path, d.notify.state.project(proj.path)!.cursor);
       if (signal.aborted) {
         feed.kill();
@@ -50,6 +50,14 @@ export async function followProject(proj: Project, d: FollowDeps, signal: AbortS
       const stop = () => feed.kill();
       signal.addEventListener("abort", stop);
       try {
+        const sweep = async () => {
+          try {
+            await sweepWaits(proj, d.notify);
+          } catch (e) {
+            log(String((e as Error)?.message ?? e));
+          }
+        };
+        if (!catchingUp) await sweep(); // no backlog: a wait still open and due goes at once
         // Race the next feed line against the poll: a quiet feed still pushes a wait when its delay runs out.
         const pollMs = d.pollMs ?? 30_000;
         const it = feed.lines[Symbol.asyncIterator]();
@@ -61,18 +69,16 @@ export async function followProject(proj: Project, d: FollowDeps, signal: AbortS
           const res = await Promise.race([next, tick]);
           if (res === null) {
             tick = undefined;
-            if (!signal.aborted) {
-              try {
-                await sweepWaits(proj, d.notify);
-              } catch (e) {
-                log(String((e as Error)?.message ?? e));
-              }
-            }
+            if (!signal.aborted && !catchingUp) await sweep(); // the quiet feed sweeps only once caught up
             continue;
           }
           next = undefined;
           if (res.done) break;
-          await handleLine(proj, res.value, d.notify);
+          await handleLine(proj, res.value, d.notify, { catchUp: catchingUp });
+          if (catchingUp && (d.notify.state.project(proj.path)?.cursor ?? 0) >= end) {
+            catchingUp = false; // the boundary is applied: now sweep the waits still open at it
+            if (!signal.aborted) await sweep();
+          }
         }
         void it.return?.().catch(() => {});
       } finally {
