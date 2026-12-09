@@ -77,6 +77,16 @@ describe("State", () => {
     expect(s.projectNames()).toEqual(["a", "b"]);
   });
 
+  test("cursorArg leaves out a name holding a comma; only such a name is `end`", () => {
+    const s = new State(join(dir, "cursor-comma.json"));
+    s.setCursor("a", 3);
+    s.setCursor("x,y", 5);
+    expect(s.cursorArg()).toBe("a=3");
+    const only = new State(join(dir, "cursor-comma-only.json"));
+    only.setCursor("x,y", 5);
+    expect(only.cursorArg()).toBe("end");
+  });
+
   test("a state file that does not parse stops the start", () => {
     const path = join(dir, "bad.json");
     writeFileSync(path, "{not json");
