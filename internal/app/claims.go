@@ -40,13 +40,16 @@ func (a *App) releaseOrphanClaims(ctx context.Context, snap port.Snapshot) bool 
 		if pane.Session != "" {
 			keep[pane.Session] = true
 		}
-		// The pane's agent (by the identity table, else its label).
-		agent := pane.Label
-		if who, ok := p.reg.WhoIs(pane); ok {
-			agent = who
-		}
-		if agent != "" {
-			live[agent] = true
+		// A pane at its shell runs no agent, so its label puts no agent in live. Otherwise the pane's
+		// agent (by the identity table, else its label).
+		if pane.Agent != "" {
+			agent := pane.Label
+			if who, ok := p.reg.WhoIs(pane); ok {
+				agent = who
+			}
+			if agent != "" {
+				live[agent] = true
+			}
 		}
 	}
 	// This project's recorded session ids by kind, and the ones a live pane's agent owns (kept).
