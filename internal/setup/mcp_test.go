@@ -208,7 +208,7 @@ func TestSetupAgentsFillsKindArgs(t *testing.T) {
 // a WARN naming local.json and the seed to add there; a shared model of the kind still gets the shared seed.
 // Not parallel: the config load registers its plugin kinds (OpenCode's) in the process registry.
 func TestSetupAgentsLocalOnlyKindArgs(t *testing.T) {
-	const seed = `["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"]`
+	const seed = `["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false","-c","history.persistence=none"]`
 	noCodexKind := func(c map[string]any) {
 		delete(c["agents"].(map[string]any)["kinds"].(map[string]any), "codex")
 	}
@@ -250,18 +250,21 @@ func TestSetupAgentsWarnsKindArgs(t *testing.T) {
 		sandbox = `no "-s workspace-write"`
 		approve = `no "-a never"`
 		update  = `no "-c check_for_update_on_startup=false"`
+		history = `no "-c history.persistence=none"`
 	)
 	x := newFx(t, testkit.Set("agents.kinds.codex.args", []any{"-c", "sandbox_workspace_write.network_access=true"}))
 	out := x.ok(t, "agents")
 	has(t, out, "WARN agents.kinds.codex.args: "+sandbox, "the sandbox flag it lost")
 	has(t, out, "WARN agents.kinds.codex.args: "+approve, "the approval flag it lost")
 	has(t, out, "WARN agents.kinds.codex.args: "+update, "the update-check flag it lost")
+	has(t, out, "WARN agents.kinds.codex.args: "+history, "the prompt-history flag it lost")
 	hasNot(t, out, "WARN agents.kinds.claude", "a seeded claude list warns of nothing")
 
-	// the project's file sets the sandbox and approval settings: only the update check warns
+	// the project's file sets the sandbox and approval settings: only the update check and prompt history warn
 	x.Write(".codex/config.toml", "sandbox_mode = \"read-only\"\napproval_policy = \"never\"\n")
 	out = x.ok(t, "agents")
 	has(t, out, update, "the setting the file leaves to the args")
+	has(t, out, history, "the history setting the file leaves to the args")
 	hasNot(t, out, sandbox, "the file sets sandbox_mode")
 	hasNot(t, out, approve, "the file sets approval_policy")
 

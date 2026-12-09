@@ -300,7 +300,7 @@ func TestReviewerAndDeepDiveRunInTheirRoleWorktree(t *testing.T) {
 		has(t, strings.Join(x.reqs(), "\n"), "pane.split cwd="+wt+" direction=right env="+c.env+" target_pane_id=w1:p1", c.role)
 		// Codex writes its cwd only: the start adds the main checkout's reviews dir, made when missing.
 		reviews := filepath.Join(x.Root, "docs", "reviews")
-		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false --add-dir "+reviews+" ", c.role+" start")
+		has(t, strings.Join(x.reqs(), "\n"), "agent.start args=[--no-daemon -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none --add-dir "+reviews+" ", c.role+" start")
 		has(t, strings.Join(x.reqs(), "\n"), "kind=codex name="+c.agent+" pane_id=w1:n1", c.role+" start: the agent")
 		if !x.Exists(reviews) {
 			t.Errorf("%s: no %s made for its start", c.role, reviews)
