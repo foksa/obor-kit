@@ -55,6 +55,12 @@ with the owner; nothing is removed until he says so.
 - **Next release notes must say:** the first serve on it deletes each project's backlog of finished obor sessions
   (T-2051's rule works from state; obor-kit's ran 12-09 11:32: 896+ in minutes, lead's kept). One codex delete of an
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
+- (12-09 late) **The prune covers only registered projects:** `projects.json` lists 6 projects. Ten other obor projects
+  (tunnel-game, foksa-dev, codex-image-tool, …; the projects.json registry never listed them) kept 127 Codex
+  reviewer threads. The lead deleted them by hand with `codex delete` (owner OK), plus all 279 of Codex's own
+  "Guardian review" threads. Fix: the prune finds `<root>-wt/<lane|role>` cwds whose `<root>/.obor/config.json`
+  exists, or serve's first start in each project. Also: `codex delete` says "failed to delete session" for a thread
+  the Codex Desktop app holds open (`thread/resume` in logs_2), which is a third meaning beside "already gone".
 
 ## Later candidates
 - (DD-v0.54.0 agy F5, plan M10) `agents.ResetIn`'s dated form reads no time zone, takes any word's first three letters
