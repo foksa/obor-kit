@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"obor/internal/agents"
 	"obor/internal/agents/plugin"
 	"obor/internal/config"
 	"obor/internal/help"
@@ -29,6 +30,16 @@ var kitKinds = map[string]plugin.Handler{
 	cxkind.Name:  cxkind.Handle,
 	ockind.Name:  ockind.Handle,
 	pikind.Name:  pikind.Handle,
+}
+
+// kitListers are the kit kinds' session listings, by name: obor sessions prune and the probes' teardown read each
+// kind's store through its own.
+var kitListers = map[string]agents.SessionLister{
+	agykind.Name: agykind.ListSessions,
+	clkind.Name:  clkind.ListSessions,
+	cxkind.Name:  cxkind.ListSessions,
+	ockind.Name:  ockind.ListSessions,
+	pikind.Name:  pikind.ListSessions,
 }
 
 // init links each kit kind: plugin.Local under its binary's name, the command a config resolves it to

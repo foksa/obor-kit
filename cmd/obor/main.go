@@ -140,6 +140,8 @@ func main() {
 		exit(nightlyCmd(args))
 	case "prune":
 		exit(pruneCmd(args))
+	case "sessions":
+		exit(sessionsCmd(args))
 	case "setup":
 		exit(setupCmd(args))
 	case "init":
@@ -266,6 +268,7 @@ var commands = map[string][]string{
 	"events":    nil,
 	"nightly":   {"on", "off"},
 	"prune":     nil,
+	"sessions":  {"prune"},
 	"serve":     {"install", "uninstall", "restart"},
 	"mcp":       nil,
 	"stop":      nil,
