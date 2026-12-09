@@ -170,7 +170,7 @@ func key(k string) string {
 
 func idx(i int) string { return "[" + strconv.Itoa(i) + "]" }
 
-// top: the version is the shape this obor reads, and the agent prefix is set.
+// top: the version is the shape this obor reads, the agent prefix is set, and the project name holds no comma.
 func (v *validator) top() {
 	if v.d.Version == nil || *v.d.Version != ShapeVersion {
 		v.fail(".version", fmt.Sprintf("must be %d, got %s", ShapeVersion, Compact(v.d.Version)))
@@ -179,6 +179,9 @@ func (v *validator) top() {
 		v.fail(".project.agent_prefix", "required string, got null")
 	} else if !PrefixRe.MatchString(p) {
 		v.fail(".project.agent_prefix", "must match "+PrefixRe.String()+", got "+Compact(p))
+	}
+	if n := v.d.Project.Name; strings.Contains(n, ",") {
+		v.fail(".project.name", "a project name holds no comma, got "+Compact(n)+": rename it (obor setup rename)")
 	}
 }
 

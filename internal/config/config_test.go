@@ -444,6 +444,37 @@ func TestLanesCountRefused(t *testing.T) {
 	}
 }
 
+// project.name holds no comma (the --all cursor list cannot carry one): validate refuses it, naming
+// project.name and the rename; a name with a space or "=" is fine.
+func TestProjectNameCommaRefused(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		fails []string
+	}{
+		{name: "a,b", fails: []string{`FAIL .project.name: a project name holds no comma, got "a,b": rename it (obor setup rename)`}},
+		{name: "My Game"},
+		{name: "a=b"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			cfg := load(t, `{"version":2,"project":{"name":`+Compact(c.name)+`,"agent_prefix":"pj"}}`, "")
+			if cfg.Name() != c.name {
+				t.Fatalf("precondition: name = %q, want %q", cfg.Name(), c.name)
+			}
+			_, all := cfg.Validate(noGit)
+			var fails []string
+			for _, f := range all {
+				if strings.HasPrefix(f, "FAIL .project.name") {
+					fails = append(fails, f)
+				}
+			}
+			if !slices.Equal(fails, c.fails) {
+				t.Errorf("validate = %q, want %q", fails, c.fails)
+			}
+		})
+	}
+}
+
 // IsOwnWorktreeName: a lane name (configured or beyond lanes.count), a table role's worktree name and the merge
 // scratch are obor's own; a stranger's directory (or a malformed lane name) is not.
 func TestIsOwnWorktreeName(t *testing.T) {

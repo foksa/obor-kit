@@ -485,6 +485,39 @@ func TestInitRefusesABadPrefix(t *testing.T) {
 	}
 }
 
+// init with no --name in a directory holding a comma names the project with "-" for it.
+func TestInitDerivesNameWithoutComma(t *testing.T) {
+	t.Parallel()
+	x := bare(t)
+	root := filepath.Join(x.Base, "x,y")
+	if err := os.Rename(x.Root, root); err != nil {
+		t.Fatal(err)
+	}
+	x.Root = root
+	out, err := x.projectStep(t, "", "pj")
+	if err != nil {
+		t.Fatalf("project step: %v\n%s", err, out)
+	}
+	has(t, out, "created .obor/config.json (name x-y, prefix pj", "derived name said")
+	cfg, _ := config.Load(x.Root)
+	if cfg.Name() != "x-y" {
+		t.Errorf("name = %q, want x-y", cfg.Name())
+	}
+}
+
+// init --name with a comma is refused, as config validate refuses it, and writes no config.
+func TestInitRefusesCommaName(t *testing.T) {
+	t.Parallel()
+	x := bare(t)
+	_, err := x.projectStep(t, "a,b", "pj")
+	if err == nil || err.Error() != "bad project name a,b (project.name holds no comma)" {
+		t.Fatalf("err %v", err)
+	}
+	if x.Exists(".obor/config.json") {
+		t.Error("no config written")
+	}
+}
+
 func TestDefaultPrefix(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{"obor-kit": "obor", "My Proj": "mypr", "2048 game": "game", "42": "obor",

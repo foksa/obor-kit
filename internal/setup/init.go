@@ -50,10 +50,14 @@ func (s *Setup) initTerminal() string {
 func (s *Setup) reviewsIgnore() string { return s.cfg.ReviewsDir() + "/" }
 
 // initProject writes what init writes (config, .gitignore lines, the docs; each only when missing) and loads the
-// config; wrote: a file was created or appended to. name "": the root's base; prefix "": defaultPrefix of the name.
+// config; wrote: a file was created or appended to. name "": the root's base with each "," as "-"; prefix "":
+// defaultPrefix of the name. An explicit name holding a "," is refused, as config validate refuses it.
 func (s *Setup) initProject(name, prefix string) (wrote bool, err error) {
+	if strings.Contains(name, ",") {
+		return false, project.Failf("bad project name %s (project.name holds no comma)", name)
+	}
 	if name == "" {
-		name = filepath.Base(s.root)
+		name = strings.ReplaceAll(filepath.Base(s.root), ",", "-")
 	}
 	if prefix == "" {
 		prefix = defaultPrefix(name)
