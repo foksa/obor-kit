@@ -15,8 +15,7 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   RV-366..RV-370 closed. Nothing in flight. Decisions of 12-08 at the top of `docs/decisions.md`.
 - **Dev web:** `make -s build`, then `nohup ./dist/obor web --listen 100.67.51.2:8788 > <scratch>/devweb.log 2>&1 &`
   (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
-- **Open, owner:** the iPad check (12-09) of the Home Screen app's Full screen blur, T-2042 (terminal → Full screen right
-  away; https://djordjes-mac-mini.tail7ae3ed.ts.net); list B and A4 (BACKLOG
+- **Open, owner:** list B and A4 (BACKLOG
   "Cleanup candidates").
 - **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
   at the next release: delete the `obor hook question` no-op and the `project.terminal` upgrade read once
