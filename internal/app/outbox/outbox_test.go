@@ -342,9 +342,10 @@ func TestStatus(t *testing.T) {
 }
 
 // A brief's own turns, by identity (Owns, Prior): its line's delivery intent names the turn read just before the line
-// went out, never the brief's, and any other id is; its line queued, or delivered with none read, or refused after the
-// read (a retry reuses the intent): none; a start that carried it (its delivery's result SentStart, or no line at all):
-// every turn but the one read before; a turn with no id: none.
+// went out, never the brief's, and any other id is (a refusal before a byte keeps that read: a retry reuses the intent
+// and the agent was idle until the line goes out); its line queued, or delivered with none read: none; a start that
+// carried it (its delivery's result SentStart, or no line at all): every turn but the one read before; a turn with no
+// id: none.
 func TestBriefOwns(t *testing.T) {
 	t.Parallel()
 	brief := fact(1, event.StepBriefed, event.Message{To: "pj-rev", Line: "[obor pj-lead] verify"})
@@ -361,7 +362,8 @@ func TestBriefOwns(t *testing.T) {
 		{"its delivery in flight, the turn before read: any other id", []event.Record{brief, read}, owns{next: true, prior: true}},
 		{"typed, the turn before read: any other id", []event.Record{brief, read, typed}, owns{next: true, prior: true}},
 		{"typed, none read: none", []event.Record{brief, unread, typed}, owns{}},
-		{"refused after the read: none", []event.Record{brief, read, failed(1, "")}, owns{}},
+		{"refused after the read: the turn before is kept", []event.Record{brief, read, failed(1, "")},
+			owns{next: true, prior: true}},
 		{"a start carried its line, none read: every turn", []event.Record{brief, unread, started}, owns{old: true, next: true}},
 		{"a start carried its line, the turn before read: any other id", []event.Record{brief, read, started},
 			owns{next: true, prior: true}},

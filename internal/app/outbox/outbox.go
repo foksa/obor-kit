@@ -527,9 +527,6 @@ func (o *Outbox) Fold(r event.Record, oldOf func(json.RawMessage) event.Of) Ende
 			if d.Via == ViaStart {
 				q.startFails = append(q.startFails, q.refused)
 			}
-			if b := o.briefs[q.msg.To]; b != nil && b.seq == seq { // a retry reuses the intent: its turn read is stale
-				b.prior = ""
-			}
 			o.Move(q, Refused)
 		}
 	case strings.HasPrefix(r.Step, StepDeliver): // a post's result settles exactly the lines its intent names

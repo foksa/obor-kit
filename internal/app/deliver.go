@@ -262,7 +262,9 @@ func (a *App) deliverLine(ctx context.Context, p *proj, fx *Loop, q outbox.Line,
 		a.mu.Unlock()
 	}
 	prior := "" // a brief's line: its agent's last turn, ended, before it goes out (or before the stop of a fresh start),
-	// never the brief's (outbox.Brief.Owns); a turn still running may take the line: none, nor after a start that ran
+	// never the brief's (outbox.Brief.Owns); a turn still running may take the line: none, nor after a start that ran.
+	// A retry reuses the first attempt's intent, so that read stands: a refusal sent nothing and the agent stays idle
+	// until the line goes out.
 	if q.IsBrief() && !closing && !ran {
 		a.mu.Lock()
 		w := a.whereIs(p, q.Msg().To)
