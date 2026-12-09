@@ -56,6 +56,9 @@ with the owner; nothing is removed until he says so.
   old worker session failed ("failed to delete session"): T-2051's "already gone" texts are unverified per CLI.
 
 ## Later candidates
+- (RV-377 design concern) `agent.waiting`/`agent.waiting.ended` add two `msg` facts per wait, kept forever like every
+  `msg` fact (`docs/research/event-log-pruning.md:115-116`). Remeasure log growth after a few weeks of real waits; if
+  material, a paired-wait prune that keeps open waits and the feed cursor safe.
 - (v0.53.0 release plan, take with the next change to each file):
   - `kinds/claude/kind/sessions.go:107-109`: the gone-scratchpad branch never classifies (M8): make it work or
     delete it.
