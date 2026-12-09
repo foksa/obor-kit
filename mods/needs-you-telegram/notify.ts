@@ -1,6 +1,6 @@
-// The decision: which records push a message, what it says, and the cursor. A record at or before the project's
-// cursor is skipped (the feed's cursor rule: handle by seq, idempotently); the cursor moves after the record was
-// handled, send failures included.
+// The decision: which records push a message or end one, what a message says, and the cursor. A record at or before
+// the project's cursor is skipped (the feed's cursor rule: handle by seq, idempotently); the cursor moves after the
+// record was handled, send failures included.
 import type { Project, Rec } from "./feed";
 import { parseRecord } from "./feed";
 import type { State } from "./state";
@@ -46,8 +46,31 @@ export function needsYouText(project: string, r: Rec, webUrl: string): string {
     .join("\n");
 }
 
-export const answeredText = (original: string) =>
-  original.startsWith("🔔 ") ? "✅ answered · " + original.slice("🔔 ".length) : "✅ answered · " + original;
+// The facts that end a needs-you of a task, and the word its message gets: an answer says answered; a merged or
+// dropped task says which. Empty for every other step.
+function endText(step: string): string {
+  switch (step) {
+    case "unblocked":
+    case "resumed":
+    case "answered":
+      return "✅ answered";
+    case "merged":
+      return "✅ merged";
+    case "dropped":
+      return "dropped";
+  }
+  return "";
+}
+
+// The task whose needs-you a fact ends: an answered fact's own task is msg and its data names the task it ends.
+function endedTask(r: Rec): string {
+  if (r.step !== "answered") return r.task;
+  const d = typeof r.data === "object" && r.data ? r.data : {};
+  return typeof d.task === "string" ? d.task : "";
+}
+
+const markedText = (how: string, original: string) =>
+  `${how} · ` + (original.startsWith("🔔 ") ? original.slice("🔔 ".length) : original);
 
 export async function handleLine(proj: Project, line: string, d: NotifyDeps): Promise<void> {
   const r = parseRecord(line);
@@ -59,12 +82,22 @@ export async function handleLine(proj: Project, line: string, d: NotifyDeps): Pr
   if (r.kind === "fact" && r.step === "needs-you") {
     const text = needsYouText(proj.name, r, d.webUrl);
     const id = await d.tg.send(text);
-    if (id !== null) d.state.addOpen(proj.path, r.task, { id, text });
-    else d.log(`${proj.name}: needs-you ${r.task} (seq ${r.seq}) not sent`);
-  } else if (r.kind === "fact" && r.step === "unblocked") {
-    for (const sent of d.state.takeOpen(proj.path, r.task)) {
-      if (!(await d.tg.edit(sent.id, answeredText(sent.text)))) {
-        d.log(`${proj.name}: message ${sent.id} of ${r.task} not edited`); // gone or unchanged: skipped
+    if (id !== null) {
+      d.state.addOpen(proj.path, r.task, { id, text });
+      d.log(`${proj.name}: needs-you ${r.task} sent as ${id}`);
+    } else {
+      d.log(`${proj.name}: needs-you ${r.task} (seq ${r.seq}) not sent`);
+    }
+  } else if (r.kind === "fact") {
+    const how = endText(r.step);
+    const task = endedTask(r);
+    if (how && task) {
+      for (const sent of d.state.takeOpen(proj.path, task)) {
+        if (await d.tg.edit(sent.id, markedText(how, sent.text))) {
+          d.log(`${proj.name}: needs-you ${task} ${sent.id} marked ${r.step}`);
+        } else {
+          d.log(`${proj.name}: message ${sent.id} of ${task} not edited`); // gone or unchanged: skipped
+        }
       }
     }
   }

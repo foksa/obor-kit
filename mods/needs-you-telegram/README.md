@@ -21,8 +21,13 @@ script that runs beside obor: it reads `obor projects` and each project's event 
   The reason is cut to 300 characters on one paragraph. A blocked pane adds `❓` and the last 200 characters of its
   question. A task id links the task's page in obor web; a project's own key (`nightly`, `disk`, `review`, …) links
   the project's page.
-- The next `unblocked` fact of the same task edits its message: `🔔` becomes `✅ answered ·`. A message Telegram no
-  longer has is skipped.
+- The first fact of the same task that ends it edits its message, replacing `🔔` with one word: `unblocked`, `resumed`
+  and `answered` say `✅ answered ·`, `merged` says `✅ merged ·`, and `dropped` says `dropped ·`. An `answered` fact's
+  own task is `msg` and its `data.task` names the task it ends, so it finds that task's message. A fact of another task
+  leaves the message open. A message Telegram no longer has is skipped.
+- It logs one line per send (`<project>: needs-you <task> sent as <id>`) and per edit
+  (`<project>: needs-you <task> <id> marked <fact>`); a send or edit that gave up has its own line. The token is never
+  in a line.
 - Cursors and sent message ids are in `~/.obor/mods/needs-you-telegram/state.json` (written atomically, mode 0600),
   per project. A restart follows each project from its saved seq and repeats nothing it handled. The first run of a
   project starts at the feed's current end: the old needs-yous are not sent.
@@ -83,7 +88,7 @@ a local port, the base URL injected). No network, no real obor, no npm dependenc
 | `main.ts` | process wiring: settings, state, signals |
 | `follow.ts` | one follower per project, restart with backoff; the supervisor that rereads `obor projects` |
 | `feed.ts` | what is read from obor: `obor projects`, the feed's lines, the feed's end |
-| `notify.ts` | which records push, the message text, the cursor rule |
+| `notify.ts` | which records push or end a message, the message text, the cursor rule |
 | `telegram.ts` | `sendMessage` and `editMessageText` with retries |
 | `state.ts` | cursors and open message ids, written atomically |
 | `settings.ts` | the env file: keys and mode check |

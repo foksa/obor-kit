@@ -86,7 +86,7 @@ function start(p: { name: string; path: string }, d: FollowDeps) {
 const cursorOf = (d: FollowDeps, path: string) => d.notify.state.project(path)?.cursor;
 
 describe("followProject", () => {
-  test("needs-you → one send with the expected text; other steps → none", async () => {
+  test("needs-you → one send with the expected text; other steps send nothing", async () => {
     const path = projectDir("alpha");
     append("alpha", rec(1, "T-1", "merged"));
     const d = deps();
