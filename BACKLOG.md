@@ -44,6 +44,13 @@ with the owner; nothing is removed until he says so.
 - A4 (held with them): the installer's legacy `~/.obor/kit` directory branch and the shim's `obor-kind-*` skips; first
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
+## Concerns (12-09)
+- **opencode's background service resumes dead obor workers** (incident 12-09): a plain `opencode models` (the lead's)
+  started `opencode serve --service`, which resumed T-1754/T-1755 (dropped 12-04) into L-02/L-03; owner killed it,
+  lanes reset, diffs in `.obor/drafts/L-0{2,3}-opencode-resume-12-09.patch`. 989 obor sessions stay resumable in
+  opencode's db. Researcher on the mechanism (`docs/research/opencode-service-resume.md`), then an obor fix for every
+  project. Until then: run no opencode command without `--standalone` on this Mac (owner's own TUI included).
+
 ## Later candidates
 - **2026-12-15: ember's free tier ends** (`opencode-go/muse-ember-1.1-free`, owner 12-09: smoke test T-2049, then first for
   medium and simple): put deepseek back first in `agents.difficulty`, keep or drop the `ember` model by the owner's word.
