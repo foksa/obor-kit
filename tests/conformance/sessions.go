@@ -34,8 +34,6 @@ import (
 	"time"
 
 	"obor/internal/store"
-	codexkind "obor/kinds/codex/kind"
-	pikind "obor/kinds/pi/kind"
 )
 
 // deleteWarning is one teardown delete that failed: kind's session id (a path for claude and pi), and why.
@@ -296,9 +294,9 @@ func codexHomes(root string) []string {
 	return sortedUnique(homes)
 }
 
-// codexIDs are home's session ids whose rollout's cwd is under root: the kind's own Session read of each
-// rollout's first line (only an agent's own cli session names one; a subagent's names none, and the
-// parent's delete removes its children).
+// codexIDs are home's session ids whose rollout's cwd is under root, from each rollout's first line
+// (only an agent's own cli session names one; a subagent's names none, and the parent's delete removes
+// its children).
 func codexIDs(home, root string) []string {
 	files, _ := filepath.Glob(filepath.Join(home, "sessions", "*", "*", "*", "rollout-*.jsonl"))
 	var ids []string
@@ -307,13 +305,51 @@ func codexIDs(home, root string) []string {
 		if !ok {
 			continue
 		}
-		s, ok := codexkind.Session([]byte(first))
-		if !ok || !underRoot(root, resolvePath(s.Cwd)) {
+		id, cwd, ok := codexFirstLine(first)
+		if !ok || !underRoot(root, resolvePath(cwd)) {
 			continue
 		}
-		ids = append(ids, s.ID)
+		ids = append(ids, id)
 	}
 	return sortedUnique(ids)
+}
+
+// codexFirstLine is a rollout first line's session id and cwd, for an agent's own session only: the
+// session_meta payload's id/cwd with source "cli" and no parent thread (kinds/codex/kind Session reads
+// the same line; this file stays untagged, and a tool may not import a kind).
+func codexFirstLine(first string) (id, cwd string, ok bool) {
+	var l struct {
+		Type    string `json:"type"`
+		Payload struct {
+			ID             string          `json:"id"`
+			Cwd            string          `json:"cwd"`
+			Source         json.RawMessage `json:"source"`
+			ParentThreadID string          `json:"parent_thread_id"`
+		} `json:"payload"`
+	}
+	if json.Unmarshal([]byte(first), &l) != nil || l.Type != "session_meta" || l.Payload.ID == "" ||
+		l.Payload.ParentThreadID != "" {
+		return "", "", false
+	}
+	var source string
+	if json.Unmarshal(l.Payload.Source, &source) != nil || source != "cli" {
+		return "", "", false
+	}
+	return l.Payload.ID, l.Payload.Cwd, true
+}
+
+// piFirstLine is a pi session file first line's cwd: the {"type":"session", id, cwd} header
+// (kinds/pi/kind Session reads the same line).
+func piFirstLine(first string) (cwd string, ok bool) {
+	var l struct {
+		Type string `json:"type"`
+		ID   string `json:"id"`
+		Cwd  string `json:"cwd"`
+	}
+	if json.Unmarshal([]byte(first), &l) != nil || l.Type != "session" || l.ID == "" {
+		return "", false
+	}
+	return l.Cwd, true
 }
 
 // opencodeCand is one session store to clean: its db file, and the XDG overrides its delete commands need
@@ -546,7 +582,7 @@ func piSessionFiles(root string) []string {
 			return nil
 		}
 		if first, ok := readFirstLine(p); ok {
-			if s, ok := pikind.Session([]byte(first)); ok && underRoot(root, resolvePath(s.Cwd)) {
+			if cwd, ok := piFirstLine(first); ok && underRoot(root, resolvePath(cwd)) {
 				add(p)
 			}
 		}
@@ -558,7 +594,7 @@ func piSessionFiles(root string) []string {
 				enc := strings.ReplaceAll(resolvePath(cwd), "/", "-")
 				for _, p := range mustGlob(filepath.Join(agentDir, "sessions", "--"+enc+"--", "*.jsonl")) {
 					if first, ok := readFirstLine(p); ok {
-						if s, ok := pikind.Session([]byte(first)); ok && resolvePath(s.Cwd) == resolvePath(cwd) {
+						if fcwd, ok := piFirstLine(first); ok && resolvePath(fcwd) == resolvePath(cwd) {
 							add(p)
 						}
 					}

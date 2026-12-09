@@ -124,6 +124,35 @@ func TestDeleteProbeSessionsPurgesOnlyClaudeDirs(t *testing.T) {
 	}
 }
 
+// The local first-line reads (sessions.go stays untagged, so it cannot import the kinds): a codex
+// rollout names a session only for source cli with no parent; a pi header names its cwd.
+func TestFirstLineReads(t *testing.T) {
+	meta := func(source, parent string) string {
+		return fmt.Sprintf(`{"type":"session_meta","payload":{"id":"u1","cwd":"/tmp/x","source":%s,"parent_thread_id":%q}}`, source, parent)
+	}
+	for _, c := range []struct {
+		line string
+		ok   bool
+	}{
+		{meta(`"cli"`, ""), true},
+		{meta(`{"subagent":{"other":"guardian"}}`, ""), false},
+		{meta(`"cli"`, "p1"), false},
+		{`{"type":"event_msg"}`, false},
+		{`not json`, false},
+	} {
+		id, cwd, ok := codexFirstLine(c.line)
+		if ok != c.ok || ok && (id != "u1" || cwd != "/tmp/x") || !ok && id != "" {
+			t.Errorf("codexFirstLine(%q) = %q, %q, %v; want ok %v", c.line, id, cwd, ok, c.ok)
+		}
+	}
+	if cwd, ok := piFirstLine(`{"type":"session","id":"p1","cwd":"/tmp/y"}`); !ok || cwd != "/tmp/y" {
+		t.Errorf("piFirstLine session = %q, %v; want /tmp/y, true", cwd, ok)
+	}
+	if _, ok := piFirstLine(`{"type":"message","id":"p1","cwd":"/tmp/y"}`); ok {
+		t.Error("piFirstLine accepted a non-session line")
+	}
+}
+
 func piHeader(cwd string) string {
 	return fmt.Sprintf(`{"type":"session","version":3,"id":"x","timestamp":"2026-01-01T00:00:00.000Z","cwd":%q}`+"\n", cwd)
 }
