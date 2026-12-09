@@ -213,6 +213,47 @@ describe("followProject", () => {
     expect(tg.edits()[0].body.message_id).toBe(100);
   });
 
+  test("a restart catches up to the feed's end before sweeping: opened and ended in the outage sends nothing; still open at the end sends once", async () => {
+    const path = projectDir("alpha");
+    append("alpha", rec(1, "T-0", "merged"));
+    const first = deps({}, 5 * 60_000);
+    const r1 = start({ name: "alpha", path }, first);
+    await until(() => cursorOf(first, path) === 1, "first run");
+    r1.stop.abort();
+    await r1.done;
+
+    // while the mod is down a wait opens at 12:00 and is answered at 12:02; the mod returns at 12:10
+    const since1 = "2026-12-09T12:00:00.000Z";
+    append(
+      "alpha",
+      { ...waiting(2, { since: since1 }), ts: "2026-12-09T12:00:00.000Z" },
+      { ...waitingEnded(3, { since: since1 }), ts: "2026-12-09T12:02:00.000Z" },
+    );
+    nowMs = Date.parse("2026-12-09T12:10:00.000Z");
+    const second = deps({}, 5 * 60_000);
+    expect(cursorOf(second, path)).toBe(1); // precondition: the cursor is where the first run left it
+    const r2 = start({ name: "alpha", path }, second);
+    await until(() => cursorOf(second, path) === 3, "the backlog applied");
+    await Bun.sleep(150); // the sweep after the catch-up would have sent by now
+    expect(tg.sends()).toEqual([]);
+    expect(tg.edits()).toEqual([]);
+    expect(second.notify.state.waits(path)).toEqual({});
+    r2.stop.abort();
+    await r2.done;
+
+    // another wait opens in the next outage and is still open when the mod returns
+    const since2 = "2026-12-09T12:11:00.000Z";
+    append("alpha", { ...waiting(4, { since: since2, note: "still open" }), ts: "2026-12-09T12:11:00.000Z" });
+    nowMs = Date.parse("2026-12-09T12:20:00.000Z");
+    const third = deps({}, 5 * 60_000);
+    start({ name: "alpha", path }, third);
+    await until(() => tg.sends().length === 1, "the still-open wait sent after the catch-up");
+    expect(tg.sends()[0].body.text).toContain("still open");
+    await Bun.sleep(150);
+    expect(tg.sends()).toHaveLength(1);
+    expect(tg.edits()).toEqual([]);
+  });
+
   test("a child that exits is restarted after a backoff, from the cursor, and nothing repeats", async () => {
     const path = projectDir("alpha");
     append("alpha", rec(1, "T-0", "merged"));
