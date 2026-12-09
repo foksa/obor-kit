@@ -18,6 +18,7 @@ import (
 type SessionListing struct {
 	ID         string
 	Cwd        string            // the session's cwd ("" when the store does not record one)
+	Ambiguous  bool              // the store's encoded cwd matched two or more known worktrees, so no single cwd is read
 	Transcript string            // its transcript file ("" when the kind keeps none)
 	Bytes      int64             // what the session takes on disk now
 	Env        map[string]string // the store's own variables when it is not the user's (a probe's scratch home), nil otherwise
@@ -25,8 +26,9 @@ type SessionListing struct {
 
 // SessionLister is a kind's ListSessions: every saved session of its CLI, with warnings for stores it could not read
 // (the rest is still listed). env is the environment the CLI's store paths are read from (HOME and the kind's own
-// dir variable); known are the paths a listing decodes an encoded cwd against (a project's main checkout and lanes
-// dir; only Claude encodes one); probes are the probe dirs whose scratch stores and session files are read too.
+// dir variable); known are the worktree paths a listing decodes an encoded cwd against (each project's lanes and
+// role worktrees; only Claude encodes one); probes are the probe dirs whose scratch stores and session files are
+// read too.
 type SessionLister func(env func(string) string, known, probes []string) (found []SessionListing, warnings []string)
 
 // PathBytes is path's size: a file's size, or a tree's files added up (0 when it is missing or unreadable).

@@ -12,7 +12,8 @@ import (
 // any project's store records (a session fact, deleted or not) is never planned: serve's session.delete deletes
 // recorded sessions itself, with its open-work and lock checks. It never plans a live pane's session, a root
 // session (the owner's own, or a recorded role's), or a worktree session of a project whose store or terminal
-// could not be read.
+// could not be read, or an ambiguous session (its encoded cwd matches two or more worktrees), which the plan
+// counts in Plan.Ambiguous.
 func PlanSessions(found []Found, projects []Project) Plan {
 	recorded := map[string][]string{} // session id → the kinds its facts name ("" counts for any kind)
 	for _, p := range projects {
@@ -21,7 +22,11 @@ func PlanSessions(found []Found, projects []Project) Plan {
 		}
 	}
 	var items []Item
+	ambiguous := 0
 	for _, f := range found {
+		if f.Ambiguous && !recordedKind(recorded[f.ID], f.Kind) {
+			ambiguous++
+		}
 		if it, ok := classify(f, recorded[f.ID], projects); ok {
 			items = append(items, it)
 		}
@@ -36,13 +41,17 @@ func PlanSessions(found []Found, projects []Project) Plan {
 		}
 		groups = append(groups, Group{Class: it.Class, Project: it.Project, Kind: it.Kind, Items: []Item{it}})
 	}
-	return Plan{Groups: groups}
+	return Plan{Groups: groups, Ambiguous: ambiguous}
 }
 
 // classify is one session's item, false when it is kept. recordedKinds are the kinds the stores' facts name for
-// f's id: a recorded session (any kind a fact names, or none) is serve's and is kept whatever its cwd.
+// f's id: a recorded session (any kind a fact names, or none) is serve's and is kept whatever its cwd. An
+// ambiguous session (its encoded cwd matches two or more worktrees) is kept too: no worktree is read for it.
 func classify(f Found, recordedKinds []string, projects []Project) (Item, bool) {
 	if recordedKind(recordedKinds, f.Kind) {
+		return Item{}, false
+	}
+	if f.Ambiguous {
 		return Item{}, false
 	}
 	if f.Probe || IsProbeCwd(f.Cwd) {

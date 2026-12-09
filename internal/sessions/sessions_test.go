@@ -710,6 +710,121 @@ func TestRunYesDeletesUnrecordedWorktreeAndProbe(t *testing.T) {
 	}
 }
 
+// A Claude session started in a worktree subdirectory is that worktree's: without a live pane it is a
+// candidate, and a live pane in the worktree keeps it. Precondition first, with no live pane, so the kept
+// reading cannot pass because nothing was discovered.
+func TestVerifyClaudeSubdirectoryLive(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	file := claudeSession(t, home, filepath.Join(lanes, "L-01", "src"), "sub-live", "body")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("precondition: transcript %s: %v", file, err)
+	}
+	projectStore(t, root, nil)
+	run := func(live func(*config.Config) ([]Live, error)) string {
+		t.Helper()
+		var out strings.Builder
+		if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+			t.Fatal(err)
+		}
+		return out.String()
+	}
+	noLive := func(*config.Config) ([]Live, error) { return nil, nil }
+	if report := run(noLive); !strings.Contains(report, "proj claude 1 sessions") {
+		t.Fatalf("precondition: no-live report:\n%s\nwant the subdirectory session planned", report)
+	}
+	// A pane in L-01 (another session than the saved one) keeps it: same worktree, however the pane names it.
+	liveInWorktree := func(*config.Config) ([]Live, error) {
+		return []Live{{Agent: "person", Session: "elsewhere", Cwd: filepath.Join(lanes, "L-01")}}, nil
+	}
+	if report := run(liveInWorktree); !strings.Contains(report, "nothing to prune") {
+		t.Errorf("live-pane report:\n%s\nwant nothing to prune (the session is L-01's, and L-01 is live)", report)
+	}
+}
+
+// The same subdirectory session under --yes, with a live pane in its worktree on every read: its file stays.
+func TestVerifyClaudeSubdirectoryDelete(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	file := claudeSession(t, home, filepath.Join(lanes, "L-01", "src"), "sub-del", "body")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("precondition: transcript %s: %v", file, err)
+	}
+	projectStore(t, root, nil)
+	live := func(*config.Config) ([]Live, error) {
+		return []Live{{Agent: "person", Session: "elsewhere", Cwd: filepath.Join(lanes, "L-01")}}, nil
+	}
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("transcript deleted (%v), want kept: a pane runs in its worktree\nreport:\n%s", err, out.String())
+	}
+	if !strings.Contains(out.String(), "nothing to prune") {
+		t.Errorf("report:\n%s\nwant nothing to prune", out.String())
+	}
+}
+
+// A Claude session in a worktree subdirectory with no live pane is a candidate of its project, counted in
+// the dry run.
+func TestClaudeSubdirectoryNoLiveIsCandidate(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	file := claudeSession(t, home, filepath.Join(lanes, "L-01", "src"), "sub-free", "body")
+	projectStore(t, root, nil)
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	report := out.String()
+	for _, want := range []string{"worktree sessions:", "proj claude 1 sessions", "dry run: nothing deleted; 1 sessions,"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("report lacks %q:\n%s", want, report)
+		}
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the dry run deleted the transcript (%v)", err)
+	}
+}
+
+// An encoded dir matching two worktrees (L-1, and L-1-x with a subdir y) is ambiguous: kept in the dry run,
+// counted there, and kept under --yes too.
+func TestClaudeAmbiguousEncodingKept(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	for _, wt := range []string{"L-1", "L-1-x"} {
+		if err := os.MkdirAll(filepath.Join(lanes, wt), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := claudeSession(t, home, filepath.Join(lanes, "L-1-x", "y"), "amb-1", "body")
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("precondition: transcript %s: %v", file, err)
+	}
+	projectStore(t, root, nil)
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	report := out.String()
+	if !strings.Contains(report, "1 ambiguous, kept") {
+		t.Errorf("dry-run report:\n%s\nwant the ambiguous count, 1 ambiguous, kept", report)
+	}
+	if !strings.Contains(report, "nothing to prune") {
+		t.Errorf("dry-run report:\n%s\nwant nothing to prune (an ambiguous session is no candidate)", report)
+	}
+	var yes strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &yes, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(file); err != nil {
+		t.Errorf("the ambiguous transcript was deleted (%v), want kept\nreport:\n%s", err, yes.String())
+	}
+}
+
 func TestDiscoverProbeScratchStores(t *testing.T) {
 	_, tmp := fakeHome(t)
 	root := filepath.Join(tmp, "obc-lab-1")
