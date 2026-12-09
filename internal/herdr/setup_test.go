@@ -372,6 +372,194 @@ func TestPlaceChoosesTheProjectsWorkspace(t *testing.T) {
 	})
 }
 
+// A workspace this run made keeps herdr's empty first tab (a bare shell in the root) beside obor's own first tab:
+// after that tab lands, obor closes herdr's — only that tab, only while it still holds the one root shell (a second
+// pane, an agent, or another cwd leaves it); a workspace that already existed is never touched, and a failed close
+// is said once and never fails the placement.
+func TestPlaceClosesAMadeWorkspacesFirstTab(t *testing.T) {
+	t.Parallel()
+	count := func(k *placeKit, method string) int {
+		n := 0
+		for _, m := range k.methods() {
+			if m == method {
+				n++
+			}
+		}
+		return n
+	}
+	firstTabLines := func(said []string) []string {
+		var out []string
+		for _, l := range said {
+			if strings.Contains(l, "first tab") {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	t.Run("a fresh workspace: herdr's first tab closed, the new tab and its pane kept, once", func(t *testing.T) {
+		t.Parallel()
+		f := herdrtest.New()
+		k := newPlaceKit(t, f)
+		if len(f.Panes) != 0 {
+			t.Fatalf("precondition: %d panes before the placement, want none (a fresh workspace)", len(f.Panes))
+		}
+		var said []string
+		say := func(l string) { said = append(said, l) }
+		pane, err := k.h.Place(ctx, port.Placement{Kind: port.KindLane, Cwd: "/proj-wt/L-01", Project: k.pr, Say: say})
+		if err != nil {
+			t.Fatalf("Place = %v", err)
+		}
+		if p := f.Pane(pane); p == nil || p.Workspace != "wn1" || p.Tab == "wn1:t1" {
+			t.Errorf("the new pane %s = %+v, want it kept in its own new tab of wn1", pane, p)
+		}
+		if f.Pane("wn1:p1") != nil {
+			t.Errorf("herdr's first pane wn1:p1 kept, want its tab closed")
+		}
+		if n := count(k, "tab.close"); n != 1 {
+			t.Errorf("%d tab.close calls, want 1 (herdr's first tab)", n)
+		}
+		for _, r := range k.srv.Requests() {
+			if r.Method == "tab.close" && !strings.Contains(r.String(), "tab_id=wn1:t1") {
+				t.Errorf("tab.close sent %s, want wn1:t1", r)
+			}
+		}
+		if got := firstTabLines(said); len(got) != 0 {
+			t.Errorf("first-tab lines %q, want none (a closed first tab says nothing)", got)
+		}
+		// a second new tab of the run (the lead's) does not close again
+		pane, err = k.h.Place(ctx, port.Placement{Kind: port.KindLead, Cwd: "/proj", Project: k.pr, Say: say})
+		if err != nil {
+			t.Fatalf("second Place = %v", err)
+		}
+		if f.Pane(pane) == nil {
+			t.Errorf("the second new pane %s gone, want it kept", pane)
+		}
+		if n := count(k, "tab.close"); n != 1 {
+			t.Errorf("%d tab.close calls after the second new tab, want still 1", n)
+		}
+	})
+	for _, c := range []struct {
+		name  string
+		spoil func(*herdrtest.Fake)
+		held  func(*herdrtest.Fake) bool
+	}{
+		{"a second pane in herdr's first tab: kept",
+			func(f *herdrtest.Fake) {
+				f.Shell("wn1:p2", "", "/proj", func(p *herdrtest.Pane) { p.Tab = "wn1:t1" })
+			},
+			func(f *herdrtest.Fake) bool { p := f.Pane("wn1:p2"); return p != nil && p.Tab == "wn1:t1" }},
+		{"an agent in herdr's first tab: kept",
+			func(f *herdrtest.Fake) { f.Agent("wn1:p1", "pj-l-99", "idle", "/proj") },
+			func(f *herdrtest.Fake) bool {
+				p := f.Pane("wn1:p1")
+				return p != nil && p.Kind == "claude" && p.Tab == "wn1:t1"
+			}},
+		{"herdr's first pane in another cwd: kept",
+			func(f *herdrtest.Fake) { f.Set("wn1:p1", func(p *herdrtest.Pane) { p.Cwd = "/elsewhere" }) },
+			func(f *herdrtest.Fake) bool {
+				p := f.Pane("wn1:p1")
+				return p != nil && p.Cwd == "/elsewhere" && p.Tab == "wn1:t1"
+			}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			f := herdrtest.New()
+			k := newPlaceKit(t, f)
+			spoiled := false
+			k.srv.Before(func(r herdrtest.Request) {
+				if r.Method == "tab.create" && !spoiled {
+					spoiled = true
+					c.spoil(f)
+				}
+			})
+			pane, err := k.h.Place(ctx, port.Placement{Kind: port.KindLane, Cwd: "/proj-wt/L-01", Project: k.pr})
+			if err != nil {
+				t.Fatalf("Place = %v", err)
+			}
+			if !spoiled {
+				t.Fatal("precondition: the spoil never ran before the tab landed")
+			}
+			if !c.held(f) {
+				t.Errorf("precondition: the spoiled first tab does not hold what the spoil put there")
+			}
+			if f.Pane("wn1:p1") == nil {
+				t.Errorf("herdr's first pane gone, want the first tab kept")
+			}
+			if f.Pane(pane) == nil {
+				t.Errorf("the new pane %s gone, want it kept", pane)
+			}
+			if n := count(k, "tab.close"); n != 0 {
+				t.Errorf("%d tab.close calls, want none (the first tab is not herdr's empty shell)", n)
+			}
+		})
+	}
+	t.Run("a workspace that already existed: no close", func(t *testing.T) {
+		t.Parallel()
+		f := herdrtest.New()
+		f.Tab("w1:x1", 80, 24, "w1:p1", "w1:p2", "w1:p3")
+		for _, id := range []string{"w1:p1", "w1:p2", "w1:p3"} {
+			f.Shell(id, "pj-l-0"+id[len(id)-1:], "/proj-wt/L-0"+id[len(id)-1:])
+		}
+		k := newPlaceKit(t, f)
+		pane, err := k.h.Place(ctx, port.Placement{Kind: port.KindLane, Cwd: "/proj-wt/L-04", In: "w1:x1", Project: k.pr})
+		if err != nil {
+			t.Fatalf("Place = %v", err)
+		}
+		if p := f.Pane(pane); p == nil || p.Workspace != "w1" || p.Tab == "w1:x1" {
+			t.Errorf("the new pane %s = %+v, want it in a new tab of the existing w1", pane, p)
+		}
+		for _, id := range []string{"w1:p1", "w1:p2", "w1:p3"} {
+			if f.Pane(id) == nil {
+				t.Errorf("the existing pane %s gone, want it kept", id)
+			}
+		}
+		if n := count(k, "tab.close"); n != 0 {
+			t.Errorf("%d tab.close calls, want none (obor did not make w1)", n)
+		}
+		if n := count(k, "workspace.create"); n != 0 {
+			t.Errorf("%d workspace.create calls, want none", n)
+		}
+	})
+	t.Run("the close failing: placement succeeds, one line said", func(t *testing.T) {
+		t.Parallel()
+		f := herdrtest.New()
+		k := newPlaceKit(t, f)
+		k.srv.Once("tab.close", herdrtest.Failure{Code: "internal_error", Message: "boom: cannot close"})
+		var said []string
+		say := func(l string) { said = append(said, l) }
+		pane, err := k.h.Place(ctx, port.Placement{Kind: port.KindLane, Cwd: "/proj-wt/L-01", Project: k.pr, Say: say})
+		if err != nil {
+			t.Fatalf("Place = %v, want success despite the failed close", err)
+		}
+		if f.Pane(pane) == nil {
+			t.Errorf("the new pane %s gone, want it kept", pane)
+		}
+		if f.Pane("wn1:p1") == nil {
+			t.Errorf("herdr's first pane gone, want it left in place after the failed close")
+		}
+		if got := firstTabLines(said); len(got) != 1 || !strings.Contains(got[0], "boom: cannot close") {
+			t.Errorf("first-tab lines %q, want the one failure line naming the error", got)
+		}
+		if n := count(k, "tab.close"); n != 1 {
+			t.Errorf("%d tab.close calls, want 1", n)
+		}
+		// a second new tab of the run neither retries nor says again
+		pane, err = k.h.Place(ctx, port.Placement{Kind: port.KindLead, Cwd: "/proj", Project: k.pr, Say: say})
+		if err != nil {
+			t.Fatalf("second Place = %v", err)
+		}
+		if f.Pane(pane) == nil {
+			t.Errorf("the second new pane %s gone, want it kept", pane)
+		}
+		if n := count(k, "tab.close"); n != 1 {
+			t.Errorf("%d tab.close calls after the second new tab, want still 1", n)
+		}
+		if got := firstTabLines(said); len(got) != 1 {
+			t.Errorf("first-tab lines %q after the second new tab, want still the one", got)
+		}
+	})
+}
+
 // A pane's kind is herdr's live agent name, whatever its label says: the lead relabelled "notes" still keeps its tab
 // alone (--tab refused, no default placement picks it); a lead whose pane is labelled with a lane agent's name does not
 // make its tab a lanes tab; a pane labelled for the lead keeps its tab the lead's, whatever agent runs there.

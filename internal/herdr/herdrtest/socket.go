@@ -28,7 +28,7 @@ import (
 // (Pane.OnPrompt, Prompts, Draft, Submitted, OnEnter; a "fail-typed" prompt is typed, then its connection drops
 // unanswered; OnEnter "fail" refuses an Enter), pane.send_input, pane.send_text (Pane.Raw), pane.send_keys,
 // pane.scroll (Pane.Offset; no pane.scroll_changed, as herdr), pane.rename, agent.rename,
-// agent.start, pane.split, tab.create, tab.list and notification.show, and takes events.subscribe (a pane_id that F
+// agent.start, pane.split, tab.create, tab.close, tab.list and notification.show, and takes events.subscribe (a pane_id that F
 // has not is pane_not_found); every other method answers what Reply, Fail or Once scripted (a scripted failure comes
 // first, then a scripted answer).
 // Push sends an event to the connections subscribed to it, PushError an error line to every subscribed connection.
@@ -950,6 +950,28 @@ func (s *Server) answer(c *conn, method string, params json.RawMessage) (map[str
 		defer f.mu.Unlock()
 		n := f.newTab(p.Workspace, p.Label, p.Cwd)
 		return ok(map[string]any{"type": "tab_created", "tab": map[string]any{"tab_id": n.Tab}, "root_pane": n.paneJSON()}), nil
+	case "tab.close":
+		var p struct {
+			Tab string `json:"tab_id"`
+		}
+		_ = json.Unmarshal(params, &p)
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		found := false
+		var kept []*Pane
+		for _, pane := range f.Panes {
+			if p.Tab != "" && pane.Tab == p.Tab {
+				found = true
+				continue
+			}
+			kept = append(kept, pane)
+		}
+		if !found {
+			return fail("tab_not_found", "no tab "+p.Tab), nil
+		}
+		f.Panes = kept
+		delete(f.TabLabels, p.Tab)
+		return ok(map[string]any{"type": "ok"}), nil
 	case "tab.rename":
 		var p struct {
 			Tab   string `json:"tab_id"`
