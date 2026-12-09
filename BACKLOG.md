@@ -17,6 +17,9 @@ Read `docs/observations.md` first (patterns from past sessions: where we went in
   (kill the old one by its port: `lsof -t -iTCP:8788 -sTCP:LISTEN`). Owner's phone Galaxy S25 Ultra, Chrome.
 - **Open, owner:** list B and A4 (BACKLOG
   "Cleanup candidates").
+- **Next release's guide and notes (RV-373 design concern):** `project.terminal` is a retired key now (validate FAILs
+  naming it; nothing reads it); an adopter still holding it deletes it (the kind is in `.obor/state/terminal-kind`).
+  The v0.51 guide's rollback step that restores the key is not needed going back from this release.
 - **Next (no owner needed):** (T-2034 merged: the guard now validates the candidate's config)
   T-2044 deletes the `obor hook question` stub and the `project.terminal` read (both projects dropped the key 12-09).
 

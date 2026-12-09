@@ -20,6 +20,9 @@ Role text: the `obor:lead` skill (`/obor:lead`). This file holds only what diffe
   project; set the role to `opus:high` for the second and brief it fresh; set the role back once it started; then the
   advisor (fable) gets both, verifies them against the code and plans what to fix. The brief asks for a probe wherever
   one is cheap.
+- A release with `web/` changes: the owner checks the iPad Home Screen app (open on Fleet, Terminal, Full screen right
+  away: the toolbar sharp) before `make ship`. The top-edge band rests on WebKit's internal sampling
+  (`docs/research/ipad-home-screen-edge.md`); no test proves it (RV-373).
 - A new agent kind is released only after a feature-by-feature comparison with the existing kinds (manifest, calls,
   hooks, what the lead and roles need): its gaps are closed, or named in the release notes and README (owner 11-29).
 - A deep-dive finding that blocks a whole use (a kind as the lead or a role, say) is fixed before the release, never
