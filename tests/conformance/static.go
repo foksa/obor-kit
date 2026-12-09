@@ -193,12 +193,13 @@ func cxS1(path, where string) {
 	} else {
 		report("PASS", "CX-S1", "codex --help lists -m, -c, --no-daemon, --strict-config, resume, exec", where)
 	}
-	// The -c settings obor passes: the update check, the effort, obor's own server, and the role-class switches (the
-	// user's plugins, app connectors and bundled skills and their skills off; no subagents). --strict-config rejects
-	// a key path this Codex release does not know, so a rename shows here; a scratch CODEX_HOME keeps the reader's
-	// own config out of it.
+	// The -c settings obor passes: the update check, prompt history off, the effort, obor's own server, and the
+	// role-class switches (the user's plugins, app connectors and bundled skills and their skills off; no
+	// subagents). --strict-config rejects a key path this Codex release does not know, so a rename shows here; a
+	// scratch CODEX_HOME keeps the reader's own config out of it.
 	keys := []string{
 		"check_for_update_on_startup=false",
+		"history.persistence=none",
 		"model_reasoning_effort=low",
 		`mcp_servers.obor.command="obor"`,
 		`mcp_servers.obor.env_vars=["OBOR_ROLE"]`,

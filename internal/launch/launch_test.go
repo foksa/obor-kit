@@ -46,7 +46,7 @@ var settingsFileRE = regexp.MustCompile(`--settings \S+/\.obor/state/settings/[^
 const laneMCP = strictMCP + " --strict-mcp-config "
 
 // fx is a project with lane L-01, the fixture's models (opus: claude --model opus --permission-mode auto; luna: codex
-// -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false: agents.kinds' seeded args), roles
+// -m gpt-6-luna -s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none: agents.kinds' seeded args), roles
 // integrator and lead (opus) and reviewer (luna), an in-memory terminal with no panes (term), every pid alive and a ps that lists no process.
 type fx struct {
 	t          *testing.T
@@ -653,7 +653,7 @@ func TestStartArgsAbsentLocalOnlyNamesLocalJSON(t *testing.T) {
 		t.Fatalf("a start without agents.kinds.codex.args ran: %s", out)
 	}
 	eq(t, failLine(out), `FAIL pj-rev: agents.kinds.codex.args is absent, and its model is only in .obor/local.json: add `+
-		`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"] to .obor/local.json's `+
+		`["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false","-c","history.persistence=none"] to .obor/local.json's `+
 		`agents.kinds.codex.args (or [] for none)`, "result")
 	if n := len(x.calls("Stop")) + len(x.calls("Write")) + len(x.calls("Start")); n != 0 {
 		t.Errorf("%d calls stopped, typed or started, want none", n)
@@ -1301,14 +1301,14 @@ func TestRestartLabel(t *testing.T) {
 }
 
 // codexMCP is the server Codex gets on every start's command line; codexSeed is the fixture's agents.kinds.codex.args
-// (the seed: sandbox, approvals, the update check off); codexTrim is a trimmed start's three switches.
+// (the seed: sandbox, approvals, the update check and prompt history off); codexTrim is a trimmed start's three switches.
 const codexMCP = `-c mcp_servers.obor.command="/kit/bin/obor" -c mcp_servers.obor.args=["mcp"] ` +
 	`-c mcp_servers.obor.env_vars=["OBOR_ROLE","OBOR_LANE","OBOR_PANE","OBOR_STATE_HOME"] ` +
 	`-c mcp_servers.obor.env={OBOR_NO_SELF_HOST="1"} ` +
 	`-c mcp_servers.obor.default_tools_approval_mode="approve"`
 
 const (
-	codexSeed = "-s workspace-write -a never -c check_for_update_on_startup=false"
+	codexSeed = "-s workspace-write -a never -c check_for_update_on_startup=false -c history.persistence=none"
 	codexTrim = "-c features.plugins=false -c features.apps=false -c skills.bundled.enabled=false"
 )
 
@@ -3630,7 +3630,7 @@ func TestRestartRoleArgsCodexSingleton(t *testing.T) {
 		t.Fatal(out)
 	}
 	call := x.startCall()
-	contains(t, call, "argv=[--no-daemon -m gpt-6-luna -a never -c check_for_update_on_startup=false -s read-only ",
+	contains(t, call, "argv=[--no-daemon -m gpt-6-luna -a never -c check_for_update_on_startup=false -c history.persistence=none -s read-only ",
 		"the role's -s read-only after the kind's args")
 	lacks(t, call, "workspace-write", "the kind's -s the role replaces")
 	if n := strings.Count(call, " -s "); n != 1 {

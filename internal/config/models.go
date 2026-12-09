@@ -29,9 +29,9 @@ func (e NamedModel) Member() string {
 
 // SeedFlag is one policy flag of a seeded kind's args (UpgradeKindArgs): Value is the flag and its value as the seed
 // writes them, Flags the spellings that set it in a project's args list, ConfigKey the -c key an args list sets instead
-// (Codex's sandbox_mode, approval_policy, check_for_update_on_startup), and FileKey the key of the CLI's project config
-// file (SeedProjectFile) that sets it too, dotted (Claude's permissions.defaultMode). Without is what the CLI does when
-// none of them sets it.
+// (Codex's sandbox_mode, approval_policy, check_for_update_on_startup, history.persistence), and FileKey the key of the
+// CLI's project config file (SeedProjectFile) that sets it too, dotted (Claude's permissions.defaultMode). Without is
+// what the CLI does when none of them sets it.
 type SeedFlag struct {
 	Value     []string
 	Flags     []string
@@ -41,8 +41,8 @@ type SeedFlag struct {
 }
 
 // SeedFlags are the policy flags of each seeded kind, in UpgradeKindArgs' order: the permission, approval and sandbox
-// flags an unattended agent needs, Codex's update check off, and agy's settings (its mode auto). KindArgsWarnings reads
-// them for a project's own args list; nothing else does.
+// flags an unattended agent needs, Codex's update check and prompt history off, and agy's settings (its mode auto).
+// KindArgsWarnings reads them for a project's own args list; nothing else does.
 var SeedFlags = map[string][]SeedFlag{
 	"agy": {{Value: []string{"--settings", `{"agentMode":"auto"}`}, Flags: []string{"--settings"},
 		Without: "agy keeps its own agent mode instead of auto"}},
@@ -55,6 +55,8 @@ var SeedFlags = map[string][]SeedFlag{
 			FileKey: "approval_policy", Without: "Codex asks for approval, and an unattended agent sits on the prompt"},
 		{Value: []string{"-c", "check_for_update_on_startup=false"}, ConfigKey: "check_for_update_on_startup",
 			FileKey: "check_for_update_on_startup", Without: "Codex's update check can hold a fresh start on its menu"},
+		{Value: []string{"-c", "history.persistence=none"}, ConfigKey: "history.persistence",
+			FileKey: "history.persistence", Without: "Codex writes each obor prompt into the owner's Codex prompt history"},
 	},
 	"opencode": {{Value: []string{"--auto"}, Flags: []string{"--auto"},
 		Without: "OpenCode asks for permission, and an unattended agent sits on the prompt"}},
@@ -65,9 +67,10 @@ var SeedFlags = map[string][]SeedFlag{
 var SeedProjectFile = map[string]string{"claude": ".claude/settings.json", "codex": ".codex/config.toml"}
 
 // UpgradeKindArgs are the agents.kinds.<kind>.args a project gets for a kit kind: the permission, approval and sandbox
-// flags an unattended agent needs, Codex's update check off, and agy's settings (its mode auto): SeedFlags' values, in
-// their order. Only setup reads it: `obor setup agents` writes a kind's seed when the config has a model of the kind
-// and no args key (KindArgsFills; `"args": []` stays), `obor init` for each kind whose CLI is on PATH. No start reads
+// flags an unattended agent needs, Codex's update check and prompt history off, and agy's settings (its mode auto):
+// SeedFlags' values, in their order. Only setup reads it: `obor setup agents` writes a kind's seed when the config
+// has a model of the kind and no args key (KindArgsFills; `"args": []` stays), `obor init` for each kind whose CLI is
+// on PATH. No start reads
 // it: a project's args are its config's.
 var UpgradeKindArgs = func() map[string][]string {
 	out := make(map[string][]string, len(SeedFlags))

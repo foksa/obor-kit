@@ -15,7 +15,7 @@ const models = `"models":{"opus":{"kind":"claude","id":"opus"},"deepseek":{"kind
 // seededKinds is agents.kinds as obor init writes it: each seeded kind's args (UpgradeKindArgs).
 const seededKinds = `{"agy":{"args":["--settings","{\"agentMode\":\"auto\"}"]},` +
 	`"claude":{"args":["--permission-mode","auto"]},` +
-	`"codex":{"args":["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false"]},` +
+	`"codex":{"args":["-s","workspace-write","-a","never","-c","check_for_update_on_startup=false","-c","history.persistence=none"]},` +
 	`"opencode":{"args":["--auto"]}}`
 
 // a model name resolves from agents.models only: with no entry no name is a model (a name obor init's starter list
