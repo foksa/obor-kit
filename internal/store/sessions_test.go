@@ -542,6 +542,9 @@ func TestDeletedSessionSkipped(t *testing.T) {
 	if ss, err := ReadSessionsAt(root); err != nil || len(ss) != 1 || ss[0].ID != "x" {
 		t.Errorf("ReadSessionsAt %+v (%v), want x alone", ss, err)
 	}
+	if fold, err := FoldSessionsAt(root); err != nil || len(fold.All()) != 2 || len(fold.Live()) != 1 || fold.Live()[0].ID != "x" {
+		t.Errorf("FoldSessionsAt All %+v Live %+v (%v), want both records with x alone live", fold.All(), fold.Live(), err)
+	}
 	if s, ok := SessionAt(root, "y"); ok {
 		t.Errorf("SessionAt(y) %+v, want none", s)
 	}

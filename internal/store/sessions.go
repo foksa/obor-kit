@@ -292,6 +292,13 @@ func foldAt(root string) (SessionFold, error) {
 	return f, nil
 }
 
+// FoldSessionsAt is the project at root's session log folded, its deletes marked (an error: the store cannot be
+// read; no database yet: an empty fold). All is every admitted record, deleted included, Live those not yet
+// deleted: the sessions prune reads both (a recorded session is serve's to delete, deleted or not).
+func FoldSessionsAt(root string) (SessionFold, error) {
+	return foldAt(root)
+}
+
 // ReadSessionsAt is every session of the project at root in log order, as recorded (the fold's admitted records: a
 // refused duplicate is not one), but those obor deleted (Live), read-only (launch, hooks: serve may be down). No database yet: none.
 func ReadSessionsAt(root string) ([]Session, error) {

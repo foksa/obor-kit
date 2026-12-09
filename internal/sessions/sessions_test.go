@@ -3,6 +3,7 @@ package sessions
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -264,51 +265,32 @@ func TestDiscoverReadsEachKind(t *testing.T) {
 	}
 }
 
-// project is one test project: a root, its lanes dir and a role lookup.
+// testProject is one test project: a root, its lanes dir and its recorded sessions (deleted included, as
+// loadProjects reads them).
 func testProject(t *testing.T, name, root, lanes string) Project {
 	t.Helper()
-	return Project{Name: name, Root: root, LanesDir: lanes, Lead: name + "-lead",
-		Role: func(agent string) string {
-			switch {
-			case agent == name+"-lead":
-				return "lead"
-			case strings.HasPrefix(agent, name+"-l-"):
-				return "worker"
-			case agent == name+"-int":
-				return "integrator"
-			}
-			return ""
-		},
-		Closed: map[string]bool{"T-done": true, "T-dropped": true}, FactsKnown: true, LiveKnown: true,
+	return Project{Name: name, Root: root, LanesDir: lanes, FactsKnown: true, LiveKnown: true, RecordedLive: 3,
 		Facts: []store.Session{
-			{Agent: name + "-l-01", Kind: "claude", ID: "work-closed", Task: "T-done"},
-			{Agent: name + "-l-02", Kind: "claude", ID: "work-open", Task: "T-open"},
-			{Agent: name + "-lead", Kind: "claude", ID: "work-lead", Task: "T-done"},
-			{Agent: name + "-int", Kind: "claude", ID: "role-closed", Task: "T-done"},
-			{Agent: name + "-int", Kind: "claude", ID: "role-open", Task: "T-open"},
-			{Agent: name + "-lead", Kind: "claude", ID: "lead", Task: ""},
-			{Agent: "stranger", Kind: "claude", ID: "stranger", Task: "T-done"},
-			{Agent: name + "-l-02", Kind: "claude", ID: "work-live", Task: "T-done"},
+			{Agent: name + "-l-01", Kind: "claude", ID: "work-recorded", Task: "T-done"},
+			{Agent: name + "-int", Kind: "claude", ID: "role-recorded", Task: "T-done"},
+			{Agent: name + "-lead", Kind: "claude", ID: "lead-recorded"},
+			{Agent: name + "-l-02", Kind: "claude", ID: "recorded-deleted", Task: "T-done"},
 		},
 	}
 }
 
 func TestPlanClassesAndNeverRows(t *testing.T) {
 	p := testProject(t, "pj", "/pj", "/pj-wt")
-	live := Live{Agent: "pj-l-02", Session: "work-live"}
-	p.Live = []Live{live}
+	p.Live = []Live{{Agent: "pj-l-02", Session: "work-live"}}
 	found := []Found{
 		{Kind: "claude", ID: "probe", Probe: true},
 		{Kind: "claude", ID: "work-none", Cwd: "/pj-wt/L-01/x"},
-		{Kind: "claude", ID: "work-closed", Cwd: "/pj-wt/L-01/x"},
-		{Kind: "claude", ID: "work-open", Cwd: "/pj-wt/L-01/x"},
-		{Kind: "claude", ID: "work-lead", Cwd: "/pj-wt/L-01/x"},
+		{Kind: "claude", ID: "work-recorded", Cwd: "/pj-wt/L-01/x"},
+		{Kind: "claude", ID: "role-recorded", Cwd: "/pj"},
+		{Kind: "claude", ID: "lead-recorded", Cwd: "/pj"},
+		{Kind: "claude", ID: "recorded-deleted", Cwd: "/pj-wt/L-01/x"},
 		{Kind: "claude", ID: "work-live", Cwd: "/pj-wt/L-01/x"},
-		{Kind: "claude", ID: "role-closed", Cwd: "/pj"},
-		{Kind: "claude", ID: "role-open", Cwd: "/pj"},
 		{Kind: "claude", ID: "owner", Cwd: "/pj"},
-		{Kind: "claude", ID: "lead", Cwd: "/pj"},
-		{Kind: "claude", ID: "stranger", Cwd: "/pj"},
 	}
 	plan := PlanSessions(found, []Project{p})
 	got := map[string]Class{}
@@ -316,17 +298,16 @@ func TestPlanClassesAndNeverRows(t *testing.T) {
 		got[it.ID] = it.Class
 	}
 	want := map[string]Class{
-		"probe":       ClassProbe,
-		"work-none":   ClassWorktree,
-		"work-closed": ClassWorktree,
-		"role-closed": ClassFact,
+		"probe":     ClassProbe,
+		"work-none": ClassWorktree,
 	}
 	for id, class := range want {
 		if got[id] != class {
 			t.Errorf("%s: class %v, want %v", id, got[id], class)
 		}
 	}
-	for _, id := range []string{"work-open", "work-lead", "work-live", "role-open", "owner", "lead", "stranger"} {
+	// Recorded (deleted included), live and the owner's root session are never planned.
+	for _, id := range []string{"work-recorded", "role-recorded", "lead-recorded", "recorded-deleted", "work-live", "owner"} {
 		if _, ok := got[id]; ok {
 			t.Errorf("%s: planned (class %v), want kept", id, got[id])
 		}
@@ -341,6 +322,26 @@ func TestPlanClassesAndNeverRows(t *testing.T) {
 	p.FactsKnown = false
 	if plan := PlanSessions(found, []Project{p}); plan.Count() != 1 || plan.Sessions()[0].ID != "probe" {
 		t.Errorf("store unknown: plan %+v, want the probe leftover alone", plan.Sessions())
+	}
+}
+
+// A recorded role session is serve's whatever work is open for its agent: the reviewer's session (its fact's
+// task empty, as a role's is) is not a candidate, at the root or in a worktree. An unrecorded worktree session
+// beside it is planned, so the plan is not empty by accident.
+func TestReviewRoleOpenWork(t *testing.T) {
+	p := Project{Name: "pj", Root: "/pj", LanesDir: "/pj-wt", FactsKnown: true, LiveKnown: true,
+		Facts: []store.Session{
+			{Agent: "pj-rev", Kind: "codex", ID: "rev-root"},
+			{Agent: "pj-rev", Kind: "codex", ID: "rev-wt"},
+		}}
+	found := []Found{
+		{Kind: "codex", ID: "rev-root", Cwd: "/pj"},
+		{Kind: "codex", ID: "rev-wt", Cwd: "/pj-wt/L-01"},
+		{Kind: "codex", ID: "free-wt", Cwd: "/pj-wt/L-01"},
+	}
+	plan := PlanSessions(found, []Project{p})
+	if plan.Count() != 1 || plan.Sessions()[0].ID != "free-wt" || plan.Sessions()[0].Class != ClassWorktree {
+		t.Errorf("plan %+v, want the unrecorded free-wt alone (the reviewer's recorded sessions are serve's)", plan.Sessions())
 	}
 }
 
@@ -385,6 +386,9 @@ func projectRoot(t *testing.T, name string) (root, lanes string) {
 	if err := os.MkdirAll(lanes, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The config's lanes dir is symlink-resolved; a session written under the unresolved lanes would not decode
+	// back to it (Claude encodes the cwd it is given), so hand tests the resolved form.
+	lanes = agents.CleanPath(lanes)
 	cfg := `{"version":2,"project":{"name":"` + name + `","agent_prefix":"pj"},"lanes":{"dir":"../` + name + `-wt","count":2}}`
 	write(t, filepath.Join(root, ".obor", "config.json"), cfg)
 	if _, err := project.Register(root, project.OSEnv); err != nil {
@@ -393,29 +397,36 @@ func projectRoot(t *testing.T, name string) (root, lanes string) {
 	return root, lanes
 }
 
-// projectStore writes facts and ended tasks into root's store.
-func projectStore(t *testing.T, root string, facts []store.Session, ended []string) {
+// projectStore writes facts into root's store.
+func projectStore(t *testing.T, root string, facts []store.Session) {
 	t.Helper()
 	db, err := store.OpenRW(store.File(root))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	seq := 0
-	for _, s := range facts {
-		seq++
+	for i, s := range facts {
 		data, _ := json.Marshal(s)
 		if _, err := db.Exec(`INSERT INTO events (seq, ts, task, attempt, step, kind, class, data) VALUES
-			(?, '2026-12-09T00:00:00Z', ?, 0, ?, 'fact', 'F', ?)`, seq, store.SessionTask, store.StepSession, data); err != nil {
+			(?, '2026-12-09T00:00:00Z', ?, 0, ?, 'fact', 'F', ?)`, i+1, store.SessionTask, store.StepSession, data); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, task := range ended {
-		seq++
-		if _, err := db.Exec(`INSERT INTO events (seq, ts, task, attempt, step, kind, class, data) VALUES
-			(?, '2026-12-09T00:00:00Z', ?, 1, 'merged', 'fact', 'F', '{}')`, seq, task); err != nil {
-			t.Fatal(err)
-		}
+}
+
+// projectDelete writes s's delete intent into root's store at seq (as serve writes it: from the intent on, the
+// session is deleted for every reader, its fact stays recorded).
+func projectDelete(t *testing.T, root string, s store.Session, seq int) {
+	t.Helper()
+	db, err := store.OpenRW(store.File(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	data, _ := json.Marshal(s)
+	if _, err := db.Exec(`INSERT INTO events (seq, ts, task, attempt, step, kind, class, data) VALUES
+		(?, '2026-12-09T00:00:00Z', ?, 0, ?, 'intent', 'D', ?)`, seq, store.SessionTask, store.DeleteStep(s.Agent, s.ID), data); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -437,18 +448,18 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Class 3: a stopped integrator's root session, its task merged.
+	// Recorded: an integrator's root session and a lane worker's session — serve's, never prune's.
 	roleFile := claudeSession(t, home, root, "role-1", "role-body")
-	// Class 2: a lane worker's session of a merged task from a fact, and one with no fact.
 	workFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-1", "work-body")
+	// Unrecorded worktree session: planned.
 	noneFile := claudeSession(t, home, filepath.Join(lanes, "L-02"), "work-none", "none-body")
-	// Never: the lead's, an open task's, and the owner's root session.
+	// Never: the lead's recorded session, an open task's recorded session, and the owner's root session.
 	leadFile := claudeSession(t, home, root, "lead-1", "lead-body")
 	openFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-open", "open-body")
 	ownerFile := claudeSession(t, home, root, "owner-1", "owner-body")
-	// Class 1: a probe leftover.
+	// Probe leftovers: planned.
 	probeFile := claudeSession(t, home, probe, "probe-1", "probe-body")
-	// Codex: a lane worker's thread of a merged task, a guardian, and the owner's root thread.
+	// Codex: a lane worker's recorded thread, a guardian, and the owner's root thread.
 	codexSession(t, home, []codexRow{
 		{"cx-work", filepath.Join(lanes, "L-01"), "cli", ""},
 		{"cx-guard", filepath.Join(lanes, "L-01"), `{"subagent":{"other":"guardian"}}`, ""},
@@ -465,7 +476,7 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 		{Agent: "pj-l-01", Kind: "claude", ID: "work-open", Transcript: openFile, Task: "T-2"},
 		{Agent: "pj-lead", Kind: "claude", ID: "lead-1", Transcript: leadFile},
 		{Agent: "pj-l-01", Kind: "codex", ID: "cx-work", Task: "T-1"},
-	}, []string{"T-1"})
+	})
 
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls.log")
 	for _, name := range []string{"codex", "opencode", "agy"} {
@@ -479,11 +490,15 @@ func TestRunDryRunCountsAndDeletesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := out.String()
-	for _, want := range []string{"probe leftovers:", "worktree sessions:", "session facts:",
-		"proj claude", "dry run: nothing deleted", "VACUUM"} {
+	for _, want := range []string{"probe leftovers:", "worktree sessions:",
+		"proj: 5 recorded sessions: serve deletes these itself (on this release, at its next pass)",
+		"proj claude", "dry run: nothing deleted; 4 sessions,", "in 2 classes", "VACUUM"} {
 		if !strings.Contains(report, want) {
 			t.Errorf("report lacks %q:\n%s", want, report)
 		}
+	}
+	if strings.Contains(report, "\nsession facts:\n") {
+		t.Errorf("report has the removed class:\n%s", report)
 	}
 	for _, file := range []string{probeFile, workFile, noneFile, roleFile, leadFile, openFile, ownerFile, piFile} {
 		if _, err := os.Stat(file); err != nil {
@@ -503,6 +518,8 @@ func TestRunYesCallsKindDeletesAndListsFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Unrecorded: a lane worktree session and a codex worktree thread — deleted. Recorded: the integrator's
+	// root session — serve's, kept.
 	workFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-1", "work-body")
 	roleFile := claudeSession(t, home, root, "role-1", "role-body")
 	probeFile := claudeSession(t, home, probe, "probe-1", "probe-body")
@@ -510,9 +527,7 @@ func TestRunYesCallsKindDeletesAndListsFailures(t *testing.T) {
 	agySession(t, home, "agy-probe", probe)
 	projectStore(t, root, []store.Session{
 		{Agent: "pj-int", Kind: "claude", ID: "role-1", Transcript: roleFile, Task: "T-1"},
-		{Agent: "pj-l-01", Kind: "claude", ID: "work-1", Transcript: workFile, Task: "T-1"},
-		{Agent: "pj-l-01", Kind: "codex", ID: "cx-work", Task: "T-1"},
-	}, []string{"T-1"})
+	})
 
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "calls.log")
 	stubCLI(t, bin, "codex", log, 0)
@@ -533,13 +548,16 @@ func TestRunYesCallsKindDeletesAndListsFailures(t *testing.T) {
 	if !strings.Contains(report, "FAIL agy agy-probe") || !strings.Contains(report, "boom") {
 		t.Errorf("report lacks the failed agy delete:\n%s", report)
 	}
-	if !strings.Contains(report, "failed") {
-		t.Errorf("report lacks the failure count:\n%s", report)
+	if !strings.Contains(report, "deleted 3 of 4 sessions") || !strings.Contains(report, "1 failed") {
+		t.Errorf("report lacks the delete and failure counts:\n%s", report)
 	}
-	for _, file := range []string{probeFile, workFile, roleFile} {
+	for _, file := range []string{probeFile, workFile} {
 		if _, err := os.Stat(file); !os.IsNotExist(err) {
 			t.Errorf("%s still there (%v), want deleted", file, err)
 		}
+	}
+	if _, err := os.Stat(roleFile); err != nil {
+		t.Errorf("the recorded role session was deleted (%v), want kept for serve", err)
 	}
 	data, err := os.ReadFile(log)
 	if err != nil {
@@ -550,6 +568,145 @@ func TestRunYesCallsKindDeletesAndListsFailures(t *testing.T) {
 	}
 	if strings.Contains(string(data), "opencode") {
 		t.Errorf("opencode delete called with no opencode session: %q", data)
+	}
+}
+
+// A recorded stopped role session is not deleted by --yes, and the store's current session is unchanged: serve
+// deletes it itself, with its intent, so a restart never resumes a file prune removed.
+func TestReviewPruneLeavesCurrentFact(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, _ := projectRoot(t, "proj")
+	roleFile := claudeSession(t, home, root, "role-1", "role-body")
+	projectStore(t, root, []store.Session{
+		{Agent: "pj-int", Kind: "claude", ID: "role-1", Transcript: roleFile},
+	})
+	if cur, ok := store.CurrentAt(root, "pj-int"); !ok || cur.ID != "role-1" {
+		t.Fatalf("precondition: current %+v %v, want role-1", cur, ok)
+	}
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(roleFile); err != nil {
+		t.Errorf("the recorded role session's file is gone (%v), want it kept for serve", err)
+	}
+	if cur, ok := store.CurrentAt(root, "pj-int"); !ok || cur.ID != "role-1" {
+		t.Errorf("current after prune %+v %v, want role-1 unchanged", cur, ok)
+	}
+	if !strings.Contains(out.String(), "nothing to prune") {
+		t.Errorf("report = %q, want nothing to prune (its only session is recorded)", out.String())
+	}
+}
+
+// A worktree that gains a live pane after the plan: its sessions are skipped at delete time (the pane is read
+// again per project), another worktree's session in the same run is still deleted.
+func TestRunYesSkipsWorktreeWithPaneGainedAfterPlan(t *testing.T) {
+	home, _ := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	gained1 := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-1", "one")
+	gained2 := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-2", "two")
+	freeFile := claudeSession(t, home, filepath.Join(lanes, "L-02"), "work-3", "three")
+	projectStore(t, root, nil)
+	calls := 0
+	live := func(*config.Config) ([]Live, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil // the plan's snapshot: no pane anywhere
+		}
+		// at delete time a person's agent runs in L-01 (another session than either saved one)
+		return []Live{{Agent: "person", Session: "someone-else", Cwd: filepath.Join(lanes, "L-01")}}, nil
+	}
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 {
+		t.Errorf("pane reads = %d, want 2 (the plan's and the delete-time re-read)", calls)
+	}
+	for _, file := range []string{gained1, gained2} {
+		if _, err := os.Stat(file); err != nil {
+			t.Errorf("%s was deleted (%v), want kept: its worktree gained a live pane", file, err)
+		}
+	}
+	if _, err := os.Stat(freeFile); !os.IsNotExist(err) {
+		t.Errorf("%s still there (%v), want deleted (its worktree has no pane)", freeFile, err)
+	}
+	report := out.String()
+	if !strings.Contains(report, "skipped 2") || !strings.Contains(report, "deleted 1 of 3 sessions") {
+		t.Errorf("report lacks the skip and delete counts:\n%s", report)
+	}
+}
+
+// Panes that cannot be read again at delete time: the whole project is skipped, said; a probe leftover (no
+// project) in the same run is still deleted.
+func TestRunYesSkipsProjectWhenPanesUnreadableAtDelete(t *testing.T) {
+	home, tmp := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	workFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-1", "work-body")
+	probeFile := claudeSession(t, home, filepath.Join(tmp, "obc-claude-1", "proj"), "probe-1", "probe-body")
+	projectStore(t, root, nil)
+	calls := 0
+	live := func(*config.Config) ([]Live, error) {
+		calls++
+		if calls == 1 {
+			return nil, nil
+		}
+		return nil, errors.New("boom")
+	}
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(workFile); err != nil {
+		t.Errorf("%s was deleted (%v), want kept: its project's panes could not be read again", workFile, err)
+	}
+	if _, err := os.Stat(probeFile); !os.IsNotExist(err) {
+		t.Errorf("%s still there (%v), want the probe leftover deleted", probeFile, err)
+	}
+	report := out.String()
+	want := "WARN proj: its terminal's panes could not be read again (boom): its sessions are kept"
+	if !strings.Contains(report, want) {
+		t.Errorf("report lacks %q:\n%s", want, report)
+	}
+	if !strings.Contains(report, "1 skipped") {
+		t.Errorf("report lacks the skipped count:\n%s", report)
+	}
+}
+
+// An unrecorded worktree session and a probe leftover are deleted as before; a recorded-but-deleted session
+// (its fact and delete intent in the store) stays prune's never-delete, and the recorded line is dry-run only.
+func TestRunYesDeletesUnrecordedWorktreeAndProbe(t *testing.T) {
+	home, tmp := fakeHome(t)
+	root, lanes := projectRoot(t, "proj")
+	workFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "work-1", "work-body")
+	probeFile := claudeSession(t, home, filepath.Join(tmp, "obc-claude-1", "proj"), "probe-1", "probe-body")
+	deletedFile := claudeSession(t, home, filepath.Join(lanes, "L-01"), "del-1", "del-body")
+	delFact := store.Session{Agent: "pj-l-01", Kind: "claude", ID: "del-1", Transcript: deletedFile, Task: "T-1"}
+	projectStore(t, root, []store.Session{delFact})
+	projectDelete(t, root, delFact, 2)
+	if !store.SessionDeletedAt(root, "del-1") {
+		t.Fatal("precondition: del-1 is not marked deleted in the store")
+	}
+	live := func(*config.Config) ([]Live, error) { return nil, nil }
+	var out strings.Builder
+	if err := Run(project.OSEnv, Options{Yes: true, Out: &out, Live: live, Listers: testListers}); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{workFile, probeFile} {
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Errorf("%s still there (%v), want deleted", file, err)
+		}
+	}
+	if _, err := os.Stat(deletedFile); err != nil {
+		t.Errorf("the recorded (deleted) session was deleted (%v), want kept: recorded sessions are serve's", err)
+	}
+	report := out.String()
+	if !strings.Contains(report, "deleted 2 of 2 sessions") || !strings.Contains(report, "0 failed") {
+		t.Errorf("report lacks the delete counts:\n%s", report)
+	}
+	if strings.Contains(report, "serve deletes these itself") {
+		t.Errorf("a --yes report carries the dry run's recorded line:\n%s", report)
 	}
 }
 

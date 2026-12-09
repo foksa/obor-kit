@@ -1,39 +1,30 @@
 package sessions
 
 import (
-	"obor/internal/agents"
 	"path/filepath"
 	"strings"
 
-	"obor/internal/store"
+	"obor/internal/agents"
 )
 
-// PlanSessions is the sessions found that obor may delete, in three classes (Class): a probe leftover first, then a
-// worktree session of an ended task, then a session a fact names for a stopped non-lead agent whose task is closed.
-// It never plans the lead's sessions, a session a live pane runs, an open task's sessions, a root session without a
-// fact (the owner's own), Codex's guardian threads (discovery leaves them out), or anything of a project whose store or
-// terminal could not be read.
+// PlanSessions is the sessions found that obor may delete, in two classes (Class): probe leftovers, then
+// unrecorded worktree sessions (their cwd under a project's lanes dir, no live pane in their worktree). A session
+// any project's store records (a session fact, deleted or not) is never planned: serve's session.delete deletes
+// recorded sessions itself, with its open-work and lock checks. It never plans a live pane's session, a root
+// session (the owner's own, or a recorded role's), or a worktree session of a project whose store or terminal
+// could not be read.
 func PlanSessions(found []Found, projects []Project) Plan {
-	index := map[string][]factRef{}
-	for i := range projects {
-		for _, s := range projects[i].Facts {
-			index[s.ID] = append(index[s.ID], factRef{p: i, s: s})
+	recorded := map[string][]string{} // session id → the kinds its facts name ("" counts for any kind)
+	for _, p := range projects {
+		for _, s := range p.Facts {
+			recorded[s.ID] = append(recorded[s.ID], s.Kind)
 		}
-	}
-	current := make(map[int]map[string]string, len(projects)) // project index → agent → its current session id
-	for i := range projects {
-		fold := store.FoldSessions(projects[i].Facts)
-		m := map[string]string{}
-		for agent := range currentAgents(projects[i].Facts) {
-			if s, ok := fold.Current(agent); ok {
-				m[agent] = s.ID
-			}
-		}
-		current[i] = m
 	}
 	var items []Item
 	for _, f := range found {
-		items = append(items, classify(f, index[f.ID], projects, current)...)
+		if it, ok := classify(f, recorded[f.ID], projects); ok {
+			items = append(items, it)
+		}
 	}
 	sortItems(items)
 	var groups []Group
@@ -48,93 +39,37 @@ func PlanSessions(found []Found, projects []Project) Plan {
 	return Plan{Groups: groups}
 }
 
-// factRef is one fact with the project it came from (an index into PlanSessions' projects).
-type factRef struct {
-	p int
-	s store.Session
+// classify is one session's item, false when it is kept. recordedKinds are the kinds the stores' facts name for
+// f's id: a recorded session (any kind a fact names, or none) is serve's and is kept whatever its cwd.
+func classify(f Found, recordedKinds []string, projects []Project) (Item, bool) {
+	if recordedKind(recordedKinds, f.Kind) {
+		return Item{}, false
+	}
+	if f.Probe || IsProbeCwd(f.Cwd) {
+		if liveHit(f, liveOf(projects, -1)) {
+			return Item{}, false
+		}
+		return Item{Found: f, Class: ClassProbe}, true
+	}
+	i, ok := laneProject(f.Cwd, projects)
+	if !ok {
+		return Item{}, false
+	}
+	p := projects[i]
+	if !p.FactsKnown || !p.LiveKnown || busyWorktree(f, p.Live, p.LanesDir) {
+		return Item{}, false
+	}
+	return Item{Found: f, Class: ClassWorktree, Project: p.Name}, true
 }
 
-// currentAgents are the agents a project's facts name.
-func currentAgents(facts []store.Session) map[string]bool {
-	out := map[string]bool{}
-	for _, s := range facts {
-		out[s.Agent] = true
-	}
-	return out
-}
-
-// classify is one session's item, nil when it is kept.
-func classify(f Found, facts []factRef, projects []Project, current map[int]map[string]string) []Item {
-	facts = sameKind(facts, f.Kind)
-	// Never the lead's, an agent the config no longer names, or a session whose task is still open: any fact that says
-	// so keeps the session, whatever its cwd.
-	for _, fr := range facts {
-		p := projects[fr.p]
-		if p.lead(fr.s.Agent) || !p.known(fr.s.Agent) || p.open(fr.s.Task) {
-			return nil
+// recordedKind reports a fact names kind: an old record may name no kind, then it counts for any.
+func recordedKind(kinds []string, kind string) bool {
+	for _, k := range kinds {
+		if k == "" || kind == "" || k == kind {
+			return true
 		}
 	}
-	if probe := f.Probe || IsProbeCwd(f.Cwd); probe {
-		if liveHit(f, liveOf(projects, -1), current, -1) {
-			return nil
-		}
-		return []Item{{Found: f, Class: ClassProbe, Fact: firstFact(facts)}}
-	}
-	if i, ok := laneProject(f.Cwd, projects); ok {
-		p := projects[i]
-		if !p.FactsKnown || !p.LiveKnown || liveHit(f, p.Live, current, i) {
-			return nil
-		}
-		return []Item{{Found: withFactTranscript(f, facts), Class: ClassWorktree, Project: p.Name}}
-	}
-	if len(facts) == 0 {
-		return nil
-	}
-	fr := facts[0]
-	p := projects[fr.p]
-	if !p.FactsKnown || !p.LiveKnown || p.lead(fr.s.Agent) || !p.known(fr.s.Agent) || p.open(fr.s.Task) {
-		return nil
-	}
-	if liveHit(f, p.Live, current, fr.p) {
-		return nil
-	}
-	f = withFactTranscript(f, facts)
-	it := Item{Found: f, Class: ClassFact, Project: p.Name, Fact: &fr.s}
-	return []Item{it}
-}
-
-// sameKind keeps the facts of the session's own kind: an old record may name no kind, then it counts.
-func sameKind(facts []factRef, kind string) []factRef {
-	var out []factRef
-	for _, fr := range facts {
-		if kind == "" || fr.s.Kind == "" || fr.s.Kind == kind {
-			out = append(out, fr)
-		}
-	}
-	return out
-}
-
-// firstFact is facts[0] or nil.
-func firstFact(facts []factRef) *store.Session {
-	if len(facts) == 0 {
-		return nil
-	}
-	return &facts[0].s
-}
-
-// withFactTranscript is f with the fact's recorded transcript when discovery found none: Claude and pi delete by
-// the path a session reported.
-func withFactTranscript(f Found, facts []factRef) Found {
-	if f.Transcript != "" {
-		return f
-	}
-	for _, fr := range facts {
-		if fr.s.Transcript != "" {
-			f.Transcript = fr.s.Transcript
-			break
-		}
-	}
-	return f
+	return false
 }
 
 // laneProject is the project whose lanes dir holds cwd (the longest such dir when two share one; ok false: none).
@@ -163,9 +98,47 @@ func liveOf(projects []Project, i int) []Live {
 	return out
 }
 
-// liveHit reports a pane in live runs f: its session id matches, its transcript is f's, or its label is the fact's
-// agent and f is that agent's current session (a pane that reports neither id nor transcript).
-func liveHit(f Found, live []Live, current map[int]map[string]string, project int) bool {
+// busyWorktree reports a pane in live runs in f's worktree: it names f (its session or transcript), sits in f's
+// cwd, or runs any agent (a person's or obor's) in the same worktree under lanes. The last is the safe reading
+// of a pane that names another session: its worktree is in use, so its old sessions wait.
+func busyWorktree(f Found, live []Live, lanes string) bool {
+	if liveHit(f, live) {
+		return true
+	}
+	for _, l := range live {
+		if l.Cwd != "" && f.Cwd != "" && sameWorktree(lanes, l.Cwd, f.Cwd) {
+			return true
+		}
+	}
+	return false
+}
+
+// sameWorktree reports a and b lie in the same worktree under lanes (the first dir under lanes holding each).
+func sameWorktree(lanes, a, b string) bool {
+	wa, wb := worktreeOf(lanes, a), worktreeOf(lanes, b)
+	return wa != "" && agents.CleanPath(wa) == agents.CleanPath(wb)
+}
+
+// worktreeOf is cwd's worktree under lanes: lanes joined with cwd's first component under it ("" none).
+func worktreeOf(lanes, cwd string) string {
+	if lanes == "" || cwd == "" || !agents.UnderDir(lanes, cwd) {
+		return ""
+	}
+	for _, base := range agents.PathForms(lanes) {
+		for _, q := range agents.PathForms(cwd) {
+			rel, err := filepath.Rel(base, q)
+			if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			return filepath.Join(base, strings.Split(rel, string(filepath.Separator))[0])
+		}
+	}
+	return ""
+}
+
+// liveHit reports a pane in live runs f: its session id matches, its transcript is f's, or its cwd is f's cwd
+// (a pane whose terminal names no more: anything seen in its cwd may be it).
+func liveHit(f Found, live []Live) bool {
 	for _, l := range live {
 		if sessionMatches(l.Session, f.ID) {
 			return true
@@ -174,9 +147,6 @@ func liveHit(f Found, live []Live, current map[int]map[string]string, project in
 			return true
 		}
 		if l.Cwd != "" && f.Cwd != "" && agents.CleanPath(l.Cwd) == agents.CleanPath(f.Cwd) {
-			return true // an agent pane with no id or transcript: anything seen in its cwd may be it
-		}
-		if l.Agent != "" && project >= 0 && current[project][l.Agent] == f.ID {
 			return true
 		}
 	}
