@@ -46,6 +46,11 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Concerns (12-09)
+- **A Codex role agent's brief that fails at once on a usage limit was silent** (RV-378, 12-09; also seen on another
+  project): no stop, no line, no wake, the brief "delivered" for 32 min. Fix T-2073. Workaround used: `obor brief
+  ob-rev --fresh "<the review's brief text>"`; after it the review card says `written: the lead's turn` while the
+  reviewer works (`internal/app/review.go:311`: a manual brief carries no review file link). Cosmetic once T-2073
+  lands (the stop then wakes the same brief); revisit only if a re-brief of a review's reviewer is needed again.
 - **opencode's background service resumes dead obor workers** (incident 12-09): a plain `opencode models` (the lead's)
   started `opencode serve --service`, which resumed T-1754/T-1755 (dropped 12-04) into L-02/L-03; owner killed it,
   lanes reset, diffs in `.obor/drafts/L-0{2,3}-opencode-resume-12-09.patch`. 989 obor sessions stay resumable in
