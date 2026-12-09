@@ -7,25 +7,26 @@ files, bash, keep_warm, multi-lead) were closed by their deletion and removed; h
 
 ## Handoff (lead; rewrite at each handoff)
 Read `docs/observations.md` first (patterns from past sessions: where we went in circles, the load tax, traps).
-- 2026-12-09 (lead; previous Handoff: `git show ff55fd2d8:BACKLOG.md`). **v0.52.0 shipped** (`make ship` done, leads
-  told). Since v0.51.0: T-2034 (validate reads its own checkout: the merge guard now checks the candidate's config),
-  T-2035..T-2037 (agy role agents write/edit their probe dir with no prompt in every project; agy file-access and edit
-  dialogs read blocked; P16 in `docs/research/agy-probes.md`), T-2038/T-2041/T-2042/T-2045 (iPad: Full screen keeps
-  the keyboard, Home Screen app, safe areas, the top-edge band: `docs/research/ipad-home-screen-edge.md`),
-  T-2039/T-2040 (HTTPS via `tailscale serve`: obor web accepts this Mac's ts.net name, retried until Tailscale is up),
-  T-2043/T-2044 (dead helper; `obor hook question` stub and `project.terminal` read deleted, the key retired).
-  RV-371..RV-373 closed. Nothing in flight, no watches, no pause.
-- **Owner's devices:** phone Galaxy S25 Ultra (Chrome), iPad (Home Screen app at
-  `https://djordjes-mac-mini.tail7ae3ed.ts.net`, `tailscale serve` already set to `127.0.0.1:8787`). The launchd obor web
-  follows main's `dist/obor` after `make -s build`. Dev web on 8788 is optional now (HTTPS goes to the launchd one).
-- **Standing rule (new, `docs/agents/lead.md`):** a release with `web/` changes gets the owner's iPad Home Screen check
-  (open on Fleet, Terminal, Full screen right away) before `make ship`.
-- **Watch:** agy 1.5.27 and Claude Code 2.1.340 arrived untested; T-2035..T-2037's captures are agy 1.5.26. Suspect
-  agy first if the next deep dive stalls or reads `done` at a dialog.
-- **Open, owner:** list B and A4 ("Cleanup candidates", owner 12-08: keep all for now). The Docs page stays and is to be
-  restructured by the owner's design later ("Later candidates", first line). Framework question (htmx/SvelteKit)
-  answered: stay on Svelte, serve owns derived state; not recorded as a decision.
-- **Next (no owner needed):** nothing queued. Candidates (grep git log first): "Later candidates" in this file.
+- 2026-12-09 evening (lead; previous Handoff: `git show 570a77832:BACKLOG.md`). **v0.53.0 shipped** (`make ship` done,
+  leads told by ship). Since v0.52.0: the first mod `mods/needs-you-telegram` (Bun, Telegram; pushes an
+  `agent.waiting` still open after `PUSH_AFTER_MIN`=5 min; reference mod in `docs/agents/integrations.md`); opencode
+  claim release + `--standalone` guard (12-09 incident: a plain `opencode models` started opencode's service, which
+  resumed dropped workers); disposable sessions (serve's `session.delete` rule; `obor sessions prune` for unrecorded
+  ones; obor-kit's backlog ~2.5k deleted 11:32, prune deleted 1,677 machine-wide); Codex `history.persistence=none`
+  seed; integrator worktree detached before each start (lit-site-manager's bug); herdr empty first tab closed; the
+  lead's owner-wait hidden while its pane works. RV-374..RV-377 closed; deep dives DD-v0.53.0-{agy,opus} + advisor plan
+  `docs/research/v0.53.0-release-plan.md`. Nothing in flight, no watches.
+- **Running outside obor:** the phone mod in the system tab's `needs-you-telegram` pane (w5:p2K): `bun run
+  mods/needs-you-telegram/main.ts`; restart it after a mod change. Settings `~/.config/obor-mods/telegram.env`. No
+  launchd job (a reboot stops it). Telegram Desktop open on the Mac silences the phone.
+- **This Mac (trial defaults 12-09):** opencode's service off (`~/.config/opencode/service.json` `disabled: true`);
+  ember (`opencode-go/muse-ember-1.1-free`) first for medium/simple until **12-15** (then deepseek first; owner decides
+  on paid ember). Ember record: ~20 tasks 12-09, nearly all first-try green; one nonsense dialog (T-2054, moved).
+- **Pending maintenance:** VACUUM `~/.local/share/opencode/opencode.db` (984 MB, mostly free pages) when no opencode
+  runs anywhere; Codex's thread history done (backup in the lead's scratchpad: delete after a Codex review runs fine).
+- **Open, owner:** list B/A4 (keep for now; B4 pi and B6 drive stay for good, 12-09). Next extension point from the
+  gap report (machine-wide feed first), then the mod moves to its own repo.
+- **Next (no owner needed):** nothing queued. Candidates in "Later candidates" (grep git log first).
 
 ## Owner decisions pending
 ## Cleanup candidates (owner 12-08: "keep all for now")

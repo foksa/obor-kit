@@ -31,6 +31,13 @@ live in `docs/decisions.md`, open work in `BACKLOG.md`, the lead's own working r
 - **Replacing a mechanism grows, deleting one shrinks**: name the deletions in the spec.
 - **A research claim became a premise without a grep**: grep the field before relaying "X is only used for Y".
 
+- **A lead's own CLI call can wake things up** (12-09: `opencode models` started opencode's service, which resumed
+  dropped workers into idle lanes). Agent CLIs grow background daemons: run them only in the forms obor's guard allows,
+  and when a lane shows edits no job made, look for a CLI process first (`ps`, its log), not at obor.
+- **A rule that works from state also acts on the past** (12-09: the session reaper deleted the whole recorded backlog
+  on its first serve, before the owner saw counts; the release's serves restart on their own, so "do X before the
+  install" advice is moot). Ask "what does it do on its first pass over old data?" in the spec.
+
 ## Load is the hidden tax
 - Flaky reds track machine load; run a release with the lanes idle and dispatch after it.
 - **Serve restarts on each merge that changes its binary** (obor-kit only): the console flashed warnings at every
