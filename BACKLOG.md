@@ -45,6 +45,8 @@ with the owner; nothing is removed until he says so.
   delete the four `~/.obor/bin/obor-kind-{agy,opencode}-0.4{4.1,5.0}-darwin-arm64` (13 MB), which needs the owner's OK.
 
 ## Later candidates
+- **2026-12-15: ember's free tier ends** (`opencode-go/muse-ember-1.1-free`, owner 12-09: smoke test T-2049, then first for
+  medium and simple): put deepseek back first in `agents.difficulty`, keep or drop the `ember` model by the owner's word.
 - (owner 12-08) **The Docs page stays** (an easy way to read AGENTS.md and the like) but is "a mess of files": the owner
   wants it to become a structured source of knowledge, or part of the workflow, rather than a set of pages. The owner works out
   the shape while using obor in other projects; nothing to build until the owner brings it.
