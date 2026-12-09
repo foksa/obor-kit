@@ -113,7 +113,9 @@
           "-a",
           "never",
           "-c",
-          "check_for_update_on_startup=false"
+          "check_for_update_on_startup=false",
+          "-c",
+          "history.persistence=none"
         ]
       },
       "opencode": {

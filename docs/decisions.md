@@ -9,6 +9,10 @@ argues from it, a request that runs into one names it ("trial default X is in th
 trial lists the trial defaults its feature rests on for the owner to confirm or drop.
 
 ## Decisions on record
+- 2026-12-09 (trial defaults, the owner took both recommendations): **opencode's background service is off on this
+  Mac** (`"disabled": true` in `~/.config/opencode/service.json`, set by the lead; undo: delete the key), and **obor's
+  Codex agents run with `-c history.persistence=none`** (obor-kit's `agents.kinds.codex.args`; the kit's seed for every
+  project follows in a task), so obor's prompts stay out of the owner's Codex prompt history.
 - 2026-12-09 (owner): **sessions obor starts are disposable, except the lead's**: workers, integrator, reviewer, deep
   dive, researcher, designer, every kind; obor deletes each right when obor is done with it, no grace period ("we still
   have git and obor tasks"). Reason: they fill the owner's CLI histories and disk (~2.8 GB measured 12-09), and a kept
