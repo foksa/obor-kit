@@ -172,7 +172,7 @@ on a file missing from this table or a listed file that is gone); the entry is t
 | `brief.go` | the brief lifecycle: a brief recorded, the work serve sees on it, the finished brief's line, its line in `obor status` | `App.recordBrief` |
 | `callclaim.go` | a call in flight: one request per call id runs the call, a repeat with the same id waits for and answers with its reply or refusal | `App.joinCall` |
 | `cfg.go` | where the core reads the project's config: `Loop.Cfg` for a pass and the verbs that take a Loop, `proj.cfgNow` at the other entries | `proj.cfgNow` |
-| `claims.go` | the serve-start backstop sweep: at serve's first connect, each kind that keeps a resumable claim in its own database (`agents.ClaimReleaser`) releases its orphaned sessions under this project's worktrees that no live pane owns | `App.releaseOrphanClaims` |
+| `claims.go` | the serve-start backstop sweep: at serve's first connect, each kind that keeps a resumable claim in its own database (`agents.ClaimReleaser`) releases the claims of this project's recorded sessions for it whose agent has no live pane, and says how many claimed sessions no fact of this project recorded (left) | `App.releaseOrphanClaims` |
 | `configset.go` | the owner's setup edit from obor web, through the `ConfigFile` port | `App.configCall` |
 | `cutwait.go` | a wait that is cut (uncounted waits, `cutWaits`, `cutEnd`) | `App.uncounted` |
 | `deliver.go` | the lines' delivery pass over `app/outbox`'s state: `deliver`, `route`, `deliverLine`, `deliverLead` | `App.deliver` |

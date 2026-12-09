@@ -103,7 +103,7 @@ type request struct {
 	Record    string   `json:"record"`
 	Rows      []string `json:"rows"`
 	IDs       []string `json:"ids"`
-	Dirs      []string `json:"dirs"`
+	Recorded  []string `json:"recorded"`
 	Keep      []string `json:"keep"`
 }
 

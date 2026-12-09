@@ -165,7 +165,6 @@ type App struct {
 // and the live state below it.
 type proj struct {
 	root, name string
-	lanesDir   string // the lanes dir as the config at load names it (claims.go's sweep dirs)
 	// kinds are the project's agent kinds: Options.Kinds (serve's, the last pass's config, the one source the terminal
 	// adapter reads too), else those of the config at load. Any goroutine.
 	kinds func() agents.Kinds
