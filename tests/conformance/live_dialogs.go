@@ -174,7 +174,7 @@ func openTerm(name string) (*probeTerm, error) {
 		}
 		root, _ = filepath.EvalSymlinks(root)
 		hl, err := newHCLab(bin, root, "dlg")
-		end := &closer{fn: func() { hcStopAll(); os.RemoveAll(root) }}
+		end := &closer{fn: func() { cleanupSessions(root); hcStopAll(); os.RemoveAll(root) }}
 		openLab(end)
 		if err != nil {
 			end.close()
@@ -202,7 +202,7 @@ func openTerm(name string) (*probeTerm, error) {
 		root, _ = filepath.EvalSymlinks(root)
 		rl := &rexLab{root: filepath.Join(root, "rx")}
 		rl.sock, rl.state = filepath.Join(rl.root, "s.sock"), filepath.Join(rl.root, "state")
-		end := &closer{fn: func() { rl.stop(); os.RemoveAll(root) }}
+		end := &closer{fn: func() { cleanupSessions(root); rl.stop(); os.RemoveAll(root) }}
 		openLab(end)
 		if err := rl.setup(bin); err != nil {
 			end.close()

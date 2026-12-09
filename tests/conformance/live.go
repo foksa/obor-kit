@@ -436,6 +436,7 @@ func (l *lab) closeNow() {
 	}
 	l.stopServer()
 	_, _ = output(15*time.Second, l.herdr, "session", "delete", l.session)
+	cleanupSessions(l.root)
 	if left := l.stragglers(); len(left) > 0 {
 		for _, p := range left {
 			_ = syscall.Kill(p.pid, syscall.SIGTERM)
@@ -458,6 +459,14 @@ func (l *lab) closeNow() {
 	labsMu.Lock()
 	delete(labs, l)
 	labsMu.Unlock()
+}
+
+// cleanupSessions deletes the agent sessions the probes under root started (sessions.go), each failure a
+// WARN line: teardown never fails a probe.
+func cleanupSessions(root string) {
+	for _, w := range deleteProbeSessions(root) {
+		report("WARN", "cleanup", w.Kind+" session "+w.ID+": deleting it failed: "+w.Why, "tests/conformance/sessions.go")
+	}
 }
 
 // stragglers are the processes whose command line names the scratch dir (a daemon an agent started there), never
